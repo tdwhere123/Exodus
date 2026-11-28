@@ -15,14 +15,14 @@
 
 ## 范围内
 
-- **右栏凹弧连接页签宿主接线**（直接复用 `F0R3` 落盘的 `exodus/space/connected-panel/`，SVG 外展凹弧连接页签 + `motion/react` `layoutId` 滑块 + 仅左/上 `1px` 描边 `rounded-tl-xl` 卡片框 + 窄屏底部 Sheet）：窄态列表约 `360px`，宽态阅读 ≥`520px` 且保底对话 ≥`380–420px`；可折叠；`identityKey` 保证同一资源不重复打开。
-- **文件**（`exodus/files/`）：项目文件树与预览（代码、PDF、Office、图片），复用 `F0R2` 拆洗的预览积木；源文件变化、缺失或撤权显失效。
-- **Diff 与 Git 工作台**（`exodus/git/`）：
+- **右栏凹弧连接页签宿主接线**（直接复用 `F0R3` 落盘的 `space/connected-panel/`，SVG 外展凹弧连接页签 + `motion/react` `layoutId` 滑块 + 仅左/上 `1px` 描边 `rounded-tl-xl` 卡片框 + 窄屏底部 Sheet）：窄态列表约 `360px`，宽态阅读 ≥`520px` 且保底对话 ≥`380–420px`；可折叠；`identityKey` 保证同一资源不重复打开。
+- **文件**（`domains/files/`）：项目文件树与预览（代码、PDF、Office、图片），复用 `F0R2` 拆洗的预览积木；源文件变化、缺失或撤权显失效。
+- **Diff 与 Git 工作台**（`domains/git/`）：
   - 工作区与回合范围 Diff，复用 `F0R2` 拆洗的 Diff 全套积木（`@pierre/diffs` + `DiffWorkerPool` + `ChangedFilesTree`），默认合并视图，分栏视图记住选择，虚拟化；
   - Git 仅在项目作用域且目录为仓库时出现；分冲突、已暂存、未暂存三段（未跟踪并入未暂存），提交框置顶，无暂存时主按钮变为「暂存全部并提交」，支持拉取/推送/同步；
   - 空状态提示未推送提交并列出近 5 条提交；提交图仅宽态显示（Zed 泳道布局参数，不复制源码）。
-- **终端与浏览器预览**（`exodus/environment/`）：复用 `F0R2` 抽出的 Ghostty 终端（`keepAlive`，关视图不停 PTY）与现有预览能力注册为 `preview` 视图。
-- **项目文件编辑与单写者呈现**（`exodus/editing/`，议题 D 定稿）：
+- **终端与浏览器预览**（`domains/environment/`）：复用 `F0R2` 抽出的 Ghostty 终端（`keepAlive`，关视图不停 PTY）与现有预览能力注册为 `preview` 视图。
+- **项目文件编辑与单写者呈现**（`domains/editing/`，议题 D 定稿）：
   - 仅限项目内 Markdown 与代码；保存走版本校验；
   - 当 Bot 或 Worker 正在写当前文件时，顶栏显柔和提示条（`[身份] 正在写入此文件 · [停止执行]`）并**默认切只读态**（不伪造 OS 锁，提供「仍要编辑」一键解锁）；
   - 保存检测到磁盘版本变化时，弹出轻量三选一冲突条：**对比 Diff / 重新加载最新 / 覆盖保存**。
@@ -35,17 +35,17 @@
 
 ## 写入范围
 
-`apps/web/src/exodus/{files,git,environment,editing}/`（视图层）、`exodus/space/` 右栏连接式页签宿主与注册表登记（单写者）。
+`apps/web/src/domains/{files,git,environment,editing}/`（视图层）、`space/` 右栏连接式页签宿主与注册表登记（单写者）。
 
 ## 分片与并行计划
 
-| 波次           | 切片   | 模型                    | 独占写入范围                             | 内容与自绿检查                                               |
-| -------------- | ------ | ----------------------- | ---------------------------------------- | ------------------------------------------------------------ |
-| Wave 1         | `F1g1` | AGY2/1 Hydrogen `xhigh` | 右栏连接式页签宿主、`exodus/files/` 视图 | 连接页签、宽窄态保底对话宽度、文件树与预览；无项目零编程页签 |
-| Wave 2（并行） | `F1g2` | AGY2/1 Hydrogen `xhigh` | `exodus/git/` 视图                       | Diff 与 Git 三段式工作台、提交框、宽态提交图                 |
-| Wave 2（并行） | `F1g3` | AGY2/1 Hydrogen `xhigh` | `exodus/environment/` 视图               | 终端（关视图不停 PTY）与浏览器预览视图化                     |
-| Wave 2（并行） | `F1g4` | Sol `high`              | `exodus/editing/`                        | 项目文件编辑、活跃写者只读提示条与一键解锁、保存三选一冲突条 |
-| Wave 3（可选） | `F1g5` | AGY2/1 Hydrogen `xhigh` | 专注模式临时层                           | 全屏资源 + 极简 Composer 临时层                              |
+| 波次           | 切片   | 模型                    | 独占写入范围                              | 内容与自绿检查                                               |
+| -------------- | ------ | ----------------------- | ----------------------------------------- | ------------------------------------------------------------ |
+| Wave 1         | `F1g1` | AGY2/1 Hydrogen `xhigh` | 右栏连接式页签宿主、`domains/files/` 视图 | 连接页签、宽窄态保底对话宽度、文件树与预览；无项目零编程页签 |
+| Wave 2（并行） | `F1g2` | AGY2/1 Hydrogen `xhigh` | `domains/git/` 视图                       | Diff 与 Git 三段式工作台、提交框、宽态提交图                 |
+| Wave 2（并行） | `F1g3` | AGY2/1 Hydrogen `xhigh` | `domains/environment/` 视图               | 终端（关视图不停 PTY）与浏览器预览视图化                     |
+| Wave 2（并行） | `F1g4` | Sol `high`              | `domains/editing/`                        | 项目文件编辑、活跃写者只读提示条与一键解锁、保存三选一冲突条 |
+| Wave 3（可选） | `F1g5` | AGY2/1 Hydrogen `xhigh` | 专注模式临时层                            | 全屏资源 + 极简 Composer 临时层                              |
 
 ## 关键事实与落点
 

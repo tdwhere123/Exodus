@@ -10,7 +10,7 @@ description: "Repository-local Exodus UI visual QA, real-screenshot audit, and d
 
 ## 1. Visual QA Capture Matrix
 
-Before approving or polishing any frontend slice, capture real rendered screenshots in the isolated app (`test-exodus-app`) and the dev five-state gallery (`exodus/gallery/`):
+Before approving or polishing any frontend slice, capture real rendered screenshots in the isolated app (`test-exodus-app`) and the dev five-state gallery (`gallery/`):
 
 1. **Theme Matrix:** **`Ember` Light (default)** + `Grove` Light + `Ocean` Light + **pure-black neutral Dark with Sage 松绿 accent** (verify zero leftover T3 electric blue `#346bf1` or plum text).
 2. **Viewport Matrix:** Desktop wide (`1440×900`) + narrow desktop / split state (verifying conversation retains ≥`380–420px`, branch rail hides below `560px`, Companion Card degrades cleanly from docked float to anchored Popover, right panel degrades cleanly to Sheet).
@@ -37,9 +37,9 @@ Inspect every screenshot and rendered DOM tree against these concrete checks:
 5. **Anti-Slop & Anti-Mediocrity Check:**
    - Flag both marketing slop (oversized radii, Bento grids, emoji icons, perpetual loops) AND flat/generic "HTML wireframe" mediocrity (missing glass depth, stretched full-height sidebars masquerading as Companion Cards, flat rectangular tabs instead of concave-arc connected tabs).
 6. **Functional Contract & Legacy Isolation Preservation:**
-   - Polishing must never break `@exodus/client-runtime/*` single authority, `exodus/` ↔ legacy isolation, keyboard navigation, Chinese IME composition, `keepAlive` state preservation, zero-wake browsing, or `prefers-reduced-motion`.
+   - Polishing must never break `@exodus/client-runtime/*` single authority, `apps/web/src/{ui,shell,space,domains,gallery}/` ↔ legacy isolation, keyboard navigation, Chinese IME composition, `keepAlive` state preservation, zero-wake browsing, or `prefers-reduced-motion`.
 
 ## 3. Severity Bar for Visual Review Findings
 
-- **P0 / P1 (Blocking):** Unreadable contrast, clipped/overlapping interactive controls, broken layout under narrow width or dark theme, top-bar chrome bloat violating `DESIGN.md`, hardcoded non-token colors, legacy `components/ui/` or `index.css` bleed into `exodus/`, broken concave-arc tab seam, fake/misleading state cues, or broken IME/keyboard access.
+- **P0 / P1 (Blocking):** Unreadable contrast, clipped/overlapping interactive controls, broken layout under narrow width or dark theme, top-bar chrome bloat violating `DESIGN.md`, hardcoded non-token colors, legacy `components/ui/` or `index.css` bleed into `apps/web/src/{ui,shell,space,domains,gallery}/`, broken concave-arc tab seam, fake/misleading state cues, or broken IME/keyboard access.
 - **P2 (Non-blocking polish note):** Minor `2–4px` spacing rhythm refinements, subtle hover transition smoothing, or optional density tuning (fix opportunistically or track for final polish).

@@ -1,6 +1,6 @@
 # Exodus 视觉与交互设计契约（DESIGN.md）
 
-**状态**：F0 定稿（2026-11-28 视觉北极星对齐修订：浅色默认 **`Ember`（暖纸书房）** + 可选 **`Grove`（林间书房）/ `Ocean`（海雾书房）** + 唯一**纯黑中性暗黑（松绿 Sage 强调）**；保留 T3 液态毛玻璃 Composer 与悬浮毛玻璃小卡；智能轨道基于 `kokonut:ai-branches` 叠加鱼眼渐变进化；右栏采用 Open Vetta 外展凹弧 SVG 连接页签；全站新壳图标统一采用 **`@phosphor-icons/react`**；空态 `half-body` 采用 **方案 C 精巧居中留白**；新旧 UI 通过 `apps/web/src/exodus/ui/` + `exodus.css` 完全物理隔离）。
+**状态**：F0 定稿（2026-11-28 视觉北极星对齐修订：浅色默认 **`Ember`（暖纸书房）** + 可选 **`Grove`（林间书房）/ `Ocean`（海雾书房）** + 唯一**纯黑中性暗黑（松绿 Sage 强调）**；保留 T3 液态毛玻璃 Composer 与悬浮毛玻璃小卡；智能轨道基于 `kokonut:ai-branches` 叠加鱼眼渐变进化；右栏采用 Open Vetta 外展凹弧 SVG 连接页签；全站新壳图标统一采用 **`@phosphor-icons/react`**；空态 `half-body` 采用 **方案 C 精巧居中留白**；新旧 UI 通过 `apps/web/src/ui/` + `ui/tokens.css` 完全物理隔离）。
 **关联**：[ui-ux/README.md](README.md)、[space-architecture.md](space-architecture.md)、[product.md](../specs/product.md) D25–D33、[themePalettes.ts](../../packages/shared/src/appearance/themePalettes.ts)。
 
 ---
@@ -9,24 +9,24 @@
 
 **一句话气质**：**日常是温暖克制的个人书房，进入项目按需平滑切入精密工具**——浅色默认 **`Ember`（暖纸书房）**，可选 **`Grove`（林间书房）** 与 **`Ocean`（海雾书房）**；暗黑模式统一采用**纯黑中性暗黑（`#000000` 侧栏 / `#090909` 画布 / `#0f0f0f` 抬升面 + 温润松绿 Sage 主强调，彻底告别 T3 电光蓝 `#346bf1` 与旧紫调墨色）**；彻底脱离 T3 品牌语言，同时继承 T3 Code 经验证的液态毛玻璃浮岛与悬浮微卡光学工艺。
 
-1. **脱离 T3 品牌语言、语义 Token 独立治理**：Exodus 新外壳在 `apps/web/src/exodus/ui/exodus.css`（挂载于 `[data-exodus-shell]`，并附轻量 `:root` 兜底映射以保证 `F0R2` 拆出的共享引擎在旧 `_chat*` 路由渲染不缺变量）定义唯一语义 Token 权威，不背负旧 90 KB `index.css` 历史包袱；`F1i` 移除旧 Web 主题接线与 OpenVSX 导入，而 `packages/shared/src/appearance/themePalettes.ts` 保留至二期移动端主题重塑（避免破坏 `apps/mobile/src/lib/mobileTheme.ts` 与 `generate-uniwind-themes.mts`）。
+1. **脱离 T3 品牌语言、语义 Token 独立治理**：Exodus 新外壳在 `apps/web/src/ui/tokens.css`（挂载于 `[data-exodus-shell]`，并附轻量 `:root` 兜底映射以保证 `F0R2` 拆出的共享引擎在旧 `_chat*` 路由渲染不缺变量）定义唯一语义 Token 权威，不背负旧 90 KB `index.css` 历史包袱；`F1i` 移除旧 Web 主题接线与 OpenVSX 导入，而 `packages/shared/src/appearance/themePalettes.ts` 保留至二期移动端主题重塑（避免破坏 `apps/mobile/src/lib/mobileTheme.ts` 与 `generate-uniwind-themes.mts`）。
 2. **阅读面纯净、浮岛与浮卡清透毛玻璃**：
    - 正文文档流、代码块、Diff、表格与终端始终保持**干净不透明的纯色表面**（零泥泞噪点、零背景花纹透字、零高饱和霓虹外发光）；
-   - **悬浮交互层**（底部浮岛 Composer、悬浮伴侣小卡、智能轨道预览浮卡、弹出菜单与对话框）继承 T3 Code 成熟的**清透液态毛玻璃光学**（通过 `exodus.css` 独立工具类 `ex-surface-glass` / `ex-dropdown-glass` 实现 `backdrop-filter: blur(12–16px) saturate(1.14)`、半透明抬升底、细微 `1px` 轮廓与暗黑顶缘 `inset 0 1px` 柔高光），让长对话正文从浮岛下方自然滑过并柔和渐隐（`ex-scroll-fade`）。
+   - **悬浮交互层**（底部浮岛 Composer、悬浮伴侣小卡、智能轨道预览浮卡、弹出菜单与对话框）继承 T3 Code 成熟的**清透液态毛玻璃光学**（通过 `ui/tokens.css` 独立工具类 `ex-surface-glass` / `ex-dropdown-glass` 实现 `backdrop-filter: blur(12–16px) saturate(1.14)`、半透明抬升底、细微 `1px` 轮廓与暗黑顶缘 `inset 0 1px` 柔高光），让长对话正文从浮岛下方自然滑过并柔和渐隐（`ex-scroll-fade`）。
 3. **书房感 → 精密工具双层节奏**：无项目日常对话保持书房般的宽裕呼吸留白、极少分割线与零编程铬；切入项目并打开右栏工作台后，右侧以 Open Vetta 外展凹弧连接页签 + 左上 `1px` 描边卡片框平滑切换为高密度精密工具感，而左侧书房对话始终保底 ≥`380–420px`。
 4. **插画与人物克制统一**：一期以 `.do-it/tmp/asset-inbox/` 的 **12 位暖水粉邻居（`headshot` + `half-body`）** 统一承载人物身份与空态锚点（`F0R1` 编译为像素对齐、轮廓内缩去边的透明 WebP 落盘 `< 500 KB`），保持单一绘本世界观，不另采第三方风景静物画作。
 5. **状态不靠唯色**：任意状态（运行中 / 等你处理 / 失败 / 模型未就绪 / 已归档）必配图标或短文案；「动态」与「后台完成」永不打红点、不弹窗。
 6. **去重影、靠表面微差与 `1px` 细线**：静态卡片与面板默认 `box-shadow: none` + `1px solid var(--ex-border)`；仅浮岛 Composer、悬浮毛玻璃伴侣卡与浮层带轻弥散影；禁止 `border-2`。
 7. **顶部极致清空，静息极简**：壳层顶栏只留左上角 Exodus 字标 + 紧凑空间下拉；右上角**常态完全留白**，仅在存在真实卡在用户处的「待处理」项时安静亮出唯一暖点计数（无事彻底隐身）。后台工作/动态/自动化与唯一设置入口沉至**左栏导航槽最底角**，默认收缩为细线图标（悬停浮现名称与一句话摘要），点击在右栏或临时层打开。
 8. **中文排版一等**：本地离线打包中文字体、零运行时 CDN、正文行高宽裕、中文不用斜体、数字一律 `tabular-nums`。
-9. **原语收口与新旧隔离**：新外壳统一消费 `apps/web/src/exodus/ui/` 语义原语与 Token；业务视图禁止硬编码原始色值或用 ad-hoc `className` 覆写原语外观；旧 `components/ui/` 在 `F1i` 前保持原样不破坏旧测试，在 `F1i` 整包删除。
+9. **原语收口与新旧隔离**：新外壳统一消费 `apps/web/src/ui/` 语义原语与 Token；业务视图禁止硬编码原始色值或用 ad-hoc `className` 覆写原语外观；旧 `components/ui/` 在 `F1i` 前保持原样不破坏旧测试，在 `F1i` 整包删除。
 10. **主题精简**：一期官方仅保留 **3 款书房浅色（`Ember` 暖纸默认 / `Grove` 林间 / `Ocean` 海雾）+ 1 款纯黑暗黑（松绿强调）**（退役 `t3-chat`、`iris`、有色深色变体与 OpenVSX / VS Code 主题导入，随 `F1i` 删除）。
 
 ---
 
 ## 2. 语义色彩体系（浅色 `Ember` 默认 / `Grove` / `Ocean` + 纯黑暗黑松绿）
 
-在 `themePalettes.ts` 基底上针对暖水粉插画与书房阅读进行 Exodus 品牌微调（去除原 T3 的 `hue 329` 紫调墨色与暗黑 `#346bf1` 电光蓝）；核心语义锚点如下（`F0R3` 实机画廊做最终对比度校准，作为 `exodus.css` 唯一颜色权威）：
+在 `themePalettes.ts` 基底上针对暖水粉插画与书房阅读进行 Exodus 品牌微调（去除原 T3 的 `hue 329` 紫调墨色与暗黑 `#346bf1` 电光蓝）；核心语义锚点如下（`F0R3` 实机画廊做最终对比度校准，作为 `ui/tokens.css` 唯一颜色权威）：
 
 | 语义角色              | `Ember` 暖纸（默认）   | `Grove` 林间（可选）   | `Ocean` 海雾（可选）   | 纯黑暗黑（松绿强调）      | 用途                         |
 | --------------------- | ---------------------- | ---------------------- | ---------------------- | ------------------------- | ---------------------------- |
@@ -69,7 +69,7 @@
 
 ### 3.2 图标体系（`@phosphor-icons/react`）
 
-- 全站新外壳统一采用 **`@phosphor-icons/react`（MIT）**，在 `apps/web/src/exodus/ui/icons.tsx` 通过 `IconContext` 统一默认参数与语义字重映射：
+- 全站新外壳统一采用 **`@phosphor-icons/react`（MIT）**，在 `apps/web/src/ui/icons.tsx` 通过 `IconContext` 统一默认参数与语义字重映射：
   - `regular`：常规导航、工具条、动作按钮（`15–16px`，紧凑行 `14px`）；
   - `duotone`：空间默认标识、活动页签与轻暖意象锚点（克制双色，不花哨）；
   - `fill`：选中态、已置顶、主发送/停止实心徽标；

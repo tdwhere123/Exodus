@@ -15,7 +15,7 @@
 - **Presence 汇总选择器**（基于 `B13R2`/`B15` 已落盘的 `packages/client-runtime/src/bot/presence/presence.ts` 核对补齐，不另起炉灶）：
   - 汇总六个独立维度：交流（各 binding 运行/排队/暂停/资源等待）、后台工作、等你处理、新成果（`uiDeliveredAt` / `userViewedAt`）、未读（消费 `B16` 真实阅读游标）、生命周期（就绪/模型未就绪/归档/删除中）；
   - 输出主提示（等你处理 > 失败 > 进行中 > 新成果 > 未读，生命周期异常直接替换）与可跳转分项。
-- **邻居双构图身份头像组件**（`exodus/relations/avatar/`）：
+- **邻居双构图身份头像组件**（`domains/relations/avatar/`）：
   - 消费 `F0R1` 已编译落盘的 `apps/web/src/assets/avatars/` 12 位暖水粉邻居透明 WebP（`< 500 KB`）与 `avatarCatalog.ts`，支持 `variant: "headshot" | "half-body"` 与用户自定义上传图片；
   - 浅色模式默认**裸透明**不强裁发梢，纯黑暗黑模式启用微亮径向后置柔盘（`--ex-avatar-backdrop`）；状态仅由外部微徽标 + 文字表达，永不改头像色；
   - `headshot` 服务通讯录、顶栏与消息流；`half-body` 服务空态/初见（按已定案的 **方案 C 居中精巧留白**）、选邻居与资料页；
@@ -27,7 +27,7 @@
 - **Bot 资料分层呈现（`bot-profile` 复用严格 `BotProfileResourceRef { kind: "bot-profile", botId }`，由容器呈现态区分伴侣小卡 vs 完整管理）**：
   - **高频伴侣小卡（点击对象名轻开，`280px` 悬浮 `ex-dropdown-glass rounded-2xl`，`height: auto`）**：宽屏停靠活动区右上留白、窄屏退化锚定 Popover，静息无框微行仅呈头像、名称、默认模型、当前项目上下文、该 Bot 活跃的后台 Worker / Automation 微点跳转、生效 Skills 速览与「人格最近更新于…」只读入口；零表单、零危险操作；
   - **低频完整管理与人格安全阀（右键或伴侣卡 `…` 进入临时层/管理视图）**：修改名称/头像/默认模型；人格只读正文、改动记录分页、回退上一版、重置为空；Skills 逐项开关（按稳定 Skill ID 显式区分未加载/失败/为空）；已授予 Project 准入清单与撤销入口；四维用量摘要；归档/恢复/永久删除（含影响说明与删除进度）。一期不建“长期记忆”空壳页签。
-- **首次启动与创建 Bot**（`exodus/relations/onboarding/`）：
+- **首次启动与创建 Bot**（`domains/relations/onboarding/`）：
   - 首次启动引导：模型连接（复用 Pi provider 设置能力）→ 创建表单（名称、头像、模型、一句话定位作人格种子，无可用模型保存为未就绪）；
   - L1 批量创建结果卡：逐项回执，只重试失败项。
 
@@ -38,16 +38,16 @@
 
 ## 写入范围
 
-`apps/web/src/exodus/relations/`、`packages/client-runtime/src/bot/presence/`（及 `@exodus/client-runtime/bot` 显式导出）、`exodus/space/` 注册表登记（单写者，顺序领取）。
+`apps/web/src/domains/relations/`、`packages/client-runtime/src/bot/presence/`（及 `@exodus/client-runtime/bot` 显式导出）、`space/` 注册表登记（单写者，顺序领取）。
 
 ## 分片与并行计划
 
-| 波次           | 切片   | 模型                                  | 独占写入范围                                    | 内容与自绿检查                                                           |
-| -------------- | ------ | ------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------ |
-| Wave 1         | `F1a1` | Sol `high`                            | `packages/client-runtime/src/bot/presence/`     | Presence 六维汇总与主提示优先级纯函数测试                                |
-| Wave 1（并行） | `F1a2` | **AGY1 Opus 5.5 `high`**（回退 Neon） | `exodus/relations/{avatar,contacts,companion}/` | 头像双尺度组件、通讯录（含窄轨折叠与右键菜单）、高频伴侣卡；画廊五态验证 |
-| Wave 2（并行） | `F1a3` | AGY2/1 Hydrogen `xhigh`               | `exodus/relations/manage/`                      | 低频完整资料管理、人格安全阀、Skills 开关、项目准入与生命周期            |
-| Wave 2（并行） | `F1a4` | AGY2/1 Hydrogen `xhigh`               | `exodus/relations/onboarding/`                  | 首次启动、创建表单、L1 批量创建结果卡                                    |
+| 波次           | 切片   | 模型                                  | 独占写入范围                                     | 内容与自绿检查                                                           |
+| -------------- | ------ | ------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------ |
+| Wave 1         | `F1a1` | Sol `high`                            | `packages/client-runtime/src/bot/presence/`      | Presence 六维汇总与主提示优先级纯函数测试                                |
+| Wave 1（并行） | `F1a2` | **AGY1 Opus 5.5 `high`**（回退 Neon） | `domains/relations/{avatar,contacts,companion}/` | 头像双尺度组件、通讯录（含窄轨折叠与右键菜单）、高频伴侣卡；画廊五态验证 |
+| Wave 2（并行） | `F1a3` | AGY2/1 Hydrogen `xhigh`               | `domains/relations/manage/`                      | 低频完整资料管理、人格安全阀、Skills 开关、项目准入与生命周期            |
+| Wave 2（并行） | `F1a4` | AGY2/1 Hydrogen `xhigh`               | `domains/relations/onboarding/`                  | 首次启动、创建表单、L1 批量创建结果卡                                    |
 
 ## 关键事实与落点
 

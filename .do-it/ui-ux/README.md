@@ -1,6 +1,6 @@
 # Exodus 前端：约束、准则与设计状态
 
-**状态：** [F0](../plans/frontend/F0-frontend-design.md) 架构、信息架构、议题 B–E、[DESIGN.md](DESIGN.md)（浅色默认 `Ember` 暖纸 + 可选 `Grove / Ocean` + 纯黑暗黑松绿强调、Phosphor 图标、T3 毛玻璃 Composer 与悬浮伴侣小卡、`kokonut:ai-branches` 进化版分支轨道、Open Vetta 外展凹弧连接右栏、空态方案 C、12 位邻居双构图）与「拆积木 + 新旧隔离」工程路线均已对齐定稿（2026-11-28）。执行顺序为 **`F0R1`（工程骨架、依赖/素材/字体底座与旧页保活）→ `F0R2`（4 组现成好积木全面拆洗入 `exodus/`、交互权威与结构守卫，保旧页可拉起）→ `F0R3`（`Opus 5.5` 零读旧巨石代码，统一 `exodus/ui/` 皮肤、精雕四大招牌件与高保真北极星样板，用户实机拍板）→ `F1a–F1i`（按能力域乐高组装与 `F1i` 切流整包删旧）→ `F2`（精修与全局审计）**。
+**状态：** [F0](../plans/frontend/F0-frontend-design.md) 架构、信息架构、议题 B–E、[DESIGN.md](DESIGN.md)（浅色默认 `Ember` 暖纸 + 可选 `Grove / Ocean` + 纯黑暗黑松绿强调、Phosphor 图标、T3 毛玻璃 Composer 与悬浮伴侣小卡、`kokonut:ai-branches` 进化版分支轨道、Open Vetta 外展凹弧连接右栏、空态方案 C、12 位邻居双构图）与「拆积木 + 新旧隔离」工程路线均已对齐定稿（2026-11-28）。执行顺序为 **`F0R1`（工程骨架、依赖/素材/字体底座与旧页保活）→ `F0R2`（4 组现成好积木全面拆洗入 `apps/web/src/{ui,shell,space,domains,gallery}/`、交互权威与结构守卫，保旧页可拉起）→ `F0R3`（`Opus 5.5` 零读旧巨石代码，统一 `ui/` 皮肤、精雕四大招牌件与高保真北极星样板，用户实机拍板）→ `F1a–F1i`（按能力域乐高组装与 `F1i` 切流整包删旧）→ `F2`（精修与全局审计）**。
 
 | 文档                                           | 回答什么                                                                                                            |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -33,9 +33,9 @@ T3 存量前端的痛点集中在 **6 个巨石粘合层**（`ChatView.tsx` 179 
 2. **职责与状态分离**：展示、局部交互、领域投影订阅（`packages/client-runtime` 为唯一客户端业务状态源，禁建第二套业务状态库）、宿主命令（统一经 `createEnvironmentRpcCommand`，裸 RPC 限定在 `rpc/` 内）严格分开；同一业务状态全站唯一权威。
 3. **容器与能力解耦**：容器只是挂载形态，不是能力边界；关闭任意或全部视图不终止后台观察或工作，重开从同一投影恢复。资源按引用跨容器一致承载。
 4. **共享资源的协作表达（分阶段）**：一期如实呈现活跃写执行、停止入口、`worktree` 独立副本 Diff 与外部文件变更冲突提示，不伪造 OS 文件锁；多 Bot 共编受管资源按 [backlog §4](../plans/backlog.md#4-共享灵活工作空间与单写者人机协作后续设计方向) 后续扩展。
-5. **新旧 UI 物理隔离、统一设计体系**：新外壳全部样式与基础原语归口 `apps/web/src/exodus/ui/` + `exodus.css`（挂载 `[data-exodus-shell]`），彻底脱离 T3 品牌语言与 90 KB 旧 `index.css`；`components/ui/` 与旧 `index.css` 在 `F1i` 前保持原样以保障旧 T3 页面随时可拉起、旧测试不破，`F1i` 切流后整包删除。禁止业务视图硬编码色值或覆写原语。
+5. **新旧 UI 物理隔离、统一设计体系**：新外壳全部样式与基础原语归口 `apps/web/src/ui/` + `ui/tokens.css`（挂载 `[data-exodus-shell]`），彻底脱离 T3 品牌语言与 90 KB 旧 `index.css`；`components/ui/` 与旧 `index.css` 在 `F1i` 前保持原样以保障旧 T3 页面随时可拉起、旧测试不破，`F1i` 切流后整包删除。禁止业务视图硬编码色值或覆写原语。
 6. **拆积木复用 + 替代式重构**：
-   - **能拆洗复用的好积木**（`F0R2` 拆入 `exodus/` 四大积木箱）：T3 液态毛玻璃 `ComposerSurface`/`ComposerBanner`、`ThreadDetailsCard` 悬浮小卡、`ThreadFindBar`、Base UI 原语骨架、Markdown 全套/图库/Mermaid、过程行/审批卡、`HtmlRenderFrame`、`TimelineMinimap` 几何、Tiptap/附件/模型选择/语音、`@pierre/diffs` + `ChangedFilesTree`、Office/PDF/图片预览、Ghostty 终端、`preview/`/`device/` 与 D24 业务模块——拆洗剪断巨石耦合、转为纯 props 后供新旧共享或新壳独立消费；
+   - **能拆洗复用的好积木**（`F0R2` 拆入 `apps/web/src/{ui,shell,space,domains,gallery}/` 四大积木箱）：T3 液态毛玻璃 `ComposerSurface`/`ComposerBanner`、`ThreadDetailsCard` 悬浮小卡、`ThreadFindBar`、Base UI 原语骨架、Markdown 全套/图库/Mermaid、过程行/审批卡、`HtmlRenderFrame`、`TimelineMinimap` 几何、Tiptap/附件/模型选择/语音、`@pierre/diffs` + `ChangedFilesTree`、Office/PDF/图片预览、Ghostty 终端、`preview/`/`device/` 与 D24 业务模块——拆洗剪断巨石耦合、转为纯 props 后供新旧共享或新壳独立消费；
    - **6 大烂巨石不修不包**：`ChatView`、`ChatComposer`、`composerDraftStore`、`Sidebar`、`RightPanelTabs`/`rightPanelStore`、旧 `index.css` 绝不迁就修补，`F1i` 一刀切删除。
 7. **局部可理解性**：杜绝巨型组件、巨型 Store、Hook 金字塔、隐式 Context/URL 状态穿透、深层 prop drilling、循环引用与透传微文件（遵守 `<500 / 800` 行文件与 `10–12` 同级模块审查线）。
 8. **按能力域组织、一处登记**：组件按能力域组织（[space-architecture §3](space-architecture.md#3-目录与能力域)）；新增视图只改本域模块与一处清单登记；由真实消费者驱动，不预建无消费者的插件框架。
@@ -74,8 +74,8 @@ T3 存量前端的痛点集中在 **6 个巨石粘合层**（`ChatView.tsx` 179 
 
 ## 4. 视觉、主题、图标、字体与依赖基线（已全部收口）
 
-- **主题配色**：脱离 T3 品牌语言，在 `apps/web/src/exodus/ui/exodus.css` 统一治理——浅色默认 **`Ember`（暖纸书房）**，可选 **`Grove`（林间书房）**、**`Ocean`（海雾书房）**；暗黑模式统一采用 **纯黑暗黑 + 林雾松绿（Sage）主强调**（淘汰 `#346bf1` 电光蓝、紫调墨色、其余内置旧主题与 OpenVSX / VS Code 主题导入）。详值见 [DESIGN.md](DESIGN.md)。
-- **图标体系**：全站新外壳统一采用 **`@phosphor-icons/react`（MIT，6 字重：`regular / duotone / fill / light`）**，通过 `exodus/ui/icons.tsx` 统一封装；代码文件图标沿用 `WorkspaceEntryIcon` / `@pierre/trees`；零 Emoji。
+- **主题配色**：脱离 T3 品牌语言，在 `apps/web/src/ui/tokens.css` 统一治理——浅色默认 **`Ember`（暖纸书房）**，可选 **`Grove`（林间书房）**、**`Ocean`（海雾书房）**；暗黑模式统一采用 **纯黑暗黑 + 林雾松绿（Sage）主强调**（淘汰 `#346bf1` 电光蓝、紫调墨色、其余内置旧主题与 OpenVSX / VS Code 主题导入）。详值见 [DESIGN.md](DESIGN.md)。
+- **图标体系**：全站新外壳统一采用 **`@phosphor-icons/react`（MIT，6 字重：`regular / duotone / fill / light`）**，通过 `ui/icons.tsx` 统一封装；代码文件图标沿用 `WorkspaceEntryIcon` / `@pierre/trees`；零 Emoji。
 - **Bot 头像、空态与用户头像**：
   - `F0R1` 将 `.do-it/tmp/asset-inbox/` 的 **12 位暖水粉邻居（`headshot` + `half-body`）** 经 PNG + 内缩 `silhouette` 轮廓去边编译为透明 WebP 落盘至 `apps/web/src/assets/avatars/`（全套 `< 500 KB`），支持自定义上传；浅色裸透明、纯黑启用径向微亮后置柔盘；
   - **空态 / 欢迎页摆位已定案为方案 C**：居中精巧留白（`148–160px` `half-body` 立绘居上、问候与副标居中居下、底部悬浮毛玻璃 Composer）；Worker 用中性 Phosphor 图标；
@@ -88,7 +88,7 @@ T3 存量前端的痛点集中在 **6 个巨石粘合层**（`ChatView.tsx` 179 
 
 ## 5. 仅剩实现期验证项
 
-| 项                 | 内容                                                                                                                                     | 落点          |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| 布局引擎 Spike     | `F0R1` Wave 0 半天真 DOM 实测 Dockview vs `react-resizable-panels`，结论回填 `space-architecture.md` §6                                  | `F0R1` Wave 0 |
-| 实机高保真风格拍板 | `F0R3` 在真实 Vite 隔离路由 `/_exodus/gallery/specimen` 验货四大招牌件与 4 主题（`Ember` 默认 + `纯黑松绿`），用户确认后再放开 `F1a–F1h` | `F0R3`        |
+| 项                 | 内容                                                                                                                              | 落点          |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| 布局引擎 Spike     | `F0R1` Wave 0 半天真 DOM 实测 Dockview vs `react-resizable-panels`，结论回填 `space-architecture.md` §6                           | `F0R1` Wave 0 |
+| 实机高保真风格拍板 | `F0R3` 在真实 Vite 隔离路由 `/_gallery/specimen` 验货四大招牌件与 4 主题（`Ember` 默认 + `纯黑松绿`），用户确认后再放开 `F1a–F1h` | `F0R3`        |

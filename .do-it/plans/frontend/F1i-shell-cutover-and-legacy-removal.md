@@ -12,13 +12,13 @@
 
 ## 范围内
 
-- **默认入口切换与存续宿主原语迁移（`F1i1`，先于删旧）**：根路由指向新 Space 外壳，删除旧 ADE 路由树（`_chat` 布局及线程/草稿/新线程、`projects.$projectKey`、`threads.$environmentId.$threadId`、各旧设置子路由），保留并接入新外壳的路由（`pair`、`connect`、`connect-agent`、`approve-agent`），同步将保留路由及 `__root.tsx` 存续宿主模块（`auth/`、`clerk/`、`cloud/`、`desktop/`）对 `~/components/ui/*` 的最后引用迁移至 `exodus/ui/*`，确认全仓存续代码对旧 `components/ui/` 引用归零。
+- **默认入口切换与存续宿主原语迁移（`F1i1`，先于删旧）**：根路由指向新 Space 外壳，删除旧 ADE 路由树（`_chat` 布局及线程/草稿/新线程、`projects.$projectKey`、`threads.$environmentId.$threadId`、各旧设置子路由），保留并接入新外壳的路由（`pair`、`connect`、`connect-agent`、`approve-agent`），同步将保留路由及 `__root.tsx` 存续宿主模块（`auth/`、`clerk/`、`cloud/`、`desktop/`）对 `~/components/ui/*` 的最后引用迁移至 `ui/*`，确认全仓存续代码对旧 `components/ui/` 引用归零。
 - **删除旧外壳、6 大巨石、旧 `components/ui/` 与退役能力（`F1i2`，纯机械删除单独提交）**：
-  - 6 大旧巨石与旧原语：`ChatView`（含 `.logic`）、`ChatComposer` 外壳、`composerDraftStore`、`rightPanelStore`、`RightPanelTabs`、`RightPanelSheet`、`Sidebar` 与 `components/sidebar/`、`AppSidebarLayout`、`ThreadRouteView`、旧 `MessagesTimeline` 编排、**整包旧 `apps/web/src/components/ui/`**（新壳与全部存续模块已切换至 `apps/web/src/exodus/ui/`）；
+  - 6 大旧巨石与旧原语：`ChatView`（含 `.logic`）、`ChatComposer` 外壳、`composerDraftStore`、`rightPanelStore`、`RightPanelTabs`、`RightPanelSheet`、`Sidebar` 与 `components/sidebar/`、`AppSidebarLayout`、`ThreadRouteView`、旧 `MessagesTimeline` 编排、**整包旧 `apps/web/src/components/ui/`**（新壳与全部存续模块已切换至 `apps/web/src/ui/`）；
   - 旧工具条与侧聊：`BranchToolbar*`、`GitActionsControl` 默认外壳、Side Chat 与 `useSideChat`/`SideThreadPane`；
   - 其他旧件与淘汰 Web 主题接线：旧 `CommandPalette`、旧 `SettingsPanels` 外壳、`closedViewStore`、`reopenClosedView`、`uiStateStore`、`threadSelectionStore`、旧欢迎页与 `FirstRunGate`、OpenVSX / VS Code 主题导入（`vscodeThemeImport.ts`）与旧 Web 主题接线（`apps/web/src/themePalette.ts` 等；**保持 `packages/shared/src/appearance/themePalettes.ts` 完整不删，避免破坏 `apps/mobile/src/lib/mobileTheme.ts` 与 `generate-uniwind-themes.mts`，留待二期移动端重塑**）；
   - 原生编程线程前端使用方：`ScheduledTasksSettings` 线程选项、`ThreadPullRequestsPanel`。
-- **样式、i18n 与依赖收口**：删除旧 90 KB `index.css` 历史样式（只留精简入口导入 `exodus/ui/exodus.css` 与 Tailwind 基线，并收口 `:root` 旧 T3 兜底映射）；`gt generate` 剪除死键，locale 只留 `zh` 与 `en`；删除仅剩旧壳使用的依赖（含核实无活消费者后评估清掉 `zustand`）；删除废弃旧测试、改写有效测试。
+- **样式、i18n 与依赖收口**：删除旧 90 KB `index.css` 历史样式（只留精简入口导入 `ui/tokens.css` 与 Tailwind 基线，并收口 `:root` 旧 T3 兜底映射）；`gt generate` 剪除死键，locale 只留 `zh` 与 `en`；删除仅剩旧壳使用的依赖（含核实无活消费者后评估清掉 `zustand`）；删除废弃旧测试、改写有效测试。
 
 ## 范围外
 

@@ -17,17 +17,17 @@ Composer 成为可独立挂载于任意容器与资源旁的极简交互能力�
 
 ## 范围内
 
-- **极简外壳与目标显示**（`exodus/interaction/composer/`）：
+- **极简外壳与目标显示**（`domains/interaction/composer/`）：
   - 目标仅由用户显式切换；预留 Room 收件人行顶部扩展位（`F1e` 填充）；
   - 发送回执前只显「发送中」，之后按真实回执显排队或运行；无项目时底栏仅保留附件/提及 + 模型/推理小胶囊 + 可选听写 + 发送/停止。
-- **队列、插话与停止**（`exodus/interaction/queue/`，D22）：
+- **队列、插话与停止**（`domains/interaction/queue/`，D22）：
   - 未开始的纯文本排队项可编辑/取消（带结构化输出 schema 禁纯文本编辑），竞态以回执为准；仅当原项能可靠移除时允许转为插话；
   - 停止只停指定 Run，并在 Composer 上沿呈现柔和暂停条：`已停止 · N 条排队已暂停［继续］［清空］`；
   - 暂停期间新发送强制携带处置选择（`resume_then_send` / `clear_and_send`）；宿主物理资源等待单独展示原因。
-- **模型、推理、附件与提及**（`exodus/interaction/controls/`）：
+- **模型、推理、附件与提及**（`domains/interaction/controls/`）：
   - Main 修改模型/推理回写 Bot 默认；Fork 修改仅影响该 Fork；看旧文件/切资源区绝不改执行配置；
   - 基于 `F0R2` 抽出的编辑器内核提供结构化 Bot 提及与文件提及、粘贴、代码块与中文输入法。
-- **语音听写**（`exodus/interaction/voice/`，可选）：接入现有听写能力作为输入方式，不另建语音对话。
+- **语音听写**（`domains/interaction/voice/`，可选）：接入现有听写能力作为输入方式，不另建语音对话。
 
 ## 范围外
 
@@ -36,16 +36,16 @@ Composer 成为可独立挂载于任意容器与资源旁的极简交互能力�
 
 ## 写入范围
 
-`apps/web/src/exodus/interaction/{composer,queue,controls,voice}/`、`exodus/space/` 注册表登记（单写者）。
+`apps/web/src/domains/interaction/{composer,queue,controls,voice}/`、`space/` 注册表登记（单写者）。
 
 ## 分片与并行计划
 
-| 波次           | 切片   | 模型                    | 独占写入范围                   | 内容与自绿检查                                                          |
-| -------------- | ------ | ----------------------- | ------------------------------ | ----------------------------------------------------------------------- |
-| Wave 1         | `F1c1` | AGY2/1 Hydrogen `xhigh` | `exodus/interaction/composer/` | 复用 `F0R2`/`F0R3` 液态毛玻璃浮岛与原语实现极简外壳、目标绑定与发送状态 |
-| Wave 2（并行） | `F1c2` | Sol `high`              | `exodus/interaction/queue/`    | 队列、插话、停止与暂停版本处置竞态测试                                  |
-| Wave 2（并行） | `F1c3` | AGY2/1 Hydrogen `xhigh` | `exodus/interaction/controls/` | 模型/推理胶囊、附件、两类结构化提及                                     |
-| Wave 2（可选） | `F1c4` | AGY2/1 Hydrogen `xhigh` | `exodus/interaction/voice/`    | 语音听写接入                                                            |
+| 波次           | 切片   | 模型                    | 独占写入范围                    | 内容与自绿检查                                                          |
+| -------------- | ------ | ----------------------- | ------------------------------- | ----------------------------------------------------------------------- |
+| Wave 1         | `F1c1` | AGY2/1 Hydrogen `xhigh` | `domains/interaction/composer/` | 复用 `F0R2`/`F0R3` 液态毛玻璃浮岛与原语实现极简外壳、目标绑定与发送状态 |
+| Wave 2（并行） | `F1c2` | Sol `high`              | `domains/interaction/queue/`    | 队列、插话、停止与暂停版本处置竞态测试                                  |
+| Wave 2（并行） | `F1c3` | AGY2/1 Hydrogen `xhigh` | `domains/interaction/controls/` | 模型/推理胶囊、附件、两类结构化提及                                     |
+| Wave 2（可选） | `F1c4` | AGY2/1 Hydrogen `xhigh` | `domains/interaction/voice/`    | 语音听写接入                                                            |
 
 ## 关键事实与落点
 

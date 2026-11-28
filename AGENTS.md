@@ -122,7 +122,9 @@ Required references before making changes:
     and `composition/{runtime,startup,drivers,connectors,legacy}`;
   - `packages/observation-core/` holds pure observation ports,
     `packages/connectors/*` holds external untrusted connectors, and
-    `apps/web/src/exodus/` holds F0R frontend capability domains.
+    `apps/web/src/{ui,shell,space,gallery}/` and `apps/web/src/domains/*` hold the
+    frontend design system, shell/space foundation, and capability domains (zero
+    `exodus/` shell directory).
 - **Exports & structure ratchet:** `packages/shared`, `packages/contracts`, and
   `packages/client-runtime` expose explicit domain subpath exports only (no root
   barrel, no `./exodus` shell, no wildcard passthrough, and zero private

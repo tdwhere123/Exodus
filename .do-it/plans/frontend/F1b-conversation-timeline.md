@@ -18,19 +18,19 @@
 
 ## 范围内
 
-- **跨段连续时间线与阅读游标**（`exodus/conversation/timeline/`）：
+- **跨段连续时间线与阅读游标**（`domains/conversation/timeline/`）：
   - 基于 `@legendapp/list`，`keepAlive`，按跨段稳定展示顺序排列，旧段晚到结果原位更新；
   - 段边界（切项目、重新开始、上下文不可安全重放）可展开交接摘要并回跳原文；Pi 压缩为轻提示可展开；
   - **`B16` 阅读游标推进**：仅当会话在当前可见窗口、最新正式消息进入视口（停留 ~1 秒或用户发出新消息）时显式发送已读命令；手动翻看早期历史或锚点跳读绝不清除后续未读；另提供手动「全部已读」。
-- **进化版智能分支轨道与长历史导航**（复用 `F0R3` 落盘的 `exodus/conversation/branch-rail/` + `F0R2` `rail-core`，接真实轨道/章节/Fork 投影）：
+- **进化版智能分支轨道与长历史导航**（复用 `F0R3` 落盘的 `domains/conversation/branch-rail/` + `F0R2` `rail-core`，接真实轨道/章节/Fork 投影）：
   - 基于 `kokonut:ai-branches` SVG 三次贝塞尔曲线分支树 + 边缘渐变淡隐 + 指针靠近鱼眼放大与亮度梯度 + `ex-dropdown-glass` 毛玻璃双行预览浮卡（`<560px` 自动隐藏，永不混入 Worker）；
   - 点击节点经 `windowAround` 锚点跳读并出现「回到最新」；点击 Fork 曲线分支直接切换 Fork 临时层；
   - 章节标记、改名与删除（默认标题为日期+首句截断，零模型调用）；
   - 会话内搜索（`⌘/Ctrl+F` 或轨道顶部触发，复用 `F0R2` 拆出的 `FindBar` 零 DOM 破坏高亮）：已加载前端搜、更早历史由后端返回锚点。
-- **极简会话顶栏**（`exodus/conversation/header/`）：
+- **极简会话顶栏**（`domains/conversation/header/`）：
   - 对象名/小头像（点击轻开高频伴侣卡或房间信息卡，右键进管理，不另堆顶栏图标）；
   - 当前项目上下文胶囊（无项目时隐藏；可切换项目、回到无项目、开新段）；「重新开始」及「带本段摘要续接」L1 确认；不堆叠多余工具图标。
-- **工具轨迹渐进披露**（`exodus/conversation/trace/`）：
+- **工具轨迹渐进披露**（`domains/conversation/trace/`）：
   - 复用 `F0R2` 抽出的行渲染器；默认单行折叠，展开仅用左 `1px` gutter 缩进逐级披露；流式原位稳定，部分参数从不显示“已完成”。
 
 ## 范围外
@@ -40,16 +40,16 @@
 
 ## 写入范围
 
-`apps/web/src/exodus/conversation/{timeline,history,branch-rail,header,trace}/`、`exodus/space/` 注册表登记（单写者）。
+`apps/web/src/domains/conversation/{timeline,history,branch-rail,header,trace}/`、`space/` 注册表登记（单写者）。
 
 ## 分片与并行计划
 
-| 波次           | 切片   | 模型                                  | 独占写入范围                    | 内容与自绿检查                                                                        |
-| -------------- | ------ | ------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------- |
-| Wave 1         | `F1b1` | Sol `high`                            | `exodus/conversation/timeline/` | 跨段连续、段边界交接、`B16` 视口阅读游标推进规则与长历史虚拟滚动测试                  |
-| Wave 2（并行） | `F1b2` | **AGY1 Opus 5.5 `high`**（回退 Neon） | `exodus/conversation/history/`  | 进化版智能分支轨道接入真实投影（章节 + 段边界 + Fork 曲线）、锚点跳转与阅读流视觉节奏 |
-| Wave 2（并行） | `F1b3` | AGY2/1 Hydrogen `xhigh`               | `exodus/conversation/header/`   | 极简会话顶栏、项目切换器、重新开始确认、按需搜索弹层                                  |
-| Wave 2（并行） | `F1b4` | AGY2/1 Hydrogen `xhigh`               | `exodus/conversation/trace/`    | 工具轨迹单行折叠 + 左 `1px` gutter 渐进披露与流式稳定                                 |
+| 波次           | 切片   | 模型                                  | 独占写入范围                     | 内容与自绿检查                                                                        |
+| -------------- | ------ | ------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------- |
+| Wave 1         | `F1b1` | Sol `high`                            | `domains/conversation/timeline/` | 跨段连续、段边界交接、`B16` 视口阅读游标推进规则与长历史虚拟滚动测试                  |
+| Wave 2（并行） | `F1b2` | **AGY1 Opus 5.5 `high`**（回退 Neon） | `domains/conversation/history/`  | 进化版智能分支轨道接入真实投影（章节 + 段边界 + Fork 曲线）、锚点跳转与阅读流视觉节奏 |
+| Wave 2（并行） | `F1b3` | AGY2/1 Hydrogen `xhigh`               | `domains/conversation/header/`   | 极简会话顶栏、项目切换器、重新开始确认、按需搜索弹层                                  |
+| Wave 2（并行） | `F1b4` | AGY2/1 Hydrogen `xhigh`               | `domains/conversation/trace/`    | 工具轨迹单行折叠 + 左 `1px` gutter 渐进披露与流式稳定                                 |
 
 ## 关键事实与落点
 

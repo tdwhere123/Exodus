@@ -1,6 +1,6 @@
 # Exodus 前端空间与组件架构契约
 
-**状态**：F0 架构定稿（2026-11-26；2026-11-28 同步 `exodus/ui/` 独立原语域、全面拆积木边界与 `motion/react` 动效分层）。产品决定见 [product.md](../specs/product.md) D25、D26、D29–D33；Worker、待处理与送达语义见 D14、D18、D19、D27 与 [conversations §8](../specs/conversations.md#8-worker)。视觉与四大招牌件工艺见 [DESIGN.md](DESIGN.md)，总览见 [ui-ux/README.md](README.md)。
+**状态**：F0 架构定稿（2026-11-26；2026-11-28 同步 `ui/` 独立原语域、全面拆积木边界与 `motion/react` 动效分层）。产品决定见 [product.md](../specs/product.md) D25、D26、D29–D33；Worker、待处理与送达语义见 D14、D18、D19、D27 与 [conversations §8](../specs/conversations.md#8-worker)。视觉与四大招牌件工艺见 [DESIGN.md](DESIGN.md)，总览见 [ui-ux/README.md](README.md)。
 
 ## 1. 层次与概念
 
@@ -10,7 +10,7 @@
 | Space 空间           | 前端的视图组合                                                                                                                                 | 布局（只存资源引用）、视图实例、活动视图、必要定位 | 资源、Bot、会话、执行状态                            |
 | Container 容器       | 挂载形态                                                                                                                                       | 尺寸、可见性、折叠                                 | 视图内部状态                                         |
 | View 视图            | 可独立挂载的功能视图：“种类”由清单声明，“实例”由资源引用加容器位置确定                                                                         | 局部交互状态                                       | 业务状态（只读 `client-runtime`）                    |
-| Component 组件       | 构成视图的可复用部件，含 `exodus/ui/` 独立原语与拆洗后的通用积木                                                                               | 自身展示与组件内动效                               | 路由、全局状态                                       |
+| Component 组件       | 构成视图的可复用部件，含 `ui/` 独立原语与拆洗后的通用积木                                                                                      | 自身展示与组件内动效                               | 路由、全局状态                                       |
 | Resource 资源引用    | 真实对象的稳定引用 `ResourceRef`                                                                                                               | —                                                  | 载荷；不凭绝对路径读盘                               |
 | Interaction 交互能力 | Composer、语音输入、选区指令、审批应答                                                                                                         | 目标会话绑定；按目标持久的草稿                     | 执行目标的隐式推断                                   |
 | Target 交互目标      | 交互发往的会话（Main、Room、Fork）                                                                                                             | —                                                  | 只能由用户显式改变                                   |
@@ -19,34 +19,34 @@
 
 ## 2. 依赖方向
 
-- 单向：Shell → Space → Container → View → Component。View 只依赖 `client-runtime`（投影与命令）、`exodus/ui/` 原语与本能力域内部模块（严禁依赖旧 `components/ui/` 或旧 `index.css`）。
+- 单向：Shell → Space → Container → View → Component。View 只依赖 `client-runtime`（投影与命令）、`ui/` 原语与本能力域内部模块（严禁依赖旧 `components/ui/` 或旧 `index.css`）。
 - 视图之间不导入彼此的内部实现。跨视图协作只经三条通道：`ResourceRef`、`client-runtime` 的命令与投影、Shell 提供的“打开资源”请求。
 - 只有 Shell 与 Space 知道布局。视图不知道自己挂在哪个容器，也不从路由读取会话或线程。
 - 后端不知道布局、主题、组件挂载位置；前后端之间只有查询、命令、事件、投影与资源引用。
 
 ## 3. 目录与能力域
 
-`apps/web/src/exodus/` 按能力域组织，不按左中右栏组织：
+前端彻底去掉 `exodus/` 外壳，按底座直挂 `apps/web/src/` + 业务能力域收敛在 `apps/web/src/domains/` 组织（不按左中右栏组织，旧 T3 遗产封存于 `components/` 至 `F1i` 整包删除，历史 `exodus/debug/` 随 `F0R2` 迁入 `observability/debug/` 并删除 `exodus/`）：
 
-| 目录            | 能力域              | 一期主要视图与组件                                                                                                                                                                       |
-| --------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ui/`           | 设计底座            | 按 ≤12 同级子域分仓：`exodus.css`、`icons.tsx`、`primitives/`（输入与按钮控件）、`overlays/`（浮层/悬浮小卡/页内搜索）、`layout/`（布局与反馈原语）、`surfaces/`（毛玻璃浮岛与动画容器） |
-| `shell/`        | 壳层                | 字标、空间切换、待处理指示、命令面板宿主、设置覆盖层宿主                                                                                                                                 |
-| `space/`        | 空间                | Space 模型与持久化、布局引擎适配器、容器宿主、视图注册表、临时层、通用资源卡                                                                                                             |
-| `gallery/`      | 画廊（仅 dev/test） | 五态画廊宿主与 `F0R3` 高保真视觉北极星样板（不进生产主入口）                                                                                                                             |
-| `relations/`    | 关系                | 通讯录、Presence 呈现、身份头像、Bot 资料、首次启动与创建 Bot                                                                                                                            |
-| `conversation/` | 交流                | 会话时间线（Main、Room、Fork，Worker 只读）、长历史导航、富内容渲染                                                                                                                      |
-| `interaction/`  | 交互                | Composer、交互目标与草稿、编辑器内核与提及、语音输入                                                                                                                                     |
-| `work/`         | 工作                | 后台工作、待处理、动态、Automation 管理                                                                                                                                                  |
-| `files/`        | 文件                | 文件树、文件预览器                                                                                                                                                                       |
-| `editing/`      | 编辑                | 项目文件编辑、专注模式                                                                                                                                                                   |
-| `git/`          | Git                 | Diff 渲染、Git 工作台                                                                                                                                                                    |
-| `environment/`  | 环境                | 终端、浏览器预览、设备、环境订阅与观察空间                                                                                                                                               |
-| `settings/`     | 全局应用            | 设置分组、空间与组件管理、关于我、模型与连接、次级入口                                                                                                                                   |
+| 目录                    | 能力域              | 一期主要视图与组件                                                                                                                                                                          |
+| ----------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ui/`                   | 设计底座            | 按 ≤12 同级子域分仓：`ui/tokens.css`、`icons.tsx`、`primitives/`（输入与按钮控件）、`overlays/`（浮层/悬浮小卡/页内搜索）、`layout/`（布局与反馈原语）、`surfaces/`（毛玻璃浮岛与动画容器） |
+| `shell/`                | 壳层                | 字标、空间切换、待处理指示、命令面板宿主、设置覆盖层宿主                                                                                                                                    |
+| `space/`                | 空间                | Space 模型与持久化、布局引擎适配器、容器宿主、视图注册表、临时层、通用资源卡                                                                                                                |
+| `gallery/`              | 画廊（仅 dev/test） | 五态画廊宿主与 `F0R3` 高保真视觉北极星样板（不进生产主入口，挂载 `/_gallery`）                                                                                                              |
+| `domains/relations/`    | 关系                | 通讯录、Presence 呈现、身份头像、Bot 资料、首次启动与创建 Bot                                                                                                                               |
+| `domains/conversation/` | 交流                | 会话时间线（Main、Room、Fork，Worker 只读）、长历史导航、富内容渲染                                                                                                                         |
+| `domains/interaction/`  | 交互                | Composer、交互目标与草稿、编辑器内核与提及、语音输入                                                                                                                                        |
+| `domains/work/`         | 工作                | 后台工作、待处理、动态、Automation 管理                                                                                                                                                     |
+| `domains/files/`        | 文件                | 文件树、文件预览器                                                                                                                                                                          |
+| `domains/editing/`      | 编辑                | 项目文件编辑、专注模式                                                                                                                                                                      |
+| `domains/git/`          | Git                 | Diff 渲染、Git 工作台                                                                                                                                                                       |
+| `domains/environment/`  | 环境                | 终端、浏览器预览、设备、环境订阅与观察空间                                                                                                                                                  |
+| `domains/settings/`     | 全局应用            | 设置分组、空间与组件管理、关于我、模型与连接、次级入口                                                                                                                                      |
 
 - 认知域（记忆图谱等）随 Alaya 二期再建，一期不建空目录。
 - 每个能力域对外只暴露视图清单、公开组件与类型，其余为内部实现。
-- 从旧代码拆洗出的可复用积木迁入对应能力域（共享型底层内核由旧外壳改指新位置，旧实现删除；UI 原语在 `exodus/ui/` 独立建仓，旧 `components/ui/` 保旧页至 `F1i` 整包删除）；旧外壳在退役前可导入能力域的公开积木，反向禁止。
+- 从旧代码拆洗出的可复用积木迁入对应能力域（共享型底层内核由旧外壳改指新位置，旧实现删除；UI 原语在 `ui/` 独立建仓，旧 `components/ui/` 保旧页至 `F1i` 整包删除）；旧外壳在退役前可导入能力域的公开积木，反向禁止。
 - 能力域内同级模块超过 10–12 个时，按真实子域分目录；不建 `utils`、`helpers`、`common`。
 
 ## 4. 视图清单与注册
@@ -148,10 +148,10 @@ type ViewProps<K extends ResourceKind> = {
 
 由 `F0R2` 落地、`F0R3`/`F1i`/`F2` 收紧，写入 `scripts/ci/repository-structure-policy.json` 与 `oxlint-plugin-exodus`：
 
-- `apps/web/src/exodus/**`（含 `F0R2` 同步迁移的 `exodus/debug/`）不得导入任何旧 ADE 外壳或旧原语样式（`components/ChatView`、`components/Sidebar`、`components/chat/ChatComposer`、`components/ui/`、`composerDraftStore`、`rightPanelStore`、`index.css` 等）。
-- 旧代码只能导入能力域的公开积木/组件；能力域之间只经公开清单、组件与类型；禁止循环依赖；`exodus/ui/**` 各子目录严格遵守 `siblingBudgets`（`≤ 12`）。
+- `apps/web/src/{ui,shell,space,domains,gallery}/**`（含 `F0R2` 同步迁移的 `exodus/debug/`）不得导入任何旧 ADE 外壳或旧原语样式（`components/ChatView`、`components/Sidebar`、`components/chat/ChatComposer`、`components/ui/`、`composerDraftStore`、`rightPanelStore`、`index.css` 等）。
+- 旧代码只能导入能力域的公开积木/组件；能力域之间只经公开清单、组件与类型；禁止循环依赖；`ui/**` 各子目录严格遵守 `siblingBudgets`（`≤ 12`）。
 - 旧目录（`components/` 根、`components/chat/`、`components/ui/`、`src/` 根）禁止新增文件，白名单只减不增。
-- 通过 `oxlint-plugin-exodus` 规则守卫新外壳（`exodus/ui/exodus.css` 定义处除外）不得写硬编码原始颜色字面量，只用 `DESIGN.md` 语义 Token 与 `exodus/ui/` 原语。
+- 通过 `oxlint-plugin-exodus` 规则守卫新外壳（`ui/tokens.css` 定义处除外）不得写硬编码原始颜色字面量，只用 `DESIGN.md` 语义 Token 与 `ui/` 原语。
 
 ## 12. 反模式
 

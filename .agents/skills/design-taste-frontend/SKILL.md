@@ -10,11 +10,11 @@ description: "Repository-local anti-slop frontend craft skill for Exodus, aligne
 
 ## 1. Visual Identity & Core Palette
 
-- **Independent Exodus Brand (Zero T3 Visual Baggage):** Consume `apps/web/src/exodus/ui/exodus.css` tokens under `[data-exodus-shell]` — Light themes **`Ember` (warm archival paper, default)**, `Grove` (botanical sage paper), `Ocean` (coastal mist paper), and the single neutral pure-black Dark mode (`#000000` rail / `#090909` canvas / `#0f0f0f` surface + **warm off-white ink `#eceae4`** + **Sage 松绿 `#82ba9c` accent** — never T3's `#346bf1` electric blue or plum `hue 329` text). Never invent raw hex colors in feature views.
+- **Independent Exodus Brand (Zero T3 Visual Baggage):** Consume `apps/web/src/ui/tokens.css` tokens under `[data-exodus-shell]` — Light themes **`Ember` (warm archival paper, default)**, `Grove` (botanical sage paper), `Ocean` (coastal mist paper), and the single neutral pure-black Dark mode (`#000000` rail / `#090909` canvas / `#0f0f0f` surface + **warm off-white ink `#eceae4`** + **Sage 松绿 `#82ba9c` accent** — never T3's `#346bf1` electric blue or plum `hue 329` text). Never invent raw hex colors in feature views.
 - **Atmosphere — Study → Precision Workbench:** Daily non-project chat feels like a serene, tactile editorial study; entering a Project and opening the Right Resource Panel smoothly transitions the right surface into a crisp precision workbench while preserving ≥`380–420px` conversation width.
 - **Clean Opaque Reading Surfaces + Crisp Frosted-Glass Floating Layers:**
   - Prose, code blocks, Diff, tables, and terminals stay 100% clean opaque surfaces with zero noise grain or background artwork bleed;
-  - Floating interactive surfaces (**floating Composer**, **floating `280px` Companion Card**, **branch-rail preview popover**, menus/dialogs) use crisp `exodus.css` frosted-glass utilities (`ex-surface-glass` / `ex-dropdown-glass`: `backdrop-filter: blur(12–16px) saturate(1.14)`, translucent elevated surface, dark-mode `inset 0 1px` subtle top rim highlight, `ex-scroll-fade` scroll mask).
+  - Floating interactive surfaces (**floating Composer**, **floating `280px` Companion Card**, **branch-rail preview popover**, menus/dialogs) use crisp `ui/tokens.css` frosted-glass utilities (`ex-surface-glass` / `ex-dropdown-glass`: `backdrop-filter: blur(12–16px) saturate(1.14)`, translucent elevated surface, dark-mode `inset 0 1px` subtle top rim highlight, `ex-scroll-fade` scroll mask).
 - **Zero-Project Purity:** Non-project conversations display zero coding chrome (no file/Diff/Git/terminal/branch controls).
 
 ## 2. Layout, Chrome & Four Signature Pieces
@@ -31,21 +31,21 @@ description: "Repository-local anti-slop frontend craft skill for Exodus, aligne
 ## 3. Typography, Icons & Copy
 
 - **Offline Font Stack (Zero CDN):** `"Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif` + `"JetBrains Mono Variable"` for code and `tabular-nums` everywhere numbers appear; optional lazy `LXGW WenKai Lite` for quotes/long-form reading only (never UI chrome or headings). Weights strictly `400 / 500 / 600`; no Chinese italics.
-- **Icons:** Unified **`@phosphor-icons/react`** via `exodus/ui/icons.tsx` (`regular` resting, `duotone` soft active/space accents, `fill` active/checked/send, `light` subtle metadata; file-type icons stay on `WorkspaceEntryIcon`/`@pierre/trees`). **Zero emojis** in UI chrome, labels, markup, or alt text.
+- **Icons:** Unified **`@phosphor-icons/react`** via `ui/icons.tsx` (`regular` resting, `duotone` soft active/space accents, `fill` active/checked/send, `light` subtle metadata; file-type icons stay on `WorkspaceEntryIcon`/`@pierre/trees`). **Zero emojis** in UI chrome, labels, markup, or alt text.
 - **Copy & Honest States:** Follow `references/copy-voice.md` and `references/copy-tells.md` — concise, concrete domain phrasing in Chinese/English via `gt-react`, zero AI marketing clichés, zero fabricated counts or fake states. Every state combines icon/text, never color alone.
 
 ## 4. Technical Stack & Engineering Guardrails
 
-- **Stack:** React 19 + React Compiler (**no manual `useMemo` / `useCallback`**, no hookless `use*`; stabilize callbacks only at proven virtualized-list/large-subtree boundaries), Tailwind v4, isolated **`apps/web/src/exodus/ui/`** (wrapping `@base-ui/react`, `motion/react`, `@phosphor-icons/react`), TanStack Router, `@legendapp/list`, `@pierre/{diffs,trees}`, `@exodus/client-runtime/*` as sole domain state authority.
-- **Strict Legacy Boundary:** Never import legacy `apps/web/src/components/ui/`, `index.css`, `ChatView`, `ChatComposer`, `Sidebar`, `composerDraftStore`, or `rightPanelStore` from `apps/web/src/exodus/**`.
+- **Stack:** React 19 + React Compiler (**no manual `useMemo` / `useCallback`**, no hookless `use*`; stabilize callbacks only at proven virtualized-list/large-subtree boundaries), Tailwind v4, isolated **`apps/web/src/ui/`** (wrapping `@base-ui/react`, `motion/react`, `@phosphor-icons/react`), TanStack Router, `@legendapp/list`, `@pierre/{diffs,trees}`, `@exodus/client-runtime/*` as sole domain state authority.
+- **Strict Legacy Boundary:** Never import legacy `apps/web/src/components/ui/`, `index.css`, `ChatView`, `ChatComposer`, `Sidebar`, `composerDraftStore`, or `rightPanelStore` from `apps/web/src/{ui,shell,space,domains,gallery}/**`.
 - **Anti-Slop Forbidden Patterns:**
   - No Bento marketing grids, centered Hero sections, `py-24` landing-page padding, or Next.js `'use client'` directives;
   - No perpetual/infinite decorative animations (`Pulse`/`Typewriter`/`Float`/`Carousel`), no GSAP/ThreeJS;
-  - No static-only "happy path" components — every component must implement **normal, loading (layout-matched skeleton), empty, error, and interactive** states and register them in the dev five-state gallery (`exodus/gallery/`).
+  - No static-only "happy path" components — every component must implement **normal, loading (layout-matched skeleton), empty, error, and interactive** states and register them in the dev five-state gallery (`gallery/`).
 
 ## 5. Pre-Submission Check
 
-- [ ] Uses only `DESIGN.md` semantic tokens (`Ember` default / `Grove` / `Ocean` + pure-black Sage) and `exodus/ui/` primitives (zero hardcoded hex/rgb in views, zero legacy `components/ui/` imports).
+- [ ] Uses only `DESIGN.md` semantic tokens (`Ember` default / `Grove` / `Ocean` + pure-black Sage) and `ui/` primitives (zero hardcoded hex/rgb in views, zero legacy `components/ui/` imports).
 - [ ] Top bar remains serene and empty when idle; no stray utility icons added to shell or conversation headers.
 - [ ] Floating glass layers (Composer, Companion Card, rail preview) remain crisp and legible; reading surfaces stay opaque and calm.
 - [ ] Respects React 19 Compiler rules, `@exodus/client-runtime/*` state authority, `<MotionConfig reducedMotion="user">`, and zero-wake browsing invariants.

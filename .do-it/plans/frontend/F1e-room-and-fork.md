@@ -17,13 +17,13 @@ Room：
 
 ## 范围内
 
-- **Room 视图与房间信息卡**（`exodus/conversation/room/`）：
+- **Room 视图与房间信息卡**（`domains/conversation/room/`）：
   - 高频**房间信息小卡**（与单 Bot `280px` `height: auto` 悬浮毛玻璃伴侣卡同构）：成员列表统一用 `headshot` 头像（多成员 `half-body` 合影仅用于 Room 空态）、Coordinator 标识、挂载项目与各成员实时运行态；
   - 低频管理（通讯录右键 / 信息卡 `…`）：新建 Room、添加成员、移除成员（说明停止活跃运行）、更换 Coordinator（移除 Coordinator 必选继任者）、挂载/取消挂载项目。
-- **收件人行与逐收件人状态**（`exodus/conversation/room/delivery/` + `interaction/` 收件人扩展位）：
+- **收件人行与逐收件人状态**（`domains/conversation/room/delivery/` + `interaction/` 收件人扩展位）：
   - 收件人行默认 `→ Coordinator`，`@` 后显所选成员；无有效 Coordinator 时禁用无 `@` 发送并说明原因；
   - 严格对齐 `RecipientDelivery` 终态（`accepted / dispatching / native_accepted / rejected / unknown / cancelled`），原生接受后跟真实 Run；`unknown` 显「正在核对」禁直接重试；只重试确定失败项；成员单独停止；被移出作者回复显「已中断」。
-- **Fork**（`exodus/conversation/fork/`）：
+- **Fork**（`domains/conversation/fork/`）：
   - 消息菜单「从这里分叉」仅对可证明切点启用，否则灰显说明原因；原生失败明确报错并提供「带摘要续接」；跨项目直接引导「带摘要续接」；
   - Fork 临时层视图带来源面包屑，内改模型仅影响本 Fork；「带回结论」在原对话生成来源引用消息，零模型请求；L1 分叉锚点卡与进化版智能分支轨道数据联动。
 
@@ -33,15 +33,15 @@ Room：
 
 ## 写入范围
 
-`apps/web/src/exodus/conversation/{room,fork}/`、`exodus/interaction/` 收件人行扩展实现、`exodus/space/` 注册表登记（单写者）。
+`apps/web/src/domains/conversation/{room,fork}/`、`domains/interaction/` 收件人行扩展实现、`space/` 注册表登记（单写者）。
 
 ## 分片与并行计划
 
-| 波次           | 切片   | 模型                    | 独占写入范围                                                | 内容与自绿检查                                      |
-| -------------- | ------ | ----------------------- | ----------------------------------------------------------- | --------------------------------------------------- |
-| Wave 1（并行） | `F1e1` | AGY2/1 Hydrogen `xhigh` | `exodus/conversation/room/`（头部、房间信息卡、管理与新建） | 房间信息卡、成员增删、换 Coordinator 与挂载项目     |
-| Wave 1（并行） | `F1e2` | Sol `high`              | `exodus/conversation/room/delivery/`、收件人扩展位          | 逐收件人终态权威、重试与 `unknown` 禁止直接重试测试 |
-| Wave 1（并行） | `F1e3` | AGY2/1 Hydrogen `xhigh` | `exodus/conversation/fork/`                                 | 严格分叉、临时层、锚点卡、带回结论、带摘要续接      |
+| 波次           | 切片   | 模型                    | 独占写入范围                                                 | 内容与自绿检查                                      |
+| -------------- | ------ | ----------------------- | ------------------------------------------------------------ | --------------------------------------------------- |
+| Wave 1（并行） | `F1e1` | AGY2/1 Hydrogen `xhigh` | `domains/conversation/room/`（头部、房间信息卡、管理与新建） | 房间信息卡、成员增删、换 Coordinator 与挂载项目     |
+| Wave 1（并行） | `F1e2` | Sol `high`              | `domains/conversation/room/delivery/`、收件人扩展位          | 逐收件人终态权威、重试与 `unknown` 禁止直接重试测试 |
+| Wave 1（并行） | `F1e3` | AGY2/1 Hydrogen `xhigh` | `domains/conversation/fork/`                                 | 严格分叉、临时层、锚点卡、带回结论、带摘要续接      |
 
 ## 关键事实与落点
 

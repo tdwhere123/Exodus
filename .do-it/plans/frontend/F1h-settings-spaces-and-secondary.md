@@ -15,33 +15,33 @@
 
 ## 范围内
 
-- **设置覆盖层与分组**（`exodus/settings/`）：
+- **设置覆盖层与分组**（`domains/settings/`）：
   - 通用：语言中文 / 英文，主题：浅色 **`Ember`（默认）/ `Grove` / `Ocean`** + 唯一**纯黑暗黑（松绿强调）**（无有色深色变体、无第三方主题导入入口）；
   - 关于我（`Persona` 命名空间，D07；默认类 Google 账号的姓名首字圆形字标头像，支持上传自定义头像，并预留外部账号头像同步能力）；模型与连接（Pi provider）；项目与准入；
   - 空间与组件（空间新建/重命名/复制/删除/默认恢复；组件全局启停并明示「关闭界面组件不影响 Bot 执行权限」；空间挂载视图配置）；
   - 用量（四维归因，`UsageCompleteness` 区分未知绝不显 0）；
   - 设备与连接（配对/Relay/SSH/Tailscale）、语音、浏览器、快捷键、诊断与维护、开源许可。
-- **命令面板**（`exodus/shell/command-palette/`）：搜索 Bot、Room、空间、已打开资源、设置项与命令；切换空间与交流对象；呼出/关闭不改交互目标。
-- **D24 次级视图接入与原语迁移**：将 PR、Issue、Workflow、设备、用量页面改为注册视图，去线程路由与旧外壳耦合，可在右栏或临时层承载；同步将其内部对 `~/components/ui/*` 的导入迁移至 `exodus/ui/*`（不重绘内部交互流程，只换原语导入为 `F1i` 删旧 `components/ui/` 扫清障碍）。
+- **命令面板**（`shell/command-palette/`）：搜索 Bot、Room、空间、已打开资源、设置项与命令；切换空间与交流对象；呼出/关闭不改交互目标。
+- **D24 次级视图接入与原语迁移**：将 PR、Issue、Workflow、设备、用量页面改为注册视图，去线程路由与旧外壳耦合，可在右栏或临时层承载；同步将其内部对 `~/components/ui/*` 的导入迁移至 `ui/*`（不重绘内部交互流程，只换原语导入为 `F1i` 删旧 `components/ui/` 扫清障碍）。
 
 ## 范围外
 
-- 不重绘 PR/Issue/Workflow 页面内部交互（视觉统一精修归 `F2`）；保留路由（`pair`/`connect`/`connect-agent`/`approve-agent`）与 `__root.tsx` 宿主协调器（`auth/`、`clerk/`、`cloud/`、`desktop/`）的 `exodus/ui/` 迁移归 `F1i1` 切流前完成。
+- 不重绘 PR/Issue/Workflow 页面内部交互（视觉统一精修归 `F2`）；保留路由（`pair`/`connect`/`connect-agent`/`approve-agent`）与 `__root.tsx` 宿主协调器（`auth/`、`clerk/`、`cloud/`、`desktop/`）的 `ui/` 迁移归 `F1i1` 切流前完成。
 - 旧 `SettingsPanels`、`CommandPalette`、`_chat.settings.*` 路由与 `vscodeThemeImport` 登记到 `F1i` 删除。
 
 ## 写入范围
 
-`apps/web/src/exodus/settings/`、`exodus/shell/command-palette/`、D24 各域视图接入与原语迁移（`components/{pullRequest,issue,workflows,device,usage}/`）、`exodus/space/` 注册表登记（单写者）。
+`apps/web/src/domains/settings/`、`shell/command-palette/`、D24 各域视图接入与原语迁移（`components/{pullRequest,issue,workflows,device,usage}/`）、`space/` 注册表登记（单写者）。
 
 ## 分片与并行计划
 
-| 波次           | 切片   | 模型                    | 独占写入范围                                                       | 内容与自绿检查                                                                      |
-| -------------- | ------ | ----------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| Wave 1         | `F1h1` | AGY2/1 Hydrogen `xhigh` | `exodus/settings/`（覆盖层、通用、关于我、模型与连接、项目与准入） | 覆盖层与核心分组；浅色（`Ember` 默认 / `Grove` / `Ocean`）+ 纯黑松绿与中/英即时切换 |
-| Wave 2（并行） | `F1h2` | AGY2/1 Hydrogen `xhigh` | `exodus/settings/spaces-components/`                               | 空间与组件管理；禁用组件零代码分片、零订阅测试                                      |
-| Wave 2（并行） | `F1h3` | AGY2/1 Hydrogen `xhigh` | `exodus/shell/command-palette/`                                    | 新命令面板（复用 `exodus/ui/` Command 原语，去除 ADE 动作）                         |
-| Wave 2（并行） | `F1h4` | AGY2/1 Hydrogen `xhigh` | D24 各域视图接入层与 `components/ui/*` → `exodus/ui/*` 导入迁移    | PR、Issue、Workflow、设备、用量注册为可选视图且脱离旧 `components/ui/`              |
-| Wave 2（并行） | `F1h5` | AGY2/1 Hydrogen `high`  | `exodus/settings/` 其余分组                                        | 用量、设备与连接、语音、浏览器、快捷键、诊断维护、开源许可迁移                      |
+| 波次           | 切片   | 模型                    | 独占写入范围                                                        | 内容与自绿检查                                                                      |
+| -------------- | ------ | ----------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Wave 1         | `F1h1` | AGY2/1 Hydrogen `xhigh` | `domains/settings/`（覆盖层、通用、关于我、模型与连接、项目与准入） | 覆盖层与核心分组；浅色（`Ember` 默认 / `Grove` / `Ocean`）+ 纯黑松绿与中/英即时切换 |
+| Wave 2（并行） | `F1h2` | AGY2/1 Hydrogen `xhigh` | `domains/settings/spaces-components/`                               | 空间与组件管理；禁用组件零代码分片、零订阅测试                                      |
+| Wave 2（并行） | `F1h3` | AGY2/1 Hydrogen `xhigh` | `shell/command-palette/`                                            | 新命令面板（复用 `ui/` Command 原语，去除 ADE 动作）                                |
+| Wave 2（并行） | `F1h4` | AGY2/1 Hydrogen `xhigh` | D24 各域视图接入层与 `components/ui/*` → `ui/*` 导入迁移            | PR、Issue、Workflow、设备、用量注册为可选视图且脱离旧 `components/ui/`              |
+| Wave 2（并行） | `F1h5` | AGY2/1 Hydrogen `high`  | `domains/settings/` 其余分组                                        | 用量、设备与连接、语音、浏览器、快捷键、诊断维护、开源许可迁移                      |
 
 ## 关键事实与落点
 
