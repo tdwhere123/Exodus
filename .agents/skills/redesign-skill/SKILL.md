@@ -8,6 +8,23 @@ description: "Repository-local Exodus UI visual QA, real-screenshot audit, and d
 > **MANDATORY AUDIT PROTOCOL:**
 > Never judge frontend craft from code diffs alone. Every UI card review and polish pass MUST inspect real rendered browser screenshots across themes and widths against [`.do-it/ui-ux/DESIGN.md`](../../../.do-it/ui-ux/DESIGN.md), [`.do-it/ui-ux/README.md`](../../../.do-it/ui-ux/README.md), and [`.do-it/ui-ux/space-architecture.md`](../../../.do-it/ui-ux/space-architecture.md).
 
+## 0. Reference-First Multi-Pass Polish Protocol (Mandatory Standard)
+
+Never polish UI "by vibes". Every component polish pass and every integrated page review MUST follow this three-stage measurable standard:
+
+1. **Stage 0 — Reference Deconstruction (Establish the Rubric First):**
+   Before critiquing our implementation, inspect the named reference target(s) (T3 Code Composer & Settings, Open Vetta Right Panel & Git `Changes | Graph` + `CommitDetail`, Cursor Diff, Grok Bot Automations, ChatGPT Personal Center, Google Canvas AI-edit veil) and explicitly break down **why the reference succeeds** across 6 observable dimensions:
+   - **Hierarchy & Density:** typographic scale/weight/opacity steps, items per row, which low-frequency noise is intentionally hidden (e.g., hiding common `M` in diffs/git).
+   - **Optics & Color Restraint:** surface layering, hairline contrast, frosted glass refraction vs opaque reading surfaces, muted semantic tints.
+   - **Typography & Icon Optical Alignment:** CJK+Latin baseline/leading harmony, `tabular-nums`, uniform Phosphor `regular` stroke alignment with text.
+   - **Boundaries, Spacing & Rhythm:** padding/gap cadence, hairline dividers instead of nested cards, smart truncation (start-truncated paths keeping filename intact).
+   - **Interactive States & Micro-Motion:** rest/hover/focus/active/empty/error clarity, hover-revealed secondary actions, restrained easing, zero layout jitter.
+   - **Anti-Slop Guard:** zero fake preview boxes, zero negative/spec-explaining copy, zero decorative loops or emoji clutter.
+2. **Stage 1 — Per-Component Polish + Code Quality Audit:**
+   Compare each standalone component against its Stage 0 rubric to produce a concrete numbered optimization punch-list. Pair visual refinement (**Neon** aesthetic critique ↔ **GPT-6.2 Astra** high-fidelity reference restoration ↔ **GPT-6.2 Sol** precision fixes & code audit) with **full backend-grade frontend code quality**: pure-props boundaries, `<500` line files, `<50` line functions, zero hardcoded colors outside `tokens.css`, zero `!important` hacks, zero `useMemo`/`useCallback`, zero native `title`, `gt-react` i18n, and unit/browser tests.
+3. **Stage 2 — Integrated Assembly Multi-Pass Cross-Model Review:**
+   Mount all polished production components together on real isolated routes, capture native `@2x` (`--force-device-scale-factor=2`) screenshots across all 4 themes × wide/narrow viewports × interactive states, audit cross-component seams and whole-page harmony, and run 2–3 cross-model refinement passes until ZERO P0/P1 visual or code-quality defects remain.
+
 ## 1. Visual QA Capture Matrix
 
 Before approving or polishing any frontend slice, capture real rendered screenshots in the isolated app (`test-exodus-app`) and the dev five-state gallery (`gallery/`):

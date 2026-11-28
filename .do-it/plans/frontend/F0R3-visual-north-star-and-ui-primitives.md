@@ -1,8 +1,8 @@
 # F0R3 — `ui/` 皮肤定标、四大招牌件与高保真视觉北极星样板
 
-| 状态        | 依赖 | 实现                                                                                           | 评审                                                                     |
-| ----------- | ---- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| in_progress | F0R2 | **AGY1 Opus 5.5 `high`**（零读旧 T3 巨石代码，纯聚焦审美与四大招牌件，额度紧回退 `Neon high`） | 交叉看图审美 `Neon high` + **用户全屏真机拍板（放开 `F1a–F1h` 硬闸门）** |
+| 状态        | 依赖 | 实现                                                                                                                                                                                   | 评审                                                                                                                                 |
+| ----------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| in_progress | F0R2 | 协调者编排多模型接力：**Opus 5.5**（已完成 `F0R3c1` 底座与字标）→ **Neon**（审美构建/参照解构）→ **GPT-6.2 Astra / Sol**（高保真像素还原与代码质量精修）→ **Hydrogen**（样板接线瘦身） | **多模型交叉闭环**：`Neon` 看图审美解构 + `GPT-6.2 Astra/Sol` 像素还原与代码红线审计 + **用户全屏真机拍板（放开 `F1a–F1h` 硬闸门）** |
 
 **规范**：[DESIGN.md](../../ui-ux/DESIGN.md)（全文）、[ui-ux README §3–§4](../../ui-ux/README.md)、[space-architecture.md](../../ui-ux/space-architecture.md)（§10）、[design-taste-frontend](../../../.agents/skills/design-taste-frontend/SKILL.md)、[redesign-skill](../../../.agents/skills/redesign-skill/SKILL.md)、[soft-skill](../../../.agents/skills/soft-skill/SKILL.md)。
 
@@ -57,16 +57,61 @@
 
 ## 分片与并行计划
 
-| 波次            | 切片     | 模型                                  | 独占写入范围                                                               | 内容与自绿检查                                                                    |
-| --------------- | -------- | ------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Wave 1（完成）  | `F0R3a`  | AGY1 Opus 5.5 / Neon                  | `ui/` 初版原语、`tokens.css`、毛玻璃 Composer、伴侣小卡壳                  | 已合入 `a865ac03`                                                                 |
-| Wave 2（完成）  | `F0R3b`  | AGY1 Opus 5.5 / Hydrogen / Sol / Neon | `branch-rail/`、`connected-panel/`、`gallery/specimen/` 初版               | 已合入 `a865ac03`                                                                 |
-| Wave 3a（先行） | `F0R3c1` | **AGY1 Opus 5.5 `high`**              | `ui/{theme,brand,navigation,form}/`、`ui/tokens.css`、`ui/icons.tsx`       | 目录规整（≤12）、字体/图标终校、钢笔字标 A1/A2/A3、L2/L3 页签与表单原语           |
-| Wave 3b（并行） | `F0R3c2` | **AGY1 Opus 5.5 `high`** + Sol `high` | `shell/`、`space/{dock,connected-panel}/`、`spaceLayout` v2 / `spaceStore` | 真实单默认空间、拖拽持久化液体吸附（b 范围）、L1 溢出与 `+` 池；v1→v2 测试        |
-| Wave 3b（并行） | `F0R3c3` | **AGY1 Opus 5.5 `high`** + Hydrogen   | `domains/git/{diff-surface,changes,graph,commit-detail,workbench}/`        | Cursor 极简 `DiffSurface`、Open Vetta 模式 `Changes \| Graph`、`commitLanes` 单测 |
-| Wave 3b（并行） | `F0R3c4` | **AGY1 Opus 5.5 `high`**              | `domains/relations/companion/`、`domains/work/{automation,inbox}/`（展示） | 伴侣卡自动化分组 + 右上悬停微展开收件匣（同槽无缝替换伴侣卡、动态零打点）         |
-| Wave 3b（并行） | `F0R3c5` | **AGY1 Opus 5.5 `high`**              | `domains/settings/`（纯 props 展示层）                                     | ≥T3 Code 基准精炼设置 + ChatGPT 风格个人中心（含 Google 登录态与圆点热力图）      |
-| Wave 4（闸门）  | `F0R3d`  | AGY1 Hydrogen `xhigh` → Neon QA       | `gallery/specimen/`（纯 fixture 接线与删旧）                               | `specimen.css < 400` 行、全场景真机截图矩阵、`Neon high` 审计 + 用户拍板          |
+| 波次             | 切片       | 模型                                                        | 独占写入范围                                                               | 内容与自绿检查                                                                    |
+| ---------------- | ---------- | ----------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Wave 1（完成）   | `F0R3a`    | AGY1 Opus 5.5 / Neon                                        | `ui/` 初版原语、`tokens.css`、毛玻璃 Composer、伴侣小卡壳                  | 已合入 `a865ac03`                                                                 |
+| Wave 2（完成）   | `F0R3b`    | AGY1 Opus 5.5 / Hydrogen / Sol / Neon                       | `branch-rail/`、`connected-panel/`、`gallery/specimen/` 初版               | 已合入 `a865ac03`                                                                 |
+| Wave 3a（完成）  | `F0R3c1`   | AGY1 Opus 5.5 `high`                                        | `ui/{brand,navigation,form}/`、`ui/tokens.css`、`ui/icons.tsx`             | 已合入 `0eaa1a9a`（光学 token、钢笔字标 A1/A2/A3、L2/L3 与表单原语）              |
+| Wave 3b（并行）  | `F0R3c2`   | **Neon**（初建）→ **GPT-6.2 Astra / Sol**（精修与代码审计） | `shell/`、`space/{dock,connected-panel}/`、`spaceLayout` v2 / `spaceStore` | 真实单默认空间、拖拽持久化液体吸附（b 范围）、L1 溢出与 `+` 池；v1→v2 测试        |
+| Wave 3b（并行）  | `F0R3c3`   | **Neon**（初建）→ **GPT-6.2 Astra / Sol**（像素还原精修）   | `domains/git/{diff-surface,changes,graph,commit-detail,workbench}/`        | Cursor 极简 `DiffSurface`、Open Vetta 模式 `Changes \| Graph`、`commitLanes` 单测 |
+| Wave 3b（并行）  | `F0R3c4`   | **Neon**（初建）→ **GPT-6.2 Sol / Neon**（交互与视觉精修）  | `domains/relations/companion/`、`domains/work/{automation,inbox}/`（展示） | 伴侣卡自动化分组 + 右上悬停微展开收件匣（同槽无缝替换伴侣卡、动态零打点）         |
+| Wave 3b（并行）  | `F0R3c5`   | **Neon**（初建）→ **GPT-6.2 Astra**（对照标尺像素还原）     | `domains/settings/`（纯 props 展示层）                                     | ≥T3 Code 基准精炼设置 + ChatGPT 风格个人中心（含 Google 登录态与圆点热力图）      |
+| Wave 3.5（精修） | `F0R3-P1`  | **Neon**（标尺拆解）+ **GPT-6.2 Astra / Sol**（还原+代码）  | 各单组件独占写域（按拆解清单逐组件精修）                                   | **单组件对照参考模板精修 + 前端代码质量红线审计**（先立标尺，逐项消除差距）       |
+| Wave 4（组装）   | `F0R3d`    | **AGY2/1 Hydrogen `xhigh`**                                 | `gallery/specimen/`（纯 fixture 接线与删旧）                               | 挂载全部生产组件，`specimen.css < 400` 行，删净样板覆盖 CSS 与假组件              |
+| Wave 4.5（终磨） | `F0R3-P2+` | **Neon**（整页看图审美）↔ **GPT-6.2 Astra / Sol**（精修）   | 命中优化项对应组件域（可跑 2–3 轮交叉打磨直至零 P0/P1）                    | **整页组装多轮交叉精修**（4 主题 × 宽/窄屏 `@2x` 实图）+ 全量串行门禁 → 拍板      |
+
+## 精修方法论与硬性验收标尺（参考解构 → 单组件精修 → 整页多轮打磨）
+
+> **编排纪律**：协调者只做拆解、定标、派发、交叉验收与统一测试/门禁把关，不越界直接手改业务代码；精修绝不靠“凭感觉调一调”，必须先立可核验标尺，再多模型轮替打磨。
+
+### 1. 四步闭环流程
+
+1. **Step 0 — 参考模板标尺拆解（Reference Deconstruction）**：
+   - 精修任一组件前，必须先指定明确参考目标（见下表），并**从 6 个维度总结参考模板“究竟好在哪里”**，沉淀为逐条可核对的清单，禁止笼统评价：
+     - **① 信息层级与密度**：主次字号/字重/透明度梯度、每行承载几条信息、隐藏了哪些低频噪声（如常见 `M`、零冗余分支列表）；
+     - **② 光学质感与色彩克制**：底色/表面/细线/毛玻璃层次、主强调色克制比例、无过浓底色块与霓虹告警；
+     - **③ 排版与图标光学对齐**：中英混排基线与行高、`tabular-nums` 数值对齐、Phosphor 统一 `regular` 字重与图标-文字视觉居中；
+     - **④ 边界、留白与呼吸感**：外边距/内边距/行高节奏、`1px` 细线取代卡片套卡片、截断方向（如路径头部截断保文件名）；
+     - **⑤ 交互态与微动效**：hover/focus/active/disabled/empty/error 全态清晰、悬停显操作、过渡干净无抖动；
+     - **⑥ 反 AI 味红线**：零假预览框、零否定式/规格自证废话、零 Emoji/光晕/装饰性循环动画。
+2. **Step 1 — 单组件精修与代码质量双审（Per-Component Polish）**：
+   - 将每个生产组件逐一对照 Step 0 标尺分析差距、列出编号优化项，派发不同模型交叉落实（**Neon** 负责审美诊断与调性把控；**GPT-6.2 Astra `high`** 负责对照参考模板与清单的高保真结构/布局/像素还原；**GPT-6.2 Sol `high`** 负责精细交互修补与前端代码质量深审）。
+3. **Step 2 — 整页组装与跨组件协调评审（Integrated Assembly Review）**：
+   - `F0R3d` 将全部精修后的生产组件组装进 `/_gallery/specimen`（`specimen.css < 400` 行），在隔离浏览器以原生 `--force-device-scale-factor=2` 导出 **4 主题 × 宽/窄屏 × 全部核心与交互态**真实截图。
+   - 对“拼在一起后的整体气场与接缝”做整页分析（顶栏字标↔空间切换↔右上收件匣↔同槽悬浮伴侣卡↔毛玻璃 Composer↔分支轨道↔凹弧右栏↔Git/Diff↔设置与个人中心），输出新一轮具体优化项。
+4. **Step 3 — 多轮交叉打磨收口（Multi-Pass Cross-Model Refinement）**：
+   - 允许针对整页实图发现的问题再执行 **2–3 轮交叉精修**（不同模型轮换挑刺与还原），直至视觉零 P0/P1 且前端代码质量门禁 100% 通过后，再交付用户全屏真机拍板。
+
+### 2. 各组件参考模板映射表
+
+| 组件 / 表面                | 参考目标（只借设计语言、交互结构与工艺标尺，零源码复制）                       | 核心要还原的“好在哪里”                                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 悬浮毛玻璃 Composer & 下拉 | T3 Code 原版 Composer                                                          | 通透毛玻璃折射、紧凑底栏节奏、1rem 硬切接缝零双层模糊、克制英文推理强度与圆点                                                   |
+| 顶栏字标 & 空间壳层        | 独立出版书房字标 + Open Vetta 顶栏                                             | 钢笔连写手写感在 17px 仍清晰克制、顶栏右侧极安静、左下仅留设置、液体吸附零粘腻                                                  |
+| L1 凹弧右栏 + Git 工作台   | Open Vetta `ActivityPanel` & `GitPanel`（`Changes \| Graph` + `CommitDetail`） | 外展凹弧无缝融合、`+` 视图池、560/460px 容器查询分栏、Zed 泳道复用紧凑提交图、右侧干净 Commit 详情与内嵌单文件 Diff             |
+| 统一代码差异 `DiffSurface` | Cursor Diff 视图                                                               | 极低饱和柔和底色（~9%/12%）、行号栏不染色、2px 细边条、28px 极简文件头（隐藏常见 `M`、零蓝红大点）                              |
+| 伴侣卡 + 自动化 + 收件匣   | T3 悬浮小卡 + Grok Bot 自动化 + 极安静收件匣                                   | 高频优先排序、行尾微环、`自动化 · N` 就地开关、右上角悬停微展开胶囊、点击无缝替换伴侣卡同槽位绝不重叠、动态零打点               |
+| 设置页 & 个人中心          | ≥T3 Code 设置页基准 + ChatGPT 个人档案（用户附图）                             | 细线分组零卡片套娃、4 枚双色色片实时真预览、即时自动保存、居中头像/单行横向统计条（未知显 `—`）/内联关于我/底部主题色圆点热力图 |
+
+### 3. 前端代码质量硬指标（与后端完全同权，绝不松懈）
+
+每次单组件精修与整页精修都必须与审美检查**同步过关**（由 `GPT-6.2 Sol / Astra` 代码审查 + 自动化门禁守住）：
+
+- **单一权威与纯展示边界**：所有 `F0R3` 生产组件保持纯 props + 明确回调，零私建全局 store、零硬编码假业务状态写死在组件内部、零跨子域违规导入（`web-domains-no-cross-domain-imports`）；
+- **文件与函数粒度**：源文件 `<500` 行（硬上限 `800`），函数目标 `<50` 行（超 `80` 评审拆分），同级目录 `≤10`（硬上限 `12`），`specimen.css < 400` 行；
+- **零样式债与零魔法补丁**：严禁 `tokens.css` 之外出现任何硬编码色值，严禁用 `!important` 互相覆盖掩盖布局缺陷，严禁把重复样式堆进全局 CSS；
+- **React 19 / Compiler & 无障碍纪律**：零 `useMemo` / `useCallback`、零无 Hook 的 `use*`、零原生 `title` 属性、全量 `gt-react` 文案、完整键盘导航与 `prefers-reduced-motion` 支持；
+- **真实测试与零死代码**：纯算法/几何/状态机（`spaceLayout` v2、`dockZones`/`dockCommands`、`commitLanes`、`commitAction`、`tabOverflow`）全覆盖单测，关键组件配测试，`vp fmt` / `vp lint` / `check:structure` / `typecheck` / `knip:check` / `build` 零错误零泄露。
 
 ## 关键事实与落点
 
