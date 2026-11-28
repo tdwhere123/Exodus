@@ -61,7 +61,7 @@ vp run typecheck
 To run a smaller test set while iterating:
 
 ```sh
-vp test run src/environments/EnvironmentLinker.test.ts
+vp test run test/environments/EnvironmentLinker.test.ts
 ```
 
 Before considering a change complete, run the repository-wide checks from the root:

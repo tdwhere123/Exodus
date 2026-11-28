@@ -41,7 +41,7 @@ import * as RelayTokens from "./auth/RelayTokens.ts";
 import * as EnvironmentCredentials from "./environments/EnvironmentCredentials.ts";
 import * as EnvironmentLinks from "./environments/EnvironmentLinks.ts";
 import * as ManagedEndpointAllocations from "./environments/ManagedEndpointAllocations.ts";
-import * as LiveActivities from "./agentActivity/LiveActivities.ts";
+import * as LiveActivities from "./agentActivity/apns/LiveActivities.ts";
 import * as RelayDb from "./db.ts";
 import {
   RelayApnsDeliveryDeadLetterQueue,
@@ -50,17 +50,17 @@ import {
   RelayFcmDeliveryDeadLetterQueue,
 } from "./queues.ts";
 import * as WebCrypto from "./WebCrypto.ts";
-import * as FcmAssertionSigner from "./agentActivity/FcmAssertionSigner.ts";
-import * as FcmClient from "./agentActivity/FcmClient.ts";
-import * as FcmDeliveryQueueSender from "./agentActivity/FcmDeliveryQueueSender.ts";
-import * as FcmDeliveries from "./agentActivity/FcmDeliveries.ts";
-import * as FcmDeliveryQueueConsumer from "./agentActivity/FcmDeliveryQueueConsumer.ts";
+import * as FcmAssertionSigner from "./agentActivity/fcm/FcmAssertionSigner.ts";
+import * as FcmClient from "./agentActivity/fcm/FcmClient.ts";
+import * as FcmDeliveryQueueSender from "./agentActivity/fcm/FcmDeliveryQueueSender.ts";
+import * as FcmDeliveries from "./agentActivity/fcm/FcmDeliveries.ts";
+import * as FcmDeliveryQueueConsumer from "./agentActivity/fcm/FcmDeliveryQueueConsumer.ts";
 import * as RelayConfiguration from "./Config.ts";
 import * as AgentActivityPublisher from "./agentActivity/AgentActivityPublisher.ts";
-import * as ApnsClient from "./agentActivity/ApnsClient.ts";
-import * as ApnsProviderTokens from "./agentActivity/ApnsProviderTokens.ts";
-import * as ApnsDeliveryQueue from "./agentActivity/ApnsDeliveryQueue.ts";
-import * as ApnsDeliveries from "./agentActivity/ApnsDeliveries.ts";
+import * as ApnsClient from "./agentActivity/apns/ApnsClient.ts";
+import * as ApnsProviderTokens from "./agentActivity/apns/ApnsProviderTokens.ts";
+import * as ApnsDeliveryQueue from "./agentActivity/apns/ApnsDeliveryQueue.ts";
+import * as ApnsDeliveries from "./agentActivity/apns/ApnsDeliveries.ts";
 import * as CloudflareApiPause from "./environments/CloudflareApiPause.ts";
 import * as EnvironmentConnector from "./environments/EnvironmentConnector.ts";
 import * as EnvironmentLinker from "./environments/EnvironmentLinker.ts";

@@ -10,8 +10,8 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as RelayConfiguration from "../src/Config.ts";
 import * as WebCrypto from "../src/WebCrypto.ts";
-import * as FcmAssertionSigner from "../src/agentActivity/FcmAssertionSigner.ts";
-import * as FcmClient from "../src/agentActivity/FcmClient.ts";
+import * as FcmAssertionSigner from "../src/agentActivity/fcm/FcmAssertionSigner.ts";
+import * as FcmClient from "../src/agentActivity/fcm/FcmClient.ts";
 
 const Device = Schema.Struct({
   token: Schema.NonEmptyString,

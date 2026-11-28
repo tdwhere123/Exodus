@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer";
 
 import * as AgentActivityRows from "./AgentActivityRows.ts";
 import * as Devices from "./Devices.ts";
-import * as LiveActivities from "./LiveActivities.ts";
+import * as LiveActivities from "./apns/LiveActivities.ts";
 import * as AgentActivityPublisher from "./AgentActivityPublisher.ts";
 
 export type MobileRegistrationError =
