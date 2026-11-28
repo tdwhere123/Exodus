@@ -16,17 +16,17 @@ import { HttpClient } from "effect/http";
 
 import { definition } from "../shared/definition.ts";
 
-import * as GitHubAppAccess from "./GitHubAppAccess.ts";
-import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
-import * as GitHubCredentials from "./GitHubCredentials.ts";
-import { PinnedGitHubCredential } from "./GitHubRequestPolicy.ts";
-import * as GitHubMediaFetch from "./gitHubMediaFetch.ts";
-import * as GitHubPullRequestApi from "./GitHubPullRequestApi.ts";
-import * as GitHubPullRequestProvider from "./GitHubPullRequestProvider.ts";
-import * as GitHubRest from "./GitHubRest.ts";
-import * as GitHubHttpClient from "./GitHubHttpClient.ts";
-import * as GitHubIssueTracker from "./GitHubIssueTracker.ts";
-import * as GitHubSourceControlProvider from "./GitHubSourceControlProvider.ts";
+import * as GitHubAppAccess from "./api/GitHubAppAccess.ts";
+import * as GitHubAppSignIn from "./auth/GitHubAppSignIn.ts";
+import * as GitHubCredentials from "./auth/GitHubCredentials.ts";
+import { PinnedGitHubCredential } from "./api/GitHubRequestPolicy.ts";
+import * as GitHubMediaFetch from "./api/gitHubMediaFetch.ts";
+import * as GitHubPullRequestApi from "./pull-request/GitHubPullRequestApi.ts";
+import * as GitHubPullRequestProvider from "./pull-request/GitHubPullRequestProvider.ts";
+import * as GitHubRest from "./api/GitHubRest.ts";
+import * as GitHubHttpClient from "./api/GitHubHttpClient.ts";
+import * as GitHubIssueTracker from "./issue/GitHubIssueTracker.ts";
+import * as GitHubSourceControlProvider from "./forge/GitHubSourceControlProvider.ts";
 
 // `GitHubRest.layerWithDependencies` carries the quota reserve every GitHub reader shares, so it
 // must be built once; the driver is.

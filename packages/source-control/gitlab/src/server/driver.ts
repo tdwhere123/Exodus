@@ -7,11 +7,11 @@ import * as Layer from "effect/Layer";
 
 import { definition } from "../shared/definition.ts";
 
-import * as GitLabCli from "./GitLabCli.ts";
-import * as GitLabPullRequestCli from "./GitLabPullRequestCli.ts";
-import * as GitLabIssueTracker from "./GitLabIssueTracker.ts";
-import * as GitLabPullRequestProvider from "./GitLabPullRequestProvider.ts";
-import * as GitLabSourceControlProvider from "./GitLabSourceControlProvider.ts";
+import * as GitLabCli from "./cli/GitLabCli.ts";
+import * as GitLabPullRequestCli from "./pull-request/GitLabPullRequestCli.ts";
+import * as GitLabIssueTracker from "./issue/GitLabIssueTracker.ts";
+import * as GitLabPullRequestProvider from "./pull-request/GitLabPullRequestProvider.ts";
+import * as GitLabSourceControlProvider from "./forge/GitLabSourceControlProvider.ts";
 
 const services = GitLabPullRequestCli.layer.pipe(Layer.provideMerge(GitLabCli.layer));
 

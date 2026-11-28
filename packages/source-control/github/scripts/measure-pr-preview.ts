@@ -17,10 +17,10 @@ import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import * as GitHubAppAccess from "../src/server/GitHubAppAccess.ts";
-import * as GitHubPullRequestApi from "../src/server/GitHubPullRequestApi.ts";
-import * as GitHubPullRequestProvider from "../src/server/GitHubPullRequestProvider.ts";
-import * as GitHubRest from "../src/server/GitHubRest.ts";
+import * as GitHubAppAccess from "../src/server/api/GitHubAppAccess.ts";
+import * as GitHubPullRequestApi from "../src/server/pull-request/GitHubPullRequestApi.ts";
+import * as GitHubPullRequestProvider from "../src/server/pull-request/GitHubPullRequestProvider.ts";
+import * as GitHubRest from "../src/server/api/GitHubRest.ts";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 
 const repeatsFlag = process.argv.find((arg) => arg.startsWith("--repeats="));

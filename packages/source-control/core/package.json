@@ -12,8 +12,8 @@
       "import": "./src/shared/threadPullRequests.ts"
     },
     "./server/diffFileRevisions": {
-      "types": "./src/server/diffFileRevisions.ts",
-      "import": "./src/server/diffFileRevisions.ts"
+      "types": "./src/server/pull-request/diffFileRevisions.ts",
+      "import": "./src/server/pull-request/diffFileRevisions.ts"
     },
     "./server/discovery": {
       "types": "./src/server/discovery.ts",
@@ -24,28 +24,28 @@
       "import": "./src/server/driver.ts"
     },
     "./server/mergeMessage": {
-      "types": "./src/server/mergeMessage.ts",
-      "import": "./src/server/mergeMessage.ts"
+      "types": "./src/server/pull-request/mergeMessage.ts",
+      "import": "./src/server/pull-request/mergeMessage.ts"
     },
     "./server/pullRequestUtils": {
-      "types": "./src/server/pullRequestUtils.ts",
-      "import": "./src/server/pullRequestUtils.ts"
+      "types": "./src/server/pull-request/pullRequestUtils.ts",
+      "import": "./src/server/pull-request/pullRequestUtils.ts"
     },
     "./server/pullRequestChecks": {
-      "types": "./src/server/pullRequestChecks.ts",
-      "import": "./src/server/pullRequestChecks.ts"
+      "types": "./src/server/pull-request/pullRequestChecks.ts",
+      "import": "./src/server/pull-request/pullRequestChecks.ts"
     },
     "./server/IssueTracker": {
-      "types": "./src/server/IssueTracker.ts",
-      "import": "./src/server/IssueTracker.ts"
+      "types": "./src/server/issue/IssueTracker.ts",
+      "import": "./src/server/issue/IssueTracker.ts"
     },
     "./server/IssueTrackerHost": {
-      "types": "./src/server/IssueTrackerHost.ts",
-      "import": "./src/server/IssueTrackerHost.ts"
+      "types": "./src/server/issue/IssueTrackerHost.ts",
+      "import": "./src/server/issue/IssueTrackerHost.ts"
     },
     "./server/PullRequestProvider": {
-      "types": "./src/server/PullRequestProvider.ts",
-      "import": "./src/server/PullRequestProvider.ts"
+      "types": "./src/server/pull-request/PullRequestProvider.ts",
+      "import": "./src/server/pull-request/PullRequestProvider.ts"
     },
     "./server/SourceControlHost": {
       "types": "./src/server/SourceControlHost.ts",

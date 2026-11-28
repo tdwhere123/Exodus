@@ -16,8 +16,8 @@ import type * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import type { SourceControlDefinition } from "../shared/definition.ts";
 
 import type { SourceControlProviderDiscoverySpec } from "./discovery.ts";
-import type { IssueTrackerApi } from "./IssueTracker.ts";
-import type { PullRequestProviderApi } from "./PullRequestProvider.ts";
+import type { IssueTrackerApi } from "./issue/IssueTracker.ts";
+import type { PullRequestProviderApi } from "./pull-request/PullRequestProvider.ts";
 import type * as SourceControlHost from "./SourceControlHost.ts";
 import type * as SourceControlProvider from "./SourceControlProvider.ts";
 import type * as SourceControlRateLimit from "./SourceControlRateLimit.ts";
