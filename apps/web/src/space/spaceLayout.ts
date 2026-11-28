@@ -1,40 +1,27 @@
 import {
-  RESOURCE_REF_KINDS,
   ResourceRef,
-  ResourceRefKind,
   type ResourceRef as ResourceRefType,
-  type ResourceRefKind as ResourceRefKindType,
 } from "@exodus/contracts/protocol/resource-ref";
-import { ConversationId } from "@exodus/contracts/protocol/identity";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { DEFAULT_RESOURCES_SPLIT_RATIO, RESOURCES_DEFAULT_WIDTH_PX } from "./layout/layoutSizing";
+
+export {
+  CENTER_ACTIVITY_MIN_WIDTH_PX,
+  clampResourcesWidth,
+  clampSplitRatio,
+  DEFAULT_RESOURCES_SPLIT_RATIO,
+  MIN_DOCKED_WORKSPACE_WIDTH_PX,
+  PANEL_SEPARATOR_WIDTH_PX,
+  RESOURCES_DEFAULT_WIDTH_PX,
+  RESOURCES_MIN_WIDTH_PX,
+  shouldUseSheetPresentation,
+} from "./layout/layoutSizing";
 export const DEFAULT_SPACE_ID = "default";
-export const CENTER_ACTIVITY_MIN_WIDTH_PX = 420;
-export const RESOURCES_MIN_WIDTH_PX = 280;
-export const RESOURCES_DEFAULT_WIDTH_PX = 360;
-export const PANEL_SEPARATOR_WIDTH_PX = 1;
-export const MIN_DOCKED_WORKSPACE_WIDTH_PX =
-  CENTER_ACTIVITY_MIN_WIDTH_PX + RESOURCES_MIN_WIDTH_PX + PANEL_SEPARATOR_WIDTH_PX;
-
-const decodeResourceRefOption = Schema.decodeUnknownOption(ResourceRef, {
-  onExcessProperty: "error",
-});
+export const DEFAULT_RESOURCES_PANE_ID = "pane-0";
+export const SECONDARY_RESOURCES_PANE_ID = "pane-1";
 const decodeResourceRefSync = Schema.decodeUnknownSync(ResourceRef, { onExcessProperty: "error" });
-const decodeResourceRefKindOption = Schema.decodeUnknownOption(ResourceRefKind);
-const decodeConversationIdSync = Schema.decodeUnknownSync(ConversationId);
-
-const DEFAULT_MAIN_CONVERSATION_ID: ConversationId = decodeConversationIdSync("main");
-
-const ALLOWED_VIEW_REF_KEYS = new Set([
-  "identityKey",
-  "resource",
-  "scrollAnchor",
-  "selectedItemId",
-]);
-const ALLOWED_SCROLL_ANCHOR_KEYS = new Set(["itemId", "offsetPx"]);
-const KNOWN_RESOURCE_KINDS = new Set<string>(RESOURCE_REF_KINDS);
 
 export interface ScrollAnchor {
   readonly itemId: string;
@@ -58,19 +45,38 @@ export interface NavigationSlotLayout {
   readonly view: ViewRef | null;
 }
 
-export interface ResourcesSlotLayout extends ViewGroup {
+export interface ActivitySlotLayout {
+  readonly anchor: "interaction-target";
+  readonly extras: ViewGroup;
+}
+
+export interface ResourcesPaneLayout extends ViewGroup {
+  readonly id: string;
+}
+
+export type ResourcesSplitOrientation = "horizontal" | "vertical";
+
+export type ResourcesPanesTuple =
+  | readonly [ResourcesPaneLayout]
+  | readonly [ResourcesPaneLayout, ResourcesPaneLayout];
+
+export interface ResourcesSlotLayout {
+  readonly panes: ResourcesPanesTuple;
+  readonly splitRatio: number;
+  readonly splitOrientation?: ResourcesSplitOrientation;
   readonly collapsed: boolean;
   readonly preferredWidthPx: number;
 }
 
 export interface SpaceLayout {
-  readonly version: 1;
+  readonly version: 2;
   readonly navigation: NavigationSlotLayout;
-  readonly activity: ViewGroup;
+  readonly activity: ActivitySlotLayout;
   readonly resources: ResourcesSlotLayout;
 }
 
 export type ResourcePresentation = "dock" | "sheet" | "focus";
+export type ContainerKind = "navigation" | "activity" | "resources" | "sheet" | "focus" | "overlay";
 
 export interface LayoutFrame {
   readonly revision: number;
@@ -80,9 +86,10 @@ export interface LayoutFrame {
 
 export type LayoutChange =
   | { readonly kind: "user-commit"; readonly revision: number; readonly preferredWidthPx: number }
+  | { readonly kind: "split-commit"; readonly revision: number; readonly splitRatio: number }
   | { readonly kind: "resize"; readonly revision: number; readonly active: boolean };
 
-export type LayoutOutletSlot = "navigation" | "activity" | "resources";
+export type LayoutOutletSlot = "navigation" | "activity" | "resources" | "resources-pane-1";
 export type LayoutOutletBinder = (slot: LayoutOutletSlot, element: HTMLElement | null) => void;
 
 export interface LayoutEngine {
@@ -100,26 +107,21 @@ export interface SpaceRecord {
 }
 
 export interface PersistedSpacesPayload {
-  readonly version: 1;
+  readonly version: 2;
   readonly activeSpaceId: string;
   readonly spaces: readonly SpaceRecord[];
 }
 
-export function createViewRef(
-  resource: ResourceRefType,
-  options?: {
-    readonly scrollAnchor?: ScrollAnchor;
-    readonly selectedItemId?: string;
-  },
-): ViewRef {
-  return buildViewRef(decodeResourceRefSync(resource), options);
-}
+export type SpaceViewLocation =
+  | { readonly container: "navigation" }
+  | { readonly container: "activity"; readonly index: number }
+  | { readonly container: "resources"; readonly paneIndex: 0 | 1; readonly index: number };
 
-function buildViewRef(
+export function createViewRef(
   resource: ResourceRefType,
   options?: Pick<ViewRef, "scrollAnchor" | "selectedItemId">,
 ): ViewRef {
-  const identityKey = resourceRefIdentityKey(resource);
+  const canonical = decodeResourceRefSync(resource);
   const selectedItemId =
     options?.selectedItemId && options.selectedItemId.trim().length > 0
       ? options.selectedItemId.trim()
@@ -135,33 +137,25 @@ function buildViewRef(
         }
       : undefined;
   return {
-    identityKey,
-    resource,
+    identityKey: resourceRefIdentityKey(canonical),
+    resource: canonical,
     ...(scrollAnchor ? { scrollAnchor } : {}),
     ...(selectedItemId ? { selectedItemId } : {}),
   };
 }
 
+function createEmptyResourcesPane(id = DEFAULT_RESOURCES_PANE_ID): ResourcesPaneLayout {
+  return { id, views: [], activeKey: null };
+}
+
 export function createDefaultSpaceLayout(): SpaceLayout {
-  const contactsView = createViewRef({ kind: "contacts" });
-  const mainConversationView = createViewRef({
-    kind: "conversation",
-    conversationId: DEFAULT_MAIN_CONVERSATION_ID,
-    presentation: "timeline",
-  });
   return {
-    version: 1,
-    navigation: {
-      expanded: true,
-      view: contactsView,
-    },
-    activity: {
-      views: [mainConversationView],
-      activeKey: mainConversationView.identityKey,
-    },
+    version: 2,
+    navigation: { expanded: true, view: createViewRef({ kind: "contacts" }) },
+    activity: { anchor: "interaction-target", extras: { views: [], activeKey: null } },
     resources: {
-      views: [],
-      activeKey: null,
+      panes: [createEmptyResourcesPane()],
+      splitRatio: DEFAULT_RESOURCES_SPLIT_RATIO,
       collapsed: true,
       preferredWidthPx: RESOURCES_DEFAULT_WIDTH_PX,
     },
@@ -169,62 +163,105 @@ export function createDefaultSpaceLayout(): SpaceLayout {
 }
 
 export function createBlankSpaceLayout(): SpaceLayout {
-  return {
-    version: 1,
-    navigation: {
-      expanded: true,
-      view: createViewRef({ kind: "contacts" }),
-    },
-    activity: {
-      views: [],
-      activeKey: null,
-    },
-    resources: {
-      views: [],
-      activeKey: null,
-      collapsed: true,
-      preferredWidthPx: RESOURCES_DEFAULT_WIDTH_PX,
-    },
-  };
+  return createDefaultSpaceLayout();
 }
 
-export function clampResourcesWidth(
-  preferredWidthPx: number,
-  availableWorkspaceWidthPx: number,
-): number {
-  const safePreferred = Number.isFinite(preferredWidthPx)
-    ? Math.round(preferredWidthPx)
-    : RESOURCES_DEFAULT_WIDTH_PX;
-  if (!Number.isFinite(availableWorkspaceWidthPx) || availableWorkspaceWidthPx <= 0) {
-    return Math.max(RESOURCES_MIN_WIDTH_PX, safePreferred);
+export function normalizeResourcesPanes(
+  panes: readonly ResourcesPaneLayout[],
+): ResourcesPanesTuple {
+  if (panes.length === 0) return [createEmptyResourcesPane()];
+  const first = panes[0]!;
+  if (panes.length === 1) return [first];
+  const second = panes[1]!;
+  if (second.views.length === 0) return [first];
+  if (first.views.length === 0) return [{ ...second, id: DEFAULT_RESOURCES_PANE_ID }];
+  return [first, second];
+}
+
+export function countResourceViews(panes: readonly ResourcesPaneLayout[]): number {
+  let total = 0;
+  for (const pane of panes) total += pane.views.length;
+  return total;
+}
+
+function stripViewFromResourcesPanes(
+  panes: readonly ResourcesPaneLayout[],
+  identityKey: string,
+): ResourcesPaneLayout[] {
+  return panes.map((pane) => {
+    const next = removeViewFromGroup(pane, identityKey);
+    return next === pane ? pane : { ...pane, ...next };
+  });
+}
+
+export function collectResourcesViews(resources: ResourcesSlotLayout): readonly ViewRef[] {
+  if (resources.panes.length === 1) return resources.panes[0].views;
+  return [...resources.panes[0].views, ...resources.panes[1].views];
+}
+
+export function getActiveResourceView(
+  resources: ResourcesSlotLayout,
+  paneIndex?: 0 | 1,
+): ViewRef | null {
+  if (paneIndex !== undefined) {
+    const pane = resources.panes[paneIndex];
+    if (!pane) return null;
+    return pane.views.find((view) => view.identityKey === pane.activeKey) ?? pane.views[0] ?? null;
   }
-  const maxWidth = Math.max(
-    RESOURCES_MIN_WIDTH_PX,
-    availableWorkspaceWidthPx - CENTER_ACTIVITY_MIN_WIDTH_PX - PANEL_SEPARATOR_WIDTH_PX,
+  for (const pane of resources.panes) {
+    const active = pane.views.find((view) => view.identityKey === pane.activeKey) ?? pane.views[0];
+    if (active) return active;
+  }
+  return null;
+}
+
+export function findViewLocation(
+  layout: SpaceLayout,
+  identityKey: string,
+): SpaceViewLocation | null {
+  if (layout.navigation.view?.identityKey === identityKey) return { container: "navigation" };
+  const activityIndex = layout.activity.extras.views.findIndex(
+    (view) => view.identityKey === identityKey,
   );
-  return Math.min(Math.max(safePreferred, RESOURCES_MIN_WIDTH_PX), maxWidth);
-}
-
-export function shouldUseSheetPresentation(
-  availableWorkspaceWidthPx: number,
-  resourcesOpen: boolean,
-): boolean {
-  if (!resourcesOpen) return false;
-  if (!Number.isFinite(availableWorkspaceWidthPx) || availableWorkspaceWidthPx <= 0) {
-    return false;
+  if (activityIndex !== -1) return { container: "activity", index: activityIndex };
+  for (let paneIndex = 0; paneIndex < layout.resources.panes.length; paneIndex += 1) {
+    const index = layout.resources.panes[paneIndex]!.views.findIndex(
+      (view) => view.identityKey === identityKey,
+    );
+    if (index !== -1) return { container: "resources", paneIndex: paneIndex as 0 | 1, index };
   }
-  return availableWorkspaceWidthPx < MIN_DOCKED_WORKSPACE_WIDTH_PX;
+  return null;
 }
 
-export function upsertViewInGroup(
+export function findViewRefInLayout(layout: SpaceLayout, identityKey: string): ViewRef | null {
+  const location = findViewLocation(layout, identityKey);
+  switch (location?.container) {
+    case "navigation":
+      return layout.navigation.view;
+    case "activity":
+      return layout.activity.extras.views[location.index] ?? null;
+    case "resources":
+      return layout.resources.panes[location.paneIndex]?.views[location.index] ?? null;
+    default:
+      return null;
+  }
+}
+
+function upsertViewInGroup(
   group: ViewGroup,
   view: ViewRef,
-  options?: { readonly activate?: boolean },
+  options?: { readonly activate?: boolean; readonly insertIndex?: number },
 ): ViewGroup {
   const existingIndex = group.views.findIndex((entry) => entry.identityKey === view.identityKey);
   const views =
     existingIndex === -1
-      ? [...group.views, view]
+      ? (() => {
+          const targetIndex =
+            options?.insertIndex !== undefined
+              ? Math.max(0, Math.min(group.views.length, options.insertIndex))
+              : group.views.length;
+          return [...group.views.slice(0, targetIndex), view, ...group.views.slice(targetIndex)];
+        })()
       : group.views.map((entry, index) => (index === existingIndex ? view : entry));
   const activate = options?.activate ?? true;
   const activeKey = activate
@@ -235,238 +272,192 @@ export function upsertViewInGroup(
   return { views, activeKey };
 }
 
-export function removeViewFromGroup(group: ViewGroup, identityKey: string): ViewGroup {
+function removeViewFromGroup(
+  group: ViewGroup,
+  identityKey: string,
+  options?: { readonly preserveNullActiveKey?: boolean },
+): ViewGroup {
   const index = group.views.findIndex((entry) => entry.identityKey === identityKey);
   if (index === -1) return group;
   const views = group.views.filter((entry) => entry.identityKey !== identityKey);
-  if (views.length === 0) {
-    return { views: [], activeKey: null };
-  }
+  if (views.length === 0) return { views: [], activeKey: null };
   if (group.activeKey !== identityKey) {
+    if (group.activeKey === null && options?.preserveNullActiveKey)
+      return { views, activeKey: null };
     const activeKey =
       group.activeKey && views.some((entry) => entry.identityKey === group.activeKey)
         ? group.activeKey
-        : (views[0]?.identityKey ?? null);
+        : options?.preserveNullActiveKey
+          ? null
+          : (views[0]?.identityKey ?? null);
     return { views, activeKey };
   }
   const fallbackIndex = Math.min(index, views.length - 1);
-  return {
-    views,
-    activeKey: views[fallbackIndex]?.identityKey ?? null,
-  };
+  return { views, activeKey: views[fallbackIndex]?.identityKey ?? null };
 }
 
-export function activateViewInGroup(group: ViewGroup, identityKey: string): ViewGroup {
-  if (!group.views.some((entry) => entry.identityKey === identityKey)) {
-    return group;
+function activateViewInGroup(
+  group: ViewGroup,
+  identityKey: string | null,
+  options?: { readonly allowNull?: boolean },
+): ViewGroup {
+  if (identityKey === null) {
+    return options?.allowNull && group.activeKey !== null ? { ...group, activeKey: null } : group;
   }
-  if (group.activeKey === identityKey) return group;
-  return { ...group, activeKey: identityKey };
+  if (!group.views.some((entry) => entry.identityKey === identityKey)) return group;
+  return group.activeKey === identityKey ? group : { ...group, activeKey: identityKey };
 }
 
-export function collectSpaceIdentityKeys(layout: SpaceLayout): Set<string> {
-  const keys = new Set<string>();
-  if (layout.navigation.view) keys.add(layout.navigation.view.identityKey);
-  for (const view of layout.activity.views) keys.add(view.identityKey);
-  for (const view of layout.resources.views) keys.add(view.identityKey);
-  return keys;
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function decodeScrollAnchor(raw: unknown): ScrollAnchor | null | undefined {
-  if (raw === undefined) return undefined;
-  if (!isPlainRecord(raw)) return null;
-  for (const key of Object.keys(raw)) {
-    if (!ALLOWED_SCROLL_ANCHOR_KEYS.has(key)) return null;
-  }
-  if (typeof raw.itemId !== "string" || raw.itemId.trim().length === 0) {
-    return null;
-  }
-  if (
-    raw.offsetPx !== undefined &&
-    (typeof raw.offsetPx !== "number" || !Number.isFinite(raw.offsetPx) || raw.offsetPx < 0)
-  ) {
-    return null;
-  }
-  return {
-    itemId: raw.itemId.trim(),
-    ...(raw.offsetPx !== undefined ? { offsetPx: raw.offsetPx } : {}),
-  };
-}
-
-function decodeViewRef(raw: unknown): ViewRef | null {
-  if (!isPlainRecord(raw)) return null;
-  for (const key of Object.keys(raw)) {
-    if (!ALLOWED_VIEW_REF_KEYS.has(key)) return null;
-  }
-  const decodedResource = decodeResourceRefOption(raw.resource);
-  if (Option.isNone(decodedResource)) return null;
-  const canonicalKey = resourceRefIdentityKey(decodedResource.value);
-  if (typeof raw.identityKey !== "string" || raw.identityKey !== canonicalKey) {
-    return null;
-  }
-  const scrollAnchor = decodeScrollAnchor(raw.scrollAnchor);
-  if (scrollAnchor === null) return null;
-  if (
-    raw.selectedItemId !== undefined &&
-    (typeof raw.selectedItemId !== "string" || raw.selectedItemId.trim().length === 0)
-  ) {
-    return null;
-  }
-  return buildViewRef(decodedResource.value, {
-    ...(scrollAnchor ? { scrollAnchor } : {}),
-    ...(typeof raw.selectedItemId === "string" ? { selectedItemId: raw.selectedItemId } : {}),
+export function placeViewInResourcesLayout(
+  layout: SpaceLayout,
+  view: ViewRef,
+  paneIndex: 0 | 1,
+  preferredWidthPx: number,
+  insertIndex?: number,
+): SpaceLayout {
+  const { identityKey } = view;
+  const navigation =
+    layout.navigation.view?.identityKey === identityKey
+      ? { ...layout.navigation, view: null }
+      : layout.navigation;
+  const nextExtras = removeViewFromGroup(layout.activity.extras, identityKey, {
+    preserveNullActiveKey: true,
   });
-}
-
-function decodeViewGroup(raw: Record<string, unknown>, seenKeys: Set<string>): ViewGroup | null {
-  if (!Array.isArray(raw.views)) return null;
-  if (raw.activeKey !== null && typeof raw.activeKey !== "string") return null;
-
-  const views: ViewRef[] = [];
-  for (const item of raw.views) {
-    const view = decodeViewRef(item);
-    if (!view) return null;
-    if (seenKeys.has(view.identityKey)) return null;
-    seenKeys.add(view.identityKey);
-    views.push(view);
+  const nextPanes = stripViewFromResourcesPanes(layout.resources.panes, identityKey);
+  if (paneIndex === 1 && nextPanes.length < 2) {
+    nextPanes.push(createEmptyResourcesPane(SECONDARY_RESOURCES_PANE_ID));
   }
-
-  const activeKey =
-    typeof raw.activeKey === "string" && views.some((view) => view.identityKey === raw.activeKey)
-      ? raw.activeKey
-      : (views[0]?.identityKey ?? null);
-
-  return { views, activeKey };
-}
-
-export function decodeSpaceLayout(raw: unknown): SpaceLayout | null {
-  if (!isPlainRecord(raw)) return null;
-  if (!hasOnlyKeys(raw, ["version", "navigation", "activity", "resources"])) return null;
-  if (raw.version !== 1) return null;
-  if (!isPlainRecord(raw.navigation)) return null;
-  if (!hasOnlyKeys(raw.navigation, ["expanded", "view"])) return null;
-  if (typeof raw.navigation.expanded !== "boolean") return null;
-
-  let navigationView: ViewRef | null = null;
-  if (raw.navigation.view !== null) {
-    navigationView = decodeViewRef(raw.navigation.view);
-    if (!navigationView) return null;
-  }
-
-  const seenKeys = new Set(navigationView ? [navigationView.identityKey] : []);
-  if (!isPlainRecord(raw.activity) || !hasOnlyKeys(raw.activity, ["views", "activeKey"])) {
-    return null;
-  }
-  const activity = decodeViewGroup(raw.activity, seenKeys);
-  if (!activity) return null;
-
-  if (!isPlainRecord(raw.resources)) return null;
-  if (!hasOnlyKeys(raw.resources, ["views", "activeKey", "collapsed", "preferredWidthPx"])) {
-    return null;
-  }
-  if (typeof raw.resources.collapsed !== "boolean") return null;
-  if (
-    typeof raw.resources.preferredWidthPx !== "number" ||
-    !Number.isFinite(raw.resources.preferredWidthPx) ||
-    raw.resources.preferredWidthPx <= 0
-  ) {
-    return null;
-  }
-  const resourcesGroup = decodeViewGroup(raw.resources, seenKeys);
-  if (!resourcesGroup) return null;
-
+  const targetPane = nextPanes[paneIndex]!;
+  nextPanes[paneIndex] = {
+    ...targetPane,
+    ...upsertViewInGroup(targetPane, view, insertIndex === undefined ? undefined : { insertIndex }),
+  };
   return {
-    version: 1,
-    navigation: {
-      expanded: raw.navigation.expanded,
-      view: navigationView,
-    },
-    activity,
+    ...layout,
+    navigation,
+    activity: { ...layout.activity, extras: nextExtras },
     resources: {
-      ...resourcesGroup,
-      collapsed: raw.resources.collapsed,
-      preferredWidthPx: Math.max(
-        RESOURCES_MIN_WIDTH_PX,
-        Math.round(raw.resources.preferredWidthPx),
+      ...layout.resources,
+      panes: normalizeResourcesPanes(nextPanes),
+      collapsed: false,
+      preferredWidthPx,
+    },
+  };
+}
+
+export function placeViewInActivityLayout(
+  layout: SpaceLayout,
+  view: ViewRef,
+  insertIndex?: number,
+): SpaceLayout {
+  const strippedPanes = normalizeResourcesPanes(
+    stripViewFromResourcesPanes(layout.resources.panes, view.identityKey),
+  );
+  return {
+    ...layout,
+    navigation:
+      layout.navigation.view?.identityKey === view.identityKey
+        ? { ...layout.navigation, view: null }
+        : layout.navigation,
+    activity: {
+      ...layout.activity,
+      extras: upsertViewInGroup(
+        layout.activity.extras,
+        view,
+        insertIndex === undefined ? undefined : { insertIndex },
       ),
     },
+    resources: {
+      ...layout.resources,
+      panes: strippedPanes,
+      collapsed: countResourceViews(strippedPanes) === 0 ? true : layout.resources.collapsed,
+    },
   };
 }
 
-function hasOnlyKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
-  return Object.keys(record).every((key) => keys.includes(key));
-}
-
-export function decodePersistedSpaces(rawJson: string): PersistedSpacesPayload | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    return null;
-  }
-  if (!isPlainRecord(parsed) || parsed.version !== 1) return null;
-  if (!hasOnlyKeys(parsed, ["version", "activeSpaceId", "spaces"])) return null;
-  if (typeof parsed.activeSpaceId !== "string" || parsed.activeSpaceId.trim().length === 0) {
-    return null;
-  }
-  if (!Array.isArray(parsed.spaces)) return null;
-
-  const spaces: SpaceRecord[] = [];
-  const seenIds = new Set<string>();
-  for (const candidate of parsed.spaces) {
-    if (!isPlainRecord(candidate)) return null;
-    if (!hasOnlyKeys(candidate, ["id", "name", "isDefault", "saved"])) return null;
-    if (typeof candidate.id !== "string" || candidate.id.trim().length === 0) return null;
-    if (typeof candidate.name !== "string" || candidate.name.trim().length === 0) return null;
-    if (typeof candidate.isDefault !== "boolean") return null;
-    if (candidate.isDefault !== (candidate.id === DEFAULT_SPACE_ID)) return null;
-    const saved = decodeSpaceLayout(candidate.saved);
-    if (!saved) return null;
-    if (seenIds.has(candidate.id)) return null;
-    seenIds.add(candidate.id);
-    spaces.push({
-      id: candidate.id,
-      name: candidate.name.trim(),
-      isDefault: candidate.isDefault,
-      saved,
+export function activateViewInLayout(
+  layout: SpaceLayout,
+  group: "activity" | "resources",
+  identityKey: string | null,
+  paneIndex: 0 | 1 | undefined,
+  resolveWidth: (view: ViewRef, currentWidthPx: number) => number,
+): SpaceLayout {
+  if (group === "activity") {
+    const nextExtras = activateViewInGroup(layout.activity.extras, identityKey, {
+      allowNull: true,
     });
+    return nextExtras === layout.activity.extras
+      ? layout
+      : { ...layout, activity: { ...layout.activity, extras: nextExtras } };
   }
-
-  const defaultSpace = spaces.find((space) => space.id === DEFAULT_SPACE_ID && space.isDefault);
-  if (!defaultSpace) return null;
-
-  const activeSpaceId = seenIds.has(parsed.activeSpaceId) ? parsed.activeSpaceId : DEFAULT_SPACE_ID;
-
+  if (identityKey === null) return layout;
+  const targetIndex =
+    paneIndex ??
+    layout.resources.panes.findIndex((pane) =>
+      pane.views.some((view) => view.identityKey === identityKey),
+    );
+  const targetPane = targetIndex === -1 ? undefined : layout.resources.panes[targetIndex];
+  if (!targetPane) return layout;
+  const nextPane = activateViewInGroup(targetPane, identityKey);
+  const activated = nextPane.views.find((view) => view.identityKey === identityKey);
+  const preferredWidthPx = activated
+    ? resolveWidth(activated, layout.resources.preferredWidthPx)
+    : layout.resources.preferredWidthPx;
   return {
-    version: 1,
-    activeSpaceId,
-    spaces,
+    ...layout,
+    resources: {
+      ...layout.resources,
+      panes: normalizeResourcesPanes(
+        layout.resources.panes.map((entry, idx) =>
+          idx === targetIndex ? { ...entry, ...nextPane } : entry,
+        ),
+      ),
+      collapsed: false,
+      preferredWidthPx,
+    },
   };
 }
 
-export function decodePersistedViewAvailability(
-  rawJson: string,
-): Readonly<Partial<Record<ResourceRefKindType, boolean>>> | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    return null;
+export function closeViewInLayout(
+  layout: SpaceLayout,
+  group: "activity" | "resources",
+  identityKey: string,
+  paneIndex?: 0 | 1,
+): { readonly layout: SpaceLayout; readonly becameEmpty: boolean } | null {
+  if (group === "activity") {
+    const remaining = removeViewFromGroup(layout.activity.extras, identityKey, {
+      preserveNullActiveKey: true,
+    });
+    if (remaining === layout.activity.extras) return null;
+    return {
+      layout: { ...layout, activity: { ...layout.activity, extras: remaining } },
+      becameEmpty: remaining.views.length === 0,
+    };
   }
-  if (!isPlainRecord(parsed) || parsed.version !== 1 || !isPlainRecord(parsed.overrides)) {
-    return null;
-  }
-  const overrides: Partial<Record<ResourceRefKindType, boolean>> = {};
-  for (const [key, value] of Object.entries(parsed.overrides)) {
-    if (!KNOWN_RESOURCE_KINDS.has(key) || typeof value !== "boolean") continue;
-    const kind = decodeResourceRefKindOption(key);
-    if (Option.isSome(kind)) {
-      overrides[kind.value] = value;
-    }
-  }
-  return overrides;
+  const targetIndex =
+    paneIndex ??
+    layout.resources.panes.findIndex((pane) =>
+      pane.views.some((view) => view.identityKey === identityKey),
+    );
+  const pane = targetIndex === -1 ? undefined : layout.resources.panes[targetIndex];
+  if (!pane) return null;
+  const remaining = removeViewFromGroup(pane, identityKey);
+  if (remaining === pane) return null;
+  const updatedPanes = normalizeResourcesPanes(
+    layout.resources.panes.map((entry, idx) =>
+      idx === targetIndex ? { ...entry, ...remaining } : entry,
+    ),
+  );
+  const becameEmpty = countResourceViews(updatedPanes) === 0;
+  return {
+    layout: {
+      ...layout,
+      resources: {
+        ...layout.resources,
+        panes: updatedPanes,
+        collapsed: becameEmpty || layout.resources.collapsed,
+      },
+    },
+    becameEmpty,
+  };
 }

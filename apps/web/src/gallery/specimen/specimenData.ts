@@ -6,16 +6,13 @@ import {
 } from "~/assets/avatars/avatarCatalog";
 import type { SpecimenModelStore } from "./composer/modelCatalog";
 
-export type SpecimenLocale = "zh" | "en";
+import type { ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
+import type { SpaceStore, SpaceStoreSnapshot } from "~/space/spaceStore";
+import type { SettingsSectionId } from "~/domains/settings/settingsTypes";
+import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
+import type { useSpecimenSettings } from "./settings/useSpecimenSettings";
 
-/** Specimen fixture copy ships in both languages; it never reaches production catalogs. */
-export interface Bilingual {
-  readonly zh: string;
-  readonly en: string;
-}
-
-export const pick = (copy: Bilingual, locale: SpecimenLocale) => copy[locale];
-
+import type { Bilingual, SpecimenLocale } from "./i18n/localizedCopy";
 export type SpecimenSceneId =
   | "study-chat"
   | "empty-option-c"
@@ -39,8 +36,18 @@ export interface SpecimenContext {
   readonly queuePaused: boolean;
   readonly onQueuePausedChange: (paused: boolean) => void;
   readonly models: SpecimenModelStore;
-  readonly initialSettingsSection?: string;
-  readonly onOpenSettingsSection?: (sectionId: string) => void;
+  readonly initialSettingsSection: SettingsSectionId;
+  readonly wordmarkVariant: ExodusWordmarkVariant;
+  readonly onWordmarkChange: (variant: ExodusWordmarkVariant) => void;
+  readonly spaceStore: SpaceStore;
+  readonly spaceSnapshot: SpaceStoreSnapshot;
+  readonly slot: RightDockSlot;
+  readonly setSlot: (slot: RightDockSlot) => void;
+  readonly toggleInbox: () => void;
+  readonly drafts: Readonly<Record<string, string>>;
+  readonly setDraft: (recipient: string, text: string) => void;
+  readonly fixtures: ReturnType<typeof useSpecimenSettings>;
+  readonly onOpenSettingsSection: (sectionId: SettingsSectionId) => void;
 }
 
 export const SPECIMEN_SCENES: readonly {
@@ -73,36 +80,13 @@ export const COPY = {
   frame: { zh: "视口", en: "Viewport" },
   pendingDemo: { zh: "待处理演示", en: "Pending demo" },
   queueDemo: { zh: "暂停队列", en: "Paused queue" },
-  defaultSpace: { zh: "默认空间", en: "Default space" },
-  writingSpace: { zh: "写作", en: "Writing" },
-  projectSpace: { zh: "项目 · exodus-web", en: "Project · exodus-web" },
-  newSpace: { zh: "新建空间…", en: "New space…" },
-  switchSpace: { zh: "切换空间", en: "Switch space" },
-  pendingLabel: { zh: "项待处理", en: "waiting for you" },
   contacts: { zh: "通讯录", en: "Contacts" },
   collapseRail: { zh: "收起导航槽", en: "Collapse navigation" },
   expandRail: { zh: "展开导航槽", en: "Expand navigation" },
   pinned: { zh: "已置顶", en: "Pinned" },
-  backgroundWork: { zh: "后台工作", en: "Background work" },
-  backgroundSummary: { zh: "1 项进行中 · 整理离线同步笔记", en: "1 running · sync notes cleanup" },
-  activity: { zh: "动态", en: "Activity" },
-  activitySummary: { zh: "Hugo 读完了《夜晚的潜水艇》", en: "Hugo finished a book review" },
-  automation: { zh: "自动化", en: "Automation" },
-  automationSummary: { zh: "每周阅读回顾 · 周日 20:00", en: "Weekly reading recap · Sun 20:00" },
-  settings: { zh: "设置", en: "Settings" },
-  settingsSummary: { zh: "主题、模型与连接", en: "Theme, models and connections" },
-  closeSettings: { zh: "关闭设置", en: "Close settings" },
-  appearance: { zh: "外观", en: "Appearance" },
-  appearanceHint: {
-    zh: "书房浅色三款，暗黑统一为纯黑松绿。",
-    en: "Three study papers, one pure-black Sage dark.",
-  },
-  composerPlaceholder: { zh: "和 {name} 说点什么…", en: "Message {name}…" },
   attach: { zh: "添加附件", en: "Attach" },
-  mention: { zh: "提及", en: "Mention" },
   dictate: { zh: "听写", en: "Dictate" },
   send: { zh: "发送", en: "Send" },
-  modelCapsule: { zh: "均衡", en: "Balanced" },
   queueStopped: { zh: "已停止 · 3 条排队已暂停", en: "Stopped · 3 queued messages paused" },
   queueResume: { zh: "继续", en: "Resume" },
   queueClear: { zh: "清空", en: "Clear" },
@@ -122,25 +106,9 @@ export const COPY = {
     en: "What's on your mind? Daily life, books or a project.",
   },
   meetNeighbor: { zh: "换一位邻居", en: "Meet another neighbor" },
-  companionHint: { zh: "点对象名开合伴侣小卡", en: "Click the name to toggle the card" },
-  defaultModel: { zh: "默认模型", en: "Default model" },
-  currentProject: { zh: "当前项目", en: "Current project" },
-  noProject: { zh: "日常对话 · 无项目", en: "Daily chat · no project" },
-  activeWork: { zh: "后台与自动化", en: "Work and automation" },
-  skills: { zh: "生效 Skills", en: "Active skills" },
-  persona: { zh: "人格文档 · 3 天前更新", en: "Persona · updated 3 days ago" },
-  moreActions: { zh: "更多操作", en: "More actions" },
-  viewPersona: { zh: "查看人格与历史", en: "Persona and history" },
-  editProfile: { zh: "编辑资料", en: "Edit profile" },
-  manageSkills: { zh: "管理 Skills", en: "Manage skills" },
-  archive: { zh: "归档", en: "Archive" },
-  workbench: { zh: "工作台", en: "Workbench" },
   openWorkbench: { zh: "打开工作台", en: "Open workbench" },
   closeWorkbench: { zh: "收起工作台", en: "Close workbench" },
   resourcePanel: { zh: "资源区", en: "Resources" },
-  restoreTabs: { zh: "恢复页签", en: "Restore tabs" },
-  noTabs: { zh: "资源区已清空", en: "No open resources" },
-  generations: { zh: "青年 · 中年 · 长者", en: "Young · Middle · Senior" },
   benchTitle: { zh: "12 位邻居 · 双构图验收台", en: "12 neighbors · dual composition bench" },
   benchHint: {
     zh: "32px 通讯录行、44px 伴侣卡与 156px 空态半身，分别落在画布、导航槽与抬升面上复核去边。",

@@ -866,6 +866,10 @@
         "apps/web/src/domains/git/core/diff/panel/DiffFileHeaderActions.tsx",
         "apps/web/src/domains/git/core/diff/useReviewFilePatches.ts",
         "apps/web/src/domains/git/core/diffPanelProps.ts",
+        "apps/web/src/domains/git/diff-surface/DiffSurface.tsx",
+        "apps/web/src/domains/git/diff-surface/diffSurfaceTypes.ts",
+        "apps/web/src/domains/git/workbench/GitWorkbench.tsx",
+        "apps/web/src/domains/git/workbench/gitWorkbenchTypes.ts",
         "apps/web/src/domains/interaction/controls/AssistantSelectionToolbar.tsx",
         "apps/web/src/domains/interaction/controls/ComposerAttachmentStrip.tsx",
         "apps/web/src/domains/interaction/controls/ComposerModelEffort.tsx",
@@ -891,7 +895,18 @@
         "apps/web/src/domains/interaction/editor/editorPageScroll.ts",
         "apps/web/src/domains/interaction/editor/folderDrop.ts",
         "apps/web/src/domains/interaction/target/interactionTargetStore.ts",
-        "apps/web/src/domains/interaction/target/useInteractionTarget.ts"
+        "apps/web/src/domains/interaction/target/useInteractionTarget.ts",
+        "apps/web/src/domains/relations/companion/CompanionCard.tsx",
+        "apps/web/src/domains/relations/companion/companionTypes.ts",
+        "apps/web/src/domains/settings/SettingsSurface.tsx",
+        "apps/web/src/domains/settings/settingsTypes.ts",
+        "apps/web/src/domains/work/automation/BotAutomationsSection.tsx",
+        "apps/web/src/domains/work/automation/GlobalAutomationsList.tsx",
+        "apps/web/src/domains/work/automation/automationTypes.ts",
+        "apps/web/src/domains/work/inbox/InboxAnchor.tsx",
+        "apps/web/src/domains/work/inbox/InboxCard.tsx",
+        "apps/web/src/domains/work/inbox/RightDockCardHost.tsx",
+        "apps/web/src/domains/work/inbox/inboxTypes.ts"
       ],
       "allowedEdges": []
     }

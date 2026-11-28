@@ -1,0 +1,109 @@
+[data-exodus-shell] [data-dock="ghost"] {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  pointer-events: none;
+  border: 1px solid var(--ex-accent);
+  border-radius: var(--ex-radius-card);
+  background-color: color-mix(in srgb, var(--ex-accent) 8%, transparent);
+  will-change: transform, width, height, opacity;
+}
+
+[data-exodus-shell] [data-dock="drag-chip"] {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 65;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--ex-radius-row);
+  color: var(--ex-text);
+  font-size: var(--ex-text-caption);
+  font-weight: var(--ex-weight-medium);
+  line-height: 1;
+  pointer-events: none;
+  user-select: none;
+  will-change: transform;
+}
+
+[data-exodus-shell] [data-dock="drag-chip-label"] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-exodus-shell] [data-dock="split-zone"] {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+}
+
+[data-exodus-shell] [data-dock="collapsed-resources-zone"] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: clamp(48px, 24%, 220px);
+  pointer-events: none;
+}
+
+[data-exodus-shell] [data-dock="split-zone"][data-side="end"] {
+  top: 32px;
+  inset-inline-end: 0;
+  bottom: 0;
+  width: 28%;
+  min-width: 72px;
+}
+
+[data-exodus-shell] [data-dock="split-zone"][data-side="bottom"] {
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 28%;
+  min-height: 72px;
+}
+
+[data-exodus-shell] [data-dock="context-menu"] {
+  position: fixed;
+  z-index: 70;
+  min-width: 176px;
+  max-height: calc(100dvh - 8px);
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: var(--ex-radius-row);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+[data-exodus-shell] [data-dock="context-menu-item"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ex-radius-control);
+  background: transparent;
+  color: var(--ex-text);
+  font-size: var(--ex-text-caption);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-dock="context-menu-item"]:hover {
+  background-color: var(--ex-hover-fill);
+}
+
+[data-exodus-shell] [data-dock="context-menu-item"]:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--ex-focus-ring);
+}

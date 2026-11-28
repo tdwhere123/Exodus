@@ -1,0 +1,387 @@
+[data-slot="personal-center"] {
+  display: grid;
+  gap: clamp(26px, 4cqi, 44px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-slot="personal-action-bar"],
+[data-slot="personal-google-group"],
+[data-slot="personal-account-actions"],
+[data-slot="personal-action-trailing"],
+[data-slot="personal-account-status"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-slot="personal-action-trailing"] {
+  margin-inline-start: auto;
+  gap: 12px;
+}
+
+[data-slot="personal-account-status"],
+[data-slot="personal-subtitle"],
+[data-slot="personal-preferences-strip"],
+[data-slot="heatmap-controls"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-slot="personal-hero"] {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding-block: clamp(8px, 2cqi, 24px) 4px;
+  text-align: center;
+}
+
+[data-slot="personal-avatar-shell"] {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(78px, 12cqi, 104px);
+  aspect-ratio: 1;
+  margin-bottom: 8px;
+  overflow: hidden;
+  border: 1px solid var(--ex-border);
+  border-radius: 50%;
+  background: var(--ex-surface-subtle);
+}
+
+[data-slot="personal-avatar-image"] {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+[data-slot="personal-avatar-monogram"] {
+  color: var(--ex-accent);
+  font-size: var(--ex-text-display);
+  font-weight: var(--ex-weight-semibold);
+}
+
+[data-slot="personal-avatar-upload"] {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: color-mix(in srgb, var(--ex-canvas) 74%, transparent);
+  color: var(--ex-text);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 110ms var(--ex-ease-crisp);
+}
+
+[data-slot="personal-avatar-shell"]:hover [data-slot="personal-avatar-upload"],
+[data-slot="personal-avatar-upload"]:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  [data-slot="personal-avatar-upload"] {
+    opacity: 1;
+  }
+}
+
+[data-slot="personal-name"] {
+  max-width: 100%;
+  margin: 0;
+  font-size: var(--ex-text-display);
+  font-weight: var(--ex-weight-medium);
+  line-height: var(--ex-leading-display);
+  letter-spacing: var(--ex-tracking-display);
+}
+
+[data-slot="personal-subtitle"] {
+  max-width: 100%;
+  min-height: 1lh;
+  font-size: var(--ex-text-ui);
+}
+
+[data-slot="personal-field"] {
+  display: inline-grid;
+  position: relative;
+  min-width: 4ch;
+  max-width: 100%;
+  padding: 2px 5px;
+  vertical-align: middle;
+}
+
+[data-slot="personal-field-text"] {
+  white-space: pre-wrap;
+}
+
+[data-slot="personal-field"][data-editable] > [data-slot="personal-field-text"] {
+  visibility: hidden;
+}
+
+[data-slot="personal-field-control"] {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  appearance: none;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: var(--ex-radius-inline);
+  background: var(--ex-hover-fill);
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+}
+
+[data-slot="personal-field-control"]:focus-visible,
+[data-slot="heatmap-mode-button"]:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: 1px;
+}
+
+[data-slot="heatmap-week-trigger"]:focus-visible,
+button[data-slot="heatmap-dot"]:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: -1px;
+}
+
+[data-slot="personal-stats-strip"] {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(6rem, 1fr));
+  margin: 0;
+  padding-block: 12px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-floating);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="personal-stat-item"] {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 3px;
+  padding-inline: 4px;
+  text-align: center;
+}
+
+[data-slot="personal-stat-item"] + [data-slot="personal-stat-item"] {
+  border-inline-start: 1px solid var(--ex-border);
+}
+
+[data-slot="personal-stat-value"] {
+  margin: 0;
+  color: var(--ex-text);
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-medium);
+  line-height: var(--ex-leading-ui);
+}
+
+[data-slot="personal-stat-label"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-slot="personal-about"],
+[data-slot="activity-heatmap"] {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+[data-slot="personal-section-header"] {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+[data-slot="personal-about"] {
+  padding: 16px 20px;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-card);
+  background: var(--ex-surface);
+}
+
+[data-slot="personal-section-title"] {
+  margin: 0;
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-semibold);
+  line-height: var(--ex-leading-ui);
+}
+
+[data-slot="personal-bio"] {
+  padding: 10px 0;
+  text-align: center;
+  font-size: var(--ex-text-body);
+  line-height: var(--ex-leading-body);
+}
+
+[data-slot="personal-bio"] > [data-slot="personal-field"] {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+[data-slot="personal-preferences-strip"] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 18px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--ex-border);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="personal-preference-item"] {
+  max-width: 100%;
+  text-align: center;
+}
+
+[data-slot="personal-preference-item"] > [data-slot="personal-field"] {
+  color: var(--ex-text);
+}
+
+[data-slot="heatmap-controls"] {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="heatmap-mode-button"] {
+  padding: 4px 0;
+  border: 0;
+  border-radius: var(--ex-radius-inline);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+[data-slot="heatmap-mode-button"][aria-pressed="true"],
+[data-slot="heatmap-mode-button"]:enabled:hover {
+  color: var(--ex-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+[data-slot="heatmap-mode-button"]:disabled {
+  cursor: default;
+}
+
+[data-slot="heatmap-scroll"] {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+[data-slot="heatmap-canvas"] {
+  --dot: 10px;
+  --gap: 3px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: max(4ch, calc(var(--week-count) * 1rem));
+  min-width: calc(var(--week-count) * (var(--dot) + var(--gap)) - var(--gap) + 2px);
+  padding: 3px 1px;
+}
+
+[data-slot="heatmap-daily-grid"],
+[data-slot="heatmap-weekly-grid"] {
+  display: grid;
+  grid-template-columns: repeat(var(--week-count), var(--dot));
+  justify-content: space-between;
+  column-gap: var(--gap);
+  min-height: calc(7 * var(--dot) + 6 * var(--gap));
+  grid-auto-flow: column;
+}
+
+[data-slot="heatmap-daily-grid"] {
+  grid-template-rows: repeat(7, var(--dot));
+  row-gap: var(--gap);
+}
+
+[data-slot="heatmap-weekly-grid"] {
+  align-items: end;
+}
+
+[data-slot="heatmap-week-trigger"] {
+  display: grid;
+  gap: var(--gap);
+  width: var(--dot);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+[data-slot="heatmap-dot"] {
+  display: block;
+  width: var(--dot);
+  height: var(--dot);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ex-accent) var(--intensity, 0%), var(--ex-surface-subtle));
+}
+
+[data-slot="heatmap-dot"][data-level="1"] {
+  --intensity: 22%;
+}
+[data-slot="heatmap-dot"][data-level="2"] {
+  --intensity: 45%;
+}
+[data-slot="heatmap-dot"][data-level="3"] {
+  --intensity: 69%;
+}
+[data-slot="heatmap-dot"][data-level="4"] {
+  --intensity: 92%;
+}
+
+button[data-slot="heatmap-dot"]:hover,
+[data-slot="heatmap-week-trigger"]:hover {
+  outline: 1px solid var(--ex-text-muted);
+}
+
+[data-slot="heatmap-months"] {
+  display: grid;
+  margin-top: 7px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  line-height: var(--ex-leading-micro);
+  white-space: nowrap;
+}
+
+[data-slot="heatmap-month-label"] {
+  display: flex;
+  grid-area: 1 / 1;
+}
+
+/* The spacer yields to a translated label if its week falls near the right edge. */
+[data-slot="heatmap-month-label"]::before {
+  content: "";
+  width: calc((100% - var(--dot)) * var(--month-column) / max(1, var(--week-count) - 1));
+}
+
+[data-slot="heatmap-tooltip"] {
+  display: grid;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="heatmap-tooltip-detail"] {
+  color: var(--ex-text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="personal-avatar-upload"] {
+    transition: none;
+  }
+}

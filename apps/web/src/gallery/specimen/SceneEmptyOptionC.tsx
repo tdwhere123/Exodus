@@ -3,9 +3,10 @@ import { useState } from "react";
 
 import { NEIGHBOR_AVATARS, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
 
-import { SpecimenComposer } from "./SpecimenComposer";
+import { SpecimenComposer } from "./composer/SpecimenComposer";
 import { SpecimenShell } from "./SpecimenShell";
-import { COPY, neighbor, pick, type SpecimenContext } from "./specimenData";
+import { COPY, neighbor, type SpecimenContext } from "./specimenData";
+import { pick } from "./i18n/localizedCopy";
 
 const PORTRAIT_HEIGHT = 156;
 const PORTRAIT_TRANSITION = { duration: 0.22, ease: [0.22, 0.61, 0.36, 1] } as const;

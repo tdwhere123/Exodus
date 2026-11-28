@@ -1,428 +1,415 @@
-import { RunId } from "@exodus/contracts/protocol/identity";
-import { AnimatePresence, motion } from "motion/react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useMessages } from "gt-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { Group, Panel, Separator } from "react-resizable-panels";
-
 import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
-import { DiffPanel } from "~/domains/git/core/DiffPanel";
-import type { DiffPanelContent } from "~/domains/git/core/diffPanelProps";
-import { ChangedFilesCard } from "~/domains/git/core/diff/ChangedFilesTree";
-import { DiffStatLabel } from "~/domains/git/core/diff/DiffStatLabel";
-import {
-  buildFileDiffEntries,
-  getRenderablePatch,
-  resolveDiffThemeName,
-  resolveFileDiffPath,
-} from "~/lib/diffRendering";
+import { DiffSurface } from "~/domains/git/diff-surface/DiffSurface";
+import { GitWorkbench } from "~/domains/git/workbench/GitWorkbench";
 import { observeResize } from "~/lib/observeResize";
+import { ConnectedRightPanel } from "~/space/connected-panel/ConnectedRightPanel";
 import {
-  type ConnectedPanelTab,
-  ConnectedRightPanel,
-} from "~/space/connected-panel/ConnectedRightPanel";
+  groupResourceTabs,
+  resolveActiveGroupedTabId,
+} from "~/space/connected-panel/groupResourceTabs";
+import { DockContextMenu } from "~/space/dock/DockContextMenu";
+import { DockGhost } from "~/space/dock/DockGhost";
+import { DragChip } from "~/space/dock/DragChip";
+import { getDockMoveActions, type DockMoveAction } from "~/space/dock/dockCommands";
+import { useDockDrag } from "~/space/dock/useDockDrag";
+import { type ResourcesPaneLayout } from "~/space/spaceLayout";
 import {
   BookOpen,
-  CheckCircle,
   CornersIn,
   CornersOut,
-  FileText,
+  Files,
   GitBranch,
   GitDiff,
   SidebarSimple,
-  WarningCircle,
+  TerminalWindow,
 } from "~/ui/icons";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
-import { Button } from "~/ui/primitives/button";
-
+import { TabStrip } from "~/ui/navigation/TabStrip";
 import { FirstMeeting } from "./SceneEmptyOptionC";
 import { StudyConversation } from "./SceneStudyChat";
 import { SpecimenShell } from "./SpecimenShell";
-import { COPY, pick, type SpecimenContext } from "./specimenData";
-import { SpecimenDocTab, WorkbenchFileBreadcrumb } from "./workbench/SpecimenDocTab";
-import { SpecimenGitTab } from "./workbench/SpecimenGitTab";
+import { PROJECTS } from "./settings/settingsData";
+import { COPY, type SpecimenContext } from "./specimenData";
+import { pick } from "./i18n/localizedCopy";
+import { SpecimenDocTab } from "./workbench/SpecimenDocTab";
+import { useWorkbenchGit } from "./workbench/useWorkbenchGit";
 import {
-  CHANGED_FILES,
-  CHANGED_TOTALS,
-  MERGE_FILE_LINES,
-  MERGE_FILE_PATH,
-  WORKBENCH_COPY,
-  WORKBENCH_PATCH,
-} from "./workbenchData";
+  NOTES_DOC_PATH,
+  PATCH_FILES,
+  PREVIEW,
+  TERMINAL,
+  WORKBENCH_RESOURCES,
+} from "./workbench/workbenchData";
 
-// The conversation keeps a 420px reading floor beside a 280px panel before the panel turns into a sheet.
-const CONVERSATION_FLOOR = 420;
-const PANEL_FLOOR = 280;
-const SPATIAL = { duration: 0.24, ease: [0.32, 0.72, 0, 1] } as const;
-const TAB_CONTENT_TRANSITION = { duration: 0.16, ease: [0.22, 0.61, 0.36, 1] } as const;
-const RUN_ID = RunId.make("specimen-run");
-
-const parsedPatch = getRenderablePatch(WORKBENCH_PATCH, "specimen-workbench");
-const patchFiles = parsedPatch?.kind === "files" ? parsedPatch.files : [];
-const diffEntries = buildFileDiffEntries(patchFiles);
-
-type TabId = "diff" | "git" | "notes" | "file";
-type Locale = SpecimenContext["locale"];
-
-function DiffTab({ context }: { readonly context: SpecimenContext }) {
-  const { appearance, locale } = context;
-  const [collapsed, setCollapsed] = useState<Readonly<Record<string, boolean>>>({});
-  const [treeExpanded, setTreeExpanded] = useState(true);
-  const [diffStyle, setDiffStyle] = useState<"unified" | "split">("unified");
-  const content: DiffPanelContent = {
-    kind: "diff",
-    codeView: {
-      codeViewKey: `specimen-diff-${appearance}-${diffStyle}`,
-      sectionId: "specimen-diff",
-      sectionTitle: pick(WORKBENCH_COPY.workingChanges, locale),
-      className: "h-full min-h-0 overflow-auto",
-      files: diffEntries.map((file) => ({
-        ...file,
-        filePath: resolveFileDiffPath(file.fileDiff),
-        collapsed: collapsed[file.fileKey] ?? false,
-      })),
-      pendingFiles: [],
-      options: {
-        diffStyle,
-        theme: resolveDiffThemeName(appearance),
-        themeType: appearance,
-      },
-      renderHeaderFilenameSuffix: () => null,
-      renderHeaderPrefix: () => null,
-      onFileCollapsedChange: (fileKey, value) => setCollapsed({ ...collapsed, [fileKey]: value }),
-    },
-  };
-  return (
-    <div data-sp="diff-tab">
-      <div data-sp="diff-files">
-        <ChangedFilesCard
-          runId={RUN_ID}
-          files={CHANGED_FILES}
-          totals={CHANGED_TOTALS}
-          allDirectoriesExpanded={treeExpanded}
-          resolvedTheme={appearance}
-          onToggleAllDirectories={() => setTreeExpanded(!treeExpanded)}
-          onOpenTurnDiff={() => {}}
-        />
-      </div>
-      <div data-sp="diff-body">
-        <DiffPanel
-          key={`${appearance}-${diffStyle}`}
-          scope={<span data-sp="diff-scope">{pick(WORKBENCH_COPY.workingChanges, locale)}</span>}
-          displayControls={
-            <div data-sp="diff-toolbar">
-              <DiffStatLabel additions={34} deletions={4} layout="inline" />
-              <div data-sp="segmented">
-                <button
-                  type="button"
-                  aria-pressed={diffStyle === "unified"}
-                  onClick={() => setDiffStyle("unified")}
-                >
-                  {pick({ zh: "单栏", en: "Unified" }, locale)}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={diffStyle === "split"}
-                  onClick={() => setDiffStyle("split")}
-                >
-                  {pick({ zh: "分栏", en: "Split" }, locale)}
-                </button>
-              </div>
-            </div>
-          }
-          content={content}
-        />
-      </div>
-    </div>
-  );
-}
-
-type Resolution = "conflict" | "kept" | "reloaded";
-
-function CodeFileTab({
-  context,
-  onCompareDiff,
-}: {
-  readonly context: SpecimenContext;
-  readonly onCompareDiff: () => void;
-}) {
-  const { appearance, locale } = context;
-  const [resolution, setResolution] = useState<Resolution>("conflict");
-  return (
-    <div data-sp="file">
-      <div data-sp="file-head">
-        <WorkbenchFileBreadcrumb path={MERGE_FILE_PATH} appearance={appearance} />
-      </div>
-      {resolution === "conflict" ? (
-        <div data-sp="file-conflict" role="status">
-          <WarningCircle aria-hidden size={14} weight="duotone" />
-          <span>{pick(WORKBENCH_COPY.diskChanged, locale)}</span>
-          <div data-sp="file-conflict-actions">
-            <Button size="xs" variant="outline" onClick={() => setResolution("kept")}>
-              {pick(WORKBENCH_COPY.keepMine, locale)}
-            </Button>
-            <Button size="xs" variant="outline" onClick={() => setResolution("reloaded")}>
-              {pick(WORKBENCH_COPY.reloadDisk, locale)}
-            </Button>
-            <Button size="xs" variant="ghost" onClick={onCompareDiff}>
-              {pick(WORKBENCH_COPY.compareDiff, locale)}
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div data-sp="file-resolved" role="status">
-          <CheckCircle aria-hidden size={14} weight="duotone" />
-          {pick(resolution === "kept" ? WORKBENCH_COPY.keptMine : WORKBENCH_COPY.reloaded, locale)}
-        </div>
-      )}
-      <ol data-sp="code">
-        {MERGE_FILE_LINES.map((line, index) => (
-          // oxlint-disable-next-line react/no-array-index-key -- source lines are positional
-          <li key={index}>
-            <code>{line || " "}</code>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
-function tabsFor(locale: Locale, open: readonly TabId[]): ConnectedPanelTab[] {
-  const all: Record<TabId, ConnectedPanelTab> = {
-    diff: { id: "diff", title: pick(WORKBENCH_COPY.diffTab, locale), icon: GitDiff },
-    git: { id: "git", title: pick(WORKBENCH_COPY.gitTab, locale), icon: GitBranch },
-    notes: {
-      id: "notes",
-      title: "sync-notes.md",
-      icon: BookOpen,
-      closable: true,
-    },
-    file: {
-      id: "file",
-      title: pick(WORKBENCH_COPY.fileTab, locale),
-      icon: FileText,
-      closable: true,
-    },
-  };
-  return open.map((id) => all[id]);
-}
-
-function Workbench({ context }: { readonly context: SpecimenContext }) {
-  const { locale } = context;
-  const hostRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState<number | null>(null);
-  const [panelOpen, setPanelOpen] = useState(true);
-  const [resizing, setResizing] = useState(false);
-  const [openTabs, setOpenTabs] = useState<readonly TabId[]>(["diff", "git", "notes", "file"]);
-  const [activeTab, setActiveTab] = useState<TabId>("diff");
-  const [focusMode, setFocusMode] = useState(false);
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- mirrors the workbench width that decides docked panel versus bottom sheet
+function Workbench({ context }: { context: SpecimenContext }) {
+  const { spaceStore: store, spaceSnapshot: snapshot, locale, appearance } = context;
+  const translate = useMessages();
+  const region = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [sheetPane, setSheetPane] = useState<0 | 1>(0);
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    actions: readonly DockMoveAction[];
+    revision: number;
+    trigger: HTMLElement;
+  } | null>(null);
+  const { actionStatus, ...git } = useWorkbenchGit(context);
+  const layout = snapshot.effectiveLayout;
+  const resources = layout.resources;
+  const drag = useDockDrag({
+    layout,
+    revision: snapshot.revision,
+    registry: store.registry,
+    onCommit: store.applyDockCommand,
+  });
+  const { dragState, settlingGhost } = drag;
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- sheet presentation depends on the measured workspace after the rail and frame take their share
   useLayoutEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    setWidth(host.clientWidth);
-    return observeResize(host, () => setWidth(host.clientWidth));
+    const el = region.current;
+    if (!el) return;
+    const measure = () => setNarrow(el.clientWidth < 724);
+    measure();
+    return observeResize(el, measure);
   }, []);
-
-  const narrow = width !== null && width < CONVERSATION_FLOOR + PANEL_FLOOR + 24;
-  const tabs = tabsFor(locale, openTabs);
-  const activeTitle = tabs.find(({ id }) => id === activeTab)?.title ?? "";
-  const openFileFromGit = (path: string) => {
-    const target: TabId = path.endsWith(".md") ? "notes" : "diff";
-    if (!openTabs.includes(target)) setOpenTabs([...openTabs, target]);
-    setActiveTab(target);
-  };
-
-  const renderTab = (): ReactNode => {
-    if (activeTab === "git") {
-      return <SpecimenGitTab context={context} onOpenFile={openFileFromGit} />;
+  const pool = [
+    {
+      id: "diff",
+      label: pick({ zh: "差异", en: "Diff" }, locale),
+      icon: GitDiff,
+      resources: [WORKBENCH_RESOURCES[0]],
+    },
+    {
+      id: "git",
+      label: pick({ zh: "Git", en: "Git" }, locale),
+      icon: GitBranch,
+      resources: [WORKBENCH_RESOURCES[1]],
+    },
+    {
+      id: "file",
+      label: pick({ zh: "文件", en: "Files" }, locale),
+      icon: Files,
+      resources: WORKBENCH_RESOURCES.slice(2),
+    },
+    {
+      id: "terminal",
+      label: pick({ zh: "终端", en: "Terminal" }, locale),
+      icon: TerminalWindow,
+      resources: [TERMINAL],
+    },
+    {
+      id: "preview",
+      label: pick({ zh: "预览", en: "Preview" }, locale),
+      icon: BookOpen,
+      resources: [PREVIEW],
+    },
+  ];
+  function content(ref: ResourceRef | undefined, index: 0 | 1) {
+    const openFile = (file: { path: string }) =>
+      store.addViewToResources({ ...WORKBENCH_RESOURCES[2], path: file.path }, index);
+    switch (ref?.kind) {
+      case "diff":
+        return (
+          <DiffSurface
+            files={PATCH_FILES}
+            appearance={appearance}
+            navigation={narrow ? "headers" : "rail"}
+            onOpenFile={openFile}
+          />
+        );
+      case "git":
+        return (
+          <>
+            <GitWorkbench {...git} onOpenFile={openFile} />
+            <p
+              role="status"
+              className="shrink-0 bg-(--ex-surface) px-3 text-xs text-(--ex-text-muted) not-empty:py-1"
+            >
+              {actionStatus}
+            </p>
+          </>
+        );
+      case "file":
+        if (ref.path !== NOTES_DOC_PATH) {
+          const patch = PATCH_FILES.find((f) => f.path === ref.path)?.patch ?? "";
+          return (
+            <pre className="h-full overflow-auto p-4 text-xs">
+              {patch
+                .split("\n")
+                .slice(4)
+                .filter((line) => !line.startsWith("-"))
+                .map((line) => line.slice(1))
+                .join("\n")}
+            </pre>
+          );
+        }
+        return (
+          <SpecimenDocTab
+            context={context}
+            onViewChanges={() => store.addViewToResources(WORKBENCH_RESOURCES[0], index)}
+          />
+        );
+      case "preview":
+        return (
+          <SpecimenDocTab
+            context={context}
+            onViewChanges={() => store.addViewToResources(WORKBENCH_RESOURCES[0], index)}
+          />
+        );
+      case "terminal":
+        return (
+          <pre className="overflow-auto p-4 text-xs">
+            {
+              "$ pnpm test mergeAnnotations\n\n✓ concurrent edits retain both versions\n✓ later clocks supersede earlier revisions\n\n2 passed"
+            }
+          </pre>
+        );
+      default:
+        return (
+          <p className="p-4 text-sm">
+            {pick({ zh: "从 + 添加视图", en: "Add a view with +" }, locale)}
+          </p>
+        );
     }
-    if (activeTab === "notes") {
-      return <SpecimenDocTab context={context} onViewChanges={() => setActiveTab("diff")} />;
-    }
-    if (activeTab === "file") {
-      return <CodeFileTab context={context} onCompareDiff={() => setActiveTab("diff")} />;
-    }
-    return <DiffTab context={context} />;
-  };
-
-  const closeTab = (tabId: string) => {
-    const next = openTabs.filter((id) => id !== tabId);
-    setOpenTabs(next);
-    if (tabId === activeTab) setActiveTab(next.at(-1) ?? "diff");
-  };
-
-  const panel = (
-    <ConnectedRightPanel
-      tabs={tabs}
-      activeTabId={activeTab}
-      onActiveTabChange={(tabId) => setActiveTab(tabId as TabId)}
-      onCloseTab={closeTab}
-      ariaLabel={pick(COPY.resourcePanel, locale)}
-      suppressLayoutAnimation={resizing}
-      presentation={narrow ? "sheet" : "docked"}
-      sheetOpen={panelOpen}
-      onSheetOpenChange={setPanelOpen}
-      actions={
-        <Tooltip>
-          <TooltipTrigger
-            render={
+  }
+  function renderPane(pane: ResourcesPaneLayout, index: 0 | 1) {
+    const items = groupResourceTabs(pane.views, pane.activeKey, store.registry, translate);
+    const activeId = resolveActiveGroupedTabId(items, pane.activeKey);
+    const active = items.find((t) => t.id === activeId);
+    const selected = pane.views.find((v) => v.identityKey === active?.activeViewKey);
+    const zone = index === 0 ? "resources-pane-0-tabs" : "resources-pane-1-tabs";
+    const label = (item: (typeof items)[number]) =>
+      item.kind === "file-group" || item.viewRefs[0]?.resource.kind === "file"
+        ? item.title
+        : (pool.find((p) => p.id === item.viewRefs[0]?.resource.kind)?.label ?? item.title);
+    return (
+      <div
+        key={pane.id}
+        className={narrow ? "contents" : "relative flex h-full min-h-0 min-w-0 flex-1 flex-col"}
+      >
+        <ConnectedRightPanel
+          tabs={items.map((item) => ({
+            ...item,
+            title: label(item),
+            dockBeforeKey: item.viewRefs[0]?.identityKey,
+          }))}
+          activeTabId={activeId}
+          onActiveTabChange={(id) => {
+            const t = items.find((t) => t.id === id);
+            if (t) store.activateView("resources", t.activeViewKey, index);
+          }}
+          onCloseTab={(id) => {
+            const t = items.find((t) => t.id === id);
+            if (t)
+              store.closeView(
+                "resources",
+                t.viewRefs.map((v) => v.identityKey),
+                index,
+              );
+          }}
+          ariaLabel={pick(COPY.resourcePanel, locale)}
+          presentation={narrow ? "sheet" : "docked"}
+          sheetOpen={!resources.collapsed}
+          onSheetOpenChange={(open) => store.setResourcesCollapsed(!open)}
+          suppressLayoutAnimation={drag.isDragging}
+          tabBarRef={(el) => drag.registerZone(zone, el)}
+          dropInsertIndex={dragState?.target?.kind === zone ? dragState.target.insertIndex : null}
+          onTabDragStart={(id, event) => {
+            const item = items.find((t) => t.id === id);
+            const view = item?.viewRefs.find((v) => v.identityKey === item.activeViewKey);
+            if (view && item)
+              drag.startTabDrag(
+                {
+                  viewRef: view,
+                  title: label(item),
+                  icon: item.icon,
+                  source: { container: "resources", paneIndex: index },
+                  includeFiles: item.kind === "file-group",
+                },
+                event,
+              );
+          }}
+          onTabContextMenu={(id, event) => {
+            const item = items.find((t) => t.id === id);
+            const view = item?.viewRefs.find((v) => v.identityKey === item.activeViewKey);
+            if (!view) return;
+            event.preventDefault();
+            setMenu({
+              x: event.clientX,
+              y: event.clientY,
+              trigger: event.currentTarget,
+              revision: snapshot.revision,
+              actions: getDockMoveActions(
+                view,
+                { container: "resources", paneIndex: index },
+                layout,
+                store.registry,
+                translate,
+              ).filter((a) => a.id !== "move-to-activity"),
+            });
+          }}
+          addableViews={pool.map((p) => ({
+            ...p,
+            onSelect: () => {
+              for (const ref of p.resources) store.addViewToResources(ref, index);
+            },
+          }))}
+          actions={
+            narrow ? (
+              resources.panes.length === 2 && (
+                <button
+                  type="button"
+                  data-connected="action"
+                  onClick={() => setSheetPane(index === 0 ? 1 : 0)}
+                >
+                  {pick({ zh: "切换面板", en: "Switch pane" }, locale)}
+                </button>
+              )
+            ) : (
               <button
                 type="button"
                 data-connected="action"
-                aria-label={pick(WORKBENCH_COPY.focusMode, locale)}
-                aria-pressed={focusMode}
-                onClick={() => setFocusMode(true)}
+                aria-label={pick({ zh: "专注模式", en: "Focus mode" }, locale)}
+                aria-pressed={focused}
+                onClick={() => setFocused(!focused)}
               >
-                <CornersOut aria-hidden size={14} />
+                {focused ? <CornersIn /> : <CornersOut />}
               </button>
-            }
-          />
-          <TooltipPopup side="bottom" sideOffset={6}>
-            {pick(WORKBENCH_COPY.focusMode, locale)}
-          </TooltipPopup>
-        </Tooltip>
-      }
-    >
-      {focusMode ? (
-        <div data-sp="focus-placeholder">{pick(WORKBENCH_COPY.focusMode, locale)}</div>
-      ) : (
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={activeTab}
-            data-sp="tab-pane"
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -2 }}
-            transition={TAB_CONTENT_TRANSITION}
-          >
-            {renderTab()}
-          </motion.div>
-        </AnimatePresence>
-      )}
-    </ConnectedRightPanel>
-  );
-
-  const conversation = (
+            )
+          }
+        >
+          <div className="flex h-full min-h-0 flex-col">
+            {active?.kind === "file-group" && (
+              <TabStrip
+                ariaLabel={pick({ zh: "打开的文件", en: "Open files" }, locale)}
+                activeId={active.activeViewKey}
+                items={active.viewRefs.map((v) => ({
+                  id: v.identityKey,
+                  label:
+                    v.resource.kind === "file" ? v.resource.path.split("/").at(-1)! : v.identityKey,
+                  closable: true,
+                }))}
+                onActivate={(key) => store.activateView("resources", key, index)}
+                onClose={(key) => store.closeView("resources", key, index)}
+              />
+            )}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              {content(selected?.resource, index)}
+            </div>
+          </div>
+        </ConnectedRightPanel>
+        {!narrow && index === 0 && resources.panes.length === 1 && (
+          <>
+            <span
+              data-dock="split-zone"
+              data-side="end"
+              ref={(el) => drag.registerZone("resources-split-end", el)}
+            />
+            <span
+              data-dock="split-zone"
+              data-side="bottom"
+              ref={(el) => drag.registerZone("resources-split-bottom", el)}
+            />
+          </>
+        )}
+      </div>
+    );
+  }
+  const chat = (
     <StudyConversation
       context={context}
       headerAccessory={
         <>
-          <span data-sp="project-pill">
-            <GitBranch aria-hidden size={12} />
-            exodus-web
-          </span>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  data-sp="icon-btn workbench-toggle"
-                  aria-label={pick(panelOpen ? COPY.closeWorkbench : COPY.openWorkbench, locale)}
-                  aria-pressed={panelOpen}
-                  data-testid="specimen-workbench-toggle"
-                  onClick={() => setPanelOpen(!panelOpen)}
-                >
-                  <SidebarSimple aria-hidden size={15} mirrored />
-                </button>
-              }
-            />
-            <TooltipPopup side="bottom" sideOffset={6}>
-              {pick(panelOpen ? COPY.closeWorkbench : COPY.openWorkbench, locale)}
-            </TooltipPopup>
-          </Tooltip>
+          <span className="text-xs text-(--ex-text-muted)">{PROJECTS[0]!.name}</span>
+          <button
+            type="button"
+            data-sp="icon-btn"
+            data-testid="specimen-workbench-toggle"
+            aria-label={pick(
+              resources.collapsed ? COPY.openWorkbench : COPY.closeWorkbench,
+              locale,
+            )}
+            onClick={() => store.setResourcesCollapsed(!resources.collapsed)}
+          >
+            <SidebarSimple mirrored />
+          </button>
         </>
       }
     />
   );
-
-  const startResize = () => {
-    setResizing(true);
-    window.addEventListener("pointerup", () => setResizing(false), { once: true });
-  };
-
+  const panes = resources.panes.map((pane, i) => renderPane(pane, i === 0 ? 0 : 1));
+  const panel = (
+    <div
+      className={resources.splitOrientation === "vertical" ? "flex h-full flex-col" : "flex h-full"}
+    >
+      {panes}
+    </div>
+  );
   return (
-    <div ref={hostRef} data-sp="fill" data-presentation={narrow ? "sheet" : "docked"}>
+    <div ref={region} className="relative h-full min-w-0">
       {narrow ? (
         <>
-          {conversation}
-          {panel}
+          {chat}
+          {!resources.collapsed && (panes[sheetPane] ?? panes[0])}
         </>
+      ) : focused ? (
+        panel
       ) : (
-        <Group orientation="horizontal" data-sp="split" onLayoutChanged={() => setResizing(false)}>
-          <Panel id="conversation" minSize={CONVERSATION_FLOOR}>
-            {conversation}
-          </Panel>
-          {panelOpen ? (
+        <Group orientation="horizontal">
+          <Panel minSize={420}>{chat}</Panel>
+          {!resources.collapsed && (
             <>
-              <Separator
-                data-sp="split-handle"
-                data-resizing={resizing || undefined}
-                onPointerDown={startResize}
-                onKeyDown={() => setResizing(true)}
-              />
-              <Panel id="resources" defaultSize="52%" minSize={PANEL_FLOOR}>
-                <motion.div
-                  data-sp="panel-enter"
-                  initial={{ opacity: 0, x: 24 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={SPATIAL}
-                >
-                  {panel}
-                </motion.div>
+              <Separator className="w-1" />
+              <Panel minSize={280} defaultSize="54%">
+                {panel}
               </Panel>
             </>
-          ) : null}
+          )}
         </Group>
       )}
-      {focusMode ? (
-        <motion.div
-          role="dialog"
-          aria-label={pick(WORKBENCH_COPY.focusMode, locale)}
-          data-sp="focus-layer"
-          initial={{ opacity: 0, scale: 0.99 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={SPATIAL}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setFocusMode(false);
+      <DockGhost
+        rect={dragState?.target?.previewRect ?? settlingGhost?.rect ?? null}
+        settling={!!settlingGhost}
+        settleKey={settlingGhost?.id ?? 0}
+      />
+      {dragState && (
+        <DragChip
+          title={dragState.title}
+          icon={dragState.icon}
+          pointer={dragState.pointer}
+          targetKind={dragState.target?.kind ?? null}
+        />
+      )}
+      {menu && (
+        <DockContextMenu
+          x={menu.x}
+          y={menu.y}
+          actions={menu.actions}
+          onClose={(restore) => {
+            setMenu(null);
+            if (restore) menu.trigger.focus();
           }}
-        >
-          <header>
-            <span>
-              {pick(WORKBENCH_COPY.focusMode, locale)} · {activeTitle}
-            </span>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    data-sp="icon-btn"
-                    aria-label={pick(WORKBENCH_COPY.exitFocus, locale)}
-                    onClick={() => setFocusMode(false)}
-                  >
-                    <CornersIn aria-hidden size={15} />
-                  </button>
-                }
-              />
-              <TooltipPopup side="bottom" sideOffset={6}>
-                {pick(WORKBENCH_COPY.exitFocus, locale)}
-              </TooltipPopup>
-            </Tooltip>
-          </header>
-          <div data-sp="focus-body">{renderTab()}</div>
-        </motion.div>
-      ) : null}
+          onSelect={(command) => {
+            store.applyDockCommand(command, menu.revision);
+            setMenu(null);
+          }}
+        />
+      )}
     </div>
   );
 }
-
-export function ScenePrecisionWorkbench({ context }: { readonly context: SpecimenContext }) {
-  const [contactId, setContactId] = useState<NeighborAvatarId>("mira");
+export function ScenePrecisionWorkbench({ context }: { context: SpecimenContext }) {
+  const [contact, setContact] = useState<NeighborAvatarId>("mira");
   return (
-    <SpecimenShell context={context} contactId={contactId} onContactChange={setContactId}>
-      {contactId === "mira" ? (
+    <SpecimenShell context={context} contactId={contact} onContactChange={setContact}>
+      {contact === "mira" ? (
         <Workbench context={context} />
       ) : (
-        <FirstMeeting context={context} neighborId={contactId} onNeighborChange={setContactId} />
+        <FirstMeeting context={context} neighborId={contact} onNeighborChange={setContact} />
       )}
     </SpecimenShell>
   );

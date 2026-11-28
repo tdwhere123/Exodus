@@ -12,13 +12,171 @@ import { createPortal } from "react-dom";
 import { observeResize } from "~/lib/observeResize";
 import { CircleNotch, WarningCircle } from "~/ui/icons";
 import { GenericResourceCard } from "./GenericResourceCard";
-import type { ViewRef } from "./spaceLayout";
+import {
+  collectResourcesViews,
+  getActiveResourceView,
+  type LayoutOutletSlot,
+  type ResourcePresentation,
+  type ViewRef,
+} from "./spaceLayout";
+import type { SpaceStoreSnapshot } from "./spaceStore";
 import {
   isViewEnabled,
   type ContainerKind,
   type ViewProps,
   type ViewRegistry,
 } from "./viewRegistry";
+
+function collectAllKnownViews(
+  snapshot: SpaceStoreSnapshot,
+  anchorViewRef: ViewRef | null,
+): Map<string, ViewRef> {
+  const known = new Map<string, ViewRef>();
+  if (anchorViewRef) known.set(anchorViewRef.identityKey, anchorViewRef);
+  const register = (layout: SpaceStoreSnapshot["effectiveLayout"]) => {
+    if (layout.navigation.view)
+      known.set(layout.navigation.view.identityKey, layout.navigation.view);
+    for (const view of layout.activity.extras.views) known.set(view.identityKey, view);
+    for (const pane of layout.resources.panes) {
+      for (const view of pane.views) known.set(view.identityKey, view);
+    }
+  };
+  for (const space of snapshot.spaces) register(space.saved);
+  for (const stack of snapshot.temporaryStacksBySpaceId.values()) {
+    for (const entry of stack) register(entry.layout);
+  }
+  return known;
+}
+
+function computeNextRetainedKeys(
+  previous: ReadonlySet<string>,
+  snapshot: SpaceStoreSnapshot,
+  registry: ViewRegistry,
+  anchorViewRef: ViewRef | null,
+): ReadonlySet<string> {
+  const known = collectAllKnownViews(snapshot, anchorViewRef);
+  const layout = snapshot.effectiveLayout;
+  const activeRefs: ViewRef[] = [];
+  if (layout.navigation.view) activeRefs.push(layout.navigation.view);
+  if (anchorViewRef) activeRefs.push(anchorViewRef);
+  const activeExtra = layout.activity.extras.views.find(
+    (view) => view.identityKey === layout.activity.extras.activeKey,
+  );
+  if (activeExtra) activeRefs.push(activeExtra);
+  for (let index = 0; index < layout.resources.panes.length; index += 1) {
+    const activeResource = getActiveResourceView(layout.resources, index as 0 | 1);
+    if (activeResource) activeRefs.push(activeResource);
+  }
+
+  let changed = false;
+  const next = new Set<string>();
+  for (const key of previous) {
+    if (known.has(key)) next.add(key);
+    else changed = true;
+  }
+  for (const ref of activeRefs) {
+    if (registry.get(ref.resource.kind)?.keepAlive && !next.has(ref.identityKey)) {
+      next.add(ref.identityKey);
+      changed = true;
+    }
+  }
+  return changed ? next : previous;
+}
+
+export function useRetainedKeepAliveKeys(
+  snapshot: SpaceStoreSnapshot,
+  registry: ViewRegistry,
+  anchor: ViewRef | null,
+) {
+  const [retained, setRetained] = useState(() => ({
+    snapshot,
+    registry,
+    anchor,
+    keys: computeNextRetainedKeys(new Set(), snapshot, registry, anchor),
+  }));
+  if (
+    retained.snapshot === snapshot &&
+    retained.anchor === anchor &&
+    retained.registry === registry
+  ) {
+    return retained.keys;
+  }
+  const keys = computeNextRetainedKeys(retained.keys, snapshot, registry, anchor);
+  setRetained({ snapshot, registry, anchor, keys });
+  return keys;
+}
+
+export function resolveKeepAlivePlacements({
+  snapshot,
+  anchorViewRef,
+  activeActivityView,
+  outlets,
+  effectivePresentation,
+  retainedKeepAliveKeys,
+}: {
+  readonly snapshot: SpaceStoreSnapshot;
+  readonly anchorViewRef: ViewRef | null;
+  readonly activeActivityView: ViewRef | null;
+  readonly outlets: Readonly<Record<LayoutOutletSlot, HTMLElement | null>>;
+  readonly effectivePresentation: ResourcePresentation;
+  readonly retainedKeepAliveKeys: ReadonlySet<string>;
+}): KeepAlivePlacement[] {
+  const layout = snapshot.effectiveLayout;
+  const navView = layout.navigation.view;
+  const activePane0 = getActiveResourceView(layout.resources, 0);
+  const activePane1 = layout.resources.panes[1] ? getActiveResourceView(layout.resources, 1) : null;
+  const isActivityVisible = effectivePresentation !== "focus";
+  const isResourcesVisible = effectivePresentation === "focus" || !layout.resources.collapsed;
+  const resourcesContainer: ContainerKind =
+    effectivePresentation === "focus"
+      ? "focus"
+      : effectivePresentation === "sheet"
+        ? "sheet"
+        : "resources";
+
+  const activeByKey = new Map<string, KeepAlivePlacement>();
+  const setIfVisible = (
+    viewRef: ViewRef | null,
+    outlet: HTMLElement | null,
+    container: ContainerKind,
+    visible: boolean,
+  ) => {
+    if (!viewRef) return;
+    if (visible || !activeByKey.get(viewRef.identityKey)?.visible) {
+      activeByKey.set(viewRef.identityKey, {
+        viewRef,
+        outlet: visible ? outlet : null,
+        container,
+        visible,
+      });
+    }
+  };
+
+  setIfVisible(navView, outlets.navigation, "navigation", true);
+  setIfVisible(activeActivityView, outlets.activity, "activity", isActivityVisible);
+  setIfVisible(activePane0, outlets.resources, resourcesContainer, isResourcesVisible);
+  if (effectivePresentation !== "focus") {
+    setIfVisible(activePane1, outlets["resources-pane-1"], resourcesContainer, isResourcesVisible);
+  }
+
+  const allKnown = collectAllKnownViews(snapshot, anchorViewRef);
+  const resourceKeys = new Set(
+    collectResourcesViews(layout.resources).map((view) => view.identityKey),
+  );
+  const placements = [...activeByKey.values()];
+  for (const identityKey of retainedKeepAliveKeys) {
+    if (activeByKey.has(identityKey)) continue;
+    const viewRef = allKnown.get(identityKey);
+    if (!viewRef) continue;
+    placements.push({
+      viewRef,
+      outlet: null,
+      container: resourceKeys.has(identityKey) ? resourcesContainer : "activity",
+      visible: false,
+    });
+  }
+  return placements;
+}
 
 export interface KeepAlivePlacement {
   readonly viewRef: ViewRef;
@@ -28,7 +186,6 @@ export interface KeepAlivePlacement {
 }
 
 export interface KeepAliveController {
-  readonly getParkingHost: () => HTMLDivElement | null;
   readonly setParkingHost: (el: HTMLDivElement | null) => void;
   readonly registerPortal: (identityKey: string, portalEl: HTMLDivElement) => void;
   readonly unregisterPortal: (identityKey: string) => void;
@@ -127,7 +284,6 @@ export function createKeepAliveController(): KeepAliveController {
   };
 
   return {
-    getParkingHost: () => parkingHost,
     setParkingHost: (el) => {
       parkingHost = el;
       if (el) {
@@ -278,9 +434,7 @@ function KeepAlivePortalEntry({
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- moves the stable portal DOM node between outlets and inert parking while preserving scroll
   useLayoutEffect(() => {
     const targetOutlet = outlet?.isConnected ? outlet : null;
-    if (portalEl.parentElement !== (targetOutlet ?? controller.getParkingHost())) {
-      controller.moveToOutlet(viewRef.identityKey, targetOutlet);
-    }
+    controller.moveToOutlet(viewRef.identityKey, targetOutlet);
   });
 
   return createPortal(

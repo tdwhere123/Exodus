@@ -4,9 +4,15 @@ import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { TerminalWindow } from "~/ui/icons";
+import { File, TerminalWindow } from "~/ui/icons";
 import { GenericResourceCard } from "./GenericResourceCard";
-import { createViewRegistry, defineViewManifest, type ViewProps } from "./viewRegistry";
+import { createViewRef } from "./spaceLayout";
+import {
+  createViewRegistry,
+  defineViewManifest,
+  resolvePreferredResourcesWidth,
+  type ViewProps,
+} from "./viewRegistry";
 
 initializeGT({
   defaultLocale: "en",
@@ -53,6 +59,39 @@ describe("viewRegistry and GenericResourceCard", () => {
     enabled = false;
     expect(await registry.loadView("terminal")).toBeNull();
     expect(loadSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("resolves preferred resource width from ViewManifest.widthHint while clamping bounds", () => {
+    const fileManifest = defineViewManifest({
+      kind: "file",
+      domain: "files",
+      title: (ref) => ref.path,
+      icon: File,
+      containers: ["resources"],
+      identityKey: resourceRefIdentityKey,
+      persistenceKey: resourceRefIdentityKey,
+      widthHint: { preferredPx: 540, minPx: 400, maxPx: 680 },
+      load: async () => ({ default: () => null }),
+      defaultEnabled: true,
+      disableable: true,
+    });
+    const registry = createViewRegistry([fileManifest]);
+    const fileView = createViewRef({
+      kind: "file",
+      projectId: "proj-1" as ProjectId,
+      path: "src/index.ts",
+    });
+
+    // Widens from default 360px up to preferredPx 540px.
+    expect(resolvePreferredResourcesWidth(fileView, registry, 360)).toBe(540);
+    // Preserves wider user preference up to maxPx.
+    expect(resolvePreferredResourcesWidth(fileView, registry, 620)).toBe(620);
+    // Clamps to maxPx.
+    expect(resolvePreferredResourcesWidth(fileView, registry, 900)).toBe(680);
+    // Clamps to available workspace floor when workspace width is tight.
+    expect(resolvePreferredResourcesWidth(fileView, registry, 360, 900)).toBe(479);
+    // Unregistered view keeps current width.
+    expect(resolvePreferredResourcesWidth(null, registry, 380)).toBe(380);
   });
 
   it("renders GenericResourceCard with enable action for disabled views and fallback for unimplemented views", () => {

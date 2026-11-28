@@ -5,11 +5,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
-import { GalleryPage } from "../gallery/GalleryPage";
-import { isGalleryBuildEnabled, isGalleryPathname } from "../gallery/galleryGate";
 import { ExodusShell } from "../shell/ExodusShell";
 import { ChatCircle, File, TerminalWindow, UsersThree } from "../ui/icons";
-import { EXODUS_THEME_IDS } from "../ui/theme";
 import { createViewRef } from "./spaceLayout";
 import { createSpaceStore } from "./spaceStore";
 import { defineViewManifest, type ViewProps } from "./viewRegistry";
@@ -164,55 +161,23 @@ function captureBrowserErrors(): {
 }
 
 describe("SpaceWorkspace & ExodusShell browser verification", () => {
-  it("preloads only offline Inter Latin and the primary Chinese slice on a cold gallery mount", async ({
-    onTestFinished,
-  }) => {
-    await page.viewport(1440, 900);
-    const fontRequests: URL[] = [];
-    const observer = new PerformanceObserver((entries) => {
-      for (const entry of entries.getEntries()) {
-        const url = new URL(entry.name);
-        if (url.pathname.endsWith(".woff2")) fontRequests.push(url);
-      }
+  it("keeps a non-default live target and its draft when switching and restoring Spaces", async () => {
+    await page.viewport(1280, 800);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    const target = "live-target" as ConversationId;
+    const other = store.createSpace({ name: "Other", mode: "blank", activate: false });
+    await using screen = await render(<ExodusShell store={store} activeConversationId={target} />, {
+      container: fullViewportContainer(),
     });
-    observer.observe({ type: "resource" });
-    onTestFinished(() => observer.disconnect());
-    await using screen = await render(<GalleryPage />, { container: fullViewportContainer() });
-    await expect.element(screen.getByText("中文正文，工作与生活。")).toBeVisible();
-    await document.fonts.ready;
-    const preloads = [
-      ...document.querySelectorAll<HTMLLinkElement>('link[rel="preload"][as="font"]'),
-    ];
-    expect(preloads).toHaveLength(2);
-    expect(preloads.map((link) => link.type)).toEqual(["font/woff2", "font/woff2"]);
-    expect(
-      preloads.every(
-        (link) => link.hasAttribute("crossorigin") && link.crossOrigin !== "use-credentials",
-      ),
-    ).toBe(true);
-    expect(preloads.map((link) => link.href)).toEqual([
-      expect.stringContaining("inter-latin-wght-normal"),
-      expect.stringContaining("noto-sans-sc-0"),
-    ]);
-    await expect
-      .poll(() => fontRequests.map((url) => url.href))
-      .toEqual(expect.arrayContaining(preloads.map((link) => link.href)));
-    expect(fontRequests.filter((url) => url.origin !== location.origin)).toEqual([]);
-    expect(new Set(fontRequests.map((url) => url.pathname.split("/").at(-1)))).toEqual(
-      new Set([
-        "inter-latin-wght-normal.woff2",
-        "noto-sans-sc-0.woff2",
-        "jetbrains-mono-latin-wght-normal.woff2",
-      ]),
-    );
-
-    const extendedSample = screen.getByText(/^书房纸面保持克制/u);
-    await expect.element(extendedSample).not.toBeInTheDocument();
-    await screen.getByRole("button", { name: "Extended Chinese sample" }).click();
-    await expect.element(extendedSample).toBeVisible();
-    await expect
-      .poll(() => fontRequests.some((url) => /\/noto-sans-sc-[1-9]\d*\.woff2$/u.test(url.pathname)))
-      .toBe(true);
+    const input = screen.getByRole("textbox", { name: "Draft live-target" });
+    await userEvent.fill(input, "unsent");
+    const node = input.element();
+    store.switchSpace(other.id);
+    await expect.element(input).toHaveValue("unsent");
+    store.restoreDefaultSpace();
+    await expect.element(input).toHaveValue("unsent");
+    expect(input.element()).toBe(node);
   });
 
   it("preserves keep-alive DOM identity and scroll position across tab switch, temporary layer, and Space switch", async () => {
@@ -229,8 +194,11 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     store.updateSavedLayout((layout) => ({
       ...layout,
       activity: {
-        views: [...layout.activity.views, secondaryView],
-        activeKey: layout.activity.activeKey,
+        ...layout.activity,
+        extras: {
+          views: [secondaryView],
+          activeKey: null,
+        },
       },
     }));
 
@@ -248,10 +216,10 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     (originalNode as HTMLElement).scrollTop = 240;
     expect((originalNode as HTMLElement).scrollTop).toBe(240);
 
-    await userEvent.click(screen.getByTestId(`space-tab-activity-${secondaryView.identityKey}`));
+    await userEvent.click(screen.getByRole("tab", { name: "Conv second" }));
     await expect.element(screen.getByTestId("conv-view-second")).toBeVisible();
 
-    await userEvent.click(screen.getByTestId("space-tab-activity-conversation:main:timeline"));
+    await userEvent.click(screen.getByRole("tab", { name: "Conv main" }));
     await expect.element(screen.getByTestId("conv-view-main")).toBeVisible();
     await vi.waitFor(() => {
       expect(screen.getByTestId("conv-scroll-main").element()).toBe(originalNode);
@@ -278,18 +246,9 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
 
     const otherSpace = store.createSpace({ name: "Other Space", mode: "blank" });
     expect(store.getSnapshot().activeSpaceId).toBe(otherSpace.id);
-    await vi.waitFor(() => {
-      expect(
-        screen.container.querySelector(
-          '[data-ex-outlet="activity"] [data-testid="conv-view-main"]',
-        ),
-      ).toBeNull();
-      expect(
-        screen.container
-          .querySelector('[data-ex-keepalive-parking] [data-testid="conv-view-main"]')
-          ?.getAttribute("data-visible"),
-      ).toBe("false");
-    });
+    // Switching Spaces keeps the active interaction target live without resetting it.
+    await expect.element(screen.getByTestId("conv-view-main")).toBeVisible();
+    expect(screen.getByTestId("conv-scroll-main").element()).toBe(originalNode);
 
     store.switchSpace("default");
     await expect.element(screen.getByTestId("conv-view-main")).toBeVisible();
@@ -403,8 +362,7 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     expect(scroll.scrollTop).toBe(160);
 
     store.switchSpace(other.id);
-    await expect.element(screen.getByText("No active conversation in this Space.")).toBeVisible();
-    expect(node.closest("[data-ex-keepalive-parking]")).not.toBeNull();
+    await expect.poll(() => node.closest("[data-ex-keepalive-parking]")).not.toBeNull();
     store.switchSpace("default");
     await expect.element(terminal).toBeVisible();
     expect(terminal.element()).toBe(node);
@@ -427,8 +385,13 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     const conversation = screen.getByTestId("conv-view-main");
     await expect.element(conversation).toBeVisible();
     const node = conversation.element();
-    const activeConversation = store.getSnapshot().effectiveLayout.activity.views[0]!;
-    expect(store.openResourceInTemporaryLayer(activeConversation.resource)).toBe(false);
+    expect(
+      store.openResourceInTemporaryLayer({
+        kind: "conversation",
+        conversationId: "main" as ConversationId,
+        presentation: "timeline",
+      }),
+    ).toBe(false);
     await screen.getByRole("button", { name: "Collapse resources" }).click();
     await expect.element(conversation).toBeVisible();
     expect(conversation.element()).toBe(node);
@@ -469,62 +432,5 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
       .poll(() => workspace?.getAttribute("data-ex-layout-animation-suppressed"))
       .toBe("false");
     expect(store.getSnapshot().effectiveLayout.resources.preferredWidthPx).toBeGreaterThan(before);
-  });
-
-  it("limits the development gallery gate to the exact path segment", () => {
-    expect(isGalleryBuildEnabled()).toBe(true);
-    expect(isGalleryPathname("/_gallery")).toBe(true);
-    expect(isGalleryPathname("/_gallery/specimen")).toBe(true);
-    expect(isGalleryPathname("/_gallery-evil")).toBe(false);
-  });
-
-  it("renders exhibit titles, controls and shell chrome in the selected locale", async () => {
-    await page.viewport(1440, 900);
-    await using screen = await render(<GalleryPage />, { container: fullViewportContainer() });
-    await expect
-      .element(screen.getByRole("heading", { name: "Space & Shell Skeleton" }))
-      .toBeVisible();
-    await screen.getByTestId("gallery-locale-zh").click();
-    await expect.element(screen.getByRole("heading", { name: "Exodus 组件画廊" })).toBeVisible();
-    for (const name of ["空间与外壳", "12 位邻居的透明 WebP 头像", "排版、图标与毛玻璃"]) {
-      await expect.element(screen.getByRole("heading", { name })).toBeVisible();
-    }
-    await expect.element(screen.getByRole("button", { name: "打开文件临时层" })).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "折叠导航" })).toBeVisible();
-    await expect.element(screen.getByText("会话 main", { exact: true }).first()).toBeVisible();
-    await screen.getByTestId("gallery-locale-en").click();
-    await expect
-      .element(screen.getByRole("heading", { name: "Space & Shell Skeleton" }))
-      .toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Push file layer" })).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Collapse navigation" })).toBeVisible();
-  });
-
-  it("renders GalleryPage across all four themes and five states with zero console errors", async () => {
-    using errorCapture = captureBrowserErrors();
-    await page.viewport(1440, 900);
-
-    await using screen = await render(<GalleryPage />, { container: fullViewportContainer() });
-
-    const root = screen.container.querySelector("[data-exodus-shell]") as HTMLElement;
-    expect(root.getAttribute("data-exodus-theme")).toBe("ember");
-
-    for (const themeId of EXODUS_THEME_IDS) {
-      await userEvent.click(screen.getByTestId(`gallery-theme-${themeId}`));
-      await vi.waitFor(() => {
-        expect(root.getAttribute("data-exodus-theme")).toBe(themeId);
-      });
-    }
-
-    for (const stateId of ["normal", "loading", "empty", "error", "interactive"] as const) {
-      await userEvent.click(screen.getByTestId(`gallery-state-${stateId}`));
-      if (stateId === "normal" || stateId === "interactive") {
-        await expect.element(screen.getByTestId("gallery-exhibit-neighbor-avatars")).toBeVisible();
-        const tiles = screen.container.querySelectorAll("[data-ex-avatar-tile]");
-        expect(tiles.length).toBe(12);
-      }
-    }
-
-    expect(errorCapture.errors).toEqual([]);
   });
 });

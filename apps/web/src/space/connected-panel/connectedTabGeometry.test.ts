@@ -1,10 +1,18 @@
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
+import { createViewRef } from "../spaceLayout";
+import { createViewRegistry } from "../viewRegistry";
 import {
   CONNECTED_TAB_GUTTER,
   resolveConnectedTabFlanks,
   resolveConnectedTabKeyTarget,
 } from "./connectedTabGeometry";
+import {
+  FILE_GROUP_TAB_ID,
+  groupResourceTabs,
+  resolveActiveGroupedTabId,
+} from "./groupResourceTabs";
 
 const numbers = (path: string) =>
   [...path.matchAll(/-?\d+(?:\.\d+)?/gu)].map(([value]) => Number(value));
@@ -51,5 +59,36 @@ describe("connectedTabGeometry", () => {
     expect(resolveConnectedTabKeyTarget("End", 0, 3)).toBe(2);
     expect(resolveConnectedTabKeyTarget("Enter", 0, 3)).toBeNull();
     expect(resolveConnectedTabKeyTarget("ArrowRight", 0, 0)).toBeNull();
+  });
+});
+
+describe("groupResourceTabs", () => {
+  const proj = "proj-group" as ProjectId;
+  const registry = createViewRegistry();
+  const git = createViewRef({ kind: "git", projectId: proj });
+  const fileA = createViewRef({ kind: "file", projectId: proj, path: "src/a.ts" });
+  const fileB = createViewRef({ kind: "file", projectId: proj, path: "src/b.ts" });
+  const term = createViewRef({ kind: "terminal", terminalId: "term-1" });
+
+  it("keeps a single file ref ungrouped", () => {
+    const items = groupResourceTabs([git, fileA], fileA.identityKey, registry);
+    expect(items.map((item) => item.id)).toEqual([git.identityKey, fileA.identityKey]);
+    expect(items[1]?.kind).toBe("single");
+    expect(resolveActiveGroupedTabId(items, fileA.identityKey)).toBe(fileA.identityKey);
+  });
+
+  it("folds multiple file refs into one grouped tab at the first file's position", () => {
+    const items = groupResourceTabs([git, fileA, term, fileB], fileB.identityKey, registry);
+    expect(items.map((item) => item.id)).toEqual([
+      git.identityKey,
+      FILE_GROUP_TAB_ID,
+      term.identityKey,
+    ]);
+    const fileGroup = items[1]!;
+    expect(fileGroup.kind).toBe("file-group");
+    expect(fileGroup.title).toBe("Files · 2");
+    expect(fileGroup.viewRefs).toEqual([fileA, fileB]);
+    expect(fileGroup.activeViewKey).toBe(fileB.identityKey);
+    expect(resolveActiveGroupedTabId(items, fileB.identityKey)).toBe(FILE_GROUP_TAB_ID);
   });
 });

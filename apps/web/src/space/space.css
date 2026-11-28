@@ -1,3 +1,6 @@
+@import "./connected-panel/connected-panel.css";
+@import "./dock/dock.css";
+
 [data-exodus-shell] [data-ex-space-workspace] {
   position: relative;
   display: flex;
@@ -38,7 +41,7 @@
 [data-exodus-shell] [data-ex-nav-rail-header] {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   min-height: 36px;
   padding: 6px 10px;
@@ -75,7 +78,8 @@
   overflow: hidden;
 }
 
-[data-exodus-shell] [data-ex-panel-group] {
+[data-exodus-shell] [data-ex-panel-group],
+[data-exodus-shell] [data-ex-split-group] {
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -84,6 +88,7 @@
 
 [data-exodus-shell] [data-ex-activity-column],
 [data-exodus-shell] [data-ex-resources-column] {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -91,14 +96,17 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-}
-
-[data-exodus-shell] [data-ex-activity-column] {
   background-color: var(--ex-canvas);
 }
 
-[data-exodus-shell] [data-ex-resources-column] {
-  background-color: var(--ex-surface);
+[data-exodus-shell] [data-ex-activity-tabs] {
+  display: flex;
+  align-items: stretch;
+  height: 34px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--ex-border);
+  background-color: var(--ex-rail);
+  flex: 0 0 auto;
 }
 
 [data-exodus-shell] [data-ex-panel-separator] {
@@ -110,104 +118,32 @@
   transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
+[data-exodus-shell] [data-ex-split-separator] {
+  position: relative;
+  background-color: var(--ex-border);
+  transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-ex-split-separator][data-orientation="horizontal"] {
+  width: 1px;
+  flex: 0 0 1px;
+  cursor: col-resize;
+}
+
+[data-exodus-shell] [data-ex-split-separator][data-orientation="vertical"] {
+  height: 1px;
+  flex: 0 0 1px;
+  cursor: row-resize;
+}
+
 [data-exodus-shell] [data-ex-panel-separator]:hover,
 [data-exodus-shell] [data-ex-panel-separator][data-separator="active"],
-[data-exodus-shell] [data-ex-panel-separator]:focus-visible {
+[data-exodus-shell] [data-ex-panel-separator]:focus-visible,
+[data-exodus-shell] [data-ex-split-separator]:hover,
+[data-exodus-shell] [data-ex-split-separator][data-separator="active"],
+[data-exodus-shell] [data-ex-split-separator]:focus-visible {
   background-color: var(--ex-accent);
   outline: none;
-}
-
-[data-exodus-shell] [data-ex-tab-strip] {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 34px;
-  padding: 4px 10px;
-  border-bottom: 1px solid var(--ex-border);
-  background-color: var(--ex-rail);
-  flex: 0 0 auto;
-}
-
-[data-exodus-shell] [data-ex-tab-list] {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow-x: auto;
-}
-
-[data-exodus-shell] [data-ex-tab-item] {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: var(--ex-radius-control);
-  background: transparent;
-  color: var(--ex-text-muted);
-  font-size: var(--ex-text-caption);
-  line-height: var(--ex-leading-caption);
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    color var(--ex-duration-micro) var(--ex-ease-crisp),
-    background-color var(--ex-duration-micro) var(--ex-ease-crisp);
-}
-
-[data-exodus-shell] [data-ex-tab-item][data-active="true"] {
-  color: var(--ex-text);
-  background-color: var(--ex-surface);
-  border-color: var(--ex-border);
-}
-
-[data-exodus-shell] [data-ex-tab-item]:hover {
-  color: var(--ex-text);
-}
-
-[data-exodus-shell] [data-ex-tab-item]:focus-visible,
-[data-exodus-shell] [data-ex-icon-btn]:focus-visible,
-[data-exodus-shell] [data-ex-button]:focus-visible {
-  outline: 2px solid var(--ex-accent);
-  outline-offset: -2px;
-}
-
-[data-exodus-shell] [data-ex-tab-indicator] {
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  bottom: 0;
-  height: 2px;
-  border-radius: var(--ex-radius-pill);
-  background-color: var(--ex-accent);
-}
-
-[data-exodus-shell] [data-ex-tab-actions] {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-}
-
-[data-exodus-shell] [data-ex-tab-close] {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2px;
-  border: 0;
-  background: transparent;
-  color: var(--ex-text-muted);
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-[data-exodus-shell] [data-ex-tab-close]:hover {
-  color: var(--ex-text);
-  background-color: var(--ex-surface-subtle);
 }
 
 [data-exodus-shell] [data-ex-outlet] {
@@ -264,9 +200,10 @@
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--ex-border);
-  border-top-left-radius: var(--ex-radius-overlay);
-  border-top-right-radius: var(--ex-radius-overlay);
+  border-top-left-radius: var(--ex-radius-floating);
+  border-top-right-radius: var(--ex-radius-floating);
   background-color: var(--ex-surface);
+  box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
   overflow: hidden;
 }
 
@@ -278,6 +215,18 @@
   flex-direction: column;
   background-color: var(--ex-surface);
   overflow: hidden;
+}
+
+[data-exodus-shell] [data-ex-sheet-pane] {
+  display: flex;
+  flex-basis: 0;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+[data-exodus-shell] [data-ex-sheet-pane] + [data-ex-sheet-pane] {
+  border-top: 1px solid var(--ex-border);
 }
 
 [data-exodus-shell] [data-ex-icon-btn] {
@@ -306,9 +255,15 @@
   background-color: var(--ex-surface-subtle);
 }
 
+[data-exodus-shell] [data-ex-icon-btn]:focus-visible,
+[data-exodus-shell] [data-ex-button]:focus-visible {
+  outline: 2px solid var(--ex-accent);
+  outline-offset: -2px;
+}
+
 [data-exodus-shell] [data-ex-icon-btn]:active,
 [data-exodus-shell] [data-ex-button]:active {
-  transform: scale(0.97);
+  transform: scale(var(--ex-press-scale));
 }
 
 [data-exodus-shell] [data-ex-button] {
@@ -397,7 +352,7 @@
   font-family: var(--ex-font-mono);
   font-size: var(--ex-text-micro);
   padding: 4px 8px;
-  border-radius: 4px;
+  border-radius: var(--ex-radius-inline);
   background-color: var(--ex-code-bg);
   color: var(--ex-text);
   overflow-wrap: anywhere;

@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import {
   ArrowCounterClockwise,
@@ -13,21 +13,67 @@ import {
 } from "~/ui/icons";
 import type { SpaceStore, SpaceStoreSnapshot } from "../space/spaceStore";
 
-export interface SpaceSwitcherProps {
+interface SpaceSwitcherProps {
   readonly store: SpaceStore;
   readonly snapshot: SpaceStoreSnapshot;
+}
+
+function SpaceRenameField({
+  name,
+  onCommit,
+  onCancel,
+}: {
+  readonly name: string;
+  readonly onCommit: (name: string, restoreFocus: boolean) => void;
+  readonly onCancel: () => void;
+}) {
+  const gt = useGT();
+  const [draft, setDraft] = useState(name);
+  const input = useRef<HTMLInputElement>(null);
+  const resolved = useRef(false);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- selects the original name when the inline field opens
+  useLayoutEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
+
+  return (
+    <input
+      ref={input}
+      data-ex-space-rename-input=""
+      value={draft}
+      aria-label={gt("Space name")}
+      onChange={(event) => setDraft(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter" || event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          resolved.current = true;
+          if (event.key === "Enter") onCommit(draft, true);
+          else onCancel();
+        }
+      }}
+      onBlur={() => {
+        if (!resolved.current) onCommit(draft, false);
+      }}
+    />
+  );
 }
 
 export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
+  const switcherId = useId();
   const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- closes SpaceSwitcher dropdown on outside pointer click or Escape key
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- focuses the selected space and dismisses the popup on outside pointer interaction
   useEffect(() => {
     if (!open) return;
+    containerRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
     const handlePointerDown = (event: PointerEvent) => {
       const root = containerRef.current;
       if (root && event.target instanceof Node && !root.contains(event.target)) {
@@ -35,51 +81,86 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
         setRenamingId(null);
       }
     };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        setRenamingId(null);
-      }
-    };
     window.addEventListener("pointerdown", handlePointerDown);
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", handlePointerDown);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
+    return () => window.removeEventListener("pointerdown", handlePointerDown);
   }, [open]);
 
   const { activeSpace, spaces } = snapshot;
+  const activeSpaceName = activeSpace.isDefault ? gt("Default") : activeSpace.name;
 
-  const commitRename = () => {
-    if (!renamingId) return;
-    store.renameSpace(renamingId, renameDraft);
+  const closeMenu = () => {
+    setOpen(false);
     setRenamingId(null);
+    triggerRef.current?.focus();
+  };
+
+  const finishRename = (spaceId: string, restoreFocus: boolean) => {
+    setRenamingId(null);
+    if (restoreFocus) {
+      requestAnimationFrame(() => {
+        const option = document.getElementById(`${switcherId}-${spaceId}`);
+        if (option instanceof HTMLElement) option.focus();
+      });
+    }
+  };
+
+  const handleMenuKeys = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target instanceof HTMLInputElement) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu();
+      return;
+    }
+    const items = Array.from(event.currentTarget.querySelectorAll("button"));
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      event.key === "ArrowDown"
+        ? (index + 1) % items.length
+        : event.key === "ArrowUp"
+          ? (index - 1 + items.length) % items.length
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? items.length - 1
+              : null;
+    if (next === null) return;
+    event.preventDefault();
+    items[next]?.focus();
   };
 
   return (
     <div ref={containerRef} data-ex-space-switcher="">
       <button
+        ref={triggerRef}
         type="button"
         data-ex-space-trigger=""
         data-testid="space-switcher-trigger"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          if (open) closeMenu();
+          else setOpen(true);
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown") return;
+          event.preventDefault();
+          setOpen(true);
+        }}
       >
         {activeSpace.isDefault ? <House size={14} weight="duotone" aria-hidden="true" /> : null}
-        <span>{activeSpace.isDefault ? gt("Default") : activeSpace.name}</span>
-        {activeSpace.isDefault ? (
-          <span data-ex-space-badge="">
-            <T>Default</T>
-          </span>
-        ) : null}
+        <span>{activeSpaceName}</span>
         <CaretDown size={12} weight="regular" aria-hidden="true" />
       </button>
 
       {open ? (
-        // oxlint-disable-next-line shadcn/no-unknown-classes -- glass utility defined in apps/web/src/ui/tokens.css
-        <div className="ex-dropdown-glass" data-ex-space-menu="" role="menu">
+        <div
+          data-ex-glass="dropdown"
+          data-ex-space-menu=""
+          role="menu"
+          aria-label={gt("Spaces")}
+          onKeyDown={handleMenuKeys}
+        >
           <div data-ex-space-menu-list="">
             {spaces.map((space) => {
               const isActive = space.id === activeSpace.id;
@@ -87,21 +168,13 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
               return (
                 <div key={space.id} data-ex-space-row="" data-active={isActive ? "true" : "false"}>
                   {isRenaming ? (
-                    <input
-                      data-ex-space-rename-input=""
-                      value={renameDraft}
-                      aria-label={gt("Space name")}
-                      onChange={(event) => setRenameDraft(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          commitRename();
-                        } else if (event.key === "Escape") {
-                          event.preventDefault();
-                          setRenamingId(null);
-                        }
+                    <SpaceRenameField
+                      name={space.name}
+                      onCommit={(name, restoreFocus) => {
+                        store.renameSpace(space.id, name);
+                        finishRename(space.id, restoreFocus);
                       }}
-                      onBlur={commitRename}
+                      onCancel={() => finishRename(space.id, true)}
                     />
                   ) : (
                     <button
@@ -109,22 +182,27 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
                       role="menuitemradio"
                       aria-checked={isActive}
                       data-ex-space-menu-item=""
+                      id={`${switcherId}-${space.id}`}
                       data-testid={`space-option-${space.id}`}
                       onClick={() => {
                         store.switchSpace(space.id);
-                        setOpen(false);
+                        closeMenu();
                       }}
                     >
                       {space.isDefault ? (
                         <House size={14} weight="duotone" aria-hidden="true" />
                       ) : null}
-                      <span>{space.isDefault ? gt("Default") : space.name}</span>
-                      {space.isDefault ? (
-                        <span data-ex-space-badge="">
-                          <T>Default</T>
-                        </span>
+                      <span data-ex-space-menu-label="">
+                        {space.isDefault ? gt("Default") : space.name}
+                      </span>
+                      {isActive ? (
+                        <Check
+                          size={12}
+                          weight="bold"
+                          aria-hidden="true"
+                          data-ex-space-menu-check=""
+                        />
                       ) : null}
-                      {isActive ? <Check size={12} weight="bold" aria-hidden="true" /> : null}
                     </button>
                   )}
 
@@ -132,28 +210,28 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
                     <>
                       <button
                         type="button"
+                        role="menuitem"
                         data-ex-icon-btn=""
                         aria-label={gt("Rename {name}", { name: space.name })}
-                        onClick={() => {
-                          setRenamingId(space.id);
-                          setRenameDraft(space.name);
-                        }}
+                        onClick={() => setRenamingId(space.id)}
                       >
                         <PencilSimple size={12} weight="regular" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
+                        role="menuitem"
                         data-ex-icon-btn=""
                         aria-label={gt("Duplicate {name}", { name: space.name })}
                         onClick={() => {
                           store.duplicateSpace(space.id);
-                          setOpen(false);
+                          closeMenu();
                         }}
                       >
                         <Copy size={12} weight="regular" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
+                        role="menuitem"
                         data-ex-icon-btn=""
                         aria-label={gt("Delete {name}", { name: space.name })}
                         onClick={() => {
@@ -175,34 +253,17 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
             type="button"
             role="menuitem"
             data-ex-space-menu-item=""
-            data-testid="space-create-default"
+            data-testid="space-create-new"
             onClick={() => {
               store.createSpace({
-                name: gt("Workspace {count}", { count: spaces.length + 1 }),
+                name: gt("Space {count}", { count: spaces.length + 1 }),
                 mode: "default",
               });
-              setOpen(false);
+              closeMenu();
             }}
           >
             <Plus size={14} weight="regular" aria-hidden="true" />
-            <T>New space from default</T>
-          </button>
-
-          <button
-            type="button"
-            role="menuitem"
-            data-ex-space-menu-item=""
-            data-testid="space-create-blank"
-            onClick={() => {
-              store.createSpace({
-                name: gt("Blank {count}", { count: spaces.length + 1 }),
-                mode: "blank",
-              });
-              setOpen(false);
-            }}
-          >
-            <Plus size={14} weight="regular" aria-hidden="true" />
-            <T>New blank space</T>
+            <T>New space</T>
           </button>
 
           <button
@@ -211,12 +272,12 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
             data-ex-space-menu-item=""
             data-testid="space-duplicate-current"
             onClick={() => {
-              store.duplicateSpace(activeSpace.id);
-              setOpen(false);
+              store.duplicateSpace(activeSpace.id, gt("{name} copy", { name: activeSpaceName }));
+              closeMenu();
             }}
           >
             <Copy size={14} weight="regular" aria-hidden="true" />
-            <T>Duplicate current space</T>
+            <T>Duplicate current</T>
           </button>
 
           <button
@@ -226,7 +287,7 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
             data-testid="space-restore-default"
             onClick={() => {
               store.restoreDefaultSpace();
-              setOpen(false);
+              closeMenu();
             }}
           >
             <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />

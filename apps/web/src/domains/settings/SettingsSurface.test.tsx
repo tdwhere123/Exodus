@@ -1,0 +1,461 @@
+// @effect-diagnostics nodeBuiltinImport:off - verifies settings stylesheet token contract on disk.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import { GTProvider, initializeGT } from "gt-react";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vite-plus/test";
+
+import { ActivityHeatmap } from "./ActivityHeatmap";
+import { PersonalCenterSection } from "./PersonalCenterSection";
+import { SettingsSurface } from "./SettingsSurface";
+import {
+  buildHeatmapMonthMarkers,
+  buildHeatmapWeeks,
+  formatCountValue,
+  formatHandle,
+  formatTokenCount,
+  resolveInitials,
+  SETTINGS_SECTION_IDS,
+  UNKNOWN_METRIC,
+  type ActivityHeatmapDay,
+  type SettingsSurfaceProps,
+} from "./settingsTypes";
+
+initializeGT({
+  defaultLocale: "en",
+  locales: ["en"],
+  loadTranslations: async () => ({}),
+});
+
+function renderEn(node: ReactNode) {
+  return renderToStaticMarkup(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      {node}
+    </GTProvider>,
+  );
+}
+
+function buildSampleActivityDays(weekCount = 8): ReadonlyArray<ActivityHeatmapDay> {
+  const days: Array<ActivityHeatmapDay> = [];
+  const startUtc = Date.UTC(2026, 0, 4);
+  const totalDays = weekCount * 7;
+  for (let offset = 0; offset < totalDays; offset++) {
+    const stamp = new Date(startUtc + offset * 86_400_000);
+    const yyyy = stamp.getUTCFullYear();
+    const mm = String(stamp.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(stamp.getUTCDate()).padStart(2, "0");
+    const level = (offset % 5) as 0 | 1 | 2 | 3 | 4;
+    days.push({
+      date: `${yyyy}-${mm}-${dd}`,
+      level,
+      count: level * 3,
+      tokens: level === 0 ? 0 : level * 12_500,
+    });
+  }
+  return days;
+}
+
+function createFixtureProps(overrides: Partial<SettingsSurfaceProps> = {}): SettingsSurfaceProps {
+  return {
+    profile: {
+      displayName: "Lin Wei",
+      handle: "linwei",
+      avatarUrl: null,
+      bio: "Systems engineer working on local-first tools. Prefer concise, direct replies.",
+      googleAccount: {
+        signedIn: true,
+        email: "linwei@gmail.com",
+        displayName: "Lin Wei",
+        photoUrl: "https://example.invalid/avatar.jpg",
+      },
+      stats: {
+        joinedAt: "2026-07-23",
+        daysTogether: 128,
+        currentStreakDays: 62,
+        conversationCount: 418,
+        totalTokens: 4_820_000,
+      },
+      preferences: {
+        language: "English / Chinese",
+        replyStyle: "concise",
+        workingHours: "09:30 to 19:00",
+      },
+      activityDays: buildSampleActivityDays(12),
+    },
+    appearance: {
+      theme: "ember",
+      typographyScale: "default",
+      reducedMotion: false,
+    },
+    models: {
+      runtime: {
+        version: "0.24.1",
+        status: "healthy",
+      },
+      providers: [
+        {
+          id: "anthropic",
+          name: "Anthropic",
+          status: "connected",
+          modelCount: 6,
+          accountLabel: "API key",
+        },
+        {
+          id: "openai",
+          name: "OpenAI",
+          status: "needs_auth",
+          modelCount: 12,
+        },
+      ],
+      availableModels: [
+        { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6", providerName: "Anthropic" },
+        { id: "gpt-5", label: "GPT-5", providerName: "OpenAI" },
+      ],
+      defaultModelId: "claude-sonnet-4-6",
+      reasoningEffort: "medium",
+    },
+    spaces: {
+      spaces: [
+        { id: "default", name: "Default", isDefault: true, viewCount: 2 },
+        { id: "research", name: "Reading Room", isDefault: false, viewCount: 3 },
+      ],
+      viewCapabilities: [
+        {
+          id: "git",
+          name: "Git workbench",
+          description: "Shows changes and commit history inside projects.",
+          enabled: true,
+        },
+      ],
+    },
+    projects: {
+      folders: [
+        {
+          id: "proj-1",
+          name: "Exodus",
+          path: "/home/dev/exodus",
+          scopeLabel: "Read & write",
+        },
+      ],
+    },
+    devices: {
+      hostName: "Workstation",
+      hostAddress: "127.0.0.1:3773",
+      hostStatus: "online",
+      pairedDevices: [
+        {
+          id: "dev-1",
+          name: "Desktop Browser",
+          platform: "Linux",
+          lastSeen: "Active now",
+          current: true,
+        },
+        {
+          id: "dev-2",
+          name: "Phone",
+          platform: "iOS",
+          lastSeen: "2h ago",
+        },
+      ],
+      speechEnabled: true,
+      speechLanguage: "Auto",
+    },
+    diagnostics: {
+      sqlitePath: "~/.exodus/state.sqlite",
+      sqliteSizeLabel: "42.6 MB",
+      cacheSizeLabel: "118.4 MB",
+      logsSizeLabel: "6.2 MB",
+    },
+    onChangeTypographyScale: () => {},
+    onChangeReasoningEffort: () => {},
+    onRestoreDefaultSpaces: () => {},
+    onDeleteSpace: () => {},
+    onAddProjectFolder: () => {},
+    onRevokeProjectFolder: () => {},
+    onRevokeDevice: () => {},
+    onConfigureProvider: () => {},
+    onCopyDiagnostics: () => {},
+    onOpenLogs: () => {},
+    onClose: () => {},
+    ...overrides,
+  };
+}
+
+describe("settings pure helpers", () => {
+  it("formats unknown token metrics as em dash and never zero", () => {
+    expect(formatTokenCount(null)).toBe(UNKNOWN_METRIC);
+    expect(formatTokenCount(undefined)).toBe(UNKNOWN_METRIC);
+    expect(formatTokenCount(-10)).toBe(UNKNOWN_METRIC);
+    expect(formatTokenCount(0)).toBe("0");
+    expect(formatTokenCount(950)).toBe("950");
+    expect(formatTokenCount(12_400)).toBe("12.4K");
+    expect(formatTokenCount(4_820_000)).toBe("4.8M");
+    expect(formatTokenCount(1_250_000_000)).toBe("1.3B");
+  });
+
+  it("formats counts, handles, and initials cleanly", () => {
+    expect(formatCountValue(null)).toBe(UNKNOWN_METRIC);
+    expect(formatCountValue(418)).toBe("418");
+    expect(formatHandle("@@tdwhere")).toBe("@tdwhere");
+    expect(formatHandle("   ")).toBe("");
+    expect(resolveInitials("Lin Wei")).toBe("LW");
+    expect(resolveInitials("Ahuang")).toBe("AH");
+    expect(resolveInitials("")).toBe("U");
+  });
+
+  it("keeps partially reported weekly token usage unknown and preserves a measured zero", () => {
+    const [first, second] = buildSampleActivityDays(1);
+    if (!first || !second) throw new Error("Missing activity fixture");
+    const weeks = buildHeatmapWeeks([
+      { ...first, tokens: 0 },
+      { ...second, tokens: null },
+    ]);
+    expect(weeks[0]?.totalTokens).toBeNull();
+    expect(buildHeatmapWeeks([{ ...first, tokens: 0 }])[0]?.totalTokens).toBe(0);
+  });
+
+  it("keeps missing dates empty and separates activity across a week boundary", () => {
+    const dates: ActivityHeatmapDay[] = ["2026-02-07", "2026-01-22", "2026-01-24"].map((date) => ({
+      date,
+      level: 1,
+      count: 1,
+      tokens: null,
+    }));
+    const weeks = buildHeatmapWeeks(dates);
+    expect(weeks.map((week) => [week.index, week.startDate, week.totalCount])).toEqual([
+      [0, "2026-01-22", 2],
+      [2, "2026-02-07", 1],
+    ]);
+    const html = renderEn(<ActivityHeatmap days={dates} defaultMode="weekly" />);
+    expect(html).toContain(`2 turns, ${UNKNOWN_METRIC} tokens`);
+  });
+
+  it("defers a crowded month label following a short opening month", () => {
+    const weeks = buildHeatmapWeeks(
+      ["2026-01-31", "2026-02-07", "2026-02-14", "2026-02-21"].map((date) => ({
+        date,
+        level: 0,
+        count: 0,
+      })),
+    );
+    expect(
+      buildHeatmapMonthMarkers(weeks).map((marker) => [marker.monthIndex, marker.columnIndex]),
+    ).toEqual([
+      [0, 0],
+      [1, 3],
+    ]);
+  });
+
+  it("spaces month markers across the year and assigns one tab stop per activity plot", () => {
+    const days = buildSampleActivityDays(52);
+    const markers = buildHeatmapMonthMarkers(buildHeatmapWeeks(days));
+    expect(markers).toHaveLength(12);
+    expect(
+      markers.slice(1).every((marker, i) => marker.columnIndex - markers[i]!.columnIndex >= 3),
+    ).toBe(true);
+    for (const mode of ["daily", "weekly"] as const) {
+      const html = renderEn(<ActivityHeatmap days={days} mode={mode} />);
+      expect(html.match(/tabindex="0"/giu)).toHaveLength(1);
+      expect(html).not.toContain('role="grid"');
+    }
+  });
+
+  it("aggregates daily activity into weekly buckets and month markers", () => {
+    const days = buildSampleActivityDays(10);
+    const weeks = buildHeatmapWeeks(days);
+    expect(weeks).toHaveLength(10);
+    expect(weeks[0]?.days).toHaveLength(7);
+    expect(weeks[0]?.totalCount).toBeGreaterThan(0);
+
+    const markers = buildHeatmapMonthMarkers(weeks);
+    expect(markers.length).toBeGreaterThanOrEqual(2);
+    expect(markers[0]?.columnIndex).toBe(0);
+  });
+});
+
+describe("PersonalCenterSection and ActivityHeatmap", () => {
+  it("renders ChatGPT-style Personal Center with Google chip, 5-column stats, bio, and circular-dot heatmap", () => {
+    const fixture = createFixtureProps();
+    const html = renderEn(<SettingsSurface {...fixture} activeSection="profile" />);
+
+    expect(html).toContain('data-slot="personal-center"');
+    expect(html).toContain("Signed in with Google");
+    expect(html).toContain("linwei@gmail.com");
+    expect(html).toContain("Local only");
+    expect(html).toContain("Edit");
+    expect(html).toContain("Lin Wei");
+    expect(html).toContain("@linwei");
+    expect(html.match(/linwei@gmail.com/gu)).toHaveLength(1);
+    expect(html).toContain('data-slot="personal-stats-strip"');
+    expect(html).toContain("2026-07-23");
+    expect(html).toContain("128");
+    expect(html).toContain("62");
+    expect(html).toContain("418");
+    expect(html).toContain("4.8M");
+    expect(html).toContain("About me");
+    expect(html).toContain("Systems engineer working on local-first tools.");
+    expect(html).toContain('data-slot="activity-heatmap"');
+    expect(html).toContain('data-slot="heatmap-daily-grid"');
+    expect(html).toContain('data-slot="heatmap-dot"');
+    expect(html).toContain('data-level="4"');
+  });
+
+  it("displays unknown token metric as em dash when totalTokens is null and renders signed-out Google button", () => {
+    const fixture = createFixtureProps();
+    const html = renderEn(
+      <PersonalCenterSection
+        profile={{
+          ...fixture.profile,
+          avatarUrl: null,
+          googleAccount: { signedIn: false },
+          stats: {
+            ...fixture.profile.stats,
+            totalTokens: null,
+          },
+        }}
+      />,
+    );
+
+    expect(html).toContain("Sign in with Google");
+    expect(html).toContain('data-slot="personal-avatar-monogram">LW<');
+    expect(html).toContain(`data-slot="personal-stat-value">${UNKNOWN_METRIC}<`);
+  });
+
+  it("renders inline edit controls and avatar upload overlay in editing mode", () => {
+    const fixture = createFixtureProps();
+    const html = renderEn(
+      <PersonalCenterSection
+        profile={fixture.profile}
+        defaultEditing
+        onUpdateProfile={() => {}}
+        autosaveStatus="saved"
+        onUploadAvatar={() => {}}
+        onSyncGoogleAvatar={() => {}}
+        onSignOutGoogle={() => {}}
+      />,
+    );
+
+    expect(html).toContain('data-editing=""');
+    expect(html).toContain("Done");
+    expect(html).toContain("Sign out");
+    expect(html).toContain('data-slot="personal-avatar-upload"');
+    expect(html).toContain("Sync Google photo");
+    expect(html).toContain("Display name");
+    expect(html).toContain("Saved");
+    expect(html).not.toContain("Save changes");
+  });
+
+  it("renders weekly aggregated circular-dot heatmap mode and empty state", () => {
+    const weeklyHtml = renderEn(
+      <ActivityHeatmap days={buildSampleActivityDays(8)} defaultMode="weekly" />,
+    );
+    expect(weeklyHtml).toContain('data-mode="weekly"');
+    expect(weeklyHtml).toContain('data-slot="heatmap-weekly-grid"');
+    expect(weeklyHtml).toContain('data-slot="heatmap-week-trigger"');
+
+    const emptyHtml = renderEn(<ActivityHeatmap days={[]} />);
+    expect(emptyHtml).toContain("No activity yet");
+  });
+});
+
+describe("SettingsSurface sections and states", () => {
+  it("renders all 8 navigation items and native two-tone theme chips with zero hardcoded hexes", () => {
+    const fixture = createFixtureProps();
+    const html = renderEn(<SettingsSurface {...fixture} activeSection="appearance" />);
+
+    for (const sectionId of SETTINGS_SECTION_IDS) {
+      expect(html).toContain(`data-section="${sectionId}"`);
+    }
+    expect(html).toContain('data-exodus-shell="" data-exodus-theme="ember"');
+    expect(html).toContain('data-exodus-shell="" data-exodus-theme="grove"');
+    expect(html).toContain('data-exodus-shell="" data-exodus-theme="ocean"');
+    expect(html).toContain('data-exodus-shell="" data-exodus-theme="dark"');
+    expect(html).toContain("Compact");
+    expect(html).toContain("Standard");
+    expect(html).toContain("Comfortable");
+    expect(html).toContain("Reduce motion");
+
+    for (const fileName of ["settings.css", "personalCenter.css"]) {
+      const cssSource = NodeFS.readFileSync(
+        NodePath.resolve(import.meta.dirname, fileName),
+        "utf8",
+      );
+      expect(cssSource).not.toMatch(/#(?:[0-9a-f]{3,8})\b/iu);
+      expect(cssSource).not.toMatch(/\b(?:rgba?|hsla?|oklch|oklab)\(/iu);
+    }
+  });
+
+  it("renders Pi runtime, model providers, and reasoning effort controls", () => {
+    const html = renderEn(<SettingsSurface {...createFixtureProps()} activeSection="models" />);
+    expect(html).toContain("Pi agent runtime");
+    expect(html).toContain("0.24.1");
+    expect(html).toContain("Healthy");
+    expect(html).toContain("Anthropic");
+    expect(html).toContain("OpenAI");
+    expect(html).toContain("Claude Sonnet 4.6");
+    expect(html).toContain("Extra High");
+  });
+
+  it("composes automations via slot prop and shows calm empty fallback when omitted", () => {
+    const withSlot = renderEn(
+      <SettingsSurface
+        {...createFixtureProps()}
+        activeSection="automations"
+        automationsSlot={<div data-testid="custom-automations">Daily digest schedule</div>}
+      />,
+    );
+    expect(withSlot).toContain("Daily digest schedule");
+
+    const withoutSlot = renderEn(
+      <SettingsSurface {...createFixtureProps()} activeSection="automations" />,
+    );
+    expect(withoutSlot).toContain("No automations configured");
+  });
+
+  it("renders spaces, projects, devices, diagnostics, and loading/error/empty states", () => {
+    const fixture = createFixtureProps();
+
+    const spacesHtml = renderEn(<SettingsSurface {...fixture} activeSection="spaces" />);
+    expect(spacesHtml).toContain("Restore system default");
+    expect(spacesHtml).toContain("Protected");
+    expect(spacesHtml).toContain("Reading Room");
+    expect(spacesHtml).toContain("Git workbench");
+
+    const projectsHtml = renderEn(<SettingsSurface {...fixture} activeSection="projects" />);
+    expect(projectsHtml).toContain("Add folder");
+    expect(projectsHtml).toContain("/home/dev/exodus");
+    expect(projectsHtml).toContain("Revoke");
+
+    const devicesHtml = renderEn(<SettingsSurface {...fixture} activeSection="devices" />);
+    expect(devicesHtml).toContain("Workstation");
+    expect(devicesHtml).toContain("127.0.0.1:3773");
+    expect(devicesHtml).toContain("This device");
+    expect(devicesHtml).toContain("Dictation");
+
+    const diagnosticsHtml = renderEn(<SettingsSurface {...fixture} activeSection="diagnostics" />);
+    expect(diagnosticsHtml).toContain("42.6 MB");
+    expect(diagnosticsHtml).toContain("118.4 MB");
+    expect(diagnosticsHtml).toContain("Copy diagnostics");
+    expect(diagnosticsHtml).toContain("Open logs");
+
+    const loadingHtml = renderEn(<SettingsSurface {...fixture} status="loading" />);
+    expect(loadingHtml).toContain('aria-busy="true"');
+    expect(loadingHtml).toContain('data-slot="skeleton"');
+
+    const errorHtml = renderEn(
+      <SettingsSurface
+        {...fixture}
+        status="error"
+        errorMessage="Host disconnected"
+        onRetry={() => {}}
+      />,
+    );
+    expect(errorHtml).toContain('role="alert"');
+    expect(errorHtml).toContain("Host disconnected");
+    expect(errorHtml).toContain("Retry");
+
+    const emptyHtml = renderEn(<SettingsSurface {...fixture} status="empty" />);
+    expect(emptyHtml).toContain("Settings unavailable");
+  });
+});

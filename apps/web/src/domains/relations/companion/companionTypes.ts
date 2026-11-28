@@ -1,0 +1,127 @@
+import type { ReactNode } from "react";
+
+export interface BotContextUsage {
+  readonly usedTokens: number | null;
+  readonly limitTokens: number | null;
+}
+
+export type ContextUsageTone = "unknown" | "calm" | "elevated" | "critical";
+
+export type ContextUsageMetrics =
+  | {
+      readonly known: false;
+      readonly ratio: null;
+      readonly percent: null;
+      readonly usedTokens: null;
+      readonly limitTokens: null;
+      readonly tone: "unknown";
+    }
+  | {
+      readonly known: true;
+      readonly ratio: number;
+      readonly percent: number;
+      readonly usedTokens: number;
+      readonly limitTokens: number;
+      readonly tone: Exclude<ContextUsageTone, "unknown">;
+    };
+
+export function resolveContextUsageMetrics(
+  usage: BotContextUsage | null | undefined,
+): ContextUsageMetrics {
+  if (
+    !usage ||
+    usage.usedTokens === null ||
+    usage.limitTokens === null ||
+    !Number.isFinite(usage.usedTokens) ||
+    !Number.isFinite(usage.limitTokens) ||
+    usage.usedTokens < 0 ||
+    usage.limitTokens <= 0
+  ) {
+    return {
+      known: false,
+      ratio: null,
+      percent: null,
+      usedTokens: null,
+      limitTokens: null,
+      tone: "unknown",
+    };
+  }
+
+  const ratio = Math.min(1, Math.max(0, usage.usedTokens / usage.limitTokens));
+  const percent = Math.round(ratio * 100);
+  const tone = ratio >= 0.95 ? "critical" : ratio >= 0.8 ? "elevated" : "calm";
+
+  return {
+    known: true,
+    ratio,
+    percent,
+    usedTokens: Math.round(usage.usedTokens),
+    limitTokens: Math.round(usage.limitTokens),
+    tone,
+  };
+}
+
+export type CompanionWorkerState = "running" | "waiting" | "finishing";
+
+export interface CompanionWorkerSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly elapsedLabel: string;
+  readonly state?: CompanionWorkerState;
+}
+
+export interface CompanionSkillSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly summary?: string;
+  readonly enabled?: boolean;
+}
+
+export interface CompanionProjectBinding {
+  readonly id: string;
+  readonly name: string;
+  readonly pathHint?: string;
+}
+
+export interface CompanionPersonaSummary {
+  readonly summary: string;
+  readonly revisionLabel?: string;
+}
+
+export interface CompanionBotModel {
+  readonly id: string;
+  readonly displayName: string;
+  readonly statusSubtitle?: string;
+  readonly portrait?: ReactNode;
+  readonly portraitSrc?: string;
+  readonly portraitAlt?: string;
+  readonly modelLabel: string;
+  readonly effortLabel?: string | null;
+  readonly contextUsage: BotContextUsage | null;
+  readonly project: CompanionProjectBinding | null;
+  readonly runningWorkers: ReadonlyArray<CompanionWorkerSummary>;
+  readonly skills: ReadonlyArray<CompanionSkillSummary>;
+  readonly persona: CompanionPersonaSummary | null;
+}
+
+export type CompanionCardStatus = "ready" | "loading" | "empty" | "error";
+
+export interface CompanionCardProps {
+  readonly bot: CompanionBotModel | null;
+  readonly status?: CompanionCardStatus;
+  readonly errorMessage?: string;
+  readonly automationsSlot?: ReactNode;
+  readonly defaultSkillsExpanded?: boolean | undefined;
+  readonly onSelectModel?: (() => void) | undefined;
+  readonly onSelectProject?: (() => void) | undefined;
+  readonly onBindProject?: (() => void) | undefined;
+  readonly onOpenWorker?: ((workerId: string) => void) | undefined;
+  readonly onSelectSkill?: ((skillId: string) => void) | undefined;
+  readonly onOpenPersona?: (() => void) | undefined;
+  readonly onManageBot?: () => void;
+  readonly onOpenPersonaHistory?: () => void;
+  readonly onCreateFork?: () => void;
+  readonly onResetConversationView?: () => void;
+  readonly onRetry?: () => void;
+  readonly className?: string | undefined;
+}

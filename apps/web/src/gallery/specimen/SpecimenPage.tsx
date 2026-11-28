@@ -2,11 +2,11 @@ import "../gallery.css";
 import "./specimen.css";
 import "./composer/composer.css";
 import "./workbench/workbench.css";
-import "./settings/settings.css";
+import "./composer/modelPicker.css";
 
 import { GTProvider } from "gt-react";
 import { MotionConfig, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ExodusFontPreloads } from "~/ui/ExodusFontPreloads";
 import { CaretLeft, ExodusIconProvider, Minus, SlidersHorizontal } from "~/ui/icons";
@@ -20,17 +20,13 @@ import {
 import { TooltipProvider } from "~/ui/overlays/tooltip";
 
 import {
-  type EffortDisplayMode,
   type EffortLevelId,
-  inferSubProviderFromSlug,
   INITIAL_FAVORITE_SLUGS,
   INITIAL_HIDDEN_SLUGS,
   INITIAL_SPECIMEN_MODELS,
-  type SpecimenModelEntry,
   type SpecimenModelStore,
 } from "./composer/modelCatalog";
 import { GALLERY_ROUTE_PATH } from "../galleryGate";
-import { SceneCompanionCard } from "./SceneCompanionCard";
 import { SceneEmptyOptionC } from "./SceneEmptyOptionC";
 import { SceneNeighborBench } from "./SceneNeighborBench";
 import { ScenePrecisionWorkbench } from "./ScenePrecisionWorkbench";
@@ -43,11 +39,17 @@ import {
   SPECIMEN_SCENES,
   type SpecimenContext,
   type SpecimenFrame,
-  type SpecimenLocale,
   type SpecimenSceneId,
-  pick,
   THEME_NAMES,
 } from "./specimenData";
+import { type SpecimenLocale, pick } from "./i18n/localizedCopy";
+
+import { EXODUS_WORDMARK_VARIANTS, type ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
+import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
+import type { SettingsSectionId } from "~/domains/settings/settingsTypes";
+import { createSpaceStore } from "~/space/spaceStore";
+import { WORKBENCH_RESOURCES } from "./workbench/workbenchData";
+import { useSpecimenSettings } from "./settings/useSpecimenSettings";
 
 const TRANSLATIONS = { en: {}, zh };
 
@@ -58,6 +60,7 @@ interface SpecimenState {
   readonly frame: SpecimenFrame;
   readonly pending: boolean;
   readonly queuePaused: boolean;
+  readonly wordmark: ExodusWordmarkVariant;
   readonly studioOpen: boolean;
 }
 
@@ -67,6 +70,7 @@ function readInitialState(): SpecimenState {
   const theme = query.get("theme") ?? "";
   const frame = SPECIMEN_FRAMES.find(({ id }) => id === query.get("frame"))?.id;
   return {
+    wordmark: EXODUS_WORDMARK_VARIANTS.find((id) => id === query.get("wordmark")) ?? "a1",
     scene: scene ?? "study-chat",
     theme: isExodusThemeId(theme) ? theme : DEFAULT_EXODUS_THEME_ID,
     locale: query.get("locale") === "en" ? "en" : "zh",
@@ -85,6 +89,7 @@ function writeQuery(state: SpecimenState) {
     theme: state.theme,
     locale: state.locale,
     frame: state.frame,
+    wordmark: state.wordmark,
   });
   if (state.pending) query.set("pending", "1");
   if (!state.queuePaused) query.set("queue", "0");
@@ -165,6 +170,12 @@ function StudioBar({
         onChange={(theme) => update({ theme })}
       />
       <StudioGroup
+        label={pick({ zh: "字标", en: "Wordmark" }, locale)}
+        value={state.wordmark}
+        options={EXODUS_WORDMARK_VARIANTS.map((id) => ({ id, name: id.toUpperCase() }))}
+        onChange={(wordmark) => update({ wordmark })}
+      />
+      <StudioGroup
         label={pick(COPY.locale, locale)}
         options={[
           { id: "zh", name: "中文" },
@@ -213,8 +224,6 @@ function SceneOutlet({ context }: { readonly context: SpecimenContext }) {
   switch (context.scene) {
     case "empty-option-c":
       return <SceneEmptyOptionC context={context} />;
-    case "companion-card":
-      return <SceneCompanionCard context={context} />;
     case "precision-workbench":
       return <ScenePrecisionWorkbench context={context} />;
     case "settings":
@@ -228,17 +237,33 @@ function SceneOutlet({ context }: { readonly context: SpecimenContext }) {
 
 export function SpecimenPage() {
   const [state, setState] = useState(readInitialState);
-  const [settingsSection, setSettingsSection] = useState<string>("general");
-  const [catalog, setCatalog] = useState<readonly SpecimenModelEntry[]>(INITIAL_SPECIMEN_MODELS);
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>("profile");
   const [favoriteSlugs, setFavoriteSlugs] = useState<readonly string[]>(INITIAL_FAVORITE_SLUGS);
-  const [hiddenSlugs, setHiddenSlugs] = useState<readonly string[]>(INITIAL_HIDDEN_SLUGS);
   const [activeSlug, setActiveSlug] = useState<string>(INITIAL_SPECIMEN_MODELS[0]!.slug);
   const [effortId, setEffortId] = useState<EffortLevelId>("medium");
   const [fastMode, setFastMode] = useState(false);
-  const [effortDisplay, setEffortDisplay] = useState<EffortDisplayMode>("label");
-  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>("reader");
 
+  const [spaceStore] = useState(() => {
+    const store = createSpaceStore({ storage: null });
+    for (const resource of WORKBENCH_RESOURCES) store.addViewToResources(resource);
+    const pane = store.getSnapshot().effectiveLayout.resources.panes[0];
+    store.activateView("resources", pane.views[0]!.identityKey);
+    return store;
+  });
+  const spaceSnapshot = useSyncExternalStore(spaceStore.subscribe, spaceStore.getSnapshot);
+  const [slot, setSlot] = useState<RightDockSlot>(
+    state.scene === "companion-card" ? "companion" : null,
+  );
+  const returnSlot = useRef<RightDockSlot>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const fixtures = useSpecimenSettings(state.locale, state.pending);
   const update = (patch: Partial<SpecimenState>) => {
+    if (patch.scene && patch.scene !== state.scene) {
+      setSlot(patch.scene === "companion-card" ? "companion" : null);
+      returnSlot.current = null;
+    }
+    if (patch.pending) fixtures.resetPending();
     const next = { ...state, ...patch };
     setState(next);
     writeQuery(next);
@@ -256,17 +281,17 @@ export function SpecimenPage() {
   }, [state.theme]);
 
   const models: SpecimenModelStore = {
-    catalog,
+    catalog: INITIAL_SPECIMEN_MODELS,
     favoriteSlugs,
-    hiddenSlugs,
+    hiddenSlugs: INITIAL_HIDDEN_SLUGS,
     activeSlug,
     effortId,
     fastMode,
-    effortDisplay,
+    effortDisplay: state.frame === "narrow" ? "dots" : "label",
     activeProjectId,
     onSelectModel: (slug) => {
       setActiveSlug(slug);
-      const chosen = catalog.find((entry) => entry.slug === slug);
+      const chosen = INITIAL_SPECIMEN_MODELS.find((entry) => entry.slug === slug);
       if (chosen && !chosen.supportsFastMode) setFastMode(false);
     },
     onSelectEffort: (next) => setEffortId(next),
@@ -275,48 +300,6 @@ export function SpecimenPage() {
       setFavoriteSlugs((prev) =>
         prev.includes(slug) ? prev.filter((item) => item !== slug) : [...prev, slug],
       ),
-    onToggleHidden: (slug) =>
-      setHiddenSlugs((prev) =>
-        prev.includes(slug) ? prev.filter((item) => item !== slug) : [...prev, slug],
-      ),
-    onBulkToggleHidden: () => {
-      const builtIn = catalog.filter((entry) => !entry.isCustom).map((entry) => entry.slug);
-      const allHidden = builtIn.every((slug) => hiddenSlugs.includes(slug));
-      setHiddenSlugs(allHidden ? [] : builtIn);
-    },
-    onMoveModel: (slug, direction) =>
-      setCatalog((prev) => {
-        const index = prev.findIndex((entry) => entry.slug === slug);
-        const target = index + direction;
-        if (index < 0 || target < 0 || target >= prev.length) return prev;
-        const copy = [...prev];
-        [copy[index], copy[target]] = [copy[target]!, copy[index]!];
-        return copy;
-      }),
-    onAddCustomModel: (rawSlug) => {
-      const slug = rawSlug.trim();
-      if (!slug || catalog.some((entry) => entry.slug === slug)) return;
-      const tail = slug.includes("/") ? slug.slice(slug.indexOf("/") + 1) : slug;
-      const entry: SpecimenModelEntry = {
-        slug,
-        name: tail,
-        shortName: tail,
-        subProvider: inferSubProviderFromSlug(slug),
-        contextWindow: "Custom",
-        effortLevels: [],
-        supportsFastMode: false,
-        isCustom: true,
-      };
-      setCatalog((prev) => [...prev, entry]);
-      setFavoriteSlugs((prev) => (prev.includes(slug) ? prev : [...prev, slug]));
-    },
-    onRemoveCustomModel: (slug) => {
-      setCatalog((prev) => prev.filter((entry) => entry.slug !== slug));
-      setFavoriteSlugs((prev) => prev.filter((item) => item !== slug));
-      setHiddenSlugs((prev) => prev.filter((item) => item !== slug));
-      if (activeSlug === slug) setActiveSlug(INITIAL_SPECIMEN_MODELS[0]!.slug);
-    },
-    onEffortDisplayChange: (next) => setEffortDisplay(next),
     onActiveProjectChange: (next) => setActiveProjectId(next),
   };
 
@@ -328,7 +311,23 @@ export function SpecimenPage() {
     appearance: state.theme === "dark" ? "dark" : "light",
     theme: state.theme,
     onThemeChange: (theme) => update({ theme }),
-    pendingCount: state.pending ? 2 : 0,
+    pendingCount: fixtures.pendingItems.length,
+    wordmarkVariant: state.wordmark,
+    onWordmarkChange: (wordmark) => update({ wordmark }),
+    spaceStore,
+    spaceSnapshot,
+    slot,
+    setSlot,
+    drafts,
+    setDraft: (recipient, text) => setDrafts((current) => ({ ...current, [recipient]: text })),
+    fixtures,
+    toggleInbox: () => {
+      if (slot === "inbox") setSlot(returnSlot.current);
+      else {
+        returnSlot.current = slot;
+        setSlot("inbox");
+      }
+    },
     queuePaused: state.queuePaused,
     onQueuePausedChange: (queuePaused) => update({ queuePaused }),
     models,
@@ -342,12 +341,13 @@ export function SpecimenPage() {
   return (
     <GTProvider locale={state.locale} translations={TRANSLATIONS}>
       <ExodusFontPreloads />
-      <MotionConfig reducedMotion="user">
+      <MotionConfig reducedMotion={fixtures.reduced ? "always" : "user"}>
         <ExodusIconProvider>
           <TooltipProvider>
             <div
               {...resolveExodusThemeAttributes(state.theme)}
               data-ex-specimen-root=""
+              data-text-scale={fixtures.scale}
               data-testid="specimen-root"
               lang={state.locale === "zh" ? "zh-CN" : "en"}
             >

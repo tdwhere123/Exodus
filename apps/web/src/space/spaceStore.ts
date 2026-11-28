@@ -2,26 +2,34 @@ import type { ResourceRef, ResourceRefKind } from "@exodus/contracts/protocol/re
 import { msg } from "gt-react";
 
 import { m } from "~/i18n/messages";
+import { applyDockCommandToLayout, type DockCommand } from "./dock/dockCommands";
 import {
-  activateViewInGroup,
+  activateViewInLayout,
   clampResourcesWidth,
+  clampSplitRatio,
+  closeViewInLayout,
   createBlankSpaceLayout,
   createDefaultSpaceLayout,
   createViewRef,
-  decodePersistedSpaces,
-  decodePersistedViewAvailability,
-  decodeSpaceLayout,
   DEFAULT_SPACE_ID,
-  removeViewFromGroup,
-  type PersistedSpacesPayload,
+  getActiveResourceView,
+  placeViewInActivityLayout,
+  placeViewInResourcesLayout,
   type ResourcePresentation,
   type SpaceLayout,
   type SpaceRecord,
   type ViewRef,
-  upsertViewInGroup,
 } from "./spaceLayout";
+import { createSpaceLayoutAdmission } from "./spaceLayoutCodec";
 import {
+  createSpacePersistence,
+  resolveBrowserSpaceStorage,
+  type SpaceStorageLike,
+} from "./spacePersistence";
+import {
+  allowsViewContainer,
   createViewRegistry,
+  resolvePreferredResourcesWidth,
   type AnyViewManifest,
   type ContainerKind,
   type ViewRegistry,
@@ -30,11 +38,7 @@ import {
 export const SPACES_STORAGE_KEY = "exodus:spaces:v1";
 export const DISABLED_VIEWS_STORAGE_KEY = "exodus:disabled-views:v1";
 
-export interface StorageLike {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
-
+export type StorageLike = SpaceStorageLike;
 export type CreateSpaceMode = "default" | "blank" | "duplicate";
 
 export interface CreateSpaceOptions {
@@ -79,6 +83,9 @@ export interface SpaceStore {
   deleteSpace(spaceId: string): boolean;
   restoreDefaultSpace(): void;
   updateSavedLayout(updater: (layout: SpaceLayout) => SpaceLayout): void;
+  applyDockCommand(command: DockCommand, expectedRevision?: number): boolean;
+  addViewToResources(resource: ResourceRef, paneIndex?: 0 | 1): boolean;
+  setResourcesSplitRatio(ratio: number, expectedRevision?: number): void;
   commitResourcesWidth(revision: number, preferredWidthPx: number): boolean;
   pushTemporaryLayer(
     layout: SpaceLayout,
@@ -91,28 +98,28 @@ export interface SpaceStore {
       readonly container?: "activity" | "resources";
       readonly presentation?: ResourcePresentation;
       readonly label?: string;
+      readonly paneIndex?: 0 | 1;
     },
   ): boolean;
   openFocusMode(resource?: ResourceRef, label?: string): boolean;
   popTemporaryLayer(): boolean;
   clearTemporaryLayers(): void;
   pinTemporaryToSaved(): boolean;
-  activateView(group: "activity" | "resources", identityKey: string): void;
-  closeView(group: "activity" | "resources", identityKey: string): void;
+  activateView(
+    group: "activity" | "resources",
+    identityKey: string | null,
+    paneIndex?: 0 | 1,
+  ): void;
+  closeView(
+    group: "activity" | "resources",
+    keys: string | readonly string[],
+    paneIndex?: 0 | 1,
+  ): void;
   toggleNavigationExpanded(): void;
   setResourcesCollapsed(collapsed: boolean): void;
   setViewKindEnabled(kind: ResourceRefKind, enabled: boolean): boolean;
   flushPersistence(): void;
   dispose(): void;
-}
-
-function resolveBrowserStorage(): StorageLike | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
 }
 
 function defaultSpaceRecord(): SpaceRecord {
@@ -127,15 +134,17 @@ function defaultSpaceRecord(): SpaceRecord {
 function nextCustomSpaceId(spaces: readonly SpaceRecord[]): string {
   const used = new Set(spaces.map((space) => space.id));
   let index = 1;
-  while (used.has(`space-${index}`)) {
-    index += 1;
-  }
+  while (used.has(`space-${index}`)) index += 1;
   return `space-${index}`;
 }
 
 export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
-  const storage = options?.storage === undefined ? resolveBrowserStorage() : options.storage;
-  const persistDebounceMs = options?.persistDebounceMs ?? 150;
+  const persistence = createSpacePersistence({
+    storage: options?.storage === undefined ? resolveBrowserSpaceStorage() : options.storage,
+    spacesKey: SPACES_STORAGE_KEY,
+    overridesKey: DISABLED_VIEWS_STORAGE_KEY,
+    debounceMs: options?.persistDebounceMs ?? 150,
+  });
   const listeners = new Set<() => void>();
 
   let spaces: SpaceRecord[] = [defaultSpaceRecord()];
@@ -147,58 +156,18 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     (kind) => viewAvailabilityOverrides[kind],
   );
   let revision = 1;
-  let persistTimer: ReturnType<typeof setTimeout> | null = null;
-  let dirtySpaces = false;
-  let persistenceBlocked = false;
 
   const allowsContainer = (view: ViewRef, container: ContainerKind) =>
-    registry.get(view.resource.kind)?.containers.includes(container) ?? true;
+    allowsViewContainer(view, container, registry);
+  const { decodeCollection, requireLayout } = createSpaceLayoutAdmission(allowsContainer);
 
-  const hasAllowedContainers = (layout: SpaceLayout) =>
-    (!layout.navigation.view || allowsContainer(layout.navigation.view, "navigation")) &&
-    layout.activity.views.every((view) => allowsContainer(view, "activity")) &&
-    layout.resources.views.every((view) => allowsContainer(view, "resources"));
-
-  const decodeCollection = (raw: string) => {
-    const decoded = decodePersistedSpaces(raw);
-    return decoded?.spaces.every((space) => hasAllowedContainers(space.saved)) ? decoded : null;
-  };
-
-  const requireLayout = (candidate: SpaceLayout, presentation: ResourcePresentation = "dock") => {
-    const layout = decodeSpaceLayout(candidate);
-    if (!layout || !hasAllowedContainers(layout)) throw new Error("Invalid Space layout");
-    const activeResource = layout.resources.views.find(
-      (view) => view.identityKey === layout.resources.activeKey,
-    );
-    if (
-      activeResource &&
-      presentation !== "dock" &&
-      !allowsContainer(activeResource, presentation)
-    ) {
-      throw new Error("View does not support the requested presentation");
-    }
-    return layout;
-  };
-
-  if (storage) {
-    const rawSpaces = storage.getItem(SPACES_STORAGE_KEY);
-    if (rawSpaces !== null) {
-      const decoded = decodeCollection(rawSpaces);
-      if (decoded) {
-        spaces = [...decoded.spaces];
-        activeSpaceId = decoded.activeSpaceId;
-      } else {
-        persistenceBlocked = true;
-      }
-    }
-    const rawOverrides = storage.getItem(DISABLED_VIEWS_STORAGE_KEY);
-    if (rawOverrides !== null) {
-      const decodedOverrides = decodePersistedViewAvailability(rawOverrides);
-      if (decodedOverrides) {
-        viewAvailabilityOverrides = { ...decodedOverrides };
-      }
-    }
+  const loadedSpaces = persistence.loadSpaces(decodeCollection);
+  if (loadedSpaces.decoded) {
+    spaces = [...loadedSpaces.decoded.spaces];
+    activeSpaceId = loadedSpaces.decoded.activeSpaceId;
   }
+  const loadedOverrides = persistence.loadViewOverrides();
+  if (loadedOverrides) viewAvailabilityOverrides = { ...loadedOverrides };
 
   const buildSnapshot = (): SpaceStoreSnapshot => {
     const activeSpace =
@@ -222,81 +191,33 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
 
   let snapshot = buildSnapshot();
 
-  const writeSpacesNow = () => {
-    dirtySpaces = false;
-    if (!storage || persistenceBlocked) return;
-    const payload: PersistedSpacesPayload = {
-      version: 1,
-      activeSpaceId,
-      spaces,
-    };
-    try {
-      const serialized = JSON.stringify(payload);
-      if (decodeCollection(serialized)) storage.setItem(SPACES_STORAGE_KEY, serialized);
-    } catch {
-      // Ignore quota or private-browsing storage failures without breaking runtime state.
-    }
-  };
-
-  const writeOverridesNow = () => {
-    if (!storage) return;
-    try {
-      storage.setItem(
-        DISABLED_VIEWS_STORAGE_KEY,
-        JSON.stringify({ version: 1, overrides: viewAvailabilityOverrides }),
-      );
-    } catch {
-      // Ignore storage write failures cleanly.
-    }
-  };
-
-  const scheduleSpacesPersistence = () => {
-    if (!storage || persistenceBlocked) return;
-    dirtySpaces = true;
-    if (persistDebounceMs <= 0) {
-      writeSpacesNow();
-      return;
-    }
-    if (persistTimer !== null) clearTimeout(persistTimer);
-    persistTimer = setTimeout(() => {
-      persistTimer = null;
-      writeSpacesNow();
-    }, persistDebounceMs);
-  };
-
   const commit = (persistSpaces: boolean) => {
     revision += 1;
     snapshot = buildSnapshot();
     if (persistSpaces) {
-      scheduleSpacesPersistence();
+      persistence.scheduleSpacesSave(
+        () => ({ version: 2, activeSpaceId, spaces }),
+        decodeCollection,
+      );
     }
-    for (const listener of listeners) {
-      listener();
-    }
+    for (const listener of listeners) listener();
   };
-
-  const flushPersistence = () => {
-    if (persistTimer !== null) {
-      clearTimeout(persistTimer);
-      persistTimer = null;
-    }
-    if (dirtySpaces) {
-      writeSpacesNow();
-    }
-  };
-
-  const handleBeforeUnload = () => {
-    flushPersistence();
-  };
-
-  if (typeof window !== "undefined") {
-    window.addEventListener("pagehide", handleBeforeUnload);
-  }
 
   const setTemporaryStack = (spaceId: string, stack: readonly TemporaryLayerEntry[]) => {
     temporaryStacksBySpaceId = new Map(temporaryStacksBySpaceId);
     if (stack.length > 0) temporaryStacksBySpaceId.set(spaceId, stack);
     else temporaryStacksBySpaceId.delete(spaceId);
+  };
+
+  const replaceSavedLayout = (spaceId: string, saved: SpaceLayout) => {
+    spaces = spaces.map((space) => (space.id === spaceId ? { ...space, saved } : space));
+  };
+
+  const saveLayoutDirectly = (layout: SpaceLayout, clearTemporary = false) => {
+    const { activeSpaceId, temporaryStack } = snapshot;
+    replaceSavedLayout(activeSpaceId, requireLayout(layout));
+    if (clearTemporary && temporaryStack.length > 0) setTemporaryStack(activeSpaceId, []);
+    commit(true);
   };
 
   const pushTemporaryLayer = (
@@ -319,17 +240,6 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     return true;
   };
 
-  const updateActiveSaved = (updater: (layout: SpaceLayout) => SpaceLayout) => {
-    const active = snapshot.activeSpace;
-    const nextLayout = updater(active.saved);
-    if (nextLayout === active.saved) return;
-    const validatedLayout = requireLayout(nextLayout);
-    spaces = spaces.map((space) =>
-      space.id === active.id ? { ...space, saved: validatedLayout } : space,
-    );
-    commit(true);
-  };
-
   const updateCurrentLayerLayout = (updater: (layout: SpaceLayout) => SpaceLayout) => {
     const active = snapshot.activeSpace;
     const stack = snapshot.temporaryStack;
@@ -341,9 +251,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       commit(false);
       return;
     }
-    spaces = spaces.map((space) =>
-      space.id === active.id ? { ...space, saved: nextLayout } : space,
-    );
+    replaceSavedLayout(active.id, nextLayout);
     commit(true);
   };
 
@@ -353,6 +261,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       container = "resources",
       presentation = "dock",
       label,
+      paneIndex = 0,
     }: NonNullable<Parameters<SpaceStore["openResourceInTemporaryLayer"]>[1]> = {},
   ) => {
     const view = createViewRef(resource);
@@ -365,26 +274,51 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       return false;
     }
     const current = snapshot.effectiveLayout;
-    const { identityKey } = view;
-    const { navigation, activity, resources } = current;
-    pushTemporaryLayer(
-      {
-        ...current,
-        navigation:
-          navigation.view?.identityKey === identityKey ? { ...navigation, view: null } : navigation,
-        activity:
-          container === "activity"
-            ? upsertViewInGroup(activity, view)
-            : removeViewFromGroup(activity, identityKey),
-        resources:
-          container === "resources"
-            ? { ...resources, ...upsertViewInGroup(resources, view), collapsed: false }
-            : { ...resources, ...removeViewFromGroup(resources, identityKey) },
-      },
-      presentation,
-      label,
-    );
+    const next =
+      container === "resources"
+        ? placeViewInResourcesLayout(
+            current,
+            view,
+            paneIndex,
+            resolvePreferredResourcesWidth(view, registry, current.resources.preferredWidthPx),
+          )
+        : placeViewInActivityLayout(current, view);
+    pushTemporaryLayer(next, presentation, label);
     return true;
+  };
+
+  const closeView = (
+    group: "activity" | "resources",
+    keys: string | readonly string[],
+    paneIndex?: 0 | 1,
+  ) => {
+    let next = snapshot.effectiveLayout;
+    let becameEmpty = false;
+    for (const key of typeof keys === "string" ? [keys] : keys) {
+      const result = closeViewInLayout(next, group, key, paneIndex);
+      if (!result) continue;
+      next = result.layout;
+      becameEmpty = result.becameEmpty;
+    }
+    if (next === snapshot.effectiveLayout) return false;
+    if (!becameEmpty || !popTemporaryLayer()) updateCurrentLayerLayout(() => next);
+    return true;
+  };
+
+  const updateResources = (
+    updater: (resources: SpaceLayout["resources"]) => SpaceLayout["resources"],
+  ) =>
+    updateCurrentLayerLayout((layout) => {
+      const nextResources = updater(layout.resources);
+      return nextResources === layout.resources ? layout : { ...layout, resources: nextResources };
+    });
+
+  const appendCustomSpace = (name: string, saved: SpaceLayout, activate = true): SpaceRecord => {
+    const record: SpaceRecord = { id: nextCustomSpaceId(spaces), name, isDefault: false, saved };
+    spaces = [...spaces, record];
+    if (activate) activeSpaceId = record.id;
+    commit(true);
+    return record;
   };
 
   return {
@@ -404,7 +338,6 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       return true;
     },
     createSpace: ({ name, mode, sourceSpaceId, activate = true }) => {
-      const trimmedName = name.trim() || m(msg("Space"));
       const source =
         (sourceSpaceId ? spaces.find((space) => space.id === sourceSpaceId) : undefined) ??
         snapshot.activeSpace;
@@ -414,24 +347,12 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
           : mode === "duplicate"
             ? source.saved
             : createDefaultSpaceLayout();
-      const record: SpaceRecord = {
-        id: nextCustomSpaceId(spaces),
-        name: trimmedName,
-        isDefault: false,
-        saved,
-      };
-      spaces = [...spaces, record];
-      if (activate) {
-        activeSpaceId = record.id;
-      }
-      commit(true);
-      return record;
+      return appendCustomSpace(name.trim() || m(msg("Space")), saved, activate);
     },
     renameSpace: (spaceId, name) => {
       const trimmed = name.trim();
-      if (trimmed.length === 0) return false;
       const target = spaces.find((space) => space.id === spaceId);
-      if (!target || target.isDefault) return false;
+      if (!trimmed || !target || target.isDefault) return false;
       if (target.name === trimmed) return true;
       spaces = spaces.map((space) => (space.id === spaceId ? { ...space, name: trimmed } : space));
       commit(true);
@@ -440,51 +361,74 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     duplicateSpace: (spaceId, name) => {
       const source = spaces.find((space) => space.id === spaceId);
       if (!source) return null;
-      const copyName = name?.trim() || m(msg("{name} copy", { name: source.name }));
-      const record: SpaceRecord = {
-        id: nextCustomSpaceId(spaces),
-        name: copyName,
-        isDefault: false,
-        saved: source.saved,
-      };
-      spaces = [...spaces, record];
-      activeSpaceId = record.id;
-      commit(true);
-      return record;
+      return appendCustomSpace(
+        name?.trim() || m(msg("{name} copy", { name: source.name })),
+        source.saved,
+      );
     },
     deleteSpace: (spaceId) => {
       const target = spaces.find((space) => space.id === spaceId);
-      if (!target || target.isDefault || target.id === DEFAULT_SPACE_ID) {
-        return false;
-      }
+      if (!target || target.isDefault || target.id === DEFAULT_SPACE_ID) return false;
       spaces = spaces.filter((space) => space.id !== spaceId);
       setTemporaryStack(spaceId, []);
-      if (activeSpaceId === spaceId) {
-        activeSpaceId = DEFAULT_SPACE_ID;
-      }
+      if (activeSpaceId === spaceId) activeSpaceId = DEFAULT_SPACE_ID;
       commit(true);
       return true;
     },
     restoreDefaultSpace: () => {
-      const restored = createDefaultSpaceLayout();
-      spaces = spaces.map((space) =>
-        space.id === DEFAULT_SPACE_ID ? { ...space, saved: restored } : space,
-      );
+      replaceSavedLayout(DEFAULT_SPACE_ID, createDefaultSpaceLayout());
       setTemporaryStack(DEFAULT_SPACE_ID, []);
-      persistenceBlocked = false;
+      persistence.unblock();
       activeSpaceId = DEFAULT_SPACE_ID;
       commit(true);
     },
     updateSavedLayout: (updater) => {
-      updateActiveSaved(updater);
+      const nextLayout = updater(snapshot.activeSpace.saved);
+      if (nextLayout !== snapshot.activeSpace.saved) saveLayoutDirectly(nextLayout);
+    },
+    applyDockCommand: (command, expectedRevision = revision) => {
+      if (expectedRevision !== revision) return false;
+      if (command.kind === "close-tab") {
+        return closeView(
+          command.location.container,
+          command.identityKey,
+          command.location.container === "resources" ? command.location.paneIndex : undefined,
+        );
+      }
+      const next = applyDockCommandToLayout(snapshot.effectiveLayout, command, registry);
+      if (!next || next === snapshot.effectiveLayout) return false;
+      saveLayoutDirectly(next, true);
+      return true;
+    },
+    addViewToResources: (resource, paneIndex = 0) => {
+      const view = createViewRef(resource);
+      if (!allowsContainer(view, "resources")) return false;
+      const width = resolvePreferredResourcesWidth(
+        view,
+        registry,
+        snapshot.effectiveLayout.resources.preferredWidthPx,
+      );
+      saveLayoutDirectly(
+        placeViewInResourcesLayout(snapshot.effectiveLayout, view, paneIndex, width),
+        true,
+      );
+      return true;
+    },
+    setResourcesSplitRatio: (ratio, expectedRevision = revision) => {
+      if (
+        expectedRevision !== revision ||
+        snapshot.effectiveLayout.resources.panes.length !== 2 ||
+        !Number.isFinite(ratio)
+      )
+        return;
+      const splitRatio = clampSplitRatio(ratio);
+      updateResources((res) => (res.splitRatio === splitRatio ? res : { ...res, splitRatio }));
     },
     commitResourcesWidth: (expectedRevision, widthPx) => {
       if (expectedRevision !== revision || !Number.isFinite(widthPx) || widthPx <= 0) return false;
       const preferredWidthPx = clampResourcesWidth(widthPx, 0);
-      updateCurrentLayerLayout((layout) =>
-        layout.resources.preferredWidthPx === preferredWidthPx
-          ? layout
-          : { ...layout, resources: { ...layout.resources, preferredWidthPx } },
+      updateResources((res) =>
+        res.preferredWidthPx === preferredWidthPx ? res : { ...res, preferredWidthPx },
       );
       return true;
     },
@@ -494,95 +438,49 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       if (resource) {
         return openResource(resource, { presentation: "focus", ...(label ? { label } : {}) });
       }
-      const current = snapshot.effectiveLayout;
-      const activeResource = current.resources.views.find(
-        (view) => view.identityKey === current.resources.activeKey,
-      );
+      const activeResource = getActiveResourceView(snapshot.effectiveLayout.resources);
       if (activeResource && !allowsContainer(activeResource, "focus")) return false;
-      pushTemporaryLayer(current, "focus", label);
+      pushTemporaryLayer(snapshot.effectiveLayout, "focus", label);
       return true;
     },
     popTemporaryLayer,
     clearTemporaryLayers: () => {
-      const activeId = snapshot.activeSpace.id;
       if (snapshot.temporaryStack.length === 0) return;
-      setTemporaryStack(activeId, []);
+      setTemporaryStack(snapshot.activeSpace.id, []);
       commit(false);
     },
     pinTemporaryToSaved: () => {
-      const active = snapshot.activeSpace;
       if (snapshot.temporaryStack.length === 0) return false;
-      const committedLayout = requireLayout(snapshot.effectiveLayout);
-      spaces = spaces.map((space) =>
-        space.id === active.id ? { ...space, saved: committedLayout } : space,
-      );
-      setTemporaryStack(active.id, []);
-      commit(true);
+      saveLayoutDirectly(snapshot.effectiveLayout, true);
       return true;
     },
-    activateView: (group, identityKey) => {
+    activateView: (group, identityKey, paneIndex) =>
       updateCurrentLayerLayout((layout) =>
-        group === "activity"
-          ? { ...layout, activity: activateViewInGroup(layout.activity, identityKey) }
-          : {
-              ...layout,
-              resources: {
-                ...layout.resources,
-                ...activateViewInGroup(layout.resources, identityKey),
-                collapsed: false,
-              },
-            },
-      );
-    },
-    closeView: (group, identityKey) => {
-      const groupLayout = snapshot.effectiveLayout[group];
-      const remaining = removeViewFromGroup(groupLayout, identityKey);
-      if (remaining === groupLayout) return;
-      if (remaining.views.length === 0 && popTemporaryLayer()) return;
-      updateCurrentLayerLayout((layout) => {
-        if (group === "activity") {
-          return { ...layout, activity: remaining };
-        }
-        return {
-          ...layout,
-          resources: {
-            ...layout.resources,
-            ...remaining,
-            collapsed: remaining.views.length === 0 || layout.resources.collapsed,
-          },
-        };
-      });
-    },
-    toggleNavigationExpanded: () => {
+        activateViewInLayout(layout, group, identityKey, paneIndex, (view, width) =>
+          resolvePreferredResourcesWidth(view, registry, width),
+        ),
+      ),
+    closeView,
+    toggleNavigationExpanded: () =>
       updateCurrentLayerLayout((layout) => ({
         ...layout,
         navigation: { ...layout.navigation, expanded: !layout.navigation.expanded },
-      }));
-    },
+      })),
     setResourcesCollapsed: (collapsed) => {
       if (collapsed && snapshot.effectivePresentation === "focus" && popTemporaryLayer()) return;
-      updateCurrentLayerLayout((layout) => ({
-        ...layout,
-        resources: { ...layout.resources, collapsed },
-      }));
+      updateResources((res) => (res.collapsed === collapsed ? res : { ...res, collapsed }));
     },
     setViewKindEnabled: (kind, enabled) => {
       if (registry.get(kind)?.disableable === false) return registry.isEnabled(kind) === enabled;
       if (viewAvailabilityOverrides[kind] === enabled) return true;
-      viewAvailabilityOverrides = {
-        ...viewAvailabilityOverrides,
-        [kind]: enabled,
-      };
-      writeOverridesNow();
+      viewAvailabilityOverrides = { ...viewAvailabilityOverrides, [kind]: enabled };
+      persistence.saveViewOverrides(viewAvailabilityOverrides);
       commit(false);
       return true;
     },
-    flushPersistence,
+    flushPersistence: persistence.flush,
     dispose: () => {
-      flushPersistence();
-      if (typeof window !== "undefined") {
-        window.removeEventListener("pagehide", handleBeforeUnload);
-      }
+      persistence.dispose();
       listeners.clear();
     },
   };

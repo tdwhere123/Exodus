@@ -6,7 +6,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
 
-import { pick, type SpecimenLocale } from "../specimenData";
+import { pick, type SpecimenLocale } from "../i18n/localizedCopy";
 import {
   INITIAL_SPECIMEN_SUB_PROVIDERS,
   resolveEffectiveEffort,

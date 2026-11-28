@@ -1,19 +1,36 @@
+import { ConversationId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import { T, useGT, useMessages } from "gt-react";
-import { motion } from "motion/react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { observeResize } from "~/lib/observeResize";
-import type { MessageResolver } from "~/i18n/messages";
-import { ArrowsInSimple, ArrowsOutSimple, SidebarSimple, X } from "~/ui/icons";
+import { SidebarSimple } from "~/ui/icons";
+import type { ConnectedAddableView } from "./connected-panel/ConnectedTabBar";
+import { ActivityTabsBar, buildResourcePaneChrome } from "./connected-panel/ResourcePaneStrip";
+import { DockContextMenu } from "./dock/DockContextMenu";
+import { type DockSourceLocation, getDockMoveActions } from "./dock/dockCommands";
+import { DockGhost } from "./dock/DockGhost";
+import { DragChip } from "./dock/DragChip";
+import { useDockDrag } from "./dock/useDockDrag";
 import {
   createKeepAliveController,
-  type KeepAlivePlacement,
   KeepAliveViewHost,
+  resolveKeepAlivePlacements,
+  useRetainedKeepAliveKeys,
 } from "./KeepAliveViewHost";
 import { createPanelsLayoutEngineInstance, PanelsLayoutSurface } from "./PanelsLayoutEngine";
 import {
-  collectSpaceIdentityKeys,
+  createViewRef,
+  getActiveResourceView,
   type LayoutEngine,
   type LayoutFrame,
   type LayoutOutletSlot,
@@ -21,198 +38,72 @@ import {
   shouldUseSheetPresentation,
   type ViewRef,
 } from "./spaceLayout";
-import { defaultSpaceStore, type SpaceStore, type SpaceStoreSnapshot } from "./spaceStore";
-import {
-  type ContainerKind,
-  describeResourceKind,
-  describeResourceTitle,
-  type ViewRegistry,
-} from "./viewRegistry";
+import { defaultSpaceStore, type SpaceStore } from "./spaceStore";
+import type { ViewRegistry } from "./viewRegistry";
 
 export interface SpaceWorkspaceProps {
   readonly store?: SpaceStore;
   readonly layoutEngine?: LayoutEngine;
+  readonly activeConversationId?: ConversationId | null | undefined;
+  readonly addableViews?: readonly ConnectedAddableView[] | undefined;
   readonly renderRailFooter?: (expanded: boolean) => ReactNode;
   readonly suppressLayoutAnimation?: boolean;
   readonly onPresentationChange?: (presentation: ResourcePresentation) => void;
 }
 
-function resolveTabTitle(
-  viewRef: ViewRef,
+interface TabContextMenuState {
+  readonly viewRef: ViewRef;
+  readonly source: DockSourceLocation;
+  readonly x: number;
+  readonly y: number;
+  readonly revision: number;
+  readonly trigger: HTMLElement | null;
+}
+
+const DEFAULT_ANCHOR_CONVERSATION_ID = ConversationId.make("main");
+const anchorViewRefCache = new Map<string, ViewRef>();
+
+function getRuntimeAnchorViewRef(
+  conversationId: ConversationId | null | undefined,
   registry: ViewRegistry,
-  translate: MessageResolver,
-): string {
-  const manifest = registry.get(viewRef.resource.kind);
-  return manifest
-    ? manifest.title(viewRef.resource as never, translate)
-    : describeResourceTitle(viewRef.resource, translate);
-}
-
-function resolveTabIcon(viewRef: ViewRef, registry: ViewRegistry) {
-  const manifest = registry.get(viewRef.resource.kind);
-  return manifest?.icon ?? describeResourceKind(viewRef.resource.kind).icon;
-}
-
-interface TabStripProps {
-  readonly group: "activity" | "resources";
-  readonly views: readonly ViewRef[];
-  readonly activeKey: string | null;
-  readonly registry: ViewRegistry;
-  readonly suppressLayoutAnimation: boolean;
-  readonly indicatorId: string;
-  readonly onActivate: (identityKey: string) => void;
-  readonly onClose: (identityKey: string) => void;
-  readonly trailingActions?: ReactNode;
-}
-
-function ViewTabStrip({
-  group,
-  views,
-  activeKey,
-  registry,
-  suppressLayoutAnimation,
-  indicatorId,
-  onActivate,
-  onClose,
-  trailingActions,
-}: TabStripProps) {
-  const gt = useGT();
-  const translate = useMessages();
-  return (
-    <div data-ex-tab-strip="" data-ex-tab-group={group}>
-      <div data-ex-tab-list="" role="tablist">
-        {views.map((viewRef) => {
-          const isActive = viewRef.identityKey === activeKey;
-          const label = resolveTabTitle(viewRef, registry, translate);
-          const TabIcon = resolveTabIcon(viewRef, registry);
-          return (
-            <div
-              key={viewRef.identityKey}
-              role="tab"
-              aria-selected={isActive}
-              tabIndex={isActive ? 0 : -1}
-              data-ex-tab-item=""
-              data-active={isActive ? "true" : "false"}
-              data-testid={`space-tab-${group}-${viewRef.identityKey}`}
-              onClick={() => onActivate(viewRef.identityKey)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  onActivate(viewRef.identityKey);
-                }
-              }}
-            >
-              <TabIcon size={14} weight={isActive ? "duotone" : "regular"} aria-hidden="true" />
-              <span>{label}</span>
-              <button
-                type="button"
-                data-ex-tab-close=""
-                aria-label={gt("Close {label}", { label })}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onClose(viewRef.identityKey);
-                }}
-              >
-                <X size={12} weight="regular" aria-hidden="true" />
-              </button>
-              {isActive ? (
-                <motion.span
-                  {...(suppressLayoutAnimation ? {} : { layoutId: indicatorId })}
-                  transition={
-                    suppressLayoutAnimation
-                      ? { duration: 0 }
-                      : { duration: 0.2, ease: [0.22, 0.61, 0.36, 1] }
-                  }
-                  data-ex-tab-indicator=""
-                />
-              ) : null}
-            </div>
-          );
-        })}
-      </div>
-      {trailingActions ? <div data-ex-tab-actions="">{trailingActions}</div> : null}
-    </div>
-  );
-}
-
-function collectAllKnownViews(snapshot: SpaceStoreSnapshot): Map<string, ViewRef> {
-  const known = new Map<string, ViewRef>();
-  const registerFromLayout = (layout: SpaceStoreSnapshot["effectiveLayout"]) => {
-    if (layout.navigation.view) {
-      known.set(layout.navigation.view.identityKey, layout.navigation.view);
-    }
-    for (const view of layout.activity.views) {
-      known.set(view.identityKey, view);
-    }
-    for (const view of layout.resources.views) {
-      known.set(view.identityKey, view);
-    }
-  };
-  for (const space of snapshot.spaces) {
-    registerFromLayout(space.saved);
-  }
-  for (const stack of snapshot.temporaryStacksBySpaceId.values()) {
-    for (const entry of stack) registerFromLayout(entry.layout);
-  }
-  return known;
-}
-
-function computeNextRetainedKeys(
-  previous: ReadonlySet<string>,
-  snapshot: SpaceStoreSnapshot,
-  registry: ViewRegistry,
-): ReadonlySet<string> {
-  const known = collectAllKnownViews(snapshot);
-  const activeLayout = snapshot.effectiveLayout;
-  const activeRefs: ViewRef[] = [];
-  if (activeLayout.navigation.view) activeRefs.push(activeLayout.navigation.view);
-  const activeActivity = activeLayout.activity.views.find(
-    (view) => view.identityKey === activeLayout.activity.activeKey,
-  );
-  if (activeActivity) activeRefs.push(activeActivity);
-  const activeResource = activeLayout.resources.views.find(
-    (view) => view.identityKey === activeLayout.resources.activeKey,
-  );
-  if (activeResource) activeRefs.push(activeResource);
-
-  let changed = false;
-  const next = new Set<string>();
-  for (const key of previous) {
-    if (known.has(key)) {
-      next.add(key);
-    } else {
-      changed = true;
-    }
-  }
-  for (const ref of activeRefs) {
-    const manifest = registry.get(ref.resource.kind);
-    if (manifest?.keepAlive && !next.has(ref.identityKey)) {
-      next.add(ref.identityKey);
-      changed = true;
-    }
-  }
-  return changed ? next : previous;
+): ViewRef | null {
+  if (conversationId === null || !registry.get("conversation")) return null;
+  const resolvedId = conversationId ?? DEFAULT_ANCHOR_CONVERSATION_ID;
+  const cached = anchorViewRefCache.get(resolvedId);
+  if (cached) return cached;
+  const created = createViewRef({
+    kind: "conversation",
+    conversationId: resolvedId,
+    presentation: "timeline",
+  });
+  anchorViewRefCache.set(resolvedId, created);
+  return created;
 }
 
 export function SpaceWorkspace({
   store = defaultSpaceStore,
   layoutEngine,
+  activeConversationId,
+  addableViews,
   renderRailFooter,
   suppressLayoutAnimation: externalSuppressLayoutAnimation = false,
   onPresentationChange,
 }: SpaceWorkspaceProps) {
   const gt = useGT();
+  const translate = useMessages();
+  const idBase = useId();
   const registry = store.registry;
-  const [snapshot, setSnapshot] = useState<SpaceStoreSnapshot>(() => store.getSnapshot());
-  const [retainedKeepAliveKeys, setRetainedKeepAliveKeys] = useState<ReadonlySet<string>>(() =>
-    computeNextRetainedKeys(new Set(), store.getSnapshot(), registry),
-  );
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const anchorViewRef = getRuntimeAnchorViewRef(activeConversationId, registry);
+  const retainedKeepAliveKeys = useRetainedKeepAliveKeys(snapshot, registry, anchorViewRef);
   const [stageWidthPx, setStageWidthPx] = useState<number>(0);
   const [isDraggingResize, setIsDraggingResize] = useState<boolean>(false);
+  const [contextMenu, setContextMenu] = useState<TabContextMenuState | null>(null);
   const [outlets, setOutlets] = useState<Record<LayoutOutletSlot, HTMLElement | null>>({
     navigation: null,
     activity: null,
     resources: null,
+    "resources-pane-1": null,
   });
 
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -220,21 +111,20 @@ export function SpaceWorkspace({
     navigation: null,
     activity: null,
     resources: null,
+    "resources-pane-1": null,
   });
   const [keepAliveController] = useState(() => createKeepAliveController());
   const [internalEngine] = useState(() =>
     createPanelsLayoutEngineInstance(snapshot.effectiveLayout),
   );
   const activeEngine = layoutEngine ?? internalEngine;
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- subscribes to SpaceStore updates and tracks which keep-alive views have mounted
-  useEffect(() => {
-    return store.subscribe(() => {
-      const next = store.getSnapshot();
-      setRetainedKeepAliveKeys((previous) => computeNextRetainedKeys(previous, next, registry));
-      setSnapshot(next);
-    });
-  }, [registry, store]);
+  const effectiveLayout = snapshot.effectiveLayout;
+  const dockDrag = useDockDrag({
+    layout: effectiveLayout,
+    revision: snapshot.revision,
+    registry,
+    onCommit: store.applyDockCommand,
+  });
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- derives the responsive presentation from the workspace body's measured width
   useLayoutEffect(() => {
@@ -243,24 +133,22 @@ export function SpaceWorkspace({
     setStageWidthPx(stageEl.getBoundingClientRect().width);
     return observeResize(stageEl, (entries) => {
       const entry = entries[0];
-      if (entry) {
-        setStageWidthPx(entry.contentRect.width);
-      }
+      if (entry) setStageWidthPx(entry.contentRect.width);
     });
   }, []);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- subscribes to LayoutEngine user-commit and active-resize events
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- subscribes to LayoutEngine resize, width-commit, and split-commit events
   useEffect(() => {
     return activeEngine.onChange((change) => {
-      if (change.kind === "resize") {
-        setIsDraggingResize(change.active);
-      } else if (change.kind === "user-commit") {
+      if (change.kind === "resize") setIsDraggingResize(change.active);
+      else if (change.kind === "user-commit") {
         store.commitResourcesWidth(change.revision, change.preferredWidthPx);
+      } else if (change.kind === "split-commit") {
+        store.setResourcesSplitRatio(change.splitRatio, change.revision);
       }
     });
   }, [activeEngine, store]);
 
-  const effectiveLayout = snapshot.effectiveLayout;
   const resourcesOpen = !effectiveLayout.resources.collapsed;
   const effectivePresentation: ResourcePresentation =
     snapshot.effectivePresentation !== "dock"
@@ -297,156 +185,94 @@ export function SpaceWorkspace({
     setOutlets((prev) => (prev[slot] === element ? prev : { ...prev, [slot]: element }));
   };
 
-  const navView = effectiveLayout.navigation.view;
-  const activeActivityView =
-    effectiveLayout.activity.views.find(
-      (view) => view.identityKey === effectiveLayout.activity.activeKey,
-    ) ?? null;
-  const activeResourceView =
-    effectiveLayout.resources.views.find(
-      (view) => view.identityKey === effectiveLayout.resources.activeKey,
-    ) ?? null;
+  const activeExtraView =
+    effectiveLayout.activity.extras.activeKey !== null
+      ? (effectiveLayout.activity.extras.views.find(
+          (view) => view.identityKey === effectiveLayout.activity.extras.activeKey,
+        ) ?? null)
+      : null;
+  const activeActivityView = activeExtraView ?? anchorViewRef;
+  const pane0 = effectiveLayout.resources.panes[0];
+  const pane1 = effectiveLayout.resources.panes[1] ?? null;
+  const placements = resolveKeepAlivePlacements({
+    snapshot,
+    anchorViewRef,
+    activeActivityView,
+    outlets,
+    effectivePresentation,
+    retainedKeepAliveKeys,
+  });
 
-  const isActivityVisible = effectivePresentation !== "focus";
-  const isResourcesVisible =
-    effectivePresentation === "focus" || !effectiveLayout.resources.collapsed;
-  const resourcesContainerKind: ContainerKind =
-    effectivePresentation === "focus"
-      ? "focus"
-      : effectivePresentation === "sheet"
-        ? "sheet"
-        : "resources";
-
-  const activePlacementByKey = new Map<string, KeepAlivePlacement>();
-  if (navView) {
-    activePlacementByKey.set(navView.identityKey, {
-      viewRef: navView,
-      outlet: outlets.navigation,
-      container: "navigation",
-      visible: true,
+  const suppressLayoutAnimation =
+    externalSuppressLayoutAnimation || isDraggingResize || dockDrag.isDragging;
+  const openContextMenu = (
+    viewRef: ViewRef,
+    source: DockSourceLocation,
+    event: ReactMouseEvent<HTMLElement>,
+  ) =>
+    setContextMenu({
+      viewRef,
+      source,
+      x: event.clientX,
+      y: event.clientY,
+      revision: snapshot.revision,
+      trigger: event.currentTarget.querySelector<HTMLElement>('[role="tab"]'),
     });
-  }
-  if (
-    activeActivityView &&
-    (isActivityVisible || !activePlacementByKey.get(activeActivityView.identityKey)?.visible)
-  ) {
-    activePlacementByKey.set(activeActivityView.identityKey, {
-      viewRef: activeActivityView,
-      outlet: isActivityVisible ? outlets.activity : null,
-      container: "activity",
-      visible: isActivityVisible,
-    });
-  }
-  if (
-    activeResourceView &&
-    (isResourcesVisible || !activePlacementByKey.get(activeResourceView.identityKey)?.visible)
-  ) {
-    activePlacementByKey.set(activeResourceView.identityKey, {
-      viewRef: activeResourceView,
-      outlet: isResourcesVisible ? outlets.resources : null,
-      container: resourcesContainerKind,
-      visible: isResourcesVisible,
-    });
-  }
 
-  const allKnownViews = collectAllKnownViews(snapshot);
-  const activeIdentityKeys = collectSpaceIdentityKeys(effectiveLayout);
-  const placements: KeepAlivePlacement[] = [];
-  const emittedKeys = new Set<string>();
-
-  for (const placement of activePlacementByKey.values()) {
-    emittedKeys.add(placement.viewRef.identityKey);
-    placements.push(placement);
-  }
-
-  for (const identityKey of retainedKeepAliveKeys) {
-    if (emittedKeys.has(identityKey)) continue;
-    const retainedViewRef = allKnownViews.get(identityKey);
-    if (!retainedViewRef) continue;
-    const container: ContainerKind = activeIdentityKeys.has(identityKey)
-      ? effectiveLayout.resources.views.some((view) => view.identityKey === identityKey)
-        ? resourcesContainerKind
-        : "activity"
-      : "activity";
-    placements.push({
-      viewRef: retainedViewRef,
-      outlet: null,
-      container,
-      visible: false,
-    });
-  }
-
-  const suppressLayoutAnimation = externalSuppressLayoutAnimation || isDraggingResize;
-
-  const activityHeader =
-    effectiveLayout.activity.views.length > 0 ? (
-      <ViewTabStrip
-        group="activity"
-        views={effectiveLayout.activity.views}
-        activeKey={effectiveLayout.activity.activeKey}
-        registry={registry}
-        suppressLayoutAnimation={suppressLayoutAnimation}
-        indicatorId="ex-activity-tab-indicator"
-        onActivate={(identityKey) => store.activateView("activity", identityKey)}
-        onClose={(identityKey) => store.closeView("activity", identityKey)}
-      />
-    ) : null;
-
-  const resourcesHeader = (
-    <ViewTabStrip
-      group="resources"
-      views={effectiveLayout.resources.views}
-      activeKey={effectiveLayout.resources.activeKey}
-      registry={registry}
-      suppressLayoutAnimation={suppressLayoutAnimation}
-      indicatorId="ex-resources-tab-indicator"
-      onActivate={(identityKey) => store.activateView("resources", identityKey)}
-      onClose={(identityKey) => store.closeView("resources", identityKey)}
-      trailingActions={
-        <>
-          {effectivePresentation === "focus" ? (
-            <button
-              type="button"
-              data-ex-icon-btn=""
-              aria-label={gt("Exit focus mode")}
-              onClick={() => store.popTemporaryLayer()}
-            >
-              <ArrowsInSimple size={14} weight="regular" aria-hidden="true" />
-            </button>
-          ) : !activeResourceView ||
-            (registry.get(activeResourceView.resource.kind)?.containers.includes("focus") ??
-              true) ? (
-            <button
-              type="button"
-              data-ex-icon-btn=""
-              aria-label={gt("Focus mode")}
-              onClick={() => store.openFocusMode()}
-            >
-              <ArrowsOutSimple size={14} weight="regular" aria-hidden="true" />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            data-ex-icon-btn=""
-            aria-label={gt("Collapse resources")}
-            onClick={() => store.setResourcesCollapsed(true)}
-          >
-            <X size={14} weight="regular" aria-hidden="true" />
-          </button>
-        </>
-      }
-    />
-  );
-
-  const handleEnableKind = (kind: ResourceRefKind) => {
-    store.setViewKindEnabled(kind, true);
+  const sharedPaneArgs = {
+    idBase,
+    presentation: effectivePresentation,
+    activePane0View: getActiveResourceView(effectiveLayout.resources, 0),
+    registry,
+    store,
+    dockDrag,
+    suppressLayoutAnimation,
+    addableViews,
+    gt,
+    translate,
+    onContextMenu: openContextMenu,
   };
+  const dockedPane0 = buildResourcePaneChrome({
+    ...sharedPaneArgs,
+    pane: pane0,
+    paneIndex: 0,
+    variant: "connected",
+  });
+  const dockedPane1 = pane1
+    ? buildResourcePaneChrome({
+        ...sharedPaneArgs,
+        pane: pane1,
+        paneIndex: 1,
+        variant: "connected",
+      })
+    : null;
+  const sheetPane0 = buildResourcePaneChrome({
+    ...sharedPaneArgs,
+    pane: pane0,
+    paneIndex: 0,
+    variant: "sheet",
+  });
+  const sheetPane1 =
+    pane1 && effectivePresentation === "sheet"
+      ? buildResourcePaneChrome({
+          ...sharedPaneArgs,
+          pane: pane1,
+          paneIndex: 1,
+          variant: "sheet",
+        })
+      : null;
+
+  const activeGhostRect =
+    dockDrag.dragState?.command && dockDrag.dragState.target
+      ? dockDrag.dragState.target.previewRect
+      : (dockDrag.settlingGhost?.rect ?? null);
 
   return (
     <div
       data-ex-space-workspace=""
       data-ex-presentation={effectivePresentation}
       data-ex-resize-active={isDraggingResize ? "true" : "false"}
+      data-ex-dock-dragging={dockDrag.isDragging ? "true" : "false"}
       data-ex-layout-animation-suppressed={suppressLayoutAnimation ? "true" : "false"}
     >
       <aside
@@ -455,11 +281,6 @@ export function SpaceWorkspace({
         aria-label={gt("Navigation")}
       >
         <div data-ex-nav-rail-header="">
-          {effectiveLayout.navigation.expanded ? (
-            <span data-ex-nav-rail-label="">
-              <T>Contacts</T>
-            </span>
-          ) : null}
           <button
             type="button"
             data-ex-icon-btn=""
@@ -475,7 +296,7 @@ export function SpaceWorkspace({
         </div>
         <div data-ex-nav-rail-body="">
           <div data-ex-outlet="navigation" ref={(el) => bindOutlet("navigation", el)} />
-          {!navView ? (
+          {!effectiveLayout.navigation.view ? (
             <div data-ex-empty-slot="">
               <T>No navigation view</T>
             </div>
@@ -490,33 +311,111 @@ export function SpaceWorkspace({
 
       <div ref={stageRef} data-ex-workspace-stage="">
         {layoutEngine ? (
-          <ExternalLayoutHost engine={layoutEngine} bindOutlet={bindOutlet} frame={frame} />
+          <ExternalLayoutHost engine={layoutEngine} bindOutlet={bindOutlet} />
         ) : (
           <PanelsLayoutSurface
             engine={internalEngine}
             frame={frame}
             availableWidthPx={stageWidthPx}
             bindOutlet={bindOutlet}
-            activityHeader={activityHeader}
-            resourcesHeader={resourcesHeader}
-            sheetHeader={resourcesHeader}
-            focusHeader={resourcesHeader}
+            tabPanelIdBase={idBase}
+            activityHeader={
+              <ActivityTabsBar
+                idBase={idBase}
+                anchorViewRef={anchorViewRef}
+                extraViews={effectiveLayout.activity.extras.views}
+                activeExtraKey={activeExtraView?.identityKey ?? null}
+                registry={registry}
+                store={store}
+                dockDrag={dockDrag}
+                addableViews={!resourcesOpen ? addableViews : undefined}
+                suppressLayoutAnimation={suppressLayoutAnimation}
+                onContextMenu={openContextMenu}
+              />
+            }
+            activityDropRef={(el) => dockDrag.registerZone("activity-drop", el)}
+            resourcesHeader={dockedPane0.header}
+            resourcesPane0Subheader={dockedPane0.subheader}
+            resourcesPane1Header={dockedPane1?.header}
+            resourcesPane1Subheader={dockedPane1?.subheader}
+            resourcesOverlay={
+              dockDrag.isDragging ? (
+                <>
+                  <div
+                    data-dock="split-zone"
+                    data-side="end"
+                    ref={(el) => dockDrag.registerZone("resources-split-end", el)}
+                  />
+                  <div
+                    data-dock="split-zone"
+                    data-side="bottom"
+                    ref={(el) => dockDrag.registerZone("resources-split-bottom", el)}
+                  />
+                </>
+              ) : null
+            }
+            sheetHeader={sheetPane0.header}
+            sheetSubheader={sheetPane0.subheader}
+            sheetPane1Header={sheetPane1?.header}
+            sheetPane1Subheader={sheetPane1?.subheader}
+            focusHeader={dockedPane0.header}
+            focusSubheader={dockedPane0.subheader}
             onCloseSheet={() => store.setResourcesCollapsed(true)}
           />
         )}
-        {effectiveLayout.activity.views.length === 0 ? (
+        {dockDrag.isDragging && !resourcesOpen && (
+          <div
+            data-dock="collapsed-resources-zone"
+            ref={(element) => dockDrag.registerZone("resources-drop", element)}
+          />
+        )}
+        {!activeActivityView ? (
           <div data-ex-empty-slot="">
             <T>No active conversation in this Space.</T>
           </div>
         ) : null}
       </div>
 
+      <DockGhost
+        rect={activeGhostRect}
+        settling={!dockDrag.dragState && dockDrag.settlingGhost !== null}
+        settleKey={dockDrag.settlingGhost?.id ?? 0}
+      />
+
+      {dockDrag.dragState ? (
+        <DragChip
+          title={dockDrag.dragState.title}
+          icon={dockDrag.dragState.icon}
+          pointer={dockDrag.dragState.pointer}
+          targetKind={dockDrag.dragState.command ? (dockDrag.dragState.target?.kind ?? null) : null}
+        />
+      ) : null}
+
+      {contextMenu?.revision === snapshot.revision ? (
+        <DockContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          actions={getDockMoveActions(
+            contextMenu.viewRef,
+            contextMenu.source,
+            effectiveLayout,
+            registry,
+            translate,
+          )}
+          onSelect={(command) => store.applyDockCommand(command, contextMenu.revision)}
+          onClose={(restoreFocus) => {
+            if (restoreFocus) contextMenu.trigger?.focus();
+            setContextMenu(null);
+          }}
+        />
+      ) : null}
+
       <KeepAliveViewHost
         controller={keepAliveController}
         placements={placements}
         registry={registry}
         viewAvailabilityOverrides={snapshot.viewAvailabilityOverrides}
-        onEnableKind={handleEnableKind}
+        onEnableKind={(kind: ResourceRefKind) => store.setViewKindEnabled(kind, true)}
       />
     </div>
   );
@@ -525,11 +424,9 @@ export function SpaceWorkspace({
 function ExternalLayoutHost({
   engine,
   bindOutlet,
-  frame,
 }: {
   readonly engine: LayoutEngine;
   readonly bindOutlet: (slot: LayoutOutletSlot, el: HTMLElement | null) => void;
-  readonly frame: LayoutFrame;
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
 
@@ -539,11 +436,6 @@ function ExternalLayoutHost({
     if (!host) return;
     return engine.mount(host, bindOutlet);
   }, [bindOutlet, engine]);
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- applies LayoutFrame updates to external LayoutEngine instance
-  useEffect(() => {
-    engine.apply(frame);
-  }, [engine, frame]);
 
   return <div ref={hostRef} data-ex-outlet="external-engine" />;
 }

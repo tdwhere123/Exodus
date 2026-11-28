@@ -1,18 +1,21 @@
 import "../space/space.css";
 import "./shell.css";
 
+import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { MotionConfig } from "motion/react";
 import { type ReactNode, useSyncExternalStore } from "react";
 
+import type { ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
 import { ExodusFontPreloads } from "~/ui/ExodusFontPreloads";
-import { ArrowCounterClockwise, PushPin, X } from "~/ui/icons";
-import { ExodusIconProvider } from "~/ui/icons";
+import { ArrowCounterClockwise, ExodusIconProvider, PushPin, X } from "~/ui/icons";
+import { TooltipProvider } from "~/ui/overlays/tooltip";
 import {
   DEFAULT_EXODUS_THEME_ID,
   type ExodusThemeId,
   resolveExodusThemeAttributes,
 } from "~/ui/theme";
+import type { ConnectedAddableView } from "../space/connected-panel/ConnectedTabBar";
 import { defaultSpaceStore, type SpaceStore } from "../space/spaceStore";
 import { SpaceWorkspace } from "../space/SpaceWorkspace";
 import { ShellBottomCluster } from "./ShellBottomCluster";
@@ -20,12 +23,14 @@ import { ShellTopBar } from "./ShellTopBar";
 
 export interface ExodusShellProps {
   readonly theme?: ExodusThemeId;
+  readonly wordmarkVariant?: ExodusWordmarkVariant | undefined;
+  readonly topBarTrailingSlot?: ReactNode | undefined;
+  readonly activeConversationId?: ConversationId | null | undefined;
+  readonly addableViews?: readonly ConnectedAddableView[] | undefined;
   readonly store?: SpaceStore;
   readonly pendingCount?: number;
   readonly onOpenPending?: (() => void) | undefined;
   readonly onOpenSettings?: (() => void) | undefined;
-  readonly onOpenActivityFeed?: (() => void) | undefined;
-  readonly onOpenBackgroundWork?: (() => void) | undefined;
   readonly commandPaletteOpen?: boolean;
   readonly onCommandPaletteOpenChange?: (open: boolean) => void;
   readonly renderCommandPalette?: () => ReactNode;
@@ -58,8 +63,7 @@ function ShellOverlayHost({ open, title, onClose, children }: ShellOverlayHostPr
         }
       }}
     >
-      {/* oxlint-disable-next-line shadcn/no-unknown-classes -- glass utility defined in apps/web/src/ui/tokens.css */}
-      <div className="ex-dropdown-glass" data-ex-overlay-dialog="" role="dialog" aria-label={title}>
+      <div data-ex-glass="dropdown" data-ex-overlay-dialog="" role="dialog" aria-label={title}>
         <div data-ex-overlay-header="">
           <span>{title}</span>
           <button type="button" data-ex-icon-btn="" aria-label={gt("Close")} onClick={onClose}>
@@ -74,12 +78,14 @@ function ShellOverlayHost({ open, title, onClose, children }: ShellOverlayHostPr
 
 export function ExodusShell({
   theme = DEFAULT_EXODUS_THEME_ID,
+  wordmarkVariant = "a1",
+  topBarTrailingSlot,
+  activeConversationId,
+  addableViews,
   store = defaultSpaceStore,
   pendingCount = 0,
   onOpenPending,
   onOpenSettings,
-  onOpenActivityFeed,
-  onOpenBackgroundWork,
   commandPaletteOpen = false,
   onCommandPaletteOpenChange,
   renderCommandPalette,
@@ -109,28 +115,6 @@ export function ExodusShell({
     store.openResourceInTemporaryLayer({ kind: "attention" }, { label: gt("Pending") });
   };
 
-  const handleOpenBackgroundWork = () => {
-    if (onOpenBackgroundWork) {
-      onOpenBackgroundWork();
-      return;
-    }
-    store.openResourceInTemporaryLayer(
-      { kind: "background-work", filter: {} },
-      { label: gt("Background work") },
-    );
-  };
-
-  const handleOpenActivityFeed = () => {
-    if (onOpenActivityFeed) {
-      onOpenActivityFeed();
-      return;
-    }
-    store.openResourceInTemporaryLayer(
-      { kind: "activity-feed", filter: {} },
-      { label: gt("Activity feed") },
-    );
-  };
-
   const handleOpenSettings = () => {
     if (onOpenSettings) {
       onOpenSettings();
@@ -143,85 +127,86 @@ export function ExodusShell({
     <MotionConfig reducedMotion="user">
       <ExodusFontPreloads />
       <ExodusIconProvider>
-        <div {...themeAttributes} data-testid="exodus-shell">
-          <ShellTopBar
-            store={store}
-            snapshot={snapshot}
-            pendingCount={pendingCount}
-            onOpenPending={handleOpenPending}
-          />
+        <TooltipProvider>
+          <div {...themeAttributes} data-testid="exodus-shell">
+            <ShellTopBar
+              store={store}
+              snapshot={snapshot}
+              pendingCount={pendingCount}
+              onOpenPending={handleOpenPending}
+              wordmarkVariant={wordmarkVariant}
+              trailingSlot={topBarTrailingSlot}
+            />
 
-          {snapshot.temporaryStack.length > 0 ? (
-            <div data-ex-temp-layer-bar="" data-testid="shell-temporary-layer-bar">
-              <div data-ex-temp-layer-meta="">
-                <span>
-                  <T>Temporary layer</T>
-                </span>
-                {activeTempLayer?.label ? <strong>{activeTempLayer.label}</strong> : null}
+            {snapshot.temporaryStack.length > 0 ? (
+              <div data-ex-temp-layer-bar="" data-testid="shell-temporary-layer-bar">
+                <div data-ex-temp-layer-meta="">
+                  <span>
+                    <T>Temporary layer</T>
+                  </span>
+                  {activeTempLayer?.label ? <strong>{activeTempLayer.label}</strong> : null}
+                </div>
+                <div data-ex-temp-layer-actions="">
+                  <button
+                    type="button"
+                    data-ex-button=""
+                    data-testid="temp-layer-back"
+                    onClick={() => store.popTemporaryLayer()}
+                  >
+                    <ArrowCounterClockwise size={13} weight="regular" aria-hidden="true" />
+                    <T>Back</T>
+                  </button>
+                  <button
+                    type="button"
+                    data-ex-button="primary"
+                    data-testid="temp-layer-pin"
+                    onClick={() => store.pinTemporaryToSaved()}
+                  >
+                    <PushPin size={13} weight="regular" aria-hidden="true" />
+                    <T>Pin to Space</T>
+                  </button>
+                </div>
               </div>
-              <div data-ex-temp-layer-actions="">
-                <button
-                  type="button"
-                  data-ex-button=""
-                  data-testid="temp-layer-back"
-                  onClick={() => store.popTemporaryLayer()}
-                >
-                  <ArrowCounterClockwise size={13} weight="regular" aria-hidden="true" />
-                  <T>Back</T>
-                </button>
-                <button
-                  type="button"
-                  data-ex-button="primary"
-                  data-testid="temp-layer-pin"
-                  onClick={() => store.pinTemporaryToSaved()}
-                >
-                  <PushPin size={13} weight="regular" aria-hidden="true" />
-                  <T>Pin to Space</T>
-                </button>
-              </div>
+            ) : null}
+
+            <div data-ex-shell-body="">
+              {children ?? (
+                <SpaceWorkspace
+                  store={store}
+                  activeConversationId={activeConversationId}
+                  addableViews={addableViews}
+                  renderRailFooter={(expanded) => (
+                    <ShellBottomCluster expanded={expanded} onOpenSettings={handleOpenSettings} />
+                  )}
+                />
+              )}
+
+              <ShellOverlayHost
+                open={commandPaletteOpen}
+                title={gt("Command palette")}
+                onClose={() => onCommandPaletteOpenChange?.(false)}
+              >
+                {renderCommandPalette?.()}
+              </ShellOverlayHost>
+
+              <ShellOverlayHost
+                open={settingsOpen}
+                title={gt("Settings")}
+                onClose={() => onSettingsOpenChange?.(false)}
+              >
+                {renderSettingsOverlay?.()}
+              </ShellOverlayHost>
+
+              <ShellOverlayHost
+                open={pendingOverlayOpen}
+                title={gt("Pending items")}
+                onClose={() => onPendingOverlayOpenChange?.(false)}
+              >
+                {renderPendingOverlay?.()}
+              </ShellOverlayHost>
             </div>
-          ) : null}
-
-          <div data-ex-shell-body="">
-            {children ?? (
-              <SpaceWorkspace
-                store={store}
-                renderRailFooter={(expanded) => (
-                  <ShellBottomCluster
-                    expanded={expanded}
-                    onOpenBackgroundWork={handleOpenBackgroundWork}
-                    onOpenActivityFeed={handleOpenActivityFeed}
-                    onOpenSettings={handleOpenSettings}
-                  />
-                )}
-              />
-            )}
-
-            <ShellOverlayHost
-              open={commandPaletteOpen}
-              title={gt("Command palette")}
-              onClose={() => onCommandPaletteOpenChange?.(false)}
-            >
-              {renderCommandPalette?.()}
-            </ShellOverlayHost>
-
-            <ShellOverlayHost
-              open={settingsOpen}
-              title={gt("Settings")}
-              onClose={() => onSettingsOpenChange?.(false)}
-            >
-              {renderSettingsOverlay?.()}
-            </ShellOverlayHost>
-
-            <ShellOverlayHost
-              open={pendingOverlayOpen}
-              title={gt("Pending items")}
-              onClose={() => onPendingOverlayOpenChange?.(false)}
-            >
-              {renderPendingOverlay?.()}
-            </ShellOverlayHost>
           </div>
-        </div>
+        </TooltipProvider>
       </ExodusIconProvider>
     </MotionConfig>
   );

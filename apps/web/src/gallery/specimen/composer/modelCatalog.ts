@@ -51,12 +51,6 @@ export interface SpecimenModelStore {
   readonly onSelectEffort: (effortId: EffortLevelId) => void;
   readonly onFastModeChange: (fastMode: boolean) => void;
   readonly onToggleFavorite: (slug: string) => void;
-  readonly onToggleHidden: (slug: string) => void;
-  readonly onBulkToggleHidden: () => void;
-  readonly onMoveModel: (slug: string, direction: -1 | 1) => void;
-  readonly onAddCustomModel: (slug: string) => void;
-  readonly onRemoveCustomModel: (slug: string) => void;
-  readonly onEffortDisplayChange: (mode: EffortDisplayMode) => void;
   readonly onActiveProjectChange: (projectId: string | null) => void;
 }
 
@@ -313,14 +307,4 @@ export function resolveEffortIndicator(
   const idx = model.effortLevels.findIndex((level) => level.id === activeEffort.id);
   if (idx < 0) return null;
   return { count, filled: startsAtOff ? idx : idx + 1 };
-}
-
-export function inferSubProviderFromSlug(slug: string): SubProviderId {
-  const lower = slug.toLowerCase();
-  if (lower.startsWith("anthropic/") || lower.includes("claude")) return "anthropic";
-  if (lower.startsWith("openai/") || lower.startsWith("gpt-") || lower.startsWith("o4")) {
-    return "openai";
-  }
-  if (lower.startsWith("google/") || lower.includes("gemini")) return "google";
-  return "custom";
 }

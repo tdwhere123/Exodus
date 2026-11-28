@@ -1,13 +1,12 @@
-import { useState } from "react";
-
 import { ArrowUp, Microphone, Paperclip, Pause } from "~/ui/icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
-import { SpecimenModelPicker } from "./composer/SpecimenModelPicker";
-import { COPY, pick, type SpecimenContext } from "./specimenData";
+import { SpecimenModelPicker } from "./SpecimenModelPicker";
+import { COPY, type SpecimenContext } from "../specimenData";
+import { pick } from "../i18n/localizedCopy";
 
 const COMPOSER_HINT = {
   zh: "和 {name} 说点什么… @ 提及邻居或文件",
@@ -66,7 +65,8 @@ export function SpecimenComposer({
   readonly onSend?: (text: string) => void;
 }) {
   const { locale } = context;
-  const [draft, setDraft] = useState("");
+  const draft = context.drafts[recipientName] ?? "";
+  const setDraft = (text: string) => context.setDraft(recipientName, text);
   const placeholder = pick(COMPOSER_HINT, locale).replace("{name}", recipientName);
   const attachLabel = pick(COPY.attach, locale);
   const dictateLabel = pick(COPY.dictate, locale);

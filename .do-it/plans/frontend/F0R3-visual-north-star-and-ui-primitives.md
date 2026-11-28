@@ -126,4 +126,11 @@
 
 ## 完成记录
 
-（待填写）
+- **Wave 1–2（`a865ac03`）**：完成 `ui/` 四主题初版皮肤与四大招牌件初版。
+- **Wave 3a（`0eaa1a9a`，Opus 5.5 `high`）**：完成 `ui/tokens.css`（`--ex-diff-*`、`--ex-graph-1..6`）、111 项 Phosphor 图标、钢笔连写 `ExodusWordmark` A1/A2/A3 三版、`ui/navigation/{SegmentedControl,TabStrip,tabOverflow}`、`ui/form/{FormSection,InsetGroup,FormRow,AutosaveStatus}` 与 `FloatingDetailsCard` 同槽位 140ms 柔和切换。
+- **Wave 3b + `F0R3-P1` 单组件对照标尺精修 + `F0R3d` 样板瘦身 + `F0R3-P2` 两轮整页 `@2x` 真图交叉精修（Neon ↔ GPT-6.2 Astra / Sol）**：
+  - 生产组件全面下沉：`shell/`（38px 顶栏钢笔字标 + 真实 `SpaceSwitcher` + 右上通用槽 + 左下唯一设置）、`space/`（`SpaceLayout` v2、v1→v2 迁移、单默认空间直接拖拽持久化、`dock/` 液体吸附与双栏拆分、`connected-panel/` L1 凹弧溢出/`+` 视图池/`Files · N` 分组）、`domains/git/`（Cursor 极简 `DiffSurface` + Open Vetta 模式 `GitWorkbench` `Changes | Graph` + `CommitDetailPane` + `commitLanes`）、`domains/relations/companion/`（高频重排伴侣卡 + 行尾微环）、`domains/work/{automation,inbox}/`（Grok 模式伴侣卡内嵌自动化 + 全局自动化与订阅 + 右上悬停微展开收件匣同槽无缝替换伴侣卡且动态零打点）、`domains/settings/`（≥T3 Code 细线设置页 + ChatGPT 风格个人中心含 Google 登录态与 52 周主题色圆点热力图）。
+  - 样板瘦身：`specimen.css` 从 **3,590 行 → 379 行**，`workbench.css` 从 **636 行 → 136 行**，`settingsData.ts` 从 **451 行 → 119 行**，删净 4 份重复假实现与覆盖 CSS。
+  - **独立真图 QA 两轮闭环**：Pass 1（Neon，25 张原生 `@2x`）检出 1 P0 + 9 P1 + 7 P2；Round 2（Astra + Sol 四路并修）全部清零；Pass 2（Neon，27 张原生 `@2x`）给出 **`APPROVE`**（0 P0 / 0 P1 / 0 控制台报错 / 0 断图 / 0 溢出）。
+  - **全量门禁**：`pnpm check:structure`（0 错误、0 过期棘轮）、`vp run --filter @exodus/web typecheck`（通过）、`vp run knip:check:files` & `knip:check:exports`（0 死文件、0 死导出）、18 份单测 **140/140** 通过、4 组真实 Chromium 浏览器测试 **29/29** 通过、`vp run --filter @exodus/web build`（35.20s，0 画廊泄露）。
+  - **待用户拍板**：保持 `in_progress`，待用户在 `http://localhost:4179/_gallery/specimen` 全屏实机验看并选定 `A1 / A2 / A3` 钢笔字标后正式置 `done` 并放开 `F1a–F1h`。

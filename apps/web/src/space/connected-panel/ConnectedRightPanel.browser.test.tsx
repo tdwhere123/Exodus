@@ -20,18 +20,22 @@ function Harness({
   suppressLayoutAnimation = false,
   onPinTab,
   onSheetOpenChange,
+  width = 720,
+  onAdd,
 }: {
   readonly presentation?: "docked" | "sheet";
   readonly suppressLayoutAnimation?: boolean;
   readonly onPinTab?: (tabId: string) => void;
   readonly onSheetOpenChange?: (open: boolean) => void;
+  readonly width?: number;
+  readonly onAdd?: () => void;
 }) {
   const [tabs, setTabs] = useState(TABS);
   const [active, setActive] = useState("diff");
   return (
     <div
       {...resolveExodusThemeAttributes()}
-      style={{ width: 720, height: 480, position: "relative", paddingTop: 16 }}
+      style={{ width, height: 480, position: "relative", paddingTop: 16 }}
     >
       <ConnectedRightPanel
         tabs={tabs}
@@ -46,6 +50,9 @@ function Harness({
         presentation={presentation}
         suppressLayoutAnimation={suppressLayoutAnimation}
         onSheetOpenChange={onSheetOpenChange}
+        addableViews={
+          onAdd ? [{ id: "files", label: "Files", icon: FileText, onSelect: onAdd }] : undefined
+        }
       >
         <p>Panel for {active}</p>
       </ConnectedRightPanel>
@@ -74,6 +81,37 @@ describe("ConnectedRightPanel", () => {
     expect(flareBox.left - cardBox.left).toBeGreaterThanOrEqual(12);
     expect(getComputedStyle(card).borderTopLeftRadius).toBe("12px");
     expect(getComputedStyle(card).borderRightWidth).toBe("0px");
+  });
+
+  it("keeps the concave join inside the overflowing scrollport and exposes both menus to keyboard users", async () => {
+    const onAdd = vi.fn();
+    await using screen = await render(<Harness width={212} onAdd={onAdd} />, { router: false });
+    const allTabs = screen.getByRole("button", { name: "All tabs" });
+    await expect.element(allTabs).toBeVisible();
+    const scroller = screen.container.querySelector<HTMLElement>(
+      '[data-connected="tabbar-scroller"]',
+    )!;
+    const flare = screen.container.querySelector<HTMLElement>('[data-connected="flare"]')!;
+    expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+    expect(scroller.getBoundingClientRect().bottom).toBeCloseTo(
+      flare.getBoundingClientRect().bottom,
+      1,
+    );
+
+    (allTabs.element() as HTMLElement).focus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect.element(screen.getByRole("menuitemradio", { name: "Diff" })).toHaveFocus();
+    await userEvent.keyboard("{End}{Enter}");
+    await expect
+      .element(screen.getByRole("tab", { name: "merge.ts", selected: true }))
+      .toHaveFocus();
+
+    const add = screen.getByRole("button", { name: "Add view" });
+    await userEvent.click(add);
+    await expect.element(screen.getByRole("menuitem", { name: "Files" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    await expect.element(add).toHaveFocus();
   });
 
   it("moves selection with arrow keys, Home, End and closes with Delete", async () => {

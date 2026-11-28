@@ -13,9 +13,11 @@ import {
   usePanelRef,
 } from "react-resizable-panels";
 
+import { useSeparatorResize } from "./layout/useSeparatorResize";
 import {
   CENTER_ACTIVITY_MIN_WIDTH_PX,
   clampResourcesWidth,
+  clampSplitRatio,
   createDefaultSpaceLayout,
   type LayoutChange,
   type LayoutEngine,
@@ -105,20 +107,36 @@ export interface PanelsLayoutSurfaceProps {
   readonly frame: LayoutFrame;
   readonly availableWidthPx: number;
   readonly bindOutlet: LayoutOutletBinder;
+  readonly tabPanelIdBase?: string;
   readonly activityHeader?: ReactNode;
+  readonly activityDropRef?: ((element: HTMLDivElement | null) => void) | undefined;
   readonly resourcesHeader?: ReactNode;
+  readonly resourcesPane0Subheader?: ReactNode;
+  readonly resourcesPane1Header?: ReactNode;
+  readonly resourcesPane1Subheader?: ReactNode;
+  readonly resourcesOverlay?: ReactNode;
   readonly sheetHeader?: ReactNode;
+  readonly sheetSubheader?: ReactNode;
+  readonly sheetPane1Header?: ReactNode;
+  readonly sheetPane1Subheader?: ReactNode;
   readonly focusHeader?: ReactNode;
+  readonly focusSubheader?: ReactNode;
   readonly onCloseSheet?: () => void;
 }
 
 interface LayoutOutletContainerProps {
   readonly slot: LayoutOutletSlot;
-  readonly outletName: "activity" | "resources" | "sheet" | "focus";
+  readonly outletName: "activity" | "resources" | "resources-pane-1" | "sheet" | "focus";
   readonly bindOutlet: LayoutOutletBinder;
+  readonly tabPanelId?: string | undefined;
 }
 
-function LayoutOutletContainer({ slot, outletName, bindOutlet }: LayoutOutletContainerProps) {
+function LayoutOutletContainer({
+  slot,
+  outletName,
+  bindOutlet,
+  tabPanelId,
+}: LayoutOutletContainerProps) {
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const latestBindRef = useRef(bindOutlet);
 
@@ -137,7 +155,14 @@ function LayoutOutletContainer({ slot, outletName, bindOutlet }: LayoutOutletCon
     };
   }, [slot]);
 
-  return <div ref={nodeRef} data-ex-outlet={outletName} />;
+  return (
+    <div
+      ref={nodeRef}
+      data-ex-outlet={outletName}
+      id={tabPanelId}
+      role={tabPanelId ? "tabpanel" : undefined}
+    />
+  );
 }
 
 export function PanelsLayoutSurface({
@@ -145,23 +170,63 @@ export function PanelsLayoutSurface({
   frame,
   availableWidthPx,
   bindOutlet,
+  tabPanelIdBase,
   activityHeader,
+  activityDropRef,
   resourcesHeader,
+  resourcesPane0Subheader,
+  resourcesPane1Header,
+  resourcesPane1Subheader,
+  resourcesOverlay,
   sheetHeader,
+  sheetSubheader,
+  sheetPane1Header,
+  sheetPane1Subheader,
   focusHeader,
+  focusSubheader,
   onCloseSheet,
 }: PanelsLayoutSurfaceProps) {
   const gt = useGT();
   const [appliedFrame, setAppliedFrame] = useState<LayoutFrame>(frame);
   const groupRef = useGroupRef();
+  const splitGroupRef = useGroupRef();
   const resourcesPanelRef = usePanelRef();
   const separatorRef = useRef<HTMLDivElement | null>(null);
-  const resizeRevisionRef = useRef<number | null>(null);
+  const splitSeparatorRef = useRef<HTMLDivElement | null>(null);
   const effectiveFrame = frame.revision >= appliedFrame.revision ? frame : appliedFrame;
-  const resourcesOpen = !effectiveFrame.layout.resources.collapsed;
+  const resources = effectiveFrame.layout.resources;
+  const resourcesOpen = !resources.collapsed;
+  const hasSplitPanes = resources.panes.length === 2;
+  const splitOrientation = resources.splitOrientation ?? "horizontal";
+  const splitRatio = clampSplitRatio(resources.splitRatio);
   const showDockedResources = resourcesOpen && effectiveFrame.resourcePresentation === "dock";
   const showSheetResources = resourcesOpen && effectiveFrame.resourcePresentation === "sheet";
   const showFocusOverlay = effectiveFrame.resourcePresentation === "focus";
+  const activityPanelId = tabPanelIdBase && `${tabPanelIdBase}-activity-panel`;
+  const pane0PanelId = tabPanelIdBase && `${tabPanelIdBase}-resources-panel-0`;
+  const pane1PanelId = tabPanelIdBase && `${tabPanelIdBase}-resources-panel-1`;
+  const resizeRevisionRef = useSeparatorResize({
+    engine,
+    separatorRef,
+    enabled: showDockedResources,
+    restore: () => resourcesPanelRef.current?.resize(engine.read().resources.preferredWidthPx),
+  });
+  const splitResizeRevisionRef = useSeparatorResize({
+    engine,
+    separatorRef: splitSeparatorRef,
+    enabled: showDockedResources && hasSplitPanes,
+    orientation: splitOrientation,
+    restore: () => {
+      const latest = engine.read().resources;
+      if (latest.panes.length === 2) {
+        const pct = latest.splitRatio * 100;
+        splitGroupRef.current?.setLayout({
+          "resources-pane-0": pct,
+          "resources-pane-1": 100 - pct,
+        });
+      }
+    },
+  });
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- binds LayoutEngine imperative apply() calls to this React surface
   useEffect(() => {
@@ -181,46 +246,18 @@ export function PanelsLayoutSurface({
     };
   }, [engine]);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- observes the panel library's active hit region, including pointer presses outside the separator element
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- replays ratios from restored or switched Spaces into the mounted split group
   useLayoutEffect(() => {
-    if (!showDockedResources) return;
-    const separator = separatorRef.current;
-    if (!separator) return;
-    const endResize = () => {
-      const revision = resizeRevisionRef.current;
-      if (revision === null) return;
-      resizeRevisionRef.current = null;
-      engine.emitSurfaceChange({ kind: "resize", revision, active: false });
-      if (revision !== engine.getLatestRevision()) {
-        resourcesPanelRef.current?.resize(engine.read().resources.preferredWidthPx);
-      }
-    };
-    const observer = new MutationObserver(() => {
-      if (separator.getAttribute("data-separator") !== "active") {
-        endResize();
-      } else if (resizeRevisionRef.current === null) {
-        const revision = engine.getLatestRevision();
-        resizeRevisionRef.current = revision;
-        engine.emitSurfaceChange({ kind: "resize", revision, active: true });
-      }
-    });
-    observer.observe(separator, { attributes: true, attributeFilter: ["data-separator"] });
-    window.addEventListener("pointerup", endResize);
-    window.addEventListener("pointercancel", endResize);
-    window.addEventListener("blur", endResize);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("pointerup", endResize);
-      window.removeEventListener("pointercancel", endResize);
-      window.removeEventListener("blur", endResize);
-      endResize();
-    };
-  }, [engine, resourcesPanelRef, showDockedResources]);
+    if (!showDockedResources || !hasSplitPanes || splitResizeRevisionRef.current !== null) return;
+    const group = splitGroupRef.current;
+    const current = group?.getLayout()["resources-pane-0"];
+    const pct = splitRatio * 100;
+    if (typeof current === "number" && Math.abs(current - pct) >= 0.5) {
+      group?.setLayout({ "resources-pane-0": pct, "resources-pane-1": 100 - pct });
+    }
+  }, [hasSplitPanes, showDockedResources, splitGroupRef, splitRatio, splitResizeRevisionRef]);
 
-  const clampedResourcesWidth = clampResourcesWidth(
-    effectiveFrame.layout.resources.preferredWidthPx,
-    availableWidthPx,
-  );
+  const clampedResourcesWidth = clampResourcesWidth(resources.preferredWidthPx, availableWidthPx);
   const activityMinSize =
     availableWidthPx > 0 && availableWidthPx < CENTER_ACTIVITY_MIN_WIDTH_PX
       ? availableWidthPx
@@ -245,7 +282,7 @@ export function PanelsLayoutSurface({
     if (Math.abs(currentPx - clampedResourcesWidth) > 1) {
       panel.resize(clampedResourcesWidth);
     }
-  }, [clampedResourcesWidth, groupRef, resourcesPanelRef, showDockedResources]);
+  }, [clampedResourcesWidth, groupRef, resizeRevisionRef, resourcesPanelRef, showDockedResources]);
 
   const handleLayoutChanged = (layout: Layout, meta: LayoutChangedMeta) => {
     if (!meta.isUserInteraction || !showDockedResources) return;
@@ -255,13 +292,45 @@ export function PanelsLayoutSurface({
       availableWidthPx > 0 ? Math.max(0, availableWidthPx - PANEL_SEPARATOR_WIDTH_PX) : 0;
     if (panelSpacePx <= 0) return;
     const nextWidthPx = clampResourcesWidth((pct / 100) * panelSpacePx, availableWidthPx);
-    if (nextWidthPx === effectiveFrame.layout.resources.preferredWidthPx) return;
+    if (nextWidthPx === resources.preferredWidthPx) return;
     engine.emitSurfaceChange({
       kind: "user-commit",
       revision: resizeRevisionRef.current ?? effectiveFrame.revision,
       preferredWidthPx: nextWidthPx,
     });
   };
+
+  const handleSplitLayoutChanged = (layout: Layout, meta: LayoutChangedMeta) => {
+    if (!meta.isUserInteraction || !hasSplitPanes) return;
+    const pane0Pct = layout["resources-pane-0"];
+    if (typeof pane0Pct !== "number" || !Number.isFinite(pane0Pct)) return;
+    const nextRatio = clampSplitRatio(pane0Pct / 100);
+    if (Math.abs(nextRatio - splitRatio) < 0.005) return;
+    engine.emitSurfaceChange({
+      kind: "split-commit",
+      revision: splitResizeRevisionRef.current ?? effectiveFrame.revision,
+      splitRatio: nextRatio,
+    });
+  };
+
+  const renderDockedPane = (
+    slot: "resources" | "resources-pane-1",
+    header: ReactNode,
+    subheader: ReactNode,
+  ) => (
+    <div data-connected="panel">
+      <div data-connected="strip">{header}</div>
+      <div data-connected="card" className="rounded-tl-xl">
+        {subheader}
+        <LayoutOutletContainer
+          slot={slot}
+          outletName={slot}
+          bindOutlet={bindOutlet}
+          tabPanelId={slot === "resources" ? pane0PanelId : pane1PanelId}
+        />
+      </div>
+    </div>
+  );
 
   return (
     <>
@@ -273,9 +342,14 @@ export function PanelsLayoutSurface({
         onLayoutChanged={handleLayoutChanged}
       >
         <Panel key="activity" id="activity" minSize={activityMinSize} data-ex-activity-panel="">
-          <div data-ex-activity-column="">
+          <div ref={activityDropRef} data-ex-activity-column="">
             {activityHeader}
-            <LayoutOutletContainer slot="activity" outletName="activity" bindOutlet={bindOutlet} />
+            <LayoutOutletContainer
+              slot="activity"
+              outletName="activity"
+              bindOutlet={bindOutlet}
+              tabPanelId={activityHeader ? activityPanelId : undefined}
+            />
           </div>
         </Panel>
 
@@ -299,12 +373,40 @@ export function PanelsLayoutSurface({
             data-ex-resources-panel=""
           >
             <div data-ex-resources-column="">
-              {resourcesHeader}
-              <LayoutOutletContainer
-                slot="resources"
-                outletName="resources"
-                bindOutlet={bindOutlet}
-              />
+              {hasSplitPanes ? (
+                <Group
+                  key={`split-${splitOrientation}`}
+                  orientation={splitOrientation}
+                  groupRef={splitGroupRef}
+                  data-ex-split-group=""
+                  onLayoutChanged={handleSplitLayoutChanged}
+                >
+                  <Panel
+                    id="resources-pane-0"
+                    defaultSize={`${Math.round(splitRatio * 100)}%`}
+                    minSize="25%"
+                  >
+                    {renderDockedPane("resources", resourcesHeader, resourcesPane0Subheader)}
+                  </Panel>
+                  <Separator
+                    id="resources-split-separator"
+                    elementRef={splitSeparatorRef}
+                    data-ex-split-separator=""
+                    data-orientation={splitOrientation}
+                    aria-label={gt("Resize split resource panes")}
+                  />
+                  <Panel id="resources-pane-1" minSize="25%">
+                    {renderDockedPane(
+                      "resources-pane-1",
+                      resourcesPane1Header,
+                      resourcesPane1Subheader,
+                    )}
+                  </Panel>
+                </Group>
+              ) : (
+                renderDockedPane("resources", resourcesHeader, resourcesPane0Subheader)
+              )}
+              {resourcesOverlay}
             </div>
           </Panel>
         ) : null}
@@ -326,16 +428,42 @@ export function PanelsLayoutSurface({
             aria-modal="false"
             aria-label={gt("Resource panel")}
           >
-            {sheetHeader}
-            <LayoutOutletContainer slot="resources" outletName="sheet" bindOutlet={bindOutlet} />
+            <div data-ex-sheet-pane="" style={{ flexGrow: hasSplitPanes ? splitRatio : 1 }}>
+              <div data-connected="sheet-tabs">{sheetHeader}</div>
+              {sheetSubheader}
+              <LayoutOutletContainer
+                slot="resources"
+                outletName="sheet"
+                bindOutlet={bindOutlet}
+                tabPanelId={pane0PanelId}
+              />
+            </div>
+            {hasSplitPanes ? (
+              <div data-ex-sheet-pane="" style={{ flexGrow: 1 - splitRatio }}>
+                <div data-connected="sheet-tabs">{sheetPane1Header}</div>
+                {sheetPane1Subheader}
+                <LayoutOutletContainer
+                  slot="resources-pane-1"
+                  outletName="resources-pane-1"
+                  bindOutlet={bindOutlet}
+                  tabPanelId={pane1PanelId}
+                />
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
 
       {showFocusOverlay ? (
         <div data-ex-focus-stage="" role="region" aria-label={gt("Focused resource view")}>
-          {focusHeader}
-          <LayoutOutletContainer slot="resources" outletName="focus" bindOutlet={bindOutlet} />
+          <div data-connected="strip">{focusHeader}</div>
+          {focusSubheader}
+          <LayoutOutletContainer
+            slot="resources"
+            outletName="focus"
+            bindOutlet={bindOutlet}
+            tabPanelId={pane0PanelId}
+          />
         </div>
       ) : null}
     </>

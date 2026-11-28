@@ -26,6 +26,15 @@ import {
   UsersThree,
   WarningCircle,
 } from "~/ui/icons";
+import {
+  clampResourcesWidth,
+  type ContainerKind,
+  RESOURCES_DEFAULT_WIDTH_PX,
+  RESOURCES_MIN_WIDTH_PX,
+  type ViewRef,
+} from "./spaceLayout";
+
+export type { ContainerKind } from "./spaceLayout";
 
 export type CapabilityDomain =
   | "relations"
@@ -38,7 +47,19 @@ export type CapabilityDomain =
   | "environment"
   | "settings";
 
-export type ContainerKind = "navigation" | "activity" | "resources" | "sheet" | "focus" | "overlay";
+export function allowsViewContainer(
+  view: Pick<ViewRef, "resource">,
+  container: ContainerKind,
+  registry?: Pick<ViewRegistry, "get">,
+): boolean {
+  return registry?.get(view.resource.kind)?.containers.includes(container) ?? true;
+}
+
+export interface ViewWidthHint {
+  readonly preferredPx?: number;
+  readonly minPx?: number;
+  readonly maxPx?: number;
+}
 
 export interface ViewProps<K extends ResourceRefKind = ResourceRefKind> {
   readonly resource: ResourceRefOf<K>;
@@ -54,6 +75,7 @@ export interface ViewManifest<K extends ResourceRefKind = ResourceRefKind> {
   readonly containers: readonly ContainerKind[];
   readonly identityKey: (ref: ResourceRefOf<K>) => string;
   readonly persistenceKey: (ref: ResourceRefOf<K>) => string;
+  readonly widthHint?: ViewWidthHint;
   readonly singleton?: boolean;
   readonly keepAlive?: boolean;
   readonly load: () => Promise<{ readonly default: ComponentType<ViewProps<K>> }>;
@@ -101,6 +123,42 @@ export function isViewEnabled(
 ): boolean {
   if (!manifest) return false;
   return manifest.disableable ? (override ?? manifest.defaultEnabled) : manifest.defaultEnabled;
+}
+
+export function resolvePreferredResourcesWidth(
+  activeView: ViewRef | ResourceRef | null | undefined,
+  registry: Pick<ViewRegistry, "get">,
+  currentWidthPx: number,
+  availableWorkspaceWidthPx = 0,
+): number {
+  const baseWidth =
+    Number.isFinite(currentWidthPx) && currentWidthPx > 0
+      ? Math.round(currentWidthPx)
+      : RESOURCES_DEFAULT_WIDTH_PX;
+  const kind = activeView
+    ? "resource" in activeView
+      ? activeView.resource.kind
+      : activeView.kind
+    : null;
+  const hint = kind ? registry.get(kind)?.widthHint : undefined;
+  if (!hint) {
+    return clampResourcesWidth(baseWidth, availableWorkspaceWidthPx);
+  }
+
+  const minPx =
+    hint.minPx !== undefined && Number.isFinite(hint.minPx)
+      ? Math.max(RESOURCES_MIN_WIDTH_PX, Math.round(hint.minPx))
+      : RESOURCES_MIN_WIDTH_PX;
+  const maxPx =
+    hint.maxPx !== undefined && Number.isFinite(hint.maxPx)
+      ? Math.max(minPx, Math.round(hint.maxPx))
+      : Number.POSITIVE_INFINITY;
+  const target =
+    hint.preferredPx !== undefined && Number.isFinite(hint.preferredPx)
+      ? Math.max(baseWidth, Math.round(hint.preferredPx))
+      : baseWidth;
+  const constrained = Math.min(maxPx, Math.max(minPx, target));
+  return clampResourcesWidth(constrained, availableWorkspaceWidthPx);
 }
 
 export function createViewRegistry(

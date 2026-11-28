@@ -1,0 +1,155 @@
+/* CommitDetailPane: flat hairline metadata, compact tree/flat file list, inline DiffSurface. */
+[data-slot="commit-detail-pane"] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background-color: var(--ex-surface);
+}
+
+[data-slot="commit-detail-header"] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--ex-border);
+}
+
+[data-slot="commit-detail-hash"],
+[data-slot="commit-detail-footer-hash"] {
+  color: var(--ex-text-muted);
+  font-family: var(--ex-font-mono);
+  font-size: var(--ex-text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="commit-detail-header-actions"] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+[data-slot="commit-detail-scroll"] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+[data-slot="commit-detail-meta"] {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--ex-border);
+}
+
+[data-slot="commit-detail-subject"] {
+  margin: 0;
+  color: var(--ex-text);
+  font-size: var(--ex-text-body);
+  overflow-wrap: anywhere;
+  font-weight: var(--ex-weight-semibold);
+  line-height: 1.42;
+}
+
+[data-slot="commit-detail-body"] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-ui);
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+
+[data-slot="commit-detail-paragraph"] {
+  margin: 0;
+}
+
+[data-slot="commit-detail-bullets"] {
+  margin: 0;
+  padding-inline-start: 16px;
+  list-style: disc outside;
+}
+
+[data-slot="commit-detail-bullets"] li + li {
+  margin-top: 3px;
+}
+
+[data-slot="commit-detail-footer"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="commit-detail-inline-copy"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-inline-start: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ex-radius-inline);
+  background: transparent;
+  color: var(--ex-text-muted);
+  cursor: pointer;
+}
+
+[data-slot="commit-detail-inline-copy"]:hover {
+  background-color: var(--ex-hover-fill);
+  color: var(--ex-text);
+}
+
+[data-slot="commit-files-bar"] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--ex-border);
+  background-color: var(--ex-surface);
+}
+
+[data-slot="commit-files-summary"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--ex-text-micro);
+}
+
+[data-slot="commit-files-count"] {
+  color: var(--ex-text-muted);
+  font-weight: var(--ex-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="commit-detail-scroll"] > [data-slot="diff-file-list"] {
+  flex: none;
+  max-height: 180px;
+  border-bottom: 1px solid var(--ex-border);
+}
+
+[data-slot="commit-detail-diff"] {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 200px;
+}

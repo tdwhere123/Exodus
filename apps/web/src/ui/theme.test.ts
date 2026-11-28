@@ -176,6 +176,15 @@ describe("theme", () => {
     }
   });
 
+  it("keeps the selected segment lighter than its track in dark mode", () => {
+    const tokensCss = NodeFS.readFileSync(NodePath.join(uiDir, "tokens.css"), "utf8");
+    const dark = readThemePalettes(tokensCss).dark ?? {};
+    const thumb = requireToken(dark, "dark", "segmented-thumb");
+    const track = requireToken(dark, "dark", "segmented-track");
+
+    expect(relativeLuminance(thumb)).toBeGreaterThan(relativeLuminance(track));
+  });
+
   it("keeps warning text >= 4.5:1 on every chrome surface of all four themes", () => {
     const tokensCss = NodeFS.readFileSync(NodePath.join(uiDir, "tokens.css"), "utf8");
     const palettes = readThemePalettes(tokensCss);

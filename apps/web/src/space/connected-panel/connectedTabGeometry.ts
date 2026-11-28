@@ -1,3 +1,21 @@
+import type { Icon } from "~/ui/icons";
+
+export interface ConnectedPanelTab {
+  readonly id: string;
+  readonly title: string;
+  readonly icon: Icon;
+  readonly closable?: boolean;
+  readonly dockable?: boolean;
+  readonly dockBeforeKey?: string | undefined;
+}
+
+export interface ConnectedAddableView {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: Icon;
+  readonly onSelect: () => void;
+}
+
 export const CONNECTED_TAB_HEIGHT = 32;
 const CONNECTED_TAB_RADIUS = 8;
 const CONNECTED_TAB_FLARE = 8;

@@ -9,8 +9,9 @@ import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipb
 import { CaretRight, Check, Code, Copy, Eye, GitDiff, PencilSimple, Stop } from "~/ui/icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 
-import { neighbor, pick, type SpecimenContext } from "../specimenData";
-import { NOTES_DOC_MARKDOWN, NOTES_DOC_PATH } from "../workbenchData";
+import { neighbor, type SpecimenContext } from "../specimenData";
+import { pick } from "../i18n/localizedCopy";
+import { NOTES_DOC_MARKDOWN, NOTES_DOC_PATH } from "./workbenchData";
 
 const OVERLAY_TRANSITION = { duration: 0.24, ease: [0.32, 0.72, 0, 1] } as const;
 
@@ -20,7 +21,7 @@ function splitRelativePath(path: string): { readonly dir: string | null; readonl
   return { dir: path.slice(0, slash), name: path.slice(slash + 1) };
 }
 
-export function WorkbenchFileBreadcrumb({
+function WorkbenchFileBreadcrumb({
   path,
   appearance,
 }: {
@@ -313,9 +314,6 @@ export function SpecimenDocTab({
               transition={OVERLAY_TRANSITION}
             >
               <div aria-hidden data-sp="doc-mist-veil" />
-              <div aria-hidden data-sp="doc-mist-cloud-a" />
-              <div aria-hidden data-sp="doc-mist-cloud-b" />
-              <div aria-hidden data-sp="doc-mist-rim" />
 
               <motion.div
                 role="status"

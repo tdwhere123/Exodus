@@ -1,0 +1,200 @@
+import type { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  CENTER_ACTIVITY_MIN_WIDTH_PX,
+  clampResourcesWidth,
+  createViewRef,
+  DEFAULT_RESOURCES_PANE_ID,
+  DEFAULT_RESOURCES_SPLIT_RATIO,
+  DEFAULT_SPACE_ID,
+  MIN_DOCKED_WORKSPACE_WIDTH_PX,
+  PANEL_SEPARATOR_WIDTH_PX,
+  RESOURCES_DEFAULT_WIDTH_PX,
+  RESOURCES_MIN_WIDTH_PX,
+  shouldUseSheetPresentation,
+} from "./spaceLayout";
+import { decodePersistedSpaces, decodeSpaceLayout } from "./spaceLayoutCodec";
+
+const FILE_REF = { kind: "file", projectId: "proj-1" as ProjectId, path: "README.md" } as const;
+const FILE_TWO_REF = {
+  kind: "file",
+  projectId: "proj-1" as ProjectId,
+  path: "src/app.ts",
+} as const;
+
+describe("spaceLayout v2 and v1 migration", () => {
+  it("canonicalizes a resource independently of subsequent caller mutation", () => {
+    const resource = { ...FILE_REF, path: "README.md" };
+    const view = createViewRef(resource);
+    resource.path = "changed.md";
+    Object.assign(resource, { contents: "do not retain" });
+    expect(view.resource).toEqual(FILE_REF);
+  });
+
+  it("enforces center floor and Sheet threshold while reserving separator width", () => {
+    expect(MIN_DOCKED_WORKSPACE_WIDTH_PX).toBe(
+      CENTER_ACTIVITY_MIN_WIDTH_PX + RESOURCES_MIN_WIDTH_PX + PANEL_SEPARATOR_WIDTH_PX,
+    );
+    expect(shouldUseSheetPresentation(700, true)).toBe(true);
+    expect(shouldUseSheetPresentation(701, true)).toBe(false);
+    expect(shouldUseSheetPresentation(500, false)).toBe(false);
+
+    expect(clampResourcesWidth(600, 900)).toBe(
+      900 - CENTER_ACTIVITY_MIN_WIDTH_PX - PANEL_SEPARATOR_WIDTH_PX,
+    );
+    expect(clampResourcesWidth(120, 1200)).toBe(RESOURCES_MIN_WIDTH_PX);
+  });
+
+  it("migrates version 1 layouts and persisted collections seamlessly to version 2", () => {
+    const mainConv = createViewRef({
+      kind: "conversation",
+      conversationId: "main" as ConversationId,
+      presentation: "timeline",
+    });
+    const extraFile = createViewRef(FILE_TWO_REF);
+    const resourceFile = createViewRef(FILE_REF);
+
+    const migrated = decodeSpaceLayout({
+      version: 1,
+      navigation: { expanded: true, view: createViewRef({ kind: "contacts" }) },
+      activity: {
+        views: [mainConv, extraFile],
+        activeKey: mainConv.identityKey,
+      },
+      resources: {
+        views: [resourceFile],
+        activeKey: resourceFile.identityKey,
+        collapsed: false,
+        preferredWidthPx: 420,
+      },
+    });
+
+    expect(migrated).not.toBeNull();
+    expect(migrated?.version).toBe(2);
+    expect(migrated?.activity.anchor).toBe("interaction-target");
+    expect(migrated?.activity.extras.views).toEqual([extraFile]);
+    expect(migrated?.activity.extras.activeKey).toBeNull();
+    expect(migrated?.resources.panes).toHaveLength(1);
+    expect(migrated?.resources.panes[0]?.id).toBe(DEFAULT_RESOURCES_PANE_ID);
+    expect(migrated?.resources.panes[0]?.views).toEqual([resourceFile]);
+    expect(migrated?.resources.splitRatio).toBe(DEFAULT_RESOURCES_SPLIT_RATIO);
+
+    const v1Collection = JSON.stringify({
+      version: 1,
+      activeSpaceId: DEFAULT_SPACE_ID,
+      spaces: [
+        {
+          id: DEFAULT_SPACE_ID,
+          name: "Default",
+          isDefault: true,
+          saved: {
+            version: 1,
+            navigation: { expanded: true, view: null },
+            activity: { views: [mainConv], activeKey: mainConv.identityKey },
+            resources: {
+              views: [resourceFile],
+              activeKey: resourceFile.identityKey,
+              collapsed: false,
+              preferredWidthPx: 400,
+            },
+          },
+        },
+      ],
+    });
+    const decodedCollection = decodePersistedSpaces(v1Collection);
+    expect(decodedCollection?.version).toBe(2);
+    expect(decodedCollection?.spaces[0]?.saved.version).toBe(2);
+    expect(decodedCollection?.spaces[0]?.saved.activity.extras.views).toEqual([]);
+    expect(decodedCollection?.spaces[0]?.saved.resources.panes[0]?.views).toEqual([resourceFile]);
+  });
+
+  it("rejects corrupt payloads, payload leaks, and mismatched identity keys", () => {
+    expect(decodePersistedSpaces("not-json")).toBeNull();
+    expect(
+      decodePersistedSpaces(JSON.stringify({ version: 2, activeSpaceId: "default", spaces: [] })),
+    ).toBeNull();
+    expect(
+      decodePersistedSpaces(JSON.stringify({ version: 99, activeSpaceId: "default", spaces: [] })),
+    ).toBeNull();
+
+    const validView = createViewRef(FILE_TWO_REF);
+
+    expect(
+      decodeSpaceLayout({
+        version: 2,
+        navigation: { expanded: true, view: null },
+        activity: {
+          anchor: "interaction-target",
+          extras: {
+            views: [{ ...validView, identityKey: "wrong-key" }],
+            activeKey: validView.identityKey,
+          },
+        },
+        resources: {
+          panes: [{ id: DEFAULT_RESOURCES_PANE_ID, views: [], activeKey: null }],
+          splitRatio: 0.5,
+          collapsed: true,
+          preferredWidthPx: RESOURCES_DEFAULT_WIDTH_PX,
+        },
+      }),
+    ).toBeNull();
+
+    expect(
+      decodeSpaceLayout({
+        version: 2,
+        navigation: { expanded: true, view: null },
+        activity: {
+          anchor: "interaction-target",
+          extras: {
+            views: [{ ...validView, messages: ["leaked-payload"] }],
+            activeKey: validView.identityKey,
+          },
+        },
+        resources: {
+          panes: [{ id: DEFAULT_RESOURCES_PANE_ID, views: [], activeKey: null }],
+          splitRatio: 0.5,
+          collapsed: true,
+          preferredWidthPx: RESOURCES_DEFAULT_WIDTH_PX,
+        },
+      }),
+    ).toBeNull();
+
+    const normalized = decodeSpaceLayout({
+      version: 1,
+      navigation: { expanded: true, view: null },
+      activity: {
+        views: [validView],
+        activeKey: "nonexistent-key",
+      },
+      resources: {
+        views: [],
+        activeKey: "stale-key",
+        collapsed: true,
+        preferredWidthPx: 100,
+      },
+    });
+    expect(normalized).not.toBeNull();
+    expect(normalized?.activity.extras.activeKey).toBe(validView.identityKey);
+    expect(normalized?.resources.panes[0]?.activeKey).toBeNull();
+    expect(normalized?.resources.preferredWidthPx).toBe(RESOURCES_MIN_WIDTH_PX);
+  });
+
+  it("restores the runtime anchor when a legacy Space selected a different conversation", () => {
+    const legacyConversation = createViewRef({
+      kind: "conversation",
+      conversationId: "old-target" as ConversationId,
+      presentation: "timeline",
+    });
+    const migrated = decodeSpaceLayout({
+      version: 1,
+      navigation: { expanded: true, view: null },
+      activity: { views: [legacyConversation], activeKey: legacyConversation.identityKey },
+      resources: { views: [], activeKey: null, collapsed: true, preferredWidthPx: 360 },
+    });
+    expect(migrated?.activity).toEqual({
+      anchor: "interaction-target",
+      extras: { views: [legacyConversation], activeKey: null },
+    });
+  });
+});

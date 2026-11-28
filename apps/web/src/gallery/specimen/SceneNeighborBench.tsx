@@ -1,6 +1,13 @@
 import { NEIGHBOR_AVATARS, type NeighborAvatarEntry } from "~/assets/avatars/avatarCatalog";
 
-import { COPY, GENERATION_NAMES, pick, type SpecimenContext } from "./specimenData";
+import { useMessages } from "gt-react";
+import {
+  ExodusWordmark,
+  EXODUS_WORDMARK_VARIANTS,
+  EXODUS_WORDMARK_METADATA,
+} from "~/ui/brand/ExodusWordmark";
+import { COPY, GENERATION_NAMES, type SpecimenContext } from "./specimenData";
+import { pick } from "./i18n/localizedCopy";
 
 const GENERATIONS = ["young", "middle", "senior"] as const;
 const HALF_BODY_HEIGHT = 156;
@@ -37,8 +44,38 @@ function NeighborCard({ entry }: { readonly entry: NeighborAvatarEntry }) {
 
 export function SceneNeighborBench({ context }: { readonly context: SpecimenContext }) {
   const { locale } = context;
+  const translate = useMessages();
   return (
     <div data-sp="bench">
+      <section
+        aria-label={pick({ zh: "钢笔字标对照", en: "Fountain-pen wordmark comparison" }, locale)}
+      >
+        <h2>{pick({ zh: "钢笔字标对照", en: "Fountain-pen wordmark comparison" }, locale)}</h2>
+        <div data-sp="wordmark-bench">
+          {EXODUS_WORDMARK_VARIANTS.map((variant) => (
+            <button
+              key={variant}
+              type="button"
+              aria-pressed={variant === context.wordmarkVariant}
+              onClick={() => context.onWordmarkChange(variant)}
+            >
+              <span>
+                {variant.toUpperCase()} · {translate(EXODUS_WORDMARK_METADATA[variant].label)}
+              </span>
+              {[false, true].map((inverted) => (
+                <span
+                  data-sp="ink-sample"
+                  data-inverted={inverted || undefined}
+                  key={String(inverted)}
+                >
+                  <ExodusWordmark variant={variant} size="compact" />
+                  <ExodusWordmark variant={variant} size="display" />
+                </span>
+              ))}
+            </button>
+          ))}
+        </div>
+      </section>
       <header data-sp="bench-header">
         <h1>{pick(COPY.benchTitle, locale)}</h1>
         <p>{pick(COPY.benchHint, locale)}</p>

@@ -2,14 +2,24 @@ import "./connected-panel.css";
 
 import { useGT } from "gt-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { useId, type ReactNode } from "react";
+import {
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  useId,
+} from "react";
 
 import { cn } from "~/ui/cn";
 import { PushPin } from "~/ui/icons";
 
-import { type ConnectedPanelTab, ConnectedTabBar, connectedTabId } from "./ConnectedTabBar";
+import {
+  type ConnectedAddableView,
+  type ConnectedPanelTab,
+  ConnectedTabBar,
+  connectedTabId,
+} from "./ConnectedTabBar";
 
-export type { ConnectedPanelTab };
+export type { ConnectedAddableView, ConnectedPanelTab };
 
 export type ConnectedPanelPresentation = "docked" | "sheet";
 
@@ -21,11 +31,18 @@ export interface ConnectedRightPanelProps {
   /** Writes the active resource back to the saved Space layout. */
   readonly onPinTab?: ((tabId: string) => void) | undefined;
   readonly ariaLabel: string;
-  /** Pauses the flare's layout projection while the host drag-resizes the panel. */
+  /** Pauses the flare's layout projection while resizing or dragging. */
   readonly suppressLayoutAnimation?: boolean | undefined;
   readonly presentation?: ConnectedPanelPresentation | undefined;
   readonly sheetOpen?: boolean | undefined;
   readonly onSheetOpenChange?: ((open: boolean) => void) | undefined;
+  readonly addableViews?: readonly ConnectedAddableView[] | undefined;
+  readonly onTabDragStart?:
+    | ((tabId: string, event: ReactPointerEvent<HTMLElement>) => void)
+    | undefined;
+  readonly onTabContextMenu?: ((tabId: string, event: MouseEvent<HTMLElement>) => void) | undefined;
+  readonly dropInsertIndex?: number | null | undefined;
+  readonly tabBarRef?: ((element: HTMLDivElement | null) => void) | undefined;
   /** Quiet trailing controls on the tab strip, e.g. focus mode. */
   readonly actions?: ReactNode | undefined;
   readonly className?: string | undefined;
@@ -48,6 +65,11 @@ export function ConnectedRightPanel({
   presentation = "docked",
   sheetOpen = true,
   onSheetOpenChange,
+  addableViews,
+  onTabDragStart,
+  onTabContextMenu,
+  dropInsertIndex,
+  tabBarRef,
   actions,
   className,
   children,
@@ -67,6 +89,11 @@ export function ConnectedRightPanel({
       ariaLabel={ariaLabel}
       variant={presentation === "sheet" ? "sheet" : "connected"}
       suppressLayoutAnimation={suppressLayoutAnimation}
+      addableViews={addableViews}
+      onTabDragStart={onTabDragStart}
+      onTabContextMenu={onTabContextMenu}
+      dropInsertIndex={dropInsertIndex}
+      tabBarRef={tabBarRef}
     />
   );
   const trailing =
@@ -79,7 +106,7 @@ export function ConnectedRightPanel({
             aria-label={gt("Pin {title} to this Space", { title: activeTab.title })}
             onClick={() => onPinTab(activeTab.id)}
           >
-            <PushPin aria-hidden size={14} />
+            <PushPin aria-hidden size={14} weight="regular" />
           </button>
         ) : null}
         {actions}

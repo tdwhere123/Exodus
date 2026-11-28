@@ -86,6 +86,9 @@
   --ex-rail: #f1ede4;
   --ex-surface: #fcfbf8;
   --ex-surface-subtle: #efeae0;
+  --ex-segmented-track: var(--ex-surface-subtle);
+  --ex-segmented-thumb: var(--ex-surface);
+  --ex-segmented-thumb-border: transparent;
   --ex-text: #221e19;
   --ex-text-muted: #71675c;
   --ex-border: rgba(45, 36, 25, 0.095);
@@ -314,6 +317,9 @@
   --ex-rail: #000000;
   --ex-surface: #0f0f0f;
   --ex-surface-subtle: #161616;
+  --ex-segmented-track: #0b0b0b;
+  --ex-segmented-thumb: #1f1f1f;
+  --ex-segmented-thumb-border: rgba(255, 255, 255, 0.11);
   --ex-text: #eceae4;
   --ex-text-muted: #84817a;
   --ex-border: rgba(255, 255, 255, 0.088);

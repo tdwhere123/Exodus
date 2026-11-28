@@ -1,12 +1,5 @@
 import { motion, useReducedMotion } from "motion/react";
-import {
-  type CSSProperties,
-  type ReactNode,
-  type Ref,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
@@ -21,13 +14,12 @@ import { ArrowDown, GitFork, Robot } from "~/ui/icons";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
 import { FirstMeeting } from "./SceneEmptyOptionC";
-import { SpecimenComposer } from "./SpecimenComposer";
+import { SpecimenComposer } from "./composer/SpecimenComposer";
 import { SpecimenShell } from "./SpecimenShell";
 import {
   COPY,
   MAIN_BRANCH,
   neighbor,
-  pick,
   SPECIMEN_FORKS,
   SPECIMEN_MESSAGES,
   SPECIMEN_WORKER,
@@ -35,6 +27,7 @@ import {
   type SpecimenMessage,
   specimenPath,
 } from "./specimenData";
+import { pick } from "./i18n/localizedCopy";
 
 const COMPANION_ID: NeighborAvatarId = "mira";
 // Clears the floating composer island when deciding which turns are actually readable.
@@ -95,29 +88,13 @@ function sameRange(left: BranchRailVisibleRange | null, right: BranchRailVisible
   return left?.start === right?.start && left?.end === right?.end;
 }
 
-export interface StudyConversationProps {
-  readonly context: SpecimenContext;
-  readonly nameRef?: Ref<HTMLButtonElement>;
-  readonly rightAnchorRef?: Ref<HTMLSpanElement>;
-  readonly nameExpanded?: boolean;
-  readonly onNameClick?: () => void;
-  readonly headerAccessory?: ReactNode;
-  /** Floating layers that position against the conversation frame. */
-  readonly overlay?: ReactNode;
-  /** Glides the reading column left to make room for a docked companion card. */
-  readonly columnShift?: number;
-}
-
 export function StudyConversation({
   context,
-  nameRef,
-  rightAnchorRef,
-  nameExpanded,
-  onNameClick,
   headerAccessory,
-  overlay,
-  columnShift = 0,
-}: StudyConversationProps) {
+}: {
+  readonly context: SpecimenContext;
+  readonly headerAccessory?: ReactNode;
+}) {
   const { locale } = context;
   const reducedMotion = useReducedMotion() ?? false;
   const hostRef = useRef<HTMLDivElement>(null);
@@ -180,25 +157,18 @@ export function StudyConversation({
   const viewingFork = forkLabel(branchId, locale);
 
   return (
-    <div
-      data-sp="conversation"
-      ref={hostRef}
-      data-column-shifted={columnShift > 0 || undefined}
-      style={{ "--sp-column-shift": `${columnShift}px` } as CSSProperties}
-    >
+    <div data-sp="conversation" ref={hostRef}>
       <header data-sp="conv-header">
         <button
-          ref={nameRef}
           type="button"
           data-sp="conv-name"
-          aria-expanded={onNameClick ? (nameExpanded ?? false) : undefined}
+          aria-expanded={context.slot === "companion"}
           data-testid="specimen-conversation-name"
-          onClick={onNameClick}
+          onClick={() => context.setSlot(context.slot === "companion" ? null : "companion")}
         >
           {companion.displayName}
         </button>
         {headerAccessory}
-        {rightAnchorRef ? <span ref={rightAnchorRef} data-sp="conv-right-anchor" /> : null}
       </header>
       <div data-sp="timeline-frame">
         <div
@@ -324,7 +294,6 @@ export function StudyConversation({
             }}
           />
         </div>
-        {overlay}
       </div>
     </div>
   );
