@@ -99,10 +99,27 @@
   --ex-code-bg: #f1ede3;
   --ex-shadow-ink: #2b1f12;
 
+  /* Quiet diff: tinted rows, word emphasis, 2px side bars; gutters never take the tint. */
   --ex-diff-add: #2b6b49;
+  --ex-diff-add-fg: #2b6b49;
   --ex-diff-add-bg: rgba(43, 107, 73, 0.095);
+  --ex-diff-add-emph: rgba(43, 107, 73, 0.19);
+  --ex-diff-add-bar: rgba(43, 107, 73, 0.58);
   --ex-diff-del: #a13830;
+  --ex-diff-del-fg: #a13830;
   --ex-diff-del-bg: rgba(161, 56, 48, 0.095);
+  --ex-diff-del-emph: rgba(161, 56, 48, 0.19);
+  --ex-diff-del-bar: rgba(161, 56, 48, 0.58);
+  --ex-diff-hunk-bg: color-mix(in srgb, var(--ex-text) 4%, transparent);
+  --ex-diff-gutter-fg: color-mix(in srgb, var(--ex-text-muted) 78%, transparent);
+
+  /* Commit-graph lanes: lane 1 follows the theme accent, the rest are muted ink hues. */
+  --ex-graph-1: #9a5234;
+  --ex-graph-2: #3f6b55;
+  --ex-graph-3: #426486;
+  --ex-graph-4: #8a6a24;
+  --ex-graph-5: #7a5376;
+  --ex-graph-6: #4d7676;
 
   --ex-glass-base: color-mix(in srgb, var(--ex-surface) 78%, #ffffff);
   --ex-glass-blur: 16px;
@@ -215,6 +232,8 @@
   --code-background: var(--ex-code-bg);
   --diff-addition-foreground: var(--ex-diff-add);
   --diff-deletion-foreground: var(--ex-diff-del);
+  --diff-addition-background: var(--ex-diff-add-bg);
+  --diff-deletion-background: var(--ex-diff-del-bg);
   --glass-blur: var(--ex-glass-blur);
   --glass-opacity: var(--ex-glass-opacity);
   --glass-saturation: var(--ex-glass-saturation);
@@ -227,6 +246,9 @@
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   font-synthesis-style: none;
   font-synthesis-weight: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 [data-exodus-shell][data-exodus-theme="grove"] {
@@ -248,6 +270,13 @@
   --ex-error: #b73b33;
   --ex-code-bg: #edf2ec;
   --ex-shadow-ink: #13241b;
+
+  --ex-graph-1: #2c6a51;
+  --ex-graph-2: #9a5a36;
+  --ex-graph-3: #426486;
+  --ex-graph-4: #85702a;
+  --ex-graph-5: #74527a;
+  --ex-graph-6: #4a7a74;
 }
 
 [data-exodus-shell][data-exodus-theme="ocean"] {
@@ -269,6 +298,13 @@
   --ex-error: #b73b33;
   --ex-code-bg: #edf1f6;
   --ex-shadow-ink: #111d2b;
+
+  --ex-graph-1: #325e88;
+  --ex-graph-2: #9a5a36;
+  --ex-graph-3: #3f6b55;
+  --ex-graph-4: #8a6a24;
+  --ex-graph-5: #6c5689;
+  --ex-graph-6: #4a7880;
 }
 
 [data-exodus-shell][data-exodus-theme="dark"] {
@@ -292,9 +328,24 @@
   --ex-shadow-ink: #000000;
 
   --ex-diff-add: #79bf95;
+  --ex-diff-add-fg: #79bf95;
   --ex-diff-add-bg: rgba(121, 191, 149, 0.125);
+  --ex-diff-add-emph: rgba(121, 191, 149, 0.25);
+  --ex-diff-add-bar: rgba(121, 191, 149, 0.58);
   --ex-diff-del: #e28079;
+  --ex-diff-del-fg: #e28079;
   --ex-diff-del-bg: rgba(226, 128, 121, 0.13);
+  --ex-diff-del-emph: rgba(226, 128, 121, 0.25);
+  --ex-diff-del-bar: rgba(226, 128, 121, 0.58);
+  --ex-diff-hunk-bg: color-mix(in srgb, var(--ex-text) 4.5%, transparent);
+  --ex-diff-gutter-fg: color-mix(in srgb, var(--ex-text-muted) 82%, transparent);
+
+  --ex-graph-1: #82ba9c;
+  --ex-graph-2: #d6a989;
+  --ex-graph-3: #93b2d6;
+  --ex-graph-4: #d3c084;
+  --ex-graph-5: #bea2cf;
+  --ex-graph-6: #84c2bd;
 
   --ex-glass-base: #161616;
   --ex-glass-blur: 18px;
@@ -347,7 +398,7 @@
   font-style: normal;
 }
 
-[data-exodus-shell] :is(time, kbd, data) {
+[data-exodus-shell] :is(time, kbd, data, [data-ex-tabular]) {
   font-variant-numeric: tabular-nums;
 }
 

@@ -1,0 +1,197 @@
+/* Settings grammar: quiet sections, one hairline surface per group, inset row dividers. */
+[data-slot="form-section"] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+[data-slot="form-section"] + [data-slot="form-section"] {
+  margin-top: 26px;
+}
+
+[data-slot="form-section-header"] {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding-inline: 2px;
+}
+
+[data-slot="form-section-heading"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+[data-slot="form-section-title"] {
+  margin: 0;
+  color: var(--ex-text);
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-semibold);
+  line-height: var(--ex-leading-ui);
+}
+
+[data-slot="form-section-description"] {
+  margin: 0;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-slot="form-section-action"] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-slot="inset-group"] {
+  overflow: hidden;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-card);
+  background: var(--ex-surface);
+}
+
+[data-slot="inset-group"] > [data-slot="form-row"] + [data-slot="form-row"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: 14px 0;
+  height: 1px;
+  background: var(--ex-border);
+  pointer-events: none;
+}
+
+[data-slot="form-row"] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 46px;
+  margin: 0;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ex-text);
+  font: inherit;
+  text-align: start;
+}
+
+[data-slot="form-row"][data-layout="stacked"] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+[data-slot="form-row"][data-disabled] {
+  opacity: 0.55;
+}
+
+[data-slot="form-row-text"] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+[data-slot="form-row-label"] {
+  color: var(--ex-text);
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-medium);
+  line-height: var(--ex-leading-ui);
+}
+
+[data-slot="form-row-description"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-slot="form-row-control"] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="form-row"][data-layout="stacked"] [data-slot="form-row-control"] {
+  flex: 1 1 auto;
+}
+
+[data-slot="form-row"][data-interactive] {
+  cursor: pointer;
+  outline: none;
+  transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="form-row"][data-interactive]:not(:disabled):hover {
+  background: var(--ex-hover-fill);
+}
+
+[data-slot="form-row"][data-interactive]:not(:disabled):active {
+  background: var(--ex-pressed-fill);
+}
+
+[data-slot="form-row"][data-interactive]:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ex-focus-rim);
+}
+
+[data-slot="form-row"][data-interactive]:disabled {
+  cursor: default;
+}
+
+[data-slot="autosave-status"] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 16px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-slot="autosave-status-message"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  opacity: 1;
+  transition: opacity var(--ex-duration-micro) var(--ex-ease-crisp);
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+[data-slot="autosave-status"][data-status="error"] {
+  color: var(--ex-error);
+}
+
+[data-slot="autosave-status-icon"] {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+[data-slot="autosave-status-detail"] {
+  overflow: hidden;
+  max-width: 28ch;
+  color: var(--ex-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="form-row"][data-interactive],
+  [data-slot="autosave-status-message"] {
+    transition: none;
+  }
+}

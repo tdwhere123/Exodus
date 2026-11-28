@@ -190,18 +190,94 @@ describe("theme", () => {
       }
     }
   });
+
+  it("declares every quiet diff token in the light and dark scopes and maps diff engine fills", () => {
+    const tokensCss = NodeFS.readFileSync(NodePath.join(uiDir, "tokens.css"), "utf8");
+    const blocks = readThemeBlocks(tokensCss);
+    for (const scope of ["ember", "dark"]) {
+      const body = blocks[scope] ?? "";
+      for (const token of DIFF_TOKENS) {
+        expect(body, `${scope} declares --ex-${token}`).toMatch(
+          new RegExp(`--ex-${token}:\\s*[^;]+;`, "u"),
+        );
+      }
+    }
+    expect(tokensCss).toContain("--diff-addition-background: var(--ex-diff-add-bg);");
+    expect(tokensCss).toContain("--diff-deletion-background: var(--ex-diff-del-bg);");
+  });
+
+  it("gives every theme six opaque commit-graph lanes led by its accent", () => {
+    const tokensCss = NodeFS.readFileSync(NodePath.join(uiDir, "tokens.css"), "utf8");
+    const palettes = readThemePalettes(tokensCss);
+    for (const themeId of EXODUS_THEME_IDS) {
+      const palette = palettes[themeId] ?? {};
+      const lanes = GRAPH_LANES.map((lane) => requireToken(palette, themeId, lane));
+      expect(new Set(lanes).size, `${themeId} lanes are distinct`).toBe(GRAPH_LANES.length);
+      expect(lanes[0]).toBe(requireToken(palette, themeId, "accent"));
+      for (const [index, lane] of lanes.entries()) {
+        const ratio = contrastRatio(lane, requireToken(palette, themeId, "surface"));
+        expect(ratio, `${themeId} --ex-graph-${index + 1} on surface`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  it("keeps diff counter ink >= 4.5:1 on the surface of all four themes", () => {
+    const tokensCss = NodeFS.readFileSync(NodePath.join(uiDir, "tokens.css"), "utf8");
+    const palettes = readThemePalettes(tokensCss);
+    for (const themeId of EXODUS_THEME_IDS) {
+      // Light themes inherit the diff palette declared once on the Ember base scope.
+      const palette = { ...(themeId === "dark" ? {} : palettes.ember), ...palettes[themeId] };
+      const surface = requireToken(palette, themeId, "surface");
+      for (const ink of ["diff-add-fg", "diff-del-fg"]) {
+        const ratio = contrastRatio(requireToken(palette, themeId, ink), surface);
+        expect(ratio, `${themeId} --ex-${ink} on surface`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("polishes text rendering and aligns numerals inside the shell", () => {
+    const tokensCss = NodeFS.readFileSync(NodePath.join(uiDir, "tokens.css"), "utf8");
+    expect(tokensCss).toContain("text-rendering: optimizeLegibility;");
+    expect(tokensCss).toContain("-webkit-font-smoothing: antialiased;");
+    expect(tokensCss).toContain("-moz-osx-font-smoothing: grayscale;");
+    expect(tokensCss).toMatch(
+      /\[data-exodus-shell\] :is\(time, kbd, data, \[data-ex-tabular\]\) \{\s*font-variant-numeric: tabular-nums;/u,
+    );
+  });
 });
 
 const BODY_SURFACES = ["canvas", "rail", "surface", "surface-subtle", "bubble-user", "code-bg"];
 const MUTED_SURFACES = ["canvas", "rail", "surface", "surface-subtle"];
+const DIFF_TOKENS = [
+  "diff-add",
+  "diff-add-fg",
+  "diff-add-bg",
+  "diff-add-emph",
+  "diff-add-bar",
+  "diff-del",
+  "diff-del-fg",
+  "diff-del-bg",
+  "diff-del-emph",
+  "diff-del-bar",
+  "diff-hunk-bg",
+  "diff-gutter-fg",
+];
+const GRAPH_LANES = ["graph-1", "graph-2", "graph-3", "graph-4", "graph-5", "graph-6"];
+
+function readThemeBlocks(cssText: string): Record<string, string> {
+  const blocks: Record<string, string> = {};
+  const matches = cssText.matchAll(
+    /\[data-exodus-shell\]\[data-exodus-theme="(\w+)"\]\s*\{([^}]*)\}/gu,
+  );
+  for (const [, themeId, body] of matches) {
+    if (themeId && body !== undefined) blocks[themeId] = body;
+  }
+  return blocks;
+}
 
 function readThemePalettes(cssText: string): Record<string, Record<string, string>> {
   const palettes: Record<string, Record<string, string>> = {};
-  const blocks = cssText.matchAll(
-    /\[data-exodus-shell\]\[data-exodus-theme="(\w+)"\]\s*\{([^}]*)\}/gu,
-  );
-  for (const [, themeId, body] of blocks) {
-    if (!themeId || body === undefined) continue;
+  for (const [themeId, body] of Object.entries(readThemeBlocks(cssText))) {
     const palette: Record<string, string> = {};
     for (const [, name, hex] of body.matchAll(/--ex-([\w-]+):\s*(#[0-9a-f]{6});/giu)) {
       if (name && hex) palette[name] = hex;

@@ -1,0 +1,306 @@
+/* Second tier: inset segmented track with a raised selected pill. */
+[data-slot="segmented-control"] {
+  --segmented-height: 24px;
+  --segmented-inset: 2px;
+
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  box-sizing: border-box;
+  height: var(--segmented-height);
+  padding: var(--segmented-inset);
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-row);
+  background: var(--ex-surface-subtle);
+  font-size: var(--ex-text-caption);
+  line-height: 1;
+}
+
+[data-slot="segmented-control"][data-size="md"] {
+  --segmented-height: 28px;
+  font-size: var(--ex-text-ui);
+}
+
+[data-slot="segmented-control-item"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: calc(var(--ex-radius-row) - var(--segmented-inset) - 1px);
+  background: transparent;
+  color: var(--ex-text-muted);
+  font: inherit;
+  font-weight: var(--ex-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color 120ms var(--ex-ease-crisp),
+    color 120ms var(--ex-ease-crisp),
+    box-shadow 120ms var(--ex-ease-crisp);
+}
+
+[data-slot="segmented-control-item"]:not([data-selected], :disabled):hover {
+  color: var(--ex-text);
+}
+
+[data-slot="segmented-control-item"][data-selected] {
+  background: var(--ex-surface);
+  color: var(--ex-text);
+  box-shadow:
+    0 0 0 1px var(--ex-border),
+    var(--ex-shadow-subtle);
+}
+
+[data-slot="segmented-control-item"]:focus-visible {
+  box-shadow:
+    0 0 0 1px var(--ex-focus-rim),
+    0 0 0 3px var(--ex-focus-halo);
+}
+
+[data-slot="segmented-control-item"]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+[data-slot="segmented-control-icon"] {
+  display: inline-flex;
+}
+
+[data-slot="segmented-control-icon"] svg {
+  width: 14px;
+  height: 14px;
+}
+
+[data-slot="segmented-control-count"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  font-weight: var(--ex-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Third tier: flat document strip, transparent at rest, accent underline when active. */
+[data-slot="tab-strip"] {
+  display: flex;
+  align-items: stretch;
+  height: 28px;
+  min-width: 0;
+  box-shadow: inset 0 -1px 0 var(--ex-border);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-slot="tab-strip-scroller"] {
+  --tab-strip-fade-start: 0px;
+  --tab-strip-fade-end: 0px;
+
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+[data-slot="tab-strip-scroller"]::-webkit-scrollbar {
+  display: none;
+}
+
+[data-slot="tab-strip-scroller"][data-overflow] {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    currentColor var(--tab-strip-fade-start),
+    currentColor calc(100% - var(--tab-strip-fade-end)),
+    transparent 100%
+  );
+}
+
+[data-slot="tab-strip-scroller"][data-overflow-start] {
+  --tab-strip-fade-start: 20px;
+}
+
+[data-slot="tab-strip-scroller"][data-overflow-end] {
+  --tab-strip-fade-end: 20px;
+}
+
+[data-slot="tab-strip-list"] {
+  display: flex;
+  width: max-content;
+  height: 100%;
+}
+
+[data-slot="tab-strip-tab"] {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  padding: 0 4px 0 10px;
+  color: var(--ex-text-muted);
+  transition: color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="tab-strip-tab"]:not(
+  :has([data-slot="tab-strip-close"], [data-slot="tab-strip-dirty"])
+) {
+  padding-inline-end: 10px;
+}
+
+[data-slot="tab-strip-tab"]:hover,
+[data-slot="tab-strip-tab"][data-active] {
+  color: var(--ex-text);
+}
+
+[data-slot="tab-strip-tab"][data-active]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ex-accent);
+}
+
+[data-slot="tab-strip-trigger"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--ex-weight-medium);
+  cursor: pointer;
+  outline: none;
+}
+
+[data-slot="tab-strip-trigger"]:focus-visible {
+  border-radius: var(--ex-radius-inline);
+  box-shadow: 0 0 0 2px var(--ex-focus-halo);
+  color: var(--ex-text);
+}
+
+[data-slot="tab-strip-icon"] {
+  display: inline-flex;
+  flex: none;
+}
+
+[data-slot="tab-strip-icon"] svg {
+  width: 14px;
+  height: 14px;
+}
+
+[data-slot="tab-strip-label"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-slot="tab-strip-writer"] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  overflow: hidden;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+  font-size: 8px;
+  font-weight: var(--ex-weight-semibold);
+  line-height: 1;
+}
+
+[data-slot="tab-strip-writer"] img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+[data-slot="tab-strip-close"] {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ex-radius-inline);
+  background: transparent;
+  color: var(--ex-text-muted);
+  cursor: pointer;
+  transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="tab-strip-close"]:hover {
+  background: var(--ex-hover-fill-strong);
+  color: var(--ex-text);
+}
+
+[data-slot="tab-strip-close-icon"] {
+  width: 12px;
+  height: 12px;
+  opacity: 0;
+  transition: opacity var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="tab-strip-tab"]:is(:hover, :focus-within, [data-active])
+  [data-slot="tab-strip-close-icon"] {
+  opacity: 1;
+}
+
+/* Unsaved: a quiet dot holds the close slot at rest; hovering the tab swaps it back to the close mark. */
+[data-slot="tab-strip-dirty"] {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 5px;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-accent);
+  transition: opacity var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="tab-strip-close"] [data-slot="tab-strip-dirty"] {
+  position: absolute;
+  margin: 0;
+}
+
+[data-slot="tab-strip-tab"][data-dirty]:not(:hover)
+  [data-slot="tab-strip-close"]:not(:focus-visible)
+  [data-slot="tab-strip-close-icon"] {
+  opacity: 0;
+}
+
+[data-slot="tab-strip-tab"][data-dirty]:hover
+  [data-slot="tab-strip-close"]
+  [data-slot="tab-strip-dirty"] {
+  opacity: 0;
+}
+
+[data-slot="tab-strip-trailing"] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="segmented-control-item"],
+  [data-slot="tab-strip-tab"],
+  [data-slot="tab-strip-close"],
+  [data-slot="tab-strip-close-icon"],
+  [data-slot="tab-strip-dirty"] {
+    transition: none;
+  }
+}

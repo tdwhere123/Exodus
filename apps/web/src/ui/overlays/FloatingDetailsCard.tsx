@@ -7,9 +7,11 @@ import {
   useLayoutEffect,
   useState,
   type ComponentProps,
+  type Dispatch,
   type MouseEventHandler,
   type ReactNode,
   type RefObject,
+  type SetStateAction,
 } from "react";
 
 import { observeResize } from "../../lib/observeResize";
@@ -49,15 +51,16 @@ export function resolveFloatingDetailsCardLayout({
   lane,
   blockedBottomY = null,
   topInset = 0,
+  width = FLOATING_DETAILS_CARD_WIDTH,
 }: {
   readonly container: { readonly width: number; readonly height: number };
   readonly narrowestWidth?: number;
   readonly lane: { readonly padding: number; readonly minContentWidth: number };
   readonly blockedBottomY?: number | null;
   readonly topInset?: number;
+  readonly width?: number;
 }): FloatingDetailsCardPlacement | null {
   const gap = FLOATING_DETAILS_CARD_GAP;
-  const width = FLOATING_DETAILS_CARD_WIDTH;
   const fitWidth = Math.min(narrowestWidth, container.width);
   if (fitWidth - width - gap - FLOATING_DETAILS_CLEARANCE - lane.padding < lane.minContentWidth) {
     return null;
@@ -94,6 +97,8 @@ export interface FloatingDetailsCardProps {
   readonly alignOffset?: number;
   readonly contentKey?: string;
   readonly maxHeightPx?: number;
+  /** Card width in px when no docked placement dictates it; defaults to the 280px slot. */
+  readonly width?: number;
   readonly ariaLabel?: string;
   readonly className?: string;
   readonly dockedClassName?: string;
@@ -112,6 +117,7 @@ export function FloatingDetailsCard({
   alignOffset = FLOATING_DETAILS_CARD_GAP - 8,
   contentKey = "default",
   maxHeightPx,
+  width,
   ariaLabel,
   className,
   dockedClassName,
@@ -120,7 +126,8 @@ export function FloatingDetailsCard({
 }: FloatingDetailsCardProps) {
   const mode: FloatingDetailsMode = modeOverride ?? (placement ? "docked" : "popover");
   const [contentElement, setContentElement] = useState<HTMLDivElement | null>(null);
-  const measurementKey = `${mode}:${placement?.width ?? FLOATING_DETAILS_CARD_WIDTH}:${contentKey}`;
+  const cardWidth = placement?.width ?? width ?? FLOATING_DETAILS_CARD_WIDTH;
+  const measurementKey = `${mode}:${cardWidth}:${contentKey}`;
   const [measurements, setMeasurements] = useState({
     key: measurementKey,
     heights: { full: 0, compact: 0 },
@@ -153,25 +160,22 @@ export function FloatingDetailsCard({
   const card = (
     <div
       className={cn(
-        "isolate contain-paint grid max-h-full w-70 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-(--ex-radius-floating) border border-(--ex-border)",
+        "isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-(--ex-radius-floating) border border-(--ex-border)",
         className,
       )}
-      style={
-        mode === "docked" && placement
-          ? { maxHeight: placement.height }
-          : maxHeightPx !== undefined
-            ? { maxHeight: maxHeightPx }
-            : undefined
-      }
+      style={{
+        width: cardWidth,
+        maxHeight: mode === "docked" && placement ? placement.height : maxHeightPx,
+      }}
       onContextMenu={onContextMenu}
       data-density={density}
       data-mode={mode}
       data-slot="floating-details-card"
     >
       <ScrollArea scrollFade className="min-h-0">
-        <div ref={setContentElement} className="p-1.5">
+        <FloatingDetailsBody contentKey={contentKey} onElementChange={setContentElement}>
           {content}
-        </div>
+        </FloatingDetailsBody>
       </ScrollArea>
     </div>
   );
@@ -224,6 +228,44 @@ export function FloatingDetailsCard({
 const DOCK_TRANSITION = { duration: 0.21, ease: [0.22, 0.61, 0.36, 1] } as const;
 const DOCK_HIDDEN = { opacity: 0, x: 14, scale: 0.975 } as const;
 const DOCK_SHOWN = { opacity: 1, x: 0, scale: 1 } as const;
+// In-component layer: swapping bodies (companion <-> inbox) cross-fades inside a still frame.
+const BODY_SWAP_TRANSITION = { duration: 0.14, ease: [0.22, 0.61, 0.36, 1] } as const;
+
+function FloatingDetailsBody({
+  contentKey,
+  onElementChange,
+  children,
+}: {
+  readonly contentKey: string;
+  readonly onElementChange: Dispatch<SetStateAction<HTMLDivElement | null>>;
+  readonly children: ReactNode;
+}) {
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="relative">
+        <AnimatePresence initial={false} mode="popLayout">
+          <motion.div
+            key={contentKey}
+            // The outgoing body unmounts after the incoming one mounts; only clear our own element.
+            ref={(element: HTMLDivElement) => {
+              onElementChange(element);
+              return () => onElementChange((current) => (current === element ? null : current));
+            }}
+            className="p-1.5"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={BODY_SWAP_TRANSITION}
+            data-content-key={contentKey}
+            data-slot="floating-details-body"
+          >
+            {children}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+    </MotionConfig>
+  );
+}
 
 function FloatingDetailsDock({
   open,

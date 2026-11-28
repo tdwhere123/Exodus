@@ -55,6 +55,27 @@ describe("FloatingDetailsCard pure layout & density", () => {
     expect(blockedTooShort).toBeNull();
   });
 
+  it("honours a custom card width in docked geometry and the narrow-lane fallback", () => {
+    const wide = resolveFloatingDetailsCardLayout({
+      container: { width: 1200, height: 760 },
+      lane: { padding: 32, minContentWidth: 420 },
+      width: 308,
+    });
+    expect(wide).toMatchObject({
+      x: 1200 - 308 - FLOATING_DETAILS_CARD_GAP,
+      right: FLOATING_DETAILS_CARD_GAP,
+      width: 308,
+    });
+
+    // 280px fits a 760px lane (760 - 280 - 12 - 16 - 32 = 420) but 308px does not.
+    const lane = { padding: 32, minContentWidth: 420 };
+    const container = { width: 760, height: 760 };
+    expect(resolveFloatingDetailsCardLayout({ container, lane })?.width).toBe(
+      FLOATING_DETAILS_CARD_WIDTH,
+    );
+    expect(resolveFloatingDetailsCardLayout({ container, lane, width: 308 })).toBeNull();
+  });
+
   it("picks full, compact, or essential density from available height", () => {
     expect(resolveFloatingDetailsDensity(500, { full: 420, compact: 300 })).toBe("full");
     expect(resolveFloatingDetailsDensity(360, { full: 420, compact: 300 })).toBe("compact");
