@@ -18,7 +18,7 @@ import type {
 import { act, render, stubGlobal } from "../../test/render";
 import { AppRouteModal } from "../components/AppRouteModal";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
-import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
+import { LegacyVoiceInputSetup as VoiceInputSetup } from "~/components/chat/ComposerSpeechButton";
 import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { useEnvironmentSpeechInput } from "./useEnvironmentSpeechInput";
 import {

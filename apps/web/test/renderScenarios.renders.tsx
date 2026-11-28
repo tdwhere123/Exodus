@@ -14,7 +14,7 @@ import { MessagesTimeline } from "~/components/chat/MessagesTimeline";
 import {
   ComposerPromptEditorTiptap as ComposerPromptEditor,
   type ComposerPromptEditorHandle,
-} from "~/components/ComposerPromptEditorTiptap";
+} from "~/domains/interaction/editor/ComposerPromptEditorTiptap";
 import { commitsSoFar, startCounting, stopCounting } from "./renderCounter";
 import { render } from "./render";
 
@@ -262,7 +262,6 @@ function Composer() {
       value={prompt.value}
       cursor={prompt.cursor}
       richTextEnabled
-      contextRecords={new Map()}
       skills={[]}
       disabled={false}
       placeholder="Ask anything"

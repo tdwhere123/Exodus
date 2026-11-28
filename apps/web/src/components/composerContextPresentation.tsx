@@ -1,3 +1,20 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { ScopedThreadRef, ServerProviderSkill } from "@exodus/contracts/host";
+import { resolvePathLinkTarget } from "@exodus/shared/fileLinks";
+import { useNativeFileDrag } from "~/useNativeFileDrag";
+import { basenameOfPath, documentChipKindForFileName } from "~/pierre-icons";
+import { FileTagChipContent } from "~/domains/interaction/controls/FileTagChip";
+import type { ComposerInlinePresentationProps } from "~/domains/interaction/editor/composerInlineNodes";
+import { ModelMentionChip, modelMentionKey, modelMentionKeysAtom } from "./chat/ModelMentionChip";
+import { AssistantCitationChip } from "./chat/AssistantCitationChip";
+import { SkillChipPopover, skillPopoverDescription } from "./chat/SkillInlineText";
+import { WorkspaceEntryIcon, WorkspaceEntryTooltip } from "./chat/WorkspaceEntryIcon";
+import { ContextChip as LegacyContextChip } from "./ContextChip";
+import { hasCommandForKeyDown } from "~/shortcuts/dispatcher";
+import { isThreadNavigationShortcut } from "~/keybindings";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { primaryServerKeybindingsAtom } from "~/state/server";
+import { readThreadShell } from "~/state/entities";
 import { isSvgAttachment } from "@exodus/shared/image";
 import { ReadOnlySourcePreview } from "./files/AttachmentFilePreview";
 import ChatMarkdown from "./ChatMarkdown";
@@ -17,7 +34,11 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import { ComposerContextActionsContext } from "./composerContextActions";
 
-import { type ComposerFileAttachment, type ComposerImageAttachment, composerFileNeedsReattach } from "~/composerDraftStore";
+import {
+  type ComposerFileAttachment,
+  type ComposerImageAttachment,
+  composerFileNeedsReattach,
+} from "~/composerDraftStore";
 import { useTheme } from "~/hooks/useTheme";
 import {
   attachmentUploadFailureText,
@@ -630,7 +651,7 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
   fallback: (_kind, _entry, context) => <UnresolvedContextChip label={context.label} />,
 });
 
-export function ComposerContextReferenceChip(props: {
+function ComposerContextReferenceChip(props: {
   kind: string;
   contextId: string;
   label: string;
@@ -639,4 +660,92 @@ export function ComposerContextReferenceChip(props: {
   return composerContextPresentationRegistry.render(props.kind, records.get(props.contextId), {
     label: props.label,
   });
+}
+
+export function useComposerInlinePresentation(environmentId: EnvironmentId) {
+  const modelKeys = useAtomValue(modelMentionKeysAtom(environmentId));
+  return {
+    isKnownModel: (instanceId: string, model: string) =>
+      modelKeys.has(modelMentionKey(instanceId, model)),
+    inlinePresentation: {
+      renderFileMention: (path) => <ComposerFileMention path={path} />,
+      renderModelMention: (model) => <ModelMentionChip {...model} environmentId={environmentId} />,
+      renderSkill: ({ label, description, skill }) => (
+        <ComposerSkillPopover label={label} description={description} skill={skill} />
+      ),
+      renderContextReference: (reference) => <ComposerContextReferenceChip {...reference} />,
+      renderCitation: (input) => <AssistantCitationChip {...input} />,
+    } satisfies ComposerInlinePresentationProps,
+    isFormattingShortcutReserved: hasCommandForKeyDown,
+    isNavigationShortcut: (event: KeyboardEvent) =>
+      isThreadNavigationShortcut(event, appAtomRegistry.get(primaryServerKeybindingsAtom), {
+        context: { editableFocus: true },
+      }),
+    readThreadTitle: (ref: ScopedThreadRef) => readThreadShell(ref)?.title,
+  };
+}
+
+function ComposerSkillPopover({
+  label,
+  description,
+  skill,
+}: {
+  label: string;
+  description: string | null;
+  skill: ServerProviderSkill | undefined;
+}) {
+  const actions = use(ComposerContextActionsContext);
+  return (
+    <SkillChipPopover
+      label={label}
+      description={skill ? skillPopoverDescription(skill) : description}
+      onViewInstructions={
+        skill?.path && actions.environmentId ? () => actions.openMention(skill.path) : undefined
+      }
+    />
+  );
+}
+function ComposerFileMention({ path }: { path: string }) {
+  const gt = useGT();
+  const actions = use(ComposerContextActionsContext);
+  const nativeDrag = useNativeFileDrag(actions.environmentId, () =>
+    resolvePathLinkTarget(path, actions.cwd ?? ""),
+  );
+  const chip = (
+    <LegacyContextChip
+      {...nativeDrag}
+      kind={documentChipKindForFileName(path) ?? "mention"}
+      dir="ltr"
+      render={<button type="button" />}
+      onClick={() => actions.openMention(path)}
+      aria-label={gt("Preview {path}", { path })}
+      contentEditable={false}
+      spellCheck={false}
+      data-composer-mention-chip="true"
+    >
+      <FileTagChipContent
+        icon={
+          <WorkspaceEntryIcon
+            path={path}
+            environmentId={actions.environmentId}
+            cwd={actions.cwd}
+            theme={document.documentElement.classList.contains("dark") ? "dark" : "light"}
+          />
+        }
+        label={basenameOfPath(path).normalize("NFC")}
+      />
+    </LegacyContextChip>
+  );
+  return (
+    <Tooltip>
+      <TooltipTrigger render={chip} />
+      <TooltipPopup side="top" className="pointer-events-auto">
+        <WorkspaceEntryTooltip
+          path={path}
+          environmentId={actions.environmentId}
+          cwd={actions.cwd}
+        />
+      </TooltipPopup>
+    </Tooltip>
+  );
 }

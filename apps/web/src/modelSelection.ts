@@ -30,7 +30,7 @@ import {
   isRuntimeModelDefaultAlias,
   resolveSelectableProvider,
 } from "./providerModels";
-import { ModelEsque } from "./components/chat/providerIconUtils";
+import { ModelEsque } from "~/domains/interaction/controls/model/providerIconUtils";
 import {
   type ProviderInstanceEntry,
   deriveProviderInstanceEntries,

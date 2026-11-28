@@ -14,7 +14,7 @@ import {
   useComposerMenuProps,
 } from "./composerEventScope";
 import { ComposerFooterModeControls, ComposerPermissionsSection } from "./ComposerFooterControls";
-import { ComposerPickerFooter } from "./ComposerModelEffort";
+import { ComposerPickerFooter } from "~/domains/interaction/controls/ComposerModelEffort";
 import { resolveRuntimeModeOption, runtimeModeOptions } from "./runtimeModeConfig";
 
 const options = runtimeModeOptions.map((mode) => resolveRuntimeModeOption(mode));

@@ -6,7 +6,7 @@ import {
   ComposerSpeechButton,
   ComposerSpeechRecordingPill,
 } from "~/components/chat/ComposerSpeechButton";
-import { VoiceInputSetup } from "~/components/chat/VoiceInputSetup";
+import { LegacyVoiceInputSetup as VoiceInputSetup } from "~/components/chat/ComposerSpeechButton";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useDictationShortcut } from "./useDictationShortcut";
 import { useEnvironmentSpeechInput } from "./useEnvironmentSpeechInput";

@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { requestMicrophone } from "../../speech/requestMicrophone";
 import workletUrl from "../../speech/pcmWorklet.ts?worker&url";
-import { VoiceWaveform } from "../chat/VoiceInputPill";
+import { VoiceWaveform } from "~/domains/interaction/controls/VoiceInputPill";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { SettingsRow } from "./settingsLayout";

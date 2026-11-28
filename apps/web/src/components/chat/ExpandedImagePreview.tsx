@@ -157,12 +157,6 @@ export function expandedImageKey(preview: ExpandedImagePreview): string {
   return `${item?.src ?? (asset ? JSON.stringify([asset.environmentId, asset.resource]) : "image")}:${preview.index}`;
 }
 
-export function attachVideoThumbnail(video: HTMLVideoElement, file: File): () => void {
-  const url = URL.createObjectURL(file);
-  video.src = url;
-  return () => URL.revokeObjectURL(url);
-}
-
 export function buildExpandedImagePreview(
   images: ReadonlyArray<ChatImageAttachment | ComposerFileAttachment>,
   selectedImageId: string,

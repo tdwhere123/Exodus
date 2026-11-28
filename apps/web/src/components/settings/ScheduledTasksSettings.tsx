@@ -120,7 +120,7 @@ import { Label } from "../ui/label";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "../ui/menu";
 import { ToggleGroup, Toggle } from "../ui/toggle-group";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "../ui/empty";
-import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { LegacyProviderModelPicker as ProviderModelPicker } from "~/components/chat/ComposerFooterControls";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {

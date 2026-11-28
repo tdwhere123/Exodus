@@ -9,7 +9,7 @@ import { serverEnvironment } from "~/state/server";
 import { contextChipAccentWithHueOf } from "~/themePalette";
 import { ContextChipPopover } from "../contextChipParts";
 import { ProviderInstanceIcon, providerLogoColor } from "./ProviderInstanceIcon";
-import { getDisplayModelName } from "./providerIconUtils";
+import { getDisplayModelName } from "~/domains/interaction/controls/model/providerIconUtils";
 
 interface ModelMentionPresentation {
   readonly label: string;

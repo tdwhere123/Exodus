@@ -1,7 +1,7 @@
 import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@exodus/contracts/content";
 import { T, useLocale, Var } from "gt-react";
 
-import { languageLabel } from "./SpeechLanguageSelect";
+import { languageLabel } from "~/domains/interaction/controls/VoiceInputSetup";
 
 const commonLanguages = [
   "en",

@@ -1,6 +1,6 @@
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import type { ChatComposerProps } from "./ChatComposer";
+import type { ChatComposerProps } from "~/composerHandleContext";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ComposerContextRecord,
@@ -20,7 +20,7 @@ import {
   hydrateImagesFromPersisted,
   useComposerDraftStore,
 } from "../../composerDraftStore";
-import { type ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
+import { type ComposerPromptEditorHandle } from "~/domains/interaction/editor/ComposerPromptEditorTiptap";
 import {
   MAX_STASH_ENTRIES,
   type PromptStashEntry,
@@ -31,7 +31,7 @@ import type { PendingUserInputProgress } from "../../pendingUserInput";
 import { type PendingUserInput } from "../../session-logic";
 import { type ReviewCommentContext } from "../../reviewCommentContext";
 import { collapseExpandedComposerCursor } from "../../composer-logic";
-import { collectComposerPromptInlineTokens } from "../../composer-editor-mentions";
+import { collectComposerPromptInlineTokens } from "~/domains/interaction/editor/doc/composer-editor-mentions";
 import { compressImageForStash } from "../../lib/imageCompression";
 import { formatInlineContextReference } from "~/lib/composerContextReferences";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";

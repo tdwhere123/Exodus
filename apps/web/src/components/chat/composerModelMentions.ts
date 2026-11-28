@@ -3,7 +3,10 @@ import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "../../providerInstances";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
-import { getDisplayModelName, type ModelEsque } from "./providerIconUtils";
+import {
+  getDisplayModelName,
+  type ModelEsque,
+} from "~/domains/interaction/controls/model/providerIconUtils";
 
 type ComposerModelItem = Extract<ComposerCommandItem, { type: "model" }>;
 

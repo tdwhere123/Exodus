@@ -1,3 +1,10 @@
+import { RegistryContext } from "@effect/atom-react";
+import { use } from "react";
+import { ProviderModelPicker } from "~/domains/interaction/controls/ProviderModelPicker";
+import { resolveModelPickerSelectedModel } from "~/domains/interaction/controls/model/providerIconUtils";
+import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { serverEnvironment } from "~/state/server";
+import { useAtomCommand } from "~/state/use-atom-command";
 import type { ModelSelection, RuntimeMode } from "@exodus/contracts/execution";
 import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { createModelSelection } from "@exodus/shared/model";
@@ -10,8 +17,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
 import { focusRequestedPermission, useComposerMenuProps } from "./composerEventScope";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
-import { resolveModelPickerSelectedModel } from "./ModelPickerContent";
-import { ProviderModelPicker } from "./ProviderModelPicker";
+import { ModelPickerContent } from "./ModelPickerContent";
 import { resolveRuntimeModeOption, runtimeModeConfig } from "./runtimeModeConfig";
 import { useComposerMenuState } from "./useComposerMenuState";
 
@@ -278,7 +284,7 @@ export function ComposerModelPicker({
   onProviderModelSelect,
   ...pickerProps
 }: Omit<
-  ComponentProps<typeof ProviderModelPicker>,
+  ComponentProps<typeof LegacyProviderModelPicker>,
   "selectedModels" | "onToggleModel" | "onInstanceModelChange"
 > & {
   readonly multipleModelsEnabled: boolean;
@@ -321,7 +327,7 @@ export function ComposerModelPicker({
     }
   };
   return (
-    <ProviderModelPicker
+    <LegacyProviderModelPicker
       {...pickerProps}
       {...(multipleModelsEnabled
         ? {
@@ -335,6 +341,50 @@ export function ComposerModelPicker({
         onMultipleModelSelectionsChange(null);
         onProviderModelSelect(instanceId, model);
       }}
+    />
+  );
+}
+
+export function LegacyProviderModelPicker({
+  environmentId,
+  workspaceCwd,
+  terminalOpen = false,
+  onOpenProviderSetup,
+  ...props
+}: Omit<
+  ComponentProps<typeof ProviderModelPicker>,
+  "renderModelList" | "onOpen" | "ProviderIcon" | "finalFocus"
+> &
+  Pick<
+    ComponentProps<typeof ModelPickerContent>,
+    "environmentId" | "workspaceCwd" | "onOpenProviderSetup"
+  > & { terminalOpen?: boolean }) {
+  const registry = use(RegistryContext);
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
+  const { finalFocus } = useComposerMenuProps();
+  return (
+    <ProviderModelPicker
+      {...props}
+      ProviderIcon={ProviderInstanceIcon}
+      finalFocus={props.isComposerOwned ? finalFocus : undefined}
+      onOpen={() => {
+        if (environmentId === null) return;
+        const config = registry.get(serverEnvironment.configValueAtom(environmentId));
+        if (config?.environment.capabilities.modelCatalogRefresh !== true) return;
+        void refreshProviders({ environmentId, input: { modelCatalogOnly: true } });
+      }}
+      renderModelList={(list) => (
+        <ModelPickerContent
+          {...props}
+          {...list}
+          environmentId={environmentId}
+          workspaceCwd={workspaceCwd ?? null}
+          terminalOpen={terminalOpen}
+          {...(onOpenProviderSetup ? { onOpenProviderSetup } : {})}
+        />
+      )}
     />
   );
 }

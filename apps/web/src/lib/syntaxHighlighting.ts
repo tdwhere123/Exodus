@@ -42,3 +42,8 @@ export function getSyntaxHighlighterPromise(language: string): Promise<DiffsHigh
   highlighterPromiseCache.set(language, promise);
   return promise;
 }
+
+export function highlighterLanguageOf(language: string): string {
+  // Shiki doesn't bundle a gitignore grammar; ini is a close match.
+  return language === "gitignore" ? "ini" : language;
+}

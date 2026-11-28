@@ -29,8 +29,7 @@ import {
   type RefObject,
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
-import { ModelListRow } from "./ModelListRow";
-import { ModelPickerSidebar } from "./ModelPickerSidebar";
+import { LegacyModelPickerRow, ModelPickerSidebar } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
 import {
@@ -39,7 +38,7 @@ import {
   modelPickerSubProviderSectionKey,
   parseModelPickerLegacySectionKey,
   parseModelPickerModelKey,
-} from "./modelPickerKeys";
+} from "~/domains/interaction/controls/model/modelPickerKeys";
 import { rankModelPickerSearch } from "@exodus/client-runtime/execution";
 import {
   Combobox,
@@ -48,7 +47,10 @@ import {
   ComboboxItem,
   ComboboxListVirtualized,
 } from "../ui/combobox";
-import { ModelEsque } from "./providerIconUtils";
+import {
+  resolveModelPickerSelectedModel,
+  type ModelEsque,
+} from "~/domains/interaction/controls/model/providerIconUtils";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { registerModelPickerContent } from "../../modelPickerVisibility";
 import { primaryServerKeybindingsAtom } from "../../state/server";
@@ -91,14 +93,6 @@ type ModelPickerItem = {
   isLegacy?: boolean | undefined;
   isUnavailable?: boolean | undefined;
 };
-
-export function resolveModelPickerSelectedModel(input: {
-  driverKind: ProviderDriverKind | undefined;
-  model: string;
-  options: ReadonlyArray<ModelEsque>;
-}) {
-  return input.options.find((option) => option.slug === input.model);
-}
 
 function shouldIncludeModelPickerOption(input: {
   readonly entry: ProviderInstanceEntry;
@@ -349,20 +343,18 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
-  /** The owning popup moves focus here when it opens (its `initialFocus`). */
-  searchInputRef: RefObject<HTMLInputElement | null>;
+  registerSearchInput: (element: HTMLInputElement | null) => void;
   /** Sits beside an effort column: fills the shared row, and stacks above it on narrow screens. */
   docked?: boolean;
   /** Right at the end of the search text moves into the popup's effort column. */
   onFocusEffort?: () => void;
-  /** Closes the list column, inside the popup's fixed height. */
   listFooter?: ReactNode;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const locale = useLocale();
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const {
-    searchInputRef,
     keybindings: providedKeybindings,
     modelOptionsByInstance,
     instanceEntries,
@@ -1033,7 +1025,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             )}
           >
             <ComboboxSearchInput
-              ref={searchInputRef}
+              ref={(element) => {
+                searchInputRef.current = element;
+                props.registerSearchInput(element);
+              }}
               placeholder={gt("Search models...")}
               value={searchQuery}
               onChange={(e) => {
@@ -1194,16 +1189,13 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 const disabledReason =
                   getModelDisabledReason?.(model.instanceId, model.slug) ?? null;
                 return (
-                  <ModelListRow
+                  <LegacyModelPickerRow
                     key={modelKey}
-                    index={index}
                     slug={model.slug}
                     name={model.name}
                     subProvider={model.subProvider}
                     instanceId={model.instanceId}
-                    driverKind={model.driverKind}
                     providerDisplayName={model.instanceDisplayName}
-                    providerAccentColor={model.instanceAccentColor}
                     isFavorite={favoritesSet.has(providerModelKey(model.instanceId, model.slug))}
                     isSelected={
                       selectedModelKeys !== undefined
@@ -1211,6 +1203,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                         : modelKey === activeModelKey
                     }
                     favoriteStarOnHover={selectedInstanceId === "favorites" && !isSearching}
+                    index={index}
+                    driverKind={model.driverKind}
+                    providerAccentColor={model.instanceAccentColor}
                     showInstanceBadge={badgedInstanceIds.has(model.instanceId)}
                     showNewBadge={model.badge === "new"}
                     unavailable={model.isUnavailable === true}

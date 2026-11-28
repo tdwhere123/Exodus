@@ -1,10 +1,10 @@
-import type { ChatComposerProps } from "./ChatComposer";
+import type { ChatComposerProps } from "~/composerHandleContext";
 import { type ComposerCommandItem } from "./ComposerCommandMenu";
 import {
   type ComposerDispatchMode,
   resolveComposerDispatchMode,
 } from "@exodus/client-runtime/conversation";
-import { type ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
+import { type ComposerPromptEditorHandle } from "~/domains/interaction/editor/ComposerPromptEditorTiptap";
 import {
   type ComposerPromptHistoryMentions,
   type ComposerPromptHistoryPosition,
@@ -28,7 +28,7 @@ import {
   listContinuationForEnter,
   listIndentForTab,
   listOutdentForTab,
-} from "../../composer-list-continuation";
+} from "~/domains/interaction/editor/doc/composer-list-continuation";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 
 /**

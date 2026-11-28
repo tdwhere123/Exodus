@@ -55,7 +55,7 @@ import {
 } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import type { ChatComposerHandle } from "./ChatComposer";
+import type { ChatComposerHandle } from "~/composerHandleContext";
 import { composerDraftContentChanged } from "./composerSend.logic";
 import {
   attachmentContextIdsForRecord,

@@ -30,7 +30,7 @@ import {
 } from "../../textGenerators";
 import { getTextGenerationModelOptionsByInstance } from "../../modelSelection";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { LegacyProviderModelPicker as ProviderModelPicker } from "~/components/chat/ComposerFooterControls";
 import {
   AlertDialog,
   AlertDialogClose,

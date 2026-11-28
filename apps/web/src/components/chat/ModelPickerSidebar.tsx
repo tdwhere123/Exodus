@@ -1,3 +1,7 @@
+import type { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import { ModelListRow } from "~/domains/interaction/controls/ModelListRow";
+import { modelPickerModelKey } from "~/domains/interaction/controls/model/modelPickerKeys";
+import { ComboboxItem } from "../ui/combobox";
 import { Toolbar } from "@base-ui/react/toolbar";
 import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { memo, useLayoutEffect, useRef, useState } from "react";
@@ -230,3 +234,43 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
     </Toolbar.Root>
   );
 });
+
+export function LegacyModelPickerRow({
+  index,
+  driverKind,
+  providerAccentColor,
+  showInstanceBadge,
+  ...props
+}: Omit<React.ComponentProps<typeof ModelListRow>, "renderOption" | "providerIcon"> & {
+  index: number;
+  driverKind: ProviderDriverKind;
+  providerAccentColor?: string | undefined;
+  showInstanceBadge: boolean;
+}) {
+  return (
+    <ModelListRow
+      {...props}
+      providerIcon={
+        <ProviderInstanceIcon
+          driverKind={driverKind}
+          displayName={props.providerDisplayName}
+          accentColor={providerAccentColor}
+          showBadge={showInstanceBadge}
+          className="size-4"
+          iconClassName="size-4"
+          indicatorBackground="var(--popover)"
+          badgeClassName="right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs"
+        />
+      }
+      renderOption={(option) => (
+        <ComboboxItem
+          {...option}
+          hideIndicator
+          selectedFill={false}
+          index={index}
+          value={modelPickerModelKey(props.instanceId, props.slug)}
+        />
+      )}
+    />
+  );
+}

@@ -8,7 +8,7 @@ import { useGT } from "gt-react";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import type { useProject } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
-import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
+import { getTriggerDisplayModelName } from "~/domains/interaction/controls/model/providerIconUtils";
 import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { ThreadHoverCard } from "./ThreadHoverCard";

@@ -4,7 +4,7 @@ import { createContext, useContext, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip";
-import { middleTruncateAttachmentName } from "../composerInlineChip";
+import { middleTruncateAttachmentName } from "~/domains/interaction/editor/composerInlineChip";
 import { Spinner } from "../ui/spinner";
 
 export const AudioPreviewUnmountContext = createContext<((audio: HTMLAudioElement) => void) | null>(

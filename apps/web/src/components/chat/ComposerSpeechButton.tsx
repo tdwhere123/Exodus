@@ -1,10 +1,21 @@
+import { AuthSettingsWriteScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ComponentProps } from "react";
+import { VoiceInputSetup } from "~/domains/interaction/controls/VoiceInputSetup";
+import { useClientSettings } from "~/hooks/useSettings";
+import { useEnvironment } from "~/state/environments";
+import { useEnvironmentScope } from "~/state/session";
+import { listBrowserMicrophones, updateMicrophoneOrder } from "~/speech/browserMicrophones";
+import { microphoneOrder } from "~/speech/microphoneOrder";
+
 import type { VoiceInputState } from "@exodus/client-runtime/content";
 import { msg, useGT, useMessages } from "gt-react";
 import { CheckIcon, MicIcon, XIcon } from "lucide-react";
 import { useEffect, useState, type PointerEvent, type ReactElement } from "react";
 
-import { VoiceInputErrorPill } from "./VoiceInputErrorPill";
-import { VoiceInputPill, VoiceWaveform } from "./VoiceInputPill";
+import { useNavigate } from "@tanstack/react-router";
+import { VoiceInputErrorPill } from "~/domains/interaction/controls/VoiceInputErrorPill";
+import { VoiceInputPill, VoiceWaveform } from "~/domains/interaction/controls/VoiceInputPill";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
@@ -164,6 +175,7 @@ export function ComposerSpeechRecordingPill(props: {
   const gt = useGT();
   const m = useMessages();
   const { phase } = props.state;
+  const navigate = useNavigate();
   const compact = props.size === "compact";
   if (phase === "error") {
     return (
@@ -176,6 +188,7 @@ export function ComposerSpeechRecordingPill(props: {
         cancelShortcutLabel={props.cancelShortcutLabel ?? null}
         onRetry={props.onStart}
         onDismiss={props.onCancel}
+        onOpenSettings={() => void navigate({ to: "/settings/voice" })}
       />
     );
   }
@@ -256,5 +269,34 @@ export function ComposerSpeechRecordingPill(props: {
         </ShortcutTooltip>
       ) : null}
     </VoiceInputPill>
+  );
+}
+
+export function LegacyVoiceInputSetup({
+  environmentId,
+  ...props
+}: Omit<
+  ComponentProps<typeof VoiceInputSetup>,
+  | "environmentLabel"
+  | "canManage"
+  | "microphoneOrder"
+  | "onMicrophoneOrderChange"
+  | "listMicrophones"
+  | "onOpenSettings"
+> & { environmentId: EnvironmentId | null }) {
+  const environment = useEnvironment(environmentId);
+  const canManage = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const order = useClientSettings(microphoneOrder);
+  const navigate = useNavigate();
+  return (
+    <VoiceInputSetup
+      {...props}
+      environmentLabel={environment?.label ?? undefined}
+      canManage={canManage}
+      microphoneOrder={order}
+      onMicrophoneOrderChange={updateMicrophoneOrder}
+      listMicrophones={listBrowserMicrophones}
+      onOpenSettings={(hash) => void navigate({ to: "/settings/voice", hash })}
+    />
   );
 }

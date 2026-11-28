@@ -1,4 +1,6 @@
-import type { ChatComposerProps } from "./ChatComposer";
+import { useTraitsPersistence } from "./TraitsPicker";
+import { ComposerPermissionsSection } from "./ComposerFooterControls";
+import type { ChatComposerProps } from "~/composerHandleContext";
 import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
@@ -27,7 +29,7 @@ import {
   ComposerEffortColumn,
   ComposerPickerFooter,
   describeComposerEffort,
-} from "./ComposerModelEffort";
+} from "~/domains/interaction/controls/ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
 
@@ -149,7 +151,7 @@ export function ComposerControlsBar(props: {
   const m = useMessages();
   const applyThreadModelPick = useApplyThreadModelPick();
   const applyRouteThreadModelPick = useStableCallback(() => applyThreadModelPick(routeThreadRef));
-  const traitsInput = resolveComposerTraitsInput({
+  const legacyTraits = resolveComposerTraitsInput({
     provider: selectedProvider,
     instanceId: selectedInstanceId,
     ...(routeKind === "server"
@@ -163,6 +165,8 @@ export function ComposerControlsBar(props: {
     promptUltrathink,
     onPromptEdit,
   });
+  const onModelOptionsChange = useTraitsPersistence(legacyTraits);
+  const traitsInput = legacyTraits ? { ...legacyTraits, onModelOptionsChange } : null;
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
   const restingBlockDefs = showModeBlock
     ? [
@@ -227,6 +231,13 @@ export function ComposerControlsBar(props: {
       footer={
         <ComposerPickerFooter
           traits={traitsInput}
+          renderPermissions={() => (
+            <ComposerPermissionsSection
+              runtimeMode={compatibleRuntimeMode}
+              runtimeModeOptions={compatibleRuntimeModeOptions}
+              onRuntimeModeChange={handleRuntimeModeChange}
+            />
+          )}
           runtimeMode={compatibleRuntimeMode}
           runtimeModeOptions={compatibleRuntimeModeOptions}
           onRuntimeModeChange={handleRuntimeModeChange}

@@ -14,7 +14,7 @@ import {
 import {
   splitPromptIntoComposerSegments,
   type ComposerPromptSegment,
-} from "./composer-editor-mentions";
+} from "~/domains/interaction/editor/doc/composer-editor-mentions";
 
 import {
   resolveShortcutCommand,
@@ -135,6 +135,7 @@ export function expandCollapsedComposerCursor(
   for (const segment of segments) {
     if (
       segment.type === "mention" ||
+      segment.type === "bot-mention" ||
       segment.type === "citation" ||
       segment.type === "context-reference"
     ) {
@@ -218,6 +219,7 @@ export function collapseExpandedComposerCursor(
   for (const segment of segments) {
     if (
       segment.type === "mention" ||
+      segment.type === "bot-mention" ||
       segment.type === "citation" ||
       segment.type === "context-reference"
     ) {

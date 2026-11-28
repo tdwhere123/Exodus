@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { getTimelinePageScrollKey } from "./pageScrollController";
+import { getTimelinePageScrollKey } from "~/domains/interaction/editor/editorPageScroll";
 
 describe("page scroll helpers", () => {
   const composerPageScrollEvent = (

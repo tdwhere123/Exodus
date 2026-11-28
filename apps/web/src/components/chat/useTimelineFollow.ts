@@ -1,3 +1,4 @@
+import type { PageScrollKey } from "~/domains/interaction/editor/editorPageScroll";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { MessageId, RunId } from "@exodus/contracts/protocol/identity";
 import { CHAT_LIST_ANCHOR_OFFSET } from "@exodus/shared/chatList";
@@ -17,7 +18,7 @@ import {
   observeTimelineRun,
   type TimelineRunObservation,
 } from "./timelineScrollAnchoring";
-import { createPageScrollController, type PageScrollKey } from "./pageScrollController";
+import { createPageScrollController } from "./pageScrollController";
 import {
   FOLLOWING,
   initialTimelineFollow,

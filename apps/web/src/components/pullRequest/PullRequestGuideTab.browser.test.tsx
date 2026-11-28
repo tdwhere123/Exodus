@@ -9,7 +9,7 @@ vi.mock(import("./guide/useGuideDiffFiles"), () => ({
 }));
 
 import { render } from "../../../test/render";
-import type { ChatComposerHandle } from "../chat/ChatComposer";
+import type { ChatComposerHandle } from "~/composerHandleContext";
 import { useChatShortcuts } from "../chat/useChatShortcuts";
 import { useReviewGuideWriter } from "./guide/useReviewGuideWriter";
 import { PullRequestGuideTab } from "./PullRequestGuideTab";

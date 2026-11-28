@@ -6,7 +6,7 @@ import { T, useGT } from "gt-react";
 import { Children, cloneElement, isValidElement, type ReactNode } from "react";
 
 import { useRightPanelStore } from "~/rightPanelStore";
-import { SKILL_CHIP_ICON_SVG } from "../composerInlineChip";
+import { SKILL_CHIP_ICON_SVG } from "~/domains/interaction/editor/composerInlineChip";
 import { ContextChipPopover } from "../contextChipParts";
 import { Button } from "../ui/button";
 import { PopoverClose } from "../ui/popover";

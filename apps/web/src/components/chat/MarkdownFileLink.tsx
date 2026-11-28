@@ -22,14 +22,14 @@ import { ContextChip } from "../ContextChip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { useSharedTooltip, withSharedTooltip } from "../ui/shared-tooltip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { FileTagChipContent } from "./FileTagChip";
+import { FileTagChipContent } from "~/domains/interaction/controls/FileTagChip";
 import {
   hasMarkdownFilePrimaryAction,
   markdownFileCopyMenuItems,
   shouldUseMarkdownFileBrowserPrimaryAction,
 } from "./MarkdownFileLink.logic";
 import { reportMarkdownActionFailure } from "./markdownActionFailure";
-import { WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
+import { WorkspaceEntryIcon, WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
 
 interface MarkdownFileLinkProps {
   environmentId: EnvironmentId | null;
@@ -367,12 +367,13 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     >
       <FileTagChipContent
         icon={
-          isAppBundle ? <AppBundleIcon environmentId={environmentId} path={iconPath} /> : undefined
+          isAppBundle ? (
+            <AppBundleIcon environmentId={environmentId} path={iconPath} />
+          ) : (
+            <WorkspaceEntryIcon path={iconPath} environmentId={environmentId} theme={theme} />
+          )
         }
-        path={iconPath}
-        environmentId={environmentId}
         label={label}
-        theme={theme}
       />
     </ContextChip>
   ) : (
@@ -390,12 +391,13 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     >
       <FileTagChipContent
         icon={
-          isAppBundle ? <AppBundleIcon environmentId={environmentId} path={iconPath} /> : undefined
+          isAppBundle ? (
+            <AppBundleIcon environmentId={environmentId} path={iconPath} />
+          ) : (
+            <WorkspaceEntryIcon path={iconPath} environmentId={environmentId} theme={theme} />
+          )
         }
-        path={iconPath}
-        environmentId={environmentId}
         label={label}
-        theme={theme}
       />
     </ContextChip>
   );

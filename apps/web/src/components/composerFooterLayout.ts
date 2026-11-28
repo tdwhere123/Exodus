@@ -1,18 +1,5 @@
 const COMPOSER_FOOTER_COMPACT_BREAKPOINT_PX = 620;
 const COMPOSER_FOOTER_WIDE_ACTIONS_COMPACT_BREAKPOINT_PX = 780;
-const RESTING_COMPOSER_IMAGE_THUMBNAIL_LIMIT = 3;
-
-export function getRestingComposerImagePreviewCounts(imageCount: number): {
-  visibleCount: number;
-  overflowCount: number;
-} {
-  const visibleCount = Math.min(imageCount, RESTING_COMPOSER_IMAGE_THUMBNAIL_LIMIT);
-  return {
-    visibleCount,
-    overflowCount: Math.max(0, imageCount - visibleCount),
-  };
-}
-
 export function shouldUseCompactComposerFooter(
   width: number | null,
   options?: { hasWideActions?: boolean },

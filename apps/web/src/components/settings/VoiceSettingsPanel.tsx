@@ -91,11 +91,11 @@ import {
   useVoiceTranscriptionDestination,
 } from "../../speech/useEnvironmentSpeechInput";
 import { ComposerSpeechRecordingPill } from "../chat/ComposerSpeechButton";
-import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { LegacyProviderModelPicker as ProviderModelPicker } from "~/components/chat/ComposerFooterControls";
 import { ProviderPackageIcon } from "../chat/ProviderPackageIcon";
 import type { ProviderIcon } from "@exodus/provider-core/client";
 import { TraitsPicker } from "../chat/TraitsPicker";
-import { VoiceInputSetup } from "../chat/VoiceInputSetup";
+import { LegacyVoiceInputSetup as VoiceInputSetup } from "~/components/chat/ComposerSpeechButton";
 import { Badge } from "../ui/badge";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Button } from "../ui/button";
@@ -130,7 +130,8 @@ import { MicrophoneOrderList } from "./MicrophoneOrderList";
 import { MicrophoneTest } from "./MicrophoneTest";
 import { CloudVoiceConfiguration } from "./CloudVoiceConfiguration";
 import { ModelBenchmarks, orderSpeechLanguages } from "./SpeechModelComparison";
-import { languageLabel, SpeechLanguageSelect } from "./SpeechLanguageSelect";
+import { languageLabel } from "~/domains/interaction/controls/VoiceInputSetup";
+import { SpeechLanguageSelect } from "./SpeechLanguageSelect";
 import { filterSpeechModels, type SpeechModelSort } from "./speechModelBrowser";
 import { AdvancedSettings } from "./AdvancedSettings";
 import {

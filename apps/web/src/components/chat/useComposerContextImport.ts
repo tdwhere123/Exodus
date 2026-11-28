@@ -8,7 +8,7 @@ import { EnvironmentRpcUnavailableError } from "@exodus/client-runtime/transport
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type { RefObject } from "react";
-import type { ChatComposerProps } from "./ChatComposer";
+import type { ChatComposerProps } from "~/composerHandleContext";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ChatAttachment,

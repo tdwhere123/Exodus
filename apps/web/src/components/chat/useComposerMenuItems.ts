@@ -49,7 +49,7 @@ import {
 } from "../pullRequest/pullRequestList.logic";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
 import { matchComposerModelItems } from "./composerModelMentions";
-import type { ModelEsque } from "./providerIconUtils";
+import type { ModelEsque } from "~/domains/interaction/controls/model/providerIconUtils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import {
   searchSlashCommandItems,

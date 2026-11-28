@@ -74,7 +74,8 @@ import {
   rememberTimelinePosition,
   resolveDisclosureRevealScrollDelta,
 } from "./timelineScrollAnchoring";
-import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
+import { BackgroundThreadContext } from "./backgroundThread";
+import { AssistantSelectionToolbar } from "~/domains/interaction/controls/AssistantSelectionToolbar";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
@@ -428,6 +429,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   topFadeEnabled = false,
   historyControls,
 }: MessagesTimelineProps) {
+  const ownsCitationFocus = !use(BackgroundThreadContext);
   const gt = useGT();
   const listIdentityKey = displayThreadKey ?? routeThreadKey;
   // Snapshot restore positions on identity changes; ongoing scroll writes must not move them.
@@ -1457,8 +1459,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
             {onCiteAssistantText && citationThreadRef ? (
               <AssistantSelectionToolbar
                 viewport={timelineViewportElement}
-                threadRef={citationThreadRef}
-                onCite={onCiteAssistantText}
+                ownsFocus={ownsCitationFocus}
+                onCite={(selection, anchor) =>
+                  onCiteAssistantText({ version: 1, ...citationThreadRef, ...selection }, anchor)
+                }
               />
             ) : null}
             <LegendList<MessagesTimelineRow>

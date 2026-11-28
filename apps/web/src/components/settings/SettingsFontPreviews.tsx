@@ -8,8 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ComposerPromptEditorTiptap as ComposerPromptEditor,
   type ComposerPromptEditorHandle,
-} from "../ComposerPromptEditorTiptap";
-import { EMPTY_COMPOSER_CONTEXT_RECORDS } from "../composerContextPresentation";
+} from "~/domains/interaction/editor/ComposerPromptEditorTiptap";
 import { terminalThemeFromApp } from "../ThreadTerminalDrawer";
 import { useRenderedAppearance, useTheme } from "../../hooks/useTheme";
 import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
@@ -44,7 +43,6 @@ export function PromptFontPreview() {
         editorRef={editorRef}
         value={prompt}
         cursor={cursor}
-        contextRecords={EMPTY_COMPOSER_CONTEXT_RECORDS}
         skills={PREVIEW_SKILLS}
         disabled={false}
         placeholder={DEFAULT_COMPOSER_PLACEHOLDER}
