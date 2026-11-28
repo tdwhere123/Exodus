@@ -90,7 +90,7 @@ The first start in any checkout also builds the native resource monitor with Car
 `native/resource-monitor/target` has no binary. Without Rust, dev starts with a warning
 and no process telemetry; install Rust and run `vp run build:resource-monitor`.
 Never run a development server against the live `~/.t3/userdata`.
-See [test data](../../AGENTS.md#test-data) for copying a consistent database snapshot.
+See [verification and isolation rules](../../AGENTS.md#verification-isolation-and-delivery) for copying a consistent database snapshot.
 
 Read ports from the `[dev-runner]` output. Worktrees derive stable preferences from their paths,
 but occupied ports can shift them. `EXODUS_PORT_OFFSET` or `EXODUS_DEV_INSTANCE` can select a

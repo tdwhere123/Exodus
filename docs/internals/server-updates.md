@@ -1,6 +1,6 @@
 # Server updates
 
-A [stable launcher](../../apps/server/src/host/service/serviceLauncher.ts) owns the runtime
+A [stable launcher](../../apps/server/src/host/connection/service/serviceLauncher.ts) owns the runtime
 selected by systemd, launchd, or Task Scheduler. It is the only runtime writer of durable service
 state. Server children request updates over inherited IPC; they never rewrite
 their service definition or select their own replacement. Local service commands
@@ -8,7 +8,7 @@ may replace the launcher and state, optionally deferring the restart. Foreground
 CLI processes do not self-update.
 
 Both writers serialize state and unit writes through
-[file leases](../../apps/server/src/cloud/serviceSelectionLock.ts). The installer
+[file leases](../../apps/server/src/host/connection/service/launcher/serviceSelectionLock.ts). The installer
 takes the state lease before the unit lease; the launcher never holds both, so a
 unit failure cannot block a durable commit. Manager stop/start commands run outside
 both leases, since stopping a launcher that waits on a lease would deadlock. A
@@ -107,7 +107,7 @@ stopped backends and replays the failure for the same token.
 Restart continuation is an environment-owned preference, on by default. A
 `settings.json` that fails to decode turns it off, since the file may hold an
 opt-out. The
-[v2 recovery service](../../apps/server/src/orchestration-v2/reactions/ProviderRuntimeRecoveryService.ts)
+[v2 recovery service](../../apps/server/src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts)
 requires matching durable run, provider thread, session, and native resume identity.
 Queued runs never started, so recovery holds them and continues the run they wait
 behind. A settled run qualifies only when the restart cancels work the agent waits on
@@ -132,7 +132,7 @@ readiness or the launcher's commit boundary. Graceful shutdown captures intent b
 closing providers, then reconciles after ingestion has stopped so a late completion
 cannot be overwritten by a stale cancellation.
 
-The [continuation handler](../../apps/server/src/orchestration-v2/reactions/RestartContinuation.ts)
+The [continuation handler](../../apps/server/src/execution/engine/reactions/RestartContinuation.ts)
 rechecks the preference, provider selection, newer user work, a stop the user requested,
 and maintenance turns such as `/compact` before dispatching. Intent and delivery both
 refuse a thread that is archived, settled, or still snoozed, a cut turn whose provider

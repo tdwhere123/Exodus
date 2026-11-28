@@ -18,7 +18,6 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   comparisonBase,
   defaultConcurrency,
-  docReaderTests,
   gitLines,
   ignoredCheckInputs,
   mirroredTestDir,
@@ -78,15 +77,15 @@ describe("check:changed", () => {
     assert.strictEqual(mirroredTestDir("scripts/ci"), undefined);
   });
 
-  it("runs the server tests for the one guide they read and leaves other docs inert", () => {
+  it("leaves docs edits inert", () => {
     const packages = readWorkspace();
-    assert.isTrue(
-      decide(["docs/user/t3-connect-troubleshooting.md"], packages, false).outputs.test_server,
+    const result = decide(
+      ["docs/README.md", "docs/internals/effect-services.md"],
+      packages,
+      false,
     );
-    assert.deepStrictEqual(docReaderTests(["docs/user/t3-connect-troubleshooting.md"]), [
-      "apps/server/test/host/connection/service/preflight/ConnectReachability.test.ts",
-    ]);
-    assert.deepStrictEqual(decide(["docs/user/install.md"], packages, false).affected, []);
+    assert.deepStrictEqual(result.affected, []);
+    assert.isFalse(result.outputs.test_server);
   });
 
   it.effect(

@@ -1,7 +1,5 @@
 # Relay observability
 
-> For maintainers. Using T3 Code? See [docs/user](../user/).
-
 The relay Alchemy stack owns a shared Axiom trace setup:
 
 - `t3-code-relay-traces-prod`, the OpenTelemetry trace dataset shared by the Worker, mobile app, and

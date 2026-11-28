@@ -3,8 +3,7 @@
 Each connection joins a client to one environment over HTTP and WebSocket. The
 environment owns providers, execution, files, and durable state. Direct access,
 Tailscale, SSH, and T3 Connect change how the client reaches that server; they do
-not introduce another execution model. See
-[remote access](../user/remote-access.md) for setup.
+not introduce another execution model.
 
 ## Identity is independent of the route
 
@@ -18,7 +17,7 @@ features target the repository a fork tracks. A fork also reports its own
 `origin`, and clients group and label by that, so a fork never collapses into a
 checkout of its upstream.
 
-[Environment ID initialization](../../apps/server/src/environment/ServerEnvironment.ts)
+[Environment ID initialization](../../apps/server/src/host/connection/endpoints/ServerEnvironment.ts)
 must publish a complete ID atomically. Repair of an empty ID file retains a
 recovery file so concurrent or delayed initializers choose the same winner.
 Removing that recovery state as ordinary temporary-file cleanup can change the
@@ -30,7 +29,7 @@ different machine when another device opens it. Endpoint selection must not
 silently fall back to loopback when a shareable endpoint is unavailable.
 
 A saved environment holds an ordered list of routes, and the
-[driver](../../packages/client-runtime/src/connection/driver.ts) connects over
+[driver](../../packages/client-runtime/src/host/connection/supervisor/driver.ts) connects over
 the first that works. Each direct route is first checked with the public
 descriptor, so a saved LAN address that a different machine answers on another
 network receives no credential. That check is not proof of a working route:
@@ -38,7 +37,7 @@ when every route stays silent, each is still tried. A route that fails to
 connect, including a blocked one such as a signed-out T3 Connect, moves on to
 the next; only an incompatible server stops the walk, because it is the same
 server on every route. While connected over a later route the
-[supervisor](../../packages/client-runtime/src/connection/supervisor.ts)
+[supervisor](../../packages/client-runtime/src/host/connection/supervisor/supervisor.ts)
 preflights the earlier ones and replaces the session when one would connect.
 Preflight includes authorization so a route that answers but rejects this
 client never costs a working session; a route that still fails afterwards is
@@ -69,7 +68,7 @@ revokes it; reordering does not, because the same addresses remain trusted.
 
 ## Peer links
 
-A [peer link](../../apps/server/src/peer/PeerLinks.ts) lets one environment's
+A [peer link](../../apps/server/src/host/connection/peer/PeerLinks.ts) lets one environment's
 agents work in another. The linking environment signs in to the other's `/mcp`
 as an outside MCP client, with a pairing code from it, and keeps that session's
 token in its own secret store. The other environment needs nothing new: it
@@ -85,7 +84,7 @@ Unlinking on the linking side only forgets the token.
   retryable so the task's follower waits rather than failing it.
 - **A tool runs in a linked environment when its parameters take
   `OrchestratorMcpEnvironmentTarget`** as `environmentId`.
-  [`McpToolAccess.toLayer`](../../apps/server/src/mcp/McpToolAccess.ts) sends
+  [`McpToolAccess.toLayer`](../../apps/server/src/transport/mcp/access/McpToolAccess.ts) sends
   such a call there once the tool's access declaration has checked the caller,
   so a read-only or ended caller is refused before anything is sent. The
   thread or project the call names is checked where it lives. A tool that acts
@@ -100,7 +99,7 @@ Unlinking on the linking side only forgets the token.
   report any id, though, so only addresses from the user's client count as a
   machine's, and never a loopback one, which names whichever machine opens
   it. An address an agent gives is recorded alone, and
-  [`linkRequestTarget`](../../packages/client-runtime/src/linkRequest.ts) names
+  [`linkRequestTarget`](../../packages/client-runtime/src/host/connection/peer/linkRequest.ts) names
   a machine for it only when the client already reaches exactly one machine
   there. An address alone never moves an unexpired link to another address.
 - **The receiving side owns a link's expiry.** It renews the session when the
@@ -117,9 +116,9 @@ Unlinking on the linking side only forgets the token.
 
 **A client reads a linked thread as the thread's own stream.** A client connected
 only to the linking environment subscribes to `peerLinks.subscribeThread`;
-[`PeerThreadRelay`](../../apps/server/src/peer/PeerThreadRelay.ts) opens the
+[`PeerThreadRelay`](../../apps/server/src/host/connection/peer/PeerThreadRelay.ts) opens the
 receiving environment's
-[link thread routes](../../apps/server/src/peer/linkThreadHttp.ts) with the
+[link thread routes](../../apps/server/src/transport/http/peer/linkThreadHttp.ts) with the
 link's token and passes on the same stream items, history pages and item detail
 the owner's client gets. Clients reduce and draw it like any thread, read-only,
 so there is no second transcript format to keep in step. The relay holds one
@@ -133,7 +132,7 @@ registers its OAuth client with the `t3code-peer-link` software id, and the
 marker is signed into the session. Threads that session launches carry it, with
 the access it was paired with, as an immutable `linkOrigin`, and so do the
 subagents, forks and `create_threads` they derive. The rules live in
-[`mcp/linkOrigin.ts`](../../apps/server/src/mcp/linkOrigin.ts) and run in the
+[`mcp/linkOrigin.ts`](../../apps/server/src/transport/mcp/access/linkOrigin.ts) and run in the
 shared access declarations, not tool by tool:
 
 - linked work may change only threads with the same origin, not the user's own
@@ -141,7 +140,7 @@ shared access declarations, not tool by tool:
 - it cannot change projects, settings or scheduled tasks, nor use the receiving
   environment's own links;
 - its project setup scripts are skipped
-  ([`ProjectSetupScriptRunner`](../../apps/server/src/project/ProjectSetupScriptRunner.ts)
+  ([`ProjectSetupScriptRunner`](../../apps/server/src/workspace/project/worktrees/ProjectSetupScriptRunner.ts)
   checks every path that runs them).
 
 Reads are not fenced, and a client's own `thread.create` can never carry
@@ -150,7 +149,7 @@ Reads are not fenced, and a client's own `thread.create` can never carry
 **A delegated task can run in a linked environment.** Its child is then an
 ordinary thread there, so the parent here records the task without a child
 thread of its own (`remoteChild` instead of `childThreadId`). A follower in
-[`RemoteDelegation`](../../apps/server/src/peer/RemoteDelegation.ts) waits on
+[`RemoteDelegation`](../../apps/server/src/host/connection/peer/RemoteDelegation.ts) waits on
 that thread and completes the task with `delegated_task.remote.complete`. That
 internal command reuses the parent half of a local finalize, so the parent
 wakes the same way. Open remote tasks are followed again at startup, which is

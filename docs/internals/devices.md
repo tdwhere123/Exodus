@@ -7,8 +7,8 @@ Device panel work over Tailscale and T3 Connect, including when an SSH host runs
 
 ## Two external tools, one seam
 
-[expo-device-hub](../../apps/server/src/device/LocalDeviceHost.ts) streams and
-[agent-device](../../apps/server/src/device/AgentDeviceShim.ts) drives. Each is
+[expo-device-hub](../../apps/server/src/workspace/device/hosts/LocalDeviceHost.ts) streams and
+[agent-device](../../apps/server/src/workspace/device/control/AgentDeviceShim.ts) drives. Each is
 npm-installed at a pinned version into the T3 home after its matching Device
 panel consent step. Manual setup installs and starts only expo-device-hub;
 agent-device remains absent and stopped until agent access is granted. Both run
@@ -18,7 +18,7 @@ middleware because serve-sim loads private CoreSimulator frameworks through a
 native addon, and a crash there must not take the server down.
 
 Everything platform-specific sits behind
-[`DeviceHost`](../../apps/server/src/device/DeviceHost.ts). The service lists,
+[`DeviceHost`](../../apps/server/src/workspace/device/hosts/DeviceHost.ts). The service lists,
 boots, and shuts down devices through the host's device operations, and the
 proxy and the MCP tools only see a hub origin and an agent-device endpoint.
 Hosts that run expo-device-hub share one hub-backed implementation of those
@@ -28,7 +28,7 @@ also carries the host id; device ids alone are not unique across hosts.
 
 ## Expo hosts run billed sessions
 
-An [Expo host](../../apps/server/src/device/EasDeviceHost.ts) has no machine:
+An [Expo host](../../apps/server/src/workspace/device/hosts/EasDeviceHost.ts) has no machine:
 each opened device is an Expo Simulators session that bills the Expo account
 until it stops. Every session is created with the host's run and idle limits,
 the host refuses to start past its session limit, and closing the host stops
@@ -46,7 +46,7 @@ the device's machine, which Expo does not expose, so they are unavailable there.
 
 ## Simlock hosts lease through the agent-device front
 
-A [Simlock host](../../apps/server/src/device/SimlockDeviceHost.ts) (alpha) opens a
+A [Simlock host](../../apps/server/src/workspace/device/hosts/SimlockDeviceHost.ts) (alpha) opens a
 device by running T3's own agent-device CLI against the gateway's agent-device
 front (`connect proxy`, then `open`), not with Simlock's lease HTTP API:
 agent-device cannot adopt a lease it did not allocate. The lease is bound to
@@ -70,7 +70,7 @@ crashed server left behind ends on its own one TTL later, so there is no ledger.
 serve-sim has a shell-exec route whose token is readable from its own
 unauthenticated `/api`, and serve-emu's action routes have no auth at all. The
 hub binds loopback and the only way in is the
-[proxy](../../apps/server/src/device/DeviceHubProxy.ts), which allowlists the
+[proxy](../../apps/server/src/transport/http/routes/DeviceHubProxy.ts), which allowlists the
 stream, config, and screenshot routes and authenticates every request as an
 environment session. `<img>` and `WebSocket` cannot carry headers, so the proxy
 authenticates like the `/ws` upgrade: cookie, or a short-lived `wsTicket` that
@@ -81,7 +81,7 @@ Stream responses carry `Cache-Control: no-transform`; the compression
 middleware would otherwise buffer an MJPEG body that never ends. Browsers paint an
 MJPEG part only once the next part begins and the hub writes one only when the
 screen changes, so the proxy
-[re-sends the last part](../../apps/server/src/device/mjpegStillFrame.ts) after a
+[re-sends the last part](../../apps/server/src/workspace/device/control/mjpegStillFrame.ts) after a
 short quiet period. In browser dev, the Vite proxy must forward WebSocket
 upgrades for `/api`, not only `/ws`.
 
@@ -90,7 +90,7 @@ upgrades for `/api`, not only `/ws`.
 serve-sim's preview drives its Tools panel by sending shell commands over that
 same exec channel. Proxying it, even allowlisted, would hand any environment
 session arbitrary command execution on the host, so T3 does not. The
-[`device.action`](../../apps/server/src/device/DeviceActions.ts) RPC runs the
+[`device.action`](../../apps/server/src/workspace/device/control/DeviceActions.ts) RPC runs the
 underlying `simctl`, `adb`, and serve-sim helper binaries itself through
 `DeviceHostReady.run`, one typed action per control, and returns the settings
 it reads back. The proxy allowlist grows only with read routes (accessibility
@@ -106,7 +106,7 @@ a shim directory to the provider's PATH. The CLI installs on the environment
 server even when that server cannot run simulators. Hosts start on demand.
 
 That environment is fixed when the provider subprocess spawns, so
-[`prepareMcpSession`](../../apps/server/src/orchestration-v2/sessions/ProviderSessionManager.ts)
+[`prepareMcpSession`](../../apps/server/src/execution/engine/sessions/ProviderSessionManager.ts)
 starts agent-device only when device support and agent access have both been
 enabled, the session has the `device` capability, and the machine can run at
 least one platform. Starting it later from `device_open` would leave the
@@ -125,7 +125,7 @@ its agent-device session, which quits the app that session opened and releases t
 
 Agents choose between these tools and ssh before they open anything, so
 sessions that hold `device` get a short block from
-[`orchestrationInstructions.ts`](../../packages/provider-core/src/server/sessions/orchestrationInstructions.ts)
+[`orchestrationInstructions.ts`](../../packages/providers/core/src/server/sessions/orchestrationInstructions.ts)
 through their adapter's instruction channel. It points simulator and emulator UI
 work on local and SSH hosts at the tools; `simctl`, `adb` and ssh stay
 available for what the tools do not cover. Pi and Muse do not send it yet.

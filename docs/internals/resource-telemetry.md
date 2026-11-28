@@ -13,7 +13,7 @@ only while diagnostics has live subscribers. With none, the server sends a sampl
 interval of 0 and the child samples only on request, so an idle server never walks
 the process table. The exception is OTLP metrics export: a server exporting metrics
 requests one sample a minute and exports process totals by group
-([`ProcessGroupMetrics`](../../apps/server/src/resourceTelemetry/ProcessGroupMetrics.ts)),
+([`ProcessGroupMetrics`](../../apps/server/src/host/perception/telemetry/ProcessGroupMetrics.ts)),
 because the user asked for continuous telemetry. Groups are a fixed set named after
 the server's direct children, never process IDs or threads, so the series count
 stays bounded as agents come and go. History therefore covers only time with a live

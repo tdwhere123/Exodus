@@ -1,70 +1,52 @@
-# T3 Code docs
+# Exodus docs
 
-## Using T3 Code
-
-- [Install T3 Code](./user/install.md)
-- [Messages and context](./user/composer.md)
-- [Working with threads](./user/thread-sidebar.md)
-- [Permission modes](./user/permission-modes.md)
-- [Terminal history](./user/terminal.md)
-- [Source control](./user/source-control.md)
-- [Project settings](./user/project-settings.md)
-- [Projects with several repositories](./user/multi-repo-projects.md)
-- [Appearance and themes](./user/appearance.md)
-- [Keyboard shortcuts](./user/keybindings.md)
-- [Voice input](./user/voice-input.md)
-- [Text generation models](./user/text-generation.md)
-- [SnapShots](./user/snap-shot.md)
-- [Visual replies](./user/html-renders.md)
-- [Import browser sessions](./user/browser-import.md)
-- [Use T3 Code as your default browser](./user/default-browser.md)
-- [Devices](./user/devices.md)
-- [Usage and limits](./user/usage.md)
-- [Secrets](./user/secrets.md)
-- [Telemetry](./user/telemetry.md)
-- [Remote access](./user/remote-access.md)
-- [T3 Connect troubleshooting](./user/t3-connect-troubleshooting.md)
-- [Outside agents (MCP)](./user/outside-agents.md)
-- [Running in the background](./user/background-service.md)
-- [Updating T3 Code](./user/updating.md)
-- [Pi](./user/providers-pi.md)
-
----
-
-## Working on T3 Code
-
-Start with the [development runbook](./operations/development.md) and
+Start with the [Exodus handbook](./handbook/README.md), the
+[fork baseline ledger](./handbook/fork-baseline.md), the
+[development runbook](./operations/development.md), and our
 [contribution policy](../CONTRIBUTING.md).
 
 Internal notes preserve architectural decisions, constraints, and implementation traps that the
-source alone does not explain. Most code changes do not need an internal documentation update. Follow the
-[documentation rules](../AGENTS.md) before adding one.
+source alone does not explain. Most code changes do not need an internal documentation update.
+Follow [AGENTS.md](../AGENTS.md) before adding or modifying documentation.
+
+## Internals
 
 - [Architecture overview](./internals/overview.md)
-- [Glossary](./internals/glossary.md)
 - [Connection runtime](./internals/connection-runtime.md)
-- [Providers](./internals/providers.md)
-- [Adding a provider](./internals/adding-a-provider.md)
-- [Pull request file revisions](./internals/pull-request-file-revisions.md)
-- [Model classification](./internals/model-manifest.md)
 - [Remote environments](./internals/remote.md)
 - [Server updates](./internals/server-updates.md)
 - [Resource telemetry](./internals/resource-telemetry.md)
-- [Environment auth](./internals/environment-auth.md)
+- [Environment authentication](./internals/environment-auth.md)
 - [T3 Connect](./internals/t3-connect.md)
+- [Effect services](./internals/effect-services.md)
+- [Testing](./internals/testing.md)
+- [Performance regression checks](./internals/performance-regressions.md)
+- [Workflows](./internals/workflows.md)
+- [Context handoffs](./internals/context-handoffs.md)
+- [Pull request file revisions](./internals/pull-request-file-revisions.md)
+- [Composer context references](./internals/composer-context-references.md)
+- [Composer coordinates and serialization](./internals/composer-editors.md)
 - [Assistant citations](./internals/assistant-citations.md)
-- [Mobile layout](./internals/mobile-layout.md)
-- [Mobile navigation](./internals/mobile-navigation.md)
-- [Mobile development lifecycle](./internals/mobile-development.md)
+- [Web UI](./internals/web-ui.md)
+- [Translating the UI](./internals/i18n.md)
+- [Action names agree across presentations](./internals/consistency-action-names.md)
 - [Terminal runtime](./internals/terminal-runtime.md)
 - [Devices](./internals/devices.md)
 - [Voice input](./internals/voice-input.md)
+- [Linux window capture](./internals/linux-snap-shot.md)
+- [Mobile layout](./internals/mobile-layout.md)
+- [Mobile navigation](./internals/mobile-navigation.md)
+- [Mobile development lifecycle](./internals/mobile-development.md)
+- [Open source license notices](./internals/open-source-licenses.md)
+- [Dev container](./internals/devcontainer.md)
 
-### Runbooks
+## Operations & Runbooks
 
 - [Development and local builds](./operations/development.md)
 - [Scenarios: real-app proof for a fix](./operations/scenarios.md)
 - [T3 Connect setup](./operations/connect-setup.md)
-- [Release](./operations/release.md)
+- [Android notifications](./operations/android-notifications.md)
+- [Building the mobile Screens dependency](./operations/mobile-screens-fork.md)
 - [Observability](./operations/observability.md)
 - [Relay observability](./operations/relay-observability.md)
+- [Release checklist](./operations/release.md)

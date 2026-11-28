@@ -27,8 +27,6 @@ const EXTRA_OWNERS = [
   [/^native\/browser-secret\//, ["@exodus/desktop"]],
   [/^native\/kde-snap-shot\//, ["@exodus/desktop"]],
   [/^native\/libghostty-vt\//, ["@exodus/web"]],
-  // apps/server/src/cloud/ConnectReachability.test.ts checks the guide's headings.
-  [/^docs\/user\/t3-connect-troubleshooting\.md$/, ["@exodus/server"]],
 ];
 const RUST = /^native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)\//;
 

@@ -8,7 +8,7 @@ several views need the same environment.
 
 ## One transport retry owner
 
-The [supervisor](../../packages/client-runtime/src/connection/supervisor.ts) owns
+The [supervisor](../../packages/client-runtime/src/host/connection/supervisor/supervisor.ts) owns
 transport retry policy; resolving an endpoint and opening an RPC session are single
 attempts. Transient failures retry with jittered exponential backoff, capped at
 five minutes, that resets only after a connection stays up. Without jitter, every
@@ -34,7 +34,7 @@ because a busy host can answer it before a queued probe. Foregrounding also
 wakes a pending retry immediately. A long suspension restarts an in-flight
 attempt; a short one leaves it alone.
 
-The [registry](../../packages/client-runtime/src/connection/registry.ts) scopes
+The [registry](../../packages/client-runtime/src/host/connection/supervisor/registry.ts) scopes
 connections by environment. An involuntary disconnect retains the registration
 and cached data. Explicit removal closes the scope and clears credentials,
 projections, and platform-owned state such as drafts. Cloud-account changes apply
@@ -44,7 +44,7 @@ to relay registrations; they must not discard directly paired environments.
 
 RPC sessions authenticate at socket upgrade, while HTTP requests need current
 credentials from the
-[authorization service](../../packages/client-runtime/src/authorization/service.ts).
+[authorization service](../../packages/client-runtime/src/access/session/service.ts).
 Replacing a healthy socket for HTTP renewal would interrupt conversations and
 change the transport generation without a transport failure. Refresh failure
 belongs to the HTTP operation.
@@ -53,7 +53,7 @@ The server closes a socket when its session is revoked or expires. T3 Connect
 access tokens last one hour, so the driver renews a live socket's token in its
 last minute. The server then moves the socket to the newer session for the same
 DPoP key, subject, and scopes
-([`SessionStore.awaitInvalidation`](../../apps/server/src/auth/SessionStore.ts)).
+([`SessionStore.awaitInvalidation`](../../apps/server/src/access/session/store/SessionStore.ts)).
 If renewal fails, the socket closes at expiry and the supervisor reconnects.
 
 Session listings must retain unrevoked connected sessions after credential expiry
@@ -64,7 +64,7 @@ require valid credentials.
 ## Transport health and data freshness are separate
 
 A socket opening is insufficient evidence that the environment is usable. The
-[RPC session](../../packages/client-runtime/src/rpc/session.ts) waits for the
+[RPC session](../../packages/client-runtime/src/transport/rpc/session.ts) waits for the
 initial server configuration before becoming ready. Shell and thread data then
 have their own synchronization state. A failed shell subscription can coexist
 with a healthy connection; labeling that state "reconnecting" promises a
@@ -76,7 +76,7 @@ resuming snapshots belongs to the shared state services, so every view agrees
 on which data is current.
 
 The shell snapshot loads over HTTP, which needs only the prepared connection, so
-the [shell state](../../packages/client-runtime/src/state/shell.ts) can ask for
+the [shell state](../../packages/client-runtime/src/execution/engine/shell/shell.ts) can ask for
 it before the socket and the config are ready. Two constraints follow. The live
 config stays the authority: rows loaded early for a build or with omissions that
 it does not confirm are replaced, never resumed. And an HTTP answer must never
@@ -87,7 +87,7 @@ connect for the HTTP timeout.
 
 Each environment synchronizes at its own time, so a thread list that follows every
 snapshot moves once per environment on each cold start and resume. Mobile lists read
-[steady shells](../../packages/client-runtime/src/state/steadyShells.ts): an
+[steady shells](../../packages/client-runtime/src/execution/engine/shell/steadyShells.ts): an
 environment's rows stay as shown until its connection's server snapshot arrives,
 it is synchronized, or it disconnects, and environments that get there within two
 seconds of each other show together. Only an environment that is connected or on
@@ -114,7 +114,7 @@ advertise `shellOlderSettled` keep only the 25 newest settled top-level threads
 (and any tied with the 25th, pinned, snoozed, live, or above a kept child); the
 snapshot's `olderSettled` names that cut and counts the rest per project. Left-out
 rows load on demand and merge behind shell rows
-([thread families](../../packages/client-runtime/src/state/threadFamilies.ts)):
+([thread families](../../packages/client-runtime/src/legacy-ade/thread-shell/threadFamilies.ts)):
 the family a thread view or a queued message mounts holds every active thread
 sharing the thread's root, so it also brings back an old settled thread opened by
 link; the Settled shelf reads pages below the cut; searches return the rows of
@@ -124,7 +124,7 @@ server first.
 
 The Settled count is local Settled rows, minus local rows below the cut, plus the
 server's counts
-([older settled threads](../../packages/client-runtime/src/state/olderSettledThreads.ts)).
+([older settled threads](../../packages/client-runtime/src/legacy-ade/thread-shell/olderSettledThreads.ts)).
 The counts are re-read when a removal or an old row's arrival or change could
 move them, so archiving any thread costs one small read. A shelf lists an older
 row only above the highest page frontier of the environments that can still
@@ -135,7 +135,7 @@ On-demand reads wait for the session's first authoritative snapshot
 snapshot must still bump `generation` once verified, and may reuse a cached
 snapshot only when its omissions match what the session asks for.
 
-[Thread detail](../../packages/client-runtime/src/state/threads.ts) separates
+[Thread detail](../../packages/client-runtime/src/execution/engine/projection/thread/threads.ts) separates
 subscription lifetime from cache lifetime. Mounted consumers share one live
 stream, which stops when the last consumer unmounts; hidden mounted routes still
 count. A registry-local cache retains state and its replay cursor for five idle
@@ -155,7 +155,7 @@ not advance the cached cursor beyond the applied data, and an old scope must not
 overwrite its successor's cache. Preserve pagination data on reuse, but clear
 canceled loading state.
 
-The [RPC boundary](../../packages/client-runtime/src/rpc/client.ts) resolves
+The [RPC boundary](../../packages/client-runtime/src/transport/rpc/client.ts) resolves
 requests against the current session at execution time. Durable subscriptions
 follow replacement sessions. After a transport failure they wait for the
 supervisor; an expected domain failure may resubscribe on the same healthy

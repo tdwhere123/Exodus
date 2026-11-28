@@ -57,7 +57,7 @@ mint responses also bind the credential to the client proof key. The relay
 verifies those bindings before returning a credential. This prevents a different
 process behind the tunnel from impersonating the linked environment. The checks
 meet in the
-[environment link service](../../apps/server/src/cloud/CloudLink.ts) and
+[environment link service](../../apps/server/src/host/connection/relay/CloudLink.ts) and
 [relay connector](../../infra/relay/src/environments/EnvironmentConnector.ts).
 
 The relay holds the signing authority for mint requests. DPoP protects an honest
@@ -80,7 +80,7 @@ seconds. While approval is off, every key that completes an
 exchange is recorded as trusted. Turning approval on therefore keeps current
 devices working and lists them for review, including any that got in before.
 See `issueConnectCredential` in the
-[environment auth service](../../apps/server/src/auth/EnvironmentAuth.ts).
+[environment auth service](../../apps/server/src/access/session/EnvironmentAuth.ts).
 
 Managed tunnels expose only this server's own loopback HTTP origin. The link
 proof signs that origin from the server's listening address and ignores the
@@ -114,7 +114,7 @@ Two cases must retain the tunnel across shutdown. A link installed through a
 client has no startup provisioning path and depends on its stored connector
 token. An update handoff immediately starts a replacement server, and replacing
 the tunnel would add routing propagation delay to every update. These exceptions
-belong to [shutdown handling](../../apps/server/src/cloud/CloudLink.ts).
+belong to [shutdown handling](../../apps/server/src/host/connection/relay/CloudLink.ts).
 
 Release and unlink claim the allocation generation before deleting external
 resources. A delayed cleanup must not delete a tunnel reused by a concurrent

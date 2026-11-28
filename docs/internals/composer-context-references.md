@@ -1,7 +1,5 @@
 # Composer context references
 
-> For maintainers. Using T3 Code? See [docs/user](../user/).
-
 Inline context references let a user message point at a typed payload from an exact position in
 its prose: an image, a file, a terminal excerpt, a picked page element, a preview annotation, a
 review comment, a file mention, or a skill. This document covers the wire contract and the pure
@@ -71,7 +69,7 @@ links, so a context link is never mistaken for a mention.
 Attachment bytes travel on the existing attachment channel; the envelope only carries metadata.
 Text without references or citations is returned unchanged.
 
-[contract]: ../../packages/contracts/src/content/composerContext.ts
+[contract]: ../../packages/contracts/src/content/attachment/composerContext.ts
 [shared]: ../../packages/shared/src/orchestration/composer/composerContextReferences.ts
 
 ## Editor model (web and desktop)

@@ -4,7 +4,7 @@ A workflow run is a journaled function: a step's result is stored once it succee
 replays the run to where it was, and a run sleeps on a wait until something outside signals it. A
 step's body can run more than once, after a failure it retries or a crash mid-step, so what it does
 outside the run must be safe to repeat. The code is in
-[`apps/server/src/workflows`](../../apps/server/src/workflows). This page holds what is not
+[`apps/server/src/workflow`](../../apps/server/src/workflow). This page holds what is not
 obvious from it.
 
 ## Why it is shaped this way
@@ -21,7 +21,7 @@ engine runs, and every request is refused with how to turn it on; turning it off
 runtime the way a restart does, so runs wait in the database for it to come back. Once on, the
 server registers what the files in the home's `workflows` folder define. While they define
 nothing and no runs are kept, the `Workflows` service is the disabled one and the engine's modules
-are never imported ([`WorkflowRuntime.ts`](../../apps/server/src/workflows/WorkflowRuntime.ts)).
+are never imported ([`WorkflowRuntime.ts`](../../apps/server/src/workflow/run/WorkflowRuntime.ts)).
 Keep it that way: anything a light module imports from `effect/workflow` or `effect/cluster` is
 paid for by every server and CLI start.
 
@@ -36,7 +36,7 @@ decision to end, and is not a failure.
 
 **An agent step is a thread.** It completes when the agent submits a result the server checked
 against the step's schema, not when a turn ends, and a person can open the thread and talk to it.
-See [typed results](../orchestration-v2/orchestrator-mcp-server.md#exodus_submit_output).
+See `exodus_submit_output` for typed results.
 
 **A run stays where it started; its agents need not.** An agent step that names a linked
 environment runs its thread there through that environment's own thread tools, with the step's key
@@ -65,7 +65,7 @@ one that sends somewhere new is not taken for what an earlier try sent.
 
 **A run keeps what it touched.** A reference is a `kind`, a `key` naming the thing within its
 kind, and an `address` that only that kind's client reads, so a new kind is a new caller of
-[`noteReference`](../../apps/server/src/workflows/runReferences.ts) and nothing more. It is called
+[`noteReference`](../../apps/server/src/workflow/step/runReferences.ts) and nothing more. It is called
 from inside a step: by the forge helpers, by an agent step's thread for its `issue` and the pull
 requests linked to it while the step ran, and by the engine's look at a pull request a wait is
 on. An issue or pull request trigger notes its item with no step. There is one row per run, kind

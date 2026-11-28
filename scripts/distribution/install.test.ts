@@ -659,19 +659,14 @@ if (process.env.EXODUS_TEST_INSTALLER === 'first') await fetch(process.env.EXODU
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
   "documented fresh install command",
   () => {
-    it("succeeds against a local mock release server using the command documented in install.md and cli/install.ts", async () => {
+    it("succeeds against a local mock release server using the command documented in cli/install.ts", async () => {
       const repoRoot = NodePath.resolve(import.meta.dirname, "../..");
-      const installDoc = await NodeFSP.readFile(
-        NodePath.join(repoRoot, "docs/user/install.md"),
-        "utf8",
-      );
       const cliInstallSource = await NodeFSP.readFile(
         NodePath.join(repoRoot, "apps/server/src/transport/cli/commands/install.ts"),
         "utf8",
       );
       const docCommand =
         "EXODUS_RELEASE_BASE_URL=<mirror-url> EXODUS_VERSION=<version> ./scripts/distribution/install.sh";
-      expect(installDoc).toContain(docCommand);
       expect(cliInstallSource).toContain(docCommand);
 
       const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-fresh-install-"));

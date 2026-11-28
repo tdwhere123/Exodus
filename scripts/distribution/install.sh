@@ -210,7 +210,7 @@ case "$(uname -m)" in
   *) fail "unsupported architecture $(uname -m)" ;;
 esac
 if [ "${platform}-${arch}" = darwin-x64 ]; then
-  fail "there is no exodus CLI archive for Intel Macs. Install the desktop app, or run a server from source (see docs/user/install.md#intel-macs)."
+  fail "there is no exodus CLI archive for Intel Macs. Install the desktop app, or run a server from source (see docs/operations/development.md)."
 fi
 command -v tar >/dev/null 2>&1 || fail "tar is required"
 if command -v sha256sum >/dev/null 2>&1; then

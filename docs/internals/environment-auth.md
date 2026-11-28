@@ -14,7 +14,7 @@ session with every scope through `t3 auth session issue`, so withholding
 management from the default would not be a boundary. A narrower client gets
 explicit scopes. Creating another pairing link requires both `access:write` and
 every scope being delegated. The
-[auth handlers](../../apps/server/src/auth/http.ts) enforce this at issuance;
+[auth handlers](../../apps/server/src/transport/http/auth/authHttp.ts) enforce this at issuance;
 client labels and device metadata have no authorization role.
 
 The access read model contains pairing metadata, never recoverable pairing
@@ -48,7 +48,7 @@ token carries.
 ### MCP clients are a separate audience
 
 Agents T3 Code did not launch sign in to `/mcp` through a narrow OAuth
-authorization-code server ([McpOAuth](../../apps/server/src/auth/McpOAuth.ts)).
+authorization-code server ([McpOAuth](../../apps/server/src/transport/http/auth/McpOAuth.ts)).
 It accepts loopback redirect URIs for agents on the user's machine and any
 HTTPS redirect for hosted agents (ChatGPT, bots). An HTTPS redirect means a
 link someone else sends the owner can deliver access to that someone, so the
@@ -63,16 +63,16 @@ scope list: MCP tools are all orchestration, and `orchestration:operate`
 alone would let an agent start a thread in full access and act through it.
 The result is an ordinary session with subject `mcp-client`. A read-only
 grant holds `orchestration:read` alone. On `/mcp` it passes only tools
-declared as reads in [McpToolAccess](../../apps/server/src/mcp/McpToolAccess.ts),
+declared as reads in [McpToolAccess](../../apps/server/src/transport/mcp/access/McpToolAccess.ts),
 where every tool must declare who may call it to compile. Any other grant adds
 `orchestration:operate` and a signed ceiling. Only `/mcp` accepts these sessions, and for a
 [peer link](remote.md#peer-links)'s session alone the thread routes in
-[linkThreadHttp](../../apps/server/src/peer/linkThreadHttp.ts), which only read, and the
+[linkThreadHttp](../../apps/server/src/transport/http/peer/linkThreadHttp.ts), which only read, and the
 client pairing described below. Every other HTTP and WebSocket
 path rejects that subject, because the RPC surface would let the agent act
 above its ceiling. Inside MCP the credential sets the limits and tool
 parameters only pick targets; see
-[threadAccess](../../apps/server/src/mcp/threadAccess.ts).
+[threadAccess](../../apps/server/src/transport/mcp/access/threadAccess.ts).
 
 These clients have no calling thread, so `/mcp` does not offer them tools that
 act as one, such as `request_secret` or `delegate_task`. Hiding is only
@@ -80,7 +80,7 @@ discovery: the handlers still refuse such a call with
 `thread_credential_required`. A secret card belongs to a thread's run, so an
 outside agent that needs a secret starts a thread and lets that agent ask.
 
-A full-access [peer link](../../apps/server/src/peer/PeerClientPairing.ts) may
+A full-access [peer link](../../apps/server/src/host/connection/peer/PeerClientPairing.ts) may
 mint a one-time pairing for a client of the environment that holds it. Its
 agents already run as this machine's user and could run `t3 auth pairing create`,
 so this adds no authority; a narrower link would gain some, so it is refused
@@ -108,7 +108,7 @@ media request would need its own proof. Clients that predate this mint unbound
 tickets that open either route. Browser sessions can authenticate the upgrade
 with their cookie. A successful handshake grants no
 extra authority: [every RPC declares a required
-scope](../../apps/server/src/auth/RpcAuthorization.ts), and the WebSocket RPC
+scope](../../apps/server/src/access/session/RpcAuthorization.ts), and the WebSocket RPC
 group's `RpcScopeAuthorization` middleware checks it before any handler runs.
 
 Scope changes must not prevent older clients from connecting. Token exchange
@@ -127,7 +127,7 @@ Unknown response permissions are ignored; grant inputs stay strict.
 Desktop restarts forget the previous local bearer token, so its reusable
 bootstrap grant replaces earlier sessions for the same subject and method.
 Revocation and insertion share a [database
-transaction](../../apps/server/src/persistence/AuthSessions.ts); a failed
+transaction](../../apps/server/src/access/session/store/AuthSessions.ts); a failed
 replacement must leave the old credential usable. Pairing and browser sessions
 do not follow this replacement rule.
 
@@ -156,11 +156,11 @@ Projects are organizational boundaries, not filesystem sandboxes.
 `filesystem:read` permits reading files the server account can read, including
 absolute paths outside a project. This lets clients display artifacts that an
 agent writes in a temporary directory. Relative paths and writes still follow
-the [workspace path rules](../../apps/server/src/workspace/WorkspaceFileSystem.ts).
+the [workspace path rules](../../apps/server/src/workspace/files/fs/WorkspaceFileSystem.ts).
 
 Signed asset URLs are bearer credentials. A URL for media on the host grants
 access to one canonical file and its device/inode identity, not its containing directory.
-[Asset access](../../apps/server/src/assets/AssetAccess.ts) rechecks the opened
+[Asset access](../../apps/server/src/content/media/AssetAccess.ts) rechecks the opened
 file's identity when serving it, so atomic replacement requires a new URL while
 editing the same file in place does not. An HTML file authorized this way cannot
 load sibling assets; directory-scoped workspace previews are a separate grant.
@@ -170,6 +170,6 @@ not when it is served: a URL issued before the grant was revoked keeps working
 until it expires, and it is not bound to the session that minted it.
 
 Host videos can change in place. Their [HTTP
-responses](../../apps/server/src/http/http.ts) omit cache validators because file
+responses](../../apps/server/src/transport/http/routes/http.ts) omit cache validators because file
 metadata cannot prove byte-for-byte identity for `If-Range`. Adding weak
 validators would turn native-player seeks into full downloads.

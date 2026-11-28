@@ -276,12 +276,6 @@ export const mirroredTestDir = (dir: string): string | undefined => {
   return `${match[1]}/test${match[2] ?? ""}`;
 };
 
-// Tests that read a doc; a changed doc has no test beside it to select them.
-export const docReaderTests = (files: ReadonlyArray<string>) =>
-  files.includes("docs/user/t3-connect-troubleshooting.md")
-    ? ["apps/server/test/host/connection/service/preflight/ConnectReachability.test.ts"]
-    : [];
-
 const checkChanged = Effect.fn("checkChanged")(function* (input: {
   readonly ref: Option.Option<string>;
   readonly concurrency: Option.Option<number>;
@@ -395,7 +389,6 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       }
     }
   }
-  for (const test of docReaderTests(files)) tests.add(test);
   // It reads files other than the ones beside it, so no changed file selects it.
   if (affected.includes("@exodus/server"))
     tests.add("apps/server/test/execution/provider/host/AgentContextBudget.test.ts");

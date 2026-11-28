@@ -7,7 +7,7 @@ to each client and do not change terminal contracts.
 
 ## Output and retention
 
-[Terminal history](../../apps/server/src/terminal/Manager.ts) is incremental.
+[Terminal history](../../apps/server/src/workspace/terminal/Manager.ts) is incremental.
 PTY callbacks append new chunks; live events carry only those chunks. Materializing
 or copying full scrollback on every callback makes output cost grow with retained
 history, so snapshots and coalesced persistence are the materialization boundaries.

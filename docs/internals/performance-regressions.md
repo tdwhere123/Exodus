@@ -47,7 +47,7 @@ The v2 checks pin these invariants:
 - Live command output reaches a client only through `orchestration.subscribeCommandOutput`, which
   an expanded command row opens and closes with itself. Raw output deltas are never orchestration
   events: adapters send them to the
-  [command output hub](../../apps/server/src/orchestration-v2/sessions/CommandOutputHub.ts) ahead of
+  [command output hub](../../apps/server/src/execution/engine/sessions/CommandOutputHub.ts) ahead of
   ingestion, which keeps one bounded tail per running command and throttles each subscriber. Do not
   route output deltas through `turn_item.updated`: a busy command would flood the event store and
   block ingestion for every other thread.

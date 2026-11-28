@@ -108,7 +108,6 @@ export {
   EnvironmentHttpApi,
   EnvironmentVoiceBodyLimit,
   EnvironmentVoiceHttpApi,
-  T3_CONNECT_TROUBLESHOOTING_SECTIONS,
   connectReachabilityHelpUrl,
   formatConnectReachable,
   t3ConnectTroubleshootingUrl,

@@ -6,7 +6,7 @@ text to the agent. Mobile defaults to on-device transcription. Sending audio off
 the device requires an explicit grant naming one environment and, for cloud
 transcription, one provider.
 
-The [shared controller](../../packages/client-runtime/src/voice-input/controller.ts)
+The [shared controller](../../packages/client-runtime/src/content/media/voice/controller.ts)
 owns the operation while the client supplies capture and transcription. The
 transcriber is bound to the recording when it starts. Capture can begin while
 the locale and destination are still being resolved. Draft ownership,
@@ -62,9 +62,9 @@ presence is read fresh on every request.
 
 ## Server side
 
-The [speech service](../../apps/server/src/speech/SpeechService.ts) runs
+The [speech service](../../apps/server/src/content/media/speech/engine/SpeechService.ts) runs
 transcribe-cpp in a child process so a hung native call can be killed without
-taking the server down; see [native.ts](../../apps/server/src/speech/native.ts)
+taking the server down; see [native.ts](../../apps/server/src/content/media/speech/engine/native.ts)
 for the packaging constraints (Node SEA, Electron ASAR). One native request runs
 at a time. Batch uploads carry their options in the body framing defined in
 [shared/speech.ts](../../packages/shared/src/content/media/speech.ts); streaming sends them in
@@ -83,7 +83,7 @@ Explicitly installing a speech model also retries the detector without waiting.
 Cancellation invalidates a result immediately, but resources stay owned until the
 underlying work settles. Apple's native transcription call cannot be interrupted
 once started. Releasing the session or deleting its recording when the abort signal
-fires would race that work. The [transcription contract](../../packages/client-runtime/src/voice-input/transcription.ts)
+fires would race that work. The [transcription contract](../../packages/client-runtime/src/content/media/voice/transcription.ts)
 therefore requires implementations to settle only after their work has stopped;
 the [Apple binding](../../apps/mobile/src/native/voiceTranscription.ios.ts) checks
 cancellation between native calls and discards late results. On the server,

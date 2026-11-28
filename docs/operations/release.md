@@ -1,7 +1,5 @@
 # Release Checklist
 
-> For maintainers. Using T3 Code? See [docs/user](../user/).
-
 This document covers the unified release workflow for stable and nightly desktop releases.
 
 Beta is the product label, not a release channel or version suffix. Release channels
