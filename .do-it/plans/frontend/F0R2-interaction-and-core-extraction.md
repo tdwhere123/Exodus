@@ -1,8 +1,8 @@
 # F0R2 — 4 组好积木全面拆洗、交互目标权威与前端结构守卫
 
-| 状态        | 依赖 | 实现                                                                                                         | 评审                                                        |
-| ----------- | ---- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
-| in_progress | F0R1 | Sol（交互目标与草稿权威）+ AGY2/1 Hydrogen xhigh（4 组积木箱系统拆洗）+ AGY2/1 Hydrogen high（AST 结构守卫） | `Astra high` 单评审一轮（状态权威、新旧隔离边界与旧页保活） |
+| 状态 | 依赖 | 实现                                                                                                         | 评审                                                        |
+| ---- | ---- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| done | F0R1 | Sol（交互目标与草稿权威）+ AGY2/1 Hydrogen xhigh（4 组积木箱系统拆洗）+ AGY2/1 Hydrogen high（AST 结构守卫） | `Astra high` 单评审一轮（状态权威、新旧隔离边界与旧页保活） |
 
 **规范**：[space-architecture.md](../../ui-ux/space-architecture.md)（§2–§3、§8、§11–§12）、[ui-ux README §2](../../ui-ux/README.md#2-前端工程准则强制基线)、[product](../../specs/product.md) D30。
 
@@ -76,4 +76,13 @@
 
 ## 完成记录
 
-（待填写）
+- **Wave 1 — `F0R2a`（`InteractionTarget` 与按会话草稿权威，Sol `high`，2026-11-28）**：合入 `a97f4371`。在 `apps/web/src/domains/interaction/target/` 落地以 `ConversationId` 为唯一主键的交互目标权威（`setExplicitTarget`）与本地草稿存储（16/16 单元与 Chromium 测试通过）。
+- **Wave 1 — `F0R2b`（积木箱 ① + `exodus/debug/` 迁移与 `apps/web/src/exodus/` 彻底删除，AGY1 Hydrogen `xhigh`，2026-11-28）**：合入 `393bccef`。38 个去 T3 化原语/浮层/布局/表面组件按 `≤12` 同级预算入仓 `apps/web/src/ui/{primitives,overlays,layout,surfaces}/`（含 `FloatingDetailsCard`、`FindBar`、`ComposerSurface`、`ComposerBanner` 与全新 Base UI `tabs`），同步把 `exodus/debug/` 迁入 `observability/debug/` 并彻底删除 `apps/web/src/exodus/` 外壳，接入 `/_gallery`（36/36 测试通过）。
+- **Wave 2 — `F0R2d`（积木箱 ③ Tiptap + 结构化 `@bot` 提及 + 中文 IME 实测 + 10 交互控件，Sol `high`，2026-11-28）**：合入 `397cc43b`。Chromium 实测中文 IME 组合输入不重复写入且组合中 Enter 不误发（物理 OS 输入法标 `NOT_VERIFIED`）；582/582 域测试通过。
+- **Wave 2 — `F0R2e`（积木箱 ④ Diff/Git、多格式文件预览、Ghostty keep-alive 终端与 Preview/Device 适配，Sol `high`，2026-11-28）**：合入 `d9064cc6`。彻底移除 `useThreadRouteRef`，123 处迁移重命名（单目录 ≤11 文件），Chromium 实测 Ghostty 停靠 ↔ Sheet 往返保留 canvas/会话/输出/输入；150/150 域测试 + 256/256 旧兼容测试通过。
+- **Wave 2 — `F0R2c`（积木箱 ② Markdown、过程行/审批计划卡、`html_render` 沙箱与 `rail-core` 几何，AGY1 Hydrogen `xhigh`，2026-11-28）**：合入 `6c1d10f7`。Markdown 拆 `pipeline/` + `blocks/`（各 11 文件），过程行、沙箱框与轨道纯几何全量去旧壳耦合，1,002 项单元与浏览器测试通过。
+- **Wave 3 — `F0R2f`（前端 AST 结构守卫、硬编码色值规则与 `/_gallery` 域积木展台，Sol `high`，2026-11-28）**：合入 `d4268868`。落地 `web-new-architecture-no-legacy`、`web-ui-pure-boundary`、封禁 `apps/web/src/exodus`、旧 4 目录只减不增冻结清单、`exodus/no-hardcoded-color-literals` 规则与 **Domain Crates / 域积木箱** 展台。
+- **单轮独立评审与两段式修复（`Astra high` 评审 → `Sol high` Part 1 + Part 2 收口，2026-11-28）**：`Astra high` 检出 2 P0 + 8 P1，由 `Sol high` 全部根治：
+  - **Part 1（`4736ef4c`）**：草稿改为按 `ConversationId` 独立分键持久（`exodus:interaction-draft:v1:<id>`）+ 单条损坏保留原值隔离 + `storage` 跨标签同步 + 发件回执复读持久修订防误删（P0-1/P0-2）；统一规范化 `composer-bot-mention` 端到端持久（P1-1）；`ProposedPlanCard` / `HtmlRenderFrame` 通知回调桥接旧路由 `toastManager`（P1-2）；`DiffPanel` 彻底脱离实时 Git 查询转为纯数据渲染内核（P1-3）；`AttachmentFilePreview` 切断 `useSettings → components/ui/toast → composerDraftStore` 传递链（P1-4）；Canvas 颜色全量归口 `ui/tokens.css` 运行时解析（P1-7 应用侧）；`/_gallery` 真实挂载 `DiffPanel`、`AttachmentFilePreview` 与 Ghostty `KeepAliveTerminalSurface` 并以真实组件驱动五态（P1-8）；186/186 域与画廊测试 + 24/24 旧兼容测试全绿。
+  - **Part 2（`30425d0f`）**：结构图补齐 Vite `/src/...` 与 CSS `@import` 解析、为 5 大能力域声明精确公开模块入口并拦截非法内部导入（P1-5）；4 个冻结旧目录将直属测试与夹具纳入只减不增清单（P1-6）；新增样式表原始色值校验（含 `@import supports(...)`）并移除 TS 色值规则全部豁免（P1-7 守卫侧）。
+- **最终验证证据**：`@exodus/web` & `@exodus/desktop` `typecheck` 通过；`vp lint --report-unused-disable-directives apps/web` 0 错误；`pnpm check:structure` 通过（`errors=0 staleRatchets=0`）；`knip:check:files` & `knip:check:exports` 通过；`@exodus/web build` 通过且生产包 0 处 `/_gallery` 泄漏；`scripts/ci/` + `oxlint-plugin-exodus/` + `apps/web/src/gallery/` 527/527 测试通过；冷启动 `/_gallery` 仅请求 Inter Latin + Noto 第 0 片 + JetBrains Mono；隔离 `vp dev` 实测 `/` 与 `/_gallery` 零报错。`NOT_VERIFIED`：物理 OS 中文输入法实机输入、全页旧 `ChatView` 端到端交互套件（既有基线超时）。
