@@ -366,3 +366,11 @@
   border: 1px solid var(--ex-border);
   border-radius: var(--ex-radius-row);
 }
+
+[data-exodus-shell] [data-ex-gallery-link] {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--ex-border);
+  color: var(--ex-text);
+  text-decoration: none;
+}

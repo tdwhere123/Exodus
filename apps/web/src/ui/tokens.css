@@ -14,6 +14,7 @@
   --ex-action-fg: var(--primary-foreground);
   --ex-bubble-user: var(--message-surface);
   --ex-warning: var(--warning);
+  --ex-warning-text: var(--warning);
   --ex-error: var(--error);
   --ex-code-bg: var(--code-background);
 
@@ -93,6 +94,7 @@
   --ex-action-fg: #faf8f3;
   --ex-bubble-user: #ede7dc;
   --ex-warning: #c87b16;
+  --ex-warning-text: #965909;
   --ex-error: #b73b33;
   --ex-code-bg: #f1ede3;
   --ex-shadow-ink: #2b1f12;
@@ -121,6 +123,25 @@
   --ex-selection: color-mix(in srgb, var(--ex-accent) 20%, transparent);
   --ex-highlight-inactive: color-mix(in srgb, var(--ex-warning) 26%, transparent);
   --ex-highlight-active: color-mix(in srgb, var(--ex-warning) 56%, transparent);
+
+  --ex-branch-active: var(--ex-accent);
+  --ex-branch-trunk: color-mix(in srgb, var(--ex-text) 26%, transparent);
+  --ex-branch-muted: color-mix(in srgb, var(--ex-text-muted) 34%, transparent);
+  --ex-branch-node: var(--ex-text);
+  --ex-branch-window: color-mix(in srgb, var(--ex-accent) 10%, transparent);
+  --ex-branch-halo: color-mix(in srgb, var(--ex-accent) 24%, transparent);
+  --ex-branch-fade: linear-gradient(
+    to bottom,
+    transparent 0,
+    black 40px,
+    black calc(100% - 40px),
+    transparent 100%
+  );
+
+  --ex-panel-tab-fill: var(--ex-surface);
+  --ex-panel-tab-rest: var(--ex-text-muted);
+  --ex-panel-tab-hover: var(--ex-hover-fill);
+  --ex-sheet-handle: color-mix(in srgb, var(--ex-text) 20%, transparent);
 
   --ex-shadow-subtle: 0 1px 2px color-mix(in srgb, var(--ex-shadow-ink) 6%, transparent);
   --ex-shadow-raised:
@@ -213,6 +234,7 @@
   --ex-action-fg: #f6faf8;
   --ex-bubble-user: #e3ece5;
   --ex-warning: #c87b16;
+  --ex-warning-text: #965909;
   --ex-error: #b73b33;
   --ex-code-bg: #edf2ec;
   --ex-shadow-ink: #13241b;
@@ -233,6 +255,7 @@
   --ex-action-fg: #f7f9fc;
   --ex-bubble-user: #e3eaf2;
   --ex-warning: #c87b16;
+  --ex-warning-text: #965909;
   --ex-error: #b73b33;
   --ex-code-bg: #edf1f6;
   --ex-shadow-ink: #111d2b;
@@ -253,6 +276,7 @@
   --ex-action-fg: #0b1410;
   --ex-bubble-user: #161616;
   --ex-warning: #eba026;
+  --ex-warning-text: #eba026;
   --ex-error: #e8625c;
   --ex-code-bg: #111111;
   --ex-shadow-ink: #000000;
@@ -314,7 +338,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-[data-exodus-shell] .ex-surface-glass {
+/* Each optic also answers to a data attribute, the form views use instead of uncompiled classes. */
+[data-exodus-shell] :is(.ex-surface-glass, [data-ex-glass="surface"]) {
   background-color: var(--ex-glass-base);
   background-color: color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent);
   backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
@@ -323,7 +348,7 @@
   border: 1px solid var(--ex-border);
 }
 
-[data-exodus-shell] .ex-dropdown-glass {
+[data-exodus-shell] :is(.ex-dropdown-glass, [data-ex-glass="dropdown"]) {
   background-color: var(--ex-glass-base);
   background-color: color-mix(
     in srgb,
@@ -338,16 +363,16 @@
 }
 
 @supports not (backdrop-filter: blur(1px)) {
-  [data-exodus-shell] .ex-surface-glass,
-  [data-exodus-shell] .ex-dropdown-glass {
+  [data-exodus-shell] :is(.ex-surface-glass, [data-ex-glass="surface"]),
+  [data-exodus-shell] :is(.ex-dropdown-glass, [data-ex-glass="dropdown"]) {
     background-color: var(--ex-surface);
   }
 }
 
-[data-exodus-shell] .ex-scroll-fade {
+[data-exodus-shell] :is(.ex-scroll-fade, [data-ex-scroll-fade]) {
   background: linear-gradient(to bottom, var(--ex-canvas) 0%, transparent 100%);
 }
 
-[data-exodus-shell] .ex-avatar-stage {
+[data-exodus-shell] :is(.ex-avatar-stage, [data-ex-avatar-stage]) {
   background: var(--ex-avatar-backdrop);
 }

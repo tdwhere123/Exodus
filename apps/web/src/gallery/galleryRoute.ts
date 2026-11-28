@@ -8,3 +8,10 @@ export function galleryRouteOptions() {
     component: lazyRouteComponent(() => import("./GalleryPage"), "GalleryPage"),
   } as const;
 }
+
+export function specimenRouteOptions() {
+  return {
+    path: `${GALLERY_ROUTE_PATH}/specimen`,
+    component: lazyRouteComponent(() => import("./specimen/SpecimenPage"), "SpecimenPage"),
+  } as const;
+}

@@ -1,0 +1,129 @@
+import "../../gallery/gallery.css";
+
+import { useState } from "react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import { render } from "../../../test/render";
+import { FileText, GitBranch, GitDiff } from "../../ui/icons";
+import { resolveExodusThemeAttributes } from "../../ui/theme";
+import { type ConnectedPanelTab, ConnectedRightPanel } from "./ConnectedRightPanel";
+
+const TABS: readonly ConnectedPanelTab[] = [
+  { id: "diff", title: "Diff", icon: GitDiff },
+  { id: "git", title: "Git", icon: GitBranch },
+  { id: "file", title: "merge.ts", icon: FileText, closable: true },
+];
+
+function Harness({
+  presentation = "docked",
+  suppressLayoutAnimation = false,
+  onPinTab,
+  onSheetOpenChange,
+}: {
+  readonly presentation?: "docked" | "sheet";
+  readonly suppressLayoutAnimation?: boolean;
+  readonly onPinTab?: (tabId: string) => void;
+  readonly onSheetOpenChange?: (open: boolean) => void;
+}) {
+  const [tabs, setTabs] = useState(TABS);
+  const [active, setActive] = useState("diff");
+  return (
+    <div
+      {...resolveExodusThemeAttributes()}
+      style={{ width: 720, height: 480, position: "relative", paddingTop: 16 }}
+    >
+      <ConnectedRightPanel
+        tabs={tabs}
+        activeTabId={active}
+        onActiveTabChange={setActive}
+        onCloseTab={(tabId) => {
+          setTabs(tabs.filter((tab) => tab.id !== tabId));
+          if (tabId === active) setActive("diff");
+        }}
+        onPinTab={onPinTab}
+        ariaLabel="Resources"
+        presentation={presentation}
+        suppressLayoutAnimation={suppressLayoutAnimation}
+        onSheetOpenChange={onSheetOpenChange}
+      >
+        <p>Panel for {active}</p>
+      </ConnectedRightPanel>
+    </div>
+  );
+}
+
+describe("ConnectedRightPanel", () => {
+  it("fuses the active tab into the card with flanks that cover its top hairline", async () => {
+    await page.viewport(1200, 800);
+    await using screen = await render(<Harness />, { router: false });
+    await expect.element(screen.getByRole("tab", { name: "Diff", selected: true })).toBeVisible();
+    await expect
+      .element(screen.getByRole("tabpanel", { name: "Diff" }))
+      .toHaveTextContent("Panel for diff");
+
+    const flare = screen.container.querySelector<HTMLElement>('[data-connected="flare"]')!;
+    const card = screen.container.querySelector<HTMLElement>('[data-connected="card"]')!;
+    expect(flare.querySelectorAll('[data-connected="flank"]')).toHaveLength(2);
+    expect(flare.dataset.layoutAnimated).toBe("true");
+    const flareBox = flare.getBoundingClientRect();
+    const cardBox = card.getBoundingClientRect();
+    // The fill reaches exactly through the card's 1px top border, no seam and no double line.
+    expect(flareBox.bottom).toBeCloseTo(cardBox.top + 1, 1);
+    // The first flare clears the card's 12px top-left corner.
+    expect(flareBox.left - cardBox.left).toBeGreaterThanOrEqual(12);
+    expect(getComputedStyle(card).borderTopLeftRadius).toBe("12px");
+    expect(getComputedStyle(card).borderRightWidth).toBe("0px");
+  });
+
+  it("moves selection with arrow keys, Home, End and closes with Delete", async () => {
+    await page.viewport(1200, 800);
+    await using screen = await render(<Harness />, { router: false });
+    await userEvent.click(screen.getByRole("tab", { name: "Diff" }));
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(screen.getByRole("tab", { name: "Git", selected: true })).toHaveFocus();
+    await userEvent.keyboard("{End}");
+    await expect
+      .element(screen.getByRole("tab", { name: "merge.ts", selected: true }))
+      .toHaveFocus();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(screen.getByRole("tab", { name: "Diff", selected: true })).toHaveFocus();
+    await userEvent.keyboard("{ArrowLeft}");
+    await userEvent.keyboard("{Delete}");
+    await expect.element(screen.getByRole("tab", { name: "merge.ts" })).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Close merge.ts" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("freezes the flare while the host drag-resizes and pins the active tab", async () => {
+    await page.viewport(1200, 800);
+    const onPinTab = vi.fn();
+    await using screen = await render(<Harness suppressLayoutAnimation onPinTab={onPinTab} />, {
+      router: false,
+    });
+    const flare = screen.container.querySelector<HTMLElement>('[data-connected="flare"]')!;
+    expect(flare.dataset.layoutAnimated).toBe("false");
+    await userEvent.click(screen.getByRole("button", { name: "Pin Diff to this Space" }));
+    expect(onPinTab).toHaveBeenCalledWith("diff");
+  });
+
+  it("degrades to a bottom sheet that closes on Escape and from its handle", async () => {
+    await page.viewport(760, 800);
+    const onSheetOpenChange = vi.fn();
+    await using screen = await render(
+      <Harness presentation="sheet" onSheetOpenChange={onSheetOpenChange} />,
+      { router: false },
+    );
+    const sheet = screen.getByRole("region", { name: "Resources" });
+    await expect.element(sheet).toHaveAttribute("data-presentation", "sheet");
+    await expect.element(screen.getByRole("tablist", { name: "Resources" })).toBeVisible();
+    expect(screen.container.querySelector('[data-connected="flare"]')).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "Git" }));
+    await userEvent.keyboard("{Escape}");
+    expect(onSheetOpenChange).toHaveBeenLastCalledWith(false);
+    onSheetOpenChange.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Collapse panel" }));
+    expect(onSheetOpenChange).toHaveBeenLastCalledWith(false);
+  });
+});

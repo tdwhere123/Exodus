@@ -1,0 +1,298 @@
+[data-exodus-shell] [data-connected="panel"] {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+[data-exodus-shell] [data-connected="strip"] {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  min-width: 0;
+}
+
+[data-exodus-shell] [data-connected="card"] {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+  border-top: 1px solid var(--ex-border);
+  border-left: 1px solid var(--ex-border);
+  border-top-left-radius: var(--ex-radius-card);
+  background-color: var(--ex-surface);
+  outline: none;
+}
+
+[data-exodus-shell] [data-connected="tabbar"] {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: stretch;
+  gap: 2px;
+  overflow: visible;
+}
+
+[data-exodus-shell] [data-connected="tab"] {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  max-width: 196px;
+  align-items: center;
+  color: var(--ex-panel-tab-rest);
+}
+
+[data-exodus-shell] [data-connected="tab"]::before {
+  position: absolute;
+  inset: 4px 0;
+  border-radius: var(--ex-radius-control);
+  background-color: var(--ex-panel-tab-hover);
+  content: "";
+  opacity: 0;
+  transition: opacity var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-connected="tab"]:not([data-active]):hover::before {
+  opacity: 1;
+}
+
+[data-exodus-shell] [data-connected="tab"][data-active] {
+  color: var(--ex-text);
+}
+
+[data-exodus-shell] [data-connected="tab-trigger"] {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  height: 100%;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: var(--ex-text-micro);
+  font-weight: var(--ex-weight-medium);
+  letter-spacing: var(--ex-tracking-micro);
+  line-height: var(--ex-leading-micro);
+  outline: none;
+}
+
+[data-exodus-shell] [data-connected="tab"][data-closable] [data-connected="tab-trigger"] {
+  padding-inline-end: 24px;
+}
+
+[data-exodus-shell] [data-connected="tab-trigger"]:focus-visible {
+  border-radius: var(--ex-radius-control);
+  box-shadow: inset 0 0 0 1.5px var(--ex-focus-ring);
+}
+
+[data-exodus-shell] [data-connected="tab-trigger"] svg {
+  flex: none;
+}
+
+[data-exodus-shell] [data-connected="tab-label"] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-exodus-shell] [data-connected="tab-close"] {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  display: grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--ex-radius-inline);
+  background: transparent;
+  color: var(--ex-text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition:
+    opacity var(--ex-duration-micro) var(--ex-ease-crisp),
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-connected="tab"][data-active] [data-connected="tab-close"],
+[data-exodus-shell] [data-connected="tab"]:hover [data-connected="tab-close"],
+[data-exodus-shell] [data-connected="tab"]:focus-within [data-connected="tab-close"] {
+  opacity: 1;
+}
+
+[data-exodus-shell] [data-connected="tab-close"]:hover {
+  background-color: var(--ex-hover-fill-strong);
+  color: var(--ex-text);
+}
+
+[data-exodus-shell] [data-connected="tab-close"]:active {
+  transform: translateY(-50%) scale(var(--ex-press-scale));
+}
+
+[data-exodus-shell] [data-connected="flare"] {
+  position: absolute;
+  top: 0;
+  right: -8px;
+  bottom: -1px;
+  left: -8px;
+  pointer-events: none;
+}
+
+[data-exodus-shell] [data-connected="flank"] {
+  position: absolute;
+  top: 0;
+  overflow: visible;
+}
+
+[data-exodus-shell] [data-connected="flank"][data-side="start"] {
+  left: 0;
+}
+
+[data-exodus-shell] [data-connected="flank"][data-side="end"] {
+  right: 0;
+}
+
+[data-exodus-shell] [data-connected="flank"] [data-part="fill"] {
+  fill: var(--ex-panel-tab-fill);
+}
+
+[data-exodus-shell] [data-connected="flank"] [data-part="line"] {
+  fill: none;
+  stroke: var(--ex-border);
+  stroke-width: 1;
+}
+
+[data-exodus-shell] [data-connected="flare-mid"] {
+  position: absolute;
+  top: 0;
+  right: 16px;
+  bottom: 0;
+  left: 16px;
+  background-color: var(--ex-panel-tab-fill);
+  box-shadow: inset 0 1px 0 var(--ex-border);
+}
+
+[data-exodus-shell] [data-connected="actions"] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px 0 6px;
+}
+
+[data-exodus-shell] [data-connected="action"] {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--ex-radius-control);
+  background: transparent;
+  color: var(--ex-text-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-connected="action"]:hover,
+[data-exodus-shell] [data-connected="action"][aria-pressed="true"] {
+  background-color: var(--ex-hover-fill);
+  color: var(--ex-text);
+}
+
+[data-exodus-shell] [data-connected="action"]:active {
+  transform: scale(var(--ex-press-scale));
+}
+
+[data-exodus-shell] [data-connected="action"]:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--ex-focus-ring);
+}
+
+[data-exodus-shell] [data-connected="sheet-scrim"] {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background-color: var(--ex-backdrop-scrim);
+}
+
+[data-exodus-shell] [data-connected="sheet"] {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 41;
+  display: flex;
+  height: min(78%, 640px);
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--ex-border);
+  border-bottom: 0;
+  border-radius: var(--ex-radius-floating) var(--ex-radius-floating) 0 0;
+  background-color: var(--ex-surface);
+  box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
+}
+
+[data-exodus-shell] [data-connected="sheet-head"][data-ex-glass="surface"] {
+  flex: none;
+  border: 0;
+  border-bottom: 1px solid var(--ex-border);
+  box-shadow: none;
+}
+
+[data-exodus-shell] [data-connected="sheet-handle"] {
+  display: grid;
+  width: 100%;
+  height: 18px;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+[data-exodus-shell] [data-connected="sheet-handle"] span {
+  width: 36px;
+  height: 4px;
+  border-radius: var(--ex-radius-pill);
+  background-color: var(--ex-sheet-handle);
+}
+
+[data-exodus-shell] [data-connected="sheet-handle"]:focus-visible span {
+  box-shadow: 0 0 0 2px var(--ex-focus-ring);
+}
+
+[data-exodus-shell] [data-connected="sheet-tabs"] {
+  display: flex;
+  height: 36px;
+  align-items: stretch;
+  padding: 0 4px 4px 8px;
+}
+
+[data-exodus-shell] [data-connected="sheet-pill"] {
+  position: absolute;
+  inset: 4px 0;
+  border-radius: var(--ex-radius-control);
+  background-color: var(--ex-selected-fill);
+  pointer-events: none;
+}
+
+[data-exodus-shell] [data-connected="sheet-body"] {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+  outline: none;
+}

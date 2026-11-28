@@ -16,6 +16,7 @@ import {
 } from "~/ui/theme";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "~/ui/layout/tabs";
 import { DOMAIN_CRATES_ID, FOUNDATION_EXHIBITS } from "./FoundationExhibits";
+import { GALLERY_ROUTE_PATH } from "./galleryGate";
 import zh from "./gallery.zh.json";
 import {
   type ExhibitState,
@@ -88,6 +89,9 @@ function GalleryToolbar({
         <h1 data-ex-gallery-title="">
           <T>Exodus Component Gallery</T>
         </h1>
+        <a data-ex-gallery-pill="" data-ex-gallery-link="" href={`${GALLERY_ROUTE_PATH}/specimen`}>
+          <T>Visual north star specimen</T>
+        </a>
       </div>
 
       <div data-ex-gallery-controls="">

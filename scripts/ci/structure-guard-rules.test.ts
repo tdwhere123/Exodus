@@ -214,6 +214,64 @@ describe("Web architecture boundaries", () => {
     ]);
   });
 
+  it("allows newly created domain publicEntries while rejecting retroactive or renamed private exposure", async () => {
+    const { runStructureCheck } = await loadChecker();
+    const domainsRoot = "apps/web/src/domains";
+    const existingPublic = `${domainsRoot}/conversation/PublicEntry.ts`;
+    const existingPrivate = `${domainsRoot}/conversation/privateHelper.ts`;
+    const makePolicy = (publicEntries: string[]) => ({
+      disallowedImports: [
+        {
+          id: "web-domains-public-boundary",
+          from: ["apps/web/src/**"],
+          forbidCrossSiblingUnder: domainsRoot,
+          publicEntries,
+        },
+      ],
+    });
+    using fixture = createFixture({
+      [existingPublic]: source,
+      [existingPrivate]: source,
+    });
+    const policyPath = fixture.writePolicy(makePolicy([existingPublic]));
+    fixture.git("init", "-b", "main");
+    fixture.git("add", ".");
+    fixture.git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.org",
+      "commit",
+      "-m",
+      "Base",
+    );
+
+    const check = () => runStructureCheck({ rootDir: fixture.rootDir, policyPath, env: {} });
+
+    const newPublic = `${domainsRoot}/conversation/NewWidget.ts`;
+    fixture.write(newPublic, source);
+    fixture.writePolicy(makePolicy([existingPublic, newPublic]));
+    expect(check().findings).toEqual([]);
+
+    fixture.writePolicy(makePolicy([existingPublic, existingPrivate]));
+    expect(check().findings).toEqual([
+      expect.objectContaining({
+        rule: "ratchet-expansion",
+        details: { label: "disallowedImports.web-domains-public-boundary.publicEntries" },
+      }),
+    ]);
+
+    const renamedPrivate = `${domainsRoot}/conversation/ExposedHelper.ts`;
+    fixture.git("mv", existingPrivate, renamedPrivate);
+    fixture.writePolicy(makePolicy([existingPublic, renamedPrivate]));
+    expect(check().findings).toEqual([
+      expect.objectContaining({
+        rule: "ratchet-expansion",
+        details: { label: "disallowedImports.web-domains-public-boundary.publicEntries" },
+      }),
+    ]);
+  });
+
   it("rejects raw colors in stylesheets while allowing token definitions and non-color syntax", async () => {
     const { runStructureCheck } = await loadChecker();
     const live = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as Policy;

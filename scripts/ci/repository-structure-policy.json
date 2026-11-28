@@ -793,6 +793,7 @@
       "includeTests": false,
       "forbidCrossSiblingUnder": "apps/web/src/domains",
       "publicEntries": [
+        "apps/web/src/domains/conversation/branch-rail/SmartBranchRail.tsx",
         "apps/web/src/domains/conversation/html-frame/BrowserDocumentFrame.tsx",
         "apps/web/src/domains/conversation/html-frame/HtmlRenderFrame.tsx",
         "apps/web/src/domains/conversation/markdown/blocks/ChatMarkdown.tsx",

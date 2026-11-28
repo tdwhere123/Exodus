@@ -352,7 +352,7 @@ const checkForbiddenIds = (report, before, after) => {
   }
 };
 
-export const checkGuardCoverage = (add, basePolicy, candidatePolicy, baseFiles) => {
+export const checkGuardCoverage = (add, basePolicy, candidatePolicy, baseFiles, newToOld) => {
   const report = (label, file = ".", ruleId) =>
     add(file, `Ratchet weakening in ${label}`, { label }, ruleId);
   const compareRule = (section, compare) => {
@@ -446,11 +446,27 @@ export const checkGuardCoverage = (add, basePolicy, candidatePolicy, baseFiles) 
       before.forbidCrossSiblingUnder !== after.forbidCrossSiblingUnder
     )
       fail("forbidCrossSiblingUnder");
-    if (
-      before.publicEntries !== undefined &&
-      (!after.publicEntries || !containsAll(before.publicEntries, after.publicEntries))
-    )
-      fail("publicEntries");
+    if (before.publicEntries !== undefined) {
+      if (!Array.isArray(after.publicEntries)) {
+        fail("publicEntries");
+      } else {
+        const domainPrefix = after.forbidCrossSiblingUnder
+          ? `${trimDirectory(after.forbidCrossSiblingUnder)}/`
+          : null;
+        const addedEntries = after.publicEntries.filter(
+          (entry) => !before.publicEntries.includes(entry),
+        );
+        // Existing private modules cannot be retroactively exposed (even via rename), while
+        // newly created domain modules and renames of already-public entries are permitted.
+        const weakened = addedEntries.some((entry) => {
+          if (!domainPrefix || !entry.startsWith(domainPrefix) || !baseFiles) return true;
+          const priorPath = newToOld?.get(entry);
+          if (priorPath !== undefined) return !before.publicEntries.includes(priorPath);
+          return baseFiles.has(entry);
+        });
+        if (weakened) fail("publicEntries");
+      }
+    }
     if (
       !after.from?.includes("**") &&
       !containsAll(expandPatternList(after.from), relocateBeforePatterns(before.from))

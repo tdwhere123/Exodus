@@ -166,6 +166,21 @@ describe("theme", () => {
       }
     }
   });
+
+  it("keeps warning text >= 4.5:1 on every chrome surface of all four themes", () => {
+    const tokensCss = NodeFS.readFileSync(NodePath.join(uiDir, "tokens.css"), "utf8");
+    const palettes = readThemePalettes(tokensCss);
+    expect(tokensCss).toMatch(/:root \{[^}]*--ex-warning-text:/u);
+
+    for (const themeId of EXODUS_THEME_IDS) {
+      const palette = palettes[themeId] ?? {};
+      const warningText = requireToken(palette, themeId, "warning-text");
+      for (const surface of MUTED_SURFACES) {
+        const ratio = contrastRatio(warningText, requireToken(palette, themeId, surface));
+        expect(ratio, `${themeId} warning text on --ex-${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
 });
 
 const BODY_SURFACES = ["canvas", "rail", "surface", "surface-subtle", "bubble-user", "code-bg"];

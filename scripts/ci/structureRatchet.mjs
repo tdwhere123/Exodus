@@ -315,7 +315,7 @@ const checkMonotonicRatchets = (
       }
     }
   }
-  checkGuardCoverage(addExp, basePolicy, candidatePolicy, baseFiles);
+  checkGuardCoverage(addExp, basePolicy, candidatePolicy, baseFiles, newToOld);
   checkRatchetOwnersExpansion(add, basePolicy, candidatePolicy, newToOld, dirNewToOld);
 };
 

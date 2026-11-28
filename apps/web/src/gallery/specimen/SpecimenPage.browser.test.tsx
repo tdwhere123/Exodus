@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import { render, type Screen } from "../../../test/render";
+import { EXODUS_THEME_IDS } from "../../ui/theme";
+import { SpecimenPage } from "./SpecimenPage";
+
+async function openScene(screen: Screen, scene: string) {
+  await userEvent.click(screen.getByTestId(`specimen-option-${scene}`));
+}
+
+describe("Visual north star specimen", () => {
+  it("opens on a quiet study chat: empty top-right, floating composer, paused queue and branch rail", async () => {
+    await page.viewport(1440, 900);
+    await using screen = await render(<SpecimenPage />, { router: false });
+    await expect.element(screen.getByTestId("specimen-timeline")).toBeVisible();
+    expect(screen.getByTestId("specimen-topbar-trail").element().childElementCount).toBe(0);
+    await expect.element(screen.getByTestId("specimen-composer")).toBeVisible();
+    await expect.element(screen.getByText("已停止 · 3 条排队已暂停")).toBeVisible();
+    await expect.element(screen.getByRole("navigation", { name: "会话分支" })).toBeVisible();
+    expect(screen.container.querySelector('[data-turn-id="worker-sync-notes"]')).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "继续" }));
+    await expect.element(screen.getByText("已停止 · 3 条排队已暂停")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "待处理演示" }));
+    await expect.element(screen.getByRole("button", { name: "2 项待处理" })).toBeVisible();
+  });
+
+  it("switches to a fork from the rail and back to the main line", async () => {
+    await page.viewport(1440, 900);
+    await using screen = await render(<SpecimenPage />, { router: false });
+    await userEvent.click(screen.container.querySelector<HTMLElement>('[data-turn-id="f1"]')!);
+    await expect
+      .element(screen.getByRole("status").filter({ hasText: "你正在查看分支" }))
+      .toBeVisible();
+    await expect
+      .element(
+        screen.getByTestId("specimen-timeline").getByText("换个思路：直接用 CRDT 会不会更省事？"),
+      )
+      .toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "回到主线" }));
+    await expect
+      .element(screen.getByText("你正在查看分支 · 换成 CRDT 的思路"))
+      .not.toBeInTheDocument();
+  });
+
+  it.each(EXODUS_THEME_IDS)("renders every scene in the %s theme", async (theme) => {
+    await page.viewport(1440, 900);
+    await using screen = await render(<SpecimenPage />, { router: false });
+    await userEvent.click(screen.getByTestId(`specimen-option-${theme}`));
+    await expect
+      .element(screen.getByTestId("specimen-root"))
+      .toHaveAttribute("data-exodus-theme", theme);
+
+    await openScene(screen, "empty-option-c");
+    await expect.element(screen.getByTestId("specimen-first-meeting")).toBeVisible();
+    await userEvent.click(screen.getByTestId("specimen-neighbor-hugo"));
+    await expect
+      .element(screen.getByRole("heading", { name: "下午好，我是 Hugo。" }))
+      .toBeVisible();
+
+    await openScene(screen, "companion-card");
+    await expect.element(screen.getByRole("complementary", { name: "Mira" })).toBeVisible();
+    await expect.element(screen.getByText("sonnet-4.5").first()).toBeVisible();
+
+    await openScene(screen, "precision-workbench");
+    await expect.element(screen.getByRole("tablist", { name: "资源区" })).toBeVisible();
+    await userEvent.click(screen.getByRole("tab", { name: "Git" }));
+    await expect.element(screen.getByText("feat/annotation-merge")).toBeVisible();
+
+    await openScene(screen, "neighbor-bench");
+    expect(screen.container.querySelectorAll('[data-testid^="specimen-bench-"]')).toHaveLength(12);
+  });
+
+  it("degrades the workbench panel to a sheet in the 760px frame and speaks English", async () => {
+    await page.viewport(1440, 900);
+    await using screen = await render(<SpecimenPage />, { router: false });
+    await openScene(screen, "precision-workbench");
+    await userEvent.click(screen.getByTestId("specimen-option-narrow"));
+    await expect
+      .element(screen.getByRole("region", { name: "资源区" }))
+      .toHaveAttribute("data-presentation", "sheet");
+    await userEvent.click(screen.getByTestId("specimen-option-en"));
+    await expect
+      .element(screen.getByTestId("specimen-option-study-chat"))
+      .toHaveTextContent("Study chat");
+    await expect.element(screen.getByRole("region", { name: "Resources" })).toBeVisible();
+  });
+});

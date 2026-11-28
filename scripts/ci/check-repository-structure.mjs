@@ -517,9 +517,16 @@ const ratchetError = (file, message) => ({
 
 const compareWithBaseTree = (graph, basePolicy, policy, renamedFiles, baseSha) => {
   let baseFiles;
-  const directories = (basePolicy.rootFileAllowlists ?? [])
-    .filter((rule) => rule.freeze === true && !rule.includeTests)
-    .map((rule) => `${rule.directory.replace(/\/+$/, "")}/`);
+  const directories = [
+    ...new Set([
+      ...(basePolicy.rootFileAllowlists ?? [])
+        .filter((rule) => rule.freeze === true && !rule.includeTests)
+        .map((rule) => `${rule.directory.replace(/\/+$/, "")}/`),
+      ...(basePolicy.disallowedImports ?? [])
+        .filter((rule) => rule.publicEntries !== undefined && rule.forbidCrossSiblingUnder)
+        .map((rule) => `${rule.forbidCrossSiblingUnder.replace(/\/+$/, "")}/`),
+    ]),
+  ];
   if (baseSha && directories.length > 0) {
     const tree = runGit(graph.rootDir, [
       "ls-tree",
