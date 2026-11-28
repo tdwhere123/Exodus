@@ -22,10 +22,11 @@
   - Room 为 `headshot` 叠放（Coordinator 主位，底色垫边防粘连）；Worker 用中性 Phosphor 图标无头像。
 - **通讯录视图**（`contacts`，单例，挂导航槽）：
   - Bot 与 Room 混排，主 Bot 置顶；归档 Bot 弱化或折叠；支持一键收起为 `52–54px` 极窄图标轨；
-  - 每行显示头像、名字、主提示与计数，悬停看六维 Presence 明细与快捷跳转；新建 Bot / Room 入口；底角保留「工作与动态」收缩图标位（`F1f` 填充）与唯一设置入口位（`F1h` 填充）；
+  - 每行显示头像、名字、主提示与计数，悬停看六维 Presence 明细与快捷跳转；新建 Bot / Room 入口；底角仅保留唯一「设置」入口位（`F1h` 填充；待处理与动态收敛至右上收件匣，点击在右侧悬浮毛玻璃卡槽位与伴侣卡互斥切换）；
   - 行右键菜单提供重命名、伴侣卡/完整资料管理、人格查看、归档/删除入口。
 - **Bot 资料分层呈现（`bot-profile` 复用严格 `BotProfileResourceRef { kind: "bot-profile", botId }`，由容器呈现态区分伴侣小卡 vs 完整管理）**：
-  - **高频伴侣小卡（点击对象名轻开，`280px` 悬浮 `ex-dropdown-glass rounded-2xl`，`height: auto`）**：宽屏停靠活动区右上留白、窄屏退化锚定 Popover，静息无框微行仅呈头像、名称、默认模型、当前项目上下文、该 Bot 活跃的后台 Worker / Automation 微点跳转、生效 Skills 速览与「人格最近更新于…」只读入口；零表单、零危险操作；
+  - **高频伴侣小卡接线**（直接复用 `F0R3c4` 落盘的 `domains/relations/companion/CompanionCard` 与 `CompanionAutomationSection`，`280–320px` 悬浮 `ex-dropdown-glass rounded-2xl`，`height: auto`，与右上收件匣共用右侧悬浮卡槽位）：
+    - 接真实投影按频次呈现：头部 → 默认模型（行尾上下文微环）→ 当前项目 → 活跃 Worker（有时才现）→ **「自动化 · N」折叠分组**（过滤 `responsibleBotId === botId` 的 Automation，支持就地暂停/恢复命令、待批准跳收件匣同源审批、`+ 新建` 打开预填该 Bot 的编辑器或仅插入 Composer 草稿不自动发送）→ Skills 折叠行 → 人格只读入口 → `…` 菜单；
   - **低频完整管理与人格安全阀（右键或伴侣卡 `…` 进入临时层/管理视图）**：修改名称/头像/默认模型；人格只读正文、改动记录分页、回退上一版、重置为空；Skills 逐项开关（按稳定 Skill ID 显式区分未加载/失败/为空）；已授予 Project 准入清单与撤销入口；四维用量摘要；归档/恢复/永久删除（含影响说明与删除进度）。一期不建“长期记忆”空壳页签。
 - **首次启动与创建 Bot**（`domains/relations/onboarding/`）：
   - 首次启动引导：模型连接（复用 Pi provider 设置能力）→ 创建表单（名称、头像、模型、一句话定位作人格种子，无可用模型保存为未就绪）；
@@ -42,12 +43,12 @@
 
 ## 分片与并行计划
 
-| 波次           | 切片   | 模型                                  | 独占写入范围                                     | 内容与自绿检查                                                           |
-| -------------- | ------ | ------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------ |
-| Wave 1         | `F1a1` | Sol `high`                            | `packages/client-runtime/src/bot/presence/`      | Presence 六维汇总与主提示优先级纯函数测试                                |
-| Wave 1（并行） | `F1a2` | **AGY1 Opus 5.5 `high`**（回退 Neon） | `domains/relations/{avatar,contacts,companion}/` | 头像双尺度组件、通讯录（含窄轨折叠与右键菜单）、高频伴侣卡；画廊五态验证 |
-| Wave 2（并行） | `F1a3` | AGY2/1 Hydrogen `xhigh`               | `domains/relations/manage/`                      | 低频完整资料管理、人格安全阀、Skills 开关、项目准入与生命周期            |
-| Wave 2（并行） | `F1a4` | AGY2/1 Hydrogen `xhigh`               | `domains/relations/onboarding/`                  | 首次启动、创建表单、L1 批量创建结果卡                                    |
+| 波次           | 切片   | 模型                                  | 独占写入范围                                     | 内容与自绿检查                                                                                 |
+| -------------- | ------ | ------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Wave 1         | `F1a1` | Sol `high`                            | `packages/client-runtime/src/bot/presence/`      | Presence 六维汇总与主提示优先级纯函数测试                                                      |
+| Wave 1（并行） | `F1a2` | **AGY1 Opus 5.5 `high`**（回退 Neon） | `domains/relations/{avatar,contacts,companion}/` | 头像双尺度组件、通讯录（窄轨折叠与右键菜单，底角仅留设置位）、接线 `F0R3c4` 伴侣卡与自动化分组 |
+| Wave 2（并行） | `F1a3` | AGY2/1 Hydrogen `xhigh`               | `domains/relations/manage/`                      | 低频完整资料管理、人格安全阀、Skills 开关、项目准入与生命周期                                  |
+| Wave 2（并行） | `F1a4` | AGY2/1 Hydrogen `xhigh`               | `domains/relations/onboarding/`                  | 首次启动、创建表单、L1 批量创建结果卡                                                          |
 
 ## 关键事实与落点
 
