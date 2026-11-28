@@ -115,7 +115,7 @@ export class GitHubCredentials extends Context.Service<
     readonly fingerprint: (host: string, token: string) => Effect.Effect<string>;
     readonly invalidate: (host: string) => Effect.Effect<void>;
   }
->()("@exodus/source-control-github/server/GitHubCredentials") {}
+>()("@exodus/source-control-github/server/auth/GitHubCredentials") {}
 
 const HOSTNAME =
   /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::\d{1,5})?$/;

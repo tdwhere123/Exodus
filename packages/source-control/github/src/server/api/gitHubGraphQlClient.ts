@@ -31,7 +31,7 @@ export class GitHubGraphQlTarget extends Context.Service<
     /** A longer answer fails as a `GitHubApiResponseError`. Defaults to 8 MB. */
     readonly maxResponseBytes?: number | undefined;
   }
->()("@exodus/source-control-github/server/gitHubGraphQlClient/GitHubGraphQlTarget") {}
+>()("@exodus/source-control-github/server/api/gitHubGraphQlClient/GitHubGraphQlTarget") {}
 
 // Group traces by query without exposing query text.
 function queryHash(query: string): string {
@@ -73,7 +73,7 @@ export const describeErrors = (error: GraphQLClientError.GraphQLClientError) =>
 export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
   GitHubGraphQlAuth,
   { requires: GitHubGraphQlTarget; error: GitHubRequestPolicy.GitHubApiError }
->()("@exodus/source-control-github/server/gitHubGraphQlClient/GitHubGraphQlAuth") {
+>()("@exodus/source-control-github/server/api/gitHubGraphQlClient/GitHubGraphQlAuth") {
   static readonly layer = Layer.effect(
     GitHubGraphQlAuth,
     Effect.gen(function* () {

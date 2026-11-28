@@ -11,4 +11,4 @@ export class FcmDeliveryQueueSender extends Context.Service<
       body: FcmDeliveries.FcmDeliveryJob,
     ) => Effect.Effect<void, Cloudflare.Queues.SendError>;
   }
->()("@exodus/relay/agentActivity/FcmDeliveryQueueSender") {}
+>()("@exodus/relay/agentActivity/fcm/FcmDeliveryQueueSender") {}

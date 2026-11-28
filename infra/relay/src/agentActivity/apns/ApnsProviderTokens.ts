@@ -17,7 +17,7 @@ export class ApnsProviderTokens extends Context.Service<
   {
     readonly getJwt: (input: ApnsJwtSigningInput) => Effect.Effect<string, ApnsJwtError>;
   }
->()("@exodus/relay/agentActivity/ApnsProviderTokens") {}
+>()("@exodus/relay/agentActivity/apns/ApnsProviderTokens") {}
 
 interface CachedProviderToken {
   readonly jwt: string;

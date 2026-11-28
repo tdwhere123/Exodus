@@ -691,7 +691,7 @@ export class GitLabPullRequestCli extends Context.Service<
       readonly reacted: boolean;
     }) => Effect.Effect<void, GitLabPullRequestCliError>;
   }
->()("@exodus/source-control-gitlab/server/GitLabPullRequestCli") {}
+>()("@exodus/source-control-gitlab/server/pull-request/GitLabPullRequestCli") {}
 
 function projectPath(repository: string): string {
   return encodeURIComponent(repository.trim());

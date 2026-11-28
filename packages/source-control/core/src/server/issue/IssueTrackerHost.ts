@@ -19,7 +19,7 @@ export class IssueTrackerHost extends Context.Service<
       ) => Effect.Effect<Option.Option<string>, IssueTrackerError>;
     };
   }
->()("@exodus/source-control-core/server/IssueTrackerHost") {}
+>()("@exodus/source-control-core/server/issue/IssueTrackerHost") {}
 
 /**
  * The account a standalone tracker call is made as, set by the server around each call; null is

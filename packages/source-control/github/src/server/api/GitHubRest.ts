@@ -52,7 +52,7 @@ export class GitHubRest extends Context.Service<
     readonly credential: GitHubRequestPolicy.GitHubRequestPolicy["Service"]["credential"];
     readonly appCredential: GitHubRequestPolicy.GitHubRequestPolicy["Service"]["appCredential"];
   }
->()("@exodus/source-control-github/server/GitHubRest") {}
+>()("@exodus/source-control-github/server/api/GitHubRest") {}
 
 const decodeRestErrors = Schema.decodeUnknownOption(
   Schema.fromJsonString(

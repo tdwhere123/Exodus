@@ -250,7 +250,7 @@ export class AzureDevOpsPullRequestCli extends Context.Service<
       readonly requested: boolean;
     }) => Effect.Effect<void, AzureDevOpsPullRequestCliError>;
   }
->()("@exodus/source-control-azure-devops/server/AzureDevOpsPullRequestCli") {}
+>()("@exodus/source-control-azure-devops/server/pull-request/AzureDevOpsPullRequestCli") {}
 
 function statusArgs(state: PullRequestListState): ReadonlyArray<string> {
   switch (state) {

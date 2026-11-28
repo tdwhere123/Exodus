@@ -20,7 +20,7 @@ import * as ManagedTunnelLimits from "../../src/environments/ManagedTunnelLimits
 const BACKFILL_MIGRATION = "20261028062605_backfill_withdrawn_tunnel_allocations";
 
 class FakeTransaction extends Context.Service<FakeTransaction, { holdsLock: boolean }>()(
-  "@exodus/relay/environments/ManagedTunnelLimits.test/FakeTransaction",
+  "@exodus/relay/test/environments/ManagedTunnelLimits.test/FakeTransaction",
 ) {}
 
 interface FakeDbInput {

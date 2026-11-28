@@ -270,7 +270,7 @@ export class AzureDevOpsCli extends Context.Service<
       readonly remoteUrl?: string;
     }) => Effect.Effect<string | null, AzureDevOpsCliError>;
   }
->()("@exodus/source-control-azure-devops/server/AzureDevOpsCli") {}
+>()("@exodus/source-control-azure-devops/server/cli/AzureDevOpsCli") {}
 
 function normalizeChangeRequestId(reference: string): string {
   const trimmed = reference.trim().replace(/^#/, "");
