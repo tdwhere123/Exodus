@@ -28,7 +28,8 @@ function Surface({
       data-composer-banner-surface={detached ? "detached" : "attached"}
       data-slot="composer-banner"
       data-variant={variant}
-      className={cn("relative isolate border-0 bg-transparent shadow-none", className)}
+      // `z-0` scopes `::before` (`-z-1`) behind banner text without creating a backdrop root.
+      className={cn("relative z-0 border-0 bg-transparent shadow-none", className)}
       {...props}
     />
   );
@@ -38,7 +39,8 @@ function Attachment({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       data-slot="composer-banner-attachment"
-      className={cn("mx-auto -mb-4 w-full px-4", className)}
+      // Overlap 1px past the 1rem hard mask clip to prevent Chromium fractional-pixel seam gaps.
+      className={cn("mx-auto -mb-[calc(1rem+1px)] w-full px-4", className)}
       {...props}
     />
   );
@@ -83,7 +85,7 @@ function Root({
     <Surface
       className={cn(
         "min-w-0 px-2 text-xs text-(color:--ex-text)",
-        detached ? "py-1.5" : "pt-1.5 pb-5",
+        detached ? "py-1.5" : "pt-1.5 pb-5.5",
         density === "comfortable" && "pt-2",
         density === "spacious" && "px-3 pt-3",
         width === "content" ? "w-fit max-w-full flex-none" : "w-full",

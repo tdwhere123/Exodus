@@ -59,13 +59,14 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
         id: "general",
         icon: SlidersHorizontal,
         title: { zh: "通用", en: "General" },
-        keywords: "language theme ember grove ocean dark font reading branch rail effort bars",
+        keywords:
+          "language theme ember grove ocean dark font reading branch rail effort label dots 语言 主题 阅读 圆点",
       },
       {
         id: "about-me",
         icon: UserCircle,
         title: { zh: "关于我", en: "About me" },
-        keywords: "profile persona bio avatar monogram user preferences",
+        keywords: "profile persona bio avatar monogram user preferences 称呼 头像 简介",
       },
     ],
   },
@@ -160,7 +161,6 @@ interface SpecimenGrantEntry {
   readonly id: string;
   readonly botId: NeighborAvatarId;
   readonly projectId: string;
-  readonly scope: Bilingual;
   readonly grantedAt: Bilingual;
 }
 
@@ -169,31 +169,50 @@ export const INITIAL_PROJECT_GRANTS: readonly SpecimenGrantEntry[] = [
     id: "mira:reading-notes",
     botId: "mira",
     projectId: "reading-notes",
-    scope: { zh: "持久读写", en: "Persistent read & write" },
     grantedAt: { zh: "12 天前授予", en: "Granted 12 days ago" },
   },
   {
     id: "mira:exodus-web",
     botId: "mira",
     projectId: "exodus-web",
-    scope: { zh: "持久读写与执行", en: "Persistent read, write & run" },
     grantedAt: { zh: "3 天前授予", en: "Granted 3 days ago" },
   },
   {
     id: "ren:exodus-web",
     botId: "ren",
     projectId: "exodus-web",
-    scope: { zh: "持久读写与执行", en: "Persistent read, write & run" },
     grantedAt: { zh: "18 天前授予", en: "Granted 18 days ago" },
   },
   {
     id: "ada:exodus-web",
     botId: "ada",
     projectId: "exodus-web",
-    scope: { zh: "持久只读与审阅", en: "Persistent read & review" },
     grantedAt: { zh: "5 天前授予", en: "Granted 5 days ago" },
   },
 ];
+
+const REVOKED_GRANTS_KEY = "exodus.specimen.revoked-grants";
+
+export function readSpecimenGrants() {
+  try {
+    const revoked: unknown = JSON.parse(window.sessionStorage.getItem(REVOKED_GRANTS_KEY) ?? "[]");
+    if (Array.isArray(revoked)) {
+      return INITIAL_PROJECT_GRANTS.filter((grant) => !revoked.includes(grant.id));
+    }
+  } catch {
+    return INITIAL_PROJECT_GRANTS;
+  }
+  return INITIAL_PROJECT_GRANTS;
+}
+
+export function saveSpecimenGrants(grants: readonly SpecimenGrantEntry[]) {
+  const retained = new Set(grants.map((grant) => grant.id));
+  const revoked = INITIAL_PROJECT_GRANTS.filter((grant) => !retained.has(grant.id));
+  window.sessionStorage.setItem(
+    REVOKED_GRANTS_KEY,
+    JSON.stringify(revoked.map((grant) => grant.id)),
+  );
+}
 
 interface SpecimenSpaceEntry {
   readonly id: string;
@@ -208,7 +227,10 @@ export const INITIAL_SPACES: readonly SpecimenSpaceEntry[] = [
     id: "default",
     icon: House,
     name: COPY.defaultSpace,
-    desc: { zh: "日常书房 · 零编程右栏 · 优先安静阅读", en: "Daily study · zero coding chrome" },
+    desc: {
+      zh: "日常书房 · 可恢复系统布局，默认空间不可删除。",
+      en: "Daily study · The default space can be reset and is protected from deletion.",
+    },
     isDefault: true,
   },
   {
@@ -225,8 +247,8 @@ export const INITIAL_SPACES: readonly SpecimenSpaceEntry[] = [
     icon: Code,
     name: COPY.projectSpace,
     desc: {
-      zh: "精密工作台 · 固定 Diff 与 Git 提交轨道",
-      en: "Precision workbench · pinned Diff & Git graph",
+      zh: "项目工作台 · 固定文件差异与 Git 提交视图",
+      en: "Project workbench · pinned file diffs and Git history",
     },
   },
 ];
@@ -325,7 +347,7 @@ export const SPECIMEN_USAGE_BY_DIMENSION: Readonly<
     {
       id: "mira",
       name: { zh: "Mira", en: "Mira" },
-      sub: { zh: "主对话 · 18 次运行", en: "Main chat · 18 runs" },
+      sub: { zh: "18 次运行", en: "18 runs" },
       tokens: "412K",
       cost: "$1.84",
       completeness: "complete",
@@ -359,15 +381,15 @@ export const SPECIMEN_USAGE_BY_DIMENSION: Readonly<
     {
       id: "exodus-web",
       name: { zh: "exodus-web", en: "exodus-web" },
-      sub: { zh: "11 次运行 · 2 位邻居", en: "11 runs · 2 neighbors" },
-      tokens: "460K",
-      cost: "$1.90",
-      completeness: "complete",
+      sub: { zh: "15 次运行 · 3 位邻居", en: "15 runs · 3 Bots" },
+      tokens: "554K+",
+      cost: "$1.90+",
+      completeness: "partial",
     },
     {
       id: "reading-notes",
       name: { zh: "reading-notes", en: "reading-notes" },
-      sub: { zh: "自定义模型未回传计费", en: "Custom model omitted billing" },
+      sub: { zh: "未收到此项目的用量回执", en: "No usage reported for this project" },
       tokens: null,
       cost: null,
       completeness: "unknown",
@@ -396,22 +418,25 @@ export const SPECIMEN_USAGE_BY_DIMENSION: Readonly<
       id: "sonnet",
       name: { zh: "Claude Sonnet 4.5", en: "Claude Sonnet 4.5" },
       sub: { zh: "Pi · Anthropic", en: "Pi · Anthropic" },
-      tokens: "518K",
-      cost: "$2.28",
-      completeness: "complete",
+      tokens: "506K+",
+      cost: "$1.84+",
+      completeness: "partial",
     },
     {
       id: "gpt54",
       name: { zh: "GPT-5.4", en: "GPT-5.4" },
       sub: { zh: "Pi · OpenAI", en: "Pi · OpenAI" },
-      tokens: "180K",
-      cost: "$0.68",
+      tokens: "286K",
+      cost: "$1.12",
       completeness: "complete",
     },
     {
       id: "qwen-local",
       name: { zh: "Qwen3 14B (本地)", en: "Qwen3 14B (Local)" },
-      sub: { zh: "OpenAI 兼容端点未回报计费", en: "Custom endpoint omits usage cost" },
+      sub: {
+        zh: "OpenAI 兼容端点未回报用量",
+        en: "OpenAI-compatible endpoint did not report usage",
+      },
       tokens: null,
       cost: null,
       completeness: "unknown",
@@ -422,8 +447,5 @@ export const SPECIMEN_USAGE_BY_DIMENSION: Readonly<
 export const SHORTCUTS_LIST: readonly { readonly keys: string; readonly name: Bilingual }[] = [
   { keys: "⌘ K", name: { zh: "全局命令面板与快速跳转", en: "Command palette & quick jump" } },
   { keys: "⌘ F", name: { zh: "当前会话内搜索", en: "Find in conversation" } },
-  { keys: "⌘ \\", name: { zh: "收起或展开通讯录槽", en: "Toggle navigation rail" } },
-  { keys: "⌘ .", name: { zh: "打开或收起右侧资源面板", en: "Toggle right resource panel" } },
-  { keys: "⌘ M", name: { zh: "打开模型与推理强度选择器", en: "Open model & effort picker" } },
-  { keys: "Esc", name: { zh: "关闭浮卡、覆盖层或取消编辑", en: "Dismiss overlay or cancel edit" } },
+  { keys: "Esc", name: { zh: "关闭浮层", en: "Dismiss overlay" } },
 ];

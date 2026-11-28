@@ -1,5 +1,8 @@
 import "../gallery.css";
 import "./specimen.css";
+import "./composer/composer.css";
+import "./workbench/workbench.css";
+import "./settings/settings.css";
 
 import { GTProvider } from "gt-react";
 import { MotionConfig, motion } from "motion/react";
@@ -232,7 +235,7 @@ export function SpecimenPage() {
   const [activeSlug, setActiveSlug] = useState<string>(INITIAL_SPECIMEN_MODELS[0]!.slug);
   const [effortId, setEffortId] = useState<EffortLevelId>("medium");
   const [fastMode, setFastMode] = useState(false);
-  const [effortDisplay, setEffortDisplay] = useState<EffortDisplayMode>("bars");
+  const [effortDisplay, setEffortDisplay] = useState<EffortDisplayMode>("label");
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
 
   const update = (patch: Partial<SpecimenState>) => {
@@ -299,8 +302,8 @@ export function SpecimenPage() {
         name: tail,
         shortName: tail,
         subProvider: inferSubProviderFromSlug(slug),
-        contextWindow: "200K",
-        effortLevels: INITIAL_SPECIMEN_MODELS[0]!.effortLevels,
+        contextWindow: "Custom",
+        effortLevels: [],
         supportsFastMode: false,
         isCustom: true,
       };

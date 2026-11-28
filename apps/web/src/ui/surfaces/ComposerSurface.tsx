@@ -11,7 +11,8 @@ function Shell({
     <div
       data-slot="composer-shell"
       data-context-row={contextRow || undefined}
-      className={cn("group/composer-surface relative isolate mx-auto w-full", className)}
+      // Deliberately omit `isolate`: a backdrop root on Shell blocks Host/Banner from blurring timeline prose.
+      className={cn("group/composer-surface relative mx-auto w-full", className)}
       {...props}
     />
   );

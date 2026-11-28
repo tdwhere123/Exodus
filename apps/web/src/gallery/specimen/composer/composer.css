@@ -1,0 +1,472 @@
+/*
+ * Specimen composer, model picker, top brand bar, and rail utility cluster polish.
+ * Loaded after specimen.css; uses semantic --ex-* tokens exclusively (zero literal colors).
+ */
+
+/* --- Top Brand Bar & Tactile Space Switcher --- */
+[data-exodus-shell] [data-sp~="topbar"] {
+  padding: 0 14px 0 16px;
+}
+
+[data-exodus-shell] [data-sp~="topbar-lead"] {
+  gap: 10px;
+}
+
+[data-exodus-shell] [data-sp~="wordmark"] {
+  color: var(--ex-text);
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-semibold);
+  letter-spacing: var(--ex-tracking-title);
+}
+
+[data-exodus-shell] [data-sp~="topbar-sep"] {
+  width: 1px;
+  height: 14px;
+  background-color: var(--ex-border);
+}
+
+[data-exodus-shell] [data-sp~="space-trigger"] {
+  height: 27px;
+  gap: 6px;
+  padding: 0 9px 0 8px;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-row);
+  background-color: color-mix(in srgb, var(--ex-surface) 74%, transparent);
+  color: var(--ex-text);
+  font-size: var(--ex-text-caption);
+  font-weight: var(--ex-weight-medium);
+  box-shadow: var(--ex-shadow-subtle);
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    border-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    box-shadow var(--ex-duration-micro) var(--ex-ease-crisp),
+    transform var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-sp~="space-trigger"]:hover,
+[data-exodus-shell] [data-sp~="space-trigger"][data-popup-open] {
+  border-color: var(--ex-control-border);
+  background-color: var(--ex-surface);
+  color: var(--ex-text);
+  box-shadow: var(--ex-shadow-raised);
+}
+
+[data-exodus-shell] [data-sp~="space-trigger"]:active {
+  transform: scale(var(--ex-press-scale));
+}
+
+[data-exodus-shell] [data-sp~="space-trigger-icon"] {
+  flex: none;
+  color: var(--ex-accent);
+}
+
+[data-exodus-shell] [data-sp~="space-trigger-label"] {
+  line-height: 1;
+}
+
+[data-exodus-shell] [data-sp~="space-trigger-caret"] {
+  flex: none;
+  color: var(--ex-text-muted);
+  transition:
+    transform var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-sp~="space-trigger"]:hover [data-sp~="space-trigger-caret"],
+[data-exodus-shell] [data-sp~="space-trigger"][data-popup-open] [data-sp~="space-trigger-caret"] {
+  color: var(--ex-text);
+}
+
+[data-exodus-shell] [data-sp~="space-trigger"][data-popup-open] [data-sp~="space-trigger-caret"] {
+  transform: rotate(180deg);
+}
+
+[data-exodus-shell] [data-sp~="pending"] {
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    border-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    transform var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-sp~="pending"]:hover,
+[data-exodus-shell] [data-sp~="pending"][data-popup-open] {
+  border-color: color-mix(in srgb, var(--ex-warning) 48%, transparent);
+  background-color: color-mix(in srgb, var(--ex-warning) 15%, transparent);
+}
+
+[data-exodus-shell] [data-sp~="pending"]:active {
+  transform: scale(var(--ex-press-scale));
+}
+
+/* --- Left Rail Width & Bottom Utility Cluster --- */
+[data-exodus-shell] [data-sp~="rail"] {
+  width: 248px;
+  padding: 2px 10px 10px;
+}
+
+[data-exodus-shell] [data-sp~="rail"][data-collapsed] {
+  width: 52px;
+  padding-inline: 6px;
+}
+
+[data-exodus-shell] [data-sp~="utilities"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--ex-border);
+}
+
+[data-exodus-shell] [data-sp~="utility-list"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+[data-exodus-shell] [data-sp~="utility"] {
+  position: relative;
+  width: 100%;
+}
+
+[data-exodus-shell] [data-sp~="utility-row"] {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 31px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--ex-radius-row);
+  background: transparent;
+  color: var(--ex-text-muted);
+  cursor: pointer;
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-regular);
+  text-align: left;
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp),
+    transform var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-sp~="utility-row"]:hover,
+[data-exodus-shell] [data-sp~="utility-row"]:focus-visible,
+[data-exodus-shell] [data-sp~="utility"][data-pinned] [data-sp~="utility-row"] {
+  background-color: var(--ex-hover-fill);
+  color: var(--ex-text);
+  outline: none;
+}
+
+[data-exodus-shell] [data-sp~="utility-row"]:focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--ex-focus-ring);
+}
+
+[data-exodus-shell] [data-sp~="utility-row"]:active {
+  transform: scale(var(--ex-press-scale));
+}
+
+[data-exodus-shell] [data-sp~="utility-row"][aria-current="page"] {
+  background-color: var(--ex-selected-fill);
+  color: var(--ex-text);
+  font-weight: var(--ex-weight-medium);
+}
+
+[data-exodus-shell] [data-sp~="utility-row"][data-role="settings"] {
+  color: var(--ex-text);
+}
+
+[data-exodus-shell] [data-sp~="utility-icon-wrap"] {
+  position: relative;
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  place-items: center;
+}
+
+[data-exodus-shell] [data-sp~="utility-label"] {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-exodus-shell] [data-sp~="utility-status-pill"] {
+  display: inline-flex;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--ex-accent) 26%, transparent);
+  border-radius: var(--ex-radius-pill);
+  background-color: color-mix(in srgb, var(--ex-accent) 10%, transparent);
+  color: var(--ex-accent);
+  font-size: var(--ex-text-micro);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--ex-weight-medium);
+  line-height: 1;
+}
+
+[data-exodus-shell] [data-sp~="utility-status-dot"] {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--ex-radius-pill);
+  background-color: var(--ex-accent);
+  animation: sp-breathe 2.4s ease-in-out infinite;
+}
+
+[data-exodus-shell] [data-sp~="utility-quiet-dot"] {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  margin-right: 4px;
+  border-radius: var(--ex-radius-pill);
+  background-color: color-mix(in srgb, var(--ex-accent) 68%, var(--ex-text-muted));
+}
+
+[data-exodus-shell] [data-sp~="utility-meta"] {
+  flex: none;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-exodus-shell] [data-sp~="utility-collapsed-dot"] {
+  display: none;
+  position: absolute;
+  top: -1px;
+  right: -2px;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--ex-radius-pill);
+}
+
+[data-exodus-shell] [data-sp~="utility-collapsed-dot"][data-tone="running"] {
+  background-color: var(--ex-accent);
+  animation: sp-breathe 2.4s ease-in-out infinite;
+}
+
+[data-exodus-shell] [data-sp~="utility-collapsed-dot"][data-tone="unread"] {
+  background-color: color-mix(in srgb, var(--ex-accent) 68%, var(--ex-text-muted));
+}
+
+[data-exodus-shell] [data-sp~="utility-settings-sep"] {
+  height: 1px;
+  margin: 4px 6px;
+  background-color: var(--ex-border);
+}
+
+/* Flyout opens cleanly to the right of the rail so sibling rows stay unobstructed. */
+[data-exodus-shell] [data-sp~="utility-flyout"] {
+  top: 50%;
+  bottom: auto;
+  left: calc(100% + 10px);
+  z-index: 40;
+  max-width: 244px;
+  padding: 8px 11px;
+  border-radius: var(--ex-radius-row);
+  transform: translateY(-50%);
+  translate: -4px 0;
+}
+
+[data-exodus-shell]
+  [data-sp~="utility"]:is(:hover, :focus-within, [data-pinned])
+  [data-sp~="utility-flyout"] {
+  opacity: 1;
+  translate: 0 0;
+}
+
+/* Collapsed rail (52px): centered icon buttons with corner status dots & glass hover flyouts. */
+[data-exodus-shell] [data-sp~="rail"][data-collapsed] [data-sp~="utilities"],
+[data-exodus-shell] [data-sp~="rail"][data-collapsed] [data-sp~="utility-list"] {
+  align-items: center;
+}
+
+[data-exodus-shell] [data-sp~="rail"][data-collapsed] [data-sp~="utility"] {
+  display: flex;
+  justify-content: center;
+}
+
+[data-exodus-shell] [data-sp~="rail"][data-collapsed] [data-sp~="utility-row"] {
+  width: 34px;
+  height: 34px;
+  justify-content: center;
+  padding: 0;
+  gap: 0;
+}
+
+[data-exodus-shell]
+  [data-sp~="rail"][data-collapsed]
+  :is(
+    [data-sp~="utility-label"],
+    [data-sp~="utility-status-pill"],
+    [data-sp~="utility-quiet-dot"],
+    [data-sp~="utility-meta"]
+  ) {
+  display: none;
+}
+
+[data-exodus-shell] [data-sp~="rail"][data-collapsed] [data-sp~="utility-collapsed-dot"] {
+  display: block;
+}
+
+[data-exodus-shell] [data-sp~="rail"][data-collapsed] [data-sp~="utility-settings-sep"] {
+  width: 20px;
+  margin: 4px auto;
+}
+
+[data-exodus-shell] [data-sp~="rail"][data-collapsed] [data-sp~="utility-flyout"] {
+  top: 50%;
+  bottom: auto;
+  left: calc(100% + 10px);
+  transform: translateY(-50%);
+  translate: -4px 0;
+}
+
+/* --- Floating Frosted Composer & T3 Code Footer Rhythm --- */
+/* Omit translate when unshifted so no extra compositor layer interferes with backdrop-filter. */
+[data-exodus-shell] [data-sp~="composer"] {
+  translate: none;
+}
+
+[data-exodus-shell] [data-sp~="conversation"][data-column-shifted] [data-sp~="composer"] {
+  translate: calc(-1 * var(--sp-column-shift, 0px)) 0;
+}
+
+[data-exodus-shell] [data-sp~="composer-input"] {
+  min-height: 54px;
+  padding: 14px 18px 8px;
+}
+
+[data-exodus-shell] [data-sp~="composer-row"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 12px 11px;
+}
+
+[data-exodus-shell] [data-sp~="composer-trail"] {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-exodus-shell] [data-sp~="composer-icon-btn"] {
+  position: relative;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: var(--ex-radius-control);
+  background: transparent;
+  color: var(--ex-text-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp),
+    transform var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-sp~="composer-icon-btn"]:hover {
+  background-color: var(--ex-hover-fill);
+  color: var(--ex-text);
+}
+
+[data-exodus-shell] [data-sp~="composer-icon-btn"]:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--ex-focus-ring);
+}
+
+[data-exodus-shell] [data-sp~="composer-icon-btn"]:active {
+  transform: scale(var(--ex-press-scale));
+}
+
+[data-exodus-shell] [data-sp~="model-trigger"] {
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ex-radius-control);
+  background: transparent;
+  color: var(--ex-text);
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-medium);
+}
+
+[data-exodus-shell] [data-sp~="model-trigger-inner"] {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+}
+
+[data-exodus-shell] [data-sp~="model-trigger-name"] {
+  max-width: 196px;
+  color: var(--ex-text);
+  font-weight: var(--ex-weight-medium);
+}
+
+[data-exodus-shell] [data-sp~="model-trigger-suffix"] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--ex-text-muted);
+  font-weight: var(--ex-weight-regular);
+}
+
+[data-exodus-shell] [data-sp~="model-trigger-effort"] {
+  letter-spacing: -0.005em;
+}
+
+[data-exodus-shell] [data-sp~="effort-dots"] {
+  display: inline-block;
+  flex: none;
+  color: currentColor;
+  vertical-align: middle;
+}
+
+[data-exodus-shell] [data-sp~="send"] {
+  width: 32px;
+  height: 32px;
+  margin-left: 2px;
+}
+
+[data-exodus-shell] [data-sp~="send"]:disabled {
+  background-color: color-mix(in srgb, var(--ex-text) 14%, transparent);
+  color: var(--ex-text-muted);
+  opacity: 1;
+}
+
+/* --- Model Picker Right-Aligned Popover Polish --- */
+[data-exodus-shell] [data-sp~="mp-effort-row"] {
+  font-weight: var(--ex-weight-regular);
+}
+
+[data-exodus-shell] [data-sp~="mp-effort-label"] {
+  letter-spacing: -0.005em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-exodus-shell]
+    :is(
+      [data-sp~="space-trigger"],
+      [data-sp~="space-trigger-caret"],
+      [data-sp~="pending"],
+      [data-sp~="utility-row"],
+      [data-sp~="utility-flyout"],
+      [data-sp~="composer-icon-btn"]
+    ) {
+    transition: none;
+  }
+
+  [data-exodus-shell] :is([data-sp~="utility-status-dot"], [data-sp~="utility-collapsed-dot"]) {
+    animation: none;
+  }
+}

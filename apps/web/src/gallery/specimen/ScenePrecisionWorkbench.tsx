@@ -4,7 +4,6 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 
 import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
-import { WorkspaceEntryIcon } from "~/domains/files/preview-core/WorkspaceEntryIcon";
 import { DiffPanel } from "~/domains/git/core/DiffPanel";
 import type { DiffPanelContent } from "~/domains/git/core/diffPanelProps";
 import { ChangedFilesCard } from "~/domains/git/core/diff/ChangedFilesTree";
@@ -31,13 +30,14 @@ import {
   SidebarSimple,
   WarningCircle,
 } from "~/ui/icons";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
 
 import { FirstMeeting } from "./SceneEmptyOptionC";
 import { StudyConversation } from "./SceneStudyChat";
 import { SpecimenShell } from "./SpecimenShell";
 import { COPY, pick, type SpecimenContext } from "./specimenData";
-import { SpecimenDocTab } from "./workbench/SpecimenDocTab";
+import { SpecimenDocTab, WorkbenchFileBreadcrumb } from "./workbench/SpecimenDocTab";
 import { SpecimenGitTab } from "./workbench/SpecimenGitTab";
 import {
   CHANGED_FILES,
@@ -149,8 +149,7 @@ function CodeFileTab({
   return (
     <div data-sp="file">
       <div data-sp="file-head">
-        <WorkspaceEntryIcon path={MERGE_FILE_PATH} theme={appearance} />
-        <code>{MERGE_FILE_PATH}</code>
+        <WorkbenchFileBreadcrumb path={MERGE_FILE_PATH} appearance={appearance} />
       </div>
       {resolution === "conflict" ? (
         <div data-sp="file-conflict" role="status">
@@ -237,7 +236,9 @@ function Workbench({ context }: { readonly context: SpecimenContext }) {
     if (activeTab === "git") {
       return <SpecimenGitTab context={context} onOpenFile={openFileFromGit} />;
     }
-    if (activeTab === "notes") return <SpecimenDocTab context={context} />;
+    if (activeTab === "notes") {
+      return <SpecimenDocTab context={context} onViewChanges={() => setActiveTab("diff")} />;
+    }
     if (activeTab === "file") {
       return <CodeFileTab context={context} onCompareDiff={() => setActiveTab("diff")} />;
     }
@@ -262,15 +263,24 @@ function Workbench({ context }: { readonly context: SpecimenContext }) {
       sheetOpen={panelOpen}
       onSheetOpenChange={setPanelOpen}
       actions={
-        <button
-          type="button"
-          data-connected="action"
-          aria-label={pick(WORKBENCH_COPY.focusMode, locale)}
-          aria-pressed={focusMode}
-          onClick={() => setFocusMode(true)}
-        >
-          <CornersOut aria-hidden size={14} />
-        </button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                data-connected="action"
+                aria-label={pick(WORKBENCH_COPY.focusMode, locale)}
+                aria-pressed={focusMode}
+                onClick={() => setFocusMode(true)}
+              >
+                <CornersOut aria-hidden size={14} />
+              </button>
+            }
+          />
+          <TooltipPopup side="bottom" sideOffset={6}>
+            {pick(WORKBENCH_COPY.focusMode, locale)}
+          </TooltipPopup>
+        </Tooltip>
       }
     >
       {focusMode ? (
@@ -301,16 +311,25 @@ function Workbench({ context }: { readonly context: SpecimenContext }) {
             <GitBranch aria-hidden size={12} />
             exodus-web
           </span>
-          <button
-            type="button"
-            data-sp="icon-btn workbench-toggle"
-            aria-label={pick(panelOpen ? COPY.closeWorkbench : COPY.openWorkbench, locale)}
-            aria-pressed={panelOpen}
-            data-testid="specimen-workbench-toggle"
-            onClick={() => setPanelOpen(!panelOpen)}
-          >
-            <SidebarSimple aria-hidden size={15} mirrored />
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  data-sp="icon-btn workbench-toggle"
+                  aria-label={pick(panelOpen ? COPY.closeWorkbench : COPY.openWorkbench, locale)}
+                  aria-pressed={panelOpen}
+                  data-testid="specimen-workbench-toggle"
+                  onClick={() => setPanelOpen(!panelOpen)}
+                >
+                  <SidebarSimple aria-hidden size={15} mirrored />
+                </button>
+              }
+            />
+            <TooltipPopup side="bottom" sideOffset={6}>
+              {pick(panelOpen ? COPY.closeWorkbench : COPY.openWorkbench, locale)}
+            </TooltipPopup>
+          </Tooltip>
         </>
       }
     />
@@ -371,14 +390,23 @@ function Workbench({ context }: { readonly context: SpecimenContext }) {
             <span>
               {pick(WORKBENCH_COPY.focusMode, locale)} · {activeTitle}
             </span>
-            <button
-              type="button"
-              data-sp="icon-btn"
-              aria-label={pick(WORKBENCH_COPY.exitFocus, locale)}
-              onClick={() => setFocusMode(false)}
-            >
-              <CornersIn aria-hidden size={15} />
-            </button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    data-sp="icon-btn"
+                    aria-label={pick(WORKBENCH_COPY.exitFocus, locale)}
+                    onClick={() => setFocusMode(false)}
+                  >
+                    <CornersIn aria-hidden size={15} />
+                  </button>
+                }
+              />
+              <TooltipPopup side="bottom" sideOffset={6}>
+                {pick(WORKBENCH_COPY.exitFocus, locale)}
+              </TooltipPopup>
+            </Tooltip>
           </header>
           <div data-sp="focus-body">{renderTab()}</div>
         </motion.div>

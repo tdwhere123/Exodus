@@ -1,12 +1,18 @@
 import { useState } from "react";
 
-import { ArrowUp, At, Microphone, Paperclip, Pause } from "~/ui/icons";
+import { ArrowUp, Microphone, Paperclip, Pause } from "~/ui/icons";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
 import { SpecimenModelPicker } from "./composer/SpecimenModelPicker";
 import { COPY, pick, type SpecimenContext } from "./specimenData";
+
+const COMPOSER_HINT = {
+  zh: "和 {name} 说点什么… @ 提及邻居或文件",
+  en: "Message {name}… @ mention a neighbor or file",
+} as const;
 
 function PausedQueueBanner({ context }: { readonly context: SpecimenContext }) {
   const { locale } = context;
@@ -45,8 +51,8 @@ function PausedQueueBanner({ context }: { readonly context: SpecimenContext }) {
 }
 
 /**
- * The floating frosted island: T3 Code unified model + effort control,
- * attach/mention icons, dictation and send; zero coding chrome on daily chat.
+ * Floating frosted composer island matching T3 Code's calm footer rhythm:
+ * left attach icon, flexible spacer, right unified model + effort control, dictation, and send.
  */
 export function SpecimenComposer({
   context,
@@ -61,13 +67,18 @@ export function SpecimenComposer({
 }) {
   const { locale } = context;
   const [draft, setDraft] = useState("");
-  const placeholder = pick(COPY.composerPlaceholder, locale).replace("{name}", recipientName);
+  const placeholder = pick(COMPOSER_HINT, locale).replace("{name}", recipientName);
+  const attachLabel = pick(COPY.attach, locale);
+  const dictateLabel = pick(COPY.dictate, locale);
+  const sendLabel = pick(COPY.send, locale);
+
   const submit = () => {
     const trimmed = draft.trim();
     if (!trimmed) return;
     onSend?.(trimmed);
     setDraft("");
   };
+
   return (
     <ComposerSurface.Shell data-sp="composer" data-testid="specimen-composer">
       <ComposerBanner.Stack
@@ -94,33 +105,49 @@ export function SpecimenComposer({
             }}
           />
           <div data-sp="composer-row">
-            <SpecimenModelPicker
-              models={context.models}
-              locale={locale}
-              recipientName={recipientName}
-              scope={scope}
-              onOpenSettings={() => context.onOpenSettingsSection?.("models")}
-            />
-            <span data-sp="composer-divider" aria-hidden />
-            <button type="button" data-sp="icon-btn" aria-label={pick(COPY.attach, locale)}>
-              <Paperclip aria-hidden size={16} />
-            </button>
-            <button type="button" data-sp="icon-btn" aria-label={pick(COPY.mention, locale)}>
-              <At aria-hidden size={16} />
-            </button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button type="button" data-sp="composer-icon-btn" aria-label={attachLabel} />
+                }
+              >
+                <Paperclip aria-hidden size={17} />
+              </TooltipTrigger>
+              <TooltipPopup side="top" sideOffset={8}>
+                {attachLabel}
+              </TooltipPopup>
+            </Tooltip>
             <span data-sp="composer-spacer" />
-            <button type="button" data-sp="icon-btn" aria-label={pick(COPY.dictate, locale)}>
-              <Microphone aria-hidden size={16} />
-            </button>
-            <button
-              type="button"
-              data-sp="send"
-              aria-label={pick(COPY.send, locale)}
-              disabled={draft.trim().length === 0}
-              onClick={submit}
-            >
-              <ArrowUp aria-hidden size={15} weight="bold" />
-            </button>
+            <div data-sp="composer-trail">
+              <SpecimenModelPicker
+                models={context.models}
+                locale={locale}
+                recipientName={recipientName}
+                scope={scope}
+                onOpenSettings={() => context.onOpenSettingsSection?.("models")}
+              />
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button type="button" data-sp="composer-icon-btn" aria-label={dictateLabel} />
+                  }
+                >
+                  <Microphone aria-hidden size={17} />
+                </TooltipTrigger>
+                <TooltipPopup side="top" sideOffset={8}>
+                  {dictateLabel}
+                </TooltipPopup>
+              </Tooltip>
+              <button
+                type="button"
+                data-sp="send"
+                aria-label={sendLabel}
+                disabled={draft.trim().length === 0}
+                onClick={submit}
+              >
+                <ArrowUp aria-hidden size={16} weight="bold" />
+              </button>
+            </div>
           </div>
         </ComposerSurface.Main>
       </ComposerSurface.Host>

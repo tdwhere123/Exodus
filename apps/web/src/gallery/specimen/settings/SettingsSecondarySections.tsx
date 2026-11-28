@@ -1,8 +1,8 @@
 import { useState } from "react";
 
+import { APP_VERSION } from "~/branding";
 import {
   ArrowCounterClockwise,
-  Copy,
   DeviceMobile,
   FolderOpen,
   Globe,
@@ -16,10 +16,12 @@ import {
 import { Button } from "~/ui/primitives/button";
 import { Switch } from "~/ui/primitives/switch";
 
-import { neighbor, pick, type SpecimenLocale } from "../specimenData";
+import { neighbor, pick, type SpecimenContext, type SpecimenLocale } from "../specimenData";
 import {
   INITIAL_PROJECT_GRANTS,
   INITIAL_SPACES,
+  readSpecimenGrants,
+  saveSpecimenGrants,
   SHORTCUTS_LIST,
   SPECIMEN_COMPONENTS,
   SPECIMEN_PROJECTS,
@@ -28,10 +30,27 @@ import {
   type UsageDimensionId,
 } from "./settingsData";
 
-function ProjectsSection({ locale }: { readonly locale: SpecimenLocale }) {
-  const [grants, setGrants] = useState(INITIAL_PROJECT_GRANTS);
-  const revokeGrant = (id: string) => setGrants((prev) => prev.filter((item) => item.id !== id));
-  const restoreGrants = () => setGrants(INITIAL_PROJECT_GRANTS);
+function ProjectsSection({ context }: { readonly context: SpecimenContext }) {
+  const { locale, models } = context;
+  const [grants, setGrants] = useState(readSpecimenGrants);
+  const [saveError, setSaveError] = useState(false);
+  const applyGrants = (next: typeof INITIAL_PROJECT_GRANTS) => {
+    try {
+      saveSpecimenGrants(next);
+      setGrants(next);
+      setSaveError(false);
+      if (
+        models.activeProjectId !== null &&
+        !next.some(
+          ({ botId, projectId }) => botId === "mira" && projectId === models.activeProjectId,
+        )
+      ) {
+        models.onActiveProjectChange(null);
+      }
+    } catch {
+      setSaveError(true);
+    }
+  };
 
   return (
     <div data-sp="settings-stack">
@@ -40,8 +59,8 @@ function ProjectsSection({ locale }: { readonly locale: SpecimenLocale }) {
         <p>
           {pick(
             {
-              zh: "项目准入按「邻居 → 项目」持久生效，不提供“仅这一次”临时放行；随时可一键撤销。",
-              en: "Project access is granted persistently per Bot and Project (no one-time bypasses) and can be revoked anytime.",
+              zh: "项目准入授予指定 Bot，持续有效，直至撤销。Bot 首次申请时由你审批。",
+              en: "Each grant gives one Bot lasting access to a project until you revoke it. You approve the Bot’s first request for access.",
             },
             locale,
           )}
@@ -51,10 +70,6 @@ function ProjectsSection({ locale }: { readonly locale: SpecimenLocale }) {
       <div data-sp="settings-card">
         <div data-sp="pi-subhead-bar">
           <span>{pick({ zh: "已登记本地项目", en: "Registered local projects" }, locale)}</span>
-          <Button size="xs" variant="ghost-muted">
-            <Plus aria-hidden size={12} />
-            {pick({ zh: "登记项目目录", en: "Add folder" }, locale)}
-          </Button>
         </div>
         {SPECIMEN_PROJECTS.map((project) => (
           <div key={project.id} data-sp="settings-row">
@@ -72,7 +87,7 @@ function ProjectsSection({ locale }: { readonly locale: SpecimenLocale }) {
               {pick(
                 {
                   zh: `${grants.filter((grant) => grant.projectId === project.id).length} 位邻居已准入`,
-                  en: `${grants.filter((grant) => grant.projectId === project.id).length} bots granted`,
+                  en: `${grants.filter((grant) => grant.projectId === project.id).length} with access`,
                 },
                 locale,
               )}
@@ -85,7 +100,11 @@ function ProjectsSection({ locale }: { readonly locale: SpecimenLocale }) {
         <div data-sp="pi-subhead-bar">
           <span>{pick({ zh: "Bot 持久准入清单", en: "Bot persistent grants" }, locale)}</span>
           {grants.length < INITIAL_PROJECT_GRANTS.length ? (
-            <Button size="xs" variant="ghost-muted" onClick={restoreGrants}>
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              onClick={() => applyGrants(INITIAL_PROJECT_GRANTS)}
+            >
               <ArrowCounterClockwise aria-hidden size={12} />
               {pick({ zh: "恢复演示准入", en: "Restore demo grants" }, locale)}
             </Button>
@@ -115,12 +134,14 @@ function ProjectsSection({ locale }: { readonly locale: SpecimenLocale }) {
                       </span>
                       <code data-sp="settings-code">{grant.projectId}</code>
                     </div>
-                    <div data-sp="settings-row-desc">
-                      {pick(grant.scope, locale)} · {pick(grant.grantedAt, locale)}
-                    </div>
+                    <div data-sp="settings-row-desc">{pick(grant.grantedAt, locale)}</div>
                   </div>
                 </div>
-                <Button size="xs" variant="ghost-muted" onClick={() => revokeGrant(grant.id)}>
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  onClick={() => applyGrants(grants.filter(({ id }) => id !== grant.id))}
+                >
                   <Trash aria-hidden size={12} />
                   {pick({ zh: "撤销准入", en: "Revoke" }, locale)}
                 </Button>
@@ -129,6 +150,11 @@ function ProjectsSection({ locale }: { readonly locale: SpecimenLocale }) {
           })
         )}
       </div>
+      {saveError ? (
+        <p data-sp="pm-error" role="alert">
+          {pick({ zh: "无法保存演示准入。", en: "Could not save preview grants." }, locale)}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -137,6 +163,9 @@ function SpacesComponentsSection({ locale }: { readonly locale: SpecimenLocale }
   const [enabledMap, setEnabledMap] = useState<Readonly<Record<string, boolean>>>(() =>
     Object.fromEntries(SPECIMEN_COMPONENTS.map((item) => [item.id, item.defaultEnabled])),
   );
+  const [spaces, setSpaces] = useState(INITIAL_SPACES);
+  const [nextSpaceId, setNextSpaceId] = useState(1);
+  const [resourcePanelOpen, setResourcePanelOpen] = useState(false);
   const [resetNote, setResetNote] = useState(false);
 
   return (
@@ -146,8 +175,8 @@ function SpacesComponentsSection({ locale }: { readonly locale: SpecimenLocale }
         <p>
           {pick(
             {
-              zh: "每个空间记住独立的布局与已挂载视图；切换空间零重挂、绝不唤醒模型。",
-              en: "Each space remembers its panel layout and open views without remounting or waking models.",
+              zh: "空间在当前客户端保存布局和打开的视图。切换空间不会启动模型回合。",
+              en: "Spaces save layouts and open views on this client. Switching spaces starts no model turn.",
             },
             locale,
           )}
@@ -157,12 +186,27 @@ function SpacesComponentsSection({ locale }: { readonly locale: SpecimenLocale }
       <div data-sp="settings-card">
         <div data-sp="pi-subhead-bar">
           <span>{pick({ zh: "已保存空间", en: "Saved spaces" }, locale)}</span>
-          <Button size="xs" variant="ghost-muted">
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            onClick={() => {
+              setSpaces([
+                ...spaces,
+                {
+                  id: `space-${nextSpaceId}`,
+                  icon: INITIAL_SPACES[0]!.icon,
+                  name: { zh: `新空间 ${nextSpaceId}`, en: `New space ${nextSpaceId}` },
+                  desc: { zh: "使用系统默认布局", en: "Uses the system layout" },
+                },
+              ]);
+              setNextSpaceId(nextSpaceId + 1);
+            }}
+          >
             <Plus aria-hidden size={12} />
             {pick({ zh: "新建空间", en: "New space" }, locale)}
           </Button>
         </div>
-        {INITIAL_SPACES.map(({ id, icon: SpaceIcon, name, desc, isDefault }) => (
+        {spaces.map(({ id, icon: SpaceIcon, name, desc, isDefault }) => (
           <div key={id} data-sp="settings-row">
             <div data-sp="settings-space-item">
               <SpaceIcon aria-hidden size={16} weight="duotone" />
@@ -177,7 +221,14 @@ function SpacesComponentsSection({ locale }: { readonly locale: SpecimenLocale }
               </div>
             </div>
             {isDefault ? (
-              <Button size="xs" variant="ghost-muted" onClick={() => setResetNote(true)}>
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                onClick={() => {
+                  setResourcePanelOpen(false);
+                  setResetNote(true);
+                }}
+              >
                 <ArrowCounterClockwise aria-hidden size={12} />
                 {pick(
                   resetNote
@@ -187,12 +238,32 @@ function SpacesComponentsSection({ locale }: { readonly locale: SpecimenLocale }
                 )}
               </Button>
             ) : (
-              <span data-sp="card-meta">
-                {pick({ zh: "可重命名 / 复制", en: "Rename / duplicate" }, locale)}
-              </span>
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                onClick={() => setSpaces(spaces.filter((space) => space.id !== id))}
+              >
+                {pick({ zh: "删除空间", en: "Delete space" }, locale)}
+              </Button>
             )}
           </div>
         ))}
+        <div data-sp="settings-row">
+          <label data-sp="settings-row-title" htmlFor="specimen-default-space-panel">
+            {pick(
+              { zh: "在默认空间展开资源区", en: "Show the resource panel in Default space" },
+              locale,
+            )}
+          </label>
+          <Switch
+            id="specimen-default-space-panel"
+            checked={resourcePanelOpen}
+            onCheckedChange={(checked) => {
+              setResourcePanelOpen(checked);
+              setResetNote(false);
+            }}
+          />
+        </div>
       </div>
 
       <div data-sp="settings-notice">
@@ -200,8 +271,8 @@ function SpacesComponentsSection({ locale }: { readonly locale: SpecimenLocale }
         <span>
           {pick(
             {
-              zh: "禁用界面组件即零代码加载、零后台订阅；绝不改变任何 Bot 的后端工具或项目执行权限。",
-              en: "Disabling a UI component unloads its bundle and subscriptions, and never changes any Bot's backend execution permissions.",
+              zh: "组件开关只影响视图及其订阅，Bot 的工具和项目准入保持有效。",
+              en: "Component switches control views and their subscriptions. Bot tools and project grants stay in effect.",
             },
             locale,
           )}
@@ -265,8 +336,8 @@ function UsageSection({ locale }: { readonly locale: SpecimenLocale }) {
         <p>
           {pick(
             {
-              zh: "支持 Bot、项目、Automation、模型四维归因；缺少上游回执时明确标示「未知」，绝不显示为 0。",
-              en: "Attributed across Bot, Project, Automation, and Model. Missing upstream telemetry is marked Unknown, never coerced to 0.",
+              zh: "示例用量可按 Bot、项目、Automation 或模型查看。部分数据仅统计已回报的用量，未知表示没有用量回执。",
+              en: "View sample usage by Bot, project, Automation, or model. Partial totals include reported usage only. Unknown means usage was unreported.",
             },
             locale,
           )}
@@ -321,150 +392,109 @@ function UsageSection({ locale }: { readonly locale: SpecimenLocale }) {
 }
 
 function DevicesSection({ locale }: { readonly locale: SpecimenLocale }) {
-  const [copied, setCopied] = useState(false);
+  const rows = [
+    {
+      icon: DeviceMobile,
+      name: { zh: "跨设备配对", en: "Device pairing" },
+      desc: {
+        zh: "使用宿主机生成的短效口令配对手机或其他客户端。",
+        en: "Pair a phone or another client with a short-lived token from the host.",
+      },
+      status: { zh: "无有效口令", en: "No active token" },
+    },
+    {
+      icon: Globe,
+      name: { zh: "Exodus Relay", en: "Exodus Relay" },
+      desc: {
+        zh: "可为外网设备配置中继连接。",
+        en: "Configure a relay connection for devices outside your local network.",
+      },
+      status: { zh: "未配置", en: "Unconfigured" },
+    },
+    {
+      icon: Wrench,
+      name: { zh: "SSH / Tailscale", en: "SSH / Tailscale" },
+      desc: { zh: "连接已配置的远程宿主机。", en: "Connect to a configured remote host." },
+      status: { zh: "无远程主机", en: "No remote hosts" },
+    },
+  ];
   return (
     <div data-sp="settings-stack">
       <div data-sp="settings-head">
         <h2>{pick({ zh: "设备与连接", en: "Devices & connections" }, locale)}</h2>
-        <p>
-          {pick(
-            {
-              zh: "通过本地配对码、Exodus Relay 或 SSH / Tailscale 从手机与其他电脑安全接入你的宿主机。",
-              en: "Pair phones and secondary desktops over local pairing tokens, Exodus Relay, or SSH / Tailscale.",
-            },
-            locale,
-          )}
-        </p>
       </div>
       <div data-sp="settings-card">
-        <div data-sp="settings-row">
-          <div data-sp="settings-space-item">
-            <DeviceMobile aria-hidden size={16} weight="duotone" />
-            <div>
-              <div data-sp="settings-row-title">
-                {pick({ zh: "跨设备配对", en: "Device pairing" }, locale)}
-                <code data-sp="settings-code">EXD-842-K9P</code>
-              </div>
-              <div data-sp="settings-row-desc">
-                {pick(
-                  {
-                    zh: "一次性短效配对口令，仅限当前本地宿主机。",
-                    en: "One-time short-lived token scoped to this local host.",
-                  },
-                  locale,
-                )}
+        {rows.map(({ icon: Icon, name, desc, status }) => (
+          <div key={name.en} data-sp="settings-row">
+            <div data-sp="settings-space-item">
+              <Icon aria-hidden size={16} weight="duotone" />
+              <div>
+                <h3 data-sp="settings-row-title">{pick(name, locale)}</h3>
+                <div data-sp="settings-row-desc">{pick(desc, locale)}</div>
               </div>
             </div>
+            <span data-sp="settings-status">
+              <span aria-hidden data-part="dot" />
+              {pick(status, locale)}
+            </span>
           </div>
-          <Button size="xs" variant="outline" onClick={() => setCopied(true)}>
-            <Copy aria-hidden size={12} />
-            {pick(
-              copied ? { zh: "已复制", en: "Copied" } : { zh: "复制口令", en: "Copy token" },
-              locale,
-            )}
-          </Button>
-        </div>
-        <div data-sp="settings-row">
-          <div>
-            <div data-sp="settings-row-title">
-              {pick({ zh: "Exodus Relay 中继", en: "Exodus Relay" }, locale)}
-            </div>
-            <div data-sp="settings-row-desc">
-              {pick(
-                {
-                  zh: "端到端加密中继通道，当前按需开启。",
-                  en: "End-to-end encrypted relay, enabled on demand.",
-                },
-                locale,
-              )}
-            </div>
-          </div>
-          <span data-sp="settings-status">
-            <span aria-hidden data-part="dot" />
-            {pick({ zh: "未开启", en: "Standby" }, locale)}
-          </span>
-        </div>
-        <div data-sp="settings-row">
-          <div>
-            <div data-sp="settings-row-title">
-              {pick({ zh: "SSH / Tailscale 远程主机", en: "SSH / Tailscale hosts" }, locale)}
-            </div>
-            <div data-sp="settings-row-desc">
-              {pick(
-                { zh: "尚未添加额外远程宿主机。", en: "No additional remote hosts configured." },
-                locale,
-              )}
-            </div>
-          </div>
-          <Button size="xs" variant="ghost-muted">
-            <Plus aria-hidden size={12} />
-            {pick({ zh: "添加主机", en: "Add host" }, locale)}
-          </Button>
-        </div>
+        ))}
       </div>
     </div>
   );
 }
 
 function VoiceBrowserSection({ locale }: { readonly locale: SpecimenLocale }) {
-  const [dictation, setDictation] = useState(true);
+  const [dictation, setDictation] = useState(false);
+  const voiceLabel = pick({ zh: "输入框语音听写", en: "Composer dictation" }, locale);
   return (
     <div data-sp="settings-stack">
       <div data-sp="settings-head">
         <h2>{pick({ zh: "语音、浏览器与快捷键", en: "Voice, browser & shortcuts" }, locale)}</h2>
-        <p>
-          {pick(
-            {
-              zh: "语音听写仅作为输入方式，不另建独立语音通话；内置浏览器与全局快捷键可按需调整。",
-              en: "Voice dictation feeds directly into the composer. Configure preview browser profiles and global shortcuts.",
-            },
-            locale,
-          )}
-        </p>
       </div>
       <div data-sp="settings-card">
         <div data-sp="settings-row">
           <div data-sp="settings-space-item">
             <Microphone aria-hidden size={16} weight="duotone" />
             <div>
-              <div data-sp="settings-row-title">
-                {pick({ zh: "输入框语音听写", en: "Composer voice dictation" }, locale)}
-              </div>
+              <h3 data-sp="settings-row-title">{voiceLabel}</h3>
               <div data-sp="settings-row-desc">
                 {pick(
                   {
-                    zh: "默认麦克风 · 中文 / 英文自动识别。",
-                    en: "Default microphone · auto ZH / EN recognition.",
+                    zh: "听写将语音转为草稿，发送前可以编辑。",
+                    en: "Dictate a draft and edit the transcript before sending.",
                   },
                   locale,
                 )}
               </div>
             </div>
           </div>
-          <Switch checked={dictation} onCheckedChange={setDictation} />
+          <Switch checked={dictation} onCheckedChange={setDictation} aria-label={voiceLabel} />
         </div>
         <div data-sp="settings-row">
           <div data-sp="settings-space-item">
             <Globe aria-hidden size={16} weight="duotone" />
             <div>
-              <div data-sp="settings-row-title">
-                {pick({ zh: "内置浏览器配置文件", en: "Preview browser profile" }, locale)}
-              </div>
+              <h3 data-sp="settings-row-title">
+                {pick({ zh: "内置浏览器", en: "Preview browser" }, locale)}
+              </h3>
               <div data-sp="settings-row-desc">
                 {pick(
                   {
-                    zh: "独立会话 Cookie，与系统默认浏览器隔离。",
-                    en: "Isolated preview cookies separate from your system browser.",
+                    zh: "在资源区打开页面预览。",
+                    en: "Open a page preview in the resource panel.",
                   },
                   locale,
                 )}
               </div>
             </div>
           </div>
-          <code data-sp="settings-code">default-profile</code>
         </div>
       </div>
       <div data-sp="settings-card">
+        <div data-sp="pi-subhead-bar">
+          <h3>{pick({ zh: "快捷键示例（macOS）", en: "Example shortcuts (macOS)" }, locale)}</h3>
+        </div>
         {SHORTCUTS_LIST.map((item) => (
           <div key={item.keys} data-sp="settings-row">
             <span data-sp="settings-row-title">{pick(item.name, locale)}</span>
@@ -481,48 +511,41 @@ function DiagnosticsSection({ locale }: { readonly locale: SpecimenLocale }) {
     <div data-sp="settings-stack">
       <div data-sp="settings-head">
         <h2>{pick({ zh: "诊断与维护", en: "Diagnostics & maintenance" }, locale)}</h2>
-        <p>
-          {pick(
-            {
-              zh: "所有会话、人格版本与空间状态全部存储于本地 SQLite 独立目录，不依赖外部云端。",
-              en: "Conversations, persona history, and spaces live inside an isolated local SQLite directory.",
-            },
-            locale,
-          )}
-        </p>
+        <p>{pick({ zh: "示例宿主机快照。", en: "Sample host snapshot." }, locale)}</p>
       </div>
       <div data-sp="settings-card">
         <div data-sp="settings-row">
           <div data-sp="settings-space-item">
             <Wrench aria-hidden size={16} weight="duotone" />
             <div>
-              <div data-sp="settings-row-title">
-                {pick({ zh: "本地状态库路径", en: "Local SQLite store" }, locale)}
+              <h3 data-sp="settings-row-title">
+                {pick({ zh: "宿主机 SQLite 状态库", en: "Host SQLite state store" }, locale)}
+              </h3>
+              <div data-sp="settings-row-desc">
+                <code data-sp="settings-code">userdata/statev2.sqlite</code> ·{" "}
+                {pick({ zh: "WAL 模式", en: "WAL mode" }, locale)}
               </div>
-              <div data-sp="settings-row-desc">~/.exodus/state.sqlite · 18.4 MB · WAL</div>
             </div>
           </div>
-          <span data-sp="settings-status" data-connected="true">
-            <span aria-hidden data-part="dot" />
-            {pick({ zh: "健康", en: "Healthy" }, locale)}
-          </span>
         </div>
         <div data-sp="settings-row">
           <div>
-            <div data-sp="settings-row-title">
-              {pick({ zh: "宿主机物理资源准入", en: "Host physical resource admission" }, locale)}
-            </div>
+            <h3 data-sp="settings-row-title">
+              {pick({ zh: "宿主机资源准入", en: "Host resource admission" }, locale)}
+            </h3>
             <div data-sp="settings-row-desc">
               {pick(
                 {
-                  zh: "CPU 14% · 内存余量 6.8 GB · Swap 正常 · 活跃执行租约 1",
-                  en: "CPU 14% · 6.8 GB RAM free · Swap healthy · 1 active lease",
+                  zh: "CPU 使用率 14% · 可用内存 6.8 GiB · 可用交换空间 2.0 GiB",
+                  en: "CPU 14% utilized · 6.8 GiB available memory · 2.0 GiB free swap",
                 },
                 locale,
               )}
             </div>
           </div>
-          <span data-sp="card-meta">{pick({ zh: "准入充足", en: "Headroom ok" }, locale)}</span>
+          <span data-sp="card-meta">
+            {pick({ zh: "1 项有效租约", en: "1 active lease" }, locale)}
+          </span>
         </div>
       </div>
     </div>
@@ -534,56 +557,48 @@ function LicensesSection({ locale }: { readonly locale: SpecimenLocale }) {
     <div data-sp="settings-stack">
       <div data-sp="settings-head">
         <h2>{pick({ zh: "开源许可", en: "Open source licenses" }, locale)}</h2>
-        <p>
-          {pick(
-            {
-              zh: "软件版本与第三方开源组件声明（与「关于我」个人资料完全独立）。",
-              en: "Application version and third-party license notices (kept strictly separate from About me).",
-            },
-            locale,
-          )}
-        </p>
       </div>
       <div data-sp="settings-card">
         <div data-sp="settings-row">
           <div data-sp="settings-space-item">
             <Info aria-hidden size={16} weight="duotone" />
             <div>
-              <div data-sp="settings-row-title">Exodus</div>
+              <h3 data-sp="settings-row-title">{pick({ zh: "Exodus", en: "Exodus" }, locale)}</h3>
               <div data-sp="settings-row-desc">
                 {pick(
                   {
-                    zh: "本地优先个人智能体协作环境",
-                    en: "Local-first personal agent environment",
+                    zh: "基于 T3 Code 的本地优先协作环境。",
+                    en: "Local-first collaboration environment based on T3 Code.",
                   },
                   locale,
                 )}
               </div>
             </div>
           </div>
-          <code data-sp="settings-code">0.1.0-preview</code>
+          <code data-sp="settings-code">{APP_VERSION}</code>
         </div>
         <div data-sp="settings-row">
-          <div>
-            <div data-sp="settings-row-title">
-              {pick(
-                {
-                  zh: "Base UI · Phosphor Icons · Motion · Effect · Pi",
-                  en: "Base UI · Phosphor Icons · Motion · Effect · Pi",
-                },
-                locale,
-              )}
-            </div>
-            <div data-sp="settings-row-desc">
-              {pick(
-                {
-                  zh: "MIT / Apache-2.0 / OFL-1.1（霞鹜文楷开源字体切片）",
-                  en: "MIT / Apache-2.0 / OFL-1.1 (LXGW WenKai font subsets)",
-                },
-                locale,
-              )}
-            </div>
-          </div>
+          <span data-sp="settings-row-title">
+            {pick(
+              {
+                zh: "T3 Code 快照 · © 2026 T3 Tools Inc.",
+                en: "T3 Code snapshot · © 2026 T3 Tools Inc.",
+              },
+              locale,
+            )}
+          </span>
+          <code data-sp="settings-code">MIT</code>
+        </div>
+        <div data-sp="settings-row">
+          <span data-sp="settings-row-title">
+            {pick(
+              { zh: "第三方依赖及完整许可声明", en: "Third-party dependencies and full notices" },
+              locale,
+            )}
+          </span>
+          <a data-sp="pi-inline-link" href="/settings/open-source-licenses">
+            {pick({ zh: "查看声明", en: "View notices" }, locale)}
+          </a>
         </div>
       </div>
     </div>
@@ -592,14 +607,15 @@ function LicensesSection({ locale }: { readonly locale: SpecimenLocale }) {
 
 export function SettingsSecondaryOutlet({
   section,
-  locale,
+  context,
 }: {
   readonly section: Exclude<SettingsSectionId, "general" | "about-me" | "models">;
-  readonly locale: SpecimenLocale;
+  readonly context: SpecimenContext;
 }) {
+  const { locale } = context;
   switch (section) {
     case "projects":
-      return <ProjectsSection locale={locale} />;
+      return <ProjectsSection context={context} />;
     case "spaces":
       return <SpacesComponentsSection locale={locale} />;
     case "usage":

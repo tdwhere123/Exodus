@@ -29,11 +29,11 @@ describe("Visual north star specimen", () => {
 
     await userEvent.click(screen.getByTestId("specimen-model-picker-trigger"));
     await expect.element(page.getByTestId("specimen-model-picker-popover")).toBeVisible();
-    await userEvent.click(page.getByRole("radio", { name: "深入" }));
+    await userEvent.click(page.getByRole("radio", { name: "High" }));
     await userEvent.click(page.getByRole("option", { name: /GPT-5\.4/ }));
     await expect
       .element(screen.getByTestId("specimen-model-picker-trigger"))
-      .toHaveTextContent("GPT-5.4");
+      .toHaveTextContent("GPT-5.4 High");
   });
 
   it("switches to a fork from the rail and back to the main line", async () => {
@@ -98,6 +98,9 @@ describe("Visual north star specimen", () => {
     await userEvent.click(screen.getByRole("tab", { name: "sync-notes.md" }));
     await expect.element(screen.getByText("离线批注同步设计笔记")).toBeVisible();
     await expect.element(screen.getByText("Mira 正在润色这份文档…")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "源代码" }));
+    await expect.element(screen.getByText("# 离线批注同步设计笔记")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "预览" }));
 
     await openScene(screen, "settings");
     await expect.element(screen.getByTestId("specimen-settings-page")).toBeVisible();

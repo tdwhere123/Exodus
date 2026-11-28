@@ -9,7 +9,7 @@ export type SubProviderId = Exclude<ProviderMarkId, "pi">;
 
 export type EffortLevelId = "off" | "low" | "medium" | "high" | "max";
 
-export type EffortDisplayMode = "bars" | "label";
+export type EffortDisplayMode = "label" | "dots";
 
 interface ModelEffortOption {
   readonly id: EffortLevelId;
@@ -63,7 +63,7 @@ export interface SpecimenModelStore {
 const CLAUDE_EFFORTS: readonly ModelEffortOption[] = [
   {
     id: "off",
-    name: { zh: "关闭", en: "Off" },
+    name: { zh: "Off", en: "Off" },
     description: {
       zh: "跳过扩展思考，直接回复。",
       en: "Skip extended thinking and reply directly.",
@@ -71,18 +71,18 @@ const CLAUDE_EFFORTS: readonly ModelEffortOption[] = [
   },
   {
     id: "low",
-    name: { zh: "轻快", en: "Low" },
+    name: { zh: "Low", en: "Low" },
     description: { zh: "短思考，适合日常随手问答。", en: "Brief thinking for quick questions." },
   },
   {
     id: "medium",
-    name: { zh: "均衡", en: "Medium" },
+    name: { zh: "Medium", en: "Medium" },
     description: { zh: "速度与深度平衡。", en: "Balanced speed and depth." },
     isDefault: true,
   },
   {
     id: "high",
-    name: { zh: "深入", en: "High" },
+    name: { zh: "High", en: "High" },
     description: {
       zh: "复杂推理、架构设计与多步编辑。",
       en: "Complex reasoning and multi-step edits.",
@@ -90,7 +90,7 @@ const CLAUDE_EFFORTS: readonly ModelEffortOption[] = [
   },
   {
     id: "max",
-    name: { zh: "极深", en: "Max" },
+    name: { zh: "Max", en: "Max" },
     description: { zh: "最高思考预算，耗时更长。", en: "Maximum thinking budget; takes longer." },
   },
 ];
@@ -98,43 +98,57 @@ const CLAUDE_EFFORTS: readonly ModelEffortOption[] = [
 const OPENAI_EFFORTS: readonly ModelEffortOption[] = [
   {
     id: "low",
-    name: { zh: "低", en: "Low" },
+    name: { zh: "Low", en: "Low" },
     description: { zh: "快速简洁的推理。", en: "Fast, concise reasoning." },
   },
   {
     id: "medium",
-    name: { zh: "中", en: "Medium" },
+    name: { zh: "Medium", en: "Medium" },
     description: { zh: "日常工程与对话推荐。", en: "Recommended for daily coding and chat." },
     isDefault: true,
   },
   {
     id: "high",
-    name: { zh: "高", en: "High" },
+    name: { zh: "High", en: "High" },
     description: { zh: "高复杂度排查与审查。", en: "Thorough debugging and review." },
   },
   {
     id: "max",
-    name: { zh: "极高", en: "Extra high" },
+    name: { zh: "Extra High", en: "Extra High" },
     description: { zh: "长链条推演与大范围重构。", en: "Deep planning and large refactors." },
   },
 ];
 
-const GEMINI_EFFORTS: readonly ModelEffortOption[] = [
+const GEMINI_PRO_EFFORTS: readonly ModelEffortOption[] = [
   {
     id: "low",
-    name: { zh: "低", en: "Low" },
+    name: { zh: "Low", en: "Low" },
     description: { zh: "快速摘录与长文检索。", en: "Fast summaries and long-context lookups." },
   },
   {
     id: "medium",
-    name: { zh: "中", en: "Medium" },
+    name: { zh: "Medium", en: "Medium" },
     description: { zh: "长文档分析与代码阅读。", en: "Long-document analysis and code reading." },
     isDefault: true,
   },
   {
     id: "high",
-    name: { zh: "高", en: "High" },
+    name: { zh: "High", en: "High" },
     description: { zh: "跨文件综合与深度审校。", en: "Cross-file synthesis and deep critique." },
+  },
+];
+
+const GEMINI_FLASH_EFFORTS: readonly ModelEffortOption[] = [
+  {
+    id: "low",
+    name: { zh: "Low", en: "Low" },
+    description: { zh: "即时轻快响应，低延迟。", en: "Fast, low-latency responses." },
+    isDefault: true,
+  },
+  {
+    id: "high",
+    name: { zh: "High", en: "High" },
+    description: { zh: "展开深入推理处理复杂问题。", en: "Deeper reasoning for harder questions." },
   },
 ];
 
@@ -229,7 +243,7 @@ export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
     shortName: "Gemini 2.5 Pro",
     subProvider: "google",
     contextWindow: "1M",
-    effortLevels: GEMINI_EFFORTS,
+    effortLevels: GEMINI_PRO_EFFORTS,
     supportsFastMode: false,
   },
   {
@@ -238,7 +252,7 @@ export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
     shortName: "Gemini 2.5 Flash",
     subProvider: "google",
     contextWindow: "1M",
-    effortLevels: GEMINI_EFFORTS.slice(0, 2),
+    effortLevels: GEMINI_FLASH_EFFORTS,
     supportsFastMode: false,
   },
   {
@@ -283,21 +297,22 @@ export function resolveEffectiveEffort(
   );
 }
 
-/** Maps a model's active effort level to T3 Code's rising bar glyph count & filled steps. */
-export function resolveEffortBars(
+/**
+ * Maps any model's active effort level to an adaptive minimal dot count & filled pips.
+ * When a model exposes `off` as its first level, `off` renders as 0 filled pips out of the
+ * remaining active levels; higher levels fill up to `count` without ever flipping back to text.
+ */
+export function resolveEffortIndicator(
   model: SpecimenModelEntry,
   activeEffort: ModelEffortOption | null,
-): { readonly count: number; readonly filled: number; readonly namedOnly: boolean } | null {
-  if (!activeEffort || model.effortLevels.length < 2) return null;
-  const ordinary = model.effortLevels.filter((level) => level.id !== "max");
-  const startsAtOff = ordinary[0]?.id === "off";
-  const count = startsAtOff ? ordinary.length - 1 : ordinary.length;
-  if (activeEffort.id === "max") {
-    return { count, filled: count, namedOnly: true };
-  }
-  const idx = ordinary.findIndex((level) => level.id === activeEffort.id);
+): { readonly count: number; readonly filled: number } | null {
+  if (!activeEffort || model.effortLevels.length === 0) return null;
+  const startsAtOff = model.effortLevels[0]?.id === "off";
+  const count = startsAtOff ? model.effortLevels.length - 1 : model.effortLevels.length;
+  if (count <= 0) return null;
+  const idx = model.effortLevels.findIndex((level) => level.id === activeEffort.id);
   if (idx < 0) return null;
-  return { count, filled: startsAtOff ? idx : idx + 1, namedOnly: false };
+  return { count, filled: startsAtOff ? idx : idx + 1 };
 }
 
 export function inferSubProviderFromSlug(slug: string): SubProviderId {

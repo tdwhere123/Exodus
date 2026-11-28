@@ -94,22 +94,24 @@ export function ProviderMark({
 }
 
 /**
- * Pixel-crisp rising effort bars matching T3 Code's `EffortGlyph`.
- * Renders whole-pixel vertical steps on the baseline; filled bars use full opacity.
+ * Whisper-quiet horizontal effort pips supporting any model cardinality (2–5 levels).
+ * Active pips fill with `currentColor`; remaining pips stay softly recessed.
  */
-export function EffortBars({
+export function EffortDots({
   count,
   filled,
-  height = 14,
+  size = "sm",
 }: {
   readonly count: number;
   readonly filled: number;
-  readonly height?: number;
+  readonly size?: "sm" | "xs";
 }) {
-  const step = 4;
-  const width = step * count - 2;
-  const maxBar = height - 2;
-  const barStep = Math.max(1, Math.round(maxBar / 2 / Math.max(count - 1, 1)));
+  const diameter = size === "xs" ? 4 : 4.5;
+  const radius = diameter / 2;
+  const gap = size === "xs" ? 2.5 : 3;
+  const width = count * diameter + Math.max(count - 1, 0) * gap;
+  const height = size === "xs" ? 8 : 10;
+  const cy = height / 2;
   return (
     <svg
       aria-hidden="true"
@@ -117,22 +119,19 @@ export function EffortBars({
       height={height}
       viewBox={`0 0 ${width} ${height}`}
       style={{ width, height }}
-      data-sp="effort-bars"
+      data-sp="effort-dots"
+      data-size={size}
     >
-      {Array.from({ length: count }, (_, index) => {
-        const barHeight = maxBar - (count - 1 - index) * barStep;
-        return (
-          <rect
-            key={index}
-            x={index * step}
-            y={maxBar - barHeight}
-            width={2}
-            height={barHeight}
-            fill="currentColor"
-            opacity={index < filled ? 1 : 0.34}
-          />
-        );
-      })}
+      {Array.from({ length: count }, (_, index) => (
+        <circle
+          key={index}
+          cx={radius + index * (diameter + gap)}
+          cy={cy}
+          r={radius}
+          fill="currentColor"
+          opacity={index < filled ? 1 : 0.24}
+        />
+      ))}
     </svg>
   );
 }

@@ -94,7 +94,7 @@
 }
 
 /* The floating composer island stays luminous and translucent so scrolled prose refracts behind it. */
-[data-slot="composer-surface"],
+[data-slot="composer-surface"]::before,
 [data-slot="composer-host"][data-context-row="true"]::before,
 [data-slot="composer-banner"][data-composer-banner-surface]::before {
   background-color: var(--ex-glass-base);
@@ -102,6 +102,16 @@
   background-image: var(--ex-glass-sheen, none);
   backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
   -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+}
+
+[data-slot="composer-surface"]::before,
+[data-slot="composer-host"][data-context-row="true"]::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
 }
 
 [data-slot="composer-surface"],
@@ -113,7 +123,7 @@
     box-shadow var(--ex-duration-card) var(--ex-ease-crisp);
 }
 
-[data-slot="composer-surface"],
+[data-slot="composer-surface"]::before,
 [data-slot="composer-host"][data-context-row="true"]::before {
   box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
   transition: box-shadow var(--ex-duration-card) var(--ex-ease-crisp);
@@ -125,7 +135,7 @@
   border-color: var(--ex-focus-rim);
 }
 
-[data-slot="composer-surface"]:focus-within,
+[data-slot="composer-surface"]:focus-within::before,
 [data-slot="composer-host"][data-context-row="true"]:focus-within::before {
   box-shadow:
     var(--ex-glass-specular),
@@ -133,22 +143,13 @@
     var(--ex-shadow-floating);
 }
 
-[data-slot="composer-host"][data-context-row="true"]::before {
-  content: "";
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: var(--ex-radius-floating);
-}
-
 /* Light bottom mist that keeps scrolled prose luminous and visible behind the frosted composer. */
 [data-slot="composer-veil"] {
   pointer-events: none;
   background: linear-gradient(
     to top,
-    color-mix(in srgb, var(--ex-canvas) 68%, transparent) 0%,
-    color-mix(in srgb, var(--ex-canvas) 18%, transparent) 48%,
+    color-mix(in srgb, var(--ex-canvas) 56%, transparent) 0%,
+    color-mix(in srgb, var(--ex-canvas) 12%, transparent) 46%,
     transparent 100%
   );
 }
@@ -181,7 +182,7 @@
 }
 
 @supports not (backdrop-filter: blur(1px)) {
-  [data-slot="composer-surface"],
+  [data-slot="composer-surface"]::before,
   [data-slot="composer-host"][data-context-row="true"]::before,
   [data-slot="composer-banner"][data-composer-banner-surface]::before,
   [data-slot="floating-details-card"],
@@ -375,7 +376,7 @@
   display: none;
 }
 
-/* ComposerBanner attached top-lip seam mask & flush geometry */
+/* ComposerBanner attached top-lip hard seam clip & flush geometry */
 [data-slot="composer-banner"][data-composer-banner-surface="attached"]::before {
   content: "";
   pointer-events: none;
@@ -383,16 +384,25 @@
   inset: 0;
   z-index: -1;
   border-radius: var(--ex-radius-floating) var(--ex-radius-floating) 0 0;
-  border: 1px solid var(--ex-banner-outline, var(--ex-border));
+  border: 1px solid var(--ex-banner-outline, var(--ex-glass-border, var(--ex-border)));
   border-bottom-color: transparent;
-  background-color: color-mix(
-    in srgb,
-    var(--ex-banner-tint, var(--ex-glass-base)) 8%,
-    color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent)
-  );
+  background-color: color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent);
+  background-image:
+    linear-gradient(
+      color-mix(in srgb, var(--ex-banner-tint, transparent) 7%, transparent),
+      color-mix(in srgb, var(--ex-banner-tint, transparent) 7%, transparent)
+    ),
+    linear-gradient(
+      to top,
+      transparent 0 1rem,
+      var(--ex-glass-seam-shade, transparent) 1rem,
+      transparent calc(1rem + 8px)
+    ),
+    var(--ex-glass-sheen, none);
   box-shadow: var(--ex-glass-specular);
-  mask-image: linear-gradient(to top, transparent 0, var(--ex-text) 16px);
-  -webkit-mask-image: linear-gradient(to top, transparent 0, var(--ex-text) 16px);
+  /* Hard clip at the 1rem seam so the tucked overlap never double-blurs behind the composer. */
+  mask-image: linear-gradient(to top, transparent 0, transparent 1rem, var(--ex-text) 1rem);
+  -webkit-mask-image: linear-gradient(to top, transparent 0, transparent 1rem, var(--ex-text) 1rem);
 }
 
 [data-slot="composer-banner"][data-composer-banner-surface="detached"]::before {
@@ -402,13 +412,15 @@
   inset: 0;
   z-index: -1;
   border-radius: var(--ex-radius-floating);
-  border: 1px solid var(--ex-banner-outline, var(--ex-border));
+  border: 1px solid var(--ex-banner-outline, var(--ex-glass-border, var(--ex-border)));
   box-shadow: var(--ex-glass-specular), var(--ex-shadow-raised);
-  background-color: color-mix(
-    in srgb,
-    var(--ex-banner-tint, var(--ex-glass-base)) 8%,
-    color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent)
-  );
+  background-color: color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent);
+  background-image:
+    linear-gradient(
+      color-mix(in srgb, var(--ex-banner-tint, transparent) 7%, transparent),
+      color-mix(in srgb, var(--ex-banner-tint, transparent) 7%, transparent)
+    ),
+    var(--ex-glass-sheen, none);
 }
 
 [data-slot="composer-banner"][data-variant="error"] {

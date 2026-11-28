@@ -10,13 +10,13 @@ import { pick, type SpecimenLocale } from "../specimenData";
 import {
   INITIAL_SPECIMEN_SUB_PROVIDERS,
   resolveEffectiveEffort,
-  resolveEffortBars,
+  resolveEffortIndicator,
   resolveModelBySlug,
   type SpecimenModelEntry,
   type SpecimenModelStore,
   type SubProviderId,
 } from "./modelCatalog";
-import { EffortBars, FastSpeedBolt, ProviderMark, type ProviderMarkId } from "./ProviderMarks";
+import { EffortDots, FastSpeedBolt, ProviderMark, type ProviderMarkId } from "./ProviderMarks";
 
 type RailTabId = "favorites" | "pi" | SubProviderId;
 
@@ -69,12 +69,7 @@ function groupVisibleModels(
     .filter((group) => group.items.length > 0);
 }
 
-/**
- * Unified T3 Code model & reasoning picker adapted to Exodus's Pi-only runtime:
- * - Single borderless trigger: [Provider mark] [Model name] [Effort bars / label] [Fast bolt]
- * - Docked 2-column popover: left favorites/sub-provider rail, searchable model list with live stars,
- *   right docked reasoning effort radio column, and bottom speed + Main/Fork scope footer.
- */
+/** Unified T3 Code right-aligned model + effort trigger and docked 2-column popover. */
 export function SpecimenModelPicker({
   models,
   locale,
@@ -97,7 +92,7 @@ export function SpecimenModelPicker({
   const hiddenSet = new Set(models.hiddenSlugs);
   const activeModel = resolveModelBySlug(models.catalog, models.activeSlug);
   const activeEffort = resolveEffectiveEffort(activeModel, models.effortId);
-  const effortBars = resolveEffortBars(activeModel, activeEffort);
+  const effortIndicator = resolveEffortIndicator(activeModel, activeEffort);
   const visibleCatalog = models.catalog.filter(
     (entry) => entry.isCustom || !hiddenSet.has(entry.slug) || entry.slug === activeModel.slug,
   );
@@ -125,11 +120,8 @@ export function SpecimenModelPicker({
     })),
   ];
 
-  const triggerEffortText = activeEffort
-    ? effortBars?.namedOnly || models.effortDisplay === "label"
-      ? pick(activeEffort.name, locale)
-      : null
-    : null;
+  const showEffortLabel = models.effortDisplay === "label" && activeEffort !== null;
+  const showEffortDots = models.effortDisplay === "dots" && effortIndicator !== null;
 
   return (
     <Popover
@@ -152,14 +144,16 @@ export function SpecimenModelPicker({
         }
       >
         <span data-sp="model-trigger-inner">
-          <ProviderMark id={activeModel.subProvider} size={14} />
-          <span data-sp="model-trigger-name">{activeModel.name}</span>
-          {activeEffort || (activeModel.supportsFastMode && models.fastMode) ? (
+          <ProviderMark id={activeModel.subProvider} size={15} />
+          <span data-sp="model-trigger-name">{activeModel.name}</span>{" "}
+          {showEffortLabel ||
+          showEffortDots ||
+          (activeModel.supportsFastMode && models.fastMode) ? (
             <span data-sp="model-trigger-suffix">
-              {triggerEffortText ? (
-                <span>{triggerEffortText}</span>
-              ) : effortBars ? (
-                <EffortBars count={effortBars.count} filled={effortBars.filled} />
+              {showEffortLabel ? (
+                <span data-sp="model-trigger-effort">{pick(activeEffort.name, locale)}</span>
+              ) : showEffortDots ? (
+                <EffortDots count={effortIndicator.count} filled={effortIndicator.filled} />
               ) : null}
               {activeModel.supportsFastMode && models.fastMode ? <FastSpeedBolt /> : null}
             </span>
@@ -167,7 +161,7 @@ export function SpecimenModelPicker({
         </span>
       </PopoverTrigger>
       <PopoverPopup
-        align="start"
+        align="end"
         side="top"
         sideOffset={8}
         padding="none"

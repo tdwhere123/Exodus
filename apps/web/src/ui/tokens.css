@@ -104,14 +104,15 @@
   --ex-diff-del: #a13830;
   --ex-diff-del-bg: rgba(161, 56, 48, 0.095);
 
-  --ex-glass-base: #ffffff;
-  --ex-glass-blur: 18px;
-  --ex-glass-opacity: 54%;
-  --ex-dropdown-opacity: 78%;
-  --ex-glass-saturation: 1.65;
-  --ex-glass-border: color-mix(in srgb, var(--ex-shadow-ink) 12%, transparent);
-  --ex-glass-specular: inset 0 1px 0 rgb(255 255 255 / 92%), inset 0 0 0 1px rgb(255 255 255 / 44%);
-  --ex-glass-sheen: linear-gradient(180deg, rgb(255 255 255 / 32%) 0%, transparent 56%);
+  --ex-glass-base: color-mix(in srgb, var(--ex-surface) 78%, #ffffff);
+  --ex-glass-blur: 16px;
+  --ex-glass-opacity: 64%;
+  --ex-dropdown-opacity: 80%;
+  --ex-glass-saturation: 1.55;
+  --ex-glass-border: color-mix(in srgb, var(--ex-shadow-ink) 11%, transparent);
+  --ex-glass-specular: inset 0 1px 0 rgb(255 255 255 / 78%), inset 0 0 0 1px rgb(255 255 255 / 32%);
+  --ex-glass-sheen: linear-gradient(180deg, rgb(255 255 255 / 16%) 0%, transparent 48%);
+  --ex-glass-seam-shade: color-mix(in srgb, var(--ex-shadow-ink) 5%, transparent);
   --ex-avatar-backdrop: none;
 
   --ex-focus-ring: var(--ex-accent);
@@ -295,14 +296,15 @@
   --ex-diff-del: #e28079;
   --ex-diff-del-bg: rgba(226, 128, 121, 0.13);
 
-  --ex-glass-base: #181818;
-  --ex-glass-blur: 20px;
-  --ex-glass-opacity: 56%;
+  --ex-glass-base: #161616;
+  --ex-glass-blur: 18px;
+  --ex-glass-opacity: 64%;
   --ex-dropdown-opacity: 80%;
-  --ex-glass-saturation: 1.45;
-  --ex-glass-border: rgba(255, 255, 255, 0.12);
-  --ex-glass-specular: inset 0 1px 0 rgb(255 255 255 / 15%), inset 0 0 0 1px rgb(255 255 255 / 5%);
-  --ex-glass-sheen: linear-gradient(180deg, rgb(255 255 255 / 6%) 0%, transparent 52%);
+  --ex-glass-saturation: 1.35;
+  --ex-glass-border: rgba(255, 255, 255, 0.105);
+  --ex-glass-specular: inset 0 1px 0 rgb(255 255 255 / 13%), inset 0 0 0 1px rgb(255 255 255 / 4%);
+  --ex-glass-sheen: linear-gradient(180deg, rgb(255 255 255 / 5%) 0%, transparent 46%);
+  --ex-glass-seam-shade: rgb(0 0 0 / 26%);
   --ex-avatar-backdrop: radial-gradient(
     circle closest-side at 50% 50%,
     rgba(244, 238, 224, 0.17) 0%,

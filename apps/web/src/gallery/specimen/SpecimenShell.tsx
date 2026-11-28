@@ -54,6 +54,7 @@ function TopBar({ context }: { readonly context: SpecimenContext }) {
     <header data-sp="topbar">
       <div data-sp="topbar-lead">
         <span data-sp="wordmark">Exodus</span>
+        <span aria-hidden data-sp="topbar-sep" />
         <Menu>
           <MenuTrigger
             render={
@@ -64,11 +65,11 @@ function TopBar({ context }: { readonly context: SpecimenContext }) {
               />
             }
           >
-            <SpaceIcon aria-hidden size={15} weight="duotone" />
-            <span>{pick(space.name, locale)}</span>
-            <CaretDown aria-hidden size={10} weight="bold" />
+            <SpaceIcon aria-hidden size={14} weight="duotone" data-sp="space-trigger-icon" />
+            <span data-sp="space-trigger-label">{pick(space.name, locale)}</span>
+            <CaretDown aria-hidden size={11} weight="bold" data-sp="space-trigger-caret" />
           </MenuTrigger>
-          <MenuPopup align="start" data-sp="space-menu">
+          <MenuPopup align="start" sideOffset={6} data-sp="space-menu">
             {SPACES.map(({ id, icon: ItemIcon, name }) => (
               <MenuItem key={id} onClick={() => setSpaceId(id)}>
                 <ItemIcon aria-hidden size={15} weight={id === "default" ? "duotone" : "regular"} />
@@ -237,45 +238,124 @@ function ContactRow({
   );
 }
 
-const UTILITIES: readonly {
-  readonly id: string;
+interface UtilityEntry {
+  readonly id: "work" | "activity" | "automation";
   readonly icon: Icon;
   readonly name: Bilingual;
   readonly summary: Bilingual;
-}[] = [
-  { id: "work", icon: Queue, name: COPY.backgroundWork, summary: COPY.backgroundSummary },
-  { id: "activity", icon: Bell, name: COPY.activity, summary: COPY.activitySummary },
-  { id: "automation", icon: FlowArrow, name: COPY.automation, summary: COPY.automationSummary },
-  { id: "settings", icon: Gear, name: COPY.settings, summary: COPY.settingsSummary },
+  readonly badgeKind: "running-count" | "unread-dot" | "schedule-time";
+  readonly meta?: string;
+}
+
+const RAIL_UTILITIES: readonly UtilityEntry[] = [
+  {
+    id: "work",
+    icon: Queue,
+    name: COPY.backgroundWork,
+    summary: COPY.backgroundSummary,
+    badgeKind: "running-count",
+    meta: "1",
+  },
+  {
+    id: "activity",
+    icon: Bell,
+    name: COPY.activity,
+    summary: COPY.activitySummary,
+    badgeKind: "unread-dot",
+  },
+  {
+    id: "automation",
+    icon: FlowArrow,
+    name: COPY.automation,
+    summary: COPY.automationSummary,
+    badgeKind: "schedule-time",
+    meta: "20:00",
+  },
 ];
 
 function UtilityCluster({
   locale,
+  collapsed,
+  settingsActive,
   onOpenSettings,
 }: {
   readonly locale: SpecimenContext["locale"];
+  readonly collapsed: boolean;
+  readonly settingsActive: boolean;
   readonly onOpenSettings: () => void;
 }) {
+  const [pinnedUtility, setPinnedUtility] = useState<UtilityEntry["id"] | null>(null);
+
   return (
     <div data-sp="utilities">
-      {UTILITIES.map(({ id, icon: UtilityIcon, name, summary }) => (
-        <div key={id} data-sp="utility">
-          <button
-            type="button"
-            data-sp="icon-btn"
-            aria-label={pick(name, locale)}
-            data-testid={`specimen-utility-${id}`}
-            onClick={id === "settings" ? onOpenSettings : undefined}
-          >
-            <UtilityIcon aria-hidden size={15} weight="light" />
-            {id === "work" ? <span aria-hidden data-sp="utility-pulse" /> : null}
-          </button>
-          <span aria-hidden data-sp="utility-flyout" data-ex-glass="dropdown">
-            <span data-sp="utility-name">{pick(name, locale)}</span>
-            <span data-sp="utility-summary">{pick(summary, locale)}</span>
+      <div data-sp="utility-list">
+        {RAIL_UTILITIES.map(({ id, icon: UtilityIcon, name, summary, badgeKind, meta }) => {
+          const pinned = pinnedUtility === id;
+          const label = pick(name, locale);
+          return (
+            <div key={id} data-sp="utility" data-pinned={pinned || undefined}>
+              <button
+                type="button"
+                data-sp="utility-row"
+                aria-label={collapsed ? label : undefined}
+                aria-expanded={pinned}
+                data-testid={`specimen-utility-${id}`}
+                onClick={() => setPinnedUtility((current) => (current === id ? null : id))}
+              >
+                <span data-sp="utility-icon-wrap" aria-hidden>
+                  <UtilityIcon size={15} weight="regular" />
+                  {badgeKind === "running-count" ? (
+                    <span data-sp="utility-collapsed-dot" data-tone="running" />
+                  ) : badgeKind === "unread-dot" ? (
+                    <span data-sp="utility-collapsed-dot" data-tone="unread" />
+                  ) : null}
+                </span>
+                <span data-sp="utility-label">{label}</span>
+                {badgeKind === "running-count" ? (
+                  <span data-sp="utility-status-pill" aria-hidden>
+                    <span data-sp="utility-status-dot" />
+                    <span>{meta}</span>
+                  </span>
+                ) : badgeKind === "unread-dot" ? (
+                  <span data-sp="utility-quiet-dot" aria-hidden />
+                ) : meta ? (
+                  <time data-sp="utility-meta">{meta}</time>
+                ) : null}
+              </button>
+              <span aria-hidden={!pinned} data-sp="utility-flyout" data-ex-glass="dropdown">
+                <span data-sp="utility-name">{label}</span>
+                <span data-sp="utility-summary">{pick(summary, locale)}</span>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div data-sp="utility-settings-sep" aria-hidden />
+
+      <div data-sp="utility">
+        <button
+          type="button"
+          data-sp="utility-row"
+          data-role="settings"
+          aria-current={settingsActive ? "page" : undefined}
+          aria-label={collapsed ? pick(COPY.settings, locale) : undefined}
+          data-testid="specimen-utility-settings"
+          onClick={() => {
+            setPinnedUtility(null);
+            onOpenSettings();
+          }}
+        >
+          <span data-sp="utility-icon-wrap" aria-hidden>
+            <Gear size={15} weight={settingsActive ? "duotone" : "regular"} />
           </span>
-        </div>
-      ))}
+          <span data-sp="utility-label">{pick(COPY.settings, locale)}</span>
+        </button>
+        <span aria-hidden data-sp="utility-flyout" data-ex-glass="dropdown">
+          <span data-sp="utility-name">{pick(COPY.settings, locale)}</span>
+          <span data-sp="utility-summary">{pick(COPY.settingsSummary, locale)}</span>
+        </span>
+      </div>
     </div>
   );
 }
@@ -348,6 +428,8 @@ export function SpecimenShell({
           </ul>
           <UtilityCluster
             locale={locale}
+            collapsed={collapsed}
+            settingsActive={context.scene === "settings"}
             onOpenSettings={() =>
               context.onSceneChange(context.scene === "settings" ? "study-chat" : "settings")
             }
