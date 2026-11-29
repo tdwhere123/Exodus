@@ -94,6 +94,7 @@ export interface FloatingDetailsCardProps {
   readonly anchor?: RefObject<Element | null>;
   readonly handle?: ReturnType<typeof PopoverCreateHandle>;
   readonly topInset?: number;
+  readonly popoverSideOffset?: number | undefined;
   readonly alignOffset?: number;
   readonly contentKey?: string;
   readonly maxHeightPx?: number;
@@ -114,6 +115,7 @@ export function FloatingDetailsCard({
   anchor,
   handle,
   topInset = 0,
+  popoverSideOffset,
   alignOffset = FLOATING_DETAILS_CARD_GAP - 8,
   contentKey = "default",
   maxHeightPx,
@@ -208,7 +210,7 @@ export function FloatingDetailsCard({
         alignOffset={alignOffset}
         collisionAvoidance={{ side: "shift", align: "shift", fallbackAxisSide: "none" }}
         side="bottom"
-        sideOffset={topInset}
+        sideOffset={popoverSideOffset ?? Math.max(10, topInset)}
         variant="panel"
         padding="none"
         role="dialog"

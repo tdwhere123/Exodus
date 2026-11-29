@@ -18,6 +18,7 @@ function render(node: ReactNode) {
 const steps = [
   {
     id: "read",
+    status: "done",
     kind: "read",
     label: "Read sort.ts",
     detail: "src/sort.ts",
@@ -50,14 +51,33 @@ it("shows one collapsed disclosure line for a running tool trace", () => {
   expect(html).not.toContain("Completed");
 });
 
-it("renders plain detail, monospace output and the supplied action for an expanded trace", () => {
+it("keeps command output behind its own disclosure and finished steps quiet", () => {
   const html = render(
     <ConversationToolTrace summary="Checking source" defaultExpanded steps={steps} />,
   );
   expect(html).toContain('aria-expanded="true"');
   expect(html).toContain("src/sort.ts");
-  expect(html).toContain("<code>vp lint --</code>");
-  expect(html.match(/<pre/g)).toHaveLength(1);
+  expect(html).not.toContain("vp lint --");
+  expect(html).toContain('aria-expanded="false"');
   expect(html).toContain(">Open file</button>");
   expect(html).not.toContain("Completed");
+});
+
+it("identifies failures on the summary and the failed step", () => {
+  const html = render(
+    <ConversationToolTrace
+      summary="Checking files"
+      status="error"
+      defaultExpanded
+      steps={[{ id: "search", kind: "search", label: "Search source", status: "error" }]}
+    />,
+  );
+  expect(html.match(/>Failed</g)).toHaveLength(2);
+  expect(html).not.toContain('role="status"');
+});
+
+it("shows the empty history inside the open disclosure", () => {
+  expect(render(<ConversationToolTrace summary="Tool use" steps={[]} defaultExpanded />)).toContain(
+    "No steps recorded",
+  );
 });

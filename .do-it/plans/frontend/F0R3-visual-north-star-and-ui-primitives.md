@@ -157,4 +157,10 @@
   - **多 Bot / Room 分场景样板与双重终审（`F0R3e5` + 交叉精修 + 全量产品规范核查）**：`Mira`（编码委派/工具轨迹/交接/Worker/工作副本）、`Ren`（需准入暖标/压缩/Fork/停止队列暂停条）、`Xi`（未读实文预览/无项目纯净书房）、`Ellis`（静默运行微环）、`架构评审室`（多人协作/收件人条/逐人投递/房间伴侣卡）均已接入 `/_gallery/specimen`，`specimen.css` 降至 **289 行**，441 条文案零缺漏中文翻译；同步消除 `DESIGN.md` / `ui-ux/README.md` / `space-architecture.md` 与 `F1a/e/f/g/h` 文档漂移并补齐 3 处 F1 计划卡衔接点。
   - **独立真图 QA（Pass 3 35 张 + Pass 4 20 张 + Pass 5 4 张复核）**：检出的中文误译、Room 顶栏/收件人对齐、760px 锚点、Worker 宽度与等待态停止、外观主题色片级联等全部 P1 清零（0 P0 / 0 P1 / 0 控制台报错 / 0 断图 / 0 溢出）。
   - **全量串行门禁**：`pnpm check:structure`（0 错误、0 过期棘轮）、`@exodus/web typecheck`（通过）、`knip:check:{files,exports}`（0 死文件、0 死导出）、**48 组单测与真实 Chromium 浏览器测试 287/287 全部通过**（含 `SpecimenPage.browser.test.tsx` 19/19）、`@exodus/web build`（28.40s，0 画廊泄露）。
-  - **待用户拍板**：保持 `in_progress`，待用户在 `http://localhost:4179/_gallery/specimen` 全屏实机验看各 Bot/聊天室场景并最终锁定 **`L1 / L2 / L3`（或 `A2`）** 字标后正式置 `done` 并放开 `F1a–F1h`。
+  - **Wave 6（`F0R3f` — 锁定 `L2` 字标、右上统一控制簇、T3 `WorkLog` / 叠合 Workers、毛玻璃新建自动化与 Google Canvas `ActiveWriterVeil` 精修 + 3 份项目技能沉淀）**：
+    - 锁定 **`L2 · Cursiva`** 小写拉丁字标并裁除未用字标路径；顶栏右上角统一收束为 **`[收件匣][伴侣卡][工作台（有项目/资源时）] | [— □ ×]`**（收件匣左滑不推移邻钮，Main/Room 会话顶栏统一 44px 极简无多余图标）；
+    - `ConversationToolTrace` 全面改建于已拆洗的 T3 `WorkLog` 无框文字流（零卡片套框、零步骤“已完成”徽章堆砌、展开左 `1px` gutter）；新增 T3 叠合逻辑 `WorkerDelegationStack`（24×24 等宽叠合 `WorkerAvatar`、仅顶层附责任 Bot 角标、点击展开平滑行）；
+    - 新增居中毛玻璃 `AutomationEditorModal`（伴侣卡 `+ 新建` 就地弹出并预填负责 Bot，彻底淘汰原始裸输入框），并同步统一「添加项目」弹窗毛玻璃内边距；
+    - 恢复并沉淀生产级 Google Canvas 光影薄雾 `ActiveWriterVeil`（顶透下溶云雾 + 轻写者胶囊，遵守 `prefers-reduced-motion`），Markdown 文件头接入 `SegmentedControl` 与行内「带入当前对话」，移除空横条与调试按钮；
+    - 上述全部工艺准则已同步写入 `.agents/skills/{design-taste-frontend,redesign-skill,soft-skill}/SKILL.md` 及 `DESIGN.md` / `ui-ux/README.md`；经 39 张 `@2x` 深度逐界面复审 + 6 张终核图全量清零（0 P0 / 0 P1 / 0 报错 / 0 溢出）。
+  - **待用户拍板**：保持 `in_progress`，待用户在 `http://localhost:4179/_gallery/specimen` 实机复检上述 6 项打磨并确认最终拍板后正式置 `done` 并放开 `F1a–F1h`。

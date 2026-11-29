@@ -1,6 +1,5 @@
 import { getNeighborAvatarById } from "~/assets/avatars/avatarCatalog";
 import { pick } from "../i18n/localizedCopy";
-import type { ReactNode } from "react";
 import { RoomHeader, RoomPortrait } from "~/domains/conversation/room/RoomHeader";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
@@ -11,13 +10,7 @@ import { SpecimenComposer } from "../composer/SpecimenComposer";
 import { type SpecimenContext } from "../specimenData";
 import { DelegatedWork } from "./WorkerDetail";
 
-export function RoomConversation({
-  context,
-  headerAccessory,
-}: {
-  context: SpecimenContext;
-  headerAccessory?: ReactNode;
-}) {
+export function RoomConversation({ context }: { context: SpecimenContext }) {
   const { directory, activity } = context,
     room = directory.room!,
     demo = room.id === "review";
@@ -28,7 +21,7 @@ export function RoomConversation({
   }));
   const coordinator = members.find((m) => m.botId === room.coordinatorId),
     recipients = activity.recipients[room.id] ?? [];
-  const project = context.fixtures.projects.find((p) => p.id === room.projectId);
+  const project = context.conversationProject;
   function deliveries(turn: string, items: RoomDelivery[]) {
     const key = (id: string) => [room.id, turn, id].join("/");
     return (
@@ -83,11 +76,9 @@ export function RoomConversation({
         title={room.displayName}
         members={members}
         {...(coordinator && { coordinatorName: coordinator.name })}
-        trailingActions={headerAccessory}
         {...(project && { projectName: project.name })}
         companionOpen={context.slot === "companion"}
-        companionAnchorRef={context.companionAnchorRef}
-        onToggleCompanion={() => context.setSlot(context.slot === "companion" ? null : "companion")}
+        onOpenCompanion={() => context.setSlot("companion")}
       />
       <div data-sp="timeline-frame">
         <div data-sp="timeline" data-testid="specimen-timeline">

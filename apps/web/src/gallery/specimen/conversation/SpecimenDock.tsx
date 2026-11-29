@@ -54,6 +54,7 @@ export function SpecimenDock({
   return (
     <>
       <RightDockCardHost
+        popoverSideOffset={52}
         activeSlot={context.slot}
         anchor={context.slot === "companion" ? context.companionAnchorRef : inboxAnchorRef}
         placement={placement}
@@ -86,7 +87,10 @@ export function SpecimenDock({
                     : [],
               }}
               onSelectMember={context.selectConversation}
-              onManageRoom={() => context.directory.setModal({ kind: "room-config", id: room.id })}
+              onManageRoom={() => {
+                if (!placement) context.setSlot(null);
+                context.directory.setModal({ kind: "room-config", id: room.id });
+              }}
               onStopMember={(id) =>
                 context.activity.setDelivery(room.id + "/initial/" + id, "stopped")
               }

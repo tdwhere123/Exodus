@@ -6,7 +6,6 @@ import type { ExodusThemeId } from "~/ui/theme";
 import { type NeighborAvatarEntry } from "~/assets/avatars/avatarCatalog";
 import type { SpecimenModelStore } from "./composer/modelCatalog";
 
-import type { ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
 import type { SpaceStore, SpaceStoreSnapshot } from "~/space/spaceStore";
 import type { SettingsSectionId } from "~/domains/settings/settingsTypes";
 import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
@@ -25,6 +24,7 @@ export type SpecimenFrame = "full" | "wide" | "narrow";
 
 /** What every scene reads from the studio: language, theme and the two demo toggles. */
 export interface SpecimenContext {
+  readonly conversationProject: SpecimenContext["fixtures"]["projects"][number] | null;
   readonly companionAnchorRef: RefObject<HTMLButtonElement | null>;
   readonly directory: ReturnType<typeof useSpecimenDirectory>;
   readonly activity: ReturnType<typeof useConversationActivity>;
@@ -46,8 +46,6 @@ export interface SpecimenContext {
   readonly models: SpecimenModelStore;
   readonly onEffortDisplayChange: (mode: SpecimenModelStore["effortDisplay"]) => void;
   readonly initialSettingsSection: SettingsSectionId;
-  readonly wordmarkVariant: ExodusWordmarkVariant;
-  readonly onWordmarkChange: (variant: ExodusWordmarkVariant) => void;
   readonly spaceStore: SpaceStore;
   readonly spaceSnapshot: SpaceStoreSnapshot;
   readonly slot: RightDockSlot;
@@ -103,6 +101,7 @@ export const COPY = {
     en: "What's on your mind? Daily life, books or a project.",
   },
   meetNeighbor: { zh: "换一位邻居", en: "Meet another neighbor" },
+  companionCard: { zh: "伴侣小卡", en: "Companion card" },
   openWorkbench: { zh: "打开工作台", en: "Open workbench" },
   closeWorkbench: { zh: "收起工作台", en: "Close workbench" },
   resourcePanel: { zh: "资源区", en: "Resources" },

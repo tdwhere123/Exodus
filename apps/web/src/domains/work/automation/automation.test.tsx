@@ -1,8 +1,9 @@
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import { AutomationEditorModal } from "./AutomationEditorModal";
 import { AutomationRow } from "./AutomationRow";
 import { BotAutomationsSection, buildAutomationSetupDraft } from "./BotAutomationsSection";
 import { GlobalAutomationsList } from "./GlobalAutomationsList";
@@ -17,6 +18,12 @@ initializeGT({
   locales: ["en"],
   loadTranslations: async () => ({}),
 });
+
+// Render the portal's contents for server-side assertions.
+vi.mock("~/ui/overlays/dialog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/ui/overlays/dialog")>()),
+  DialogPopup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+}));
 
 function renderEn(node: ReactNode) {
   return renderToStaticMarkup(
@@ -96,6 +103,44 @@ describe("automation domain partitioning", () => {
     ]);
     expect(groups.deterministic.map((rule) => rule.id)).toEqual(["rule-deterministic"]);
     expect(groups.subscriptions.map((rule) => rule.id)).toEqual(["sub-github"]);
+  });
+});
+
+describe("automation editor", () => {
+  const props = {
+    open: true,
+    bots: [{ id: "bot-mira", name: "Mira" }],
+    onSubmit: vi.fn(),
+    onOpenChange: vi.fn(),
+  };
+
+  it("opens a named Bot's rule with its owner selected and requires a name", () => {
+    const html = renderEn(<AutomationEditorModal {...props} initialResponsibleBotId="bot-mira" />);
+    expect(html).toContain(">Mira<");
+    expect(html).toContain("Weekdays · 09:00");
+    expect(html).toContain("Quiet activity");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Create<\/button>/);
+    expect(html).not.toContain("<select");
+  });
+
+  it("offers deterministic rules without any Bots", () => {
+    expect(renderEn(<AutomationEditorModal {...props} bots={[]} />)).toContain(
+      "No responsible Bot (deterministic)",
+    );
+  });
+
+  it("opens a subscription with an event trigger and omits rule-only controls", () => {
+    const html = renderEn(
+      <AutomationEditorModal
+        {...props}
+        initialKind="subscription"
+        initialResponsibleBotId="bot-mira"
+      />,
+    );
+    expect(html).toContain("PR review watch");
+    expect(html).toContain("On PR &amp; Issue updates");
+    expect(html).not.toContain("Responsible Bot");
+    expect(html).not.toContain("Report in chat");
   });
 });
 

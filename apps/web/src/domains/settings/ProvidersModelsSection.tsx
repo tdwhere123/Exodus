@@ -168,12 +168,14 @@ function ModelDefaults({
   onChangeDefaultModel,
 }: ProvidersModelsSectionProps) {
   const gt = useGT();
+  /* oxlint-disable exodus/no-untranslated-copy -- reasoning effort labels remain canonical English */
   const effortItems: ReadonlyArray<SegmentedControlItem<ReasoningEffortLevel>> = [
-    { id: "low", label: <T>Low</T> },
-    { id: "medium", label: <T>Medium</T> },
-    { id: "high", label: <T>High</T> },
-    { id: "xhigh", label: <T>Extra High</T> },
+    { id: "low", label: "Low" },
+    { id: "medium", label: "Medium" },
+    { id: "high", label: "High" },
+    { id: "xhigh", label: "Extra High" },
   ];
+  /* oxlint-enable exodus/no-untranslated-copy */
 
   return (
     <FormSection title={<T>Defaults</T>}>

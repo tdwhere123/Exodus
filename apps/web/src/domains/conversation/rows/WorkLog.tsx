@@ -26,10 +26,10 @@ export function WorkLogBlock({
     <div
       className={
         continues || layout === "group-header"
-          ? "pb-0"
+          ? "min-w-0 pb-0"
           : layout === "group-content"
-            ? "pb-1"
-            : "pb-2"
+            ? "min-w-0 pb-1"
+            : "min-w-0 pb-2"
       }
     >
       {children}

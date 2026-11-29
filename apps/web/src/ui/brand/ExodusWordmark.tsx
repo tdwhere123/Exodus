@@ -3,7 +3,7 @@ import { msg } from "gt-react";
 import { cn } from "../cn";
 import { WORDMARK_GEOMETRY } from "./wordmarkPaths";
 
-export const EXODUS_WORDMARK_VARIANTS = ["l1", "l2", "l3", "a2"] as const;
+export const EXODUS_WORDMARK_VARIANTS = ["l2"] as const;
 
 export type ExodusWordmarkVariant = (typeof EXODUS_WORDMARK_VARIANTS)[number];
 
@@ -17,24 +17,9 @@ export interface ExodusWordmarkMetadata {
 }
 
 export const EXODUS_WORDMARK_METADATA = {
-  l1: {
-    label: msg("Chancery italic"),
-    note: msg("A broad nib gives the tilted e and the hooked x their sharp diagonal cuts."),
-    slantDegrees: 11,
-  },
   l2: {
     label: msg("Flowing Latin cursive"),
     note: msg("A pointed pen connects the open e, looped d and rising finish."),
-    slantDegrees: 12,
-  },
-  l3: {
-    label: msg("Humanist bookhand"),
-    note: msg("A shallow lean, broad bowls and separate letters keep the small hand legible."),
-    slantDegrees: 4,
-  },
-  a2: {
-    label: msg("Flowing editorial script"),
-    note: msg("Lively slant, spiral capital, strong thick-thin contrast and a warm upward finish."),
     slantDegrees: 12,
   },
 } as const satisfies Record<ExodusWordmarkVariant, ExodusWordmarkMetadata>;
@@ -63,8 +48,7 @@ export function ExodusWordmark({
   className,
   decorative = false,
 }: ExodusWordmarkProps) {
-  const resolvedVariant = EXODUS_WORDMARK_VARIANTS.includes(variant) ? variant : "l2";
-  const geometry = WORDMARK_GEOMETRY[resolvedVariant];
+  const geometry = WORDMARK_GEOMETRY[variant];
   const height = EXODUS_WORDMARK_HEIGHTS[size];
   const width = Math.round((height * geometry.width) / geometry.height);
   const compactStroke = size === "compact" ? geometry.compactStroke : undefined;
@@ -80,7 +64,7 @@ export function ExodusWordmark({
       aria-label={decorative ? undefined : "Exodus"}
       aria-hidden={decorative ? true : undefined}
       data-slot="exodus-wordmark"
-      data-variant={resolvedVariant}
+      data-variant={variant}
       data-size={size}
       className={cn("block shrink-0 overflow-visible", SIZE_CLASSES[size], className)}
     >

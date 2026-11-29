@@ -46,6 +46,25 @@ it("exposes the discussion project and both companion controls", () => {
   expect(html.match(/aria-pressed="true"/g)).toHaveLength(2);
 });
 
+it("keeps the room title interactive when the companion toggle is in the shell", () => {
+  const html = render(
+    <RoomHeader
+      title="Design review"
+      members={members}
+      coordinatorName="Lin"
+      projectName="Notes"
+      companionOpen
+      onOpenCompanion={() => {}}
+    />,
+  );
+
+  expect(html).toMatch(/<button[^>]*data-slot="room-title"[^>]*>Design review<\/button>/);
+  expect(html).toContain('aria-pressed="true"');
+  expect(html).toMatch(/2 members.*Coordinator: Lin.*Notes/);
+  expect(html).not.toContain('data-slot="room-header-actions"');
+  expect(html).not.toContain('aria-label="Room companion card"');
+});
+
 it("switches from the coordinator to explicit members and warns when no recipient is available", () => {
   const props = { members, coordinator: lin, onToggleMember: () => {} };
   const defaults = render(<RoomRecipientBar {...props} selectedBotIds={[]} />);

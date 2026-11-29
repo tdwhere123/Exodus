@@ -1,4 +1,4 @@
-import { T, useGT } from "gt-react";
+import { T, Var, useGT } from "gt-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { WorkerAvatar } from "~/ui/brand/WorkerAvatar";
@@ -357,10 +357,16 @@ export function WorkerReadOnlyView({
               <WorkerStatus status={status} />
             </div>
             <p data-slot="worker-meta">
-              {gt("Dispatched by {dispatcher} · Responsible: {responsible}", {
-                dispatcher: dispatchedByName,
-                responsible: responsibleBotName,
-              })}
+              {dispatchedByName === responsibleBotName ? (
+                <T>
+                  Dispatched by <Var>{dispatchedByName}</Var>
+                </T>
+              ) : (
+                gt("Dispatched by {dispatcher} · Responsible: {responsible}", {
+                  dispatcher: dispatchedByName,
+                  responsible: responsibleBotName,
+                })
+              )}
             </p>
           </div>
         </div>

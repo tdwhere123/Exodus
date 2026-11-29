@@ -30,8 +30,8 @@ const histories: Record<string, Row[]> = {
     [
       "coding",
       "assistant",
-      "复查了排序函数、联系人列表和回归用例。修复放在单独的工作副本里，主工作区可以继续用。",
-      "I checked the comparator, contact list, and regression cases. The fix lives in its own copy so the main workspace stays available.",
+      "复查了排序函数、联系人列表和回归用例。两个助手分别在独立副本里修复排序和整理笔记。",
+      "I checked the comparator, contact list, and regression cases. Two workers are fixing the sort order and organizing the notes in separate workspace copies.",
     ],
   ],
   ren: [

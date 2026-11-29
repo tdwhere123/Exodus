@@ -1,5 +1,27 @@
 export type AutomationKind = "rule" | "subscription";
 
+export interface AutomationEditorDraft {
+  readonly kind: AutomationKind;
+  readonly title: string;
+  readonly triggerPreset: "weekday_morning" | "hourly" | "pr_issue_event" | "webhook";
+  readonly scheduleSummary: string;
+  readonly responsibleBotId: string | null;
+  readonly deliveryMode: "activity_only" | "report_to_chat";
+}
+
+export interface AutomationEditorModalProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly initialKind?: AutomationKind;
+  readonly initialResponsibleBotId?: string | null;
+  readonly bots: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly portraitSrc?: string;
+  }[];
+  readonly onSubmit: (draft: AutomationEditorDraft) => void;
+}
+
 export type AutomationLastRunStatus =
   | "succeeded"
   | "failed"

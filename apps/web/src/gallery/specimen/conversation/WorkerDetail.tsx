@@ -1,11 +1,11 @@
 import { T } from "gt-react";
-import { useState } from "react";
 import { Button } from "~/ui/primitives/button";
 import { workspaceCopies } from "../workbench/workspaceCopies";
 import { pick } from "../i18n/localizedCopy";
 import { WorkerDelegationCard } from "~/domains/work/worker/WorkerDelegationCard";
+import { WorkerDelegationStack } from "~/domains/work/worker/WorkerDelegationStack";
 import { WorkerReadOnlyView } from "~/domains/work/worker/WorkerReadOnlyView";
-import type { WorkerIdentity } from "~/domains/work/worker/workerTypes";
+import type { WorkerStackItem, WorkerPermissionApproval } from "~/domains/work/worker/workerTypes";
 import type { SpecimenContext } from "../specimenData";
 
 export function workerSummaries(context: SpecimenContext) {
@@ -17,7 +17,7 @@ export function workerSummaries(context: SpecimenContext) {
             id: copy.workerId,
             title: copy.label!,
             elapsedLabel: copy.id === "sort" ? "2m" : "48s",
-            state: copy.id === "sort" ? ("running" as const) : ("finishing" as const),
+            state: copy.id === "sort" ? ("waiting" as const) : ("running" as const),
             workCopyLabel:
               pick({ zh: "独立副本 · ", en: "Isolated copy · " }, context.locale) + copy.branch,
             responsibleBotName: bot?.name ?? "Mira",
@@ -27,14 +27,26 @@ export function workerSummaries(context: SpecimenContext) {
       : [],
   );
 }
-function workerIdentity(context: SpecimenContext, id: string): WorkerIdentity {
+function workerItem(context: SpecimenContext, id: string): WorkerStackItem {
   const copy = workspaceCopies(context.locale).find((c) => c.workerId === id)!;
   const available = context.git.workspaceCopies.some((c) => c.id === copy.id);
   const bot = context.directory.profiles.mira,
     decision = context.activity.approval[id];
   return {
     title: copy.label!,
-    status: decision === "approved" ? "completed" : decision === "denied" ? "failed" : "running",
+    id,
+    elapsedLabel: id === "sort" ? "2m" : "48s",
+    onOpenWorker: () => context.openWorker(id),
+    status:
+      decision === "approved"
+        ? "completed"
+        : decision === "denied"
+          ? "failed"
+          : decision === "cancelled"
+            ? "cancelled"
+            : id === "sort"
+              ? "waiting_approval"
+              : "running",
     dispatchedByName: bot?.name ?? "Mira",
     responsibleBotName: bot?.name ?? "Mira",
     responsibleBotPortraitSrc: bot?.portraitSrc ?? "",
@@ -44,32 +56,21 @@ function workerIdentity(context: SpecimenContext, id: string): WorkerIdentity {
     onOpenWorkspaceCopy: available ? () => context.openCopy(id, "git") : undefined,
   };
 }
-export function DelegatedWork({ context, id }: { context: SpecimenContext; id: string }) {
+export function DelegatedWork({ context, id }: { context: SpecimenContext; id?: string }) {
+  if (id) return <WorkerDelegationCard {...workerItem(context, id)} />;
   return (
-    <WorkerDelegationCard
-      {...workerIdentity(context, id)}
-      onOpenWorker={() => context.openWorker(id)}
+    <WorkerDelegationStack
+      workers={["sort", "notes"].map((key) => workerItem(context, key))}
+      elapsedLabel="2m"
     />
   );
 }
 export function WorkerDetail({ context, id }: { context: SpecimenContext; id: string }) {
-  const [cancelled, setCancelled] = useState(false);
-  const [retryPending, setRetryPending] = useState(false);
-  const identity = workerIdentity(context, id),
+  const identity = workerItem(context, id),
     { activity } = context,
     sort = id === "sort";
-  const decision = retryPending ? "pending" : (activity.approval[id] ?? "pending");
-  const status = cancelled
-    ? "cancelled"
-    : decision === "approved"
-      ? "completed"
-      : decision === "denied"
-        ? "failed"
-        : "waiting_approval";
-  function decide(nextDecision: "approved" | "denied") {
-    activity.decide(id, nextDecision);
-    setRetryPending(false);
-  }
+  const { status } = identity;
+  const decision = activity.approval[id];
   const summary = sort
     ? pick(
         {
@@ -96,11 +97,8 @@ export function WorkerDetail({ context, id }: { context: SpecimenContext; id: st
         {...identity}
         status={status}
         onBack={() => activity.setWorker(null)}
-        onCancel={() => setCancelled(true)}
-        onRetry={() => {
-          setCancelled(false);
-          setRetryPending(true);
-        }}
+        onCancel={() => activity.decide(id, "cancelled")}
+        onRetry={() => activity.decide(id, undefined)}
         steps={[
           {
             id: "read",
@@ -156,24 +154,28 @@ export function WorkerDetail({ context, id }: { context: SpecimenContext; id: st
             },
             userAnswers: activity.overrides[id] ?? [],
           },
-          {
-            id: "permission",
-            kind: "permission_approval",
-            scope: pick({ zh: "写入项目文件", en: "Write project files" }, context.locale),
-            projectName: "Exodus",
-            action: pick(
-              {
-                zh: "将核对后的改动写入工作副本",
-                en: "Write the reviewed changes to the workspace copy",
-              },
-              context.locale,
-            ),
-            status: cancelled ? "expired" : decision === "pending" ? "awaiting_user" : decision,
-          },
+          ...(sort
+            ? [
+                {
+                  id: "permission",
+                  kind: "permission_approval",
+                  scope: pick({ zh: "写入项目文件", en: "Write project files" }, context.locale),
+                  projectName: "Exodus",
+                  action: pick(
+                    {
+                      zh: "将核对后的改动写入工作副本",
+                      en: "Write the reviewed changes to the workspace copy",
+                    },
+                    context.locale,
+                  ),
+                  status: decision === "cancelled" ? "expired" : (decision ?? "awaiting_user"),
+                } satisfies WorkerPermissionApproval,
+              ]
+            : []),
         ]}
         onOverrideQuestion={(_, answer) => activity.override(id, answer)}
-        onApproveRequest={() => decide("approved")}
-        onDenyRequest={() => decide("denied")}
+        onApproveRequest={() => activity.decide(id, "approved")}
+        onDenyRequest={() => activity.decide(id, "denied")}
         result={{ summary }}
         onBringIntoConversation={() => bring(identity.title)}
       />

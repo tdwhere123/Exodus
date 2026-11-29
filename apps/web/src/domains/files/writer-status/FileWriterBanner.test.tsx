@@ -2,6 +2,7 @@ import { GTProvider, initializeGT } from "gt-react";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { ActiveWriterVeil } from "./ActiveWriterVeil";
 import { FileWriterBanner } from "./FileWriterBanner";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
@@ -43,6 +44,7 @@ describe("file writer banner", () => {
     const html = banner({
       activeWriter: { kind: "bot", name: "Jun", portraitSrc: "/jun.webp" },
       editingUnlocked: true,
+      hideActiveWriterRow: true,
       onRelockEditing: vi.fn(),
     });
     expect(html).toContain('data-slot="file-writer-portrait"');
@@ -53,6 +55,7 @@ describe("file writer banner", () => {
   it("prioritizes the disk conflict and keeps all three resolution choices separate", () => {
     const html = banner({
       conflict: { summary: "README.md" },
+      hideActiveWriterRow: true,
       activeWriter: writer,
       onCompareDiff: vi.fn(),
       onReloadFile: vi.fn(),
@@ -75,5 +78,48 @@ describe("file writer banner", () => {
     const reference = banner({ onBringToConversation: vi.fn() });
     expect(reference).toContain("Reference in chat");
     expect(reference).not.toContain("Read-only");
+  });
+
+  it("removes the duplicated writer row while retaining a reference action", () => {
+    expect(banner({ activeWriter: writer, hideActiveWriterRow: true })).toBe("");
+    const html = banner({
+      activeWriter: writer,
+      hideActiveWriterRow: true,
+      onBringToConversation: vi.fn(),
+    });
+    expect(html).toContain("Reference in chat");
+    expect(html).not.toContain("is editing this file");
+  });
+});
+
+describe("active writer veil", () => {
+  function veil(props: ComponentProps<typeof ActiveWriterVeil>) {
+    return renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ActiveWriterVeil {...props} />
+      </GTProvider>,
+    );
+  }
+
+  it("renders nothing when inactive and shows the active Bot with available actions", () => {
+    const writer = { kind: "bot", name: "Mira", portraitSrc: "/mira.webp" } as const;
+    expect(veil({ active: false, writer })).toBe("");
+    const html = veil({ active: true, writer, onStopWriter: vi.fn(), onUnlockEditing: vi.fn() });
+    expect(html).toContain('data-slot="file-writer-portrait"');
+    expect(html).toContain('src="/mira.webp"');
+    expect(html).toContain("Mira is editing this file");
+    expect(html).toContain(">Stop</button>");
+    expect(html).toContain(">Edit anyway</button>");
+  });
+
+  it("distinguishes a running Worker's avatar from its responsible Bot and hides unavailable actions", () => {
+    const html = veil({
+      active: true,
+      writer: { kind: "worker", name: "Indexer", responsibleBotPortraitSrc: "/mira.webp" },
+    });
+    expect(html).toContain('data-running="true"');
+    expect(html).toContain('src="/mira.webp"');
+    expect(html).toContain("Indexer is editing this file");
+    expect(html).not.toContain("<button");
   });
 });

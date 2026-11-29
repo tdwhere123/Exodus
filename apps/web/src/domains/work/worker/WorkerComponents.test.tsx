@@ -4,8 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vite-plus/test";
 
 import { WorkerDelegationCard } from "./WorkerDelegationCard";
+import { WorkerDelegationStack } from "./WorkerDelegationStack";
 import { WorkerReadOnlyView } from "./WorkerReadOnlyView";
-import type { WorkerRuntimeRequest } from "./workerTypes";
+import type { WorkerRuntimeRequest, WorkerStackItem } from "./workerTypes";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
@@ -32,9 +33,9 @@ it("shows the temporary Worker identity, status and the workspace copy action", 
   );
   expect(html).toContain('data-size="sm"');
   expect(html).toContain('data-running="true"');
-  expect(html).toContain("Temporary Worker · Dispatched by Lin");
+  expect(html).toContain("by Lin");
   expect(html).toContain('aria-label="Open workspace copy: Independent copy · feat/sort"');
-  expect(html).toContain("Inspect");
+  expect(html).toContain('aria-label="Open Worker: Verify stable sorting"');
 });
 
 it.each([
@@ -61,6 +62,25 @@ it.each([
   expect(html.includes("Stop</button>")).toBe(action === "Stop");
   expect(html.includes("Retry</button>")).toBe(action === "Retry");
 });
+
+it.each([
+  ["Ada", "Dispatched by Ada"],
+  ["Automation", "Dispatched by Automation · Responsible: Ada"],
+])(
+  "shows the dispatcher %s and adds the responsible Bot only when distinct",
+  (dispatcher, subtitle) => {
+    const html = render(
+      <WorkerReadOnlyView
+        {...identity}
+        dispatchedByName={dispatcher}
+        status="completed"
+        onBack={() => {}}
+      />,
+    );
+
+    expect(html).toContain(`data-slot="worker-meta">${subtitle}</p>`);
+  },
+);
 
 it("shows the supplied reason when access to the origin is restricted", () => {
   const html = render(
@@ -187,4 +207,48 @@ it("switches from running controls to result actions and stays read-only", () =>
   expect(completed).toContain("sort.md");
   expect(completed).toContain("Bring into conversation");
   expect(completed).not.toMatch(/<form|<textarea|contenteditable/i);
+});
+
+const workers: readonly WorkerStackItem[] = [
+  { ...identity, id: "sort", status: "running", elapsedLabel: "4s", onOpenWorker: () => {} },
+  {
+    ...identity,
+    id: "review",
+    title: "Review files",
+    status: "waiting_approval",
+    onOpenWorker: () => {},
+  },
+  { ...identity, id: "check", status: "failed", onOpenWorker: () => {} },
+  { ...identity, id: "docs", status: "running", onOpenWorker: () => {} },
+];
+
+it("renders zero workers as empty and a single worker as a direct action", () => {
+  expect(render(<WorkerDelegationStack workers={[]} />)).toBe("");
+  const single = render(<WorkerDelegationStack workers={workers.slice(0, 1)} />);
+  expect(single).toContain('data-slot="worker-open"');
+  expect(single).not.toContain("aria-expanded");
+  expect(single).toContain("4s");
+});
+
+it("collapses parallel workers with a bounded avatar stack and counted statuses", () => {
+  const html = render(<WorkerDelegationStack workers={workers} elapsedLabel="7s" />);
+  expect(html).toContain('aria-expanded="false"');
+  expect(html).toContain("4 workers");
+  expect(html.match(/data-slot="worker-avatar"/g)).toHaveLength(3);
+  expect(html.match(/<img src="\/ada-headshot\.webp"/g)).toHaveLength(1);
+  expect(html).toContain(">+1<");
+  expect(html).toContain("1 waiting for approval · 1 failed · 2 running");
+  expect(html).toContain('data-tone="warning"');
+  expect(html).toContain("7s");
+  expect(html).not.toContain('data-slot="worker-open"');
+});
+
+it("reveals each worker when expanded and marks a settled group containing a failure", () => {
+  const settled = workers.map((worker) => ({ ...worker, status: "failed" as const }));
+  const html = render(<WorkerDelegationStack workers={settled} defaultExpanded />);
+  expect(html).toContain('aria-expanded="true"');
+  expect(html).toContain('data-settled="true"');
+  expect(html).toContain('data-tone="danger"');
+  expect(html.match(/data-slot="worker-open"/g)).toHaveLength(4);
+  expect(html).toContain("Review files");
 });

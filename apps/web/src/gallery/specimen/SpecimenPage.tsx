@@ -48,7 +48,6 @@ import {
 } from "./specimenData";
 import { type SpecimenLocale, pick } from "./i18n/localizedCopy";
 
-import { EXODUS_WORDMARK_VARIANTS, type ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
 import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
 import type { SettingsSectionId } from "~/domains/settings/settingsTypes";
 import { createSpaceStore } from "~/space/spaceStore";
@@ -64,7 +63,6 @@ interface SpecimenState {
   readonly frame: SpecimenFrame;
   readonly pending: boolean;
   readonly queuePaused: boolean;
-  readonly wordmark: ExodusWordmarkVariant;
   readonly studioOpen: boolean;
 }
 
@@ -74,7 +72,6 @@ function readInitialState(): SpecimenState {
   const theme = query.get("theme") ?? "";
   const frame = SPECIMEN_FRAMES.find(({ id }) => id === query.get("frame"))?.id;
   return {
-    wordmark: EXODUS_WORDMARK_VARIANTS.find((id) => id === query.get("wordmark")) ?? "l2",
     scene: scene ?? "study-chat",
     theme: isExodusThemeId(theme) ? theme : DEFAULT_EXODUS_THEME_ID,
     locale: query.get("locale") === "en" ? "en" : "zh",
@@ -93,7 +90,6 @@ function writeQuery(state: SpecimenState) {
     theme: state.theme,
     locale: state.locale,
     frame: state.frame,
-    wordmark: state.wordmark,
   });
   if (state.pending) query.set("pending", "1");
   if (!state.queuePaused) query.set("queue", "0");
@@ -172,12 +168,6 @@ function StudioBar({
         options={EXODUS_THEME_IDS.map((id) => ({ id, name: pick(THEME_NAMES[id], locale) }))}
         value={state.theme}
         onChange={(theme) => update({ theme })}
-      />
-      <StudioGroup
-        label={pick({ zh: "字标", en: "Wordmark" }, locale)}
-        value={state.wordmark}
-        options={EXODUS_WORDMARK_VARIANTS.map((id) => ({ id, name: id.toUpperCase() }))}
-        onChange={(wordmark) => update({ wordmark })}
       />
       <StudioGroup
         label={pick(COPY.locale, locale)}
@@ -356,8 +346,12 @@ export function SpecimenPage() {
     onActiveProjectChange: (next) => setActiveProjectId(next),
   };
 
+  const projectId =
+    directory.room?.projectId ??
+    (directory.bot?.id === "mira" && profile?.grants.exodus ? "exodus" : null);
   const context: SpecimenContext = {
     companionAnchorRef,
+    conversationProject: fixtures.projects.find((project) => project.id === projectId) ?? null,
     onEffortDisplayChange: setEffortDisplay,
     directory,
     activity,
@@ -402,8 +396,6 @@ export function SpecimenPage() {
     theme: state.theme,
     onThemeChange: (theme) => update({ theme }),
     pendingCount: fixtures.pendingItems.length,
-    wordmarkVariant: state.wordmark,
-    onWordmarkChange: (wordmark) => update({ wordmark }),
     spaceStore,
     spaceSnapshot,
     slot,

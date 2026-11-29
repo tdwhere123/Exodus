@@ -27,6 +27,22 @@ export function ShellTopBar({
 }: ShellTopBarProps) {
   const gt = useGT();
   const expanded = snapshot.effectiveLayout.navigation.expanded;
+  const actions =
+    trailingSlot === undefined && pendingCount > 0 ? (
+      <button
+        type="button"
+        data-ex-pending-btn=""
+        data-testid="shell-pending-indicator"
+        aria-label={gt("{count} pending items", { count: pendingCount })}
+        onClick={onOpenPending}
+      >
+        <span data-ex-pending-dot="" aria-hidden="true" />
+        <span>{pendingCount}</span>
+      </button>
+    ) : (
+      trailingSlot
+    );
+
   return (
     <header data-ex-shell-topbar="">
       <div data-ex-shell-topbar-left="">
@@ -46,20 +62,7 @@ export function ShellTopBar({
       </div>
 
       <div data-ex-shell-topbar-right="" data-testid="shell-topbar-right">
-        {trailingSlot !== undefined ? (
-          trailingSlot
-        ) : pendingCount > 0 ? (
-          <button
-            type="button"
-            data-ex-pending-btn=""
-            data-testid="shell-pending-indicator"
-            aria-label={gt("{count} pending items", { count: pendingCount })}
-            onClick={onOpenPending}
-          >
-            <span data-ex-pending-dot="" aria-hidden="true" />
-            <span>{pendingCount}</span>
-          </button>
-        ) : null}
+        {actions != null && <div data-ex-shell-topbar-actions="">{actions}</div>}
         {windowControlsSlot && <div data-ex-window-controls-slot="">{windowControlsSlot}</div>}
       </div>
     </header>

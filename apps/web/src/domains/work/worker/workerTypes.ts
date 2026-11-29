@@ -18,6 +18,13 @@ export interface WorkerIdentity {
   readonly onOpenWorkspaceCopy?: (() => void) | undefined;
 }
 
+export interface WorkerStackItem extends WorkerIdentity {
+  readonly id: string;
+  readonly onOpenWorker: () => void;
+  readonly elapsedLabel?: string;
+  readonly detail?: string;
+}
+
 interface WorkerBotAnswer {
   readonly botName: string;
   readonly portraitSrc?: string;

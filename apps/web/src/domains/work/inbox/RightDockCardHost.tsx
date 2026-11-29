@@ -24,6 +24,7 @@ export interface RightDockCardHostProps {
   readonly handle?: ReturnType<typeof PopoverCreateHandle>;
   readonly width?: number;
   readonly topInset?: number;
+  readonly popoverSideOffset?: number | undefined;
   readonly alignOffset?: number;
   readonly maxHeightPx?: number;
   readonly companionAriaLabel?: string;

@@ -855,6 +855,7 @@
         "apps/web/src/domains/files/preview-core/state/fileSaveSessions.ts",
         "apps/web/src/domains/files/preview-core/state/fileTreeExpansion.ts",
         "apps/web/src/domains/files/preview-core/state/projectFilesQueryState.ts",
+        "apps/web/src/domains/files/writer-status/ActiveWriterVeil.tsx",
         "apps/web/src/domains/files/writer-status/FileWriterBanner.tsx",
         "apps/web/src/domains/git/core/DiffPanel.tsx",
         "apps/web/src/domains/git/core/actions/BranchCombobox.tsx",
@@ -918,6 +919,7 @@
         "apps/web/src/domains/relations/contacts/contactsTypes.ts",
         "apps/web/src/domains/settings/SettingsSurface.tsx",
         "apps/web/src/domains/settings/settingsTypes.ts",
+        "apps/web/src/domains/work/automation/AutomationEditorModal.tsx",
         "apps/web/src/domains/work/automation/BotAutomationsSection.tsx",
         "apps/web/src/domains/work/automation/GlobalAutomationsList.tsx",
         "apps/web/src/domains/work/automation/automationTypes.ts",
@@ -926,6 +928,7 @@
         "apps/web/src/domains/work/inbox/RightDockCardHost.tsx",
         "apps/web/src/domains/work/inbox/inboxTypes.ts",
         "apps/web/src/domains/work/worker/WorkerDelegationCard.tsx",
+        "apps/web/src/domains/work/worker/WorkerDelegationStack.tsx",
         "apps/web/src/domains/work/worker/WorkerReadOnlyView.tsx",
         "apps/web/src/domains/work/worker/workerTypes.ts"
       ],

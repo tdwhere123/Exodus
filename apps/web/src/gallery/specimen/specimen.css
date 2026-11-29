@@ -118,6 +118,7 @@
   height: 44px;
   flex: none;
   padding: 0 18px;
+  border-bottom: 1px solid var(--ex-border-subtle);
 }
 [data-sp="icon-btn"] {
   display: inline-grid;
@@ -135,6 +136,9 @@
   margin: auto;
   padding: 24px 0 170px;
 }
+[data-sp="turn"] {
+  min-width: 0;
+}
 [data-sp="turn"] + [data-sp="turn"] {
   margin-top: 18px;
 }
@@ -151,7 +155,7 @@
 [data-sp="branch-rail"] {
   position: absolute;
   inset-block: 8px 152px;
-  right: 4px;
+  right: 12px;
 }
 [data-sp="top-fade"] {
   position: absolute;
@@ -220,28 +224,19 @@
 [data-sp="bench-header"] {
   margin-block: 18px 10px;
 }
-[data-sp="bench-grid"],
-[data-sp="wordmark-bench"] {
+[data-sp="bench-grid"] {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 12px;
 }
-[data-sp="wordmark-bench"] button,
 [data-sp="bench-card"] {
   border: 1px solid var(--ex-border);
   border-radius: var(--ex-radius-card);
   overflow: hidden;
 }
-[data-sp="wordmark-bench"] button[aria-pressed="true"] {
-  border-color: var(--ex-accent);
-}
 [data-sp="ink-sample"] {
-  padding: 8px;
-  gap: 14px;
-}
-[data-sp="ink-sample"][data-inverted] {
-  background: var(--ex-text);
-  color: var(--ex-canvas);
+  justify-content: flex-start;
+  gap: 24px;
 }
 [data-sp="bench-canvas"] {
   position: relative;

@@ -217,7 +217,7 @@ export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
     name: "GPT-6.2 Astra",
     shortName: "GPT-6.2 Astra",
     subProvider: "openai",
-    contextWindow: "?",
+    contextWindow: "200K",
     effortLevels: OPENAI_EFFORTS,
     supportsFastMode: false,
   },

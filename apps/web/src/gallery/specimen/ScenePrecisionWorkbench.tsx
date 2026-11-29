@@ -25,7 +25,6 @@ import {
   Files,
   GitBranch,
   GitDiff,
-  SidebarSimple,
   TerminalWindow,
 } from "~/ui/icons";
 import { TabStrip } from "~/ui/navigation/TabStrip";
@@ -332,21 +331,10 @@ function Workbench({ context }: { context: SpecimenContext }) {
       </div>
     );
   }
-  const toggle = (
-    <button
-      type="button"
-      data-sp="icon-btn"
-      data-testid="specimen-workbench-toggle"
-      aria-label={pick(resources.collapsed ? COPY.openWorkbench : COPY.closeWorkbench, locale)}
-      onClick={() => store.setResourcesCollapsed(!resources.collapsed)}
-    >
-      <SidebarSimple mirrored />
-    </button>
-  );
   const chat = context.directory.room ? (
-    <RoomConversation context={context} headerAccessory={toggle} />
+    <RoomConversation context={context} />
   ) : (
-    <StudyConversation context={context} headerAccessory={toggle} />
+    <StudyConversation context={context} />
   );
   const panes = resources.panes.map((pane, i) => renderPane(pane, i === 0 ? 0 : 1));
   const panel = (
@@ -412,10 +400,8 @@ function Workbench({ context }: { context: SpecimenContext }) {
 export function ScenePrecisionWorkbench({ context }: { context: SpecimenContext }) {
   if (context.activity.worker)
     return <WorkerDetail context={context} id={context.activity.worker} />;
-  const { room, bot, profiles } = context.directory;
-  const projectId =
-    room?.projectId ?? (bot?.id === "mira" && profiles.mira?.grants.exodus ? "exodus" : null);
-  if (projectId === "exodus" && context.fixtures.projects.some((p) => p.id === projectId))
+  const { room } = context.directory;
+  if (context.conversationProject)
     return <Workbench key={context.directory.activeId} context={context} />;
   return room ? (
     <RoomConversation key={room.id} context={context} />

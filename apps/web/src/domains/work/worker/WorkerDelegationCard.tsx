@@ -1,15 +1,11 @@
 import { T, useGT } from "gt-react";
 
 import { WorkerAvatar } from "~/ui/brand/WorkerAvatar";
-import { GitBranch } from "~/ui/icons";
-import { Button } from "~/ui/primitives/button";
+import { CaretRight, GitBranch } from "~/ui/icons";
+import { InlineButton } from "~/ui/primitives/button";
 
-import type { WorkerIdentity } from "./workerTypes";
+import type { WorkerIdentity, WorkerStackItem } from "./workerTypes";
 import "./worker.css";
-
-interface WorkerDelegationCardProps extends WorkerIdentity {
-  readonly onOpenWorker: () => void;
-}
 
 export function WorkerStatus({ status }: Pick<WorkerIdentity, "status">) {
   let label;
@@ -55,20 +51,23 @@ export function WorkerWorkspaceCopy({
 
   const content = (
     <>
-      <GitBranch aria-hidden="true" size={14} />
+      <GitBranch aria-hidden="true" size={11} />
       <span>{workspaceCopyLabel}</span>
     </>
   );
 
   return onOpenWorkspaceCopy ? (
-    <Button
-      variant="secondary"
-      size="sm-multiline"
-      onClick={onOpenWorkspaceCopy}
+    <InlineButton
+      data-slot="worker-copy"
+      tone="muted"
+      onClick={(event) => {
+        event.stopPropagation();
+        onOpenWorkspaceCopy();
+      }}
       aria-label={gt("Open workspace copy: {copy}", { copy: workspaceCopyLabel })}
     >
       {content}
-    </Button>
+    </InlineButton>
   ) : (
     <span data-slot="worker-copy">{content}</span>
   );
@@ -83,7 +82,9 @@ export function WorkerDelegationCard({
   workspaceCopyLabel,
   onOpenWorkspaceCopy,
   onOpenWorker,
-}: WorkerDelegationCardProps) {
+  detail,
+  elapsedLabel,
+}: Omit<WorkerStackItem, "id">) {
   const gt = useGT();
   return (
     <div data-slot="worker-delegation">
@@ -93,26 +94,32 @@ export function WorkerDelegationCard({
         responsibleBotName={responsibleBotName}
         {...(responsibleBotPortraitSrc ? { responsibleBotPortraitSrc } : {})}
       />
-      <div data-slot="worker-delegation-body">
-        <div data-slot="worker-identity-line">
-          <p data-slot="worker-title">{title}</p>
-          <WorkerStatus status={status} />
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-baseline gap-1.5">
+          <button
+            data-slot="worker-open"
+            type="button"
+            aria-label={gt("Open Worker: {title}", { title })}
+            onClick={onOpenWorker}
+          >
+            {title}
+          </button>
+          {dispatchedByName && (
+            <span className="truncate text-2xs">{gt("by {name}", { name: dispatchedByName })}</span>
+          )}
         </div>
-        <p data-slot="worker-meta">
-          {gt("Temporary Worker · Dispatched by {name}", { name: dispatchedByName })}
-        </p>
-        {workspaceCopyLabel && (
-          <div data-slot="worker-copy-row">
-            <WorkerWorkspaceCopy
-              workspaceCopyLabel={workspaceCopyLabel}
-              onOpenWorkspaceCopy={onOpenWorkspaceCopy}
-            />
-          </div>
-        )}
+        {workspaceCopyLabel ? (
+          <WorkerWorkspaceCopy
+            workspaceCopyLabel={workspaceCopyLabel}
+            onOpenWorkspaceCopy={onOpenWorkspaceCopy}
+          />
+        ) : detail ? (
+          <div className="truncate text-2xs">{detail}</div>
+        ) : null}
       </div>
-      <Button variant="ghost-muted" size="compact" onClick={onOpenWorker}>
-        <T>Inspect</T>
-      </Button>
+      <WorkerStatus status={status} />
+      {elapsedLabel && <span className="shrink-0 tabular-nums">{elapsedLabel}</span>}
+      <CaretRight data-slot="worker-open-caret" size={14} aria-hidden="true" />
     </div>
   );
 }

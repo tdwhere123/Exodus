@@ -63,8 +63,9 @@ export function HistoryDetails({
       );
     case "coding":
       return (
-        <div className="grid gap-2">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
           <ConversationToolTrace
+            durationLabel="4.2s"
             summary={pick(
               { zh: "查阅 3 个文件 · 运行 1 次检查", en: "Read 3 files · ran 1 check" },
               context.locale,
@@ -101,7 +102,7 @@ export function HistoryDetails({
               },
             ]}
           />
-          <DelegatedWork context={context} id="sort" />
+          <DelegatedWork context={context} />
           {context.git.workspaceCopies.some((c) => c.id === "sort") && (
             <TurnChangeCapsule
               fileCount={SORT_FILES.length}

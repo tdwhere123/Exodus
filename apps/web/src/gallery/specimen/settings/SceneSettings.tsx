@@ -2,7 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { SettingsSurface } from "~/domains/settings/SettingsSurface";
 import { GlobalAutomationsList } from "~/domains/work/automation/GlobalAutomationsList";
 import { countResourceViews } from "~/space/spaceLayout";
-import { Dialog, DialogPopup, DialogTitle } from "~/ui/overlays/dialog";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/ui/overlays/dialog";
+import { SpecimenAutomationEditor } from "../SceneCompanionCard";
+import { Input } from "~/ui/primitives/input";
 import { Button } from "~/ui/primitives/button";
 import { INITIAL_SPECIMEN_SUB_PROVIDERS } from "../composer/modelCatalog";
 
@@ -36,27 +45,15 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- cancel the transient save indicator when the settings surface closes
   useEffect(() => () => clearTimeout(savedTimer.current), []);
   const [saved, setSaved] = useState(false);
-  const [form, setForm] = useState<"rule" | "subscription" | "project" | null>(
-    fixtures.createRuleFor ? "rule" : null,
-  );
+  const [form, setForm] = useState<"rule" | "subscription" | "project" | null>(null);
   const [value, setValue] = useState("");
-  function openForm(next: typeof form) {
-    fixtures.setCreateRuleFor(null);
-    setValue("");
-    setForm(next);
-  }
-  const formLabel =
-    form === "project"
-      ? pick({ zh: "项目文件夹路径", en: "Project folder path" }, locale)
-      : form === "subscription"
-        ? pick({ zh: "订阅名称", en: "Subscription name" }, locale)
-        : pick({ zh: "自动化名称", en: "Automation name" }, locale);
+  const pathLabel = pick({ zh: "项目文件夹路径", en: "Project folder path" }, locale);
   const automations = (
     <GlobalAutomationsList
       rules={fixtures.rules}
       onToggleEnabled={fixtures.toggleRule}
-      onCreateRule={() => openForm("rule")}
-      onCreateSubscription={() => openForm("subscription")}
+      onCreateRule={() => setForm("rule")}
+      onCreateSubscription={() => setForm("subscription")}
       onReviewApproval={context.toggleInbox}
     />
   );
@@ -128,7 +125,10 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
         onRestoreDefaultSpaces={spaceStore.restoreDefaultSpace}
         onDeleteSpace={spaceStore.deleteSpace}
         projects={{ folders: fixtures.projects }}
-        onAddProjectFolder={() => openForm("project")}
+        onAddProjectFolder={() => {
+          setValue("");
+          setForm("project");
+        }}
         onRevokeProjectFolder={(id) => {
           fixtures.setProjects((current) => current.filter((p) => p.id !== id));
           if (models.activeProjectId === id) models.onActiveProjectChange(null);
@@ -158,54 +158,48 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
         }}
         onClearCache={() => setCache("0 MB")}
       />
+      {(form === "rule" || form === "subscription") && (
+        <SpecimenAutomationEditor context={context} kind={form} onClose={() => setForm(null)} />
+      )}
       <Dialog
-        open={form !== null}
+        open={form === "project"}
         onOpenChange={(open) => {
-          if (!open) {
-            setForm(null);
-            fixtures.setCreateRuleFor(null);
-          }
+          if (!open) setForm(null);
         }}
       >
-        <DialogPopup>
-          <DialogTitle>{formLabel}</DialogTitle>
+        <DialogPopup className="rounded-2xl" data-ex-glass="dropdown" bottomStickOnMobile={false}>
+          <DialogHeader>
+            <DialogTitle>{pick({ zh: "添加项目", en: "Add project" }, locale)}</DialogTitle>
+          </DialogHeader>
           <form
-            className="flex gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              const text = value.trim();
-              if (!text || !form) return;
-              if (form === "project") {
-                const existing = fixtures.projects.find((p) => p.path === text);
-                if (existing) {
-                  models.onActiveProjectChange(existing.id);
-                  setForm(null);
-                  return;
-                }
-                const id = text;
+              const path = value.trim();
+              if (!path) return;
+              const existing = fixtures.projects.find((p) => p.path === path);
+              if (!existing)
                 fixtures.setProjects((items) => [
                   ...items,
-                  { id, name: text.split("/").filter(Boolean).at(-1) ?? text, path: text },
+                  { id: path, name: path.split("/").filter(Boolean).at(-1) ?? path, path },
                 ]);
-                models.onActiveProjectChange(id);
-              } else
-                fixtures.addRule(
-                  form,
-                  text,
-                  form === "rule" ? (fixtures.createRuleFor ?? "mira") : null,
-                );
-              fixtures.setCreateRuleFor(null);
+              models.onActiveProjectChange(existing?.id ?? path);
               setForm(null);
             }}
           >
-            <input
-              aria-label={formLabel}
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-            />
-            <Button type="submit" disabled={!value.trim()}>
-              {pick({ zh: "添加", en: "Add" }, locale)}
-            </Button>
+            <DialogPanel>
+              <label className="grid gap-1 text-sm">
+                {pathLabel}
+                <Input value={value} onValueChange={setValue} placeholder="~/Projects/Exodus" />
+              </label>
+            </DialogPanel>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setForm(null)}>
+                {pick({ zh: "取消", en: "Cancel" }, locale)}
+              </Button>
+              <Button type="submit" disabled={!value.trim()}>
+                {pick({ zh: "添加", en: "Add" }, locale)}
+              </Button>
+            </DialogFooter>
           </form>
         </DialogPopup>
       </Dialog>

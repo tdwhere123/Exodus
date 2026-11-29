@@ -1,5 +1,5 @@
 import { useReducedMotion } from "motion/react";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   type BranchRailTurn,
   type BranchRailVisibleRange,
@@ -7,7 +7,7 @@ import {
 } from "~/domains/conversation/branch-rail/SmartBranchRail";
 import { ForkHeaderBar } from "~/domains/conversation/fork/ForkHeaderBar";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
-import { ArrowDown, FolderSimple, IdentificationCard } from "~/ui/icons";
+import { ArrowDown, FolderSimple } from "~/ui/icons";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 import { SpecimenComposer } from "./composer/SpecimenComposer";
 import { COPY, type SpecimenContext } from "./specimenData";
@@ -19,14 +19,8 @@ function sameRange(left: BranchRailVisibleRange | null, right: BranchRailVisible
   return left?.start === right?.start && left?.end === right?.end;
 }
 
-export function StudyConversation({
-  context,
-  headerAccessory,
-}: {
-  readonly context: SpecimenContext;
-  readonly headerAccessory?: ReactNode;
-}) {
-  const { locale, companionAnchorRef } = context;
+export function StudyConversation({ context }: { readonly context: SpecimenContext }) {
+  const { locale } = context;
   const reducedMotion = useReducedMotion() ?? false;
   const hostRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
@@ -127,33 +121,18 @@ export function StudyConversation({
           }
           onBringBack={bringBack}
           onBack={() => activity.setBranch(id, "main")}
-          companionOpen={context.slot === "companion"}
-          companionAnchorRef={companionAnchorRef}
-          onToggleCompanion={toggle}
         />
       ) : (
         <header data-sp="conv-header">
           <button type="button" data-testid="specimen-conversation-name" onClick={toggle}>
             {companion}
           </button>
-          {headerAccessory && (
+          {context.conversationProject && (
             <span data-slot="room-project">
               <FolderSimple size={14} aria-hidden="true" />
-              Exodus
+              {context.conversationProject.name}
             </span>
           )}
-          <span className="flex-1" />
-          {headerAccessory}
-          <button
-            type="button"
-            data-sp="icon-btn"
-            ref={companionAnchorRef}
-            aria-label={pick({ zh: "伴侣小卡", en: "Companion card" }, locale)}
-            aria-pressed={context.slot === "companion"}
-            onClick={toggle}
-          >
-            <IdentificationCard size={17} />
-          </button>
         </header>
       )}
       <div data-sp="timeline-frame">

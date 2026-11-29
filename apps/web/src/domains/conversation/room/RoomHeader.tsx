@@ -14,9 +14,10 @@ interface RoomHeaderProps {
   readonly coordinatorName?: string;
   readonly projectName?: string;
   readonly onSelectProject?: () => void;
-  readonly companionOpen: boolean;
+  readonly companionOpen?: boolean;
   readonly companionAnchorRef?: Ref<HTMLButtonElement>;
-  readonly onToggleCompanion: () => void;
+  readonly onOpenCompanion?: () => void;
+  readonly onToggleCompanion?: () => void;
   readonly trailingActions?: ReactNode;
 }
 
@@ -36,11 +37,13 @@ export function RoomHeader({
   onSelectProject,
   companionOpen,
   companionAnchorRef,
+  onOpenCompanion,
   onToggleCompanion,
   trailingActions,
 }: RoomHeaderProps) {
   const gt = useGT();
   const companionLabel = gt("Room companion card");
+  const handleTitleClick = onOpenCompanion ?? onToggleCompanion;
   const memberCount =
     members.length === 1 ? gt("1 member") : gt("{count} members", { count: members.length });
 
@@ -56,14 +59,18 @@ export function RoomHeader({
         )}
         <div data-slot="room-header-identity">
           <h2>
-            <button
-              type="button"
-              data-slot="room-title"
-              onClick={onToggleCompanion}
-              aria-pressed={companionOpen}
-            >
-              {title}
-            </button>
+            {handleTitleClick ? (
+              <button
+                type="button"
+                data-slot="room-title"
+                onClick={handleTitleClick}
+                aria-pressed={companionOpen}
+              >
+                {title}
+              </button>
+            ) : (
+              <span data-slot="room-title">{title}</span>
+            )}
           </h2>
           <div data-slot="room-header-meta">
             <span data-slot="room-member-count">{memberCount}</span>
@@ -77,37 +84,44 @@ export function RoomHeader({
         </div>
         {projectName &&
           (onSelectProject ? (
-            <Button variant="secondary" size="sm-multiline" onClick={onSelectProject}>
+            <Button
+              variant="secondary"
+              size="compact"
+              className="min-w-0 shrink"
+              onClick={onSelectProject}
+            >
               <FolderSimple aria-hidden="true" />
-              {projectName}
+              <span className="truncate">{projectName}</span>
             </Button>
           ) : (
             <span data-slot="room-project">
               <FolderSimple size={14} aria-hidden="true" />
-              {projectName}
+              <span className="truncate">{projectName}</span>
             </span>
           ))}
       </div>
-      <div data-slot="room-header-actions">
-        {trailingActions}
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                ref={companionAnchorRef}
-                variant={companionOpen ? "secondary" : "ghost-muted"}
-                size="icon-sm"
-              />
-            }
-            onClick={onToggleCompanion}
-            aria-pressed={companionOpen}
-            aria-label={companionLabel}
-          >
-            <IdentificationCard aria-hidden="true" />
-          </TooltipTrigger>
-          <TooltipPopup>{companionLabel}</TooltipPopup>
-        </Tooltip>
-      </div>
+      {onToggleCompanion && (
+        <div data-slot="room-header-actions">
+          {trailingActions}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  ref={companionAnchorRef}
+                  variant={companionOpen ? "secondary" : "ghost-muted"}
+                  size="icon-sm"
+                />
+              }
+              onClick={onToggleCompanion}
+              aria-pressed={companionOpen}
+              aria-label={companionLabel}
+            >
+              <IdentificationCard aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipPopup>{companionLabel}</TooltipPopup>
+          </Tooltip>
+        </div>
+      )}
     </header>
   );
 }

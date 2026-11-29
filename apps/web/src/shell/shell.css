@@ -56,13 +56,54 @@
   -webkit-app-region: no-drag;
 }
 
-[data-exodus-shell] [data-ex-shell-topbar-right] {
-  display: flex;
+[data-exodus-shell] [data-ex-shell-topbar-right],
+[data-exodus-shell] [data-ex-shell-topbar-actions] {
+  display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
-  min-width: 0;
-  gap: 8px;
-  flex-shrink: 0;
+  gap: 4px;
+  flex: none;
+  -webkit-app-region: no-drag;
+}
+
+[data-exodus-shell] [data-ex-shell-topbar-actions] [data-ex-topbar-btn] {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 28px;
+  block-size: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--ex-radius-control);
+  background: transparent;
+  color: var(--ex-text-muted);
+  cursor: pointer;
+}
+
+[data-exodus-shell] [data-ex-shell-topbar-actions] [data-ex-topbar-btn]:hover {
+  background: var(--ex-hover-fill);
+  color: var(--ex-text);
+}
+
+/* In-flow Inbox expansion makes room on the left of the fixed window controls. */
+[data-exodus-shell] [data-ex-shell-topbar-actions] [data-slot="inbox-anchor"] {
+  display: inline-flex;
+  inline-size: auto;
+  min-inline-size: 28px;
+}
+
+[data-exodus-shell] [data-ex-shell-topbar-actions] [data-slot="inbox-anchor-face"] {
+  position: relative;
+  inset: auto;
+}
+
+[data-exodus-shell] [data-ex-shell-topbar-actions] [data-ex-topbar-btn][aria-pressed="true"],
+[data-exodus-shell]
+  [data-ex-shell-topbar-actions]
+  [data-slot="inbox-anchor"][aria-expanded="true"]
+  [data-slot="inbox-anchor-face"] {
+  border-color: var(--ex-border);
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text);
 }
 
 [data-exodus-shell] [data-ex-window-controls-slot],
@@ -152,6 +193,7 @@
 
 [data-exodus-shell] [data-ex-space-trigger]:focus-visible,
 [data-exodus-shell] [data-ex-window-controls] button:focus-visible,
+[data-exodus-shell] [data-ex-topbar-btn]:focus-visible,
 [data-exodus-shell] [data-ex-pending-btn]:focus-visible,
 [data-exodus-shell] [data-ex-cluster-btn]:focus-visible,
 [data-exodus-shell] [data-ex-space-menu-item]:focus-visible {

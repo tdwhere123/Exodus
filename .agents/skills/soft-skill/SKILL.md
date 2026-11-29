@@ -20,8 +20,9 @@ Wrap the Exodus shell in `<MotionConfig reducedMotion="user">`. Share semantic d
 
 ## 2. Hard Restraint Rules (Anti-Distraction)
 
-- **Zero Perpetual Marketing Loops:** Never add infinite floating cards, pulsing badges, auto-sorting lists, shimmering idle chrome, or continuous background gradients.
-- **Single Subtle Activity Pulse:** When a real Run or Worker is actively executing, use at most one restrained rhythmic micro-indicator — never simultaneous flashing across multiple chrome zones.
+- **Zero Perpetual Marketing Loops:** Never add infinite floating cards, pulsing idle badges, auto-sorting lists, shimmering idle chrome, or continuous decorative background gradients.
+- **Sanctioned Real-Execution Animations Only:** Perpetual slow motion is permitted ONLY while a real Run, Worker, or Bot file edit is actively executing — specifically: (1) a single calm micro-spinner / subtle activity shimmer on an active Run/Worker, and (2) the **Google Canvas Luminous Mist `ActiveWriterVeil`** (9–11.5s organic drifting radial light-shadow clouds + progressive top-crisp → bottom-dissolving `blur(2.5px)` veil) while a Bot/Worker is actively writing an open file. The instant execution stops or the user unlocks editing, the veil fades out cleanly (`200ms`).
+- **T3 Stacked Worker & WorkLog Expand Rhythm:** Clicking a stacked parallel Worker row (`WorkerDelegationStack`) or `WorkLog` group header reveals nested rows crisply (`140–180ms` chevron rotation & opacity/height settle, zero rubbery bounce) without shifting scroll anchors.
 - **No Layout-Thrashing Properties:** Never animate `top`, `left`, `width`, or `height` on hot paths; never attach `backdrop-blur` to scrolling containers themselves (apply frosted glass only to crisp floating islands/cards like Composer and Companion Card); never use `window.addEventListener('scroll')` for reveal choreography.
 - **Zero Static-Content Entry Stagger:** Chat messages, contact rows, and workspace panels must appear crisply without slow `600–800ms` fade-up scroll-reveals that delay reading or work.
 - **Strict Reduced Motion:** Under `<MotionConfig reducedMotion="user">` and `@media (prefers-reduced-motion: reduce)`, disable all positional transitions, spring travel, branch draw delays, and breathing pulses immediately while preserving instant visibility, hover clarity, and focus rings.

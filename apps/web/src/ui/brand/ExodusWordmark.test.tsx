@@ -17,47 +17,38 @@ function attribute(html: string, name: string): string | undefined {
 }
 
 describe("ExodusWordmark", () => {
-  it("offers three lowercase hands and the uppercase comparison", () => {
-    expect(EXODUS_WORDMARK_VARIANTS).toEqual(["l1", "l2", "l3", "a2"]);
-    for (const variant of EXODUS_WORDMARK_VARIANTS) {
-      const metadata = EXODUS_WORDMARK_METADATA[variant];
-      expect(metadata.label.length).toBeGreaterThan(0);
-      expect(metadata.note.length).toBeGreaterThan(0);
-    }
+  it("ships and defaults to the locked L2 wordmark", () => {
+    expect(EXODUS_WORDMARK_VARIANTS).toEqual(["l2"]);
+    expect(Object.keys(WORDMARK_GEOMETRY)).toEqual(["l2"]);
+    expect(Object.keys(EXODUS_WORDMARK_METADATA)).toEqual(["l2"]);
     expect(attribute(renderToStaticMarkup(<ExodusWordmark />), "data-variant")).toBe("l2");
   });
 
-  it("keeps each variant's nib outline self-contained, curved and under 3 KB", () => {
-    for (const variant of EXODUS_WORDMARK_VARIANTS) {
-      const { d, width, height } = WORDMARK_GEOMETRY[variant];
-      expect(new TextEncoder().encode(d).length, variant).toBeLessThan(3 * 1024);
-      expect(d).toMatch(/^M[\d.]/u);
-      expect(d).toMatch(/[qQ]/u);
-      expect(d.match(/z/gu)?.length ?? 0, variant).toBeGreaterThanOrEqual(6);
-      expect(d).not.toMatch(/[^MmLlQqTtAaZz\d.\s-]/u);
-      expect(width / height).toBeGreaterThan(2);
-    }
+  it("keeps the nib outline self-contained, curved and under 3 KB", () => {
+    const { d, width, height } = WORDMARK_GEOMETRY.l2;
+    expect(new TextEncoder().encode(d).length).toBeLessThan(3 * 1024);
+    expect(d).toMatch(/^M[\d.]/u);
+    expect(d).toMatch(/[qQ]/u);
+    expect(d.match(/z/gu)?.length ?? 0).toBeGreaterThanOrEqual(6);
+    expect(d).not.toMatch(/[^MmLlQqTtAaZz\d.\s-]/u);
+    expect(width / height).toBeGreaterThan(2);
   });
 
-  it("renders every variant at both sizes as an accessible currentColor svg", () => {
-    for (const variant of EXODUS_WORDMARK_VARIANTS) {
-      for (const size of SIZES) {
-        const html = renderToStaticMarkup(<ExodusWordmark variant={variant} size={size} />);
-        const geometry = WORDMARK_GEOMETRY[variant];
-        expect(html.startsWith("<svg")).toBe(true);
-        expect(html).not.toContain("<text");
-        expect(attribute(html, "viewBox")).toBe(`0 0 ${geometry.width} ${geometry.height}`);
-        expect(attribute(html, "fill")).toBe("currentColor");
-        expect(attribute(html, "height")).toBe(String(EXODUS_WORDMARK_HEIGHTS[size]));
-        expect(attribute(html, "role")).toBe("img");
-        expect(attribute(html, "aria-label")).toBe("Exodus");
-        expect(attribute(html, "aria-hidden")).toBeUndefined();
-        expect(attribute(html, "d")).toBe(geometry.d);
-        expect(attribute(html, "fill-rule")).toBe("nonzero");
-        expect(attribute(html, "data-size")).toBe(size);
-        expect(attribute(html, "data-variant")).toBe(variant);
-      }
-    }
+  it.each(SIZES)("renders the %s wordmark as an accessible currentColor svg", (size) => {
+    const html = renderToStaticMarkup(<ExodusWordmark variant="l2" size={size} />);
+    const geometry = WORDMARK_GEOMETRY.l2;
+    expect(html.startsWith("<svg")).toBe(true);
+    expect(html).not.toContain("<text");
+    expect(attribute(html, "viewBox")).toBe(`0 0 ${geometry.width} ${geometry.height}`);
+    expect(attribute(html, "fill")).toBe("currentColor");
+    expect(attribute(html, "height")).toBe(String(EXODUS_WORDMARK_HEIGHTS[size]));
+    expect(attribute(html, "role")).toBe("img");
+    expect(attribute(html, "aria-label")).toBe("Exodus");
+    expect(attribute(html, "aria-hidden")).toBeUndefined();
+    expect(attribute(html, "d")).toBe(geometry.d);
+    expect(attribute(html, "fill-rule")).toBe("nonzero");
+    expect(attribute(html, "data-size")).toBe(size);
+    expect(attribute(html, "data-variant")).toBe("l2");
   });
 
   it("thickens hairlines only at compact topbar size", () => {

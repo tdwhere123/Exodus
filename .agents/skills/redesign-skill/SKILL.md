@@ -37,14 +37,16 @@ Before approving or polishing any frontend slice, capture real rendered screensh
 
 Inspect every screenshot and rendered DOM tree against these concrete checks:
 
-1. **Top-Bar Restraint & Visual Quiet:**
-   - Is the top bar truly empty on the right when there are zero Pending items?
-   - Have settings, background work, activity, automation, and search stayed out of the top chrome?
-   - Does the conversation header stay minimal (name + optional project pill, zero extra icon clutter)?
-2. **Materiality, Glass Optics & Signature Pieces:**
-   - Do reading surfaces (prose, code, Diff, terminal) stay clean opaque while floating layers (Composer, `280px` content-hugging Companion Card, branch-rail preview card) render crisp frosted glass (`blur + saturate` + subtle dark top rim highlight)?
-   - Does the Open Vetta connected right panel render seamless SVG outer concave join arcs fusing cleanly into the `rounded-tl-xl` top-left `1px`-bordered card frame without double borders, seam gaps, or resize jitter?
-   - Does the smart branch rail show smooth cubic-Bézier curves, proximity magnification/gradient, and zero Workers?
+1. **Top-Bar Logic & Visual Quiet:**
+   - Top-left balances `[SidebarSimple collapse] [exodus L2 lowercase Latin wordmark] [SpaceSwitcher]` with no wasted empty rail header row below; left rail bottom corner holds **only Settings**.
+   - Top-right groups ALL right-side surface toggles cohesively in one cluster: **`[Companion Card] [InboxAnchor] [Workbench (project/resources only)]`** `|` **`[DesktopWindowControls — □ ×]`**, with Inbox hover expanding leftward without collision.
+   - Conversation headers (`Main` and `Room`) stay serene and icon-free on the right (name/stacked avatars + optional project pill only), with zero vertical height jump when switching conversations.
+2. **Materiality, Glass Optics & Reference Craft Patterns:**
+   - Reading surfaces (prose, code, Diff, terminal) stay clean opaque while floating layers (Composer, `280–320px` content-hugging Companion/Inbox Card, branch-rail preview, and ALL creation/config dialogs including Automation/Subscription/Project) render crisp frosted glass (`ex-dropdown-glass rounded-2xl`, zero raw HTML `<input>`/`<select>`/`<checkbox>`/`<details>` wireframes).
+   - **T3 Code `WorkLog` Tool Traces:** Bare borderless `24px` typographic summary & step lines with muted icons + `1px` left gutter details — **zero boxed tool-call cards and zero `"Completed"` pill spam on finished steps**.
+   - **T3 Code Stacked Parallel Workers:** ≥2 Workers in a turn collapse into one borderless row with overlapping `WorkerAvatar` badges (`-space-x-1.5`), aggregated status & elapsed time, clicking to expand sleek flat hover rows — never bulky stacked boxes.
+   - **Google Canvas `ActiveWriterVeil`:** Open files actively edited by a Bot/Worker show the top-crisp → bottom-dissolving luminous mist animation (strictly paused under `prefers-reduced-motion`).
+   - Open Vetta connected right panel renders seamless SVG outer concave join arcs fusing cleanly into `rounded-tl-xl` without double borders or resize jitter; Git presents `Main workspace` vs `Isolated copy` (worktree path in tooltip only); SmartBranchRail renders cubic-Bézier curves + chapter/segment ticks + zero Workers.
 3. **Chinese / Mixed Typography, Icons & Alignment:**
    - Clean `Inter Variable` + `Noto Sans SC` + `JetBrains Mono` hierarchy (`11 / 12 / 13 / 14.5 / 16 / 20px`), `400/500/600` weights only, zero Chinese italics, `tabular-nums` on all timestamps/counts/metrics.
    - Unified `@phosphor-icons/react` weights (`regular` / `duotone` / `fill` / `light`), zero emojis, crisp 12-neighbor transparent WebP edges with soft dark radial backdrop (zero 1px paper fringe on pure black).

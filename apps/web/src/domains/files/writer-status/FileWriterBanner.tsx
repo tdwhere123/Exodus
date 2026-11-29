@@ -4,14 +4,17 @@ import { ChatCircle, Lock, LockOpen, UserCircle, Warning } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import "./writer-status.css";
 
+export interface ActiveFileWriter {
+  readonly kind: "bot" | "worker";
+  readonly name: string;
+  readonly portraitSrc?: string;
+  readonly responsibleBotPortraitSrc?: string;
+  readonly responsibleBotName?: string;
+}
+
 interface FileWriterBannerProps {
-  activeWriter?: {
-    kind: "bot" | "worker";
-    name: string;
-    portraitSrc?: string;
-    responsibleBotPortraitSrc?: string;
-    responsibleBotName?: string;
-  };
+  activeWriter?: ActiveFileWriter;
+  hideActiveWriterRow?: boolean;
   conflict?: { summary?: string };
   editingUnlocked?: boolean;
   onStopWriter?: () => void;
@@ -23,6 +26,26 @@ interface FileWriterBannerProps {
   onBringToConversation?: () => void;
 }
 
+export function FileWriterAvatar({ writer }: { writer: ActiveFileWriter }) {
+  if (writer.kind === "worker") {
+    return (
+      <WorkerAvatar
+        size="xs"
+        running
+        {...(writer.responsibleBotPortraitSrc && {
+          responsibleBotPortraitSrc: writer.responsibleBotPortraitSrc,
+        })}
+        {...(writer.responsibleBotName && { responsibleBotName: writer.responsibleBotName })}
+      />
+    );
+  }
+  return writer.portraitSrc ? (
+    <img data-slot="file-writer-portrait" src={writer.portraitSrc} alt="" />
+  ) : (
+    <UserCircle size={18} aria-hidden />
+  );
+}
+
 function WriterNotice({
   activeWriter: writer,
   editingUnlocked,
@@ -30,26 +53,13 @@ function WriterNotice({
   onUnlockEditing,
   onRelockEditing,
 }: FileWriterBannerProps & {
-  activeWriter: NonNullable<FileWriterBannerProps["activeWriter"]>;
+  activeWriter: ActiveFileWriter;
 }) {
   const gt = useGT();
   return (
     <>
       <span data-slot="file-writer-message" role="status">
-        {writer.kind === "worker" ? (
-          <WorkerAvatar
-            size="xs"
-            running
-            {...(writer.responsibleBotPortraitSrc && {
-              responsibleBotPortraitSrc: writer.responsibleBotPortraitSrc,
-            })}
-            {...(writer.responsibleBotName && { responsibleBotName: writer.responsibleBotName })}
-          />
-        ) : writer.portraitSrc ? (
-          <img data-slot="file-writer-portrait" src={writer.portraitSrc} alt="" />
-        ) : (
-          <UserCircle size={18} aria-hidden />
-        )}
+        <FileWriterAvatar writer={writer} />
         {editingUnlocked ? <LockOpen size={13} aria-hidden /> : <Lock size={13} aria-hidden />}
         <span>
           {editingUnlocked
@@ -88,11 +98,13 @@ export function FileWriterBanner(props: FileWriterBannerProps) {
     onOverwriteFile,
     onBringToConversation,
   } = props;
-  if (!activeWriter && !conflict && !onBringToConversation) return null;
+  const visibleWriter =
+    props.hideActiveWriterRow && !props.editingUnlocked ? undefined : activeWriter;
+  if (!visibleWriter && !conflict && !onBringToConversation) return null;
   return (
     <div
       data-slot="file-writer-banner"
-      data-state={conflict ? "conflict" : activeWriter ? "writer" : "reference"}
+      data-state={conflict ? "conflict" : visibleWriter ? "writer" : "reference"}
     >
       {conflict ? (
         <>
@@ -120,7 +132,7 @@ export function FileWriterBanner(props: FileWriterBannerProps) {
           )}
         </>
       ) : (
-        activeWriter && <WriterNotice {...props} activeWriter={activeWriter} />
+        visibleWriter && <WriterNotice {...props} activeWriter={visibleWriter} />
       )}
       {onBringToConversation && (
         <Button variant="ghost" size="micro" onClick={onBringToConversation}>

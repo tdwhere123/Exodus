@@ -5,28 +5,32 @@ import { render, type Screen } from "../../../test/render";
 import { EXODUS_THEME_IDS } from "../../ui/theme";
 import { SpecimenPage } from "./SpecimenPage";
 
+async function openSpecimen(width = 1440, height = 900) {
+  await page.viewport(width, height);
+  return render(<SpecimenPage />, { router: false });
+}
+
 async function openScene(screen: Screen, scene: string) {
   await userEvent.click(screen.getByTestId(`specimen-option-${scene}`));
 }
 
 describe("Visual north star specimen", () => {
   it("opens the main conversation with desktop chrome, a floating composer and its branch rail", async () => {
-    await page.viewport(1440, 900);
-    await using screen = await render(<SpecimenPage />, { router: false });
+    await using screen = await openSpecimen();
     await expect.element(screen.getByTestId("specimen-timeline")).toBeVisible();
     const studioBar = screen.container.querySelector<HTMLElement>('[data-sp~="studio"]')!;
     expect(studioBar.getBoundingClientRect().height).toBeLessThanOrEqual(36);
     const runningInbox = screen.getByRole("button", { name: "收件匣，2 项运行中" });
     await expect.element(runningInbox).toHaveAttribute("data-indicator", "running");
-    await expect
-      .element(screen.getByTestId("specimen-option-l2"))
-      .toHaveAttribute("aria-pressed", "true");
-    for (const variant of ["l1", "l3", "a2", "l2"]) {
-      await userEvent.click(screen.getByTestId("specimen-option-" + variant));
-      expect(
-        screen.container.querySelector("[data-ex-wordmark] svg")?.getAttribute("data-variant"),
-      ).toBe(variant);
-    }
+    const wordmark = screen.container.querySelector("[data-ex-wordmark] svg");
+    expect(wordmark?.getAttribute("data-variant")).toBe("l2");
+    expect(screen.container.querySelector('[data-testid="specimen-option-l2"]')).toBeNull();
+    const cluster = screen.container.querySelector("[data-ex-shell-topbar-actions]")!;
+    expect(Array.from(cluster.children, (action) => action.getAttribute("aria-label"))).toEqual([
+      "收件匣，2 项运行中",
+      "伴侣小卡",
+      "打开工作台",
+    ]);
     await userEvent.click(screen.getByTestId("space-switcher-trigger"));
     expect(screen.container.querySelectorAll('[data-testid^="space-option-"]')).toHaveLength(1);
     await userEvent.click(screen.getByTestId("space-create-new"));
@@ -47,6 +51,11 @@ describe("Visual north star specimen", () => {
     await expect.element(screen.getByRole("button", { name: "还原窗口" })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "待处理演示" }));
     const inbox = screen.getByRole("button", { name: "收件匣，2 项等你处理" });
+    const neighborPositions = () =>
+      [cluster.children[1]!, cluster.children[2]!, controls.element()].map(
+        (button) => button.getBoundingClientRect().left,
+      );
+    const initialPositions = neighborPositions();
     await userEvent.hover(inbox);
     await expect
       .poll(
@@ -55,6 +64,7 @@ describe("Visual north star specimen", () => {
             .opacity,
       )
       .toBe("1");
+    expect(neighborPositions()).toEqual(initialPositions);
     await userEvent.click(inbox);
 
     await expect.element(screen.getByRole("tab", { name: /等你处理.*2/ })).toBeVisible();
@@ -72,8 +82,7 @@ describe("Visual north star specimen", () => {
   });
 
   it("keeps fork conclusions, paused queues and reading histories with their neighbors", async () => {
-    await page.viewport(1440, 900);
-    await using screen = await render(<SpecimenPage />, { router: false });
+    await using screen = await openSpecimen();
     const rail = screen.getByRole("navigation", { name: "通讯录" });
     const select = (name: RegExp) => userEvent.click(rail.getByRole("button", { name }).first());
     await expect.element(rail.getByText("邻居", { exact: true })).toBeVisible();
@@ -91,7 +100,9 @@ describe("Visual north star specimen", () => {
       .element(screen.getByTestId("specimen-timeline").getByText("雨停以后，再读一遍这封信。"))
       .toBeVisible();
     expect(screen.container.querySelector('[data-slot="connected-right-panel"]')).toBeNull();
+    await expect.element(screen.getByTestId("specimen-workbench-toggle")).not.toBeInTheDocument();
     await select(/^Ellis/);
+    await expect.element(screen.getByTestId("specimen-workbench-toggle")).not.toBeInTheDocument();
     await expect.element(screen.getByRole("button", { name: /正在核对两条书目/ })).toBeVisible();
     await select(/^架构评审室/);
     await userEvent.click(screen.getByRole("button", { name: "@Ren", exact: true }));
@@ -105,13 +116,26 @@ describe("Visual north star specimen", () => {
   });
 
   it("opens the responsible Worker and keeps references in the originating composer", async () => {
-    await page.viewport(1440, 900);
-    await using screen = await render(<SpecimenPage />, { router: false });
+    await using screen = await openSpecimen();
     await userEvent.click(screen.getByRole("button", { name: /已切入项目 Exodus/ }));
     await expect.element(screen.getByRole("button", { name: /跳到来源/ })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: /查阅 3 个文件/ }));
-    await expect.element(screen.getByText("vp test contacts/order")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "查看", exact: true }));
+    await userEvent.click(screen.getByRole("button", { name: "vp test contacts/order" }));
+    expect(
+      screen.container.querySelector('[data-slot="tool-trace-detail"] pre code')?.textContent,
+    ).toBe("8 passed");
+    const stack = screen.getByRole("button", { name: /2 位临时助手.*1 个等待批准 · 1 个进行中/ });
+    await expect.element(stack).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(stack);
+    await userEvent.click(screen.getByRole("button", { name: /打开工作副本.*docs\/notes/ }));
+    await expect
+      .element(screen.getByRole("button", { name: /独立副本 · 整理文档/ }).first())
+      .toBeVisible();
+    const timeline = screen.getByTestId("specimen-timeline").element();
+    expect(timeline.scrollWidth).toBeLessThanOrEqual(timeline.clientWidth);
+    await userEvent.click(screen.getByTestId("specimen-workbench-toggle"));
+    await userEvent.click(screen.getByRole("button", { name: "查看助手：修复联系人排序" }));
+
     await expect.element(screen.getByText(/由 Mira 回答/)).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "停止", exact: true }));
     await expect
@@ -142,8 +166,7 @@ describe("Visual north star specimen", () => {
   });
 
   it("edits a Bot's project grant and skill and inspects its persona revisions", async () => {
-    await page.viewport(1440, 900);
-    await using screen = await render(<SpecimenPage />, { router: false });
+    await using screen = await openSpecimen();
     await openScene(screen, "companion-card");
     await userEvent.click(screen.getByRole("button", { name: /^人格：/ }));
     await expect
@@ -167,8 +190,7 @@ describe("Visual north star specimen", () => {
   });
 
   it("creates a neighbor and room and keeps their histories independent", async () => {
-    await page.viewport(1440, 900);
-    await using screen = await render(<SpecimenPage />, { router: false });
+    await using screen = await openSpecimen();
     await userEvent.click(screen.getByRole("button", { name: "创建 Bot" }));
     let dialog = page.getByRole("dialog");
     await userEvent.fill(dialog.getByRole("textbox").first(), "Jun");
@@ -194,17 +216,24 @@ describe("Visual north star specimen", () => {
   });
 
   it("unlocks file edits and compares external changes before reloading", async () => {
-    await page.viewport(1440, 900);
-    await using screen = await render(<SpecimenPage />, { router: false });
+    await using screen = await openSpecimen();
     await openScene(screen, "precision-workbench");
     await userEvent.click(screen.getByRole("tab", { name: "文件 · 2" }));
     await userEvent.click(screen.getByRole("tab", { name: /sync-notes\.md.*Mira 正在编辑/ }));
+    expect(
+      screen.container.querySelector(
+        '[data-sp="doc-stage"][data-ai-editing] [data-slot="active-writer-veil"]',
+      ),
+    ).toBeTruthy();
+    expect(screen.container.querySelector('[data-slot="file-writer-banner"]')).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "仍要编辑" }));
+    expect(screen.container.querySelector('[data-slot="active-writer-veil"]')).toBeNull();
     const editor = screen.getByRole("textbox", { name: "docs/sync-notes.md" });
     await userEvent.fill(editor, "本地笔记");
     await userEvent.click(screen.getByRole("button", { name: "恢复只读" }));
     await expect.element(editor).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "模拟外部修改" }));
+    await userEvent.click(screen.getByRole("button", { name: "更多文件操作" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "模拟外部修改" }));
     await userEvent.click(screen.getByRole("button", { name: "对比 Diff" }));
     expect(
       screen.container.querySelector('[data-sp="doc-tab"] [data-slot="diff-surface"]'),
@@ -219,8 +248,7 @@ describe("Visual north star specimen", () => {
   });
 
   it("keeps Room recipients aligned with the composer and the card below its toggle", async () => {
-    await page.viewport(1440, 900);
-    await using screen = await render(<SpecimenPage />, { router: false });
+    await using screen = await openSpecimen();
     await userEvent.click(
       screen
         .getByRole("navigation", { name: "通讯录" })
@@ -252,10 +280,13 @@ describe("Visual north star specimen", () => {
     await userEvent.click(screen.getByTestId("specimen-option-narrow"));
     await userEvent.click(toggle);
     const popover = page.getByRole("dialog", { name: "架构评审室" });
+    const shellTop = screen.container
+      .querySelector("[data-ex-shell-topbar]")!
+      .getBoundingClientRect().top;
     await expect.element(popover).toBeVisible();
     await expect
-      .poll(() => popover.element().getBoundingClientRect().top)
-      .toBeGreaterThanOrEqual(toggle.element().getBoundingClientRect().bottom);
+      .poll(() => popover.element().getBoundingClientRect().top - shellTop)
+      .toBeGreaterThanOrEqual(82);
     await userEvent.click(popover.getByRole("button", { name: "配置聊天室" }));
     const config = page.getByRole("dialog", { name: "配置 架构评审室" });
     await userEvent.click(config.getByRole("combobox", { name: "协调者" }));
@@ -264,8 +295,7 @@ describe("Visual north star specimen", () => {
   });
 
   it.each(EXODUS_THEME_IDS)("renders every scene in the %s theme", async (theme) => {
-    await page.viewport(1440, 900);
-    await using screen = await render(<SpecimenPage />, { router: false });
+    await using screen = await openSpecimen();
     await userEvent.click(screen.getByTestId(`specimen-option-${theme}`));
     await expect
       .element(screen.getByTestId("specimen-root"))
@@ -307,31 +337,25 @@ describe("Visual north star specimen", () => {
     await userEvent.click(screen.getByRole("tab", { name: "文件 · 2" }));
     await userEvent.click(screen.getByRole("tab", { name: /sync-notes\.md.*Mira 正在编辑/ }));
     await expect.element(screen.getByText("离线批注同步设计笔记")).toBeVisible();
-    await expect.element(screen.getByText("Mira 正在编辑此文件 · 只读")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "源代码" }));
+    await expect.element(screen.getByText("Mira 正在编辑此文件")).toBeVisible();
+    await userEvent.click(screen.getByRole("tab", { name: "源代码" }));
     await expect.element(screen.getByText("# 离线批注同步设计笔记")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "预览", exact: true }));
+    await userEvent.click(screen.getByRole("tab", { name: "预览", exact: true }));
     await openScene(screen, "settings");
+    await expect.element(screen.getByTestId("specimen-workbench-toggle")).not.toBeInTheDocument();
     await expect.element(screen.getByRole("heading", { name: "关于我" })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "模型与 Pi 运行时" }));
     await expect.element(screen.getByRole("heading", { name: "模型与 Pi 运行时" })).toBeVisible();
 
     await openScene(screen, "neighbor-bench");
     expect(screen.container.querySelectorAll('[data-testid^="specimen-bench-"]')).toHaveLength(12);
-    for (const variant of ["l1", "l2", "l3", "a2"]) {
-      const samples = screen.container.querySelectorAll(
-        `[data-sp="wordmark-bench"] svg[data-variant="${variant}"]`,
-      );
-      expect(samples).toHaveLength(4);
-      expect(new Set(Array.from(samples, (s) => s.getAttribute("data-size")))).toEqual(
-        new Set(["compact", "display"]),
-      );
-    }
+    const bench = screen.container.querySelector('[data-sp="wordmark-bench"]')!;
+    const samples = bench.querySelectorAll('svg[data-variant="l2"]');
+    expect(Array.from(samples, (sample) => sample.getAttribute("height"))).toEqual(["17", "36"]);
   });
 
   it("docks the companion card on the right even at 1280px desktop width", async () => {
-    await page.viewport(1280, 800);
-    await using screen = await render(<SpecimenPage />, { router: false });
+    await using screen = await openSpecimen(1280, 800);
     await openScene(screen, "companion-card");
     const dock = screen.getByRole("complementary", { name: "Mira" });
 
@@ -342,11 +366,21 @@ describe("Visual north star specimen", () => {
   });
 
   it("keeps automation drafts unsent and shares approvals and grants with Settings", async () => {
-    await page.viewport(1440, 900);
-    await using screen = await render(<SpecimenPage />, { router: false });
+    await using screen = await openSpecimen();
     await openScene(screen, "companion-card");
     await userEvent.click(screen.getByRole("button", { name: "待处理演示" }));
     await userEvent.click(screen.getByRole("button", { name: /自动化 2 项/ }));
+    await userEvent.click(screen.getByRole("button", { name: "新建", exact: true }));
+    const editor = page.getByRole("dialog", { name: "新建自动化" });
+    await expect.element(editor).toHaveAttribute("data-ex-glass", "dropdown");
+    await expect
+      .element(editor.getByRole("combobox", { name: "负责 Bot" }))
+      .toHaveTextContent("Mira");
+    await userEvent.fill(editor.getByRole("textbox", { name: "名称" }), "晨读");
+    await userEvent.click(editor.getByRole("button", { name: "创建", exact: true }));
+    await expect
+      .element(screen.getByRole("complementary", { name: "Mira" }).getByText("晨读"))
+      .toBeVisible();
     const toggle = screen.getByRole("switch").first();
     await userEvent.click(toggle);
     await expect.element(toggle).toHaveAttribute("aria-checked", "false");
@@ -390,8 +424,7 @@ describe("Visual north star specimen", () => {
   });
 
   it("persists a dragged split in its Space and commits staged files into graph history", async () => {
-    await page.viewport(1440, 900);
-    await using screen = await render(<SpecimenPage />, { router: false });
+    await using screen = await openSpecimen();
     await openScene(screen, "precision-workbench");
     const git = screen.getByRole("tab", { name: "Git", exact: true });
     await userEvent.click(git);
@@ -428,8 +461,7 @@ describe("Visual north star specimen", () => {
   });
 
   it("saves the profile, switches the demo account, and shares theme selection with Studio", async () => {
-    await page.viewport(1440, 900);
-    await using screen = await render(<SpecimenPage />, { router: false });
+    await using screen = await openSpecimen();
     await userEvent.click(screen.getByTestId("specimen-option-en"));
     await openScene(screen, "settings");
     await userEvent.click(screen.getByRole("button", { name: "Edit", exact: true }));
@@ -458,8 +490,7 @@ describe("Visual north star specimen", () => {
   });
 
   it.each(EXODUS_THEME_IDS)("opens the narrow inbox and workbench sheet in %s", async (theme) => {
-    await page.viewport(1440, 900);
-    await using screen = await render(<SpecimenPage />, { router: false });
+    await using screen = await openSpecimen();
     await userEvent.click(screen.getByTestId("specimen-option-" + theme));
     await userEvent.click(screen.getByTestId("specimen-option-narrow"));
     const inbox = screen.getByRole("button", { name: "收件匣，2 项运行中" });

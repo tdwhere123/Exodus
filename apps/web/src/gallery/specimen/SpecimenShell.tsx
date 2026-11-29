@@ -6,7 +6,9 @@ import { InboxAnchor } from "~/domains/work/inbox/InboxAnchor";
 import { ContactsRail } from "~/domains/relations/contacts/ContactsRail";
 import { SpecimenDock } from "./conversation/SpecimenDock";
 import { DirectoryDialogs } from "./conversation/DirectoryDialogs";
-import type { SpecimenContext } from "./specimenData";
+import { IdentificationCard, SidebarSimple, UsersThree } from "~/ui/icons";
+import { pick } from "./i18n/localizedCopy";
+import { COPY, type SpecimenContext } from "./specimenData";
 import "~/shell/shell.css";
 import "~/space/space.css";
 
@@ -20,8 +22,17 @@ export function SpecimenShell({
   const activity = useRef<HTMLElement>(null),
     inboxAnchorRef = useRef<HTMLButtonElement>(null);
   const [maximized, setMaximized] = useState(false);
+  const { companionAnchorRef } = context;
   const d = context.directory,
     collapsed = !context.spaceSnapshot.effectiveLayout.navigation.expanded;
+  const inConversation = ["study-chat", "precision-workbench", "companion-card"].includes(
+    context.scene,
+  );
+  const resources = context.spaceSnapshot.effectiveLayout.resources;
+  const workbenchOpen =
+    !!context.conversationProject && !context.activity.worker && !resources.collapsed;
+  const isRoom = Boolean(d.room);
+  const CompanionIcon = isRoom ? UsersThree : IdentificationCard;
   function openCompanion(id: string) {
     context.selectConversation(id);
     context.setSlot("companion");
@@ -32,15 +43,49 @@ export function SpecimenShell({
         store={context.spaceStore}
         snapshot={context.spaceSnapshot}
         pendingCount={context.pendingCount}
-        wordmarkVariant={context.wordmarkVariant}
         trailingSlot={
-          <InboxAnchor
-            ref={inboxAnchorRef}
-            open={context.slot === "inbox"}
-            onToggle={context.toggleInbox}
-            pendingCount={context.pendingCount}
-            runningCount={context.fixtures.runningTasks.length}
-          />
+          <>
+            <InboxAnchor
+              ref={inboxAnchorRef}
+              open={context.slot === "inbox"}
+              onToggle={context.toggleInbox}
+              pendingCount={context.pendingCount}
+              runningCount={context.fixtures.runningTasks.length}
+            />
+            {inConversation && (
+              <button
+                type="button"
+                data-ex-topbar-btn=""
+                ref={companionAnchorRef}
+                aria-label={pick(
+                  isRoom ? { zh: "聊天室伴侣小卡", en: "Room companion card" } : COPY.companionCard,
+                  context.locale,
+                )}
+                aria-pressed={context.slot === "companion"}
+                onClick={() => context.setSlot(context.slot === "companion" ? null : "companion")}
+              >
+                <CompanionIcon size={17} aria-hidden />
+              </button>
+            )}
+            {inConversation && context.conversationProject && (
+              <button
+                type="button"
+                data-ex-topbar-btn=""
+                data-testid="specimen-workbench-toggle"
+                aria-label={pick(
+                  workbenchOpen ? COPY.closeWorkbench : COPY.openWorkbench,
+                  context.locale,
+                )}
+                aria-pressed={workbenchOpen}
+                onClick={() => {
+                  context.activity.setWorker(null);
+                  context.spaceStore.setResourcesCollapsed(workbenchOpen);
+                }}
+              >
+                <SidebarSimple mirrored size={17} aria-hidden />
+              </button>
+            )}
+          </>
         }
         windowControlsSlot={
           <DesktopWindowControls

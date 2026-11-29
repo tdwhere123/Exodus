@@ -1,124 +1,103 @@
 [data-slot="tool-trace"] {
   min-inline-size: 0;
   color: var(--ex-text-muted);
-  font-size: var(--ex-text-caption);
-  line-height: 1.5;
 }
 
 [data-slot="tool-trace-trigger"] {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-inline-size: 100%;
-  min-inline-size: 0;
-  min-block-size: 26px;
-  padding-inline: 4px 8px;
-  border-radius: var(--ex-radius-control);
-  text-align: start;
+  block-size: 24px;
+  padding-block: 0;
 }
 
-[data-slot="tool-trace-trigger"]:hover {
-  background: var(--ex-surface-subtle);
-}
-
-[data-slot="tool-trace-trigger"]:focus-visible {
-  outline: 2px solid var(--ex-focus-ring);
-}
-
-[data-slot="tool-trace-caret"],
-[data-slot="tool-trace-duration"] {
-  flex: none;
-}
-
-[data-slot="tool-trace-caret"] {
-  transition: transform var(--ex-duration-micro) var(--ex-ease-crisp);
-}
-
-[data-slot="tool-trace-trigger"][data-panel-open] [data-slot="tool-trace-caret"] {
-  transform: rotate(90deg);
+[data-slot="tool-trace-summary"],
+[data-slot="tool-trace-step-label"] {
+  font-size: var(--ex-text-ui);
 }
 
 [data-slot="tool-trace-summary"] {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  transition: color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="tool-trace-trigger"]:is(:hover, :focus-visible) [data-slot="tool-trace-summary"] {
+  color: var(--ex-text);
+}
+
+[data-slot="tool-trace-duration"],
+[data-slot="tool-trace-error"],
+[data-slot="tool-trace-inline-detail"] {
+  font-size: var(--ex-text-caption);
 }
 
 [data-slot="tool-trace-duration"] {
+  flex: none;
   font-variant-numeric: tabular-nums;
 }
 
-[data-slot="tool-trace"] [data-error] {
-  color: var(--ex-error);
+[data-slot="tool-trace-caret"] {
+  flex: none;
+  transition: transform var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="tool-trace"] [aria-expanded="true"] [data-slot="tool-trace-caret"] {
+  transform: rotate(90deg);
+}
+
+[data-slot="tool-trace"] [data-status="error"],
+[data-slot="tool-trace"]
+  [data-status="error"]
+  :is([data-slot="tool-trace-step-label"], [data-slot="tool-trace-summary"]) {
+  color: var(--ex-danger, var(--ex-error));
 }
 
 [data-slot="tool-trace-body"] {
-  margin: 4px 0 2px;
-  margin-inline-start: 9px;
-  padding-inline-start: 12px;
+  min-inline-size: 0;
+  margin-inline-start: 14px;
+  padding-inline-start: 8px;
   border-inline-start: 1px solid var(--ex-border);
 }
 
-[data-slot="tool-trace-body"] p {
-  margin: 0;
-}
-
-[data-slot="tool-trace-steps"] {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 [data-slot="tool-trace-step"] {
-  display: grid;
-  grid-template-columns: 14px minmax(0, 1fr);
-  gap: 8px;
+  min-inline-size: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
 }
 
-[data-slot="tool-trace-step"] > svg {
+[data-slot="tool-trace-step"] [role="button"] {
+  cursor: pointer;
+}
+
+[data-slot="tool-trace-step"] > button {
+  flex: none;
+  align-self: flex-start;
   margin-block-start: 2px;
 }
 
-[data-slot="tool-trace-step-content"] {
-  min-inline-size: 0;
+[data-slot="tool-trace-inline-detail"] {
+  margin-inline-start: 7px;
+  color: var(--ex-text-muted);
 }
 
-[data-slot="tool-trace-step-line"] {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 8px;
-  overflow-wrap: anywhere;
-}
-
-[data-slot="tool-trace-step-line"] > :first-child {
-  color: var(--ex-text);
-}
-
-[data-slot="tool-trace-step-detail"] {
-  overflow-wrap: anywhere;
+[data-slot="tool-trace-detail"] {
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--ex-border);
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-[data-slot="tool-trace-output"] {
-  max-block-size: 14rem;
-  margin: 4px 0 0;
-  padding: 6px 8px;
-  overflow: auto;
-  border-radius: var(--ex-radius-inline);
-  background: var(--ex-surface-subtle);
-  color: var(--ex-text);
-  font: inherit;
+[data-slot="tool-trace-detail"] :is(p, pre) {
+  margin: 0;
+  white-space: inherit;
 }
 
-[data-slot="tool-trace-output"] code {
+[data-slot="tool-trace-detail"] code {
   font-family: var(--ex-font-mono);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-slot="tool-trace-caret"] {
+  [data-slot="tool-trace-caret"],
+  [data-slot="tool-trace-summary"] {
     transition: none;
   }
 }

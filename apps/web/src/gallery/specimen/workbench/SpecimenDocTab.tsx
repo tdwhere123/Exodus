@@ -2,13 +2,16 @@ import { parseDiffFromFile } from "@pierre/diffs";
 import { DiffSurface } from "~/domains/git/diff-surface/DiffSurface";
 import "./workbench.css";
 
+import { ActiveWriterVeil } from "~/domains/files/writer-status/ActiveWriterVeil";
 import { FileWriterBanner } from "~/domains/files/writer-status/FileWriterBanner";
 import { Fragment, type ReactNode, useState } from "react";
 
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { WorkspaceEntryIcon } from "~/domains/files/preview-core/WorkspaceEntryIcon";
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { CaretRight, Check, Code, Copy, Eye } from "~/ui/icons";
+import { CaretRight, ChatCircle, Check, Code, Copy, DotsThree, Eye } from "~/ui/icons";
+import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/ui/overlays/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 
 import { type SpecimenContext } from "../specimenData";
@@ -140,6 +143,16 @@ export function SpecimenDocTab({ context }: { context: SpecimenContext }) {
   const markdown = contents ?? disk ?? pick(NOTES_DOC_MARKDOWN, locale);
   const writable = unlocked || !aiEditing;
   const mira = context.directory.profiles.mira;
+  const writer = {
+    kind: "bot" as const,
+    name: mira?.name ?? "Mira",
+    portraitSrc: mira?.portraitSrc ?? "",
+  };
+  const stopWriter = () => updateFileDraft({ aiEditing: false, unlocked: false });
+  const unlockEditing = () => {
+    updateFileDraft({ unlocked: true });
+    setViewMode("source");
+  };
   const [comparing, setComparing] = useState(false);
   const difference =
     conflict && comparing && disk !== null
@@ -148,6 +161,7 @@ export function SpecimenDocTab({ context }: { context: SpecimenContext }) {
           { name: NOTES_DOC_PATH, contents: disk },
         )
       : null;
+  const referenceLabel = pick({ zh: "带入当前对话", en: "Reference in chat" }, locale);
   const bring = () =>
     context.activity.reference(
       context.draftKey,
@@ -165,78 +179,38 @@ export function SpecimenDocTab({ context }: { context: SpecimenContext }) {
         <WorkbenchFileBreadcrumb path={NOTES_DOC_PATH} appearance={appearance} />
 
         <div data-sp="doc-actions">
-          <button
-            type="button"
-            data-sp="icon-btn"
-            className="w-auto!"
-            onClick={() => {
-              const external =
-                (disk ?? pick(NOTES_DOC_MARKDOWN, locale)) +
-                "\n\n" +
-                pick(
-                  { zh: "外部修订：已复核时间戳。", en: "External revision: timestamps verified." },
-                  locale,
-                );
-              updateFileDraft({ disk: external, contents: markdown, conflict: true });
-            }}
-          >
-            {pick({ zh: "模拟外部修改", en: "Simulate external edit" }, locale)}
-          </button>
-          <div
-            data-sp="segmented"
-            role="group"
-            aria-label={pick({ zh: "查看模式", en: "View mode" }, locale)}
-          >
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={pick({ zh: "预览", en: "Preview" }, locale)}
-                    aria-pressed={viewMode === "preview"}
-                    onClick={() => setViewMode("preview")}
-                  >
-                    <Eye
-                      aria-hidden
-                      size={12}
-                      weight={viewMode === "preview" ? "duotone" : "regular"}
-                    />
-                    <span data-sp="doc-mode-label">
-                      {pick({ zh: "预览", en: "Preview" }, locale)}
-                    </span>
-                  </button>
-                }
-              />
-              <TooltipPopup side="bottom" sideOffset={6}>
-                {pick({ zh: "显示渲染后的 Markdown", en: "Show rendered markdown" }, locale)}
-              </TooltipPopup>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={pick({ zh: "源代码", en: "Source" }, locale)}
-                    aria-pressed={viewMode === "source"}
-                    onClick={() => setViewMode("source")}
-                  >
-                    <Code
-                      aria-hidden
-                      size={12}
-                      weight={viewMode === "source" ? "duotone" : "regular"}
-                    />
-                    <span data-sp="doc-mode-label">
-                      {pick({ zh: "源代码", en: "Source" }, locale)}
-                    </span>
-                  </button>
-                }
-              />
-              <TooltipPopup side="bottom" sideOffset={6}>
-                {pick({ zh: "显示 Markdown 源代码", en: "Show markdown source" }, locale)}
-              </TooltipPopup>
-            </Tooltip>
-          </div>
-
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  data-sp="doc-reference-btn"
+                  aria-label={referenceLabel}
+                  onClick={bring}
+                >
+                  <ChatCircle size={14} aria-hidden />
+                </button>
+              }
+            />
+            <TooltipPopup side="bottom">{referenceLabel}</TooltipPopup>
+          </Tooltip>
+          <SegmentedControl
+            ariaLabel={pick({ zh: "查看模式", en: "View mode" }, locale)}
+            value={viewMode}
+            onValueChange={setViewMode}
+            items={[
+              {
+                id: "preview",
+                label: pick({ zh: "预览", en: "Preview" }, locale),
+                icon: <Eye size={12} />,
+              },
+              {
+                id: "source",
+                label: pick({ zh: "源代码", en: "Source" }, locale),
+                icon: <Code size={12} />,
+              },
+            ]}
+          />
           <Tooltip>
             <TooltipTrigger
               render={
@@ -267,25 +241,47 @@ export function SpecimenDocTab({ context }: { context: SpecimenContext }) {
               )}
             </TooltipPopup>
           </Tooltip>
+          <Menu>
+            <MenuTrigger
+              data-sp="icon-btn"
+              aria-label={pick({ zh: "更多文件操作", en: "More file actions" }, locale)}
+            >
+              <DotsThree aria-hidden size={16} />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem
+                onClick={() => {
+                  const external =
+                    (disk ?? pick(NOTES_DOC_MARKDOWN, locale)) +
+                    "\n\n" +
+                    pick(
+                      {
+                        zh: "外部修订：已复核时间戳。",
+                        en: "External revision: timestamps verified.",
+                      },
+                      locale,
+                    );
+                  updateFileDraft({ disk: external, contents: markdown, conflict: true });
+                }}
+              >
+                {pick({ zh: "模拟外部修改", en: "Simulate external edit" }, locale)}
+              </MenuItem>
+              {!aiEditing && (
+                <MenuItem onClick={() => updateFileDraft({ aiEditing: true, unlocked: false })}>
+                  {pick({ zh: "恢复 AI 编辑状态", en: "Resume AI editing" }, locale)}
+                </MenuItem>
+              )}
+            </MenuPopup>
+          </Menu>
         </div>
       </div>
 
       <FileWriterBanner
-        {...(aiEditing && {
-          activeWriter: {
-            kind: "bot" as const,
-            name: mira?.name ?? "Mira",
-            portraitSrc: mira?.portraitSrc ?? "",
-          },
-        })}
+        {...(aiEditing && { activeWriter: writer })}
+        hideActiveWriterRow={aiEditing && !unlocked}
         editingUnlocked={unlocked}
-        onStopWriter={() => {
-          updateFileDraft({ aiEditing: false, unlocked: false });
-        }}
-        onUnlockEditing={() => {
-          updateFileDraft({ unlocked: true });
-          setViewMode("source");
-        }}
+        onStopWriter={stopWriter}
+        onUnlockEditing={unlockEditing}
         onRelockEditing={() => updateFileDraft({ unlocked: false })}
         {...(conflict && {
           conflict: {
@@ -304,7 +300,6 @@ export function SpecimenDocTab({ context }: { context: SpecimenContext }) {
           updateFileDraft({ disk: markdown, conflict: false });
           setComparing(false);
         }}
-        onBringToConversation={bring}
       />
       {difference ? (
         <DiffSurface
@@ -323,15 +318,24 @@ export function SpecimenDocTab({ context }: { context: SpecimenContext }) {
           onBringToConversation={bring}
         />
       ) : (
-        <div data-sp="doc-stage" data-view-mode={viewMode}>
-          <div data-sp="doc-scroll" data-source={viewMode === "source" || undefined}>
+        <div
+          data-sp="doc-stage"
+          data-slot="writer-stage"
+          data-view-mode={viewMode}
+          data-ai-editing={(aiEditing && !unlocked) || undefined}
+        >
+          <div
+            data-sp="doc-scroll"
+            data-slot="writer-content"
+            data-source={viewMode === "source" || undefined}
+          >
             {viewMode === "preview" ? (
               <article data-sp="doc-preview">
                 <ChatMarkdown text={markdown} cwd={undefined} theme={appearance} />
               </article>
             ) : writable ? (
               <textarea
-                className="h-full w-full p-3 font-mono text-sm"
+                className="h-full w-full font-mono text-sm"
                 aria-label={NOTES_DOC_PATH}
                 value={markdown}
                 onChange={(event) => updateFileDraft({ contents: event.target.value })}
@@ -347,6 +351,12 @@ export function SpecimenDocTab({ context }: { context: SpecimenContext }) {
               </ol>
             )}
           </div>
+          <ActiveWriterVeil
+            active={aiEditing && !unlocked}
+            writer={writer}
+            onStopWriter={stopWriter}
+            onUnlockEditing={unlockEditing}
+          />
         </div>
       )}
     </div>

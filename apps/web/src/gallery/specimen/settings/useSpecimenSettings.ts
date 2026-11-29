@@ -4,9 +4,12 @@ import type {
   UserProfileData,
   TypographyScale,
 } from "~/domains/settings/settingsTypes";
-import type { AutomationRuleSummary } from "~/domains/work/automation/automationTypes";
+import type {
+  AutomationEditorDraft,
+  AutomationRuleSummary,
+} from "~/domains/work/automation/automationTypes";
 import { automationFixtures, pendingFixtures, profileFixture, PROJECTS } from "./settingsData";
-import { pick, type SpecimenLocale } from "../i18n/localizedCopy";
+import type { SpecimenLocale } from "../i18n/localizedCopy";
 
 export function useSpecimenSettings(
   locale: SpecimenLocale,
@@ -28,7 +31,6 @@ export function useSpecimenSettings(
   const [signedIn, setSignedIn] = useState(true);
   const [projects, setProjects] = useState(PROJECTS);
   const [enabled, setEnabled] = useState<Record<string, boolean>>({});
-  const [createRuleFor, setCreateRuleFor] = useState<string | null>(null);
   const [added, setAdded] = useState<AutomationRuleSummary[]>([]);
   const [approved, setApproved] = useState(false);
   const [dismissed, setDismissed] = useState<string[]>([]);
@@ -65,16 +67,13 @@ export function useSpecimenSettings(
       preferences: { ...current.preferences, ...patch.preferences },
     }));
   }
-  function addRule(kind: AutomationRuleSummary["kind"], title: string, botId: string | null) {
+  function addRule(draft: AutomationEditorDraft, responsibleBotName: string | null) {
     setAdded((current) => [
       ...current,
       {
         id: `custom-${current.length + 1}`,
-        kind,
-        title,
-        responsibleBotId: botId,
-        responsibleBotName: botId === "mira" ? "Mira" : null,
-        scheduleSummary: pick({ zh: "手动", en: "Manual" }, locale),
+        ...draft,
+        responsibleBotName,
         enabled: true,
         lastRunStatus: "never",
       },
@@ -98,8 +97,6 @@ export function useSpecimenSettings(
     setProjects,
     rules,
     addRule,
-    createRuleFor,
-    setCreateRuleFor,
     toggleRule: (id: string, next: boolean) =>
       setEnabled((current) => ({ ...current, [id]: next })),
     pendingItems,

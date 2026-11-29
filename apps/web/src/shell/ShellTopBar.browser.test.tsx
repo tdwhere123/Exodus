@@ -1,8 +1,10 @@
 import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
 import { InboxAnchor } from "../domains/work/inbox/InboxAnchor";
 import { createSpaceStore } from "../space/spaceStore";
+import { IdentificationCard, Layout } from "../ui/icons";
 import { DesktopWindowControls } from "./DesktopWindowControls";
 import { ExodusShell } from "./ExodusShell";
 
@@ -79,20 +81,23 @@ it("renders Settings over custom shell content and preserves that content", asyn
   }
 });
 
-it("keeps the expanded inbox left of the desktop controls and dispatches window actions", async () => {
+it.each([1440, 760])("keeps the three surface controls clear at %ipx", async (width) => {
+  await page.viewport(width, 800);
   const actions = { onMinimize: vi.fn(), onToggleMaximize: vi.fn(), onClose: vi.fn() };
   const store = createSpaceStore({ storage: null });
   const shell = (maximized: boolean) => (
     <ExodusShell
       store={store}
       topBarTrailingSlot={
-        <InboxAnchor
-          pendingCount={3}
-          runningCount={0}
-          open={false}
-          onToggle={() => {}}
-          previewExpanded
-        />
+        <>
+          <button type="button" data-ex-topbar-btn="" aria-label="Companion" aria-pressed={false}>
+            <IdentificationCard size={16} aria-hidden="true" />
+          </button>
+          <InboxAnchor pendingCount={3} runningCount={0} open={false} onToggle={() => {}} />
+          <button type="button" data-ex-topbar-btn="" aria-label="Workbench" aria-pressed={true}>
+            <Layout size={16} aria-hidden="true" />
+          </button>
+        </>
       }
       windowControlsSlot={<DesktopWindowControls {...actions} maximized={maximized} />}
     >
@@ -103,11 +108,36 @@ it("keeps the expanded inbox left of the desktop controls and dispatches window 
     await using screen = await render(shell(false));
     const bar = screen.getByRole("banner");
     const controls = bar.getByRole("group", { name: "Window controls" });
+    const companion = bar.getByRole("button", { name: "Companion" }).element();
     const inbox = bar.getByRole("button", { name: "Inbox, 3 waiting for you" });
+    const workbench = bar.getByRole("button", { name: "Workbench" }).element();
     const face = inbox.element().querySelector("[data-slot=inbox-anchor-face]")!;
-    expect(face.getBoundingClientRect().right).toBeLessThan(
-      controls.element().getBoundingClientRect().left,
-    );
+    const cluster = companion.closest("[data-ex-shell-topbar-actions]");
+    expect(cluster).not.toBeNull();
+    expect(inbox.element().parentElement).toBe(cluster);
+    expect(workbench.parentElement).toBe(cluster);
+
+    for (const button of [companion, inbox.element(), workbench]) {
+      const bounds = button.getBoundingClientRect();
+      expect(bounds.width).toBe(28);
+      expect(bounds.height).toBe(28);
+    }
+
+    const controlsLeft = controls.element().getBoundingClientRect().left;
+    const workbenchLeft = workbench.getBoundingClientRect().left;
+    const companionLeft = companion.getBoundingClientRect().left;
+    await userEvent.hover(inbox);
+    await expect.poll(() => face.getBoundingClientRect().width).toBeGreaterThan(48);
+    const faceBounds = face.getBoundingClientRect();
+    const companionBounds = companion.getBoundingClientRect();
+    const workbenchBounds = workbench.getBoundingClientRect();
+    expect(companionBounds.left).toBeLessThan(companionLeft);
+    expect(faceBounds.left - companionBounds.right).toBeGreaterThanOrEqual(4);
+    expect(workbenchBounds.left - faceBounds.right).toBeGreaterThanOrEqual(4);
+    expect(controlsLeft - workbenchBounds.right).toBeGreaterThanOrEqual(4);
+    expect(workbenchBounds.left).toBe(workbenchLeft);
+    expect(controls.element().getBoundingClientRect().left).toBe(controlsLeft);
+
     const close = controls.getByRole("button", { name: "Close window" });
     const closeBounds = close.element().getBoundingClientRect();
     expect(closeBounds.right).toBe(bar.element().getBoundingClientRect().right);

@@ -8,13 +8,17 @@
 }
 
 [data-slot="room-header"] {
+  box-sizing: border-box;
+  flex: none;
   justify-content: space-between;
-  padding: 6px 18px;
+  block-size: 44px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--ex-border-subtle);
   color: var(--ex-text);
 }
 
 [data-slot="room-header-main"] {
-  flex-wrap: wrap;
+  flex: 1;
 }
 
 [data-slot="room-header-actions"] {
@@ -23,6 +27,7 @@
 
 [data-slot="room-header-identity"] {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-inline-size: 0;
 }
 
@@ -37,13 +42,17 @@
   max-inline-size: 100%;
   padding-inline: 3px;
   border-radius: var(--ex-radius-control);
-  cursor: pointer;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-align: start;
 }
 
-[data-slot="room-title"]:hover,
-[data-slot="room-title"][aria-pressed="true"] {
+button[data-slot="room-title"] {
+  cursor: pointer;
+}
+
+button[data-slot="room-title"]:is(:hover, [aria-pressed="true"]) {
   background: var(--ex-surface-subtle);
 }
 
@@ -55,7 +64,12 @@
   padding-inline: 3px;
   color: var(--ex-text-muted);
   font-size: var(--ex-text-caption);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+}
+
+[data-slot="room-header-meta"] span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 [data-slot="room-member-count"] {

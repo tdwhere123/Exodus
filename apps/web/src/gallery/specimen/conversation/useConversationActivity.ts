@@ -11,6 +11,8 @@ export interface Turn {
   references?: readonly string[];
   recipients?: readonly string[];
 }
+type WorkerDecision = "approved" | "denied" | "cancelled" | undefined;
+
 export function useConversationActivity() {
   const sequence = useRef(0);
   const [worker, setWorker] = useState<string | null>(null);
@@ -18,7 +20,7 @@ export function useConversationActivity() {
   const [turns, setTurns] = useState<Record<string, Turn[]>>({});
   const [references, setReferences] = useState<Record<string, string[]>>({});
   const [overrides, setOverrides] = useState<Record<string, { id: string; answer: string }[]>>({});
-  const [approval, setApproval] = useState<Record<string, "approved" | "denied">>({});
+  const [approval, setApproval] = useState<Record<string, WorkerDecision>>({});
   const [recipients, setRecipients] = useState<Record<string, string[]>>({});
   const [deliveries, setDeliveries] = useState<Record<string, RoomDelivery["status"]>>({});
   const [forkModel, setForkModel] = useState("openai/gpt-6.2-astra");
@@ -52,7 +54,7 @@ export function useConversationActivity() {
       setOverrides((prev) => ({ ...prev, [key]: [...(prev[key] ?? []), { id, answer }] }));
     },
     approval,
-    decide: (key: string, decision: "approved" | "denied") =>
+    decide: (key: string, decision: WorkerDecision) =>
       setApproval((prev) => ({ ...prev, [key]: decision })),
     recipients,
     toggleRecipient: (key: string, id: string) =>
