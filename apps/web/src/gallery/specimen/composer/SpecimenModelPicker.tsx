@@ -110,14 +110,17 @@ export function SpecimenModelPicker({
       title: pick({ zh: "收藏模型", en: "Favorites" }, locale),
     },
     { id: "pi", icon: "pi", title: pick({ zh: "Pi 全部模型", en: "All Pi models" }, locale) },
-    ...INITIAL_SPECIMEN_SUB_PROVIDERS.map((provider) => ({
-      id: provider.id as RailTabId,
-      icon: provider.id as ProviderMarkId,
-      title: provider.connected
-        ? provider.name
-        : `${provider.name} · ${pick({ zh: "未连接", en: "Offline" }, locale)}`,
-      offline: !provider.connected,
-    })),
+    ...INITIAL_SPECIMEN_SUB_PROVIDERS.map((provider) => {
+      const connected = models.providerConnected[provider.id];
+      return {
+        id: provider.id as RailTabId,
+        icon: provider.id as ProviderMarkId,
+        title: connected
+          ? provider.name
+          : `${provider.name} · ${pick({ zh: "未连接", en: "Offline" }, locale)}`,
+        offline: !connected,
+      };
+    }),
   ];
 
   const showEffortLabel = models.effortDisplay === "label" && activeEffort !== null;

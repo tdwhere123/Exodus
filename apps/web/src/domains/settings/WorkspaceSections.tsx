@@ -27,6 +27,7 @@ import {
   type ProjectsSettingsData,
   type SpacesSettingsData,
 } from "./settingsTypes";
+import { ViewPluginCatalog } from "./ViewPluginCatalog";
 import "./settings.css";
 
 export interface SpacesSettingsSectionProps {
@@ -106,35 +107,10 @@ export function SpacesSettingsSection({
         </InsetGroup>
       </FormSection>
 
-      <FormSection
-        title={<T>View capabilities</T>}
-        description={<T>Disabling a UI component does not change Bot permissions.</T>}
-      >
-        <InsetGroup>
-          {spaces.viewCapabilities.length === 0 ? (
-            <FormRow
-              label={<T>No configurable views</T>}
-              description={<T>Enabled workspace panels appear here.</T>}
-            />
-          ) : (
-            spaces.viewCapabilities.map((capability) => (
-              <FormRow
-                key={capability.id}
-                label={capability.name}
-                description={capability.description}
-                control={
-                  <Switch
-                    disabled={!onToggleViewCapability}
-                    checked={capability.enabled}
-                    aria-label={capability.name}
-                    onCheckedChange={(checked) => onToggleViewCapability?.(capability.id, checked)}
-                  />
-                }
-              />
-            ))
-          )}
-        </InsetGroup>
-      </FormSection>
+      <ViewPluginCatalog
+        capabilities={spaces.viewCapabilities}
+        onToggleViewCapability={onToggleViewCapability}
+      />
     </>
   );
 }

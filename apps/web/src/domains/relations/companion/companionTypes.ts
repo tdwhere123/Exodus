@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { ContactIdentity, ContactOpticalCenter } from "../contacts/contactsTypes";
 
 export interface BotContextUsage {
   readonly usedTokens: number | null;
@@ -137,6 +138,7 @@ export interface RoomCompanionModel {
     id: string;
     displayName: string;
     portraitSrc?: string;
+    opticalCenter?: ContactOpticalCenter;
     state: "idle" | "running" | "paused" | "needs_you";
   }>;
   readonly project: CompanionProjectBinding | null;
@@ -145,10 +147,15 @@ export interface RoomCompanionModel {
 
 export interface RoomCompanionCardProps {
   readonly room: RoomCompanionModel;
+  readonly availableBots?: readonly ContactIdentity[];
   readonly onManageRoom?: () => void;
   readonly onSelectProject?: () => void;
   readonly onMountProject?: () => void;
   readonly onSelectMember?: (botId: string) => void;
   readonly onStopMember?: (botId: string) => void;
+  readonly onAddMember?: (botId: string) => void;
+  readonly onRemoveMember?: (botId: string) => void;
+  readonly onSetCoordinator?: (botId: string | null) => void;
+  readonly onConfigureMember?: (botId: string) => void;
   readonly onOpenWorker?: ((workerId: string) => void) | undefined;
 }

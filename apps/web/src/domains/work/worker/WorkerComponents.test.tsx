@@ -249,6 +249,32 @@ it("reveals each worker when expanded and marks a settled group containing a fai
   expect(html).toContain('aria-expanded="true"');
   expect(html).toContain('data-settled="true"');
   expect(html).toContain('data-tone="danger"');
+  expect(html).toContain('data-slot="hover-scatter-stack"');
+  expect(html).toContain('data-shape="circle"');
+  expect(html).toContain('data-slot="reveal-disclosure"');
   expect(html.match(/data-slot="worker-open"/g)).toHaveLength(4);
   expect(html).toContain("Review files");
+});
+
+it("uses calm info tone for running worker stacks and supports inline quick actions", () => {
+  const runningOnly = workers
+    .slice(0, 2)
+    .map((worker) => ({ ...worker, status: "running" as const }));
+  const stackHtml = render(<WorkerDelegationStack workers={runningOnly} elapsedLabel="48s" />);
+  expect(stackHtml).toContain('data-tone="info"');
+  expect(stackHtml).toContain("2 running");
+
+  const cardHtml = render(
+    <WorkerDelegationCard
+      {...identity}
+      status="waiting_approval"
+      onOpenWorker={() => {}}
+      quickActionLabel="Approve"
+      onQuickAction={() => {}}
+    />,
+  );
+  expect(cardHtml).toContain('data-shape="circle"');
+  expect(cardHtml).toContain('data-slot="worker-quick-action"');
+  expect(cardHtml).toContain('data-tone="warning"');
+  expect(cardHtml).toContain(">Approve</button>");
 });

@@ -20,11 +20,15 @@ import {
 import { TooltipProvider } from "~/ui/overlays/tooltip";
 
 import {
+  createCustomModelEntry,
   type EffortLevelId,
   INITIAL_FAVORITE_SLUGS,
   INITIAL_HIDDEN_SLUGS,
+  INITIAL_PROVIDER_CONNECTED,
   INITIAL_SPECIMEN_MODELS,
+  type SpecimenModelEntry,
   type SpecimenModelStore,
+  type SubProviderId,
 } from "./composer/modelCatalog";
 import { GALLERY_ROUTE_PATH } from "../galleryGate";
 import { SceneEmptyOptionC } from "./SceneEmptyOptionC";
@@ -234,13 +238,18 @@ export function SpecimenPage() {
   const [effortDisplay, setEffortDisplay] = useState<SpecimenModelStore["effortDisplay"]>();
   const [state, setState] = useState(readInitialState);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>("profile");
+  const [catalog, setCatalog] = useState<readonly SpecimenModelEntry[]>(INITIAL_SPECIMEN_MODELS);
   const [favoriteSlugs, setFavoriteSlugs] = useState<readonly string[]>(INITIAL_FAVORITE_SLUGS);
+  const [hiddenSlugs, setHiddenSlugs] = useState<readonly string[]>(INITIAL_HIDDEN_SLUGS);
+  const [providerConnected, setProviderConnected] = useState<
+    Readonly<Record<SubProviderId, boolean>>
+  >(INITIAL_PROVIDER_CONNECTED);
   const directory = useSpecimenDirectory(state.locale);
   const activity = useConversationActivity();
   const appearance = state.theme === "dark" ? "dark" : "light";
   const git = useWorkbenchGit(state.locale, appearance);
   const profile = directory.profiles[directory.activeId];
-  const activeSlug = profile?.modelId ?? INITIAL_SPECIMEN_MODELS[0]!.slug;
+  const activeSlug = profile?.modelId ?? catalog[0]!.slug;
   const [roomModels, setRoomModels] = useState<Record<string, string>>({});
   const branch = activity.branches[directory.activeId] ?? "main";
   const draftKey = directory.activeId + "/" + branch;
@@ -311,9 +320,10 @@ export function SpecimenPage() {
   }, [state.theme]);
 
   const models: SpecimenModelStore = {
-    catalog: INITIAL_SPECIMEN_MODELS,
+    catalog,
     favoriteSlugs,
-    hiddenSlugs: INITIAL_HIDDEN_SLUGS,
+    hiddenSlugs,
+    providerConnected,
     activeSlug:
       branch === "copies"
         ? activity.forkModel
@@ -331,7 +341,7 @@ export function SpecimenPage() {
       if (branch === "copies") activity.setForkModel(slug);
       else if (profile) directory.patch(directory.activeId, { modelId: slug });
       else setRoomModels((prev) => ({ ...prev, [directory.activeId]: slug }));
-      const chosen = INITIAL_SPECIMEN_MODELS.find((entry) => entry.slug === slug);
+      const chosen = catalog.find((entry) => entry.slug === slug);
       if (chosen && !chosen.supportsFastMode) setFastMode(false);
     },
     onSelectEffort: (next) => {
@@ -343,6 +353,24 @@ export function SpecimenPage() {
       setFavoriteSlugs((prev) =>
         prev.includes(slug) ? prev.filter((item) => item !== slug) : [...prev, slug],
       ),
+    onToggleHidden: (slug, visible) =>
+      setHiddenSlugs((prev) =>
+        visible
+          ? prev.filter((item) => item !== slug)
+          : prev.includes(slug)
+            ? prev
+            : [...prev, slug],
+      ),
+    onAddCustomModel: (providerId, rawSlug) => {
+      const entry = createCustomModelEntry(providerId, rawSlug);
+      if (!entry) return;
+      setCatalog((prev) =>
+        prev.some((item) => item.slug === entry.slug) ? prev : [...prev, entry],
+      );
+      setHiddenSlugs((prev) => prev.filter((item) => item !== entry.slug));
+    },
+    onToggleProviderConnection: (providerId) =>
+      setProviderConnected((prev) => ({ ...prev, [providerId]: !prev[providerId] })),
     onActiveProjectChange: (next) => setActiveProjectId(next),
   };
 

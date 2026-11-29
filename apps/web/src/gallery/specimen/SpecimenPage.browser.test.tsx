@@ -5,57 +5,66 @@ import { render, type Screen } from "../../../test/render";
 import { EXODUS_THEME_IDS } from "../../ui/theme";
 import { SpecimenPage } from "./SpecimenPage";
 
+type Target = Parameters<typeof expect.element>[0];
+
 async function openSpecimen(width = 1440, height = 900) {
   await page.viewport(width, height);
   return render(<SpecimenPage />, { router: false });
 }
 
-async function openScene(screen: Screen, scene: string) {
-  await userEvent.click(screen.getByTestId(`specimen-option-${scene}`));
-}
+const openScene = (s: Screen, scene: string) =>
+  userEvent.click(s.getByTestId(`specimen-option-${scene}`));
+const clickBtn = (s: Screen, name: string | RegExp, exact = false) =>
+  userEvent.click(s.getByRole("button", { name, exact }));
+const clickTab = (s: Screen, name: string | RegExp, exact = false) =>
+  userEvent.click(s.getByRole("tab", { name, exact }));
+const clickId = (s: Screen, id: string) => userEvent.click(s.getByTestId(id));
+const expectVisible = (target: Target) => expect.element(target).toBeVisible();
+const expectAbsent = (target: Target) => expect.element(target).not.toBeInTheDocument();
+const expectAttr = (target: Target, attr: string, value: string) =>
+  expect.element(target).toHaveAttribute(attr, value);
+const expectText = (target: Target, text: string) => expect.element(target).toHaveTextContent(text);
+const q = (s: Screen, sel: string) => s.container.querySelector<HTMLElement>(sel);
+const qa = (s: Screen, sel: string) => s.container.querySelectorAll<HTMLElement>(sel);
+const rectOf = (el: { element(): Element }) => el.element().getBoundingClientRect();
 
 describe("Visual north star specimen", () => {
   it("opens the main conversation with desktop chrome, a floating composer and its branch rail", async () => {
     await using screen = await openSpecimen();
-    await expect.element(screen.getByTestId("specimen-timeline")).toBeVisible();
-    const studioBar = screen.container.querySelector<HTMLElement>('[data-sp~="studio"]')!;
-    expect(studioBar.getBoundingClientRect().height).toBeLessThanOrEqual(36);
+    await expectVisible(screen.getByTestId("specimen-timeline"));
+    expect(q(screen, '[data-sp~="studio"]')!.getBoundingClientRect().height).toBeLessThanOrEqual(
+      36,
+    );
     const runningInbox = screen.getByRole("button", { name: "收件匣，2 项运行中" });
-    await expect.element(runningInbox).toHaveAttribute("data-indicator", "running");
-    const wordmark = screen.container.querySelector("[data-ex-wordmark] svg");
-    expect(wordmark?.getAttribute("data-variant")).toBe("l2");
-    expect(screen.container.querySelector('[data-testid="specimen-option-l2"]')).toBeNull();
-    const cluster = screen.container.querySelector("[data-ex-shell-topbar-actions]")!;
-    expect(Array.from(cluster.children, (action) => action.getAttribute("aria-label"))).toEqual([
+    await expectAttr(runningInbox, "data-indicator", "running");
+    expect(q(screen, "[data-ex-wordmark] svg")?.getAttribute("data-variant")).toBe("l2");
+    expect(q(screen, '[data-testid="specimen-option-l2"]')).toBeNull();
+    const cluster = q(screen, "[data-ex-shell-topbar-actions]")!;
+    expect(Array.from(cluster.children, (a) => a.getAttribute("aria-label"))).toEqual([
       "收件匣，2 项运行中",
       "伴侣小卡",
       "打开工作台",
     ]);
-    await userEvent.click(screen.getByTestId("space-switcher-trigger"));
-    expect(screen.container.querySelectorAll('[data-testid^="space-option-"]')).toHaveLength(1);
-    await userEvent.click(screen.getByTestId("space-create-new"));
-    await expect.element(screen.getByTestId("space-switcher-trigger")).toHaveTextContent("空间 2");
-    await expect.element(screen.getByTestId("specimen-composer")).toBeVisible();
-    await expect.element(screen.getByRole("navigation", { name: "会话分支" })).toBeVisible();
-    const toggle = screen.getByRole("button", { name: "收起导航" });
-    await userEvent.click(toggle);
-    await expect
-      .element(screen.getByRole("button", { name: "展开导航" }))
-      .toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(screen.getByRole("button", { name: "展开导航" }));
+    await clickId(screen, "space-switcher-trigger");
+    expect(document.querySelectorAll('[data-testid^="space-option-"]')).toHaveLength(1);
+    await userEvent.click(page.getByTestId("space-create-new"));
+    await expectText(screen.getByTestId("space-switcher-trigger"), "空间 2");
+    await expectVisible(screen.getByTestId("specimen-composer"));
+    await expectVisible(screen.getByRole("navigation", { name: "会话分支" }));
+    await clickBtn(screen, "收起导航");
+    await expectAttr(screen.getByRole("button", { name: "展开导航" }), "aria-expanded", "false");
+    await clickBtn(screen, "展开导航");
     const controls = screen.getByRole("button", { name: "最小化窗口" });
-    expect(controls.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
-      runningInbox.element().getBoundingClientRect().right,
-    );
-    await userEvent.click(screen.getByRole("button", { name: "最大化窗口" }));
-    await expect.element(screen.getByRole("button", { name: "还原窗口" })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "待处理演示" }));
+    expect(rectOf(controls).left).toBeGreaterThanOrEqual(rectOf(runningInbox).right);
+    await clickBtn(screen, "最大化窗口");
+    await expectVisible(screen.getByRole("button", { name: "还原窗口" }));
+    await clickBtn(screen, "待处理演示");
     const inbox = screen.getByRole("button", { name: "收件匣，2 项等你处理" });
-    const neighborPositions = () =>
+    const neighborLefts = () =>
       [cluster.children[1]!, cluster.children[2]!, controls.element()].map(
-        (button) => button.getBoundingClientRect().left,
+        (el) => el.getBoundingClientRect().left,
       );
-    const initialPositions = neighborPositions();
+    const initialLefts = neighborLefts();
     await userEvent.hover(inbox);
     await expect
       .poll(
@@ -64,187 +73,195 @@ describe("Visual north star specimen", () => {
             .opacity,
       )
       .toBe("1");
-    expect(neighborPositions()).toEqual(initialPositions);
+    expect(neighborLefts()).toEqual(initialLefts);
     await userEvent.click(inbox);
-
-    await expect.element(screen.getByRole("tab", { name: /等你处理.*2/ })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "返回 Mira" }));
-    await expect.element(screen.getByRole("complementary", { name: "Mira" })).toBeVisible();
-    await userEvent.click(screen.getByTestId("specimen-conversation-name"));
-
-    await userEvent.click(screen.getByTestId("specimen-model-picker-trigger"));
-    await expect.element(page.getByTestId("specimen-model-picker-popover")).toBeVisible();
+    await expectVisible(screen.getByRole("tab", { name: /等你处理.*2/ }));
+    await clickBtn(screen, "返回 Mira");
+    await expectVisible(screen.getByRole("complementary", { name: "Mira" }));
+    await clickId(screen, "specimen-conversation-name");
+    await clickId(screen, "specimen-model-picker-trigger");
+    await expectVisible(page.getByTestId("specimen-model-picker-popover"));
     await userEvent.click(page.getByRole("radio", { name: "High" }));
-    await userEvent.click(page.getByRole("option", { name: /GPT-5\.4/ }));
-    await expect
-      .element(screen.getByTestId("specimen-model-picker-trigger"))
-      .toHaveTextContent("GPT-5.4 High");
+    await userEvent.click(page.getByRole("option", { name: /Claude Opus 5\.5/ }));
+    await expectText(screen.getByTestId("specimen-model-picker-trigger"), "Claude Opus 5.5 High");
   });
 
-  it("keeps fork conclusions, paused queues and reading histories with their neighbors", async () => {
+  it("filters contacts with ExpandableSearch and manages Room members and coordinators", async () => {
     await using screen = await openSpecimen();
     const rail = screen.getByRole("navigation", { name: "通讯录" });
     const select = (name: RegExp) => userEvent.click(rail.getByRole("button", { name }).first());
-    await expect.element(rail.getByText("邻居", { exact: true })).toBeVisible();
-    await expect.element(rail.getByText("聊天室", { exact: true })).toBeVisible();
+    expect(q(screen, '[data-relation="contact-inspect"]')).toBeNull();
+    await expectVisible(rail.getByText("邻居", { exact: true }));
+    await expectVisible(rail.getByText("聊天室", { exact: true }));
+
+    await userEvent.click(rail.getByRole("button", { name: "搜索邻居和聊天室" }));
+    await userEvent.fill(rail.getByRole("searchbox", { name: "搜索邻居和聊天室" }), "Xi");
+    await expectVisible(rail.getByRole("button", { name: /^Xi/ }));
+    await expectAbsent(rail.getByRole("button", { name: /^Mira/ }));
+    await userEvent.click(rail.getByRole("button", { name: "清除搜索" }));
+    await userEvent.keyboard("{Escape}");
+
     await select(/^Ren/);
-    await expect.element(screen.getByText("已停止 · 2 条排队已暂停")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "继续", exact: true }));
-    await userEvent.click(screen.getByRole("button", { name: /已自动压缩/ }));
-    await userEvent.click(screen.getByRole("button", { name: "进入分支" }));
-    await expect.element(screen.getByRole("button", { name: "返回主线" })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "带回结论" }));
-    expect(screen.container.querySelectorAll('[data-sp="msg"][data-role="user"]')).toHaveLength(4);
+    await expectVisible(screen.getByText("已停止 · 2 条排队已暂停"));
+    await clickBtn(screen, "继续", true);
+    await clickBtn(screen, /已自动压缩/);
+    await clickBtn(screen, "进入分支");
+    await expectVisible(screen.getByRole("button", { name: "返回主线" }));
+    await clickBtn(screen, "带回结论");
+    expect(qa(screen, '[data-sp="msg"][data-role="user"]')).toHaveLength(4);
     await select(/^Xi/);
-    await expect
-      .element(screen.getByTestId("specimen-timeline").getByText("雨停以后，再读一遍这封信。"))
-      .toBeVisible();
-    expect(screen.container.querySelector('[data-slot="connected-right-panel"]')).toBeNull();
-    await expect.element(screen.getByTestId("specimen-workbench-toggle")).not.toBeInTheDocument();
+    await expectVisible(
+      screen.getByTestId("specimen-timeline").getByText("雨停以后，再读一遍这封信。"),
+    );
+    expect(q(screen, '[data-slot="connected-right-panel"]')).toBeNull();
+    await expectAbsent(screen.getByTestId("specimen-workbench-toggle"));
     await select(/^Ellis/);
-    await expect.element(screen.getByTestId("specimen-workbench-toggle")).not.toBeInTheDocument();
-    await expect.element(screen.getByRole("button", { name: /正在核对两条书目/ })).toBeVisible();
+    await expectAbsent(screen.getByTestId("specimen-workbench-toggle"));
+    await expectVisible(screen.getByRole("button", { name: /正在核对两条书目/ }));
+
     await select(/^架构评审室/);
-    await userEvent.click(screen.getByRole("button", { name: "@Ren", exact: true }));
-    await expect.element(screen.getByRole("button", { name: "移除收件人 Ren" })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "停止 Ren" }));
-    await userEvent.click(screen.getByRole("button", { name: "重新投递给 Xi" }));
-    await expect.element(screen.getByRole("button", { name: "停止 Xi" })).toBeVisible();
-    await expect.element(screen.getByText("正在核对…")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "聊天室伴侣小卡" }));
-    await expect.element(screen.getByRole("complementary", { name: "架构评审室" })).toBeVisible();
+    await clickBtn(screen, "向聊天室添加成员");
+    await userEvent.click(page.getByRole("menuitem", { name: "Ellis" }));
+    await expectVisible(screen.getByText("4 位成员"));
+    screen
+      .getByRole("button", { name: "Ren 的操作" })
+      .element()
+      .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "设为协调者" }));
+    await expectVisible(screen.getByText("协调者：Ren").first());
+
+    await clickBtn(screen, "@Ren", true);
+    await expectVisible(screen.getByRole("button", { name: "移除收件人 Ren" }));
+    await clickBtn(screen, "停止 Ren");
+    await clickBtn(screen, "重新投递给 Xi");
+    await expectVisible(screen.getByRole("button", { name: "停止 Xi" }));
+    await expectVisible(screen.getByText("正在核对…"));
+    await clickBtn(screen, "聊天室伴侣小卡");
+    await expectVisible(screen.getByRole("complementary", { name: "架构评审室" }));
   });
 
   it("opens the responsible Worker and keeps references in the originating composer", async () => {
     await using screen = await openSpecimen();
-    await userEvent.click(screen.getByRole("button", { name: /已切入项目 Exodus/ }));
-    await expect.element(screen.getByRole("button", { name: /跳到来源/ })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: /查阅 3 个文件/ }));
-    await userEvent.click(screen.getByRole("button", { name: "vp test contacts/order" }));
-    expect(
-      screen.container.querySelector('[data-slot="tool-trace-detail"] pre code')?.textContent,
-    ).toBe("8 passed");
+    await clickBtn(screen, /已切入项目 Exodus/);
+    await expectVisible(screen.getByRole("button", { name: /跳到来源/ }));
+    await clickBtn(screen, /查阅 3 个文件/);
+    await clickBtn(screen, "vp test contacts/order");
+    expect(q(screen, '[data-slot="tool-trace-detail"] pre code')?.textContent).toBe("8 passed");
     const stack = screen.getByRole("button", { name: /2 位临时助手.*1 个等待批准 · 1 个进行中/ });
-    await expect.element(stack).toHaveAttribute("aria-expanded", "false");
+    await expectAttr(stack, "aria-expanded", "false");
     await userEvent.click(stack);
-    await userEvent.click(screen.getByRole("button", { name: /打开工作副本.*docs\/notes/ }));
-    await expect
-      .element(screen.getByRole("button", { name: /独立副本 · 整理文档/ }).first())
-      .toBeVisible();
+    await clickBtn(screen, /打开工作副本.*docs\/notes/);
+    await expectVisible(screen.getByRole("button", { name: /独立副本 · 整理文档/ }).first());
     const timeline = screen.getByTestId("specimen-timeline").element();
     expect(timeline.scrollWidth).toBeLessThanOrEqual(timeline.clientWidth);
-    await userEvent.click(screen.getByTestId("specimen-workbench-toggle"));
-    await userEvent.click(screen.getByRole("button", { name: "查看助手：修复联系人排序" }));
+    await clickId(screen, "specimen-workbench-toggle");
+    await clickBtn(screen, "查看助手：修复联系人排序");
 
-    await expect.element(screen.getByText(/由 Mira 回答/)).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "停止", exact: true }));
-    await expect
-      .element(screen.getByRole("button", { name: "批准", exact: true }))
-      .not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "重试", exact: true }));
-    await userEvent.click(screen.getByRole("button", { name: "拒绝", exact: true }));
-    await userEvent.click(screen.getByRole("button", { name: "重试", exact: true }));
-    await userEvent.click(screen.getByRole("button", { name: "补充你的更正" }));
+    await expectVisible(screen.getByText(/由 Mira 回答/));
+    await clickBtn(screen, "停止", true);
+    await expectAbsent(screen.getByRole("button", { name: "批准", exact: true }));
+    await clickBtn(screen, "重试", true);
+    await clickBtn(screen, "拒绝", true);
+    await clickBtn(screen, "重试", true);
+    await clickBtn(screen, "补充你的更正");
     await userEvent.fill(screen.getByRole("textbox", { name: "你的更正" }), "按原顺序展示");
-    await userEvent.click(screen.getByRole("button", { name: "保存更正" }));
-    await expect.element(screen.getByText("按原顺序展示")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "批准", exact: true }));
-    await expect.element(screen.getByText("已批准", { exact: true })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "带入当前对话" }));
-    await expect.element(screen.getByRole("button", { name: /移除引用 后台助手/ })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "查看 Diff" }));
+    await clickBtn(screen, "保存更正");
+    await expectVisible(screen.getByText("按原顺序展示"));
+    await clickBtn(screen, "批准", true);
+    await expectVisible(screen.getByText("已批准", { exact: true }));
+    await clickBtn(screen, "带入当前对话");
+    await expectVisible(screen.getByRole("button", { name: /移除引用 后台助手/ }));
+    await clickBtn(screen, "查看 Diff");
     await userEvent.click(screen.getByRole("button", { name: "带入当前对话" }).first());
-    await expect
-      .element(screen.getByRole("button", { name: /移除引用 feat\/sort-fix/ }))
-      .toBeVisible();
-    await userEvent.click(screen.getByRole("tab", { name: "Git", exact: true }));
+    await expectVisible(screen.getByRole("button", { name: /移除引用 feat\/sort-fix/ }));
+    await clickTab(screen, "Git", true);
     await userEvent.click(
       screen.getByRole("button", { name: /独立副本 · 修复联系人排序/ }).first(),
     );
     await userEvent.click(page.getByRole("menuitemradio", { name: /主工作区/ }));
-    await expect.element(screen.getByRole("button", { name: "主工作区 · main" })).toBeVisible();
+    await expectVisible(screen.getByRole("button", { name: "主工作区 · main" }));
   });
 
   it("edits a Bot's project grant and skill and inspects its persona revisions", async () => {
     await using screen = await openSpecimen();
     await openScene(screen, "companion-card");
-    await userEvent.click(screen.getByRole("button", { name: /^人格：/ }));
-    await expect
-      .element(page.getByRole("dialog").getByText("长期约定", { exact: true }))
-      .toBeVisible();
+    await clickBtn(screen, /^人格：/);
+    await expectVisible(page.getByRole("dialog").getByText("长期约定", { exact: true }));
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(screen.getByRole("button", { name: "配置 Mira", exact: true }));
+    await clickBtn(screen, "配置 Mira", true);
     const dialog = page.getByRole("dialog");
     await userEvent.click(dialog.getByRole("button", { name: "项目准入", exact: true }));
     const grant = dialog.getByRole("switch").first();
     await userEvent.click(grant);
-    await expect.element(grant).toHaveAttribute("aria-checked", "false");
+    await expectAttr(grant, "aria-checked", "false");
     await userEvent.click(dialog.getByRole("button", { name: "技能", exact: true }));
     const skill = dialog.getByRole("switch").first();
     await userEvent.click(skill);
-    await expect.element(skill).toHaveAttribute("aria-checked", "false");
+    await expectAttr(skill, "aria-checked", "false");
     await userEvent.click(dialog.getByRole("button", { name: "人格", exact: true }));
     await userEvent.click(dialog.getByText("版本记录").first());
     await userEvent.click(dialog.getByText("v1", { exact: true }).first());
-    await expect.element(dialog.getByText("先弄清问题。", { exact: true })).toBeVisible();
+    await expectVisible(dialog.getByText("先弄清问题。", { exact: true }));
   });
 
   it("creates a neighbor and room and keeps their histories independent", async () => {
     await using screen = await openSpecimen();
-    await userEvent.click(screen.getByRole("button", { name: "创建 Bot" }));
+    await clickBtn(screen, "创建 Bot");
     let dialog = page.getByRole("dialog");
     await userEvent.fill(dialog.getByRole("textbox").first(), "Jun");
     await userEvent.click(dialog.getByRole("button", { name: "创建 Bot", exact: true }));
-    await expect.element(screen.getByTestId("specimen-conversation-name")).toHaveTextContent("Jun");
+    await expectText(screen.getByTestId("specimen-conversation-name"), "Jun");
     await userEvent.fill(
       screen.getByTestId("specimen-composer").getByRole("textbox"),
       "周六去看展",
     );
-    await userEvent.click(screen.getByRole("button", { name: "发送", exact: true }));
-    await userEvent.click(screen.getByRole("button", { name: "创建聊天室", exact: true }));
+    await clickBtn(screen, "发送", true);
+    await clickBtn(screen, "创建聊天室", true);
     dialog = page.getByRole("dialog");
     await userEvent.fill(dialog.getByRole("textbox"), "周末读书会");
     await userEvent.click(dialog.getByRole("checkbox", { name: "Jun" }));
     await userEvent.click(dialog.getByRole("combobox", { name: "协调者" }));
     await userEvent.click(page.getByRole("option", { name: "Jun", exact: true }));
     await userEvent.click(dialog.getByRole("button", { name: "创建聊天室", exact: true }));
-    await expect.element(screen.getByRole("heading", { name: "周末读书会" })).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "@Jun" })).toBeVisible();
-    await expect
-      .element(screen.getByTestId("specimen-timeline").getByText("周六去看展"))
-      .not.toBeInTheDocument();
+    await expectVisible(screen.getByRole("heading", { name: "周末读书会" }));
+    await expectVisible(screen.getByRole("button", { name: "@Jun" }));
+    await expectAbsent(screen.getByTestId("specimen-timeline").getByText("周六去看展"));
   });
 
-  it("unlocks file edits and compares external changes before reloading", async () => {
+  it("unlocks file edits, opens unclipped add-view menu, and compares external changes", async () => {
     await using screen = await openSpecimen();
     await openScene(screen, "precision-workbench");
-    await userEvent.click(screen.getByRole("tab", { name: "文件 · 2" }));
-    await userEvent.click(screen.getByRole("tab", { name: /sync-notes\.md.*Mira 正在编辑/ }));
+    await clickId(screen, "connected-tab-add");
+    const addTerminal = page.getByRole("menuitem", { name: "终端" });
+    await expectVisible(addTerminal);
+    expect(rectOf(addTerminal).right).toBeLessThanOrEqual(1440);
+    expect(rectOf(addTerminal).bottom).toBeLessThanOrEqual(900);
+    await userEvent.keyboard("{Escape}");
+
+    await clickTab(screen, "文件 · 2");
+    await clickTab(screen, /sync-notes\.md.*Mira 正在编辑/);
+    expect(q(screen, '[data-slot="document-breadcrumb"]')?.textContent).toContain("sync-notes.md");
     expect(
-      screen.container.querySelector(
-        '[data-sp="doc-stage"][data-ai-editing] [data-slot="active-writer-veil"]',
-      ),
+      q(screen, '[data-sp="doc-stage"][data-ai-editing] [data-slot="active-writer-veil"]'),
     ).toBeTruthy();
-    expect(screen.container.querySelector('[data-slot="file-writer-banner"]')).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "仍要编辑" }));
-    expect(screen.container.querySelector('[data-slot="active-writer-veil"]')).toBeNull();
+    expect(q(screen, '[data-slot="file-writer-banner"]')).toBeNull();
+    await clickBtn(screen, "仍要编辑");
+    expect(q(screen, '[data-slot="active-writer-veil"]')).toBeNull();
     const editor = screen.getByRole("textbox", { name: "docs/sync-notes.md" });
     await userEvent.fill(editor, "本地笔记");
-    await userEvent.click(screen.getByRole("button", { name: "恢复只读" }));
-    await expect.element(editor).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "更多文件操作" }));
+    await clickBtn(screen, "恢复只读");
+    await expectAbsent(editor);
+    await clickBtn(screen, "更多文件操作");
     await userEvent.click(page.getByRole("menuitem", { name: "模拟外部修改" }));
-    await userEvent.click(screen.getByRole("button", { name: "对比 Diff" }));
-    expect(
-      screen.container.querySelector('[data-sp="doc-tab"] [data-slot="diff-surface"]'),
-    ).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "重新加载" }));
-    await expect.element(screen.getByText("外部修订：已复核时间戳。")).toBeVisible();
-    await expect.element(screen.getByText("本地笔记", { exact: true })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "带入当前对话" }));
+    await clickBtn(screen, "对比 Diff");
+    expect(q(screen, '[data-sp="doc-tab"] [data-slot="diff-surface"]')).toBeTruthy();
+    await clickBtn(screen, "重新加载");
+    await expectVisible(screen.getByText("外部修订：已复核时间戳。"));
+    await expectAbsent(screen.getByText("本地笔记", { exact: true }));
+    await clickBtn(screen, "带入当前对话");
     const chip = screen.getByRole("button", { name: /移除引用.*docs\/sync-notes.md/ });
     await userEvent.click(chip);
-    await expect.element(chip).not.toBeInTheDocument();
+    await expectAbsent(chip);
   });
 
   it("keeps Room recipients aligned with the composer and the card below its toggle", async () => {
@@ -263,43 +280,31 @@ describe("Visual north star specimen", () => {
     const initialLeft = composer.getBoundingClientRect().left;
     await userEvent.click(toggle);
     const card = screen.getByRole("complementary", { name: "架构评审室" });
-    await expect.element(card).toBeVisible();
-    expect(card.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
-      toggle.element().getBoundingClientRect().bottom,
-    );
+    await expectVisible(card);
+    expect(rectOf(card).top).toBeGreaterThanOrEqual(rectOf(toggle).bottom);
     await expect.poll(() => composer.getBoundingClientRect().left).toBeLessThan(initialLeft);
-    expect(recipientBar.getBoundingClientRect().width).toBeCloseTo(
-      composer.getBoundingClientRect().width,
-      0,
-    );
-    expect(recipientBar.getBoundingClientRect().left).toBeCloseTo(
-      composer.getBoundingClientRect().left,
-      0,
-    );
+    const barRect = recipientBar.getBoundingClientRect();
+    const compRect = composer.getBoundingClientRect();
+    expect(barRect.width).toBeCloseTo(compRect.width, 0);
+    expect(barRect.left).toBeCloseTo(compRect.left, 0);
     await userEvent.click(toggle);
-    await userEvent.click(screen.getByTestId("specimen-option-narrow"));
+    await clickId(screen, "specimen-option-narrow");
     await userEvent.click(toggle);
     const popover = page.getByRole("dialog", { name: "架构评审室" });
-    const shellTop = screen.container
-      .querySelector("[data-ex-shell-topbar]")!
-      .getBoundingClientRect().top;
-    await expect.element(popover).toBeVisible();
-    await expect
-      .poll(() => popover.element().getBoundingClientRect().top - shellTop)
-      .toBeGreaterThanOrEqual(82);
+    const shellTop = q(screen, "[data-ex-shell-topbar]")!.getBoundingClientRect().top;
+    await expectVisible(popover);
+    await expect.poll(() => rectOf(popover).top - shellTop).toBeGreaterThanOrEqual(82);
     await userEvent.click(popover.getByRole("button", { name: "配置聊天室" }));
     const config = page.getByRole("dialog", { name: "配置 架构评审室" });
     await userEvent.click(config.getByRole("combobox", { name: "协调者" }));
     await userEvent.click(page.getByRole("option", { name: "Ren", exact: true }));
-    await expect.element(screen.getByText("协调者：Ren", { exact: true })).toBeVisible();
+    await expectVisible(screen.getByText("协调者：Ren", { exact: true }).first());
   });
 
   it.each(EXODUS_THEME_IDS)("renders every scene in the %s theme", async (theme) => {
     await using screen = await openSpecimen();
-    await userEvent.click(screen.getByTestId(`specimen-option-${theme}`));
-    await expect
-      .element(screen.getByTestId("specimen-root"))
-      .toHaveAttribute("data-exodus-theme", theme);
+    await clickId(screen, `specimen-option-${theme}`);
+    await expectAttr(screen.getByTestId("specimen-root"), "data-exodus-theme", theme);
     const rootStyle = getComputedStyle(document.documentElement);
     const shellStyle = getComputedStyle(screen.getByTestId("specimen-root").element());
     expect(rootStyle.getPropertyValue("--ex-diff-add").trim()).toBe(
@@ -311,56 +316,53 @@ describe("Visual north star specimen", () => {
     );
 
     await openScene(screen, "empty-option-c");
-    await expect.element(screen.getByTestId("specimen-first-meeting")).toBeVisible();
-    await userEvent.click(screen.getByTestId("specimen-neighbor-hugo"));
-    await expect
-      .element(screen.getByRole("heading", { name: "下午好，我是 Hugo。" }))
-      .toBeVisible();
+    await expectVisible(screen.getByTestId("specimen-first-meeting"));
+    expect(qa(screen, '[data-sp="neighbor-chip"] [data-slot="portrait-stage"]')).toHaveLength(12);
+    await clickId(screen, "specimen-neighbor-hugo");
+    await expectVisible(screen.getByRole("heading", { name: "下午好，我是 Hugo。" }));
 
     await openScene(screen, "companion-card");
-    await expect.element(screen.getByRole("complementary", { name: "Mira" })).toBeVisible();
-    await expect.element(screen.getByText("GPT-6.2 Astra").first()).toBeVisible();
+    await expectVisible(screen.getByRole("complementary", { name: "Mira" }));
+    await expectVisible(screen.getByText("GPT-6.2 Astra").first());
 
     await openScene(screen, "precision-workbench");
-    await expect.element(screen.getByRole("tablist", { name: "资源区" })).toBeVisible();
-    expect(
-      screen.container.querySelector('[data-slot="diff-surface"][data-navigation="rail"]'),
-    ).toBeTruthy();
-    await userEvent.click(screen.getByRole("tab", { name: "Git", exact: true }));
-    await expect.element(screen.getByText("主工作区 · main").first()).toBeVisible();
-    await userEvent.click(screen.getByRole("tab", { name: "图谱" }));
-    const rows = screen.container.querySelectorAll<HTMLElement>('[data-slot="git-graph-row"]');
+    await expectVisible(screen.getByRole("tablist", { name: "资源区" }));
+    expect(q(screen, '[data-slot="diff-surface"][data-navigation="rail"]')).toBeTruthy();
+    await clickTab(screen, "Git", true);
+    await expectVisible(screen.getByText("主工作区 · main").first());
+    await clickTab(screen, "图谱");
+    const rows = qa(screen, '[data-slot="git-graph-row"]');
     expect(rows.length).toBeGreaterThanOrEqual(12);
     await userEvent.click(rows[2]!);
-    await expect.element(screen.getByRole("complementary", { name: "提交详情" })).toBeVisible();
-
-    await userEvent.click(screen.getByRole("tab", { name: "文件 · 2" }));
-    await userEvent.click(screen.getByRole("tab", { name: /sync-notes\.md.*Mira 正在编辑/ }));
-    await expect.element(screen.getByText("离线批注同步设计笔记")).toBeVisible();
-    await expect.element(screen.getByText("Mira 正在编辑此文件")).toBeVisible();
-    await userEvent.click(screen.getByRole("tab", { name: "源代码" }));
-    await expect.element(screen.getByText("# 离线批注同步设计笔记")).toBeVisible();
-    await userEvent.click(screen.getByRole("tab", { name: "预览", exact: true }));
+    await expectVisible(screen.getByRole("complementary", { name: "提交详情" }));
+    await clickTab(screen, "文件 · 2");
+    await clickTab(screen, /sync-notes\.md.*Mira 正在编辑/);
+    await expectVisible(screen.getByText("离线批注同步设计笔记"));
+    await expectVisible(screen.getByText("Mira 正在编辑此文件"));
+    await clickTab(screen, "源代码");
+    await expectVisible(screen.getByText("# 离线批注同步设计笔记"));
+    await clickTab(screen, "预览", true);
     await openScene(screen, "settings");
-    await expect.element(screen.getByTestId("specimen-workbench-toggle")).not.toBeInTheDocument();
-    await expect.element(screen.getByRole("heading", { name: "关于我" })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "模型与 Pi 运行时" }));
-    await expect.element(screen.getByRole("heading", { name: "模型与 Pi 运行时" })).toBeVisible();
+    await expectAbsent(screen.getByTestId("specimen-workbench-toggle"));
+    await expectVisible(screen.getByRole("heading", { name: "关于我" }));
+    await clickBtn(screen, "模型与 Pi 运行时");
+    await expectVisible(screen.getByRole("heading", { name: "模型与 Pi 运行时" }));
+    await expectVisible(screen.getByText("Claude Opus 5.5"));
 
     await openScene(screen, "neighbor-bench");
-    expect(screen.container.querySelectorAll('[data-testid^="specimen-bench-"]')).toHaveLength(12);
-    const bench = screen.container.querySelector('[data-sp="wordmark-bench"]')!;
-    const samples = bench.querySelectorAll('svg[data-variant="l2"]');
-    expect(Array.from(samples, (sample) => sample.getAttribute("height"))).toEqual(["17", "36"]);
+    expect(qa(screen, '[data-testid^="specimen-bench-"]')).toHaveLength(12);
+    const bench = q(screen, '[data-sp="wordmark-bench"]')!;
+    expect(
+      Array.from(bench.querySelectorAll('svg[data-variant="l2"]'), (s) => s.getAttribute("height")),
+    ).toEqual(["17", "36"]);
   });
 
   it("docks the companion card on the right even at 1280px desktop width", async () => {
     await using screen = await openSpecimen(1280, 800);
     await openScene(screen, "companion-card");
     const dock = screen.getByRole("complementary", { name: "Mira" });
-
-    await expect.element(dock).toBeVisible();
-    const rect = dock.element().getBoundingClientRect();
+    await expectVisible(dock);
+    const rect = rectOf(dock);
     expect(rect.left).toBeGreaterThan(800);
     expect(1280 - rect.right).toBeLessThan(32);
   });
@@ -368,59 +370,46 @@ describe("Visual north star specimen", () => {
   it("keeps automation drafts unsent and shares approvals and grants with Settings", async () => {
     await using screen = await openSpecimen();
     await openScene(screen, "companion-card");
-    await userEvent.click(screen.getByRole("button", { name: "待处理演示" }));
-    await userEvent.click(screen.getByRole("button", { name: /自动化 2 项/ }));
-    await userEvent.click(screen.getByRole("button", { name: "新建", exact: true }));
+    await clickBtn(screen, "待处理演示");
+    await clickBtn(screen, /自动化 2 项/);
+    await clickBtn(screen, "新建", true);
     const editor = page.getByRole("dialog", { name: "新建自动化" });
-    await expect.element(editor).toHaveAttribute("data-ex-glass", "dropdown");
-    await expect
-      .element(editor.getByRole("combobox", { name: "负责 Bot" }))
-      .toHaveTextContent("Mira");
+    await expectAttr(editor, "data-ex-glass", "dropdown");
+    await expectText(editor.getByRole("combobox", { name: "负责 Bot" }), "Mira");
     await userEvent.fill(editor.getByRole("textbox", { name: "名称" }), "晨读");
     await userEvent.click(editor.getByRole("button", { name: "创建", exact: true }));
-    await expect
-      .element(screen.getByRole("complementary", { name: "Mira" }).getByText("晨读"))
-      .toBeVisible();
+    await expectVisible(screen.getByRole("complementary", { name: "Mira" }).getByText("晨读"));
     const toggle = screen.getByRole("switch").first();
     await userEvent.click(toggle);
-    await expect.element(toggle).toHaveAttribute("aria-checked", "false");
-    await userEvent.click(screen.getByRole("button", { name: "查看「整理新批注」" }));
-    await expect
-      .element(screen.getByRole("tab", { name: /等你处理.*2/ }))
-      .toHaveAttribute("aria-selected", "true");
-    await userEvent.click(screen.getByRole("button", { name: "批准", exact: true }));
-    await expect
-      .element(screen.getByRole("button", { name: "收件匣，1 项等你处理" }))
-      .toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "返回 Mira" }));
+    await expectAttr(toggle, "aria-checked", "false");
+    await clickBtn(screen, "查看「整理新批注」");
+    await expectAttr(screen.getByRole("tab", { name: /等你处理.*2/ }), "aria-selected", "true");
+    await clickBtn(screen, "批准", true);
+    await expectVisible(screen.getByRole("button", { name: "收件匣，1 项等你处理" }));
+    await clickBtn(screen, "返回 Mira");
     await expect
       .poll(() =>
-        Array.from(screen.container.querySelectorAll('[data-slot="right-dock-slot"]'), (el) =>
+        Array.from(qa(screen, '[data-slot="right-dock-slot"]'), (el) =>
           el.getAttribute("data-active-slot"),
         ),
       )
       .toEqual(["companion"]);
-    const automationGroup = screen.container.querySelector<HTMLButtonElement>(
-      '[data-slot="bot-automations-trigger"]',
-    )!;
-    if (automationGroup.getAttribute("aria-expanded") !== "true")
-      await userEvent.click(automationGroup);
+    const group = q(screen, '[data-slot="bot-automations-trigger"]')!;
+    if (group.getAttribute("aria-expanded") !== "true") await userEvent.click(group);
     const timeline = screen.getByTestId("specimen-timeline").element();
     const turns = timeline.querySelectorAll("[data-message-id]").length;
-    await userEvent.click(screen.getByRole("button", { name: "请 Mira 帮我设置" }));
+    await clickBtn(screen, "请 Mira 帮我设置");
     await expect
       .element(screen.getByTestId("specimen-composer").getByRole("textbox"))
       .toHaveValue("请帮我为 Mira 设置自动化：");
     expect(timeline.querySelectorAll("[data-message-id]")).toHaveLength(turns);
-    await userEvent.click(screen.getByTestId("shell-cluster-settings"));
-    await userEvent.click(screen.getByRole("button", { name: "项目与权限" }));
+    await clickId(screen, "shell-cluster-settings");
+    await clickBtn(screen, "项目与权限");
     await userEvent.click(screen.getByRole("button", { name: /撤销|撤回/ }).first());
     await openScene(screen, "companion-card");
-    expect(
-      screen.container
-        .querySelector('[data-slot="companion-project-row"]')
-        ?.getAttribute("data-bound"),
-    ).toBe("false");
+    expect(q(screen, '[data-slot="companion-project-row"]')?.getAttribute("data-bound")).toBe(
+      "false",
+    );
   });
 
   it("persists a dragged split in its Space and commits staged files into graph history", async () => {
@@ -428,84 +417,85 @@ describe("Visual north star specimen", () => {
     await openScene(screen, "precision-workbench");
     const git = screen.getByRole("tab", { name: "Git", exact: true });
     await userEvent.click(git);
-    const msg = screen.getByRole("textbox", { name: "提交说明" });
-    await userEvent.fill(msg, "Keep both annotations");
-    await userEvent.click(screen.getByRole("button", { name: "提交", exact: true }));
-    await userEvent.click(screen.getByRole("tab", { name: "图谱" }));
-    await expect.element(screen.getByText("Keep both annotations").first()).toBeVisible();
+    await userEvent.fill(
+      screen.getByRole("textbox", { name: "提交说明" }),
+      "Keep both annotations",
+    );
+    await clickBtn(screen, "提交", true);
+    await clickTab(screen, "图谱");
+    await expectVisible(screen.getByText("Keep both annotations").first());
     const panel = screen.getByRole("region", { name: "资源区" });
-    const rect = panel.element().getBoundingClientRect();
+    const rect = rectOf(panel);
     await userEvent.dragAndDrop(git, panel, {
       targetPosition: { x: Math.floor(rect.width) - 10, y: Math.floor(rect.height / 2) },
       force: true,
     });
     await expect
       .poll(
-        () =>
-          screen.container.querySelectorAll(
-            '[data-presentation="docked"][data-slot="connected-right-panel"]',
-          ).length,
+        () => qa(screen, '[data-presentation="docked"][data-slot="connected-right-panel"]').length,
       )
       .toBe(2);
-    await userEvent.click(screen.getByTestId("space-switcher-trigger"));
-    await userEvent.click(screen.getByTestId("space-create-new"));
-    await expect.element(screen.getByTestId("space-switcher-trigger")).toHaveTextContent("空间 2");
-    expect(screen.container.querySelectorAll('[data-slot="connected-right-panel"]')).toHaveLength(
-      0,
-    );
-    await userEvent.click(screen.getByTestId("space-switcher-trigger"));
-    await userEvent.click(screen.getByTestId("space-option-default"));
-    expect(screen.container.querySelectorAll('[data-slot="connected-right-panel"]')).toHaveLength(
-      2,
-    );
+    await clickId(screen, "space-switcher-trigger");
+    await userEvent.click(page.getByTestId("space-create-new"));
+    await expectText(screen.getByTestId("space-switcher-trigger"), "空间 2");
+    expect(qa(screen, '[data-slot="connected-right-panel"]')).toHaveLength(0);
+    await clickId(screen, "space-switcher-trigger");
+    await userEvent.click(page.getByTestId("space-option-default"));
+    expect(qa(screen, '[data-slot="connected-right-panel"]')).toHaveLength(2);
   });
 
-  it("saves the profile, switches the demo account, and shares theme selection with Studio", async () => {
+  it("supports Theme Editor, live Provider models, and View Store cards in Settings", async () => {
     await using screen = await openSpecimen();
-    await userEvent.click(screen.getByTestId("specimen-option-en"));
+    await clickId(screen, "specimen-option-en");
     await openScene(screen, "settings");
-    await userEvent.click(screen.getByRole("button", { name: "Edit", exact: true }));
+    await clickBtn(screen, "Edit", true);
     await userEvent.fill(screen.getByRole("textbox", { name: "Bio" }), "Reading field journals.");
-    await expect.element(screen.getByText("Saved", { exact: true })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    await userEvent.click(screen.getByRole("button", { name: "Sign in with Google" }));
-    await expect.element(screen.getByText("Signed in with Google")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Appearance", exact: true }));
-    await userEvent.click(screen.getByRole("radio", { name: "Ocean" }));
-    await expect
-      .element(screen.getByTestId("specimen-option-ocean"))
-      .toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(screen.getByTestId("specimen-option-dark"));
+    await expectVisible(screen.getByText("Saved", { exact: true }));
+    await clickBtn(screen, "Sign out");
+    await clickBtn(screen, "Sign in with Google");
+    await expectVisible(screen.getByText("Signed in with Google"));
+    await clickBtn(screen, "Appearance", true);
+    await clickBtn(screen, "Customize theme");
+    await expectVisible(page.getByRole("dialog", { name: "Customize theme" }));
+    await userEvent.click(page.getByRole("button", { name: "Close theme editor" }));
+    await userEvent.click(
+      screen.getByRole("region", { name: "Settings" }).getByText("Ocean", { exact: true }),
+    );
+    await expect.element(screen.getByRole("radio", { name: "Ocean" })).toBeChecked();
+    await expectAttr(screen.getByTestId("specimen-option-ocean"), "aria-pressed", "true");
+    await clickId(screen, "specimen-option-dark");
     await expect.element(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
-    await userEvent.click(screen.getByRole("tab", { name: "中文", exact: true }));
-    await userEvent.click(screen.getByRole("tab", { name: "自适应圆点" }));
-    await userEvent.click(screen.getByRole("button", { name: "空间与视图" }));
+    await clickTab(screen, "中文", true);
+    await clickTab(screen, "自适应圆点");
+    await clickBtn(screen, "模型与 Pi 运行时");
+    const opusSwitch = screen.getByRole("switch", { name: "在模型选择器中显示 Claude Opus 5.5" });
+    await expectAttr(opusSwitch, "aria-checked", "true");
+    await userEvent.click(opusSwitch);
+    await expectAttr(opusSwitch, "aria-checked", "false");
+    await clickBtn(screen, "空间与视图");
+    expect(qa(screen, '[data-slot="view-store-card"]')).toHaveLength(6);
     const terminal = screen.getByRole("switch", { name: "终端" });
     await userEvent.click(terminal);
-    await expect.element(terminal).toHaveAttribute("aria-checked", "false");
+    await expectAttr(terminal, "aria-checked", "false");
     await openScene(screen, "study-chat");
-    expect(screen.container.querySelector('[data-sp="effort-dots"]')).toBeTruthy();
-    await userEvent.click(screen.getByTestId("shell-cluster-settings"));
-    await expect.element(screen.getByText("Reading field journals.")).toBeVisible();
+    expect(q(screen, '[data-sp="effort-dots"]')).toBeTruthy();
+    await clickId(screen, "shell-cluster-settings");
+    await expectVisible(screen.getByText("Reading field journals."));
   });
 
   it.each(EXODUS_THEME_IDS)("opens the narrow inbox and workbench sheet in %s", async (theme) => {
     await using screen = await openSpecimen();
-    await userEvent.click(screen.getByTestId("specimen-option-" + theme));
-    await userEvent.click(screen.getByTestId("specimen-option-narrow"));
+    await clickId(screen, "specimen-option-" + theme);
+    await clickId(screen, "specimen-option-narrow");
     const inbox = screen.getByRole("button", { name: "收件匣，2 项运行中" });
     await userEvent.click(inbox);
-    await expect.element(page.getByRole("dialog", { name: "收件匣", exact: true })).toBeVisible();
+    await expectVisible(page.getByRole("dialog", { name: "收件匣", exact: true }));
     await userEvent.click(page.getByRole("button", { name: "关闭收件匣" }));
-    await expect.element(inbox).toHaveAttribute("aria-expanded", "false");
+    await expectAttr(inbox, "aria-expanded", "false");
     await openScene(screen, "precision-workbench");
-    await expect
-      .element(screen.getByRole("region", { name: "资源区" }))
-      .toHaveAttribute("data-presentation", "sheet");
-    await userEvent.click(screen.getByTestId("specimen-option-en"));
-    await expect
-      .element(screen.getByTestId("specimen-option-study-chat"))
-      .toHaveTextContent("Study chat");
-    await expect.element(screen.getByRole("region", { name: "Resources" })).toBeVisible();
+    await expectAttr(screen.getByRole("region", { name: "资源区" }), "data-presentation", "sheet");
+    await clickId(screen, "specimen-option-en");
+    await expectText(screen.getByTestId("specimen-option-study-chat"), "Study chat");
+    await expectVisible(screen.getByRole("region", { name: "Resources" }));
   });
 });

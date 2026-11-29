@@ -43,9 +43,14 @@ export function RoomDeliveryStrip({
 
   return (
     <ul data-slot="room-delivery-strip" aria-label={gt("Delivery by recipient")} role="list">
-      {deliveries.map(({ botId, name, portraitSrc, status }) => (
+      {deliveries.map(({ botId, name, portraitSrc, opticalCenter, status }) => (
         <li key={botId} data-slot="room-delivery" data-status={status}>
-          <RoomPortrait portraitSrc={portraitSrc} />
+          <RoomPortrait
+            portraitSrc={portraitSrc}
+            name={name}
+            opticalCenter={opticalCenter}
+            size={16}
+          />
           <span data-slot="room-delivery-name">{name}</span>
           <span data-slot="room-delivery-status">
             <DeliveryStatus status={status} />

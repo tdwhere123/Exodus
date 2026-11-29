@@ -42,6 +42,7 @@ export interface SpecimenModelStore {
   readonly catalog: readonly SpecimenModelEntry[];
   readonly favoriteSlugs: readonly string[];
   readonly hiddenSlugs: readonly string[];
+  readonly providerConnected: Readonly<Record<SubProviderId, boolean>>;
   readonly activeSlug: string;
   readonly effortId: EffortLevelId;
   readonly fastMode: boolean;
@@ -51,6 +52,9 @@ export interface SpecimenModelStore {
   readonly onSelectEffort: (effortId: EffortLevelId) => void;
   readonly onFastModeChange: (fastMode: boolean) => void;
   readonly onToggleFavorite: (slug: string) => void;
+  readonly onToggleHidden: (slug: string, visible: boolean) => void;
+  readonly onAddCustomModel: (providerId: SubProviderId, slug: string) => void;
+  readonly onToggleProviderConnection: (providerId: SubProviderId) => void;
   readonly onActiveProjectChange: (projectId: string | null) => void;
 }
 
@@ -183,30 +187,34 @@ export const INITIAL_SPECIMEN_SUB_PROVIDERS: readonly SpecimenSubProviderInfo[] 
   },
 ];
 
+/**
+ * Static specimen roster mirroring current flagship models.
+ * In production, Exodus discovers available models dynamically from the Pi runtime.
+ */
 export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
   {
-    slug: "anthropic/claude-sonnet-4-5",
-    name: "Claude Sonnet 4.5",
-    shortName: "Sonnet 4.5",
+    slug: "anthropic/claude-opus-5-5",
+    name: "Claude Opus 5.5",
+    shortName: "Opus 5.5",
     subProvider: "anthropic",
-    contextWindow: "200K",
-    effortLevels: CLAUDE_EFFORTS,
-    supportsFastMode: true,
-  },
-  {
-    slug: "anthropic/claude-opus-4-5",
-    name: "Claude Opus 4.5",
-    shortName: "Opus 4.5",
-    subProvider: "anthropic",
-    contextWindow: "200K",
+    contextWindow: "1M",
     effortLevels: CLAUDE_EFFORTS,
     supportsFastMode: true,
     badge: "new",
   },
   {
-    slug: "anthropic/claude-haiku-4-5",
-    name: "Claude Haiku 4.5",
-    shortName: "Haiku 4.5",
+    slug: "anthropic/claude-sonnet-5-5",
+    name: "Claude Sonnet 5.5",
+    shortName: "Sonnet 5.5",
+    subProvider: "anthropic",
+    contextWindow: "1M",
+    effortLevels: CLAUDE_EFFORTS,
+    supportsFastMode: true,
+  },
+  {
+    slug: "anthropic/claude-haiku-5-5",
+    name: "Claude Haiku 5.5",
+    shortName: "Haiku 5.5",
     subProvider: "anthropic",
     contextWindow: "200K",
     effortLevels: [],
@@ -217,44 +225,63 @@ export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
     name: "GPT-6.2 Astra",
     shortName: "GPT-6.2 Astra",
     subProvider: "openai",
-    contextWindow: "200K",
-    effortLevels: OPENAI_EFFORTS,
-    supportsFastMode: false,
-  },
-  {
-    slug: "openai/gpt-5.4",
-    name: "GPT-5.4",
-    shortName: "GPT-5.4",
-    subProvider: "openai",
-    contextWindow: "256K",
+    contextWindow: "400K",
     effortLevels: OPENAI_EFFORTS,
     supportsFastMode: true,
     badge: "new",
   },
   {
-    slug: "openai/gpt-5.4-mini",
-    name: "GPT-5.4 mini",
-    shortName: "GPT-5.4 mini",
+    slug: "openai/gpt-6.2-sol",
+    name: "GPT-6.2 Sol",
+    shortName: "GPT-6.2 Sol",
     subProvider: "openai",
-    contextWindow: "256K",
-    effortLevels: OPENAI_EFFORTS.slice(0, 3),
-    supportsFastMode: false,
+    contextWindow: "400K",
+    effortLevels: OPENAI_EFFORTS,
+    supportsFastMode: true,
   },
   {
-    slug: "google/gemini-2.5-pro",
-    name: "Gemini 2.5 Pro",
-    shortName: "Gemini 2.5 Pro",
+    slug: "google/gemini-4-neon",
+    name: "Gemini 4 Neon",
+    shortName: "Gemini 4 Neon",
+    subProvider: "google",
+    contextWindow: "2M",
+    effortLevels: GEMINI_PRO_EFFORTS,
+    supportsFastMode: false,
+    badge: "new",
+  },
+  {
+    slug: "google/gemini-4-hydrogen",
+    name: "Gemini 4 Hydrogen",
+    shortName: "Gemini 4 Hydrogen",
     subProvider: "google",
     contextWindow: "1M",
     effortLevels: GEMINI_PRO_EFFORTS,
     supportsFastMode: false,
   },
   {
-    slug: "google/gemini-2.5-flash",
-    name: "Gemini 2.5 Flash",
-    shortName: "Gemini 2.5 Flash",
+    slug: "google/gemini-4-carbon",
+    name: "Gemini 4 Carbon",
+    shortName: "Gemini 4 Carbon",
     subProvider: "google",
     contextWindow: "1M",
+    effortLevels: GEMINI_FLASH_EFFORTS,
+    supportsFastMode: false,
+  },
+  {
+    slug: "xai/grok-4.6",
+    name: "Grok 4.6",
+    shortName: "Grok 4.6",
+    subProvider: "custom",
+    contextWindow: "256K",
+    effortLevels: OPENAI_EFFORTS.slice(0, 3),
+    supportsFastMode: false,
+  },
+  {
+    slug: "deepseek/deepseek-v4.1-flash",
+    name: "DeepSeek V4.1 Flash",
+    shortName: "DeepSeek V4.1",
+    subProvider: "custom",
+    contextWindow: "256K",
     effortLevels: GEMINI_FLASH_EFFORTS,
     supportsFastMode: false,
   },
@@ -270,15 +297,41 @@ export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
 ];
 
 export const INITIAL_FAVORITE_SLUGS: readonly string[] = [
-  "anthropic/claude-sonnet-4-5",
-  "openai/gpt-5.4",
-  "google/gemini-2.5-pro",
+  "anthropic/claude-opus-5-5",
+  "openai/gpt-6.2-astra",
+  "google/gemini-4-neon",
 ];
 
 export const INITIAL_HIDDEN_SLUGS: readonly string[] = [
-  "anthropic/claude-haiku-4-5",
+  "anthropic/claude-haiku-5-5",
   "ollama/qwen3:14b",
 ];
+
+export const INITIAL_PROVIDER_CONNECTED: Readonly<Record<SubProviderId, boolean>> = {
+  anthropic: true,
+  openai: true,
+  google: true,
+  custom: false,
+};
+
+export function createCustomModelEntry(
+  providerId: SubProviderId,
+  rawSlug: string,
+): SpecimenModelEntry | null {
+  const slug = rawSlug.trim();
+  if (!slug) return null;
+  const tail = slug.split("/").at(-1) || slug;
+  return {
+    slug,
+    name: tail,
+    shortName: tail,
+    subProvider: providerId,
+    contextWindow: "128K",
+    effortLevels: [],
+    supportsFastMode: false,
+    isCustom: true,
+  };
+}
 
 export function resolveModelBySlug(
   catalog: readonly SpecimenModelEntry[],

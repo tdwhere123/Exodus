@@ -6,6 +6,7 @@ import { InlineButton } from "~/ui/primitives/button";
 
 import type { WorkerIdentity, WorkerStackItem } from "./workerTypes";
 import "./worker.css";
+import "./worker-delegation.css";
 
 export function WorkerStatus({ status }: Pick<WorkerIdentity, "status">) {
   let label;
@@ -84,18 +85,28 @@ export function WorkerDelegationCard({
   onOpenWorker,
   detail,
   elapsedLabel,
+  quickActionLabel,
+  onQuickAction,
 }: Omit<WorkerStackItem, "id">) {
   const gt = useGT();
+  const quickActionTone =
+    status === "waiting_approval" || status === "waiting_question"
+      ? "warning"
+      : status === "failed"
+        ? "danger"
+        : undefined;
+
   return (
-    <div data-slot="worker-delegation">
+    <div data-slot="worker-delegation" data-status={status}>
       <WorkerAvatar
         size="sm"
+        shape="circle"
         running={status === "running"}
         responsibleBotName={responsibleBotName}
         {...(responsibleBotPortraitSrc ? { responsibleBotPortraitSrc } : {})}
       />
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-baseline gap-1.5">
+      <div data-slot="worker-delegation-body">
+        <div data-slot="worker-delegation-heading">
           <button
             data-slot="worker-open"
             type="button"
@@ -105,7 +116,9 @@ export function WorkerDelegationCard({
             {title}
           </button>
           {dispatchedByName && (
-            <span className="truncate text-2xs">{gt("by {name}", { name: dispatchedByName })}</span>
+            <span data-slot="worker-delegation-by">
+              {gt("by {name}", { name: dispatchedByName })}
+            </span>
           )}
         </div>
         {workspaceCopyLabel ? (
@@ -114,12 +127,27 @@ export function WorkerDelegationCard({
             onOpenWorkspaceCopy={onOpenWorkspaceCopy}
           />
         ) : detail ? (
-          <div className="truncate text-2xs">{detail}</div>
+          <div data-slot="worker-delegation-detail">{detail}</div>
         ) : null}
       </div>
-      <WorkerStatus status={status} />
-      {elapsedLabel && <span className="shrink-0 tabular-nums">{elapsedLabel}</span>}
-      <CaretRight data-slot="worker-open-caret" size={14} aria-hidden="true" />
+      <div data-slot="worker-delegation-trailing">
+        <WorkerStatus status={status} />
+        {quickActionLabel && onQuickAction && (
+          <button
+            type="button"
+            data-slot="worker-quick-action"
+            data-tone={quickActionTone}
+            onClick={(event) => {
+              event.stopPropagation();
+              onQuickAction();
+            }}
+          >
+            {quickActionLabel}
+          </button>
+        )}
+        {elapsedLabel && <span data-slot="worker-delegation-elapsed">{elapsedLabel}</span>}
+        <CaretRight data-slot="worker-open-caret" size={14} aria-hidden="true" />
+      </div>
     </div>
   );
 }

@@ -32,21 +32,28 @@ function workerItem(context: SpecimenContext, id: string): WorkerStackItem {
   const available = context.git.workspaceCopies.some((c) => c.id === copy.id);
   const bot = context.directory.profiles.mira,
     decision = context.activity.approval[id];
+  const status: WorkerStackItem["status"] =
+    decision === "approved"
+      ? "completed"
+      : decision === "denied"
+        ? "failed"
+        : decision === "cancelled"
+          ? "cancelled"
+          : id === "sort"
+            ? "waiting_approval"
+            : "running";
   return {
     title: copy.label!,
     id,
     elapsedLabel: id === "sort" ? "2m" : "48s",
     onOpenWorker: () => context.openWorker(id),
-    status:
-      decision === "approved"
-        ? "completed"
-        : decision === "denied"
-          ? "failed"
-          : decision === "cancelled"
-            ? "cancelled"
-            : id === "sort"
-              ? "waiting_approval"
-              : "running",
+    status,
+    ...(status === "waiting_approval"
+      ? {
+          quickActionLabel: pick({ zh: "批准", en: "Approve" }, context.locale),
+          onQuickAction: () => context.activity.decide(id, "approved"),
+        }
+      : {}),
     dispatchedByName: bot?.name ?? "Mira",
     responsibleBotName: bot?.name ?? "Mira",
     responsibleBotPortraitSrc: bot?.portraitSrc ?? "",

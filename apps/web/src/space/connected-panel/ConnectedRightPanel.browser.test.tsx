@@ -21,6 +21,8 @@ function Harness({
   onPinTab,
   onSheetOpenChange,
   width = 720,
+  height = 480,
+  overflowHidden = false,
   onAdd,
 }: {
   readonly presentation?: "docked" | "sheet";
@@ -28,6 +30,8 @@ function Harness({
   readonly onPinTab?: (tabId: string) => void;
   readonly onSheetOpenChange?: (open: boolean) => void;
   readonly width?: number;
+  readonly height?: number;
+  readonly overflowHidden?: boolean;
   readonly onAdd?: () => void;
 }) {
   const [tabs, setTabs] = useState(TABS);
@@ -35,7 +39,14 @@ function Harness({
   return (
     <div
       {...resolveExodusThemeAttributes()}
-      style={{ width, height: 480, position: "relative", paddingTop: 16 }}
+      data-testid="panel-host"
+      style={{
+        width,
+        height,
+        position: "relative",
+        paddingTop: 16,
+        overflow: overflowHidden ? "hidden" : undefined,
+      }}
     >
       <ConnectedRightPanel
         tabs={tabs}
@@ -100,7 +111,7 @@ describe("ConnectedRightPanel", () => {
 
     (allTabs.element() as HTMLElement).focus();
     await userEvent.keyboard("{ArrowDown}");
-    await expect.element(screen.getByRole("menuitemradio", { name: "Diff" })).toHaveFocus();
+    await expect.element(page.getByRole("menuitemradio", { name: "Diff" })).toHaveFocus();
     await userEvent.keyboard("{End}{Enter}");
     await expect
       .element(screen.getByRole("tab", { name: "merge.ts", selected: true }))
@@ -108,10 +119,46 @@ describe("ConnectedRightPanel", () => {
 
     const add = screen.getByRole("button", { name: "Add view" });
     await userEvent.click(add);
-    await expect.element(screen.getByRole("menuitem", { name: "Files" })).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
+    const filesItem = page.getByRole("menuitem", { name: "Files" });
+    await expect.element(filesItem).toBeVisible();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
     expect(onAdd).toHaveBeenCalledTimes(1);
     await expect.element(add).toHaveFocus();
+  });
+
+  it("portals the Add view menu outside an overflow-hidden panel host without clipping", async () => {
+    await page.viewport(1200, 800);
+    const onAdd = vi.fn();
+    await using screen = await render(
+      <Harness width={240} height={60} overflowHidden onAdd={onAdd} />,
+      { router: false },
+    );
+    const host = screen.getByTestId("panel-host").element();
+    const hostBounds = host.getBoundingClientRect();
+
+    await userEvent.click(screen.getByTestId("connected-tab-add"));
+    const menu = page.getByRole("menu", { name: "Add view" });
+    await expect.element(menu).toBeVisible();
+    const menuEl = menu.element();
+    expect(host.contains(menuEl)).toBe(false);
+
+    const menuBounds = menuEl.getBoundingClientRect();
+    expect(menuBounds.width).toBeGreaterThan(0);
+    expect(menuBounds.height).toBeGreaterThan(0);
+    expect(menuBounds.bottom).toBeGreaterThan(hostBounds.bottom);
+    expect(menuBounds.left).toBeGreaterThanOrEqual(0);
+    expect(menuBounds.right).toBeLessThanOrEqual(window.innerWidth);
+    expect(menuBounds.bottom).toBeLessThanOrEqual(window.innerHeight);
+
+    const item = page.getByRole("menuitem", { name: "Files" });
+    const itemBounds = item.element().getBoundingClientRect();
+    const hitTarget = document.elementFromPoint(
+      itemBounds.left + itemBounds.width / 2,
+      itemBounds.top + itemBounds.height / 2,
+    );
+    expect(menuEl.contains(hitTarget)).toBe(true);
+    await userEvent.click(item);
+    expect(onAdd).toHaveBeenCalledTimes(1);
   });
 
   it("moves selection with arrow keys, Home, End and closes with Delete", async () => {

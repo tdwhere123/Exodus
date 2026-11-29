@@ -18,8 +18,8 @@
 - **右上角收件匣接线**（复用 `F0R3c4` 落盘的 `domains/work/inbox/` 挂载至 `ShellTrailingSlot` + 共享右侧悬浮毛玻璃卡槽位）：
   - 静息小图标、运行中微灰环、有待处理暖点、悬停轻展开胶囊文案；点击无缝替换/切换右侧悬浮毛玻璃卡槽位（与伴侣卡互斥）；待处理列表支持就地批准/拒绝/回答与跳回原锚点，与会话内卡片及伴侣卡同源审批同步消失；权限审批在任何界面只接受用户本人回答；
   - 动态切页顶部呈现进行中后台工作、下方按时间流呈现动态（零计数、零红点），底部「查看全部」在右栏打开完整 `activity-feed`。
-- **Worker 视图、委派卡与后台工作**（复用 `F0R3e` 落盘的 `domains/work/worker/{WorkerDelegationCard,WorkerReadOnlyView}` + `ui/brand/WorkerAvatar` 与 `domains/work/background/`）：
-  - 只读时间线复用 `F1b`，头部显 Worker 中性徽标头像、派发者（Bot 或 Automation）、负责 Bot 与独立工作副本跳转；Bot 代答带署名且允许用户追加覆盖；审批/提问复用 `F1d` L1 宿主；显式呈现宿主物理资源等待态（`waiting_resource`）、受限查看说明、取消（含等待中状态）与重试；
+- **Worker 视图、叠合委派栈与后台工作**（复用 `F0R3g` 升级后的 `domains/work/worker/{WorkerDelegationStack,WorkerDelegationCard,WorkerReadOnlyView}` + `ui/motion/HoverScatterStack` 与 `domains/work/background/`）：
+  - 只读时间线复用 `F1b`，头部显 Worker 徽标头像、派发者（Bot 或 Automation）、负责 Bot 与独立工作副本跳转；Bot 代答带署名且允许用户追加覆盖；审批/提问复用 `F1d` L1 宿主（并吸收 [UI-Vault](https://github.com/tdwhere123/UI-Vault) 的 `kokonut:ai-tool-approval`、`solidglass:ask-card`、`ai-elements:confirmation`、`ai-elements:question` 与并行执行 `kokonut:ai-agent-lanes` 精雕模式）；显式呈现宿主物理资源等待态（`waiting_resource`）、受限查看说明、取消（含等待中状态）与重试；
   - 委派卡原地更新，不算 Main 未读只算「新成果」；「带入对话」将结果引用插入目标 Composer，不自动发送；
   - 后台工作按「需要你 / 运行中 / 已完成」分组，支持按派发者/负责 Bot 筛选，未知结果显「正在核对」。
 - **动态与全局「自动化与订阅」管理**（复用 `F0R3c4` `domains/work/automation/` 展示层 + `domains/work/activity/`）：

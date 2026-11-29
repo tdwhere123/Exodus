@@ -1,7 +1,8 @@
 import { T, useGT } from "gt-react";
+import { useId, useState } from "react";
 
-import { CaretDown, GitDiff } from "~/ui/icons";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/collapsible";
+import { CaretDown, GitBranch, GitDiff } from "~/ui/icons";
+import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 
 import "./handoff.css";
 
@@ -32,6 +33,19 @@ function DiffCounts({
   );
 }
 
+function DiffProportionBar({
+  additions,
+  deletions,
+}: Pick<TurnChangeCapsuleProps, "additions" | "deletions">) {
+  if (additions <= 0 && deletions <= 0) return null;
+  return (
+    <span data-slot="turn-change-bar" aria-hidden="true">
+      {additions > 0 && <span data-bar="added" style={{ flexGrow: additions }} />}
+      {deletions > 0 && <span data-bar="removed" style={{ flexGrow: deletions }} />}
+    </span>
+  );
+}
+
 export function TurnChangeCapsule({
   fileCount,
   additions,
@@ -41,22 +55,43 @@ export function TurnChangeCapsule({
   files,
 }: TurnChangeCapsuleProps) {
   const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const listId = useId();
   if (fileCount === 0) return null;
+
+  const hasFiles = Boolean(files?.length);
   const countLabel = fileCount === 1 ? gt("1 file") : gt("{count} files", { count: fileCount });
+
   return (
-    <Collapsible>
+    <div data-slot="turn-change-shell">
       <div data-slot="turn-change">
-        <GitDiff size={14} aria-hidden="true" />
-        {files?.length ? (
-          <CollapsibleTrigger data-slot="turn-change-action">
-            {countLabel}
-            <CaretDown size={10} aria-hidden="true" />
-          </CollapsibleTrigger>
-        ) : (
-          <span>{countLabel}</span>
-        )}
-        <DiffCounts additions={additions} deletions={deletions} />
-        {workspaceCopyLabel && <span data-slot="turn-change-copy">{workspaceCopyLabel}</span>}
+        <div data-slot="turn-change-meta">
+          {hasFiles ? (
+            <button
+              type="button"
+              data-slot="turn-change-toggle"
+              aria-expanded={open}
+              aria-controls={listId}
+              onClick={() => setOpen((current) => !current)}
+            >
+              <GitDiff size={14} aria-hidden="true" />
+              <span>{countLabel}</span>
+              <CaretDown data-slot="turn-change-caret" size={11} aria-hidden="true" />
+            </button>
+          ) : (
+            <span data-slot="turn-change-label">
+              <GitDiff size={14} aria-hidden="true" />
+              <span>{countLabel}</span>
+            </span>
+          )}
+          <DiffCounts additions={additions} deletions={deletions} />
+          {workspaceCopyLabel && (
+            <span data-slot="turn-change-copy">
+              <GitBranch size={11} aria-hidden="true" />
+              <span>{workspaceCopyLabel}</span>
+            </span>
+          )}
+        </div>
         <button
           type="button"
           data-slot="turn-change-action"
@@ -66,24 +101,27 @@ export function TurnChangeCapsule({
           <T>View diff</T>
         </button>
       </div>
-      {files?.length ? (
-        <CollapsiblePanel animate={false}>
+      {hasFiles ? (
+        <RevealDisclosure id={listId} open={open}>
           <ul data-slot="turn-change-files" role="list" aria-label={gt("Changed files")}>
-            {files.map((file) => (
+            {files?.map((file) => (
               <li key={file.path}>
                 <button
                   type="button"
                   data-slot="turn-change-file"
                   onClick={() => onOpenDiff(file.path)}
                 >
-                  <span>{file.path}</span>
-                  <DiffCounts additions={file.additions} deletions={file.deletions} />
+                  <span data-slot="turn-change-file-path">{file.path}</span>
+                  <span data-slot="turn-change-file-stats">
+                    <DiffCounts additions={file.additions} deletions={file.deletions} />
+                    <DiffProportionBar additions={file.additions} deletions={file.deletions} />
+                  </span>
                 </button>
               </li>
             ))}
           </ul>
-        </CollapsiblePanel>
+        </RevealDisclosure>
       ) : null}
-    </Collapsible>
+    </div>
   );
 }

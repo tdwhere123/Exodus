@@ -5,6 +5,7 @@ import "./WorkerAvatar.css";
 
 export interface WorkerAvatarProps {
   readonly size?: "xs" | "sm" | "md";
+  readonly shape?: "rounded" | "circle";
   readonly running?: boolean;
   readonly responsibleBotPortraitSrc?: string;
   readonly responsibleBotName?: string;
@@ -14,6 +15,7 @@ export interface WorkerAvatarProps {
 
 export function WorkerAvatar({
   size = "sm",
+  shape = "rounded",
   running = false,
   responsibleBotPortraitSrc,
   responsibleBotName,
@@ -25,6 +27,7 @@ export function WorkerAvatar({
     <span
       data-slot="worker-avatar"
       data-size={size}
+      data-shape={shape}
       data-running={running || undefined}
       className={className}
       role={ariaLabel ? "img" : undefined}
@@ -36,7 +39,7 @@ export function WorkerAvatar({
       }
       aria-hidden={ariaLabel ? undefined : true}
     >
-      <Cpu size="64%" weight="regular" aria-hidden="true" />
+      <Cpu size="60%" weight="regular" aria-hidden="true" />
       {responsibleBotPortraitSrc && <img src={responsibleBotPortraitSrc} alt="" />}
     </span>
   );

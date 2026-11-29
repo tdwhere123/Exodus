@@ -4,6 +4,7 @@ import type { AutomationKind } from "~/domains/work/automation/automationTypes";
 import { pick } from "./i18n/localizedCopy";
 import { CompanionCard } from "~/domains/relations/companion/CompanionCard";
 import { BotAutomationsSection } from "~/domains/work/automation/BotAutomationsSection";
+import { PortraitStage } from "~/ui/motion/PortraitStage";
 import { workerSummaries } from "./conversation/WorkerDetail";
 import { resolveEffectiveEffort, resolveModelBySlug } from "./composer/modelCatalog";
 import type { SpecimenContext } from "./specimenData";
@@ -87,6 +88,15 @@ export function SceneCompanionCard({ context }: { context: SpecimenContext }) {
     <CompanionCard
       bot={{
         ...bot,
+        portrait: (
+          <PortraitStage
+            src={bot.portraitSrc ?? null}
+            size={44}
+            shape="open"
+            {...(bot.opticalCenter ? { opticalCenter: bot.opticalCenter } : {})}
+            fallbackLabel={bot.displayName}
+          />
+        ),
         modelLabel: p.modelId
           ? model.name
           : pick({ zh: "尚未选择模型", en: "No model selected" }, locale),

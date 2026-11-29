@@ -5,6 +5,12 @@
   color: var(--ex-text);
   background: var(--ex-rail);
 }
+[data-relation="contacts-search"] {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 2px 5px 8px;
+}
 [data-relation="contact-group"] + [data-relation="contact-group"] {
   margin-block-start: 14px;
 }
@@ -20,8 +26,7 @@
   padding: 0 5px;
 }
 [data-relation="contact-group-toggle"],
-[data-relation="contact-add"],
-[data-relation="contact-inspect"] {
+[data-relation="contact-add"] {
   color: var(--ex-text-muted);
   border-radius: var(--ex-radius-control);
 }
@@ -34,8 +39,7 @@
 [data-relation="contact-group-toggle"][aria-expanded="false"] svg {
   transform: rotate(-90deg);
 }
-[data-relation="contact-add"],
-[data-relation="contact-inspect"] {
+[data-relation="contact-add"] {
   display: grid;
   place-items: center;
   width: 24px;
@@ -44,29 +48,12 @@
 [data-relation="contact-entry"] {
   position: relative;
 }
-[data-relation="contact-inspect"] {
-  position: absolute;
-  inset-inline-end: 2px;
-  inset-block-start: 50%;
-  transform: translateY(-50%);
-  opacity: 0;
-  pointer-events: none;
-  background: var(--ex-surface);
-}
-[data-relation="contact-entry"]:is(:hover, :focus-within) [data-relation="contact-inspect"] {
-  opacity: 1;
-  pointer-events: auto;
-}
-[data-relation="contact-entry"]:has([data-relation="contact-inspect"]):is(:hover, :focus-within)
-  [data-relation="contact-row"] {
-  padding-inline-end: 28px;
-}
 [data-relation="contact-row"] {
   position: relative;
-  gap: 9px;
-  min-height: 44px;
+  gap: 11px;
+  min-height: 52px;
   width: 100%;
-  padding: 5px 7px;
+  padding: 6px 8px;
   text-align: start;
   border-radius: var(--ex-radius-row);
 }
@@ -81,67 +68,64 @@
   outline-offset: -2px;
 }
 [data-slot="contact-portrait"] {
-  display: inline-grid;
-  place-items: center;
-  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
   color: var(--ex-text-muted);
 }
-[data-slot="contact-portrait"] img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
 [data-slot="room-portraits"] {
-  width: 34px;
-  height: 30px;
+  width: 38px;
+  height: 34px;
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
+  color: var(--ex-text-muted);
 }
-[data-slot="room-portraits"] [data-slot="contact-portrait"] {
-  width: 19px;
-  height: 19px;
+[data-slot="room-portraits"] [data-slot="portrait-stage"] {
+  border-radius: var(--ex-radius-pill);
   box-shadow: 0 0 0 1.5px var(--ex-rail);
+}
+[data-slot="room-portraits"] [data-slot="portrait-stage-fallback"] {
+  border-radius: var(--ex-radius-pill);
 }
 [data-slot="room-portraits"][data-count="2"]
   [data-slot="contact-portrait"]
   + [data-slot="contact-portrait"] {
-  margin-inline-start: -5px;
-  transform: translateY(4px);
+  margin-inline-start: -7px;
+  transform: translateY(5px);
 }
 [data-slot="room-portraits"][data-count="3"] [data-slot="contact-portrait"] {
   position: absolute;
   bottom: 0;
-  width: 18px;
-  height: 18px;
 }
 [data-slot="room-portraits"][data-count="3"] [data-slot="contact-portrait"]:first-child {
   inset-inline-start: 0;
-  z-index: 1;
+  z-index: 2;
 }
 [data-slot="room-portraits"][data-count="3"] [data-slot="contact-portrait"]:nth-child(2) {
   top: 0;
   inset-inline-start: 9px;
+  z-index: 1;
 }
 [data-slot="room-portraits"][data-count="3"] [data-slot="contact-portrait"]:nth-child(3) {
   inset-inline-end: 0;
+  z-index: 1;
 }
 [data-slot="room-coordinator-mark"] {
   position: absolute;
-  inset-inline-start: 0;
-  top: 0;
-  z-index: 1;
-  width: 10px;
-  height: 10px;
+  inset-inline-start: -1px;
+  top: -1px;
+  z-index: 3;
+  width: 12px;
+  height: 12px;
+  padding: 1px;
   color: var(--ex-text-muted);
   background: var(--ex-rail);
-  border-radius: 50%;
+  border-radius: var(--ex-radius-pill);
+  box-shadow: 0 0 0 1px var(--ex-rail);
 }
 [data-relation="contact-copy"] {
   min-width: 0;
@@ -207,7 +191,7 @@
   }
 }
 [data-relation="contacts-rail"][data-collapsed="true"] {
-  width: 52px;
+  width: 54px;
 }
 [data-relation="contacts-rail"][data-collapsed="true"]
   [data-relation="contact-group"]
@@ -223,7 +207,8 @@
   margin: auto;
 }
 [data-relation="contacts-rail"][data-collapsed="true"] [data-relation="contact-row"] {
-  padding: 4px;
+  min-height: 46px;
+  padding: 4px 2px;
   justify-content: center;
 }
 [data-relation="contacts-rail"][data-collapsed="true"] [data-relation="contact-indicator"] {

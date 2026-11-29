@@ -10,6 +10,30 @@ type Row = [id: string, role: Turn["role"], zh: string, en: string];
 const histories: Record<string, Row[]> = {
   mira: [
     [
+      "morning",
+      "user",
+      "昨晚在平板上补了几条《田野笔记》的摘录，今天回到桌面端先帮我理一下同步顺序。",
+      "I added a few Field Notes clippings on my tablet last night. Can you help me sort out the sync order before we touch code?",
+    ],
+    [
+      "morning-reply",
+      "assistant",
+      "已经把两台设备的批注时间戳对齐了。同一段落出现离线分歧时，我会把两份原文并排保留，不自动覆盖你的旧标注。",
+      "I aligned the annotation timestamps across both devices. When the same paragraph diverges offline, I’ll keep both drafts side by side instead of silently overwriting your older note.",
+    ],
+    [
+      "reading-check",
+      "user",
+      "好，先把同步设计笔记留在右侧文档里。顺便还有个日常小问题。",
+      "Sounds good, keep the sync design notes in the right-hand document. While we’re here, I also ran into a small daily snag.",
+    ],
+    [
+      "reading-check-reply",
+      "assistant",
+      "笔记已经打开在 `docs/sync-notes.md`，我随时可以继续补细节。你说的小问题是哪一块？",
+      "The notes are open in `docs/sync-notes.md`, ready whenever you want to refine them. What’s the snag you ran into?",
+    ],
+    [
       "scope",
       "user",
       "联系人一多，置顶的邻居有时会被挤到下面。能查一下吗？",

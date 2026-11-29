@@ -1,7 +1,13 @@
+export interface ContactOpticalCenter {
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface ContactIdentity {
   readonly id: string;
   readonly displayName: string;
   readonly portraitSrc?: string;
+  readonly opticalCenter?: ContactOpticalCenter;
 }
 
 interface ContactActivity {
@@ -54,14 +60,46 @@ export interface ContactsRailProps {
   readonly mainBotId: string | null;
   readonly selected?: { kind: "bot" | "room"; id: string };
   readonly collapsed?: boolean;
+  readonly searchQuery?: string;
+  readonly onSearchQueryChange?: (query: string) => void;
   readonly onSelectBot: (id: string) => void;
   readonly onSelectRoom: (id: string) => void;
   readonly onCreateBot?: () => void;
   readonly onCreateRoom?: () => void;
   readonly onOpenConfig?: (id: string) => void;
+  /** @deprecated Companion access is owned by the top-right toggle and conversation header. */
   readonly onOpenCompanion?: (id: string) => void;
   readonly onOpenRoomConfig?: (roomId: string) => void;
+  /** @deprecated Companion access is owned by the top-right toggle and conversation header. */
   readonly onOpenRoomCompanion?: (roomId: string) => void;
+}
+
+function matchesContactNeedle(value: string | null | undefined, needle: string): boolean {
+  return Boolean(value && value.toLowerCase().includes(needle));
+}
+
+export function filterContacts(
+  bots: readonly BotContact[],
+  rooms: readonly RoomContact[],
+  query: string,
+): { readonly bots: readonly BotContact[]; readonly rooms: readonly RoomContact[] } {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return { bots, rooms };
+
+  return {
+    bots: bots.filter(
+      (bot) =>
+        matchesContactNeedle(bot.displayName, needle) ||
+        matchesContactNeedle(bot.bio, needle) ||
+        matchesContactNeedle(bot.latestMessagePreview, needle),
+    ),
+    rooms: rooms.filter(
+      (room) =>
+        matchesContactNeedle(room.displayName, needle) ||
+        matchesContactNeedle(room.latestMessagePreview, needle) ||
+        room.members.some((member) => matchesContactNeedle(member.displayName, needle)),
+    ),
+  };
 }
 
 export function contactAttention(contact: BotContact | RoomContact): ContactAttentionState {

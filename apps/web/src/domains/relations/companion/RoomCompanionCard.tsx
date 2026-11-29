@@ -1,27 +1,224 @@
 import { T, useGT } from "gt-react";
-import { Crown, DotsThree, FolderSimple, Gear, Stop } from "~/ui/icons";
+import { useId, useState, type MouseEvent } from "react";
+import { Crown, DotsThree, FolderSimple, Gear, MinusCircle, Plus, Stop } from "~/ui/icons";
 import {
   FloatingDetailsControl,
   FloatingDetailsDivider,
   FloatingDetailsHeader,
   FloatingDetailsSection,
 } from "~/ui/overlays/FloatingDetailsCard";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/ui/overlays/menu";
+import {
+  Menu,
+  MenuItem,
+  MenuItemLabel,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "~/ui/overlays/menu";
 import { ContactPortrait, RoomPortrait } from "../contacts/ContactsRail";
 import { CompanionWorkers } from "./CompanionCard";
-import type { RoomCompanionCardProps } from "./companionTypes";
+import type { RoomCompanionCardProps, RoomCompanionModel } from "./companionTypes";
 import "./companion.css";
+
+export interface RoomMemberMenuCapabilities {
+  readonly coordinatorAction: "set" | "clear" | null;
+  readonly canConfigure: boolean;
+  readonly canRemove: boolean;
+  readonly hasAnyAction: boolean;
+}
+
+export function resolveRoomMemberMenuCapabilities({
+  isCoordinator,
+  memberCount,
+  hasSetCoordinator,
+  hasConfigureMember,
+  hasRemoveMember,
+}: {
+  readonly isCoordinator: boolean;
+  readonly memberCount: number;
+  readonly hasSetCoordinator: boolean;
+  readonly hasConfigureMember: boolean;
+  readonly hasRemoveMember: boolean;
+}): RoomMemberMenuCapabilities {
+  const coordinatorAction = hasSetCoordinator ? (isCoordinator ? "clear" : "set") : null;
+  const canConfigure = hasConfigureMember;
+  const canRemove = hasRemoveMember && memberCount > 1;
+  return {
+    coordinatorAction,
+    canConfigure,
+    canRemove,
+    hasAnyAction: Boolean(coordinatorAction || canConfigure || canRemove),
+  };
+}
+
+function createPointAnchor(point: { readonly x: number; readonly y: number }) {
+  return {
+    getBoundingClientRect: () =>
+      ({
+        x: point.x,
+        y: point.y,
+        width: 0,
+        height: 0,
+        top: point.y,
+        right: point.x,
+        bottom: point.y,
+        left: point.x,
+        toJSON: () => ({}),
+      }) as DOMRect,
+  };
+}
+
+function RoomMemberRow({
+  member,
+  isCoordinator,
+  memberCount,
+  stateLabel,
+  onSelectMember,
+  onStopMember,
+  onSetCoordinator,
+  onConfigureMember,
+  onRemoveMember,
+}: {
+  readonly member: RoomCompanionModel["members"][number];
+  readonly isCoordinator: boolean;
+  readonly memberCount: number;
+  readonly stateLabel: string;
+  readonly onSelectMember?: ((botId: string) => void) | undefined;
+  readonly onStopMember?: ((botId: string) => void) | undefined;
+  readonly onSetCoordinator?: ((botId: string | null) => void) | undefined;
+  readonly onConfigureMember?: ((botId: string) => void) | undefined;
+  readonly onRemoveMember?: ((botId: string) => void) | undefined;
+}) {
+  const gt = useGT();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [contextPoint, setContextPoint] = useState<{
+    readonly x: number;
+    readonly y: number;
+  } | null>(null);
+  const capabilities = resolveRoomMemberMenuCapabilities({
+    isCoordinator,
+    memberCount,
+    hasSetCoordinator: Boolean(onSetCoordinator),
+    hasConfigureMember: Boolean(onConfigureMember),
+    hasRemoveMember: Boolean(onRemoveMember),
+  });
+
+  const handleContextMenu = capabilities.hasAnyAction
+    ? (event: MouseEvent<HTMLDivElement>) => {
+        event.preventDefault();
+        setContextPoint({ x: event.clientX, y: event.clientY });
+        setMenuOpen(true);
+      }
+    : undefined;
+
+  return (
+    <div
+      data-relation="room-member"
+      data-menu-open={menuOpen ? "" : undefined}
+      onContextMenu={handleContextMenu}
+    >
+      <FloatingDetailsControl
+        part="row"
+        render={onSelectMember ? undefined : <div />}
+        onClick={onSelectMember ? () => onSelectMember(member.id) : undefined}
+      >
+        <ContactPortrait contact={member} size={24} shape="soft-round" />
+        <span data-slot="companion-row-label">{member.displayName}</span>
+        {isCoordinator && <Crown size={13} weight="fill" aria-label={gt("Coordinator")} />}
+        <span data-slot="companion-meta">{stateLabel}</span>
+      </FloatingDetailsControl>
+      {member.state === "running" && onStopMember && (
+        <FloatingDetailsControl
+          part="icon"
+          aria-label={gt("Stop {name}", { name: member.displayName })}
+          onClick={() => onStopMember(member.id)}
+        >
+          <Stop size={13} />
+        </FloatingDetailsControl>
+      )}
+      {capabilities.hasAnyAction && (
+        <Menu
+          open={menuOpen}
+          onOpenChange={(nextOpen) => {
+            setMenuOpen(nextOpen);
+            if (!nextOpen) setContextPoint(null);
+          }}
+        >
+          <MenuTrigger
+            render={
+              <FloatingDetailsControl
+                part="icon"
+                data-slot="room-member-menu-trigger"
+                aria-label={gt("Member actions for {name}", { name: member.displayName })}
+                onClick={() => setContextPoint(null)}
+              />
+            }
+          >
+            <DotsThree size={15} aria-hidden="true" />
+          </MenuTrigger>
+          <MenuPopup
+            align={contextPoint ? "start" : "end"}
+            side="bottom"
+            anchor={contextPoint ? createPointAnchor(contextPoint) : undefined}
+          >
+            {capabilities.coordinatorAction && onSetCoordinator && (
+              <MenuItem
+                onClick={() =>
+                  onSetCoordinator(capabilities.coordinatorAction === "clear" ? null : member.id)
+                }
+              >
+                <Crown size={14} aria-hidden="true" />
+                <MenuItemLabel>
+                  {capabilities.coordinatorAction === "clear" ? (
+                    <T>Clear coordinator</T>
+                  ) : (
+                    <T>Set as coordinator</T>
+                  )}
+                </MenuItemLabel>
+              </MenuItem>
+            )}
+            {capabilities.canConfigure && onConfigureMember && (
+              <MenuItem onClick={() => onConfigureMember(member.id)}>
+                <Gear size={14} aria-hidden="true" />
+                <MenuItemLabel>
+                  <T>Bot settings</T>
+                </MenuItemLabel>
+              </MenuItem>
+            )}
+            {capabilities.canRemove && onRemoveMember && (
+              <>
+                {(capabilities.coordinatorAction || capabilities.canConfigure) && <MenuSeparator />}
+                <MenuItem variant="destructive" onClick={() => onRemoveMember(member.id)}>
+                  <MinusCircle size={14} aria-hidden="true" />
+                  <MenuItemLabel>
+                    <T>Remove from Room</T>
+                  </MenuItemLabel>
+                </MenuItem>
+              </>
+            )}
+          </MenuPopup>
+        </Menu>
+      )}
+    </div>
+  );
+}
 
 export function RoomCompanionCard({
   room,
+  availableBots,
   onManageRoom,
   onSelectProject,
   onMountProject,
   onSelectMember,
   onStopMember,
+  onAddMember,
+  onRemoveMember,
+  onSetCoordinator,
+  onConfigureMember,
   onOpenWorker,
 }: RoomCompanionCardProps) {
   const gt = useGT();
+  const membersHeadingId = useId();
   const projectAction = room.project ? onSelectProject : onMountProject;
   const states = {
     idle: gt("Idle"),
@@ -39,6 +236,7 @@ export function RoomCompanionCard({
       ...(name && { responsibleBotName: name }),
     };
   });
+  const canAddMember = Boolean(onAddMember && availableBots && availableBots.length > 0);
   return (
     <div data-slot="companion-card">
       <FloatingDetailsHeader
@@ -100,31 +298,51 @@ export function RoomCompanionCard({
         </FloatingDetailsControl>
       </FloatingDetailsSection>
       <FloatingDetailsDivider />
-      <FloatingDetailsSection label={<T>Members</T>}>
-        {room.members.map((member) => (
-          <div data-relation="room-member" key={member.id}>
-            <FloatingDetailsControl
-              part="row"
-              render={onSelectMember ? undefined : <div />}
-              onClick={onSelectMember ? () => onSelectMember(member.id) : undefined}
-            >
-              <ContactPortrait contact={member} />
-              <span data-slot="companion-row-label">{member.displayName}</span>
-              {room.coordinatorId === member.id && (
-                <Crown size={13} aria-label={gt("Coordinator")} />
-              )}
-              <span data-slot="companion-meta">{states[member.state]}</span>
-            </FloatingDetailsControl>
-            {member.state === "running" && onStopMember && (
-              <FloatingDetailsControl
-                part="icon"
-                aria-label={gt("Stop {name}", { name: member.displayName })}
-                onClick={() => onStopMember(member.id)}
+      <FloatingDetailsSection aria-labelledby={membersHeadingId}>
+        <div data-slot="room-members-header">
+          <span id={membersHeadingId} data-slot="room-members-heading">
+            <T>Members</T>
+          </span>
+          {canAddMember && availableBots && onAddMember && (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <button
+                    type="button"
+                    data-slot="room-add-member-trigger"
+                    aria-label={gt("Add member")}
+                  />
+                }
               >
-                <Stop size={13} />
-              </FloatingDetailsControl>
-            )}
-          </div>
+                <Plus size={12} aria-hidden="true" />
+                <span>
+                  <T>Add</T>
+                </span>
+              </MenuTrigger>
+              <MenuPopup align="end" side="bottom">
+                {availableBots.map((bot) => (
+                  <MenuItem key={bot.id} onClick={() => onAddMember(bot.id)}>
+                    <ContactPortrait contact={bot} size={20} shape="soft-round" />
+                    <MenuItemLabel>{bot.displayName}</MenuItemLabel>
+                  </MenuItem>
+                ))}
+              </MenuPopup>
+            </Menu>
+          )}
+        </div>
+        {room.members.map((member) => (
+          <RoomMemberRow
+            key={member.id}
+            member={member}
+            isCoordinator={room.coordinatorId === member.id}
+            memberCount={room.members.length}
+            stateLabel={states[member.state]}
+            onSelectMember={onSelectMember}
+            onStopMember={onStopMember}
+            onSetCoordinator={onSetCoordinator}
+            onConfigureMember={onConfigureMember}
+            onRemoveMember={onRemoveMember}
+          />
         ))}
       </FloatingDetailsSection>
       {workers.length > 0 && <CompanionWorkers workers={workers} onOpenWorker={onOpenWorker} />}

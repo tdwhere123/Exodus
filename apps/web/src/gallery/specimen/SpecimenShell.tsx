@@ -33,10 +33,6 @@ export function SpecimenShell({
     !!context.conversationProject && !context.activity.worker && !resources.collapsed;
   const isRoom = Boolean(d.room);
   const CompanionIcon = isRoom ? UsersThree : IdentificationCard;
-  function openCompanion(id: string) {
-    context.selectConversation(id);
-    context.setSlot("companion");
-  }
   return (
     <div data-sp="shell" data-maximized={maximized || undefined}>
       <ShellTopBar
@@ -109,8 +105,6 @@ export function SpecimenShell({
             onOpenConfig={(id) => d.configure(id)}
             onCreateBot={() => d.setModal({ kind: "bot" })}
             onCreateRoom={() => d.setModal({ kind: "room" })}
-            onOpenCompanion={openCompanion}
-            onOpenRoomCompanion={openCompanion}
             onOpenRoomConfig={(id) => d.setModal({ kind: "room-config", id })}
           />
           <ShellBottomCluster

@@ -295,6 +295,55 @@
   padding-inline: 6px;
 }
 
+/* Quiet monospace file-path breadcrumb: [icon] [dir >] [filename]. */
+[data-slot="document-breadcrumb"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ex-text-muted);
+  font-family: var(--ex-font-mono);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-slot="document-breadcrumb-icon"] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--ex-text-muted);
+}
+
+[data-slot="document-breadcrumb-icon"] svg {
+  width: 14px;
+  height: 14px;
+}
+
+[data-slot="document-breadcrumb-dir"] {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ex-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-slot="document-breadcrumb-sep"] {
+  flex: none;
+  color: var(--ex-text-muted);
+  opacity: 0.7;
+}
+
+[data-slot="document-breadcrumb-file"] {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ex-text);
+  font-weight: var(--ex-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-slot="segmented-control-item"],
   [data-slot="tab-strip-tab"],

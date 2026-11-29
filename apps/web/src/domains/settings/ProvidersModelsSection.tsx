@@ -1,9 +1,11 @@
 import { T, useGT, Var } from "gt-react";
+import { useState } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
-import { ArrowClockwise, CheckCircle, MinusCircle, WarningCircle, XCircle } from "~/ui/icons";
+import { ArrowClockwise, CheckCircle, WarningCircle, XCircle } from "~/ui/icons";
+import { ExpandableSearch } from "~/ui/motion/ExpandableSearch";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Button } from "~/ui/primitives/button";
 import {
@@ -13,12 +15,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/ui/primitives/select";
-import {
-  formatCountValue,
-  type ModelsSettingsData,
-  type ProviderConnectionStatus,
-  type ReasoningEffortLevel,
-  type RuntimeHealthStatus,
+import { ProviderModelsAccordion } from "./providers/ProviderModelsAccordion";
+import type {
+  ModelOption,
+  ModelProviderItem,
+  ModelsSettingsData,
+  ProviderModelEntry,
+  ReasoningEffortLevel,
+  RuntimeHealthStatus,
 } from "./settingsTypes";
 import "./settings.css";
 
@@ -28,6 +32,9 @@ export interface ProvidersModelsSectionProps {
   readonly onConfigureProvider?: ((providerId: string) => void) | undefined;
   readonly onChangeDefaultModel?: ((modelId: string) => void) | undefined;
   readonly onChangeReasoningEffort?: (effort: ReasoningEffortLevel) => void;
+  readonly onToggleModelVisibility?: ((modelId: string, visible: boolean) => void) | undefined;
+  readonly onToggleModelFavorite?: ((modelId: string) => void) | undefined;
+  readonly onAddCustomModel?: ((providerId: string, slug: string) => void) | undefined;
 }
 
 function renderRuntimeStatus(status: RuntimeHealthStatus) {
@@ -56,75 +63,40 @@ function renderRuntimeStatus(status: RuntimeHealthStatus) {
   }
 }
 
-function renderProviderStatus(status: ProviderConnectionStatus) {
-  switch (status) {
-    case "connected":
-      return (
-        <span data-slot="settings-status-indicator" data-tone="healthy">
-          <CheckCircle size={14} weight="regular" aria-hidden="true" />
-          <T>Connected</T>
-        </span>
-      );
-    case "needs_auth":
-      return (
-        <span data-slot="settings-status-indicator" data-tone="warning">
-          <WarningCircle size={14} weight="regular" aria-hidden="true" />
-          <T>Needs sign-in</T>
-        </span>
-      );
-    case "error":
-      return (
-        <span data-slot="settings-status-indicator" data-tone="error">
-          <XCircle size={14} weight="regular" aria-hidden="true" />
-          <T>Error</T>
-        </span>
-      );
-    case "disconnected":
-      return (
-        <span data-slot="settings-status-indicator" data-tone="muted">
-          <MinusCircle size={14} weight="regular" aria-hidden="true" />
-          <T>Not connected</T>
-        </span>
-      );
-  }
+function resolveProviderModels(
+  provider: ModelProviderItem,
+  availableModels: ReadonlyArray<ModelOption>,
+  localCustomModels: ReadonlyArray<ProviderModelEntry>,
+): ReadonlyArray<ProviderModelEntry> {
+  const baseModels: ReadonlyArray<ProviderModelEntry> =
+    provider.models !== undefined
+      ? provider.models
+      : availableModels
+          .filter((option) => {
+            const target = option.providerName.toLowerCase();
+            return target === provider.id.toLowerCase() || target === provider.name.toLowerCase();
+          })
+          .map((option) => ({
+            id: option.id,
+            name: option.label,
+            visible: true,
+          }));
+  if (localCustomModels.length === 0) return baseModels;
+  const existingIds = new Set(baseModels.map((entry) => entry.id));
+  const extra = localCustomModels.filter((entry) => !existingIds.has(entry.id));
+  return extra.length > 0 ? [...baseModels, ...extra] : baseModels;
 }
 
-function ProviderRow({
-  provider,
-  onConfigureProvider,
-}: { provider: ModelsSettingsData["providers"][number] } & Pick<
-  ProvidersModelsSectionProps,
-  "onConfigureProvider"
->) {
-  const gt = useGT();
-  const descriptionParts: Array<string> = [];
-  if (provider.modelCount !== null) {
-    descriptionParts.push(gt("{count} models", { count: formatCountValue(provider.modelCount) }));
-  }
-  if (provider.accountLabel) {
-    descriptionParts.push(provider.accountLabel);
-  }
-  const isDisconnected = provider.status === "disconnected" || provider.status === "needs_auth";
-
+function matchesSearchQuery(
+  entry: ProviderModelEntry,
+  providerName: string,
+  normalizedQuery: string,
+): boolean {
+  if (!normalizedQuery) return true;
   return (
-    <FormRow
-      label={provider.name}
-      description={descriptionParts.length > 0 ? descriptionParts.join(" · ") : undefined}
-      control={
-        <>
-          {renderProviderStatus(provider.status)}
-          {onConfigureProvider ? (
-            <Button
-              size="xs"
-              variant="ghost-muted"
-              onClick={() => onConfigureProvider(provider.id)}
-            >
-              {isDisconnected ? <T>Connect</T> : <T>Configure</T>}
-            </Button>
-          ) : null}
-        </>
-      }
-    />
+    entry.name.toLowerCase().includes(normalizedQuery) ||
+    entry.id.toLowerCase().includes(normalizedQuery) ||
+    providerName.toLowerCase().includes(normalizedQuery)
   );
 }
 
@@ -207,11 +179,100 @@ function ModelDefaults({
 }
 
 export function ProvidersModelsSection(props: ProvidersModelsSectionProps) {
-  const { models, onRefreshRuntime, onConfigureProvider } = props;
+  const gt = useGT();
+  const {
+    models,
+    onRefreshRuntime,
+    onConfigureProvider,
+    onChangeDefaultModel,
+    onToggleModelVisibility,
+    onToggleModelFavorite,
+    onAddCustomModel,
+  } = props;
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [expandedProviders, setExpandedProviders] = useState<ReadonlyArray<string>>(() => {
+    const firstConnected = models.providers.find((provider) => provider.status === "connected");
+    const initial = firstConnected ?? models.providers[0];
+    return initial ? [initial.id] : [];
+  });
+  const [localVisibility, setLocalVisibility] = useState<Readonly<Record<string, boolean>>>({});
+  const [localFavorites, setLocalFavorites] = useState<Readonly<Record<string, boolean>>>({});
+  const [localCustomModels, setLocalCustomModels] = useState<
+    Readonly<Record<string, ReadonlyArray<ProviderModelEntry>>>
+  >({});
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const hasSearchFilter = normalizedQuery.length > 0;
+
+  const providerEntries = models.providers.map((provider) => {
+    const providerModels = resolveProviderModels(
+      provider,
+      models.availableModels,
+      localCustomModels[provider.id] ?? [],
+    );
+    const filteredModels = providerModels.filter((entry) =>
+      matchesSearchQuery(entry, provider.name, normalizedQuery),
+    );
+    return { provider, providerModels, filteredModels };
+  });
+
+  const visibleProviders = hasSearchFilter
+    ? providerEntries.filter(
+        ({ provider, filteredModels }) =>
+          filteredModels.length > 0 || provider.name.toLowerCase().includes(normalizedQuery),
+      )
+    : providerEntries;
+
+  const toggleProviderExpanded = (providerId: string) => {
+    setExpandedProviders((current) =>
+      current.includes(providerId)
+        ? current.filter((id) => id !== providerId)
+        : [...current, providerId],
+    );
+  };
+
+  const handleToggleVisibility = (modelId: string, visible: boolean) => {
+    if (!onToggleModelVisibility) {
+      setLocalVisibility((current) => ({ ...current, [modelId]: visible }));
+    }
+    onToggleModelVisibility?.(modelId, visible);
+  };
+
+  const handleToggleFavorite = (modelId: string, currentFavorite: boolean) => {
+    if (!onToggleModelFavorite) {
+      setLocalFavorites((current) => ({ ...current, [modelId]: !currentFavorite }));
+    }
+    onToggleModelFavorite?.(modelId);
+  };
+
+  const handleAddCustomModel = (providerId: string, slug: string) => {
+    if (!onAddCustomModel) {
+      setLocalCustomModels((current) => {
+        const existing = current[providerId] ?? [];
+        if (existing.some((entry) => entry.id === slug)) return current;
+        return {
+          ...current,
+          [providerId]: [
+            ...existing,
+            {
+              id: slug,
+              name: slug,
+              visible: true,
+              isCustom: true,
+            },
+          ],
+        };
+      });
+    }
+    onAddCustomModel?.(providerId, slug);
+  };
+
   return (
     <>
       <FormSection
         title={<T>Pi runtime</T>}
+        description={<T>Connected providers discover available models live through Pi.</T>}
         action={
           onRefreshRuntime ? (
             <Button size="xs" variant="ghost-muted" onClick={onRefreshRuntime}>
@@ -235,19 +296,57 @@ export function ProvidersModelsSection(props: ProvidersModelsSectionProps) {
         </InsetGroup>
       </FormSection>
 
-      <FormSection title={<T>Model providers</T>}>
+      <FormSection
+        title={<T>Model providers</T>}
+        action={
+          models.providers.length > 0 ? (
+            <ExpandableSearch
+              value={searchQuery}
+              onValueChange={setSearchQuery}
+              ariaLabel={gt("Filter models")}
+              placeholder={gt("Filter models")}
+            />
+          ) : undefined
+        }
+      >
         <InsetGroup>
           {models.providers.length === 0 ? (
             <FormRow
               label={<T>No model providers configured</T>}
               description={<T>Connect a provider through Pi to select models.</T>}
             />
+          ) : visibleProviders.length === 0 ? (
+            <FormRow
+              label={<T>No matching models</T>}
+              description={<T>Try a different model name or clear the search filter.</T>}
+              control={
+                <Button size="xs" variant="ghost-muted" onClick={() => setSearchQuery("")}>
+                  <T>Clear filter</T>
+                </Button>
+              }
+            />
           ) : (
-            models.providers.map((provider) => (
-              <ProviderRow
+            visibleProviders.map(({ provider, providerModels, filteredModels }) => (
+              <ProviderModelsAccordion
                 key={provider.id}
                 provider={provider}
+                providerModels={providerModels}
+                filteredModels={filteredModels}
+                expanded={
+                  hasSearchFilter
+                    ? filteredModels.length > 0
+                    : expandedProviders.includes(provider.id)
+                }
+                hasSearchFilter={hasSearchFilter}
+                defaultModelId={models.defaultModelId}
+                visibilityOverrides={localVisibility}
+                favoriteOverrides={localFavorites}
+                onToggleExpand={() => toggleProviderExpanded(provider.id)}
                 onConfigureProvider={onConfigureProvider}
+                onChangeDefaultModel={onChangeDefaultModel}
+                onToggleModelVisibility={handleToggleVisibility}
+                onToggleModelFavorite={handleToggleFavorite}
+                onAddCustomModel={handleAddCustomModel}
               />
             ))
           )}

@@ -86,10 +86,30 @@ export function SpecimenDock({
                         .map((w) => ({ ...w, responsibleBotId: "mira" }))
                     : [],
               }}
+              availableBots={context.directory.bots.filter(
+                (candidate) =>
+                  candidate.lifecycle !== "archived" &&
+                  !room.members.some((member) => member.id === candidate.id),
+              )}
               onSelectMember={context.selectConversation}
               onManageRoom={() => {
                 if (!placement) context.setSlot(null);
                 context.directory.setModal({ kind: "room-config", id: room.id });
+              }}
+              onSelectProject={() => {
+                if (!placement) context.setSlot(null);
+                context.directory.setModal({ kind: "room-config", id: room.id });
+              }}
+              onMountProject={() => {
+                if (!placement) context.setSlot(null);
+                context.directory.setModal({ kind: "room-config", id: room.id });
+              }}
+              onAddMember={(botId) => context.directory.addRoomMember(room.id, botId)}
+              onRemoveMember={(botId) => context.directory.removeRoomMember(room.id, botId)}
+              onSetCoordinator={(botId) => context.directory.setRoomCoordinator(room.id, botId)}
+              onConfigureMember={(botId) => {
+                if (!placement) context.setSlot(null);
+                context.directory.configure(botId);
               }}
               onStopMember={(id) =>
                 context.activity.setDelivery(room.id + "/initial/" + id, "stopped")

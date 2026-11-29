@@ -1,18 +1,27 @@
 import { T, useGT, useLocale } from "gt-react";
-import { useId } from "react";
+import { useId, useState } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
-import { Check } from "~/ui/icons";
+import { Palette } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
+import { Button } from "~/ui/primitives/button";
 import { Switch } from "~/ui/primitives/switch";
-import { resolveExodusThemeAttributes, type ExodusThemeId } from "~/ui/theme";
+import type { ExodusThemeId } from "~/ui/theme";
 import {
   SETTINGS_THEME_IDS,
   type AppearanceSectionProps,
+  type CustomExodusTheme,
   type TypographyScale,
 } from "./settingsTypes";
+import {
+  applyCustomThemeTokens,
+  createCustomThemeDraft,
+  deriveExodusThemeTokens,
+} from "./theme-editor/exodusThemeEngine";
+import { ThemeEditorDrawer } from "./theme-editor/ThemeEditorDrawer";
+import { ThemeWireframeCard } from "./theme-editor/ThemeWireframeCard";
 import "./settings.css";
 
 export type { AppearanceSectionProps } from "./settingsTypes";
@@ -30,41 +39,14 @@ function resolveThemeName(theme: ExodusThemeId, gt: ReturnType<typeof useGT>): s
   }
 }
 
-function ThemePicker({
-  appearance,
-  onChangeTheme,
-}: Pick<AppearanceSectionProps, "appearance" | "onChangeTheme">) {
-  const gt = useGT();
-  const name = useId();
-  return (
-    <div role="radiogroup" aria-label={gt("Color theme")} data-slot="settings-theme-grid">
-      {SETTINGS_THEME_IDS.map((theme) => (
-        <label key={theme} data-slot="settings-theme-chip">
-          <input
-            type="radio"
-            name={name}
-            checked={appearance.theme === theme}
-            disabled={!onChangeTheme}
-            onChange={() => onChangeTheme?.(theme)}
-          />
-          <span
-            {...resolveExodusThemeAttributes(theme)}
-            data-slot="settings-theme-swatch"
-            aria-hidden="true"
-          />
-          <span>{resolveThemeName(theme, gt)}</span>
-          {appearance.theme === theme && (
-            <Check size={14} weight="regular" aria-hidden="true" data-slot="settings-theme-check" />
-          )}
-        </label>
-      ))}
-    </div>
-  );
-}
-
 export function AppearanceSection({
   appearance,
   onChangeTheme,
+  customThemes: controlledCustomThemes,
+  activeCustomThemeId: controlledActiveCustomThemeId,
+  onSelectCustomTheme,
+  onSaveCustomTheme,
+  onDeleteCustomTheme,
   onChangeTypographyScale,
   onToggleReducedMotion,
   locale,
@@ -75,6 +57,23 @@ export function AppearanceSection({
   const gt = useGT();
   const currentLocale = useLocale();
   const motionSwitchId = useId();
+  const themeGroupName = useId();
+
+  const [localCustomThemes, setLocalCustomThemes] = useState<ReadonlyArray<CustomExodusTheme>>([]);
+  const [localActiveCustomId, setLocalActiveCustomId] = useState<string | null>(null);
+  const [editorState, setEditorState] = useState<{
+    readonly draft: CustomExodusTheme;
+    readonly isEditingExisting: boolean;
+  } | null>(null);
+
+  const customThemes = controlledCustomThemes ?? localCustomThemes;
+  const activeCustomThemeId =
+    controlledActiveCustomThemeId !== undefined
+      ? controlledActiveCustomThemeId
+      : localActiveCustomId;
+
+  const activeCustomTheme = customThemes.find((item) => item.id === activeCustomThemeId) ?? null;
+
   const showLocale = locale !== undefined || onLocaleChange !== undefined;
   const showEffortDisplay = effortDisplay !== undefined || onEffortDisplayChange !== undefined;
   const scaleItems: ReadonlyArray<SegmentedControlItem<TypographyScale>> = [
@@ -83,14 +82,132 @@ export function AppearanceSection({
     { id: "comfortable", label: <T>Comfortable</T> },
   ];
 
+  const restoreActiveThemePreview = (
+    nextActiveCustom: CustomExodusTheme | null = activeCustomTheme,
+  ) => {
+    if (nextActiveCustom) {
+      applyCustomThemeTokens(deriveExodusThemeTokens(nextActiveCustom), nextActiveCustom.customCss);
+      return;
+    }
+    applyCustomThemeTokens(null);
+  };
+
+  const handleSelectPreset = (preset: ExodusThemeId) => {
+    applyCustomThemeTokens(null);
+    if (controlledActiveCustomThemeId === undefined) {
+      setLocalActiveCustomId(null);
+    }
+    onSelectCustomTheme?.(null);
+    onChangeTheme?.(preset);
+  };
+
+  const handleSelectCustom = (theme: CustomExodusTheme) => {
+    onChangeTheme?.(theme.basePreset);
+    applyCustomThemeTokens(deriveExodusThemeTokens(theme), theme.customCss);
+    if (controlledActiveCustomThemeId === undefined) {
+      setLocalActiveCustomId(theme.id);
+    }
+    onSelectCustomTheme?.(theme.id);
+  };
+
+  const handleOpenCreateEditor = () => {
+    const draft = activeCustomTheme
+      ? createCustomThemeDraft(activeCustomTheme.basePreset, activeCustomTheme)
+      : createCustomThemeDraft(appearance.theme);
+    setEditorState({
+      draft,
+      isEditingExisting: Boolean(activeCustomTheme),
+    });
+  };
+
+  const handleOpenEditCustom = (theme: CustomExodusTheme) => {
+    setEditorState({
+      draft: createCustomThemeDraft(theme.basePreset, theme),
+      isEditingExisting: true,
+    });
+  };
+
+  const handleCancelEditor = () => {
+    setEditorState(null);
+    restoreActiveThemePreview();
+  };
+
+  const handleSaveEditor = (savedTheme: CustomExodusTheme) => {
+    if (controlledCustomThemes === undefined) {
+      setLocalCustomThemes((current) => {
+        const exists = current.some((item) => item.id === savedTheme.id);
+        return exists
+          ? current.map((item) => (item.id === savedTheme.id ? savedTheme : item))
+          : [...current, savedTheme];
+      });
+    }
+    onSaveCustomTheme?.(savedTheme);
+    onChangeTheme?.(savedTheme.basePreset);
+    applyCustomThemeTokens(deriveExodusThemeTokens(savedTheme), savedTheme.customCss);
+    if (controlledActiveCustomThemeId === undefined) {
+      setLocalActiveCustomId(savedTheme.id);
+    }
+    onSelectCustomTheme?.(savedTheme.id);
+    setEditorState(null);
+  };
+
+  const handleDeleteCustom = (theme: CustomExodusTheme) => {
+    if (controlledCustomThemes === undefined) {
+      setLocalCustomThemes((current) => current.filter((item) => item.id !== theme.id));
+    }
+    onDeleteCustomTheme?.(theme.id);
+    if (activeCustomThemeId === theme.id) {
+      applyCustomThemeTokens(null);
+      if (controlledActiveCustomThemeId === undefined) {
+        setLocalActiveCustomId(null);
+      }
+      onSelectCustomTheme?.(null);
+      onChangeTheme?.(theme.basePreset);
+    }
+  };
+
   return (
     <>
-      <FormSection title={<T>Theme</T>}>
+      <FormSection
+        title={<T>Theme</T>}
+        action={
+          <Button size="xs" variant="outline" onClick={handleOpenCreateEditor}>
+            <Palette size={13} weight="regular" aria-hidden="true" />
+            <T>Customize theme</T>
+          </Button>
+        }
+      >
         <InsetGroup>
           <FormRow
             label={<T>Color theme</T>}
             layout="stacked"
-            control={<ThemePicker appearance={appearance} onChangeTheme={onChangeTheme} />}
+            control={
+              <div role="radiogroup" aria-label={gt("Color theme")} data-slot="settings-theme-grid">
+                {SETTINGS_THEME_IDS.map((theme) => (
+                  <ThemeWireframeCard
+                    key={theme}
+                    radioGroupName={themeGroupName}
+                    label={resolveThemeName(theme, gt)}
+                    presetId={theme}
+                    selected={activeCustomThemeId === null && appearance.theme === theme}
+                    disabled={!onChangeTheme && customThemes.length === 0}
+                    onSelect={() => handleSelectPreset(theme)}
+                  />
+                ))}
+                {customThemes.map((customTheme) => (
+                  <ThemeWireframeCard
+                    key={customTheme.id}
+                    radioGroupName={themeGroupName}
+                    label={customTheme.name}
+                    customTheme={customTheme}
+                    selected={activeCustomThemeId === customTheme.id}
+                    onSelect={() => handleSelectCustom(customTheme)}
+                    onEdit={() => handleOpenEditCustom(customTheme)}
+                    onDelete={() => handleDeleteCustom(customTheme)}
+                  />
+                ))}
+              </div>
+            }
           />
         </InsetGroup>
       </FormSection>
@@ -171,6 +288,16 @@ export function AppearanceSection({
           />
         </InsetGroup>
       </FormSection>
+
+      {editorState ? (
+        <ThemeEditorDrawer
+          open
+          initialTheme={editorState.draft}
+          isEditingExisting={editorState.isEditingExisting}
+          onCancel={handleCancelEditor}
+          onSave={handleSaveEditor}
+        />
+      ) : null}
     </>
   );
 }

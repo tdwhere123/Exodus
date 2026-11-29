@@ -166,70 +166,126 @@
   letter-spacing: var(--ex-tracking-display);
 }
 
-/* Appearance two-tone theme chips using real nested [data-exodus-shell][data-exodus-theme] vars. */
-[data-slot="settings-theme-grid"] {
+/* App Store / View Plugin Catalog cards. */
+[data-slot="view-store-grid"] {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  width: 100%;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
 }
 
-[data-slot="settings-theme-chip"] {
-  position: relative;
+[data-slot="view-store-card"] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-card);
+  background: var(--ex-surface);
+  transition:
+    border-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="view-store-card"]:hover {
+  border-color: var(--ex-control-border);
+}
+
+[data-slot="view-store-card"][data-enabled] {
+  border-color: color-mix(in srgb, var(--ex-accent) 26%, var(--ex-border));
+}
+
+[data-slot="view-store-card-header"] {
   display: flex;
   align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+[data-slot="view-store-icon-tile"] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 34px;
-  padding-inline: 8px;
-  border: 1px solid transparent;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--ex-border);
   border-radius: var(--ex-radius-row);
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+}
+
+[data-slot="view-store-card"][data-enabled] [data-slot="view-store-icon-tile"] {
+  border-color: color-mix(in srgb, var(--ex-accent) 24%, var(--ex-border));
+  background: color-mix(in srgb, var(--ex-accent) 10%, var(--ex-surface));
+  color: var(--ex-accent);
+}
+
+[data-slot="view-store-card-heading"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+[data-slot="view-store-card-title"] {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ex-text);
   font-size: var(--ex-text-ui);
-  white-space: nowrap;
+  font-weight: var(--ex-weight-semibold);
+  line-height: var(--ex-leading-ui);
 }
 
-[data-slot="settings-theme-chip"] input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+[data-slot="view-store-card-meta"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  line-height: var(--ex-leading-micro);
+}
+
+[data-slot="view-store-category"] {
+  color: var(--ex-text-muted);
+}
+
+[data-slot="view-store-status"][data-state="enabled"] {
+  color: var(--ex-diff-add-fg);
+  font-weight: var(--ex-weight-medium);
+}
+
+[data-slot="view-store-status"][data-state="unloaded"] {
+  color: var(--ex-text-muted);
+}
+
+[data-slot="view-store-card-description"] {
   margin: 0;
-  opacity: 0;
-  cursor: pointer;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
-[data-slot="settings-theme-chip"] input:disabled {
-  cursor: default;
+[data-slot="view-store-card-footer"] {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--ex-border) 70%, transparent);
 }
 
-[data-slot="settings-theme-chip"]:has(input:enabled):hover,
-[data-slot="settings-theme-chip"]:has(input:checked) {
-  background: var(--ex-hover-fill);
-}
-
-[data-slot="settings-theme-chip"]:has(input:focus-visible) {
-  outline: 2px solid var(--ex-focus-ring);
-  outline-offset: -2px;
-}
-
-[data-slot="settings-theme-chip"]:has(input:checked) {
-  border-color: var(--ex-accent);
-}
-
-[data-slot="settings-theme-chip"] > [data-slot="settings-theme-swatch"] {
-  display: inline-block;
-  flex: none;
-  width: 18px;
-  height: 18px;
-  border: 1px solid var(--ex-border);
-  border-radius: var(--ex-radius-pill);
-  background: linear-gradient(90deg, var(--ex-canvas) 50%, var(--ex-accent) 50%);
-}
-
-[data-slot="settings-theme-check"] {
-  flex: none;
-  color: var(--ex-accent);
+[data-slot="view-store-card-badges"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* Status pills, quiet paths, empty & error shells. */
@@ -345,14 +401,11 @@
   [data-slot="settings-scroll"] {
     padding: 16px 16px 36px;
   }
-
-  [data-slot="settings-theme-grid"] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-slot="settings-nav-item"] {
+  [data-slot="settings-nav-item"],
+  [data-slot="view-store-card"] {
     transition: none;
   }
 

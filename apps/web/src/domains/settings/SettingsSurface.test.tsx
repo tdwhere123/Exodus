@@ -378,11 +378,13 @@ describe("SettingsSurface sections and states", () => {
     expect(html).not.toContain("UI language");
     expect(html).not.toContain("Reasoning effort display");
 
-    for (const fileName of ["settings.css", "personalCenter.css"]) {
-      const cssSource = NodeFS.readFileSync(
-        NodePath.resolve(import.meta.dirname, fileName),
-        "utf8",
-      );
+    for (const relPath of [
+      "settings.css",
+      "personalCenter.css",
+      "theme-editor/theme-editor.css",
+      "providers/providers.css",
+    ]) {
+      const cssSource = NodeFS.readFileSync(NodePath.resolve(import.meta.dirname, relPath), "utf8");
       expect(cssSource).not.toMatch(/#(?:[0-9a-f]{3,8})\b/iu);
       expect(cssSource).not.toMatch(/\b(?:rgba?|hsla?|oklch|oklab)\(/iu);
     }
@@ -443,7 +445,10 @@ describe("SettingsSurface sections and states", () => {
     expect(spacesHtml).toContain("Protected");
     expect(spacesHtml).toContain("Reading Room");
     expect(spacesHtml).toContain("Git workbench");
-    expect(spacesHtml).toContain("Disabling a UI component does not change Bot permissions.");
+    expect(spacesHtml).toContain('data-slot="view-store-card"');
+    expect(spacesHtml).toContain(
+      "Disabling a view unloads its UI without changing Bot permissions.",
+    );
 
     const projectsHtml = renderEn(<SettingsSurface {...fixture} activeSection="projects" />);
     expect(projectsHtml).toContain("Add folder");

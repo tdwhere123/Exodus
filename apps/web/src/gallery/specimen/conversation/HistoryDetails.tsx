@@ -65,6 +65,7 @@ export function HistoryDetails({
       return (
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
           <ConversationToolTrace
+            separator
             durationLabel="4.2s"
             summary={pick(
               { zh: "查阅 3 个文件 · 运行 1 次检查", en: "Read 3 files · ran 1 check" },

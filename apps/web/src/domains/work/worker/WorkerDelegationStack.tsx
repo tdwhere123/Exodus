@@ -1,11 +1,14 @@
 import { T, Var, useGT } from "gt-react";
+import { useId, useState } from "react";
 
 import { WorkerAvatar } from "~/ui/brand/WorkerAvatar";
 import { CaretDown } from "~/ui/icons";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/collapsible";
+import { HoverScatterStack } from "~/ui/motion/HoverScatterStack";
+import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 
 import { WorkerDelegationCard } from "./WorkerDelegationCard";
 import type { WorkerStackItem, WorkerStatus } from "./workerTypes";
+import "./worker-delegation.css";
 
 interface WorkerDelegationStackProps {
   readonly workers: readonly WorkerStackItem[];
@@ -13,12 +16,17 @@ interface WorkerDelegationStackProps {
   readonly elapsedLabel?: string;
 }
 
+const MAX_STACK_AVATARS = 3;
+
 export function WorkerDelegationStack({
   workers,
   defaultExpanded = false,
   elapsedLabel,
 }: WorkerDelegationStackProps) {
   const gt = useGT();
+  const [open, setOpen] = useState(defaultExpanded);
+  const panelId = useId();
+
   if (workers.length === 0) return null;
   if (workers.length === 1) return <WorkerDelegationCard {...workers[0]!} />;
 
@@ -32,7 +40,9 @@ export function WorkerDelegationStack({
       ? "warning"
       : counts.failed
         ? "danger"
-        : undefined;
+        : counts.running
+          ? "info"
+          : undefined;
   const labels = {
     waiting_approval: (count) => gt("{count} waiting for approval", { count }),
     waiting_question: (count) => gt("{count} waiting for an answer", { count }),
@@ -50,29 +60,47 @@ export function WorkerDelegationStack({
     })
     .join(" · ");
 
+  const visibleCount = Math.min(workers.length, MAX_STACK_AVATARS);
+  const avatarItems = workers.map((worker, index) => (
+    <WorkerAvatar
+      key={worker.id}
+      size="md"
+      shape="circle"
+      running={worker.status === "running"}
+      responsibleBotName={worker.responsibleBotName}
+      {...(index === visibleCount - 1 && worker.responsibleBotPortraitSrc
+        ? { responsibleBotPortraitSrc: worker.responsibleBotPortraitSrc }
+        : {})}
+    />
+  ));
+
   return (
-    <Collapsible defaultOpen={defaultExpanded} data-slot="worker-stack">
-      <CollapsibleTrigger data-slot="worker-stack-trigger" data-settled={settled || undefined}>
-        <span data-slot="worker-stack-avatars" aria-hidden="true">
-          {workers.slice(0, 3).map((worker, index, stackedWorkers) => (
-            <WorkerAvatar
-              key={worker.id}
-              size="sm"
-              running={worker.status === "running"}
-              responsibleBotName={worker.responsibleBotName}
-              {...(index === stackedWorkers.length - 1 && worker.responsibleBotPortraitSrc
-                ? { responsibleBotPortraitSrc: worker.responsibleBotPortraitSrc }
-                : {})}
-            />
-          ))}
-          {workers.length > 3 && (
-            <span data-slot="worker-stack-overflow">
-              {gt("+{count}", { count: workers.length - 3 })}
-            </span>
-          )}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-xs font-semibold text-(--ex-text)">
+    <div data-slot="worker-stack">
+      <div
+        data-slot="worker-stack-trigger"
+        data-settled={settled || undefined}
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((current) => !current)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            setOpen((current) => !current);
+          }
+        }}
+      >
+        <div data-slot="worker-stack-avatars" aria-hidden="true">
+          <HoverScatterStack
+            items={avatarItems}
+            overlapPx={9}
+            scatterGapPx={4}
+            maxVisible={MAX_STACK_AVATARS}
+          />
+        </div>
+        <div data-slot="worker-stack-copy">
+          <span data-slot="worker-stack-title">
             <T>
               <Var>{workers.length}</Var> workers
             </T>
@@ -80,17 +108,17 @@ export function WorkerDelegationStack({
           <span data-slot="worker-stack-summary" data-tone={tone}>
             {summary}
           </span>
-        </span>
-        {elapsedLabel && <span className="shrink-0 tabular-nums">{elapsedLabel}</span>}
+        </div>
+        {elapsedLabel && <span data-slot="worker-stack-elapsed">{elapsedLabel}</span>}
         <CaretDown data-slot="worker-stack-caret" size={14} aria-hidden="true" />
-      </CollapsibleTrigger>
-      <CollapsiblePanel>
-        <div className="mt-1 rounded-lg border border-(--ex-border) bg-(--ex-surface-subtle)/40 p-1">
+      </div>
+      <RevealDisclosure id={panelId} open={open}>
+        <div data-slot="worker-stack-panel">
           {workers.map((worker) => (
             <WorkerDelegationCard key={worker.id} {...worker} />
           ))}
         </div>
-      </CollapsiblePanel>
-    </Collapsible>
+      </RevealDisclosure>
+    </div>
   );
 }

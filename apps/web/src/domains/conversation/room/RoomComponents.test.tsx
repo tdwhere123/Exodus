@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vite-plus/test";
 
 import { RoomDeliveryStrip } from "./RoomDeliveryStrip";
-import { RoomHeader } from "./RoomHeader";
+import { resolveRoomHeaderMemberActions, RoomHeader } from "./RoomHeader";
 import { RoomRecipientBar } from "./RoomRecipientBar";
 import type { RoomDelivery } from "./roomTypes";
 
@@ -63,6 +63,60 @@ it("keeps the room title interactive when the companion toggle is in the shell",
   expect(html).toMatch(/2 members.*Coordinator: Lin.*Notes/);
   expect(html).not.toContain('data-slot="room-header-actions"');
   expect(html).not.toContain('aria-label="Room companion card"');
+  expect(html).toContain('data-slot="hover-scatter-stack"');
+  expect(html).toContain('data-slot="room-header-coordinator-mark"');
+});
+
+it("exposes interactive member avatar triggers and + add member menu in the room header", () => {
+  expect(
+    resolveRoomHeaderMemberActions({
+      isCoordinator: true,
+      memberCount: 2,
+      hasSetCoordinator: true,
+      hasConfigureMember: true,
+      hasRemoveMember: true,
+    }),
+  ).toEqual({
+    coordinatorAction: "clear",
+    canConfigure: true,
+    canRemove: true,
+    hasAnyAction: true,
+  });
+  expect(
+    resolveRoomHeaderMemberActions({
+      isCoordinator: false,
+      memberCount: 1,
+      hasSetCoordinator: false,
+      hasConfigureMember: false,
+      hasRemoveMember: true,
+    }),
+  ).toEqual({
+    coordinatorAction: null,
+    canConfigure: false,
+    canRemove: false,
+    hasAnyAction: false,
+  });
+
+  const html = render(
+    <RoomHeader
+      title="Design review"
+      members={members}
+      coordinatorId="lin"
+      availableBots={[{ botId: "ren", name: "Ren", portraitSrc: "/ren.webp" }]}
+      onAddMember={() => {}}
+      onSetCoordinator={() => {}}
+      onConfigureMember={() => {}}
+      onRemoveMember={() => {}}
+    />,
+  );
+  expect(html).toContain('data-slot="hover-scatter-stack"');
+  expect(html).toContain('data-slot="portrait-stage"');
+  expect(html).toContain("width:28px;height:28px");
+  expect(html).toContain('data-slot="room-header-member-trigger"');
+  expect(html).toContain('aria-label="Lin (Coordinator) actions"');
+  expect(html).toContain('aria-label="Ada actions"');
+  expect(html).toContain('data-slot="room-header-add-member"');
+  expect(html).toContain('aria-label="Add member to Room"');
 });
 
 it("switches from the coordinator to explicit members and warns when no recipient is available", () => {

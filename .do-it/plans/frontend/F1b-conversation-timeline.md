@@ -29,8 +29,9 @@
   - 会话内搜索（`⌘/Ctrl+F` 或轨道顶部触发，复用 `F0R2` 拆出的 `FindBar` 零 DOM 破坏高亮）：已加载前端搜、更早历史由后端返回锚点。
 - **极简会话顶栏**（`domains/conversation/header/`）：
   - 左侧对象名/小头像（点之亦可开伴侣卡）与当前项目上下文胶囊（无项目时隐藏；可切换项目、回到无项目、开新段；「重新开始」及「带本段摘要续接」L1 确认）；最右侧置一枚**显式伴侣卡开关图标按钮**（一键开合右侧伴侣卡/房间信息卡）。
-- **工具轨迹渐进披露**（`domains/conversation/trace/`）：
-  - 复用 `F0R3e` `ConversationToolTrace` 与 `F0R2` `WorkLog`；默认单行折叠，展开仅用左 `1px` gutter 缩进逐级披露；流式原位稳定，部分参数从不显示“已完成”。
+- **工具轨迹与对话流组件深化（借鉴 `UI-Vault` 去 AI 味）**（`domains/conversation/{trace,handoff}/`）：
+  - 复用 `F0R3g` 升级后的 `ConversationToolTrace`、`WorkLog` 与 `ui/motion/RevealDisclosure`，默认顶部分割线 + 单行折叠，多级清晰披露与流式原位稳定，部分参数从不显示“已完成”；
+  - 深化对话流卡片品质时，按需吸收用户精选库 [UI-Vault](https://github.com/tdwhere123/UI-Vault) 中对应模式（如 `ai-elements:chain-of-thought`、`ai-elements:tool`、`solidglass:agent-run`、`kokonut:ai-diff-review`、`ai-elements:checkpoint`、`bencho:context-meter` / `solidglass:context-ring`、`kokonut:ai-citations`），统一改写为 Exodus 语义 Token、Phosphor 图标与 `ui/motion/` 自包含深组件，杜绝泛化模板卡片。
 
 ## 范围外
 

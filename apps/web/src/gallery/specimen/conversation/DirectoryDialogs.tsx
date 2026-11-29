@@ -6,7 +6,9 @@ import {
   OptionPicker,
   RelationDialog,
 } from "~/domains/relations/bot-config/CreateBotModal";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
+import { ContactPortrait } from "~/domains/relations/contacts/ContactsRail";
+import { Checkbox } from "~/ui/primitives/checkbox";
 import {
   Select,
   SelectItem,
@@ -62,17 +64,43 @@ export function DirectoryDialogs({ context }: { context: SpecimenContext }) {
   if (modal.kind === "room-config") {
     const room = d.rooms.find((item) => item.id === modal.id);
     if (!room) return null;
+    const activeBots = d.bots.filter((bot) => bot.lifecycle !== "archived");
+    const memberIds = new Set(room.members.map((m) => m.id));
     const members = room.members.map((m) => ({ value: m.id, label: m.displayName }));
     return (
       <RelationDialog {...controls} heading={gt("Configure {name}", { name: room.displayName })}>
         <div data-relation="relation-body">
+          <fieldset data-relation="room-members">
+            <legend>
+              <T>Members</T>
+            </legend>
+            {activeBots.map((bot) => {
+              const checked = memberIds.has(bot.id);
+              const isOnlyMember = checked && room.members.length <= 1;
+              return (
+                <label key={bot.id}>
+                  <Checkbox
+                    aria-label={bot.displayName}
+                    checked={checked}
+                    disabled={isOnlyMember}
+                    onCheckedChange={(nextChecked) => {
+                      if (nextChecked) d.addRoomMember(room.id, bot.id);
+                      else d.removeRoomMember(room.id, bot.id);
+                    }}
+                  />
+                  <ContactPortrait contact={bot} size={28} />
+                  {bot.displayName}
+                </label>
+              );
+            })}
+          </fieldset>
           <label data-relation="relation-field">
             {gt("Coordinator")}
             <Select
               items={members}
-              value={room.coordinatorId}
+              value={room.coordinatorId ?? ""}
               onValueChange={(id) => {
-                if (id) d.updateRoom(room.id, { coordinatorId: id });
+                d.setRoomCoordinator(room.id, id || null);
               }}
             >
               <SelectTrigger size="sm" aria-label={gt("Coordinator")}>
@@ -122,7 +150,12 @@ export function DirectoryDialogs({ context }: { context: SpecimenContext }) {
       bot={{
         id,
         displayName: profile.name,
-        ...profile,
+        avatarId: profile.avatarId,
+        portraitSrc: profile.portraitSrc,
+        ...(profile.opticalCenter ? { opticalCenter: profile.opticalCenter } : {}),
+        modelId: profile.modelId,
+        effortId: profile.effortId,
+        archived: profile.archived,
         modelReady: !!profile.modelId,
       }}
       models={options}
@@ -156,12 +189,18 @@ export function DirectoryDialogs({ context }: { context: SpecimenContext }) {
       }}
       persona={{ self_agreement: document("self_agreement"), self_habits: document("self_habits") }}
       onNameChange={(name) => patch({ name })}
-      onPickAvatar={(avatarId) =>
-        patch({ avatarId, portraitSrc: getNeighborAvatarById(avatarId)!.headshot.src })
-      }
+      onPickAvatar={(avatarId) => {
+        const avatar = getNeighborAvatarById(avatarId)!;
+        patch({
+          avatarId,
+          portraitSrc: avatar.headshot.src,
+          opticalCenter: avatar.headshot.opticalCenter,
+        });
+      }}
       onUploadAvatar={(file) => {
         const reader = new FileReader();
-        reader.onload = () => patch({ avatarId: null, portraitSrc: String(reader.result) });
+        reader.onload = () =>
+          patch({ avatarId: null, portraitSrc: String(reader.result), opticalCenter: null });
         reader.readAsDataURL(file);
       }}
       onSelectModel={(modelId) => patch({ modelId })}

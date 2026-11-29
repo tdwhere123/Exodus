@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { CompanionCard } from "./CompanionCard";
-import { RoomCompanionCard } from "./RoomCompanionCard";
+import { resolveRoomMemberMenuCapabilities, RoomCompanionCard } from "./RoomCompanionCard";
 import { ContextRing, formatExactTokenCount } from "./ContextRing";
 import { type CompanionBotModel, resolveContextUsageMetrics } from "./companionTypes";
 
@@ -274,5 +274,63 @@ describe("Companion actions and Worker identity", () => {
     expect(html).toContain('aria-label="Stop Ada"');
     expect(html).not.toContain('aria-label="Stop Lin"');
     expect(html).toContain('aria-description="Dispatched by Ada"');
+    expect(html).not.toContain('data-slot="room-add-member-trigger"');
+    expect(html).not.toContain('data-slot="room-member-menu-trigger"');
+  });
+
+  it("renders the + Add member trigger and member action triggers when management callbacks are provided", () => {
+    expect(
+      resolveRoomMemberMenuCapabilities({
+        isCoordinator: true,
+        memberCount: 2,
+        hasSetCoordinator: true,
+        hasConfigureMember: true,
+        hasRemoveMember: true,
+      }),
+    ).toEqual({
+      coordinatorAction: "clear",
+      canConfigure: true,
+      canRemove: true,
+      hasAnyAction: true,
+    });
+    expect(
+      resolveRoomMemberMenuCapabilities({
+        isCoordinator: false,
+        memberCount: 1,
+        hasSetCoordinator: true,
+        hasConfigureMember: false,
+        hasRemoveMember: true,
+      }),
+    ).toEqual({
+      coordinatorAction: "set",
+      canConfigure: false,
+      canRemove: false,
+      hasAnyAction: true,
+    });
+
+    const html = renderEn(
+      <RoomCompanionCard
+        room={{
+          id: "study",
+          displayName: "Study",
+          coordinatorId: "lin",
+          project: null,
+          members: [
+            { id: "lin", displayName: "Lin", state: "idle" },
+            { id: "ada", displayName: "Ada", state: "running", portraitSrc: "/ada.webp" },
+          ],
+          runningWorkers: [],
+        }}
+        availableBots={[{ id: "ren", displayName: "Ren", portraitSrc: "/ren.webp" }]}
+        onAddMember={() => {}}
+        onSetCoordinator={() => {}}
+        onConfigureMember={() => {}}
+        onRemoveMember={() => {}}
+      />,
+    );
+    expect(html).toContain('data-slot="room-add-member-trigger"');
+    expect(html).toContain('aria-label="Add member"');
+    expect(html).toContain('aria-label="Member actions for Lin"');
+    expect(html).toContain('aria-label="Member actions for Ada"');
   });
 });

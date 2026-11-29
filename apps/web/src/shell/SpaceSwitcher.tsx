@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 
 import {
   ArrowCounterClockwise,
@@ -11,6 +11,7 @@ import {
   Plus,
   Trash,
 } from "~/ui/icons";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import type { SpaceStore, SpaceStoreSnapshot } from "../space/spaceStore";
 
 interface SpaceSwitcherProps {
@@ -67,23 +68,7 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
   const [open, setOpen] = useState(false);
   const switcherId = useId();
   const [renamingId, setRenamingId] = useState<string | null>(null);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- focuses the selected space and dismisses the popup on outside pointer interaction
-  useEffect(() => {
-    if (!open) return;
-    containerRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
-    const handlePointerDown = (event: PointerEvent) => {
-      const root = containerRef.current;
-      if (root && event.target instanceof Node && !root.contains(event.target)) {
-        setOpen(false);
-        setRenamingId(null);
-      }
-    };
-    window.addEventListener("pointerdown", handlePointerDown);
-    return () => window.removeEventListener("pointerdown", handlePointerDown);
-  }, [open]);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   const { activeSpace, spaces } = snapshot;
   const activeSpaceName = activeSpace.isDefault ? gt("Default") : activeSpace.name;
@@ -91,7 +76,6 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
   const closeMenu = () => {
     setOpen(false);
     setRenamingId(null);
-    triggerRef.current?.focus();
   };
 
   const finishRename = (spaceId: string, restoreFocus: boolean) => {
@@ -130,171 +114,189 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
   };
 
   return (
-    <div ref={containerRef} data-ex-space-switcher="">
-      <button
-        ref={triggerRef}
-        type="button"
-        data-ex-space-trigger=""
-        data-testid="space-switcher-trigger"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => {
-          if (open) closeMenu();
-          else setOpen(true);
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== "ArrowDown") return;
-          event.preventDefault();
-          setOpen(true);
+    <div data-ex-space-switcher="">
+      <Popover
+        open={open}
+        onOpenChange={(nextOpen, details) => {
+          if (!nextOpen && renamingId !== null && details.reason === "escape-key") {
+            details.cancel();
+            return;
+          }
+          setOpen(nextOpen);
+          if (!nextOpen) setRenamingId(null);
         }}
       >
-        {activeSpace.isDefault ? <House size={14} weight="duotone" aria-hidden="true" /> : null}
-        <span>{activeSpaceName}</span>
-        <CaretDown size={12} weight="regular" aria-hidden="true" />
-      </button>
-
-      {open ? (
-        <div
-          data-ex-glass="dropdown"
-          data-ex-space-menu=""
-          role="menu"
-          aria-label={gt("Spaces")}
-          onKeyDown={handleMenuKeys}
+        <PopoverTrigger
+          data-ex-space-trigger=""
+          data-testid="space-switcher-trigger"
+          aria-haspopup="menu"
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowDown") return;
+            event.preventDefault();
+            setOpen(true);
+          }}
         >
-          <div data-ex-space-menu-list="">
-            {spaces.map((space) => {
-              const isActive = space.id === activeSpace.id;
-              const isRenaming = renamingId === space.id;
-              return (
-                <div key={space.id} data-ex-space-row="" data-active={isActive ? "true" : "false"}>
-                  {isRenaming ? (
-                    <SpaceRenameField
-                      name={space.name}
-                      onCommit={(name, restoreFocus) => {
-                        store.renameSpace(space.id, name);
-                        finishRename(space.id, restoreFocus);
-                      }}
-                      onCancel={() => finishRename(space.id, true)}
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={isActive}
-                      data-ex-space-menu-item=""
-                      id={`${switcherId}-${space.id}`}
-                      data-testid={`space-option-${space.id}`}
-                      onClick={() => {
-                        store.switchSpace(space.id);
-                        closeMenu();
-                      }}
-                    >
-                      {space.isDefault ? (
-                        <House size={14} weight="duotone" aria-hidden="true" />
-                      ) : null}
-                      <span data-ex-space-menu-label="">
-                        {space.isDefault ? gt("Default") : space.name}
-                      </span>
-                      {isActive ? (
-                        <Check
-                          size={12}
-                          weight="bold"
-                          aria-hidden="true"
-                          data-ex-space-menu-check=""
-                        />
-                      ) : null}
-                    </button>
-                  )}
+          {activeSpace.isDefault ? <House size={14} weight="duotone" aria-hidden="true" /> : null}
+          <span>{activeSpaceName}</span>
+          <CaretDown size={12} weight="regular" aria-hidden="true" />
+        </PopoverTrigger>
 
-                  {!space.isDefault && !isRenaming ? (
-                    <>
+        <PopoverPopup
+          align="start"
+          side="bottom"
+          sideOffset={6}
+          padding="none"
+          data-ex-space-menu=""
+          initialFocus={() =>
+            menuRef.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? true
+          }
+        >
+          <div
+            ref={menuRef}
+            data-ex-space-menu-content=""
+            role="menu"
+            aria-label={gt("Spaces")}
+            onKeyDown={handleMenuKeys}
+          >
+            <div data-ex-space-menu-list="">
+              {spaces.map((space) => {
+                const isActive = space.id === activeSpace.id;
+                const isRenaming = renamingId === space.id;
+                return (
+                  <div
+                    key={space.id}
+                    data-ex-space-row=""
+                    data-active={isActive ? "true" : "false"}
+                  >
+                    {isRenaming ? (
+                      <SpaceRenameField
+                        name={space.name}
+                        onCommit={(name, restoreFocus) => {
+                          store.renameSpace(space.id, name);
+                          finishRename(space.id, restoreFocus);
+                        }}
+                        onCancel={() => finishRename(space.id, true)}
+                      />
+                    ) : (
                       <button
                         type="button"
-                        role="menuitem"
-                        data-ex-icon-btn=""
-                        aria-label={gt("Rename {name}", { name: space.name })}
-                        onClick={() => setRenamingId(space.id)}
-                      >
-                        <PencilSimple size={12} weight="regular" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        data-ex-icon-btn=""
-                        aria-label={gt("Duplicate {name}", { name: space.name })}
+                        role="menuitemradio"
+                        aria-checked={isActive}
+                        data-ex-space-menu-item=""
+                        id={`${switcherId}-${space.id}`}
+                        data-testid={`space-option-${space.id}`}
                         onClick={() => {
-                          store.duplicateSpace(space.id);
+                          store.switchSpace(space.id);
                           closeMenu();
                         }}
                       >
-                        <Copy size={12} weight="regular" aria-hidden="true" />
+                        {space.isDefault ? (
+                          <House size={14} weight="duotone" aria-hidden="true" />
+                        ) : null}
+                        <span data-ex-space-menu-label="">
+                          {space.isDefault ? gt("Default") : space.name}
+                        </span>
+                        {isActive ? (
+                          <Check
+                            size={12}
+                            weight="bold"
+                            aria-hidden="true"
+                            data-ex-space-menu-check=""
+                          />
+                        ) : null}
                       </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        data-ex-icon-btn=""
-                        aria-label={gt("Delete {name}", { name: space.name })}
-                        onClick={() => {
-                          store.deleteSpace(space.id);
-                        }}
-                      >
-                        <Trash size={12} weight="regular" aria-hidden="true" />
-                      </button>
-                    </>
-                  ) : null}
-                </div>
-              );
-            })}
+                    )}
+
+                    {!space.isDefault && !isRenaming ? (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-ex-icon-btn=""
+                          aria-label={gt("Rename {name}", { name: space.name })}
+                          onClick={() => setRenamingId(space.id)}
+                        >
+                          <PencilSimple size={12} weight="regular" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-ex-icon-btn=""
+                          aria-label={gt("Duplicate {name}", { name: space.name })}
+                          onClick={() => {
+                            store.duplicateSpace(space.id);
+                            closeMenu();
+                          }}
+                        >
+                          <Copy size={12} weight="regular" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-ex-icon-btn=""
+                          aria-label={gt("Delete {name}", { name: space.name })}
+                          onClick={() => {
+                            store.deleteSpace(space.id);
+                          }}
+                        >
+                          <Trash size={12} weight="regular" aria-hidden="true" />
+                        </button>
+                      </>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div data-ex-space-menu-divider="" />
+
+            <button
+              type="button"
+              role="menuitem"
+              data-ex-space-menu-item=""
+              data-testid="space-create-new"
+              onClick={() => {
+                store.createSpace({
+                  name: gt("Space {count}", { count: spaces.length + 1 }),
+                  mode: "default",
+                });
+                closeMenu();
+              }}
+            >
+              <Plus size={14} weight="regular" aria-hidden="true" />
+              <T>New space</T>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              data-ex-space-menu-item=""
+              data-testid="space-duplicate-current"
+              onClick={() => {
+                store.duplicateSpace(activeSpace.id, gt("{name} copy", { name: activeSpaceName }));
+                closeMenu();
+              }}
+            >
+              <Copy size={14} weight="regular" aria-hidden="true" />
+              <T>Duplicate current</T>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              data-ex-space-menu-item=""
+              data-testid="space-restore-default"
+              onClick={() => {
+                store.restoreDefaultSpace();
+                closeMenu();
+              }}
+            >
+              <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
+              <T>Restore system default</T>
+            </button>
           </div>
-
-          <div data-ex-space-menu-divider="" />
-
-          <button
-            type="button"
-            role="menuitem"
-            data-ex-space-menu-item=""
-            data-testid="space-create-new"
-            onClick={() => {
-              store.createSpace({
-                name: gt("Space {count}", { count: spaces.length + 1 }),
-                mode: "default",
-              });
-              closeMenu();
-            }}
-          >
-            <Plus size={14} weight="regular" aria-hidden="true" />
-            <T>New space</T>
-          </button>
-
-          <button
-            type="button"
-            role="menuitem"
-            data-ex-space-menu-item=""
-            data-testid="space-duplicate-current"
-            onClick={() => {
-              store.duplicateSpace(activeSpace.id, gt("{name} copy", { name: activeSpaceName }));
-              closeMenu();
-            }}
-          >
-            <Copy size={14} weight="regular" aria-hidden="true" />
-            <T>Duplicate current</T>
-          </button>
-
-          <button
-            type="button"
-            role="menuitem"
-            data-ex-space-menu-item=""
-            data-testid="space-restore-default"
-            onClick={() => {
-              store.restoreDefaultSpace();
-              closeMenu();
-            }}
-          >
-            <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
-            <T>Restore system default</T>
-          </button>
-        </div>
-      ) : null}
+        </PopoverPopup>
+      </Popover>
     </div>
   );
 }

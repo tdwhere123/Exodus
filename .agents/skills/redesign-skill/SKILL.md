@@ -29,9 +29,11 @@ Never polish UI "by vibes". Every component polish pass and every integrated pag
 
 Before approving or polishing any frontend slice, capture real rendered screenshots in the isolated app (`test-exodus-app`) and the dev five-state gallery (`gallery/`):
 
-1. **Theme Matrix:** **`Ember` Light (default)** + `Grove` Light + `Ocean` Light + **pure-black neutral Dark with Sage 松绿 accent** (verify zero leftover T3 electric blue `#346bf1` or plum text).
-2. **Viewport Matrix:** Desktop wide (`1440×900`) + narrow desktop / split state (verifying conversation retains ≥`380–420px`, branch rail hides below `560px`, Companion Card degrades cleanly from docked float to anchored Popover, right panel degrades cleanly to Sheet).
-3. **State Matrix:** Normal, loading skeleton, empty (Option C centered airy `half-body`), error, and key interactive states (scrolling messages passing behind frosted-glass Composer, hovering smart branch rail nodes & curves, Companion Card floating open, bottom-corner cluster hover, right-click menu, Composer paused queue banner, Open Vetta concave-arc tab sliding).
+1. **Theme Matrix:** **`Ember` Light (default)** + `Grove` Light + `Ocean` Light + **pure-black neutral Dark with Sage 松绿 accent** (verify zero leftover T3 electric blue `#346bf1` or plum text, plus live Theme Editor override roundtrip).
+2. **Viewport Matrix:** **Wide high-res desktop (`1920×1080`)** + standard desktop (`1440×900`) + narrow desktop / split state (`760×900`) — verifying wide-screen typographic comfort & readable measure (never tiny/sparse at `1920px`), conversation retaining ≥`380–420px`, branch rail hiding below `560px`, Companion Card degrading cleanly from docked float to anchored Popover, and right panel degrading cleanly to Sheet.
+3. **State & Interactive Overlay Matrix:** Normal, loading skeleton, empty (Option C centered airy `half-body` + all 12 neighbor chips loaded with zero broken `<img>` and spring selection ring visible), error, and key interactive states:
+   - **Overlay Zero-Clipping Check:** Click right-panel `+` add-view menu, topbar `SpaceSwitcher`, Room member right-click context menu, and Model Picker to confirm **100% Portaled visibility with zero `overflow: hidden` clipping or piercing**;
+   - **Optics & Craft Check:** Long scrollable conversation passing behind frosted-glass Composer (`backdrop-filter` visibly refracting prose), Open Vetta concave-arc tab seam unbroken even while focused, perceptible Google Canvas `ActiveWriterVeil`, `ContactsRail` `ExpandableSearch` & full-head `38–40px` portraits (zero trailing `contact-inspect` button), breathable `WorkLog` & `HoverScatterStack` Worker stack, and interactive Settings (adapted T3 Theme Editor, expandable Provider model accordions, App-Store style Spaces & Views).
 
 ## 2. Six-Point Aesthetic & Ergonomic Audit
 

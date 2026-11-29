@@ -18,8 +18,9 @@ Room：
 ## 范围内
 
 - **Room 视图与房间信息卡**（`domains/conversation/room/`）：
-  - 高频**房间信息小卡**（与单 Bot `280px` `height: auto` 悬浮毛玻璃伴侣卡同构）：成员列表统一用 `headshot` 头像（多成员 `half-body` 合影仅用于 Room 空态）、Coordinator 标识、挂载项目与各成员实时运行态；
+  - 高频**房间信息小卡**（与单 Bot `280px` `height: auto` 悬浮毛玻璃伴侣卡同构）：成员列表采用 `PortraitStage` 完整头像（多成员 `half-body` 合影仅用于 Room 空态）、Coordinator 标识、挂载项目与各成员实时运行态；成员区直出 `+ 添加成员` 入口，**右键任意成员头像/行即可直接设为/取消 Coordinator、打开 Bot 配置或移出聊天室**；
   - 低频管理（通讯录右键 / 信息卡 `…`）：新建 Room、添加成员、移除成员（说明停止活跃运行）、更换 Coordinator（移除 Coordinator 必选继任者）、挂载/取消挂载项目。
+  - 对话流中 Room 逐收件人状态、Fork 分叉锚点与引用回跳可结合 [UI-Vault](https://github.com/tdwhere123/UI-Vault)（如 `kokonut:ai-citations`、`ai-elements:inline-citation`、`motion-primitives:morphing-popover`）按 Exodus Token 精修落地。
 - **收件人行与逐收件人状态**（`domains/conversation/room/delivery/` + `interaction/` 收件人扩展位）：
   - 收件人行默认 `→ Coordinator`，`@` 后显所选成员；无有效 Coordinator 时禁用无 `@` 发送并说明原因；
   - 严格对齐 `RecipientDelivery` 终态（`accepted / dispatching / native_accepted / rejected / unknown / cancelled`），原生接受后跟真实 Run；`unknown` 显「正在核对」禁直接重试；只重试确定失败项；成员单独停止；被移出作者回复显「已中断」。

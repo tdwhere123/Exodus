@@ -1,14 +1,17 @@
-import { getNeighborAvatarById } from "~/assets/avatars/avatarCatalog";
+import { getNeighborAvatarById, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
 import { pick } from "../i18n/localizedCopy";
 import { useRef, useState } from "react";
-import type { BotContact, RoomContact } from "~/domains/relations/contacts/contactsTypes";
+import type {
+  BotContact,
+  ContactOpticalCenter,
+  RoomContact,
+} from "~/domains/relations/contacts/contactsTypes";
 import type {
   BotConfigModalProps,
   CreateBotModalProps,
   CreateRoomModalProps,
   PersonaDocumentKind,
 } from "~/domains/relations/bot-config/botConfigTypes";
-import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
 
 import { INITIAL_SPECIMEN_MODELS } from "../composer/modelCatalog";
 import type { SpecimenLocale } from "../i18n/localizedCopy";
@@ -25,6 +28,7 @@ interface BotProfile {
   name: string;
   avatarId: NeighborAvatarId | null;
   portraitSrc: string;
+  opticalCenter: ContactOpticalCenter | null;
   modelId: string | null;
   effortId: string | null;
   archived: boolean;
@@ -32,16 +36,25 @@ interface BotProfile {
   skills: Record<string, boolean>;
   documents: Record<PersonaDocumentKind, Revision[]>;
 }
+interface RoomDefinition {
+  id: string;
+  name: string;
+  memberIds: string[];
+  coordinatorId: string | null;
+  projectId: string | null;
+}
 function profile(
   name: string,
   avatarId: NeighborAvatarId | null,
   portraitSrc: string,
+  opticalCenter: ContactOpticalCenter | null = null,
   seed?: string,
 ): BotProfile {
   return {
     name,
     avatarId,
     portraitSrc,
+    opticalCenter,
     modelId: avatarId === "mira" ? "openai/gpt-6.2-astra" : INITIAL_SPECIMEN_MODELS[0]!.slug,
     effortId: "medium",
     archived: false,
@@ -74,20 +87,20 @@ export function useSpecimenDirectory(locale: SpecimenLocale) {
         return [
           id,
           {
-            ...profile(avatar.displayName, id, avatar.headshot.src),
+            ...profile(avatar.displayName, id, avatar.headshot.src, avatar.headshot.opticalCenter),
             grants: { exodus: id === "mira" },
           },
         ];
       }),
     ),
   );
-  const [roomDefinitions, setRooms] = useState([
+  const [roomDefinitions, setRooms] = useState<RoomDefinition[]>([
     {
       id: "review",
       name: "",
       memberIds: ["mira", "ren", "xi"],
       coordinatorId: "mira",
-      projectId: "exodus" as string | null,
+      projectId: "exodus",
     },
   ]);
   const [modal, setModal] = useState<
@@ -102,6 +115,7 @@ export function useSpecimenDirectory(locale: SpecimenLocale) {
     id,
     displayName: p.name,
     portraitSrc: p.portraitSrc,
+    ...(p.opticalCenter ? { opticalCenter: p.opticalCenter } : {}),
     bio: "",
     chatting: id === "mira",
     lifecycle: p.archived ? "archived" : p.modelId ? "ready" : "unready",
@@ -139,6 +153,8 @@ export function useSpecimenDirectory(locale: SpecimenLocale) {
   }
   function createBot(draft: Parameters<CreateBotModalProps["onCreate"]>[0], portraitSrc: string) {
     const id = String(++sequence.current);
+    const avatar =
+      draft.portrait.kind === "neighbor" ? getNeighborAvatarById(draft.portrait.id) : undefined;
     setProfiles((current) => ({
       ...current,
       [id]: {
@@ -146,6 +162,7 @@ export function useSpecimenDirectory(locale: SpecimenLocale) {
           draft.name,
           draft.portrait.kind === "neighbor" ? draft.portrait.id : null,
           portraitSrc,
+          avatar?.headshot.opticalCenter ?? null,
           draft.personaSeed,
         ),
         modelId: draft.modelId,
@@ -165,20 +182,59 @@ export function useSpecimenDirectory(locale: SpecimenLocale) {
       Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)),
     );
     setRooms((current) =>
-      current.map((room) => ({
-        ...room,
-        memberIds: room.memberIds.filter((key) => key !== id),
-        coordinatorId:
-          room.coordinatorId === id
-            ? (room.memberIds.find((key) => key !== id) ?? "")
-            : room.coordinatorId,
-      })),
+      current.map((room) => {
+        const nextMembers = room.memberIds.filter((key) => key !== id);
+        return {
+          ...room,
+          memberIds: nextMembers,
+          coordinatorId: room.coordinatorId === id ? (nextMembers[0] ?? null) : room.coordinatorId,
+        };
+      }),
     );
     if (activeId === id) select(rooms[0]!.id);
     setModal(null);
   }
-  function updateRoom(id: string, changes: { coordinatorId?: string; projectId?: string | null }) {
+  function updateRoom(
+    id: string,
+    changes: { coordinatorId?: string | null; projectId?: string | null },
+  ) {
     setRooms((current) => current.map((room) => (room.id === id ? { ...room, ...changes } : room)));
+  }
+  function addRoomMember(roomId: string, botId: string) {
+    setRooms((current) =>
+      current.map((room) =>
+        room.id !== roomId || room.memberIds.includes(botId)
+          ? room
+          : { ...room, memberIds: [...room.memberIds, botId] },
+      ),
+    );
+  }
+  function removeRoomMember(roomId: string, botId: string) {
+    setRooms((current) =>
+      current.map((room) => {
+        if (room.id !== roomId || room.memberIds.length <= 1) return room;
+        const nextMemberIds = room.memberIds.filter((key) => key !== botId);
+        if (nextMemberIds.length === room.memberIds.length) return room;
+        return {
+          ...room,
+          memberIds: nextMemberIds,
+          coordinatorId:
+            room.coordinatorId === botId ? (nextMemberIds[0] ?? null) : room.coordinatorId,
+        };
+      }),
+    );
+  }
+  function setRoomCoordinator(roomId: string, botId: string | null) {
+    setRooms((current) =>
+      current.map((room) =>
+        room.id === roomId
+          ? {
+              ...room,
+              coordinatorId: botId && room.memberIds.includes(botId) ? botId : null,
+            }
+          : room,
+      ),
+    );
   }
   function revise(id: string, kind: PersonaDocumentKind, expected: string, reset: boolean) {
     setProfiles((current) => {
@@ -214,6 +270,9 @@ export function useSpecimenDirectory(locale: SpecimenLocale) {
     createBot,
     createRoom,
     updateRoom,
+    addRoomMember,
+    removeRoomMember,
+    setRoomCoordinator,
     deleteBot,
     revise,
   };

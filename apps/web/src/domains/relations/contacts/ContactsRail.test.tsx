@@ -2,7 +2,12 @@ import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it, expect, vi } from "vite-plus/test";
 import { ContactsRail } from "./ContactsRail";
-import type { BotContact, ContactsRailProps } from "./contactsTypes";
+import {
+  filterContacts,
+  type BotContact,
+  type ContactsRailProps,
+  type RoomContact,
+} from "./contactsTypes";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 const bot: BotContact = {
@@ -114,5 +119,66 @@ describe("Contacts rail", () => {
     expect(compact).toContain('aria-label="Create Bot"');
     expect(compact).not.toContain('data-relation="contact-copy"');
     expect(compact).not.toContain('data-relation="contact-group-toggle"');
+    expect(compact).not.toContain('data-slot="expandable-search"');
+  });
+
+  it("never renders the hover contact-inspect button and frames portraits with optical PortraitStage", () => {
+    const html = render({
+      bots: [{ ...bot, opticalCenter: { x: 50, y: 18 } }],
+      rooms: [{ ...bot, id: "study", displayName: "Study", members: [bot], coordinatorId: bot.id }],
+      onOpenCompanion: vi.fn(),
+      onOpenRoomCompanion: vi.fn(),
+    });
+    expect(html).not.toContain('data-relation="contact-inspect"');
+    expect(html).not.toContain("Open companion for");
+    expect(html).toContain('data-slot="portrait-stage"');
+    expect(html).toContain('data-shape="open"');
+    expect(html).toContain("width:38px;height:38px");
+    expect(html).toContain("object-position:50% 18%");
+    expect(html).toContain('data-shape="soft-round"');
+    expect(html).toContain('data-slot="expandable-search"');
+  });
+
+  it("filters bots and rooms case-insensitively and renders a calm empty search state", () => {
+    const ren: BotContact = {
+      ...bot,
+      id: "ren",
+      displayName: "Ren",
+      bio: "Systems architect",
+      latestMessagePreview: "Checked the worktree",
+    };
+    const room: RoomContact = {
+      id: "review",
+      displayName: "Design Review",
+      members: [bot, ren],
+      coordinatorId: "ada",
+      blockingReason: null,
+      unreadCount: 0,
+      latestMessagePreview: "Token contrast pass",
+      running: false,
+    };
+
+    expect(filterContacts([bot, ren], [room], "ARCHITECT").bots.map((item) => item.id)).toEqual([
+      "ren",
+    ]);
+    expect(filterContacts([bot, ren], [room], "worktree").bots.map((item) => item.id)).toEqual([
+      "ren",
+    ]);
+    expect(filterContacts([bot, ren], [room], "ren").rooms.map((item) => item.id)).toEqual([
+      "review",
+    ]);
+    expect(filterContacts([bot, ren], [room], "contrast").rooms.map((item) => item.id)).toEqual([
+      "review",
+    ]);
+
+    const matchedHtml = render({ bots: [bot, ren], rooms: [room], searchQuery: "systems" });
+    expect(matchedHtml).toContain("Ren");
+    expect(matchedHtml).not.toContain(">Ada<");
+    expect(matchedHtml).not.toContain("No matching neighbors or rooms");
+
+    const emptyHtml = render({ bots: [bot, ren], rooms: [room], searchQuery: "nonexistent" });
+    expect(emptyHtml).toContain("No matching neighbors or rooms");
+    expect(emptyHtml).not.toContain("No neighbors yet");
+    expect(emptyHtml).not.toContain("No rooms yet");
   });
 });

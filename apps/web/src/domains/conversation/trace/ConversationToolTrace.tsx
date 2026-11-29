@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import {
   Brain,
@@ -10,8 +10,8 @@ import {
   PencilSimple,
   TerminalWindow,
 } from "~/ui/icons";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/collapsible";
 import { Spinner } from "~/ui/layout/spinner";
+import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { InlineButton } from "~/ui/primitives/button";
 
 import {
@@ -42,6 +42,7 @@ interface ConversationToolTraceProps {
   readonly status?: ToolTraceStatus;
   readonly steps: readonly ToolTraceStep[];
   readonly defaultExpanded?: boolean;
+  readonly separator?: boolean;
 }
 
 const stepIcons = {
@@ -72,19 +73,22 @@ function TraceStep({ step }: { readonly step: ToolTraceStep }) {
   const [expanded, setExpanded] = useState(false);
   const Icon = stepIcons[step.kind];
   const expandable = step.monoOutput !== undefined || Boolean(step.detail);
+
   return (
-    <div data-slot="tool-trace-step" data-status={step.status}>
+    <div data-slot="tool-trace-step" data-kind={step.kind} data-status={step.status}>
       <WorkLogRow
         icon={
-          step.status === "running" ? (
-            <Spinner size="xs" aria-label={gt("Running")} />
-          ) : (
-            <Icon size={15} aria-hidden="true" />
-          )
+          <span data-slot="tool-trace-icon" data-kind={step.kind} data-status={step.status}>
+            {step.status === "running" ? (
+              <Spinner size="xs" aria-label={gt("Running")} />
+            ) : (
+              <Icon size={15} aria-hidden="true" />
+            )}
+          </span>
         }
         label={
           <span data-slot="tool-trace-step-label">
-            {step.label}
+            <span data-slot="tool-trace-step-title">{step.label}</span>
             {step.detail && !expanded && (
               <span data-slot="tool-trace-inline-detail">{step.detail}</span>
             )}
@@ -106,32 +110,34 @@ function TraceStep({ step }: { readonly step: ToolTraceStep }) {
                 role: "button",
                 tabIndex: 0,
                 "aria-expanded": expanded,
-                onClick: () => setExpanded(!expanded),
+                onClick: () => setExpanded((current) => !current),
                 onKeyDown: (event) => {
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
-                    setExpanded(!expanded);
+                    setExpanded((current) => !current);
                   }
                 },
               }
             : undefined
         }
       >
-        {expandable && expanded && (
-          <WorkLogDetails followLive={step.status === "running"}>
-            <div data-slot="tool-trace-detail">
-              {step.detail && <p>{step.detail}</p>}
-              {step.monoOutput !== undefined && (
-                <pre>
-                  <code>{step.monoOutput}</code>
-                </pre>
-              )}
-            </div>
-          </WorkLogDetails>
-        )}
+        {expandable ? (
+          <RevealDisclosure open={expanded}>
+            <WorkLogDetails followLive={step.status === "running"}>
+              <div data-slot="tool-trace-detail" data-kind={step.kind} data-status={step.status}>
+                {step.detail && <p data-slot="tool-trace-detail-text">{step.detail}</p>}
+                {step.monoOutput !== undefined && (
+                  <pre data-slot="tool-trace-detail-output">
+                    <code>{step.monoOutput}</code>
+                  </pre>
+                )}
+              </div>
+            </WorkLogDetails>
+          </RevealDisclosure>
+        ) : null}
       </WorkLogRow>
       {step.actionLabel && step.onAction && (
-        <InlineButton tone="muted" onClick={step.onAction}>
+        <InlineButton data-slot="tool-trace-step-action" tone="muted" onClick={step.onAction}>
           {step.actionLabel}
         </InlineButton>
       )}
@@ -145,40 +151,45 @@ export function ConversationToolTrace({
   status,
   steps,
   defaultExpanded = false,
+  separator = false,
 }: ConversationToolTraceProps) {
   const gt = useGT();
+  const [open, setOpen] = useState(defaultExpanded);
+  const panelId = useId();
   const Icon = stepIcons[dominantKind(steps)];
+
   return (
     <WorkLogBlock>
-      <Collapsible defaultOpen={defaultExpanded} data-slot="tool-trace">
-        <CollapsibleTrigger
+      <div data-slot="tool-trace" data-separator={separator || undefined}>
+        <WorkLogButton
           data-slot="tool-trace-trigger"
           data-status={status}
-          render={
-            <WorkLogButton
-              icon={
-                status === "running" ? (
-                  <Spinner size="xs" aria-label={gt("Running")} />
-                ) : (
-                  <Icon size={15} aria-hidden="true" />
-                )
-              }
-              label={<span data-slot="tool-trace-summary">{summary}</span>}
-              trailing={
-                <>
-                  {status === "error" && (
-                    <span data-slot="tool-trace-error">
-                      <T>Failed</T>
-                    </span>
-                  )}
-                  {durationLabel && <span data-slot="tool-trace-duration">{durationLabel}</span>}
-                  <CaretRight data-slot="tool-trace-caret" size={12} aria-hidden="true" />
-                </>
-              }
-            />
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen((current) => !current)}
+          icon={
+            <span data-slot="tool-trace-icon" data-trigger="" data-status={status}>
+              {status === "running" ? (
+                <Spinner size="xs" aria-label={gt("Running")} />
+              ) : (
+                <Icon size={15} aria-hidden="true" />
+              )}
+            </span>
+          }
+          label={<span data-slot="tool-trace-summary">{summary}</span>}
+          trailing={
+            <>
+              {status === "error" && (
+                <span data-slot="tool-trace-error">
+                  <T>Failed</T>
+                </span>
+              )}
+              {durationLabel && <span data-slot="tool-trace-duration">{durationLabel}</span>}
+              <CaretRight data-slot="tool-trace-caret" size={12} aria-hidden="true" />
+            </>
           }
         />
-        <CollapsiblePanel animate={false}>
+        <RevealDisclosure id={panelId} open={open}>
           <div data-slot="tool-trace-body">
             <WorkLogList>
               {steps.length ? (
@@ -188,8 +199,8 @@ export function ConversationToolTrace({
               )}
             </WorkLogList>
           </div>
-        </CollapsiblePanel>
-      </Collapsible>
+        </RevealDisclosure>
+      </div>
     </WorkLogBlock>
   );
 }

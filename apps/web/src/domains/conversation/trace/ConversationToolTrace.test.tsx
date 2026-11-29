@@ -81,3 +81,22 @@ it("shows the empty history inside the open disclosure", () => {
     "No steps recorded",
   );
 });
+
+it("tags semantic step kinds and renders the optional separator hairline", () => {
+  const html = render(
+    <ConversationToolTrace
+      summary="Edited comparator"
+      defaultExpanded
+      separator
+      steps={[
+        { id: "edit", kind: "edit", label: "Update comparator", detail: "src/sort.ts" },
+        { id: "cmd", kind: "command", label: "Run tests", monoOutput: "ok", status: "running" },
+      ]}
+    />,
+  );
+  expect(html).toContain('data-separator="true"');
+  expect(html).toContain('data-slot="reveal-disclosure"');
+  expect(html).toContain('data-kind="edit"');
+  expect(html).toContain('data-kind="command"');
+  expect(html).toContain('data-slot="tool-trace-inline-detail"');
+});

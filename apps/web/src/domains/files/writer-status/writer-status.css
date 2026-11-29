@@ -54,21 +54,21 @@
 }
 
 [data-slot="active-writer-veil"] {
-  --ex-mist-mid: color-mix(in srgb, var(--ex-surface) 52%, transparent);
+  --ex-mist-mid: color-mix(in srgb, var(--ex-canvas) 62%, transparent);
   --ex-mist-lower: color-mix(in srgb, var(--ex-canvas) 88%, transparent);
   --ex-mist-bottom: color-mix(in srgb, var(--ex-canvas) 96%, transparent);
-  --ex-mist-light: color-mix(in srgb, var(--ex-glass-base) 86%, transparent);
+  --ex-mist-light: color-mix(in srgb, var(--ex-glass-base) 94%, transparent);
   --ex-mist-shadow: color-mix(
     in srgb,
-    var(--ex-shadow-ink) 16%,
-    color-mix(in srgb, var(--ex-surface-subtle) 58%, transparent)
+    var(--ex-shadow-ink) 24%,
+    color-mix(in srgb, var(--ex-surface-subtle) 74%, transparent)
   );
   --ex-mist-accent: color-mix(
     in srgb,
-    var(--ex-accent) 7%,
-    color-mix(in srgb, var(--ex-glass-base) 60%, transparent)
+    var(--ex-accent) 22%,
+    color-mix(in srgb, var(--ex-glass-base) 74%, transparent)
   );
-  --ex-mist-rim: color-mix(in srgb, var(--ex-glass-base) 68%, transparent);
+  --ex-mist-rim: color-mix(in srgb, var(--ex-glass-base) 80%, transparent);
   position: absolute;
   inset: 0;
   z-index: 6;
@@ -104,8 +104,10 @@
 
 [data-slot="active-writer-veil"]::before {
   content: "";
-  backdrop-filter: blur(2.5px) saturate(1.06);
-  mask-image: linear-gradient(transparent 26%, var(--ex-text) 62%);
+  backdrop-filter: blur(3px) saturate(1.1);
+  -webkit-backdrop-filter: blur(3px) saturate(1.1);
+  mask-image: linear-gradient(transparent 26%, var(--ex-text) 60%);
+  -webkit-mask-image: linear-gradient(transparent 26%, var(--ex-text) 60%);
 }
 
 [data-slot="writer-mist"] {
@@ -146,8 +148,8 @@
   border-radius: inherit;
   box-shadow:
     inset 0 1px var(--ex-mist-rim),
-    inset 0 0 0 1px color-mix(in srgb, var(--ex-accent) 16%, var(--ex-border)),
-    inset 0 0 42px color-mix(in srgb, var(--ex-accent) 6%, transparent);
+    inset 0 0 0 1px color-mix(in srgb, var(--ex-accent) 24%, var(--ex-border)),
+    inset 0 0 48px color-mix(in srgb, var(--ex-accent) 11%, transparent);
 }
 
 @keyframes writer-mist-drift-a {

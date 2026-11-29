@@ -9,7 +9,8 @@ import { Fragment, type ReactNode, useState } from "react";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { WorkspaceEntryIcon } from "~/domains/files/preview-core/WorkspaceEntryIcon";
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { CaretRight, ChatCircle, Check, Code, Copy, DotsThree, Eye } from "~/ui/icons";
+import { ChatCircle, Check, Code, Copy, DotsThree, Eye } from "~/ui/icons";
+import { DocumentBreadcrumb } from "~/ui/navigation/DocumentBreadcrumb";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/ui/overlays/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
@@ -17,45 +18,6 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { type SpecimenContext } from "../specimenData";
 import { pick } from "../i18n/localizedCopy";
 import { NOTES_DOC_MARKDOWN, NOTES_DOC_PATH } from "./workbenchData";
-
-function splitRelativePath(path: string): { readonly dir: string | null; readonly name: string } {
-  const slash = path.lastIndexOf("/");
-  if (slash < 0) return { dir: null, name: path };
-  return { dir: path.slice(0, slash), name: path.slice(slash + 1) };
-}
-
-function WorkbenchFileBreadcrumb({
-  path,
-  appearance,
-}: {
-  readonly path: string;
-  readonly appearance: SpecimenContext["appearance"];
-}) {
-  const pathParts = splitRelativePath(path);
-  return (
-    <div data-sp="doc-breadcrumb">
-      <WorkspaceEntryIcon path={path} theme={appearance} />
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <span data-sp="doc-crumb-path" tabIndex={0}>
-              {pathParts.dir ? (
-                <>
-                  <span data-sp="doc-crumb-dir">{pathParts.dir}</span>
-                  <CaretRight aria-hidden size={11} data-sp="doc-crumb-sep" />
-                </>
-              ) : null}
-              <code data-sp="doc-crumb-file">{pathParts.name}</code>
-            </span>
-          }
-        />
-        <TooltipPopup side="bottom" sideOffset={6}>
-          {path}
-        </TooltipPopup>
-      </Tooltip>
-    </div>
-  );
-}
 
 function renderInlineMarkdownTokens(text: string): ReactNode {
   const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/gu);
@@ -176,7 +138,10 @@ export function SpecimenDocTab({ context }: { context: SpecimenContext }) {
   return (
     <div data-sp="doc-tab">
       <div data-sp="file-head">
-        <WorkbenchFileBreadcrumb path={NOTES_DOC_PATH} appearance={appearance} />
+        <DocumentBreadcrumb
+          path={NOTES_DOC_PATH}
+          icon={<WorkspaceEntryIcon path={NOTES_DOC_PATH} theme={appearance} />}
+        />
 
         <div data-sp="doc-actions">
           <Tooltip>

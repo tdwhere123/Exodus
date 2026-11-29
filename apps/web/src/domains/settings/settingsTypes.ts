@@ -2,6 +2,13 @@ import type { ReactNode } from "react";
 
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import { EXODUS_THEME_IDS, type ExodusThemeId } from "~/ui/theme";
+import type {
+  CustomExodusTheme,
+  CustomExodusThemeOverrides,
+  ExodusThemePalette,
+} from "./theme-editor/exodusThemeEngine";
+
+export type { CustomExodusTheme, CustomExodusThemeOverrides, ExodusThemePalette };
 
 export const SETTINGS_SECTION_IDS = [
   "profile",
@@ -108,6 +115,11 @@ export interface AppearanceSettingsData {
 export interface AppearanceSectionProps {
   readonly appearance: AppearanceSettingsData;
   readonly onChangeTheme?: ((theme: ExodusThemeId) => void) | undefined;
+  readonly customThemes?: ReadonlyArray<CustomExodusTheme>;
+  readonly activeCustomThemeId?: string | null;
+  readonly onSelectCustomTheme?: (themeId: string | null) => void;
+  readonly onSaveCustomTheme?: (theme: CustomExodusTheme) => void;
+  readonly onDeleteCustomTheme?: (themeId: string) => void;
   readonly onChangeTypographyScale?: (scale: TypographyScale) => void;
   readonly onToggleReducedMotion?: (reducedMotion: boolean) => void;
   readonly locale?: "zh" | "en";
@@ -122,13 +134,29 @@ export interface PiRuntimeInfo {
   readonly detail?: string;
 }
 
+export interface ProviderModelEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly contextWindow?: string;
+  readonly effortCount?: number;
+  readonly supportsFastMode?: boolean;
+  readonly badge?: "new";
+  readonly visible?: boolean;
+  readonly favorite?: boolean;
+  readonly isCustom?: boolean;
+}
+
 export interface ModelProviderItem {
   readonly id: string;
   readonly name: string;
   readonly status: ProviderConnectionStatus;
   readonly modelCount: number | null;
   readonly accountLabel?: string;
+  readonly authKindLabel?: string;
+  readonly models?: ReadonlyArray<ProviderModelEntry>;
 }
+
+export type ProviderSettingsItem = ModelProviderItem;
 
 export interface ModelOption {
   readonly id: string;
@@ -151,12 +179,29 @@ export interface SpaceSummaryItem {
   readonly viewCount: number;
 }
 
+export type ViewCapabilityCategory = "engineering" | "preview" | "workflow" | "reading";
+
+export type ViewCapabilityIconId =
+  | "git"
+  | "terminal"
+  | "browser"
+  | "device"
+  | "files"
+  | "workflow"
+  | "search";
+
 export interface ViewCapabilityToggle {
   readonly id: string;
   readonly name: string;
   readonly description?: string;
   readonly enabled: boolean;
+  readonly category?: ViewCapabilityCategory;
+  readonly icon?: ViewCapabilityIconId;
+  readonly versionLabel?: string;
+  readonly builtIn?: boolean;
 }
+
+export type ViewCapabilityItem = ViewCapabilityToggle;
 
 export interface SpacesSettingsData {
   readonly spaces: ReadonlyArray<SpaceSummaryItem>;
@@ -230,6 +275,9 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly onConfigureProvider?: (providerId: string) => void;
   readonly onChangeDefaultModel?: (modelId: string) => void;
   readonly onChangeReasoningEffort?: (effort: ReasoningEffortLevel) => void;
+  readonly onToggleModelVisibility?: (modelId: string, visible: boolean) => void;
+  readonly onToggleModelFavorite?: (modelId: string) => void;
+  readonly onAddCustomModel?: (providerId: string, slug: string) => void;
   /** Slot for global automations and subscriptions composition. */
   readonly automationsSlot?: ReactNode;
   /** Spaces and view capabilities data and actions. */

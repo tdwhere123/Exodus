@@ -1,17 +1,20 @@
-import { getNeighborAvatarById } from "~/assets/avatars/avatarCatalog";
+import {
+  getNeighborAvatarById,
+  NEIGHBOR_AVATARS,
+  type NeighborAvatarId,
+} from "~/assets/avatars/avatarCatalog";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { NEIGHBOR_AVATARS, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
+import { PANEL_TRANSITION, SPRING_RING } from "~/ui/motion/motionTokens";
+import { PortraitStage, preloadPortraitImages } from "~/ui/motion/PortraitStage";
 
 import { SpecimenComposer } from "./composer/SpecimenComposer";
 
 import { COPY, type SpecimenContext } from "./specimenData";
 import { pick } from "./i18n/localizedCopy";
 
-const PORTRAIT_HEIGHT = 156;
-const PORTRAIT_TRANSITION = { duration: 0.22, ease: [0.22, 0.61, 0.36, 1] } as const;
-const RING_SPRING = { type: "spring", duration: 0.24, bounce: 0 } as const;
+const PORTRAIT_HEIGHT = 160;
 
 /** Option C: a small centered half-body above a short greeting, the composer floating below. */
 function FirstMeeting({
@@ -25,25 +28,32 @@ function FirstMeeting({
 }) {
   const { locale } = context;
   const entry = getNeighborAvatarById(neighborId)!;
-  const portraitWidth = Math.round(
-    (entry.halfBody.width / entry.halfBody.height) * PORTRAIT_HEIGHT,
-  );
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- preloads neighbor portraits once on mount so switching chips never flashes
+  useEffect(() => {
+    preloadPortraitImages(NEIGHBOR_AVATARS.flatMap((a) => [a.headshot.src, a.halfBody.src]));
+  }, []);
+
   return (
     <div data-sp="first" data-testid="specimen-first-meeting">
       <div data-sp="first-center">
         <div data-sp="first-stage" data-ex-avatar-stage="">
           <AnimatePresence mode="popLayout" initial={false}>
-            <motion.img
+            <motion.div
               key={entry.id}
-              src={entry.halfBody.src}
-              alt=""
-              width={portraitWidth}
-              height={PORTRAIT_HEIGHT}
               initial={{ opacity: 0, y: 8, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -4, scale: 0.98 }}
-              transition={PORTRAIT_TRANSITION}
-            />
+              transition={PANEL_TRANSITION}
+            >
+              <PortraitStage
+                src={entry.halfBody.src}
+                variant="half-body"
+                height={PORTRAIT_HEIGHT}
+                opticalCenter={entry.halfBody.opticalCenter}
+                fallbackLabel={entry.displayName}
+              />
+            </motion.div>
           </AnimatePresence>
         </div>
         <h1 data-sp="first-greeting">
@@ -73,10 +83,16 @@ function FirstMeeting({
                       aria-hidden
                       layoutId="specimen-neighbor-ring"
                       data-sp="neighbor-ring"
-                      transition={RING_SPRING}
+                      transition={SPRING_RING}
                     />
                   ) : null}
-                  <img src={candidate.headshot.src} alt="" />
+                  <PortraitStage
+                    src={candidate.headshot.src}
+                    size={32}
+                    shape="soft-round"
+                    opticalCenter={candidate.headshot.opticalCenter}
+                    fallbackLabel={candidate.displayName}
+                  />
                 </button>
               );
             })}

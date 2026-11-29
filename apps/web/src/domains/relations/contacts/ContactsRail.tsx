@@ -6,14 +6,16 @@ import {
   Crown,
   Plus,
   PushPin,
-  UserCircle,
   UsersThree,
   WarningCircle,
 } from "~/ui/icons";
+import { ExpandableSearch } from "~/ui/motion/ExpandableSearch";
+import { PortraitStage } from "~/ui/motion/PortraitStage";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import {
   contactAttention,
   contactLifecycle,
+  filterContacts,
   type BotContact,
   type ContactIdentity,
   type ContactsRailProps,
@@ -21,10 +23,24 @@ import {
 } from "./contactsTypes";
 import "./contacts.css";
 
-export function ContactPortrait({ contact }: { contact: ContactIdentity }) {
+export function ContactPortrait({
+  contact,
+  size = 38,
+  shape = "open",
+}: {
+  contact: ContactIdentity;
+  size?: number;
+  shape?: "open" | "soft-round";
+}) {
   return (
     <span data-slot="contact-portrait" data-ex-avatar-stage="" aria-hidden="true">
-      {contact.portraitSrc ? <img src={contact.portraitSrc} alt="" /> : <UserCircle />}
+      <PortraitStage
+        src={contact.portraitSrc ?? null}
+        size={size}
+        shape={shape}
+        {...(contact.opticalCenter ? { opticalCenter: contact.opticalCenter } : {})}
+        fallbackLabel={contact.displayName}
+      />
     </span>
   );
 }
@@ -37,13 +53,15 @@ export function RoomPortrait({
   const portraits = coordinator
     ? [coordinator, ...members.filter((member) => member !== coordinator)]
     : members;
+  const visibleCount = Math.min(3, members.length);
+  const portraitSize = visibleCount === 1 ? 30 : visibleCount === 2 ? 22 : 20;
   return (
-    <span data-slot="room-portraits" data-count={Math.min(3, members.length)} aria-hidden="true">
+    <span data-slot="room-portraits" data-count={visibleCount} aria-hidden="true">
       {portraits.slice(0, 3).map((member) => (
-        <ContactPortrait contact={member} key={member.id} />
+        <ContactPortrait contact={member} key={member.id} size={portraitSize} shape="soft-round" />
       ))}
-      {!members.length && <UsersThree />}
-      {coordinator && <Crown data-slot="room-coordinator-mark" weight="fill" />}
+      {!members.length && <UsersThree size={18} />}
+      {coordinator && <Crown data-slot="room-coordinator-mark" size={11} weight="fill" />}
     </span>
   );
 }
@@ -51,12 +69,14 @@ export function RoomPortrait({
 function ContactGroup({
   name,
   collapsed,
+  forceOpen = false,
   onCreate,
   createLabel,
   children,
 }: {
   name: ReactNode;
   collapsed: boolean;
+  forceOpen?: boolean;
   onCreate: (() => void) | undefined;
   createLabel: string;
   children: ReactNode;
@@ -64,6 +84,7 @@ function ContactGroup({
   const [open, setOpen] = useState(true);
   const listId = useId();
   const headingId = useId();
+  const isExpanded = forceOpen || open;
   const add = onCreate && (
     <button type="button" data-relation="contact-add" aria-label={createLabel} onClick={onCreate}>
       <Plus size={14} />
@@ -81,7 +102,7 @@ function ContactGroup({
           <button
             type="button"
             data-relation="contact-group-toggle"
-            aria-expanded={open}
+            aria-expanded={isExpanded}
             aria-controls={listId}
             onClick={() => setOpen(!open)}
           >
@@ -91,7 +112,7 @@ function ContactGroup({
           {add}
         </header>
       )}
-      <div id={listId} hidden={!collapsed && !open}>
+      <div id={listId} hidden={!collapsed && !isExpanded}>
         {children}
       </div>
       {collapsed && add}
@@ -173,7 +194,6 @@ function ContactRow({
   selected,
   onSelect,
   onConfig,
-  onCompanion,
 }: {
   contact: BotContact | RoomContact;
   pinned?: boolean;
@@ -181,7 +201,6 @@ function ContactRow({
   selected: boolean;
   onSelect: (id: string) => void;
   onConfig?: ((id: string) => void) | undefined;
-  onCompanion?: ((id: string) => void) | undefined;
 }) {
   const gt = useGT();
   const attention = contactAttention(contact);
@@ -265,16 +284,6 @@ function ContactRow({
           {"members" in contact ? <RoomPresence room={contact} /> : <BotPresence bot={contact} />}
         </TooltipPopup>
       </Tooltip>
-      {onCompanion && (
-        <button
-          type="button"
-          data-relation="contact-inspect"
-          aria-label={gt("Open companion for {name}", { name: contact.displayName })}
-          onClick={() => onCompanion(contact.id)}
-        >
-          <UserCircle size={14} />
-        </button>
-      )}
     </div>
   );
 }
@@ -285,66 +294,99 @@ export function ContactsRail({
   mainBotId,
   selected,
   collapsed = false,
+  searchQuery,
+  onSearchQueryChange,
   onSelectBot,
   onSelectRoom,
   onCreateBot,
   onCreateRoom,
   onOpenConfig,
-  onOpenCompanion,
   onOpenRoomConfig,
-  onOpenRoomCompanion,
 }: ContactsRailProps) {
   const gt = useGT();
+  const [internalQuery, setInternalQuery] = useState("");
+  const currentQuery = searchQuery ?? internalQuery;
+  const handleQueryChange = (nextQuery: string) => {
+    if (searchQuery === undefined) setInternalQuery(nextQuery);
+    onSearchQueryChange?.(nextQuery);
+  };
   const ordered = [...bots].sort((a, b) => Number(b.id === mainBotId) - Number(a.id === mainBotId));
+  const activeQuery = collapsed ? "" : currentQuery;
+  const hasQuery = activeQuery.trim().length > 0;
+  const filtered = filterContacts(ordered, rooms, activeQuery);
+  const noMatches = hasQuery && filtered.bots.length === 0 && filtered.rooms.length === 0;
+
   return (
     <nav data-relation="contacts-rail" aria-label={gt("Contacts")} data-collapsed={collapsed}>
-      <ContactGroup
-        name={<T>Neighbors</T>}
-        createLabel={gt("Create Bot")}
-        collapsed={collapsed}
-        onCreate={onCreateBot}
-      >
-        {ordered.map((bot) => (
-          <ContactRow
-            key={bot.id}
-            contact={bot}
-            collapsed={collapsed}
-            pinned={bot.id === mainBotId}
-            selected={selected?.kind === "bot" && selected.id === bot.id}
-            onSelect={onSelectBot}
-            onConfig={onOpenConfig}
-            onCompanion={onOpenCompanion}
+      {!collapsed && (
+        <div data-relation="contacts-search">
+          <ExpandableSearch
+            value={currentQuery}
+            onValueChange={handleQueryChange}
+            ariaLabel={gt("Search neighbors and rooms")}
+            placeholder={gt("Search neighbors or rooms")}
           />
-        ))}
-        {!collapsed && !bots.length && (
-          <p data-relation="contact-empty">
-            <T>No neighbors yet</T>
-          </p>
-        )}
-      </ContactGroup>
-      <ContactGroup
-        name={<T>Rooms</T>}
-        createLabel={gt("Create Room")}
-        collapsed={collapsed}
-        onCreate={onCreateRoom}
-      >
-        {rooms.map((room) => (
-          <ContactRow
-            key={room.id}
-            contact={room}
-            collapsed={collapsed}
-            selected={selected?.kind === "room" && selected.id === room.id}
-            onSelect={onSelectRoom}
-            onConfig={onOpenRoomConfig}
-            onCompanion={onOpenRoomCompanion}
-          />
-        ))}
-        {!collapsed && !rooms.length && (
-          <p data-relation="contact-empty">
-            <T>No rooms yet</T>
-          </p>
-        )}
-      </ContactGroup>
+        </div>
+      )}
+      {noMatches ? (
+        <p data-relation="contact-empty" data-empty-search="">
+          <T>No matching neighbors or rooms</T>
+        </p>
+      ) : (
+        <>
+          {(!hasQuery || filtered.bots.length > 0) && (
+            <ContactGroup
+              name={<T>Neighbors</T>}
+              createLabel={gt("Create Bot")}
+              collapsed={collapsed}
+              forceOpen={hasQuery}
+              onCreate={onCreateBot}
+            >
+              {filtered.bots.map((bot) => (
+                <ContactRow
+                  key={bot.id}
+                  contact={bot}
+                  collapsed={collapsed}
+                  pinned={bot.id === mainBotId}
+                  selected={selected?.kind === "bot" && selected.id === bot.id}
+                  onSelect={onSelectBot}
+                  onConfig={onOpenConfig}
+                />
+              ))}
+              {!collapsed && !hasQuery && !bots.length && (
+                <p data-relation="contact-empty">
+                  <T>No neighbors yet</T>
+                </p>
+              )}
+            </ContactGroup>
+          )}
+          {(!hasQuery || filtered.rooms.length > 0) && (
+            <ContactGroup
+              name={<T>Rooms</T>}
+              createLabel={gt("Create Room")}
+              collapsed={collapsed}
+              forceOpen={hasQuery}
+              onCreate={onCreateRoom}
+            >
+              {filtered.rooms.map((room) => (
+                <ContactRow
+                  key={room.id}
+                  contact={room}
+                  collapsed={collapsed}
+                  selected={selected?.kind === "room" && selected.id === room.id}
+                  onSelect={onSelectRoom}
+                  onConfig={onOpenRoomConfig}
+                />
+              ))}
+              {!collapsed && !hasQuery && !rooms.length && (
+                <p data-relation="contact-empty">
+                  <T>No rooms yet</T>
+                </p>
+              )}
+            </ContactGroup>
+          )}
+        </>
+      )}
     </nav>
   );
 }

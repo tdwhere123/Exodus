@@ -21,7 +21,7 @@
 
 [data-exodus-shell] [data-sp~="composer"] {
   width: 100%;
-  max-width: 712px;
+  max-width: 740px;
   transition:
     transform var(--ex-duration-panel) var(--ex-ease-smooth),
     max-width var(--ex-duration-panel) var(--ex-ease-smooth);

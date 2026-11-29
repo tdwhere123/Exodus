@@ -18,7 +18,17 @@ export function RoomConversation({ context }: { context: SpecimenContext }) {
     botId: m.id,
     name: m.displayName,
     portraitSrc: m.portraitSrc,
+    ...(m.opticalCenter ? { opticalCenter: m.opticalCenter } : {}),
   }));
+  const memberIdSet = new Set(room.members.map((m) => m.id));
+  const availableBots = directory.bots
+    .filter((b) => b.lifecycle !== "archived" && !memberIdSet.has(b.id))
+    .map((b) => ({
+      botId: b.id,
+      name: b.displayName,
+      portraitSrc: b.portraitSrc,
+      ...(b.opticalCenter ? { opticalCenter: b.opticalCenter } : {}),
+    }));
   const coordinator = members.find((m) => m.botId === room.coordinatorId),
     recipients = activity.recipients[room.id] ?? [];
   const project = context.conversationProject;
@@ -37,15 +47,26 @@ export function RoomConversation({ context }: { context: SpecimenContext }) {
   }
   const initial: RoomDelivery[] = members.map((m) => ({
     ...m,
-    status: m.botId === "mira" ? "completed" : m.botId === "ren" ? "running" : "failed",
+    status:
+      m.botId === "mira"
+        ? "completed"
+        : m.botId === "ren"
+          ? "running"
+          : m.botId === "ellis"
+            ? "unknown"
+            : "failed",
   }));
   // Ellis received the original request before leaving the Room. Its receipt is still reconciling.
-  initial.push({
-    botId: "ellis",
-    name: "Ellis",
-    portraitSrc: getNeighborAvatarById("ellis")!.headshot.src,
-    status: "unknown",
-  });
+  if (!initial.some((entry) => entry.botId === "ellis")) {
+    const ellisAvatar = getNeighborAvatarById("ellis")!;
+    initial.push({
+      botId: "ellis",
+      name: "Ellis",
+      portraitSrc: ellisAvatar.headshot.src,
+      opticalCenter: ellisAvatar.headshot.opticalCenter,
+      status: "unknown",
+    });
+  }
   const replies = [
     {
       seq: 2,
@@ -75,10 +96,16 @@ export function RoomConversation({ context }: { context: SpecimenContext }) {
       <RoomHeader
         title={room.displayName}
         members={members}
+        coordinatorId={room.coordinatorId}
         {...(coordinator && { coordinatorName: coordinator.name })}
         {...(project && { projectName: project.name })}
         companionOpen={context.slot === "companion"}
         onOpenCompanion={() => context.setSlot("companion")}
+        availableBots={availableBots}
+        onAddMember={(botId) => directory.addRoomMember(room.id, botId)}
+        onRemoveMember={(botId) => directory.removeRoomMember(room.id, botId)}
+        onSetCoordinator={(botId) => directory.setRoomCoordinator(room.id, botId)}
+        onConfigureMember={(botId) => directory.configure(botId)}
       />
       <div data-sp="timeline-frame">
         <div data-sp="timeline" data-testid="specimen-timeline">
@@ -102,7 +129,13 @@ export function RoomConversation({ context }: { context: SpecimenContext }) {
                   return (
                     <article key={row.seq} data-seq={row.seq} className="grid gap-2">
                       <header className="flex items-center gap-2 text-sm">
-                        <RoomPortrait portraitSrc={member?.portraitSrc} />
+                        <RoomPortrait
+                          portraitSrc={member?.portraitSrc}
+                          {...(member?.opticalCenter
+                            ? { opticalCenter: member.opticalCenter }
+                            : {})}
+                          {...(member?.name ? { name: member.name } : {})}
+                        />
                         {member?.name ?? row.botId}
                       </header>
                       <ChatMarkdown text={row.body} cwd={undefined} theme={context.appearance} />

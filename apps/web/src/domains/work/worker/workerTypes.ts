@@ -23,6 +23,8 @@ export interface WorkerStackItem extends WorkerIdentity {
   readonly onOpenWorker: () => void;
   readonly elapsedLabel?: string;
   readonly detail?: string;
+  readonly quickActionLabel?: string;
+  readonly onQuickAction?: () => void;
 }
 
 interface WorkerBotAnswer {
