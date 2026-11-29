@@ -109,6 +109,11 @@ export function AutomationSchedule({ rule }: Pick<AutomationRowProps, "rule">) {
       <span data-ex-tabular="" data-slot="automation-last-run" data-status={rule.lastRunStatus}>
         {resolveLastRunDisplay(rule.lastRunStatus, rule.lastRunLabel, gt)}
       </span>
+      {rule.kind === "subscription" && rule.historyGap && (
+        <span data-slot="automation-status-tag">
+          <T>History gap</T>
+        </span>
+      )}
     </span>
   );
 }
@@ -121,8 +126,15 @@ export function AutomationRowControls({
 }: Pick<AutomationRowProps, "rule" | "togglePending" | "onToggleEnabled" | "onReviewApproval">) {
   const gt = useGT();
   const approvalId = rule.pendingApprovalId;
+  const lifecycleState = rule.lifecycleState;
+  const toggleUnavailable = lifecycleState === "revoked" || lifecycleState === "unbound";
   return (
     <div data-slot="automation-row-controls">
+      {toggleUnavailable && (
+        <span data-slot="automation-status-tag">
+          {lifecycleState === "revoked" ? <T>Revoked</T> : <T>Unbound</T>}
+        </span>
+      )}
       {approvalId && onReviewApproval ? (
         <button
           aria-label={gt("Review {title}", { title: rule.title })}
@@ -136,7 +148,7 @@ export function AutomationRowControls({
       <Switch
         aria-label={gt("Enable {title}", { title: rule.title })}
         checked={rule.enabled}
-        disabled={togglePending || !onToggleEnabled}
+        disabled={toggleUnavailable || togglePending || !onToggleEnabled}
         onCheckedChange={(checked) => onToggleEnabled?.(rule.id, checked)}
         size="sm"
       />

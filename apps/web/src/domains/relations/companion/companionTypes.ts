@@ -68,6 +68,9 @@ export interface CompanionWorkerSummary {
   readonly title: string;
   readonly elapsedLabel: string;
   readonly state?: CompanionWorkerState;
+  readonly workCopyLabel?: string;
+  readonly responsibleBotPortraitSrc?: string;
+  readonly responsibleBotName?: string;
 }
 
 export interface CompanionSkillSummary {
@@ -124,4 +127,28 @@ export interface CompanionCardProps {
   readonly onResetConversationView?: () => void;
   readonly onRetry?: () => void;
   readonly className?: string | undefined;
+}
+
+export interface RoomCompanionModel {
+  readonly id: string;
+  readonly displayName: string;
+  readonly coordinatorId: string | null;
+  readonly members: ReadonlyArray<{
+    id: string;
+    displayName: string;
+    portraitSrc?: string;
+    state: "idle" | "running" | "paused" | "needs_you";
+  }>;
+  readonly project: CompanionProjectBinding | null;
+  readonly runningWorkers: ReadonlyArray<CompanionWorkerSummary & { responsibleBotId: string }>;
+}
+
+export interface RoomCompanionCardProps {
+  readonly room: RoomCompanionModel;
+  readonly onManageRoom?: () => void;
+  readonly onSelectProject?: () => void;
+  readonly onMountProject?: () => void;
+  readonly onSelectMember?: (botId: string) => void;
+  readonly onStopMember?: (botId: string) => void;
+  readonly onOpenWorker?: ((workerId: string) => void) | undefined;
 }

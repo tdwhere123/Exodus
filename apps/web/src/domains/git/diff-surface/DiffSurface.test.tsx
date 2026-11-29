@@ -111,6 +111,54 @@ const SAMPLE_FILES: ReadonlyArray<DiffSurfaceFile> = [
 
 const noop = () => {};
 
+describe("workspace copies in the Git workbench", () => {
+  const copies = [
+    {
+      id: "copy",
+      kind: "isolated",
+      branch: "fix/sort",
+      label: "Sort contacts",
+      worktreePath: "/copies/sort",
+      changedFilesCount: 3,
+      workerId: "worker",
+      workerRunning: true,
+    },
+    { id: "main", kind: "main", branch: "main", worktreePath: "/repo", changedFilesCount: 0 },
+  ] as const;
+
+  it("defaults to the main workspace and keeps filesystem paths out of the header", () => {
+    const html = renderEn(<GitWorkbench workspaceCopies={copies} onMergeWorkspaceCopy={noop} />);
+    expect(html).toContain("Main workspace · main");
+    expect(html).not.toContain("/repo");
+    expect(html).not.toContain("Merge to main");
+  });
+
+  it("exposes the selected copy's Worker and only available actions", () => {
+    const html = renderEn(
+      <GitWorkbench
+        workspaceCopies={copies}
+        activeWorkspaceCopyId="copy"
+        onOpenCopyWorker={noop}
+        onMergeWorkspaceCopy={noop}
+        onBringToConversation={noop}
+        unstaged={SAMPLE_FILES}
+        selectedChangeFileId={SAMPLE_FILES[0]!.id}
+      />,
+    );
+    for (const label of [
+      "Isolated copy · Sort contacts",
+      "Isolated copy for Sort contacts · fix/sort",
+      "Inspect Worker",
+      "Merge to main",
+      "Reference in chat",
+    ])
+      expect(html).toContain(label);
+    expect(html).toContain('data-running="true"');
+    expect(html).not.toContain("/copies/sort");
+    expect(html).not.toContain("Clean up");
+  });
+});
+
 describe("diffSurfaceTypes helpers", () => {
   it("splits display paths into filename and parent directory", () => {
     expect(splitDisplayPath("src/ui/SendButton.tsx")).toEqual({
@@ -328,7 +376,7 @@ describe("DiffSurface", () => {
     expect(html).toContain('vector-effect="non-scaling-stroke"');
     expect(html).toContain("File changes unavailable");
     expect(html).toContain(
-      new Date(commits[2]!.timestamp).toLocaleString(undefined, {
+      new Date(commits[2]!.timestamp).toLocaleString("en", {
         year: "numeric",
         month: "numeric",
         day: "numeric",

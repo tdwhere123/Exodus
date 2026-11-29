@@ -37,6 +37,7 @@ export interface GitChangesViewProps {
   readonly onStageAll?: (() => void) | undefined;
   readonly onUnstageAll?: (() => void) | undefined;
   readonly onOpenFile?: ((file: DiffSurfaceFile) => void) | undefined;
+  readonly onBringToConversation?: ((filePath: string) => void) | undefined;
   readonly onCopyPath?: ((file: DiffSurfaceFile) => void) | undefined;
   readonly onRequestWiden?: ((minWidthPx: number) => void) | undefined;
   readonly appearance?: DiffSurfaceAppearance | undefined;
@@ -56,6 +57,7 @@ export function GitChangesView({
   onDiscardFile,
   onStageAll,
   onUnstageAll,
+  onBringToConversation,
   onOpenFile,
   onCopyPath,
   onRequestWiden,
@@ -110,6 +112,7 @@ export function GitChangesView({
         selectedFile={selectedFile}
         narrowDrilldown={narrowDrilldown}
         onBack={() => setNarrowDrilldown(false)}
+        onBringToConversation={onBringToConversation}
         appearance={appearance}
         onOpenFile={onOpenFile}
         onCopyPath={onCopyPath}
@@ -160,10 +163,14 @@ function ChangeDiff({
   selectedFile,
   narrowDrilldown,
   onBack,
+  onBringToConversation,
   appearance,
   onOpenFile,
   onCopyPath,
-}: Pick<GitChangesViewProps, "appearance" | "onOpenFile" | "onCopyPath"> & {
+}: Pick<
+  GitChangesViewProps,
+  "appearance" | "onOpenFile" | "onCopyPath" | "onBringToConversation"
+> & {
   selectedFile: GitChangeFile | null;
   narrowDrilldown: boolean;
   onBack: () => void;
@@ -200,6 +207,7 @@ function ChangeDiff({
       <DiffSurface
         files={selectedFile ? [selectedFile] : []}
         navigation="none"
+        onBringToConversation={onBringToConversation}
         appearance={appearance}
         onCopyPath={onCopyPath}
         onOpenFile={onOpenFile}

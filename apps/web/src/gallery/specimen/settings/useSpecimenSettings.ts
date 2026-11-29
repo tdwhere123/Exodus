@@ -8,7 +8,17 @@ import type { AutomationRuleSummary } from "~/domains/work/automation/automation
 import { automationFixtures, pendingFixtures, profileFixture, PROJECTS } from "./settingsData";
 import { pick, type SpecimenLocale } from "../i18n/localizedCopy";
 
-export function useSpecimenSettings(locale: SpecimenLocale, pending: boolean) {
+export function useSpecimenSettings(
+  locale: SpecimenLocale,
+  pending: boolean,
+  workers: readonly {
+    id: string;
+    botId: string;
+    title: string;
+    sourceLabel: string;
+    elapsedLabel: string;
+  }[],
+) {
   const [profilePatch, setProfilePatch] = useState<UserProfilePatch>({});
   const [scale, setScale] = useState<TypographyScale>("default");
   const [reduced, setReduced] = useState(false);
@@ -38,15 +48,7 @@ export function useSpecimenSettings(locale: SpecimenLocale, pending: boolean) {
     pendingApprovalId: pendingItems.find((item) => item.id === rule.id)?.id ?? null,
   }));
   const collection = rules.find((rule) => rule.id === "notes")!;
-  const runningTasks = [
-    {
-      id: "sync-tests",
-      botId: "ren",
-      title: pick({ zh: "跑同步测试", en: "Run sync tests" }, locale),
-      sourceLabel: pick({ zh: "Ren · 后台", en: "Ren · Background" }, locale),
-      elapsedLabel: "42s",
-    },
-  ];
+  const runningTasks = [...workers];
   if (approved) {
     runningTasks.push({
       id: "collect",
@@ -72,7 +74,7 @@ export function useSpecimenSettings(locale: SpecimenLocale, pending: boolean) {
         title,
         responsibleBotId: botId,
         responsibleBotName: botId === "mira" ? "Mira" : null,
-        scheduleSummary: locale === "zh" ? "手动" : "Manual",
+        scheduleSummary: pick({ zh: "手动", en: "Manual" }, locale),
         enabled: true,
         lastRunStatus: "never",
       },

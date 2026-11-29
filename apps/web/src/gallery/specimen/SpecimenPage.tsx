@@ -30,9 +30,13 @@ import { GALLERY_ROUTE_PATH } from "../galleryGate";
 import { SceneEmptyOptionC } from "./SceneEmptyOptionC";
 import { SceneNeighborBench } from "./SceneNeighborBench";
 import { ScenePrecisionWorkbench } from "./ScenePrecisionWorkbench";
-import { SceneSettings } from "./SceneSettings";
-import { SceneStudyChat } from "./SceneStudyChat";
+import { SceneSettings } from "./settings/SceneSettings";
+import { SpecimenShell } from "./SpecimenShell";
+import { useSpecimenDirectory } from "./conversation/useSpecimenDirectory";
+import { useConversationActivity } from "./conversation/useConversationActivity";
+import { useWorkbenchGit } from "./workbench/useWorkbenchGit";
 import zh from "./specimen.zh.json";
+import studioZh from "./i18n/studio.zh.json";
 import {
   COPY,
   SPECIMEN_FRAMES,
@@ -51,7 +55,7 @@ import { createSpaceStore } from "~/space/spaceStore";
 import { WORKBENCH_RESOURCES } from "./workbench/workbenchData";
 import { useSpecimenSettings } from "./settings/useSpecimenSettings";
 
-const TRANSLATIONS = { en: {}, zh };
+const TRANSLATIONS = { en: {}, zh: { ...studioZh, ...zh } };
 
 interface SpecimenState {
   readonly scene: SpecimenSceneId;
@@ -70,7 +74,7 @@ function readInitialState(): SpecimenState {
   const theme = query.get("theme") ?? "";
   const frame = SPECIMEN_FRAMES.find(({ id }) => id === query.get("frame"))?.id;
   return {
-    wordmark: EXODUS_WORDMARK_VARIANTS.find((id) => id === query.get("wordmark")) ?? "a1",
+    wordmark: EXODUS_WORDMARK_VARIANTS.find((id) => id === query.get("wordmark")) ?? "l2",
     scene: scene ?? "study-chat",
     theme: isExodusThemeId(theme) ? theme : DEFAULT_EXODUS_THEME_ID,
     locale: query.get("locale") === "en" ? "en" : "zh",
@@ -231,24 +235,35 @@ function SceneOutlet({ context }: { readonly context: SpecimenContext }) {
     case "neighbor-bench":
       return <SceneNeighborBench context={context} />;
     default:
-      return <SceneStudyChat context={context} />;
+      return <ScenePrecisionWorkbench context={context} />;
   }
 }
 
 export function SpecimenPage() {
+  const companionAnchorRef = useRef<HTMLButtonElement>(null);
+  const [effortDisplay, setEffortDisplay] = useState<SpecimenModelStore["effortDisplay"]>();
   const [state, setState] = useState(readInitialState);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>("profile");
   const [favoriteSlugs, setFavoriteSlugs] = useState<readonly string[]>(INITIAL_FAVORITE_SLUGS);
-  const [activeSlug, setActiveSlug] = useState<string>(INITIAL_SPECIMEN_MODELS[0]!.slug);
+  const directory = useSpecimenDirectory(state.locale);
+  const activity = useConversationActivity();
+  const appearance = state.theme === "dark" ? "dark" : "light";
+  const git = useWorkbenchGit(state.locale, appearance);
+  const profile = directory.profiles[directory.activeId];
+  const activeSlug = profile?.modelId ?? INITIAL_SPECIMEN_MODELS[0]!.slug;
+  const [roomModels, setRoomModels] = useState<Record<string, string>>({});
+  const branch = activity.branches[directory.activeId] ?? "main";
+  const draftKey = directory.activeId + "/" + branch;
   const [effortId, setEffortId] = useState<EffortLevelId>("medium");
   const [fastMode, setFastMode] = useState(false);
-  const [activeProjectId, setActiveProjectId] = useState<string | null>("reader");
+  const [activeProjectId, setActiveProjectId] = useState<string | null>("exodus");
 
   const [spaceStore] = useState(() => {
     const store = createSpaceStore({ storage: null });
     for (const resource of WORKBENCH_RESOURCES) store.addViewToResources(resource);
     const pane = store.getSnapshot().effectiveLayout.resources.panes[0];
     store.activateView("resources", pane.views[0]!.identityKey);
+    store.setResourcesCollapsed(state.scene !== "precision-workbench");
     return store;
   });
   const spaceSnapshot = useSyncExternalStore(spaceStore.subscribe, spaceStore.getSnapshot);
@@ -257,9 +272,34 @@ export function SpecimenPage() {
   );
   const returnSlot = useRef<RightDockSlot>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const fixtures = useSpecimenSettings(state.locale, state.pending);
+  const fixtures = useSpecimenSettings(
+    state.locale,
+    state.pending,
+    git.workspaceCopies.flatMap((copy) =>
+      copy.workerId && !activity.approval[copy.workerId]
+        ? [
+            {
+              id: copy.workerId,
+              botId: "mira",
+              title: copy.label!,
+              sourceLabel: directory.profiles.mira?.name ?? copy.responsibleBotName!,
+              elapsedLabel: copy.id === "sort" ? "2m" : "48s",
+            },
+          ]
+        : [],
+    ),
+  );
   const update = (patch: Partial<SpecimenState>) => {
     if (patch.scene && patch.scene !== state.scene) {
+      if (patch.scene === "precision-workbench" || patch.scene === "companion-card")
+        directory.selectContact("mira");
+      if (
+        patch.scene === "precision-workbench" ||
+        patch.scene === "study-chat" ||
+        patch.scene === "companion-card"
+      )
+        spaceStore.setResourcesCollapsed(patch.scene !== "precision-workbench");
+      activity.setWorker(null);
       setSlot(patch.scene === "companion-card" ? "companion" : null);
       returnSlot.current = null;
     }
@@ -284,17 +324,30 @@ export function SpecimenPage() {
     catalog: INITIAL_SPECIMEN_MODELS,
     favoriteSlugs,
     hiddenSlugs: INITIAL_HIDDEN_SLUGS,
-    activeSlug,
-    effortId,
+    activeSlug:
+      branch === "copies"
+        ? activity.forkModel
+        : profile
+          ? activeSlug
+          : (roomModels[directory.activeId] ?? activeSlug),
+    effortId:
+      branch === "main" && profile
+        ? ((profile.effortId as EffortLevelId | null) ?? "medium")
+        : effortId,
     fastMode,
-    effortDisplay: state.frame === "narrow" ? "dots" : "label",
+    effortDisplay: effortDisplay ?? (state.frame === "narrow" ? "dots" : "label"),
     activeProjectId,
     onSelectModel: (slug) => {
-      setActiveSlug(slug);
+      if (branch === "copies") activity.setForkModel(slug);
+      else if (profile) directory.patch(directory.activeId, { modelId: slug });
+      else setRoomModels((prev) => ({ ...prev, [directory.activeId]: slug }));
       const chosen = INITIAL_SPECIMEN_MODELS.find((entry) => entry.slug === slug);
       if (chosen && !chosen.supportsFastMode) setFastMode(false);
     },
-    onSelectEffort: (next) => setEffortId(next),
+    onSelectEffort: (next) => {
+      if (branch === "main" && profile) directory.patch(directory.activeId, { effortId: next });
+      else setEffortId(next);
+    },
     onFastModeChange: (next) => setFastMode(next),
     onToggleFavorite: (slug) =>
       setFavoriteSlugs((prev) =>
@@ -304,6 +357,43 @@ export function SpecimenPage() {
   };
 
   const context: SpecimenContext = {
+    companionAnchorRef,
+    onEffortDisplayChange: setEffortDisplay,
+    directory,
+    activity,
+    git: {
+      ...git,
+      workspaceCopies: git.workspaceCopies.map((copy) =>
+        copy.workerId
+          ? {
+              ...copy,
+              workerRunning: !activity.approval[copy.workerId],
+              responsibleBotName: directory.profiles.mira?.name ?? "Mira",
+              responsibleBotPortraitSrc: directory.profiles.mira?.portraitSrc ?? "",
+            }
+          : copy,
+      ),
+    },
+    draftKey,
+    selectConversation: (id) => {
+      if (state.scene === "settings" || state.scene === "empty-option-c")
+        update({ scene: "study-chat" });
+      activity.setWorker(null);
+      directory.selectContact(id);
+      setSlot(null);
+    },
+    openWorker: (id) => {
+      activity.setWorker(id);
+      setSlot(null);
+    },
+    openCopy: (id, tab) => {
+      if (!git.workspaceCopies.some((copy) => copy.id === id)) return;
+      git.onSelectWorkspaceCopy(id);
+      activity.setWorker(null);
+      setSlot(null);
+      spaceStore.addViewToResources(WORKBENCH_RESOURCES[tab === "git" ? 1 : 0], 0);
+      spaceStore.setResourcesCollapsed(false);
+    },
     scene: state.scene,
     locale: state.locale,
     onLocaleChange: (locale) => update({ locale }),
@@ -361,7 +451,13 @@ export function SpecimenPage() {
                   animate={{ opacity: 1 }}
                   transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
                 >
-                  <SceneOutlet context={context} />
+                  {state.scene === "neighbor-bench" ? (
+                    <SceneNeighborBench context={context} />
+                  ) : (
+                    <SpecimenShell context={context}>
+                      <SceneOutlet context={context} />
+                    </SpecimenShell>
+                  )}
                 </motion.div>
               </div>
               {state.studioOpen ? null : <StudioBar state={state} update={update} />}

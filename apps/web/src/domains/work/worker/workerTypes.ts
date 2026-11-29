@@ -1,0 +1,64 @@
+export type WorkerStatus =
+  | "running"
+  | "waiting_approval"
+  | "waiting_question"
+  | "waiting_resource"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "unknown";
+
+export interface WorkerIdentity {
+  readonly title: string;
+  readonly status: WorkerStatus;
+  readonly dispatchedByName: string;
+  readonly responsibleBotName: string;
+  readonly responsibleBotPortraitSrc?: string;
+  readonly workspaceCopyLabel?: string | undefined;
+  readonly onOpenWorkspaceCopy?: (() => void) | undefined;
+}
+
+interface WorkerBotAnswer {
+  readonly botName: string;
+  readonly portraitSrc?: string;
+  readonly answer: string;
+}
+
+interface WorkerUserAnswer {
+  readonly id: string;
+  readonly answer: string;
+}
+
+export interface WorkerDetailQuestion {
+  readonly kind: "detail_question";
+  readonly id: string;
+  readonly question: string;
+  readonly status: "awaiting_bot" | "awaiting_user" | "bot_answered" | "answered" | "expired";
+  readonly botAnswer?: WorkerBotAnswer;
+  readonly userAnswers?: readonly WorkerUserAnswer[];
+  readonly submitting?: boolean;
+}
+
+export interface WorkerPermissionApproval {
+  readonly kind: "permission_approval";
+  readonly id: string;
+  readonly scope: string;
+  readonly projectName?: string;
+  readonly action: string;
+  readonly status: "awaiting_user" | "approved" | "denied" | "expired";
+  readonly submitting?: boolean;
+}
+
+export type WorkerRuntimeRequest = WorkerDetailQuestion | WorkerPermissionApproval;
+
+export interface WorkerStep {
+  readonly id: string;
+  readonly label: string;
+  readonly detail?: string;
+  readonly monoOutput?: string;
+}
+
+export interface WorkerResult {
+  readonly summary?: string;
+  readonly artifacts?: readonly { readonly id: string; readonly label: string }[];
+}

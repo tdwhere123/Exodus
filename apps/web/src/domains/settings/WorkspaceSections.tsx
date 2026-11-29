@@ -106,7 +106,10 @@ export function SpacesSettingsSection({
         </InsetGroup>
       </FormSection>
 
-      <FormSection title={<T>View capabilities</T>}>
+      <FormSection
+        title={<T>View capabilities</T>}
+        description={<T>Disabling a UI component does not change Bot permissions.</T>}
+      >
         <InsetGroup>
           {spaces.viewCapabilities.length === 0 ? (
             <FormRow

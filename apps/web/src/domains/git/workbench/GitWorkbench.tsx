@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { cn } from "~/ui/cn";
 import { GitBranch, GitDiff, WarningCircle } from "~/ui/icons";
@@ -10,6 +10,7 @@ import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
 import { GitChangesView } from "../changes/GitChangesView";
 import { GitGraphView } from "../graph/GitGraphView";
 import type { GitWorkbenchProps, GitWorkbenchTab } from "./gitWorkbenchTypes";
+import { WorkspaceCopySelector, IsolatedCopyContext } from "./WorkspaceCopySelector";
 import "./git-workbench.css";
 
 const EMPTY = [] as const;
@@ -18,6 +19,13 @@ export function GitWorkbench(props: GitWorkbenchProps) {
   const gt = useGT();
   const [internalTab, setInternalTab] = useState<GitWorkbenchTab>(props.defaultTab ?? "changes");
   const currentTab = props.activeTab ?? internalTab;
+  const [selectedCopyId, setSelectedCopyId] = useState<string>();
+  const copies = props.workspaceCopies ?? EMPTY;
+  const activeCopy =
+    copies.find((copy) => copy.id === (props.activeWorkspaceCopyId ?? selectedCopyId)) ??
+    (props.activeWorkspaceCopyId === undefined
+      ? (copies.find((copy) => copy.kind === "main") ?? copies[0])
+      : undefined);
   const totalChanges =
     (props.conflicts?.length ?? 0) + (props.staged?.length ?? 0) + (props.unstaged?.length ?? 0);
   const handleTabChange = (tab: GitWorkbenchTab) => {
@@ -37,12 +45,34 @@ export function GitWorkbench(props: GitWorkbenchProps) {
           totalChanges={totalChanges}
           isRefreshing={props.isRefreshing ?? false}
           onRefresh={props.onRefresh}
-        />
+        >
+          {copies.length > 0 && (
+            <WorkspaceCopySelector
+              copies={copies}
+              activeCopy={activeCopy}
+              onSelect={
+                props.onSelectWorkspaceCopy &&
+                ((id) => {
+                  if (props.activeWorkspaceCopyId === undefined) setSelectedCopyId(id);
+                  props.onSelectWorkspaceCopy?.(id);
+                })
+              }
+            />
+          )}
+        </WorkbenchHeader>
+        {activeCopy?.kind === "isolated" && (
+          <IsolatedCopyContext
+            copy={activeCopy}
+            onOpenCopyWorker={props.onOpenCopyWorker}
+            onMergeWorkspaceCopy={props.onMergeWorkspaceCopy}
+            onCleanupWorkspaceCopy={props.onCleanupWorkspaceCopy}
+          />
+        )}
         <div data-slot="git-workbench-body">
           {props.loading || props.error || props.emptyState ? (
             <WorkbenchState {...props} />
           ) : (
-            <WorkbenchView currentTab={currentTab} {...props} />
+            <WorkbenchView key={activeCopy?.id} currentTab={currentTab} {...props} />
           )}
         </div>
       </section>
@@ -51,12 +81,14 @@ export function GitWorkbench(props: GitWorkbenchProps) {
 }
 
 function WorkbenchHeader({
+  children,
   currentTab,
   onTabChange,
   totalChanges,
   isRefreshing,
   onRefresh,
 }: {
+  children: ReactNode;
   currentTab: GitWorkbenchTab;
   onTabChange: (tab: GitWorkbenchTab) => void;
   totalChanges: number;
@@ -86,6 +118,7 @@ function WorkbenchHeader({
         value={currentTab}
         onValueChange={onTabChange}
       />
+      {children}
 
       {onRefresh ? (
         <Tooltip>
@@ -170,6 +203,7 @@ function WorkbenchView({
       onUnstageAll={props.onUnstageAll}
       onOpenFile={props.onOpenFile}
       onCopyPath={props.onCopyPath}
+      onBringToConversation={props.onBringToConversation}
       onRequestWiden={props.onRequestWiden}
       appearance={props.appearance}
     />
@@ -188,6 +222,8 @@ function WorkbenchView({
       onCreateBranch={props.onCreateBranch}
       onCherryPick={props.onCherryPick}
       onCheckoutCommit={props.onCheckoutCommit}
+      onBringToConversation={props.onBringToConversation}
+      onBringCommitToConversation={props.onBringCommitToConversation}
       onCopyPath={props.onCopyPath}
       onOpenFile={props.onOpenFile}
       appearance={props.appearance}

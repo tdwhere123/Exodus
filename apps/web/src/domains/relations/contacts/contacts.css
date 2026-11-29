@@ -1,0 +1,252 @@
+[data-relation="contacts-rail"] {
+  width: 100%;
+  min-width: 0;
+  padding: 6px;
+  color: var(--ex-text);
+  background: var(--ex-rail);
+}
+[data-relation="contact-group"] + [data-relation="contact-group"] {
+  margin-block-start: 14px;
+}
+[data-relation="contact-group"] header,
+[data-relation="contact-group-toggle"],
+[data-relation="contact-row"],
+[data-relation="contact-name"] {
+  display: flex;
+  align-items: center;
+}
+[data-relation="contact-group"] header {
+  justify-content: space-between;
+  padding: 0 5px;
+}
+[data-relation="contact-group-toggle"],
+[data-relation="contact-add"],
+[data-relation="contact-inspect"] {
+  color: var(--ex-text-muted);
+  border-radius: var(--ex-radius-control);
+}
+[data-relation="contact-group-toggle"] {
+  gap: 5px;
+  font-weight: var(--ex-weight-medium);
+  font-size: var(--ex-text-caption);
+  padding: 5px 2px;
+}
+[data-relation="contact-group-toggle"][aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+[data-relation="contact-add"],
+[data-relation="contact-inspect"] {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+[data-relation="contact-entry"] {
+  position: relative;
+}
+[data-relation="contact-inspect"] {
+  position: absolute;
+  inset-inline-end: 2px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+  background: var(--ex-surface);
+}
+[data-relation="contact-entry"]:is(:hover, :focus-within) [data-relation="contact-inspect"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+[data-relation="contact-entry"]:has([data-relation="contact-inspect"]):is(:hover, :focus-within)
+  [data-relation="contact-row"] {
+  padding-inline-end: 28px;
+}
+[data-relation="contact-row"] {
+  position: relative;
+  gap: 9px;
+  min-height: 44px;
+  width: 100%;
+  padding: 5px 7px;
+  text-align: start;
+  border-radius: var(--ex-radius-row);
+}
+[data-relation="contacts-rail"] button:hover {
+  background: var(--ex-hover-fill);
+}
+[data-relation="contact-row"][aria-current="true"] {
+  background: var(--ex-surface-subtle);
+}
+[data-relation="contacts-rail"] button:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: -2px;
+}
+[data-slot="contact-portrait"] {
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--ex-text-muted);
+}
+[data-slot="contact-portrait"] img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+[data-slot="room-portraits"] {
+  width: 34px;
+  height: 30px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+[data-slot="room-portraits"] [data-slot="contact-portrait"] {
+  width: 19px;
+  height: 19px;
+  box-shadow: 0 0 0 1.5px var(--ex-rail);
+}
+[data-slot="room-portraits"][data-count="2"]
+  [data-slot="contact-portrait"]
+  + [data-slot="contact-portrait"] {
+  margin-inline-start: -5px;
+  transform: translateY(4px);
+}
+[data-slot="room-portraits"][data-count="3"] [data-slot="contact-portrait"] {
+  position: absolute;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+}
+[data-slot="room-portraits"][data-count="3"] [data-slot="contact-portrait"]:first-child {
+  inset-inline-start: 0;
+  z-index: 1;
+}
+[data-slot="room-portraits"][data-count="3"] [data-slot="contact-portrait"]:nth-child(2) {
+  top: 0;
+  inset-inline-start: 9px;
+}
+[data-slot="room-portraits"][data-count="3"] [data-slot="contact-portrait"]:nth-child(3) {
+  inset-inline-end: 0;
+}
+[data-slot="room-coordinator-mark"] {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  z-index: 1;
+  width: 10px;
+  height: 10px;
+  color: var(--ex-text-muted);
+  background: var(--ex-rail);
+  border-radius: 50%;
+}
+[data-relation="contact-copy"] {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+}
+[data-relation="contact-name"] {
+  gap: 4px;
+  font-size: var(--ex-text-ui);
+  overflow: hidden;
+}
+[data-relation="contact-name"] svg {
+  flex: none;
+  color: var(--ex-text-muted);
+}
+[data-relation="contact-preview"],
+[data-relation="contact-empty"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+[data-relation="contact-preview"] {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-relation="contact-empty"] {
+  padding: 5px 8px;
+}
+[data-relation="contact-indicator"] {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--ex-text-muted);
+}
+[data-relation="contact-row"][data-attention="needs_you"] [data-relation="contact-indicator"] {
+  color: var(--ex-warning);
+}
+[data-relation="contact-row"][data-attention="archived"] {
+  opacity: 0.65;
+}
+[data-relation="contact-row"][data-attention="failed"] [data-relation="contact-indicator"] {
+  color: var(--ex-error);
+}
+[data-relation="contact-row"][data-attention="unread"] [data-relation="contact-name"] {
+  font-weight: var(--ex-weight-semibold);
+}
+[data-relation="contact-row"][data-attention="unread"] [data-relation="contact-indicator"] {
+  border: 1px solid var(--ex-border);
+  background: var(--ex-surface-subtle);
+  border-radius: var(--ex-radius-pill);
+  padding: 0 4px;
+  font-size: var(--ex-text-micro);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-relation="contact-row"][data-attention="running"] [data-relation="contact-indicator"] svg {
+    animation: contact-running 2.4s linear infinite;
+  }
+}
+@keyframes contact-running {
+  to {
+    transform: rotate(1turn);
+  }
+}
+[data-relation="contacts-rail"][data-collapsed="true"] {
+  width: 52px;
+}
+[data-relation="contacts-rail"][data-collapsed="true"]
+  [data-relation="contact-group"]
+  + [data-relation="contact-group"]::before {
+  content: "";
+  display: block;
+  width: 24px;
+  height: 1px;
+  margin: 0 auto 6px;
+  background: var(--ex-border);
+}
+[data-relation="contacts-rail"][data-collapsed="true"] [data-relation="contact-add"] {
+  margin: auto;
+}
+[data-relation="contacts-rail"][data-collapsed="true"] [data-relation="contact-row"] {
+  padding: 4px;
+  justify-content: center;
+}
+[data-relation="contacts-rail"][data-collapsed="true"] [data-relation="contact-indicator"] {
+  position: absolute;
+  right: 0;
+  bottom: 1px;
+  background: var(--ex-rail);
+  border-radius: var(--ex-radius-pill);
+}
+[data-relation="contact-presence"] {
+  display: grid;
+  gap: 3px;
+  margin-block-start: 6px;
+}
+[data-relation="contact-presence"] div {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+}
+[data-relation="contact-presence"] dt {
+  color: var(--ex-text-muted);
+}
+[data-relation="contact-presence"] dd {
+  text-align: end;
+  overflow-wrap: anywhere;
+}

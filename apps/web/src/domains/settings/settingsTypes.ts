@@ -105,6 +105,17 @@ export interface AppearanceSettingsData {
   readonly reducedMotion: boolean;
 }
 
+export interface AppearanceSectionProps {
+  readonly appearance: AppearanceSettingsData;
+  readonly onChangeTheme?: ((theme: ExodusThemeId) => void) | undefined;
+  readonly onChangeTypographyScale?: (scale: TypographyScale) => void;
+  readonly onToggleReducedMotion?: (reducedMotion: boolean) => void;
+  readonly locale?: "zh" | "en";
+  readonly onLocaleChange?: (locale: "zh" | "en") => void;
+  readonly effortDisplay?: "label" | "dots";
+  readonly onEffortDisplayChange?: (mode: "label" | "dots") => void;
+}
+
 export interface PiRuntimeInfo {
   readonly version: string;
   readonly status: RuntimeHealthStatus;
@@ -195,7 +206,7 @@ export interface DiagnosticsSettingsData {
   readonly extraMetrics?: ReadonlyArray<StorageMetricRow>;
 }
 
-export interface SettingsSurfaceProps {
+export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly activeSection?: SettingsSectionId;
   readonly defaultSection?: SettingsSectionId;
   readonly onSelectSection?: (section: SettingsSectionId) => void;
@@ -213,11 +224,6 @@ export interface SettingsSurfaceProps {
   readonly onSyncGoogleAvatar?: () => void;
   readonly onSignInGoogle?: () => void;
   readonly onSignOutGoogle?: () => void;
-  /** Appearance data and actions. */
-  readonly appearance: AppearanceSettingsData;
-  readonly onChangeTheme?: (theme: ExodusThemeId) => void;
-  readonly onChangeTypographyScale?: (scale: TypographyScale) => void;
-  readonly onToggleReducedMotion?: (reducedMotion: boolean) => void;
   /** Models and Pi runtime data and actions. */
   readonly models: ModelsSettingsData;
   readonly onRefreshRuntime?: () => void;

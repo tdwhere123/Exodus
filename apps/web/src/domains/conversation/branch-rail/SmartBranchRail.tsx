@@ -35,6 +35,7 @@ export interface BranchRailTurn extends BranchRailLink {
   readonly authorLabel: string;
   readonly timestamp: string;
   readonly branchLabel?: string | undefined;
+  readonly landmark?: { readonly kind: "chapter" | "segment"; readonly label: string };
 }
 
 /** Hosts may pass their whole row stream; workers, tools and notices never reach the rail. */
@@ -252,15 +253,25 @@ export function SmartBranchRail({
               width={layout.width}
               height={layout.height}
             >
-              {layout.edges.map((edge) => (
-                <path
-                  key={edge.id}
-                  d={edge.d}
-                  pathLength={1}
-                  data-lit={edge.lit || undefined}
-                  data-fork={edge.fork || undefined}
-                />
-              ))}
+              <g data-branch-part="rail-paths">
+                {layout.edges.map((edge) => (
+                  <path
+                    key={edge.id}
+                    d={edge.d}
+                    pathLength={1}
+                    data-lit={edge.lit || undefined}
+                    data-fork={edge.fork || undefined}
+                  />
+                ))}
+              </g>
+              {layout.nodes.map(({ turn, x, y }) =>
+                turn.landmark ? (
+                  <g key={turn.id} data-branch-landmark={turn.landmark.kind}>
+                    <line x1={x + 5} x2={x + 8} y1={y} y2={y} />
+                    {turn.landmark.kind === "chapter" && <circle cx={x + 10} cy={y} r={0.8} />}
+                  </g>
+                ) : null,
+              )}
             </svg>
             {layout.nodes.map(({ turn, x, y, lit }) => {
               const current = currentNode?.turn.id === turn.id;
@@ -276,6 +287,7 @@ export function SmartBranchRail({
                   data-lit={lit || undefined}
                   data-current={current || undefined}
                   aria-current={current ? "location" : undefined}
+                  aria-description={turn.landmark?.label}
                   aria-label={gt("{author} at {time}: {excerpt}", {
                     author: turn.authorLabel,
                     time: turn.timestamp,
@@ -308,6 +320,7 @@ export function SmartBranchRail({
               excerpt={excerpts.get(previewNode.turn.id) ?? ""}
               timestamp={previewNode.turn.timestamp}
               branchLabel={previewNode.turn.branchLabel}
+              landmarkLabel={previewNode.turn.landmark?.label}
               top={previewNode.y - offset}
             />
           ) : null}

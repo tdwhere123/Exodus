@@ -1,89 +1,20 @@
-import { motion, useReducedMotion } from "motion/react";
+import { useReducedMotion } from "motion/react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
-
-import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
 import {
-  type BranchRailSourceItem,
   type BranchRailTurn,
   type BranchRailVisibleRange,
   SmartBranchRail,
 } from "~/domains/conversation/branch-rail/SmartBranchRail";
+import { ForkHeaderBar } from "~/domains/conversation/fork/ForkHeaderBar";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
-import { ArrowDown, GitFork, Robot } from "~/ui/icons";
+import { ArrowDown, FolderSimple, IdentificationCard } from "~/ui/icons";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
-
-import { FirstMeeting } from "./SceneEmptyOptionC";
 import { SpecimenComposer } from "./composer/SpecimenComposer";
-import { SpecimenShell } from "./SpecimenShell";
-import {
-  COPY,
-  MAIN_BRANCH,
-  neighbor,
-  SPECIMEN_FORKS,
-  SPECIMEN_MESSAGES,
-  SPECIMEN_WORKER,
-  type SpecimenContext,
-  type SpecimenMessage,
-  specimenPath,
-} from "./specimenData";
+import { COPY, type SpecimenContext } from "./specimenData";
 import { pick } from "./i18n/localizedCopy";
-
-const COMPANION_ID: NeighborAvatarId = "mira";
-// Clears the floating composer island when deciding which turns are actually readable.
+import { botHistory, forkTitle } from "./conversation/botHistories";
+import { HistoryDetails } from "./conversation/HistoryDetails";
 const COMPOSER_RESERVE = 132;
-
-function forkLabel(branchId: string, locale: SpecimenContext["locale"]) {
-  const fork = SPECIMEN_FORKS.find(({ id }) => id === branchId);
-  return fork ? pick(fork.label, locale) : undefined;
-}
-
-function railItems(locale: SpecimenContext["locale"]): BranchRailSourceItem[] {
-  const companion = neighbor(COMPANION_ID).displayName;
-  const turns: BranchRailSourceItem[] = SPECIMEN_MESSAGES.map((entry) => ({
-    kind: "turn",
-    id: entry.id,
-    role: entry.role,
-    branchId: entry.branchId,
-    parentId: entry.parentId,
-    markdown: pick(entry.body, locale),
-    authorLabel: entry.role === "user" ? pick(COPY.you, locale) : companion,
-    timestamp: entry.time,
-    branchLabel: forkLabel(entry.branchId, locale),
-  }));
-  // The delegated worker row rides in the same stream; the rail's type contract drops it.
-  return [...turns, { kind: "worker", id: SPECIMEN_WORKER.id }];
-}
-
-function TimelineMessage({
-  entry,
-  index,
-  context,
-}: {
-  readonly entry: SpecimenMessage;
-  readonly index: number;
-  readonly context: SpecimenContext;
-}) {
-  const text = pick(entry.body, context.locale);
-  return (
-    <article
-      data-sp="msg"
-      data-role={entry.role}
-      data-path-index={index}
-      data-message-id={entry.id}
-    >
-      {entry.role === "user" ? (
-        <div data-sp="bubble">
-          <ChatMarkdown text={text} cwd={undefined} theme={context.appearance} />
-        </div>
-      ) : (
-        <ChatMarkdown text={text} cwd={undefined} theme={context.appearance} />
-      )}
-      <time data-sp="msg-time">{entry.time}</time>
-    </article>
-  );
-}
-
 function sameRange(left: BranchRailVisibleRange | null, right: BranchRailVisibleRange | null) {
   return left?.start === right?.start && left?.end === right?.end;
 }
@@ -95,19 +26,22 @@ export function StudyConversation({
   readonly context: SpecimenContext;
   readonly headerAccessory?: ReactNode;
 }) {
-  const { locale } = context;
+  const { locale, companionAnchorRef } = context;
   const reducedMotion = useReducedMotion() ?? false;
   const hostRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const frame = useRef(0);
-  const [branchId, setBranchId] = useState(MAIN_BRANCH);
-  const [extraMessages, setExtraMessages] = useState<readonly SpecimenMessage[]>([]);
+  const { directory, activity } = context,
+    id = directory.activeId;
+  const branchId = activity.branches[id] ?? "main",
+    isFork = branchId !== "main";
+  const turns = [...botHistory(id, locale), ...(activity.turns[id] ?? [])];
+  const path = turns.filter(
+    (t) => t.branchId === branchId || (isFork && (t.id === "design" || t.id === "boundary")),
+  );
   const [visibleRange, setVisibleRange] = useState<BranchRailVisibleRange | null>(null);
   const [atLatest, setAtLatest] = useState(true);
-  const basePath = specimenPath(branchId);
-  const path = branchId === MAIN_BRANCH ? [...basePath, ...extraMessages] : basePath;
-  const companion = neighbor(COMPANION_ID);
-
+  const companion = directory.bot?.displayName ?? "";
   const measure = () => {
     frame.current = 0;
     const timeline = timelineRef.current;
@@ -143,171 +77,193 @@ export function StudyConversation({
       ?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
   };
 
-  const showBranch = (nextBranchId: string, focusId?: string) => {
-    flushSync(() => setBranchId(nextBranchId));
-    measure();
-    if (focusId) scrollToMessage(focusId);
-  };
-
   const onSelectTurn = (turn: BranchRailTurn) => {
-    if (path.some((entry) => entry.id === turn.id)) scrollToMessage(turn.id);
-    else showBranch(turn.branchId, turn.id);
+    if (!path.some((t) => t.id === turn.id)) activity.setBranch(id, turn.branchId);
+    requestAnimationFrame(() => scrollToMessage(turn.id));
   };
-
-  const viewingFork = forkLabel(branchId, locale);
-
+  const toggle = () => context.setSlot(context.slot === "companion" ? null : "companion");
+  const landmarks: Record<string, NonNullable<BranchRailTurn["landmark"]>> = {
+    scope: {
+      kind: "chapter",
+      label: pick({ zh: "章节 · 联系人排序", en: "Chapter · Contact ordering" }, locale),
+    },
+    criteria: {
+      kind: "segment",
+      label: pick({ zh: "执行段 · Exodus 项目", en: "Segment · Exodus project" }, locale),
+    },
+  };
+  const items = turns.map((turn) => ({
+    ...turn,
+    ...(id === "mira" && landmarks[turn.id] && { landmark: landmarks[turn.id] }),
+    kind: "turn" as const,
+    markdown: turn.text,
+    authorLabel: turn.role === "user" ? COPY.you[locale] : companion,
+    timestamp: "09:32",
+    branchLabel: turn.branchId === "copies" ? forkTitle[locale] : undefined,
+  }));
+  function bringBack() {
+    const source = path.findLast((t) => t.role === "assistant");
+    if (!source) return;
+    activity.append(id, {
+      role: "user",
+      branchId: "main",
+      parentId: turns.findLast((t) => t.branchId === "main")?.id ?? null,
+      text: source.text,
+      citation: source.id,
+    });
+    activity.setBranch(id, "main");
+  }
   return (
     <div data-sp="conversation" ref={hostRef}>
-      <header data-sp="conv-header">
-        <button
-          type="button"
-          data-sp="conv-name"
-          aria-expanded={context.slot === "companion"}
-          data-testid="specimen-conversation-name"
-          onClick={() => context.setSlot(context.slot === "companion" ? null : "companion")}
-        >
-          {companion.displayName}
-        </button>
-        {headerAccessory}
-      </header>
+      {isFork ? (
+        <ForkHeaderBar
+          title={forkTitle[locale]}
+          sourceLabel={companion}
+          modelLabel={context.models.catalog.find((m) => m.slug === activity.forkModel)!.name}
+          onSelectModel={() =>
+            hostRef.current
+              ?.querySelector<HTMLButtonElement>('[data-testid="specimen-model-picker-trigger"]')
+              ?.click()
+          }
+          onBringBack={bringBack}
+          onBack={() => activity.setBranch(id, "main")}
+          companionOpen={context.slot === "companion"}
+          companionAnchorRef={companionAnchorRef}
+          onToggleCompanion={toggle}
+        />
+      ) : (
+        <header data-sp="conv-header">
+          <button type="button" data-testid="specimen-conversation-name" onClick={toggle}>
+            {companion}
+          </button>
+          {headerAccessory && (
+            <span data-slot="room-project">
+              <FolderSimple size={14} aria-hidden="true" />
+              Exodus
+            </span>
+          )}
+          <span className="flex-1" />
+          {headerAccessory}
+          <button
+            type="button"
+            data-sp="icon-btn"
+            ref={companionAnchorRef}
+            aria-label={pick({ zh: "伴侣小卡", en: "Companion card" }, locale)}
+            aria-pressed={context.slot === "companion"}
+            onClick={toggle}
+          >
+            <IdentificationCard size={17} />
+          </button>
+        </header>
+      )}
       <div data-sp="timeline-frame">
         <div
           ref={timelineRef}
           data-sp="timeline"
           data-testid="specimen-timeline"
           onScroll={() => {
-            if (frame.current === 0) frame.current = requestAnimationFrame(measure);
+            if (!frame.current) frame.current = requestAnimationFrame(measure);
           }}
         >
           <div data-sp="column">
-            {viewingFork ? (
-              <div data-sp="fork-banner" role="status">
-                <GitFork aria-hidden size={14} weight="duotone" />
-                <span data-sp="fork-banner-text">
-                  {pick(COPY.viewingFork, locale)} · {viewingFork}
-                </span>
-                <button type="button" onClick={() => showBranch(MAIN_BRANCH)}>
-                  {pick(COPY.bringBack, locale)}
-                </button>
-                <button type="button" onClick={() => showBranch(MAIN_BRANCH)}>
-                  {pick(COPY.backToMain, locale)}
-                </button>
-              </div>
-            ) : null}
-            {path.map((entry, index) => {
-              const isNew = entry.id.startsWith("user-draft-");
-              return (
-                <motion.div
-                  key={entry.id}
-                  data-sp="turn"
-                  initial={isNew ? { opacity: 0, y: 10 } : false}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.2, ease: [0.22, 0.61, 0.36, 1] }}
+            {path.map((entry, index) => (
+              <div key={entry.id} data-sp="turn">
+                <article
+                  data-sp="msg"
+                  data-role={entry.role}
+                  data-path-index={index}
+                  data-message-id={entry.id}
                 >
-                  <TimelineMessage entry={entry} index={index} context={context} />
-                  {entry.id === SPECIMEN_WORKER.afterId ? (
-                    <div data-sp="worker-row">
-                      <Robot aria-hidden size={14} weight="light" />
-                      <span>
-                        {companion.displayName} {pick(COPY.delegated, locale)}
-                      </span>
-                    </div>
-                  ) : null}
-                  {SPECIMEN_FORKS.filter(
-                    (fork) =>
-                      fork.id !== branchId &&
-                      SPECIMEN_MESSAGES.find((candidate) => candidate.branchId === fork.id)
-                        ?.parentId === entry.id,
-                  ).map((fork) => (
+                  {entry.citation && (
                     <button
-                      key={fork.id}
                       type="button"
-                      data-sp="fork-chip"
-                      onClick={() =>
-                        showBranch(
-                          fork.id,
-                          SPECIMEN_MESSAGES.find((candidate) => candidate.branchId === fork.id)?.id,
-                        )
-                      }
+                      className="text-xs underline"
+                      onClick={() => {
+                        activity.setBranch(id, "copies");
+                        requestAnimationFrame(() => scrollToMessage(entry.citation!));
+                      }}
                     >
-                      <GitFork aria-hidden size={12} weight="duotone" />
-                      {pick(COPY.forkHere, locale)} · {pick(fork.label, locale)}
+                      {forkTitle[locale]} ↗
                     </button>
+                  )}
+                  {entry.references?.map((ref) => (
+                    <small key={ref}>{ref}</small>
                   ))}
-                </motion.div>
-              );
-            })}
+                  <div data-sp={entry.role === "user" ? "bubble" : undefined}>
+                    <ChatMarkdown text={entry.text} cwd={undefined} theme={context.appearance} />
+                  </div>
+                </article>
+                {!isFork && (
+                  <HistoryDetails context={context} turn={entry.id} jump={scrollToMessage} />
+                )}
+              </div>
+            ))}
           </div>
         </div>
         <div aria-hidden data-sp="top-fade" data-ex-scroll-fade="" />
         <div data-sp="branch-rail">
           <SmartBranchRail
-            items={railItems(locale)}
+            items={items}
             activeBranchId={branchId}
             visibleRange={visibleRange}
-            onSelectTurn={onSelectTurn}
             timelineRef={timelineRef}
             hostRef={hostRef}
+            onSelectTurn={onSelectTurn}
           />
         </div>
         <div data-sp="composer-dock">
           <ComposerSurface.Veil data-sp="veil" />
-          {atLatest ? null : (
+          {!atLatest && (
             <button
-              type="button"
               data-sp="latest"
-              data-ex-glass="dropdown"
-              onClick={() => {
-                const timeline = timelineRef.current;
-                timeline?.scrollTo({
-                  top: timeline.scrollHeight,
+              type="button"
+              onClick={() =>
+                timelineRef.current?.scrollTo({
+                  top: timelineRef.current.scrollHeight,
                   behavior: reducedMotion ? "auto" : "smooth",
-                });
-              }}
+                })
+              }
             >
-              <ArrowDown aria-hidden size={13} />
+              <ArrowDown size={13} />
               {pick(COPY.backToLatest, locale)}
             </button>
           )}
           <SpecimenComposer
-            context={context}
-            recipientName={companion.displayName}
-            scope={viewingFork ? "fork" : "main"}
-            onSend={(text) => {
-              const parentId = path.at(-1)?.id ?? null;
-              const next: SpecimenMessage = {
-                id: `user-draft-${Date.now()}`,
-                role: "user",
-                branchId: MAIN_BRANCH,
-                parentId,
-                time: "09:36",
-                body: { zh: text, en: text },
-              };
-              setExtraMessages((prev) => [...prev, next]);
-              requestAnimationFrame(() => {
-                const timeline = timelineRef.current;
-                timeline?.scrollTo({
-                  top: timeline.scrollHeight,
-                  behavior: reducedMotion ? "auto" : "smooth",
+            context={{ ...context, queuePaused: id === "ren" && !isFork && context.queuePaused }}
+            recipientName={companion}
+            scope={isFork ? "fork" : "main"}
+            onResume={() => {
+              let parentId = path.at(-1)?.id ?? null;
+              for (const text of [
+                { zh: "先保留暂存区的回归用例。", en: "Keep the staging regression case." },
+                {
+                  zh: "再核对切换副本时的选中项。",
+                  en: "Then check the selection when switching copies.",
+                },
+              ]) {
+                parentId = activity.append(id, {
+                  text: text[locale],
+                  role: "user",
+                  branchId,
+                  parentId,
                 });
+              }
+            }}
+            onSend={(text) => {
+              activity.append(id, {
+                text,
+                references: activity.references[context.draftKey] ?? [],
+                branchId,
+                parentId: path.at(-1)?.id ?? null,
+                role: "user",
               });
+              requestAnimationFrame(() =>
+                timelineRef.current?.scrollTo({ top: timelineRef.current.scrollHeight }),
+              );
             }}
           />
         </div>
       </div>
     </div>
-  );
-}
-
-export function SceneStudyChat({ context }: { readonly context: SpecimenContext }) {
-  const [contactId, setContactId] = useState<NeighborAvatarId>(COMPANION_ID);
-  return (
-    <SpecimenShell context={context} contactId={contactId} onContactChange={setContactId}>
-      {contactId === COMPANION_ID ? (
-        <StudyConversation context={context} />
-      ) : (
-        <FirstMeeting context={context} neighborId={contactId} onNeighborChange={setContactId} />
-      )}
-    </SpecimenShell>
   );
 }

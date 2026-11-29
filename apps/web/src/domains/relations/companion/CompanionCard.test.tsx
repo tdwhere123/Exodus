@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { CompanionCard } from "./CompanionCard";
+import { RoomCompanionCard } from "./RoomCompanionCard";
 import { ContextRing, formatExactTokenCount } from "./ContextRing";
 import { type CompanionBotModel, resolveContextUsageMetrics } from "./companionTypes";
 
@@ -214,5 +215,64 @@ describe("CompanionCard", () => {
     expect(error).toContain('data-status="error"');
     expect(error).toContain("Daemon unreachable");
     expect(error).toContain("Retry");
+  });
+});
+
+describe("Companion actions and Worker identity", () => {
+  it("puts configuration in the header and displays the isolated copy beside the Worker's responsible Bot", () => {
+    const html = renderEn(
+      <CompanionCard
+        bot={{
+          ...sampleBot,
+          runningWorkers: [
+            {
+              id: "sort",
+              title: "Sort entries",
+              state: "running",
+              elapsedLabel: "2m",
+              workCopyLabel: "Isolated copy · feat/sort",
+            },
+          ],
+        }}
+        onManageBot={() => {}}
+      />,
+    );
+    expect(html).toContain('aria-label="Configure Lin"');
+    expect(html).toContain('data-slot="worker-avatar"');
+    expect(html).toContain('aria-description="Dispatched by Lin"');
+    expect(html).toContain("Isolated copy · feat/sort");
+  });
+  it("identifies the coordinator, targets stop only at running members and badges Workers with their dispatcher", () => {
+    const html = renderEn(
+      <RoomCompanionCard
+        room={{
+          id: "study",
+          displayName: "Study",
+          coordinatorId: "lin",
+          project: null,
+          members: [
+            { id: "lin", displayName: "Lin", state: "paused" },
+            { id: "ada", displayName: "Ada", state: "running", portraitSrc: "/ada.webp" },
+          ],
+          runningWorkers: [
+            {
+              id: "sort",
+              responsibleBotId: "ada",
+              title: "Sort entries",
+              elapsedLabel: "2m",
+              state: "running",
+            },
+          ],
+        }}
+        onStopMember={() => {}}
+        onManageRoom={() => {}}
+      />,
+    );
+    expect(html).toContain("2 members");
+    expect(html).toContain("No project mounted");
+    expect(html).toContain('aria-label="Coordinator"');
+    expect(html).toContain('aria-label="Stop Ada"');
+    expect(html).not.toContain('aria-label="Stop Lin"');
+    expect(html).toContain('aria-description="Dispatched by Ada"');
   });
 });

@@ -56,31 +56,6 @@ button:is(:hover, :focus-visible)
   font-variant-numeric: tabular-nums;
 }
 
-[data-slot="companion-worker-indicator"] {
-  position: relative;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
-}
-
-[data-slot="companion-worker-indicator"]::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: var(--ex-radius-pill);
-  background: var(--ex-accent);
-  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ex-accent) 18%, transparent);
-}
-
-[data-slot="companion-worker-indicator"][data-state="waiting"]::before {
-  background: transparent;
-  border: 1.5px solid var(--ex-text-muted);
-  box-shadow: none;
-}
-
 [data-slot="companion-automations-slot"] {
   min-width: 0;
 }
@@ -278,4 +253,29 @@ button[data-slot="companion-skill-item"]:focus-visible {
   [data-slot="context-ring-arc"] {
     transition: none;
   }
+}
+
+[data-relation="worker-copy-label"] {
+  display: block;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-slot="companion-worker-row"]:has([data-relation="worker-copy-label"]) {
+  height: auto;
+  min-height: 38px;
+}
+[data-relation="room-member"] {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+[data-relation="room-member"] > :first-child {
+  min-width: 0;
+  flex: 1;
+}
+[data-relation="room-member"] [data-slot="contact-portrait"] {
+  width: 21px;
+  height: 21px;
 }

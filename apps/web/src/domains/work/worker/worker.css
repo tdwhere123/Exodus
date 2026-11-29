@@ -1,0 +1,295 @@
+[data-slot="worker-delegation"],
+[data-slot="worker-view-header"],
+[data-slot="worker-view-identity"],
+[data-slot="worker-identity-line"],
+[data-slot="worker-actions"] {
+  display: flex;
+  align-items: center;
+  gap: 5px 8px;
+  min-inline-size: 0;
+}
+
+[data-slot="worker-delegation"],
+[data-slot="worker-view-header"],
+[data-slot="worker-identity-line"],
+[data-slot="worker-actions"] {
+  flex-wrap: wrap;
+}
+
+[data-slot="worker-delegation"] {
+  padding: 8px;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-card);
+  color: var(--ex-text);
+}
+
+[data-slot="worker-delegation-body"],
+[data-slot="worker-view-identity"] {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+[data-slot="worker-title"] {
+  margin: 0;
+  color: var(--ex-text);
+  font-size: var(--ex-text-ui);
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+[data-slot="worker-meta"],
+[data-slot="worker-notice"],
+[data-slot="worker-restriction"],
+[data-slot="worker-copy"],
+[data-slot="worker-status"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="worker-meta"] {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-slot="worker-status"],
+[data-slot="worker-copy"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 5px;
+  border-radius: var(--ex-radius-inline);
+  background: var(--ex-surface-subtle);
+  overflow-wrap: anywhere;
+}
+
+[data-slot="worker-copy"] svg,
+[data-slot="worker-notice"] svg,
+[data-slot="worker-restriction"] svg,
+[data-slot="worker-view-identity"] [data-slot="worker-avatar"] {
+  flex: none;
+}
+
+[data-slot="worker-status"][data-status="failed"] {
+  color: var(--ex-error);
+}
+
+[data-slot="worker-status"]:is([data-status="waiting_approval"], [data-status="waiting_question"]) {
+  color: var(--ex-warning-text);
+}
+
+[data-slot="worker-copy-row"] {
+  margin-block-start: 4px;
+}
+
+[data-slot="worker-view"] {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-inline-size: 0;
+  inline-size: 100%;
+  max-inline-size: min(720px, 100%);
+  margin-inline: auto;
+  padding: 16px 24px 24px;
+  color: var(--ex-text);
+}
+
+[data-slot="worker-view-header"] {
+  gap: 6px 12px;
+}
+
+:is([data-slot="worker-notice"], [data-slot="worker-restriction"]) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  padding-block: 5px;
+}
+
+[data-slot="worker-notice"] {
+  border-block: 1px solid var(--ex-border);
+}
+
+[data-slot="worker-restriction"] {
+  padding-inline: 8px;
+  border-radius: var(--ex-radius-row);
+  background: var(--ex-surface-subtle);
+  overflow-wrap: anywhere;
+}
+
+[data-slot="worker-section"] {
+  display: grid;
+  gap: 7px;
+  min-inline-size: 0;
+  font-size: var(--ex-text-ui);
+  overflow-wrap: anywhere;
+}
+
+[data-slot="worker-section"] :is(h3, h4, p) {
+  margin: 0;
+}
+
+[data-slot="worker-section"] p {
+  white-space: pre-wrap;
+}
+
+[data-slot="worker-section"] h3 {
+  font-weight: 600;
+}
+
+[data-slot="worker-requests"],
+[data-slot="worker-artifacts"] {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-slot="worker-artifacts"] {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+[data-slot="worker-request"] {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+  padding: 8px;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-row);
+}
+
+[data-slot="worker-request"] h4 {
+  font-size: var(--ex-text-caption);
+  font-weight: 600;
+}
+
+[data-slot="worker-request"][data-approval] {
+  border-color: var(--ex-accent);
+}
+
+[data-slot="worker-approval-label"],
+[data-slot="worker-bot-attribution"] {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+[data-slot="worker-request"][data-approval] [data-slot="worker-approval-label"] {
+  color: var(--ex-accent);
+}
+
+[data-slot="worker-request"] dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 8px;
+  margin: 0;
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="worker-request"] dt,
+[data-slot="worker-bot-attribution"] {
+  color: var(--ex-text-muted);
+}
+
+[data-slot="worker-request"] dd {
+  margin: 0;
+}
+
+[data-slot="worker-answer"] {
+  display: grid;
+  gap: 3px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--ex-border);
+}
+
+[data-slot="worker-bot-attribution"] {
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="worker-bot-portrait"] {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 16px;
+  block-size: 16px;
+  overflow: hidden;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-surface-subtle);
+}
+
+[data-slot="worker-bot-portrait"] img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+[data-slot="worker-answer-form"] {
+  display: grid;
+  gap: 3px;
+  margin-block-start: 4px;
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="worker-answer-form"] [data-slot="input-control"] {
+  flex: 1 1 10rem;
+}
+
+[data-slot="worker-disclosure"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border-radius: var(--ex-radius-control);
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="worker-disclosure"]:hover {
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text);
+}
+
+[data-slot="worker-disclosure"]:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+}
+
+[data-slot="worker-disclosure"] svg {
+  transition: transform var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="worker-disclosure"][data-panel-open] svg {
+  transform: rotate(90deg);
+}
+
+[data-slot="worker-steps"] {
+  display: grid;
+  gap: 5px;
+  margin: 4px 0;
+  margin-inline-start: 9px;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--ex-border);
+  font-size: var(--ex-text-caption);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+[data-slot="worker-steps"] pre {
+  max-block-size: 14rem;
+  margin: 3px 0 0;
+  padding: 4px 6px;
+  overflow: auto;
+  border-radius: var(--ex-radius-inline);
+  background: var(--ex-surface-subtle);
+}
+
+[data-slot="worker-steps"] code {
+  font-family: var(--ex-font-mono);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="worker-disclosure"] svg {
+    transition: none;
+  }
+}

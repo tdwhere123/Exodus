@@ -106,7 +106,7 @@ export const NOTES_DOC_MARKDOWN: Bilingual = {
 - Read *The Night Submarine* over the weekend and sync excerpts`,
 };
 
-const projectId = ProjectId.make("paper-reader");
+const projectId = ProjectId.make("exodus");
 export const WORKBENCH_RESOURCES = [
   { kind: "diff", projectId, scope: { kind: "working_tree" } },
   { kind: "git", projectId },
@@ -115,7 +115,7 @@ export const WORKBENCH_RESOURCES = [
 ] as const;
 export const TERMINAL = { kind: "terminal", terminalId: "reader-tests" } as const;
 export const PREVIEW = { kind: "preview", sessionId: "reader-notes" } as const;
-export const BRANCH = "feat/annotation-merge";
+
 const CLOCK_PATH = "src/sync/vectorClock.ts";
 
 const notePatch = `diff --git a/docs/sync-notes.md b/docs/sync-notes.md
@@ -187,12 +187,9 @@ export function commitHistory(locale: SpecimenLocale): GitCommitSummary[] {
     isHead: i === 0,
     refs:
       i === 0
-        ? [{ name: BRANCH, kind: "local" }]
+        ? [{ name: "main", kind: "local" }]
         : i === 2
-          ? [
-              { name: "main", kind: "local" },
-              { name: "origin/main", kind: "remote" },
-            ]
+          ? [{ name: "origin/main", kind: "remote" }]
           : i === 3
             ? [{ name: "fix/glass-seam", kind: "local" }]
             : i === 8

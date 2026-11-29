@@ -1,4 +1,5 @@
 import { T, useGT } from "gt-react";
+import { WorkerAvatar } from "~/ui/brand/WorkerAvatar";
 
 import {
   ArrowCounterClockwise,
@@ -136,6 +137,7 @@ function CompanionDetails({
 }: Omit<CompanionCardProps, "bot" | "status" | "errorMessage" | "onRetry"> & {
   readonly bot: CompanionBotModel;
 }) {
+  const gt = useGT();
   const hasMenu =
     menuActions.onManageBot ||
     menuActions.onOpenPersonaHistory ||
@@ -145,7 +147,20 @@ function CompanionDetails({
   return (
     <div className={className} data-slot="companion-card" data-status="ready">
       <FloatingDetailsHeader
-        actions={hasMenu ? <CompanionMenu {...menuActions} name={bot.displayName} /> : undefined}
+        actions={
+          <>
+            {menuActions.onManageBot && (
+              <FloatingDetailsControl
+                part="icon"
+                aria-label={gt("Configure {name}", { name: bot.displayName })}
+                onClick={menuActions.onManageBot}
+              >
+                <Gear size={16} />
+              </FloatingDetailsControl>
+            )}
+            {hasMenu && <CompanionMenu {...menuActions} name={bot.displayName} />}
+          </>
+        }
         portrait={<BotPortrait bot={bot} />}
         subtitle={bot.statusSubtitle}
         title={bot.displayName}
@@ -160,7 +175,7 @@ function CompanionDetails({
       />
 
       {bot.runningWorkers.length > 0 ? (
-        <CompanionWorkers onOpenWorker={onOpenWorker} workers={bot.runningWorkers} />
+        <CompanionWorkers bot={bot} onOpenWorker={onOpenWorker} workers={bot.runningWorkers} />
       ) : null}
 
       {automationsSlot ? (
@@ -297,36 +312,50 @@ function CompanionModelAndProject({
   );
 }
 
-function CompanionWorkers({
+export function CompanionWorkers({
+  bot,
   workers,
   onOpenWorker,
 }: Pick<CompanionCardProps, "onOpenWorker"> & {
   readonly workers: CompanionBotModel["runningWorkers"];
+  readonly bot?: Pick<CompanionBotModel, "portraitSrc" | "displayName">;
 }) {
+  const gt = useGT();
   return (
     <>
       <FloatingDetailsDivider />
       <FloatingDetailsSection data-slot="companion-workers-section" label={<T>Running workers</T>}>
-        {workers.map((worker) => (
-          <FloatingDetailsControl
-            className={onOpenWorker ? undefined : "cursor-default"}
-            data-slot="companion-worker-row"
-            key={worker.id}
-            onClick={onOpenWorker ? () => onOpenWorker(worker.id) : undefined}
-            part="row"
-            render={onOpenWorker ? undefined : <div />}
-          >
-            <span
-              aria-hidden="true"
-              data-slot="companion-worker-indicator"
-              data-state={worker.state ?? "running"}
-            />
-            <span data-slot="companion-row-label">{worker.title}</span>
-            <span data-ex-tabular="" data-slot="companion-meta">
-              {worker.elapsedLabel}
-            </span>
-          </FloatingDetailsControl>
-        ))}
+        {workers.map((worker) => {
+          const portrait = worker.responsibleBotPortraitSrc ?? bot?.portraitSrc;
+          const name = worker.responsibleBotName ?? bot?.displayName;
+          return (
+            <FloatingDetailsControl
+              className={onOpenWorker ? undefined : "cursor-default"}
+              data-slot="companion-worker-row"
+              key={worker.id}
+              onClick={onOpenWorker ? () => onOpenWorker(worker.id) : undefined}
+              part="row"
+              render={onOpenWorker ? undefined : <div />}
+            >
+              <WorkerAvatar
+                size="sm"
+                running={worker.state === "running"}
+                ariaLabel={gt("Worker")}
+                {...(portrait && { responsibleBotPortraitSrc: portrait })}
+                {...(name && { responsibleBotName: name })}
+              />
+              <span data-slot="companion-row-label">
+                {worker.title}
+                {worker.workCopyLabel && (
+                  <small data-relation="worker-copy-label">{worker.workCopyLabel}</small>
+                )}
+              </span>
+              <span data-ex-tabular="" data-slot="companion-meta">
+                {worker.elapsedLabel}
+              </span>
+            </FloatingDetailsControl>
+          );
+        })}
       </FloatingDetailsSection>
     </>
   );

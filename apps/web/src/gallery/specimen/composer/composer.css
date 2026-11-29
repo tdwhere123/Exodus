@@ -22,8 +22,15 @@
 [data-exodus-shell] [data-sp~="composer"] {
   width: 100%;
   max-width: 712px;
-  translate: calc(-1 * var(--sp-column-shift, 0px)) 0;
-  transition: translate var(--ex-duration-panel) var(--ex-ease-smooth);
+  transition:
+    transform var(--ex-duration-panel) var(--ex-ease-smooth),
+    max-width var(--ex-duration-panel) var(--ex-ease-smooth);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-exodus-shell] [data-sp~="composer"] {
+    transition: none;
+  }
 }
 
 [data-exodus-shell] [data-sp~="latest"] {
@@ -159,15 +166,6 @@
   font-size: var(--ex-text-caption);
 }
 /* --- Floating Frosted Composer & T3 Code Footer Rhythm --- */
-/* Omit translate when unshifted so no extra compositor layer interferes with backdrop-filter. */
-[data-exodus-shell] [data-sp~="composer"] {
-  translate: none;
-}
-
-[data-exodus-shell] [data-sp~="conversation"][data-column-shifted] [data-sp~="composer"] {
-  translate: calc(-1 * var(--sp-column-shift, 0px)) 0;
-}
-
 [data-exodus-shell] [data-sp~="composer-input"] {
   min-height: 54px;
   padding: 14px 18px 8px;

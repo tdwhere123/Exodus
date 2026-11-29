@@ -375,6 +375,8 @@ describe("SettingsSurface sections and states", () => {
     expect(html).toContain("Standard");
     expect(html).toContain("Comfortable");
     expect(html).toContain("Reduce motion");
+    expect(html).not.toContain("UI language");
+    expect(html).not.toContain("Reasoning effort display");
 
     for (const fileName of ["settings.css", "personalCenter.css"]) {
       const cssSource = NodeFS.readFileSync(
@@ -384,6 +386,26 @@ describe("SettingsSurface sections and states", () => {
       expect(cssSource).not.toMatch(/#(?:[0-9a-f]{3,8})\b/iu);
       expect(cssSource).not.toMatch(/\b(?:rgba?|hsla?|oklch|oklab)\(/iu);
     }
+  });
+
+  it("renders optional appearance preferences with their supplied values", () => {
+    const html = renderEn(
+      <SettingsSurface
+        {...createFixtureProps()}
+        activeSection="appearance"
+        locale="zh"
+        onLocaleChange={() => {}}
+        effortDisplay="dots"
+        onEffortDisplayChange={() => {}}
+      />,
+    );
+
+    expect(html).toContain('aria-label="UI language"');
+    expect(html).toContain('aria-label="Reasoning effort display"');
+    expect(html).toMatch(/aria-selected="true"[^>]*>[^<]*<span[^>]*>中文<\/span>/u);
+    expect(html).toMatch(/aria-selected="true"[^>]*>[^<]*<span[^>]*>Adaptive dots<\/span>/u);
+    expect(html).toContain("English");
+    expect(html).toContain("English label");
   });
 
   it("renders Pi runtime, model providers, and reasoning effort controls", () => {
@@ -421,6 +443,7 @@ describe("SettingsSurface sections and states", () => {
     expect(spacesHtml).toContain("Protected");
     expect(spacesHtml).toContain("Reading Room");
     expect(spacesHtml).toContain("Git workbench");
+    expect(spacesHtml).toContain("Disabling a UI component does not change Bot permissions.");
 
     const projectsHtml = renderEn(<SettingsSurface {...fixture} activeSection="projects" />);
     expect(projectsHtml).toContain("Add folder");

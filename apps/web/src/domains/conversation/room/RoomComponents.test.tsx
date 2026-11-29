@@ -1,0 +1,109 @@
+import { GTProvider, initializeGT } from "gt-react";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it } from "vite-plus/test";
+
+import { RoomDeliveryStrip } from "./RoomDeliveryStrip";
+import { RoomHeader } from "./RoomHeader";
+import { RoomRecipientBar } from "./RoomRecipientBar";
+import type { RoomDelivery } from "./roomTypes";
+
+initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
+
+function render(node: ReactNode) {
+  return renderToStaticMarkup(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      {node}
+    </GTProvider>,
+  );
+}
+
+const lin = { botId: "lin", name: "Lin", portraitSrc: "/lin.webp" };
+const ada = { botId: "ada", name: "Ada", portraitSrc: "/ada.webp" };
+const members = [lin, ada];
+
+it("exposes the discussion project and both companion controls", () => {
+  const html = render(
+    <RoomHeader
+      title="Design review"
+      members={members}
+      coordinatorName="Lin"
+      trailingActions={<button type="button">Room settings</button>}
+      companionOpen
+      onToggleCompanion={() => {}}
+      projectName="Notes"
+      onSelectProject={() => {}}
+    />,
+  );
+  expect(html.match(/<img/g)).toHaveLength(2);
+  expect(html).toContain("2 members");
+  expect(html).toMatch(
+    /2 members.*Coordinator: Lin.*Room settings.*Room companion card.*<\/header>/,
+  );
+  expect(html).toContain("Design review");
+  expect(html).toContain("Notes");
+  expect(html).toContain('aria-label="Room companion card"');
+  expect(html.match(/aria-pressed="true"/g)).toHaveLength(2);
+});
+
+it("switches from the coordinator to explicit members and warns when no recipient is available", () => {
+  const props = { members, coordinator: lin, onToggleMember: () => {} };
+  const defaults = render(<RoomRecipientBar {...props} selectedBotIds={[]} />);
+  expect(defaults).toContain('aria-label="Coordinator: Lin"');
+  expect(defaults.match(/aria-pressed="false"/g)).toHaveLength(2);
+
+  const targeted = render(
+    <RoomRecipientBar {...props} coordinatorMissing selectedBotIds={["ada"]} />,
+  );
+  expect(targeted.match(/aria-pressed="true"/g)).toHaveLength(1);
+  expect(targeted).toContain('aria-label="Remove Ada from recipients"');
+  expect(targeted).not.toContain("Coordinator: Lin");
+  expect(targeted).not.toContain("No coordinator");
+
+  const missing = render(<RoomRecipientBar {...props} coordinatorMissing selectedBotIds={[]} />);
+  expect(missing).toContain("No coordinator. Choose a recipient.");
+});
+
+it("preserves an unavailable explicit recipient as removable", () => {
+  const html = render(
+    <RoomRecipientBar
+      members={members}
+      coordinator={lin}
+      selectedBotIds={["removed"]}
+      onToggleMember={() => {}}
+    />,
+  );
+  expect(html).toContain('aria-label="Remove unavailable recipient"');
+  expect(html).not.toContain("Coordinator: Lin");
+});
+
+it.each([
+  ["accepted", "Accepted"],
+  ["dispatching", "Dispatching"],
+  ["running", "Running", "Stop Ada"],
+  ["completed", "Completed"],
+  ["stopped", "Stopped"],
+  ["failed", "Failed", "Retry delivery to Ada"],
+  ["unknown", "Checking status…"],
+  ["cancelled", "Cancelled"],
+] as const)(
+  "shows %s delivery with only the action that status permits",
+  (status: RoomDelivery["status"], label, action?) => {
+    const html = render(
+      <RoomDeliveryStrip
+        deliveries={[{ ...ada, status }]}
+        onStopMember={() => {}}
+        onRetryMember={() => {}}
+      />,
+    );
+    expect(html).toContain(`data-status="${status}"`);
+    expect(html).toContain(label);
+    if (action) {
+      expect(html.match(/<button/g)).toHaveLength(1);
+      expect(html).toContain('data-slot="room-delivery-action"');
+      expect(html).toContain(`aria-label="${action}"`);
+    } else {
+      expect(html).not.toContain("<button");
+    }
+  },
+);

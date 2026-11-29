@@ -17,15 +17,14 @@ function attribute(html: string, name: string): string | undefined {
 }
 
 describe("ExodusWordmark", () => {
-  it("offers three described handwritten variants", () => {
-    expect(EXODUS_WORDMARK_VARIANTS).toEqual(["a1", "a2", "a3"]);
+  it("offers three lowercase hands and the uppercase comparison", () => {
+    expect(EXODUS_WORDMARK_VARIANTS).toEqual(["l1", "l2", "l3", "a2"]);
     for (const variant of EXODUS_WORDMARK_VARIANTS) {
       const metadata = EXODUS_WORDMARK_METADATA[variant];
       expect(metadata.label.length).toBeGreaterThan(0);
       expect(metadata.note.length).toBeGreaterThan(0);
     }
-    const slants = EXODUS_WORDMARK_VARIANTS.map((v) => EXODUS_WORDMARK_METADATA[v].slantDegrees);
-    expect(new Set(slants).size).toBe(3);
+    expect(attribute(renderToStaticMarkup(<ExodusWordmark />), "data-variant")).toBe("l2");
   });
 
   it("keeps each variant's nib outline self-contained, curved and under 3 KB", () => {
@@ -35,7 +34,7 @@ describe("ExodusWordmark", () => {
       expect(d).toMatch(/^M[\d.]/u);
       expect(d).toMatch(/[qQ]/u);
       expect(d.match(/z/gu)?.length ?? 0, variant).toBeGreaterThanOrEqual(6);
-      expect(d).not.toMatch(/[^MmQqTtAaZz\d.\s-]/u);
+      expect(d).not.toMatch(/[^MmLlQqTtAaZz\d.\s-]/u);
       expect(width / height).toBeGreaterThan(2);
     }
   });
@@ -62,12 +61,12 @@ describe("ExodusWordmark", () => {
   });
 
   it("thickens hairlines only at compact topbar size", () => {
-    const compact = renderToStaticMarkup(<ExodusWordmark variant="a3" />);
+    const compact = renderToStaticMarkup(<ExodusWordmark variant="l2" />);
     expect(attribute(compact, "stroke")).toBe("currentColor");
-    expect(attribute(compact, "stroke-width")).toBe(String(WORDMARK_GEOMETRY.a3.compactStroke));
+    expect(attribute(compact, "stroke-width")).toBe(String(WORDMARK_GEOMETRY.l2.compactStroke));
     expect(compact).toContain("h-[17px]");
 
-    const display = renderToStaticMarkup(<ExodusWordmark variant="a3" size="display" />);
+    const display = renderToStaticMarkup(<ExodusWordmark variant="l2" size="display" />);
     expect(attribute(display, "stroke")).toBeUndefined();
     expect(display).toContain("h-9");
   });

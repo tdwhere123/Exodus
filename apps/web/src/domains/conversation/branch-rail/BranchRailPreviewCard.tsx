@@ -13,6 +13,7 @@ export function BranchRailPreviewCard({
   excerpt,
   timestamp,
   branchLabel,
+  landmarkLabel,
   top,
 }: {
   readonly role: "user" | "assistant";
@@ -20,6 +21,7 @@ export function BranchRailPreviewCard({
   readonly excerpt: string;
   readonly timestamp: string;
   readonly branchLabel: string | undefined;
+  readonly landmarkLabel: string | undefined;
   readonly top: number;
 }) {
   const RoleIcon = role === "user" ? UserCircle : ChatCircleDots;
@@ -42,6 +44,7 @@ export function BranchRailPreviewCard({
         <time data-branch-part="preview-time">{timestamp}</time>
       </div>
       <p data-branch-part="preview-excerpt">{excerpt}</p>
+      {landmarkLabel && <span data-branch-part="preview-landmark">{landmarkLabel}</span>}
       {branchLabel ? (
         <span data-branch-part="preview-fork">
           <GitFork aria-hidden size={12} weight="duotone" />

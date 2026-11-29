@@ -7,6 +7,7 @@ import {
   ArrowSquareOut,
   CaretDown,
   CaretRight,
+  ChatCircle,
   Check,
   Columns,
   Copy,
@@ -15,6 +16,8 @@ import {
   List,
 } from "~/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/ui/overlays/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
+import { Button } from "~/ui/primitives/button";
 import {
   resolveDiffStatusBadge,
   splitDisplayPath,
@@ -33,6 +36,7 @@ export interface DiffFileHeaderProps {
   readonly onWrapLinesChange: (wrap: boolean) => void;
   readonly leadingSlot?: ReactNode | undefined;
   readonly actionsSlot?: ReactNode | undefined;
+  readonly onBringToConversation?: ((filePath: string) => void) | undefined;
   readonly onCopyPath?: ((file: DiffSurfaceFile) => void) | undefined;
   readonly onOpenFile?: ((file: DiffSurfaceFile) => void) | undefined;
 }
@@ -48,6 +52,7 @@ export function DiffFileHeader({
   onWrapLinesChange,
   leadingSlot,
   actionsSlot,
+  onBringToConversation,
   onCopyPath,
   onOpenFile,
 }: DiffFileHeaderProps) {
@@ -95,6 +100,28 @@ export function DiffFileHeader({
         ) : null}
 
         {actionsSlot ? <div data-slot="diff-file-actions">{actionsSlot}</div> : null}
+        {onBringToConversation && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="micro"
+                  variant="ghost"
+                  aria-label={gt("Reference in chat")}
+                  onClick={() => onBringToConversation(file.path)}
+                />
+              }
+            >
+              <ChatCircle size={13} aria-hidden />
+              <span data-slot="diff-reference-label">
+                <T>Reference in chat</T>
+              </span>
+            </TooltipTrigger>
+            <TooltipPopup variant="glass">
+              <T>Reference in chat</T>
+            </TooltipPopup>
+          </Tooltip>
+        )}
 
         <DiffOptions
           file={file}

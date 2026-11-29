@@ -238,6 +238,26 @@
   font-weight: var(--ex-weight-regular);
 }
 
+[data-slot="inbox-activity-summary"] {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+[data-slot="inbox-history-gap-icon"] {
+  flex: none;
+  align-self: flex-start;
+  margin-block-start: 2px;
+  color: var(--ex-warning);
+}
+
+[data-slot="inbox-activity-footer"] {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px var(--inbox-row-padding);
+  border-block-start: 1px solid var(--ex-border);
+}
+
 :is([data-slot="inbox-row-source"], [data-slot="inbox-running-title"]) {
   min-width: 0;
   overflow: hidden;

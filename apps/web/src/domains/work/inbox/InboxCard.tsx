@@ -38,6 +38,7 @@ export interface InboxCardProps {
   readonly onDismissItem?: ((itemId: string) => void) | undefined;
   readonly onOpenRunningTask?: ((taskId: string) => void) | undefined;
   readonly onOpenActivityEntry?: ((entryId: string) => void) | undefined;
+  readonly onViewAllActivity?: () => void;
   readonly onRetry?: () => void;
   readonly className?: string;
 }
@@ -46,6 +47,8 @@ type InboxItemActions = Pick<InboxCardProps, "onApproveItem" | "onReviewItem" | 
 
 const pendingIcons = {
   approval: ShieldCheck,
+  "project-access": ShieldCheck,
+  question: ChatCircleDots,
   decision: ChatCircleDots,
   "failed-automation": WarningCircle,
   "blocked-delivery": Warning,
@@ -57,6 +60,7 @@ export function InboxCard({
   onTabChange,
   status = "ready",
   className,
+  onViewAllActivity,
   ...content
 }: InboxCardProps) {
   const gt = useGT();
@@ -96,6 +100,13 @@ export function InboxCard({
         role="region"
       >
         <InboxPanel {...content} status={status} tab={currentTab} />
+        {currentTab === "activity" && onViewAllActivity && (
+          <footer data-slot="inbox-activity-footer">
+            <Button onClick={onViewAllActivity} size="compact" variant="ghost-muted">
+              <T>View all activity</T>
+            </Button>
+          </footer>
+        )}
       </div>
     </div>
   );
@@ -282,6 +293,7 @@ function PendingActions({
 }: InboxItemActions & { readonly item: InboxPendingItem }) {
   const approve = (item.canApprove ?? item.kind === "approval") ? onApproveItem : undefined;
   const dismiss = item.canDismiss !== false ? onDismissItem : undefined;
+  const isDenial = item.kind === "approval" || item.kind === "project-access";
 
   if (!approve && !onReviewItem && !dismiss) return null;
 
@@ -311,13 +323,13 @@ function PendingActions({
       ) : null}
       {dismiss ? (
         <button
-          data-action="dismiss"
+          data-action={isDenial ? "deny" : "dismiss"}
           data-slot="inbox-action-btn"
           data-variant="quiet"
           onClick={() => dismiss(item.id)}
           type="button"
         >
-          <T>Dismiss</T>
+          {isDenial ? <T>Deny</T> : <T>Dismiss</T>}
         </button>
       ) : null}
     </div>
@@ -380,7 +392,12 @@ function ActivityRow({
 }: Pick<InboxCardProps, "onOpenActivityEntry"> & { readonly entry: InboxActivityEntry }) {
   const body = (
     <>
-      <span data-slot="inbox-row-summary">{entry.summary}</span>
+      <span data-slot="inbox-activity-summary">
+        {entry.tone === "gap" && (
+          <WarningCircle data-slot="inbox-history-gap-icon" aria-hidden="true" size={14} />
+        )}
+        <span data-slot="inbox-row-summary">{entry.summary}</span>
+      </span>
       <InboxRowMeta source={entry.sourceLabel} timestamp={entry.timestampLabel} />
     </>
   );

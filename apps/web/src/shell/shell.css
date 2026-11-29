@@ -1,6 +1,6 @@
 @import "../ui/tokens.css";
 
-[data-exodus-shell] {
+:where([data-exodus-shell]:not([data-slot="settings-theme-swatch"])) {
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -27,7 +27,9 @@
   gap: 12px;
   height: 38px;
   min-height: 38px;
-  padding: 0 12px;
+  padding-inline-start: calc(10px + var(--desktop-window-controls-inset, 0px));
+  padding-inline-end: calc(10px + var(--desktop-window-controls-trailing-inset, 0px));
+  -webkit-app-region: drag;
   flex: 0 0 auto;
   background-color: var(--ex-rail);
   border-bottom: 1px solid var(--ex-border);
@@ -40,11 +42,61 @@
   min-width: 0;
 }
 
+[data-exodus-shell] [data-ex-shell-topbar]:has([data-ex-window-controls-slot]) {
+  padding-inline-end: 0;
+}
+
+[data-exodus-shell] [data-ex-shell-topbar-right]:has([data-ex-window-controls-slot]) {
+  align-self: flex-start;
+}
+
+[data-exodus-shell]
+  [data-ex-shell-topbar]
+  :is([data-ex-shell-topbar-left], [data-ex-shell-topbar-right], button, [role="menu"]) {
+  -webkit-app-region: no-drag;
+}
+
 [data-exodus-shell] [data-ex-shell-topbar-right] {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   min-width: 0;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+[data-exodus-shell] [data-ex-window-controls-slot],
+[data-exodus-shell] [data-ex-window-controls] {
+  display: flex;
+  align-items: center;
+}
+
+[data-exodus-shell] [data-ex-window-controls]::before {
+  content: "";
+  inline-size: 1px;
+  block-size: 16px;
+  background-color: var(--ex-border);
+}
+
+[data-exodus-shell] [data-ex-window-controls] button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  color: var(--ex-text-muted);
+  background: transparent;
+}
+
+[data-exodus-shell] [data-ex-window-controls] button:hover {
+  color: var(--ex-text);
+  background: var(--ex-hover-fill);
+}
+
+[data-exodus-shell] [data-ex-window-controls] [data-ex-window-close]:hover {
+  color: var(--ex-danger, var(--ex-error));
+  background: color-mix(in srgb, var(--ex-danger, var(--ex-error)) 12%, transparent);
 }
 
 [data-exodus-shell] [data-ex-wordmark] {
@@ -99,6 +151,7 @@
 }
 
 [data-exodus-shell] [data-ex-space-trigger]:focus-visible,
+[data-exodus-shell] [data-ex-window-controls] button:focus-visible,
 [data-exodus-shell] [data-ex-pending-btn]:focus-visible,
 [data-exodus-shell] [data-ex-cluster-btn]:focus-visible,
 [data-exodus-shell] [data-ex-space-menu-item]:focus-visible {

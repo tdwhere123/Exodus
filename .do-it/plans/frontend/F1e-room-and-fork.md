@@ -10,8 +10,8 @@
 
 Room：
 
-- 极简顶栏展示 Room 名与叠放头像，点之轻开**房间信息伴侣卡**（成员、Coordinator、挂载项目、成员状态），增删成员/换 Coordinator/挂载项目收进右键或 `…` 管理；
-- Composer 收件人行常驻，用户消息下方显逐收件人状态；Bot 回复按 `seq` 排列；成员可单独停止；只重试确定失败的收件人。
+- 极简顶栏展示 Room 名、叠放头像与**显式房间伴侣卡开关按钮**（点击开关或对象名轻开 `F0R3e` 落盘的 `RoomCompanionCard`，增删成员/换 Coordinator/挂载项目进「管理聊天室」或右键）；
+- 复用 `F0R3e` 落盘的 `RoomHeader`、`RoomRecipientBar`、`RoomDeliveryStrip`、`CreateRoomModal`、`ForkHeaderBar` 与 `ForkAnchorCard`：Composer 收件人行常驻，用户消息下方显逐收件人状态；Bot 回复按 `seq` 排列；成员可单独停止；只重试确定失败的收件人。
   Fork：
 - 仅从可证明的已关闭切点分叉；以临时层打开带「返回原对话」与「带回结论」；进化版智能分支轨道与原对话显示锚点；原生失败提供「带摘要续接」。
 

@@ -1,0 +1,40 @@
+[data-slot="file-writer-banner"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--ex-border);
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="file-writer-banner"][data-state="conflict"] {
+  background: color-mix(in srgb, var(--ex-warning) 8%, var(--ex-surface));
+  border-color: color-mix(in srgb, var(--ex-warning) 25%, var(--ex-border));
+}
+
+[data-state="conflict"] > [data-slot="file-writer-message"] > svg {
+  color: var(--ex-warning-text);
+}
+
+[data-slot="file-writer-message"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-inline-end: auto;
+  overflow-wrap: anywhere;
+}
+
+[data-slot="file-writer-message"] > :is(svg, img) {
+  flex: none;
+}
+
+[data-slot="file-writer-portrait"] {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+}

@@ -2,10 +2,11 @@ import { useMessages } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { Group, Panel, Separator } from "react-resizable-panels";
-import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
+
 import { DiffSurface } from "~/domains/git/diff-surface/DiffSurface";
 import { GitWorkbench } from "~/domains/git/workbench/GitWorkbench";
 import { observeResize } from "~/lib/observeResize";
+import { GenericResourceCard } from "~/space/GenericResourceCard";
 import { ConnectedRightPanel } from "~/space/connected-panel/ConnectedRightPanel";
 import {
   groupResourceTabs,
@@ -28,21 +29,16 @@ import {
   TerminalWindow,
 } from "~/ui/icons";
 import { TabStrip } from "~/ui/navigation/TabStrip";
-import { FirstMeeting } from "./SceneEmptyOptionC";
+
 import { StudyConversation } from "./SceneStudyChat";
-import { SpecimenShell } from "./SpecimenShell";
-import { PROJECTS } from "./settings/settingsData";
+import { RoomConversation } from "./conversation/RoomConversation";
+import { WorkerDetail } from "./conversation/WorkerDetail";
+
 import { COPY, type SpecimenContext } from "./specimenData";
 import { pick } from "./i18n/localizedCopy";
 import { SpecimenDocTab } from "./workbench/SpecimenDocTab";
-import { useWorkbenchGit } from "./workbench/useWorkbenchGit";
-import {
-  NOTES_DOC_PATH,
-  PATCH_FILES,
-  PREVIEW,
-  TERMINAL,
-  WORKBENCH_RESOURCES,
-} from "./workbench/workbenchData";
+
+import { NOTES_DOC_PATH, PREVIEW, TERMINAL, WORKBENCH_RESOURCES } from "./workbench/workbenchData";
 
 function Workbench({ context }: { context: SpecimenContext }) {
   const { spaceStore: store, spaceSnapshot: snapshot, locale, appearance } = context;
@@ -58,7 +54,10 @@ function Workbench({ context }: { context: SpecimenContext }) {
     revision: number;
     trigger: HTMLElement;
   } | null>(null);
-  const { actionStatus, ...git } = useWorkbenchGit(context);
+  const { actionStatus, ...git } = context.git;
+  const files = [...(git.staged ?? []), ...(git.unstaged ?? [])];
+  const bring = (label: string) =>
+    context.activity.reference(context.draftKey, git.currentBranch + " · " + label);
   const layout = snapshot.effectiveLayout;
   const resources = layout.resources;
   const drag = useDockDrag({
@@ -109,13 +108,22 @@ function Workbench({ context }: { context: SpecimenContext }) {
     },
   ];
   function content(ref: ResourceRef | undefined, index: 0 | 1) {
+    if (ref && snapshot.viewAvailabilityOverrides[ref.kind] === false)
+      return (
+        <GenericResourceCard
+          resource={ref}
+          reason="disabled"
+          onEnable={() => store.setViewKindEnabled(ref.kind, true)}
+        />
+      );
     const openFile = (file: { path: string }) =>
       store.addViewToResources({ ...WORKBENCH_RESOURCES[2], path: file.path }, index);
     switch (ref?.kind) {
       case "diff":
         return (
           <DiffSurface
-            files={PATCH_FILES}
+            files={files}
+            onBringToConversation={bring}
             appearance={appearance}
             navigation={narrow ? "headers" : "rail"}
             onOpenFile={openFile}
@@ -124,7 +132,14 @@ function Workbench({ context }: { context: SpecimenContext }) {
       case "git":
         return (
           <>
-            <GitWorkbench {...git} onOpenFile={openFile} />
+            <GitWorkbench
+              key={git.activeWorkspaceCopyId}
+              {...git}
+              onOpenCopyWorker={context.openWorker}
+              onBringToConversation={bring}
+              onBringCommitToConversation={bring}
+              onOpenFile={openFile}
+            />
             <p
               role="status"
               className="shrink-0 bg-(--ex-surface) px-3 text-xs text-(--ex-text-muted) not-empty:py-1"
@@ -135,7 +150,7 @@ function Workbench({ context }: { context: SpecimenContext }) {
         );
       case "file":
         if (ref.path !== NOTES_DOC_PATH) {
-          const patch = PATCH_FILES.find((f) => f.path === ref.path)?.patch ?? "";
+          const patch = files.find((f) => f.path === ref.path)?.patch ?? "";
           return (
             <pre className="h-full overflow-auto p-4 text-xs">
               {patch
@@ -147,19 +162,9 @@ function Workbench({ context }: { context: SpecimenContext }) {
             </pre>
           );
         }
-        return (
-          <SpecimenDocTab
-            context={context}
-            onViewChanges={() => store.addViewToResources(WORKBENCH_RESOURCES[0], index)}
-          />
-        );
+        return <SpecimenDocTab key={git.activeWorkspaceCopyId} context={context} />;
       case "preview":
-        return (
-          <SpecimenDocTab
-            context={context}
-            onViewChanges={() => store.addViewToResources(WORKBENCH_RESOURCES[0], index)}
-          />
-        );
+        return <SpecimenDocTab key={git.activeWorkspaceCopyId} context={context} />;
       case "terminal":
         return (
           <pre className="overflow-auto p-4 text-xs">
@@ -292,6 +297,14 @@ function Workbench({ context }: { context: SpecimenContext }) {
                   label:
                     v.resource.kind === "file" ? v.resource.path.split("/").at(-1)! : v.identityKey,
                   closable: true,
+                  ...(v.resource.kind === "file" &&
+                    v.resource.path === NOTES_DOC_PATH &&
+                    git.fileDraft.aiEditing && {
+                      activeWriter: {
+                        name: context.directory.profiles.mira?.name ?? "Mira",
+                        avatarSrc: context.directory.profiles.mira?.portraitSrc ?? "",
+                      },
+                    }),
                 }))}
                 onActivate={(key) => store.activateView("resources", key, index)}
                 onClose={(key) => store.closeView("resources", key, index)}
@@ -319,27 +332,21 @@ function Workbench({ context }: { context: SpecimenContext }) {
       </div>
     );
   }
-  const chat = (
-    <StudyConversation
-      context={context}
-      headerAccessory={
-        <>
-          <span className="text-xs text-(--ex-text-muted)">{PROJECTS[0]!.name}</span>
-          <button
-            type="button"
-            data-sp="icon-btn"
-            data-testid="specimen-workbench-toggle"
-            aria-label={pick(
-              resources.collapsed ? COPY.openWorkbench : COPY.closeWorkbench,
-              locale,
-            )}
-            onClick={() => store.setResourcesCollapsed(!resources.collapsed)}
-          >
-            <SidebarSimple mirrored />
-          </button>
-        </>
-      }
-    />
+  const toggle = (
+    <button
+      type="button"
+      data-sp="icon-btn"
+      data-testid="specimen-workbench-toggle"
+      aria-label={pick(resources.collapsed ? COPY.openWorkbench : COPY.closeWorkbench, locale)}
+      onClick={() => store.setResourcesCollapsed(!resources.collapsed)}
+    >
+      <SidebarSimple mirrored />
+    </button>
+  );
+  const chat = context.directory.room ? (
+    <RoomConversation context={context} headerAccessory={toggle} />
+  ) : (
+    <StudyConversation context={context} headerAccessory={toggle} />
   );
   const panes = resources.panes.map((pane, i) => renderPane(pane, i === 0 ? 0 : 1));
   const panel = (
@@ -403,14 +410,16 @@ function Workbench({ context }: { context: SpecimenContext }) {
   );
 }
 export function ScenePrecisionWorkbench({ context }: { context: SpecimenContext }) {
-  const [contact, setContact] = useState<NeighborAvatarId>("mira");
-  return (
-    <SpecimenShell context={context} contactId={contact} onContactChange={setContact}>
-      {contact === "mira" ? (
-        <Workbench context={context} />
-      ) : (
-        <FirstMeeting context={context} neighborId={contact} onNeighborChange={setContact} />
-      )}
-    </SpecimenShell>
+  if (context.activity.worker)
+    return <WorkerDetail context={context} id={context.activity.worker} />;
+  const { room, bot, profiles } = context.directory;
+  const projectId =
+    room?.projectId ?? (bot?.id === "mira" && profiles.mira?.grants.exodus ? "exodus" : null);
+  if (projectId === "exodus" && context.fixtures.projects.some((p) => p.id === projectId))
+    return <Workbench key={context.directory.activeId} context={context} />;
+  return room ? (
+    <RoomConversation key={room.id} context={context} />
+  ) : (
+    <StudyConversation key={context.directory.activeId} context={context} />
   );
 }

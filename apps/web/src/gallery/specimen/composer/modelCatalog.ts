@@ -213,6 +213,15 @@ export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
     supportsFastMode: false,
   },
   {
+    slug: "openai/gpt-6.2-astra",
+    name: "GPT-6.2 Astra",
+    shortName: "GPT-6.2 Astra",
+    subProvider: "openai",
+    contextWindow: "?",
+    effortLevels: OPENAI_EFFORTS,
+    supportsFastMode: false,
+  },
+  {
     slug: "openai/gpt-5.4",
     name: "GPT-5.4",
     shortName: "GPT-5.4",

@@ -1,6 +1,7 @@
 import { SceneCompanionCard } from "../SceneCompanionCard";
 import { useEffect, useState, type RefObject } from "react";
-import { type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
+import { RoomCompanionCard } from "~/domains/relations/companion/RoomCompanionCard";
+import { workerSummaries } from "./WorkerDetail";
 import { InboxCard } from "~/domains/work/inbox/InboxCard";
 import {
   RightDockCardHost,
@@ -16,19 +17,17 @@ import {
 } from "~/ui/overlays/dialog";
 import { resolveFloatingDetailsCardLayout } from "~/ui/overlays/FloatingDetailsCard";
 import { resolveExodusThemeAttributes } from "~/ui/theme";
-import { neighbor, type SpecimenContext } from "../specimenData";
+import { type SpecimenContext } from "../specimenData";
 import { pick } from "../i18n/localizedCopy";
 
 export function SpecimenDock({
   context,
-  contactId,
   container,
-  anchor,
+  inboxAnchorRef,
 }: {
   context: SpecimenContext;
-  contactId: NeighborAvatarId;
   container: RefObject<HTMLElement | null>;
-  anchor: RefObject<HTMLButtonElement | null>;
+  inboxAnchorRef: RefObject<HTMLButtonElement | null>;
 }) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [reviewItemId, setReviewItemId] = useState<string | null>(null);
@@ -49,20 +48,53 @@ export function SpecimenDock({
   });
   const { fixtures, locale } = context;
   const reviewItem = fixtures.pendingItems.find((item) => item.id === reviewItemId);
-  const entry = neighbor(contactId);
+  const { room, bot } = context.directory;
+  const name = room?.displayName ?? bot?.displayName ?? "";
   if (!size.width) return null;
   return (
     <>
       <RightDockCardHost
         activeSlot={context.slot}
-        anchor={anchor}
+        anchor={context.slot === "companion" ? context.companionAnchorRef : inboxAnchorRef}
         placement={placement}
-        companionAriaLabel={entry.displayName}
+        companionAriaLabel={name}
         onOpenChange={(open) => {
           if (!open) context.setSlot(null);
         }}
         companionContent={
-          <SceneCompanionCard context={context} contactId={contactId} container={container} />
+          room ? (
+            <RoomCompanionCard
+              room={{
+                ...room,
+                members: room.members.map((m) => ({
+                  ...m,
+                  state:
+                    context.activity.deliveries[room.id + "/initial/" + m.id] === "stopped"
+                      ? "paused"
+                      : (context.activity.deliveries[room.id + "/initial/" + m.id] === "running" ||
+                            m.id === "ren") &&
+                          room.id === "review"
+                        ? "running"
+                        : "idle",
+                })),
+                project: fixtures.projects.find((p) => p.id === room.projectId) ?? null,
+                runningWorkers:
+                  room.id === "review"
+                    ? workerSummaries(context)
+                        .filter((w) => w.id === "sort")
+                        .map((w) => ({ ...w, responsibleBotId: "mira" }))
+                    : [],
+              }}
+              onSelectMember={context.selectConversation}
+              onManageRoom={() => context.directory.setModal({ kind: "room-config", id: room.id })}
+              onStopMember={(id) =>
+                context.activity.setDelivery(room.id + "/initial/" + id, "stopped")
+              }
+              onOpenWorker={context.openWorker}
+            />
+          ) : (
+            <SceneCompanionCard context={context} />
+          )
         }
         inboxContent={
           <InboxCard
@@ -71,7 +103,7 @@ export function SpecimenDock({
             activityEntries={[
               {
                 id: "recap",
-                sourceLabel: entry.displayName,
+                sourceLabel: name,
                 summary: pick(
                   { zh: "周末阅读回顾已整理好", en: "Weekend reading recap is ready" },
                   locale,
@@ -79,7 +111,7 @@ export function SpecimenDock({
                 timestampLabel: "08:45",
               },
             ]}
-            returnLabel={entry.displayName}
+            returnLabel={name}
             onReturnToCompanion={() => context.setSlot("companion")}
             onApproveItem={fixtures.approve}
             onReviewItem={setReviewItemId}
@@ -111,8 +143,8 @@ export function SpecimenDock({
                   )
                 : pick(
                     {
-                      zh: "Mira 请求在 Paper Reader 项目中整理新批注。",
-                      en: "Mira is requesting permission to collect new annotations in Paper Reader.",
+                      zh: "Mira 请求在 Exodus 项目中整理新批注。",
+                      en: "Mira is requesting permission to collect new annotations in Exodus.",
                     },
                     locale,
                   )}

@@ -4,12 +4,19 @@ import { GlobalAutomationsList } from "~/domains/work/automation/GlobalAutomatio
 import { countResourceViews } from "~/space/spaceLayout";
 import { Dialog, DialogPopup, DialogTitle } from "~/ui/overlays/dialog";
 import { Button } from "~/ui/primitives/button";
-import { INITIAL_SPECIMEN_SUB_PROVIDERS } from "./composer/modelCatalog";
-import { SpecimenShell } from "./SpecimenShell";
-import { type SpecimenContext } from "./specimenData";
-import { pick } from "./i18n/localizedCopy";
+import { INITIAL_SPECIMEN_SUB_PROVIDERS } from "../composer/modelCatalog";
 
-import { STORAGE } from "./settings/settingsData";
+import { type SpecimenContext } from "../specimenData";
+import { pick } from "../i18n/localizedCopy";
+
+import { STORAGE } from "./settingsData";
+
+const viewCapabilities = [
+  { id: "git", zh: "Git", en: "Git" },
+  { id: "terminal", zh: "终端", en: "Terminal" },
+  { id: "preview", zh: "浏览器预览", en: "Browser preview" },
+  { id: "device", zh: "设备", en: "Devices" },
+] as const;
 
 export function SceneSettings({ context }: { context: SpecimenContext }) {
   const { fixtures, spaceStore, spaceSnapshot, models, locale } = context;
@@ -54,11 +61,7 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
     />
   );
   return (
-    <SpecimenShell
-      context={context}
-      contactId="mira"
-      onContactChange={() => context.onSceneChange("study-chat")}
-    >
+    <>
       <SettingsSurface
         activeSection={context.initialSettingsSection}
         onSelectSection={context.onOpenSettingsSection}
@@ -77,6 +80,10 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
         onChangeTheme={context.onThemeChange}
         onChangeTypographyScale={setScale}
         onToggleReducedMotion={setReduced}
+        locale={locale}
+        onLocaleChange={context.onLocaleChange}
+        effortDisplay={models.effortDisplay}
+        onEffortDisplayChange={context.onEffortDisplayChange}
         models={{
           runtime: { version: "0.71.1", status: "healthy" },
           providers: INITIAL_SPECIMEN_SUB_PROVIDERS.map((p) => ({
@@ -108,7 +115,15 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
             viewCount:
               countResourceViews(s.saved.resources.panes) + s.saved.activity.extras.views.length,
           })),
-          viewCapabilities: [],
+          viewCapabilities: viewCapabilities.map((view) => ({
+            id: view.id,
+            name: pick(view, locale),
+            enabled: spaceSnapshot.viewAvailabilityOverrides[view.id] ?? true,
+          })),
+        }}
+        onToggleViewCapability={(id, enabled) => {
+          const capability = viewCapabilities.find((view) => view.id === id);
+          if (capability) spaceStore.setViewKindEnabled(capability.id, enabled);
         }}
         onRestoreDefaultSpaces={spaceStore.restoreDefaultSpace}
         onDeleteSpace={spaceStore.deleteSpace}
@@ -194,6 +209,6 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
           </form>
         </DialogPopup>
       </Dialog>
-    </SpecimenShell>
+    </>
   );
 }

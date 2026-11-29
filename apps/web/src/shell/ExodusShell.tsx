@@ -25,6 +25,7 @@ export interface ExodusShellProps {
   readonly theme?: ExodusThemeId;
   readonly wordmarkVariant?: ExodusWordmarkVariant | undefined;
   readonly topBarTrailingSlot?: ReactNode | undefined;
+  readonly windowControlsSlot?: ReactNode;
   readonly activeConversationId?: ConversationId | null | undefined;
   readonly addableViews?: readonly ConnectedAddableView[] | undefined;
   readonly store?: SpaceStore;
@@ -78,8 +79,9 @@ function ShellOverlayHost({ open, title, onClose, children }: ShellOverlayHostPr
 
 export function ExodusShell({
   theme = DEFAULT_EXODUS_THEME_ID,
-  wordmarkVariant = "a1",
+  wordmarkVariant = "l2",
   topBarTrailingSlot,
+  windowControlsSlot,
   activeConversationId,
   addableViews,
   store = defaultSpaceStore,
@@ -102,6 +104,7 @@ export function ExodusShell({
 
   const activeTempLayer = snapshot.temporaryStack.at(-1);
   const themeAttributes = resolveExodusThemeAttributes(theme);
+  const settingsOverlay = settingsOpen ? (renderSettingsOverlay?.() ?? null) : null;
 
   const handleOpenPending = () => {
     if (onOpenPending) {
@@ -115,12 +118,12 @@ export function ExodusShell({
     store.openResourceInTemporaryLayer({ kind: "attention" }, { label: gt("Pending") });
   };
 
-  const handleOpenSettings = () => {
+  const handleSettingsClick = () => {
     if (onOpenSettings) {
       onOpenSettings();
       return;
     }
-    onSettingsOpenChange?.(true);
+    onSettingsOpenChange?.(!settingsOpen);
   };
 
   return (
@@ -136,6 +139,7 @@ export function ExodusShell({
               onOpenPending={handleOpenPending}
               wordmarkVariant={wordmarkVariant}
               trailingSlot={topBarTrailingSlot}
+              windowControlsSlot={windowControlsSlot}
             />
 
             {snapshot.temporaryStack.length > 0 ? (
@@ -175,11 +179,15 @@ export function ExodusShell({
                   store={store}
                   activeConversationId={activeConversationId}
                   addableViews={addableViews}
+                  stageOverlay={settingsOverlay}
                   renderRailFooter={(expanded) => (
-                    <ShellBottomCluster expanded={expanded} onOpenSettings={handleOpenSettings} />
+                    <ShellBottomCluster expanded={expanded} onOpenSettings={handleSettingsClick} />
                   )}
                 />
               )}
+              {children != null && settingsOverlay !== null ? (
+                <div data-ex-stage-overlay="">{settingsOverlay}</div>
+              ) : null}
 
               <ShellOverlayHost
                 open={commandPaletteOpen}
@@ -187,14 +195,6 @@ export function ExodusShell({
                 onClose={() => onCommandPaletteOpenChange?.(false)}
               >
                 {renderCommandPalette?.()}
-              </ShellOverlayHost>
-
-              <ShellOverlayHost
-                open={settingsOpen}
-                title={gt("Settings")}
-                onClose={() => onSettingsOpenChange?.(false)}
-              >
-                {renderSettingsOverlay?.()}
               </ShellOverlayHost>
 
               <ShellOverlayHost

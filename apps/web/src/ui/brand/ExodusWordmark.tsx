@@ -3,7 +3,7 @@ import { msg } from "gt-react";
 import { cn } from "../cn";
 import { WORDMARK_GEOMETRY } from "./wordmarkPaths";
 
-export const EXODUS_WORDMARK_VARIANTS = ["a1", "a2", "a3"] as const;
+export const EXODUS_WORDMARK_VARIANTS = ["l1", "l2", "l3", "a2"] as const;
 
 export type ExodusWordmarkVariant = (typeof EXODUS_WORDMARK_VARIANTS)[number];
 
@@ -17,20 +17,25 @@ export interface ExodusWordmarkMetadata {
 }
 
 export const EXODUS_WORDMARK_METADATA = {
-  a1: {
-    label: msg("Classic study nib"),
-    note: msg("Gentle literary lean, open capital with a soft top curl, generous oval counters."),
-    slantDegrees: 7,
+  l1: {
+    label: msg("Chancery italic"),
+    note: msg("A broad nib gives the tilted e and the hooked x their sharp diagonal cuts."),
+    slantDegrees: 11,
+  },
+  l2: {
+    label: msg("Flowing Latin cursive"),
+    note: msg("A pointed pen connects the open e, looped d and rising finish."),
+    slantDegrees: 12,
+  },
+  l3: {
+    label: msg("Humanist bookhand"),
+    note: msg("A shallow lean, broad bowls and separate letters keep the small hand legible."),
+    slantDegrees: 4,
   },
   a2: {
     label: msg("Flowing editorial script"),
     note: msg("Lively slant, spiral capital, strong thick-thin contrast and a warm upward finish."),
     slantDegrees: 12,
-  },
-  a3: {
-    label: msg("Modern fine-nib script"),
-    note: msg("Near-upright contemporary hand, even fine line and airy joins for small sizes."),
-    slantDegrees: 4.5,
   },
 } as const satisfies Record<ExodusWordmarkVariant, ExodusWordmarkMetadata>;
 
@@ -53,12 +58,13 @@ export interface ExodusWordmarkProps {
 }
 
 export function ExodusWordmark({
-  variant = "a1",
+  variant = "l2",
   size = "compact",
   className,
   decorative = false,
 }: ExodusWordmarkProps) {
-  const geometry = WORDMARK_GEOMETRY[variant];
+  const resolvedVariant = EXODUS_WORDMARK_VARIANTS.includes(variant) ? variant : "l2";
+  const geometry = WORDMARK_GEOMETRY[resolvedVariant];
   const height = EXODUS_WORDMARK_HEIGHTS[size];
   const width = Math.round((height * geometry.width) / geometry.height);
   const compactStroke = size === "compact" ? geometry.compactStroke : undefined;
@@ -74,7 +80,7 @@ export function ExodusWordmark({
       aria-label={decorative ? undefined : "Exodus"}
       aria-hidden={decorative ? true : undefined}
       data-slot="exodus-wordmark"
-      data-variant={variant}
+      data-variant={resolvedVariant}
       data-size={size}
       className={cn("block shrink-0 overflow-visible", SIZE_CLASSES[size], className)}
     >

@@ -1,11 +1,12 @@
+import { getNeighborAvatarById } from "~/assets/avatars/avatarCatalog";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 
 import { NEIGHBOR_AVATARS, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
 
 import { SpecimenComposer } from "./composer/SpecimenComposer";
-import { SpecimenShell } from "./SpecimenShell";
-import { COPY, neighbor, type SpecimenContext } from "./specimenData";
+
+import { COPY, type SpecimenContext } from "./specimenData";
 import { pick } from "./i18n/localizedCopy";
 
 const PORTRAIT_HEIGHT = 156;
@@ -13,7 +14,7 @@ const PORTRAIT_TRANSITION = { duration: 0.22, ease: [0.22, 0.61, 0.36, 1] } as c
 const RING_SPRING = { type: "spring", duration: 0.24, bounce: 0 } as const;
 
 /** Option C: a small centered half-body above a short greeting, the composer floating below. */
-export function FirstMeeting({
+function FirstMeeting({
   context,
   neighborId,
   onNeighborChange,
@@ -23,7 +24,7 @@ export function FirstMeeting({
   readonly onNeighborChange: (id: NeighborAvatarId) => void;
 }) {
   const { locale } = context;
-  const entry = neighbor(neighborId);
+  const entry = getNeighborAvatarById(neighborId)!;
   const portraitWidth = Math.round(
     (entry.halfBody.width / entry.halfBody.height) * PORTRAIT_HEIGHT,
   );
@@ -95,8 +96,6 @@ export function FirstMeeting({
 export function SceneEmptyOptionC({ context }: { readonly context: SpecimenContext }) {
   const [neighborId, setNeighborId] = useState<NeighborAvatarId>("mira");
   return (
-    <SpecimenShell context={context} contactId={neighborId} onContactChange={setNeighborId}>
-      <FirstMeeting context={context} neighborId={neighborId} onNeighborChange={setNeighborId} />
-    </SpecimenShell>
+    <FirstMeeting context={context} neighborId={neighborId} onNeighborChange={setNeighborId} />
   );
 }

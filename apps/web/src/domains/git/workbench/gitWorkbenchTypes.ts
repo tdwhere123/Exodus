@@ -51,7 +51,28 @@ export interface GitCommitSubmitPayload {
   readonly stageAll: boolean;
 }
 
+export interface GitWorkspaceCopy {
+  readonly id: string;
+  readonly kind: "main" | "isolated";
+  readonly branch: string;
+  readonly label?: string;
+  readonly worktreePath: string;
+  readonly changedFilesCount: number;
+  readonly workerId?: string;
+  readonly workerRunning?: boolean;
+  readonly responsibleBotName?: string;
+  readonly responsibleBotPortraitSrc?: string;
+}
+
 export interface GitWorkbenchProps {
+  readonly workspaceCopies?: readonly GitWorkspaceCopy[];
+  readonly activeWorkspaceCopyId?: string;
+  readonly onSelectWorkspaceCopy?: (copyId: string) => void;
+  readonly onOpenCopyWorker?: (workerId: string) => void;
+  readonly onMergeWorkspaceCopy?: (copyId: string) => void;
+  readonly onCleanupWorkspaceCopy?: (copyId: string) => void;
+  readonly onBringToConversation?: ((filePath: string) => void) | undefined;
+  readonly onBringCommitToConversation?: ((commitSha: string) => void) | undefined;
   readonly activeTab?: GitWorkbenchTab | undefined;
   readonly defaultTab?: GitWorkbenchTab | undefined;
   readonly onTabChange?: ((tab: GitWorkbenchTab) => void) | undefined;

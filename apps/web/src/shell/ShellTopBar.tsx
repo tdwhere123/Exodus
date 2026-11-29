@@ -2,6 +2,7 @@ import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 
 import { ExodusWordmark, type ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
+import { SidebarSimple } from "~/ui/icons";
 import type { SpaceStore, SpaceStoreSnapshot } from "../space/spaceStore";
 import { SpaceSwitcher } from "./SpaceSwitcher";
 
@@ -12,6 +13,7 @@ export interface ShellTopBarProps {
   readonly onOpenPending?: (() => void) | undefined;
   readonly wordmarkVariant?: ExodusWordmarkVariant | undefined;
   readonly trailingSlot?: ReactNode | undefined;
+  readonly windowControlsSlot?: ReactNode;
 }
 
 export function ShellTopBar({
@@ -19,13 +21,24 @@ export function ShellTopBar({
   snapshot,
   pendingCount,
   onOpenPending,
-  wordmarkVariant = "a1",
+  wordmarkVariant = "l2",
   trailingSlot,
+  windowControlsSlot,
 }: ShellTopBarProps) {
   const gt = useGT();
+  const expanded = snapshot.effectiveLayout.navigation.expanded;
   return (
     <header data-ex-shell-topbar="">
       <div data-ex-shell-topbar-left="">
+        <button
+          type="button"
+          data-ex-icon-btn=""
+          aria-label={expanded ? gt("Collapse navigation") : gt("Expand navigation")}
+          aria-expanded={expanded}
+          onClick={() => store.toggleNavigationExpanded()}
+        >
+          <SidebarSimple size={16} weight="regular" aria-hidden="true" />
+        </button>
         <span data-ex-wordmark="">
           <ExodusWordmark variant={wordmarkVariant} size="compact" />
         </span>
@@ -47,6 +60,7 @@ export function ShellTopBar({
             <span>{pendingCount}</span>
           </button>
         ) : null}
+        {windowControlsSlot && <div data-ex-window-controls-slot="">{windowControlsSlot}</div>}
       </div>
     </header>
   );

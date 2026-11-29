@@ -13,7 +13,6 @@ import {
 } from "react";
 
 import { observeResize } from "~/lib/observeResize";
-import { SidebarSimple } from "~/ui/icons";
 import type { ConnectedAddableView } from "./connected-panel/ConnectedTabBar";
 import { ActivityTabsBar, buildResourcePaneChrome } from "./connected-panel/ResourcePaneStrip";
 import { DockContextMenu } from "./dock/DockContextMenu";
@@ -47,6 +46,7 @@ export interface SpaceWorkspaceProps {
   readonly activeConversationId?: ConversationId | null | undefined;
   readonly addableViews?: readonly ConnectedAddableView[] | undefined;
   readonly renderRailFooter?: (expanded: boolean) => ReactNode;
+  readonly stageOverlay?: ReactNode;
   readonly suppressLayoutAnimation?: boolean;
   readonly onPresentationChange?: (presentation: ResourcePresentation) => void;
 }
@@ -86,6 +86,7 @@ export function SpaceWorkspace({
   activeConversationId,
   addableViews,
   renderRailFooter,
+  stageOverlay,
   suppressLayoutAnimation: externalSuppressLayoutAnimation = false,
   onPresentationChange,
 }: SpaceWorkspaceProps) {
@@ -280,20 +281,6 @@ export function SpaceWorkspace({
         data-expanded={effectiveLayout.navigation.expanded ? "true" : "false"}
         aria-label={gt("Navigation")}
       >
-        <div data-ex-nav-rail-header="">
-          <button
-            type="button"
-            data-ex-icon-btn=""
-            aria-label={
-              effectiveLayout.navigation.expanded
-                ? gt("Collapse navigation")
-                : gt("Expand navigation")
-            }
-            onClick={() => store.toggleNavigationExpanded()}
-          >
-            <SidebarSimple size={16} weight="regular" aria-hidden="true" />
-          </button>
-        </div>
         <div data-ex-nav-rail-body="">
           <div data-ex-outlet="navigation" ref={(el) => bindOutlet("navigation", el)} />
           {!effectiveLayout.navigation.view ? (
@@ -310,70 +297,73 @@ export function SpaceWorkspace({
       </aside>
 
       <div ref={stageRef} data-ex-workspace-stage="">
-        {layoutEngine ? (
-          <ExternalLayoutHost engine={layoutEngine} bindOutlet={bindOutlet} />
-        ) : (
-          <PanelsLayoutSurface
-            engine={internalEngine}
-            frame={frame}
-            availableWidthPx={stageWidthPx}
-            bindOutlet={bindOutlet}
-            tabPanelIdBase={idBase}
-            activityHeader={
-              <ActivityTabsBar
-                idBase={idBase}
-                anchorViewRef={anchorViewRef}
-                extraViews={effectiveLayout.activity.extras.views}
-                activeExtraKey={activeExtraView?.identityKey ?? null}
-                registry={registry}
-                store={store}
-                dockDrag={dockDrag}
-                addableViews={!resourcesOpen ? addableViews : undefined}
-                suppressLayoutAnimation={suppressLayoutAnimation}
-                onContextMenu={openContextMenu}
-              />
-            }
-            activityDropRef={(el) => dockDrag.registerZone("activity-drop", el)}
-            resourcesHeader={dockedPane0.header}
-            resourcesPane0Subheader={dockedPane0.subheader}
-            resourcesPane1Header={dockedPane1?.header}
-            resourcesPane1Subheader={dockedPane1?.subheader}
-            resourcesOverlay={
-              dockDrag.isDragging ? (
-                <>
-                  <div
-                    data-dock="split-zone"
-                    data-side="end"
-                    ref={(el) => dockDrag.registerZone("resources-split-end", el)}
-                  />
-                  <div
-                    data-dock="split-zone"
-                    data-side="bottom"
-                    ref={(el) => dockDrag.registerZone("resources-split-bottom", el)}
-                  />
-                </>
-              ) : null
-            }
-            sheetHeader={sheetPane0.header}
-            sheetSubheader={sheetPane0.subheader}
-            sheetPane1Header={sheetPane1?.header}
-            sheetPane1Subheader={sheetPane1?.subheader}
-            focusHeader={dockedPane0.header}
-            focusSubheader={dockedPane0.subheader}
-            onCloseSheet={() => store.setResourcesCollapsed(true)}
-          />
-        )}
-        {dockDrag.isDragging && !resourcesOpen && (
-          <div
-            data-dock="collapsed-resources-zone"
-            ref={(element) => dockDrag.registerZone("resources-drop", element)}
-          />
-        )}
-        {!activeActivityView ? (
-          <div data-ex-empty-slot="">
-            <T>No active conversation in this Space.</T>
-          </div>
-        ) : null}
+        <div data-ex-workspace-stage-content="" inert={stageOverlay != null}>
+          {layoutEngine ? (
+            <ExternalLayoutHost engine={layoutEngine} bindOutlet={bindOutlet} />
+          ) : (
+            <PanelsLayoutSurface
+              engine={internalEngine}
+              frame={frame}
+              availableWidthPx={stageWidthPx}
+              bindOutlet={bindOutlet}
+              tabPanelIdBase={idBase}
+              activityHeader={
+                <ActivityTabsBar
+                  idBase={idBase}
+                  anchorViewRef={anchorViewRef}
+                  extraViews={effectiveLayout.activity.extras.views}
+                  activeExtraKey={activeExtraView?.identityKey ?? null}
+                  registry={registry}
+                  store={store}
+                  dockDrag={dockDrag}
+                  addableViews={!resourcesOpen ? addableViews : undefined}
+                  suppressLayoutAnimation={suppressLayoutAnimation}
+                  onContextMenu={openContextMenu}
+                />
+              }
+              activityDropRef={(el) => dockDrag.registerZone("activity-drop", el)}
+              resourcesHeader={dockedPane0.header}
+              resourcesPane0Subheader={dockedPane0.subheader}
+              resourcesPane1Header={dockedPane1?.header}
+              resourcesPane1Subheader={dockedPane1?.subheader}
+              resourcesOverlay={
+                dockDrag.isDragging ? (
+                  <>
+                    <div
+                      data-dock="split-zone"
+                      data-side="end"
+                      ref={(el) => dockDrag.registerZone("resources-split-end", el)}
+                    />
+                    <div
+                      data-dock="split-zone"
+                      data-side="bottom"
+                      ref={(el) => dockDrag.registerZone("resources-split-bottom", el)}
+                    />
+                  </>
+                ) : null
+              }
+              sheetHeader={sheetPane0.header}
+              sheetSubheader={sheetPane0.subheader}
+              sheetPane1Header={sheetPane1?.header}
+              sheetPane1Subheader={sheetPane1?.subheader}
+              focusHeader={dockedPane0.header}
+              focusSubheader={dockedPane0.subheader}
+              onCloseSheet={() => store.setResourcesCollapsed(true)}
+            />
+          )}
+          {dockDrag.isDragging && !resourcesOpen && (
+            <div
+              data-dock="collapsed-resources-zone"
+              ref={(element) => dockDrag.registerZone("resources-drop", element)}
+            />
+          )}
+          {!activeActivityView ? (
+            <div data-ex-empty-slot="">
+              <T>No active conversation in this Space.</T>
+            </div>
+          ) : null}
+        </div>
+        {stageOverlay != null ? <div data-ex-stage-overlay="">{stageOverlay}</div> : null}
       </div>
 
       <DockGhost

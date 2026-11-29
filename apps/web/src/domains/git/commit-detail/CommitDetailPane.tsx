@@ -1,4 +1,4 @@
-import { T, useGT } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
 import { useState } from "react";
 import { DiffSurface } from "../diff-surface/DiffSurface";
 import { DiffStats } from "../diff-surface/DiffStats";
@@ -6,6 +6,7 @@ import { DiffFileList } from "../diff-surface/DiffFileList";
 import type { DiffSurfaceAppearance, DiffSurfaceFile } from "../diff-surface/diffSurfaceTypes";
 import {
   Check,
+  ChatCircle,
   Copy,
   DotsThree,
   GitBranch,
@@ -16,6 +17,7 @@ import {
   X,
 } from "~/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/ui/overlays/menu";
+import { Button } from "~/ui/primitives/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import type { GitCommitDetail, GitCommitSummary } from "../workbench/gitWorkbenchTypes";
 import { parseCommitBodyBlocks } from "./commitFileTree";
@@ -31,6 +33,8 @@ export interface CommitDetailPaneProps {
   readonly onCheckoutCommit?: ((commit: GitCommitSummary) => void) | undefined;
   readonly onCopyPath?: ((file: DiffSurfaceFile) => void) | undefined;
   readonly onOpenFile?: ((file: DiffSurfaceFile) => void) | undefined;
+  readonly onBringToConversation?: ((filePath: string) => void) | undefined;
+  readonly onBringCommitToConversation?: ((commitSha: string) => void) | undefined;
   readonly appearance?: DiffSurfaceAppearance | undefined;
 }
 
@@ -84,19 +88,18 @@ function CommitActionsMenu({
   );
 }
 
-const commitDateTime = new Intl.DateTimeFormat(undefined, {
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
-
-function formatCommitTimestamp(timestamp: string) {
+function formatCommitTimestamp(timestamp: string, locale: string) {
   if (!/^\d{4}-\d{2}-\d{2}T/i.test(timestamp)) return timestamp;
   const instant = Date.parse(timestamp);
-  return Number.isNaN(instant) ? timestamp : commitDateTime.format(instant);
+  if (Number.isNaN(instant)) return timestamp;
+  return new Intl.DateTimeFormat(locale, {
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(instant);
 }
 
 function CommitMessage({
@@ -105,6 +108,7 @@ function CommitMessage({
 }: Pick<CommitDetailPaneProps, "onCopySha"> & { commit: GitCommitSummary }) {
   const gt = useGT();
   const [copiedHash, setCopiedHash] = useState<string | null>(null);
+  const locale = useLocale();
   const justCopied = copiedHash === commit.hash;
   const bodyBlocks = parseCommitBodyBlocks(commit.body);
   const handleCopySha = async () => {
@@ -155,7 +159,7 @@ function CommitMessage({
         </button>
         <span data-slot="commit-detail-author">{commit.authorName}</span>
         <time data-slot="commit-detail-time" className="tabular-nums">
-          {formatCommitTimestamp(commit.timestamp)}
+          {formatCommitTimestamp(commit.timestamp, locale)}
         </time>
       </div>
     </div>
@@ -165,6 +169,7 @@ function CommitMessage({
 function CommitFiles({
   detail,
   fileDetailsAvailable = true,
+  onBringToConversation,
   appearance,
   onOpenFile,
   onCopyPath,
@@ -226,6 +231,7 @@ function CommitFiles({
           error={error}
           onCopyPath={onCopyPath}
           onOpenFile={onOpenFile}
+          onBringToConversation={onBringToConversation}
           emptyTitle={
             fileDetailsAvailable ? (
               <T>No file changes in this commit</T>
@@ -246,6 +252,7 @@ export function CommitDetailPane({
   onCreateBranch,
   onCherryPick,
   onCheckoutCommit,
+  onBringCommitToConversation,
   ...fileActions
 }: CommitDetailPaneProps) {
   const gt = useGT();
@@ -254,6 +261,16 @@ export function CommitDetailPane({
       <div data-slot="commit-detail-header">
         <code data-slot="commit-detail-hash">{detail.commit.shortHash}</code>
         <div data-slot="commit-detail-header-actions">
+          {onBringCommitToConversation && (
+            <Button
+              size="micro"
+              variant="ghost"
+              onClick={() => onBringCommitToConversation(detail.commit.hash)}
+            >
+              <ChatCircle size={13} aria-hidden />
+              <T>Reference in chat</T>
+            </Button>
+          )}
           <CommitActionsMenu
             commit={detail.commit}
             onCreateBranch={onCreateBranch}

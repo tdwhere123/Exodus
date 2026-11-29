@@ -8,7 +8,7 @@ import type { InboxPendingItem } from "~/domains/work/inbox/inboxTypes";
 import { pick, type SpecimenLocale } from "../i18n/localizedCopy";
 
 export const PROJECTS: readonly AuthorizedProjectItem[] = [
-  { id: "reader", name: "Paper Reader", path: "~/Projects/paper-reader" },
+  { id: "exodus", name: "Exodus", path: "~/Projects/Exodus" },
   { id: "field-notes", name: "Field Notes", path: "~/Notes/field-notes" },
 ];
 

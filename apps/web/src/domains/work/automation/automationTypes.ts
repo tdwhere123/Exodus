@@ -16,6 +16,8 @@ export interface AutomationRuleSummary {
   readonly responsibleBotName?: string | null;
   readonly scheduleSummary: string;
   readonly enabled: boolean;
+  readonly lifecycleState?: "active" | "paused" | "awaiting_approval" | "revoked" | "unbound";
+  readonly historyGap?: boolean;
   readonly lastRunStatus: AutomationLastRunStatus;
   readonly lastRunLabel?: string | null;
   readonly pendingApprovalId?: string | null;

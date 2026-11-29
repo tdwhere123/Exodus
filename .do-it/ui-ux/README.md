@@ -82,7 +82,7 @@ T3 存量前端的痛点集中在 **6 个巨石粘合层**（`ChatView.tsx` 179 
 - **图标体系**：全站新外壳统一采用 **`@phosphor-icons/react`（MIT，6 字重：`regular / duotone / fill / light`）**，通过 `ui/icons.tsx` 统一封装；代码文件图标沿用 `WorkspaceEntryIcon` / `@pierre/trees`；零 Emoji。
 - **Bot 头像、空态与用户头像**：
   - `F0R1` 将 `.do-it/tmp/asset-inbox/` 的 **12 位暖水粉邻居（`headshot` + `half-body`）** 经 PNG + 内缩 `silhouette` 轮廓去边编译为透明 WebP 落盘至 `apps/web/src/assets/avatars/`（全套 `< 500 KB`），支持自定义上传；浅色裸透明、纯黑启用径向微亮后置柔盘；
-  - **空态 / 欢迎页摆位已定案为方案 C**：居中精巧留白（`148–160px` `half-body` 立绘居上、问候与副标居中居下、底部悬浮毛玻璃 Composer）；Worker 用中性 Phosphor 图标；
+  - **空态 / 欢迎页摆位已定案为方案 C**：居中精巧留白（`148–160px` `half-body` 立绘居上、问候与副标居中居下、底部悬浮毛玻璃 Composer）；Worker 全站统一采用中性几何徽标头像（`ui/brand/WorkerAvatar`，右下可附 12px 责任 Bot 角标）；
   - 用户在消息流中不贴头像；设置「关于我」默认类 Google 账号的姓名首字圆形字标，支持上传与同步。
 - **字体**：一期本地打包中文字体——`Inter Variable` + `Noto Sans SC` 可变字体 8105 字子集（`cn-font-split` 切片）+ `JetBrains Mono Variable`；引用与长文懒加载 `LXGW WenKai Lite`；零 CDN；Windows 低分屏在 `F0R1` 实机校准。
 - **核心依赖决策**：

@@ -130,6 +130,17 @@ button[data-slot="automation-row-main"]:focus-visible {
   gap: 8px;
 }
 
+[data-slot="automation-status-tag"] {
+  flex: none;
+  padding-inline: 4px;
+  border-radius: var(--ex-radius-inline);
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  line-height: var(--ex-leading-micro);
+  white-space: nowrap;
+}
+
 [data-slot="automation-review-action"] {
   display: inline-flex;
   flex: none;

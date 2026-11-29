@@ -1,19 +1,19 @@
+import { parseDiffFromFile } from "@pierre/diffs";
+import { DiffSurface } from "~/domains/git/diff-surface/DiffSurface";
 import "./workbench.css";
 
-import { AnimatePresence, motion } from "motion/react";
+import { FileWriterBanner } from "~/domains/files/writer-status/FileWriterBanner";
 import { Fragment, type ReactNode, useState } from "react";
 
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { WorkspaceEntryIcon } from "~/domains/files/preview-core/WorkspaceEntryIcon";
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { CaretRight, Check, Code, Copy, Eye, GitDiff, PencilSimple, Stop } from "~/ui/icons";
+import { CaretRight, Check, Code, Copy, Eye } from "~/ui/icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 
-import { neighbor, type SpecimenContext } from "../specimenData";
+import { type SpecimenContext } from "../specimenData";
 import { pick } from "../i18n/localizedCopy";
 import { NOTES_DOC_MARKDOWN, NOTES_DOC_PATH } from "./workbenchData";
-
-const OVERLAY_TRANSITION = { duration: 0.24, ease: [0.32, 0.72, 0, 1] } as const;
 
 function splitRelativePath(path: string): { readonly dir: string | null; readonly name: string } {
   const slash = path.lastIndexOf("/");
@@ -130,31 +130,34 @@ function renderMarkdownSourceLine(line: string): ReactNode {
   return renderInlineMarkdownTokens(line);
 }
 
-export function SpecimenDocTab({
-  context,
-  onViewChanges,
-}: {
-  readonly context: SpecimenContext;
-  readonly onViewChanges?: (() => void) | undefined;
-}) {
+export function SpecimenDocTab({ context }: { context: SpecimenContext }) {
   const { appearance, locale } = context;
   const [viewMode, setViewMode] = useState<"preview" | "source">("preview");
-  const [aiEditing, setAiEditing] = useState(true);
-  const markdown = pick(NOTES_DOC_MARKDOWN, locale);
-  const mira = neighbor("mira");
+  const {
+    fileDraft: { aiEditing, unlocked, conflict, contents, disk },
+    updateFileDraft,
+  } = context.git;
+  const markdown = contents ?? disk ?? pick(NOTES_DOC_MARKDOWN, locale);
+  const writable = unlocked || !aiEditing;
+  const mira = context.directory.profiles.mira;
+  const [comparing, setComparing] = useState(false);
+  const difference =
+    conflict && comparing && disk !== null
+      ? parseDiffFromFile(
+          { name: NOTES_DOC_PATH, contents: markdown },
+          { name: NOTES_DOC_PATH, contents: disk },
+        )
+      : null;
+  const bring = () =>
+    context.activity.reference(
+      context.draftKey,
+      context.git.currentBranch + " · " + NOTES_DOC_PATH,
+    );
 
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: namedClipboardTarget(NOTES_DOC_PATH),
     onError: () => {},
   });
-
-  const handleViewChanges = () => {
-    if (onViewChanges) {
-      onViewChanges();
-      return;
-    }
-    setAiEditing(false);
-  };
 
   return (
     <div data-sp="doc-tab">
@@ -162,41 +165,23 @@ export function SpecimenDocTab({
         <WorkbenchFileBreadcrumb path={NOTES_DOC_PATH} appearance={appearance} />
 
         <div data-sp="doc-actions">
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  data-sp="doc-ai-toggle"
-                  aria-pressed={aiEditing}
-                  onClick={() => setAiEditing(!aiEditing)}
-                >
-                  {aiEditing ? (
-                    <span aria-hidden data-sp="doc-ai-dot" />
-                  ) : (
-                    <PencilSimple aria-hidden size={12} />
-                  )}
-                  <span>
-                    {pick(
-                      aiEditing
-                        ? { zh: "AI 编辑中", en: "Editing" }
-                        : { zh: "演示 AI 编辑", en: "Simulate AI" },
-                      locale,
-                    )}
-                  </span>
-                </button>
-              }
-            />
-            <TooltipPopup side="bottom" sideOffset={6}>
-              {pick(
-                aiEditing
-                  ? { zh: "暂停并退出 AI 编辑蒙层", en: "Pause and clear AI editing veil" }
-                  : { zh: "演示 AI 协同编辑光影蒙层", en: "Simulate AI editing frosted veil" },
-                locale,
-              )}
-            </TooltipPopup>
-          </Tooltip>
-
+          <button
+            type="button"
+            data-sp="icon-btn"
+            className="w-auto!"
+            onClick={() => {
+              const external =
+                (disk ?? pick(NOTES_DOC_MARKDOWN, locale)) +
+                "\n\n" +
+                pick(
+                  { zh: "外部修订：已复核时间戳。", en: "External revision: timestamps verified." },
+                  locale,
+                );
+              updateFileDraft({ disk: external, contents: markdown, conflict: true });
+            }}
+          >
+            {pick({ zh: "模拟外部修改", en: "Simulate external edit" }, locale)}
+          </button>
           <div
             data-sp="segmented"
             role="group"
@@ -285,95 +270,85 @@ export function SpecimenDocTab({
         </div>
       </div>
 
-      <div data-sp="doc-stage" data-ai-editing={aiEditing || undefined} data-view-mode={viewMode}>
-        <div data-sp="doc-scroll" data-source={viewMode === "source" || undefined}>
-          {viewMode === "preview" ? (
-            <article data-sp="doc-preview">
-              <ChatMarkdown text={markdown} cwd={undefined} theme={appearance} />
-            </article>
-          ) : (
-            <ol data-sp="doc-source-lines">
-              {markdown.split("\n").map((line, index) => (
-                // oxlint-disable-next-line react/no-array-index-key -- source lines are positional
-                <li key={index}>
-                  <code>{renderMarkdownSourceLine(line)}</code>
-                </li>
-              ))}
-            </ol>
-          )}
+      <FileWriterBanner
+        {...(aiEditing && {
+          activeWriter: {
+            kind: "bot" as const,
+            name: mira?.name ?? "Mira",
+            portraitSrc: mira?.portraitSrc ?? "",
+          },
+        })}
+        editingUnlocked={unlocked}
+        onStopWriter={() => {
+          updateFileDraft({ aiEditing: false, unlocked: false });
+        }}
+        onUnlockEditing={() => {
+          updateFileDraft({ unlocked: true });
+          setViewMode("source");
+        }}
+        onRelockEditing={() => updateFileDraft({ unlocked: false })}
+        {...(conflict && {
+          conflict: {
+            summary: pick(
+              { zh: "磁盘上的版本已更新。", en: "The version on disk has changed." },
+              locale,
+            ),
+          },
+        })}
+        onCompareDiff={() => setComparing(!comparing)}
+        onReloadFile={() => {
+          updateFileDraft({ contents: disk, conflict: false });
+          setComparing(false);
+        }}
+        onOverwriteFile={() => {
+          updateFileDraft({ disk: markdown, conflict: false });
+          setComparing(false);
+        }}
+        onBringToConversation={bring}
+      />
+      {difference ? (
+        <DiffSurface
+          appearance={appearance}
+          navigation="none"
+          files={[
+            {
+              id: NOTES_DOC_PATH,
+              path: NOTES_DOC_PATH,
+              status: "modified",
+              fileDiff: difference,
+              additions: difference.hunks.reduce((n, h) => n + h.additionCount, 0),
+              deletions: difference.hunks.reduce((n, h) => n + h.deletionCount, 0),
+            },
+          ]}
+          onBringToConversation={bring}
+        />
+      ) : (
+        <div data-sp="doc-stage" data-view-mode={viewMode}>
+          <div data-sp="doc-scroll" data-source={viewMode === "source" || undefined}>
+            {viewMode === "preview" ? (
+              <article data-sp="doc-preview">
+                <ChatMarkdown text={markdown} cwd={undefined} theme={appearance} />
+              </article>
+            ) : writable ? (
+              <textarea
+                className="h-full w-full p-3 font-mono text-sm"
+                aria-label={NOTES_DOC_PATH}
+                value={markdown}
+                onChange={(event) => updateFileDraft({ contents: event.target.value })}
+              />
+            ) : (
+              <ol data-sp="doc-source-lines">
+                {markdown.split("\n").map((line, index) => (
+                  // oxlint-disable-next-line react/no-array-index-key -- source lines are positional
+                  <li key={index}>
+                    <code>{renderMarkdownSourceLine(line)}</code>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
         </div>
-
-        <AnimatePresence>
-          {aiEditing ? (
-            <motion.div
-              key="doc-takeover"
-              data-sp="doc-takeover-layer"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={OVERLAY_TRANSITION}
-            >
-              <div aria-hidden data-sp="doc-mist-veil" />
-
-              <motion.div
-                role="status"
-                data-sp="doc-takeover-pill"
-                data-ex-glass="dropdown"
-                initial={{ opacity: 0, y: 10, scale: 0.97 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 8, scale: 0.97 }}
-                transition={OVERLAY_TRANSITION}
-              >
-                <span data-sp="doc-pill-avatar" data-ex-avatar-stage="">
-                  <img src={mira.headshot.src} alt="" />
-                </span>
-                <span aria-hidden data-sp="doc-pill-beacon" />
-                <span data-sp="doc-pill-label">
-                  {pick(
-                    { zh: "Mira 正在润色这份文档…", en: "Mira is editing this document…" },
-                    locale,
-                  )}
-                </span>
-                <div data-sp="doc-pill-actions">
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <button type="button" data-sp="doc-pill-action" onClick={handleViewChanges}>
-                          <GitDiff aria-hidden size={12} />
-                          <span>{pick({ zh: "查看变更", en: "View changes" }, locale)}</span>
-                        </button>
-                      }
-                    />
-                    <TooltipPopup side="top" sideOffset={8}>
-                      {pick({ zh: "在 Diff 中对比文档改动", en: "Inspect edits in Diff" }, locale)}
-                    </TooltipPopup>
-                  </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <button
-                          type="button"
-                          data-sp="doc-pill-stop"
-                          onClick={() => setAiEditing(false)}
-                        >
-                          <Stop aria-hidden size={10} weight="fill" />
-                          <span>{pick({ zh: "停止", en: "Stop" }, locale)}</span>
-                        </button>
-                      }
-                    />
-                    <TooltipPopup side="top" sideOffset={8}>
-                      {pick(
-                        { zh: "停止协同编辑并恢复阅读", en: "Stop editing and return to view" },
-                        locale,
-                      )}
-                    </TooltipPopup>
-                  </Tooltip>
-                </div>
-              </motion.div>
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
-      </div>
+      )}
     </div>
   );
 }

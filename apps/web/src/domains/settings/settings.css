@@ -186,6 +186,7 @@
   border-radius: var(--ex-radius-row);
   color: var(--ex-text);
   font-size: var(--ex-text-ui);
+  white-space: nowrap;
 }
 
 [data-slot="settings-theme-chip"] input {
@@ -216,12 +217,13 @@
   border-color: var(--ex-accent);
 }
 
-[data-slot="settings-theme-swatch"] {
+[data-slot="settings-theme-chip"] > [data-slot="settings-theme-swatch"] {
+  display: inline-block;
   flex: none;
   width: 18px;
   height: 18px;
   border: 1px solid var(--ex-border);
-  border-radius: 50%;
+  border-radius: var(--ex-radius-pill);
   background: linear-gradient(90deg, var(--ex-canvas) 50%, var(--ex-accent) 50%);
 }
 

@@ -41,6 +41,7 @@ export interface DiffSurfaceProps {
   readonly emptyTitle?: ReactNode | undefined;
   readonly emptyDescription?: ReactNode | undefined;
   readonly renderFileActions?: ((file: DiffSurfaceFile) => ReactNode) | undefined;
+  readonly onBringToConversation?: ((filePath: string) => void) | undefined;
   readonly onCopyPath?: ((file: DiffSurfaceFile) => void) | undefined;
   readonly onOpenFile?: ((file: DiffSurfaceFile) => void) | undefined;
   readonly className?: string | undefined;

@@ -1,4 +1,4 @@
-import { T, useGT } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
 import { useId } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
@@ -10,17 +10,12 @@ import { Switch } from "~/ui/primitives/switch";
 import { resolveExodusThemeAttributes, type ExodusThemeId } from "~/ui/theme";
 import {
   SETTINGS_THEME_IDS,
-  type AppearanceSettingsData,
+  type AppearanceSectionProps,
   type TypographyScale,
 } from "./settingsTypes";
 import "./settings.css";
 
-export interface AppearanceSectionProps {
-  readonly appearance: AppearanceSettingsData;
-  readonly onChangeTheme?: ((theme: ExodusThemeId) => void) | undefined;
-  readonly onChangeTypographyScale?: (scale: TypographyScale) => void;
-  readonly onToggleReducedMotion?: (reducedMotion: boolean) => void;
-}
+export type { AppearanceSectionProps } from "./settingsTypes";
 
 function resolveThemeName(theme: ExodusThemeId, gt: ReturnType<typeof useGT>): string {
   switch (theme) {
@@ -72,9 +67,16 @@ export function AppearanceSection({
   onChangeTheme,
   onChangeTypographyScale,
   onToggleReducedMotion,
+  locale,
+  onLocaleChange,
+  effortDisplay,
+  onEffortDisplayChange,
 }: AppearanceSectionProps) {
   const gt = useGT();
+  const currentLocale = useLocale();
   const motionSwitchId = useId();
+  const showLocale = locale !== undefined || onLocaleChange !== undefined;
+  const showEffortDisplay = effortDisplay !== undefined || onEffortDisplayChange !== undefined;
   const scaleItems: ReadonlyArray<SegmentedControlItem<TypographyScale>> = [
     { id: "compact", label: <T>Compact</T> },
     { id: "default", label: <T>Standard</T> },
@@ -92,6 +94,50 @@ export function AppearanceSection({
           />
         </InsetGroup>
       </FormSection>
+      {showLocale || showEffortDisplay ? (
+        <FormSection title={<T>Interface preferences</T>}>
+          <InsetGroup>
+            {showLocale ? (
+              <FormRow
+                label={<T>UI language</T>}
+                control={
+                  <SegmentedControl
+                    ariaLabel={gt("UI language")}
+                    items={[
+                      // oxlint-disable-next-line exodus/no-untranslated-copy -- show the language's native name in every locale
+                      { id: "zh", label: "中文", disabled: !onLocaleChange },
+                      // oxlint-disable-next-line exodus/no-untranslated-copy -- show the language's native name in every locale
+                      { id: "en", label: "English", disabled: !onLocaleChange },
+                    ]}
+                    value={locale ?? (currentLocale.startsWith("zh") ? "zh" : "en")}
+                    onValueChange={(next) => onLocaleChange?.(next)}
+                  />
+                }
+              />
+            ) : null}
+            {showEffortDisplay ? (
+              <FormRow
+                label={<T>Reasoning effort display</T>}
+                control={
+                  <SegmentedControl
+                    ariaLabel={gt("Reasoning effort display")}
+                    items={[
+                      {
+                        id: "label",
+                        label: <T>English label</T>,
+                        disabled: !onEffortDisplayChange,
+                      },
+                      { id: "dots", label: <T>Adaptive dots</T>, disabled: !onEffortDisplayChange },
+                    ]}
+                    value={effortDisplay ?? "label"}
+                    onValueChange={(next) => onEffortDisplayChange?.(next)}
+                  />
+                }
+              />
+            ) : null}
+          </InsetGroup>
+        </FormSection>
+      ) : null}
       <FormSection title={<T>Typography & motion</T>}>
         <InsetGroup>
           <FormRow

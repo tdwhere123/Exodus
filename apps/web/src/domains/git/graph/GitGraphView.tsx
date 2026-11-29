@@ -33,6 +33,8 @@ export interface GitGraphViewProps {
   readonly onCheckoutCommit?: ((commit: GitCommitSummary) => void) | undefined;
   readonly onCopyPath?: ((file: DiffSurfaceFile) => void) | undefined;
   readonly onOpenFile?: ((file: DiffSurfaceFile) => void) | undefined;
+  readonly onBringToConversation?: ((filePath: string) => void) | undefined;
+  readonly onBringCommitToConversation?: ((commitSha: string) => void) | undefined;
   readonly appearance?: DiffSurfaceAppearance | undefined;
   readonly loading?: boolean | undefined;
   readonly error?: string | null | undefined;

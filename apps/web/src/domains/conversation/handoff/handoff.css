@@ -1,0 +1,195 @@
+[data-slot="handoff-line"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  margin-block: 8px;
+}
+
+[data-slot="handoff-line"]::before,
+[data-slot="handoff-line"]::after {
+  flex: 1 1 12px;
+  min-inline-size: 12px;
+  border-block-start: 1px solid var(--ex-border-subtle, var(--ex-border));
+  content: "";
+}
+
+[data-slot="handoff-caption"] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 6px;
+  min-inline-size: 0;
+  padding: 3px 5px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+[data-slot="handoff-caption"][data-trigger] {
+  border-radius: var(--ex-radius-control);
+}
+
+[data-slot="handoff-caption"][data-trigger]:hover,
+[data-slot="turn-change-file"]:hover {
+  background: var(--ex-surface-subtle);
+}
+
+[data-slot="handoff-caption"][data-trigger]:focus-visible,
+[data-slot="turn-change-action"]:focus-visible,
+[data-slot="turn-change-file"]:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: -2px;
+}
+
+[data-slot="handoff-trigger-detail"] {
+  color: var(--ex-text);
+}
+
+[data-slot="handoff-caret"] {
+  flex: none;
+  transition: transform var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="handoff-caption"][data-trigger][data-panel-open] [data-slot="handoff-caret"] {
+  transform: rotate(90deg);
+}
+
+[data-slot="handoff-details"] {
+  display: grid;
+  gap: 6px;
+  inline-size: min(100% - 32px, 36rem);
+  margin: 0 auto 8px;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--ex-border);
+  color: var(--ex-text);
+  font-size: var(--ex-text-caption);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+[data-slot="handoff-details"] p,
+[data-slot="handoff-details"] ul {
+  margin: 0;
+}
+
+[data-slot="handoff-details"] ul {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+[data-slot="handoff-range"],
+[data-slot="handoff-details"] li p,
+[data-slot="handoff-details"] li[data-kind="omitted"] {
+  color: var(--ex-text-muted);
+}
+
+[data-slot="turn-change"] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  max-inline-size: 100%;
+  min-block-size: 28px;
+  padding: 1px 4px 1px 8px;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="turn-change-copy"] {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-slot="turn-change-counts"] {
+  display: inline-flex;
+  flex: none;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="turn-change-counts"] [data-lines="added"] {
+  color: var(--ex-diff-add-fg);
+}
+
+[data-slot="turn-change-counts"] [data-lines="removed"] {
+  color: var(--ex-diff-del-fg);
+}
+
+[data-slot="turn-change-action"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-block-size: 24px;
+  padding-inline: 5px;
+  border-radius: var(--ex-radius-pill);
+  cursor: pointer;
+}
+
+[data-slot="turn-change-action"]:hover {
+  background: var(--ex-hover-fill);
+}
+
+[data-slot="turn-change-action"] svg {
+  transition: transform var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="turn-change-action"][data-panel-open] svg {
+  transform: rotate(180deg);
+}
+
+[data-slot="turn-change-action"][data-action="view-diff"] {
+  color: var(--ex-text);
+  font-weight: 500;
+}
+
+[data-slot="turn-change-files"] {
+  display: grid;
+  gap: 2px;
+  max-block-size: 15rem;
+  max-inline-size: 26rem;
+  margin: 4px 0 0;
+  margin-inline-start: 12px;
+  padding: 0;
+  padding-inline-start: 6px;
+  overflow: auto;
+  border-inline-start: 1px solid var(--ex-border);
+  list-style: none;
+}
+
+[data-slot="turn-change-file"] {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  inline-size: 100%;
+  padding: 4px 6px;
+  border-radius: var(--ex-radius-control);
+  cursor: pointer;
+  font-size: var(--ex-text-caption);
+  text-align: start;
+}
+
+[data-slot="turn-change-file"] > :first-child {
+  font-family: var(--ex-font-mono);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="handoff-caret"],
+  [data-slot="turn-change-action"] svg {
+    transition: none;
+  }
+}

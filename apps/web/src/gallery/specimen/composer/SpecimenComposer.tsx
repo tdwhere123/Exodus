@@ -1,4 +1,5 @@
-import { ArrowUp, Microphone, Paperclip, Pause } from "~/ui/icons";
+import type { ReactNode } from "react";
+import { ArrowUp, Microphone, Paperclip, Pause, X } from "~/ui/icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
@@ -13,7 +14,13 @@ const COMPOSER_HINT = {
   en: "Message {name}… @ mention a neighbor or file",
 } as const;
 
-function PausedQueueBanner({ context }: { readonly context: SpecimenContext }) {
+function PausedQueueBanner({
+  context,
+  onResume,
+}: {
+  readonly context: SpecimenContext;
+  onResume?: (() => void) | undefined;
+}) {
   const { locale } = context;
   return (
     <ComposerBanner.Attachment>
@@ -30,7 +37,10 @@ function PausedQueueBanner({ context }: { readonly context: SpecimenContext }) {
               size="xs"
               variant="ghost"
               className="h-6 px-2 text-xs"
-              onClick={() => context.onQueuePausedChange(false)}
+              onClick={() => {
+                onResume?.();
+                context.onQueuePausedChange(false);
+              }}
             >
               {pick(COPY.queueResume, locale)}
             </Button>
@@ -56,17 +66,22 @@ function PausedQueueBanner({ context }: { readonly context: SpecimenContext }) {
 export function SpecimenComposer({
   context,
   recipientName,
+  recipientBar,
   scope = "main",
   onSend,
+  onResume,
 }: {
   readonly context: SpecimenContext;
   readonly recipientName: string;
+  readonly recipientBar?: ReactNode;
   readonly scope?: "main" | "fork";
+  readonly onResume?: () => void;
   readonly onSend?: (text: string) => void;
 }) {
   const { locale } = context;
-  const draft = context.drafts[recipientName] ?? "";
-  const setDraft = (text: string) => context.setDraft(recipientName, text);
+  const draft = context.drafts[context.draftKey] ?? "";
+  const references = context.activity.references[context.draftKey] ?? [];
+  const setDraft = (text: string) => context.setDraft(context.draftKey, text);
   const placeholder = pick(COMPOSER_HINT, locale).replace("{name}", recipientName);
   const attachLabel = pick(COPY.attach, locale);
   const dictateLabel = pick(COPY.dictate, locale);
@@ -76,20 +91,43 @@ export function SpecimenComposer({
     const trimmed = draft.trim();
     if (!trimmed) return;
     onSend?.(trimmed);
+    for (const ref of references) context.activity.removeReference(context.draftKey, ref);
     setDraft("");
   };
 
   return (
     <ComposerSurface.Shell data-sp="composer" data-testid="specimen-composer">
+      {recipientBar}
       <ComposerBanner.Stack
         items={
           context.queuePaused
-            ? [{ id: "paused-queue", content: <PausedQueueBanner context={context} /> }]
+            ? [
+                {
+                  id: "paused-queue",
+                  content: <PausedQueueBanner context={context} onResume={onResume} />,
+                },
+              ]
             : []
         }
       />
       <ComposerSurface.Host>
         <ComposerSurface.Main>
+          {references.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 px-4 pt-3">
+              {references.map((label) => (
+                <button
+                  key={label}
+                  type="button"
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-(--ex-radius-pill) border border-(--ex-border) bg-(--ex-surface-subtle) px-2.5 py-0.5 text-xs text-(--ex-text-muted) hover:text-(--ex-text)"
+                  aria-label={pick({ zh: "移除引用 ", en: "Remove reference " }, locale) + label}
+                  onClick={() => context.activity.removeReference(context.draftKey, label)}
+                >
+                  <span className="truncate">{label}</span>
+                  <X size={12} aria-hidden="true" className="shrink-0" />
+                </button>
+              ))}
+            </div>
+          )}
           <textarea
             data-sp="composer-input"
             rows={2}

@@ -21,11 +21,75 @@
   justify-content: space-between;
   gap: 8px;
   box-sizing: border-box;
-  height: 36px;
+  flex-wrap: wrap;
   min-height: 36px;
-  padding: 0 8px 0 10px;
+  padding: 3px 8px 3px 10px;
   border-bottom: 1px solid var(--ex-border);
   background-color: var(--ex-surface);
+}
+
+[data-slot="workspace-copy-selector"] {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 26px;
+  margin-inline-start: auto;
+  padding-inline: 8px;
+  gap: 7px;
+}
+
+[data-slot="workspace-copy-option"],
+[data-slot="isolated-copy-attribution"],
+[data-slot="isolated-copy-context"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+[data-slot="workspace-copy-option"] {
+  flex-wrap: wrap;
+  max-width: min(28rem, 85vw);
+}
+
+[data-slot="workspace-copy-option-title"],
+[data-slot="workspace-copy-path"] {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+[data-slot="workspace-copy-path"],
+[data-slot="workspace-copy-count"],
+[data-slot="workspace-copy-branch"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="workspace-copy-count"] {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="workspace-copy-branch"] {
+  padding: 0 4px;
+  border-radius: var(--ex-radius-inline);
+  background: var(--ex-surface-subtle);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+[data-slot="isolated-copy-context"] {
+  flex: none;
+  flex-wrap: wrap;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--ex-border-subtle, var(--ex-border));
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="isolated-copy-attribution"] {
+  max-width: 100%;
+  margin-inline-end: auto;
 }
 
 [data-slot="git-workbench-refresh"],

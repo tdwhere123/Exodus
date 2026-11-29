@@ -118,6 +118,10 @@
 }
 
 @container diff-surface (width < 560px) {
+  [data-slot="diff-reference-label"] {
+    display: none;
+  }
+
   [data-slot="diff-surface"] > [data-slot="diff-nav-rail"],
   [data-slot="diff-file-leading"] > [data-slot="diff-rail-toggle"] {
     display: none;

@@ -2,7 +2,13 @@ export type InboxTab = "needs-you" | "activity";
 
 export type RightDockSlot = "companion" | "inbox" | null;
 
-export type InboxPendingKind = "approval" | "decision" | "failed-automation" | "blocked-delivery";
+export type InboxPendingKind =
+  | "approval"
+  | "question"
+  | "project-access"
+  | "decision"
+  | "failed-automation"
+  | "blocked-delivery";
 
 export interface InboxPendingItem {
   readonly id: string;
@@ -22,7 +28,7 @@ export interface InboxRunningTask {
   readonly elapsedLabel: string;
 }
 
-export type InboxActivityTone = "neutral" | "completed" | "failed";
+export type InboxActivityTone = "neutral" | "completed" | "failed" | "gap";
 
 export interface InboxActivityEntry {
   readonly id: string;

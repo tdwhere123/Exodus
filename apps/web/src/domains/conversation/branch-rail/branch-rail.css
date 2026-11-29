@@ -55,11 +55,14 @@
   left: 0;
   overflow: visible;
   pointer-events: none;
+}
+
+[data-exodus-shell] [data-branch-part="rail-paths"] {
   opacity: 0.16;
   transition: opacity var(--ex-duration-panel) var(--ex-ease-smooth);
 }
 
-[data-exodus-shell] [data-branch-rail]:is(:hover, :focus-within) [data-branch-part="rail-edges"] {
+[data-exodus-shell] [data-branch-rail]:is(:hover, :focus-within) [data-branch-part="rail-paths"] {
   opacity: 1;
 }
 
@@ -88,6 +91,20 @@
 
 [data-exodus-shell] [data-branch-part="rail-edges"] path[data-lit][data-fork] {
   stroke: var(--ex-branch-active);
+}
+
+[data-exodus-shell] [data-branch-landmark] line {
+  stroke: var(--ex-branch-muted);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+
+[data-exodus-shell] [data-branch-landmark="chapter"] line {
+  stroke: var(--ex-branch-active);
+}
+
+[data-exodus-shell] [data-branch-landmark="chapter"] circle {
+  fill: var(--ex-branch-active);
 }
 
 [data-exodus-shell] [data-branch-node] {
@@ -250,9 +267,26 @@
   line-height: var(--ex-leading-micro);
 }
 
+[data-exodus-shell] [data-branch-part="preview-landmark"] {
+  display: block;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-block-start: 6px;
+  padding: 1px 5px;
+  overflow: hidden;
+  border-radius: var(--ex-radius-inline);
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  line-height: var(--ex-leading-micro);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-exodus-shell] [data-branch-part="rail-content"],
   [data-exodus-shell] [data-branch-part="rail-window"],
+  [data-exodus-shell] [data-branch-part="rail-paths"],
   [data-exodus-shell] [data-branch-part="rail-edges"] path,
   [data-exodus-shell] [data-branch-dot] {
     transition: none;
