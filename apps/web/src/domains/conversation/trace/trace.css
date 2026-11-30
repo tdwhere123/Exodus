@@ -27,19 +27,6 @@
   transition: color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
-[data-slot="tool-trace-icon"][data-kind="edit"],
-[data-slot="tool-trace-icon"][data-kind="delegate"] {
-  color: var(--ex-accent);
-}
-
-[data-slot="tool-trace-icon"][data-kind="command"] {
-  color: color-mix(in srgb, var(--ex-info) 78%, var(--ex-text-muted));
-}
-
-[data-slot="tool-trace-icon"][data-status="running"] {
-  color: var(--ex-info);
-}
-
 [data-slot="tool-trace-icon"][data-status="error"] {
   color: var(--ex-error);
 }
@@ -57,9 +44,7 @@
 }
 
 [data-slot="tool-trace-trigger"]:is(:hover, :focus-visible)
-  [data-slot="tool-trace-icon"][data-trigger]:not([data-status="running"]):not(
-    [data-status="error"]
-  ) {
+  [data-slot="tool-trace-icon"][data-trigger]:not([data-status="error"]) {
   color: var(--ex-text);
 }
 
@@ -83,14 +68,25 @@
 [data-slot="tool-trace-caret"] {
   flex: none;
   color: var(--ex-text-muted);
+  opacity: 0.5;
   transition:
     transform var(--ex-duration-micro) var(--ex-ease-crisp),
-    color var(--ex-duration-micro) var(--ex-ease-crisp);
+    color var(--ex-duration-micro) var(--ex-ease-crisp),
+    opacity var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="tool-trace-trigger"]:is(:hover, :focus-visible) [data-slot="tool-trace-caret"],
+[data-slot="tool-trace-step"]
+  [role="button"]:is(:hover, :focus-visible)
+  [data-slot="tool-trace-caret"] {
+  color: var(--ex-text);
+  opacity: 0.9;
 }
 
 [data-slot="tool-trace"] [aria-expanded="true"] [data-slot="tool-trace-caret"] {
   transform: rotate(90deg);
   color: var(--ex-text);
+  opacity: 0.9;
 }
 
 [data-slot="tool-trace-trigger"][data-status="error"] [data-slot="tool-trace-summary"],
@@ -100,10 +96,9 @@
 
 [data-slot="tool-trace-body"] {
   min-inline-size: 0;
-  margin-inline-start: 13px;
-  padding-inline-start: 10px;
-  padding-block: 4px;
-  border-inline-start: 1px solid var(--ex-border);
+  padding-block: 2px;
+  padding-inline-start: 0;
+  border-inline-start: none;
 }
 
 [data-slot="tool-trace-body"] > div {
@@ -150,12 +145,20 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: color-mix(in srgb, var(--ex-text) 88%, var(--ex-text-muted));
+  color: var(--ex-text-muted);
   transition: color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
-[data-slot="tool-trace-step"] [role="button"]:hover [data-slot="tool-trace-step-title"] {
+[data-slot="tool-trace-step"]
+  [role="button"]:is(:hover, :focus-visible, [aria-expanded="true"])
+  [data-slot="tool-trace-step-title"] {
   color: var(--ex-text);
+}
+
+[data-slot="tool-trace-step"][data-status="error"]
+  [role="button"]:is(:hover, :focus-visible, [aria-expanded="true"])
+  [data-slot="tool-trace-step-title"] {
+  color: var(--ex-error);
 }
 
 [data-slot="tool-trace-inline-detail"] {
@@ -171,26 +174,16 @@
 
 [data-slot="tool-trace-detail"] {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   min-inline-size: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--ex-border);
-  border-inline-start: 2px solid color-mix(in srgb, var(--ex-accent) 44%, var(--ex-border));
-  border-radius: var(--ex-radius-control);
-  background: var(--ex-code-bg);
   color: var(--ex-text-muted);
+  font-family: var(--ex-font-mono);
   font-size: var(--ex-text-caption);
-  line-height: 1.5;
+  line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-[data-slot="tool-trace-detail"][data-status="running"] {
-  border-inline-start-color: var(--ex-info);
-}
-
-[data-slot="tool-trace-detail"][data-status="error"] {
-  border-inline-start-color: var(--ex-error);
+  cursor: text;
+  user-select: text;
 }
 
 [data-slot="tool-trace-detail-text"] {
@@ -202,13 +195,10 @@
 [data-slot="tool-trace-detail-output"] {
   margin: 0;
   overflow-x: auto;
-  color: var(--ex-text);
+  font-family: var(--ex-font-mono);
+  color: var(--ex-text-muted);
   white-space: pre-wrap;
-}
-
-[data-slot="tool-trace-detail-text"] + [data-slot="tool-trace-detail-output"] {
-  padding-block-start: 6px;
-  border-block-start: 1px solid var(--ex-border);
+  overflow-wrap: anywhere;
 }
 
 [data-slot="tool-trace-detail"] code {

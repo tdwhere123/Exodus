@@ -61,6 +61,12 @@ function WorkLogLine({ icon, label, trailing, wrapLabel, ...lineProps }: RowCont
   return (
     <div
       {...lineProps}
+      onMouseDown={(event) => {
+        lineProps.onMouseDown?.(event);
+        if (lineProps.role === "button" && event.button === 0) {
+          event.preventDefault();
+        }
+      }}
       className={cn(
         "flex min-h-6 min-w-0 gap-1.5 text-sm leading-relaxed select-none [&_*]:select-none",
         wrapLabel ? "items-start" : "items-center",

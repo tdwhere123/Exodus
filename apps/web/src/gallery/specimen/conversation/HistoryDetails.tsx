@@ -65,10 +65,12 @@ export function HistoryDetails({
       return (
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
           <ConversationToolTrace
-            separator
             durationLabel="4.2s"
             summary={pick(
-              { zh: "查阅 3 个文件 · 运行 1 次检查", en: "Read 3 files · ran 1 check" },
+              {
+                zh: "查阅 3 个文件，编辑 1 个文件，运行 1 条命令",
+                en: "Read 3 files, edited 1 file, ran 1 command",
+              },
               context.locale,
             )}
             steps={[
@@ -76,7 +78,7 @@ export function HistoryDetails({
                 id: "plan",
                 kind: "thinking",
                 label: pick(
-                  { zh: "核对置顶与同名排序规则", en: "Check pinning and stable ordering" },
+                  { zh: "核对置顶与同名排序规则", en: "Check pinning and stable ordering rules" },
                   context.locale,
                 ),
               },
@@ -84,22 +86,27 @@ export function HistoryDetails({
                 id: "read",
                 kind: "read",
                 label: pick(
-                  { zh: "查阅排序、列表和测试", en: "Read comparator, list and tests" },
+                  {
+                    zh: "查阅 src/contacts/order.ts 等 3 个文件",
+                    en: "Read src/contacts/order.ts +2 more",
+                  },
                   context.locale,
                 ),
-                detail: SORT_FILES.map((f) => f.path).join(" · "),
+                detail: SORT_FILES.map((f) => f.path).join("\n"),
               },
               {
                 id: "edit",
                 kind: "edit",
-                label: pick({ zh: "更新比较函数", en: "Update comparator" }, context.locale),
-                detail: SORT_FILES[0]!.path,
+                label: pick(
+                  { zh: "编辑 src/contacts/order.ts", en: "Edited src/contacts/order.ts" },
+                  context.locale,
+                ),
               },
               {
                 id: "test",
                 kind: "command",
-                label: SORT_CHECK,
-                monoOutput: "8 passed",
+                label: pick({ zh: `运行 ${SORT_CHECK}`, en: `Ran ${SORT_CHECK}` }, context.locale),
+                monoOutput: "✓ test/contacts/order.test.ts (8 tests) 42ms\n8 passed",
               },
             ]}
           />

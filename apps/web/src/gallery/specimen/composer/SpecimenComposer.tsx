@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { ArrowUp, Microphone, Paperclip, Pause, X } from "~/ui/icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
-import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
+import { ComposerBanner, type ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
 import { SpecimenModelPicker } from "./SpecimenModelPicker";
@@ -67,6 +67,7 @@ export function SpecimenComposer({
   context,
   recipientName,
   recipientBar,
+  extraBanners,
   scope = "main",
   onSend,
   onResume,
@@ -74,6 +75,7 @@ export function SpecimenComposer({
   readonly context: SpecimenContext;
   readonly recipientName: string;
   readonly recipientBar?: ReactNode;
+  readonly extraBanners?: readonly ComposerBannerStackItem[];
   readonly scope?: "main" | "fork";
   readonly onResume?: () => void;
   readonly onSend?: (text: string) => void;
@@ -99,16 +101,17 @@ export function SpecimenComposer({
     <ComposerSurface.Shell data-sp="composer" data-testid="specimen-composer">
       {recipientBar}
       <ComposerBanner.Stack
-        items={
-          context.queuePaused
+        items={[
+          ...(extraBanners ?? []),
+          ...(context.queuePaused
             ? [
                 {
                   id: "paused-queue",
                   content: <PausedQueueBanner context={context} onResume={onResume} />,
                 },
               ]
-            : []
-        }
+            : []),
+        ]}
       />
       <ComposerSurface.Host>
         <ComposerSurface.Main>

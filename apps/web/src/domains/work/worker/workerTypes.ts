@@ -62,9 +62,11 @@ export type WorkerRuntimeRequest = WorkerDetailQuestion | WorkerPermissionApprov
 
 export interface WorkerStep {
   readonly id: string;
+  readonly kind?: "thinking" | "read" | "edit" | "command" | "search" | "delegate";
   readonly label: string;
   readonly detail?: string;
   readonly monoOutput?: string;
+  readonly status?: "running" | "done" | "error";
 }
 
 export interface WorkerResult {

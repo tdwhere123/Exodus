@@ -1,12 +1,16 @@
-import { T } from "gt-react";
-import { Button } from "~/ui/primitives/button";
-import { workspaceCopies } from "../workbench/workspaceCopies";
-import { pick } from "../i18n/localizedCopy";
+import { TurnChangeCapsule } from "~/domains/conversation/handoff/TurnChangeCapsule";
 import { WorkerDelegationCard } from "~/domains/work/worker/WorkerDelegationCard";
 import { WorkerDelegationStack } from "~/domains/work/worker/WorkerDelegationStack";
 import { WorkerReadOnlyView } from "~/domains/work/worker/WorkerReadOnlyView";
-import type { WorkerStackItem, WorkerPermissionApproval } from "~/domains/work/worker/workerTypes";
+import type {
+  WorkerPermissionApproval,
+  WorkerStackItem,
+  WorkerStep,
+} from "~/domains/work/worker/workerTypes";
+
+import { pick } from "../i18n/localizedCopy";
 import type { SpecimenContext } from "../specimenData";
+import { SORT_FILES, workspaceCopies } from "../workbench/workspaceCopies";
 
 export function workerSummaries(context: SpecimenContext) {
   const bot = context.directory.profiles.mira;
@@ -27,6 +31,7 @@ export function workerSummaries(context: SpecimenContext) {
       : [],
   );
 }
+
 function workerItem(context: SpecimenContext, id: string): WorkerStackItem {
   const copy = workspaceCopies(context.locale).find((c) => c.workerId === id)!;
   const available = context.git.workspaceCopies.some((c) => c.id === copy.id);
@@ -63,6 +68,7 @@ function workerItem(context: SpecimenContext, id: string): WorkerStackItem {
     onOpenWorkspaceCopy: available ? () => context.openCopy(id, "git") : undefined,
   };
 }
+
 export function DelegatedWork({ context, id }: { context: SpecimenContext; id?: string }) {
   if (id) return <WorkerDelegationCard {...workerItem(context, id)} />;
   return (
@@ -72,60 +78,114 @@ export function DelegatedWork({ context, id }: { context: SpecimenContext; id?: 
     />
   );
 }
+
 export function WorkerDetail({ context, id }: { context: SpecimenContext; id: string }) {
   const identity = workerItem(context, id),
-    { activity } = context,
+    { activity, locale } = context,
     sort = id === "sort";
   const { status } = identity;
   const decision = activity.approval[id];
+  const brief = sort
+    ? pick(
+        {
+          zh: "修复通讯录联系人排序：置顶联系人按置顶时间排在最前，同名联系人保持原有顺序，并补全回归测试。",
+          en: "Fix contact rail ordering: keep pinned contacts first by pin timestamp, preserve original order for equal names, and add regression tests.",
+        },
+        locale,
+      )
+    : pick(
+        {
+          zh: "按日期整理 `docs/sync-notes.md` 中的评审笔记，保留作者署名并核对文内引用。",
+          en: "Organize review notes in `docs/sync-notes.md` by date, keep author attribution, and verify internal links.",
+        },
+        locale,
+      );
+  const traceSummary = sort
+    ? pick(
+        {
+          zh: "查阅 2 个文件，编辑 1 个文件，运行 1 条命令",
+          en: "Read 2 files, edited 1 file, ran 1 command",
+        },
+        locale,
+      )
+    : pick({ zh: "查阅 1 个文件，整理 3 处条目", en: "Read 1 file, organized 3 entries" }, locale);
+  const steps: readonly WorkerStep[] = sort
+    ? [
+        {
+          id: "read",
+          kind: "read",
+          label: pick(
+            { zh: "查阅 src/contacts/order.ts", en: "Read src/contacts/order.ts" },
+            locale,
+          ),
+          detail: "src/contacts/order.ts\nsrc/contacts/rail.ts",
+        },
+        {
+          id: "edit",
+          kind: "edit",
+          label: pick(
+            { zh: "编辑 src/contacts/order.ts", en: "Edited src/contacts/order.ts" },
+            locale,
+          ),
+        },
+        {
+          id: "check",
+          kind: "command",
+          label: pick(
+            { zh: "运行 vp test contacts/order", en: "Ran vp test contacts/order" },
+            locale,
+          ),
+          monoOutput: "✓ test/contacts/order.test.ts (8 tests) 42ms\n8 passed",
+        },
+      ]
+    : [
+        {
+          id: "read",
+          kind: "read",
+          label: pick({ zh: "查阅 docs/sync-notes.md", en: "Read docs/sync-notes.md" }, locale),
+        },
+        {
+          id: "edit",
+          kind: "edit",
+          label: pick({ zh: "编辑 docs/sync-notes.md", en: "Edited docs/sync-notes.md" }, locale),
+          detail: pick(
+            { zh: "按日期重排 3 处评审记录", en: "Reordered 3 review entries by date" },
+            locale,
+          ),
+        },
+      ];
   const summary = sort
     ? pick(
         {
           zh: "同名联系人现在保持原有顺序，置顶联系人始终排在最前。",
           en: "Equal names retain their original order, with pinned contacts first.",
         },
-        context.locale,
+        locale,
       )
-    : pick(
-        { zh: "评审笔记已按日期整理。", en: "Review notes are now organized by date." },
-        context.locale,
-      );
+    : pick({ zh: "评审笔记已按日期整理。", en: "Review notes are now organized by date." }, locale);
   function bring(label: string) {
     activity.reference(
       context.draftKey,
-      pick({ zh: "后台助手 · ", en: "Worker · " }, context.locale) + label,
+      pick({ zh: "后台助手 · ", en: "Worker · " }, locale) + label,
     );
     activity.setWorker(null);
   }
-  const checkReport = pick({ zh: "检查报告", en: "Check report" }, context.locale);
+  const checkReport = pick({ zh: "检查报告", en: "Check report" }, locale);
+  const hasSortCopy = sort && context.git.workspaceCopies.some((copy) => copy.id === "sort");
+
   return (
-    <div className="h-full overflow-y-auto scrollbar-gutter-both">
+    <div className="h-full min-h-0 overflow-hidden">
       <WorkerReadOnlyView
         {...identity}
         status={status}
+        appearance={context.appearance}
+        brief={brief}
+        traceSummary={traceSummary}
+        durationLabel={sort ? "4.8s" : "1.9s"}
         onBack={() => activity.setWorker(null)}
         onCancel={() => activity.decide(id, "cancelled")}
         onRetry={() => activity.decide(id, undefined)}
-        steps={[
-          {
-            id: "read",
-            label: pick({ zh: "核对输入", en: "Inspect input" }, context.locale),
-            detail: sort ? "src/contacts/order.ts" : "docs/sync-notes.md",
-          },
-          {
-            id: "check",
-            label: pick({ zh: "验证变更", en: "Verify changes" }, context.locale),
-            monoOutput: sort
-              ? pick(
-                  { zh: "contacts/order · 8 项检查通过", en: "contacts/order · 8 passed" },
-                  context.locale,
-                )
-              : pick(
-                  { zh: "docs · 已检查 3 个链接", en: "docs · 3 links checked" },
-                  context.locale,
-                ),
-          },
-        ]}
+        steps={steps}
         requests={[
           {
             id: "detail",
@@ -136,11 +196,11 @@ export function WorkerDetail({ context, id }: { context: SpecimenContext; id: st
                     zh: "同名联系人要按最近聊天时间重排吗？",
                     en: "Should equal names be sorted by recency?",
                   },
-                  context.locale,
+                  locale,
                 )
               : pick(
                   { zh: "笔记按日期还是按作者整理？", en: "Group notes by date or author?" },
-                  context.locale,
+                  locale,
                 ),
             status: "bot_answered",
             botAnswer: {
@@ -152,11 +212,11 @@ export function WorkerDetail({ context, id }: { context: SpecimenContext; id: st
                       zh: "保留原顺序，避免列表跳动。",
                       en: "Keep the existing order to avoid jumps.",
                     },
-                    context.locale,
+                    locale,
                   )
                 : pick(
                     { zh: "按日期，保留作者署名。", en: "By date, keeping author names." },
-                    context.locale,
+                    locale,
                   ),
             },
             userAnswers: activity.overrides[id] ?? [],
@@ -166,14 +226,14 @@ export function WorkerDetail({ context, id }: { context: SpecimenContext; id: st
                 {
                   id: "permission",
                   kind: "permission_approval",
-                  scope: pick({ zh: "写入项目文件", en: "Write project files" }, context.locale),
+                  scope: pick({ zh: "写入项目文件", en: "Write project files" }, locale),
                   projectName: "Exodus",
                   action: pick(
                     {
                       zh: "将核对后的改动写入工作副本",
                       en: "Write the reviewed changes to the workspace copy",
                     },
-                    context.locale,
+                    locale,
                   ),
                   status: decision === "cancelled" ? "expired" : (decision ?? "awaiting_user"),
                 } satisfies WorkerPermissionApproval,
@@ -183,23 +243,33 @@ export function WorkerDetail({ context, id }: { context: SpecimenContext; id: st
         onOverrideQuestion={(_, answer) => activity.override(id, answer)}
         onApproveRequest={() => activity.decide(id, "approved")}
         onDenyRequest={() => activity.decide(id, "denied")}
-        result={{ summary }}
+        changeCapsuleSlot={
+          hasSortCopy ? (
+            <TurnChangeCapsule
+              fileCount={SORT_FILES.length}
+              additions={SORT_FILES.reduce((total, file) => total + file.additions, 0)}
+              deletions={SORT_FILES.reduce((total, file) => total + file.deletions, 0)}
+              files={SORT_FILES}
+              workspaceCopyLabel={pick(
+                { zh: "独立副本 · feat/sort-fix", en: "Isolated copy · feat/sort-fix" },
+                locale,
+              )}
+              onOpenDiff={() => context.openCopy("sort", "diff")}
+            />
+          ) : undefined
+        }
+        result={{
+          summary,
+          artifacts: [
+            {
+              id: "report",
+              label: `${checkReport} · ${sort ? "contacts/order" : "docs"}`,
+            },
+          ],
+        }}
+        onOpenArtifact={() => bring(`${identity.title} · ${checkReport}`)}
         onBringIntoConversation={() => bring(identity.title)}
       />
-      {status !== "completed" && (
-        <section className="mx-auto flex w-full max-w-[720px] items-center justify-between gap-2 px-6 pb-6 pt-4 text-sm">
-          <span>
-            {checkReport} · {sort ? "contacts/order" : "docs"}
-          </span>
-          <Button
-            variant="outline"
-            size="compact"
-            onClick={() => bring(identity.title + " · " + checkReport)}
-          >
-            <T>Bring into conversation</T>
-          </Button>
-        </section>
-      )}
     </div>
   );
 }

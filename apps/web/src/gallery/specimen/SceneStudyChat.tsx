@@ -5,7 +5,7 @@ import {
   type BranchRailVisibleRange,
   SmartBranchRail,
 } from "~/domains/conversation/branch-rail/SmartBranchRail";
-import { ForkHeaderBar } from "~/domains/conversation/fork/ForkHeaderBar";
+import { ForkComposerBanner, ForkHeaderBar } from "~/domains/conversation/fork/ForkHeaderBar";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { ArrowDown, FolderSimple } from "~/ui/icons";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
@@ -113,14 +113,8 @@ export function StudyConversation({ context }: { readonly context: SpecimenConte
         <ForkHeaderBar
           title={forkTitle[locale]}
           sourceLabel={companion}
-          modelLabel={context.models.catalog.find((m) => m.slug === activity.forkModel)!.name}
-          onSelectModel={() =>
-            hostRef.current
-              ?.querySelector<HTMLButtonElement>('[data-testid="specimen-model-picker-trigger"]')
-              ?.click()
-          }
-          onBringBack={bringBack}
-          onBack={() => activity.setBranch(id, "main")}
+          companionOpen={context.slot === "companion"}
+          onToggleCompanion={toggle}
         />
       ) : (
         <header data-sp="conv-header">
@@ -211,6 +205,23 @@ export function StudyConversation({ context }: { readonly context: SpecimenConte
             context={{ ...context, queuePaused: id === "ren" && !isFork && context.queuePaused }}
             recipientName={companion}
             scope={isFork ? "fork" : "main"}
+            {...(isFork
+              ? {
+                  extraBanners: [
+                    {
+                      id: "fork-branch",
+                      content: (
+                        <ForkComposerBanner
+                          title={forkTitle[locale]}
+                          sourceLabel={companion}
+                          onBack={() => activity.setBranch(id, "main")}
+                          onBringBack={bringBack}
+                        />
+                      ),
+                    },
+                  ],
+                }
+              : {})}
             onResume={() => {
               let parentId = path.at(-1)?.id ?? null;
               for (const text of [

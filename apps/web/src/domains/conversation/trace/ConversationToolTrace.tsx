@@ -4,10 +4,10 @@ import { useId, useState } from "react";
 import {
   Brain,
   CaretRight,
-  Cpu,
-  FileText,
+  Eye,
   MagnifyingGlass,
   PencilSimple,
+  Robot,
   TerminalWindow,
 } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
@@ -36,6 +36,8 @@ interface ToolTraceStep {
   readonly onAction?: () => void;
 }
 
+export type { ToolTraceStep };
+
 interface ConversationToolTraceProps {
   readonly summary: string;
   readonly durationLabel?: string;
@@ -47,12 +49,12 @@ interface ConversationToolTraceProps {
 
 const stepIcons = {
   thinking: Brain,
-  read: FileText,
+  read: Eye,
   edit: PencilSimple,
   command: TerminalWindow,
   search: MagnifyingGlass,
-  delegate: Cpu,
-} satisfies Record<ToolTraceStep["kind"], typeof FileText>;
+  delegate: Robot,
+} satisfies Record<ToolTraceStep["kind"], typeof Eye>;
 
 function dominantKind(steps: readonly ToolTraceStep[]) {
   const counts = new Map<ToolTraceStep["kind"], number>();
@@ -72,7 +74,10 @@ function TraceStep({ step }: { readonly step: ToolTraceStep }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
   const Icon = stepIcons[step.kind];
+  const hasMultilineDetail = Boolean(step.detail?.includes("\n"));
   const expandable = step.monoOutput !== undefined || Boolean(step.detail);
+  const showInlineDetail =
+    Boolean(step.detail) && !hasMultilineDetail && step.monoOutput === undefined && !expanded;
 
   return (
     <div data-slot="tool-trace-step" data-kind={step.kind} data-status={step.status}>
@@ -89,9 +94,7 @@ function TraceStep({ step }: { readonly step: ToolTraceStep }) {
         label={
           <span data-slot="tool-trace-step-label">
             <span data-slot="tool-trace-step-title">{step.label}</span>
-            {step.detail && !expanded && (
-              <span data-slot="tool-trace-inline-detail">{step.detail}</span>
-            )}
+            {showInlineDetail && <span data-slot="tool-trace-inline-detail">{step.detail}</span>}
           </span>
         }
         trailing={

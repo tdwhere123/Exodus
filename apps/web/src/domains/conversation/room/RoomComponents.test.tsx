@@ -180,3 +180,59 @@ it.each([
     }
   },
 );
+
+it("clusters multi-recipient deliveries into a collapsed HoverScatterStack by default and expands to show actions", () => {
+  const ren = { botId: "ren", name: "Ren", portraitSrc: "/ren.webp" };
+  const ellis = { botId: "ellis", name: "Ellis", portraitSrc: "/ellis.webp" };
+  const multiDeliveries: readonly RoomDelivery[] = [
+    { ...lin, status: "completed" },
+    { ...ada, status: "running" },
+    { ...ren, status: "failed" },
+    { ...ellis, status: "unknown" },
+  ];
+
+  const collapsed = render(
+    <RoomDeliveryStrip
+      deliveries={multiDeliveries}
+      onStopMember={() => {}}
+      onRetryMember={() => {}}
+    />,
+  );
+  expect(collapsed).toContain('data-slot="hover-scatter-stack"');
+  expect(collapsed).toContain('data-slot="room-delivery-trigger"');
+  expect(collapsed).toContain('aria-expanded="false"');
+  expect(collapsed).toContain('data-tone="danger"');
+  expect(collapsed).toContain("4 members");
+  expect(collapsed).toContain("1 running · 1 failed · 1 checking");
+  expect(collapsed).not.toContain('data-slot="room-delivery-list"');
+  expect(collapsed).not.toContain('aria-label="Stop Ada"');
+
+  const expanded = render(
+    <RoomDeliveryStrip
+      deliveries={multiDeliveries}
+      defaultExpanded
+      onStopMember={() => {}}
+      onRetryMember={() => {}}
+    />,
+  );
+  expect(expanded).toContain('aria-expanded="true"');
+  expect(expanded).toContain('data-slot="room-delivery-list"');
+  expect(expanded).toContain('data-status="completed"');
+  expect(expanded).toContain('data-status="running"');
+  expect(expanded).toContain('data-status="failed"');
+  expect(expanded).toContain('data-status="unknown"');
+  expect(expanded).toContain('aria-label="Stop Ada"');
+  expect(expanded).toContain('aria-label="Retry delivery to Ren"');
+
+  const settled = render(
+    <RoomDeliveryStrip
+      deliveries={[
+        { ...lin, status: "completed" },
+        { ...ada, status: "completed" },
+      ]}
+    />,
+  );
+  expect(settled).toContain('data-tone="muted"');
+  expect(settled).toContain("2 members");
+  expect(settled).toContain("All completed");
+});

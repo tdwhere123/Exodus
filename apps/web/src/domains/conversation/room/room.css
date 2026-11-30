@@ -200,7 +200,9 @@ button[data-slot="room-title"]:is(:hover, [aria-pressed="true"]) {
 
 @media (prefers-reduced-motion: reduce) {
   [data-slot="room-header-member-trigger"],
-  [data-slot="room-header-add-member"] {
+  [data-slot="room-header-add-member"],
+  [data-slot="room-delivery-trigger"],
+  [data-slot="room-delivery-caret"] {
     transition: none;
   }
 }
@@ -279,13 +281,119 @@ button[data-slot="room-recipient-chip"]:hover,
 }
 
 [data-slot="room-delivery-strip"] {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin: 3px 0 0;
+  display: grid;
+  justify-items: start;
+  margin: 4px 0 0;
   padding: 0;
   color: var(--ex-text-muted);
   font-size: var(--ex-text-caption);
+  list-style: none;
+}
+
+ul[data-slot="room-delivery-strip"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+[data-slot="room-delivery-trigger"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-inline-size: 100%;
+  padding: 3px 8px 3px 4px;
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background: transparent;
+  color: var(--ex-text-muted);
+  font-family: inherit;
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="room-delivery-trigger"]:hover {
+  background: var(--ex-hover-fill);
+  color: var(--ex-text);
+}
+
+[data-slot="room-delivery-trigger"]:focus-visible {
+  box-shadow:
+    0 0 0 1px var(--ex-focus-rim),
+    0 0 0 3px var(--ex-focus-halo);
+  color: var(--ex-text);
+}
+
+[data-slot="room-delivery-trigger"] [data-slot="hover-scatter-stack-item"] {
+  box-shadow: none;
+}
+
+[data-slot="room-delivery-trigger"] [data-slot="hover-scatter-stack-overflow"] {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  box-shadow: 0 0 0 1.5px var(--ex-canvas);
+}
+
+[data-slot="room-delivery-stack-avatar"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+[data-slot="room-delivery-trigger"] [data-slot="portrait-stage"],
+[data-slot="room-delivery-trigger"] [data-slot="portrait-stage-fallback"] {
+  border-radius: var(--ex-radius-pill);
+  box-shadow: 0 0 0 1.5px var(--ex-canvas);
+}
+
+[data-slot="room-delivery-summary"] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-inline-size: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="room-delivery-dot"] {
+  inline-size: 6px;
+  block-size: 6px;
+  flex: none;
+  border-radius: var(--ex-radius-pill);
+  background: currentColor;
+}
+
+[data-slot="room-delivery-summary"][data-tone="danger"] [data-slot="room-delivery-dot"],
+[data-slot="room-delivery-summary"][data-tone="danger"] [data-slot="room-delivery-summary-status"] {
+  color: var(--ex-error);
+}
+
+[data-slot="room-delivery-summary"][data-tone="info"] [data-slot="room-delivery-dot"],
+[data-slot="room-delivery-summary"][data-tone="info"] [data-slot="room-delivery-summary-status"] {
+  color: var(--ex-info);
+}
+
+[data-slot="room-delivery-caret"] {
+  flex: none;
+  color: var(--ex-text-muted);
+  transition: transform var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="room-delivery-strip"][data-expanded] [data-slot="room-delivery-caret"] {
+  transform: rotate(180deg);
+}
+
+[data-slot="room-delivery-list"] {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 6px 0 2px 10px;
+  border-inline-start: 1px solid var(--ex-border-subtle, var(--ex-border));
   list-style: none;
 }
 
@@ -293,19 +401,23 @@ button[data-slot="room-recipient-chip"]:hover,
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 3px 5px;
+  gap: 4px 6px;
   min-inline-size: 0;
-  min-block-size: 22px;
+  min-block-size: 24px;
   overflow-wrap: anywhere;
 }
 
 [data-slot="room-delivery-name"] {
   color: var(--ex-text);
-  font-weight: 500;
+  font-weight: var(--ex-weight-medium);
 }
 
 [data-slot="room-delivery"][data-status="failed"] [data-slot="room-delivery-status"] {
   color: var(--ex-error);
+}
+
+[data-slot="room-delivery"][data-status="running"] [data-slot="room-delivery-status"] {
+  color: var(--ex-info);
 }
 
 [data-slot="room-delivery-action"] {

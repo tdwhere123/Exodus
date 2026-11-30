@@ -122,7 +122,9 @@ it("keeps the attributed Bot answer and human override history visible together"
     />,
   );
 
+  expect(html).toContain('data-slot="worker-qa-block"');
   expect(html).toContain("Answered by Lin · Not a permission grant");
+  expect(html).toContain('data-slot="portrait-stage"');
   expect(html).toContain('src="/lin-headshot.webp"');
   expect(html).toContain("Use the existing state.");
   expect(html).toContain("Keep the explanation short.");
@@ -169,41 +171,73 @@ it("shows a question answer input and separates permission decisions from expire
   expect(html.match(/<form/g)).toHaveLength(1);
   expect(html).toContain("Which project?");
   expect(html).toContain("Submit answer");
+  expect(html).toContain('data-slot="worker-approval-card"');
   expect(html).toContain("Requires your approval");
+  expect(html).toContain("Project access");
+  expect(html).toContain("Notes");
   expect(html).toContain("Read files");
   expect(html).toContain("Request expired");
+  expect(html).not.toContain("<dl");
   expect(html.match(/>Approve<\/button>/g)).toHaveLength(1);
   expect(html.match(/>Deny<\/button>/g)).toHaveLength(1);
   expect(html).not.toContain("Add your override");
 });
 
-it("switches from running controls to result actions and stays read-only", () => {
+it("reuses ConversationToolTrace, ChatMarkdown, and the frosted read-only dock", () => {
   const props = {
     ...identity,
+    brief: "Confirm **pinned contacts** stay first.",
+    traceSummary: "Inspected 2 checks",
+    durationLabel: "4s",
     onBack: () => {},
     onCancel: () => {},
-    result: { summary: "Sorting is stable.", artifacts: [{ id: "report", label: "sort.md" }] },
+    result: {
+      summary: "Sorting is **stable**.",
+      artifacts: [{ id: "report", label: "sort.md" }],
+    },
     onOpenArtifact: () => {},
     onBringIntoConversation: () => {},
-    steps: [{ id: "check", label: "Ran sort checks", monoOutput: "pass" }],
+    steps: [
+      {
+        id: "check",
+        kind: "command" as const,
+        label: "Ran sort checks",
+        monoOutput: "pass",
+        status: "done" as const,
+      },
+    ],
   };
 
   const running = render(<WorkerReadOnlyView {...props} status="running" />);
-  expect(running).toContain('data-size="md"');
+  expect(running).toContain('data-size="sm"');
+  expect(running).toContain('data-shape="circle"');
+  expect(running).toContain('data-slot="worker-brief-bubble"');
+  expect(running).toContain("<strong>pinned contacts</strong>");
+  expect(running).toContain('data-slot="tool-trace"');
+  expect(running).toContain("Inspected 2 checks");
+  expect(running).toContain("4s");
+  expect(running).toContain('aria-expanded="false"');
+  expect(running).toContain('data-slot="worker-readonly-bar"');
+  expect(running).toContain('data-ex-glass="surface"');
   expect(running).toContain("Dispatched by Lin · Responsible: Ada");
   expect(running).toContain("Read-only Worker view");
-  expect(running).toContain("Work log");
-  expect(running).toContain('aria-expanded="false"');
   expect(running).toContain("Stop");
-  expect(running).not.toContain("Sorting is stable.");
+  expect(running).not.toContain("<strong>stable</strong>");
 
   const completed = render(
-    <WorkerReadOnlyView {...props} status="completed" traceSlot={<span>Composed work log</span>} />,
+    <WorkerReadOnlyView
+      {...props}
+      status="completed"
+      traceSlot={<span>Composed work log</span>}
+      changeCapsuleSlot={<div data-testid="worker-change-capsule">2 files changed</div>}
+    />,
   );
   expect(completed).not.toContain("Stop");
-  expect(completed).not.toContain("Work log");
+  expect(completed).not.toContain('data-slot="tool-trace"');
   expect(completed).toContain("Composed work log");
-  expect(completed).toContain("Sorting is stable.");
+  expect(completed).toContain('data-slot="worker-result-prose"');
+  expect(completed).toContain("<strong>stable</strong>");
+  expect(completed).toContain('data-testid="worker-change-capsule"');
   expect(completed).toContain("sort.md");
   expect(completed).toContain("Bring into conversation");
   expect(completed).not.toMatch(/<form|<textarea|contenteditable/i);

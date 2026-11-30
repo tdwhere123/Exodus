@@ -106,6 +106,9 @@ describe("Visual north star specimen", () => {
     await clickBtn(screen, "继续", true);
     await clickBtn(screen, /已自动压缩/);
     await clickBtn(screen, "进入分支");
+    await expectVisible(screen.getByTestId("fork-composer-banner"));
+    expect(q(screen, '[data-slot="fork-header"] [data-slot="fork-actions"]')).toBeNull();
+    await expectVisible(screen.getByText("来自 Ren 的分支"));
     await expectVisible(screen.getByRole("button", { name: "返回主线" }));
     await clickBtn(screen, "带回结论");
     expect(qa(screen, '[data-sp="msg"][data-role="user"]')).toHaveLength(4);
@@ -122,7 +125,7 @@ describe("Visual north star specimen", () => {
     await select(/^架构评审室/);
     await clickBtn(screen, "向聊天室添加成员");
     await userEvent.click(page.getByRole("menuitem", { name: "Ellis" }));
-    await expectVisible(screen.getByText("4 位成员"));
+    await expectVisible(screen.getByText("4 位成员").first());
     screen
       .getByRole("button", { name: "Ren 的操作" })
       .element()
@@ -132,6 +135,11 @@ describe("Visual north star specimen", () => {
 
     await clickBtn(screen, "@Ren", true);
     await expectVisible(screen.getByRole("button", { name: "移除收件人 Ren" }));
+    const deliveryTrigger = q(screen, '[data-slot="room-delivery-trigger"]')!;
+    expect(deliveryTrigger.getAttribute("aria-expanded")).toBe("false");
+    expect(deliveryTrigger.textContent).toContain("4 位成员");
+    expect(deliveryTrigger.textContent).toContain("1 个核对中");
+    await userEvent.click(deliveryTrigger);
     await clickBtn(screen, "停止 Ren");
     await clickBtn(screen, "重新投递给 Xi");
     await expectVisible(screen.getByRole("button", { name: "停止 Xi" }));
@@ -145,8 +153,10 @@ describe("Visual north star specimen", () => {
     await clickBtn(screen, /已切入项目 Exodus/);
     await expectVisible(screen.getByRole("button", { name: /跳到来源/ }));
     await clickBtn(screen, /查阅 3 个文件/);
-    await clickBtn(screen, "vp test contacts/order");
-    expect(q(screen, '[data-slot="tool-trace-detail"] pre code')?.textContent).toBe("8 passed");
+    await clickBtn(screen, /运行 vp test contacts\/order/);
+    expect(q(screen, '[data-slot="tool-trace-detail"] pre code')?.textContent).toContain(
+      "8 passed",
+    );
     const stack = screen.getByRole("button", { name: /2 位临时助手.*1 个等待批准 · 1 个进行中/ });
     await expectAttr(stack, "aria-expanded", "false");
     await userEvent.click(stack);
@@ -158,6 +168,9 @@ describe("Visual north star specimen", () => {
     await clickBtn(screen, "查看助手：修复联系人排序");
 
     await expectVisible(screen.getByText(/由 Mira 回答/));
+    expect(q(screen, '[data-slot="worker-readonly-bar"]')).toBeTruthy();
+    await expectVisible(screen.getByText("后台助手只读视图"));
+    await expectVisible(screen.getByRole("button", { name: /查阅 2 个文件/ }));
     await clickBtn(screen, "停止", true);
     await expectAbsent(screen.getByRole("button", { name: "批准", exact: true }));
     await clickBtn(screen, "重试", true);
@@ -169,6 +182,7 @@ describe("Visual north star specimen", () => {
     await expectVisible(screen.getByText("按原顺序展示"));
     await clickBtn(screen, "批准", true);
     await expectVisible(screen.getByText("已批准", { exact: true }));
+    await expectVisible(screen.getByText("同名联系人现在保持原有顺序，置顶联系人始终排在最前。"));
     await clickBtn(screen, "带入当前对话");
     await expectVisible(screen.getByRole("button", { name: /移除引用 后台助手/ }));
     await clickBtn(screen, "查看 Diff");
@@ -239,6 +253,21 @@ describe("Visual north star specimen", () => {
     await userEvent.keyboard("{Escape}");
 
     await clickTab(screen, "文件 · 2");
+    await expectVisible(screen.getByRole("tree", { name: "项目文件" }));
+    await userEvent.click(
+      screen.getByRole("tree", { name: "项目文件" }).getByRole("button", {
+        name: "mergeAnnotations.ts",
+        exact: true,
+      }),
+    );
+    expect(q(screen, '[data-sp="code-lines"]')?.textContent).toContain("mergeAnnotations");
+    await userEvent.click(
+      screen.getByRole("tree", { name: "项目文件" }).getByRole("button", {
+        name: "order.ts",
+        exact: true,
+      }),
+    );
+    expect(q(screen, '[data-sp="code-lines"]')?.textContent).toContain("orderContacts");
     await clickTab(screen, /sync-notes\.md.*Mira 正在编辑/);
     expect(q(screen, '[data-slot="document-breadcrumb"]')?.textContent).toContain("sync-notes.md");
     expect(

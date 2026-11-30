@@ -1,89 +1,123 @@
-import { T, useGT } from "gt-react";
+import { T, Var } from "gt-react";
 import type { Ref } from "react";
 
-import { ArrowBendUpLeft, CaretDown, GitFork, IdentificationCard } from "~/ui/icons";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
+import { ArrowBendUpLeft, ArrowUDownLeft, GitFork } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
+import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 
 import "./fork.css";
 
 interface ForkHeaderBarProps {
   readonly title: string;
   readonly sourceLabel: string;
-  readonly modelLabel: string;
-  readonly onBack: () => void;
-  readonly onSelectModel: () => void;
-  readonly onBringBack: () => void;
+  readonly modelLabel?: string;
+  readonly onBack?: () => void;
+  readonly onSelectModel?: () => void;
+  readonly onBringBack?: () => void;
   readonly companionOpen?: boolean;
   readonly companionAnchorRef?: Ref<HTMLButtonElement>;
   readonly onToggleCompanion?: () => void;
 }
 
+interface ForkComposerBannerProps {
+  readonly title: string;
+  readonly sourceLabel: string;
+  readonly onBack: () => void;
+  readonly onBringBack: () => void;
+}
+
 export function ForkHeaderBar({
   title,
   sourceLabel,
-  modelLabel,
   onBack,
-  onSelectModel,
   onBringBack,
   companionOpen = false,
   companionAnchorRef,
   onToggleCompanion,
 }: ForkHeaderBarProps) {
-  const gt = useGT();
-  const companionLabel = gt("Fork companion card");
+  const hasActions = Boolean(onBack || onBringBack);
+
   return (
     <header data-slot="fork-header">
-      <div data-slot="fork-header-main">
-        <Button variant="ghost-muted" size="compact" onClick={onBack}>
-          <ArrowBendUpLeft aria-hidden="true" />
-          <T>Back to main</T>
-        </Button>
-        <div data-slot="fork-identity">
-          <GitFork size={16} aria-hidden="true" />
-          <div>
-            <h2>{title}</h2>
-            <span data-slot="fork-meta">{sourceLabel}</span>
-          </div>
-        </div>
-      </div>
-      <div data-slot="fork-actions">
-        <Tooltip>
-          <TooltipTrigger
-            render={<Button variant="secondary" size="sm-multiline" />}
-            onClick={onSelectModel}
-            aria-label={gt("Fork model: {model}", { model: modelLabel })}
+      <div data-slot="fork-identity">
+        {onToggleCompanion ? (
+          <button
+            ref={companionAnchorRef}
+            type="button"
+            data-slot="fork-source"
+            aria-pressed={companionOpen}
+            onClick={onToggleCompanion}
           >
-            {modelLabel}
-            <CaretDown aria-hidden="true" />
-          </TooltipTrigger>
-          <TooltipPopup>
-            <T>Applies only to this Fork</T>
-          </TooltipPopup>
-        </Tooltip>
-        <Button variant="outline" size="sm-multiline" onClick={onBringBack}>
-          <T>Bring back conclusion</T>
-        </Button>
-        {onToggleCompanion && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  ref={companionAnchorRef}
-                  variant={companionOpen ? "secondary" : "ghost-muted"}
-                  size="icon-sm"
-                />
-              }
-              aria-pressed={companionOpen}
-              aria-label={companionLabel}
-              onClick={onToggleCompanion}
-            >
-              <IdentificationCard aria-hidden="true" />
-            </TooltipTrigger>
-            <TooltipPopup>{companionLabel}</TooltipPopup>
-          </Tooltip>
+            {sourceLabel}
+          </button>
+        ) : (
+          <span data-slot="fork-source">{sourceLabel}</span>
         )}
+        <span data-slot="fork-separator" aria-hidden="true">
+          /
+        </span>
+        <GitFork size={14} aria-hidden="true" />
+        <h2>{title}</h2>
       </div>
+      {hasActions && (
+        <div data-slot="fork-actions">
+          {onBack && (
+            <Button variant="ghost-muted" size="compact" onClick={onBack}>
+              <ArrowBendUpLeft size={13} aria-hidden="true" />
+              <T>Back to main</T>
+            </Button>
+          )}
+          {onBringBack && (
+            <Button variant="outline" size="compact" onClick={onBringBack}>
+              <T>Bring back conclusion</T>
+            </Button>
+          )}
+        </div>
+      )}
     </header>
+  );
+}
+
+export function ForkComposerBanner({
+  title,
+  sourceLabel,
+  onBack,
+  onBringBack,
+}: ForkComposerBannerProps) {
+  return (
+    <ComposerBanner.Attachment>
+      <ComposerBanner.Root variant="default" data-testid="fork-composer-banner">
+        <ComposerBanner.Row data-slot="fork-composer-banner">
+          <ComposerBanner.Icon>
+            <GitFork size={14} aria-hidden="true" />
+          </ComposerBanner.Icon>
+          <ComposerBanner.Content>
+            <span data-slot="fork-banner-title">{title}</span>
+            <ComposerBanner.Separator />
+            <span data-slot="fork-banner-source">
+              <T>
+                Branch of <Var>{sourceLabel}</Var>
+              </T>
+            </span>
+          </ComposerBanner.Content>
+          <ComposerBanner.Actions>
+            <Button size="xs" variant="ghost-muted" className="h-6 px-2 text-xs" onClick={onBack}>
+              <ArrowBendUpLeft size={12} aria-hidden="true" />
+              <T>Back to main</T>
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              className="h-6 px-2 text-xs"
+              data-slot="fork-banner-bring-back"
+              onClick={onBringBack}
+            >
+              <ArrowUDownLeft size={12} aria-hidden="true" />
+              <T>Bring back conclusion</T>
+            </Button>
+          </ComposerBanner.Actions>
+        </ComposerBanner.Row>
+      </ComposerBanner.Root>
+    </ComposerBanner.Attachment>
   );
 }

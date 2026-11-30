@@ -36,6 +36,7 @@ import { WorkerDetail } from "./conversation/WorkerDetail";
 import { COPY, type SpecimenContext } from "./specimenData";
 import { pick } from "./i18n/localizedCopy";
 import { SpecimenDocTab } from "./workbench/SpecimenDocTab";
+import { SpecimenFilesExplorer } from "./workbench/SpecimenFilesExplorer";
 
 import { NOTES_DOC_PATH, PREVIEW, TERMINAL, WORKBENCH_RESOURCES } from "./workbench/workbenchData";
 
@@ -147,21 +148,6 @@ function Workbench({ context }: { context: SpecimenContext }) {
             </p>
           </>
         );
-      case "file":
-        if (ref.path !== NOTES_DOC_PATH) {
-          const patch = files.find((f) => f.path === ref.path)?.patch ?? "";
-          return (
-            <pre className="h-full overflow-auto p-4 text-xs">
-              {patch
-                .split("\n")
-                .slice(4)
-                .filter((line) => !line.startsWith("-"))
-                .map((line) => line.slice(1))
-                .join("\n")}
-            </pre>
-          );
-        }
-        return <SpecimenDocTab key={git.activeWorkspaceCopyId} context={context} />;
       case "preview":
         return <SpecimenDocTab key={git.activeWorkspaceCopyId} context={context} />;
       case "terminal":
@@ -185,6 +171,10 @@ function Workbench({ context }: { context: SpecimenContext }) {
     const activeId = resolveActiveGroupedTabId(items, pane.activeKey);
     const active = items.find((t) => t.id === activeId);
     const selected = pane.views.find((v) => v.identityKey === active?.activeViewKey);
+    const activeFilePath = selected?.resource.kind === "file" ? selected.resource.path : null;
+    const activeFilePatch = activeFilePath
+      ? files.find((f) => f.path === activeFilePath)?.patch
+      : undefined;
     const zone = index === 0 ? "resources-pane-0-tabs" : "resources-pane-1-tabs";
     const label = (item: (typeof items)[number]) =>
       item.kind === "file-group" || item.viewRefs[0]?.resource.kind === "file"
@@ -287,31 +277,48 @@ function Workbench({ context }: { context: SpecimenContext }) {
           }
         >
           <div className="flex h-full min-h-0 flex-col">
-            {active?.kind === "file-group" && (
-              <TabStrip
-                ariaLabel={pick({ zh: "打开的文件", en: "Open files" }, locale)}
-                activeId={active.activeViewKey}
-                items={active.viewRefs.map((v) => ({
-                  id: v.identityKey,
-                  label:
-                    v.resource.kind === "file" ? v.resource.path.split("/").at(-1)! : v.identityKey,
-                  closable: true,
-                  ...(v.resource.kind === "file" &&
-                    v.resource.path === NOTES_DOC_PATH &&
-                    git.fileDraft.aiEditing && {
-                      activeWriter: {
-                        name: context.directory.profiles.mira?.name ?? "Mira",
-                        avatarSrc: context.directory.profiles.mira?.portraitSrc ?? "",
-                      },
-                    }),
-                }))}
-                onActivate={(key) => store.activateView("resources", key, index)}
-                onClose={(key) => store.closeView("resources", key, index)}
+            {(active?.kind === "file-group" || selected?.resource.kind === "file") &&
+            snapshot.viewAvailabilityOverrides.file !== false ? (
+              <SpecimenFilesExplorer
+                context={context}
+                activePath={activeFilePath}
+                narrow={narrow}
+                fallbackPatch={activeFilePatch}
+                onOpenFile={(path) =>
+                  store.addViewToResources({ ...WORKBENCH_RESOURCES[2], path }, index)
+                }
+                tabStrip={
+                  active?.kind === "file-group" ? (
+                    <TabStrip
+                      ariaLabel={pick({ zh: "打开的文件", en: "Open files" }, locale)}
+                      activeId={active.activeViewKey}
+                      items={active.viewRefs.map((v) => ({
+                        id: v.identityKey,
+                        label:
+                          v.resource.kind === "file"
+                            ? v.resource.path.split("/").at(-1)!
+                            : v.identityKey,
+                        closable: true,
+                        ...(v.resource.kind === "file" &&
+                          v.resource.path === NOTES_DOC_PATH &&
+                          git.fileDraft.aiEditing && {
+                            activeWriter: {
+                              name: context.directory.profiles.mira?.name ?? "Mira",
+                              avatarSrc: context.directory.profiles.mira?.portraitSrc ?? "",
+                            },
+                          }),
+                      }))}
+                      onActivate={(key) => store.activateView("resources", key, index)}
+                      onClose={(key) => store.closeView("resources", key, index)}
+                    />
+                  ) : null
+                }
               />
+            ) : (
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                {content(selected?.resource, index)}
+              </div>
             )}
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              {content(selected?.resource, index)}
-            </div>
           </div>
         </ConnectedRightPanel>
         {!narrow && index === 0 && resources.panes.length === 1 && (

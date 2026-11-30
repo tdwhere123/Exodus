@@ -95,7 +95,13 @@ function renderMarkdownSourceLine(line: string): ReactNode {
   return renderInlineMarkdownTokens(line);
 }
 
-export function SpecimenDocTab({ context }: { context: SpecimenContext }) {
+export function SpecimenDocTab({
+  context,
+  leadingAction,
+}: {
+  readonly context: SpecimenContext;
+  readonly leadingAction?: ReactNode;
+}) {
   const { appearance, locale } = context;
   const [viewMode, setViewMode] = useState<"preview" | "source">("preview");
   const {
@@ -138,10 +144,13 @@ export function SpecimenDocTab({ context }: { context: SpecimenContext }) {
   return (
     <div data-sp="doc-tab">
       <div data-sp="file-head">
-        <DocumentBreadcrumb
-          path={NOTES_DOC_PATH}
-          icon={<WorkspaceEntryIcon path={NOTES_DOC_PATH} theme={appearance} />}
-        />
+        <div data-sp="file-head-lead">
+          {leadingAction}
+          <DocumentBreadcrumb
+            path={NOTES_DOC_PATH}
+            icon={<WorkspaceEntryIcon path={NOTES_DOC_PATH} theme={appearance} />}
+          />
+        </div>
 
         <div data-sp="doc-actions">
           <Tooltip>

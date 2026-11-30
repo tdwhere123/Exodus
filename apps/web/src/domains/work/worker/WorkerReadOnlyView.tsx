@@ -1,20 +1,24 @@
 import { T, Var, useGT } from "gt-react";
 import { useId, useState, type ReactNode } from "react";
 
+import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
+import { ConversationToolTrace } from "~/domains/conversation/trace/ConversationToolTrace";
 import { WorkerAvatar } from "~/ui/brand/WorkerAvatar";
 import {
   ArrowBendUpLeft,
   CaretRight,
+  ChatCircle,
   Eye,
   FileText,
-  Info,
+  Lock,
   ShieldCheck,
-  Stop,
-  User,
 } from "~/ui/icons";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/collapsible";
+import { PortraitStage } from "~/ui/motion/PortraitStage";
+import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
+import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
 import { WorkerStatus, WorkerWorkspaceCopy } from "./WorkerDelegationCard";
 import type {
@@ -32,6 +36,11 @@ interface WorkerReadOnlyViewProps extends WorkerIdentity {
   readonly onCancel?: () => void;
   readonly onRetry?: () => void;
   readonly restrictedReason?: string;
+  readonly brief?: string;
+  readonly traceSummary?: string;
+  readonly durationLabel?: string;
+  readonly appearance?: "light" | "dark";
+  readonly changeCapsuleSlot?: ReactNode;
   readonly traceSlot?: ReactNode;
   readonly steps?: readonly WorkerStep[];
   readonly requests?: readonly WorkerRuntimeRequest[];
@@ -58,6 +67,7 @@ function WorkerAnswerForm({
   return (
     <form
       data-slot="worker-answer-form"
+      className="mt-1 grid gap-1.5"
       onSubmit={(event) => {
         event.preventDefault();
         const value = answer.trim();
@@ -69,7 +79,7 @@ function WorkerAnswerForm({
       <label htmlFor={inputId}>
         {mode === "override" ? <T>Your override</T> : <T>Your answer</T>}
       </label>
-      <div data-slot="worker-actions">
+      <div className="flex flex-wrap items-center gap-2">
         <Input
           id={inputId}
           size="compact"
@@ -97,46 +107,63 @@ function WorkerQuestion({
 }: {
   readonly request: WorkerDetailQuestion;
 } & Pick<WorkerReadOnlyViewProps, "onAnswerQuestion" | "onOverrideQuestion">) {
-  const gt = useGT();
+  const [overrideOpen, setOverrideOpen] = useState(false);
+  const overridePanelId = useId();
   const { botAnswer, status } = request;
   const expired = status === "expired";
+  const canOverride =
+    !expired &&
+    (status === "bot_answered" || status === "answered") &&
+    Boolean(botAnswer) &&
+    Boolean(onOverrideQuestion);
 
   return (
-    <li data-slot="worker-request">
-      <h4>
-        <T>Task detail question</T>
-      </h4>
-      <p>{request.question}</p>
+    <li data-slot="worker-qa-block" className="grid min-w-0 gap-2.5">
+      <div className="grid gap-1">
+        <div data-slot="worker-caption" className="inline-flex items-center gap-1.5">
+          <ChatCircle size={14} aria-hidden="true" />
+          <span>
+            <T>Task detail question</T>
+          </span>
+        </div>
+        <p data-slot="worker-qa-prompt">{request.question}</p>
+      </div>
       {botAnswer && (
-        <div data-slot="worker-answer">
-          <div data-slot="worker-bot-attribution">
-            <span data-slot="worker-bot-portrait" aria-hidden="true">
-              {botAnswer.portraitSrc ? (
-                <img src={botAnswer.portraitSrc} alt="" />
-              ) : (
-                <User size={12} />
-              )}
-            </span>
+        <div data-slot="worker-qa-reply" className="grid gap-1.5">
+          <div
+            data-slot="worker-bot-attribution"
+            className="inline-flex flex-wrap items-center gap-1.5"
+          >
+            <PortraitStage
+              src={botAnswer.portraitSrc ?? null}
+              size={22}
+              fallbackLabel={botAnswer.botName}
+              shape="soft-round"
+            />
             <span>
-              {gt("Answered by {name} · Not a permission grant", { name: botAnswer.botName })}
+              <T>
+                Answered by <Var>{botAnswer.botName}</Var> · Not a permission grant
+              </T>
             </span>
           </div>
-          <p>{botAnswer.answer}</p>
+          <p data-slot="worker-qa-prose">{botAnswer.answer}</p>
         </div>
       )}
       {request.userAnswers?.map(({ id, answer }) => (
-        <div data-slot="worker-answer" key={id}>
-          <div data-slot="worker-meta">{botAnswer ? <T>Your override</T> : <T>Your answer</T>}</div>
-          <p>{answer}</p>
+        <div key={id} className="grid justify-items-end gap-1">
+          <span data-slot="worker-caption">
+            {botAnswer ? <T>Your override</T> : <T>Your answer</T>}
+          </span>
+          <p data-slot="worker-user-note-body">{answer}</p>
         </div>
       ))}
       {expired && (
-        <p data-slot="worker-meta">
+        <p data-slot="worker-caption">
           <T>Request expired</T>
         </p>
       )}
       {status === "awaiting_bot" && (
-        <p data-slot="worker-meta">
+        <p data-slot="worker-caption">
           <T>Waiting for the dispatching Bot</T>
         </p>
       )}
@@ -147,20 +174,26 @@ function WorkerQuestion({
           onSubmit={(answer) => onAnswerQuestion(request.id, answer)}
         />
       )}
-      {!expired && botAnswer && onOverrideQuestion && (
-        <Collapsible>
-          <CollapsibleTrigger data-slot="worker-disclosure">
+      {canOverride && onOverrideQuestion && (
+        <div className="grid justify-items-start gap-1.5">
+          <button
+            type="button"
+            data-slot="worker-disclosure"
+            aria-expanded={overrideOpen}
+            aria-controls={overridePanelId}
+            onClick={() => setOverrideOpen((current) => !current)}
+          >
             <CaretRight size={12} aria-hidden="true" />
             <T>Add your override</T>
-          </CollapsibleTrigger>
-          <CollapsiblePanel animate={false}>
+          </button>
+          <RevealDisclosure id={overridePanelId} open={overrideOpen}>
             <WorkerAnswerForm
               mode="override"
               submitting={request.submitting}
               onSubmit={(answer) => onOverrideQuestion(request.id, answer)}
             />
-          </CollapsiblePanel>
-        </Collapsible>
+          </RevealDisclosure>
+        </div>
       )}
     </li>
   );
@@ -174,265 +207,278 @@ function WorkerApproval({
   readonly request: WorkerPermissionApproval;
 } & Pick<WorkerReadOnlyViewProps, "onApproveRequest" | "onDenyRequest">) {
   const pending = request.status === "awaiting_user";
+  const statusLabels = {
+    awaiting_user: <T>Waiting for approval</T>,
+    approved: <T>Approved</T>,
+    denied: <T>Denied</T>,
+    expired: <T>Request expired</T>,
+  } satisfies Record<WorkerPermissionApproval["status"], ReactNode>;
+
   return (
-    <li data-slot="worker-request" data-approval={pending || undefined}>
-      <h4 data-slot="worker-approval-label">
-        <ShieldCheck size={16} aria-hidden="true" />
-        {pending ? <T>Requires your approval</T> : <T>Permission request</T>}
-      </h4>
-      <dl>
-        <dt>
-          <T>Scope</T>
-        </dt>
-        <dd>{request.scope}</dd>
+    <li
+      data-slot="worker-approval-card"
+      data-approval={pending ? "" : undefined}
+      data-status={request.status}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span data-slot="worker-approval-label" className="inline-flex items-center gap-1.5">
+          <ShieldCheck size={15} aria-hidden="true" />
+          {pending ? <T>Requires your approval</T> : <T>Permission request</T>}
+        </span>
+        <span data-slot="worker-approval-pill" data-status={request.status}>
+          {statusLabels[request.status]}
+        </span>
+      </div>
+      <div data-slot="worker-caption" className="inline-flex flex-wrap items-center gap-1.5">
+        <span>{request.scope}</span>
         {request.projectName && (
           <>
-            <dt>
-              <T>Project</T>
-            </dt>
-            <dd>{request.projectName}</dd>
+            <span aria-hidden="true">·</span>
+            <span>{request.projectName}</span>
           </>
         )}
-        <dt>
-          <T>Action</T>
-        </dt>
-        <dd>{request.action}</dd>
-      </dl>
-      {pending ? (
-        <div data-slot="worker-actions">
-          {onApproveRequest && (
-            <Button
-              size="compact"
-              variant="outline"
-              disabled={request.submitting}
-              onClick={() => onApproveRequest(request.id)}
-            >
-              <T>Approve</T>
-            </Button>
-          )}
+      </div>
+      <p data-slot="worker-qa-prose">{request.action}</p>
+      {pending && (onDenyRequest || onApproveRequest) && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {onDenyRequest && (
             <Button
-              size="compact"
-              variant="ghost-muted"
+              size="sm"
+              variant="ghost"
               disabled={request.submitting}
               onClick={() => onDenyRequest(request.id)}
             >
               <T>Deny</T>
             </Button>
           )}
+          {onApproveRequest && (
+            <Button
+              size="sm"
+              variant="default"
+              disabled={request.submitting}
+              onClick={() => onApproveRequest(request.id)}
+            >
+              <T>Approve</T>
+            </Button>
+          )}
         </div>
-      ) : (
-        <p data-slot="worker-meta">
-          {request.status === "approved" && <T>Approved</T>}
-          {request.status === "denied" && <T>Denied</T>}
-          {request.status === "expired" && <T>Request expired</T>}
-        </p>
       )}
     </li>
   );
 }
 
-function WorkerTrace({ steps }: { readonly steps: readonly WorkerStep[] }) {
-  return (
-    <Collapsible>
-      <CollapsibleTrigger data-slot="worker-disclosure">
-        <CaretRight size={12} aria-hidden="true" />
-        <T>Work log</T>
-      </CollapsibleTrigger>
-      <CollapsiblePanel animate={false}>
-        <ol data-slot="worker-steps" role="list">
-          {steps.map((step) => (
-            <li key={step.id}>
-              <span>{step.label}</span>
-              {step.detail && <p data-slot="worker-meta">{step.detail}</p>}
-              {step.monoOutput !== undefined && (
-                <pre>
-                  <code>{step.monoOutput}</code>
-                </pre>
-              )}
-            </li>
-          ))}
-        </ol>
-      </CollapsiblePanel>
-    </Collapsible>
-  );
-}
-
-function WorkerOutcome({
-  result,
-  onOpenArtifact,
-  onBringIntoConversation,
-}: {
-  readonly result: WorkerResult;
-} & Pick<WorkerReadOnlyViewProps, "onOpenArtifact" | "onBringIntoConversation">) {
-  return (
-    <section data-slot="worker-section">
-      <h3>
-        <T>Result</T>
-      </h3>
-      {result.summary && <p>{result.summary}</p>}
-      {Boolean(result.artifacts?.length) && (
-        <ul data-slot="worker-artifacts" role="list">
-          {result.artifacts?.map((artifact) => (
-            <li key={artifact.id}>
-              {onOpenArtifact ? (
-                <Button
-                  variant="secondary"
-                  size="sm-multiline"
-                  onClick={() => onOpenArtifact(artifact.id)}
-                >
-                  <FileText aria-hidden="true" />
-                  {artifact.label}
-                </Button>
-              ) : (
-                <span data-slot="worker-copy">
-                  <FileText size={14} aria-hidden="true" />
-                  {artifact.label}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {onBringIntoConversation && (
-        <div>
-          <Button size="compact" variant="outline" onClick={onBringIntoConversation}>
-            <T>Bring into conversation</T>
-          </Button>
-        </div>
-      )}
-    </section>
-  );
-}
-
-export function WorkerReadOnlyView({
-  title,
-  status,
-  dispatchedByName,
-  responsibleBotName,
-  responsibleBotPortraitSrc,
-  workspaceCopyLabel,
-  onOpenWorkspaceCopy,
-  onBack,
-  onCancel,
-  onRetry,
-  restrictedReason,
-  traceSlot,
-  steps,
-  requests = [],
-  onAnswerQuestion,
-  onOverrideQuestion,
-  onApproveRequest,
-  onDenyRequest,
-  result,
-  onOpenArtifact,
-  onBringIntoConversation,
-}: WorkerReadOnlyViewProps) {
+export function WorkerReadOnlyView(props: WorkerReadOnlyViewProps) {
+  const {
+    title,
+    status,
+    dispatchedByName,
+    responsibleBotName,
+    appearance = "light",
+    requests = [],
+    result,
+  } = props;
   const gt = useGT();
   const headingId = useId();
-  const canStop =
+  const isActive =
     status === "running" ||
     status === "waiting_approval" ||
     status === "waiting_question" ||
     status === "waiting_resource";
+  const canRetry = status === "failed" || status === "cancelled";
+  const hasResult = status === "completed" && Boolean(result);
+  const distinctResponsible = dispatchedByName !== responsibleBotName;
+  const attribution = distinctResponsible ? (
+    <T>
+      Dispatched by <Var>{dispatchedByName}</Var> · Responsible: <Var>{responsibleBotName}</Var>
+    </T>
+  ) : (
+    <T>
+      Dispatched by <Var>{dispatchedByName}</Var>
+    </T>
+  );
+
   return (
     <section data-slot="worker-view" aria-labelledby={headingId}>
       <header data-slot="worker-view-header">
-        <Button variant="ghost-muted" size="compact" onClick={onBack}>
-          <ArrowBendUpLeft aria-hidden="true" />
-          <T>Back to conversation</T>
-        </Button>
-        <div data-slot="worker-view-identity">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <Tooltip>
+            <TooltipTrigger
+              render={<Button variant="ghost-muted" size="icon-sm" />}
+              aria-label={gt("Back to origin")}
+              onClick={props.onBack}
+            >
+              <ArrowBendUpLeft size={15} aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipPopup>
+              <T>Back to origin</T>
+            </TooltipPopup>
+          </Tooltip>
           <WorkerAvatar
-            size="md"
-            running={status === "running"}
+            size="sm"
+            shape="circle"
+            running={isActive}
             responsibleBotName={responsibleBotName}
-            {...(responsibleBotPortraitSrc ? { responsibleBotPortraitSrc } : {})}
+            {...(props.responsibleBotPortraitSrc
+              ? { responsibleBotPortraitSrc: props.responsibleBotPortraitSrc }
+              : {})}
           />
-          <div>
-            <div data-slot="worker-identity-line">
-              <h2 id={headingId} data-slot="worker-title">
-                {title}
-              </h2>
-              <WorkerStatus status={status} />
-            </div>
-            <p data-slot="worker-meta">
-              {dispatchedByName === responsibleBotName ? (
-                <T>
-                  Dispatched by <Var>{dispatchedByName}</Var>
-                </T>
-              ) : (
-                gt("Dispatched by {dispatcher} · Responsible: {responsible}", {
-                  dispatcher: dispatchedByName,
-                  responsible: responsibleBotName,
-                })
-              )}
-            </p>
+          <h2 id={headingId} data-slot="worker-title" className="min-w-0 truncate">
+            {title}
+          </h2>
+          <WorkerStatus status={status} />
+        </div>
+        {props.workspaceCopyLabel && (
+          <div className="flex flex-none items-center gap-2">
+            <WorkerWorkspaceCopy
+              workspaceCopyLabel={props.workspaceCopyLabel}
+              onOpenWorkspaceCopy={props.onOpenWorkspaceCopy}
+            />
           </div>
-        </div>
-        <div data-slot="worker-actions">
-          <WorkerWorkspaceCopy
-            workspaceCopyLabel={workspaceCopyLabel}
-            onOpenWorkspaceCopy={onOpenWorkspaceCopy}
-          />
-          {canStop && onCancel && (
-            <Button variant="ghost-destructive" size="compact" onClick={onCancel}>
-              <Stop aria-hidden="true" />
-              <T>Stop</T>
-            </Button>
-          )}
-          {(status === "failed" || status === "cancelled") && onRetry && (
-            <Button variant="outline" size="compact" onClick={onRetry}>
-              <T>Retry</T>
-            </Button>
-          )}
-        </div>
+        )}
       </header>
 
-      <p data-slot="worker-notice">
-        <Eye size={14} aria-hidden="true" />
-        <T>Read-only Worker view</T>
-      </p>
-      {restrictedReason && (
-        <p data-slot="worker-restriction">
-          <Info size={14} aria-hidden="true" />
-          {restrictedReason}
-        </p>
-      )}
-      {traceSlot ?? (steps?.length ? <WorkerTrace steps={steps} /> : null)}
-      {requests.length > 0 && (
-        <section data-slot="worker-section">
-          <h3>
-            <T>Runtime requests</T>
-          </h3>
-          <ul data-slot="worker-requests" role="list">
-            {requests.map((request) =>
-              request.kind === "detail_question" ? (
-                <WorkerQuestion
-                  key={request.id}
-                  request={request}
-                  onAnswerQuestion={onAnswerQuestion}
-                  onOverrideQuestion={onOverrideQuestion}
-                />
-              ) : (
-                <WorkerApproval
-                  key={request.id}
-                  request={request}
-                  onApproveRequest={onApproveRequest}
-                  onDenyRequest={onDenyRequest}
-                />
-              ),
+      <div data-slot="worker-timeline-frame">
+        <div data-slot="worker-timeline">
+          <div data-slot="worker-column">
+            {props.restrictedReason && (
+              <p data-slot="worker-restriction">
+                <Lock size={14} aria-hidden="true" />
+                <span>{props.restrictedReason}</span>
+              </p>
             )}
-          </ul>
-        </section>
-      )}
-      {status === "completed" && result && (
-        <WorkerOutcome
-          result={result}
-          onOpenArtifact={onOpenArtifact}
-          onBringIntoConversation={onBringIntoConversation}
-        />
-      )}
+            {props.brief && (
+              <article data-slot="worker-brief-turn" className="grid justify-items-end gap-1">
+                <div data-slot="worker-caption">
+                  {distinctResponsible ? (
+                    <T>
+                      Delegated by <Var>{dispatchedByName}</Var> · Responsible:{" "}
+                      <Var>{responsibleBotName}</Var>
+                    </T>
+                  ) : (
+                    <T>
+                      Delegated by <Var>{dispatchedByName}</Var>
+                    </T>
+                  )}
+                </div>
+                <div data-slot="worker-brief-bubble">
+                  <ChatMarkdown text={props.brief} cwd={undefined} theme={appearance} />
+                </div>
+              </article>
+            )}
+            {props.traceSlot ??
+              (props.steps?.length ? (
+                <ConversationToolTrace
+                  summary={props.traceSummary ?? gt("Work log")}
+                  {...(props.durationLabel ? { durationLabel: props.durationLabel } : {})}
+                  status={isActive ? "running" : status === "failed" ? "error" : "done"}
+                  steps={props.steps.map((step) => ({
+                    id: step.id,
+                    kind: step.kind ?? "command",
+                    label: step.label,
+                    ...(step.detail ? { detail: step.detail } : {}),
+                    ...(step.monoOutput !== undefined ? { monoOutput: step.monoOutput } : {}),
+                    ...(step.status ? { status: step.status } : {}),
+                  }))}
+                />
+              ) : null)}
+            {requests.length > 0 && (
+              <ul data-slot="worker-requests" className="m-0 grid list-none gap-4 p-0" role="list">
+                {requests.map((request) =>
+                  request.kind === "detail_question" ? (
+                    <WorkerQuestion
+                      key={request.id}
+                      request={request}
+                      onAnswerQuestion={props.onAnswerQuestion}
+                      onOverrideQuestion={props.onOverrideQuestion}
+                    />
+                  ) : (
+                    <WorkerApproval
+                      key={request.id}
+                      request={request}
+                      onApproveRequest={props.onApproveRequest}
+                      onDenyRequest={props.onDenyRequest}
+                    />
+                  ),
+                )}
+              </ul>
+            )}
+            {hasResult && result?.summary && (
+              <div data-slot="worker-result-prose">
+                <ChatMarkdown text={result.summary} cwd={undefined} theme={appearance} />
+              </div>
+            )}
+            {hasResult && props.changeCapsuleSlot}
+            {hasResult && Boolean(result?.artifacts?.length) && (
+              <ul
+                data-slot="worker-artifacts"
+                className="m-0 flex list-none flex-wrap gap-1.5 p-0"
+                role="list"
+              >
+                {result?.artifacts?.map((artifact) => {
+                  const content = (
+                    <>
+                      <FileText size={13} aria-hidden="true" />
+                      <span>{artifact.label}</span>
+                    </>
+                  );
+                  return (
+                    <li key={artifact.id}>
+                      {props.onOpenArtifact ? (
+                        <button
+                          type="button"
+                          data-slot="worker-artifact-chip"
+                          onClick={() => props.onOpenArtifact?.(artifact.id)}
+                        >
+                          {content}
+                        </button>
+                      ) : (
+                        <span data-slot="worker-artifact-chip">{content}</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        <div aria-hidden="true" data-slot="worker-top-fade" data-ex-scroll-fade="" />
+
+        <div data-slot="worker-dock">
+          <ComposerSurface.Veil />
+          <div data-slot="worker-readonly-bar" data-ex-glass="surface">
+            <div data-slot="worker-readonly-info">
+              <Eye size={15} aria-hidden="true" />
+              <span data-slot="worker-notice">
+                <T>Read-only Worker view</T>
+              </span>
+              <span aria-hidden="true">·</span>
+              <p data-slot="worker-meta">{attribution}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button size="sm" variant="ghost" onClick={props.onBack}>
+                <ArrowBendUpLeft size={14} aria-hidden="true" />
+                <T>Back to origin</T>
+              </Button>
+              {isActive && props.onCancel && (
+                <Button size="sm" variant="outline" onClick={props.onCancel}>
+                  <T>Stop</T>
+                </Button>
+              )}
+              {canRetry && props.onRetry && (
+                <Button size="sm" variant="outline" onClick={props.onRetry}>
+                  <T>Retry</T>
+                </Button>
+              )}
+              {hasResult && props.onBringIntoConversation && (
+                <Button size="sm" variant="default" onClick={props.onBringIntoConversation}>
+                  <T>Bring into conversation</T>
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
   );
 }
