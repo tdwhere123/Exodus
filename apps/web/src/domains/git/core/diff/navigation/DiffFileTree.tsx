@@ -11,7 +11,7 @@ import {
   PIERRE_TREE_UNSAFE_CSS,
   pierreTreeStyle,
   titleClippedPierreTreeRow,
-} from "~/pierre-tree-theme";
+} from "~/domains/git/core/diff/navigation/pierre-tree-theme";
 
 import {
   areAllDirectoriesExpanded,

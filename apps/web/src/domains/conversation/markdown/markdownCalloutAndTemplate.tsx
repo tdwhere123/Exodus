@@ -6,7 +6,7 @@ import { codexArtifactTemplatePresentationLabel } from "@exodus/shared/codexArti
 import { msg, T, useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
-import { textDirection } from "~/textDirection";
+import { textDirection } from "~/markdown/textDirection";
 import { cn } from "~/ui/cn";
 import {
   ChatCircle,

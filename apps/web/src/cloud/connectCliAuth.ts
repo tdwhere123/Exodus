@@ -6,7 +6,7 @@ import {
 } from "@exodus/shared/connectAuth";
 import { clerkFrontendApiUrlFromPublishableKey } from "@exodus/shared/relayAuth";
 
-import { isHostedStaticApp } from "../hostedPairing";
+import { isHostedStaticApp } from "../host/hostedPairing";
 import { hasCloudPublicConfig, resolveCloudPublicConfig, trimNonEmpty } from "./publicConfig";
 
 function resolveConnectCliOAuthClientId(): string | null {

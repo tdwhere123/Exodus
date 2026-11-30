@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { APP_DISPLAY_NAME } from "../../branding";
+import { APP_DISPLAY_NAME } from "~/host/branding";
 import "../cn";
 
 export function StandalonePage({ children }: { readonly children: ReactNode }) {

@@ -2,11 +2,11 @@ import { T, useGT } from "gt-react";
 import { useRef, type ComponentProps } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { serializeTableElementToMarkdown } from "~/markdown/markdown-clipboard";
 import {
   serializeTableElementToCsv,
   serializeTableElementToHtml,
-  serializeTableElementToMarkdown,
-} from "~/markdown-clipboard";
+} from "~/markdown/markdown-clipboard-table";
 import { Check, Copy } from "~/ui/icons";
 import { ScrollArea } from "~/ui/layout/scroll-area";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/ui/overlays/menu";
@@ -47,7 +47,11 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
   };
 
   return (
-    <div ref={containerRef} className="chat-markdown-table-container">
+    <div
+      ref={containerRef}
+      // oxlint-disable-next-line shadcn/no-unknown-classes -- semantic hook styled in markdown.css and wordsHast.ts
+      className="chat-markdown-table-container"
+    >
       <ScrollArea radius="none" chainVerticalScroll scrollFade className="w-full max-w-full">
         <table {...props}>{children}</table>
       </ScrollArea>

@@ -23,7 +23,7 @@ import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-vers
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
-import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
+import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/host/branding.logic";
 
 const repoEnv = loadRepoEnv();
 Object.assign(process.env, repoEnv);
@@ -88,8 +88,8 @@ const unitTestProject = {
   extends: true,
   test: {
     name: "unit",
-    include: ["src/**/*.test.{ts,tsx}", "vite/*.test.ts"],
-    exclude: ["src/**/*.browser.test.{ts,tsx}"],
+    include: ["test/**/*.test.{ts,tsx}", "vite/*.test.ts"],
+    exclude: ["test/**/*.browser.test.{ts,tsx}"],
     hookTimeout: 15_000,
     testTimeout: 15_000,
     setupFiles: [
@@ -135,7 +135,7 @@ const browserTestProject = {
   },
   test: {
     name: "browser",
-    include: ["src/**/*.browser.test.{ts,tsx}"],
+    include: ["test/**/*.browser.test.{ts,tsx}"],
     hookTimeout: 15_000,
     testTimeout: 15_000,
     setupFiles: ["./test/browserSetup.ts"],

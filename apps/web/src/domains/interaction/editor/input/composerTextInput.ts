@@ -11,7 +11,7 @@ import type { ComposerContextClipboardFragment } from "@exodus/contracts/content
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import type { EditorProps, EditorView } from "@tiptap/pm/view";
-import { pastedPathQueryLength } from "~/composer-logic";
+import { pastedPathQueryLength } from "~/domains/interaction/editor/composer-logic";
 import { collapseShownMarkdownSource } from "../doc/composer-markdown-source";
 import { MARKDOWN_SOURCE_MARK } from "../doc/composer-rich-text";
 import {

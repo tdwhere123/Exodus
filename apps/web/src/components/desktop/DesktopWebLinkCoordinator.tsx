@@ -16,11 +16,11 @@ import * as Stream from "effect/Stream";
 import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { requestConfirmDialog } from "~/confirmDialog";
+import { requestConfirmDialog } from "~/host/confirmDialog";
 import { connectPairing } from "~/connection/onboarding";
 import { useClientSettings } from "~/hooks/useSettings";
 import { m } from "~/i18n/messages";
-import { isLocalEnvironmentDisabled } from "~/localEnvironment";
+import { isLocalEnvironmentDisabled } from "~/host/localEnvironment";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { readProjects } from "~/state/entities";

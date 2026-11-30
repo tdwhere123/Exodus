@@ -1,0 +1,300 @@
+import {
+  emptyObservationProjectionState,
+  type ObservationProjectionState,
+} from "@exodus/client-runtime/observation";
+import {
+  emptyDomainProjectionState,
+  type DomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
+import type {
+  AutomationGrant,
+  AutomationReportCardL1 as AutomationReportCardL1Data,
+} from "@exodus/contracts/automation";
+import type {
+  ObservationInstant,
+  ObservationRule,
+  ObservationSubscription,
+} from "@exodus/contracts/observation";
+import type {
+  CommandEnvelope,
+  CommandError,
+  CommandReceipt,
+} from "@exodus/contracts/protocol/command";
+import {
+  AutomationGrantId,
+  BotId,
+  ConversationId,
+  EntityVersion,
+  NonNegativeInt,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  PositiveInt,
+  ProjectId,
+  RequestId,
+  Revision,
+  type AutomationReportId,
+  type ObservationDeliveryId,
+  type SourceId,
+  type WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import { GTProvider, initializeGT } from "gt-react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import { render } from "../../../../render";
+import { AutomationReportCardL1 } from "~/domains/work/automation/connected/AutomationReportCardL1";
+import { ConnectedGlobalAutomations } from "~/domains/work/automation/connected/AutomationResourceView";
+import { ConnectedAutomationEditorModal } from "~/domains/work/automation/connected/ConnectedAutomationEditorModal";
+import { buildDefaultAutomationGrantCeiling } from "~/domains/work/automation/connected/automationProjection";
+
+initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
+
+const FIXED_ISO = "2026-11-30T10:00:00.000Z" as ObservationInstant;
+const BOT_ALPHA = BotId.make("bot-alpha");
+const CONV_MAIN = ConversationId.make("conv-alpha-main");
+const PROJ_ONE = ProjectId.make("proj-one");
+const SUB_BOT = ObservationSubscriptionId.make("sub-bot");
+const GRANT_ALPHA = AutomationGrantId.make("grant-alpha");
+const RULE_AWAITING = ObservationRuleId.make("rule-awaiting");
+
+function makeAcceptedReceipt(command: CommandEnvelope["command"]) {
+  return {
+    _tag: "Success" as const,
+    value: {
+      requestId: RequestId.make("req-ok"),
+      receiptId: "rcpt-ok",
+      command,
+      outcome: { kind: "success", value: { ok: true } },
+      createdAt: FIXED_ISO,
+    } as unknown as CommandReceipt,
+  };
+}
+
+function makeRejectedReceipt(command: CommandEnvelope["command"]) {
+  return {
+    _tag: "Success" as const,
+    value: {
+      requestId: RequestId.make("req-err"),
+      receiptId: "rcpt-err",
+      command,
+      outcome: {
+        kind: "error",
+        error: { _tag: "permission_denied", message: "Denied" } as unknown as CommandError,
+      },
+      createdAt: FIXED_ISO,
+    } as unknown as CommandReceipt,
+  };
+}
+
+function makeState(): {
+  readonly domainState: DomainProjectionState;
+  readonly observationState: ObservationProjectionState;
+} {
+  const domainState: DomainProjectionState = {
+    ...emptyDomainProjectionState,
+    bots: {
+      [BOT_ALPHA]: {
+        botId: BOT_ALPHA,
+        name: "Alpha",
+        avatar: "ember",
+        identityColor: "ember",
+        defaultModel: null,
+        lifecycle: "active",
+        deletionBarrierAt: null,
+        isMain: true,
+        version: EntityVersion.make(1),
+        createdAt: FIXED_ISO,
+        updatedAt: FIXED_ISO,
+      },
+    },
+    conversations: {
+      [CONV_MAIN]: {
+        conversationId: CONV_MAIN,
+        kind: "main",
+        botId: BOT_ALPHA,
+        version: EntityVersion.make(1),
+        createdAt: FIXED_ISO,
+        updatedAt: FIXED_ISO,
+      },
+    },
+  };
+  const grant: AutomationGrant = {
+    grantId: GRANT_ALPHA,
+    botId: BOT_ALPHA,
+    projectId: null,
+    revision: Revision.make(1),
+    ceiling: buildDefaultAutomationGrantCeiling({ domainState, botId: BOT_ALPHA, projectId: null }),
+    commandRequestId: RequestId.make("req-grant"),
+    createdAt: FIXED_ISO,
+    revokedAt: null,
+    updatedAt: FIXED_ISO,
+  };
+  const sub: ObservationSubscription = {
+    subscriptionId: SUB_BOT,
+    sourceKind: "builtin.schedule",
+    targetKey: "alpha-morning",
+    credentialScopeKey: "default",
+    filterDigest: "default",
+    ownerKind: "bot_private",
+    ownerId: BOT_ALPHA,
+    projectId: null,
+    exclusiveBotId: BOT_ALPHA,
+    schedule: { type: "fixed_time", timeOfDay: "09:00", weekdays: [1, 2, 3, 4, 5] },
+    nextDueAt: null,
+    status: "active",
+    version: EntityVersion.make(1),
+    createdAt: FIXED_ISO,
+    updatedAt: FIXED_ISO,
+  };
+  const ruleAction: ObservationRule["action"] = {
+    schemaVersion: 1,
+    executorKind: "bot_worker",
+    subject: "Alpha Morning Review",
+    params: {},
+    toolIds: [],
+    audience: { kind: "bot_private", botId: BOT_ALPHA },
+    reportTargetConversationId: CONV_MAIN,
+  };
+  const rule: ObservationRule = {
+    ruleId: RULE_AWAITING,
+    subscriptionId: SUB_BOT,
+    executorKind: "bot_worker",
+    responsibleBotId: BOT_ALPHA,
+    targetProjectId: null,
+    workflowName: null,
+    creatorKind: "user",
+    grantId: null,
+    grantRevision: null,
+    status: "awaiting_approval",
+    action: ruleAction,
+    reportTargetConversationId: CONV_MAIN,
+    pendingProposal: {
+      schemaVersion: 1,
+      proposalDigest: "digest-alpha",
+      expectedRuleVersion: EntityVersion.make(1),
+      expectedGrantRevision: Revision.make(1),
+      requestId: RequestId.make("prop-1"),
+      proposedAction: ruleAction,
+    },
+    resumeAfterSequence: null,
+    coalesceWindowMs: NonNegativeInt.make(0),
+    offlineCatchupEnabled: false,
+    maxWakesPerWindow: PositiveInt.make(10),
+    quotaWindowMs: PositiveInt.make(60_000),
+    version: EntityVersion.make(1),
+    createdAt: FIXED_ISO,
+    updatedAt: FIXED_ISO,
+  };
+  return {
+    domainState,
+    observationState: {
+      ...emptyObservationProjectionState,
+      subscriptions: { [SUB_BOT]: sub },
+      rules: { [RULE_AWAITING]: rule },
+      automationGrants: { [GRANT_ALPHA]: grant },
+    },
+  };
+}
+
+describe("Automation connected browser interactions", () => {
+  it("writes only to conversation draft when clicking Reference in chat on AutomationReportCardL1", async () => {
+    const interactionStore = createInteractionTargetStore({ storage: null });
+    interactionStore.setExplicitTarget({ conversationId: CONV_MAIN }, "user-select");
+    const setExplicitTargetSpy = vi.spyOn(interactionStore, "setExplicitTarget");
+    const onInspectRule = vi.fn();
+    const card: AutomationReportCardL1Data = {
+      kind: "automation_report",
+      reportId: "report-1" as AutomationReportId,
+      ruleId: RULE_AWAITING,
+      deliveryId: "deliv-1" as ObservationDeliveryId,
+      workItemId: "work-1" as WorkItemId,
+      targetConversationId: CONV_MAIN,
+      responsibleBotId: BOT_ALPHA,
+      author: { kind: "automation", ruleId: RULE_AWAITING, label: "Morning review" },
+      source: { sourceId: "src-1" as SourceId, revision: Revision.make(1) },
+      deliveryStatus: "delivered",
+      title: "Checks green",
+      summary: "All checks passed overnight.",
+      evidenceRefs: [],
+      withheldReason: null,
+      version: EntityVersion.make(1),
+      createdAt: FIXED_ISO,
+      updatedAt: FIXED_ISO,
+    };
+
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <AutomationReportCardL1
+          card={card}
+          interactionStore={interactionStore}
+          onInspectRule={onInspectRule}
+        />
+      </GTProvider>,
+    );
+
+    await screen.getByRole("button", { name: "Inspect rule" }).click();
+    expect(onInspectRule).toHaveBeenCalledWith(RULE_AWAITING);
+
+    await screen.getByRole("button", { name: "Reference in chat" }).click();
+    expect(interactionStore.getDraft(CONV_MAIN)?.text).toContain("[Automation: Morning review]");
+    expect(setExplicitTargetSpy).not.toHaveBeenCalled();
+  });
+
+  it("dispatches proposal confirmation and grant revocation from ConnectedGlobalAutomations", async () => {
+    const { domainState, observationState } = makeState();
+    const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
+      makeAcceptedReceipt(envelope.command),
+    );
+
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedGlobalAutomations
+          domainState={domainState}
+          observationState={observationState}
+          projects={[{ id: PROJ_ONE, title: "Project One" }]}
+          dispatchCommand={dispatchCommand}
+        />
+      </GTProvider>,
+    );
+
+    await screen.getByRole("button", { name: "Approve rule" }).click();
+    expect(dispatchCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ command: "automation.confirmProposal" }),
+    );
+
+    await screen.getByRole("button", { name: "Revoke grant" }).click();
+    expect(dispatchCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ command: "automation.revokeGrant" }),
+    );
+  });
+
+  it("keeps ConnectedAutomationEditorModal open and shows error banner on rejected receipt", async () => {
+    const { domainState, observationState } = makeState();
+    const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
+      makeRejectedReceipt(envelope.command),
+    );
+    const onOpenChange = vi.fn();
+
+    await using _screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedAutomationEditorModal
+          open={true}
+          onOpenChange={onOpenChange}
+          defaultResponsibleBotId={BOT_ALPHA}
+          domainState={domainState}
+          observationState={observationState}
+          projects={[{ id: PROJ_ONE, title: "Project One" }]}
+          dispatchCommand={dispatchCommand}
+        />
+      </GTProvider>,
+    );
+
+    const nameField = page.getByLabelText("Name");
+    await nameField.fill("Alpha nightly check");
+    await page.getByRole("button", { name: "Create" }).click();
+
+    await expect.element(page.getByTestId("automation-editor-error")).toBeVisible();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+});

@@ -6,7 +6,7 @@ import {
   readConfirmDialogState,
   respondToConfirmDialog,
   subscribeConfirmDialogHost,
-} from "../confirmDialog";
+} from "../host/confirmDialog";
 import {
   AlertDialog,
   AlertDialogAction,

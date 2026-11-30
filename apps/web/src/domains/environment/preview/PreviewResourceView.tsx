@@ -19,7 +19,7 @@ import {
 } from "./previewSessionAdapter";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import { isElectron } from "~/env";
-import { readLocalApi } from "~/localApi";
+import { readLocalApi } from "~/host/localApi";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import type { ViewProps } from "~/space/viewRegistry";
 import { useQuietThreadShells } from "~/state/entities";

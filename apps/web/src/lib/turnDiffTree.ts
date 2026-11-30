@@ -1,4 +1,4 @@
-import type { TurnDiffFileChange } from "../types";
+import type { TurnDiffFileChange } from "../host/types";
 
 export interface TurnDiffStat {
   additions: number;

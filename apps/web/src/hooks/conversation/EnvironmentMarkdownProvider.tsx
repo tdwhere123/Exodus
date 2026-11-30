@@ -35,10 +35,10 @@ import type {
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
-import { shortcutConflictKey } from "~/keybindings";
+import { shortcutConflictKey } from "~/shortcuts/keybindings";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { sourceControlIcon } from "~/sourceControlPresentation";
+import { sourceControlIcon } from "~/lib/sourceControlPresentation";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { environmentProjects } from "~/state/projects";
 import { primaryServerKeybindingsAtom } from "~/state/server";

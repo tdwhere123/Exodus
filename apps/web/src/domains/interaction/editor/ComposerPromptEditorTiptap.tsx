@@ -28,7 +28,7 @@ import {
   clampCollapsedComposerCursor,
   collapseExpandedComposerCursor,
   expandCollapsedComposerCursor,
-} from "~/composer-logic";
+} from "~/domains/interaction/editor/composer-logic";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { collapseShownMarkdownSource } from "./doc/composer-markdown-source";
 import { buildDocJson, skillChipReplacements } from "./doc/composer-rich-text-doc";
@@ -289,6 +289,7 @@ function ComposerPromptEditorTiptapInner(
 
   const editorAttributes = {
     class: cn(
+      // oxlint-disable-next-line shadcn/no-unknown-classes -- semantic hook styled in composerEditor.css
       "composer-tiptap -m-1 block max-h-52 min-h-[calc(2lh+--spacing(2))] overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent leading-relaxed text-(color:--ex-text) focus:outline-none",
       className,
     ),

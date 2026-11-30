@@ -23,7 +23,10 @@ import {
 } from "~/lib/incrementalHighlighting";
 import { LRUCache } from "~/lib/lruCache";
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
-import { hasSpecificPierreIconForFileName, syntheticFileNameForLanguageId } from "~/pierre-icons";
+import {
+  hasSpecificPierreIconForFileName,
+  syntheticFileNameForLanguageId,
+} from "~/ui/file-tree/pierre-icons";
 import { cn } from "~/ui/cn";
 import { ArrowUDownLeft, Check, Copy, FileText, Play } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
@@ -175,6 +178,7 @@ function MarkdownCodeBlockFrame({
   return (
     <Wrapper
       dir="ltr"
+      // oxlint-disable-next-line shadcn/no-unknown-classes -- semantic hook styled in markdown.css
       className="chat-markdown-codeblock my-[0.65rem] overflow-hidden rounded-(--ex-radius-row) border border-(--ex-border) bg-(--ex-code-bg) text-start leading-snug"
       data-language={language}
       data-wrap={wrapped ? "true" : "false"}
@@ -182,6 +186,7 @@ function MarkdownCodeBlockFrame({
       <div
         {...headerProps}
         className={cn(
+          // oxlint-disable-next-line shadcn/no-unknown-classes -- semantic hook styled in markdown.css and queried by composerExtensions.ts
           "chat-markdown-codeblock-header flex select-none items-center justify-between gap-2 pt-1.5 pr-1.5 pb-0 pl-3",
           headerProps?.className,
         )}
@@ -431,6 +436,7 @@ export function SuspenseShikiCodeBlock({
   if (cachedHighlightedHtml != null) {
     return (
       <div
+        // oxlint-disable-next-line shadcn/no-unknown-classes -- semantic hook styled in markdown.css
         className="chat-markdown-shiki"
         dangerouslySetInnerHTML={{ __html: cachedHighlightedHtml }}
       />
@@ -502,8 +508,10 @@ function UncachedShikiCodeBlock({
   })();
 
   return typeof highlighted === "string" ? (
+    // oxlint-disable-next-line shadcn/no-unknown-classes -- semantic hook styled in markdown.css
     <div className="chat-markdown-shiki" dangerouslySetInnerHTML={{ __html: highlighted }} />
   ) : (
+    // oxlint-disable-next-line shadcn/no-unknown-classes -- semantic hook styled in markdown.css
     <div className="chat-markdown-shiki">
       <HighlightedCodeLines root={highlighted} />
     </div>

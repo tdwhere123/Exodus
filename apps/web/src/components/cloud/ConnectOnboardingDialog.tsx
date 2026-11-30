@@ -21,7 +21,7 @@ import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useUpdatePrimarySettings } from "~/hooks/useSettings";
-import { isHostedStaticApp } from "~/hostedPairing";
+import { isHostedStaticApp } from "~/host/hostedPairing";
 import { cn } from "~/lib/utils";
 import {
   useEnvironments,

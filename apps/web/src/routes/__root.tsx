@@ -9,7 +9,7 @@ import {
 import { msg, T, useGT, Var } from "gt-react";
 import { lazy, Suspense, useState } from "react";
 
-import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
+import { APP_DISPLAY_NAME, APP_VERSION } from "../host/branding";
 import { isExodusDebugBarEnabled } from "../observability/debug/debugGate";
 import { ConnectOnboardingDialog } from "../components/cloud/ConnectOnboardingDialog";
 import { RelayClientInstallDialog } from "../components/cloud/RelayClientInstallDialog";
@@ -29,8 +29,8 @@ import { Button } from "~/ui/primitives/button";
 import { isElectron } from "../env";
 import { configureClientTracing } from "../observability/clientTracing";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
-import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
-import { isLocalEnvironmentDisabled } from "../localEnvironment";
+import { hasHostedPairingRequest, isHostedStaticApp } from "../host/hostedPairing";
+import { isLocalEnvironmentDisabled } from "../host/localEnvironment";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { isGalleryPathname } from "../gallery/galleryGate";
 import { EnvironmentMarkdownProvider } from "../hooks/conversation/EnvironmentMarkdownProvider";

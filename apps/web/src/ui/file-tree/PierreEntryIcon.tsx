@@ -1,7 +1,7 @@
 import { File as FileIcon, Folder as FolderIcon } from "~/ui/icons";
 import { memo } from "react";
 
-import { ensurePierreIconSprite, resolvePierreIconForEntry } from "~/pierre-icons";
+import { ensurePierreIconSprite, resolvePierreIconForEntry } from "~/ui/file-tree/pierre-icons";
 import { cn } from "~/ui/cn";
 
 const ICON_PALETTES: Readonly<Record<string, string>> = {

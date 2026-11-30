@@ -1,4 +1,4 @@
-import { mathWrapperOf } from "../markdown-clipboard";
+import { mathWrapperOf } from "../markdown/markdown-clipboard";
 
 export {
   createAssistantTextSelector,

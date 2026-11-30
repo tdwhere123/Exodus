@@ -1,0 +1,376 @@
+import {
+  emptyObservationProjectionState,
+  type ObservationProjectionState,
+} from "@exodus/client-runtime/observation";
+import {
+  emptyDomainProjectionState,
+  type DomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
+import type { AutomationGrant } from "@exodus/contracts/automation";
+import type {
+  ObservationCursor,
+  ObservationInstant,
+  ObservationRule,
+  ObservationSubscription,
+} from "@exodus/contracts/observation";
+import type {
+  CommandEnvelope,
+  CommandError,
+  CommandReceipt,
+} from "@exodus/contracts/protocol/command";
+import {
+  AutomationGrantId,
+  BotId,
+  ConversationId,
+  EntityVersion,
+  NonNegativeInt,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  PositiveInt,
+  ProjectId,
+  RequestId,
+  Revision,
+} from "@exodus/contracts/protocol/identity";
+import { GTProvider, initializeGT } from "gt-react";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { buildDefaultAutomationGrantCeiling } from "~/domains/work/automation/connected/automationProjection";
+import { submitConnectedAutomationEditor } from "~/domains/work/automation/connected/ConnectedAutomationEditorModal";
+import * as AutomationResourceViewModule from "~/domains/work/automation/connected/AutomationResourceView";
+
+initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
+
+function renderWithGT(node: ReactNode): string {
+  return renderToStaticMarkup(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      {node}
+    </GTProvider>,
+  );
+}
+
+const AutomationResourceView = AutomationResourceViewModule.default;
+const { ConnectedGlobalAutomations } = AutomationResourceViewModule;
+
+const FIXED_ISO = "2026-11-30T10:00:00.000Z" as ObservationInstant;
+const BOT_ALPHA = BotId.make("bot-alpha");
+const CONV_ALPHA_MAIN = ConversationId.make("conv-alpha-main");
+const PROJ_ONE = ProjectId.make("proj-one");
+const SUB_BOT = ObservationSubscriptionId.make("sub-bot");
+const SUB_ENV = ObservationSubscriptionId.make("sub-env");
+const GRANT_ALPHA = AutomationGrantId.make("grant-alpha");
+
+function acceptedResult(command: CommandEnvelope["command"]) {
+  const receipt = {
+    requestId: RequestId.make("req-ok"),
+    receiptId: "rcpt-ok",
+    command,
+    outcome: { kind: "success", value: { ok: true } },
+    createdAt: FIXED_ISO,
+  } as unknown as CommandReceipt;
+  return { _tag: "Success" as const, value: receipt };
+}
+
+function rejectedResult(
+  command: CommandEnvelope["command"],
+  tag: CommandError["_tag"] = "permission_denied",
+) {
+  const receipt = {
+    requestId: RequestId.make("req-err"),
+    receiptId: "rcpt-err",
+    command,
+    outcome: {
+      kind: "error",
+      error: { _tag: tag, message: "Denied" } as unknown as CommandError,
+    },
+    createdAt: FIXED_ISO,
+  } as unknown as CommandReceipt;
+  return { _tag: "Success" as const, value: receipt };
+}
+
+function makeFixtureState(): {
+  readonly domainState: DomainProjectionState;
+  readonly observationState: ObservationProjectionState;
+} {
+  const domainState: DomainProjectionState = {
+    ...emptyDomainProjectionState,
+    bots: {
+      [BOT_ALPHA]: {
+        botId: BOT_ALPHA,
+        name: "Alpha",
+        avatar: "ember",
+        identityColor: "ember",
+        defaultModel: null,
+        lifecycle: "active",
+        deletionBarrierAt: null,
+        isMain: true,
+        version: EntityVersion.make(1),
+        createdAt: FIXED_ISO,
+        updatedAt: FIXED_ISO,
+      },
+    },
+    conversations: {
+      [CONV_ALPHA_MAIN]: {
+        conversationId: CONV_ALPHA_MAIN,
+        kind: "main",
+        botId: BOT_ALPHA,
+        version: EntityVersion.make(1),
+        createdAt: FIXED_ISO,
+        updatedAt: FIXED_ISO,
+      },
+    },
+  };
+
+  const grantAlpha: AutomationGrant = {
+    grantId: GRANT_ALPHA,
+    botId: BOT_ALPHA,
+    projectId: null,
+    revision: Revision.make(1),
+    ceiling: buildDefaultAutomationGrantCeiling({ domainState, botId: BOT_ALPHA, projectId: null }),
+    commandRequestId: RequestId.make("req-grant"),
+    createdAt: FIXED_ISO,
+    revokedAt: null,
+    updatedAt: FIXED_ISO,
+  };
+
+  const botSub: ObservationSubscription = {
+    subscriptionId: SUB_BOT,
+    sourceKind: "builtin.schedule",
+    targetKey: "alpha-morning",
+    credentialScopeKey: "default",
+    filterDigest: "default",
+    ownerKind: "bot_private",
+    ownerId: BOT_ALPHA,
+    projectId: null,
+    exclusiveBotId: BOT_ALPHA,
+    schedule: { type: "fixed_time", timeOfDay: "09:00", weekdays: [1, 2, 3, 4, 5] },
+    nextDueAt: null,
+    status: "active",
+    version: EntityVersion.make(1),
+    createdAt: FIXED_ISO,
+    updatedAt: FIXED_ISO,
+  };
+
+  const envSub: ObservationSubscription = {
+    subscriptionId: SUB_ENV,
+    sourceKind: "builtin.pull-request",
+    targetKey: "repo:exodus/app",
+    credentialScopeKey: "default",
+    filterDigest: "default",
+    ownerKind: "project",
+    ownerId: PROJ_ONE,
+    projectId: PROJ_ONE,
+    exclusiveBotId: null,
+    schedule: null,
+    nextDueAt: null,
+    status: "active",
+    version: EntityVersion.make(1),
+    createdAt: FIXED_ISO,
+    updatedAt: FIXED_ISO,
+  };
+
+  const envCursor: ObservationCursor = {
+    subscriptionId: SUB_ENV,
+    cursorValue: "cur-1",
+    coverageMode: "history_gap",
+    coveredFromAt: null,
+    coveredThroughAt: FIXED_ISO,
+    gapReason: "cursor_expired",
+    lastSyncAt: FIXED_ISO,
+    version: EntityVersion.make(1),
+  };
+
+  const baseRuleDefaults = {
+    targetProjectId: null,
+    workflowName: null,
+    creatorKind: "user" as const,
+    grantId: null,
+    grantRevision: null,
+    pendingProposal: null,
+    resumeAfterSequence: null,
+    coalesceWindowMs: NonNegativeInt.make(0),
+    offlineCatchupEnabled: false,
+    maxWakesPerWindow: PositiveInt.make(10),
+    quotaWindowMs: PositiveInt.make(60_000),
+    version: EntityVersion.make(1),
+    createdAt: FIXED_ISO,
+    updatedAt: FIXED_ISO,
+  };
+
+  const awaitingAction: ObservationRule["action"] = {
+    schemaVersion: 1,
+    executorKind: "bot_worker",
+    subject: "Alpha Morning Review",
+    params: {},
+    toolIds: [],
+    audience: { kind: "bot_private", botId: BOT_ALPHA },
+    reportTargetConversationId: CONV_ALPHA_MAIN,
+  };
+
+  const awaitingRule: ObservationRule = {
+    ...baseRuleDefaults,
+    ruleId: ObservationRuleId.make("rule-awaiting"),
+    subscriptionId: SUB_BOT,
+    executorKind: "bot_worker",
+    responsibleBotId: BOT_ALPHA,
+    status: "awaiting_approval",
+    action: awaitingAction,
+    reportTargetConversationId: CONV_ALPHA_MAIN,
+    pendingProposal: {
+      schemaVersion: 1,
+      proposalDigest: "digest-alpha",
+      expectedRuleVersion: EntityVersion.make(1),
+      expectedGrantRevision: Revision.make(1),
+      requestId: RequestId.make("prop-1"),
+      proposedAction: awaitingAction,
+    },
+  };
+
+  const deterministicRule: ObservationRule = {
+    ...baseRuleDefaults,
+    ruleId: ObservationRuleId.make("rule-det"),
+    subscriptionId: SUB_ENV,
+    executorKind: "deterministic_workflow",
+    responsibleBotId: null,
+    targetProjectId: PROJ_ONE,
+    workflowName: "pr-webhook-relay",
+    status: "unbound",
+    action: {
+      schemaVersion: 1,
+      executorKind: "deterministic_workflow",
+      subject: "PR relay workflow",
+      params: {},
+      toolIds: [],
+      audience: { kind: "project", projectId: PROJ_ONE },
+      workflowVersion: PositiveInt.make(1),
+    },
+    reportTargetConversationId: null,
+  };
+
+  return {
+    domainState,
+    observationState: {
+      ...emptyObservationProjectionState,
+      subscriptions: { [SUB_BOT]: botSub, [SUB_ENV]: envSub },
+      cursors: { [SUB_ENV]: envCursor },
+      rules: {
+        [awaitingRule.ruleId]: awaitingRule,
+        [deterministicRule.ruleId]: deterministicRule,
+      },
+      automationGrants: { [GRANT_ALPHA]: grantAlpha },
+    },
+  };
+}
+
+describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
+  it("exports AutomationResourceView only as default export alongside named ConnectedGlobalAutomations", () => {
+    expect("AutomationResourceView" in AutomationResourceViewModule).toBe(false);
+    expect(typeof AutomationResourceView).toBe("function");
+    expect(typeof ConnectedGlobalAutomations).toBe("function");
+
+    const html = renderWithGT(
+      <AutomationResourceView
+        resource={{ kind: "automation" }}
+        container="activity"
+        visible={true}
+      />,
+    );
+    expect(html).toContain("Automations &amp; subscriptions");
+  });
+
+  it("renders Bot groups, No responsible Bot group, grants, history_gap warning, and GlobalAutomationsList states", () => {
+    const { domainState, observationState } = makeFixtureState();
+    const html = renderWithGT(
+      <ConnectedGlobalAutomations
+        domainState={domainState}
+        observationState={observationState}
+        projects={[{ id: PROJ_ONE, title: "Project One" }]}
+        dispatchCommand={vi.fn(async (envelope: CommandEnvelope) =>
+          acceptedResult(envelope.command),
+        )}
+      />,
+    );
+
+    expect(html).toContain("Alpha");
+    expect(html).toContain("No responsible Bot");
+    expect(html).toContain("automation-history-gap-banner");
+    expect(html).toContain("History gap: cursor_expired");
+    expect(html).toContain("Awaiting approval");
+    expect(html).toContain("Unbound");
+    expect(html).toContain("Continuous execution grant active");
+    expect(html).toContain("Approve rule");
+    expect(html).toContain("Revoke grant");
+
+    const loadingHtml = renderWithGT(
+      <ConnectedGlobalAutomations
+        domainState={domainState}
+        observationState={observationState}
+        status="loading"
+      />,
+    );
+    expect(loadingHtml).toContain('data-slot="global-automations-list"');
+    expect(loadingHtml).toContain('data-status="loading"');
+  });
+
+  it("enforces responsibleBotId on submit and requires accepted receipts for two-step rule creation", async () => {
+    const { domainState, observationState } = makeFixtureState();
+    const rejectedDispatch = vi.fn(async (envelope: CommandEnvelope) =>
+      rejectedResult(envelope.command, "permission_denied"),
+    );
+
+    const invalidOutcome = await submitConnectedAutomationEditor({
+      domainState,
+      observationState,
+      dispatchCommand: rejectedDispatch,
+      values: {
+        mode: "rule",
+        title: "Unowned model rule",
+        executorKind: "bot_worker",
+        responsibleBotId: null,
+        reportTargetConversationId: null,
+        subscriptionSelection: SUB_ENV,
+        sourceKind: "builtin.schedule",
+        targetKey: "daily",
+        ownerKind: "user_private",
+        projectId: null,
+        roomId: null,
+        schedulePreset: "weekdays_0900",
+      },
+    });
+    expect(invalidOutcome.kind).toBe("error");
+    expect(rejectedDispatch).not.toHaveBeenCalled();
+
+    const acceptedDispatch = vi.fn(async (envelope: CommandEnvelope) =>
+      acceptedResult(envelope.command),
+    );
+    const twoStepOutcome = await submitConnectedAutomationEditor({
+      domainState,
+      observationState,
+      dispatchCommand: acceptedDispatch,
+      values: {
+        mode: "rule",
+        title: "Alpha PR watch",
+        executorKind: "bot_worker",
+        responsibleBotId: BOT_ALPHA,
+        reportTargetConversationId: CONV_ALPHA_MAIN,
+        subscriptionSelection: "__new_trigger__",
+        sourceKind: "builtin.pull-request",
+        targetKey: "repo:exodus/web",
+        ownerKind: "project",
+        projectId: PROJ_ONE,
+        roomId: null,
+        schedulePreset: "none",
+      },
+    });
+    expect(twoStepOutcome.kind).toBe("accepted");
+    expect(acceptedDispatch).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ command: "observation.subscription.create" }),
+    );
+    expect(acceptedDispatch).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ command: "automation.rule.create" }),
+    );
+  });
+});

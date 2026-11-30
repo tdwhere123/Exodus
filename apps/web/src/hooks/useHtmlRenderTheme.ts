@@ -1,6 +1,6 @@
 import { HTML_RENDER_DEFAULT_FONTS, type HtmlRenderTheme } from "@exodus/shared/htmlRender";
 
-import { appearanceFontStack } from "../appearanceFonts";
+import { appearanceFontStack } from "../appearance/appearanceFonts";
 import { useClientSettings } from "./useSettings";
 import { useTheme } from "./useTheme";
 

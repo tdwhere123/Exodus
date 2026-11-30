@@ -1,0 +1,87 @@
+import type {
+  ChatFileAttachment as ContractChatFileAttachment,
+  ChatImageAttachment as ContractChatImageAttachment,
+  ChatUnknownAttachment as ContractChatUnknownAttachment,
+} from "@exodus/contracts/content";
+import type {
+  MessageId,
+  PlanId,
+  RunId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2Actor,
+  OrchestrationV2CreationSource,
+  OrchestrationV2PlanArtifact,
+  OrchestrationV2UserMessageInputIntent,
+  OrchestrationV2LinkedSender,
+} from "@exodus/contracts/execution";
+import type { ProjectScript as ContractProjectScript } from "@exodus/contracts/workspace";
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+  ThreadRuntimeSummary,
+  ThreadCheckpointSummary,
+} from "@exodus/client-runtime/execution";
+
+export type SessionPhase = "disconnected" | "connecting" | "ready" | "running";
+export type ProjectScript = ContractProjectScript;
+
+export interface ThreadTerminalGroup {
+  id: string;
+  terminalIds: string[];
+  splitDirection?: "horizontal" | "vertical";
+}
+
+export interface ChatImageAttachment extends ContractChatImageAttachment {
+  readonly previewUrl?: string;
+}
+
+export interface ChatFileAttachment extends ContractChatFileAttachment {
+  readonly previewUrl?: string;
+  readonly downloadable?: boolean;
+  readonly htmlRender?: boolean;
+}
+
+// Render unknown attachment contracts as inert rows so newer servers cannot crash older clients.
+export type ChatUnknownAttachment = ContractChatUnknownAttachment;
+
+export type ChatAttachment = ChatImageAttachment | ChatFileAttachment | ChatUnknownAttachment;
+
+export interface ChatMessage {
+  readonly context?: import("@exodus/contracts/content").OrchestrationMessageContext | undefined;
+  readonly id: MessageId;
+  readonly role: "user" | "assistant" | "system";
+  readonly text: string;
+  readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  readonly runId: RunId | null;
+  readonly streaming: boolean;
+  readonly createdBy?: OrchestrationV2Actor;
+  readonly creationSource?: OrchestrationV2CreationSource;
+  readonly scheduledTaskId?: ScheduledTaskId;
+  readonly senderThreadId?: ThreadId;
+  readonly linkedSender?: OrchestrationV2LinkedSender;
+  readonly idleCompaction?: import("@exodus/contracts/execution").OrchestrationV2IdleCompaction;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly inputIntent?: OrchestrationV2UserMessageInputIntent | undefined;
+}
+
+export interface ProposedPlan {
+  readonly id: PlanId;
+  readonly runId: RunId | null;
+  readonly planMarkdown: string;
+  readonly status: OrchestrationV2PlanArtifact["status"];
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+export type TurnDiffFileChange = ThreadCheckpointSummary["files"][number];
+export type TurnDiffSummary = ThreadCheckpointSummary;
+
+export type Project = EnvironmentProject;
+export type Thread = EnvironmentThreadShell;
+export type ThreadShell = EnvironmentThreadShell;
+
+export type SidebarThreadSummary = EnvironmentThreadShell;
+export type ThreadSession = ThreadRuntimeSummary;

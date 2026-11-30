@@ -3,7 +3,7 @@ import type { OrchestrationV2CheckpointFileTotals } from "@exodus/contracts/exec
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { type MouseEvent, type ReactNode, memo, useLayoutEffect, useRef, useState } from "react";
-import { type TurnDiffFileChange } from "~/types";
+import { type TurnDiffFileChange } from "~/host/types";
 import { buildTurnDiffTree, type TurnDiffTreeNode } from "~/lib/turnDiffTree";
 import {
   CaretRight as ChevronRightIcon,
@@ -380,12 +380,14 @@ const ChangedFilesTree = memo(function ChangedFilesTree(props: {
         {hasDirectoryNodes || baseDepth + depth > 0 ? (
           <span aria-hidden="true" className="size-3.5 shrink-0" />
         ) : null}
-        <PierreEntryIcon
-          pathValue={node.path}
-          kind="file"
-          theme={resolvedTheme}
-          className="size-3.5 text-muted-foreground/70"
-        />
+        <span className="inline-flex shrink-0 text-muted-foreground/70">
+          <PierreEntryIcon
+            pathValue={node.path}
+            kind="file"
+            theme={resolvedTheme}
+            className="size-3.5"
+          />
+        </span>
         <span className="flex min-w-0 font-mono text-xs text-foreground/85 group-hover:text-foreground">
           <MiddleTruncate value={node.name} />
         </span>

@@ -14,7 +14,7 @@ import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
-import { handleDesktopAppActivationRequest } from "../desktopAppActivation";
+import { handleDesktopAppActivationRequest } from "../host/desktopAppActivation";
 import { m } from "../i18n/messages";
 import { newProjectId, newThreadId } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";

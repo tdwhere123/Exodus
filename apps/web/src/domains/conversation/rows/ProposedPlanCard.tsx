@@ -10,7 +10,7 @@ import {
   buildProposedPlanMarkdownFilename,
   downloadPlanAsTextFile,
   normalizePlanMarkdownForExport,
-} from "~/proposedPlan";
+} from "~/domains/conversation/rows/proposedPlan";
 import { cn } from "~/ui/cn";
 import { DotsThree } from "~/ui/icons";
 import { stackedThreadToast, toastManager, type ToastNotice } from "~/ui/layout/toast";

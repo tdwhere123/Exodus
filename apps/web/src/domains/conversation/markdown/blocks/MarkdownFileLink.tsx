@@ -7,7 +7,10 @@ import { formatFilePathForClipboard } from "@exodus/client-runtime/content";
 import { memo, use, type MouseEvent as ReactMouseEvent } from "react";
 import { useGT } from "gt-react";
 
-import { shouldOpenMarkdownFileLinkInEditor, type MarkdownFileLinkMeta } from "~/markdown-links";
+import {
+  shouldOpenMarkdownFileLinkInEditor,
+  type MarkdownFileLinkMeta,
+} from "~/markdown/markdown-links";
 import { cn } from "~/ui/cn";
 import { FileText, Folder } from "~/ui/icons";
 import { stackedThreadToast, toastManager } from "~/ui/layout/toast";
@@ -53,6 +56,7 @@ interface MarkdownFileLinkProps {
   revealLabel?: string | undefined;
 }
 
+// oxlint-disable-next-line shadcn/no-unknown-classes -- semantic hook styled in markdown.css and queried by markdown-clipboard.ts
 const MARKDOWN_FILE_LINK_CLASS_NAME = "chat-markdown-file-link";
 
 function isInterruptedResult(result: MarkdownHostActionResult | void): boolean {

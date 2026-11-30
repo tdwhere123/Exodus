@@ -30,12 +30,12 @@ import React, {
 } from "react";
 
 import { resolveDiffThemeName } from "~/lib/diffRendering";
-import { chatMarkdownClipboardPayload } from "~/markdown-clipboard";
+import { chatMarkdownClipboardPayload } from "~/markdown/markdown-clipboard";
 import {
   resolveInlineCodeFileLinkMeta,
   resolveMarkdownFileLinkMeta,
   type MarkdownFileLinkMeta,
-} from "~/markdown-links";
+} from "~/markdown/markdown-links";
 import type { MarkdownExtensions, WordsHastOptions } from "~/markdown/wordsHast";
 import { cn } from "~/ui/cn";
 import { stackedThreadToast, toastManager } from "~/ui/layout/toast";

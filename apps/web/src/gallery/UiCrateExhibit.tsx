@@ -1,7 +1,7 @@
 import { msg, T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
-import { APP_DISPLAY_NAME } from "../branding";
+import { APP_DISPLAY_NAME } from "../host/branding";
 import { Info, SlidersHorizontal, WarningCircle } from "../ui/icons";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/layout/alert";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/layout/collapsible";
@@ -90,66 +90,74 @@ function UiLayoutAndSurfacesSection() {
               <TabsIndicator />
             </TabsList>
 
-            <TabsPanel value="tabs-info" className="pt-2">
-              <Alert variant="info">
-                <Info aria-hidden />
-                <AlertTitle>
-                  <T>Aligned tokens</T>
-                </AlertTitle>
-                <AlertDescription>
-                  <T>Tabs, alerts, and scroll regions share unified focus and border tokens.</T>
-                </AlertDescription>
-              </Alert>
+            <TabsPanel value="tabs-info">
+              <div className="pt-2">
+                <Alert variant="info">
+                  <Info aria-hidden />
+                  <AlertTitle>
+                    <T>Aligned tokens</T>
+                  </AlertTitle>
+                  <AlertDescription>
+                    <T>Tabs, alerts, and scroll regions share unified focus and border tokens.</T>
+                  </AlertDescription>
+                </Alert>
+              </div>
             </TabsPanel>
 
-            <TabsPanel value="tabs-table" className="pt-2">
-              <ScrollArea scrollFade className="h-28 rounded-lg border border-(--ex-border)">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>
-                        <T>Component</T>
-                      </TableHead>
-                      <TableHead>
-                        <T>Status</T>
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    <TableRow>
-                      <TableCell>
-                        <code>Button / Badge</code>
-                      </TableCell>
-                      <TableCell>
-                        <Badge size="sm" variant="success">
-                          <T>Ready</T>
-                        </Badge>
-                      </TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell>FloatingDetailsCard</TableCell>
-                      <TableCell>
-                        <Badge size="sm" variant="info">
-                          280px
-                        </Badge>
-                      </TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell>ComposerSurface</TableCell>
-                      <TableCell>
-                        <Badge size="sm" variant="success">
-                          <T>Ready</T>
-                        </Badge>
-                      </TableCell>
-                    </TableRow>
-                  </TableBody>
-                </Table>
-              </ScrollArea>
+            <TabsPanel value="tabs-table">
+              <div className="pt-2">
+                <div className="rounded-lg border border-(--ex-border)">
+                  <ScrollArea scrollFade className="h-28">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>
+                            <T>Component</T>
+                          </TableHead>
+                          <TableHead>
+                            <T>Status</T>
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        <TableRow>
+                          <TableCell>
+                            <code>Button / Badge</code>
+                          </TableCell>
+                          <TableCell>
+                            <Badge size="sm" variant="success">
+                              <T>Ready</T>
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell>FloatingDetailsCard</TableCell>
+                          <TableCell>
+                            <Badge size="sm" variant="info">
+                              280px
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell>ComposerSurface</TableCell>
+                          <TableCell>
+                            <Badge size="sm" variant="success">
+                              <T>Ready</T>
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      </TableBody>
+                    </Table>
+                  </ScrollArea>
+                </div>
+              </div>
             </TabsPanel>
 
-            <TabsPanel value="tabs-truncate" className="pt-2">
-              <div className="rounded-lg border border-(--ex-border) p-2.5 text-xs">
-                <MiddleTruncate value="apps/web/src/ui/overlays/FloatingDetailsCard.tsx" />
+            <TabsPanel value="tabs-truncate">
+              <div className="pt-2">
+                <div className="rounded-lg border border-(--ex-border) p-2.5 text-xs">
+                  <MiddleTruncate value="apps/web/src/ui/overlays/FloatingDetailsCard.tsx" />
+                </div>
               </div>
             </TabsPanel>
           </Tabs>
@@ -181,13 +189,15 @@ function UiLayoutAndSurfacesSection() {
             <T>Surfaces & Motion</T>
           </h3>
           <div className="flex items-center gap-2">
-            <AnimatedWidth className="rounded-full border border-(--ex-border) bg-(--ex-surface) px-2.5 py-0.5 text-xs">
-              <span>
-                <T>
-                  <Var>{chipCount}</Var> active
-                </T>
-              </span>
-            </AnimatedWidth>
+            <div className="inline-flex rounded-full border border-(--ex-border) bg-(--ex-surface) px-2.5 py-0.5 text-xs">
+              <AnimatedWidth>
+                <span>
+                  <T>
+                    <Var>{chipCount}</Var> active
+                  </T>
+                </span>
+              </AnimatedWidth>
+            </div>
             <Button
               size="xs"
               variant="outline"
@@ -234,8 +244,10 @@ function UiLayoutAndSurfacesSection() {
                 </div>
               </AnimatedHeight>
             </ComposerSurface.Main>
-            <ComposerSurface.ContextStrip className="pb-2 text-xs">
-              <span>branch: ui-crate</span>
+            <ComposerSurface.ContextStrip>
+              <div className="pb-2 text-xs">
+                <span>branch: ui-crate</span>
+              </div>
             </ComposerSurface.ContextStrip>
           </ComposerSurface.Host>
         </ComposerSurface.Shell>

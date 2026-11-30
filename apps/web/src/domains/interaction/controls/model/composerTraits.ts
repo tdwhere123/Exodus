@@ -17,7 +17,10 @@ import {
   normalizeModelSlug,
 } from "@exodus/shared/model";
 import { msg } from "gt-react";
-import { getProviderModelCapabilities, keepsUnavailableModelOptions } from "~/providerModels";
+import {
+  getProviderModelCapabilities,
+  keepsUnavailableModelOptions,
+} from "~/domains/interaction/controls/model/providerModels";
 import { m, type MessageResolver } from "~/i18n/messages";
 
 type ProviderOptions = ReadonlyArray<ProviderOptionSelection>;

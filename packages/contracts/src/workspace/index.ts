@@ -244,7 +244,6 @@ export {
   REMOTE_CAPABLE_EDITOR_IDS,
   RemoteOpenTarget,
   RemoteOpenTargetKind,
-  buildRemoteOpenUrl,
   isLocalEditorFileUrl,
   remoteSchemeForEditor,
 } from "./project/editor.ts";

@@ -2,11 +2,14 @@ import type { ClientSettings } from "@exodus/contracts/host/settings";
 import { createBrowserHistory, createHashHistory } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 
-import { applyAppearanceContrast } from "./appearanceContrast";
-import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "./appearanceFonts";
+import { applyAppearanceContrast } from "./appearance/appearanceContrast";
+import {
+  applyAppearanceFontVariables,
+  TYPOGRAPHY_ADVANCED_STORAGE_KEY,
+} from "./appearance/appearanceFonts";
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
-import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
-import { resolveServerBackedAppDisplayName } from "./branding.logic";
+import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./host/branding";
+import { resolveServerBackedAppDisplayName } from "./host/branding.logic";
 import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
 import { isElectron } from "./env";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";

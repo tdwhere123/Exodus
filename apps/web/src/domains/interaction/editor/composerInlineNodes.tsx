@@ -16,7 +16,7 @@ import {
   type ReactNode,
 } from "react";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
-import { basenameOfPath } from "~/pierre-icons";
+import { basenameOfPath } from "~/ui/file-tree/pierre-icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import type { SkillMeta } from "./doc/composer-rich-text-doc";
 import type {

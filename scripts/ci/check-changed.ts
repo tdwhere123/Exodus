@@ -400,7 +400,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   // runs its coverage file unfiltered. File filters mirror each coverage test.
   const compilerApps = [
     {
-      test: "apps/web/src/reactCompilerCoverage.test.ts",
+      test: "apps/web/test/reactCompilerCoverage.test.ts",
       root: "apps/web/src/",
       // Test names keep the repo-relative path.
       name: (file: string) => file,

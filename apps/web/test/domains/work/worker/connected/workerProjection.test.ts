@@ -1,0 +1,386 @@
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import type {
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
+import {
+  ConversationId,
+  EntityVersion,
+  NodeId,
+  ObservationDeliveryId,
+  RequestId,
+  Revision,
+  RuntimeRequestId,
+  SourceId,
+  ThreadId,
+  TurnItemId,
+  WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import * as DateTime from "effect/DateTime";
+import { describe, expect, it } from "vite-plus/test";
+
+import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+
+import {
+  bringWorkerIntoConversationDraft,
+  buildAnswerWorkerQuestionEnvelope,
+  buildCancelWorkerEnvelope,
+  buildMarkWorkerUiDeliveredEnvelope,
+  buildMarkWorkerUserViewedEnvelope,
+  buildOverrideWorkerQuestionEnvelope,
+  buildRespondWorkerApprovalEnvelope,
+  buildRetryWorkerEnvelope,
+  groupBackgroundWorkItems,
+  projectWorkerDelegations,
+  projectWorkerReadOnlyView,
+  toWorkerStackItems,
+} from "~/domains/work/worker/connected/workerProjection";
+import {
+  BIND_MAIN,
+  BOT_ADA,
+  BOT_LIN,
+  CONV_MAIN,
+  TEST_ISO_TS,
+  TEST_NOW_MS,
+  makeConstrainedHostWait,
+  makeWaitingResourceOperation,
+  makeWorkerAttempt,
+  makeWorkerBaseDomainState,
+  makeWorkerDelivery,
+  makeWorkerItem,
+} from "./workerTestFixtures";
+
+const DT_NOW = DateTime.makeUnsafe(TEST_ISO_TS);
+
+describe("workerProjection", () => {
+  it("updates delegation state in place without incrementing Main unread and tracks unviewed outcome", () => {
+    const workId = WorkItemId.make("work-1");
+    const runningState: DomainProjectionState = {
+      ...makeWorkerBaseDomainState(),
+      workItems: { [workId]: makeWorkerItem({ workItemId: workId, status: "running" }) },
+      workAttempts: { [`att-${workId}`]: makeWorkerAttempt(workId) },
+    };
+
+    const initial = projectWorkerDelegations({
+      domainState: runningState,
+      conversationId: CONV_MAIN,
+      nowMs: TEST_NOW_MS,
+    });
+    expect(initial).toHaveLength(1);
+    expect(initial[0]?.status).toBe("running");
+    expect(initial[0]?.hasNewOutcome).toBe(false);
+    expect(runningState.conversationReadStates[CONV_MAIN]?.unreadCount).toBe(0);
+
+    const completedState: DomainProjectionState = {
+      ...runningState,
+      workItems: {
+        [workId]: makeWorkerItem({
+          workItemId: workId,
+          status: "completed",
+          version: EntityVersion.make(3),
+          result: { sourceId: SourceId.make("src-report"), revision: Revision.make(1) },
+        }),
+      },
+      workDeliveries: { [`del-${workId}`]: makeWorkerDelivery(workId) },
+    };
+
+    const completed = projectWorkerDelegations({
+      domainState: completedState,
+      conversationId: CONV_MAIN,
+      nowMs: TEST_NOW_MS,
+    });
+    expect(completed).toHaveLength(1);
+    expect(completed[0]?.id).toBe(workId);
+    expect(completed[0]?.status).toBe("completed");
+    expect(completed[0]?.hasNewOutcome).toBe(true);
+    expect(completed[0]?.needsUiDeliveredReceipt).toBe(true);
+    expect(completedState.conversationReadStates[CONV_MAIN]?.unreadCount).toBe(0);
+
+    const viewedState: DomainProjectionState = {
+      ...completedState,
+      workDeliveries: {
+        [`del-${workId}`]: makeWorkerDelivery(workId, {
+          uiDeliveredAt: TEST_ISO_TS,
+          userViewedAt: TEST_ISO_TS,
+          version: EntityVersion.make(2),
+        }),
+      },
+    };
+    const viewed = projectWorkerDelegations({
+      domainState: viewedState,
+      conversationId: CONV_MAIN,
+      nowMs: TEST_NOW_MS,
+    });
+    expect(viewed[0]?.hasNewOutcome).toBe(false);
+    expect(viewed[0]?.needsUiDeliveredReceipt).toBe(false);
+  });
+
+  it("maps waiting_resource with host headroom and blocks blind retry on unknown_outcome", () => {
+    const resourceWorkId = WorkItemId.make("work-resource");
+    const unknownWorkId = WorkItemId.make("work-unknown");
+    const state: DomainProjectionState = {
+      ...makeWorkerBaseDomainState(),
+      workItems: {
+        [resourceWorkId]: makeWorkerItem({ workItemId: resourceWorkId, status: "open" }),
+        [unknownWorkId]: makeWorkerItem({
+          workItemId: unknownWorkId,
+          status: "waiting",
+          waitingReason: "unknown_outcome",
+        }),
+      },
+      workAttempts: {
+        [`att-${resourceWorkId}`]: makeWorkerAttempt(resourceWorkId),
+        [`att-${unknownWorkId}`]: makeWorkerAttempt(unknownWorkId, { phase: "dispatch_unknown" }),
+      },
+    };
+
+    const projected = projectWorkerDelegations({
+      domainState: state,
+      physicalResourceWait: makeConstrainedHostWait(),
+      physicalResourceAdmission: { operations: [makeWaitingResourceOperation(resourceWorkId)] },
+      nowMs: TEST_NOW_MS,
+    });
+
+    const resourceItem = projected.find((item) => item.id === resourceWorkId);
+    expect(resourceItem?.status).toBe("waiting_resource");
+    expect(resourceItem?.group).toBe("running");
+    expect(resourceItem?.canCancel).toBe(true);
+    expect(resourceItem?.waitingResourceNotice).toContain("Low available host memory headroom");
+    expect(resourceItem?.waitingResourceNotice).toContain("1.0 GB free of 16 GB");
+
+    const unknownItem = projected.find((item) => item.id === unknownWorkId);
+    expect(unknownItem?.status).toBe("unknown");
+    expect(unknownItem?.group).toBe("needs_you");
+    expect(unknownItem?.canCancel).toBe(true);
+    expect(unknownItem?.canRetry).toBe(false);
+    expect(unknownItem?.unknownOutcomeNotice).toContain("Verifying outcome...");
+    expect(buildRetryWorkerEnvelope(unknownItem!.workItem, RequestId.make("req-retry"))).toBeNull();
+    expect(
+      buildCancelWorkerEnvelope(unknownItem!.workItem, RequestId.make("req-cancel")).command,
+    ).toBe("work.cancel");
+
+    const stackItems = toWorkerStackItems(projected, { onInspectWorker: () => {} });
+    expect(stackItems.find((item) => item.id === unknownWorkId)?.quickActionLabel).toBeUndefined();
+  });
+
+  it("projects signed Bot-answered question records and builds exact work command envelopes", () => {
+    const workId = WorkItemId.make("work-qa");
+    const reqId = RuntimeRequestId.make("rt-q-1");
+    const state: DomainProjectionState = {
+      ...makeWorkerBaseDomainState(),
+      workItems: {
+        [workId]: makeWorkerItem({
+          workItemId: workId,
+          status: "waiting",
+          waitingReason: "failed",
+          origin: {
+            conversationId: CONV_MAIN,
+            bindingId: BIND_MAIN,
+            messageId: null,
+            initiator: { kind: "bot", botId: BOT_LIN },
+            audience: { kind: "restricted_work", workItemId: workId },
+          },
+        }),
+      },
+      workAttempts: { [`att-${workId}`]: makeWorkerAttempt(workId) },
+      workDeliveries: { [`del-${workId}`]: makeWorkerDelivery(workId, { kind: "waiting_notice" }) },
+    };
+
+    const runtimeRequest: OrchestrationV2RuntimeRequest = {
+      id: reqId,
+      nodeId: NodeId.make("node-1"),
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "user_input",
+      status: "resolved",
+      responseCapability: { type: "message" },
+      createdAt: DT_NOW,
+      resolvedAt: DT_NOW,
+      answers: { q1: "Keep the existing empty state." },
+      answeredBy: { kind: "bot", botId: BOT_LIN },
+    };
+    const turnItem: OrchestrationV2TurnItem = {
+      id: TurnItemId.make("item-1"),
+      threadId: ThreadId.make(`thread-${workId}`),
+      nodeId: NodeId.make("node-1"),
+      runId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 0,
+      status: "completed",
+      title: null,
+      startedAt: DT_NOW,
+      completedAt: DT_NOW,
+      updatedAt: DT_NOW,
+      type: "user_input_request",
+      requestId: reqId,
+      questions: [
+        {
+          id: "q1",
+          header: "Empty state",
+          question: "Which empty state copy should we use?",
+          options: [],
+        },
+      ],
+    };
+
+    const view = projectWorkerReadOnlyView({
+      domainState: state,
+      workItemId: workId,
+      threadDetail: {
+        runtimeRequests: [runtimeRequest],
+        turnItems: [turnItem],
+        branch: "feat/sort",
+      },
+    });
+
+    expect(view?.restrictedReason).toContain("Restricted scope");
+    expect(view?.identity.workspaceCopyLabel).toContain("feat/sort");
+    expect(view?.requests).toHaveLength(1);
+    expect(view?.requests[0]).toMatchObject({
+      kind: "detail_question",
+      id: reqId,
+      status: "bot_answered",
+      botAnswer: { botName: "Lin", answer: "Keep the existing empty state." },
+    });
+    expect(view?.questionIdsByRequestId[reqId]).toBe("q1");
+
+    const attempt = state.workAttempts[`att-${workId}`]!;
+    const delivery = state.workDeliveries[`del-${workId}`]!;
+
+    expect(buildRetryWorkerEnvelope(state.workItems[workId]!, RequestId.make("r-1"))?.command).toBe(
+      "work.retry",
+    );
+    expect(buildMarkWorkerUiDeliveredEnvelope(delivery, RequestId.make("r-2")).command).toBe(
+      "work.markUiDelivered",
+    );
+    expect(buildMarkWorkerUserViewedEnvelope(delivery, RequestId.make("r-3")).command).toBe(
+      "work.markUserViewed",
+    );
+
+    const overrideEnvelope = buildOverrideWorkerQuestionEnvelope({
+      workItemId: workId,
+      attempt,
+      runtimeRequestId: reqId,
+      questionId: "q1",
+      answer: "Use a concise one-line notice.",
+      requestId: RequestId.make("r-4"),
+    });
+    expect(overrideEnvelope.command).toBe("work.answerRuntimeRequest");
+    expect(overrideEnvelope.payload).toMatchObject({
+      workItemId: workId,
+      runtimeRequestId: reqId,
+      answeredBy: { kind: "user" },
+      response: { kind: "user_input", answers: { q1: "Use a concise one-line notice." } },
+    });
+
+    expect(
+      buildAnswerWorkerQuestionEnvelope({
+        workItemId: workId,
+        attempt,
+        runtimeRequestId: reqId,
+        questionId: "q1",
+        answer: "Confirmed",
+        requestId: RequestId.make("r-5"),
+      }).command,
+    ).toBe("work.answerRuntimeRequest");
+
+    const approvalEnvelope = buildRespondWorkerApprovalEnvelope({
+      workItemId: workId,
+      attempt,
+      runtimeRequestId: RuntimeRequestId.make("rt-app-1"),
+      decision: "accept",
+      requestId: RequestId.make("r-6"),
+    });
+    expect(approvalEnvelope.payload).toMatchObject({
+      response: { kind: "approval", decision: "accept" },
+      answeredBy: { kind: "user" },
+    });
+  });
+
+  it("inserts Worker outcome citations into the active draft without mutating activeTarget", () => {
+    const store = createInteractionTargetStore({ storage: null });
+    const otherConv = ConversationId.make("conv-other");
+    store.setExplicitTarget({ conversationId: CONV_MAIN }, "user-select");
+    store.setDraftText(CONV_MAIN, "Please review:");
+
+    const result = bringWorkerIntoConversationDraft(store, {
+      workItemId: WorkItemId.make("work-7"),
+      title: "Sort regression suite",
+      summary: "All 8 assertions passed.",
+    });
+
+    expect(result.inserted).toBe(true);
+    expect(result.conversationId).toBe(CONV_MAIN);
+    expect(store.getActiveTarget()).toEqual({ conversationId: CONV_MAIN });
+    expect(store.getDraft(CONV_MAIN)?.text).toBe(
+      "Please review:\nWorker: Sort regression suite (work-7): All 8 assertions passed.",
+    );
+    expect(store.getDraft(otherConv)).toBeUndefined();
+
+    const emptyStore = createInteractionTargetStore({ storage: null });
+    const noTarget = bringWorkerIntoConversationDraft(emptyStore, {
+      workItemId: WorkItemId.make("work-7"),
+      title: "Sort regression suite",
+    });
+    expect(noTarget.inserted).toBe(false);
+    expect(emptyStore.getActiveTarget()).toBeNull();
+  });
+
+  it("groups background work into Needs You, Running, and Completed and filters by dispatcher and Bot", () => {
+    const wNeeds = WorkItemId.make("work-needs");
+    const wRun = WorkItemId.make("work-run");
+    const wDone = WorkItemId.make("work-done");
+    const state: DomainProjectionState = {
+      ...makeWorkerBaseDomainState(),
+      workItems: {
+        [wNeeds]: makeWorkerItem({
+          workItemId: wNeeds,
+          status: "waiting",
+          waitingReason: "user_decision",
+          responsibleBotId: BOT_ADA,
+        }),
+        [wRun]: makeWorkerItem({
+          workItemId: wRun,
+          status: "running",
+          responsibleBotId: BOT_LIN,
+          origin: {
+            conversationId: null,
+            bindingId: null,
+            messageId: null,
+            initiator: { kind: "automation", deliveryId: ObservationDeliveryId.make("obs-del-1") },
+            audience: { kind: "user_private" },
+          },
+        }),
+        [wDone]: makeWorkerItem({
+          workItemId: wDone,
+          status: "completed",
+          responsibleBotId: BOT_ADA,
+        }),
+      },
+      workAttempts: {
+        [`att-${wNeeds}`]: makeWorkerAttempt(wNeeds),
+        [`att-${wRun}`]: makeWorkerAttempt(wRun),
+        [`att-${wDone}`]: makeWorkerAttempt(wDone),
+      },
+      workDeliveries: { [`del-${wDone}`]: makeWorkerDelivery(wDone) },
+    };
+
+    const delegations = projectWorkerDelegations({ domainState: state, nowMs: TEST_NOW_MS });
+    const allGrouped = groupBackgroundWorkItems(delegations);
+    expect(allGrouped.needsYou.map((item) => item.id)).toEqual([wNeeds]);
+    expect(allGrouped.running.map((item) => item.id)).toEqual([wRun]);
+    expect(allGrouped.completed.map((item) => item.id)).toEqual([wDone]);
+
+    const automationOnly = groupBackgroundWorkItems(delegations, { dispatcher: "automation" });
+    expect(automationOnly.filteredCount).toBe(1);
+    expect(automationOnly.running.map((item) => item.id)).toEqual([wRun]);
+
+    const adaOnly = groupBackgroundWorkItems(delegations, { responsibleBotId: BOT_ADA });
+    expect(adaOnly.filteredCount).toBe(2);
+    expect(adaOnly.needsYou.map((item) => item.id)).toEqual([wNeeds]);
+    expect(adaOnly.completed.map((item) => item.id)).toEqual([wDone]);
+  });
+});

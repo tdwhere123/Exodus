@@ -31,8 +31,8 @@ import {
   splitSharedServerPatch,
   supportsSharedSettingsSync,
 } from "@exodus/client-runtime/host";
-import { ensureLocalApi } from "~/localApi";
-import { subscribeBrowserClientSettingsWrites } from "~/clientPersistenceStorage";
+import { ensureLocalApi } from "~/host/localApi";
+import { subscribeBrowserClientSettingsWrites } from "~/host/clientPersistenceStorage";
 import {
   modelPreferencesMigrationPatch,
   resolveModelPreferences,
@@ -42,7 +42,7 @@ import * as Struct from "effect/Struct";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { toastManager } from "~/ui/layout/toast";
-import { isHostedStaticApp } from "~/hostedPairing";
+import { isHostedStaticApp } from "~/host/hostedPairing";
 import { environmentCatalog } from "~/connection/catalog";
 import { primaryServerSettingsAtom, serverEnvironment } from "~/state/server";
 import { useEnvironments, usePrimaryEnvironment } from "~/state/environments";

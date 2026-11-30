@@ -10,7 +10,7 @@ import {
   stripPairingTokenFromUrl,
   submitServerAuthCredential,
 } from "../../environments/primary";
-import { readHostedPairingRequest } from "../../hostedPairing";
+import { readHostedPairingRequest } from "~/host/hostedPairing";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { StandalonePage, StandalonePageHeader } from "~/ui/layout/standalone-page";

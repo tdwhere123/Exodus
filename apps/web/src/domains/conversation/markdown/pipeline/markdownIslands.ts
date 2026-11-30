@@ -5,7 +5,7 @@ import { toJsxRuntime, type Components } from "hast-util-to-jsx-runtime";
 import { createElement, Fragment as ReactFragment, type ReactNode } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 
-import type { MarkdownFileLinkMeta } from "~/markdown-links";
+import type { MarkdownFileLinkMeta } from "~/markdown/markdown-links";
 
 import { hastPlainTextDeep } from "./markdownFragments";
 import { hastClassName, orderedListGutterStyle } from "./markdownHast.logic";

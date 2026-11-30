@@ -18,7 +18,7 @@ import {
   resolveMarkdownFileLinkMeta,
   rewriteMarkdownFileUriHref,
   type MarkdownFileLinkMeta,
-} from "~/markdown-links";
+} from "~/markdown/markdown-links";
 
 const WINDOWS_DRIVE_PATH_REGEX = /^[A-Za-z]:[\\/]/;
 const SAFE_PROTOCOL = /^(?:https?|ircs?|mailto|xmpp)$/i;

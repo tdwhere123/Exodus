@@ -4,7 +4,7 @@ import type { ResolvedPos } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorProps } from "@tiptap/pm/view";
 import { isMacPlatform } from "@exodus/shared/keybindings";
-import { isRichTextFormattingShortcut } from "~/keybindings";
+import { isRichTextFormattingShortcut } from "~/shortcuts/keybindings";
 import { caretLineDirection } from "../doc/composer-text-direction";
 import { collapseShownMarkdownSource } from "../doc/composer-markdown-source";
 import { splitOrLiftListItem } from "../doc/blocks/composerBlockExtensions";

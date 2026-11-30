@@ -16,7 +16,7 @@ import {
 } from "@exodus/shared/toolActivityCopy";
 import { msg } from "gt-react";
 
-import { formatWorkspaceRelativePath } from "~/filePathDisplay";
+import { formatWorkspaceRelativePath } from "~/lib/filePathDisplay";
 import type { MessageResolver } from "~/i18n/messages";
 
 import type { ToolTraceStatus, ToolTraceStep } from "./ConversationToolTrace";

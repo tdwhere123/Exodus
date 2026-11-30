@@ -3,7 +3,7 @@ import { splitFilePathPosition } from "@exodus/shared/fileLinks";
 import { msg } from "gt-react";
 
 import { m } from "~/i18n/messages";
-import type { MarkdownFileLinkMeta } from "~/markdown-links";
+import type { MarkdownFileLinkMeta } from "~/markdown/markdown-links";
 
 export function canUseMarkdownFileShellActions(
   environmentId: EnvironmentId | null,

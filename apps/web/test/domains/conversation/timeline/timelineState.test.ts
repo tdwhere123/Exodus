@@ -1,0 +1,192 @@
+import { TimelineWindowCursor } from "@exodus/contracts/conversation";
+import {
+  ContextHandoffId,
+  ProviderInstanceId,
+  ProviderThreadId,
+} from "@exodus/contracts/protocol/identity";
+import * as DateTime from "effect/DateTime";
+import { expect, it } from "vite-plus/test";
+
+import {
+  firstBinding,
+  secondBinding,
+  timelineItem,
+  timelineWindow,
+  turnItemBase,
+} from "./timeline.test-fixtures";
+import {
+  buildTimelineRows,
+  mergeTimelineItems,
+  mergeTimelinePage,
+  openTimelineWindow,
+  refreshTimelineTail,
+  timelineItemKey,
+  withTimelineViewport,
+} from "~/domains/conversation/timeline/timelineState";
+
+it("orders by display order, binding generation, creation time, and item ID", () => {
+  const recent = timelineItem("recent", 5);
+  const otherGeneration = timelineItem("other-generation", 2, secondBinding);
+  const laterInGeneration = { ...timelineItem("later", 2), createdAt: "2026-01-01T11:00:00.000Z" };
+  const alphabeticallyLast = timelineItem("b", 2);
+  const alphabeticallyFirst = timelineItem("a", 2);
+  const window = openTimelineWindow(
+    timelineWindow([
+      recent,
+      laterInGeneration,
+      otherGeneration,
+      alphabeticallyLast,
+      alphabeticallyFirst,
+    ]),
+    "live",
+  );
+  expect(window.items.map((row) => row.turnItemId)).toEqual([
+    "a",
+    "b",
+    "later",
+    "other-generation",
+    "recent",
+  ]);
+});
+
+it("updates a late result in its older segment without replacing the newer segment's item", () => {
+  const older = timelineItem("reply", 2, firstBinding, { streaming: true, status: "running" });
+  const newer = timelineItem("reply", 8, secondBinding);
+  const complete = timelineItem("reply", 2, firstBinding, { text: "Older segment completed" });
+  if (complete.item.type !== "assistant_message") throw new Error("Expected assistant fixture");
+  const update = {
+    ...complete,
+    item: { ...complete.item, updatedAt: DateTime.makeUnsafe("2026-01-01T12:00:00.000Z") },
+  };
+  const merged = mergeTimelineItems([older, newer], [update]);
+  expect(merged).toStrictEqual([update, newer]);
+  expect(merged.map(timelineItemKey)).toEqual([timelineItemKey(older), timelineItemKey(newer)]);
+  expect(mergeTimelineItems(merged, [older])).toEqual(merged);
+});
+
+it("preserves independent page edges and the explicit anchor while paging in either direction", () => {
+  const olderCursor = TimelineWindowCursor.make("older");
+  const newerCursor = TimelineWindowCursor.make("newer");
+  const anchor = timelineItem("target", 4);
+  const window = openTimelineWindow(
+    timelineWindow([anchor], {
+      targetDisplayOrder: 4,
+      olderCursor,
+      newerCursor,
+      hasOlder: true,
+      hasNewer: true,
+    }),
+    "anchored",
+  );
+  const earlier = timelineItem("earlier", 3);
+  const later = timelineItem("later", 6, secondBinding);
+  const withEarlier = mergeTimelinePage(
+    window,
+    timelineWindow([earlier], { newerCursor, hasNewer: true }),
+    "older",
+  );
+  const full = mergeTimelinePage(
+    withEarlier,
+    timelineWindow([later], { olderCursor, hasOlder: true }),
+    "newer",
+  );
+  expect(full.items).toEqual([earlier, anchor, later]);
+  expect(full).toMatchObject({
+    mode: "anchored",
+    olderCursor: null,
+    newerCursor: null,
+    hasOlder: false,
+    hasNewer: false,
+    anchoredTargetDisplayOrder: 4,
+    isViewingHistory: true,
+  });
+  expect(withTimelineViewport(full, true).isViewingHistory).toBe(true);
+});
+
+it("keeps loaded older pages when the live tail refreshes after scrolling back", () => {
+  const older = timelineItem("older", 1);
+  const previousTail = timelineItem("middle", 2, secondBinding);
+  const newTail = timelineItem("latest", 3, secondBinding);
+  const live = withTimelineViewport(
+    openTimelineWindow(timelineWindow([older, previousTail]), "live"),
+    false,
+  );
+  const refreshed = refreshTimelineTail(
+    live,
+    timelineWindow([previousTail, newTail], {
+      hasOlder: true,
+      olderCursor: TimelineWindowCursor.make("before-middle"),
+      snapshotVersion: 2,
+    }),
+  );
+  expect(refreshed.items).toEqual([older, previousTail, newTail]);
+  expect(refreshed.hasOlder).toBe(false);
+  expect(refreshed.isViewingHistory).toBe(true);
+  expect(withTimelineViewport(refreshed, true).isViewingHistory).toBe(false);
+});
+
+it("derives segment, model handoff, compaction, and a turn change summary from history", () => {
+  const previousThread = ProviderThreadId.make("previous-session");
+  const first = timelineItem("previous", 0, firstBinding, { providerThreadId: previousThread });
+  const handoff = timelineItem("handoff", 1, secondBinding);
+  const compaction = timelineItem("compaction", 2, secondBinding);
+  const edit = timelineItem("edit", 3, secondBinding);
+  const reply = timelineItem("reply", 4, secondBinding);
+  const state = openTimelineWindow(
+    timelineWindow([
+      first,
+      {
+        ...handoff,
+        item: {
+          ...turnItemBase("handoff", 1, secondBinding),
+          type: "handoff",
+          contextHandoffId: ContextHandoffId.make("handoff"),
+          fromProviderThreadIds: [previousThread],
+          toProviderThreadId: ProviderThreadId.make("next-session"),
+          fromProviderInstanceIds: [],
+          toProviderInstanceId: ProviderInstanceId.make("provider"),
+          toModel: "next-model",
+          strategy: "manual_context",
+          summary: "Carried context",
+        },
+      },
+      {
+        ...compaction,
+        item: {
+          ...turnItemBase("compaction", 2, secondBinding),
+          type: "compaction",
+          driver: null,
+          summary: "Compacted context",
+        },
+      },
+      {
+        ...edit,
+        item: {
+          ...turnItemBase("edit", 3, secondBinding),
+          type: "file_change",
+          fileName: "sort.ts",
+          additions: 5,
+          deletions: 2,
+        },
+      },
+      reply,
+    ]),
+    "live",
+  );
+  const rows = buildTimelineRows(state, () => undefined);
+  expect(rows.filter((row) => row.kind === "handoff")).toMatchObject([
+    { handoff: { kind: "segment-switch" } },
+    {
+      handoff: { kind: "model-switch", modelLabel: "next-model", summary: "Carried context" },
+      source: { target: { bindingId: firstBinding, turnItemId: first.turnItemId } },
+    },
+    { handoff: { kind: "compaction", summary: "Compacted context" } },
+  ]);
+  expect(rows.slice(-2)).toMatchObject([
+    { kind: "item", item: reply },
+    {
+      kind: "changes",
+      changes: { fileCount: 1, additions: 5, deletions: 2, files: [{ path: "sort.ts" }] },
+    },
+  ]);
+});

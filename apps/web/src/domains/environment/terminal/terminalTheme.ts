@@ -4,11 +4,11 @@ import {
   resolveTerminalFontPreference,
   resolveTerminalFontSizePreference,
   TYPOGRAPHY_ADVANCED_STORAGE_KEY,
-} from "~/appearanceFonts";
+} from "~/appearance/appearanceFonts";
 import {
   readBrowserClientSettings,
   subscribeBrowserClientSettingsWrites,
-} from "~/clientPersistenceStorage";
+} from "~/host/clientPersistenceStorage";
 import type { GhosttyColor, GhosttyTheme } from "~/terminal/ghostty/core";
 
 const ANSI_VAR_NAMES = [
