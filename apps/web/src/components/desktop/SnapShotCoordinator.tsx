@@ -1,328 +1,119 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
-import type {
-  DesktopBridge,
-  DesktopPendingSnapShot,
-  DesktopSnapShotEvent,
-  ScopedThreadRef,
-} from "@exodus/contracts/host";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@exodus/contracts/content";
+import type {
+  DesktopBridge,
+  DesktopPendingSnapShot,
+  DesktopSnapShotEvent,
+} from "@exodus/contracts/host";
+import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import { msg } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-
-import { m } from "../../i18n/messages";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import {
-  type ComposerImageAttachment,
-  type DraftId,
-  type PersistedComposerImageAttachment,
-  useComposerDraftStore,
-} from "../../composerDraftStore";
-import {
-  LAST_USED_PROJECT_STORAGE_KEY,
-  lastUsedProjectKeySchema,
-  useHandleNewThread,
-} from "../../hooks/useHandleNewThread";
-import { scopedProjectKey } from "@exodus/client-runtime/protocol/identity";
-import { useLocalStorage } from "../../hooks/useLocalStorage";
-import { useStableCallback } from "../../hooks/useStableCallback";
-import { getClientSettings, useClientSettings } from "../../hooks/useSettings";
-import { readThreadShell } from "../../state/entities";
-import { resolveThreadActionProjectRef } from "../../lib/chatThreadActions";
-import {
-  beginSnapShotAnimation,
-  dismissAllSnapShotAnimations,
-  dismissSnapShotAnimation,
-  finishSnapShotAnimation,
-  getPendingSnapShotAnimations,
-  updateSnapShotAnimationSource,
-  waitForSnapShotAnimationDestination,
-} from "../../lib/snapShotAnimation";
-import { resizeSnapShotSource } from "../../lib/snapShotSource";
-import { playSnapShotSound } from "../../lib/snapShotSound";
-import { dispatchSnapShotComposerFocus, getDesktopSnapShotBridge } from "../../lib/desktopSnapShot";
-import {
-  countQuestionRequestAttachments,
-  openQuestionAttachmentDraft,
-} from "../../questionAttachments";
-import { stackedThreadToast, toastManager } from "../ui/toast";
-import { readComposerImageBytes } from "../chat/composerAttachmentFiles";
+  defaultInteractionTargetStore,
+  type DraftAttachmentRef,
+  type InteractionTargetStore,
+} from "~/domains/interaction/target/interactionTargetStore";
+import { getClientSettings, useClientSettings } from "~/hooks/useSettings";
+import { m } from "~/i18n/messages";
+import { dispatchSnapShotComposerFocus, getDesktopSnapShotBridge } from "~/lib/desktopSnapShot";
+import { playSnapShotSound } from "~/lib/snapShotSound";
+import { toastManager } from "~/ui/layout/toast";
 
-type CaptureTarget = DraftId | ScopedThreadRef;
-type CaptureFailure = "missing-project" | "delivery";
+const CHAT_ATTACHMENT_ID_MAX_CHARS = 128;
 
-function isSameCaptureTarget(a: CaptureTarget, b: CaptureTarget): boolean {
-  if (typeof a === "string" || typeof b === "string") return a === b;
-  return a.environmentId === b.environmentId && a.threadId === b.threadId;
+export type SnapShotDeliveryResult =
+  | { readonly status: "attached"; readonly conversationId: ConversationId; readonly id: string }
+  | { readonly status: "copied" }
+  | { readonly status: "no-target" };
+
+function toChatAttachmentId(rawId: string): string {
+  const sanitized = rawId
+    .trim()
+    .replace(/[^a-z0-9_-]/gi, "-")
+    .slice(0, CHAT_ATTACHMENT_ID_MAX_CHARS);
+  return sanitized.length > 0 ? sanitized : "snapshot";
 }
 
-export function resolveExistingSnapShotTarget(
-  target: CaptureTarget,
-  routeThreadRef: ScopedThreadRef | null,
-): CaptureTarget | null {
-  const store = useComposerDraftStore.getState();
-  if (typeof target === "string") {
-    const draftSession = store.getDraftSession(target);
-    if (draftSession?.promotedTo) return draftSession.promotedTo;
-    return draftSession ? target : null;
+async function copyImageToClipboard(file: File): Promise<boolean> {
+  if (
+    typeof ClipboardItem === "undefined" ||
+    typeof navigator === "undefined" ||
+    typeof navigator.clipboard?.write !== "function"
+  ) {
+    return false;
   }
-  const targetIsCurrentRoute =
-    routeThreadRef !== null &&
-    routeThreadRef.environmentId === target.environmentId &&
-    routeThreadRef.threadId === target.threadId;
-  return targetIsCurrentRoute ||
-    store.getDraftSessionByRef(target) !== null ||
-    readThreadShell(target) !== null
-    ? target
-    : null;
-}
-
-// Pin absence too: a later question must never claim an earlier capture.
-export function resolveSnapShotAttachmentTarget(
-  pins: Map<string, DraftId | null>,
-  id: string,
-  target: CaptureTarget,
-): CaptureTarget {
-  const open = typeof target === "string" ? null : openQuestionAttachmentDraft(target);
-  if (!pins.has(id)) pins.set(id, open?.draftId ?? null);
-  const pinned = pins.get(id);
-  return pinned && pinned === open?.draftId ? pinned : target;
-}
-
-const NEXT_PAINT_FALLBACK_MS = 100;
-
-export async function beginSnapShotAnimationWhenReady(
-  id: string,
-  target: Promise<CaptureTarget | null>,
-  pendingStarts: Set<string>,
-): Promise<void> {
-  pendingStarts.add(id);
   try {
-    const resolvedTarget = await target;
-    if (pendingStarts.delete(id) && resolvedTarget) {
-      beginSnapShotAnimation(id, resolvedTarget);
-    }
-  } finally {
-    pendingStarts.delete(id);
+    await navigator.clipboard.write([new ClipboardItem({ [file.type || "image/png"]: file })]);
+    return true;
+  } catch {
+    return false;
   }
-}
-
-export function dismissFailedSnapShot(
-  id: string | undefined,
-  soundedIds: Set<string>,
-  pendingStarts: Set<string>,
-): void {
-  if (id) {
-    pendingStarts.delete(id);
-    soundedIds.delete(id);
-    void dismissSnapShotAnimation(id);
-  } else {
-    pendingStarts.clear();
-    soundedIds.clear();
-    dismissAllSnapShotAnimations();
-  }
-}
-
-function resolveSnapShotTargetOnce(
-  resolutionRef: { current: Promise<CaptureTarget | null> | null },
-  resolveTarget: () => Promise<CaptureTarget | null>,
-): Promise<CaptureTarget | null> {
-  if (resolutionRef.current) return resolutionRef.current;
-  const resolution = resolveTarget().finally(() => {
-    if (resolutionRef.current === resolution) resolutionRef.current = null;
-  });
-  resolutionRef.current = resolution;
-  return resolution;
-}
-
-export function resolveSnapShotDeliveryTarget(
-  targets: Map<string, Promise<CaptureTarget | null>>,
-  id: string,
-  resolveTarget: () => Promise<CaptureTarget | null>,
-): Promise<CaptureTarget | null> {
-  const existing = targets.get(id);
-  if (existing) return existing;
-  const target = resolveTarget().catch(() => null);
-  targets.set(id, target);
-  void target.then((resolved) => {
-    if (!resolved && targets.get(id) === target) targets.delete(id);
-  });
-  return target;
-}
-
-async function afterNextPaint(): Promise<void> {
-  await new Promise<void>((resolve) => {
-    const fallback = window.setTimeout(resolve, NEXT_PAINT_FALLBACK_MS);
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        window.clearTimeout(fallback);
-        resolve();
-      });
-    });
-  });
 }
 
 export async function deliverSnapShot(
   bridge: DesktopBridge,
   item: DesktopPendingSnapShot,
-  resolveTarget: () => CaptureTarget,
-): Promise<void> {
-  const store = useComposerDraftStore.getState();
-  updateSnapShotAnimationSource(item.id, item.source);
+  store: InteractionTargetStore = defaultInteractionTargetStore,
+): Promise<SnapShotDeliveryResult> {
   const capture = await bridge.readSnapShot(item.id);
-  const { compressImageToByteLimit, dataUrlToFile, readFileAsDataUrl } =
-    await import("../../lib/imageCompression");
+  const { compressImageToByteLimit, dataUrlToFile } = await import("~/lib/imageCompression");
   const original = dataUrlToFile(capture.dataUrl, capture.name, capture.mimeType);
   const compressed = await compressImageToByteLimit(original, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES);
   if (!compressed.ok) {
-    finishSnapShotAnimation(item.id);
     throw new Error(m(msg("The captured window is too large to attach.")));
   }
   const file = compressed.file;
-  await readComposerImageBytes(file);
-  const source = resizeSnapShotSource(capture.source, compressed.imageSize);
-  const dataUrl = compressed.recompressed ? await readFileAsDataUrl(file) : capture.dataUrl;
-  const target = resolveTarget();
-  const existingImage = store.getComposerDraft(target)?.images.find(({ id }) => id === capture.id);
-  const image: ComposerImageAttachment = existingImage ?? {
-    type: "image",
-    id: capture.id,
-    name: file.name,
-    mimeType: file.type,
-    sizeBytes: file.size,
-    previewUrl: dataUrl,
-    file,
-    source,
-  };
-  if (!existingImage) {
-    const questionAttachmentCount =
-      typeof target === "string" ? countQuestionRequestAttachments(target) : null;
-    // Only question drafts may bypass addImage's thread-session gate.
-    const added =
-      questionAttachmentCount === null
-        ? store.addImage(target, image)
-        : questionAttachmentCount < PROVIDER_SEND_TURN_MAX_ATTACHMENTS &&
-          store.addImages(target, [image]).includes(capture.id);
-    if (!added) throw new Error(m(msg("Remove an attachment, then try this capture again.")));
-  }
-  const persisted: PersistedComposerImageAttachment = {
-    id: capture.id,
-    name: file.name,
-    mimeType: file.type,
-    sizeBytes: file.size,
-    dataUrl,
-    source,
-  };
-  await store.appendPersistedAttachments(target, [image], [persisted]);
-  if (!store.getComposerDraft(target)?.persistedAttachments.some(({ id }) => id === capture.id)) {
-    throw new Error(m(msg("The captured window could not be saved to the draft.")));
+  const activeTarget = store.getActiveTarget();
+
+  if (!activeTarget) {
+    const copied = await copyImageToClipboard(file);
+    await bridge.acknowledgeSnapShot(capture.id);
+    toastManager.add({
+      type: "info",
+      title: copied
+        ? m(msg("Snapshot copied to clipboard"))
+        : m(msg("Open a conversation to attach snapshots")),
+      description: copied
+        ? m(msg("Open a conversation to attach snapshots automatically."))
+        : m(msg("Select a conversation, then capture the window again.")),
+      data: { actionLayout: "stacked-end" },
+    });
+    return copied ? { status: "copied" } : { status: "no-target" };
   }
 
-  // Paint the attachment before removing the capture overlay to avoid missing frames at landing.
-  if (getPendingSnapShotAnimations().some((animation) => animation.id === capture.id)) {
-    await afterNextPaint();
-    await waitForSnapShotAnimationDestination(capture.id).catch(() => undefined);
-    finishSnapShotAnimation(capture.id);
-    await afterNextPaint();
+  const conversationId = activeTarget.conversationId;
+  const attachmentId = toChatAttachmentId(capture.id);
+  const existingAttachments = store.getDraft(conversationId)?.attachments ?? [];
+  const alreadyAttached = existingAttachments.some(({ id }) => id === attachmentId);
+  if (!alreadyAttached && existingAttachments.length >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+    throw new Error(m(msg("Remove an attachment, then try this capture again.")));
   }
+
+  const attachment: DraftAttachmentRef = {
+    id: attachmentId,
+    name: file.name.trim() || "snapshot.png",
+    mimeType: (file.type || capture.mimeType || "image/png").trim(),
+    sizeBytes: file.size,
+  };
+  store.addDraftAttachment(conversationId, attachment);
   await bridge.acknowledgeSnapShot(capture.id);
   dispatchSnapShotComposerFocus();
+  return { status: "attached", conversationId, id: attachment.id };
 }
 
 export function SnapShotCoordinator() {
-  const {
-    activeDraftThread,
-    activeThread,
-    defaultProjectRef,
-    defaultProjectFallbackReady,
-    handleNewThread,
-    routeDraftId,
-    routeThreadRef,
-  } = useHandleNewThread();
-  const [lastUsedProjectKey, setLastUsedProjectKey] = useLocalStorage(
-    LAST_USED_PROJECT_STORAGE_KEY,
-    null,
-    lastUsedProjectKeySchema,
-  );
-  const currentProject = activeThread ?? activeDraftThread;
-  const currentProjectKey = currentProject
-    ? scopedProjectKey({
-        environmentId: currentProject.environmentId,
-        projectId: currentProject.projectId,
-      })
-    : null;
-  const rememberProject = useEffectEvent((projectKey: string) => {
-    if (projectKey !== lastUsedProjectKey) setLastUsedProjectKey(projectKey);
-  });
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Persist route changes without overwriting project choices from other tabs.
-  useEffect(() => {
-    if (currentProjectKey) rememberProject(currentProjectKey);
-  }, [currentProjectKey]);
   const captureSound = useClientSettings((settings) =>
     settings.snapShotPlaySound ? settings.snapShotSound : null,
   );
-  const animateCaptures = useClientSettings((settings) => settings.snapShotAnimations);
   const enabled = useClientSettings((settings) => settings.snapShotEnabled);
-  const captureTargetsRef = useRef(new Map<string, Promise<CaptureTarget | null>>());
-  const questionPinsRef = useRef(new Map<string, DraftId | null>());
-  const targetResolutionRef = useRef<Promise<CaptureTarget | null> | null>(null);
   const drainingRef = useRef<Promise<void> | null>(null);
   const rerunRequestedRef = useRef(false);
   const soundedCaptureIdsRef = useRef(new Set<string>());
-  const reportedCaptureFailuresRef = useRef(new Map<string, Set<CaptureFailure>>());
-  const pendingAnimationStartsRef = useRef(new Set<string>());
-
-  // Captures go to the last thread or draft on screen, even from routes that show neither.
-  const currentTarget = routeThreadRef ?? routeDraftId;
-  const [lastRouteTarget, setLastRouteTarget] = useState(currentTarget);
-  if (
-    currentTarget &&
-    (lastRouteTarget === null || !isSameCaptureTarget(currentTarget, lastRouteTarget))
-  ) {
-    setLastRouteTarget(currentTarget);
-  }
-  // Reuse the resolved target until navigation so captures in one drain share a draft.
-  const settledTargetRef = useRef<{
-    readonly routeTarget: CaptureTarget | null;
-    readonly target: CaptureTarget | null;
-  } | null>(null);
-  const readLastRouteTarget = useStableCallback(() => lastRouteTarget);
-  // Scope pending resolutions to their starting route so navigation cannot inherit another route's draft.
-  const readSettledTarget = (routeTarget: CaptureTarget | null) => {
-    const settled = settledTargetRef.current;
-    return settled && settled.routeTarget === routeTarget ? settled.target : routeTarget;
-  };
-  const settleTarget = (routeTarget: CaptureTarget | null, target: CaptureTarget | null) => {
-    settledTargetRef.current = { routeTarget, target };
-  };
-
-  const resolveTarget = async (): Promise<CaptureTarget | null> => {
-    const routeTarget = readLastRouteTarget();
-    const lastTarget = readSettledTarget(routeTarget);
-    if (lastTarget) {
-      const existingTarget = resolveExistingSnapShotTarget(lastTarget, routeThreadRef);
-      if (existingTarget) {
-        settleTarget(routeTarget, existingTarget);
-        return existingTarget;
-      }
-      settleTarget(routeTarget, null);
-    }
-    const projectRef = resolveThreadActionProjectRef({
-      activeDraftThread,
-      activeThread: activeThread ?? undefined,
-      defaultProjectRef,
-      handleNewThread,
-    });
-    if (!projectRef) return null;
-    const created = await handleNewThread(projectRef);
-    if (!created) return null;
-    settleTarget(routeTarget, created.draftId);
-    return created.draftId;
-  };
-
-  const resolveCaptureTarget = () => resolveSnapShotTargetOnce(targetResolutionRef, resolveTarget);
+  const reportedDeliveryFailuresRef = useRef(new Set<string>());
 
   const playCaptureSound = (id: string) => {
     if (!captureSound || soundedCaptureIdsRef.current.has(id)) return;
@@ -332,17 +123,21 @@ export function SnapShotCoordinator() {
     } catch {}
   };
 
-  const reportOnce = (
-    id: string,
-    failure: CaptureFailure,
-    toast: Parameters<typeof toastManager.add>[0],
-  ) => {
+  const reportDeliveryFailureOnce = (id: string, error: unknown) => {
     if (!getClientSettings().snapShotEnabled) return;
-    const failures = reportedCaptureFailuresRef.current.get(id) ?? new Set<CaptureFailure>();
-    if (failures.has(failure)) return;
-    failures.add(failure);
-    reportedCaptureFailuresRef.current.set(id, failures);
-    toastManager.add(toast);
+    if (reportedDeliveryFailuresRef.current.has(id)) return;
+    reportedDeliveryFailuresRef.current.add(id);
+    toastManager.add({
+      type: "error",
+      title: m(msg("Snapshot failed")),
+      description: m(
+        msg("Capture {id}: {error}", {
+          id,
+          error: thrownErrorMessage(error, m) ?? m(msg("Try the capture again.")),
+        }),
+      ),
+      data: { actionLayout: "stacked-end" },
+    });
   };
 
   const drain = async () => {
@@ -361,70 +156,25 @@ export function SnapShotCoordinator() {
         for (const item of pending) {
           if (!getClientSettings().snapShotEnabled) return;
           playCaptureSound(item.id);
-          const capturedTarget = await resolveSnapShotDeliveryTarget(
-            captureTargetsRef.current,
-            item.id,
-            resolveCaptureTarget,
-          );
-          if (!getClientSettings().snapShotEnabled) return;
-          const target = capturedTarget
-            ? resolveExistingSnapShotTarget(capturedTarget, routeThreadRef)
-            : null;
-          if (!target) {
-            if (!defaultProjectFallbackReady) continue;
-            await dismissSnapShotAnimation(item.id);
-            reportOnce(
-              item.id,
-              "missing-project",
-              stackedThreadToast({
-                type: "error",
-                title: m(msg("Snapshot taken, but no project is available")),
-                description: m(msg("Add a project, then capture the window again.")),
-              }),
-            );
-            continue;
-          }
-
           try {
-            // Pending captures may have arrived without a requested event; pin before reading.
-            resolveSnapShotAttachmentTarget(questionPinsRef.current, item.id, target);
-            await deliverSnapShot(bridge, item, () =>
-              resolveSnapShotAttachmentTarget(questionPinsRef.current, item.id, target),
-            );
-            captureTargetsRef.current.delete(item.id);
-            questionPinsRef.current.delete(item.id);
+            await deliverSnapShot(bridge, item, defaultInteractionTargetStore);
             soundedCaptureIdsRef.current.delete(item.id);
-            reportedCaptureFailuresRef.current.delete(item.id);
+            reportedDeliveryFailuresRef.current.delete(item.id);
           } catch (error) {
-            await dismissSnapShotAnimation(item.id);
-            reportOnce(
-              item.id,
-              "delivery",
-              stackedThreadToast({
-                type: "error",
-                title: m(msg("Snapshot failed")),
-                description: m(
-                  msg("Capture {id}: {error}", {
-                    id: item.id,
-                    error: thrownErrorMessage(error, m) ?? m(msg("Try the capture again.")),
-                  }),
-                ),
-              }),
-            );
+            await bridge.dismissSnapShotAnimation(item.id).catch(() => undefined);
+            reportDeliveryFailureOnce(item.id, error);
           }
         }
       } while (rerunRequestedRef.current && getClientSettings().snapShotEnabled);
     })()
       .catch((error: unknown) => {
-        dismissAllSnapShotAnimations();
         if (!getClientSettings().snapShotEnabled) return;
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: m(msg("Snapshot failed")),
-            description: thrownErrorMessage(error, m) ?? m(msg("Try the capture again.")),
-          }),
-        );
+        toastManager.add({
+          type: "error",
+          title: m(msg("Snapshot failed")),
+          description: thrownErrorMessage(error, m) ?? m(msg("Try the capture again.")),
+          data: { actionLayout: "stacked-end" },
+        });
       })
       .finally(() => {
         drainingRef.current = null;
@@ -434,66 +184,33 @@ export function SnapShotCoordinator() {
   };
 
   const drainPending = useEffectEvent(() => drain());
-  const hasDefaultProject = defaultProjectRef !== null;
   const handleSnapShotEvent = useEffectEvent(
     (bridge: DesktopBridge, event: DesktopSnapShotEvent) => {
       if (!getClientSettings().snapShotEnabled) return;
       switch (event.type) {
-        case "requested": {
-          const current = readSettledTarget(readLastRouteTarget());
-          const target = current ? resolveExistingSnapShotTarget(current, routeThreadRef) : null;
-          // Creating a new draft would navigate the renderer before a self-capture finishes.
-          if (target) {
-            resolveSnapShotAttachmentTarget(questionPinsRef.current, event.id, target);
-            void resolveSnapShotDeliveryTarget(captureTargetsRef.current, event.id, () =>
-              Promise.resolve(target),
-            );
-          } else if (!questionPinsRef.current.has(event.id)) {
-            questionPinsRef.current.set(event.id, null);
-          }
+        case "requested":
           return;
-        }
-        case "started": {
+        case "started":
           playCaptureSound(event.id);
-          const target = resolveSnapShotDeliveryTarget(
-            captureTargetsRef.current,
-            event.id,
-            resolveCaptureTarget,
-          ).then(
-            (target) =>
-              target && resolveSnapShotAttachmentTarget(questionPinsRef.current, event.id, target),
-          );
-          if (animateCaptures && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-            void beginSnapShotAnimationWhenReady(
-              event.id,
-              target,
-              pendingAnimationStartsRef.current,
-            );
-          }
           return;
-        }
         case "ready":
           void drain();
           return;
         case "failed": {
           if (event.id) {
-            captureTargetsRef.current.delete(event.id);
-            questionPinsRef.current.delete(event.id);
+            soundedCaptureIdsRef.current.delete(event.id);
+            void bridge.dismissSnapShotAnimation(event.id).catch(() => undefined);
+          } else {
+            soundedCaptureIdsRef.current.clear();
           }
-          dismissFailedSnapShot(
-            event.id,
-            soundedCaptureIdsRef.current,
-            pendingAnimationStartsRef.current,
-          );
           void bridge.getSnapShotState().then((state) => {
             if (!getClientSettings().snapShotEnabled) return;
-            toastManager.add(
-              stackedThreadToast({
-                type: "error",
-                title: m(msg("Snapshot failed")),
-                description: state.message ?? m(msg("Try the capture again.")),
-              }),
-            );
+            toastManager.add({
+              type: "error",
+              title: m(msg("Snapshot failed")),
+              description: state.message ?? m(msg("Try the capture again.")),
+              data: { actionLayout: "stacked-end" },
+            });
           });
           return;
         }
@@ -502,35 +219,24 @@ export function SnapShotCoordinator() {
       }
     },
   );
+
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- subscribes to SnapShot events from the desktop bridge and drains pending ones while enabled
   useEffect(() => {
     const bridge = getDesktopSnapShotBridge();
-    if (
-      !bridge ||
-      !enabled ||
-      (!defaultProjectFallbackReady && !hasDefaultProject && !lastRouteTarget)
-    )
-      return;
+    if (!bridge || !enabled) return;
     void Promise.resolve(drainingRef.current).then(() => drainPending());
     return bridge.onSnapShotEvent((event) => handleSnapShotEvent(bridge, event));
-  }, [enabled, defaultProjectFallbackReady, hasDefaultProject, lastRouteTarget]);
+  }, [enabled]);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- attaches window blur, focus and visibilitychange listeners to dismiss or drain SnapShot animations
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- drains pending SnapShot captures when the window regains focus or becomes visible
   useEffect(() => {
-    const dismissOnBlur = () => {
-      pendingAnimationStartsRef.current.clear();
-      dismissAllSnapShotAnimations();
-    };
     const drainOnFocus = () => void drainPending();
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "hidden") dismissOnBlur();
-      else void drainPending();
+      if (document.visibilityState === "visible") void drainPending();
     };
-    window.addEventListener("blur", dismissOnBlur);
     window.addEventListener("focus", drainOnFocus);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
-      window.removeEventListener("blur", dismissOnBlur);
       window.removeEventListener("focus", drainOnFocus);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };

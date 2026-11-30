@@ -10,7 +10,7 @@ export type PageScrollMetrics = {
   scrollTop: number;
 };
 
-export function canScrollInDirection(
+function canScrollInDirection(
   { clientHeight, scrollHeight, scrollTop }: PageScrollMetrics,
   key: PageScrollKey,
 ): boolean {
@@ -21,7 +21,7 @@ export function canScrollInDirection(
     : clampedScrollTop < maxScrollTop - PAGE_SCROLL_BOUNDARY_EPSILON_PX;
 }
 
-export function getTimelinePageScrollKey({
+function getTimelinePageScrollKey({
   altKey,
   clientHeight,
   ctrlKey,

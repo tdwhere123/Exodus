@@ -7,8 +7,6 @@ import {
 import type { RepositoryIdentity } from "@exodus/contracts/host";
 import { builtInStandaloneIssueTrackerDefinitions } from "@exodus/source-control-definitions/issue-trackers";
 
-export { builtInStandaloneIssueTrackerDefinitions };
-
 import { sourceControlClients } from "../forge/sourceControlClients.ts";
 import type { EnvironmentProject } from "../../project/projectModel.ts";
 
@@ -63,7 +61,9 @@ function pickPreferredProjectCandidate<Candidate extends { readonly project: Lin
   candidates: ReadonlyArray<Candidate>,
   preferredProjectId: string | undefined,
 ): Candidate | undefined {
-  return candidates.find((candidate) => candidate.project.id === preferredProjectId) ?? candidates[0];
+  return (
+    candidates.find((candidate) => candidate.project.id === preferredProjectId) ?? candidates[0]
+  );
 }
 
 /** Whether `url` is a standalone tracker's issue link, which only bindings can resolve. */

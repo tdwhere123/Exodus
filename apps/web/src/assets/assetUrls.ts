@@ -11,14 +11,11 @@ import {
 import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { AssetResource } from "@exodus/contracts/content";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { AsyncResult } from "effect/reactivity";
 
 import { assetEnvironment } from "~/state/assets";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { usePreparedConnection } from "~/state/session";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
-
-export { resolveAssetUrl } from "@exodus/client-runtime/content";
 
 export type AssetUrlState = RuntimeAssetUrlState & { readonly waiting?: boolean };
 
@@ -71,47 +68,4 @@ export function useAssetUrlRefresh(
     if (result._tag === "Failure") throw squashAtomCommandFailure(result);
     return resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
   };
-}
-
-export function useAssetUrls(
-  environmentId: EnvironmentId,
-  resources: ReadonlyArray<AssetResource>,
-): ReadonlyArray<string | null> {
-  const preparedConnection = usePreparedConnection(environmentId);
-  const { canReadFiles } = useFilesystemReadAccess(environmentId);
-  const allowedResources = canReadFiles
-    ? resources
-    : resources.filter((resource) => !isFileResource(resource));
-  const results = useAtomValue(
-    assetEnvironment.createUrls({
-      environmentId,
-      resources: allowedResources,
-    }),
-  );
-  if (preparedConnection._tag === "None") return resources.map(() => null);
-  const urls: Array<string | null> = [];
-  let resultIndex = 0;
-  for (const resource of resources) {
-    if (!canReadFiles && isFileResource(resource)) {
-      urls.push(null);
-      continue;
-    }
-    const result = results[resultIndex];
-    resultIndex += 1;
-    urls.push(
-      result && AsyncResult.isSuccess(result)
-        ? resolveAssetUrl(preparedConnection.value.httpBaseUrl, result.value.relativeUrl)
-        : null,
-    );
-  }
-  return urls;
-}
-
-function isFileResource(resource: AssetResource): boolean {
-  return (
-    resource._tag === "workspace-file" ||
-    resource._tag === "media-file" ||
-    resource._tag === "draft-workspace-file" ||
-    (resource._tag === "native-app-icon" && resource.app._tag === "app-path")
-  );
 }

@@ -4,11 +4,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../../test/render";
 import { AttachmentFilePreview } from "./AttachmentFilePreview";
 
-vi.mock(import("~/components/ui/toast"), () => {
-  throw new Error("The attachment preview loaded the legacy toast provider");
-});
-vi.mock(import("~/composerDraftStore"), () => {
-  throw new Error("The attachment preview loaded the legacy composer store");
+vi.mock(import("~/ui/layout/toast"), () => {
+  throw new Error("The attachment preview loaded the toast provider");
 });
 vi.mock(import("~/hooks/useSettings"), () => {
   throw new Error("The attachment preview loaded legacy client settings");

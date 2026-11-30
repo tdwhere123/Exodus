@@ -5,21 +5,30 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/transport/rpc";
-import { AuthAccessWriteScope } from "@exodus/contracts/access";
+import { AuthAccessWriteScope, type AuthClientMetadata } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import { useEffect, useRef, useState } from "react";
 import { msg } from "gt-react";
 
-import { m } from "../i18n/messages";
+import { m, type MessageResolver } from "../i18n/messages";
 import { authEnvironment } from "../state/auth";
 import { useEnvironments } from "../state/environments";
 import { useEnvironmentQuery } from "../state/query";
 import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
-import { describeConnectDeviceClient } from "./settings/ConnectionsSettings.logic";
-import { toastManager } from "./ui/toast";
-import { stackedThreadToast } from "./ui/toastHelpers";
+import { toastManager } from "~/ui/layout/toast";
+
+/** How a T3 Connect device describes itself. It can say anything, so the code is what to trust. */
+function describeConnectDeviceClient(
+  { client }: { readonly client?: AuthClientMetadata | undefined },
+  resolve: MessageResolver = m,
+): string {
+  const bits = [client?.label, client?.os, client?.browser, client?.ipAddress].filter(
+    (value): value is string => typeof value === "string" && value.length > 0,
+  );
+  return bits.length > 0 ? [...new Set(bits)].join(" · ") : resolve(msg("Unknown device"));
+}
 
 /** Asks whoever can approve to look at T3 Connect devices waiting on an environment. */
 export function ConnectDeviceApprovalCoordinator() {
@@ -53,13 +62,12 @@ async function reportFailure(
   if (result._tag !== "Failure") return false;
   if (!isAtomCommandInterrupted(result)) {
     const error = squashAtomCommandFailure(result);
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title,
-        description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
-      }),
-    );
+    toastManager.add({
+      type: "error",
+      title,
+      description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+      data: { actionLayout: "stacked-end" },
+    });
   }
   return true;
 }
@@ -117,7 +125,7 @@ function ConnectDeviceRequestToasts({
         const current = toasts.current.get(id);
         if (current) toastManager.close(current.toastId);
       };
-      const options = stackedThreadToast({
+      const options: Parameters<typeof toastManager.add>[0] = {
         type: "info",
         title: m(msg("A device wants to connect to {environmentLabel}", { environmentLabel })),
         description: m(
@@ -140,6 +148,7 @@ function ConnectDeviceRequestToasts({
           },
         },
         data: {
+          actionLayout: "stacked-end",
           hideCopyButton: true,
           secondaryActionProps: {
             children: m(msg("Deny")),
@@ -158,13 +167,12 @@ function ConnectDeviceRequestToasts({
               id: "review",
               props: {
                 children: m(msg("Review", { $context: "verb, opens the device in settings" })),
-                onClick: () =>
-                  void navigate({ to: "/settings/access", search: { machine: environmentId } }),
+                onClick: () => void navigate({ to: "/" }),
               },
             },
           ],
         },
-      });
+      };
       if (tracked) {
         toastManager.update(tracked.toastId, options);
         toasts.current.set(id, { toastId: tracked.toastId, renderedKey });

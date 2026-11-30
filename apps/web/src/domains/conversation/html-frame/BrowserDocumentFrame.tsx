@@ -114,9 +114,6 @@ export const HTML_RENDER_SHORTCUT_COMMANDS: ReadonlySet<KeybindingCommand> = new
   ...MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 ]);
 
-export const isPdfPreviewFile = (path: string): boolean =>
-  /\.pdf$/i.test(path.split(/[?#]/, 1)[0] ?? "");
-
 const EMPTY_SHORTCUTS: ReadonlyArray<HtmlRenderShortcut> = [];
 
 function resolveFallbackHtmlRenderTheme(): HtmlRenderTheme {

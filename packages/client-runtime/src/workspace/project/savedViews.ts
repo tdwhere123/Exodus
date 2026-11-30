@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
-export const SAVED_VIEW_NAME_MAX_LENGTH = 80;
+const SAVED_VIEW_NAME_MAX_LENGTH = 80;
 
 export const SavedViewIdentity = Schema.Struct({
   id: Schema.String.check(Schema.isMinLength(1)),

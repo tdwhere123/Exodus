@@ -1,5 +1,3 @@
-import type { DevicePlatform } from "@exodus/contracts/workspace";
-
 export interface DeviceShapeProfile {
   readonly id: "ios-phone" | "ios-tablet" | "android-phone" | "android-tablet";
   readonly bezel: number;
@@ -96,27 +94,3 @@ export const ANDROID_PHONE_SHAPE: DeviceShapeProfile = {
     flash: [0.1, 0],
   },
 };
-
-const ANDROID_TABLET_SHAPE: DeviceShapeProfile = {
-  ...IOS_TABLET_SHAPE,
-  id: "android-tablet",
-  backColor: 0x697b80,
-};
-
-export function resolveDeviceShape(options: {
-  platform: DevicePlatform;
-  name?: string;
-  portraitAspect: number;
-}): DeviceShapeProfile {
-  const name = options.name ?? "";
-  const namedTablet = /\b(ipad|tablet)\b/i.test(name);
-  const namedPhone = /\b(iphone|phone)\b/i.test(name);
-  const tablet = namedTablet || (!namedPhone && options.portraitAspect >= 0.6);
-  return options.platform === "ios"
-    ? tablet
-      ? IOS_TABLET_SHAPE
-      : IOS_PHONE_SHAPE
-    : tablet
-      ? ANDROID_TABLET_SHAPE
-      : ANDROID_PHONE_SHAPE;
-}

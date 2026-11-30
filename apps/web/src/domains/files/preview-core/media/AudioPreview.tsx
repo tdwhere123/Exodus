@@ -8,9 +8,7 @@ import { cn } from "~/ui/cn";
 import { middleTruncateAttachmentName } from "~/ui/file-tree/attachmentName";
 import { Spinner } from "~/ui/layout/spinner";
 
-export const AudioPreviewUnmountContext = createContext<((audio: HTMLAudioElement) => void) | null>(
-  null,
-);
+const AudioPreviewUnmountContext = createContext<((audio: HTMLAudioElement) => void) | null>(null);
 
 type AudioPreviewProps = {
   readonly src: string;

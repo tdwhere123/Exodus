@@ -112,7 +112,6 @@
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.
       "ignoreIssues": {
-        "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"],
         "src/ui/{primitives,overlays,layout,surfaces}/*.tsx": [
           "exports",
           "nsExports",

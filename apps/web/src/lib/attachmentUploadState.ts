@@ -28,13 +28,6 @@ export type AttachmentUploadState =
       readonly previous?: ReadyAttachmentUpload;
     };
 
-export function attachmentUploadFailureText(
-  upload: Extract<AttachmentUploadState, { status: "failed" }>,
-  resolve: MessageResolver,
-): string {
-  return upload.reasonMessage === undefined ? upload.reason : resolve(upload.reasonMessage);
-}
-
 export function attachmentUploadBlockReason(
   input: {
     readonly imageIds: ReadonlyArray<string>;

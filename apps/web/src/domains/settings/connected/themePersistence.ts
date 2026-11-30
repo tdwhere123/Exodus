@@ -80,6 +80,7 @@ function applyThemeAttributes(root: HTMLElement | null, themeId: ExodusThemeId):
   for (const [key, value] of Object.entries(attrs)) {
     root.setAttribute(key, value);
   }
+  root.classList?.toggle("dark", themeId === "dark");
 }
 
 function loadPersistedPresetTheme(storage?: Storage): ExodusThemeId {

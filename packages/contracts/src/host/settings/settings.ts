@@ -8,7 +8,6 @@ export {
   ClientSettingsSchema,
   CodeFontSize,
   DEFAULT_CLIENT_SETTINGS,
-  DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
   DEFAULT_SNOOZE_PRESETS,
   DefaultAppearancePreference,
   DefaultThemePreference,
@@ -20,22 +19,10 @@ export {
   GlassOpacity,
   InterfaceFontSize,
   LoadBalancingWeights,
-  MAX_APPEARANCE_CONTRAST,
   MAX_CODE_FONT_SIZE,
-  MAX_GLASS_OPACITY,
-  MAX_INTERFACE_FONT_SIZE,
-  MAX_PANEL_ANIMATION_DURATION_MS,
-  MAX_PROMPT_FONT_SIZE,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
-  MAX_SNOOZE_PRESETS,
-  MAX_SNOOZE_PRESET_MINUTES,
   MAX_TERMINAL_FONT_SIZE,
-  MIN_APPEARANCE_CONTRAST,
   MIN_CODE_FONT_SIZE,
-  MIN_GLASS_OPACITY,
-  MIN_INTERFACE_FONT_SIZE,
-  MIN_PANEL_ANIMATION_DURATION_MS,
-  MIN_PROMPT_FONT_SIZE,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   MIN_TERMINAL_FONT_SIZE,
   ModelFavorite,
@@ -65,7 +52,11 @@ export {
   VoiceShortcutMode,
   VoiceTranscriptionDestination,
 } from "./clientSettings.ts";
-export type { ClientSettings, ModelPreferences, SnapShotModifierPairShortcut } from "./clientSettings.ts";
+export type {
+  ClientSettings,
+  ModelPreferences,
+  SnapShotModifierPairShortcut,
+} from "./clientSettings.ts";
 
 export {
   IdleCompactionMode,
@@ -114,15 +105,11 @@ export {
   WorktreeCleanupRules,
   WorktreeKeepWhen,
 } from "./serverPolicySettings.ts";
-export type {
-  BranchNamingOptions,
-  ProjectScopedServerSettingKey,
-} from "./serverPolicySettings.ts";
+export type { BranchNamingOptions, ProjectScopedServerSettingKey } from "./serverPolicySettings.ts";
 
 export {
   CloudSpeechCredentials,
   DEFAULT_SERVER_SETTINGS,
-  DEFAULT_UNIFIED_SETTINGS,
   ServerSettings,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,

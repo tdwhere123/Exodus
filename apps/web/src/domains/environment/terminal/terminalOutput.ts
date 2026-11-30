@@ -6,7 +6,7 @@ import {
 } from "@exodus/client-runtime/workspace";
 import type { GhosttyTerminalSurface } from "~/terminal/ghostty/surface";
 
-export function writeSystemMessage(
+function writeSystemMessage(
   terminal: Pick<GhosttyTerminalSurface, "write">,
   message: string,
 ): void {
@@ -69,15 +69,6 @@ export function synchronizeTerminalSession(
     writeSystemMessage(terminal, session.error);
   }
   return nextCursor;
-}
-
-export function writableSessionGeneration(
-  session: TerminalSessionState,
-  canOperate: boolean,
-): number | null {
-  return canOperate && session.version > 0 && session.status === "running"
-    ? session.output.generation
-    : null;
 }
 
 export function shouldHandleTerminalExit(

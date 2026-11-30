@@ -1,5 +1,3 @@
-import { create } from "zustand";
-
 export interface BrowserSurfaceRect {
   readonly x: number;
   readonly y: number;
@@ -56,14 +54,6 @@ export interface BrowserSurfaceLease {
   readonly release: () => void;
 }
 
-export function resolveBrowserSurfacePanelRect(
-  byTabId: Readonly<Record<string, BrowserSurfacePresentation>>,
-  tabId: string,
-): BrowserSurfaceRect | null {
-  const current = byTabId[tabId];
-  return current?.rect ?? null;
-}
-
 const rectEquals = (left: BrowserSurfaceRect | null, right: BrowserSurfaceRect): boolean =>
   left !== null &&
   left.x === right.x &&
@@ -71,7 +61,25 @@ const rectEquals = (left: BrowserSurfaceRect | null, right: BrowserSurfaceRect):
   left.width === right.width &&
   left.height === right.height;
 
-export const useBrowserSurfaceStore = create<BrowserSurfaceStoreState>()((set) => ({
+type StateUpdater<T> = Partial<T> | ((state: T) => Partial<T> | T);
+
+function createSimpleStore<T extends object>(
+  initializer: (set: (updater: StateUpdater<T>) => void) => T,
+) {
+  let state!: T;
+  const set = (updater: StateUpdater<T>) => {
+    const next = typeof updater === "function" ? updater(state) : updater;
+    if (next === state) return;
+    state = { ...state, ...next };
+  };
+  state = initializer(set);
+  return {
+    getState: () => state,
+    setState: set,
+  };
+}
+
+export const useBrowserSurfaceStore = createSimpleStore<BrowserSurfaceStoreState>((set) => ({
   activityByTabId: {},
   byTabId: {},
   acquireActivity: (tabId) => {

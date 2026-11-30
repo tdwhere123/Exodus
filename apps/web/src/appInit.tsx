@@ -1,70 +1,32 @@
-import {
-  scopedThreadKey,
-  scopeProjectRef,
-  scopeThreadRef,
-} from "@exodus/client-runtime/protocol/identity";
-import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { ClientSettings } from "@exodus/contracts/host/settings";
 import { createBrowserHistory, createHashHistory } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 
 import { applyAppearanceContrast } from "./appearanceContrast";
 import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "./appearanceFonts";
-import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
-import { startPreviewTitleRecording } from "./browserHistoryStore";
-import { retainThreadOverlaysForThread } from "./components/chat/threadOverlayRetention";
-import { resolveWindowTitleThreadStatus } from "./components/Sidebar.logic";
-import { startBackgroundThreadAnnouncements } from "./components/BackgroundThreadAnnouncer";
-import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
-import { startHostFreezeToasts } from "./components/HostFreezeToastCoordinator";
-import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
-import { startPermissionUpdateNotices } from "./components/PermissionUpdateNotice";
-import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
-import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
-import { startDesktopUpdateLaunchNotice } from "./components/sidebar/updateEverythingRun";
-import { startSlowRpcRequestToasts } from "./components/SlowRpcRequestToastCoordinator";
-import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
-import { startGuideRunNotifications } from "./components/pullRequest/guide/PullRequestGuideRunCoordinator";
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
-import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
+import { resolveServerBackedAppDisplayName } from "./branding.logic";
+import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
 import { isElectron } from "./env";
-import {
-  subscribeComposerDraftModelReconciliation,
-  subscribeDraftThreadPromotion,
-  useComposerDraftStore,
-} from "./composerDraftStore";
-import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
-import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
-import { startThemeBackground } from "./themeBackground";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
-import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
   getClientSettings,
   startModelPreferencesMigration,
   subscribeClientSettings,
 } from "./hooks/useSettings";
-import { syncBrowserChromeTheme } from "./hooks/useTheme";
-import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
+import { startExodusTheme, syncBrowserChromeTheme } from "./hooks/useTheme";
+import { startI18n, subscribeI18n } from "./i18n/runtime";
 import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
+import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
 import {
   syncDocumentElectronPlatformClasses,
   syncDocumentWindowControlsOverlayClass,
 } from "./lib/windowControlsOverlay";
 import { getRouter, type AppRouter } from "./router";
 import { appAtomRegistry } from "./rpc/atomRegistry";
-import { environmentProjects } from "./state/projects";
+import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import { primaryServerConfigAtom } from "./state/server";
-import { environmentShell } from "./state/shell";
-import { installChatRouteCommands } from "./shortcuts/chatRouteCommands";
-import { startWorkspaceFocus } from "./lib/workspaceFocus";
-import { m } from "./i18n/messages";
-import { startI18n, subscribeI18n } from "./i18n/runtime";
-import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
-import { installCommandPaletteCommands } from "./shortcuts/commandPaletteCommands";
-import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
-import { environmentThreadShells, threadEnvironment } from "./state/threads";
-import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
 function startClientAppearance(): void {
@@ -126,89 +88,20 @@ function startClientAppearance(): void {
   apply();
 }
 
-function readOpenThreadRef(router: AppRouter): ScopedThreadRef | null {
-  const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
-  const draft =
-    target?.kind === "draft"
-      ? useComposerDraftStore.getState().getDraftSession(target.draftId)
-      : null;
-  return resolveActiveThreadRouteRef(target, draft);
-}
-
-function windowTitleThreadStatus(
-  thread: Parameters<typeof resolveWindowTitleThreadStatus>[0] | null,
-): string | null {
-  return thread === null ? null : resolveWindowTitleThreadStatus(thread, m);
-}
-
-/**
- * Names the open thread and its project in the window title, or the app when none is open.
- * Screen readers read it on Alt+Tab, so it can lead with the thread and what it's doing.
- */
-function startDocumentTitle(router: AppRouter): void {
-  let openThreadRef = readOpenThreadRef(router);
+function startDocumentTitle(): void {
   const write = () => {
-    const thread =
-      openThreadRef === null
-        ? null
-        : appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(openThreadRef));
-    const project =
-      thread === null
-        ? null
-        : appAtomRegistry.get(
-            environmentProjects.projectAtom(
-              scopeProjectRef(thread.environmentId, thread.projectId),
-            ),
-          );
-    const title = resolveWindowTitle({
-      appDisplayName: resolveServerBackedAppDisplayName({
+    const title =
+      resolveServerBackedAppDisplayName({
         baseName: APP_BASE_NAME,
         fallbackDisplayName: APP_DISPLAY_NAME,
         fallbackStageLabel: APP_STAGE_LABEL,
         primaryServerVersion:
           appAtomRegistry.get(primaryServerConfigAtom)?.environment.serverVersion ?? null,
-      }),
-      projectTitle: project?.title ?? null,
-      threadTitle: thread?.title ?? null,
-      ...(getClientSettings().screenReaderWindowTitle && {
-        screenReader: {
-          threadStatus: windowTitleThreadStatus(thread),
-        },
-      }),
-      desktop: isElectron,
-    });
-    // Projects change whenever any project does; most changes leave the title alone.
+      }) || APP_DISPLAY_NAME;
     if (document.title !== title) document.title = title;
   };
-  // The open thread's own shell, since the shell lists skip threads hidden by a tag filter.
-  let unsubscribeOpenThread = () => {};
-  const watchOpenThread = () => {
-    unsubscribeOpenThread();
-    unsubscribeOpenThread =
-      openThreadRef === null
-        ? () => {}
-        : appAtomRegistry.subscribe(
-            environmentThreadShells.quietThreadShellAtom(openThreadRef),
-            write,
-          );
-  };
-  // The draft store changes on every keystroke; only a new open thread matters here.
-  const updateOpenThread = () => {
-    const next = readOpenThreadRef(router);
-    if ((next && scopedThreadKey(next)) === (openThreadRef && scopedThreadKey(openThreadRef))) {
-      return;
-    }
-    openThreadRef = next;
-    watchOpenThread();
-    write();
-  };
-  watchOpenThread();
   appAtomRegistry.subscribe(primaryServerConfigAtom, write, { immediate: true });
-  appAtomRegistry.subscribe(environmentProjects.projectsAtom, write);
-  subscribeClientSettings(write);
   subscribeI18n(write);
-  router.subscribe("onResolved", updateOpenThread);
-  useComposerDraftStore.subscribe(updateOpenThread);
 }
 
 /**
@@ -220,24 +113,6 @@ function startBrowserChromeThemeSync(router: AppRouter): void {
   const resync = () => window.requestAnimationFrame(syncBrowserChromeTheme);
   router.subscribe("onRendered", resync);
   router.subscribe("onResolved", resync);
-}
-
-/** Chat overlays belong to the thread they were opened in, so leaving its route drops them. */
-function startThreadOverlayRetention(router: AppRouter): void {
-  router.subscribe("onResolved", () => {
-    const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
-    const draftSession =
-      target?.kind === "draft"
-        ? useComposerDraftStore.getState().getDraftSession(target.draftId)
-        : null;
-    const threadRef =
-      target?.kind === "server"
-        ? target.threadRef
-        : draftSession
-          ? scopeThreadRef(draftSession.environmentId, draftSession.threadId)
-          : null;
-    retainThreadOverlaysForThread(threadRef ? scopedThreadKey(threadRef) : null);
-  });
 }
 
 /**
@@ -256,49 +131,15 @@ export function startAppServices(): AppRouter {
   installDesktopPasteAsText(window.desktopBridge, window);
   guardDomAgainstPageTranslation();
 
+  startExodusTheme();
   startClientAppearance();
   startI18n();
-  startDocumentTitle(router);
+  startDocumentTitle();
   startHostEnvironmentLookup();
-  startEnvironmentThemeRepaint();
-  startThemeBackground();
   startBrowserChromeThemeSync(router);
-  startDefaultThemeAdoption();
   startModelPreferencesMigration();
-  startAgentOpenedPreviews();
-  if (isElectron) startElectronBrowserHost();
-  startPreviewTitleRecording();
   startBrowserProfileReporting();
-  installChatRouteCommands(router);
-  installCommandPaletteCommands(router);
-  registerOpenFavoriteEditorCommand();
-  startThreadOverlayRetention(router);
-  // Drafts promote as their server threads arrive, wherever the user is.
-  subscribeDraftThreadPromotion({
-    registry: appAtomRegistry,
-    threadShellAtom: environmentThreadShells.quietThreadShellAtom,
-    threadRefsAtom: environmentThreadShells.threadRefsAtom,
-  });
-  subscribeComposerDraftModelReconciliation({
-    registry: appAtomRegistry,
-    threadShellAtom: environmentThreadShells.threadShellAtom,
-    threadRefsAtom: environmentThreadShells.threadRefsAtom,
-    shellStateAtom: environmentShell.stateAtom,
-    pendingThreadIdsAtom: threadEnvironment.pendingThreadIdsAtom,
-  });
-  startMainAppLocationTracking(router);
-  startWorkspaceFocus(router);
-  startBackgroundThreadAnnouncements(appAtomRegistry, router);
-  startThreadVisitedMigration(appAtomRegistry);
   startSshPasswordPromptQueue();
-
-  startKeybindingsUpdateToasts();
-  startSlowRpcRequestToasts();
-  startHostFreezeToasts();
-  startPermissionUpdateNotices(router);
-  startThreadNotifications(appAtomRegistry, router);
-  startGuideRunNotifications(appAtomRegistry, router);
-  if (isElectron) startDesktopUpdateLaunchNotice();
 
   return router;
 }

@@ -35,13 +35,16 @@ import { useRelayEnvironmentDiscovery, useRetainedRelayEnvironments } from "~/st
 import { useAtomCommand } from "~/state/use-atom-command";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "../settings/itemRows";
-import { Checkbox } from "../ui/checkbox";
-import { Button } from "../ui/button";
-import { Skeleton } from "../ui/skeleton";
-import { toastManager } from "../ui/toast";
-import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
+import { Checkbox } from "~/ui/primitives/checkbox";
+import { Button } from "~/ui/primitives/button";
+import { Skeleton } from "~/ui/layout/skeleton";
+import { toastManager } from "~/ui/layout/toast";
+import { Tooltip, TooltipTrigger, TooltipPopup } from "~/ui/overlays/tooltip";
 import { presentSavedCloudEnvironmentConnection } from "./cloudEnvironmentConnectionPresentation";
+
+const ITEM_ROW_CLASSNAME = "first:rounded-t-xl last:rounded-b-xl px-3 py-3 sm:px-4";
+const ITEM_ROW_INNER_CLASSNAME =
+  "flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between";
 
 const EMPTY_DISCOVERY_REFRESH_INTERVAL_MS = 5_000;
 

@@ -1,5 +1,3 @@
-import { useId, useState } from "react";
-
 interface WorkspaceVisit {
   readonly threadKey: string | null;
   readonly visit: number;
@@ -52,17 +50,4 @@ export function workspaceRevisionOf(
   if (!visit.awaitsBaseline) return { revision: mutationId, pending: false };
   if (visit.baseline === undefined) return { revision: visit.revision, pending: true };
   return { revision: mutationId === visit.baseline ? visit.revision : mutationId, pending: false };
-}
-
-/**
- * The revision a thread's workspace queries are read under. The mutation id a thread's history
- * loads with was made before the visit began, so the reads the visit already started cover it:
- * the visit keeps one revision of its own until an id replaces that one.
- */
-export function useWorkspaceRevision(input: WorkspaceVisitInput): WorkspaceRevision {
-  const instanceId = useId();
-  const [visit, setVisit] = useState(() => advanceWorkspaceVisit(null, input, instanceId));
-  const current = advanceWorkspaceVisit(visit, input, instanceId);
-  if (current !== visit) setVisit(current);
-  return workspaceRevisionOf(current, input.mutationId);
 }

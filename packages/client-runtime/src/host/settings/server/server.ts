@@ -400,7 +400,7 @@ export function serverUpdateFailure(error: unknown): {
 }
 
 /** Marked text for a desktop app whose build track differs from its saved update track. */
-export function desktopTrackMismatchText(mismatch: {
+function desktopTrackMismatchText(mismatch: {
   readonly buildChannel: DesktopUpdateChannel;
   readonly savedChannel: DesktopUpdateChannel;
 }): string {

@@ -1,5 +1,4 @@
 import type { CodeViewScrollTarget } from "@pierre/diffs";
-import { useEffect, useState } from "react";
 
 interface Viewer {
   getHeight(): number;
@@ -64,16 +63,4 @@ export function createCodeViewScrollRestore() {
     },
     flush,
   };
-}
-
-export function useCodeViewScrollRestore(
-  scopeKey: string | null,
-  settled: boolean,
-  loadMore: (() => void) | null,
-) {
-  const [restore] = useState(createCodeViewScrollRestore);
-  restore.update(scopeKey, settled, loadMore);
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- a loaded batch can leave the viewer's rendered items alone, so no ref or post-render call re-checks the pending position
-  useEffect(() => restore.flush());
-  return restore;
 }

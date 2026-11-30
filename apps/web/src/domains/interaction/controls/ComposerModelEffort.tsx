@@ -4,14 +4,13 @@ import {
   isReasoningControl,
   selectableProviderOptionChoices,
 } from "@exodus/client-runtime/execution";
-import type { ProviderOptionDescriptor, RuntimeMode } from "@exodus/contracts/execution";
+import type { ProviderOptionDescriptor } from "@exodus/contracts/execution";
 import type { EffortDisplay } from "@exodus/contracts/host/settings";
 import { getProviderOptionCurrentLabel } from "@exodus/shared/model";
 import { msg, T, useGT, useMessages } from "gt-react";
 import {
   Check as CheckIcon,
   CaretRight as ChevronRightIcon,
-  CaretUp as ChevronUpIcon,
   Graph as WorkflowIcon,
 } from "@phosphor-icons/react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
@@ -29,7 +28,6 @@ import {
 import { Switch } from "~/ui/primitives/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 type ComposerControlSize = "sm" | "xs";
-import { focusCheckedPermission } from "./model/composerPickerFocus";
 import { EffortGlyph, FastBolt, resolveEffortGlyph } from "./model/EffortGlyph";
 import { DockedPickerContext } from "./ProviderModelPicker";
 import {
@@ -578,193 +576,5 @@ export function ComposerEffortColumn(props: { traits: ComposerTraitsOptions | nu
         {props.traits ? <EffortLevels traits={props.traits} /> : <NoEffortRow />}
       </div>
     </>
-  );
-}
-
-const FOOTER_SEGMENT =
-  "flex h-6 cursor-pointer items-center justify-center gap-1 px-2 text-(color:--ex-text-muted) text-xs outline-none first:rounded-l-md last:rounded-r-md hover:text-(color:--ex-text) data-checked:bg-(--ex-surface-subtle)/72 data-checked:text-(color:--ex-text) focus-visible:ring-2 focus-visible:ring-(--ex-focus-ring) focus-visible:ring-inset";
-
-function SpeedSegment(props: {
-  checked: boolean;
-  label: string;
-  /** The untranslated speed name that picks the bolt, when `label` is translated. */
-  speed?: string;
-  description?: string | undefined;
-  onPick: () => void;
-}) {
-  const speed = props.speed ?? props.label;
-  const buttonProps = {
-    type: "button",
-    role: "radio",
-    "aria-checked": props.checked,
-    "data-checked": props.checked || undefined,
-    className: FOOTER_SEGMENT,
-    onClick: props.onPick,
-  } as const;
-  const content = (
-    <>
-      {speed === "Fast" || speed === "Ultrafast" ? (
-        <FastBolt ultra={speed === "Ultrafast"} />
-      ) : null}
-      {props.label}
-    </>
-  );
-  if (!props.description) return <button {...buttonProps}>{content}</button>;
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<button {...buttonProps} />}>{content}</TooltipTrigger>
-      <TooltipPopup side="top">{props.description}</TooltipPopup>
-    </Tooltip>
-  );
-}
-
-function SpeedControl(props: { traits: ComposerTraitsOptions }) {
-  const gt = useGT();
-  const traits = resolveTraitsSelection(props.traits, useMessages());
-  const { speedSelect, fastToggle } = splitSpeed(
-    traits.selectDescriptors,
-    traits.booleanDescriptors,
-  );
-  if (traits.modelIsUnavailable || (!speedSelect && !fastToggle)) return null;
-  return (
-    <div
-      role="radiogroup"
-      aria-label={speedSelect?.label ?? fastToggle?.label}
-      className="flex rounded-lg bg-(--ex-surface-subtle)/40 p-0.5"
-    >
-      {speedSelect
-        ? selectableProviderOptionChoices(speedSelect).map((option) => (
-            <SpeedSegment
-              key={option.id}
-              checked={option.id === traits.selectValue(speedSelect)}
-              label={option.label}
-              description={option.description}
-              onPick={() => traits.changeSelect(speedSelect, option.id)}
-            />
-          ))
-        : fastToggle
-          ? ([false, true] as const).map((value) => (
-              <SpeedSegment
-                key={String(value)}
-                checked={(fastToggle.currentValue === true) === value}
-                speed={value ? "Fast" : "Standard"}
-                label={
-                  value
-                    ? gt("Fast", { $context: "response speed" })
-                    : gt("Standard", { $context: "response speed" })
-                }
-                onPick={() => traits.changeBoolean(fastToggle.id, value)}
-              />
-            ))
-          : null}
-    </div>
-  );
-}
-
-function UltracodeControl(props: { traits: ComposerTraitsOptions }) {
-  const traits = resolveTraitsSelection(props.traits, useMessages());
-  const { ultracodeToggle } = splitSpeed(traits.selectDescriptors, traits.booleanDescriptors);
-  if (traits.modelIsUnavailable || !ultracodeToggle) return null;
-  const on = ultracodeToggle.currentValue === true;
-  return (
-    <div className="flex rounded-lg bg-(--ex-surface-subtle)/40 p-0.5">
-      <button
-        type="button"
-        aria-pressed={on}
-        data-checked={on || undefined}
-        className={FOOTER_SEGMENT}
-        onClick={() => traits.changeBoolean(ultracodeToggle.id, !on)}
-      >
-        <WorkflowIcon aria-hidden="true" className="size-3" />
-        {ultracodeToggle.label}
-      </button>
-    </div>
-  );
-}
-
-type RuntimeModeOption = {
-  mode: RuntimeMode;
-  label: string;
-  description: string;
-  disabledReason?: string;
-  icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
-};
-
-/** Permissions change rarely, so the footer names the mode and nests the choice in a menu. */
-function PermissionsMenu(props: {
-  runtimeMode: RuntimeMode;
-  options: ReadonlyArray<RuntimeModeOption>;
-  onChange: (mode: RuntimeMode) => void;
-  renderPermissions?: (() => ReactNode) | undefined;
-}) {
-  const gt = useGT();
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const current = props.options.find((option) => option.mode === props.runtimeMode);
-  if (!current) return null;
-  const CurrentIcon = current.icon;
-  return (
-    <Menu
-      onOpenChangeComplete={(open) => {
-        if (open) focusCheckedPermission(triggerRef.current);
-      }}
-    >
-      <MenuTrigger
-        render={
-          <button
-            ref={triggerRef}
-            type="button"
-            data-composer-permissions-trigger
-            aria-label={gt("Permissions: {mode}", { mode: current.label })}
-            className="ms-auto flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-(color:--ex-text-muted) text-xs outline-none hover:bg-(--ex-text)/[0.09] hover:text-(color:--ex-text) focus-visible:ring-2 focus-visible:ring-(--ex-focus-ring) focus-visible:ring-inset data-popup-open:bg-(--ex-text)/[0.09] data-popup-open:text-(color:--ex-text)"
-          />
-        }
-      >
-        <CurrentIcon aria-hidden="true" className="size-3.5" />
-        {current.label}
-        <ChevronUpIcon aria-hidden="true" className="size-3" />
-      </MenuTrigger>
-      <MenuPopup side="top" align="end" data-chat-composer-floating-layer="true">
-        {props.renderPermissions ? (
-          props.renderPermissions()
-        ) : (
-          <MenuRadioGroup
-            value={props.runtimeMode}
-            onValueChange={(mode) => props.onChange(mode as RuntimeMode)}
-          >
-            {props.options.map((option) => (
-              <MenuRadioItem
-                key={option.mode}
-                value={option.mode}
-                disabled={Boolean(option.disabledReason)}
-              >
-                {option.label}
-              </MenuRadioItem>
-            ))}
-          </MenuRadioGroup>
-        )}
-      </MenuPopup>
-    </Menu>
-  );
-}
-
-/** The model picker's footer: speed stays one click away, permissions sit one menu deeper. */
-export function ComposerPickerFooter(props: {
-  traits: ComposerTraitsOptions | null;
-  runtimeMode: RuntimeMode;
-  runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
-  onRuntimeModeChange: (mode: RuntimeMode) => void;
-  renderPermissions?: () => ReactNode;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-2 border-t border-(--ex-border)/70 bg-(--ex-surface-subtle)/40 px-3 py-2">
-      {props.traits ? <SpeedControl traits={props.traits} /> : null}
-      {props.traits ? <UltracodeControl traits={props.traits} /> : null}
-      <PermissionsMenu
-        runtimeMode={props.runtimeMode}
-        options={props.runtimeModeOptions}
-        onChange={props.onRuntimeModeChange}
-        renderPermissions={props.renderPermissions}
-      />
-    </div>
   );
 }

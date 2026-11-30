@@ -6,8 +6,6 @@ import {
 import { VIDEO_FILE_EXTENSIONS } from "@exodus/shared/video";
 import { fileIconPathForMimeType } from "@exodus/shared/mediaPreview";
 
-import type { ContextChipAccentKind } from "~/lib/contextChipAccents";
-
 export interface PierreIconResolution {
   name: string;
   token?: string;
@@ -248,19 +246,6 @@ export function resolvePierreIconForEntry(
         fileIconPathForMimeType(pathValue, mimeType),
       )
     : icon;
-}
-
-const DOCUMENT_CHIP_KINDS: Readonly<Record<string, ContextChipAccentKind>> = {
-  "t3-file-icon-pdf": "doc-pdf",
-  "t3-file-icon-word": "doc-word",
-  "t3-file-icon-spreadsheet": "doc-spreadsheet",
-  "t3-file-icon-slides": "doc-slides",
-  "t3-file-icon-epub": "doc-epub",
-};
-
-export function documentChipKindForFileName(fileName: string) {
-  const icon = resolvePierreIconForEntry(fileName, "file");
-  return icon ? DOCUMENT_CHIP_KINDS[icon.name] : undefined;
 }
 
 export function hasSpecificPierreIconForFileName(fileName: string): boolean {

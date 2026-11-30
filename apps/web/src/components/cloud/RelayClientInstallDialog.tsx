@@ -9,7 +9,7 @@ import {
   respondToRelayClientInstallConfirmation,
   subscribeRelayClientInstallDialog,
 } from "../../cloud/relayClientInstallDialog";
-import { Button } from "../ui/button";
+import { Button } from "~/ui/primitives/button";
 import {
   Dialog,
   DialogDescription,
@@ -19,7 +19,7 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
-} from "../ui/dialog";
+} from "~/ui/overlays/dialog";
 const installSteps: ReadonlyArray<{
   readonly stage: RelayClientInstallProgressStage;
   readonly label: string;

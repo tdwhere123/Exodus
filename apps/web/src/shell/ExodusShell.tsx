@@ -100,7 +100,7 @@ export function ExodusShell({
   children,
 }: ExodusShellProps) {
   const gt = useGT();
-  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 
   const activeTempLayer = snapshot.temporaryStack.at(-1);
   const themeAttributes = resolveExodusThemeAttributes(theme);

@@ -1,6 +1,10 @@
 import * as Schema from "effect/Schema";
 
-import { EnvironmentId, PortSchema, TrimmedNonEmptyString } from "../../../protocol/identity/baseSchemas.ts";
+import {
+  EnvironmentId,
+  PortSchema,
+  TrimmedNonEmptyString,
+} from "../../../protocol/identity/baseSchemas.ts";
 import { BrowserProfileId } from "../../../workspace/preview/browserProfile.ts";
 
 export type DesktopPreviewNavStatus =
@@ -21,7 +25,6 @@ export const DesktopPreviewColorSchemeSchema: Schema.Codec<DesktopPreviewColorSc
   Schema.Literals(["system", "light", "dark"]);
 
 export const FAVICON_DATA_URL_MAX_LENGTH = 8192;
-export const FAVICON_CAPTURED_AT_MAX = 8_640_000_000_000_000;
 
 export interface DesktopPreviewFavicon {
   dataUrl: string;

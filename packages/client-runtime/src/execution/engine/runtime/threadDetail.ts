@@ -14,7 +14,10 @@ import {
   getUserQueuedThreadRuns,
   type ThreadQueueWorkflowState,
 } from "./threadWorkflows.ts";
-import { deriveThreadTurnSubagents, type ThreadTurnSubagents } from "../subagents/threadSubagents.ts";
+import {
+  deriveThreadTurnSubagents,
+  type ThreadTurnSubagents,
+} from "../subagents/threadSubagents.ts";
 import {
   deriveUsageLimitNoticeRows,
   presentRunStop,
@@ -34,13 +37,20 @@ import type {
   ThreadStructureTurnItem,
   ThreadStructureVisibleTurnItem,
 } from "../projection/models.ts";
-import { EMPTY_ENVIRONMENT_THREAD_STATE, type EnvironmentThreadState } from "../projection/threadState.ts";
+import {
+  EMPTY_ENVIRONMENT_THREAD_STATE,
+  type EnvironmentThreadState,
+} from "../projection/threadState.ts";
 import {
   createQuestionHistoryProjector,
   derivePendingThreadRequests,
   type PendingThreadRequests,
 } from "./threadRequests.ts";
-import { arrayElementsEqual, parseThreadKey, threadKey } from "../../../protocol/identity/entities.ts";
+import {
+  arrayElementsEqual,
+  parseThreadKey,
+  threadKey,
+} from "../../../protocol/identity/entities.ts";
 import { getProjectionArrayReplacementIndex } from "../projection/orchestrationV2Projection.ts";
 
 const EMPTY_VISIBLE_TURN_ITEMS: OrchestrationV2ThreadProjection["visibleTurnItems"] = Object.freeze(
@@ -132,11 +142,6 @@ function toThreadStructureVisibleTurnItem(
     structureVisibleTurnItems.set(visibleItem, structure);
   }
   return structure;
-}
-
-/** Whether the structure kept every field of this row: true for all but streamed items. */
-export function isCompleteTurnItemRow(row: ThreadStructureVisibleTurnItem): row is VisibleTurnItem {
-  return row.item.type !== "assistant_message" && row.item.type !== "reasoning";
 }
 
 // The open thread is marked visited several times while a reply streams. Visit

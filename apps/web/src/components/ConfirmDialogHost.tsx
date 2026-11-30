@@ -1,4 +1,4 @@
-import { msg, T, useMessages } from "gt-react";
+import { T } from "gt-react";
 import { useSyncExternalStore } from "react";
 
 import {
@@ -9,96 +9,61 @@ import {
 } from "../confirmDialog";
 import {
   AlertDialog,
-  AlertDialogClose,
   AlertDialogAction,
+  AlertDialogClose,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogPopup,
   AlertDialogTitle,
-} from "./ui/alert-dialog";
-import { Button } from "./ui/button";
-import type { MessageResolver } from "../i18n/messages";
-
-type ConfirmationCopy = {
-  readonly title: string;
-  readonly description: string | null;
-};
-
-// LocalApi.confirm takes one string; translated questions may end in a full-width mark.
-const QUESTION_MARK = /[?？]/;
-
-function resolveConfirmDialogCopy(message: string, resolve: MessageResolver): ConfirmationCopy {
-  const normalizedMessage = message.trim();
-  const lines = normalizedMessage.split("\n");
-  const questionLineIndex = lines.findIndex((line) => QUESTION_MARK.test(line.trim().slice(-1)));
-
-  if (questionLineIndex >= 0) {
-    const title = lines[questionLineIndex]!.trim();
-    const description = lines
-      .filter((_, index) => index !== questionLineIndex)
-      .join("\n")
-      .trim();
-    return { title, description: description || null };
-  }
-
-  const questionMarkIndex = normalizedMessage.search(QUESTION_MARK);
-  if (questionMarkIndex >= 0) {
-    return {
-      title: normalizedMessage.slice(0, questionMarkIndex + 1).trim(),
-      description: normalizedMessage.slice(questionMarkIndex + 1).trim() || null,
-    };
-  }
-
-  return {
-    title: resolve(msg("Confirm action")),
-    description: normalizedMessage || resolve(msg("This action requires your confirmation.")),
-  };
-}
+} from "~/ui/overlays/alert-dialog";
+import { Button } from "~/ui/primitives/button";
 
 export function ConfirmDialogHost() {
-  const m = useMessages();
   const state = useSyncExternalStore(
     subscribeConfirmDialogHost,
     readConfirmDialogState,
     readConfirmDialogState,
   );
-
-  const copy = resolveConfirmDialogCopy(state.status === "idle" ? "" : state.message, m);
-  const confirmVariant = state.status === "idle" ? "default" : state.variant;
-  const focusConfirm = state.status !== "idle" && state.initialFocus === "confirm";
-  const onCancel = () => respondToConfirmDialog(false);
-  const onConfirm = () => respondToConfirmDialog(true);
+  const open = state.status === "confirming";
+  const message = state.status === "idle" ? "" : state.message;
+  const variant = state.status === "idle" ? "default" : state.variant;
+  const initialFocus = state.status === "idle" ? undefined : state.initialFocus;
 
   return (
     <AlertDialog
-      open={state.status === "confirming"}
-      onOpenChange={(open) => {
-        if (!open) onCancel();
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) respondToConfirmDialog(false);
       }}
-      onOpenChangeComplete={(open) => {
-        if (!open) completeConfirmDialogClose();
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) completeConfirmDialogClose();
       }}
     >
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>{copy.title}</AlertDialogTitle>
-          {copy.description ? (
-            <AlertDialogDescription className="whitespace-pre-line">
-              {copy.description}
-            </AlertDialogDescription>
-          ) : null}
+          <AlertDialogTitle>
+            <T>Confirm</T>
+          </AlertDialogTitle>
+          <AlertDialogDescription>{message}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="outline" />}>
+          <AlertDialogClose
+            render={<Button variant="outline" size="sm" autoFocus={initialFocus === "cancel"} />}
+          >
             <T>Cancel</T>
           </AlertDialogClose>
-          {focusConfirm && confirmVariant === "default" ? (
-            <AlertDialogAction onClick={onConfirm}>
+          {initialFocus === "confirm" && variant !== "destructive" ? (
+            <AlertDialogAction size="sm" onClick={() => respondToConfirmDialog(true)}>
               <T>Confirm</T>
             </AlertDialogAction>
           ) : (
-            <Button variant={confirmVariant} onClick={onConfirm}>
+            <Button
+              variant={variant === "destructive" ? "destructive" : "default"}
+              size="sm"
+              autoFocus={initialFocus === "confirm"}
+              onClick={() => respondToConfirmDialog(true)}
+            >
               <T>Confirm</T>
             </Button>
           )}

@@ -12,6 +12,12 @@ import {
   ClientSettingsPatch,
   ClientServerSettingsPatch,
   DEFAULT_SERVER_SETTINGS,
+  MAX_CODE_FONT_SIZE,
+  MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
+  MAX_TERMINAL_FONT_SIZE,
+  MIN_CODE_FONT_SIZE,
+  MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
+  MIN_TERMINAL_FONT_SIZE,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   requiredScopesForProjectMutation,
   resolveIdleCompaction,
@@ -568,5 +574,28 @@ describe("server model preferences", () => {
     const input = { favorites: [], providerModelPreferences: {} };
     expect(encodeServerSettings(decodeServerSettings(input))).toMatchObject(input);
     expect(decodeServerSettingsPatch(input)).toEqual(input);
+  });
+});
+
+describe("ClientSettings numeric bounds", () => {
+  it("keeps positive ordered bounds for font sizes and sidebar auto-settle days", () => {
+    expect(MIN_CODE_FONT_SIZE).toBeGreaterThan(0);
+    expect(MIN_CODE_FONT_SIZE).toBeLessThan(MAX_CODE_FONT_SIZE);
+    expect(MIN_TERMINAL_FONT_SIZE).toBeGreaterThan(0);
+    expect(MIN_TERMINAL_FONT_SIZE).toBeLessThan(MAX_TERMINAL_FONT_SIZE);
+    expect(MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS).toBeGreaterThan(0);
+    expect(MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS).toBeLessThan(MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS);
+
+    expect(
+      decodeClientSettings({
+        fontSizeCode: MIN_CODE_FONT_SIZE,
+        fontSizeTerminal: MAX_TERMINAL_FONT_SIZE,
+      }),
+    ).toMatchObject({
+      fontSizeCode: MIN_CODE_FONT_SIZE,
+      fontSizeTerminal: MAX_TERMINAL_FONT_SIZE,
+    });
+    expect(() => decodeClientSettings({ fontSizeCode: MIN_CODE_FONT_SIZE - 1 })).toThrow();
+    expect(() => decodeClientSettings({ fontSizeTerminal: MAX_TERMINAL_FONT_SIZE + 1 })).toThrow();
   });
 });

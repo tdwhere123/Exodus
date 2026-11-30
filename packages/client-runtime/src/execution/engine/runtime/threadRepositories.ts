@@ -80,7 +80,7 @@ const NO_TURN_REPOSITORY_CHANGES: ReadonlyMap<
   ReadonlyArray<TurnRepositoryChanges>
 > = new Map();
 
-export function isRepositoryCheckpointScope(
+function isRepositoryCheckpointScope(
   scope: Pick<OrchestrationV2CheckpointScope, "repositoryPath">,
 ): boolean {
   return typeof scope.repositoryPath === "string";
@@ -280,7 +280,7 @@ export function deriveTurnRepositoryChanges(
 }
 
 /** Totals for a file list that may be a prefix of what changed. */
-export function changedFileTotals(list: ChangedFileList): OrchestrationV2CheckpointFileTotals {
+function changedFileTotals(list: ChangedFileList): OrchestrationV2CheckpointFileTotals {
   if (list.filesTotal !== undefined) return list.filesTotal;
   let additions = 0;
   let deletions = 0;

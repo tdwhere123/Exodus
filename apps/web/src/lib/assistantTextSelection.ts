@@ -1,5 +1,3 @@
-import type { AssistantCitation } from "@exodus/contracts/content";
-
 import { mathWrapperOf } from "../markdown-clipboard";
 
 export {
@@ -8,8 +6,6 @@ export {
 } from "@exodus/shared/assistantCitations";
 import {
   createAssistantTextSelector,
-  findAssistantCitationText,
-  splitsSurrogatePair,
   type AssistantTextSelector,
 } from "@exodus/shared/assistantCitations";
 export type { AssistantTextSelector } from "@exodus/shared/assistantCitations";
@@ -20,24 +16,6 @@ export type AssistantCitationSourceAnchor = {
   viewport: HTMLElement;
 };
 
-export function findAssistantCitationSourceAnchor(
-  document: Document,
-  citation: AssistantCitation,
-): AssistantCitationSourceAnchor | null {
-  const source = [
-    ...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
-  ].find(
-    (element) =>
-      element.dataset.assistantCitationSource === citation.messageId &&
-      element.dataset.assistantCitationEnvironment === citation.environmentId &&
-      element.dataset.assistantCitationThread === citation.threadId,
-  );
-  const viewport = source?.closest<HTMLElement>("[data-assistant-citation-viewport]");
-  if (!source || !viewport) return null;
-  const range = resolveAssistantCitationRange(source, citation);
-  return range ? { source, range, viewport } : null;
-}
-
 const CONTROL_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable]";
 const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
 const BLOCK_SELECTOR =
@@ -45,8 +23,6 @@ const BLOCK_SELECTOR =
 
 /** A text node, or a whole rendered formula standing for its TeX. */
 type TextChunk = { node: Text | Element; start: number; end: number };
-
-const isText = (node: Node): node is Text => node.nodeType === 3;
 
 function readAssistantText(root: HTMLElement) {
   const parts: string[] = [];
@@ -169,61 +145,4 @@ export function captureAssistantTextSelection(
   if (rawStart === null) return null;
   const selector = createAssistantTextSelector(stream.text, rawStart, rawEnd);
   return selector === null ? null : { source, selector, range };
-}
-
-/** How much of a response a reply carries: enough to recognise it, not to resend it. */
-const RESPONSE_OPENING_LENGTH = 300;
-
-/** The opening of a response. Falls back to the raw text when the source is virtualized away or
- * renders no text, as in an image-only response. */
-export function captureAssistantMessageOpening(
-  source: HTMLElement | null,
-  fallbackText: string,
-): AssistantTextSelector | null {
-  const rendered = source ? readAssistantText(source).text : "";
-  const text = rendered.trim() ? rendered : fallbackText;
-  const rawStart = text.length - text.trimStart().length;
-  let rawEnd = Math.min(text.trimEnd().length, rawStart + RESPONSE_OPENING_LENGTH);
-  if (splitsSurrogatePair(text, rawEnd)) rawEnd -= 1;
-  return createAssistantTextSelector(text, rawStart, rawEnd);
-}
-
-function rawTextOffset(text: string, normalizedOffset: number): number {
-  let offset = 0;
-  for (const match of text.matchAll(/\s+|\S+/g)) {
-    const whitespace = /\s/.test(match[0][0]!);
-    const length = whitespace ? 1 : match[0].length;
-    if (normalizedOffset <= offset + length) {
-      return (
-        match.index +
-        (whitespace && normalizedOffset > offset ? match[0].length : normalizedOffset - offset)
-      );
-    }
-    offset += length;
-  }
-  return text.length;
-}
-
-export function resolveAssistantCitationRange(
-  root: HTMLElement,
-  selector: AssistantTextSelector,
-): Range | null {
-  if (excludedAncestor(root) !== null) return null;
-  const stream = readAssistantText(root);
-  const match = findAssistantCitationText(stream.text, selector);
-  if (match === null) return null;
-
-  const start = rawTextOffset(stream.text, match.start);
-  const end = rawTextOffset(stream.text, match.end);
-  const first = stream.chunks.find((chunk) => chunk.end > start);
-  const last = stream.chunks.findLast((chunk) => chunk.start < end);
-  if (first === undefined || last === undefined) return null;
-
-  const range = root.ownerDocument.createRange();
-  // A match that touches a formula covers the formula as rendered.
-  if (isText(first.node)) range.setStart(first.node, Math.max(0, start - first.start));
-  else range.setStartBefore(first.node);
-  if (isText(last.node)) range.setEnd(last.node, Math.min(last.node.length, end - last.start));
-  else range.setEndAfter(last.node);
-  return isUsableRange(root, range) ? range : null;
 }

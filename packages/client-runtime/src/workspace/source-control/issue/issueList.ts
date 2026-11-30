@@ -33,7 +33,7 @@ export interface HeldIssuePage {
   readonly moreFailure: string | null;
 }
 
-export function issueTrackerKey(tracker: Pick<IssueTrackerSummary, "tracker" | "host">): string {
+function issueTrackerKey(tracker: Pick<IssueTrackerSummary, "tracker" | "host">): string {
   return `${tracker.tracker} ${tracker.host.toLowerCase()}`;
 }
 

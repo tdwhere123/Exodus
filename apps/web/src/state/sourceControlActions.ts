@@ -1,4 +1,4 @@
-import { msg, useMessages } from "gt-react";
+import { msg } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   AtomCommandFailure,
@@ -17,7 +17,6 @@ import {
 } from "@exodus/contracts/access";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  GitResolvePullRequestResult,
   SourceControlCloneProtocol,
   SourceControlProviderKind,
   SourceControlRepositoryVisibility,
@@ -33,7 +32,6 @@ import { readEnvironmentScope, useEnvironmentScope } from "./session";
 import { sourceControlEnvironment } from "./sourceControl";
 import { useAtomCommand } from "./use-atom-command";
 import { vcsActionManager, vcsEnvironment } from "./vcs";
-import { suggestAppAccessForRemote } from "../components/sourceControlAppAccessToast";
 
 export type SourceControlActionKind =
   | "init"
@@ -146,18 +144,6 @@ function resolveScope(scope: SourceControlActionScope) {
     environmentId: scope.environmentId,
     cwd: scope.cwd,
   };
-}
-
-export function useSourceControlActionRunning(
-  scope: SourceControlActionScope,
-  kinds: ReadonlyArray<SourceControlActionKind>,
-): boolean {
-  const state = useAtomValue(vcsActionManager.stateAtom(scope));
-  return (
-    state.isRunning &&
-    state.operation !== null &&
-    kinds.some((kind) => ACTION_OPERATION[kind] === state.operation)
-  );
 }
 
 export function useVcsInitAction(scope: SourceControlActionScope) {
@@ -296,9 +282,6 @@ export function useSourceControlPublishRepositoryAction(scope: SourceControlActi
         ...input,
       },
     });
-    if (result._tag === "Success") {
-      void suggestAppAccessForRemote(target.environmentId, result.value.remoteUrl);
-    }
     return result;
   };
   return useAction({
@@ -367,46 +350,4 @@ export interface PullRequestResolutionTarget {
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
   readonly reference: string | null;
-}
-
-export function readCachedPullRequestResolution(
-  target: PullRequestResolutionTarget,
-): GitResolvePullRequestResult | null {
-  if (target.environmentId === null || target.cwd === null || target.reference === null) {
-    return null;
-  }
-  return AsyncResult.getOrElse(
-    appAtomRegistry.get(
-      gitEnvironment.pullRequestResolution({
-        environmentId: target.environmentId,
-        input: { cwd: target.cwd, reference: target.reference },
-      }),
-    ),
-    () => null,
-  );
-}
-
-export function usePullRequestResolutionState(target: PullRequestResolutionTarget) {
-  const resolve = useMessages();
-  const query = useEnvironmentQuery(
-    target.environmentId !== null && target.cwd !== null && target.reference !== null
-      ? gitEnvironment.pullRequestResolution({
-          environmentId: target.environmentId,
-          input: {
-            cwd: target.cwd,
-            reference: target.reference,
-          },
-        })
-      : null,
-    resolve,
-  );
-  const cached = readCachedPullRequestResolution(target);
-
-  return {
-    data: query.data ?? cached,
-    error: query.error,
-    isPending: query.isPending && cached === null,
-    isFetching: query.isPending,
-    refresh: query.refresh,
-  };
 }

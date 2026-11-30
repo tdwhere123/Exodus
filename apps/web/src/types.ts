@@ -1,4 +1,3 @@
-import { imageMimeType } from "@exodus/shared/image";
 import type {
   ChatFileAttachment as ContractChatFileAttachment,
   ChatImageAttachment as ContractChatImageAttachment,
@@ -27,17 +26,11 @@ import type {
   ThreadRuntimeSummary,
   ThreadCheckpointSummary,
 } from "@exodus/client-runtime/execution";
-import { videoMimeType } from "@exodus/shared/video";
-
-export { videoMimeType } from "@exodus/shared/video";
 
 export type SessionPhase = "disconnected" | "connecting" | "ready" | "running";
 export const DEFAULT_RUNTIME_MODE: RuntimeMode = "full-access";
 
 export const DEFAULT_INTERACTION_MODE: ProviderInteractionMode = "default";
-export const DEFAULT_THREAD_TERMINAL_HEIGHT = 280;
-export const DEFAULT_THREAD_TERMINAL_ID = "term-1";
-export const MAX_TERMINALS_PER_GROUP = 4;
 export type ProjectScript = ContractProjectScript;
 
 export interface ThreadTerminalGroup {
@@ -60,21 +53,6 @@ export interface ChatFileAttachment extends ContractChatFileAttachment {
 export type ChatUnknownAttachment = ContractChatUnknownAttachment;
 
 export type ChatAttachment = ChatImageAttachment | ChatFileAttachment | ChatUnknownAttachment;
-
-export function isImageAttachment(attachment: ChatAttachment): attachment is ChatImageAttachment {
-  // Legacy file attachments can be images; unknown types must never be reclassified by name.
-  if (attachment.type === "image") return true;
-  return attachment.type === "file" && imageMimeType(attachment) !== null;
-}
-
-export function isFileAttachment(attachment: ChatAttachment): attachment is ChatFileAttachment {
-  // Keep disjoint from isImageAttachment so independently filtered sets do not render legacy images twice.
-  return attachment.type === "file" && !isImageAttachment(attachment);
-}
-
-export function isVideoAttachment(attachment: ChatFileAttachment): boolean {
-  return videoMimeType(attachment) !== null;
-}
 
 export interface ChatMessage {
   readonly context?: import("@exodus/contracts/content").OrchestrationMessageContext | undefined;

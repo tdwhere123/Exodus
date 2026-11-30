@@ -20,7 +20,6 @@ import { mergeWithDefaultKeybindings } from "@exodus/shared/keybindings";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { isConnectedWithConfig } from "../components/settings/scopedSettings";
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentAtomList } from "./environmentAtomList";
@@ -97,6 +96,12 @@ export const primaryServerProvidersAtom = Atom.make(
   (get): ReadonlyArray<ServerProvider> =>
     get(primaryServerConfigAtom)?.providers ?? EMPTY_SERVER_PROVIDERS,
 ).pipe(Atom.withLabel("web-primary-server-providers"));
+
+function isConnectedWithConfig<
+  T extends Pick<EnvironmentPresentation, "connection" | "serverConfig">,
+>(environment: T): environment is T & { readonly serverConfig: ServerConfig } {
+  return environment.connection.phase === "connected" && environment.serverConfig !== null;
+}
 
 /** Without a primary, global shortcuts follow unscoped Settings. */
 export function createShortcutKeybindingsAtom(input: {

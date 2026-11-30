@@ -69,19 +69,6 @@ export function readHtmlRenderReference(value: unknown): HtmlRenderReference | u
   };
 }
 
-export function htmlRenderReferencesEqual(left: HtmlRenderReference, right: HtmlRenderReference) {
-  return (
-    left.attachmentId === right.attachmentId &&
-    left.title === right.title &&
-    left.height === right.height &&
-    (left.heights ?? []).length === (right.heights ?? []).length &&
-    (left.heights ?? []).every(
-      ([width, height], index) =>
-        right.heights?.[index]?.[0] === width && right.heights[index][1] === height,
-    )
-  );
-}
-
 // Use the taller neighboring measurement because breakpoints can select either height.
 function measuredHeight(heights: NonNullable<HtmlRenderReference["heights"]>, width: number) {
   const above = heights.findIndex(([measuredWidth]) => measuredWidth >= width);

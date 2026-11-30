@@ -1,11 +1,9 @@
 import type { ElementType } from "react";
-import type { SourceControlProviderInfo } from "@exodus/contracts/workspace";
 import {
-  sourceControlClients,
   type ChangeRequestTerminology,
   type SourceControlDefinition,
 } from "@exodus/client-runtime/workspace/source-control";
-import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
+import { GitPullRequest } from "~/ui/icons";
 import { SourceControlIconArtwork } from "./components/SourceControlIconArtwork";
 
 export type { ChangeRequestTerminology } from "@exodus/client-runtime/workspace/source-control";
@@ -17,7 +15,7 @@ const SOURCE_CONTROL_ICONS = new WeakMap<SourceControlDefinition, SourceControlI
 /** One component per definition, so a host's icon keeps its identity across renders. */
 export function sourceControlIcon(definition: SourceControlDefinition): SourceControlIcon {
   const artwork = definition.icon;
-  if (artwork === null) return PullRequestGlyph.pullRequest;
+  if (artwork === null) return GitPullRequest;
   let Icon = SOURCE_CONTROL_ICONS.get(definition);
   if (Icon === undefined) {
     Icon = (props: { className?: string }) => (
@@ -33,28 +31,4 @@ export interface SourceControlPresentation {
   readonly providerName: string;
   readonly terminology: ChangeRequestTerminology;
   readonly Icon: SourceControlIcon;
-}
-
-function presentDefinition(
-  definition: SourceControlDefinition,
-  providerName: string,
-): SourceControlPresentation {
-  return {
-    definition,
-    providerName,
-    terminology: definition.changeRequest,
-    Icon: sourceControlIcon(definition),
-  };
-}
-
-export function getSourceControlPresentation(
-  provider: SourceControlProviderInfo | null | undefined,
-): SourceControlPresentation {
-  const definition = sourceControlClients.get(provider?.kind);
-  return presentDefinition(definition, provider?.name || definition.label);
-}
-
-export function getSourceControlPresentationForKind(kind: string): SourceControlPresentation {
-  const definition = sourceControlClients.get(kind);
-  return presentDefinition(definition, definition.label);
 }

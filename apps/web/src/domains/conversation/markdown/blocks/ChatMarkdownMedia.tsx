@@ -386,7 +386,7 @@ export function ChatMarkdownVideo(props: {
   );
 }
 
-export function assetMediaActionsSource(input: {
+function assetMediaActionsSource(input: {
   readonly environmentId: EnvironmentId;
   readonly resource: ConversationAssetResource;
   readonly kind: "image" | "video";

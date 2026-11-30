@@ -1,19 +1,7 @@
-import { useMessages } from "gt-react";
-import { useAtomValue } from "@effect/atom-react";
-import {
-  type AssetUrlState,
-  assetUrlStateFromResult,
-  blockedAssetUrlState,
-  EMPTY_ASSET_URL_ATOM,
-} from "@exodus/client-runtime/content";
 import { AssetResource, type AssetCreateUrlResult } from "@exodus/contracts/content";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
-
-import { assetEnvironment } from "~/state/assets";
-import { useFilesystemReadAccess } from "~/state/filesystem";
-import { usePreparedConnection } from "~/state/session";
 
 type AssetUrlTarget = {
   readonly environmentId: EnvironmentId;
@@ -63,30 +51,4 @@ export function makeLongLivedAssetUrlFamily(
   });
   return (target: AssetUrlTarget) =>
     family(JSON.stringify([target.environmentId, target.input.resource]));
-}
-
-const longLivedAssetUrl = makeLongLivedAssetUrlFamily(assetEnvironment.createUrl, {
-  minLifeMs: 5 * 60_000,
-});
-
-/** Pass a null environment once the URL is adopted, so later mints do not re-render. */
-export function useLongLivedAssetUrl(
-  environmentId: EnvironmentId | null,
-  resource: AssetResource,
-): AssetUrlState {
-  const blocked = blockedAssetUrlState(
-    resource,
-    useFilesystemReadAccess(environmentId, useMessages()),
-  );
-  const preparedConnection = usePreparedConnection(environmentId);
-  const result = useAtomValue(
-    blocked !== null || environmentId === null
-      ? EMPTY_ASSET_URL_ATOM
-      : longLivedAssetUrl({ environmentId, input: { resource } }),
-  );
-  if (blocked !== null) return blocked;
-  return assetUrlStateFromResult(
-    result,
-    preparedConnection._tag === "Some" ? preparedConnection.value.httpBaseUrl : null,
-  );
 }

@@ -1,4 +1,3 @@
-import { createChildThreadApprovalsAtom } from "@exodus/client-runtime/execution";
 import { useAtomValue } from "@effect/atom-react";
 import { enabledEnvironmentIds } from "@exodus/client-runtime/host/connection";
 import { arrayElementsEqual } from "@exodus/client-runtime/protocol/identity";
@@ -10,7 +9,6 @@ import {
 } from "@exodus/client-runtime/execution";
 import {
   createEnvironmentThreadShellAtoms,
-  createOlderSettledThreadAtoms,
   createThreadFamilyAtoms,
 } from "@exodus/client-runtime/legacy-ade/thread-shell";
 import { createThreadEnvironmentAtoms } from "@exodus/client-runtime/legacy-ade/thread-controls";
@@ -24,15 +22,8 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { serverEnvironment } from "./server";
 import { environmentShell } from "./shell";
 
-export const threadFamilies = createThreadFamilyAtoms(
-  connectionAtomRuntime,
-  environmentShell.stateAtom,
-);
-export const olderSettledThreads = createOlderSettledThreadAtoms(
-  connectionAtomRuntime,
-  environmentShell.stateAtom,
-);
-export const threadEnvironment = createThreadEnvironmentAtoms(
+const threadFamilies = createThreadFamilyAtoms(connectionAtomRuntime, environmentShell.stateAtom);
+const threadEnvironment = createThreadEnvironmentAtoms(
   connectionAtomRuntime,
   threadFamilies.snapshotAtom,
 );
@@ -44,10 +35,6 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   snapshotAtom: threadEnvironment.snapshotAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
-});
-export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
-  childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
-  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
 });
 
 const EMPTY_THREAD_STATE_ATOM = Atom.make(AsyncResult.success(EMPTY_ENVIRONMENT_THREAD_STATE)).pipe(

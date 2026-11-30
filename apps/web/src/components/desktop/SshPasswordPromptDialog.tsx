@@ -11,7 +11,7 @@ import { m } from "../../i18n/messages";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { useNowSecond } from "../../hooks/useNowSecond";
 
-import { Button } from "../ui/button";
+import { Button } from "~/ui/primitives/button";
 import {
   Dialog,
   DialogDescription,
@@ -20,8 +20,8 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
-} from "../ui/dialog";
-import { Input } from "../ui/input";
+} from "~/ui/overlays/dialog";
+import { Input } from "~/ui/primitives/input";
 
 function describeSshTarget(request: DesktopSshPasswordPromptRequest): string {
   return request.username ? `${request.username}@${request.destination}` : request.destination;

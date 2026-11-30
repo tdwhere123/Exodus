@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { parseScopedProjectKey, scopedProjectKey } from "@exodus/client-runtime/protocol/identity";
+import { scopedProjectKey } from "@exodus/client-runtime/protocol/identity";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ProjectCloneSnapshot } from "@exodus/contracts/workspace";
 import type { ScopedProjectRef } from "@exodus/contracts/host";
@@ -9,30 +9,14 @@ import { environmentServerConfigsAtom } from "./server";
 import { sourceControlEnvironment } from "./sourceControl";
 
 const EMPTY_CLONES: ReadonlyArray<ProjectCloneSnapshot> = [];
-const EMPTY_CLONE_ATOM = Atom.make<ProjectCloneSnapshot | null>(null).pipe(
-  Atom.withLabel("web-project-clone:empty"),
-);
 
-export const environmentProjectClonesAtom = Atom.family((environmentId: EnvironmentId) =>
+const environmentProjectClonesAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): ReadonlyArray<ProjectCloneSnapshot> => {
     if (!get(environmentServerConfigsAtom).has(environmentId)) return EMPTY_CLONES;
     const result = get(sourceControlEnvironment.projectClones({ environmentId, input: {} }));
     return AsyncResult.getOrElse(result, () => EMPTY_CLONES);
   }).pipe(Atom.withLabel(`web-project-clones:${environmentId}`)),
 );
-
-const projectCloneAtom = Atom.family((key: string) => {
-  const ref = parseScopedProjectKey(key);
-  return Atom.make((get): ProjectCloneSnapshot | null => {
-    if (ref === null) return null;
-    const clones = get(environmentProjectClonesAtom(ref.environmentId));
-    return clones.find((clone) => clone.projectId === ref.projectId) ?? null;
-  }).pipe(Atom.withLabel(`web-project-clone:${key}`));
-});
-
-export function useProjectClone(ref: ScopedProjectRef | null): ProjectCloneSnapshot | null {
-  return useAtomValue(ref === null ? EMPTY_CLONE_ATOM : projectCloneAtom(scopedProjectKey(ref)));
-}
 
 export function useEnvironmentProjectClones(
   environmentId: EnvironmentId,
@@ -41,15 +25,6 @@ export function useEnvironmentProjectClones(
 }
 
 const silencedCloneToasts = new Set<string>();
-
-/**
- * Keeps a clone's progress out of toasts once the user is looking at its
- * project, whose composer shows the same progress. Failures still toast
- * whenever the project is not on screen.
- */
-export function silenceProjectCloneToasts(ref: ScopedProjectRef) {
-  silencedCloneToasts.add(scopedProjectKey(ref));
-}
 
 export function isProjectCloneToastSilenced(ref: ScopedProjectRef): boolean {
   return silencedCloneToasts.has(scopedProjectKey(ref));

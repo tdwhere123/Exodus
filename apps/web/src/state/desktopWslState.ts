@@ -4,7 +4,6 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
-import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { msg } from "gt-react";
 
 import { m } from "../i18n/messages";
@@ -59,7 +58,3 @@ export const desktopWslStateAtom = desktopWslStateCache.pipe(
 );
 
 export const desktopWslAccessStateAtom = desktopWslStateCache.pipe(revalidateOnMount(0));
-
-export function refreshDesktopWslState(): void {
-  appAtomRegistry.refresh(desktopWslStateCache);
-}

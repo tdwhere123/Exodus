@@ -141,41 +141,6 @@ export const linkBackOffer = (input: {
   return { kind: "offered" };
 };
 
-export const linkBackBlockLabel = (
-  blocked: LinkBackBlock,
-  names: { readonly source: string; readonly target: string },
-  resolve: MFunctionType = mFallback,
-): string => {
-  switch (blocked) {
-    case "target_links_off":
-      return resolve(
-        msg("{target} cannot link back: Linked environments is off there.", {
-          target: names.target,
-        }),
-      );
-    case "target_no_access":
-      return resolve(
-        msg("{target} cannot link back: your session there cannot create links.", {
-          target: names.target,
-        }),
-      );
-    case "source_no_access":
-      return resolve(
-        msg("{target} cannot link back: your session on {source} cannot create pairing codes.", {
-          source: names.source,
-          target: names.target,
-        }),
-      );
-    case "source_no_address":
-      return resolve(
-        msg("{target} cannot link back: this app has no address for {source} it can reach.", {
-          source: names.source,
-          target: names.target,
-        }),
-      );
-  }
-};
-
 export type LinkBatchFailure = PeerLinkFailureKind | "no_code";
 
 export type LinkAttemptOutcome =
@@ -236,7 +201,7 @@ type MintPairingCode = (
  * One link to `machine`: a one-use code minted there with the client's session, handed to
  * `link` with the addresses the client has for it. The code stays in this call.
  */
-export async function linkWithMintedCode(input: {
+async function linkWithMintedCode(input: {
   readonly machine: BatchMachine;
   readonly access: AuthMcpClientAccess;
   readonly mint: MintPairingCode;

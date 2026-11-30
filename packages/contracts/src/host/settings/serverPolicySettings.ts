@@ -287,12 +287,6 @@ export function shouldRecommendDatabaseCompaction(status: DatabaseStorageStatus)
   );
 }
 
-/** Offline minutes the repair takes, at 30 s per GiB of live data (a BB-1 NVMe disk took 21 s). */
-export function databaseReclaimMinutes(status: DatabaseStorageStatus): number {
-  const liveGiB = (status.databaseBytes - status.reclaimableBytes) / 1024 ** 3;
-  return Math.max(1, Math.ceil(liveGiB / 2));
-}
-
 export const StorageCleanupReportEntry = Schema.Struct({
   kind: Schema.Literals(["worktree", "browser-artifacts", "logs"]),
   outcome: Schema.Literals(["removed", "kept", "failed"]),

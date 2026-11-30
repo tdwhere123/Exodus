@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 import { observeResize } from "~/lib/observeResize";
 
-export function sanitizeDocumentHtml(source: string): string {
+function sanitizeDocumentHtml(source: string): string {
   const fragment = DOMPurify.sanitize(source, {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: [

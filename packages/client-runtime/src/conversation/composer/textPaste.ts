@@ -69,14 +69,3 @@ export function replaceTextSelection(input: {
     cursor: start + input.text.length,
   };
 }
-
-export function wouldTextPasteExceedLimit(input: {
-  readonly valueLength: number;
-  readonly selection: { readonly start: number; readonly end: number };
-  readonly textLength: number;
-  readonly maxLength: number;
-}): boolean {
-  const start = Math.max(0, Math.min(input.valueLength, input.selection.start));
-  const end = Math.max(start, Math.min(input.valueLength, input.selection.end));
-  return input.valueLength - (end - start) + input.textLength > input.maxLength;
-}

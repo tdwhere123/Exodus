@@ -3,7 +3,6 @@ import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@exodus/contr
 import { resolveShortcutCommand, type ShortcutMatchContext } from "../keybindings";
 import { isEditableFocused } from "../lib/editableFocus";
 import { isPreviewFocused } from "../lib/previewFocus";
-import { isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { primaryServerKeybindingsAtom } from "../state/server";
@@ -44,6 +43,15 @@ const globalScopes: CommandScope[] = [];
 const captureScopes: CommandScope[] = [];
 const observerScopes: CommandScope[] = [];
 
+function isTerminalFocused(): boolean {
+  if (typeof document === "undefined") return false;
+  const active = document.activeElement;
+  return (
+    active instanceof Element &&
+    active.closest('[data-slot="terminal-resource-view"], .xterm') !== null
+  );
+}
+
 function readFocusContext(event: KeyboardEvent): Partial<ShortcutMatchContext> {
   return {
     terminalFocus: isTerminalFocused(),
@@ -78,18 +86,6 @@ function runScope(scope: CommandScope, event: KeyboardEvent): boolean {
     return true;
   }
   return handler(event) !== false;
-}
-
-/**
- * Whether a bubble-phase command is bound to this keydown, for widgets that would otherwise
- * consume it. Capture scopes have already run (and declined) by the time a widget sees it.
- */
-export function hasCommandForKeyDown(event: KeyboardEvent): boolean {
-  return globalScopes.some(
-    (scope) =>
-      (!scope.options.when || scope.options.when(event)) &&
-      scopeCommandHandler(scope, event) !== undefined,
-  );
 }
 
 function runScopes(scopes: readonly CommandScope[], event: KeyboardEvent): boolean {

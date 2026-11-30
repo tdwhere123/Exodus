@@ -1,10 +1,10 @@
 import { T } from "gt-react";
-import { RefreshIcon } from "~/components/ui/refresh-icon";
+import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
 
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
-import { Button } from "../ui/button";
+import { Button } from "~/ui/primitives/button";
 
 export function ClerkUserProfilePage({
   action,

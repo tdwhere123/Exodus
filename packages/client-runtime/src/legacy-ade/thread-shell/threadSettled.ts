@@ -2,7 +2,10 @@
 import * as DateTime from "effect/DateTime";
 import { DEFAULT_SNOOZE_PRESETS, type SnoozePresetSetting } from "@exodus/contracts/host/settings";
 
-import type { EnvironmentThreadShell, PendingSubagentRequest } from "../../execution/engine/projection/models.ts";
+import type {
+  EnvironmentThreadShell,
+  PendingSubagentRequest,
+} from "../../execution/engine/projection/models.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
@@ -301,13 +304,13 @@ function snoozePresetLabel(
   return resolve(daysAhead === 7 ? NEXT_WEEKDAY_LABELS[setting.day] : WEEKDAY_LABELS[setting.day]);
 }
 
-export function snoozePresetId(setting: SnoozePresetSetting): string {
+function snoozePresetId(setting: SnoozePresetSetting): string {
   return setting.kind === "after"
     ? `after:${setting.minutes}`
     : `at:${setting.day}:${setting.time}`;
 }
 
-export function resolveSnoozePreset(
+function resolveSnoozePreset(
   setting: SnoozePresetSetting,
   now: Date,
   formatTime: (date: Date) => string = snoozeTimeOfDayLabel,

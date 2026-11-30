@@ -18,11 +18,10 @@ import { relayFailureReason } from "../../cloud/relayFailureReason";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { TunnelUsageMeter } from "../cloud/TunnelUsage";
-import { Button } from "../ui/button";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
-import { toastManager } from "../ui/toast";
-import { stackedThreadToast } from "../ui/toastHelpers";
+import { Button } from "~/ui/primitives/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/collapsible";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/ui/layout/empty";
+import { toastManager } from "~/ui/layout/toast";
 import {
   ClerkUserProfilePage,
   ClerkUserProfileRefreshButton,
@@ -200,23 +199,24 @@ export function T3ConnectUserProfilePage() {
       traceId,
       cause,
     });
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: gt("Could not deregister server"),
-        description: relayFailureReason(cause) ?? message,
-        ...(traceId
-          ? {
-              actionProps: {
-                children: gt("Copy trace ID"),
-                onClick: () => void navigator.clipboard?.writeText(traceId),
-              },
-              actionVariant: "outline",
-            }
-          : {}),
-        data: { hideCopyButton: true },
-      }),
-    );
+    toastManager.add({
+      type: "error",
+      title: gt("Could not deregister server"),
+      description: relayFailureReason(cause) ?? message,
+      ...(traceId
+        ? {
+            actionProps: {
+              children: gt("Copy trace ID"),
+              onClick: () => void navigator.clipboard?.writeText(traceId),
+            },
+          }
+        : {}),
+      data: {
+        hideCopyButton: true,
+        actionLayout: "stacked-end",
+        ...(traceId ? { actionVariant: "outline" } : {}),
+      },
+    });
   };
 
   const removedEnvironmentLinkedAt =

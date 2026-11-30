@@ -63,10 +63,8 @@ export {
 } from "./attachment/chatAttachment.ts";
 
 export {
-  COMPOSER_CONTEXT_KINDS,
   COMPOSER_CONTEXT_LABEL_MAX_CHARS,
   COMPOSER_CONTEXT_MAX_RECORDS,
-  COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS,
   COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS,
   COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
@@ -93,9 +91,7 @@ export {
   UnknownContextRecord,
 } from "./attachment/composerContext.ts";
 
-export type {
-  KnownComposerContextKind,
-} from "./attachment/composerContext.ts";
+export type { KnownComposerContextKind } from "./attachment/composerContext.ts";
 
 export {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -119,7 +115,6 @@ export {
   ResolvedKeybindingRule,
   ResolvedKeybindingsConfig,
   SCRIPT_RUN_COMMAND_PATTERN,
-  STATIC_KEYBINDING_COMMANDS,
   THREAD_JUMP_KEYBINDING_COMMANDS,
 } from "./attachment/keybindings.ts";
 
@@ -204,11 +199,7 @@ export {
   RichViewStatus,
 } from "./rich/actions.ts";
 
-export {
-  RichActionId,
-  RichComponentId,
-  RichViewId,
-} from "./rich/identifiers.ts";
+export { RichActionId, RichComponentId, RichViewId } from "./rich/identifiers.ts";
 
 export {
   RICH_UI_COMPONENT_KINDS,
@@ -275,6 +266,4 @@ export {
   validateRichFormSubmission,
 } from "./rich/validation.ts";
 
-export type {
-  RichViewComponentsParseResult,
-} from "./rich/validation.ts";
+export type { RichViewComponentsParseResult } from "./rich/validation.ts";

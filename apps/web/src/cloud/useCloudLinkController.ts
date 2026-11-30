@@ -13,9 +13,8 @@ import * as Schema from "effect/Schema";
 import { useState } from "react";
 import { msg } from "gt-react";
 
-import { toastManager } from "../components/ui/toast";
+import { toastManager } from "~/ui/layout/toast";
 import { m } from "../i18n/messages";
-import { stackedThreadToast } from "../components/ui/toastHelpers";
 import { relayFailureReason } from "./relayFailureReason";
 import { relayEnvironmentDiscovery } from "../state/relay";
 import {
@@ -83,23 +82,24 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
     setOperationError(
       traceId ? m(msg("{message} Trace ID: {traceId}", { message, traceId })) : message,
     );
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: m(msg("Could not update T3 Connect")),
-        description: reason ?? relayFailureReason(cause) ?? message,
-        ...(traceId
-          ? {
-              actionProps: {
-                children: m(msg("Copy trace ID")),
-                onClick: () => void navigator.clipboard?.writeText(traceId),
-              },
-              actionVariant: "outline",
-            }
-          : {}),
-        data: { hideCopyButton: true },
-      }),
-    );
+    toastManager.add({
+      type: "error",
+      title: m(msg("Could not update T3 Connect")),
+      description: reason ?? relayFailureReason(cause) ?? message,
+      ...(traceId
+        ? {
+            actionProps: {
+              children: m(msg("Copy trace ID")),
+              onClick: () => void navigator.clipboard?.writeText(traceId),
+            },
+          }
+        : {}),
+      data: {
+        actionLayout: "stacked-end",
+        ...(traceId ? { actionVariant: "outline" as const } : {}),
+        hideCopyButton: true,
+      },
+    });
   };
 
   const linkData = cloudLinkState.data;

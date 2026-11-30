@@ -17,7 +17,6 @@ export {
   matchesKeybindingShortcutModifiers,
   normalizeEventKey,
   resolveEventKeys,
-  shortcutKeyFromEvent,
   type ShortcutEventLike,
   type ShortcutModifierStateLike,
 } from "./keybindingMatching.ts";

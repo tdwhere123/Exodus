@@ -16,7 +16,7 @@ import type { RemoteEnvironmentRequestError } from "../../../transport/rpc/http.
 import { executeAuthenticatedEnvironmentHttpRequest } from "../../../transport/rpc/environmentHttpAuth.ts";
 import type { DeviceHubAccess } from "./hubAccess.ts";
 
-export { type DeviceHubAccess, withDeviceHubQuery } from "./hubAccess.ts";
+export type { DeviceHubAccess } from "./hubAccess.ts";
 
 const TICKET_TIMEOUT_MS = 8_000;
 

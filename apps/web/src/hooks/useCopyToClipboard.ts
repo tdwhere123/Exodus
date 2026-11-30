@@ -217,22 +217,6 @@ export async function writeTextToClipboard(
   }
 }
 
-export async function readTextFromClipboard(target?: ClipboardTarget): Promise<string> {
-  if (
-    typeof window === "undefined" ||
-    typeof navigator === "undefined" ||
-    !navigator.clipboard?.readText
-  ) {
-    throw new ClipboardReadUnavailableError(clipboardTargetFields(target, "unavailable"));
-  }
-
-  try {
-    return await navigator.clipboard.readText();
-  } catch (cause) {
-    throw new ClipboardReadError({ ...clipboardTargetFields(target, "failure"), cause });
-  }
-}
-
 export function useCopyToClipboard<TContext = void>({
   timeout = 2000,
   target,

@@ -2,7 +2,6 @@ import {
   MODEL_SLUG_ALIASES_BY_PROVIDER,
   ModelCapabilities,
   PI_DRIVER_KIND,
-  type CustomModelSetting,
   type ModelSelection,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
@@ -404,7 +403,7 @@ export function normalizeModelSlug(
 }
 
 /** Custom model identifiers are provider-owned, so only trim them; never expand aliases. */
-export function normalizeCustomModelSlug(model: string | null | undefined): string | null {
+function normalizeCustomModelSlug(model: string | null | undefined): string | null {
   if (typeof model !== "string") {
     return null;
   }
@@ -450,19 +449,6 @@ export function readCustomModelEntries(value: unknown): CustomModelDefinition[] 
     });
   }
   return entries;
-}
-
-export function toCustomModelSetting(entry: CustomModelDefinition): CustomModelSetting {
-  const descriptors = entry.capabilities?.optionDescriptors ?? [];
-  const name = entry.name !== entry.slug ? entry.name : undefined;
-  if (!name && descriptors.length === 0) return entry.slug;
-  return {
-    slug: entry.slug,
-    ...(name ? { name } : {}),
-    ...(descriptors.length > 0
-      ? { capabilities: createModelCapabilities({ optionDescriptors: descriptors }) }
-      : {}),
-  };
 }
 
 export function resolveSelectableModel(
@@ -549,21 +535,6 @@ export function pickModelSelection(
   return current?.instanceId === instanceId && current.model === model
     ? current
     : createModelSelection(instanceId, model);
-}
-
-export function resolvePromptInjectedEffort(
-  caps: ModelCapabilities,
-  rawEffort: string | null | undefined,
-): string | null {
-  const trimmed = trimOrNull(rawEffort);
-  if (!trimmed) return null;
-  const descriptors = getProviderOptionDescriptors({ caps });
-  for (const descriptor of descriptors) {
-    if (descriptor.type === "select" && descriptor.promptInjectedValues?.includes(trimmed)) {
-      return trimmed;
-    }
-  }
-  return null;
 }
 
 export function applyClaudePromptEffortPrefix(

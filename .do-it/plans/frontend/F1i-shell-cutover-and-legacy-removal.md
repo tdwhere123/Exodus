@@ -1,8 +1,8 @@
 # F1i — 默认外壳切换与旧 ADE 外壳及 `components/ui/` 整包删除
 
-| 状态    | 依赖    | 实现                                                                    | 评审                    |
-| ------- | ------- | ----------------------------------------------------------------------- | ----------------------- |
-| planned | F1a–F1h | AGY2/1 Hydrogen xhigh（默认切换）+ AGY2/1 Hydrogen high（纯删除与门禁） | `Neon high`（删净核对） |
+| 状态 | 依赖    | 实现                                                                 | 评审                                       |
+| ---- | ------- | -------------------------------------------------------------------- | ------------------------------------------ |
+| done | F1a–F1h | Hydrogen xhigh（默认切换/宿主清理）+ Neon high（启动/主题/导出收口） | `Neon high`（删净核对 + 2 P1 / 3 P2 收口） |
 
 **规范**：[product](../../specs/product.md) D21、D24、D29；[space-architecture §11–§12](../../ui-ux/space-architecture.md#11-结构守卫)；[DESIGN.md §1](../../ui-ux/DESIGN.md)；[plans §4.3](../README.md#43-纪律) 零兼容纪律。
 
@@ -50,4 +50,15 @@
 
 ## 完成记录
 
-（待填写）
+- **默认入口切换与存续宿主原语迁移**：新增 `apps/web/src/shell/ExodusAppWorkspace.tsx`、`apps/web/src/domains/conversation/rich-content/registerDefaultRichContent.ts`、`apps/web/src/routes/index.tsx`；清理 `apps/web/src/routes/__root.tsx`、`apps/web/src/appInit.tsx`、`apps/web/src/AppRoot.tsx`、`apps/web/src/hooks/useTheme.ts`、`apps/web/src/hooks/conversation/EnvironmentMarkdownProvider.tsx` 与全部存续宿主（`auth/`、`clerk/`、`cloud/`、`desktop/`、`ConfirmDialogHost`），彻底迁离 `~/components/ui/*` 与旧状态库。
+- **整包删除旧 ADE 外壳与 `components/ui/`**：删除全部 36 条旧 `_chat*`/`/welcome`/`/projects`/`/threads` 路由并重建 `routeTree.gen.ts`；整包删除 `apps/web/src/components/ui/`、全部旧 ADE 巨石目录与顶层巨石文件、`session-logic.ts`、旧存储（`composerDraftStore`、`rightPanelStore`、`diffPanelStore`、`uiStateStore`、`closedViewStore`、`threadSelectionStore`、`commandPaletteStore`、`previewStateStore` 等）与旧主题导入（`vscodeThemeImport`、`openVsxThemes`、`themePalette`、`themeBackground`）；前端原生编程线程使用方（`ScheduledTasksSettings`、`ThreadPullRequestsPanel`）清零，解锁 `B17`。
+- **样式、语言、依赖与守卫收口**：`apps/web/src/index.css` 从 2,677 行收口至 320 行、`apps/web/index.html` 切换至 Exodus 主题启动脚本；`gt.config.json` 收缩为 `en` + `zh` 并删除其余 8 个非中英语言目录；从 `apps/web/package.json` 移除 `zustand` 与 13 个无消费者依赖并更新 `pnpm-lock.yaml`；保留 `packages/shared/src/appearance/themePalettes.ts` 及 7 项移动端引用的共享导出；收紧 `scripts/ci/repository-structure-policy.json`（清除 719 条历史棘轮与 16 条旧环依赖）。
+- **评审收口**：经 `Neon high` 删净红线评审后，修复 2 项 P1（`ConfirmDialogHost` 嵌套 `<button>` 问题与 `ExodusAppWorkspace` 重复 Electron 假窗口按钮）与 3 项 P2（主题状态去重并切预设时清除自定义主题内联覆盖、删除仅剩测试引用的 `sidebarTree`/`olderSettledShelf`、清理 `__root.tsx` 残留文案/注释）。
+- **已验证门禁**：
+  - `node scripts/ci/check-repository-structure.mjs`：PASS（6,625 files，`errors=0`，`staleRatchets=0`）；
+  - `./node_modules/.bin/vp run knip:check:files` & `knip:check:exports`：均 PASS（0 unused files/deps/exports）；
+  - 串行 typecheck（`@exodus/contracts`、`@exodus/shared`、`@exodus/client-runtime`、`@exodus/web`、`@exodus/desktop`、`@exodus/server`）：全部 0 error；
+  - `node --experimental-strip-types apps/mobile/scripts/generate-uniwind-themes.mts --check`：exit 0；
+  - 串行单测（`--maxWorkers 1`）：`packages/contracts/test/host/settings/settings.test.ts`（36/36）、`packages/client-runtime/test/content/attachment/assets.test.ts`、`@exodus/web (unit)` 139/139 files（1,359/1,359 tests）全绿；
+  - `pnpm --filter @exodus/web build`：10.01s 构建通过，`ZERO_LEGACY_OR_GALLERY_LEAKS`（646 JS chunks）。
+- **`NOT_VERIFIED`**：隔离活服端到端核心旅程浏览器测试与跨主题真机看图验收留 `F2` 统一执行；`en.json`/`zh.json` 死键 `gt generate` 清理（视离线可用性）留 `F2` 复核。

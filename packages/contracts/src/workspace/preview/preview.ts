@@ -20,8 +20,8 @@ const Title = Schema.String.check(Schema.isMaxLength(512));
 export const PreviewTabId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 export type PreviewTabId = typeof PreviewTabId.Type;
 
-export const PREVIEW_VIEWPORT_MIN_DIMENSION = 240;
-export const PREVIEW_VIEWPORT_MAX_DIMENSION = 3840;
+const PREVIEW_VIEWPORT_MIN_DIMENSION = 240;
+const PREVIEW_VIEWPORT_MAX_DIMENSION = 3840;
 export const PREVIEW_VIEWPORT_MAX_AREA = 3840 * 2160;
 
 const PreviewViewportDimension = Schema.Int.check(
@@ -219,7 +219,7 @@ export const PreviewCloseInput = Schema.Struct({
 });
 export type PreviewCloseInput = typeof PreviewCloseInput.Type;
 
-export const BROWSER_RECORDING_FRAME_RATES = [30, 60] as const;
+const BROWSER_RECORDING_FRAME_RATES = [30, 60] as const;
 export const BrowserRecordingFrameRate = Schema.Literals(BROWSER_RECORDING_FRAME_RATES);
 export type BrowserRecordingFrameRate = typeof BrowserRecordingFrameRate.Type;
 export const DEFAULT_BROWSER_RECORDING_FRAME_RATE: BrowserRecordingFrameRate = 30;

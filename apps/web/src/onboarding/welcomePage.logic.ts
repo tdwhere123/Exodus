@@ -21,7 +21,7 @@ const isFoundState = (state: string): state is FoundState => state in FOUND_ORDE
  * projects turn on, lists an agent it could not load as off, which Turn on cannot fix, and can pass
  * a CLI whose version it knows is broken.
  */
-export function welcomeAgentState(
+function welcomeAgentState(
   provider: ServerProvider,
   settings: ComputerSettings | null | undefined,
 ) {
@@ -76,11 +76,6 @@ export function turnedOnInstance(instance: ProviderInstanceConfig): ProviderInst
     enabled: true,
     ...(configOff ? { config: { ...config, enabled: true } } : {}),
   };
-}
-
-/** A CLI the server knows is too old or otherwise broken for T3 Code; Settings updates it. */
-export function isBrokenVersion(provider: ServerProvider) {
-  return provider.installed && provider.compatibilityAdvisory?.status === "broken";
 }
 
 /**

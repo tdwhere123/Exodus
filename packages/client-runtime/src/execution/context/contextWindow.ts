@@ -18,7 +18,7 @@ import type { ThreadStructure, ThreadStructureTurnItem } from "../engine/project
 
 // A typed `/compact`, with or without instructions, is already the compaction. Queueing a
 // bare one ahead of it would run an uninstructed compaction first and charge for two.
-export const COMPACT_COMMAND_PATTERN = /^\/compact(?:\s|$)/i;
+const COMPACT_COMMAND_PATTERN = /^\/compact(?:\s|$)/i;
 
 function asFiniteNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -41,7 +41,7 @@ export type ContextWindowSnapshot = NullableContextWindowUsage & {
  * Newest report by timestamp among the active provider thread's turns, since a provider switch leaves
  * the previous provider's report behind. Without an active provider thread, every turn is a candidate.
  */
-export function latestProviderTurnTokenUsage(
+function latestProviderTurnTokenUsage(
   turns: ReadonlyArray<Pick<OrchestrationV2ProviderTurn, "providerThreadId" | "tokenUsage">>,
   projection?: Pick<ThreadStructure, "thread" | "contextTransfers"> | null,
   providerThread?: Pick<OrchestrationV2ProviderThread, "id" | "contextUsage"> | null,
@@ -119,7 +119,7 @@ function compactionSnapshot(
   };
 }
 
-export function deriveLatestContextWindowSnapshot(
+function deriveLatestContextWindowSnapshot(
   entries: ReadonlyArray<{
     readonly item: ThreadStructureTurnItem;
   }>,

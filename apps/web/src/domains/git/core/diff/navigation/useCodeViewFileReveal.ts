@@ -4,7 +4,6 @@ import type {
   FileDiffMetadata,
   SelectionSide,
 } from "@pierre/diffs";
-import { useState } from "react";
 
 interface FileRevealHandle {
   getInstance():
@@ -173,9 +172,4 @@ export function createCodeViewFileReveal() {
     },
     flush,
   };
-}
-
-export function useCodeViewFileReveal() {
-  const [reveal] = useState(createCodeViewFileReveal);
-  return reveal;
 }

@@ -136,9 +136,3 @@ function evictOldestPendingRpcRequestIfNeeded(): void {
     clearTrackedRpcRequest(oldestRequestId);
   }
 }
-
-export function subscribeSlowRpcAckRequests(
-  listener: (requests: ReadonlyArray<SlowRpcAckRequest>) => void,
-): () => void {
-  return appAtomRegistry.subscribe(slowRpcAckRequestsAtom, listener);
-}

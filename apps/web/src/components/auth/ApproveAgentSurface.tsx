@@ -18,9 +18,9 @@ import { isElectron } from "../../env";
 import { runConnectMcpApproval } from "../../state/connectMcpApproval";
 import { resolveClerkSignInProps } from "../clerk/authRedirect";
 import { retryClerkLoad, useClerkLoadFailed } from "../clerk/clerkLoadFailure";
-import { Button } from "../ui/button";
-import { Spinner } from "../ui/spinner";
-import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
+import { Button } from "~/ui/primitives/button";
+import { Spinner } from "~/ui/layout/spinner";
+import { StandalonePage, StandalonePageHeader } from "~/ui/layout/standalone-page";
 import {
   type McpApprovalAnswer,
   type McpApprovalTransport,

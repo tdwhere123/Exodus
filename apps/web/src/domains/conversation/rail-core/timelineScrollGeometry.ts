@@ -1,8 +1,3 @@
-const TIMELINE_MINIMAP_ITEM_SPACING = 8;
-export const TIMELINE_MINIMAP_MIN_ITEMS = 2;
-export const TIMELINE_MINIMAP_TARGET_OFFSET = 24;
-// Match the sticky header + top fade (pt-11 + pb-3) and floating composer reserve at the bottom.
-const TIMELINE_MINIMAP_MAX_HEIGHT_CSS = "max(4rem, calc(100% - 14.75rem))";
 const TIMELINE_MINIMAP_PERSISTENT_GUTTER = 48;
 
 export interface WorkGroupScrollAnchor {
@@ -54,18 +49,6 @@ export function resolveTimelineIsAtEnd(state: TimelineEndState | undefined): boo
   }
   // LegendList double-subtracts the composer inset, so its isAtEnd is only a fallback.
   return contentLength - scroll - scrollLength <= TIMELINE_FOLLOW_REARM_THRESHOLD_PX;
-}
-
-export function resolveTimelineMinimapHeightStyle(itemCount: number): string {
-  const naturalHeight = Math.max(1, (itemCount - 1) * TIMELINE_MINIMAP_ITEM_SPACING);
-  return `min(${naturalHeight}px, ${TIMELINE_MINIMAP_MAX_HEIGHT_CSS})`;
-}
-
-export function resolveTimelineMinimapTopPercent(index: number, itemCount: number): number {
-  if (itemCount <= 1) {
-    return 0;
-  }
-  return (index / (itemCount - 1)) * 100;
 }
 
 export function resolveTimelineMinimapIndexFromPointer(input: {
@@ -213,10 +196,4 @@ export function resolveTimelineMinimapHitStripWidth(
       Math.floor(sideGutter) - TIMELINE_MINIMAP_HIT_STRIP_LEFT,
     ),
   );
-}
-
-const TIMELINE_MINIMAP_NAVIGATION_REACH = 14;
-
-export function resolveTimelineMinimapNavigationInteractive(collapsedWidth: number): boolean {
-  return collapsedWidth >= TIMELINE_MINIMAP_NAVIGATION_REACH;
 }

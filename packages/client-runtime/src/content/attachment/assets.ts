@@ -24,7 +24,10 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as EnvironmentRegistry from "../../host/connection/supervisor/registry.ts";
 import * as EnvironmentSupervisor from "../../host/connection/supervisor/supervisor.ts";
 import { request } from "../../transport/rpc/client.ts";
-import type { ProjectFaviconCache, ProjectFaviconTarget } from "../../workspace/project/projectFaviconCache.ts";
+import type {
+  ProjectFaviconCache,
+  ProjectFaviconTarget,
+} from "../../workspace/project/projectFaviconCache.ts";
 import { createEnvironmentQueryAtomFamily } from "../../transport/rpc/runtime.ts";
 
 const ASSET_URL_REFRESH_INTERVAL_MS = 30 * 60_000;
@@ -327,7 +330,7 @@ export function createAssetEnvironmentAtoms<R, E>(
  * The resource a project's icon URL is minted for. Refreshing the `createUrl` query for it makes
  * the server resolve the icon again instead of serving a cached answer.
  */
-export function projectFaviconResource(cwd: string, path: string | null | undefined) {
+function projectFaviconResource(cwd: string, path: string | null | undefined) {
   return { _tag: "project-favicon" as const, cwd, ...(path ? { path } : {}) };
 }
 

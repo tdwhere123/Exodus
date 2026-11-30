@@ -77,24 +77,3 @@ export function setAllDirectoriesExpanded(
     else item.collapse();
   }
 }
-
-/** Calls made while `run` is running rerun it once it returns, instead of nesting. */
-export function coalesceReentrantCalls(run: () => void): () => void {
-  let running = false;
-  let calledAgain = false;
-  return () => {
-    if (running) {
-      calledAgain = true;
-      return;
-    }
-    running = true;
-    try {
-      do {
-        calledAgain = false;
-        run();
-      } while (calledAgain);
-    } finally {
-      running = false;
-    }
-  };
-}

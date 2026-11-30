@@ -11,7 +11,6 @@ export * from "./media/mediaSource.ts";
 export {
   VoiceInputController,
   VOICE_RECORDING_LIMIT_SECONDS,
-  MICROPHONE_PERMISSION_ERROR,
   voiceInputBlocksSubmission,
   type VoiceDraftSnapshot,
   type VoiceInputControllerDependencies,
@@ -23,7 +22,6 @@ export {
 } from "./media/voice/controller.ts";
 export {
   cancelEnvironmentSpeechModelDownload,
-  downloadEnvironmentSpeechModel,
   getEnvironmentSpeechModels,
   getCloudSpeechKeys,
   getCloudSpeechModels,
@@ -32,15 +30,9 @@ export {
   transcribeCloudPcm,
   getEnvironmentSpeechStatus,
   getEnvironmentSpeechStreamUrl,
-  getSpeechModelDownloadOutcome,
   installEnvironmentSpeechModel,
-  linkEnvironmentSpeechModels,
-  postProcessEnvironmentTranscript,
-  removeEnvironmentSpeechModel,
   selectEnvironmentSpeechModel,
   transcribeEnvironmentPcm,
-  updateEnvironmentSpeechAcceleration,
-  updateEnvironmentSpeechModelUnloadTimeout,
 } from "./media/voice/environment.ts";
 export { openSpeechStream } from "./media/voice/stream.ts";
 export {

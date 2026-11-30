@@ -134,7 +134,7 @@ export type ToolGroupSummaryKind =
   | "tone-tool"
   | "mixed";
 
-export function normalizeCompactToolLabel(value: string): string {
+function normalizeCompactToolLabel(value: string): string {
   return value.replace(/\s+(?:complete|completed)\s*$/i, "").trim();
 }
 
@@ -255,7 +255,7 @@ export function liveActivityToolStatus(status: string | undefined, presentTense:
   return "completed";
 }
 
-export function genericCommandStatusLabel(
+function genericCommandStatusLabel(
   status: ReturnType<typeof liveActivityToolStatus>,
   resolve: MFunctionType = mFallback,
 ) {

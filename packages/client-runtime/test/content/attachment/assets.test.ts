@@ -27,6 +27,7 @@ import { resolveMediaSource } from "../../../src/content/media/mediaSource.ts";
 import type * as RpcSession from "../../../src/transport/rpc/session.ts";
 import {
   ASSET_URL_MAX_IN_FLIGHT,
+  MISSING_FILE_ACCESS_MESSAGE,
   createAssetEnvironmentAtoms,
   createProjectFaviconUrlAtomFamily,
   makeRevisionedAssetUrlFamily,
@@ -475,5 +476,12 @@ describe("makeRevisionedAssetUrlFamily", () => {
     settle("file-b");
     expect(url("mutation-4")).toBe("/a/5");
     edited();
+  });
+});
+
+describe("MISSING_FILE_ACCESS_MESSAGE", () => {
+  it("provides a non-empty message for missing host file access", () => {
+    expect(typeof MISSING_FILE_ACCESS_MESSAGE).toBe("string");
+    expect(MISSING_FILE_ACCESS_MESSAGE.trim().length).toBeGreaterThan(0);
   });
 });

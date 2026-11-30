@@ -1,20 +1,11 @@
-import {
-  DEFAULT_MODEL,
-  DEFAULT_MODEL_BY_PROVIDER,
-  type ModelCapabilities,
-} from "@exodus/contracts/execution";
-import {
-  defaultInstanceIdForDriver,
-  ProviderDriverKind,
-  type ProviderInstanceId,
-} from "@exodus/contracts/protocol/identity";
-import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
+import { DEFAULT_MODEL_BY_PROVIDER, type ModelCapabilities } from "@exodus/contracts/execution";
+import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import type { ServerProviderModel } from "@exodus/contracts/host";
 import { createModelCapabilities, resolveSelectableModel } from "@exodus/shared/model";
 
 const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [],
 });
-const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("pi");
 const RUNTIME_MODEL_CATALOG_DRIVERS: ReadonlySet<string> = new Set([
   "opencode",
   "antigravity",
@@ -23,12 +14,12 @@ const RUNTIME_MODEL_CATALOG_DRIVERS: ReadonlySet<string> = new Set([
 ]);
 
 // These drivers discover models at runtime, so a refresh can briefly omit a model the user chose.
-export function hasRuntimeModelCatalog(provider: ProviderDriverKind): boolean {
+function hasRuntimeModelCatalog(provider: ProviderDriverKind): boolean {
   return RUNTIME_MODEL_CATALOG_DRIVERS.has(provider);
 }
 
 // These markers follow the session's current model rather than naming an unavailable model.
-export function isRuntimeModelDefaultAlias(
+function isRuntimeModelDefaultAlias(
   provider: ProviderDriverKind,
   model: string | null | undefined,
 ): boolean {
@@ -45,40 +36,6 @@ export function keepsUnavailableModelOptions(
     !isRuntimeModelDefaultAlias(provider, model) &&
     hasRuntimeModelCatalog(provider)
   );
-}
-
-export function formatProviderDriverKindLabel(provider: ProviderDriverKind): string {
-  return provider
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/[_-]+/g, " ")
-    .trim()
-    .replace(/\b\w/g, (char) => char.toUpperCase());
-}
-
-export function getProviderModels(
-  providers: ReadonlyArray<ServerProvider>,
-  provider: ProviderDriverKind,
-): ReadonlyArray<ServerProviderModel> {
-  return getProviderSnapshot(providers, provider)?.models ?? [];
-}
-
-function getProviderSnapshot(
-  providers: ReadonlyArray<ServerProvider>,
-  provider: ProviderDriverKind,
-): ServerProvider | undefined {
-  const defaultInstanceId = defaultInstanceIdForDriver(provider);
-  return providers.find((candidate) => candidate.instanceId === defaultInstanceId);
-}
-
-export function resolveSelectableProvider(
-  providers: ReadonlyArray<ServerProvider>,
-  provider: ProviderDriverKind | ProviderInstanceId | null | undefined,
-): ProviderDriverKind {
-  const requestedEntry = providers.find((candidate) => candidate.instanceId === provider);
-  if (requestedEntry?.enabled) {
-    return requestedEntry.driver;
-  }
-  return providers.find((candidate) => candidate.enabled)?.driver ?? DEFAULT_DRIVER_KIND;
 }
 
 export function getProviderModelCapabilities(
@@ -114,18 +71,4 @@ function withoutPlanAgentOption(caps: ModelCapabilities): ModelCapabilities {
       return [{ ...descriptor, options, ...(currentValue ? { currentValue } : {}) }];
     }),
   };
-}
-
-export function getDefaultServerModel(
-  providers: ReadonlyArray<ServerProvider>,
-  provider: ProviderDriverKind,
-): string {
-  const models = getProviderModels(providers, provider);
-  return (
-    models.find((model) => model.isDefault && !model.isCustom)?.slug ??
-    models.find((model) => !model.isCustom)?.slug ??
-    models[0]?.slug ??
-    DEFAULT_MODEL_BY_PROVIDER[provider] ??
-    DEFAULT_MODEL
-  );
 }

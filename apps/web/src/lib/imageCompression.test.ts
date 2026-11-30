@@ -12,7 +12,6 @@ import {
 } from "./imageCompression";
 
 import type { SnapShotSource } from "@exodus/contracts/content";
-import { hydrateImagesFromPersisted } from "../composerDraftStore";
 import { resizeSnapShotSource } from "./snapShotSource";
 
 const mocks = vi.hoisted(() => ({
@@ -533,17 +532,7 @@ describe("snapshot coordinates after compression", () => {
             };
       expect(image.imageSize).toEqual({ width: 2000, height: 1250 });
       const resized = resizeSnapShotSource(source, image.imageSize);
-      const [restored] = hydrateImagesFromPersisted([
-        {
-          id: "capture",
-          name: "window.webp",
-          mimeType: image.mimeType,
-          sizeBytes: image.sizeBytes,
-          dataUrl: image.dataUrl,
-          source: resized,
-        },
-      ]);
-      expect(restored?.source?.accessibility).toMatchObject({
+      expect(resized.accessibility).toMatchObject({
         imageSize: { width: 2000, height: 1250 },
         root: {
           bounds: { x: 0, y: 0, width: 2000, height: 1250 },

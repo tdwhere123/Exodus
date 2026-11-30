@@ -9,8 +9,6 @@ import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
 import { readPreparedConnection } from "~/state/session";
 
-export { normalizeHostname, isLocalLoopbackHost } from "@exodus/shared/hostClassification";
-
 const readEnvironmentUrl = (environmentId: EnvironmentId): URL => {
   const connection = readPreparedConnection(environmentId);
   if (!connection) throw new Error(`Environment ${environmentId} is not connected.`);
@@ -59,10 +57,6 @@ const resolveEnvironmentPortTarget = (
 const reachesEnvironmentLoopback = (target: ConnectionTarget): boolean =>
   isElectron &&
   (target._tag === "PrimaryConnectionTarget" || isDesktopLocalConnectionTarget(target));
-
-/** Desktop carries every other environment's loopback traffic through the preview tunnel. */
-export const tunnelsEnvironmentLoopback = (target: ConnectionTarget | undefined): boolean =>
-  isElectron && !(target !== undefined && reachesEnvironmentLoopback(target));
 
 const resolveLoopbackUrl = (
   environmentId: EnvironmentId,

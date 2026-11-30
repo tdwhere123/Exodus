@@ -7,8 +7,8 @@ import {
   type AuthMcpApprovalDetails,
 } from "@exodus/contracts/access";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
+import type { RuntimeMode } from "@exodus/contracts/execution";
 import { isLoopbackHost } from "@exodus/shared/preview";
-import { EyeIcon, type LucideIcon } from "lucide-react";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -25,22 +25,48 @@ import {
   resolveApprovalDecision,
   resolveMcpAccess,
 } from "./ConnectAgentSurface.logic";
-import { runtimeModeConfig } from "../chat/runtimeModeConfig";
-import { Alert, AlertDescription } from "../ui/alert";
-import { Button } from "../ui/button";
-import { Input } from "../ui/input";
-import { RadioGroup } from "../ui/radio-group";
-import { Spinner } from "../ui/spinner";
-import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
+import { Alert, AlertDescription } from "~/ui/layout/alert";
+import { Eye, type Icon, Lock, LockOpen, PencilSimple, ShieldCheck } from "~/ui/icons";
+import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
+import { RadioGroup } from "~/ui/primitives/radio-group";
+import { Spinner } from "~/ui/layout/spinner";
+import { StandalonePage, StandalonePageHeader } from "~/ui/layout/standalone-page";
 
-export const accessConfig: Record<
+const runtimeModeConfig: Record<
+  RuntimeMode,
+  { readonly label: string; readonly description: string; readonly icon: Icon }
+> = {
+  "approval-required": {
+    label: msg("Supervised", { $context: "permission mode, agent asks before acting" }),
+    description: msg("Ask before commands and file changes."),
+    icon: Lock,
+  },
+  "auto-accept-edits": {
+    label: msg("Auto-accept edits"),
+    description: msg("Auto-approve edits, ask before other actions."),
+    icon: PencilSimple,
+  },
+  auto: {
+    label: msg("Auto", { $context: "permission mode, provider approves routine actions" }),
+    description: msg("Supported providers approve routine actions; others still ask."),
+    icon: ShieldCheck,
+  },
+  "full-access": {
+    label: msg("Full access"),
+    description: msg("Allow commands and edits without prompts."),
+    icon: LockOpen,
+  },
+};
+
+const accessConfig: Record<
   AuthMcpClientAccess,
-  { readonly label: string; readonly description: string; readonly icon: LucideIcon }
+  { readonly label: string; readonly description: string; readonly icon: Icon }
 > = {
   "read-only": {
     label: msg("Read only"),
     description: msg("Read projects and threads. Cannot start, message or change anything."),
-    icon: EyeIcon,
+    icon: Eye,
   },
   ...runtimeModeConfig,
 };
@@ -458,13 +484,14 @@ function AccessOption({
           : "border-border bg-background hover:bg-muted/50 dark:border-transparent dark:bg-white/[0.035] dark:hover:bg-accent",
       )}
     >
-      <Icon
-        aria-hidden
+      <span
         className={cn(
-          "mt-0.5 size-4 shrink-0",
+          "mt-0.5 inline-flex shrink-0",
           selected ? "text-primary" : "text-muted-foreground",
         )}
-      />
+      >
+        <Icon aria-hidden className="size-4" />
+      </span>
       <span className="min-w-0">
         <span className="block text-sm font-medium text-foreground">{messages(label)}</span>
         {detail === null ? null : (

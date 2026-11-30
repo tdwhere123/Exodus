@@ -44,7 +44,6 @@ import {
 } from "../connection/environment.ts";
 import {
   type ClientSettings,
-  DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   DEFAULT_SNOOZE_PRESETS,
   DefaultAppearancePreference,
@@ -430,7 +429,3 @@ export const resolveIdleCompaction = (
 };
 
 export type UnifiedSettings = Omit<ServerSettings, keyof ModelPreferences> & ClientSettings;
-export const DEFAULT_UNIFIED_SETTINGS: UnifiedSettings = {
-  ...DEFAULT_SERVER_SETTINGS,
-  ...DEFAULT_CLIENT_SETTINGS,
-};

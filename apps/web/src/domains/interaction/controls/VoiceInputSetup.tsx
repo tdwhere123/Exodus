@@ -34,7 +34,7 @@ import {
 } from "~/ui/primitives/select";
 
 const languageNamesByLocale = new Map<string, Intl.DisplayNames>();
-export function languageLabel(code: string, locale = "en"): string {
+function languageLabel(code: string, locale = "en"): string {
   let languageNames = languageNamesByLocale.get(locale);
   if (!languageNames) {
     languageNames = new Intl.DisplayNames([locale], { type: "language" });

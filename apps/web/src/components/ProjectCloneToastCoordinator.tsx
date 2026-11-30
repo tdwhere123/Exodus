@@ -1,6 +1,5 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
-import { useParams } from "@tanstack/react-router";
-import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
+import { useNavigate } from "@tanstack/react-router";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -13,19 +12,12 @@ import { useEffect, useRef } from "react";
 import { msg } from "gt-react";
 
 import { m } from "../i18n/messages";
-import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useRemoveClonedProject } from "../hooks/useRemoveClonedProject";
 import { useEnvironments } from "../state/environments";
-import {
-  isProjectCloneToastSilenced,
-  silenceProjectCloneToasts,
-  useEnvironmentProjectClones,
-} from "../state/projectClones";
+import { isProjectCloneToastSilenced, useEnvironmentProjectClones } from "../state/projectClones";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
-import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
-import { toastManager } from "./ui/toast";
-import { stackedThreadToast } from "./ui/toastHelpers";
+import { toastManager } from "~/ui/layout/toast";
 
 export function ProjectCloneToastCoordinator() {
   const { environments } = useEnvironments();
@@ -56,20 +48,18 @@ async function runCloneAction(
   const result = await action();
   if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
     const error = squashAtomCommandFailure(result);
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title,
-        description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
-      }),
-    );
+    toastManager.add({
+      type: "error",
+      title,
+      description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+      data: { actionLayout: "stacked-end" },
+    });
   }
 }
 
 function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentId }) {
   const clones = useEnvironmentProjectClones(environmentId);
-  const handleNewThread = useNewThreadHandler();
-  const { draftId: routeDraftId } = useParams({ strict: false });
+  const navigate = useNavigate();
   const cancelClone = useAtomCommand(sourceControlEnvironment.cancelProjectClone, {
     reportFailure: false,
   });
@@ -78,16 +68,6 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
   });
   const removeClonedProject = useRemoveClonedProject();
   const toasts = useRef(new Map<ProjectId, TrackedToast>());
-
-  const isViewingProjectDraft = (projectId: ProjectId) => {
-    if (!routeDraftId) return false;
-    const draft = useComposerDraftStore.getState().getDraftSession(routeDraftId as DraftId);
-    return draft?.environmentId === environmentId && draft.projectId === projectId;
-  };
-
-  const openProject = (projectId: ProjectId) => {
-    void handleNewThread(scopeProjectRef(environmentId, projectId));
-  };
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- opens, updates and closes imperative toastManager toasts to match the current project clones
   useEffect(() => {
@@ -105,11 +85,6 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
         toasts.current.delete(clone.projectId);
       };
       const ref = { environmentId, projectId: clone.projectId };
-      if (isViewingProjectDraft(clone.projectId)) {
-        silenceProjectCloneToasts(ref);
-        closeToast();
-        continue;
-      }
       if (sameAttempt && tracked.renderedKey === key) continue;
       if (
         isProjectCloneToastSilenced(ref) &&
@@ -126,7 +101,7 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
         continue;
       }
 
-      const showToast = (options: ReturnType<typeof stackedThreadToast>) => {
+      const showToast = (options: Parameters<typeof toastManager.add>[0]) => {
         const rendered = { renderedKey: key, phase: clone.phase, startedAt: clone.startedAt };
         if (tracked && !tracked.closed) {
           toastManager.update(tracked.toastId, options);
@@ -148,7 +123,7 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
       };
 
       if (clone.phase === "running") {
-        const options = stackedThreadToast({
+        showToast({
           type: "loading",
           title: m(msg("Cloning {name}", { name })),
           description: projectCloneProgressSummary(clone, m),
@@ -161,14 +136,13 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
               );
             },
           },
-          data: { hideCopyButton: true },
+          data: { actionLayout: "stacked-end", hideCopyButton: true },
         });
-        showToast(options);
         continue;
       }
 
       if (clone.phase === "done") {
-        const options = stackedThreadToast({
+        showToast({
           type: "success",
           title: m(msg("Cloned {name}", { name })),
           description: clone.destinationPath,
@@ -177,17 +151,16 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
             children: m(msg("Open project")),
             onClick: () => {
               closeToast();
-              openProject(clone.projectId);
+              void navigate({ to: "/" });
             },
           },
-          data: { hideCopyButton: true },
+          data: { actionLayout: "stacked-end", hideCopyButton: true },
         });
-        showToast(options);
         continue;
       }
 
       const cancelled = clone.phase === "cancelled";
-      const options = stackedThreadToast({
+      showToast({
         type: cancelled ? "info" : "error",
         title: cancelled
           ? m(msg("Cancelled cloning {name}", { name }))
@@ -205,6 +178,7 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
           },
         },
         data: {
+          actionLayout: "stacked-end",
           ...(cancelled ? { hideCopyButton: true } : {}),
           secondaryActionProps: {
             children: m(msg("Remove project")),
@@ -214,7 +188,6 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
           },
         },
       });
-      showToast(options);
     }
 
     for (const [projectId, tracked] of toasts.current) {
@@ -222,15 +195,7 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
       if (tracked.phase !== "done") toastManager.close(tracked.toastId);
       toasts.current.delete(projectId);
     }
-  }, [
-    cancelClone,
-    clones,
-    environmentId,
-    isViewingProjectDraft,
-    openProject,
-    removeClonedProject,
-    retryClone,
-  ]);
+  }, [cancelClone, clones, environmentId, navigate, removeClonedProject, retryClone]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- closes every tracked clone toast in toastManager when the coordinator unmounts
   useEffect(

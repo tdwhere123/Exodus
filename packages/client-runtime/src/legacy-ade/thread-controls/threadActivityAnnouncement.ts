@@ -7,7 +7,7 @@ import type { MFunctionType } from "gt-i18n/types";
 export type ThreadActivityStatus = "working" | "approval" | "input" | "idle";
 
 /** Background threads say these too, so a status sounds the same wherever it's heard. */
-export const THREAD_STATUS_TEXT = {
+const THREAD_STATUS_TEXT = {
   working: msg("Working"),
   approval: msg("Needs approval"),
   input: msg("Needs your input"),
@@ -50,7 +50,7 @@ const STARTING_RUN_STATUSES: ReadonlySet<OrchestrationV2RunStatus | null> = new 
   "starting",
 ]);
 
-export function runOutcomeText(
+function runOutcomeText(
   status: OrchestrationV2RunStatus | null,
   resolve: MFunctionType = mFallback,
 ): string | null {

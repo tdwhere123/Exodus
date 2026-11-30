@@ -70,7 +70,7 @@ export const setLocalStorageItem = <T, E>(key: string, value: T, schema: Schema.
   }
 };
 
-export const removeLocalStorageItem = (key: string) => {
+const removeLocalStorageItem = (key: string) => {
   try {
     getStorage().removeItem(key);
   } catch (cause) {
@@ -152,7 +152,7 @@ export function subscribeLocalStorageKey(key: string, onChange: () => void): () 
   };
 }
 
-export function writeLocalStorageValue<T, E>(
+function writeLocalStorageValue<T, E>(
   key: string,
   value: T | ((val: T) => T),
   initialValue: T,

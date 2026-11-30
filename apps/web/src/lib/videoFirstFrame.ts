@@ -25,9 +25,3 @@ export function prepareVideoFirstFrame(
     // A rejected preview seek must leave the native Play control usable.
   }
 }
-
-export function attachVideoThumbnail(video: HTMLVideoElement, file: File): () => void {
-  const url = URL.createObjectURL(file);
-  video.src = url;
-  return () => URL.revokeObjectURL(url);
-}

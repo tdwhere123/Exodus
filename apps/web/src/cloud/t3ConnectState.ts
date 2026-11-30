@@ -33,18 +33,3 @@ export function cloudChangeReplacesLink(
 
 /** Where T3 Connect can be turned on for an environment: from here, or on its host. */
 export type T3ConnectTurnOn = { readonly kind: "here" } | { readonly kind: "on-host" };
-
-/**
- * Settings and the MCP wizard share this, so a Turn on control shows only where linking works.
- * `linkableHere` is the environment's own answer for this session (its link state).
- */
-export function resolveT3ConnectTurnOn(input: {
-  readonly linkableHere: boolean;
-  readonly cloudConfigured: boolean;
-  readonly canReadRelay: boolean;
-  readonly canWriteRelay: boolean;
-}): T3ConnectTurnOn {
-  return input.linkableHere && input.cloudConfigured && input.canReadRelay && input.canWriteRelay
-    ? { kind: "here" }
-    : { kind: "on-host" };
-}

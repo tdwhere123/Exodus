@@ -6,7 +6,7 @@ const FOCUS_SETTLE_MS = 250;
 // NVDA reads a polite region's leftover text again when focus returns from a
 // dialog, so an announcement is cleared once it has had time to be spoken.
 // Clearing doesn't cut off speech that already started.
-export const CLEAR_SPOKEN_AFTER_MS = 7_000;
+const CLEAR_SPOKEN_AFTER_MS = 7_000;
 
 let regions: readonly [HTMLElement, HTMLElement] | null = null;
 let pending: { message: string; source: string | undefined }[] = [];

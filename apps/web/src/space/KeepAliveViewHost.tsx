@@ -364,7 +364,11 @@ function ViewSlotContent({
 
 function EnabledViewLoader({ viewRef, container, visible, registry }: ViewSlotRendererProps) {
   const kind = viewRef.resource.kind;
-  const loadRecord = useSyncExternalStore(registry.subscribe, () => registry.getLoadState(kind));
+  const loadRecord = useSyncExternalStore(
+    registry.subscribe,
+    () => registry.getLoadState(kind),
+    () => registry.getLoadState(kind),
+  );
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- starts lazy loading for a mounted enabled view
   useEffect(() => {
@@ -416,7 +420,8 @@ function KeepAlivePortalEntry({
   onEnableKind,
 }: KeepAlivePortalEntryProps) {
   const { viewRef, outlet, container, visible } = placement;
-  const [portalEl] = useState(() => {
+  const [portalEl] = useState<HTMLDivElement | null>(() => {
+    if (typeof document === "undefined") return null;
     const element = document.createElement("div");
     element.dataset.exKeepalivePortal = "";
     element.dataset.exViewIdentity = viewRef.identityKey;
@@ -425,6 +430,7 @@ function KeepAlivePortalEntry({
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- registers and tears down the DOM portal node lifecycle for keep-alive views
   useLayoutEffect(() => {
+    if (portalEl === null) return;
     controller.registerPortal(viewRef.identityKey, portalEl);
     return () => {
       controller.unregisterPortal(viewRef.identityKey);
@@ -433,9 +439,14 @@ function KeepAlivePortalEntry({
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- moves the stable portal DOM node between outlets and inert parking while preserving scroll
   useLayoutEffect(() => {
+    if (portalEl === null) return;
     const targetOutlet = outlet?.isConnected ? outlet : null;
     controller.moveToOutlet(viewRef.identityKey, targetOutlet);
   });
+
+  if (portalEl === null) {
+    return null;
+  }
 
   return createPortal(
     <ViewSlotContent

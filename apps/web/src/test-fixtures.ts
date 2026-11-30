@@ -1,19 +1,11 @@
 import { presentThreadShell } from "@exodus/client-runtime/execution";
 import {
   EnvironmentId,
-  MessageId,
-  PlanId,
-  RunId,
-  TurnItemId,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2TurnItem,
-  OrchestrationV2ThreadProjection,
-} from "@exodus/contracts/execution";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import type { ChatMessage, Thread } from "./types";
@@ -138,137 +130,4 @@ export function makeThreadFixture(overrides: ThreadFixtureOverrides = {}): Threa
   });
 
   return { ...shell, ...overrides };
-}
-
-export function makeStreamingTimelineFixture(text = "") {
-  const threadId = ThreadId.make("streaming-thread");
-  const runId = RunId.make("live-run");
-  const historyRunId = RunId.make("history-run");
-  const time = (second: number) => new Date(Date.UTC(2026, 8, 4, 0, 0, second)).toISOString();
-  const base = (id: string, run: typeof runId, second: number) => ({
-    id: TurnItemId.make(id),
-    threadId,
-    runId: run,
-    nodeId: null,
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    parentItemId: null,
-    ordinal: second,
-    status: "completed" as const,
-    title: null,
-    startedAt: DateTime.makeUnsafe(time(second)),
-    completedAt: DateTime.makeUnsafe(time(second)),
-    updatedAt: DateTime.makeUnsafe(time(second)),
-  });
-  const items: OrchestrationV2TurnItem[] = [
-    {
-      ...base("history-user-item", historyRunId, 0),
-      type: "user_message",
-      messageId: MessageId.make("history-user"),
-      text: "Inspect",
-      attachments: [],
-      inputIntent: "turn_start",
-      createdBy: "user",
-      creationSource: "web",
-    },
-    {
-      ...base("history-work", historyRunId, 1),
-      type: "command_execution",
-      status: "failed",
-      input: "vp test",
-      output: "Test failed",
-      exitCode: 1,
-    },
-    {
-      ...base("history-assistant-item", historyRunId, 3),
-      type: "assistant_message",
-      messageId: MessageId.make("history-assistant"),
-      text: "Done",
-      streaming: false,
-      updatedAt: DateTime.makeUnsafe(time(4)),
-    },
-    {
-      ...base("live-user-item", runId, 5),
-      type: "user_message",
-      messageId: MessageId.make("live-user"),
-      text: "Continue",
-      attachments: [],
-      inputIntent: "turn_start",
-      createdBy: "user",
-      creationSource: "web",
-    },
-    {
-      ...base("live-work", runId, 6),
-      type: "dynamic_tool",
-      toolName: "read_file",
-      input: { path: "/repo/src/index.ts" },
-      output: "Contents",
-    },
-    {
-      ...base("live-assistant-item", runId, 7),
-      type: "assistant_message",
-      messageId: MessageId.make("live-assistant"),
-      text,
-      streaming: true,
-      status: "running",
-      completedAt: null,
-    },
-  ];
-  const visibleTurnItems: OrchestrationV2ProjectedTurnItem[] = items.map((item, position) => ({
-    position,
-    visibility: "local",
-    sourceThreadId: threadId,
-    sourceItemId: item.id,
-    item,
-  }));
-  return { threadId, runId, historyRunId, visibleTurnItems, time, base };
-}
-
-/** The streaming fixture, ending in streaming thinking or a streaming plan instead of assistant text. */
-export function makeStreamingWorkTimelineFixture(kind: "reasoning" | "proposed_plan") {
-  const fixture = makeStreamingTimelineFixture();
-  const live = {
-    ...fixture.base("live-streaming", fixture.runId, 7),
-    status: "running" as const,
-    completedAt: null,
-  };
-  const streamingItem: OrchestrationV2TurnItem =
-    kind === "proposed_plan"
-      ? {
-          ...live,
-          type: "proposed_plan",
-          planId: PlanId.make("live-plan"),
-          markdown: "",
-          streaming: true,
-        }
-      : { ...live, type: "reasoning", text: "", streaming: true };
-  const visibleTurnItems = fixture.visibleTurnItems.map((row) =>
-    row.item.id === "live-assistant-item"
-      ? { ...row, sourceItemId: streamingItem.id, item: streamingItem }
-      : row,
-  );
-  return { ...fixture, visibleTurnItems, streamingItemId: streamingItem.id };
-}
-
-/** One coalesced provider flush: only the streamed text and `updatedAt` change. */
-export function withStreamedText(
-  rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
-  itemId: string,
-  text: string,
-  updatedAt: string,
-): OrchestrationV2ProjectedTurnItem[] {
-  return rows.map((row) => {
-    if (row.item.id !== itemId) return row;
-    const updated = DateTime.makeUnsafe(updatedAt);
-    return {
-      ...row,
-      item:
-        row.item.type === "proposed_plan"
-          ? { ...row.item, markdown: text, updatedAt: updated }
-          : row.item.type === "reasoning"
-            ? { ...row.item, text, updatedAt: updated }
-            : row.item,
-    };
-  });
 }

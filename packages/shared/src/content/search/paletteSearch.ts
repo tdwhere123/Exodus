@@ -493,7 +493,7 @@ export function messageSearchTokens(query: string): {
  * Matches the query's words side by side as whole words, as typed, whatever
  * whitespace is between them and ignoring case; null for a single word.
  */
-export function messagePhrase(query: string): RegExp | null {
+function messagePhrase(query: string): RegExp | null {
   const { words } = messageSearchTokens(query);
   return words.length > 1
     ? new RegExp(

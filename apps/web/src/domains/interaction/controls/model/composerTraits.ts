@@ -2,8 +2,6 @@ import {
   getDescriptorStringValue,
   getTraitSelectChange,
   replaceDescriptorCurrentValue,
-  selectableProviderOptionChoices,
-  isReasoningSelect,
 } from "@exodus/client-runtime/execution";
 import type {
   ModelSelection,
@@ -16,7 +14,6 @@ import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,
   getProviderOptionDescriptors,
-  isClaudeUltrathinkPrompt,
   normalizeModelSlug,
 } from "@exodus/shared/model";
 import { msg } from "gt-react";
@@ -30,11 +27,6 @@ type ProviderOptions = ReadonlyArray<ProviderOptionSelection>;
  * the prompt keeps the picker from re-rendering on every keystroke.
  */
 export type PromptUltrathink = "none" | "prefix" | "body";
-
-export function readPromptUltrathink(prompt: string): PromptUltrathink {
-  if (!isClaudeUltrathinkPrompt(prompt)) return "none";
-  return isClaudeUltrathinkPrompt(prompt.replace(/^Ultrathink:\s*/i, "")) ? "body" : "prefix";
-}
 
 const SAVED_OPTION_LABELS: Readonly<Record<string, string>> = {
   agent: msg("Agent", { $context: "model option name" }),
@@ -196,57 +188,6 @@ export function getTraitsSectionVisibility(input: {
       showAgent ||
       (selected.modelIsUnavailable && selected.descriptors.length > 0),
   };
-}
-
-/**
- * `modelOptions` must already carry the composer's implicit defaults (see
- * `withImplicitFastModeDefault`) so the persisted selection matches what the
- * picker would write.
- */
-export function getReasoningTraitStep(input: {
-  provider: ProviderDriverKind;
-  instanceId: ProviderInstanceId;
-  model: string;
-  models: ReadonlyArray<ServerProviderModel>;
-  modelOptions: ProviderOptions | undefined;
-  reportedModelSelection: ModelSelection | null | undefined;
-  prompt: string;
-  includePlanAgent?: boolean | undefined;
-  direction: 1 | -1;
-}) {
-  const selected = getSelectedTraits(
-    input.provider,
-    input.models,
-    input.model,
-    readPromptUltrathink(input.prompt),
-    input.modelOptions,
-    true,
-    input.includePlanAgent,
-  );
-  if (selected.modelIsUnavailable || selected.ultrathinkInBodyText) return null;
-  const descriptor = selected.selectDescriptors.find(isReasoningSelect);
-  const choices = descriptor ? selectableProviderOptionChoices(descriptor) : [];
-  if (!descriptor || choices.length < 2) return null;
-  const isPrimary = descriptor.id === selected.primarySelectDescriptor?.id;
-  const current =
-    isPrimary && selected.ultrathinkPromptControlled
-      ? "ultrathink"
-      : getDescriptorStringValue(
-          descriptor,
-          { instanceId: input.instanceId, model: input.model, options: input.modelOptions ?? [] },
-          input.reportedModelSelection,
-        );
-  // Walk the full catalog order so a typed Ultrathink keeps its place, then land on a pickable level.
-  const ordered = input.direction > 0 ? descriptor.options : descriptor.options.toReversed();
-  const position =
-    [current, getDescriptorStringValue(descriptor)]
-      .map((value) => ordered.findIndex((option) => option.id === value))
-      .find((index) => index >= 0) ?? -1;
-  const next = [...ordered.slice(position + 1), ...ordered.slice(0, Math.max(position, 0))].find(
-    (option) => choices.includes(option),
-  );
-  const change = next && getTraitSelectChange(selected, descriptor, input.prompt, next.id);
-  return change?.modelOptions ? { prompt: change.prompt, modelOptions: change.modelOptions } : null;
 }
 
 export interface TraitsMenuContentProps {

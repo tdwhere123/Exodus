@@ -1,9 +1,5 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type {
-  ServerConfig,
-  ServerInstallation,
-  ServerSelfUpdateCapability,
-} from "@exodus/contracts/host";
+import type { ServerInstallation } from "@exodus/contracts/host";
 import type { ServerUpdateState } from "@exodus/client-runtime/host";
 import { compareSemverVersions, parseSemver } from "@exodus/shared/semver";
 import * as Schema from "effect/Schema";
@@ -80,25 +76,6 @@ export function resolveVersionMismatch(
       msg("Version mismatch. Try syncing the client and server to the same T3 Code version."),
     ),
   };
-}
-
-export function resolveServerConfigVersionMismatch(
-  serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
-  resolve: MessageResolver = m,
-): VersionMismatch | null {
-  return resolveVersionMismatch(serverConfig?.environment.serverVersion, APP_VERSION, resolve);
-}
-
-export function resolveServerSelfUpdateCapability(
-  serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
-): ServerSelfUpdateCapability | null {
-  return serverConfig?.environment.capabilities.serverSelfUpdate ?? null;
-}
-
-export function supportsDesktopAppUpdate(
-  serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
-): boolean {
-  return serverConfig?.environment.capabilities.desktopAppUpdate === true;
 }
 
 export function manualServerUpdateCommand(

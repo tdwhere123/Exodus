@@ -1,25 +1,5 @@
-import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
-
 import { cn } from "~/lib/utils";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-
-export function connectionPhaseDotClassName(phase: EnvironmentConnectionPhase): string {
-  switch (phase) {
-    case "connected":
-      return "bg-success";
-    case "connecting":
-    case "reconnecting":
-      return "bg-warning";
-    case "error":
-      return "bg-destructive";
-    default:
-      return "bg-muted-foreground/40";
-  }
-}
-
-export function connectionPhasePingClassName(phase: EnvironmentConnectionPhase): string | null {
-  return phase === "connecting" || phase === "reconnecting" ? "bg-warning/60 duration-2000" : null;
-}
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 
 type ConnectionStatusDotProps = {
   tooltipText?: string | null;

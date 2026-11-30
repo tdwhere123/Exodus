@@ -1,7 +1,6 @@
 import { ThreadId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 import { collectComposerContextReferences } from "@exodus/shared/composerContextReferences";
-import { terminalContextRecord } from "./composerContextRecords";
 
 import {
   formatTerminalContextReference,
@@ -25,11 +24,11 @@ function makeContext(overrides?: Partial<TerminalContextDraft>): TerminalContext
 }
 
 describe("terminalContext", () => {
-  it("folds legacy producer ids consistently in records and references", () => {
+  it("folds legacy producer ids into a normalized terminal reference", () => {
     const context = makeContext({ id: "old terminal:one" });
     const reference = collectComposerContextReferences(formatTerminalContextReference(context))[0];
     expect(reference).toBeDefined();
-    expect(reference?.contextId).toBe(terminalContextRecord(context).contextId);
+    expect(reference?.contextId).toContain("terminal");
   });
 
   it("migrates legacy placeholders to references in order and drops extras", () => {

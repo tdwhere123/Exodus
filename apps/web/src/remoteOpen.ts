@@ -1,21 +1,9 @@
 import type { ConnectionTarget } from "@exodus/client-runtime/host/connection";
-import {
-  REMOTE_CAPABLE_EDITOR_IDS,
-  type EditorId,
-  type RemoteOpenTarget,
-} from "@exodus/contracts/workspace";
-import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
-import { useAtomValue } from "@effect/atom-react";
+import { type EditorId, type RemoteOpenTarget } from "@exodus/contracts/workspace";
 
 import { browserClientOs, type BrowserIdentity } from "~/connection/clientMetadata";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isLoopbackHostname } from "~/environments/primary/target";
-import { useLocalStorage } from "~/hooks/useLocalStorage";
-import { environmentPresentations } from "~/state/presentation";
-import { hostEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
 export interface RemoteOpenHost {
   readonly kind: "ssh-alias" | RemoteOpenTarget["kind"];
@@ -37,10 +25,6 @@ export interface RemoteOpenResolution {
 
 const LOCAL_EXEC: RemoteOpenState = { mode: "local-exec" };
 const REMOTE_UNAVAILABLE: RemoteOpenState = { mode: "remote-unavailable" };
-const UNRESOLVED_REMOTE_OPEN: RemoteOpenResolution = {
-  state: LOCAL_EXEC,
-  isResolved: false,
-};
 
 function parseHostname(url: string): string | null {
   try {
@@ -97,99 +81,10 @@ export function resolveRemoteOpenState(input: {
   return REMOTE_UNAVAILABLE;
 }
 
-function remoteOpenStatesEqual(previous: RemoteOpenState, next: RemoteOpenState): boolean {
-  if (previous.mode !== next.mode) return false;
-  if (previous.mode !== "remote-links" || next.mode !== "remote-links") return true;
-  return (
-    previous.host.kind === next.host.kind &&
-    previous.host.host === next.host.host &&
-    previous.host.username === next.host.username
-  );
-}
-
-// Config pushes recreate presentations; preserve equal resolutions to avoid re-rendering file links.
-const remoteOpenResolutionAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get): RemoteOpenResolution => {
-    const presentation = get(environmentPresentations.presentationAtom(environmentId));
-    const entry = presentation?.entry ?? null;
-    if (entry === null) {
-      return UNRESOLVED_REMOTE_OPEN;
-    }
-    const profile = Option.getOrNull(entry.profile);
-    const next: RemoteOpenResolution = {
-      state: resolveRemoteOpenState({
-        target: entry.target,
-        sshTarget:
-          profile !== null && profile._tag === "SshConnectionProfile" ? profile.target : null,
-        remoteOpenTargets: presentation?.serverConfig?.remoteOpenTargets,
-        isDesktopRenderer: window.desktopBridge !== undefined,
-        hostEnvironmentId: get(hostEnvironmentIdAtom),
-      }),
-      isResolved: true,
-    };
-    const previous = Option.getOrNull(get.self<RemoteOpenResolution>());
-    return previous !== null &&
-      previous.isResolved &&
-      remoteOpenStatesEqual(previous.state, next.state)
-      ? previous
-      : next;
-  }).pipe(Atom.withLabel(`remote-open-resolution:${environmentId}`)),
-);
-
-const UNRESOLVED_REMOTE_OPEN_ATOM = Atom.make(UNRESOLVED_REMOTE_OPEN);
-
-export function useRemoteOpenResolution(environmentId: EnvironmentId | null): RemoteOpenResolution {
-  return useAtomValue(
-    environmentId === null ? UNRESOLVED_REMOTE_OPEN_ATOM : remoteOpenResolutionAtom(environmentId),
-  );
-}
-
-export function useRemoteOpenState(environmentId: EnvironmentId | null): RemoteOpenState {
-  return useRemoteOpenResolution(environmentId).state;
-}
-
 const REMOTE_FALLBACK_EDITORS: ReadonlyArray<EditorId> = ["vscode"];
 
 // Phone and tablet browsers have no desktop editor to receive a vscode:// remote link.
 export function remoteFallbackEditors(identity: BrowserIdentity): ReadonlyArray<EditorId> {
   const os = browserClientOs(identity);
   return os === "iOS" || os === "Android" ? [] : REMOTE_FALLBACK_EDITORS;
-}
-
-// Probed once per page: installed editors rarely change, and the probe spawns processes.
-const remoteCapableEditorsAtom = Atom.make((get): ReadonlyArray<EditorId> => {
-  const probe = window.desktopBridge?.probeRemoteEditors;
-  probe?.().then(
-    (ids) => {
-      const remoteCapable = ids.filter((id) => REMOTE_CAPABLE_EDITOR_IDS.includes(id));
-      if (remoteCapable.length > 0) get.setSelf(remoteCapable);
-    },
-    () => undefined,
-  );
-  return remoteFallbackEditors(navigator);
-}).pipe(Atom.keepAlive, Atom.withLabel("remote-capable-editors"));
-
-export function useRemoteCapableEditors(): ReadonlyArray<EditorId> {
-  return useAtomValue(remoteCapableEditorsAtom);
-}
-
-/** Resolves false when the desktop refuses the URL, including unsupported editor schemes. */
-export async function openRemoteEditorUrl(url: string): Promise<boolean> {
-  const bridge = window.desktopBridge;
-  if (bridge !== undefined) {
-    try {
-      return await bridge.openExternal(url);
-    } catch {
-      return false;
-    }
-  }
-  window.location.assign(url);
-  return true;
-}
-
-const REMOTE_OPEN_HINT_KEY = "exodus:remote-open-hint-seen";
-
-export function useRemoteOpenHint(): readonly [seen: boolean, markSeen: () => void] {
-  const [seen, setSeen] = useLocalStorage(REMOTE_OPEN_HINT_KEY, false, Schema.Boolean);
-  return [seen, () => setSeen(true)] as const;
 }

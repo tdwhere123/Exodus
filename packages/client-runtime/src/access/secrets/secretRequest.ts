@@ -180,10 +180,7 @@ const INVALID_REFERENCE_MESSAGES: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** A secret provider's `invalidReferenceMessage` in the UI language when it is a known one. */
-export function invalidSecretReferenceText(
-  message: string,
-  resolve: MFunctionType = mFallback,
-): string {
+function invalidSecretReferenceText(message: string, resolve: MFunctionType = mFallback): string {
   const translated = INVALID_REFERENCE_MESSAGES.get(message);
   return translated === undefined ? message : resolve(translated);
 }

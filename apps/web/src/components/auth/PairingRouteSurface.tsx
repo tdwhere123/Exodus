@@ -1,4 +1,4 @@
-import { Alert, AlertDescription } from "../ui/alert";
+import { Alert, AlertDescription } from "~/ui/layout/alert";
 import type { AuthSessionState } from "@exodus/contracts/access";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -11,9 +11,9 @@ import {
   submitServerAuthCredential,
 } from "../../environments/primary";
 import { readHostedPairingRequest } from "../../hostedPairing";
-import { Button } from "../ui/button";
-import { Input } from "../ui/input";
-import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
+import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
+import { StandalonePage, StandalonePageHeader } from "~/ui/layout/standalone-page";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { m, type MessageResolver } from "../../i18n/messages";
 

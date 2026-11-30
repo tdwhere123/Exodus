@@ -8,6 +8,7 @@ import {
 } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { Check } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -21,6 +22,7 @@ import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useUpdatePrimarySettings } from "~/hooks/useSettings";
 import { isHostedStaticApp } from "~/hostedPairing";
+import { cn } from "~/lib/utils";
 import {
   useEnvironments,
   usePrimaryEnvironment,
@@ -39,12 +41,20 @@ import {
 } from "../clerk/T3ConnectAccountPages";
 import { CloudEnvironmentConnectRows } from "./CloudEnvironmentConnectList";
 import { TunnelLimitAlert } from "./TunnelUsage";
-import { Button } from "../ui/button";
-import { Checkbox } from "../ui/checkbox";
-import { Dialog } from "../ui/dialog";
-import { Switch } from "../ui/switch";
-import { toastManager } from "../ui/toast";
-import { WizardSteps, WizardPopup, WizardHeader, WizardPanel, WizardFooter } from "../ui/wizard";
+import { Button } from "~/ui/primitives/button";
+import { Checkbox } from "~/ui/primitives/checkbox";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/ui/overlays/dialog";
+import { Switch } from "~/ui/primitives/switch";
+import { toastManager } from "~/ui/layout/toast";
+import { AnimatedHeight } from "~/ui/surfaces/AnimatedHeight";
 
 export function ConnectOnboardingDialog() {
   if (!hasCloudPublicConfig()) return null;
@@ -243,18 +253,17 @@ function ConfiguredConnectOnboardingDialog() {
         if (!open && !isApplying) complete();
       }}
     >
-      <WizardPopup>
-        <WizardHeader
-          title={gt("Set up T3 Connect")}
-          description={
+      <DialogPopup className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{gt("Set up T3 Connect")}</DialogTitle>
+          <DialogDescription>
             <T>
               Mesh your devices together. Publish this environment and connect the rest, all in one
               place.
             </T>
-          }
-        >
+          </DialogDescription>
           {steps.length > 1 ? (
-            <WizardSteps
+            <OnboardingSteps
               steps={steps.map((id) => m(STEP_LABELS[id]))}
               currentStep={steps.indexOf(step)}
               isStepDisabled={() => isApplying}
@@ -265,62 +274,65 @@ function ConfiguredConnectOnboardingDialog() {
               }}
             />
           ) : null}
-        </WizardHeader>
-        <WizardPanel>
-          {step === "publish" ? (
-            <PublishStep
-              exposeEnvironment={exposeEnvironment}
-              publishAgentActivity={publishAgentActivity}
-              requireDeviceApproval={
-                canRequireDeviceApproval ? requireDeviceApproval || deviceApprovalRequired : null
-              }
-              requireDeviceApprovalLocked={deviceApprovalRequired}
-              onRequireDeviceApprovalChange={setRequireDeviceApproval}
-              disabled={isApplying || !canManageRelay || linkStateData === null}
-              operationError={controller.operationError ?? controller.linkState.error}
-              tunnelLimit={controller.tunnelLimit}
-              onOpenAccountPage={leaveForAccountPage}
-              onExposeEnvironmentChange={(enabled) => {
-                if (canPublishOnEnvironment(primaryEnvironmentId)) setExposeEnvironment(enabled);
-              }}
-              onPublishAgentActivityChange={(enabled) => {
-                if (canPublishOnEnvironment(primaryEnvironmentId)) setPublishAgentActivity(enabled);
-              }}
-            />
-          ) : (
-            <DevicesStep />
-          )}
-        </WizardPanel>
-        <WizardFooter
-          leading={
-            <label className="flex cursor-pointer items-center gap-2 self-start text-xs text-muted-foreground sm:self-center">
-              <Checkbox
-                checked={dontShowAgain}
-                onCheckedChange={(checked) => setDontShowAgain(checked === true)}
-              />
-              <T>Don&apos;t show this again</T>
-            </label>
-          }
-        >
-          {step === "publish" ? (
-            <>
-              <Button variant="ghost" disabled={isApplying} onClick={() => setStep("devices")}>
-                <T>Not now</T>
-              </Button>
-              <Button
+        </DialogHeader>
+        <DialogPanel>
+          <AnimatedHeight>
+            {step === "publish" ? (
+              <PublishStep
+                exposeEnvironment={exposeEnvironment}
+                publishAgentActivity={publishAgentActivity}
+                requireDeviceApproval={
+                  canRequireDeviceApproval ? requireDeviceApproval || deviceApprovalRequired : null
+                }
+                requireDeviceApprovalLocked={deviceApprovalRequired}
+                onRequireDeviceApprovalChange={setRequireDeviceApproval}
                 disabled={isApplying || !canManageRelay || linkStateData === null}
-                onClick={() => void applyPublishSelection()}
-              >
-                {isApplying ? gt("Enabling…") : gt("Continue")}
+                operationError={controller.operationError ?? controller.linkState.error}
+                tunnelLimit={controller.tunnelLimit}
+                onOpenAccountPage={leaveForAccountPage}
+                onExposeEnvironmentChange={(enabled) => {
+                  if (canPublishOnEnvironment(primaryEnvironmentId)) setExposeEnvironment(enabled);
+                }}
+                onPublishAgentActivityChange={(enabled) => {
+                  if (canPublishOnEnvironment(primaryEnvironmentId)) {
+                    setPublishAgentActivity(enabled);
+                  }
+                }}
+              />
+            ) : (
+              <DevicesStep />
+            )}
+          </AnimatedHeight>
+        </DialogPanel>
+        <DialogFooter variant="bare" className="sm:justify-between">
+          <label className="flex cursor-pointer items-center gap-2 self-start text-xs text-muted-foreground sm:self-center">
+            <Checkbox
+              checked={dontShowAgain}
+              onCheckedChange={(checked) => setDontShowAgain(checked === true)}
+            />
+            <T>Don&apos;t show this again</T>
+          </label>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            {step === "publish" ? (
+              <>
+                <Button variant="ghost" disabled={isApplying} onClick={() => setStep("devices")}>
+                  <T>Not now</T>
+                </Button>
+                <Button
+                  disabled={isApplying || !canManageRelay || linkStateData === null}
+                  onClick={() => void applyPublishSelection()}
+                >
+                  {isApplying ? gt("Enabling…") : gt("Continue")}
+                </Button>
+              </>
+            ) : (
+              <Button disabled={isApplying} onClick={complete}>
+                <T>Done</T>
               </Button>
-            </>
-          ) : (
-            <Button disabled={isApplying} onClick={complete}>
-              <T>Done</T>
-            </Button>
-          )}
-        </WizardFooter>
-      </WizardPopup>
+            )}
+          </div>
+        </DialogFooter>
+      </DialogPopup>
       {/* Base UI renders Root children while closed, so this keeps the account page mounted. */}
       {accountPage.portals}
     </Dialog>
@@ -331,6 +343,70 @@ const STEP_LABELS: Record<OnboardingStep, string> = {
   publish: msg("Publish"),
   devices: msg("Connect devices"),
 };
+
+function OnboardingSteps({
+  steps,
+  currentStep,
+  onStepChange,
+  isStepDisabled,
+}: {
+  readonly steps: readonly string[];
+  readonly currentStep: number;
+  readonly isStepDisabled?: (step: number) => boolean;
+  readonly onStepChange?: (step: number) => void;
+}) {
+  const gt = useGT();
+  const Step = onStepChange ? "button" : "div";
+  return (
+    <ol
+      className="grid auto-cols-fr grid-flow-col gap-1 rounded-xl bg-background p-1 ring-1 ring-black/5 dark:bg-white/4 dark:ring-white/5"
+      role="list"
+      aria-label={gt("Setup progress")}
+    >
+      {steps.map((step, index) => (
+        <li key={step} className="min-w-0">
+          <Step
+            {...(onStepChange
+              ? { type: "button" as const, disabled: isStepDisabled?.(index) }
+              : {})}
+            className={cn(
+              "flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-sm:justify-center max-sm:px-2",
+              onStepChange &&
+                "cursor-pointer hover:bg-card disabled:cursor-default disabled:hover:bg-transparent",
+              index === currentStep &&
+                "bg-card text-foreground shadow-xs ring-1 ring-inset ring-black/5 hover:bg-card dark:shadow-none dark:ring-white/5",
+            )}
+            aria-current={index === currentStep ? "step" : undefined}
+            aria-label={gt("{step}, step {number}", { step, number: index + 1 })}
+            onClick={onStepChange ? () => onStepChange(index) : undefined}
+          >
+            <span
+              className={cn(
+                "grid size-5 shrink-0 place-items-center rounded-full text-sm font-medium ring-1",
+                index < currentStep
+                  ? "bg-primary text-primary-foreground ring-primary"
+                  : index === currentStep
+                    ? "bg-primary/10 text-primary ring-primary/30"
+                    : "bg-card text-muted-foreground ring-black/10 dark:bg-white/5 dark:ring-white/10",
+              )}
+              aria-hidden
+            >
+              {index < currentStep ? <Check className="size-4 shrink-0" /> : index + 1}
+            </span>
+            <span
+              className={cn(
+                "min-w-0 truncate text-sm font-medium max-sm:hidden",
+                index === currentStep ? "text-foreground" : "text-muted-foreground",
+              )}
+            >
+              {step}
+            </span>
+          </Step>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 function PublishStep({
   exposeEnvironment,

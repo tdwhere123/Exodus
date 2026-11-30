@@ -98,7 +98,7 @@ export function SpaceWorkspace({
     registerExodusViewManifests(store);
   }
   const registry = store.registry;
-  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const anchorViewRef = getRuntimeAnchorViewRef(activeConversationId, registry);
   const retainedKeepAliveKeys = useRetainedKeepAliveKeys(snapshot, registry, anchorViewRef);
   const [stageWidthPx, setStageWidthPx] = useState<number>(0);

@@ -1,10 +1,8 @@
-import { useAtomValue } from "@effect/atom-react";
 import type { DesktopBridge, DesktopUpdateState } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-react";
 
@@ -28,10 +26,6 @@ export class DesktopUpdateStateReadError extends Schema.TaggedError<DesktopUpdat
       }),
     );
   }
-}
-
-function getDesktopUpdateBridge(): DesktopUpdateBridge | undefined {
-  return typeof window === "undefined" ? undefined : window.desktopBridge;
 }
 
 export function createDesktopUpdateStateAtom(getBridge: () => DesktopUpdateBridge | undefined) {
@@ -84,10 +78,4 @@ export function createDesktopUpdateStateAtom(getBridge: () => DesktopUpdateBridg
     Atom.keepAlive,
     Atom.withLabel("desktop:update-state"),
   );
-}
-
-export const desktopUpdateStateAtom = createDesktopUpdateStateAtom(getDesktopUpdateBridge);
-
-export function useDesktopUpdateState(): DesktopUpdateState | null {
-  return AsyncResult.getOrElse(useAtomValue(desktopUpdateStateAtom), () => null);
 }

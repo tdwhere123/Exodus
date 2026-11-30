@@ -6,21 +6,8 @@ import { EXODUS_THEME_IDS } from "../ui/theme";
 import { GalleryPage } from "./GalleryPage";
 import { GALLERY_STATES } from "./galleryRegistry";
 
-vi.mock(import("~/composerDraftStore"), () => {
-  throw new Error("The standalone gallery loaded the legacy composer draft store");
-});
-vi.mock(import("~/diffPanelStore"), () => {
-  throw new Error("The standalone gallery loaded the legacy diff panel store");
-});
-vi.mock(import("~/rightPanelStore"), () => {
-  throw new Error("The standalone gallery loaded the legacy right panel store");
-});
-vi.mock(import("~/uiStateStore"), () => {
-  throw new Error("The standalone gallery loaded the legacy UI state store");
-});
-
-vi.mock(import("~/components/ui/toast"), () => {
-  throw new Error("The standalone gallery loaded the legacy toast provider");
+vi.mock(import("~/ui/layout/toast"), () => {
+  throw new Error("The standalone gallery loaded the toast provider");
 });
 vi.mock(import("~/hooks/useSettings"), () => {
   throw new Error("The standalone gallery loaded legacy client settings");

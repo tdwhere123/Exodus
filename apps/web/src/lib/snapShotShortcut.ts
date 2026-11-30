@@ -1,6 +1,5 @@
 import {
   isModifierPairShortcut,
-  snapShotModifierPairLabel,
   snapShotShortcutModifierPair,
   type SnapShotModifier,
   type SnapShotShortcut,
@@ -8,7 +7,7 @@ import {
 import type { KeybindingShortcut } from "@exodus/contracts/content";
 import { parseKeybindingShortcut } from "@exodus/shared/keybindings";
 
-import { formatShortcutKeyLabel, formatShortcutLabel, shortcutConflictKey } from "../keybindings";
+import { formatShortcutKeyLabel } from "../keybindings";
 import { isMacPlatform, isWindowsPlatform } from "./utils";
 
 const DESKTOP_KEY_ALIASES: Readonly<Record<string, string>> = {
@@ -47,15 +46,6 @@ export function parseDesktopSnapShotShortcut(label: string): KeybindingShortcut 
   return { ...shortcut, key };
 }
 
-export function formatSnapShotShortcutLabel(
-  shortcut: SnapShotShortcut,
-  platform = navigator.platform,
-): string {
-  return isModifierPairShortcut(shortcut)
-    ? snapShotModifierPairLabel(snapShotShortcutModifierPair(shortcut), isMacPlatform(platform))
-    : formatShortcutLabel(shortcut, platform);
-}
-
 function modifierKeyLabel(modifier: SnapShotModifier, platform: string): string {
   if (modifier === "shift") return "⇧";
   if (isMacPlatform(platform)) {
@@ -90,32 +80,4 @@ export function snapShotShortcutKeyLabels(
       .map(([, modifier]) => modifierKeyLabel(modifier, platform)),
     formatShortcutKeyLabel(shortcut.key),
   ];
-}
-
-export function sameSnapShotShortcut(
-  left: SnapShotShortcut,
-  right: SnapShotShortcut,
-  platform = navigator.platform,
-): boolean {
-  if (isModifierPairShortcut(left) || isModifierPairShortcut(right)) {
-    return (
-      isModifierPairShortcut(left) &&
-      isModifierPairShortcut(right) &&
-      snapShotShortcutModifierPair(left) === snapShotShortcutModifierPair(right)
-    );
-  }
-  return shortcutConflictKey(left, platform) === shortcutConflictKey(right, platform);
-}
-
-export function snapShotKeybindingConflict<Command extends string>(
-  shortcut: SnapShotShortcut,
-  keybindings: ReadonlyArray<{ readonly command: Command; readonly shortcut: KeybindingShortcut }>,
-  platform = navigator.platform,
-): Command | null {
-  if (isModifierPairShortcut(shortcut)) return null;
-  const key = shortcutConflictKey(shortcut, platform);
-  return (
-    keybindings.find((binding) => shortcutConflictKey(binding.shortcut, platform) === key)
-      ?.command ?? null
-  );
 }

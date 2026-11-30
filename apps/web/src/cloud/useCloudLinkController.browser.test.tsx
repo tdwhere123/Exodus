@@ -51,7 +51,7 @@ vi.mock(import("@clerk/react"), async (original) => ({
   ...(await original()),
   useAuth: (() => ({ getToken: testState.getToken, isSignedIn: true })) as never,
 }));
-vi.mock(import("../components/ui/toast"), async (original) => {
+vi.mock(import("~/ui/layout/toast"), async (original) => {
   const actual = await original();
   return { ...actual, toastManager: { ...actual.toastManager, add: testState.toast } as never };
 });

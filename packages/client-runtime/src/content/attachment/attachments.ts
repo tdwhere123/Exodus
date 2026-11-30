@@ -102,7 +102,7 @@ type AttachmentRemoveCommand<E> = AtomCommand<
   E
 >;
 
-export function deletePendingAttachmentUpload<E>(input: {
+function deletePendingAttachmentUpload<E>(input: {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly remove: AttachmentRemoveCommand<E>;
   readonly environmentId: EnvironmentId;

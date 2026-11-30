@@ -1,4 +1,4 @@
-export function areAllDiffFilesCollapsed(
+function areAllDiffFilesCollapsed(
   fileKeys: ReadonlyArray<string>,
   collapsedFileKeys: ReadonlySet<string>,
 ): boolean {
