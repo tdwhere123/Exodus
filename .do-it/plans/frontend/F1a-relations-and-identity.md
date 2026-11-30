@@ -1,8 +1,8 @@
 # F1a — 关系与身份：通讯录、Presence、头像、伴侣卡、右键管理与首次启动
 
-| 状态        | 依赖                | 实现                                                                                                            | 评审                               |
-| ----------- | ------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| in_progress | F0R3、B16（已完成） | Sol（Presence）+ AGY1 Opus 5.5 high（通讯录/悬浮伴侣卡，回退 Neon）+ AGY2/1 Hydrogen xhigh（右键管理/首次启动） | `Neon high`（语义 + 交叉看图审美） |
+| 状态 | 依赖                | 实现                                                                                                            | 评审                           |
+| ---- | ------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| done | F0R3、B16（已完成） | Sol（Presence）+ AGY1 Opus 5.5 high（通讯录/悬浮伴侣卡，回退 Neon）+ AGY2/1 Hydrogen xhigh（右键管理/首次启动） | `Neon high`（语义 + 红线收口） |
 
 **规范**：[product](../../specs/product.md) D01、D03–D07、D31、D32；[conversations §1–§2](../../specs/conversations.md#1-bot-与创建)；[space-architecture §5、§9](../../ui-ux/space-architecture.md)；[ui-ux README §3](../../ui-ux/README.md#3-默认空间与核心交互已全部确认含议题-be-结论)；[DESIGN.md §4、§6](../../ui-ux/DESIGN.md)。
 
@@ -66,4 +66,6 @@
 
 ## 完成记录
 
-（待填写）
+- 2026-11-30：完成 6 维独立 Bot Presence、双构图邻居头像、通讯录右键菜单与悬停明细、高频伴侣卡、BotConfigModal（人格分页/Skills 5 态/Coordinator 交接）、首次启动与 L1 批量创建结果卡；经 `Neon high` 红线评审并完成全部 4 P1 / 4 P2 回归修复。
+- 验证：`check-repository-structure`（`errors=0 staleRatchets=0`）、`@exodus/client-runtime` + `@exodus/web` typecheck、`knip:check:files`、`knip:check:exports`、`vp test` 与 `pnpm --filter @exodus/web build` 全绿。
+- `NOT_VERIFIED`：真实服务端 E2E 联调与跨主题精细看图打磨留待 `F1i` 切流后在 `F2` 统一验收。

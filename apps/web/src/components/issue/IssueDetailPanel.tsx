@@ -40,7 +40,7 @@ import {
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useContext, useState, type ReactNode } from "react";
 
-import { RefreshIcon } from "~/components/ui/refresh-icon";
+import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
 import { m } from "~/i18n/messages";
 import { issueEnvironment, refreshIssueLists } from "~/state/issues";
 import { useProjects } from "~/state/entities";
@@ -48,13 +48,13 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 
-import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
-import { Button, InlineButton } from "../ui/button";
-import { Input } from "../ui/input";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Alert, AlertDescription, AlertTitle } from "~/ui/layout/alert";
+import { Button, InlineButton } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/ui/overlays/menu";
 import { cn } from "~/lib/utils";
 import { PullRequestMetaRow, PullRequestSection } from "../pullRequest/PullRequestSummaryTab";
-import { toastManager } from "../ui/toast";
+import { toastManager } from "~/ui/layout/toast";
 import { PullRequestCandidatePicker } from "../pullRequest/PullRequestCandidatePicker";
 import { PullRequestCommentBody } from "../pullRequest/PullRequestCommentBody";
 import { PullRequestDetailTitleRow } from "../pullRequest/PullRequestDetailLayout";

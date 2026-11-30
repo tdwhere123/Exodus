@@ -1,4 +1,4 @@
-import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
+import { Tooltip, TooltipTrigger, TooltipPopup } from "~/ui/overlays/tooltip";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   PullRequestRef,
@@ -13,8 +13,15 @@ import { useState } from "react";
 import { m } from "~/i18n/messages";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { pullRequestEnvironment } from "~/state/pullRequests";
-import { Button } from "../ui/button";
-import { Menu, MenuPopup, MenuTrigger, MenuItem, MenuGroup, MenuSeparator } from "../ui/menu";
+import { Button } from "~/ui/primitives/button";
+import {
+  Menu,
+  MenuPopup,
+  MenuTrigger,
+  MenuItem,
+  MenuGroup,
+  MenuSeparator,
+} from "~/ui/overlays/menu";
 import {
   Dialog,
   DialogPopup,
@@ -23,8 +30,8 @@ import {
   DialogHeader,
   DialogPanel,
   DialogFooter,
-} from "../ui/dialog";
-import { toastManager } from "../ui/toast";
+} from "~/ui/overlays/dialog";
+import { toastManager } from "~/ui/layout/toast";
 import type { ChangeRequestTerminology } from "~/sourceControlPresentation";
 import { PullRequestStackLayers } from "./PullRequestStackLayers";
 import { PullRequestStackHeader } from "./PullRequestStackHeader";

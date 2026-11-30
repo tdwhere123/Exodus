@@ -118,9 +118,9 @@ import { useCodeViewFileReveal } from "~/domains/git/core/diff/navigation/useCod
 import { useHideTestFiles } from "~/domains/git/core/diff/navigation/useHideTestFiles";
 import { diffFileTreeEntries } from "~/domains/git/core/diff/navigation/diffFileTree.logic";
 import { StyledDiffCodeView } from "~/domains/git/core/diff/StyledDiffCodeView";
-import { Button } from "../ui/button";
-import { Checkbox } from "../ui/checkbox";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { Button } from "~/ui/primitives/button";
+import { Checkbox } from "~/ui/primitives/checkbox";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/collapsible";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -130,10 +130,10 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "../ui/menu";
-import { toastManager } from "../ui/toast";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+} from "~/ui/overlays/menu";
+import { toastManager } from "~/ui/layout/toast";
+import { Toggle, ToggleGroup } from "~/ui/primitives/toggle-group";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import {
   getReviewPositionAnchor,
   InlineReviewThreads,

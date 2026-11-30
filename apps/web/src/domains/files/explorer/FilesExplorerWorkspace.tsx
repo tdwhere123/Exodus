@@ -1,0 +1,430 @@
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { ProjectEntry } from "@exodus/contracts/workspace";
+import { T, useGT } from "gt-react";
+import { useState } from "react";
+import type { ProjectFileEditorIo } from "~/domains/editing/editingTypes";
+import type {
+  RenderDocumentFrame,
+  RenderExpandedImage,
+  RenderMermaid,
+  RenderPreviewMarkdown,
+} from "~/domains/files/preview-core/previewRenderers";
+import type { ActiveFileWriter } from "~/domains/files/writer-status/FileWriterBanner";
+import { PierreEntryIcon } from "~/ui/file-tree/PierreEntryIcon";
+import { middleTruncateAttachmentName } from "~/ui/file-tree/attachmentName";
+import {
+  areAllDirectoriesExpanded,
+  setAllDirectoriesExpanded,
+} from "~/ui/file-tree/fileTreeExpansion";
+import {
+  ArrowsInSimple,
+  ArrowsOutSimple,
+  CaretDown,
+  CaretRight,
+  ChatCircle,
+  Eye,
+  Folder,
+  FolderOpen,
+  MagnifyingGlass,
+  PencilSimple,
+  SidebarSimple,
+} from "~/ui/icons";
+import { DocumentBreadcrumb } from "~/ui/navigation/DocumentBreadcrumb";
+import { TooltipProvider } from "~/ui/overlays/tooltip";
+import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
+import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
+import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
+import {
+  FileExplorerPreviewStage,
+  type FileExplorerPreviewContent,
+} from "./FileExplorerPreviewStage";
+import {
+  buildChatFileReference,
+  buildFileExplorerTree,
+  collectDirectoryPaths,
+  createFileTreeExpansionModel,
+  flattenFileExplorerTree,
+  normalizeExplorerPath,
+  resolveFilePreviewMode,
+  type ChatFileReferencePayload,
+  type FileAvailabilityStatus,
+  type FlattenedFileTreeRow,
+} from "./fileExplorerProjection";
+import "./file-explorer.css";
+
+export type { FileExplorerPreviewContent };
+
+export interface FilesExplorerWorkspaceProps {
+  readonly entries: ReadonlyArray<ProjectEntry>;
+  readonly entriesLoading?: boolean;
+  readonly entriesError?: string | null;
+  readonly selectedPath: string | null;
+  readonly fileStatus: FileAvailabilityStatus;
+  readonly fileLoading?: boolean;
+  readonly fileError?: string | null;
+  readonly projectName?: string | null;
+  readonly environmentId?: EnvironmentId | null;
+  readonly projectId?: ProjectId | null;
+  readonly cwd?: string | null;
+  readonly previewContent?: FileExplorerPreviewContent | null;
+  readonly activeWriter?: ActiveFileWriter | null;
+  readonly activeWriterId?: string;
+  readonly revealLine?: number;
+  readonly defaultEditing?: boolean;
+  readonly editing?: boolean;
+  readonly onEditingChange?: (editing: boolean) => void;
+  readonly editorIo?: ProjectFileEditorIo;
+  readonly renderMarkdown?: RenderPreviewMarkdown;
+  readonly renderMermaid?: RenderMermaid;
+  readonly renderDocumentFrame?: RenderDocumentFrame;
+  readonly renderExpandedImage?: RenderExpandedImage;
+  readonly onSelectFile: (path: string) => void;
+  readonly onRefresh?: () => void;
+  readonly onReloadFile?: () => void;
+  readonly onReferenceInChat?: (payload: ChatFileReferencePayload) => void;
+  readonly onStopWriter?: (writer: ActiveFileWriter) => void;
+}
+
+function FileTreeRowItem({
+  row,
+  isSelected,
+  theme,
+  onToggleDirectory,
+  onSelectFile,
+}: {
+  readonly row: FlattenedFileTreeRow;
+  readonly isSelected: boolean;
+  readonly theme: "light" | "dark";
+  readonly onToggleDirectory: (path: string) => void;
+  readonly onSelectFile: (path: string) => void;
+}) {
+  const { node, depth, expanded } = row;
+  const paddingInlineStart = 8 + depth * 12;
+
+  if (node.kind === "directory") {
+    const ChevronIcon = expanded ? CaretDown : CaretRight;
+    const FolderIcon = expanded ? FolderOpen : Folder;
+    return (
+      <button
+        type="button"
+        role="treeitem"
+        aria-expanded={expanded}
+        data-slot="file-explorer-directory-row"
+        data-ignored={node.ignored ? "true" : undefined}
+        style={{ paddingInlineStart }}
+        onClick={() => onToggleDirectory(node.path)}
+      >
+        <span data-slot="file-explorer-tree-chevron" aria-hidden="true">
+          <ChevronIcon size={12} />
+        </span>
+        <FolderIcon
+          size={14}
+          className="shrink-0 text-(color:--ex-text-muted)"
+          aria-hidden="true"
+        />
+        <span data-slot="file-explorer-tree-label">
+          {middleTruncateAttachmentName(node.name, 34)}
+        </span>
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      role="treeitem"
+      aria-selected={isSelected}
+      aria-current={isSelected ? "true" : undefined}
+      data-slot="file-explorer-file-row"
+      data-selected={isSelected ? "true" : undefined}
+      data-ignored={node.ignored ? "true" : undefined}
+      style={{ paddingInlineStart: paddingInlineStart + 18 }}
+      onClick={() => onSelectFile(node.path)}
+    >
+      <PierreEntryIcon pathValue={node.path} kind="file" theme={theme} className="size-3.5" />
+      <span data-slot="file-explorer-tree-label">
+        {middleTruncateAttachmentName(node.name, 34)}
+      </span>
+    </button>
+  );
+}
+
+export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
+  const gt = useGT();
+  const {
+    theme: { appearance: resolvedTheme },
+  } = useSurfaceTheme();
+
+  const normalizedSelectedPath = props.selectedPath
+    ? normalizeExplorerPath(props.selectedPath)
+    : null;
+  const [searchQuery, setSearchQuery] = useState("");
+  const [collapsedPaths, setCollapsedPaths] = useState<ReadonlySet<string>>(() => new Set());
+  const [sidebarMode, setSidebarMode] = useState<"auto" | "open" | "closed">("auto");
+  const [editState, setEditState] = useState<{
+    readonly path: string | null;
+    readonly active: boolean;
+  }>({ path: normalizedSelectedPath, active: Boolean(props.defaultEditing) });
+
+  const resolvedMode = normalizedSelectedPath
+    ? resolveFilePreviewMode(normalizedSelectedPath, props.previewContent?.mimeType)
+    : null;
+  const canEdit =
+    Boolean(resolvedMode?.editable) &&
+    props.fileStatus === "ready" &&
+    Boolean(props.environmentId) &&
+    Boolean(props.cwd) &&
+    normalizedSelectedPath !== null;
+  const requestedEditing =
+    props.editing ??
+    (editState.path === normalizedSelectedPath ? editState.active : Boolean(props.defaultEditing));
+  const isEditing = canEdit && requestedEditing;
+
+  const setEditing = (next: boolean) => {
+    setEditState({ path: normalizedSelectedPath, active: next });
+    props.onEditingChange?.(next);
+  };
+
+  const treeNodes = buildFileExplorerTree(props.entries, { searchQuery });
+  const directories = collectDirectoryPaths(treeNodes);
+  const forceExpandAll = searchQuery.trim().length > 0;
+  const rows = flattenFileExplorerTree(treeNodes, collapsedPaths, forceExpandAll);
+  const expansionModel = createFileTreeExpansionModel(
+    directories,
+    collapsedPaths,
+    setCollapsedPaths,
+  );
+  const allExpanded =
+    forceExpandAll ||
+    (directories.length > 0 && areAllDirectoriesExpanded(expansionModel, directories));
+
+  const toggleDirectory = (path: string) => {
+    setCollapsedPaths((current) => {
+      const next = new Set(current);
+      if (next.has(path)) {
+        next.delete(path);
+      } else {
+        next.add(path);
+      }
+      return next;
+    });
+  };
+
+  const toggleTreeVisibility = () => {
+    setSidebarMode((current) => (current === "open" ? "closed" : "open"));
+  };
+
+  const handleReferenceInChat = () => {
+    if (!props.projectId || !normalizedSelectedPath || !props.onReferenceInChat) return;
+    const excerpt =
+      props.previewContent?.text !== undefined && props.previewContent?.text !== null
+        ? props.previewContent.text.slice(0, 240)
+        : undefined;
+    props.onReferenceInChat(
+      buildChatFileReference({
+        projectId: props.projectId,
+        path: normalizedSelectedPath,
+        ...(props.revealLine !== undefined ? { revealLine: props.revealLine } : {}),
+        ...(excerpt !== undefined ? { excerpt } : {}),
+      }),
+    );
+  };
+
+  const canReference =
+    Boolean(props.projectId) &&
+    normalizedSelectedPath !== null &&
+    props.fileStatus !== "no_project" &&
+    props.fileStatus !== "revoked";
+
+  return (
+    <TooltipProvider>
+      <section data-slot="file-explorer-workspace">
+        <header data-slot="file-explorer-toolbar">
+          <div data-slot="file-explorer-toolbar-leading">
+            <Button
+              variant="ghost-muted"
+              size="icon-sm"
+              aria-label={sidebarMode === "closed" ? gt("Show file tree") : gt("Toggle file tree")}
+              aria-expanded={sidebarMode !== "closed"}
+              onClick={toggleTreeVisibility}
+            >
+              <SidebarSimple size={16} />
+            </Button>
+            {normalizedSelectedPath ? (
+              <DocumentBreadcrumb
+                path={normalizedSelectedPath}
+                icon={
+                  <PierreEntryIcon
+                    pathValue={normalizedSelectedPath}
+                    kind="file"
+                    theme={resolvedTheme}
+                    className="size-3.5"
+                  />
+                }
+              />
+            ) : (
+              <span className="truncate text-xs font-medium text-(color:--ex-text-muted)">
+                {props.projectName ?? <T>Project files</T>}
+              </span>
+            )}
+          </div>
+
+          <div data-slot="file-explorer-toolbar-actions">
+            {resolvedMode?.editable && (
+              <div data-slot="file-explorer-segmented" role="group" aria-label={gt("View mode")}>
+                <button
+                  type="button"
+                  data-slot="file-explorer-segmented-button"
+                  aria-pressed={!isEditing}
+                  onClick={() => setEditing(false)}
+                >
+                  <Eye size={13} aria-hidden="true" />
+                  <span>
+                    <T>Preview</T>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  data-slot="file-explorer-segmented-button"
+                  aria-pressed={isEditing}
+                  disabled={!canEdit}
+                  onClick={() => setEditing(true)}
+                >
+                  <PencilSimple size={13} aria-hidden="true" />
+                  <span>
+                    <T>Edit</T>
+                  </span>
+                </button>
+              </div>
+            )}
+
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!canReference}
+              onClick={handleReferenceInChat}
+              data-slot="reference-in-chat-button"
+            >
+              <ChatCircle size={14} aria-hidden="true" />
+              <span data-slot="file-explorer-action-label">
+                <T>Reference in chat</T>
+              </span>
+            </Button>
+
+            {props.onRefresh && (
+              <Button
+                variant="ghost-muted"
+                size="icon-sm"
+                aria-label={gt("Refresh project files")}
+                disabled={Boolean(props.entriesLoading || props.fileLoading)}
+                onClick={props.onRefresh}
+              >
+                <RefreshIcon refreshing={Boolean(props.entriesLoading || props.fileLoading)} />
+              </Button>
+            )}
+          </div>
+        </header>
+
+        <div data-slot="file-explorer-body">
+          <aside
+            data-slot="file-explorer-sidebar"
+            data-open={sidebarMode === "closed" ? "false" : "true"}
+            data-narrow-mode={sidebarMode}
+            aria-label={gt("Project file tree")}
+          >
+            <div data-slot="file-explorer-sidebar-header">
+              <div data-slot="file-explorer-search-wrap">
+                <span data-slot="file-explorer-search-icon" aria-hidden="true">
+                  <MagnifyingGlass size={13} />
+                </span>
+                <Input
+                  size="sm"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.currentTarget.value)}
+                  placeholder={gt("Filter files")}
+                  aria-label={gt("Filter project files")}
+                />
+              </div>
+              {directories.length > 0 && !forceExpandAll && (
+                <Button
+                  variant="ghost-muted"
+                  size="icon-xs"
+                  aria-label={allExpanded ? gt("Collapse all folders") : gt("Expand all folders")}
+                  onClick={() =>
+                    setAllDirectoriesExpanded(expansionModel, directories, !allExpanded)
+                  }
+                >
+                  {allExpanded ? <ArrowsInSimple size={13} /> : <ArrowsOutSimple size={13} />}
+                </Button>
+              )}
+            </div>
+
+            <div data-slot="file-explorer-tree-scroll" role="tree" aria-label={gt("Files")}>
+              {props.entriesLoading && rows.length === 0 ? (
+                <p className="px-2 py-3 text-xs text-(color:--ex-text-muted)">
+                  <T>Loading project files...</T>
+                </p>
+              ) : props.entriesError ? (
+                <div className="px-2 py-3 text-xs text-(color:--ex-error)">
+                  <p>{props.entriesError}</p>
+                </div>
+              ) : rows.length === 0 ? (
+                <p className="px-2 py-3 text-xs text-(color:--ex-text-muted)">
+                  {searchQuery.trim().length > 0 ? (
+                    <T>No files match this filter.</T>
+                  ) : (
+                    <T>No files in this project.</T>
+                  )}
+                </p>
+              ) : (
+                <div data-slot="file-explorer-tree-list">
+                  {rows.map((row) => (
+                    <FileTreeRowItem
+                      key={row.node.path}
+                      row={row}
+                      isSelected={normalizedSelectedPath === row.node.path}
+                      theme={resolvedTheme}
+                      onToggleDirectory={toggleDirectory}
+                      onSelectFile={(path) => {
+                        props.onSelectFile(path);
+                        setSidebarMode((current) => (current === "open" ? "auto" : current));
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </aside>
+
+          <FileExplorerPreviewStage
+            selectedPath={normalizedSelectedPath}
+            fileStatus={props.fileStatus}
+            fileLoading={Boolean(props.fileLoading)}
+            fileError={props.fileError}
+            resolvedMode={resolvedMode}
+            isEditing={isEditing}
+            canEdit={canEdit}
+            environmentId={props.environmentId}
+            projectId={props.projectId}
+            cwd={props.cwd}
+            theme={resolvedTheme}
+            previewContent={props.previewContent}
+            activeWriter={props.activeWriter}
+            activeWriterId={props.activeWriterId}
+            editorIo={props.editorIo}
+            renderMarkdown={props.renderMarkdown}
+            renderMermaid={props.renderMermaid}
+            renderDocumentFrame={props.renderDocumentFrame}
+            renderExpandedImage={props.renderExpandedImage}
+            onEnterEditMode={() => setEditing(true)}
+            onRefresh={props.onRefresh}
+            onReloadFile={props.onReloadFile}
+            onReferenceInChat={props.onReferenceInChat}
+            onStopWriter={props.onStopWriter}
+          />
+        </div>
+      </section>
+    </TooltipProvider>
+  );
+}

@@ -1,0 +1,456 @@
+import { Persona } from "@exodus/client-runtime/bot";
+import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
+import { USAGE_CONTRACT_VERSION, UsageDay, type UsageSummary } from "@exodus/contracts/execution";
+import { DEFAULT_CLIENT_SETTINGS, type ServerProvider } from "@exodus/contracts/host";
+import {
+  BotId,
+  EnvironmentId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  Revision,
+} from "@exodus/contracts/protocol/identity";
+import type { AttributedUsageSummary } from "@exodus/shared/exodusUsageAttribution";
+import * as DateTime from "effect/DateTime";
+import { describe, expect, it } from "vite-plus/test";
+
+import type { ExodusPhysicalResourceState } from "~/state/exodus";
+import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
+import { createSpaceStore } from "~/space/spaceStore";
+import {
+  mapDiagnosticsFromResources,
+  mapModelsFromProviders,
+  mapProfileFromProjection,
+  mapProjectsFromState,
+  mapSpacesFromStore,
+  parseAboutMePersonaDocument,
+  resolveUsageTotalsAndCompleteness,
+  serializeAboutMePersonaDocument,
+} from "./settingsProjection";
+
+const EN_IDENTITY = (message: { readonly value?: string; readonly text?: string } | string) =>
+  typeof message === "string" ? message : (message.text ?? message.value ?? "");
+
+function makeAttributedUsage(overrides: Partial<AttributedUsageSummary>): AttributedUsageSummary {
+  return {
+    knownTotals: {
+      inputTokens: 120,
+      cachedInputTokens: 0,
+      cacheCreationTokens: 0,
+      outputTokens: 80,
+      reasoningTokens: 0,
+    },
+    exactTotals: {
+      inputTokens: 120,
+      cachedInputTokens: 0,
+      cacheCreationTokens: 0,
+      outputTokens: 80,
+      reasoningTokens: 0,
+    },
+    knownRunCount: 2,
+    partialRunCount: 0,
+    unknownRunCount: 0,
+    totalRunCount: 2,
+    completeness: "complete",
+    hasUnknownUsage: false,
+    ...overrides,
+  };
+}
+
+describe("settingsProjection", () => {
+  it("resolves unknown, partial, or missing usage strictly to totalTokens: null (never 0)", () => {
+    expect(resolveUsageTotalsAndCompleteness({})).toEqual({
+      totalTokens: null,
+      completeness: "unavailable",
+      knownRunCount: null,
+      partialRunCount: null,
+      unknownRunCount: null,
+    });
+
+    const unknownSummary = resolveUsageTotalsAndCompleteness({
+      attributedUsage: makeAttributedUsage({
+        completeness: "unknown",
+        exactTotals: null,
+        unknownRunCount: 3,
+        hasUnknownUsage: true,
+      }),
+    });
+    expect(unknownSummary.completeness).toBe("unknown");
+    expect(unknownSummary.totalTokens).toBeNull();
+
+    const partialSummary = resolveUsageTotalsAndCompleteness({
+      attributedUsage: makeAttributedUsage({
+        completeness: "partial",
+        exactTotals: null,
+        partialRunCount: 1,
+        hasUnknownUsage: true,
+      }),
+    });
+    expect(partialSummary.completeness).toBe("partial");
+    expect(partialSummary.totalTokens).toBeNull();
+
+    const usageSummaryPartial: UsageSummary = {
+      contractVersion: USAGE_CONTRACT_VERSION,
+      readAt: "2026-11-30T00:00:00Z",
+      timeZone: "UTC",
+      sinceDay: UsageDay.make("2026-11-01"),
+      untilDay: UsageDay.make("2026-11-30"),
+      pricing: {
+        status: "fresh",
+        source: "pi",
+        fetchedAt: "2026-11-30T00:00:00Z",
+        knownModels: 1,
+      },
+      scanDurationMs: 12,
+      sources: [
+        {
+          fingerprint: {
+            hostId: "host-1",
+            provider: "pi",
+            resolvedHomePath: "/home/dev/.pi",
+            volumeId: "vol-1",
+          },
+          status: "missing",
+          scannedFiles: 0,
+          skippedFiles: 0,
+          malformedRecords: 0,
+          distinctSessions: 0,
+          message: null,
+        },
+      ],
+      buckets: [
+        {
+          day: UsageDay.make("2026-11-29"),
+          provider: "pi",
+          model: "pi/sonnet",
+          totals: {
+            uncachedInputTokens: 500,
+            cachedInputTokens: 0,
+            cacheCreationTokens: 0,
+            outputTokens: 100,
+            reasoningTokens: 0,
+          },
+          costUsd: 0,
+          cacheSavingsUsd: 0,
+          costSource: "unpriced",
+          records: 1,
+          unpricedRecords: 1,
+          sessions: 1,
+        },
+      ],
+    };
+    const partialFromSummary = resolveUsageTotalsAndCompleteness({
+      usageSummary: usageSummaryPartial,
+    });
+    expect(partialFromSummary.totalTokens).toBeNull();
+    expect(partialFromSummary.completeness).toBe("partial");
+
+    const zeroComplete = resolveUsageTotalsAndCompleteness({
+      attributedUsage: makeAttributedUsage({
+        knownRunCount: 0,
+        totalRunCount: 0,
+        completeness: "complete",
+        hasUnknownUsage: false,
+        exactTotals: {
+          inputTokens: 0,
+          cachedInputTokens: 0,
+          cacheCreationTokens: 0,
+          outputTokens: 0,
+          reasoningTokens: 0,
+        },
+      }),
+    });
+    expect(zeroComplete.completeness).toBe("complete");
+    expect(zeroComplete.totalTokens).toBe(0);
+  });
+
+  it("parses and updates Persona about_me documents while keeping Personal Center free of software versions/licenses", () => {
+    const emptyDoc = Persona.emptyPersonaDocument({ kind: "about_me" });
+    const parsedEmpty = parseAboutMePersonaDocument(emptyDoc);
+    expect(parsedEmpty.format).toBe("empty");
+    expect(parsedEmpty.bio).toBe("");
+
+    const serialized = serializeAboutMePersonaDocument(emptyDoc, {
+      displayName: "Linus",
+      handle: "@linus",
+      bio: "Prefer concise reviews and verified diffs.",
+      preferences: {
+        language: "en",
+        replyStyle: "concise",
+        workingHours: "10:00 - 19:00",
+      },
+    });
+    const updatedDoc = {
+      ...emptyDoc,
+      revision: Revision.make(2),
+      content: serialized,
+    };
+
+    const projection = emptyDomainProjectionState;
+    const result = mapProfileFromProjection({
+      domainProjection: projection,
+      personaAboutMe: updatedDoc,
+      usageCompleteness: "unknown",
+    });
+
+    expect(result.revision).toBe(2);
+    expect(result.profile.displayName).toBe("Linus");
+    expect(result.profile.handle).toBe("@linus");
+    expect(result.profile.bio).toBe("Prefer concise reviews and verified diffs.");
+    expect(result.profile.preferences.replyStyle).toBe("concise");
+    expect(result.profile.stats.totalTokens).toBeNull();
+    expect(result.profile.activityTotalLabel).toBeNull();
+    expect("sqlitePath" in result.profile).toBe(false);
+    expect("licenses" in result.profile).toBe(false);
+
+    const plainTextParsed = parseAboutMePersonaDocument({
+      ...emptyDoc,
+      content: "Keep responses direct.",
+    });
+    expect(plainTextParsed.format).toBe("text");
+    expect(plainTextParsed.bio).toBe("Keep responses direct.");
+  });
+
+  it("excludes internal scratch projects and counts only active Bot grants", () => {
+    const envId = EnvironmentId.make("env-1");
+    const scratchProject: EnvironmentProject = {
+      id: ProjectId.make("proj-scratch"),
+      environmentId: envId,
+      title: "Scratch",
+      workspaceRoot: "/tmp/.exodus-scratch",
+      isScratch: true,
+    } as EnvironmentProject;
+    const realProject: EnvironmentProject = {
+      id: ProjectId.make("proj-exodus"),
+      environmentId: envId,
+      title: "Exodus",
+      workspaceRoot: "/home/dev/Exodus",
+    } as EnvironmentProject;
+
+    const projection = emptyDomainProjectionState;
+    const withGrants = {
+      ...projection,
+      grants: {
+        "bot-1:proj-exodus": {
+          botId: BotId.make("bot-1"),
+          projectId: realProject.id,
+          status: "active" as const,
+          revision: Revision.make(1),
+          createdAt: "2026-11-30T00:00:00Z",
+          updatedAt: "2026-11-30T00:00:00Z",
+        },
+        "bot-2:proj-exodus": {
+          botId: BotId.make("bot-2"),
+          projectId: realProject.id,
+          status: "revoked" as const,
+          revision: Revision.make(2),
+          createdAt: "2026-11-30T00:00:00Z",
+          updatedAt: "2026-11-30T01:00:00Z",
+        },
+      },
+    };
+
+    const mapped = mapProjectsFromState({
+      projects: [scratchProject, realProject],
+      domainProjection: withGrants,
+    });
+    expect(mapped.folders).toHaveLength(1);
+    expect(mapped.folders[0]?.id).toBe("proj-exodus");
+    expect(mapped.folders[0]?.name).toBe("Exodus");
+    expect(mapped.folders[0]?.scopeLabel).toContain("1");
+  });
+
+  it("maps Pi server providers, custom models, favorites, and visibility filters", () => {
+    const provider: ServerProvider = {
+      instanceId: ProviderInstanceId.make("pi"),
+      driver: ProviderDriverKind.make("pi"),
+      displayName: "Pi Runtime",
+      enabled: true,
+      installed: true,
+      version: "0.9.1",
+      status: "ready",
+      models: [
+        {
+          slug: "pi/sonnet",
+          name: "Sonnet",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "reasoningEffort",
+                label: "Reasoning effort",
+                type: "select",
+                role: "reasoning",
+                options: [
+                  { id: "low", label: "Low" },
+                  { id: "medium", label: "Medium" },
+                  { id: "high", label: "High" },
+                ],
+              },
+              {
+                id: "fastMode",
+                label: "Fast mode",
+                type: "boolean",
+              },
+            ],
+          },
+        },
+        {
+          slug: "pi/hidden",
+          name: "Hidden",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "reasoningEffort",
+                label: "Reasoning effort",
+                type: "select",
+                role: "reasoning",
+                options: [{ id: "medium", label: "Medium" }],
+              },
+            ],
+          },
+        },
+      ],
+      auth: { status: "authenticated", type: "api_key", label: "API Key" },
+      checkedAt: "2026-11-30T00:00:00Z",
+      slashCommands: [],
+      skills: [],
+    };
+
+    const modelsData = mapModelsFromProviders({
+      providers: [provider],
+      runtimeVersion: "Pi 0.9.1",
+      clientSettings: {
+        ...DEFAULT_CLIENT_SETTINGS,
+        favorites: [{ provider: provider.instanceId, model: "pi/sonnet" }],
+        providerModelPreferences: {
+          [provider.instanceId]: { hiddenModels: ["pi/hidden"], modelOrder: [] },
+        },
+      },
+    });
+
+    expect(modelsData.runtime.status).toBe("healthy");
+    expect(modelsData.runtime.version).toBe("Pi 0.9.1");
+    expect(modelsData.providers).toHaveLength(1);
+    expect(modelsData.availableModels.map((entry) => entry.id)).toEqual(["pi/sonnet"]);
+    expect(modelsData.providers[0]?.models?.[0]?.favorite).toBe(true);
+    expect(modelsData.providers[0]?.models?.[0]?.effortCount).toBe(3);
+    expect(modelsData.providers[0]?.models?.[0]?.supportsFastMode).toBe(true);
+    expect(modelsData.providers[0]?.models?.[1]?.visible).toBe(false);
+  });
+
+  it("maps Spaces and ViewRegistry while preserving disableable flags", () => {
+    const store = createSpaceStore({
+      storage: null,
+      persistDebounceMs: 0,
+      viewManifests: EXODUS_VIEW_MANIFESTS,
+    });
+    const output = mapSpacesFromStore(store.getSnapshot(), store.registry);
+
+    expect(output.spaces.spaces).toHaveLength(1);
+    expect(output.metadataByKind.contacts?.disableable).toBe(false);
+    expect(output.viewCapabilities.find((cap) => cap.id === "contacts")?.disableable).toBe(false);
+  });
+
+  it("maps HostResources pressure, process telemetry, usage completeness, and license metadata into Diagnostics", () => {
+    const physicalResource: ExodusPhysicalResourceState = {
+      admission: { status: "idle", state: null, error: null },
+      hostResources: {
+        status: "ready",
+        state: {
+          epoch: "epoch-1",
+          revision: 1,
+          sampledAt: 1_700_000_000_000,
+          freshness: { status: "fresh", maxStalenessMs: 10_000 },
+          measurementScope: {
+            containment: "cgroup_and_host",
+            memoryDomain: "cgroup_clamped_host",
+            cgroupPath: "/",
+          },
+          provenance: {
+            cpuUtilization: "cgroup_v2",
+            cpuCount: "cgroup_v2",
+            availableMemoryBytes: "cgroup_v2",
+            totalMemoryBytes: "cgroup_v2",
+            cgroupHeadroom: "cgroup_v2",
+          },
+          cpuCount: 8,
+          cpuUtilization: 0.425,
+          totalMemoryBytes: 16 * 1024 ** 3,
+          availableMemoryBytes: 6 * 1024 ** 3,
+          limitingHeadroomBytes: 3 * 1024 ** 3,
+          swapFreeBytes: 2 * 1024 ** 3,
+          cpuQuotaPercent: 400,
+        },
+        error: null,
+      },
+      telemetry: {
+        status: "ready",
+        state: {
+          readAt: DateTime.makeUnsafe("2026-11-30T00:00:00Z"),
+          sampleIntervalMs: 5_000,
+          processes: [],
+          groups: {
+            allT3: {
+              processCount: 4,
+              currentCpuPercent: 18.2,
+              cpuTimeMs: 0,
+              currentRssBytes: 512 * 1024 ** 2,
+              peakRssBytes: 768 * 1024 ** 2,
+              ioReadBytes: 0,
+              ioWriteBytes: 0,
+              ioReadBytesPerSecond: 0,
+              ioWriteBytesPerSecond: 0,
+              processStarts: 0,
+              processExits: 0,
+            },
+          },
+        } as unknown as NonNullable<ExodusPhysicalResourceState["telemetry"]["state"]>,
+        error: null,
+      },
+      waitSummary: {
+        status: "constrained",
+        containment: "cgroup_and_host",
+        memoryDomain: "cgroup_clamped_host",
+        freshnessStatus: "fresh",
+        availableBytes: 6 * 1024 ** 3,
+        totalBytes: 16 * 1024 ** 3,
+        limitingHeadroomBytes: 3 * 1024 ** 3,
+        cpuUtilization: 0.425,
+        cpuQuotaPercent: 400,
+        trackedProcessCount: 4,
+      },
+    };
+
+    const diagnostics = mapDiagnosticsFromResources({
+      physicalResource,
+      usage: {
+        totalTokens: null,
+        completeness: "unknown",
+        knownRunCount: 1,
+        partialRunCount: 0,
+        unknownRunCount: 2,
+      },
+      appDisplayName: "Exodus",
+      appVersion: "1.2.3",
+      thirdPartyLicenseCount: 42,
+      translate: EN_IDENTITY as never,
+    });
+
+    const ids = diagnostics.extraMetrics?.map((row) => row.id) ?? [];
+    expect(ids).toContain("host-resources-pressure");
+    expect(ids).toContain("host-memory-headroom");
+    expect(ids).toContain("host-cpu-utilization");
+    expect(ids).toContain("host-telemetry-processes");
+    expect(ids).toContain("usage-completeness");
+    expect(ids).toContain("app-version-and-licenses");
+    expect(
+      diagnostics.extraMetrics?.find((row) => row.id === "host-resources-pressure")?.sizeLabel,
+    ).toBe("constrained");
+    expect(
+      diagnostics.extraMetrics?.find((row) => row.id === "app-version-and-licenses")?.sizeLabel,
+    ).toBe("Exodus 1.2.3");
+  });
+});

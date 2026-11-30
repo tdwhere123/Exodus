@@ -23,13 +23,14 @@ import type {
   CommandError,
   CommandReceipt,
 } from "@exodus/contracts/protocol/command";
-import {
-  EntityVersion,
-  type BotId,
-  type ConversationId,
-  type PiModelSelection,
-  type RequestId,
+import type {
+  BindingId,
+  BotId,
+  ConversationId,
+  PiModelSelection,
+  RequestId,
 } from "@exodus/contracts/protocol/identity";
+import { EntityVersion } from "@exodus/contracts/protocol/identity";
 import {
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
@@ -224,11 +225,25 @@ function buildRoomHeldQueueDispositions(
   target: RoomComposerTargetBinding,
   scope: ConversationQueueState["scope"],
   heldQueueDisposition: MainHeldQueueDisposition | undefined,
-) {
-  if (heldQueueDisposition === undefined || scope.kind !== "room_member") return undefined;
+):
+  | {
+      readonly ok: true;
+      readonly value:
+        | readonly ({
+            readonly botId: BotId;
+            readonly bindingId: BindingId;
+          } & MainHeldQueueDisposition)[]
+        | undefined;
+    }
+  | { readonly ok: false; readonly reason: "missing_recipient_binding" } {
+  if (heldQueueDisposition === undefined) return { ok: true, value: undefined };
+  if (scope.kind !== "room_member") return { ok: false, reason: "missing_recipient_binding" };
   const binding = target.recipientBindings?.find((entry) => entry.botId === scope.botId);
-  if (!binding) return undefined;
-  return [{ botId: scope.botId, bindingId: binding.bindingId, ...heldQueueDisposition }];
+  if (!binding) return { ok: false, reason: "missing_recipient_binding" };
+  return {
+    ok: true,
+    value: [{ botId: scope.botId, bindingId: binding.bindingId, ...heldQueueDisposition }],
+  };
 }
 
 function prepareSendPayload(input: ComposerSendEnvelopeBuildInput) {
@@ -251,7 +266,9 @@ function prepareSendPayload(input: ComposerSendEnvelopeBuildInput) {
 
 export function buildComposerSendEnvelope(
   input: ComposerSendEnvelopeBuildInput,
-): ComposerSendEnvelopeBuildResult {
+):
+  | ComposerSendEnvelopeBuildResult
+  | { readonly kind: "error"; readonly reason: string; readonly scopeKey: string } {
   const hasAttachments = (input.attachments?.length ?? 0) > 0;
   if (input.text.trim().length === 0 && !hasAttachments && (input.selection ?? null) === null) {
     return { kind: "empty" };
@@ -272,9 +289,22 @@ export function buildComposerSendEnvelope(
     return { kind: "stale_pause_version", scopeKey };
   }
 
-  const payload = prepareSendPayload(input);
   const heldQueueDisposition = gate.heldQueueDisposition;
-  const envelope = buildTargetSendEnvelope(input, payload, heldQueueDisposition);
+  const roomDispositions =
+    input.target.kind === "room"
+      ? buildRoomHeldQueueDispositions(input.target, input.queueState.scope, heldQueueDisposition)
+      : ({ ok: true, value: undefined } as const);
+  if (!roomDispositions.ok) {
+    return { kind: "error", reason: roomDispositions.reason, scopeKey };
+  }
+
+  const payload = prepareSendPayload(input);
+  const envelope = buildTargetSendEnvelope(
+    input,
+    payload,
+    heldQueueDisposition,
+    roomDispositions.value,
+  );
   return { kind: "ready", scopeKey, heldQueueDisposition, envelope };
 }
 
@@ -282,6 +312,10 @@ function buildTargetSendEnvelope(
   input: ComposerSendEnvelopeBuildInput,
   payload: ReturnType<typeof prepareSendPayload>,
   heldQueueDisposition: MainHeldQueueDisposition | undefined,
+  roomDispositions?: readonly ({
+    readonly botId: BotId;
+    readonly bindingId: BindingId;
+  } & MainHeldQueueDisposition)[],
 ): CommandEnvelope {
   const { attachments, extracted, mergedContext, text } = payload;
   if (input.target.kind === "main") {
@@ -309,11 +343,6 @@ function buildTargetSendEnvelope(
     });
   }
   const mentions = buildRoomSendMentions(input.target, extracted, input.botLabelsById);
-  const roomDispositions = buildRoomHeldQueueDispositions(
-    input.target,
-    input.queueState.scope,
-    heldQueueDisposition,
-  );
   return makeSendRoomMessageEnvelope({
     requestId: input.requestId,
     roomId: input.target.roomId,
@@ -478,12 +507,46 @@ export interface ExecuteComposerSendInput extends Omit<ComposerSendEnvelopeBuild
   readonly onStalePauseVersion?: (() => void) | undefined;
 }
 
-export async function executeComposerSend(
-  input: ExecuteComposerSendInput,
-): Promise<
+function extractTransportErrorMessage(error: unknown): string | undefined {
+  if (error instanceof Error && error.message.trim().length > 0) return error.message;
+  if (typeof error === "string" && error.trim().length > 0) return error;
+  return undefined;
+}
+
+export function canDispatchComposerSend(input: {
+  readonly target: ComposerTargetBinding | null;
+  readonly hasDispatchHandler: boolean;
+  readonly sendPhase: ComposerSendState["phase"];
+  readonly disabled: boolean;
+  readonly readOnlyReason: string | null;
+  readonly hasChosenDisposition: boolean;
+  readonly canSubmit: boolean;
+  readonly inFlight?: boolean;
+}): boolean {
+  if (input.target === null || !input.hasDispatchHandler) return false;
+  if (
+    input.sendPhase === "sending" ||
+    Boolean(input.inFlight) ||
+    input.disabled ||
+    Boolean(input.readOnlyReason)
+  ) {
+    return false;
+  }
+  return input.hasChosenDisposition || input.canSubmit;
+}
+
+export async function executeComposerSend(input: ExecuteComposerSendInput): Promise<
   | { readonly status: "dispatched"; readonly classification: ComposerSendReceiptClassification }
   | { readonly status: "disposition_required"; readonly prompt: ComposerSendDispositionPromptState }
   | { readonly status: "stale_pause_version" }
+  | {
+      readonly status: "error";
+      readonly reason: string;
+      readonly classification: Extract<
+        ComposerSendReceiptClassification,
+        { readonly kind: "error" }
+      >;
+    }
   | { readonly status: "empty" }
 > {
   const submittedDraft = input.submittedDraft ?? input.store.getDraft(input.target.conversationId);
@@ -518,15 +581,39 @@ export async function executeComposerSend(
     input.onStalePauseVersion?.();
     return { status: "stale_pause_version" };
   }
+  if (built.kind === "error") {
+    const classification: Extract<ComposerSendReceiptClassification, { readonly kind: "error" }> = {
+      kind: "error",
+      accepted: false,
+      reason: built.reason,
+    };
+    input.onPhaseChange?.({
+      phase: "error",
+      requestId: input.requestId,
+      reason: built.reason,
+    });
+    return { status: "error", reason: built.reason, classification };
+  }
 
   input.onPhaseChange?.({ phase: "sending", requestId: input.requestId });
-  const dispatchResult = await input.dispatchEnvelope(built.envelope);
-  const classification = classifyComposerDispatchResult(dispatchResult, {
-    activeRunPresent: input.queueState.activeRun !== null,
-    pausedQueue: input.queueState.pausedQueue,
-    heldQueueDisposition: built.heldQueueDisposition,
-    steered: input.steerTargetRunId !== undefined,
-  });
+  let classification: ComposerSendReceiptClassification;
+  try {
+    const dispatchResult = await input.dispatchEnvelope(built.envelope);
+    classification = classifyComposerDispatchResult(dispatchResult, {
+      activeRunPresent: input.queueState.activeRun !== null,
+      pausedQueue: input.queueState.pausedQueue,
+      heldQueueDisposition: built.heldQueueDisposition,
+      steered: input.steerTargetRunId !== undefined,
+    });
+  } catch (error) {
+    const message = extractTransportErrorMessage(error);
+    classification = {
+      kind: "error",
+      accepted: false,
+      reason: "transport_error",
+      ...(message === undefined ? {} : { message }),
+    };
+  }
 
   if (classification.kind === "accepted_running" || classification.kind === "accepted_queued") {
     input.onPhaseChange?.({ phase: classification.kind, requestId: input.requestId });

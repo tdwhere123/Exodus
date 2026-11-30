@@ -34,8 +34,7 @@ import {
 } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from "react";
-
-import { RefreshIcon } from "~/components/ui/refresh-icon";
+import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
 import { IssueDetailPanel } from "~/components/issue/IssueDetailPanel";
 import { IssueRow, type IssueRowTarget } from "~/components/issue/IssueRow";
 import {
@@ -66,7 +65,7 @@ import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/Works
 import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { PanelLayoutControls } from "~/components/chat/PanelLayoutControls";
-import { Button } from "~/components/ui/button";
+import { Button } from "~/ui/primitives/button";
 import {
   Empty,
   EmptyContent,
@@ -74,9 +73,8 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-} from "~/components/ui/empty";
-import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
-import { SidebarInset } from "~/components/ui/sidebar";
+} from "~/ui/layout/empty";
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/ui/overlays/menu";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { isElectron } from "~/env";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
@@ -658,7 +656,10 @@ export function IssuesPage() {
   );
 
   return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+    <main
+      data-slot="sidebar-inset"
+      className="surface-grain relative flex h-dvh min-h-0 w-full flex-1 flex-col overflow-hidden overscroll-y-none bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ms-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm/5 md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ms-2"
+    >
       <div className="relative flex min-h-0 flex-1">
         <div className="@container/issue-list flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
           <WorkspacePageHeader
@@ -891,7 +892,7 @@ export function IssuesPage() {
           </RightPanelTabs>
         ) : null}
       </div>
-    </SidebarInset>
+    </main>
   );
 }
 

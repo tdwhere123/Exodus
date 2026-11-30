@@ -13,8 +13,8 @@ import { m } from "~/i18n/messages";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { Button } from "../ui/button";
-import { toastManager } from "../ui/toast";
+import { Button } from "~/ui/primitives/button";
+import { toastManager } from "~/ui/layout/toast";
 
 /**
  * Resolves or unresolves a thread from the conversation, so threads without a diff line (such as

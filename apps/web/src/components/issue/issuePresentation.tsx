@@ -9,7 +9,7 @@ import { cn } from "~/lib/utils";
 import { LinearIcon, type Icon } from "~/components/Icons";
 import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
 
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { PULL_REQUEST_STATE_PRESENTATION } from "../pullRequest/pullRequestIcons";
 
 export const IssueGlyph = { issue: CircleDotIcon } as const;

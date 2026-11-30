@@ -9,8 +9,12 @@ import { issueEnvironment } from "~/state/issues";
 import { useEnvironmentQuery } from "~/state/query";
 
 import { PullRequestActorAvatar } from "../pullRequest/pullRequestPresentation";
-import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import {
+  PreviewCard,
+  PreviewCardPopup,
+  PreviewCardTrigger,
+} from "../pullRequest/PullRequestLinkPreview";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { issueStatePresentation } from "./issuePresentation";
 
 export interface IssueLinkPreviewTarget {

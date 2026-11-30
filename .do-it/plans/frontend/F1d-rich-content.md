@@ -1,8 +1,8 @@
 # F1d — 三层富内容渲染
 
-| 状态    | 依赖 | 实现                  | 评审                                                               |
-| ------- | ---- | --------------------- | ------------------------------------------------------------------ |
-| planned | F1b  | AGY2/1 Hydrogen xhigh | 轻量交叉看图 + 语义 `AGY1 Opus 5.5 high`（额度紧回退 `Neon high`） |
+| 状态 | 依赖 | 实现                  | 评审                                                               |
+| ---- | ---- | --------------------- | ------------------------------------------------------------------ |
+| done | F1b  | AGY2/1 Hydrogen xhigh | 轻量交叉看图 + 语义 `AGY1 Opus 5.5 high`（额度紧回退 `Neon high`） |
 
 **规范**：[rich-content.md](../../specs/rich-content.md)（全文）；[product](../../specs/product.md) D23；[space-architecture §4–§5](../../ui-ux/space-architecture.md)；[DESIGN.md §4](../../ui-ux/DESIGN.md)。
 
@@ -51,4 +51,6 @@
 
 ## 完成记录
 
-（待填写）
+- 2026-11-30：完成三层富内容注册表与逐组件错误隔离宿主（`rich-content/registry/`）、`--ex-*` 动态主题加固 `html_render` 框（`rich-content/html/`）、4 类只读组件（`table`/`metric_compare`/`excerpt`/`artifact_preview`）与 2 类交互组件（`choice_checklist`/`form` + 4 类动作失败区分）。
+- 验证：`check-repository-structure`、`typecheck`、`knip`、38/38 单元测试与 `pnpm --filter @exodus/web build` 全绿。
+- `NOT_VERIFIED`：真实 iframe 浏览器交互与全主题视觉精修归 `F2`。

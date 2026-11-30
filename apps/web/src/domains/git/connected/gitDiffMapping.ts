@@ -1,0 +1,228 @@
+import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
+import { turnDiffSections } from "@exodus/client-runtime/execution";
+import type {
+  ReviewDiffChangeType,
+  ReviewDiffFileStat,
+  ReviewDiffPreviewSource,
+  ThreadTurnDiff,
+  VcsStatusResult,
+} from "@exodus/contracts/workspace";
+
+import type { DiffSurfaceFile, DiffSurfaceFileStatus } from "../diff-surface/diffSurfaceTypes";
+import type { GitChangeFile } from "../workbench/gitWorkbenchTypes";
+
+const DIFF_FILE_HEADER_PATTERN = /^diff --git /m;
+export type TurnDiffSnapshot = typeof ThreadTurnDiff.Type;
+
+function mapReviewChangeType(
+  changeType: ReviewDiffChangeType | undefined,
+  fileDiff?: FileDiffMetadata,
+): DiffSurfaceFileStatus {
+  if (changeType === "new") return "added";
+  if (changeType === "deleted") return "deleted";
+  if (changeType === "rename-pure" || changeType === "rename-changed") return "renamed";
+  if (changeType === "change") return "modified";
+  if (fileDiff?.type === "new") return "added";
+  if (fileDiff?.type === "deleted") return "deleted";
+  if (fileDiff?.type === "rename-pure" || fileDiff?.type === "rename-changed") return "renamed";
+  return "modified";
+}
+
+function countDiffMetadataLines(fileDiff: FileDiffMetadata): {
+  readonly additions: number;
+  readonly deletions: number;
+} {
+  let additions = 0;
+  let deletions = 0;
+  for (const hunk of fileDiff.hunks) {
+    additions += hunk.additionCount;
+    deletions += hunk.deletionCount;
+  }
+  return { additions, deletions };
+}
+
+/** Splits a raw multi-file git diff string into per-file diff patches keyed by new path. */
+export function splitRawDiffByFile(rawDiff: string): ReadonlyMap<string, string> {
+  const result = new Map<string, string>();
+  if (rawDiff.trim().length === 0) return result;
+
+  const chunks = rawDiff.split(DIFF_FILE_HEADER_PATTERN);
+  for (const chunk of chunks) {
+    if (chunk.trim().length === 0) continue;
+    const section = `diff --git ${chunk}`;
+    const parsed = parsePatchFiles(section, { cacheKeyPrefix: "git-split" }).flatMap(
+      (entry) => entry.files,
+    );
+    const primary = parsed[0];
+    if (primary && !result.has(primary.name)) {
+      result.set(primary.name, section);
+    }
+  }
+  return result;
+}
+
+function buildDiffFilesFromPatchAndStats(input: {
+  readonly rawDiff: string;
+  readonly stats?: ReadonlyArray<ReviewDiffFileStat> | undefined;
+  readonly cacheKeyPrefix: string;
+  readonly idPrefix: string;
+  readonly truncated: boolean;
+  readonly patchesDeferred?: boolean | undefined;
+  readonly omittedPatchLabel?: string | undefined;
+}): readonly DiffSurfaceFile[] {
+  const statsByPath = new Map<string, ReviewDiffFileStat>();
+  for (const stat of input.stats ?? []) {
+    statsByPath.set(stat.path, stat);
+  }
+
+  const patchByPath = splitRawDiffByFile(input.rawDiff);
+  const parsedFiles =
+    input.rawDiff.trim().length > 0
+      ? parsePatchFiles(input.rawDiff, { cacheKeyPrefix: input.cacheKeyPrefix }).flatMap(
+          (entry) => entry.files,
+        )
+      : [];
+
+  const parsedByPath = new Map<string, FileDiffMetadata>();
+  for (const fileDiff of parsedFiles) {
+    parsedByPath.set(fileDiff.name, fileDiff);
+  }
+
+  const orderedPaths: string[] = [];
+  const seen = new Set<string>();
+  for (const stat of input.stats ?? []) {
+    if (!seen.has(stat.path)) {
+      seen.add(stat.path);
+      orderedPaths.push(stat.path);
+    }
+  }
+  for (const fileDiff of parsedFiles) {
+    if (!seen.has(fileDiff.name)) {
+      seen.add(fileDiff.name);
+      orderedPaths.push(fileDiff.name);
+    }
+  }
+
+  return orderedPaths.map((filePath) => {
+    const stat = statsByPath.get(filePath);
+    const fileDiff = parsedByPath.get(filePath);
+    const counts = fileDiff ? countDiffMetadataLines(fileDiff) : null;
+    const patch = patchByPath.get(filePath);
+    const additions = stat?.additions ?? counts?.additions ?? 0;
+    const deletions = stat?.deletions ?? counts?.deletions ?? 0;
+    const oldPath = stat?.previousPath ?? fileDiff?.prevName ?? undefined;
+    const hasRenderableContent =
+      fileDiff !== undefined || (patch !== undefined && patch.length > 0);
+    const emptyReason =
+      !hasRenderableContent && (input.patchesDeferred || input.truncated)
+        ? input.omittedPatchLabel
+        : undefined;
+
+    return {
+      id: `${input.idPrefix}:${filePath}`,
+      path: filePath,
+      ...(oldPath ? { oldPath } : {}),
+      status: mapReviewChangeType(stat?.changeType, fileDiff),
+      additions,
+      deletions,
+      ...(fileDiff ? { fileDiff } : {}),
+      ...(patch ? { patch } : {}),
+      ...(emptyReason ? { emptyReason } : {}),
+    };
+  });
+}
+
+/** Converts a ReviewDiffPreviewSource into DiffSurfaceFile entries. */
+export function mapReviewSourceToDiffFiles(
+  source: ReviewDiffPreviewSource | null | undefined,
+  options?: {
+    readonly idPrefix?: string | undefined;
+    readonly omittedPatchLabel?: string | undefined;
+  },
+): readonly DiffSurfaceFile[] {
+  if (!source) return [];
+  return buildDiffFilesFromPatchAndStats({
+    rawDiff: source.diff,
+    stats: source.files,
+    cacheKeyPrefix: `${source.id}:${source.diffHash}`,
+    idPrefix: options?.idPrefix ?? source.id,
+    truncated: source.truncated,
+    patchesDeferred: source.patchesDeferred,
+    omittedPatchLabel: options?.omittedPatchLabel,
+  });
+}
+
+/** Maps a ThreadTurnDiff (including multi-repo turn diffs) into DiffSurfaceFile entries. */
+export function mapTurnDiffToDiffFiles(
+  turnDiff: TurnDiffSnapshot | null | undefined,
+  rootName: string,
+): readonly DiffSurfaceFile[] {
+  if (!turnDiff) return [];
+  const sections = turnDiffSections(turnDiff, rootName);
+  const files: DiffSurfaceFile[] = [];
+  for (const section of sections) {
+    const sectionFiles = buildDiffFilesFromPatchAndStats({
+      rawDiff: section.diff,
+      cacheKeyPrefix: `turn:${turnDiff.threadId}:${turnDiff.fromTurnCount}:${turnDiff.toTurnCount}:${section.key}`,
+      idPrefix: section.key,
+      truncated: false,
+    });
+    files.push(...sectionFiles);
+  }
+  return files;
+}
+
+export interface WorkingTreeChangesPartition {
+  readonly conflicts: readonly GitChangeFile[];
+  readonly staged: readonly GitChangeFile[];
+  readonly unstaged: readonly GitChangeFile[];
+  readonly allPaths: readonly string[];
+}
+
+/** Partitions dirty working-tree files into conflicts, staged, and unstaged GitChangeFile groups. */
+export function partitionWorkingTreeChanges(input: {
+  readonly status: VcsStatusResult | null | undefined;
+  readonly workingTreeSource: ReviewDiffPreviewSource | null | undefined;
+  readonly stagedPaths?: ReadonlySet<string> | undefined;
+  readonly conflictPaths?: ReadonlySet<string> | undefined;
+  readonly omittedPatchLabel?: string | undefined;
+}): WorkingTreeChangesPartition {
+  const diffFiles = mapReviewSourceToDiffFiles(input.workingTreeSource, {
+    idPrefix: "wt",
+    omittedPatchLabel: input.omittedPatchLabel,
+  });
+  const byPath = new Map<string, DiffSurfaceFile>();
+  for (const file of diffFiles) {
+    byPath.set(file.path, file);
+  }
+
+  for (const statusFile of input.status?.workingTree.files ?? []) {
+    if (!byPath.has(statusFile.path)) {
+      byPath.set(statusFile.path, {
+        id: `wt:${statusFile.path}`,
+        path: statusFile.path,
+        status: "modified",
+        additions: statusFile.insertions,
+        deletions: statusFile.deletions,
+      });
+    }
+  }
+
+  const conflicts: GitChangeFile[] = [];
+  const staged: GitChangeFile[] = [];
+  const unstaged: GitChangeFile[] = [];
+  const allPaths: string[] = [];
+
+  for (const file of byPath.values()) {
+    allPaths.push(file.path);
+    if (input.conflictPaths?.has(file.path)) {
+      conflicts.push({ ...file, id: `conflict:${file.path}`, section: "conflicts" });
+    } else if (input.stagedPaths?.has(file.path)) {
+      staged.push({ ...file, id: `staged:${file.path}`, section: "staged" });
+    } else {
+      unstaged.push({ ...file, id: `unstaged:${file.path}`, section: "unstaged" });
+    }
+  }
+
+  return { conflicts, staged, unstaged, allPaths };
+}

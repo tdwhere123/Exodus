@@ -17,7 +17,7 @@ import { IssueDetailPanel } from "../issue/IssueDetailPanel";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { PullRequestDetailPanel } from "../pullRequest/PullRequestDetailPanel";
 import { PULL_REQUEST_STATE_PRESENTATION } from "../pullRequest/pullRequestIcons";
-import { Button } from "../ui/button";
+import { Button } from "~/ui/primitives/button";
 
 /** The mark a reference wears: its kind's icon, in the ink its state has on its own page. */
 function referenceGlyph(reference: WorkflowRunReference) {

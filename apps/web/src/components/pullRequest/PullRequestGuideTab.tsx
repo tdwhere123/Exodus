@@ -6,9 +6,9 @@ import { useEffect, useEffectEvent } from "react";
 
 import type { ReviewCommentContext } from "~/reviewCommentContext";
 
-import { Alert, AlertAction, AlertDescription } from "../ui/alert";
-import { Button } from "../ui/button";
-import { Spinner } from "../ui/spinner";
+import { Alert, AlertAction, AlertDescription } from "~/ui/layout/alert";
+import { Button } from "~/ui/primitives/button";
+import { Spinner } from "~/ui/layout/spinner";
 import type { ExcerptCommenting } from "./guide/GuideExcerpt";
 import { GuideProseContext } from "./guide/GuideProse";
 import { GuideTour } from "./guide/GuideTour";

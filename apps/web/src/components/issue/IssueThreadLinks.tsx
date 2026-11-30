@@ -26,10 +26,10 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { readableFailure } from "../pullRequest/pullRequestDetail.logic";
 import { ThreadLinkPicker } from "../ThreadLinkPicker";
-import { Button } from "../ui/button";
-import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
-import { toastManager } from "../ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { Button } from "~/ui/primitives/button";
+import { Dialog, DialogPopup, DialogTitle } from "~/ui/overlays/dialog";
+import { toastManager } from "~/ui/layout/toast";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 
 /**
  * The threads an issue is linked to, and the control that links it to one more: the thread it is

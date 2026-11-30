@@ -19,7 +19,7 @@ vi.mock(import("~/state/use-atom-command"), async () => {
 
 import "~/index.css";
 import { render } from "../../../test/render";
-import { ToastProvider } from "../ui/toast";
+import { ToastProvider } from "~/ui/layout/toast";
 import { PullRequestStackMenu } from "./PullRequestStackMenu";
 
 function setup(detail: string) {

@@ -8,8 +8,8 @@ import {
   type DeviceScreenSize,
 } from "@exodus/client-runtime/workspace/device";
 import { DeviceDuoGlyph } from "./DeviceDuoGlyph";
-import { Button } from "~/components/ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { Button } from "~/ui/primitives/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 
 const FOLDS = [
   { id: "closed", angle: 0 },

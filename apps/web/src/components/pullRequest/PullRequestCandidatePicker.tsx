@@ -1,7 +1,7 @@
 // Menu typeahead consumes search keystrokes; use a combobox.
 import type { ReactNode } from "react";
 
-import { Button } from "../ui/button";
+import { Button } from "~/ui/primitives/button";
 import {
   Combobox,
   ComboboxSearchInput,
@@ -9,8 +9,8 @@ import {
   ComboboxList,
   ComboboxPopup,
   ComboboxTrigger,
-} from "../ui/combobox";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+} from "~/domains/git/core/actions/BranchCombobox";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { PullRequestPeopleGhost } from "./PullRequestGhosts";
 
 export function PullRequestCandidatePicker<T>({

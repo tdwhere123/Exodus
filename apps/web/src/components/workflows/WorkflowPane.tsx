@@ -8,7 +8,7 @@ import { BotIcon, Maximize2Icon, XIcon } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { Button } from "../ui/button";
+import { Button } from "~/ui/primitives/button";
 import {
   activeWorkflowPaneIndex,
   closeWorkflowPaneTab,

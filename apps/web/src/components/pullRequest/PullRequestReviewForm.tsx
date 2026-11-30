@@ -12,9 +12,9 @@ import { pullRequestEnvironment } from "~/state/pullRequests";
 import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 
 import { isCommentSubmitShortcut } from "../diffs/commentSubmitShortcut";
-import { Button } from "../ui/button";
-import { Select, SelectItem, SelectPopup, SelectTrigger } from "../ui/select";
-import { toastManager } from "../ui/toast";
+import { Button } from "~/ui/primitives/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger } from "~/ui/primitives/select";
+import { toastManager } from "~/ui/layout/toast";
 import { readableFailure } from "./pullRequestDetail.logic";
 import {
   pullRequestReviewKey,

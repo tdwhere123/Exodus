@@ -1,0 +1,25 @@
+[data-slot="connected-room-recipient-bar"] {
+  inline-size: 100%;
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="connected-room-recipient-bar"] [data-slot="room-recipient-chip"]:not(button)::before {
+  content: "→" / "";
+}
+
+[data-slot="connected-room-recipient-bar"] [data-slot="room-recipient-chip"]:not(button) svg {
+  display: none;
+}
+
+[data-slot="room-delivery-detail"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="room-delivery-detail"] [role="alert"] {
+  color: var(--ex-error);
+}

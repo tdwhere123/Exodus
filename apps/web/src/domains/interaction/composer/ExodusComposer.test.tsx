@@ -29,7 +29,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 const mockedConnectedState = vi.hoisted(() => ({
   environmentId: null as EnvironmentId | null,
-  projects: [] as ReadonlyArray<Pick<EnvironmentProject, "id" | "title">>,
+  projects: [] as ReadonlyArray<
+    Pick<EnvironmentProject, "id" | "environmentId" | "title" | "isScratch">
+  >,
   domainState: undefined as DomainProjectionState | undefined,
   threadState: undefined as EnvironmentThreadState | undefined,
   dispatch: vi.fn(),
@@ -78,7 +80,12 @@ vi.mock("../target/useInteractionTarget", async (importOriginal) => ({
 import { buildUnifiedMentionCandidates } from "../controls/composerMentions";
 import type { ConversationQueueState } from "../queue/queueTypes";
 import { createInteractionTargetStore } from "../target/interactionTargetStore";
-import { executeComposerSend } from "./composerSendState";
+import { deriveComposerTargetBinding } from "./composerProjection";
+import {
+  buildComposerSendEnvelope,
+  canDispatchComposerSend,
+  executeComposerSend,
+} from "./composerSendState";
 import type {
   ComposerTargetBinding,
   ForkComposerTargetBinding,
@@ -266,6 +273,10 @@ describe("ExodusComposer UI rendering and target/project purity", () => {
     expect(html).toContain('data-slot="composer-attachment-chip"');
     expect(html).toContain("diagram.png");
     expect(html).toContain("Stopped · 1 queued paused");
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Resume &amp; send<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Clear &amp; send<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Cancel<\/button>/);
     expect(html).toContain("First queued prompt");
     expect(html).toContain("The queue changed");
     expect(html).toContain('data-slot="voice-dictation-trigger"');
@@ -359,7 +370,7 @@ describe("ConnectedExodusComposer projection wiring", () => {
     const now = "2026-11-30T10:15:00.000Z";
 
     mockedConnectedState.environmentId = envId;
-    mockedConnectedState.projects = [{ id: PROJECT_ONE, title: "Exodus" }];
+    mockedConnectedState.projects = [{ id: PROJECT_ONE, environmentId: envId, title: "Exodus" }];
     mockedConnectedState.threadState = EMPTY_ENVIRONMENT_THREAD_STATE;
     mockedConnectedState.domainState = {
       ...emptyDomainProjectionState,
@@ -432,6 +443,41 @@ describe("ConnectedExodusComposer projection wiring", () => {
     expect(activeHtml).toContain("claude-sonnet-4");
     expect(activeHtml).toContain('data-slot="composer-send-button"');
 
+    // Scratch project backing a projectless Main Bot must never leak into chip or @file mentions.
+    const scratchProjectId = ProjectId.make("project-scratch");
+    const otherEnvId = EnvironmentId.make("env-remote");
+    mockedConnectedState.projects = [
+      { id: scratchProjectId, environmentId: envId, title: "Internal Scratch", isScratch: true },
+      { id: scratchProjectId, environmentId: otherEnvId, title: "Foreign Project" },
+    ];
+    mockedConnectedState.domainState = {
+      ...mockedConnectedState.domainState,
+      bindings: {
+        [bindingId]: {
+          ...mockedConnectedState.domainState.bindings[bindingId]!,
+          projectId: scratchProjectId,
+        },
+      },
+    };
+    activeStore.setDraftText(CONV_MAIN, "Check @");
+    const scratchHtml = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedExodusComposer store={activeStore} mentionPaths={["secret-scratch-file.ts"]} />
+      </GTProvider>,
+    );
+    expect(scratchHtml).toContain("Alpha");
+    expect(scratchHtml).not.toContain('data-slot="composer-project-chip"');
+    expect(scratchHtml).not.toContain("Internal Scratch");
+    expect(scratchHtml).not.toContain("Foreign Project");
+    expect(scratchHtml).not.toContain("secret-scratch-file.ts");
+    const derivedScratchTarget = deriveComposerTargetBinding({
+      domainState: mockedConnectedState.domainState,
+      activeTarget: { conversationId: CONV_MAIN },
+      projects: [{ id: scratchProjectId, title: "Internal Scratch", isScratch: true }],
+    });
+    expect(derivedScratchTarget?.projectId).toBeNull();
+    expect(derivedScratchTarget?.projectName).toBeNull();
+
     mockedConnectedState.domainState = emptyDomainProjectionState;
     mockedConnectedState.projects = [];
     const emptyStore = createInteractionTargetStore({ storage: makeMemoryStorage() });
@@ -445,5 +491,130 @@ describe("ConnectedExodusComposer projection wiring", () => {
     expect(emptyHtml).not.toContain('data-slot="composer-project-chip"');
     expect(emptyHtml).not.toContain("claude-sonnet-4");
     expect(emptyHtml).toContain('data-slot="composer-send-button"');
+  });
+
+  it("guards disposition sends against double-submit/disabled/readonly, catches transport errors, and fails closed on missing room bindings", async () => {
+    expect(
+      canDispatchComposerSend({
+        target: MAIN_PROJECTLESS_TARGET,
+        hasDispatchHandler: true,
+        sendPhase: "sending",
+        disabled: false,
+        readOnlyReason: null,
+        hasChosenDisposition: true,
+        canSubmit: false,
+      }),
+    ).toBe(false);
+    expect(
+      canDispatchComposerSend({
+        target: MAIN_PROJECTLESS_TARGET,
+        hasDispatchHandler: true,
+        sendPhase: "idle",
+        disabled: true,
+        readOnlyReason: null,
+        hasChosenDisposition: true,
+        canSubmit: false,
+      }),
+    ).toBe(false);
+    expect(
+      canDispatchComposerSend({
+        target: MAIN_PROJECTLESS_TARGET,
+        hasDispatchHandler: true,
+        sendPhase: "idle",
+        disabled: false,
+        readOnlyReason: "Archived",
+        hasChosenDisposition: true,
+        canSubmit: false,
+      }),
+    ).toBe(false);
+    expect(
+      canDispatchComposerSend({
+        target: MAIN_PROJECTLESS_TARGET,
+        hasDispatchHandler: true,
+        sendPhase: "idle",
+        disabled: false,
+        readOnlyReason: null,
+        hasChosenDisposition: true,
+        canSubmit: false,
+      }),
+    ).toBe(true);
+
+    // Rejected dispatchEnvelope transitions cleanly to error and preserves draft.
+    const store = createInteractionTargetStore({ storage: makeMemoryStorage() });
+    store.setDraftText(CONV_MAIN, "Keep draft on transport error");
+    const phases: string[] = [];
+    const rejectedResult = await executeComposerSend({
+      target: MAIN_PROJECTLESS_TARGET,
+      store,
+      requestId: RequestId.make("req-reject"),
+      queueState: {
+        scope: { kind: "main", botId: BOT_ALPHA },
+        activeRun: null,
+        queuedItems: [],
+        pausedQueue: { isPaused: false, pauseVersion: 1, heldCount: 0 },
+        resourceWait: null,
+      },
+      dispatchEnvelope: async () => {
+        throw new Error("Socket closed");
+      },
+      onPhaseChange: (state) => phases.push(state.phase),
+    });
+    expect(phases).toEqual(["sending", "error"]);
+    expect(rejectedResult).toEqual({
+      status: "dispatched",
+      classification: {
+        kind: "error",
+        accepted: false,
+        reason: "transport_error",
+        message: "Socket closed",
+      },
+    });
+    expect(store.getDraft(CONV_MAIN)?.text).toBe("Keep draft on transport error");
+
+    // Missing Room recipientBindings fails closed when paused-queue disposition is provided.
+    const roomQueueState: ConversationQueueState = {
+      scope: { kind: "room_member", roomId: ROOM_ONE, botId: BOT_ALPHA },
+      activeRun: null,
+      queuedItems: [],
+      pausedQueue: { isPaused: true, pauseVersion: 2, heldCount: 1 },
+      resourceWait: null,
+    };
+    const builtRoomError = buildComposerSendEnvelope({
+      target: ROOM_PROJECT_TARGET,
+      requestId: RequestId.make("req-room-missing"),
+      text: "Send to room",
+      queueState: roomQueueState,
+      chosenDisposition: { kind: "resume_then_send", expectedPauseVersion: 2 },
+    });
+    expect(builtRoomError).toEqual({
+      kind: "error",
+      reason: "missing_recipient_binding",
+      scopeKey: `${CONV_ROOM}:room:${ROOM_ONE}:member:${BOT_ALPHA}`,
+    });
+
+    const roomDispatch = vi.fn();
+    store.setDraftText(CONV_ROOM, "Preserve room draft");
+    const roomPhases: string[] = [];
+    const roomExecResult = await executeComposerSend({
+      target: ROOM_PROJECT_TARGET,
+      store,
+      requestId: RequestId.make("req-room-missing"),
+      queueState: roomQueueState,
+      chosenDisposition: { kind: "clear_and_send", expectedPauseVersion: 2 },
+      dispatchEnvelope: roomDispatch,
+      onPhaseChange: (state) => roomPhases.push(state.phase),
+    });
+    expect(roomDispatch).not.toHaveBeenCalled();
+    expect(roomPhases).toEqual(["error"]);
+    expect(roomExecResult).toEqual({
+      status: "error",
+      reason: "missing_recipient_binding",
+      classification: {
+        kind: "error",
+        accepted: false,
+        reason: "missing_recipient_binding",
+      },
+    });
+    expect(store.getDraft(CONV_ROOM)?.text).toBe("Preserve room draft");
   });
 });

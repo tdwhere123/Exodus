@@ -2,7 +2,7 @@ import type { DeviceServiceState } from "@exodus/contracts/workspace";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
-import { Button } from "~/components/ui/button";
+import { Button } from "~/ui/primitives/button";
 import { deviceEnvironment } from "~/state/device";
 import { useAtomCommand } from "~/state/use-atom-command";
 

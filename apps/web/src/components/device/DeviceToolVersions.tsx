@@ -1,8 +1,8 @@
 import { msg, T, useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 import type { DeviceToolVersions as ToolVersions } from "@exodus/contracts/workspace";
-import { InlineButton } from "~/components/ui/button";
-import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/components/ui/popover";
+import { InlineButton } from "~/ui/primitives/button";
+import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/ui/overlays/popover";
 
 export function DeviceToolVersions({
   tools,

@@ -334,6 +334,15 @@ describe("mapDomainBotToConfigView", () => {
     expect(view!.persona.self_agreement.history[0]?.contentLoading).toBe(true);
     expect(view!.persona.self_habits.revision).toBe("0");
     expect(view!.persona.self_habits.hasPrevious).toBe(false);
+    expect(view!.efforts).toEqual([
+      { id: "off", name: "Off" },
+      { id: "minimal", name: "Minimal" },
+      { id: "low", name: "Low" },
+      { id: "medium", name: "Medium" },
+      { id: "high", name: "High" },
+      { id: "xhigh", name: "Extra High" },
+      { id: "max", name: "Max" },
+    ]);
   });
 
   it("maps all 5 explicit skill catalog states (loading, stale, empty, unavailable, ready)", () => {

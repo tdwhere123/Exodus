@@ -17,12 +17,11 @@ import {
   useRightPanelStore,
   type RightPanelSurface,
 } from "~/rightPanelStore";
-import { Button } from "~/components/ui/button";
-import { DiscoveryList } from "~/components/ui/discovery-list";
-import { Dialog } from "~/components/ui/dialog";
-import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
-import { WizardPopup } from "~/components/ui/wizard";
-import { Spinner } from "~/components/ui/spinner";
+import { Button } from "~/ui/primitives/button";
+import { Dialog, DialogPopup } from "~/ui/overlays/dialog";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
+import { ScrollArea } from "~/ui/layout/scroll-area";
+import { Spinner } from "~/ui/layout/spinner";
 import { cn } from "~/lib/utils";
 import { focusPanelTerminalAfterClose } from "~/lib/terminalFocus";
 import {
@@ -208,9 +207,13 @@ export function DevicePanel(props: {
           if (!isOpen) props.onDismissSetup();
         }}
       >
-        <WizardPopup>
-          <DeviceSetup environmentId={environmentId} state={state} />
-        </WizardPopup>
+        <DialogPopup className="max-w-xl">
+          <ScrollArea className="*:data-[slot=scroll-area-scrollbar]:data-[orientation=vertical]:my-4">
+            <div className="flex min-h-0 flex-col">
+              <DeviceSetup environmentId={environmentId} state={state} />
+            </div>
+          </ScrollArea>
+        </DialogPopup>
       </Dialog>
     );
   }
@@ -335,7 +338,7 @@ export function DevicePanel(props: {
                               : gt("Android Emulators")}
                           </h3>
                         </div>
-                        <DiscoveryList>
+                        <div className="flex flex-col divide-y divide-border/60 overflow-hidden rounded-xl border border-border/70 bg-background">
                           {group.devices.map((device) => (
                             <div
                               key={deviceKey(device)}
@@ -376,7 +379,7 @@ export function DevicePanel(props: {
                               </Button>
                             </div>
                           ))}
-                        </DiscoveryList>
+                        </div>
                       </section>
                     ))}
                   </div>

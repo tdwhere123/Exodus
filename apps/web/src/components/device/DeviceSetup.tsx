@@ -7,11 +7,17 @@ import { useAtomMount } from "@effect/atom-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
-import { Button } from "~/components/ui/button";
-import { DialogClose } from "~/components/ui/dialog";
-import { WizardHeader, WizardPanel, WizardSteps, WizardFooter } from "~/components/ui/wizard";
-import { Spinner } from "~/components/ui/spinner";
-import { Switch } from "~/components/ui/switch";
+import { Button } from "~/ui/primitives/button";
+import {
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "~/ui/overlays/dialog";
+import { Spinner } from "~/ui/layout/spinner";
+import { Switch } from "~/ui/primitives/switch";
+import { AnimatedHeight } from "~/ui/surfaces/AnimatedHeight";
 import { deviceEnvironment, deviceHostProbeAtom, NO_DEVICE_PROBE_ATOM } from "~/state/device";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
@@ -216,97 +222,101 @@ export function DeviceSetup(props: {
 
   return (
     <>
-      <WizardHeader
-        title={gt("Set up devices")}
-        description={gt(
-          "Review what runs on this environment before using simulators and emulators.",
-        )}
-      >
-        <WizardSteps
+      <DialogHeader>
+        <DialogTitle>{gt("Set up devices")}</DialogTitle>
+        <DialogDescription>
+          {gt("Review what runs on this environment before using simulators and emulators.")}
+        </DialogDescription>
+        <DeviceSetupSteps
           steps={[gt("Device hub"), gt("Simulators"), gt("Agent access")]}
           currentStep={step}
           onStepChange={setStep}
           isStepDisabled={(requested) => busy || pending !== null || requested > step}
         />
-      </WizardHeader>
+      </DialogHeader>
 
-      <WizardPanel>
-        <DeviceHostUpdates state={props.state} environmentId={props.environmentId} />
-        {step === 0 ? (
-          <section className="space-y-3 text-sm">
-            <h3 className="font-medium">
-              <T>Enable the device hub</T>
-            </h3>
-            <div className="flex items-start justify-between gap-4">
-              <p className="text-muted-foreground">{m(deviceHubDescription)}</p>
-              <Switch
-                checked={enabled}
-                disabled={!canConfigure || busy || pending !== null}
-                aria-label={gt("Enable device hub")}
-                onCheckedChange={(checked) =>
-                  void update("hub", {
-                    enabled: Boolean(checked),
-                    ...(checked ? {} : { agentAccessEnabled: false }),
-                  })
-                }
+      <div
+        data-slot="dialog-panel"
+        className="min-w-0 space-y-4 bg-background/80 px-6 py-5 ring-1 ring-black/5 dark:bg-white/2 dark:ring-white/5"
+      >
+        <AnimatedHeight>
+          <DeviceHostUpdates state={props.state} environmentId={props.environmentId} />
+          {step === 0 ? (
+            <section className="space-y-3 text-sm">
+              <h3 className="font-medium">
+                <T>Enable the device hub</T>
+              </h3>
+              <div className="flex items-start justify-between gap-4">
+                <p className="text-muted-foreground">{m(deviceHubDescription)}</p>
+                <Switch
+                  checked={enabled}
+                  disabled={!canConfigure || busy || pending !== null}
+                  aria-label={gt("Enable device hub")}
+                  onCheckedChange={(checked) =>
+                    void update("hub", {
+                      enabled: Boolean(checked),
+                      ...(checked ? {} : { agentAccessEnabled: false }),
+                    })
+                  }
+                />
+              </div>
+              <DeviceHubSetupStatus
+                state={props.state}
+                pending={pending === "hub" || (busy && pending !== "agent")}
               />
-            </div>
-            <DeviceHubSetupStatus
-              state={props.state}
-              pending={pending === "hub" || (busy && pending !== "agent")}
-            />
-          </section>
-        ) : null}
+            </section>
+          ) : null}
 
-        {step === 1 || (step === 0 && enabled && localPlatformsUnavailable) ? (
-          <section className={cn("space-y-3 text-sm", step === 0 && "mt-4")}>
-            <h3 className="font-medium">
-              <T>Check simulator support</T>
-            </h3>
-            <DevicePlatformSetup
-              state={props.state}
-              checking={pending === "check"}
-              disabled={!enabled || busy || pending !== null}
-              onCheck={() => {
-                setPending("check");
-                void list({ environmentId: props.environmentId, input: {} }).finally(() =>
-                  setPending(null),
-                );
-              }}
-            />
-          </section>
-        ) : null}
-
-        {step === 2 ? (
-          <section className="space-y-3 text-sm">
-            <h3 className="font-medium">
-              <T>Allow agent control</T>
-            </h3>
-            <div className="flex items-start justify-between gap-4">
-              <p className="text-muted-foreground">{m(agentDeviceDescription)}</p>
-              <Switch
-                checked={props.state.agentAccessEnabled}
-                disabled={!canConfigure || !enabled || busy || pending !== null}
-                aria-label={gt("Allow agents to control devices")}
-                onCheckedChange={(checked) =>
-                  void update("agent", { agentAccessEnabled: Boolean(checked) })
-                }
+          {step === 1 || (step === 0 && enabled && localPlatformsUnavailable) ? (
+            <section className={cn("space-y-3 text-sm", step === 0 && "mt-4")}>
+              <h3 className="font-medium">
+                <T>Check simulator support</T>
+              </h3>
+              <DevicePlatformSetup
+                state={props.state}
+                checking={pending === "check"}
+                disabled={!enabled || busy || pending !== null}
+                onCheck={() => {
+                  setPending("check");
+                  void list({ environmentId: props.environmentId, input: {} }).finally(() =>
+                    setPending(null),
+                  );
+                }}
               />
-            </div>
-            <AgentDeviceSetupStatus state={props.state} pending={pending === "agent"} />
-            <p className="text-xs text-muted-foreground">
-              <T>Leave this off to keep manual device controls without giving agents access.</T>
+            </section>
+          ) : null}
+
+          {step === 2 ? (
+            <section className="space-y-3 text-sm">
+              <h3 className="font-medium">
+                <T>Allow agent control</T>
+              </h3>
+              <div className="flex items-start justify-between gap-4">
+                <p className="text-muted-foreground">{m(agentDeviceDescription)}</p>
+                <Switch
+                  checked={props.state.agentAccessEnabled}
+                  disabled={!canConfigure || !enabled || busy || pending !== null}
+                  aria-label={gt("Allow agents to control devices")}
+                  onCheckedChange={(checked) =>
+                    void update("agent", { agentAccessEnabled: Boolean(checked) })
+                  }
+                />
+              </div>
+              <AgentDeviceSetupStatus state={props.state} pending={pending === "agent"} />
+              <p className="text-xs text-muted-foreground">
+                <T>Leave this off to keep manual device controls without giving agents access.</T>
+              </p>
+            </section>
+          ) : null}
+          {props.state.hostStatus === "failed" && props.state.hostStatusDetail ? (
+            <p role="alert" className="mt-3 text-xs text-destructive">
+              {props.state.hostStatusDetail}
             </p>
-          </section>
-        ) : null}
-        {props.state.hostStatus === "failed" && props.state.hostStatusDetail ? (
-          <p role="alert" className="mt-3 text-xs text-destructive">
-            {props.state.hostStatusDetail}
-          </p>
-        ) : null}
-      </WizardPanel>
+          ) : null}
+        </AnimatedHeight>
+      </div>
 
-      <WizardFooter>
+      <DialogFooter variant="bare">
         {step === 0 ? (
           <DialogClose render={<Button variant="outline" />}>
             <T>Cancel</T>
@@ -332,8 +342,72 @@ export function DeviceSetup(props: {
             {pending === "complete" ? gt("Saving…") : gt("Done")}
           </Button>
         )}
-      </WizardFooter>
+      </DialogFooter>
     </>
+  );
+}
+
+function DeviceSetupSteps({
+  steps,
+  currentStep,
+  onStepChange,
+  isStepDisabled,
+}: {
+  readonly steps: readonly string[];
+  readonly currentStep: number;
+  readonly isStepDisabled?: (step: number) => boolean;
+  readonly onStepChange?: (step: number) => void;
+}) {
+  const gt = useGT();
+  const Step = onStepChange ? "button" : "div";
+  return (
+    <ol
+      className="grid auto-cols-fr grid-flow-col gap-1 rounded-xl bg-background p-1 ring-1 ring-black/5 dark:bg-white/4 dark:ring-white/5"
+      role="list"
+      aria-label={gt("Setup progress")}
+    >
+      {steps.map((step, index) => (
+        <li key={step} className="min-w-0">
+          <Step
+            {...(onStepChange
+              ? { type: "button" as const, disabled: isStepDisabled?.(index) }
+              : {})}
+            className={cn(
+              "flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-sm:justify-center max-sm:px-2",
+              onStepChange &&
+                "cursor-pointer hover:bg-card disabled:cursor-default disabled:hover:bg-transparent",
+              index === currentStep &&
+                "bg-card text-foreground shadow-xs ring-1 ring-inset ring-black/5 hover:bg-card dark:shadow-none dark:ring-white/5",
+            )}
+            aria-current={index === currentStep ? "step" : undefined}
+            aria-label={gt("{step}, step {number}", { step, number: index + 1 })}
+            onClick={onStepChange ? () => onStepChange(index) : undefined}
+          >
+            <span
+              className={cn(
+                "grid size-5 shrink-0 place-items-center rounded-full text-sm font-medium ring-1",
+                index < currentStep
+                  ? "bg-primary text-primary-foreground ring-primary"
+                  : index === currentStep
+                    ? "bg-primary/10 text-primary ring-primary/30"
+                    : "bg-card text-muted-foreground ring-black/10 dark:bg-white/5 dark:ring-white/10",
+              )}
+              aria-hidden
+            >
+              {index < currentStep ? <Check className="size-4 shrink-0" /> : index + 1}
+            </span>
+            <span
+              className={cn(
+                "min-w-0 truncate text-sm font-medium max-sm:hidden",
+                index === currentStep ? "text-foreground" : "text-muted-foreground",
+              )}
+            >
+              {step}
+            </span>
+          </Step>
+        </li>
+      ))}
+    </ol>
   );
 }
 

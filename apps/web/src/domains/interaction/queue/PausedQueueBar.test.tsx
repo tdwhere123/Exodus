@@ -106,15 +106,15 @@ it("disables controls while the action is pending or its outcome is unknown", ()
   expect(rejected).not.toContain('disabled=""');
 });
 
-it("renders the Simplified Chinese queue actions and disposition prompt", () => {
+it("delegates non-English locales to gt-react instead of manual locale branching", () => {
   const paused = render(<PausedQueueBar {...pauseProps} />, "zh");
-  expect(paused).toContain("已停止 · 2 条排队已暂停");
-  expect(paused).toContain(">继续</button>");
-  expect(paused).toContain(">清空</button>");
+  expect(paused).toContain("Stopped · 2 queued paused");
+  expect(paused).toContain(">Resume</button>");
+  expect(paused).toContain(">Clear</button>");
   const prompt = render(<PausedQueueBar {...pauseProps} {...dispositionProps} />, "zh");
-  expect(prompt).toContain(">恢复队列并发送</button>");
-  expect(prompt).toContain(">清空队列并发送</button>");
-  expect(prompt).toContain(">取消</button>");
+  expect(prompt).toContain(">Resume &amp; send</button>");
+  expect(prompt).toContain(">Clear &amp; send</button>");
+  expect(prompt).toContain(">Cancel</button>");
 });
 
 it("shows memory, CPU, or stale telemetry in an independent informational banner", () => {

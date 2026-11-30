@@ -18,7 +18,7 @@ import {
   toggleSelection,
 } from "@exodus/client-runtime/workspace/source-control";
 
-import { toastManager } from "../ui/toast";
+import { toastManager } from "~/ui/layout/toast";
 import { PullRequestCandidatePicker } from "./PullRequestCandidatePicker";
 import { readableFailure } from "./pullRequestDetail.logic";
 import { pullRequestLabelColor } from "./pullRequestList.logic";

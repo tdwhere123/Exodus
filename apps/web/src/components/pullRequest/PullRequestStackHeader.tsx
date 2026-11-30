@@ -1,7 +1,7 @@
 import { T, useGT, Var } from "gt-react";
 
-import { MenuGroupLabel } from "../ui/menu";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { MenuGroupLabel } from "~/ui/overlays/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 
 export function PullRequestStackHeader({
   number,

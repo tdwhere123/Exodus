@@ -25,8 +25,12 @@ import type {
   RoomComposerTargetBinding,
 } from "./composerTypes";
 
+export type ComposerProjectLike = Pick<EnvironmentProject, "id" | "title"> & {
+  readonly isScratch?: boolean | undefined;
+};
+
 function resolveProjectName(
-  projects: readonly Pick<EnvironmentProject, "id" | "title">[],
+  projects: readonly ComposerProjectLike[],
   projectId: ProjectId | null,
 ): string | null {
   if (projectId === null) return null;
@@ -37,13 +41,15 @@ function deriveRoomTargetBinding(input: {
   readonly domainState: DomainProjectionState;
   readonly conversationId: RoomComposerTargetBinding["conversationId"];
   readonly roomId: RoomId;
-  readonly projects: readonly Pick<EnvironmentProject, "id" | "title">[];
+  readonly projects: readonly ComposerProjectLike[];
+  readonly isScratch?: ((projectId: ProjectId) => boolean) | undefined;
   readonly roomRecipientBotIds?: readonly BotId[] | undefined;
 }): RoomComposerTargetBinding {
   const room = selectRoomById(input.domainState, input.roomId);
   const members = selectActiveRoomMembers(input.domainState, input.roomId);
   const coordinator = selectRoomCoordinator(input.domainState, input.roomId);
-  const projectId = room?.projectId ?? null;
+  const rawProjectId = room?.projectId ?? null;
+  const projectId = rawProjectId !== null && input.isScratch?.(rawProjectId) ? null : rawProjectId;
   const recipientBotIds =
     input.roomRecipientBotIds && input.roomRecipientBotIds.length > 0
       ? input.roomRecipientBotIds
@@ -58,7 +64,7 @@ function deriveRoomTargetBinding(input: {
           kind: "room_member",
           roomId: input.roomId,
           botId,
-          scopeProjectId: projectId,
+          scopeProjectId: rawProjectId,
         })
       ];
     return pointer ? [{ botId, bindingId: pointer.bindingId }] : [];
@@ -79,16 +85,24 @@ function deriveRoomTargetBinding(input: {
 export function deriveComposerTargetBinding(input: {
   readonly domainState: DomainProjectionState;
   readonly activeTarget: InteractionTarget | null;
-  readonly projects: readonly Pick<EnvironmentProject, "id" | "title">[];
+  readonly projects: readonly ComposerProjectLike[];
+  readonly isInternalScratchProject?: ((projectId: ProjectId) => boolean) | undefined;
   readonly roomRecipientBotIds?: readonly BotId[] | undefined;
 }): ComposerTargetBinding | null {
   if (input.activeTarget === null) return null;
   const conversation = input.domainState.conversations[input.activeTarget.conversationId];
   if (conversation === undefined) return null;
 
+  const scratchIds = new Set<ProjectId>(
+    input.projects.filter((project) => project.isScratch === true).map((project) => project.id),
+  );
+  const isScratch = (projectId: ProjectId) =>
+    scratchIds.has(projectId) || input.isInternalScratchProject?.(projectId) === true;
+  const visibleProjects = input.projects.filter((project) => !isScratch(project.id));
+
   if (conversation.kind === "main") {
     const bot = selectBotById(input.domainState, conversation.botId);
-    const binding = selectMainBindingForBot(input.domainState, conversation.botId);
+    const binding = selectMainBindingForBot(input.domainState, conversation.botId, isScratch);
     const projectId = binding?.projectId ?? null;
     return {
       kind: "main",
@@ -96,7 +110,7 @@ export function deriveComposerTargetBinding(input: {
       botId: conversation.botId,
       targetLabel: bot?.name ?? conversation.botId,
       projectId,
-      projectName: resolveProjectName(input.projects, projectId),
+      projectName: resolveProjectName(visibleProjects, projectId),
       expectedVersion: binding?.version ?? null,
       botVersion: bot?.version ?? null,
     };
@@ -105,7 +119,8 @@ export function deriveComposerTargetBinding(input: {
   if (conversation.kind === "fork") {
     const fork = selectForkById(input.domainState, conversation.conversationId);
     const bot = selectBotById(input.domainState, conversation.botId);
-    const projectId = fork?.projectId ?? null;
+    const rawProjectId = fork?.projectId ?? null;
+    const projectId = rawProjectId !== null && isScratch(rawProjectId) ? null : rawProjectId;
     return {
       kind: "fork",
       conversationId: conversation.conversationId,
@@ -113,7 +128,7 @@ export function deriveComposerTargetBinding(input: {
       botId: conversation.botId,
       targetLabel: fork?.title ?? bot?.name ?? conversation.conversationId,
       projectId,
-      projectName: resolveProjectName(input.projects, projectId),
+      projectName: resolveProjectName(visibleProjects, projectId),
       expectedVersion: fork?.version ?? null,
     };
   }
@@ -123,7 +138,8 @@ export function deriveComposerTargetBinding(input: {
       domainState: input.domainState,
       conversationId: conversation.conversationId,
       roomId: conversation.roomId,
-      projects: input.projects,
+      projects: visibleProjects,
+      isScratch,
       roomRecipientBotIds: input.roomRecipientBotIds,
     });
   }

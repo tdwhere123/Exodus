@@ -11,8 +11,8 @@ import { m } from "~/i18n/messages";
 import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 
-import { Button } from "../ui/button";
-import { toastManager } from "../ui/toast";
+import { Button } from "~/ui/primitives/button";
+import { toastManager } from "~/ui/layout/toast";
 import { PullRequestGlyph } from "./pullRequestIcons";
 import {
   PullRequestMarkdownTextarea,

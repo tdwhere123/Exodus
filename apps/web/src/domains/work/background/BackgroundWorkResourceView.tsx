@@ -1,0 +1,435 @@
+import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import type {
+  BotId,
+  EnvironmentId,
+  RequestId,
+  WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import type { BackgroundWorkFilter } from "@exodus/contracts/protocol/resource-ref";
+import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
+import * as Option from "effect/Option";
+import { T, useGT, useMessages } from "gt-react";
+import { useId, useState } from "react";
+
+import {
+  defaultInteractionTargetStore,
+  type InteractionTargetStore,
+} from "~/domains/interaction/target/interactionTargetStore";
+import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
+import type { ViewProps } from "~/space/viewRegistry";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import {
+  newExodusRequestId,
+  useExodusDispatchCommand,
+  useExodusDomainProjection,
+  useExodusPhysicalResource,
+} from "~/state/exodus";
+import { useEnvironmentThread } from "~/state/threads";
+import { Clock, WarningCircle } from "~/ui/icons";
+import { Alert, AlertDescription } from "~/ui/layout/alert";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "~/ui/layout/empty";
+import { Skeleton } from "~/ui/layout/skeleton";
+import { Button } from "~/ui/primitives/button";
+
+import type { DispatchWorkerCommand } from "../worker/connected/ConnectedWorkerDelegation";
+import { WorkerLayerSurface } from "../worker/connected/ConnectedWorkerLayerView";
+import {
+  bringWorkerIntoConversationDraft,
+  buildCancelWorkerEnvelope,
+  buildRetryWorkerEnvelope,
+  groupBackgroundWorkItems,
+  projectWorkerDelegations,
+  type BackgroundWorkDispatcherFilter,
+  type ProjectedWorkerDelegation,
+  type WorkerThreadDetailInput,
+} from "../worker/connected/workerProjection";
+import { BackgroundWorkSection } from "./BackgroundWorkList";
+import "./background-work.css";
+
+export interface BackgroundWorkWorkspaceProps {
+  readonly domainState: DomainProjectionState;
+  readonly status?: "loading" | "ready" | "error" | undefined;
+  readonly errorMessage?: string | undefined;
+  readonly initialFilter?: BackgroundWorkFilter | undefined;
+  readonly initialDispatcherFilter?: BackgroundWorkDispatcherFilter | undefined;
+  readonly physicalResourceWait?: PhysicalResourceWaitSummary | null | undefined;
+  readonly physicalResourceAdmission?:
+    | Pick<PhysicalResourceAdmissionProjectionSnapshotSchema, "operations">
+    | null
+    | undefined;
+  readonly pendingHumanRequestByThreadId?:
+    | Readonly<Record<string, boolean>>
+    | ReadonlySet<string>
+    | undefined;
+  readonly threadDetailsByThreadId?:
+    | Readonly<Record<string, WorkerThreadDetailInput | undefined>>
+    | undefined;
+  readonly nowMs?: number | undefined;
+  readonly interactionStore?:
+    | Pick<InteractionTargetStore, "getActiveTarget" | "getDraft" | "setDraftText">
+    | undefined;
+  readonly spaceStore?:
+    | Pick<SpaceStore, "popTemporaryLayer" | "openResourceInTemporaryLayer">
+    | undefined;
+  readonly dispatchCommand?: DispatchWorkerCommand | undefined;
+  readonly createRequestId?: (() => RequestId) | undefined;
+  readonly onSelectedWorkItemChange?: ((workItemId: WorkItemId | null) => void) | undefined;
+}
+
+export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
+  const gt = useGT();
+  const resolveMessages = useMessages();
+  const botSelectId = useId();
+  const [dispatcherFilter, setDispatcherFilter] = useState<BackgroundWorkDispatcherFilter>(
+    props.initialDispatcherFilter ?? "all",
+  );
+  const [botFilter, setBotFilter] = useState<BotId | "all">(
+    props.initialFilter?.responsibleBotId ?? "all",
+  );
+  const [selectedWorkItemId, setSelectedWorkItemId] = useState<WorkItemId | null>(
+    props.initialFilter?.workItemId ?? null,
+  );
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const interactionStore = props.interactionStore ?? defaultInteractionTargetStore;
+  const spaceStore = props.spaceStore ?? defaultSpaceStore;
+  const createRequestId = props.createRequestId ?? newExodusRequestId;
+  const loadStatus = props.status ?? "ready";
+
+  const selectWorkItem = (workItemId: WorkItemId | null) => {
+    setSelectedWorkItemId(workItemId);
+    props.onSelectedWorkItemChange?.(workItemId);
+  };
+
+  const delegations = projectWorkerDelegations({
+    domainState: props.domainState,
+    physicalResourceWait: props.physicalResourceWait,
+    physicalResourceAdmission: props.physicalResourceAdmission,
+    ...(props.pendingHumanRequestByThreadId === undefined
+      ? {}
+      : { pendingHumanRequestByThreadId: props.pendingHumanRequestByThreadId }),
+    ...(props.threadDetailsByThreadId === undefined
+      ? {}
+      : { threadDetailsByThreadId: props.threadDetailsByThreadId }),
+    ...(props.nowMs === undefined ? {} : { nowMs: props.nowMs }),
+    resolve: resolveMessages,
+  });
+
+  if (selectedWorkItemId !== null) {
+    const selected = delegations.find((candidate) => candidate.id === selectedWorkItemId);
+    const selectedThreadId = selected?.currentAttempt?.childThreadId;
+    const selectedThreadDetail = selectedThreadId
+      ? props.threadDetailsByThreadId?.[selectedThreadId]
+      : undefined;
+    const openedDirectly = props.initialFilter?.workItemId === selectedWorkItemId;
+
+    return (
+      <WorkerLayerSurface
+        domainState={props.domainState}
+        workItemId={selectedWorkItemId}
+        status={loadStatus}
+        physicalResourceWait={props.physicalResourceWait}
+        physicalResourceAdmission={props.physicalResourceAdmission}
+        threadDetail={selectedThreadDetail}
+        nowMs={props.nowMs}
+        interactionStore={interactionStore}
+        spaceStore={spaceStore}
+        dispatchCommand={props.dispatchCommand}
+        createRequestId={createRequestId}
+        onBack={() => {
+          if (openedDirectly && spaceStore.popTemporaryLayer()) return;
+          selectWorkItem(null);
+        }}
+      />
+    );
+  }
+
+  const listFilter = props.initialFilter
+    ? {
+        ...(props.initialFilter.originConversationId
+          ? { originConversationId: props.initialFilter.originConversationId }
+          : {}),
+        ...(props.initialFilter.projectId ? { projectId: props.initialFilter.projectId } : {}),
+        ...(props.initialFilter.status ? { status: props.initialFilter.status } : {}),
+      }
+    : undefined;
+
+  const grouped = groupBackgroundWorkItems(delegations, {
+    resourceFilter: listFilter,
+    dispatcher: dispatcherFilter,
+    responsibleBotId: botFilter,
+  });
+
+  const handleBringIntoConversation = (item: ProjectedWorkerDelegation) => {
+    const result = bringWorkerIntoConversationDraft(interactionStore, {
+      workItemId: item.id,
+      title: item.row.title,
+      responsibleBotName: item.responsibleBotName,
+    });
+    setFeedback(
+      result.inserted
+        ? gt("Added reference to conversation draft.")
+        : gt("Select a conversation first to insert a draft reference."),
+    );
+  };
+
+  const handleCancel = (item: ProjectedWorkerDelegation) => {
+    if (!props.dispatchCommand || !item.canCancel) return;
+    void props.dispatchCommand(buildCancelWorkerEnvelope(item.workItem, createRequestId()));
+  };
+
+  const handleRetry = (item: ProjectedWorkerDelegation) => {
+    if (!props.dispatchCommand) return;
+    const envelope = buildRetryWorkerEnvelope(item.workItem, createRequestId());
+    if (!envelope) return;
+    void props.dispatchCommand(envelope);
+  };
+
+  const hasActiveFilters = dispatcherFilter !== "all" || botFilter !== "all";
+  const dispatcherOptions: ReadonlyArray<{
+    readonly value: BackgroundWorkDispatcherFilter;
+    readonly label: string;
+  }> = [
+    { value: "all", label: gt("All dispatchers") },
+    { value: "bot", label: gt("Bot") },
+    { value: "automation", label: gt("Automation") },
+  ];
+
+  return (
+    <section data-slot="background-work-workspace" aria-busy={loadStatus === "loading"}>
+      <header data-slot="background-work-header">
+        <div data-slot="background-work-title-row">
+          <h2 data-slot="background-work-title">
+            <T>Background work</T>
+          </h2>
+          {loadStatus === "ready" && (
+            <span data-slot="background-work-count">
+              {gt("{filtered} of {total}", {
+                filtered: grouped.filteredCount,
+                total: grouped.totalCount,
+              })}
+            </span>
+          )}
+        </div>
+        <div data-slot="background-work-filters">
+          <div
+            data-slot="background-work-dispatcher-group"
+            role="group"
+            aria-label={gt("Filter by dispatcher")}
+          >
+            {dispatcherOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                data-slot="background-work-filter-chip"
+                aria-pressed={dispatcherFilter === option.value}
+                onClick={() => setDispatcherFilter(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <label data-slot="background-work-bot-filter" htmlFor={botSelectId}>
+            <span>
+              <T>Responsible Bot</T>
+            </span>
+            <select
+              id={botSelectId}
+              data-slot="background-work-bot-select"
+              value={botFilter}
+              onChange={(event) => setBotFilter(event.currentTarget.value as BotId | "all")}
+            >
+              <option value="all">{gt("All Bots")}</option>
+              {grouped.bots.map((bot) => (
+                <option key={bot.botId} value={bot.botId}>
+                  {bot.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {hasActiveFilters && (
+            <Button
+              size="compact"
+              variant="ghost-muted"
+              onClick={() => {
+                setDispatcherFilter("all");
+                setBotFilter("all");
+              }}
+            >
+              <T>Reset filters</T>
+            </Button>
+          )}
+        </div>
+        {feedback && (
+          <p data-slot="background-work-feedback" role="status">
+            {feedback}
+          </p>
+        )}
+      </header>
+
+      <div data-slot="background-work-body">
+        {loadStatus === "loading" && (
+          <div data-slot="background-work-state" role="status">
+            <T>Loading background work…</T>
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+          </div>
+        )}
+
+        {loadStatus === "error" && (
+          <Alert variant="error">
+            <WarningCircle size={16} aria-hidden="true" />
+            <AlertDescription>
+              {props.errorMessage ?? gt("Unable to load background work.")}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {loadStatus === "ready" && grouped.totalCount === 0 && (
+          <Empty size="compact">
+            <EmptyMedia variant="icon">
+              <Clock size={18} aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyHeader>
+              <EmptyTitle>
+                <T>No background work yet</T>
+              </EmptyTitle>
+              <EmptyDescription>
+                <T>Workers delegated by Bots or Automations will appear here.</T>
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
+
+        {loadStatus === "ready" && grouped.totalCount > 0 && grouped.filteredCount === 0 && (
+          <Empty size="compact">
+            <EmptyHeader>
+              <EmptyTitle>
+                <T>No matching background work</T>
+              </EmptyTitle>
+              <EmptyDescription>
+                <T>Adjust the dispatcher or responsible Bot filter to see more Workers.</T>
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setDispatcherFilter("all");
+                  setBotFilter("all");
+                }}
+              >
+                <T>Clear filters</T>
+              </Button>
+            </EmptyContent>
+          </Empty>
+        )}
+
+        {loadStatus === "ready" && grouped.filteredCount > 0 && (
+          <div data-slot="background-work-sections">
+            <BackgroundWorkSection
+              sectionKey="needs-you"
+              title={gt("Needs You")}
+              items={grouped.needsYou}
+              onInspect={selectWorkItem}
+              onBringIntoConversation={handleBringIntoConversation}
+              onCancel={props.dispatchCommand ? handleCancel : undefined}
+              onRetry={props.dispatchCommand ? handleRetry : undefined}
+            />
+            <BackgroundWorkSection
+              sectionKey="running"
+              title={gt("Running")}
+              items={grouped.running}
+              onInspect={selectWorkItem}
+              onBringIntoConversation={handleBringIntoConversation}
+              onCancel={props.dispatchCommand ? handleCancel : undefined}
+              onRetry={props.dispatchCommand ? handleRetry : undefined}
+            />
+            <BackgroundWorkSection
+              sectionKey="completed"
+              title={gt("Completed")}
+              items={grouped.completed}
+              onInspect={selectWorkItem}
+              onBringIntoConversation={handleBringIntoConversation}
+              onCancel={props.dispatchCommand ? handleCancel : undefined}
+              onRetry={props.dispatchCommand ? handleRetry : undefined}
+            />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export default function BackgroundWorkResourceView(props: ViewProps<"background-work">) {
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const targetEnvironmentId: EnvironmentId | null = props.visible ? primaryEnvironmentId : null;
+  const domain = useExodusDomainProjection(targetEnvironmentId);
+  const physicalResource = useExodusPhysicalResource(targetEnvironmentId);
+  const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
+  const [selectedWorkItemId, setSelectedWorkItemId] = useState<WorkItemId | null>(
+    props.resource.filter.workItemId ?? null,
+  );
+
+  const selectedWorkItem = selectedWorkItemId
+    ? domain.state.workItems[selectedWorkItemId]
+    : undefined;
+  const selectedAttempt =
+    selectedWorkItem && selectedWorkItem.currentAttemptId !== null
+      ? (domain.state.workAttempts[selectedWorkItem.currentAttemptId] ?? null)
+      : null;
+  const childThreadState = useEnvironmentThread(
+    targetEnvironmentId,
+    selectedAttempt?.childThreadId ?? null,
+  );
+  const childThreadProjection = Option.getOrNull(childThreadState.data);
+  const threadDetailsByThreadId =
+    selectedAttempt && childThreadProjection
+      ? {
+          [selectedAttempt.childThreadId]: {
+            turnItems: childThreadProjection.turnItems,
+            runtimeRequests: childThreadProjection.runtimeRequests,
+            branch: childThreadProjection.thread.branch,
+            worktreePath: childThreadProjection.thread.worktreePath,
+          },
+        }
+      : undefined;
+
+  const status =
+    domain.status === "error" ? "error" : domain.status !== "ready" ? "loading" : "ready";
+
+  const dispatchCommand: DispatchWorkerCommand | undefined =
+    targetEnvironmentId === null
+      ? undefined
+      : async (envelope) => {
+          const result = await dispatchExodus(targetEnvironmentId, envelope);
+          return (
+            result._tag === "Success" &&
+            result.value.requestId === envelope.requestId &&
+            result.value.command === envelope.command &&
+            result.value.outcome.kind === "success"
+          );
+        };
+
+  return (
+    <BackgroundWorkWorkspace
+      domainState={domain.state}
+      status={status}
+      initialFilter={props.resource.filter}
+      physicalResourceWait={physicalResource.waitSummary}
+      physicalResourceAdmission={physicalResource.admission.state}
+      threadDetailsByThreadId={threadDetailsByThreadId}
+      dispatchCommand={dispatchCommand}
+      onSelectedWorkItemChange={setSelectedWorkItemId}
+    />
+  );
+}

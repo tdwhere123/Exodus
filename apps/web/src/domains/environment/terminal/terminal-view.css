@@ -1,0 +1,225 @@
+/* Terminal workspace chrome, token-derived Ghostty palette, and lifecycle states. */
+[data-slot="terminal-resource-view"] {
+  --terminal-background: var(--ex-canvas);
+  --terminal-foreground: var(--ex-text);
+  --terminal-cursor: var(--ex-accent);
+  --terminal-selection-background: var(--ex-selection);
+  --terminal-ansi-0: var(--ex-text);
+  --terminal-ansi-1: var(--ex-error);
+  --terminal-ansi-2: var(--ex-diff-add);
+  --terminal-ansi-3: var(--ex-warning);
+  --terminal-ansi-4: var(--ex-info);
+  --terminal-ansi-5: var(--ex-file-icon-purple-light);
+  --terminal-ansi-6: var(--ex-file-icon-teal-light);
+  --terminal-ansi-7: var(--ex-text-muted);
+  --terminal-ansi-8: var(--ex-text-muted);
+  --terminal-ansi-9: var(--ex-file-icon-red-light);
+  --terminal-ansi-10: var(--ex-diff-add-fg);
+  --terminal-ansi-11: var(--ex-file-icon-gold-light);
+  --terminal-ansi-12: var(--ex-accent);
+  --terminal-ansi-13: var(--ex-file-icon-violet-light);
+  --terminal-ansi-14: var(--ex-file-icon-sky-light);
+  --terminal-ansi-15: var(--ex-canvas);
+
+  container-type: inline-size;
+  container-name: terminal-resource-view;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--terminal-background);
+  color: var(--ex-text);
+  font-family: var(--ex-font-sans);
+}
+
+:root[data-exodus-theme="dark"] [data-slot="terminal-resource-view"],
+:root.dark [data-slot="terminal-resource-view"],
+[data-exodus-shell][data-exodus-theme="dark"] [data-slot="terminal-resource-view"] {
+  --terminal-ansi-0: var(--ex-surface-subtle);
+  --terminal-ansi-5: var(--ex-file-icon-purple-dark);
+  --terminal-ansi-6: var(--ex-file-icon-teal-dark);
+  --terminal-ansi-7: var(--ex-text-muted);
+  --terminal-ansi-8: var(--ex-border);
+  --terminal-ansi-9: var(--ex-file-icon-red-dark);
+  --terminal-ansi-11: var(--ex-file-icon-gold-dark);
+  --terminal-ansi-13: var(--ex-file-icon-violet-dark);
+  --terminal-ansi-14: var(--ex-file-icon-sky-dark);
+  --terminal-ansi-15: var(--ex-text);
+}
+
+[data-slot="terminal-utility-bar"] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--ex-border);
+  background-color: var(--ex-surface);
+}
+
+[data-slot="terminal-identity"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+[data-slot="terminal-title-icon"] {
+  flex: none;
+  color: var(--ex-text-muted);
+}
+
+[data-slot="terminal-title-text"] {
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-medium);
+  line-height: var(--ex-leading-ui);
+  color: var(--ex-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-slot="terminal-shell-label"] {
+  font-family: var(--ex-font-mono);
+  font-size: var(--ex-text-micro);
+  line-height: var(--ex-leading-micro);
+  color: var(--ex-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-slot="terminal-status-pill"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--ex-radius-pill);
+  border: 1px solid var(--ex-border);
+  background-color: var(--ex-surface-subtle);
+  font-size: var(--ex-text-micro);
+  font-weight: var(--ex-weight-medium);
+  line-height: var(--ex-leading-micro);
+  color: var(--ex-text-muted);
+}
+
+[data-slot="terminal-status-dot"] {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: var(--ex-radius-pill);
+  background-color: var(--ex-text-muted);
+}
+
+[data-slot="terminal-status-dot"][data-status="live"] {
+  background-color: var(--ex-diff-add);
+}
+
+[data-slot="terminal-status-dot"][data-status="connecting"] {
+  background-color: var(--ex-warning);
+  animation: terminal-status-pulse 1.4s ease-in-out infinite;
+}
+
+[data-slot="terminal-status-dot"][data-status="exited"] {
+  background-color: var(--ex-text-muted);
+}
+
+[data-slot="terminal-status-dot"][data-status="unavailable"] {
+  background-color: var(--ex-border);
+}
+
+[data-slot="terminal-status-dot"][data-status="error"] {
+  background-color: var(--ex-error);
+}
+
+@keyframes terminal-status-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="terminal-status-dot"][data-status="connecting"] {
+    animation: none;
+  }
+}
+
+[data-slot="terminal-actions"] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+[data-slot="terminal-stage"] {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--terminal-background);
+}
+
+[data-slot="terminal-surface-host"] {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 6px 8px;
+}
+
+[data-slot="terminal-state-banner"] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--ex-border);
+  background-color: var(--ex-surface);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+  color: var(--ex-text);
+}
+
+[data-slot="terminal-state-banner"][data-tone="error"] {
+  border-top-color: color-mix(in srgb, var(--ex-error) 28%, var(--ex-border));
+  background-color: color-mix(in srgb, var(--ex-error) 8%, var(--ex-surface));
+  color: var(--ex-error);
+}
+
+[data-slot="terminal-state-banner-copy"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+[data-slot="terminal-centered-state"] {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 20px;
+  background-color: var(--ex-surface-subtle);
+}
+
+@container terminal-resource-view (max-width: 420px) {
+  [data-slot="terminal-shell-label"] {
+    display: none;
+  }
+}

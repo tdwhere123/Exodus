@@ -10,7 +10,7 @@ import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { readLocalApi } from "~/localApi";
 
-import { toastManager } from "../ui/toast";
+import { toastManager } from "~/ui/layout/toast";
 
 export type PullRequestLinkContextMenuAction = "copy-link" | "open-external";
 

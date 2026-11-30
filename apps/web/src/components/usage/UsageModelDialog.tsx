@@ -4,7 +4,7 @@ import { isModelCostUnknown, type ModelTotals } from "@exodus/shared/usageMerge"
 
 import { mergeAnsweredUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { Button } from "../ui/button";
+import { Button } from "~/ui/primitives/button";
 import {
   Dialog,
   DialogDescription,
@@ -13,7 +13,7 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
-} from "../ui/dialog";
+} from "~/ui/overlays/dialog";
 import { UsageProviderChart, type UsageChartMetric } from "./UsageProviderChart";
 import { UsageShareBar } from "./UsageShareBar";
 import {

@@ -1,3 +1,7 @@
+[data-slot="turn-tool-trace-group"] {
+  min-inline-size: 0;
+}
+
 [data-slot="tool-trace"] {
   min-inline-size: 0;
   color: var(--ex-text-muted);

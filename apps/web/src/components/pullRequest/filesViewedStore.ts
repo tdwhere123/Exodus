@@ -15,7 +15,7 @@ import {
   subscribePullRequestFilesViewedAnswers,
 } from "~/state/pullRequests";
 
-import { toastManager } from "../ui/toast";
+import { toastManager } from "~/ui/layout/toast";
 import {
   revertFileViewedOverlay,
   settleFileViewedOverlay,

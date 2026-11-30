@@ -2,7 +2,7 @@ import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 import { Smartphone } from "lucide-react";
 
-import { Spinner } from "~/components/ui/spinner";
+import { Spinner } from "~/ui/layout/spinner";
 
 export function DeviceLoadingView(props: {
   readonly name: string;

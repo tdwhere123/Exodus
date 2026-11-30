@@ -259,6 +259,13 @@ function HandoverSection({
   );
 }
 
+export function isPermanentDeleteConfirmDisabled(
+  lifecycleBlockers: BotLifecycleHandoverProps | undefined,
+  missingSuccessor: boolean,
+): boolean {
+  return Boolean(lifecycleBlockers?.loadingImpact) || missingSuccessor;
+}
+
 export function LifecycleSection({
   bot,
   automationsSlot,
@@ -389,7 +396,7 @@ export function LifecycleSection({
                 <Button
                   variant="outline"
                   size="compact"
-                  disabled={missingSuccessor}
+                  disabled={isPermanentDeleteConfirmDisabled(lifecycleBlockers, missingSuccessor)}
                   onClick={() => {
                     setConfirm(false);
                     onDeleteBot(handoverSelection());

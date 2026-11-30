@@ -5,9 +5,15 @@ import { MessageSquareIcon, Trash2Icon, XIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useRef, useState } from "react";
 
-import { Button } from "../ui/button";
-import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { Button } from "~/ui/primitives/button";
+import {
+  Popover,
+  PopoverClose,
+  PopoverPopup,
+  PopoverTitle,
+  PopoverTrigger,
+} from "~/ui/overlays/popover";
+import { Toggle, ToggleGroup } from "~/ui/primitives/toggle-group";
 import { PullRequestCommentForm } from "./PullRequestCommentForm";
 import { PullRequestReviewForm } from "./PullRequestReviewForm";
 import {

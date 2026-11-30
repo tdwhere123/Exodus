@@ -8,8 +8,8 @@ import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { RelativeTime } from "~/components/RelativeTime";
 
-import { MiddleTruncate } from "../ui/middle-truncate";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { MiddleTruncate } from "~/ui/layout/middle-truncate";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import {
   PullRequestActorAvatar,
   PullRequestConflictGlyph,

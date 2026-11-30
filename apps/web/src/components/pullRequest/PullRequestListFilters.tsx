@@ -1,4 +1,4 @@
-import { Spinner } from "~/components/ui/spinner";
+import { Spinner } from "~/ui/layout/spinner";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
   PullRequestFilterOptionsInput,
@@ -27,8 +27,8 @@ import { getSourceControlPresentationForKind } from "~/sourceControlPresentation
 import { useDebouncedValue } from "~/state/queries";
 import { type EnvironmentQueryTarget, usePullRequestFilterOptions } from "~/state/pullRequests";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
-import { Button } from "../ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "~/ui/primitives/input-group";
+import { Button } from "~/ui/primitives/button";
 
 import {
   Menu,
@@ -45,8 +45,8 @@ import {
   MenuSubPopup,
   MenuSubTrigger,
   MenuTrigger,
-} from "../ui/menu";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+} from "~/ui/overlays/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import {
   pullRequestAuthorChoices,
   selectedPullRequestAuthor,

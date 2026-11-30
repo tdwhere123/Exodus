@@ -1,0 +1,541 @@
+import {
+  emptyObservationProjectionState,
+  type ObservationProjectionState,
+} from "@exodus/client-runtime/observation";
+import {
+  emptyDomainProjectionState,
+  type DomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
+import type { AutomationGrant, SourceDisclosureGrant } from "@exodus/contracts/automation";
+import type {
+  ObservationCursor,
+  ObservationDelivery,
+  ObservationInstant,
+  ObservationRule,
+  ObservationSubscription,
+} from "@exodus/contracts/observation";
+import type { CommandError, CommandReceipt } from "@exodus/contracts/protocol/command";
+import {
+  AutomationGrantId,
+  BotId,
+  ConversationId,
+  EntityVersion,
+  NonNegativeInt,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  PositiveInt,
+  ProjectId,
+  RequestId,
+  Revision,
+  type Bot,
+  type ObservationDeliveryId,
+  type SourceDisclosureId,
+} from "@exodus/contracts/protocol/identity";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  buildApproveAutomationProposalPlan,
+  buildApproveContinuousGrantPlan,
+  buildCreateAutomationRulePlan,
+  buildCreateObservationSubscriptionPlan,
+  buildDefaultAutomationGrantCeiling,
+  buildDeleteAutomationRulePlan,
+  buildDeleteObservationSubscriptionPlan,
+  buildGrantUserPrivateDisclosurePlan,
+  buildRejectAutomationProposalPlan,
+  buildRevokeContinuousGrantPlan,
+  buildRevokeUserPrivateDisclosurePlan,
+  buildToggleAutomationRulePlan,
+  buildToggleObservationSubscriptionPlan,
+  buildUpdateAutomationRulePlan,
+  buildUpdateObservationSubscriptionPlan,
+  buildUpdateReportTargetPlan,
+  classifyAutomationCommandResult,
+  selectAutomationsByResponsibleBot,
+  selectGlobalAutomationsGroupedByBot,
+  validateAutomationRuleInput,
+} from "./automationProjection";
+
+const FIXED_ISO = "2026-11-30T10:00:00.000Z" as ObservationInstant;
+const FIXED_NOW_MS = Date.parse(FIXED_ISO);
+const BOT_ALPHA = BotId.make("bot-alpha");
+const BOT_BETA = BotId.make("bot-beta");
+const BOT_ARCHIVED = BotId.make("bot-archived");
+const CONV_ALPHA_MAIN = ConversationId.make("conv-alpha-main");
+const CONV_MISSING = ConversationId.make("conv-deleted");
+const PROJ_ONE = ProjectId.make("proj-one");
+const SUB_BOT_ALPHA = ObservationSubscriptionId.make("sub-bot-alpha");
+const SUB_USER_PRIVATE = ObservationSubscriptionId.make("sub-user-private");
+const SUB_STANDALONE = ObservationSubscriptionId.make("sub-standalone");
+const GRANT_ALPHA = AutomationGrantId.make("grant-alpha");
+const DISC_PRIVATE = "disc-private" as SourceDisclosureId;
+
+function makeBot(
+  botId: BotId,
+  name: string,
+  avatar: string | null,
+  lifecycle: "active" | "archived",
+  isMain = false,
+): Bot {
+  const base = {
+    botId,
+    name,
+    avatar,
+    identityColor: "ember",
+    defaultModel: null,
+    deletionBarrierAt: null,
+    version: EntityVersion.make(1),
+    createdAt: FIXED_ISO,
+    updatedAt: FIXED_ISO,
+  };
+  return lifecycle === "archived"
+    ? { ...base, lifecycle: "archived", isMain: false }
+    : { ...base, lifecycle: "active", isMain };
+}
+
+function makeDomainState(): DomainProjectionState {
+  return {
+    ...emptyDomainProjectionState,
+    bots: {
+      [BOT_ALPHA]: makeBot(BOT_ALPHA, "Alpha", "ember", "active", true),
+      [BOT_BETA]: makeBot(BOT_BETA, "Beta", "grove", "active"),
+      [BOT_ARCHIVED]: makeBot(BOT_ARCHIVED, "Legacy Bot", null, "archived"),
+    },
+    conversations: {
+      [CONV_ALPHA_MAIN]: {
+        conversationId: CONV_ALPHA_MAIN,
+        kind: "main",
+        botId: BOT_ALPHA,
+        version: EntityVersion.make(1),
+        createdAt: FIXED_ISO,
+        updatedAt: FIXED_ISO,
+      },
+    },
+  };
+}
+
+function makeSubscription(
+  overrides: Partial<ObservationSubscription> & {
+    readonly subscriptionId: ObservationSubscriptionId;
+  },
+): ObservationSubscription {
+  return {
+    sourceKind: "builtin.schedule",
+    targetKey: "daily-standup",
+    credentialScopeKey: "default",
+    filterDigest: "default",
+    ownerKind: "project",
+    ownerId: PROJ_ONE,
+    projectId: PROJ_ONE,
+    exclusiveBotId: null,
+    schedule: { type: "fixed_time", timeOfDay: "09:00", weekdays: [1, 2, 3, 4, 5] },
+    nextDueAt: null,
+    status: "active",
+    version: EntityVersion.make(1),
+    createdAt: FIXED_ISO,
+    updatedAt: FIXED_ISO,
+    ...overrides,
+  };
+}
+
+function makeRule(
+  overrides: Partial<ObservationRule> & { readonly ruleId: ObservationRuleId },
+): ObservationRule {
+  return {
+    subscriptionId: SUB_BOT_ALPHA,
+    executorKind: "bot_worker",
+    responsibleBotId: BOT_ALPHA,
+    targetProjectId: PROJ_ONE,
+    workflowName: null,
+    creatorKind: "user",
+    grantId: GRANT_ALPHA,
+    grantRevision: Revision.make(1),
+    status: "active",
+    action: {
+      schemaVersion: 1,
+      executorKind: "bot_worker",
+      subject: "PR triage",
+      params: {},
+      toolIds: [],
+      audience: { kind: "project", projectId: PROJ_ONE },
+      reportTargetConversationId: CONV_ALPHA_MAIN,
+    },
+    reportTargetConversationId: CONV_ALPHA_MAIN,
+    pendingProposal: null,
+    resumeAfterSequence: null,
+    coalesceWindowMs: NonNegativeInt.make(0),
+    offlineCatchupEnabled: false,
+    maxWakesPerWindow: PositiveInt.make(10),
+    quotaWindowMs: PositiveInt.make(60_000),
+    version: EntityVersion.make(2),
+    createdAt: FIXED_ISO,
+    updatedAt: FIXED_ISO,
+    ...overrides,
+  };
+}
+
+function makeProposal(ruleId: ObservationRuleId): ObservationRule["pendingProposal"] {
+  return {
+    schemaVersion: 1,
+    proposalDigest: `digest-${ruleId}`,
+    expectedRuleVersion: EntityVersion.make(2),
+    expectedGrantRevision: Revision.make(1),
+    requestId: RequestId.make("prop-1"),
+    proposedAction: {
+      schemaVersion: 1,
+      executorKind: "bot_worker",
+      subject: "PR triage",
+      params: {},
+      toolIds: [],
+      audience: { kind: "project", projectId: PROJ_ONE },
+    },
+  };
+}
+
+function makeGrant(domainState: DomainProjectionState): AutomationGrant {
+  return {
+    grantId: GRANT_ALPHA,
+    botId: BOT_ALPHA,
+    projectId: PROJ_ONE,
+    revision: Revision.make(1),
+    ceiling: buildDefaultAutomationGrantCeiling({
+      domainState,
+      botId: BOT_ALPHA,
+      projectId: PROJ_ONE,
+    }),
+    commandRequestId: RequestId.make("req-grant"),
+    createdAt: FIXED_ISO,
+    revokedAt: null,
+    updatedAt: FIXED_ISO,
+  };
+}
+
+function makeDisclosure(ruleId: ObservationRuleId | null): SourceDisclosureGrant {
+  return {
+    disclosureId: DISC_PRIVATE,
+    targetBotId: BOT_ALPHA,
+    subscriptionId: SUB_USER_PRIVATE,
+    ruleId,
+    sourceId: null,
+    sourceRevision: null,
+    expiresAt: null,
+    revokedAt: null,
+    revision: Revision.make(1),
+    commandRequestId: RequestId.make("req-disc"),
+    createdAt: FIXED_ISO,
+    updatedAt: FIXED_ISO,
+  };
+}
+
+describe("automationProjection selectors and command authorities", () => {
+  it("groups rules and subscriptions strictly by responsibleBotId and separates No responsible Bot", () => {
+    const domainState = makeDomainState();
+    const standaloneCursor: ObservationCursor = {
+      subscriptionId: SUB_STANDALONE,
+      cursorValue: "cur-9",
+      coverageMode: "history_gap",
+      coveredFromAt: null,
+      coveredThroughAt: FIXED_ISO,
+      gapReason: "retention_pruned",
+      lastSyncAt: FIXED_ISO,
+      version: EntityVersion.make(9),
+    };
+    const observationState: ObservationProjectionState = {
+      ...emptyObservationProjectionState,
+      subscriptions: {
+        [SUB_BOT_ALPHA]: makeSubscription({
+          subscriptionId: SUB_BOT_ALPHA,
+          ownerKind: "bot_private",
+          ownerId: BOT_ALPHA,
+          projectId: null,
+          exclusiveBotId: BOT_ALPHA,
+          targetKey: "alpha-inbox",
+        }),
+        [SUB_USER_PRIVATE]: makeSubscription({
+          subscriptionId: SUB_USER_PRIVATE,
+          sourceKind: "builtin.webhook",
+          ownerKind: "user_private",
+          ownerId: "user",
+          projectId: null,
+          schedule: null,
+          targetKey: "personal-calendar",
+        }),
+        [SUB_STANDALONE]: makeSubscription({
+          subscriptionId: SUB_STANDALONE,
+          sourceKind: "builtin.pull-request",
+          ownerKind: "project",
+          ownerId: PROJ_ONE,
+          projectId: PROJ_ONE,
+          schedule: null,
+          targetKey: "repo:exodus/web",
+        }),
+      },
+      cursors: { [SUB_STANDALONE]: standaloneCursor },
+      rules: {
+        "rule-active": makeRule({
+          ruleId: ObservationRuleId.make("rule-active"),
+          status: "active",
+          subscriptionId: SUB_USER_PRIVATE,
+          targetProjectId: null,
+        }),
+        "rule-paused": makeRule({
+          ruleId: ObservationRuleId.make("rule-paused"),
+          status: "paused",
+          responsibleBotId: BOT_BETA,
+          grantId: null,
+          grantRevision: null,
+        }),
+        "rule-awaiting": makeRule({
+          ruleId: ObservationRuleId.make("rule-awaiting"),
+          status: "awaiting_approval",
+          grantId: null,
+          grantRevision: null,
+          pendingProposal: makeProposal(ObservationRuleId.make("rule-awaiting")),
+        }),
+        "rule-revoked": makeRule({
+          ruleId: ObservationRuleId.make("rule-revoked"),
+          status: "revoked",
+        }),
+        "rule-unbound": makeRule({
+          ruleId: ObservationRuleId.make("rule-unbound"),
+          status: "unbound",
+          reportTargetConversationId: CONV_MISSING,
+          action: {
+            schemaVersion: 1,
+            executorKind: "bot_worker",
+            subject: "Unbound cleanup",
+            params: {},
+            toolIds: [],
+            audience: { kind: "bot_private", botId: BOT_ALPHA },
+          },
+        }),
+        "rule-deterministic": makeRule({
+          ruleId: ObservationRuleId.make("rule-deterministic"),
+          subscriptionId: SUB_STANDALONE,
+          executorKind: "deterministic_workflow",
+          responsibleBotId: null,
+          workflowName: "nightly-sync",
+          grantId: null,
+          grantRevision: null,
+          status: "active",
+          action: {
+            schemaVersion: 1,
+            executorKind: "deterministic_workflow",
+            subject: "Deterministic repo sync",
+            params: {},
+            toolIds: [],
+            audience: { kind: "project", projectId: PROJ_ONE },
+            workflowVersion: PositiveInt.make(1),
+            reportTargetConversationId: CONV_ALPHA_MAIN,
+          },
+        }),
+      },
+      automationGrants: { [GRANT_ALPHA]: makeGrant(domainState) },
+      disclosureGrants: { [DISC_PRIVATE]: makeDisclosure(null) },
+      deliveries: {
+        "deliv-1": {
+          deliveryId: "deliv-1" as ObservationDeliveryId,
+          subscriptionId: SUB_USER_PRIVATE,
+          ruleId: ObservationRuleId.make("rule-active"),
+          status: "delivered",
+          createdAt: FIXED_ISO,
+          updatedAt: FIXED_ISO,
+        } as unknown as ObservationDelivery,
+      },
+      deliverySequences: { ["deliv-1" as ObservationDeliveryId]: 1 },
+    };
+
+    const alphaGroup = selectAutomationsByResponsibleBot(domainState, observationState, BOT_ALPHA, {
+      nowMs: FIXED_NOW_MS,
+    });
+    expect(alphaGroup.rules.map((r) => r.ruleId)).toEqual([
+      "rule-active",
+      "rule-awaiting",
+      "rule-revoked",
+      "rule-unbound",
+    ]);
+    expect(alphaGroup.subscriptions.map((s) => s.subscriptionId)).toEqual([SUB_BOT_ALPHA]);
+    expect(alphaGroup.pendingApprovalCount).toBe(1);
+    expect(alphaGroup.rules.find((r) => r.ruleId === "rule-active")?.disclosureStatus).toBe(
+      "granted",
+    );
+    expect(alphaGroup.rules.find((r) => r.ruleId === "rule-active")?.reportTarget?.valid).toBe(
+      true,
+    );
+    expect(alphaGroup.rules.find((r) => r.ruleId === "rule-unbound")?.reportTarget?.valid).toBe(
+      false,
+    );
+
+    const globalGrouped = selectGlobalAutomationsGroupedByBot(domainState, observationState, {
+      nowMs: FIXED_NOW_MS,
+    });
+    expect(globalGrouped.botGroups.map((g) => g.botId)).toEqual([BOT_ALPHA, BOT_BETA]);
+    expect(globalGrouped.unassignedGroup.label).toBe("No responsible Bot");
+    expect(globalGrouped.unassignedGroup.deterministicRules.map((r) => r.ruleId)).toEqual([
+      "rule-deterministic",
+    ]);
+    expect(globalGrouped.unassignedGroup.deterministicRules[0]?.historyGap).toBe(true);
+    expect(globalGrouped.unassignedGroup.deterministicRules[0]?.historyGapReason).toBe(
+      "retention_pruned",
+    );
+    expect(
+      globalGrouped.unassignedGroup.standaloneSubscriptions.map((s) => s.subscriptionId),
+    ).toEqual([SUB_STANDALONE, SUB_USER_PRIVATE]);
+  });
+
+  it("enforces responsibleBotId for model-backed rules and allows null only for deterministic rules", () => {
+    const domainState = makeDomainState();
+    const observationState: ObservationProjectionState = {
+      ...emptyObservationProjectionState,
+      subscriptions: { [SUB_STANDALONE]: makeSubscription({ subscriptionId: SUB_STANDALONE }) },
+    };
+
+    expect(
+      validateAutomationRuleInput(domainState, {
+        title: "Morning review",
+        executorKind: "bot_worker",
+        responsibleBotId: null,
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateAutomationRuleInput(domainState, {
+        title: "Morning review",
+        executorKind: "bot_worker",
+        responsibleBotId: BOT_ARCHIVED,
+      }).ok,
+    ).toBe(false);
+    expect(
+      buildCreateAutomationRulePlan(domainState, observationState, {
+        requestId: "req-missing-bot",
+        subscriptionId: SUB_STANDALONE,
+        title: "Model rule without owner",
+        executorKind: "bot_worker",
+        responsibleBotId: null,
+      }).kind,
+    ).toBe("invalid");
+    expect(
+      buildCreateAutomationRulePlan(domainState, observationState, {
+        requestId: "req-det-with-bot",
+        subscriptionId: SUB_STANDALONE,
+        title: "Deterministic rule with bot",
+        executorKind: "deterministic_workflow",
+        responsibleBotId: BOT_ALPHA,
+      }).kind,
+    ).toBe("invalid");
+
+    const deterministicNullBot = buildCreateAutomationRulePlan(domainState, observationState, {
+      requestId: "req-det-valid",
+      subscriptionId: SUB_STANDALONE,
+      title: "Deterministic sync",
+      executorKind: "deterministic_workflow",
+      responsibleBotId: null,
+      workflowName: "sync-repo",
+      reportTargetConversationId: CONV_ALPHA_MAIN,
+    });
+    expect(deterministicNullBot.kind).toBe("ready");
+    if (deterministicNullBot.kind === "ready") {
+      expect(deterministicNullBot.envelope.command).toBe("automation.rule.create");
+      const payload = deterministicNullBot.envelope.payload as {
+        responsibleBotId: BotId | null;
+        workflowName: string | null;
+        reportTargetConversationId: ConversationId | null;
+      };
+      expect(payload.responsibleBotId).toBeNull();
+      expect(payload.workflowName).toBe("sync-repo");
+      expect(payload.reportTargetConversationId).toBe(CONV_ALPHA_MAIN);
+    }
+  });
+
+  it("builds native command envelopes across rules, grants, disclosures, subscriptions, and classifies receipts strictly", () => {
+    const domainState = makeDomainState();
+    const grantAlpha = makeGrant(domainState);
+    const sub = makeSubscription({
+      subscriptionId: SUB_USER_PRIVATE,
+      ownerKind: "user_private",
+      ownerId: "user",
+      projectId: null,
+    });
+    const propRuleId = ObservationRuleId.make("rule-prop");
+    const rule = makeRule({
+      ruleId: propRuleId,
+      status: "awaiting_approval",
+      subscriptionId: SUB_USER_PRIVATE,
+      targetProjectId: PROJ_ONE,
+      grantId: null,
+      grantRevision: null,
+      pendingProposal: makeProposal(propRuleId),
+    });
+    const disclosure = makeDisclosure(rule.ruleId);
+    const observationState: ObservationProjectionState = {
+      ...emptyObservationProjectionState,
+      subscriptions: { [SUB_USER_PRIVATE]: sub },
+      rules: { [rule.ruleId]: rule },
+      automationGrants: { [GRANT_ALPHA]: grantAlpha },
+      disclosureGrants: { [DISC_PRIVATE]: disclosure },
+    };
+
+    const pausedRule = makeRule({ ruleId: rule.ruleId, status: "active" });
+    const plans = [
+      buildApproveAutomationProposalPlan(observationState, rule, GRANT_ALPHA, "r-approve"),
+      buildRejectAutomationProposalPlan(rule, "r-reject"),
+      buildToggleAutomationRulePlan(pausedRule, false, "r-pause"),
+      buildDeleteAutomationRulePlan(rule, "r-del"),
+      buildUpdateAutomationRulePlan(domainState, rule, { requestId: "r-upd", title: "Renamed" }),
+      buildUpdateReportTargetPlan(domainState, rule, null, "r-tgt"),
+      buildApproveContinuousGrantPlan(domainState, observationState, {
+        requestId: "r-grant",
+        botId: BOT_BETA,
+      }),
+      buildRevokeContinuousGrantPlan(grantAlpha, "r-rev-grant"),
+      buildGrantUserPrivateDisclosurePlan(domainState, sub, {
+        requestId: "r-disc",
+        targetBotId: BOT_ALPHA,
+        ruleId: rule.ruleId,
+      }),
+      buildRevokeUserPrivateDisclosurePlan(disclosure, "r-rev-disc"),
+      buildCreateObservationSubscriptionPlan(domainState, {
+        requestId: "r-sub-create",
+        sourceKind: "builtin.pull-request",
+        targetKey: "repo:exodus/app",
+        ownerKind: "project",
+        projectId: PROJ_ONE,
+      }),
+      buildUpdateObservationSubscriptionPlan(sub, { requestId: "r-sub-upd", targetKey: "k2" }),
+      buildToggleObservationSubscriptionPlan(sub, false, "r-sub-pause"),
+      buildDeleteObservationSubscriptionPlan(sub, "r-sub-del"),
+    ];
+    expect(plans.every((p) => p.kind === "ready")).toBe(true);
+
+    const acceptedReceipt = {
+      requestId: RequestId.make("req-ok"),
+      receiptId: "rcpt-ok",
+      command: "automation.rule.create",
+      outcome: { kind: "success", value: { ok: true } },
+      createdAt: FIXED_ISO,
+    } as unknown as CommandReceipt;
+    expect(classifyAutomationCommandResult({ _tag: "Success", value: acceptedReceipt }).kind).toBe(
+      "accepted",
+    );
+
+    const conflictReceipt = {
+      requestId: RequestId.make("req-conflict"),
+      receiptId: "rcpt-conflict",
+      command: "automation.rule.pause",
+      outcome: {
+        kind: "error",
+        error: { _tag: "version_conflict", expectedVersion: 2, actualVersion: 1 } as CommandError,
+      },
+      createdAt: FIXED_ISO,
+    } as unknown as CommandReceipt;
+    const rejectedOutcome = classifyAutomationCommandResult({
+      _tag: "Success",
+      value: conflictReceipt,
+    });
+    expect(rejectedOutcome.kind).toBe("error");
+    if (rejectedOutcome.kind === "error") {
+      expect(rejectedOutcome.reason).toBe("rejected");
+      expect(rejectedOutcome.errorTag).toBe("version_conflict");
+    }
+    expect(classifyAutomationCommandResult(null).kind).toBe("error");
+  });
+});

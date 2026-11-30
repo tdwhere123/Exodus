@@ -5,7 +5,7 @@ import { ExternalLinkIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 
-import { Button } from "../ui/button";
+import { Button } from "~/ui/primitives/button";
 import { PullRequestDetailTitleRow } from "../pullRequest/PullRequestDetailLayout";
 import { GhostBar } from "../pullRequest/PullRequestGhosts";
 import {

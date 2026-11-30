@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
-import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
+import { Tooltip, TooltipTrigger, TooltipPopup } from "~/ui/overlays/tooltip";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { visibleLinkedThreads } from "@exodus/client-runtime/legacy-ade/thread-shell";
@@ -30,11 +30,11 @@ import { environmentThreadShells } from "~/state/threads";
 import { useEnvironmentQuery } from "~/state/query";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { openCommandPalette } from "~/commandPaletteBus";
-import { Button } from "../ui/button";
+import { Button } from "~/ui/primitives/button";
 import { ThreadLinkPicker } from "../ThreadLinkPicker";
-import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
-import { MenuItem } from "../ui/menu";
-import { toastManager } from "../ui/toast";
+import { Dialog, DialogPopup, DialogTitle } from "~/ui/overlays/dialog";
+import { MenuItem } from "~/ui/overlays/menu";
+import { toastManager } from "~/ui/layout/toast";
 import { PullRequestGlyph } from "./pullRequestIcons";
 
 import { changeRequestTermKind } from "./changeRequestTerm";

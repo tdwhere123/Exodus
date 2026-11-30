@@ -6,7 +6,7 @@ import { T, useGT } from "gt-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
-import { Button } from "~/components/ui/button";
+import { Button } from "~/ui/primitives/button";
 import { renewDeviceHubAccess, useDeviceHubAccess } from "~/state/device";
 import { resolveDeviceShape } from "@exodus/client-runtime/workspace/device";
 import { deviceKeyboard, deviceModel } from "./deviceModels";

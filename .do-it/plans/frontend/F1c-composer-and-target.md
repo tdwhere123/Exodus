@@ -1,8 +1,8 @@
 # F1c — 液态毛玻璃 Composer：独立交互能力、发送、队列与停止
 
-| 状态        | 依赖 | 实现                                                           | 评审                                                                           |
-| ----------- | ---- | -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| in_progress | F0R3 | Sol（队列与停止处置）+ AGY2/1 Hydrogen xhigh（外壳与控件组装） | 代码红线 `Astra high` + 轻量交叉看图 `AGY1 Opus 5.5 high`（额度紧回退 `Neon`） |
+| 状态 | 依赖 | 实现                                                           | 评审                           |
+| ---- | ---- | -------------------------------------------------------------- | ------------------------------ |
+| done | F0R3 | Sol（队列与停止处置）+ AGY2/1 Hydrogen xhigh（外壳与控件组装） | `Neon high`（红线评审 + 收口） |
 
 **规范**：[product](../../specs/product.md) D22、D30；[conversations §6](../../specs/conversations.md#6-发送队列插话停止与资源等待)；[space-architecture §8](../../ui-ux/space-architecture.md#8-交互目标与草稿)；[DESIGN.md §4](../../ui-ux/DESIGN.md)。
 
@@ -60,4 +60,6 @@ Composer 成为可独立挂载于任意容器与资源旁的极简交互能力�
 
 ## 完成记录
 
-（待填写）
+- 2026-11-30：完成毛玻璃 `ExodusComposer`、原生回执驱动发送状态机、D22 绑定级停止/暂停版本处置/队列抽屉、结构化 Bot/File 提及与中文 IME 防护、纯输入听写控件；经 `Neon high` 红线评审并完成 scratch 项目隔离、暂停处置防重发与传输拒绝兜底修复。
+- 验证：`check-repository-structure`、`typecheck`、`knip`、单元测试与 `pnpm --filter @exodus/web build` 全绿。
+- `NOT_VERIFIED`：真实服务端联调与全主题看图打磨归 `F2`。

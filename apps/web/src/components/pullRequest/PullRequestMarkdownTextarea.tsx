@@ -23,8 +23,8 @@ import { cn } from "~/lib/utils";
 import { usePullRequestFilterOptions } from "~/state/pullRequests";
 import { useDebouncedValue } from "~/state/queries";
 
-import { Popover, PopoverPopup } from "../ui/popover";
-import { Textarea, type TextareaProps } from "../ui/textarea";
+import { Popover, PopoverPopup } from "~/ui/overlays/popover";
+import { Textarea, type TextareaProps } from "~/ui/primitives/textarea";
 import { PULL_REQUEST_STATE_PRESENTATION } from "./pullRequestIcons";
 import { PullRequestActorAvatar, resolvePullRequestState } from "./pullRequestPresentation";
 

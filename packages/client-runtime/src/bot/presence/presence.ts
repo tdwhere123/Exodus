@@ -431,20 +431,28 @@ function resolveBotUnreadPresence(
 } {
   const rawUnread = unreadCountsByBotId?.[botId];
   const unreadTargets: Array<Extract<BotPresenceJumpTarget, { kind: "unread" }>> = [];
+  const conversationIds = collectBotConversationIds(domainState, botId);
   let hasReadState = false;
+  let hasMissingReadState = false;
   let totalUnread = 0;
-  for (const conversationId of collectBotConversationIds(domainState, botId)) {
+  for (const conversationId of conversationIds) {
     const readState = domainState.conversationReadStates[conversationId];
-    if (readState === undefined) continue;
+    if (readState === undefined) {
+      hasMissingReadState = true;
+      continue;
+    }
     hasReadState = true;
     const count = Math.max(0, Math.floor(readState.unreadCount));
     totalUnread += count;
     if (count > 0) unreadTargets.push({ kind: "unread", conversationId, count });
   }
   const count = rawUnread === undefined ? totalUnread : Math.max(0, Math.floor(rawUnread));
+  const allReadStatesKnown = hasReadState && !hasMissingReadState;
   return {
     unread:
-      hasReadState || rawUnread !== undefined ? { status: "known", count } : { status: "unknown" },
+      allReadStatesKnown || rawUnread !== undefined
+        ? { status: "known", count }
+        : { status: "unknown" },
     unreadTargets: count > 0 ? unreadTargets : [],
   };
 }

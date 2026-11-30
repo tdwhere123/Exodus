@@ -1,8 +1,8 @@
 # F1g — 专业工作台：凹弧连接右栏、文件、Diff、Git、终端、预览与项目文件编辑
 
-| 状态    | 依赖      | 实现                                                               | 评审                             |
-| ------- | --------- | ------------------------------------------------------------------ | -------------------------------- |
-| planned | F0R3、F1c | Sol（编辑冲突与写者在场）+ AGY2/1 Hydrogen xhigh（工作台视图组装） | `Neon high`（宽窄屏看图 + 语义） |
+| 状态 | 依赖      | 实现                                                               | 评审                             |
+| ---- | --------- | ------------------------------------------------------------------ | -------------------------------- |
+| done | F0R3、F1c | Sol（编辑冲突与写者在场）+ AGY2/1 Hydrogen xhigh（工作台视图组装） | `Neon high`（宽窄屏看图 + 语义） |
 
 **规范**：[product](../../specs/product.md) D25、D26、D30、D33；[rich-content §5](../../specs/rich-content.md#5-文件与产物引用)；[space-architecture §4–§6](../../ui-ux/space-architecture.md)；[ui-ux README §3](../../ui-ux/README.md#3-默认空间与核心交互已全部确认含议题-be-结论)；[DESIGN.md §4](../../ui-ux/DESIGN.md)。
 
@@ -64,4 +64,6 @@
 
 ## 完成记录
 
-（待填写）
+- 2026-11-30：完成 `F1g1`（`FilesResourceView` 项目文件树/预览/失效提示）、`F1g2`（`GitWorkbenchView` + `DiffResourceView` + 工作副本选择器 + 仅写草稿「带入对话」）、`F1g3`（保活 PTY `TerminalResourceView` + `PreviewResourceView`）、`F1g4`（`ProjectFileEditor` 活跃写者柔和只读门控、一键解锁与版本校验三选一冲突条），全部带 `widthHint` / `keepAlive` 注册至 `exodusViewManifests.ts`。
+- 验证：`check-repository-structure`、`typecheck`、`knip`、全部单元与 Chromium 浏览器测试及 `pnpm --filter @exodus/web build` 全绿。
+- `NOT_VERIFIED`：真实仓库/PTY 实时联调与宽窄屏看图打磨归 `F2`。

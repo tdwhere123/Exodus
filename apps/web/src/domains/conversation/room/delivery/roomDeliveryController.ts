@@ -1,0 +1,245 @@
+import {
+  canRetryDelivery,
+  makeRetryRoomDeliveryEnvelope,
+  makeSendRoomMessageEnvelope,
+  makeStopRoomMemberRunEnvelope,
+  selectActiveRoomMembers,
+  selectDeliveriesForMessage,
+  selectRoomCoordinator,
+  selectRoomTimelineMessages,
+} from "@exodus/client-runtime/conversation";
+import {
+  roomMemberKey,
+  type DomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
+import {
+  extractMentionedBotIds,
+  type MessageId,
+  type RecipientDelivery,
+  type RoomMessage,
+} from "@exodus/contracts/conversation";
+import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type {
+  Bot,
+  BotId,
+  DeliveryId,
+  EnvironmentId,
+  RoomId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+
+export function resolveRoomRecipientsState(
+  state: DomainProjectionState,
+  roomId: RoomId,
+  selectedBotIds: readonly BotId[],
+) {
+  const members = selectActiveRoomMembers(state, roomId).flatMap(({ botId }) => {
+    const bot = state.bots[botId];
+    return bot?.lifecycle === "active" ? [bot] : [];
+  });
+  const activeIds = new Set(members.map(({ botId }) => botId));
+  const coordinatorView = selectRoomCoordinator(state, roomId);
+  const coordinator = coordinatorView?.isValid ? coordinatorView.bot : null;
+  const explicitBotIds = [...new Set(selectedBotIds)];
+  const hasExplicitRecipients = explicitBotIds.length > 0;
+  const activeExplicitBotIds = explicitBotIds.filter((botId) => activeIds.has(botId));
+  const recipientBotIds = hasExplicitRecipients
+    ? activeExplicitBotIds
+    : coordinator === null
+      ? []
+      : [coordinator.botId];
+
+  return {
+    members,
+    coordinator,
+    explicitBotIds,
+    unavailableBotIds: explicitBotIds.filter((botId) => !activeIds.has(botId)),
+    recipientBotIds,
+    canSend: recipientBotIds.length > 0,
+    canSendWithoutMention: coordinator !== null,
+    blockedReason:
+      recipientBotIds.length > 0
+        ? null
+        : hasExplicitRecipients
+          ? ("no_active_recipients" as const)
+          : ("no_active_coordinator" as const),
+  };
+}
+
+export function buildRoomSendEnvelope({
+  state,
+  selectedBotIds = [],
+  ...send
+}: Parameters<typeof makeSendRoomMessageEnvelope>[0] & {
+  readonly state: DomainProjectionState;
+  readonly selectedBotIds?: readonly BotId[];
+}) {
+  const mentions = send.mentions ?? [];
+  const selected = [...extractMentionedBotIds(mentions), ...selectedBotIds];
+  const routing = resolveRoomRecipientsState(state, send.roomId, selected);
+  if (!routing.canSend) return null;
+
+  const unmentionedIds = new Set(routing.explicitBotIds.length > 0 ? routing.recipientBotIds : []);
+  const routedMentions = mentions.filter(
+    (mention) => mention.kind === "resource" || unmentionedIds.delete(mention.botId),
+  );
+  for (const botId of unmentionedIds) routedMentions.push({ kind: "bot", botId });
+
+  return makeSendRoomMessageEnvelope({ ...send, mentions: routedMentions });
+}
+
+export type RoomDeliveryRun = Pick<
+  OrchestrationV2Run,
+  "id" | "threadId" | "status" | "activeAttemptId"
+>;
+
+export interface RoomMemberDelivery {
+  readonly delivery: RecipientDelivery;
+  readonly botId: BotId | undefined;
+  readonly bot: Bot | undefined;
+  readonly run: RoomDeliveryRun | undefined;
+  readonly canRetry: boolean;
+  readonly canStop: boolean;
+}
+
+// A newer server fact retires feedback from commands scoped to the previous fact.
+export function roomDeliveryActionKey(
+  environmentId: EnvironmentId,
+  action: "retry" | "stop",
+  { delivery, run }: RoomMemberDelivery,
+) {
+  return JSON.stringify([
+    environmentId,
+    action,
+    delivery.deliveryId,
+    delivery.version ?? delivery.updatedAt,
+    delivery.commandId,
+    run?.id,
+    run?.activeAttemptId,
+  ]);
+}
+
+export function selectRoomMessageDeliveries(
+  state: DomainProjectionState,
+  roomId: RoomId,
+  messageId: MessageId,
+) {
+  if (state.roomMessages[messageId]?.roomId !== roomId) return [];
+  return selectDeliveriesForMessage(state, messageId).filter(
+    (delivery) => delivery.roomId === undefined || delivery.roomId === roomId,
+  );
+}
+
+function canStopRun(run: RoomDeliveryRun | undefined) {
+  return (
+    run !== undefined &&
+    run.activeAttemptId !== null &&
+    (run.status === "preparing" ||
+      run.status === "starting" ||
+      run.status === "running" ||
+      run.status === "waiting")
+  );
+}
+
+export function projectRoomMessageDeliveries(
+  state: DomainProjectionState,
+  roomId: RoomId,
+  messageId: MessageId,
+  runsByThread?: ReadonlyMap<ThreadId, readonly RoomDeliveryRun[]>,
+): readonly RoomMemberDelivery[] {
+  return selectRoomMessageDeliveries(state, roomId, messageId).map((delivery) => {
+    const binding = state.bindings[delivery.bindingId];
+    const botId = delivery.recipientBotId ?? binding?.botId;
+    const acceptance = delivery.status === "native_accepted" ? delivery.nativeAcceptance : null;
+    const run =
+      acceptance?.runId == null
+        ? undefined
+        : runsByThread
+            ?.get(acceptance.threadId)
+            ?.find((run) => run.id === acceptance.runId && run.threadId === acceptance.threadId);
+    const isRoomMemberBinding =
+      binding !== undefined &&
+      binding.kind === "room_member" &&
+      binding.botId === botId &&
+      binding.generation === delivery.frozenInput.bindingGeneration &&
+      binding.conversationId === state.rooms[roomId]?.conversationId &&
+      binding.threadId === acceptance?.threadId;
+
+    return {
+      delivery,
+      botId,
+      bot: botId === undefined ? undefined : state.bots[botId],
+      run,
+      canRetry: botId !== undefined && canRetryDelivery(delivery, state),
+      canStop: isRoomMemberBinding && canStopRun(run),
+    };
+  });
+}
+
+export function buildRetryFailedRecipientsEnvelope(input: {
+  readonly state: DomainProjectionState;
+  readonly roomId: RoomId;
+  readonly messageId: MessageId;
+  readonly deliveryIds: readonly DeliveryId[];
+  readonly createRequestId: () => string;
+}) {
+  const selected = new Set(input.deliveryIds);
+  return projectRoomMessageDeliveries(input.state, input.roomId, input.messageId).flatMap(
+    ({ delivery, canRetry }) =>
+      canRetry && selected.has(delivery.deliveryId)
+        ? [
+            makeRetryRoomDeliveryEnvelope({
+              requestId: input.createRequestId(),
+              roomId: input.roomId,
+              deliveryId: delivery.deliveryId,
+              expectedVersion: delivery.version ?? null,
+            }),
+          ]
+        : [],
+  );
+}
+
+export function buildStopRoomMemberEnvelope(input: {
+  readonly state: DomainProjectionState;
+  readonly roomId: RoomId;
+  readonly messageId: MessageId;
+  readonly deliveryId: DeliveryId;
+  readonly runsByThread: ReadonlyMap<ThreadId, readonly RoomDeliveryRun[]>;
+  readonly createRequestId: () => string;
+}) {
+  const target = projectRoomMessageDeliveries(
+    input.state,
+    input.roomId,
+    input.messageId,
+    input.runsByThread,
+  ).find(({ delivery }) => delivery.deliveryId === input.deliveryId);
+  if (!target?.canStop || target.botId === undefined || target.run?.activeAttemptId == null) {
+    return null;
+  }
+
+  return makeStopRoomMemberRunEnvelope({
+    requestId: input.createRequestId(),
+    roomId: input.roomId,
+    botId: target.botId,
+    runId: target.run.id,
+    runAttemptVersion: target.run.activeAttemptId,
+  });
+}
+
+export function resolveRoomReplyStatus(
+  state: DomainProjectionState,
+  message: RoomMessage,
+): RoomMessage["publicationStatus"] {
+  if (message.publicationStatus === "publishing" && message.author.kind === "bot") {
+    const member = state.roomMembers[roomMemberKey(message.roomId, message.author.botId)];
+    if (member?.status === "removed") return "interrupted";
+  }
+  return message.publicationStatus;
+}
+
+export function projectRoomTimelineMessages(state: DomainProjectionState, roomId: RoomId) {
+  return selectRoomTimelineMessages(state, roomId).map((message) => ({
+    message,
+    replyStatus: resolveRoomReplyStatus(state, message),
+  }));
+}

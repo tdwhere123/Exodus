@@ -24,8 +24,8 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { DiffWorkerPoolProvider } from "~/ui/code/DiffWorkerPoolProvider";
 import { useEditableAfterHighlight } from "~/domains/files/preview-core/source/useEditableAfterHighlight";
-import { Button } from "../ui/button";
-import { Input } from "../ui/input";
+import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
 import { type DiskChange, diskChange, staleAfterSave } from "./WorkflowDefinitionEditor.logic";
 import { WorkflowsEmpty } from "./WorkflowRunsView";
 

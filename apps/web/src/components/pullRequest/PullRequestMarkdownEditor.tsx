@@ -7,8 +7,8 @@ import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { cn } from "~/lib/utils";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 
-import { Button } from "../ui/button";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { Button } from "~/ui/primitives/button";
+import { Toggle, ToggleGroup } from "~/ui/primitives/toggle-group";
 import { PullRequestMarkdown } from "./PullRequestMarkdown";
 import {
   PullRequestMarkdownTextarea,

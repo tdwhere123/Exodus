@@ -1,8 +1,8 @@
 # F1h — 设置覆盖层、空间与组件管理、命令面板与 D24 次级入口
 
-| 状态    | 依赖      | 实现                                                                                        | 评审                           |
-| ------- | --------- | ------------------------------------------------------------------------------------------- | ------------------------------ |
-| planned | F0R3、F1a | AGY2/1 Hydrogen xhigh（核心设置/命令面板/D24 视图化）+ AGY2/1 Hydrogen high（常规设置迁移） | `Neon high`（语义 + 看图审美） |
+| 状态 | 依赖      | 实现                                                                                        | 评审                           |
+| ---- | --------- | ------------------------------------------------------------------------------------------- | ------------------------------ |
+| done | F0R3、F1a | AGY2/1 Hydrogen xhigh（核心设置/命令面板/D24 视图化）+ AGY2/1 Hydrogen high（常规设置迁移） | `Neon high`（语义 + 看图审美） |
 
 **规范**：[product](../../specs/product.md) D07、D24、D29、D33；[space-architecture §4、§7](../../ui-ux/space-architecture.md)；[ui-ux README §3](../../ui-ux/README.md#3-默认空间与核心交互已全部确认含议题-be-结论)；[DESIGN.md §1–§4](../../ui-ux/DESIGN.md)。
 
@@ -59,4 +59,6 @@
 
 ## 完成记录
 
-（待填写）
+- 2026-11-30：完成 `F1h1+2+5`（`ConnectedSettingsOverlay`、个人中心 `Persona` 与未知显 `—` 的 `UsageCompleteness`、Pi 模型、`SpacesController` 禁用即零加载零订阅且不改 Bot 权限、`HostResources` 诊断与 `ThemeEditorDrawer` 持久化）、`F1h3`（基于 `~/ui/overlays/command` 的零 ADE 新 `ExodusCommandPalette`）、`F1h4`（92 个 D24 次级文件全部从 `~/components/ui/*` 迁移至 `~/ui/*` 并新增零旧耦合可选视图 `pr`/`issue`/`workflow`/`device` 注册至 `exodusViewManifests.ts`）。
+- 验证：`check-repository-structure`、`typecheck`、`knip`、单元测试与 `pnpm --filter @exodus/web build` 全绿（`useDeviceControls.browser.test.tsx` 存在基线既有 mock 路径不匹配问题，未受本卡改动影响）。
+- `NOT_VERIFIED`：真实服务端 Persona/用量联调与全主题看图打磨归 `F2`。

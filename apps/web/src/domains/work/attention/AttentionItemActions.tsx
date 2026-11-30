@@ -1,0 +1,323 @@
+import {
+  buildPendingUserInputAnswers,
+  isPendingUserInputOptionSelected,
+  seedUserInputDraftAnswers,
+  setPendingUserInputCustomAnswer,
+  togglePendingUserInputOptionSelection,
+  type ThreadPendingUserInput,
+  type PendingUserInputDraftAnswer,
+} from "@exodus/client-runtime/execution";
+import type { WorkRuntimeRequestResponse } from "@exodus/contracts/work";
+import { T, useGT, Var } from "gt-react";
+import { useId, useRef, useState } from "react";
+
+import { newExodusRequestId } from "~/state/exodus";
+import { Button } from "~/ui/primitives/button";
+import { Textarea } from "~/ui/primitives/textarea";
+import {
+  buildAttentionCommand,
+  type AttentionActionContext,
+  type AttentionResponse,
+  type AttentionRow,
+  type DispatchAttentionCommand,
+} from "./attentionController";
+import "./attention.css";
+
+export type OpenAttentionSource = (row: AttentionRow) => void;
+
+export function AttentionItemActions({
+  row,
+  dispatch,
+  onOpenSource,
+}: {
+  readonly row: AttentionRow;
+  readonly dispatch: DispatchAttentionCommand;
+  readonly onOpenSource?: OpenAttentionSource | undefined;
+}) {
+  const [status, setStatus] = useState<"idle" | "submitting" | "committed" | "error">("idle");
+  const submitting = useRef(false);
+  const disabled = status === "submitting" || status === "committed";
+  const action = row.action;
+
+  async function submit(response: AttentionResponse) {
+    if (submitting.current || disabled) return;
+    submitting.current = true;
+    setStatus("submitting");
+    try {
+      const command = buildAttentionCommand(row, newExodusRequestId(), response);
+      setStatus(command && (await dispatch(command)) ? "committed" : "error");
+    } catch {
+      setStatus("error");
+    } finally {
+      submitting.current = false;
+    }
+  }
+
+  return (
+    <div data-slot="attention-controls">
+      {action?.kind === "approval" && action.request.detail && <p>{action.request.detail}</p>}
+      {action?.kind === "approval" && action.request.reason && <p>{action.request.reason}</p>}
+      {action?.kind === "project-grant" && (
+        <p>
+          <T>
+            Project <Var>{action.request.projectId}</Var>
+          </T>
+        </p>
+      )}
+      {row.item.waitingReason === "failed" && (
+        <p>
+          <T>Work failed.</T>
+        </p>
+      )}
+      {row.item.waitingReason === "unknown_outcome" && (
+        <p>
+          <T>The work outcome is being reconciled.</T>
+        </p>
+      )}
+      {action?.kind === "question" && (
+        <QuestionForm request={action.request} disabled={disabled} submit={submit} />
+      )}
+      <div data-slot="attention-buttons">
+        {action && <DecisionButtons action={action} disabled={disabled} submit={submit} />}
+        {onOpenSource && row.item.target.kind !== "attention" && (
+          <Button onClick={() => onOpenSource(row)} size="compact" variant="ghost-muted">
+            <T>Go to source</T>
+          </Button>
+        )}
+      </div>
+      {status === "submitting" && (
+        <p role="status">
+          <T>Waiting for server confirmation…</T>
+        </p>
+      )}
+      {status === "committed" && (
+        <p role="status">
+          <T>Confirmed. Waiting for the update…</T>
+        </p>
+      )}
+      {status === "error" && (
+        <p role="alert">
+          <T>The response could not be confirmed.</T>
+        </p>
+      )}
+    </div>
+  );
+}
+
+interface DecisionProps {
+  readonly disabled: boolean;
+  readonly submit: (response: AttentionResponse) => void;
+}
+
+function DecisionButtons({
+  action,
+  disabled,
+  submit,
+}: DecisionProps & {
+  readonly action: AttentionActionContext;
+}) {
+  switch (action.kind) {
+    case "question":
+      return null;
+    case "approval":
+      return action.request.options?.length ? (
+        action.request.options.map((option) => (
+          <Button
+            key={option.decision}
+            disabled={disabled}
+            size="compact"
+            variant="outline"
+            onClick={() => submit({ kind: "approval", decision: option.decision })}
+          >
+            {option.label}
+          </Button>
+        ))
+      ) : (
+        <>
+          <Button
+            disabled={disabled}
+            onClick={() => submit({ kind: "approval", decision: "accept" })}
+            size="compact"
+          >
+            <T>Approve</T>
+          </Button>
+          <Button
+            disabled={disabled}
+            onClick={() => submit({ kind: "approval", decision: "decline" })}
+            size="compact"
+            variant="outline"
+          >
+            <T>Deny</T>
+          </Button>
+        </>
+      );
+    case "project-grant":
+      return (
+        <>
+          <Button disabled={disabled} onClick={() => submit({ kind: "approve" })} size="compact">
+            <T>Approve</T>
+          </Button>
+          <Button
+            disabled={disabled}
+            onClick={() => submit({ kind: "deny" })}
+            size="compact"
+            variant="outline"
+          >
+            <T>Deny</T>
+          </Button>
+        </>
+      );
+    case "automation":
+      return <AutomationDecisionButtons action={action} disabled={disabled} submit={submit} />;
+    case "work":
+      return (
+        <>
+          {action.canRetry && (
+            <Button disabled={disabled} onClick={() => submit({ kind: "retry" })} size="compact">
+              <T>Retry work</T>
+            </Button>
+          )}
+          <Button
+            disabled={disabled}
+            onClick={() => submit({ kind: "cancel" })}
+            size="compact"
+            variant="outline"
+          >
+            <T>Cancel work</T>
+          </Button>
+        </>
+      );
+  }
+}
+
+function AutomationDecisionButtons({
+  action,
+  disabled,
+  submit,
+}: DecisionProps & {
+  readonly action: Extract<AttentionActionContext, { kind: "automation" }>;
+}) {
+  const gt = useGT();
+  const [selectedId, setSelectedId] = useState("");
+  const { grants } = action;
+  const grant =
+    grants.length === 1 ? grants[0] : grants.find((candidate) => candidate.grantId === selectedId);
+  return (
+    <>
+      {grants.length > 1 && (
+        <select
+          aria-label={gt("Automation grant")}
+          disabled={disabled}
+          value={selectedId}
+          onChange={(event) => setSelectedId(event.currentTarget.value)}
+        >
+          <option value="">{gt("Select an automation grant")}</option>
+          {grants.map((candidate) => (
+            <option key={candidate.grantId} value={candidate.grantId}>
+              {candidate.grantId}
+            </option>
+          ))}
+        </select>
+      )}
+      {grant && (
+        <Button
+          disabled={disabled}
+          onClick={() => submit({ kind: "confirm-automation", grant })}
+          size="compact"
+        >
+          <T>Approve</T>
+        </Button>
+      )}
+      <Button
+        disabled={disabled}
+        onClick={() => submit({ kind: "deny" })}
+        size="compact"
+        variant="outline"
+      >
+        <T>Deny</T>
+      </Button>
+      {grants.length === 0 && (
+        <p>
+          <T>An automation grant is required to approve this proposal.</T>
+        </p>
+      )}
+    </>
+  );
+}
+
+function QuestionForm({
+  request,
+  disabled,
+  submit,
+}: {
+  readonly request: ThreadPendingUserInput;
+  readonly disabled: boolean;
+  readonly submit: (response: Extract<WorkRuntimeRequestResponse, { kind: "user_input" }>) => void;
+}) {
+  const gt = useGT();
+  const formId = useId();
+  const [drafts, setDrafts] = useState(() =>
+    seedUserInputDraftAnswers<PendingUserInputDraftAnswer>(request.questions, {}),
+  );
+  const answers = buildPendingUserInputAnswers(request.questions, drafts);
+  return (
+    <form
+      data-slot="attention-question"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!disabled && answers !== null) submit({ kind: "user_input", answers });
+      }}
+    >
+      {request.questions.map((question) => (
+        <fieldset key={question.id} disabled={disabled}>
+          <legend>{question.question}</legend>
+          {question.options.map((option) => {
+            const value = option.value ?? option.label;
+            return (
+              <label key={value}>
+                <input
+                  type={question.multiSelect ? "checkbox" : "radio"}
+                  name={`${formId}-${question.id}`}
+                  checked={isPendingUserInputOptionSelected(question, drafts[question.id], value)}
+                  onChange={() =>
+                    setDrafts({
+                      ...drafts,
+                      [question.id]: togglePendingUserInputOptionSelection(
+                        question,
+                        drafts[question.id],
+                        value,
+                      ),
+                    })
+                  }
+                />
+                <span>
+                  {option.label}
+                  {option.description && <small>{option.description}</small>}
+                </span>
+              </label>
+            );
+          })}
+          {question.allowCustomAnswer !== false && (
+            <Textarea
+              aria-label={gt("Answer to {question}", { question: question.question })}
+              value={drafts[question.id]?.customAnswer ?? ""}
+              onChange={(event) =>
+                setDrafts({
+                  ...drafts,
+                  [question.id]: setPendingUserInputCustomAnswer(
+                    question,
+                    drafts[question.id],
+                    event.currentTarget.value,
+                  ),
+                })
+              }
+            />
+          )}
+        </fieldset>
+      ))}
+      <Button disabled={disabled || answers === null} size="compact" type="submit">
+        <T>Send answer</T>
+      </Button>
+    </form>
+  );
+}

@@ -196,7 +196,10 @@ export default function ContactsView({
     const conversationId = resolveDefaultJumpConversationId(target);
     if (conversationId) {
       selectConversation(conversationId);
-    } else if (target.kind === "lifecycle_anomaly" && target.target === "bot_config") {
+    } else if (
+      target.kind === "lifecycle_anomaly" &&
+      (target.target === "bot_config" || target.target === "model_settings")
+    ) {
       onOpenConfig?.(botId as BotId);
     }
   };

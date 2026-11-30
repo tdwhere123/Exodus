@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { BotConfigModal } from "./BotConfigModal";
+import { isPermanentDeleteConfirmDisabled } from "./BotConfigSections";
 import { ConnectedBotConfigModal } from "./ConnectedBotConfigModal";
 import { CreateBotModal } from "./CreateBotModal";
 import { CreateRoomModal } from "./CreateRoomModal";
@@ -326,6 +327,51 @@ describe("BotConfigModal", () => {
     expect(deletingHtml).toContain("Disk busy");
     expect(deletingHtml).toContain("Resume cleanup");
     expect(deletingHtml).not.toContain("Delete permanently");
+
+    const loadingImpactHtml = renderModal({
+      initialSection: "more",
+      lifecycleBlockers: {
+        loadingImpact: true,
+        requiresMainSuccessor: false,
+        candidateSuccessorBots: [],
+        coordinatorRooms: [],
+      },
+    });
+    expect(loadingImpactHtml).toContain("Checking archive impact…");
+    expect(loadingImpactHtml).toMatch(/<button[^>]*disabled=""[^>]*>Archive Bot<\/button>/);
+    expect(
+      isPermanentDeleteConfirmDisabled(
+        {
+          loadingImpact: true,
+          requiresMainSuccessor: false,
+          candidateSuccessorBots: [],
+          coordinatorRooms: [],
+        },
+        false,
+      ),
+    ).toBe(true);
+    expect(
+      isPermanentDeleteConfirmDisabled(
+        {
+          loadingImpact: false,
+          requiresMainSuccessor: true,
+          candidateSuccessorBots: [],
+          coordinatorRooms: [],
+        },
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      isPermanentDeleteConfirmDisabled(
+        {
+          loadingImpact: false,
+          requiresMainSuccessor: false,
+          candidateSuccessorBots: [],
+          coordinatorRooms: [],
+        },
+        false,
+      ),
+    ).toBe(false);
   });
 });
 

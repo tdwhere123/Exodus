@@ -5,7 +5,7 @@ import { FolderGit2Icon, LayersIcon, ListFilterIcon, TagIcon, UserIcon } from "l
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
-import { Button } from "~/components/ui/button";
+import { Button } from "~/ui/primitives/button";
 import {
   Menu,
   MenuCheckboxItem,
@@ -19,7 +19,7 @@ import {
   MenuSubPopup,
   MenuSubTrigger,
   MenuTrigger,
-} from "~/components/ui/menu";
+} from "~/ui/overlays/menu";
 import { useIssueFilterCandidates } from "~/state/issues";
 
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";

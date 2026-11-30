@@ -1,0 +1,75 @@
+/* Connected Settings Overlay styles. Strictly tokenized (--ex-*); zero hardcoded color literals. */
+
+[data-slot="connected-settings-overlay"] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ex-surface);
+  color: var(--ex-text);
+  overflow: hidden;
+}
+
+[data-slot="connected-settings-overlay"] [data-slot="settings-surface"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+[data-slot="connected-settings-status-strip"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  padding: 6px 20px;
+  border-bottom: 1px solid var(--ex-border);
+  background: color-mix(in srgb, var(--ex-surface-subtle) 65%, transparent);
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="connected-settings-status-group"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+[data-slot="connected-settings-status-dot"] {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ex-success);
+  flex: none;
+}
+
+[data-slot="connected-settings-status-dot"][data-completeness="partial"],
+[data-slot="connected-settings-status-dot"][data-completeness="unknown"],
+[data-slot="connected-settings-status-dot"][data-completeness="unavailable"] {
+  background: var(--ex-warning);
+}
+
+[data-slot="connected-settings-usage-note"] {
+  color: var(--ex-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-slot="connected-settings-overlay"][data-ex-text-scale="compact"] {
+  font-size: 0.9375rem;
+}
+
+[data-slot="connected-settings-overlay"][data-ex-text-scale="comfortable"] {
+  font-size: 1.0625rem;
+}
+
+[data-slot="connected-settings-overlay"][data-ex-reduced-motion="true"],
+[data-slot="connected-settings-overlay"][data-ex-reduced-motion="true"] * {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}

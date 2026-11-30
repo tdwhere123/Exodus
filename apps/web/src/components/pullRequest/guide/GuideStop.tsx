@@ -20,11 +20,11 @@ import { getDiffLineStat } from "~/lib/diffRendering";
 import { cn } from "~/lib/utils";
 
 import { DiffWorkerPoolProvider } from "~/ui/code/DiffWorkerPoolProvider";
-import { Alert, AlertDescription, AlertTitle } from "../../ui/alert";
-import { Button } from "../../ui/button";
-import { Kbd } from "../../ui/kbd";
+import { Alert, AlertDescription, AlertTitle } from "~/ui/layout/alert";
+import { Button } from "~/ui/primitives/button";
+import { Kbd } from "~/ui/primitives/kbd";
 import { PullRequestDiffStat } from "../pullRequestPresentation";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../ui/collapsible";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/collapsible";
 import { GuideExcerpt, type ExcerptCommenting } from "./GuideExcerpt";
 import { GuideFileDiff } from "./GuideFileDiff";
 import { GuideNotes } from "./GuideNotes";

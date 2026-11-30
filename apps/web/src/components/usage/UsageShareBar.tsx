@@ -2,7 +2,7 @@ import { formatPercent } from "@exodus/shared/usageFormat";
 import { useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 
 export interface ShareSegment {
   readonly label: string;

@@ -12,7 +12,7 @@ import {
   playNotificationSound,
 } from "~/threadNotifications";
 
-import { toastManager } from "../../ui/toast";
+import { toastManager } from "~/ui/layout/toast";
 import { readPullRequestListPreferences } from "../pullRequestListPreferences";
 import { useGuideRunStore, type GuideRunWatch } from "./guideRunStore";
 import { m } from "~/i18n/messages";

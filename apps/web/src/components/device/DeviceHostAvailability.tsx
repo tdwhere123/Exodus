@@ -1,7 +1,7 @@
 import type { DevicePlatformAvailability } from "@exodus/contracts/workspace";
 import { useGT } from "gt-react";
 import { Check, Minus } from "lucide-react";
-import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
+import { Tooltip, TooltipTrigger, TooltipPopup } from "~/ui/overlays/tooltip";
 
 export function DeviceHostAvailability({
   platforms,

@@ -1,8 +1,8 @@
 # F1e — Room 与 Fork
 
-| 状态    | 依赖     | 实现                                                           | 评审                                                                           |
-| ------- | -------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| planned | F1b、F1c | Sol（逐收件人状态机）+ AGY2/1 Hydrogen xhigh（Room/Fork 视图） | 代码红线 `Astra high` + 轻量交叉看图 `AGY1 Opus 5.5 high`（额度紧回退 `Neon`） |
+| 状态 | 依赖     | 实现                                                           | 评审                                                                           |
+| ---- | -------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| done | F1b、F1c | Sol（逐收件人状态机）+ AGY2/1 Hydrogen xhigh（Room/Fork 视图） | 代码红线 `Astra high` + 轻量交叉看图 `AGY1 Opus 5.5 high`（额度紧回退 `Neon`） |
 
 **规范**：[product](../../specs/product.md) D15–D17、D20、D21；[conversations §7、§9](../../specs/conversations.md#7-room)；[ui-ux README §3](../../ui-ux/README.md#3-默认空间与核心交互已全部确认含议题-be-结论)；[DESIGN.md §4](../../ui-ux/DESIGN.md)。
 
@@ -56,4 +56,6 @@ Room：
 
 ## 完成记录
 
-（待填写）
+- 2026-11-30：完成 `F1e1`（`ConnectedRoomHeader`、`ConnectedRoomCompanionCard`、`CreateRoomModal`、`RoomManageDialog` 与 Coordinator 强制继任交接）、`F1e2`（逐收件人终态权威、仅重试 `rejected`、`unknown` 禁直接重试、单成员停止与 `seq` 稳定序）、`F1e3`（严格可证明切点分叉、跨项目摘要续接、Fork 临时层与零模型「带回结论」）。
+- 验证：`check-repository-structure`、`typecheck`、`knip`、35/35 单元测试与 `pnpm --filter @exodus/web build` 全绿。
+- `NOT_VERIFIED`：真实服务端多成员 Room/Fork E2E 与全主题看图精修归 `F2`。

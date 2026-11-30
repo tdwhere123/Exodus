@@ -1,0 +1,458 @@
+import {
+  selectObservationSubscriptions,
+  type ObservationProjectionState,
+} from "@exodus/client-runtime/observation";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import type { AutomationExecutorKind } from "@exodus/contracts/automation";
+import type {
+  ObservationRule,
+  ObservationSourceKind,
+  ObservationSubscription,
+} from "@exodus/contracts/observation";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type {
+  BotId,
+  ConversationId,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  ProjectId,
+  RoomId,
+} from "@exodus/contracts/protocol/identity";
+import { T, msg, useMessages } from "gt-react";
+import { useState, type FormEvent } from "react";
+
+import { FormRow } from "~/ui/form/FormRow";
+import { WarningCircle } from "~/ui/icons";
+import { Alert, AlertDescription, AlertTitle } from "~/ui/layout/alert";
+import { Spinner } from "~/ui/layout/spinner";
+import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/ui/overlays/dialog";
+import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
+import type { AutomationKind } from "../automationTypes";
+import { AutomationEditorTriggerFields, EditorSelectRow } from "./AutomationEditorTriggerFields";
+import {
+  SENTINEL_NEW_TRIGGER,
+  SENTINEL_NONE,
+  inferSchedulePreset,
+  submitConnectedAutomationEditor,
+  type SchedulePreset,
+} from "./automationEditorSubmit";
+import {
+  formatSubscriptionScheduleLabel,
+  selectActiveAutomationBots,
+  selectAutomationReportTargets,
+  type AutomationBotOption,
+  type AutomationCommandOutcome,
+  type AutomationProjectOption,
+  type AutomationReportTargetOption,
+} from "./automationProjection";
+import { useConnectedAutomationRuntime } from "./useAutomationRuntime";
+import "../automation.css";
+import "./automation-connected.css";
+
+export {
+  submitConnectedAutomationEditor,
+  type ConnectedAutomationEditorSubmitInput,
+} from "./automationEditorSubmit";
+
+export interface ConnectedAutomationEditorModalProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly defaultKind?: AutomationKind | undefined;
+  readonly defaultResponsibleBotId?: BotId | null | undefined;
+  readonly defaultProjectId?: ProjectId | null | undefined;
+  readonly editingRuleId?: ObservationRuleId | null | undefined;
+  readonly editingSubscriptionId?: ObservationSubscriptionId | null | undefined;
+  readonly onSaved?: ((outcome: AutomationCommandOutcome) => void) | undefined;
+  readonly domainState?: DomainProjectionState | undefined;
+  readonly observationState?: ObservationProjectionState | undefined;
+  readonly projects?: ReadonlyArray<AutomationProjectOption> | undefined;
+  readonly dispatchCommand?: ((envelope: CommandEnvelope) => Promise<unknown>) | undefined;
+}
+
+interface EditorFormBodyProps {
+  readonly domainState: DomainProjectionState;
+  readonly observationState: ObservationProjectionState;
+  readonly activeBots: ReadonlyArray<AutomationBotOption>;
+  readonly reportTargets: ReadonlyArray<AutomationReportTargetOption>;
+  readonly projects: ReadonlyArray<AutomationProjectOption>;
+  readonly editingRule: ObservationRule | null;
+  readonly editingSubscription: ObservationSubscription | null;
+  readonly defaultKind: AutomationKind;
+  readonly defaultResponsibleBotId: BotId | null;
+  readonly defaultProjectId: ProjectId | null;
+  readonly dispatchCommand: (envelope: CommandEnvelope) => Promise<unknown>;
+  readonly onCancel: () => void;
+  readonly onSaved: (outcome: AutomationCommandOutcome) => void;
+}
+
+function AutomationEditorFormBody({
+  domainState,
+  observationState,
+  activeBots,
+  reportTargets,
+  projects,
+  editingRule,
+  editingSubscription,
+  defaultKind,
+  defaultResponsibleBotId,
+  defaultProjectId,
+  dispatchCommand,
+  onCancel,
+  onSaved,
+}: EditorFormBodyProps) {
+  const t = useMessages();
+  const subscriptions = selectObservationSubscriptions(observationState).filter(
+    (s) => s.status !== "deleted" && s.status !== "revoked",
+  );
+  const rooms = Object.values(domainState.rooms);
+
+  const [mode, setMode] = useState<AutomationKind>(
+    editingSubscription ? "subscription" : defaultKind,
+  );
+  const [title, setTitle] = useState(editingRule?.action.subject ?? "");
+  const [executorKind, setExecutorKind] = useState<AutomationExecutorKind>(
+    editingRule?.executorKind ?? "bot_worker",
+  );
+  const [responsibleBotId, setResponsibleBotId] = useState<BotId | null>(
+    editingRule !== null
+      ? editingRule.responsibleBotId
+      : (defaultResponsibleBotId ?? activeBots[0]?.id ?? null),
+  );
+  const [workflowName, setWorkflowName] = useState(
+    editingRule?.workflowName ?? "deterministic_workflow",
+  );
+  const [subscriptionSelection, setSubscriptionSelection] = useState<string>(
+    editingRule?.subscriptionId ?? subscriptions[0]?.subscriptionId ?? SENTINEL_NEW_TRIGGER,
+  );
+  const [reportTargetId, setReportTargetId] = useState<string>(
+    editingRule?.action.reportTargetConversationId ??
+      editingRule?.reportTargetConversationId ??
+      SENTINEL_NONE,
+  );
+  const [sourceKind, setSourceKind] = useState<ObservationSourceKind>(
+    editingSubscription?.sourceKind ?? "builtin.schedule",
+  );
+  const [targetKey, setTargetKey] = useState(editingSubscription?.targetKey ?? "");
+  const [ownerKind, setOwnerKind] = useState<ObservationSubscription["ownerKind"]>(
+    editingSubscription?.ownerKind ?? (defaultProjectId ? "project" : "user_private"),
+  );
+  const [projectId, setProjectId] = useState<string>(
+    editingSubscription?.projectId ?? defaultProjectId ?? projects[0]?.id ?? SENTINEL_NONE,
+  );
+  const [roomId, setRoomId] = useState<string>(rooms[0]?.roomId ?? SENTINEL_NONE);
+  const [schedulePreset, setSchedulePreset] = useState<SchedulePreset>(
+    inferSchedulePreset(editingSubscription),
+  );
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const isEditing = editingRule !== null || editingSubscription !== null;
+  const showTriggerBuilder =
+    mode === "subscription" ||
+    (mode === "rule" && !editingRule && subscriptionSelection === SENTINEL_NEW_TRIGGER);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) return;
+    setErrorMessage(null);
+    setSubmitting(true);
+    try {
+      const outcome = await submitConnectedAutomationEditor({
+        domainState,
+        observationState,
+        dispatchCommand,
+        values: {
+          mode,
+          editingRule,
+          editingSubscription,
+          title,
+          executorKind,
+          responsibleBotId:
+            mode === "rule" && executorKind === "deterministic_workflow" ? null : responsibleBotId,
+          workflowName,
+          reportTargetConversationId:
+            reportTargetId === SENTINEL_NONE ? null : (reportTargetId as ConversationId),
+          subscriptionSelection,
+          sourceKind,
+          targetKey,
+          ownerKind,
+          projectId: projectId === SENTINEL_NONE ? null : (projectId as ProjectId),
+          roomId: roomId === SENTINEL_NONE ? null : (roomId as RoomId),
+          schedulePreset,
+        },
+      });
+      if (outcome.kind === "accepted") onSaved(outcome);
+      else setErrorMessage(outcome.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(event) => void handleSubmit(event)}>
+      <DialogPanel>
+        <div data-slot="automation-editor-body">
+          {errorMessage ? (
+            <Alert variant="error" data-testid="automation-editor-error">
+              <WarningCircle size={15} />
+              <AlertTitle>
+                <T>Could not save automation</T>
+              </AlertTitle>
+              <AlertDescription>{errorMessage}</AlertDescription>
+            </Alert>
+          ) : null}
+
+          {!isEditing ? (
+            <FormRow
+              label={<T>Kind</T>}
+              control={
+                <SegmentedControl
+                  ariaLabel={t(msg("Automation kind"))}
+                  value={mode}
+                  onValueChange={(next) => {
+                    setMode(next);
+                    setErrorMessage(null);
+                  }}
+                  items={[
+                    { id: "rule", label: t(msg("Automation rule")) },
+                    { id: "subscription", label: t(msg("Subscription")) },
+                  ]}
+                  size="sm"
+                />
+              }
+            />
+          ) : null}
+
+          {mode === "rule" ? (
+            <>
+              <FormRow
+                label={<T>Name</T>}
+                htmlFor="connected-automation-title"
+                control={
+                  <Input
+                    id="connected-automation-title"
+                    size="sm"
+                    value={title}
+                    onValueChange={setTitle}
+                    placeholder={t(msg("Daily pull request triage"))}
+                    disabled={submitting}
+                  />
+                }
+              />
+
+              {!editingRule ? (
+                <FormRow
+                  label={<T>Execution</T>}
+                  control={
+                    <SegmentedControl
+                      ariaLabel={t(msg("Execution mode"))}
+                      value={executorKind}
+                      onValueChange={(next) => {
+                        setExecutorKind(next);
+                        setResponsibleBotId(
+                          next === "deterministic_workflow"
+                            ? null
+                            : (responsibleBotId ??
+                                defaultResponsibleBotId ??
+                                activeBots[0]?.id ??
+                                null),
+                        );
+                        setErrorMessage(null);
+                      }}
+                      items={[
+                        { id: "bot_worker", label: t(msg("Model-backed Bot")) },
+                        { id: "deterministic_workflow", label: t(msg("Deterministic")) },
+                      ]}
+                      size="sm"
+                    />
+                  }
+                />
+              ) : null}
+
+              {executorKind === "bot_worker" ? (
+                <EditorSelectRow
+                  label={<T>Responsible Bot</T>}
+                  description={<T>Required for all model-backed automations.</T>}
+                  ariaLabel={t(msg("Responsible Bot"))}
+                  value={responsibleBotId ?? SENTINEL_NONE}
+                  onValueChange={(next) => {
+                    setResponsibleBotId(next === SENTINEL_NONE ? null : (next as BotId));
+                    setErrorMessage(null);
+                  }}
+                  items={[
+                    { value: SENTINEL_NONE, label: t(msg("Select an active Bot")) },
+                    ...activeBots.map((bot) => ({ value: bot.id, label: bot.name })),
+                  ]}
+                  disabled={submitting || editingRule !== null}
+                />
+              ) : (
+                <FormRow
+                  label={<T>Workflow ID</T>}
+                  htmlFor="connected-automation-workflow"
+                  description={<T>Runs deterministically without a responsible Bot.</T>}
+                  control={
+                    <Input
+                      id="connected-automation-workflow"
+                      size="sm"
+                      value={workflowName}
+                      onValueChange={setWorkflowName}
+                      placeholder="deterministic_workflow"
+                      disabled={submitting || editingRule !== null}
+                    />
+                  }
+                />
+              )}
+
+              {!editingRule ? (
+                <EditorSelectRow
+                  label={<T>Trigger source</T>}
+                  ariaLabel={t(msg("Trigger source"))}
+                  value={subscriptionSelection}
+                  onValueChange={setSubscriptionSelection}
+                  items={[
+                    ...subscriptions.map((sub) => ({
+                      value: sub.subscriptionId,
+                      label: `${sub.targetKey} (${formatSubscriptionScheduleLabel(sub, t)})`,
+                    })),
+                    {
+                      value: SENTINEL_NEW_TRIGGER,
+                      label: t(msg("+ Create new trigger subscription")),
+                    },
+                  ]}
+                  disabled={submitting}
+                />
+              ) : null}
+
+              <EditorSelectRow
+                label={<T>Report target</T>}
+                description={<T>Posts an Automation report card without starting a turn.</T>}
+                ariaLabel={t(msg("Report delivery target"))}
+                value={reportTargetId}
+                onValueChange={setReportTargetId}
+                items={[
+                  { value: SENTINEL_NONE, label: t(msg("No report delivery target")) },
+                  ...reportTargets.map((target) => ({
+                    value: target.conversationId,
+                    label: target.label,
+                  })),
+                ]}
+                disabled={submitting}
+              />
+            </>
+          ) : null}
+
+          {showTriggerBuilder ? (
+            <AutomationEditorTriggerFields
+              editingSubscription={editingSubscription}
+              sourceKind={sourceKind}
+              onSourceKindChange={setSourceKind}
+              targetKey={targetKey}
+              onTargetKeyChange={setTargetKey}
+              schedulePreset={schedulePreset}
+              onSchedulePresetChange={setSchedulePreset}
+              ownerKind={ownerKind}
+              onOwnerKindChange={setOwnerKind}
+              projectId={projectId}
+              onProjectIdChange={setProjectId}
+              roomId={roomId}
+              onRoomIdChange={setRoomId}
+              projects={projects}
+              domainState={domainState}
+              disabled={submitting}
+            />
+          ) : null}
+        </div>
+      </DialogPanel>
+
+      <DialogFooter>
+        <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={submitting}>
+          <T>Cancel</T>
+        </Button>
+        <Button type="submit" variant="default" size="sm" disabled={submitting}>
+          {submitting ? <Spinner size="xs" /> : null}
+          {isEditing ? <T>Save changes</T> : <T>Create</T>}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+export function ConnectedAutomationEditorModal({
+  open,
+  onOpenChange,
+  defaultKind = "rule",
+  defaultResponsibleBotId = null,
+  defaultProjectId = null,
+  editingRuleId = null,
+  editingSubscriptionId = null,
+  onSaved,
+  domainState: domainOverride,
+  observationState: observationOverride,
+  projects: projectsOverride,
+  dispatchCommand: dispatchOverride,
+}: ConnectedAutomationEditorModalProps) {
+  const runtime = useConnectedAutomationRuntime({
+    domainState: domainOverride,
+    observationState: observationOverride,
+    projects: projectsOverride,
+    dispatchCommand: dispatchOverride,
+  });
+
+  const editingRule = editingRuleId
+    ? (runtime.observationState.rules[editingRuleId] ?? null)
+    : null;
+  const editingSubscription = editingSubscriptionId
+    ? (runtime.observationState.subscriptions[editingSubscriptionId] ?? null)
+    : null;
+  const sessionKey = `${editingRuleId ?? "new"}:${editingSubscriptionId ?? "new"}:${defaultKind}:${defaultResponsibleBotId ?? "none"}`;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogPopup data-ex-glass="dropdown" data-automation-editor="">
+        <DialogHeader>
+          <DialogTitle>
+            {editingRule || editingSubscription ? <T>Edit automation</T> : <T>New automation</T>}
+          </DialogTitle>
+          <DialogDescription>
+            <T>
+              Model-backed rules require a responsible Bot; deterministic workflows and standalone
+              subscriptions can run without one.
+            </T>
+          </DialogDescription>
+        </DialogHeader>
+
+        {open ? (
+          <AutomationEditorFormBody
+            key={sessionKey}
+            domainState={runtime.domainState}
+            observationState={runtime.observationState}
+            activeBots={selectActiveAutomationBots(runtime.domainState)}
+            reportTargets={selectAutomationReportTargets(runtime.domainState)}
+            projects={runtime.projects}
+            editingRule={editingRule}
+            editingSubscription={editingSubscription}
+            defaultKind={defaultKind}
+            defaultResponsibleBotId={defaultResponsibleBotId}
+            defaultProjectId={defaultProjectId}
+            dispatchCommand={runtime.dispatchCommand}
+            onCancel={() => onOpenChange(false)}
+            onSaved={(outcome) => {
+              onSaved?.(outcome);
+              onOpenChange(false);
+            }}
+          />
+        ) : null}
+      </DialogPopup>
+    </Dialog>
+  );
+}

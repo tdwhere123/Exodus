@@ -5,7 +5,7 @@ import {
   applyPullRequestDraftFilterChange,
 } from "@exodus/client-runtime/workspace/source-control";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { Spinner } from "~/components/ui/spinner";
+import { Spinner } from "~/ui/layout/spinner";
 import type { PullRequestSpeedActionResult } from "~/components/pullRequest/PullRequestSpeedActions";
 import { usePullRequestCloseBatch } from "~/components/pullRequest/usePullRequestActions";
 import { SidebarPointerSensor } from "~/components/Sidebar.pointer";
@@ -100,13 +100,12 @@ import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "../chat/PanelLayoutControls";
-import { Button } from "../ui/button";
-import { SidebarInset, useMobileSidebarSheetMounted } from "../ui/sidebar";
+import { Button } from "~/ui/primitives/button";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useOpenPanelPullRequestUrl } from "~/hooks/useOpenPanelPullRequestUrl";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { toastManager } from "../ui/toast";
+import { toastManager } from "~/ui/layout/toast";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
 import {
   PULL_REQUESTS_PANEL_REF,
@@ -135,7 +134,6 @@ import {
   resetPullRequestHosts,
   type PullRequestHostRead,
 } from "./pullRequestProjectAssignment.logic";
-
 import { changeRequestTermKind } from "./changeRequestTerm";
 
 function getShortcutContext() {
@@ -1112,7 +1110,6 @@ export function PullRequestsPage() {
     },
   );
   const rightPanelAvailable = selectedPullRequestSurface !== null;
-  const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const [maximized, setMaximized] = useState(false);
   const rightPanelMaximized = rightPanelState.isOpen && maximized;
   if (!rightPanelState.isOpen && maximized) setMaximized(false);
@@ -1232,7 +1229,7 @@ export function PullRequestsPage() {
     <div
       className={cn(
         "absolute top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] z-50 mr-px flex h-[var(--workspace-topbar-height)] items-center gap-1 [-webkit-app-region:no-drag]",
-        mobileSidebarSheetMounted && "hidden",
+        "[[data-slot=sidebar-wrapper][data-sidebar-state=expanded]_&]:max-md:hidden",
       )}
       data-workspace-titlebar-controls
     >
@@ -1578,7 +1575,10 @@ export function PullRequestsPage() {
   }, [keybindings]);
 
   return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+    <main
+      data-slot="sidebar-inset"
+      className="surface-grain relative flex h-dvh min-h-0 w-full flex-1 flex-col overflow-hidden overscroll-y-none bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ms-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm/5 md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ms-2"
+    >
       <div className="relative flex min-h-0 flex-1">
         {pullRequestsSupported && rightPanelPresent ? openPanelControls : null}
         <PullRequestsColumn {...columnProps} />
@@ -1713,7 +1713,7 @@ export function PullRequestsPage() {
           </RightPanelTabs>
         ) : null}
       </div>
-    </SidebarInset>
+    </main>
   );
 }
 

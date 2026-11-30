@@ -78,6 +78,7 @@ type DraftEdit = Partial<{
   readonly selection: SelectionReference | null;
 }>;
 
+export type { SelectionReference } from "./interactionTargetTypes";
 export type InteractionTargetStore = ReturnType<typeof createInteractionTargetStore>;
 
 export function createInteractionTargetStore(options?: InteractionTargetStoreOptions) {

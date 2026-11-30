@@ -17,6 +17,7 @@ export interface RightDockCardHostProps {
   readonly activeSlot: RightDockSlot;
   readonly companionContent: ReactNode;
   readonly inboxContent: ReactNode;
+  readonly animateBodySwap?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly mode?: FloatingDetailsMode;
   readonly placement?: FloatingDetailsCardPlacement | null;
@@ -41,6 +42,7 @@ export function RightDockCardHost({
   activeSlot,
   companionContent,
   inboxContent,
+  animateBodySwap = true,
   width = RIGHT_DOCK_DEFAULT_WIDTH,
   mode,
   placement,
@@ -64,7 +66,7 @@ export function RightDockCardHost({
       {...(placement !== undefined ? { placement } : {})}
       ariaLabel={ariaLabel}
       className={cn(isDocked && "bg-(--ex-canvas)/85 backdrop-blur-md", className)}
-      contentKey={activeSlot ?? "closed"}
+      contentKey={animateBodySwap ? (activeSlot ?? "closed") : "right-dock"}
       open={isOpen}
       width={width}
     >

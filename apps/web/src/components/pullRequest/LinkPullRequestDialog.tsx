@@ -14,7 +14,7 @@ import { useProjects, useThreadShell } from "~/state/entities";
 import { usePullRequestLinking } from "~/hooks/usePullRequestLinking";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { Atom } from "effect/reactivity";
-import { Button } from "../ui/button";
+import { Button } from "~/ui/primitives/button";
 import {
   Dialog,
   DialogDescription,
@@ -23,8 +23,8 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
-} from "../ui/dialog";
-import { Input } from "../ui/input";
+} from "~/ui/overlays/dialog";
+import { Input } from "~/ui/primitives/input";
 
 // Host in chat to survive command palette dismissal.
 const linkPullRequestDialogThreadAtom = Atom.make<ScopedThreadRef | null>(null).pipe(

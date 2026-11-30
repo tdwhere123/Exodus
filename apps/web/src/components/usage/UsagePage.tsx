@@ -1,4 +1,4 @@
-import { RefreshIcon } from "~/components/ui/refresh-icon";
+import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import {
@@ -19,7 +19,6 @@ import {
   usageEnvironmentProgress,
   usageLoadingState,
 } from "@exodus/client-runtime/execution";
-
 import {
   isCompatibleUsageContractVersion,
   isModelCostUnknown,
@@ -27,7 +26,6 @@ import {
   type HourlyTotals,
   type MergedUsage,
 } from "@exodus/shared/usageMerge";
-
 import { cn } from "../../lib/utils";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { resolveHour12 } from "../../timestampFormat";
@@ -52,7 +50,7 @@ import {
   makeWindow,
 } from "@exodus/shared/usageFormat";
 import { formatUsageContractMismatch, usageSourceMessages } from "@exodus/shared/usageFormatCopy";
-import { Button, InlineButton } from "../ui/button";
+import { Button, InlineButton } from "~/ui/primitives/button";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
   Menu,
@@ -61,13 +59,19 @@ import {
   MenuPopup,
   MenuSeparator,
   MenuTrigger,
-} from "../ui/menu";
-import { ScrollArea } from "../ui/scroll-area";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+} from "~/ui/overlays/menu";
+import { ScrollArea } from "~/ui/layout/scroll-area";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/ui/primitives/select";
 import { AppRouteModal, AppRouteModalClose } from "../AppRouteModal";
-import { Skeleton } from "../ui/skeleton";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Skeleton } from "~/ui/layout/skeleton";
+import { Toggle, ToggleGroup } from "~/ui/primitives/toggle-group";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -121,9 +125,7 @@ function usageLoading(
   refreshingUsage: boolean,
   hiddenProviders: ReadonlySet<UsageProviderKind>,
 ) {
-  if (showingKept) {
-    return { partial: true, everyProvider: true, providers: new Set<UsageProviderKind>() };
-  }
+  if (showingKept) return { partial: true, everyProvider: true, providers: new Set() };
   const state = usageLoadingState(selectedEnvironments, refreshingUsage);
   const providers = new Set([...state.providers].filter((p) => !hiddenProviders.has(p)));
   return {
@@ -226,9 +228,7 @@ export function UsagePage() {
     reportFailure: false,
   });
 
-  const canReadDiagnostics = selectedEnvironments.some(
-    (environment) => environment.canReadDiagnostics,
-  );
+  const canReadDiagnostics = selectedEnvironments.some((env) => env.canReadDiagnostics);
 
   const updatePreferences = (patch: Partial<UsagePagePreferences>) => {
     const nextPreferences = { ...preferences, ...patch };

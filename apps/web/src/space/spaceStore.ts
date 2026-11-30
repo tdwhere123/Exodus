@@ -3,7 +3,6 @@ import { msg } from "gt-react";
 
 import { m } from "~/i18n/messages";
 import { applyDockCommandToLayout, type DockCommand } from "./dock/dockCommands";
-import { EXODUS_VIEW_MANIFESTS } from "./exodusViewManifests";
 import {
   activateViewInLayout,
   clampResourcesWidth,
@@ -487,6 +486,4 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   };
 }
 
-export const defaultSpaceStore = createSpaceStore({
-  viewManifests: EXODUS_VIEW_MANIFESTS,
-});
+export const defaultSpaceStore = createSpaceStore();

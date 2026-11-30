@@ -54,6 +54,7 @@ import {
 import {
   applyComposerMentionSelection,
   buildComposerModelUpdateEnvelope,
+  canDispatchComposerSend,
   createDefaultQueueState,
   executeComposerSend,
   getComposerScopeKey,
@@ -124,6 +125,7 @@ export function ExodusComposer({
   const gt = useGT();
   const inputId = useId();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const inFlightScopeRef = useRef<string | null>(null);
 
   const effectiveQueueState = queueStateProp ?? createDefaultQueueState(target, resourceWait);
   const scopeKey = getComposerScopeKey(target, effectiveQueueState.scope);
@@ -215,10 +217,25 @@ export function ExodusComposer({
 
   const knownBots = getKnownComposerBots(target, mentionBots);
   const handleSend = (chosenDisposition?: QueuedSendDisposition) => {
-    if (target === null || !onDispatchEnvelope) return;
-    if (chosenDisposition === undefined && !eligibility.canSubmit) return;
-
     const currentScope = scopeKey;
+    if (
+      !canDispatchComposerSend({
+        target,
+        hasDispatchHandler: Boolean(onDispatchEnvelope),
+        sendPhase: sendState.phase,
+        disabled,
+        readOnlyReason,
+        hasChosenDisposition: chosenDisposition !== undefined,
+        canSubmit: eligibility.canSubmit,
+        inFlight: inFlightScopeRef.current === currentScope,
+      }) ||
+      target === null ||
+      !onDispatchEnvelope
+    ) {
+      return;
+    }
+
+    inFlightScopeRef.current = currentScope;
     const submittedDraftSnapshot = chosenDisposition
       ? activeDispositionPrompt?.submittedDraft
       : store.getDraft(target.conversationId);
@@ -241,11 +258,17 @@ export function ExodusComposer({
           requestId: createRequestId(),
           reason: "stale_pause_version",
         }),
-    }).then((outcome) => {
-      if (outcome.status === "dispatched" && outcome.classification.accepted) {
-        setDispositionPrompt(null);
-      }
-    });
+    })
+      .then((outcome) => {
+        if (outcome.status === "dispatched" && outcome.classification.accepted) {
+          setDispositionPrompt(null);
+        }
+      })
+      .finally(() => {
+        if (inFlightScopeRef.current === currentScope) {
+          inFlightScopeRef.current = null;
+        }
+      });
   };
 
   const dispatchQueueAction = async (envelope: CommandEnvelope | null, runId?: RunId) => {
@@ -280,6 +303,7 @@ export function ExodusComposer({
     });
     setCursorState({ conversationId, offset: updated.cursor });
     setHighlightedMentionIndex(0);
+    if (dispositionPrompt !== null) setDispositionPrompt(null);
     if (candidate.kind === "file") onSelectMentionFile?.(candidate);
     textareaRef.current?.focus();
   };
@@ -319,7 +343,7 @@ export function ExodusComposer({
         <ResourceWaitBanner resourceWait={effectiveQueueState.resourceWait} />
         <PausedQueueBar
           pausedQueue={effectiveQueueState.pausedQueue}
-          inFlight={queueBusy || localQueueBusy}
+          inFlight={queueBusy || localQueueBusy || sendState.phase === "sending"}
           {...(effectiveQueueFailure === undefined ? {} : { failure: effectiveQueueFailure })}
           onResume={(expectedPauseVersion) =>
             void dispatchQueueAction(
@@ -397,6 +421,9 @@ export function ExodusComposer({
                 });
                 setDismissedTriggerKey(null);
                 setHighlightedMentionIndex(0);
+                if (dispositionPrompt !== null) {
+                  setDispositionPrompt(null);
+                }
                 if (sendState.phase === "error" || sendState.phase === "unknown") {
                   setScopeSendState(scopeKey, { phase: "idle" });
                 }
@@ -498,7 +525,13 @@ export function ExodusComposer({
                     disabled={isInputDisabled || voiceControl.disabled}
                     onInsertTranscript={(transcript) => {
                       if (conversationId === null) return false;
-                      return insertComposerDraftTranscript(store, conversationId, transcript);
+                      const inserted = insertComposerDraftTranscript(
+                        store,
+                        conversationId,
+                        transcript,
+                      );
+                      if (inserted && dispositionPrompt !== null) setDispositionPrompt(null);
+                      return inserted;
                     }}
                   />
                 ) : null}
@@ -548,12 +581,30 @@ export function ConnectedExodusComposer({
 }: ConnectedExodusComposerProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const resolvedEnvironmentId = environmentIdProp ?? primaryEnvironmentId;
-  const projects = useProjects();
+  const allProjects = useProjects();
   const domainProjection = useExodusDomainProjection(resolvedEnvironmentId);
   const domainState = domainProjection.state;
   const resource = useExodusPhysicalResource(resolvedEnvironmentId);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const activeTarget = useActiveInteractionTarget(store);
+
+  const envProjects =
+    resolvedEnvironmentId === null
+      ? []
+      : allProjects.filter(
+          (project) =>
+            project.environmentId === resolvedEnvironmentId && project.isScratch !== true,
+        );
+  const scratchIds = new Set(
+    resolvedEnvironmentId === null
+      ? []
+      : allProjects
+          .filter(
+            (project) =>
+              project.environmentId === resolvedEnvironmentId && project.isScratch === true,
+          )
+          .map((project) => project.id),
+  );
 
   const target =
     targetOverride !== undefined
@@ -561,7 +612,8 @@ export function ConnectedExodusComposer({
       : deriveComposerTargetBinding({
           domainState,
           activeTarget,
-          projects,
+          projects: envProjects,
+          isInternalScratchProject: (projectId) => scratchIds.has(projectId),
           ...(roomRecipientBotIds === undefined ? {} : { roomRecipientBotIds }),
         });
 

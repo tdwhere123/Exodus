@@ -1,4 +1,4 @@
-import { Spinner } from "~/components/ui/spinner";
+import { Spinner } from "~/ui/layout/spinner";
 import type {
   PullRequestActor,
   PullRequestCheck,
@@ -27,9 +27,9 @@ import { Children, type CSSProperties, isValidElement, type ReactNode, useState 
 import { m, type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 
-import { Badge } from "../ui/badge";
-import { InlineButton } from "../ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { Badge } from "~/ui/primitives/badge";
+import { InlineButton } from "~/ui/primitives/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import type { PullRequestReviewOutcome } from "./pullRequestDetail.logic";
 import { pullRequestLabelColor } from "./pullRequestList.logic";
 import {
@@ -56,10 +56,17 @@ export function PullRequestLabelChip({
   const badge = (
     <Badge
       size={size}
-      variant={color ? "label" : "secondary"}
+      variant="secondary"
       className={cn("min-w-0 max-w-40 shrink justify-start", className)}
       {...(focusable && label.description ? { tabIndex: 0 } : {})}
-      {...(color ? { style: { "--label": color } as CSSProperties } : {})}
+      {...(color
+        ? {
+            style: {
+              backgroundColor: `light-dark(color-mix(in srgb, ${color} 8%, transparent), color-mix(in srgb, ${color} 12%, transparent))`,
+              color: `light-dark(color-mix(in srgb, ${color} 30%, var(--ex-text)), color-mix(in srgb, ${color} 45%, var(--ex-text)))`,
+            } as CSSProperties,
+          }
+        : {})}
     >
       <span className="truncate">{label.name}</span>
       {label.description ? <span className="sr-only">: {label.description}</span> : null}

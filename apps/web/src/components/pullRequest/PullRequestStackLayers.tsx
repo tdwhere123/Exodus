@@ -1,6 +1,6 @@
 import type { PullRequestRef, PullRequestStack } from "@exodus/contracts/workspace";
 import { CheckIcon } from "lucide-react";
-import { MenuItem, MenuGroupLabel } from "../ui/menu";
+import { MenuItem, MenuGroupLabel } from "~/ui/overlays/menu";
 import { PullRequestStackLayerContent } from "./PullRequestStackLayerContent";
 
 export function PullRequestStackLayers({

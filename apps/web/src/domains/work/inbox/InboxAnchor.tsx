@@ -1,5 +1,5 @@
 import { T, useGT, Var } from "gt-react";
-import type { Ref } from "react";
+import type { ComponentPropsWithRef, Ref } from "react";
 
 import { cn } from "~/ui/cn";
 import { Tray } from "~/ui/icons";
@@ -14,6 +14,7 @@ export interface InboxAnchorProps {
   readonly previewExpanded?: boolean;
   readonly ref?: Ref<HTMLButtonElement>;
   readonly className?: string;
+  readonly buttonProps?: ComponentPropsWithRef<"button">;
 }
 
 export function InboxAnchor({
@@ -24,6 +25,7 @@ export function InboxAnchor({
   previewExpanded = false,
   ref,
   className,
+  buttonProps,
 }: InboxAnchorProps) {
   const gt = useGT();
   const safePending = Math.max(0, Math.floor(pendingCount));
@@ -39,6 +41,7 @@ export function InboxAnchor({
 
   return (
     <button
+      {...buttonProps}
       aria-expanded={open}
       aria-label={ariaLabel}
       className={cn(className)}
@@ -47,7 +50,7 @@ export function InboxAnchor({
       data-preview-expanded={previewExpanded ? "true" : undefined}
       data-slot="inbox-anchor"
       onClick={onToggle}
-      ref={ref}
+      ref={buttonProps?.ref ?? ref}
       type="button"
     >
       <span aria-hidden="true" data-slot="inbox-anchor-face">

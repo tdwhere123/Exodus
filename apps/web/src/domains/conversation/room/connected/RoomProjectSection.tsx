@@ -1,0 +1,158 @@
+import type { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { T, useGT } from "gt-react";
+
+import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import { FolderSimple, Gear, Warning } from "~/ui/icons";
+import { Button } from "~/ui/primitives/button";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/ui/primitives/select";
+
+import type { RoomProjectedState, RoomProjectGrantBlocker } from "./roomManagementTypes";
+import "./room-connected.css";
+
+export const ROOM_NO_PROJECT_VALUE = "__no_project__";
+
+export interface RoomProjectSectionProps {
+  readonly projected: RoomProjectedState;
+  readonly selectedProjectValue: string;
+  readonly onSelectedProjectValueChange: (value: string) => void;
+  readonly grantBlocker: RoomProjectGrantBlocker | null;
+  readonly isBusy: boolean;
+  readonly onApplyProject: (projectId: ProjectId | null) => void;
+  readonly onGrantAndMount: (blocker: RoomProjectGrantBlocker) => void;
+  readonly onConfigureMember?: (botId: BotId) => void;
+}
+
+export function RoomProjectSection({
+  projected,
+  selectedProjectValue,
+  onSelectedProjectValueChange,
+  grantBlocker,
+  isBusy,
+  onApplyProject,
+  onGrantAndMount,
+  onConfigureMember,
+}: RoomProjectSectionProps) {
+  const gt = useGT();
+  const projectItems = [
+    { label: gt("No project mounted"), value: ROOM_NO_PROJECT_VALUE },
+    ...projected.projectOptions.map((project) => ({
+      label: project.title,
+      value: project.id,
+    })),
+  ];
+
+  return (
+    <div data-slot="connected-room-field">
+      <span data-slot="connected-room-field-label">
+        <T>Mounted project</T>
+      </span>
+      <div data-slot="connected-room-inline-row">
+        <Select
+          items={projectItems}
+          value={selectedProjectValue}
+          disabled={isBusy}
+          onValueChange={(value) => {
+            if (typeof value === "string") {
+              onSelectedProjectValueChange(value);
+            }
+          }}
+        >
+          <SelectTrigger aria-label={gt("Room project")}>
+            <SelectValue placeholder={gt("No project mounted")} />
+          </SelectTrigger>
+          <SelectPopup>
+            <SelectItem value={ROOM_NO_PROJECT_VALUE}>
+              <T>No project mounted</T>
+            </SelectItem>
+            {projected.projectOptions.map((project) => (
+              <SelectItem key={project.id} value={project.id}>
+                {project.title}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+        <Button
+          type="button"
+          size="sm"
+          disabled={isBusy}
+          onClick={() =>
+            onApplyProject(
+              selectedProjectValue === ROOM_NO_PROJECT_VALUE
+                ? null
+                : (selectedProjectValue as ProjectId),
+            )
+          }
+        >
+          <FolderSimple size={14} aria-hidden="true" />
+          {selectedProjectValue === ROOM_NO_PROJECT_VALUE ? (
+            <T>Unmount project</T>
+          ) : (
+            <T>Apply project</T>
+          )}
+        </Button>
+        {projected.projectId !== null ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isBusy}
+            onClick={() => onApplyProject(null)}
+          >
+            <T>Unmount</T>
+          </Button>
+        ) : null}
+      </div>
+
+      {grantBlocker ? (
+        <div data-slot="connected-room-callout" data-tone="warning" role="alert">
+          <Warning size={16} aria-hidden="true" />
+          <div data-slot="connected-room-callout-body">
+            <span>{grantBlocker.message}</span>
+            <div data-slot="connected-room-grant-list">
+              {grantBlocker.missingMembers.map((member) => (
+                <div key={member.botId} data-slot="connected-room-grant-item">
+                  <div data-slot="connected-room-member-identity">
+                    <NeighborAvatar
+                      variant="headshot"
+                      size={18}
+                      avatar={member.avatar}
+                      name={member.name}
+                      decorative
+                    />
+                    <span>{member.name}</span>
+                  </div>
+                  {onConfigureMember ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      disabled={isBusy}
+                      onClick={() => onConfigureMember(member.botId)}
+                    >
+                      <Gear size={12} aria-hidden="true" />
+                      <T>Bot settings</T>
+                    </Button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+            <Button
+              type="button"
+              size="xs"
+              disabled={isBusy}
+              onClick={() => onGrantAndMount(grantBlocker)}
+            >
+              <T>Grant access and mount</T>
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

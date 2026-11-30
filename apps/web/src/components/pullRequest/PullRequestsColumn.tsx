@@ -5,8 +5,8 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
-import { Button } from "../ui/button";
-import { RefreshIcon } from "../ui/refresh-icon";
+import { Button } from "~/ui/primitives/button";
+import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,

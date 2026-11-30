@@ -1,0 +1,158 @@
+[data-slot="command-dialog-popup"][data-ex-command-palette-popup] {
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: min(32rem, 78vh);
+  overflow: hidden;
+  border-radius: var(--ex-radius-floating);
+  border: 1px solid var(--ex-glass-border, var(--ex-border));
+  background-color: var(--ex-glass-base);
+  background-color: color-mix(
+    in srgb,
+    var(--ex-glass-base) var(--ex-dropdown-opacity),
+    transparent
+  );
+  background-image: var(--ex-glass-sheen, none);
+  backdrop-filter: blur(calc(var(--ex-glass-blur) + 2px)) saturate(var(--ex-glass-saturation));
+  -webkit-backdrop-filter: blur(calc(var(--ex-glass-blur) + 2px))
+    saturate(var(--ex-glass-saturation));
+  box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
+  color: var(--ex-text);
+  font-family: var(--ex-font-sans);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  [data-slot="command-dialog-popup"][data-ex-command-palette-popup] {
+    background-color: var(--ex-surface);
+  }
+}
+
+[data-slot="command-palette-shell"] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+[data-slot="command-palette-shell"] [data-slot="command-input"] {
+  font-size: var(--ex-text-ui);
+  line-height: var(--ex-leading-ui);
+  color: var(--ex-text);
+}
+
+[data-slot="command-palette-shell"] [data-slot="command-panel"] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  max-height: min(23rem, 56vh);
+}
+
+[data-slot="command-palette-shell"] [data-slot="command-list"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+[data-slot="command-palette-shell"] [data-slot="command-group-label"] {
+  font-size: var(--ex-text-micro);
+  line-height: var(--ex-leading-micro);
+  font-weight: var(--ex-weight-semibold);
+  letter-spacing: var(--ex-tracking-micro);
+  color: var(--ex-text-muted);
+}
+
+[data-slot="command-palette-group-separator"] {
+  margin: 4px 8px;
+}
+
+[data-slot="command-palette-item"] {
+  gap: 10px;
+  padding-inline: 10px;
+  padding-block: 7px;
+  border-radius: var(--ex-radius-row);
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="command-palette-item-icon"] {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--ex-radius-control);
+  color: var(--ex-text-muted);
+}
+
+[data-slot="command-palette-item"][data-current="true"] [data-slot="command-palette-item-icon"],
+[data-slot="command-palette-item"][data-highlighted] [data-slot="command-palette-item-icon"] {
+  color: var(--ex-accent);
+}
+
+[data-slot="command-palette-item-body"] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+[data-slot="command-palette-item-title"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ex-text-ui);
+  line-height: var(--ex-leading-ui);
+  font-weight: var(--ex-weight-medium);
+  color: var(--ex-text);
+}
+
+[data-slot="command-palette-item-subtitle"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+  color: var(--ex-text-muted);
+}
+
+[data-slot="command-palette-item-trailing"] {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-slot="command-palette-empty"] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding-block: 28px;
+  padding-inline: 16px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-ui);
+}
+
+[data-slot="command-palette-footer"] {
+  font-size: var(--ex-text-micro);
+  line-height: var(--ex-leading-micro);
+  color: var(--ex-text-muted);
+}
+
+[data-slot="command-palette-footer-hints"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+[data-slot="command-palette-footer-space"] {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ex-text-muted);
+}

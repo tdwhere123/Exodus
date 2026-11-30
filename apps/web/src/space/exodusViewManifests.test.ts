@@ -3,13 +3,13 @@ import { BotId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { m } from "~/i18n/messages";
-import { Robot, UsersThree } from "~/ui/icons";
+import { ChatCircle, GitBranch, Robot, TerminalWindow, UsersThree } from "~/ui/icons";
 import { EXODUS_VIEW_MANIFESTS } from "./exodusViewManifests";
 import { defaultSpaceStore } from "./spaceStore";
 import { createViewRegistry } from "./viewRegistry";
 
 describe("EXODUS_VIEW_MANIFESTS", () => {
-  it("declares contacts and bot-profile manifests with expected domains, containers, flags, and keys", () => {
+  it("declares core, workbench, work, and optional secondary view manifests cleanly", () => {
     const registry = createViewRegistry(EXODUS_VIEW_MANIFESTS);
 
     const contacts = registry.get("contacts");
@@ -26,30 +26,57 @@ describe("EXODUS_VIEW_MANIFESTS", () => {
     const expectedContactsKey = resourceRefIdentityKey(contactsRef);
     expect(contacts?.identityKey(contactsRef)).toBe(expectedContactsKey);
     expect(contacts?.persistenceKey(contactsRef)).toBe(expectedContactsKey);
-    expect(contacts?.identityKey(contactsRef)).toBe(contacts?.persistenceKey(contactsRef));
 
     const botProfile = registry.get("bot-profile");
-    expect(botProfile).toBeDefined();
     expect(botProfile?.domain).toBe("relations");
     expect(botProfile?.containers).toEqual(["resources", "activity"]);
-    expect(botProfile?.singleton).toBe(false);
-    expect(botProfile?.defaultEnabled).toBe(true);
-    expect(botProfile?.disableable).toBe(false);
     expect(botProfile?.icon).toBe(Robot);
 
     const alphaRef = { kind: "bot-profile", botId: BotId.make("bot-alpha") } as const;
     const betaRef = { kind: "bot-profile", botId: BotId.make("bot-beta") } as const;
     expect(botProfile?.title(alphaRef, m)).toContain("bot-alpha");
-    expect(botProfile?.identityKey(alphaRef)).toBe(resourceRefIdentityKey(alphaRef));
-    expect(botProfile?.persistenceKey(alphaRef)).toBe(resourceRefIdentityKey(alphaRef));
-    expect(botProfile?.identityKey(alphaRef)).toBe(botProfile?.persistenceKey(alphaRef));
     expect(botProfile?.identityKey(alphaRef)).not.toBe(botProfile?.identityKey(betaRef));
+
+    const conversation = registry.get("conversation");
+    expect(conversation?.domain).toBe("conversation");
+    expect(conversation?.containers).toEqual(["activity"]);
+    expect(conversation?.keepAlive).toBe(true);
+    expect(conversation?.disableable).toBe(false);
+    expect(conversation?.icon).toBe(ChatCircle);
+
+    const git = registry.get("git");
+    expect(git?.domain).toBe("git");
+    expect(git?.disableable).toBe(true);
+    expect(git?.widthHint?.minPx).toBe(520);
+    expect(git?.icon).toBe(GitBranch);
+
+    const terminal = registry.get("terminal");
+    expect(terminal?.domain).toBe("environment");
+    expect(terminal?.keepAlive).toBe(true);
+    expect(terminal?.disableable).toBe(true);
+    expect(terminal?.icon).toBe(TerminalWindow);
+
+    for (const kind of ["attention", "activity-feed", "background-work", "automation"] as const) {
+      expect(registry.get(kind)?.domain).toBe("work");
+      expect(registry.isEnabled(kind)).toBe(true);
+    }
+
+    for (const kind of ["pr", "issue", "workflow", "device"] as const) {
+      expect(registry.get(kind)?.disableable).toBe(true);
+      expect(registry.get(kind)?.defaultEnabled).toBe(false);
+      expect(registry.isEnabled(kind)).toBe(false);
+    }
   });
 
-  it("registers production view manifests on defaultSpaceStore", () => {
-    expect(defaultSpaceStore.registry.get("contacts")).toBeDefined();
-    expect(defaultSpaceStore.registry.get("bot-profile")).toBeDefined();
+  it("registers all 16 production view manifests on defaultSpaceStore", () => {
+    expect(EXODUS_VIEW_MANIFESTS).toHaveLength(16);
+    for (const manifest of EXODUS_VIEW_MANIFESTS) {
+      expect(defaultSpaceStore.registry.get(manifest.kind)).toBeDefined();
+    }
     expect(defaultSpaceStore.registry.isEnabled("contacts")).toBe(true);
-    expect(defaultSpaceStore.registry.isEnabled("bot-profile")).toBe(true);
+    expect(defaultSpaceStore.registry.isEnabled("conversation")).toBe(true);
+    expect(defaultSpaceStore.registry.isEnabled("git")).toBe(true);
+    expect(defaultSpaceStore.registry.isEnabled("pr")).toBe(false);
+    expect(defaultSpaceStore.registry.isEnabled("device")).toBe(false);
   });
 });

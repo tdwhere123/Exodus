@@ -1,8 +1,8 @@
 # F1f — 待处理、统一收件匣、后台工作、动态与全局自动化/订阅
 
-| 状态    | 依赖               | 实现                                                             | 评审                                         |
-| ------- | ------------------ | ---------------------------------------------------------------- | -------------------------------------------- |
-| planned | F1b、F1c、F1d、B15 | Sol（注意力汇总与审批通道）+ AGY2/1 Hydrogen xhigh（视图与入口） | 代码红线 `Astra high` + 看图审美 `Neon high` |
+| 状态 | 依赖               | 实现                                                             | 评审                                         |
+| ---- | ------------------ | ---------------------------------------------------------------- | -------------------------------------------- |
+| done | F1b、F1c、F1d、B15 | Sol（注意力汇总与审批通道）+ AGY2/1 Hydrogen xhigh（视图与入口） | 代码红线 `Astra high` + 看图审美 `Neon high` |
 
 **规范**：[product](../../specs/product.md) D14、D18、D19、D27、D31；[conversations §8、§10](../../specs/conversations.md#8-worker)；[architecture](../../specs/architecture.md) 受控 Automation 执行；[space-architecture §9](../../ui-ux/space-architecture.md#9-presence-与注意力)；[ui-ux README §3](../../ui-ux/README.md#3-默认空间与核心交互已全部确认含议题-be-结论)；[DESIGN.md §4](../../ui-ux/DESIGN.md)。
 
@@ -59,4 +59,6 @@
 
 ## 完成记录
 
-（待填写）
+- 2026-11-30：完成 `F1f1`（统一 `attention.ts` 权威与真实 `ProjectGrantRequest` 校验、`ConnectedInboxHost` 共享右悬浮互斥卡槽、`AttentionResourceView`）、`F1f2`（`ConnectedWorkerDelegation`、`ConnectedWorkerLayerView`、`BackgroundWorkResourceView`）、`F1f3`（`ActivityFeedResourceView`、`history_gap` 与默认静默按源提醒设置，零红点零计数）、`F1f4`（`AutomationResourceView`、`selectAutomationsByResponsibleBot`、`ConnectedAutomationEditorModal` 与零回合启动 L1 `AutomationReportCardL1`），全部注册至 `exodusViewManifests.ts`。
+- 验证：`check-repository-structure`、`typecheck`、`knip`、`@exodus/client-runtime` 10/10 + `@exodus/web` 单元与 Chromium 浏览器测试及 `pnpm --filter @exodus/web build` 全绿。
+- `NOT_VERIFIED`：真实服务端多端同步消隐 E2E 与看图打磨归 `F2`。

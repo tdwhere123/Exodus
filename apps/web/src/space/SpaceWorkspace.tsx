@@ -13,6 +13,7 @@ import {
 } from "react";
 
 import { observeResize } from "~/lib/observeResize";
+import { registerExodusViewManifests } from "./exodusViewManifests";
 import type { ConnectedAddableView } from "./connected-panel/ConnectedTabBar";
 import { ActivityTabsBar, buildResourcePaneChrome } from "./connected-panel/ResourcePaneStrip";
 import { DockContextMenu } from "./dock/DockContextMenu";
@@ -93,6 +94,9 @@ export function SpaceWorkspace({
   const gt = useGT();
   const translate = useMessages();
   const idBase = useId();
+  if (store === defaultSpaceStore) {
+    registerExodusViewManifests(store);
+  }
   const registry = store.registry;
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const anchorViewRef = getRuntimeAnchorViewRef(activeConversationId, registry);

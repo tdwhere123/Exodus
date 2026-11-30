@@ -38,7 +38,7 @@ import { pullRequestEnvironment } from "~/state/pullRequests";
 
 import { m } from "~/i18n/messages";
 
-import { toastManager } from "../ui/toast";
+import { toastManager } from "~/ui/layout/toast";
 import { offHeadPullRequestCheckoutToast } from "./pullRequestCheckoutToast";
 import {
   checkoutFailureDescription,

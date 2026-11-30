@@ -4,9 +4,9 @@ import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 
-import { Badge } from "../ui/badge";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { Badge } from "~/ui/primitives/badge";
+import { Toggle, ToggleGroup } from "~/ui/primitives/toggle-group";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { PullRequestMetaLine } from "./pullRequestPresentation";
 
 export function PullRequestPrivateMark({ className }: { className?: string }) {

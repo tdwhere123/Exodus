@@ -1,11 +1,15 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
+import * as DateTime from "effect/DateTime";
+import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
 import type {
   ProjectId,
   ThreadId,
   BotId,
   ObservationRuleId,
   ObservationSubscriptionId,
+  ProjectGrantRequestId,
+  RuntimeRequestId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import type { ObservationDelivery } from "@exodus/contracts/observation";
@@ -13,8 +17,6 @@ import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { WorkWaitingReason } from "@exodus/contracts/work";
 
 import { selectPendingProjectGrantRequests } from "../../access/project-grants/selectors.ts";
-import { selectActiveBots } from "../../bot/identity/selectors.ts";
-import { selectMainActiveProjectGrant, selectMainBindingForBot } from "../../conversation/main/selectors.ts";
 import { buildObservationNotificationFeed } from "../../observation/awareness/feeds.ts";
 import {
   selectAwaitingApprovalRules,
@@ -25,7 +27,10 @@ import {
   emptyObservationProjectionState,
   type ObservationProjectionState,
 } from "../../observation/truth/state.ts";
-import { selectThreadBindingIndex, type ThreadBindingContext } from "../../protocol/projection/projection.ts";
+import {
+  selectThreadBindingIndex,
+  type ThreadBindingContext,
+} from "../../protocol/projection/projection.ts";
 import type { DomainProjectionState } from "../../protocol/projection/projectionReducer.ts";
 
 export interface ThreadAttentionInput {
@@ -35,6 +40,7 @@ export interface ThreadAttentionInput {
   readonly hasPendingUserInput: boolean;
   readonly pendingUserInputAt?: string | null;
   readonly pendingSubagentRequest?: unknown | null;
+  readonly runtimeRequests?: ReadonlyArray<OrchestrationV2RuntimeRequest>;
   readonly updatedAt: string;
   readonly runtime?: {
     readonly status: string;
@@ -62,6 +68,8 @@ export interface PendingAttentionItem {
   readonly workItemId: WorkItemId | null;
   readonly ruleId: ObservationRuleId | null;
   readonly threadId: ThreadId | null;
+  readonly runtimeRequestId?: RuntimeRequestId;
+  readonly projectGrantRequestId?: ProjectGrantRequestId;
   readonly waitingReason: WorkWaitingReason | null;
   readonly title: string;
   readonly detail: string | null;
@@ -153,6 +161,52 @@ function collectThreadAttentionItems(
     const botId = binding?.botId ?? null;
     const projectId = binding?.projectId ?? null;
     const target = resourceRefForThread(binding);
+    if (thread.runtimeRequests !== undefined) {
+      const workItem = binding?.workItemId ? domainState.workItems[binding.workItemId] : undefined;
+      const isWorker = binding?.bindingKind === "ephemeral_worker";
+      if (
+        isWorker &&
+        ((workItem?.status !== "running" && workItem?.status !== "waiting") ||
+          workItem.currentAttemptId !== binding.attemptId)
+      )
+        continue;
+      for (const request of thread.runtimeRequests) {
+        if (
+          request.status !== "pending" ||
+          request.responseCapability.type === "not_resumable" ||
+          request.kind === "dynamic_tool_call" ||
+          request.kind === "auth_refresh"
+        )
+          continue;
+        const isQuestion = request.kind === "user_input";
+        if (
+          isQuestion &&
+          workItem?.origin.initiator.kind === "bot" &&
+          request.escalatedToUserAt == null
+        )
+          continue;
+        const kind = isQuestion ? "runtime_user_input" : "runtime_approval";
+        const candidate: PendingAttentionItem = {
+          id: `${kind}:${thread.id}:${request.id}`,
+          kind,
+          botId,
+          projectId,
+          workItemId: binding?.workItemId ?? null,
+          ruleId: null,
+          threadId: thread.id,
+          runtimeRequestId: request.id,
+          waitingReason: null,
+          title:
+            thread.title ??
+            (isQuestion ? resolve(msg("Input requested")) : resolve(msg("Approval requested"))),
+          detail: null,
+          occurredAt: request.escalatedToUserAt ?? DateTime.formatIso(request.createdAt),
+          target,
+        };
+        if (matchesScope(candidate, filter)) items.push(candidate);
+      }
+      continue;
+    }
     if (thread.hasPendingApprovals) {
       const candidate: PendingAttentionItem = {
         id: `runtime-approval:${thread.id}`,
@@ -170,7 +224,7 @@ function collectThreadAttentionItems(
       };
       if (matchesScope(candidate, filter)) items.push(candidate);
     }
-    if (thread.hasPendingUserInput || thread.pendingSubagentRequest != null) {
+    if (thread.hasPendingUserInput && binding?.bindingKind !== "ephemeral_worker") {
       const candidate: PendingAttentionItem = {
         id: `runtime-user-input:${thread.id}`,
         kind: "runtime_user_input",
@@ -195,19 +249,12 @@ function collectDomainAttentionItems(
   domainState: DomainProjectionState,
   filter: { readonly botId?: BotId; readonly projectId?: ProjectId },
   resolve: MFunctionType,
+  runtimeWorkItemIds: ReadonlySet<WorkItemId>,
 ): Array<PendingAttentionItem> {
   const items: PendingAttentionItem[] = [];
   const pendingRequests = selectPendingProjectGrantRequests(domainState);
-  const pendingWorkItemIds = new Set<WorkItemId>();
-  const pendingMainSwitchKeys = new Set<string>();
 
   for (const request of pendingRequests) {
-    if (request.workItemId !== null) pendingWorkItemIds.add(request.workItemId);
-    if (request.targetKind === "main_project_switch") {
-      pendingMainSwitchKeys.add(
-        `${request.botId}:${request.projectId}:${request.conversationId ?? ""}`,
-      );
-    }
     const bot = domainState.bots[request.botId];
     const workItem =
       request.workItemId === null ? undefined : domainState.workItems[request.workItemId];
@@ -219,6 +266,7 @@ function collectDomainAttentionItems(
       workItemId: request.workItemId,
       ruleId: null,
       threadId: null,
+      projectGrantRequestId: request.requestId,
       waitingReason: request.targetKind === "worker_dispatch" ? "project_grant_approval" : null,
       title:
         request.targetKind === "worker_dispatch"
@@ -250,42 +298,11 @@ function collectDomainAttentionItems(
     if (matchesScope(candidate, filter)) items.push(candidate);
   }
 
-  for (const bot of selectActiveBots(domainState)) {
-    const binding = selectMainBindingForBot(domainState, bot.botId);
-    if (
-      binding !== null &&
-      binding.status === "valid" &&
-      binding.projectId !== null &&
-      !pendingMainSwitchKeys.has(`${bot.botId}:${binding.projectId}:${binding.conversationId}`) &&
-      selectMainActiveProjectGrant(domainState, bot.botId, binding.projectId) === null
-    ) {
-      const candidate: PendingAttentionItem = {
-        id: `project-grant:${bot.botId}:${binding.projectId}`,
-        kind: "project_grant_required",
-        botId: bot.botId,
-        projectId: binding.projectId,
-        workItemId: null,
-        ruleId: null,
-        threadId: null,
-        waitingReason: null,
-        title: resolve(msg("{botName} awaits project permission", { botName: bot.name })),
-        detail: binding.projectId,
-        occurredAt: domainState.bindings[binding.bindingId]?.updatedAt ?? bot.updatedAt,
-        target: {
-          kind: "conversation",
-          conversationId: binding.conversationId,
-          presentation: "timeline",
-        },
-      };
-      if (matchesScope(candidate, filter)) items.push(candidate);
-    }
-  }
-
   for (const workItem of Object.values(domainState.workItems)) {
-    if (workItem.status !== "waiting") continue;
     if (
-      workItem.waitingReason === "project_grant_approval" &&
-      pendingWorkItemIds.has(workItem.workItemId)
+      workItem.status !== "waiting" ||
+      workItem.waitingReason === "project_grant_approval" ||
+      (workItem.waitingReason === "user_decision" && runtimeWorkItemIds.has(workItem.workItemId))
     ) {
       continue;
     }
@@ -347,9 +364,13 @@ export function pendingAttentionItems(input: {
 }): ReadonlyArray<PendingAttentionItem> {
   const observationState = input.observationState ?? emptyObservationProjectionState;
   const resolve = input.resolve ?? mFallback;
+  const runtime = collectThreadAttentionItems(input.domainState, input.threads, input, resolve);
+  const runtimeWorkItemIds = new Set(
+    runtime.flatMap((item) => (item.workItemId === null ? [] : [item.workItemId])),
+  );
   const items = [
-    ...collectThreadAttentionItems(input.domainState, input.threads, input, resolve),
-    ...collectDomainAttentionItems(input.domainState, input, resolve),
+    ...runtime,
+    ...collectDomainAttentionItems(input.domainState, input, resolve, runtimeWorkItemIds),
     ...collectAutomationAttentionItems(observationState, input, resolve),
   ];
 

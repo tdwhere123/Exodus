@@ -15,6 +15,7 @@ import {
   BotId,
   ConversationId,
   EntityVersion,
+  EnvironmentId,
   ObservationDeliveryId,
   ObservationRuleId,
   ObservationSubscriptionId,
@@ -26,9 +27,55 @@ import {
   WorkItemId,
   type Bot,
 } from "@exodus/contracts/protocol/identity";
-import { describe, expect, it } from "vite-plus/test";
+import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
+import { GTProvider, initializeGT } from "gt-react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+const mockedCompanionState = vi.hoisted(() => ({
+  environmentId: null as EnvironmentId | null,
+  projects: [] as ReadonlyArray<
+    Pick<EnvironmentProject, "id" | "environmentId" | "title" | "workspaceRoot" | "isScratch">
+  >,
+  domainState: undefined as DomainProjectionState | undefined,
+  observationState: undefined as ObservationProjectionState | undefined,
+  providersByEnv: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
+}));
+
+vi.mock("~/state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/environments")>()),
+  usePrimaryEnvironmentId: () => mockedCompanionState.environmentId,
+  useEnvironmentProviders: () => mockedCompanionState.providersByEnv,
+}));
+
+vi.mock("~/state/entities", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/entities")>()),
+  useProjects: () => mockedCompanionState.projects,
+}));
+
+vi.mock("~/state/exodus", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/exodus")>();
+  return {
+    ...actual,
+    useExodusDomainProjection: () => ({
+      status: "ready" as const,
+      state: mockedCompanionState.domainState ?? emptyDomainProjectionState,
+      error: null,
+    }),
+    useExodusObservationProjection: () => ({
+      status: "ready" as const,
+      state: mockedCompanionState.observationState ?? emptyObservationProjectionState,
+      error: null,
+    }),
+    useExodusDispatchCommand: () => vi.fn(),
+  };
+});
+
+initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import { BotCompanionView } from "./BotCompanionView";
 import {
   insertAutomationSetupDraft,
   mapBotAutomationsForCompanion,
@@ -492,5 +539,141 @@ describe("companionProjection", () => {
     expect(store.getDraft(mainConvId)?.text).toBe(
       "Help me set up an automation for Mira: \nCheck PR comments every morning",
     );
+  });
+
+  it("masks internal scratch projects from Companion bound project, worker copy labels, and project skill lookup", () => {
+    const miraId = BotId.make("bot-mira");
+    const mainConvId = ConversationId.make("conv-mira-main");
+    const bindingId = BindingId.make("bind-mira-scratch");
+    const scratchProjectId = ProjectId.make("proj-internal-scratch");
+    const workId = WorkItemId.make("work-scratch");
+
+    const domainState: DomainProjectionState = {
+      ...emptyDomainProjectionState,
+      bots: { [miraId]: makeBot(miraId, "Mira", "mira", true) },
+      conversations: {
+        [mainConvId]: {
+          conversationId: mainConvId,
+          kind: "main",
+          botId: miraId,
+          version: EntityVersion.make(1),
+          createdAt: FIVE_MIN_AGO,
+          updatedAt: NOW,
+        },
+      },
+      bindings: {
+        [bindingId]: {
+          bindingId,
+          conversationId: mainConvId,
+          botId: miraId,
+          kind: "bot_main",
+          generation: 1,
+          projectId: scratchProjectId,
+          threadId: ThreadId.make("thread-mira"),
+          status: "valid",
+          invalidationReason: null,
+          version: EntityVersion.make(1),
+          createdAt: FIVE_MIN_AGO,
+          updatedAt: NOW,
+        },
+      },
+      currentBindings: {
+        [currentBindingKey({ kind: "conversation", conversationId: mainConvId })]: {
+          scope: { kind: "conversation", conversationId: mainConvId },
+          bindingId,
+          version: EntityVersion.make(1),
+          updatedAt: NOW,
+        },
+      },
+      workItems: {
+        [workId]: {
+          workItemId: workId,
+          title: "Summarize notes",
+          goal: "Summarize notes",
+          completionCondition: "Done",
+          origin: {
+            conversationId: mainConvId,
+            bindingId,
+            messageId: null,
+            initiator: { kind: "bot", botId: miraId },
+            audience: { kind: "user_private" },
+          },
+          responsibleBotId: miraId,
+          projectId: scratchProjectId,
+          currentAttemptId: null,
+          result: null,
+          artifacts: [],
+          status: "running",
+          version: EntityVersion.make(1),
+          createdAt: FIVE_MIN_AGO,
+          updatedAt: NOW,
+        },
+      },
+    };
+
+    const fromScratchEntry = mapDomainProjectionToCompanionBot({
+      domainState,
+      botId: miraId,
+      providers: sampleProviders,
+      projects: [
+        {
+          id: scratchProjectId,
+          title: "Internal Scratch",
+          workspaceRoot: "/tmp/scratch",
+          isScratch: true,
+        },
+      ],
+      nowMs: Date.parse(NOW),
+    });
+    expect(fromScratchEntry?.project).toBeNull();
+    expect(fromScratchEntry?.runningWorkers[0]?.workCopyLabel).toBeUndefined();
+
+    const fromPredicate = mapDomainProjectionToCompanionBot({
+      domainState,
+      botId: miraId,
+      providers: sampleProviders,
+      projects: [],
+      isInternalScratchProject: (id) => id === scratchProjectId,
+      nowMs: Date.parse(NOW),
+    });
+    expect(fromPredicate?.project).toBeNull();
+    expect(fromPredicate?.runningWorkers[0]?.workCopyLabel).toBeUndefined();
+
+    const envId = EnvironmentId.make("env-local");
+    const otherEnvId = EnvironmentId.make("env-remote");
+    mockedCompanionState.environmentId = envId;
+    mockedCompanionState.domainState = domainState;
+    mockedCompanionState.observationState = emptyObservationProjectionState;
+    mockedCompanionState.providersByEnv = new Map([[envId, sampleProviders]]);
+    mockedCompanionState.projects = [
+      {
+        id: scratchProjectId,
+        environmentId: envId,
+        title: "Internal Scratch",
+        workspaceRoot: "/tmp/scratch",
+        isScratch: true,
+      },
+      {
+        id: scratchProjectId,
+        environmentId: otherEnvId,
+        title: "Foreign Project",
+        workspaceRoot: "/tmp/foreign",
+      },
+    ];
+    const html = renderToStaticMarkup(
+      createElement(
+        GTProvider,
+        { locale: "en", translations: { en: {} } },
+        createElement(BotCompanionView, {
+          botId: miraId,
+          environmentId: envId,
+          onBindProject: () => {},
+        }),
+      ),
+    );
+    expect(html).toContain("Bind project");
+    expect(html).not.toContain("Internal Scratch");
+    expect(html).not.toContain("Foreign Project");
+    expect(html).not.toContain(scratchProjectId);
   });
 });

@@ -1,0 +1,363 @@
+import {
+  makeApproveProjectGrantRequestEnvelope,
+  makeRejectProjectGrantRequestEnvelope,
+} from "@exodus/client-runtime/access";
+import {
+  makeConfirmAutomationProposalEnvelope,
+  makeRejectAutomationProposalEnvelope,
+  selectAutomationGrants,
+} from "@exodus/client-runtime/automation";
+import type { ObservationProjectionState } from "@exodus/client-runtime/observation";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import {
+  activityFeedItems,
+  makeAnswerWorkRuntimeRequestEnvelope,
+  makeCancelWorkEnvelope,
+  makeRetryWorkEnvelope,
+  pendingAttentionItems,
+  selectCurrentWorkAttempt,
+  type PendingAttentionItem,
+  type ThreadAttentionInput,
+} from "@exodus/client-runtime/work";
+import type { AutomationGrant } from "@exodus/contracts/automation";
+import type { ProjectGrantRequest } from "@exodus/contracts/access";
+import type { ObservationRule } from "@exodus/contracts/observation";
+import type {
+  ThreadPendingApproval,
+  ThreadPendingUserInput,
+} from "@exodus/client-runtime/execution";
+import type { OrchestrationV2Command } from "@exodus/contracts/execution";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import { CommandId, type RequestId } from "@exodus/contracts/protocol/identity";
+import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
+import type {
+  WorkAttemptProjection,
+  WorkItemProjection,
+  WorkRuntimeRequestResponse,
+} from "@exodus/contracts/work";
+import { msg } from "gt-react";
+
+import { m, type MessageResolver } from "~/i18n/messages";
+import type { InboxCardProps } from "../inbox/InboxCard";
+import type { InboxPendingItem, InboxPendingKind } from "../inbox/inboxTypes";
+
+export interface AttentionThread extends ThreadAttentionInput {
+  readonly approvals?: ReadonlyArray<ThreadPendingApproval>;
+  readonly userInputs?: ReadonlyArray<ThreadPendingUserInput>;
+  readonly sourceItemIds?: ReadonlyMap<string, string>;
+}
+
+type PendingProposalRule = ObservationRule & {
+  readonly pendingProposal: NonNullable<ObservationRule["pendingProposal"]>;
+};
+
+export type AttentionActionContext =
+  | {
+      readonly kind: "approval";
+      readonly request: ThreadPendingApproval;
+      readonly attempt: WorkAttemptProjection | null;
+    }
+  | {
+      readonly kind: "question";
+      readonly request: ThreadPendingUserInput;
+      readonly attempt: WorkAttemptProjection | null;
+    }
+  | { readonly kind: "project-grant"; readonly request: ProjectGrantRequest }
+  | {
+      readonly kind: "automation";
+      readonly rule: PendingProposalRule;
+      readonly grants: ReadonlyArray<AutomationGrant>;
+    }
+  | { readonly kind: "work"; readonly work: WorkItemProjection; readonly canRetry: boolean };
+
+export interface AttentionRow extends InboxPendingItem {
+  readonly item: PendingAttentionItem;
+  readonly action: AttentionActionContext | null;
+  readonly sourceItemId?: string;
+}
+
+export type AttentionResponse =
+  | WorkRuntimeRequestResponse
+  | { readonly kind: "approve" | "deny" | "retry" | "cancel" }
+  | { readonly kind: "confirm-automation"; readonly grant: AutomationGrant };
+
+export type AttentionCommand =
+  | { readonly channel: "exodus"; readonly envelope: CommandEnvelope }
+  | {
+      readonly channel: "orchestration";
+      readonly envelope: Extract<OrchestrationV2Command, { type: "runtime-request.respond" }>;
+    };
+
+export type DispatchAttentionCommand = (command: AttentionCommand) => Promise<boolean>;
+
+const activityTarget = { kind: "activity-feed", filter: {} } satisfies ResourceRef;
+
+const pendingKinds: Record<PendingAttentionItem["kind"], InboxPendingKind> = {
+  runtime_approval: "approval",
+  runtime_user_input: "question",
+  project_grant_required: "project-access",
+  automation_approval: "approval",
+  work_waiting: "decision",
+};
+
+function getAction(
+  item: PendingAttentionItem,
+  thread: AttentionThread | undefined,
+  domain: DomainProjectionState,
+  observation: ObservationProjectionState,
+): AttentionActionContext | null {
+  switch (item.kind) {
+    case "runtime_approval":
+    case "runtime_user_input": {
+      const attempt =
+        item.workItemId === null ? null : selectCurrentWorkAttempt(domain, item.workItemId);
+      if (item.workItemId !== null && attempt?.childThreadId !== item.threadId) return null;
+      if (item.kind === "runtime_approval") {
+        const request = thread?.approvals?.find(
+          (candidate) => candidate.requestId === item.runtimeRequestId,
+        );
+        return request?.responseCapability === "live"
+          ? { kind: "approval", request, attempt }
+          : null;
+      }
+      const request = thread?.userInputs?.find(
+        (candidate) => candidate.requestId === item.runtimeRequestId,
+      );
+      return request &&
+        request.responseCapability !== "not_resumable" &&
+        request.questions.length > 0
+        ? { kind: "question", request, attempt }
+        : null;
+    }
+    case "project_grant_required": {
+      const request =
+        item.projectGrantRequestId === undefined
+          ? undefined
+          : domain.projectGrantRequests[item.projectGrantRequestId];
+      return request?.status === "pending" ? { kind: "project-grant", request } : null;
+    }
+    case "automation_approval": {
+      const rule = item.ruleId === null ? undefined : observation.rules[item.ruleId];
+      const proposal = rule?.pendingProposal;
+      if (!rule || !proposal) return null;
+      const grants =
+        rule.responsibleBotId === null
+          ? []
+          : selectAutomationGrants(observation, { botId: rule.responsibleBotId }).filter(
+              (grant) =>
+                grant.projectId === rule.targetProjectId &&
+                (proposal.expectedGrantRevision === null ||
+                  grant.revision === proposal.expectedGrantRevision),
+            );
+      return { kind: "automation", rule: { ...rule, pendingProposal: proposal }, grants };
+    }
+    case "work_waiting": {
+      const work = item.workItemId === null ? undefined : domain.workItems[item.workItemId];
+      if (work?.status !== "waiting" || work.waitingReason === "project_grant_approval")
+        return null;
+      const attempt = selectCurrentWorkAttempt(domain, work.workItemId);
+      const canRetry =
+        !!attempt &&
+        (attempt.phase === "result_committed" ||
+          (work.waitingReason === "unknown_outcome" && attempt.phase === "dispatch_unknown"));
+      return { kind: "work", work, canRetry };
+    }
+  }
+}
+
+export function projectAttention({
+  domainState,
+  observationState,
+  threads = [],
+  resolve = m,
+  locale,
+  now = Date.now(),
+}: {
+  readonly domainState: DomainProjectionState;
+  readonly observationState: ObservationProjectionState;
+  readonly threads?: ReadonlyArray<AttentionThread>;
+  readonly resolve?: MessageResolver;
+  readonly locale?: string;
+  readonly now?: number;
+}) {
+  const timestamp = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  const elapsed = new Intl.RelativeTimeFormat(locale, { style: "short" });
+  const threadsById = new Map(threads.map((thread) => [thread.id, thread]));
+  const botName = (id: PendingAttentionItem["botId"], fallback: string) =>
+    (id === null ? undefined : domainState.bots[id]?.name) ?? fallback;
+
+  const pendingItems = pendingAttentionItems({
+    domainState,
+    observationState,
+    threads,
+    resolve,
+  }).map((item): AttentionRow => {
+    const thread = item.threadId === null ? undefined : threadsById.get(item.threadId);
+    const action = getAction(item, thread, domainState, observationState);
+    const sourceItemId = item.runtimeRequestId && thread?.sourceItemIds?.get(item.runtimeRequestId);
+    return {
+      id: item.id,
+      kind: pendingKinds[item.kind],
+      summary: item.title,
+      sourceLabel: botName(
+        item.botId,
+        item.kind === "automation_approval" ? resolve(msg("Automation")) : resolve(msg("Exodus")),
+      ),
+      timestampLabel: timestamp.format(new Date(item.occurredAt)),
+      item,
+      action,
+      ...(sourceItemId ? { sourceItemId } : {}),
+    };
+  });
+
+  const running = Object.values(domainState.workItems).filter((item) => item.status === "running");
+  const runningTasks = running.map((item) => {
+    const startedAt =
+      selectCurrentWorkAttempt(domainState, item.workItemId)?.createdAt ?? item.updatedAt;
+    const minutes = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 60_000));
+    return {
+      id: item.workItemId,
+      title: item.title ?? item.goal,
+      sourceLabel: botName(item.responsibleBotId, resolve(msg("Worker"))),
+      elapsedLabel:
+        minutes === 0 ? resolve(msg("Just started")) : elapsed.format(-minutes, "minute"),
+    };
+  });
+  const activity = activityFeedItems({ domainState, observationState, resolve });
+  const activityEntries: InboxCardProps["activityEntries"] = activity.map((item) => ({
+    id: item.id,
+    summary: item.title,
+    sourceLabel: botName(
+      item.botId,
+      item.kind === "work_delivery" ? resolve(msg("Background work")) : resolve(msg("Observation")),
+    ),
+    timestampLabel: timestamp.format(new Date(item.occurredAt)),
+    tone:
+      item.kind === "observation_gap"
+        ? "gap"
+        : item.status === "failed"
+          ? "failed"
+          : item.status === "result_published" || item.status === "completed"
+            ? "completed"
+            : "neutral",
+  }));
+  const activityTargets = new Map(activity.map((item) => [item.id, item.target]));
+  const runningTargets = new Map(
+    running.map((item): [string, ResourceRef] => [
+      item.workItemId,
+      { kind: "background-work", filter: { workItemId: item.workItemId } },
+    ]),
+  );
+  return {
+    anchor: { pendingCount: pendingItems.length, runningCount: running.length },
+    card: { pendingItems, runningTasks, activityEntries },
+    activityTarget,
+    activityTargets,
+    runningTargets,
+  };
+}
+
+export type AttentionProjection = ReturnType<typeof projectAttention>;
+
+export function buildAttentionCommand(
+  row: AttentionRow,
+  requestId: RequestId,
+  response: AttentionResponse,
+): AttentionCommand | null {
+  const { action, item } = row;
+  if (!action) return null;
+  switch (action.kind) {
+    case "approval":
+    case "question": {
+      if (response.kind !== (action.kind === "approval" ? "approval" : "user_input")) return null;
+      if (response.kind !== "approval" && response.kind !== "user_input") return null;
+      const threadId = item.threadId;
+      if (threadId === null) return null;
+      const answeredBy = { kind: "user" } as const;
+      const request = action.request;
+      if (action.attempt) {
+        const { workItemId, attemptId } = action.attempt;
+        return {
+          channel: "exodus",
+          envelope: makeAnswerWorkRuntimeRequestEnvelope({
+            requestId,
+            workItemId,
+            attemptId,
+            childThreadId: threadId,
+            runtimeRequestId: request.requestId,
+            response,
+            answeredBy,
+          }),
+        };
+      }
+      const { kind: _, ...answer } = response;
+      return {
+        channel: "orchestration",
+        envelope: {
+          type: "runtime-request.respond",
+          commandId: CommandId.make(requestId),
+          threadId,
+          requestId: request.requestId,
+          ...answer,
+          answeredBy,
+        },
+      };
+    }
+    case "project-grant": {
+      if (response.kind !== "approve" && response.kind !== "deny") return null;
+      const makeEnvelope =
+        response.kind === "approve"
+          ? makeApproveProjectGrantRequestEnvelope
+          : makeRejectProjectGrantRequestEnvelope;
+      return {
+        channel: "exodus",
+        envelope: makeEnvelope({
+          requestId,
+          grantRequestId: action.request.requestId,
+          expectedVersion: action.request.version,
+        }),
+      };
+    }
+    case "automation": {
+      const { rule, grants } = action;
+      const input = {
+        requestId,
+        expectedVersion: rule.version,
+        subscriptionId: rule.subscriptionId,
+        ruleId: rule.ruleId,
+        proposalDigest: rule.pendingProposal.proposalDigest,
+        proposalRequestId: rule.pendingProposal.requestId,
+      };
+      if (response.kind === "deny")
+        return { channel: "exodus", envelope: makeRejectAutomationProposalEnvelope(input) };
+      if (response.kind !== "confirm-automation") return null;
+      const grant = grants.find(
+        (candidate) =>
+          candidate.grantId === response.grant.grantId &&
+          candidate.revision === response.grant.revision,
+      );
+      return grant
+        ? {
+            channel: "exodus",
+            envelope: makeConfirmAutomationProposalEnvelope({
+              ...input,
+              grantId: grant.grantId,
+              expectedGrantRevision: grant.revision,
+            }),
+          }
+        : null;
+    }
+    case "work": {
+      const input = {
+        requestId,
+        workItemId: action.work.workItemId,
+        expectedVersion: action.work.version,
+      };
+      if (response.kind === "cancel")
+        return { channel: "exodus", envelope: makeCancelWorkEnvelope(input) };
+      return response.kind === "retry" && action.canRetry
+        ? { channel: "exodus", envelope: makeRetryWorkEnvelope(input) }
+        : null;
+    }
+  }
+}

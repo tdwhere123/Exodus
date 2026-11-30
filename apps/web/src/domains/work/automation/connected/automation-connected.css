@@ -1,0 +1,241 @@
+/* Connected global automation sections, grant controls, editor layout, and L1 automation report card styles. */
+
+[data-slot="automation-resource-view"] {
+  display: block;
+  min-width: 0;
+}
+
+[data-slot="connected-automations-view"] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+[data-slot="connected-automations-toolbar"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+}
+
+[data-slot="connected-automations-titlegroup"] {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+[data-slot="connected-automations-heading"] {
+  margin: 0;
+  color: var(--ex-text);
+  font-size: var(--ex-text-subhead);
+  font-weight: var(--ex-weight-semibold);
+  line-height: var(--ex-leading-subhead);
+}
+
+[data-slot="connected-automations-subtitle"] {
+  margin: 0;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-slot="connected-automations-actions"] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-slot="connected-automations-groups"] {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+[data-slot="connected-automations-bot-heading"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+[data-slot="connected-automations-empty"] {
+  padding: 10px 12px;
+  border: 1px dashed var(--ex-border);
+  border-radius: var(--ex-radius-control);
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-slot="connected-automations-row-shell"] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+[data-slot="connected-automations-row-shell"] + [data-slot="connected-automations-row-shell"] {
+  border-top: 1px solid var(--ex-border);
+}
+
+[data-slot="connected-automations-row-shell"][data-highlighted] {
+  background: color-mix(in srgb, var(--ex-accent) 7%, transparent);
+}
+
+[data-slot="connected-automations-row-tags"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 4px;
+}
+
+[data-slot="connected-automations-grant-row"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-control);
+  background: color-mix(in srgb, var(--ex-surface) 72%, transparent);
+}
+
+[data-slot="connected-automations-grant-title"] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--ex-text);
+  font-size: var(--ex-text-caption);
+  font-weight: var(--ex-weight-medium);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-slot="connected-automations-inline-buttons"] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-slot="connected-automations-target-select"] {
+  min-width: 170px;
+  max-width: 240px;
+}
+
+[data-slot="dialog-popup"][data-automation-editor] {
+  width: min(540px, 100%);
+}
+
+[data-slot="automation-editor-body"] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* L1 Automation Report Card rendered inline inside target conversations */
+[data-slot="automation-report-card"] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--ex-border);
+  border-inline-start: 2px solid var(--ex-accent);
+  border-radius: var(--ex-radius-card);
+  background: var(--ex-surface);
+  color: var(--ex-text);
+  box-shadow: var(--ex-shadow-subtle);
+}
+
+[data-slot="automation-report-card"][data-delivery-status="withheld_disclosure"] {
+  border-inline-start-color: var(--ex-warning);
+}
+
+[data-slot="automation-report-header"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+[data-slot="automation-report-author"] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+[data-slot="automation-report-rule-name"] {
+  color: var(--ex-text);
+  font-size: var(--ex-text-caption);
+  font-weight: var(--ex-weight-semibold);
+  line-height: var(--ex-leading-caption);
+  overflow-wrap: anywhere;
+}
+
+[data-slot="automation-report-meta-strip"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  line-height: var(--ex-leading-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="automation-report-timestamp"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  line-height: var(--ex-leading-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="automation-report-title"] {
+  margin: 0;
+  color: var(--ex-text);
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-semibold);
+  line-height: var(--ex-leading-ui);
+  overflow-wrap: anywhere;
+}
+
+[data-slot="automation-report-summary"] {
+  margin: 0;
+  color: var(--ex-text);
+  font-size: var(--ex-text-ui);
+  line-height: var(--ex-leading-ui);
+  overflow-wrap: anywhere;
+}
+
+[data-slot="automation-report-evidence"] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-slot="automation-report-actions"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ex-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="automation-report-card"],
+  [data-slot="connected-automations-row-shell"] {
+    transition: none;
+  }
+}

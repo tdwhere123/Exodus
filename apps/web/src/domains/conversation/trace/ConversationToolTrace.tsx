@@ -36,7 +36,7 @@ interface ToolTraceStep {
   readonly onAction?: () => void;
 }
 
-export type { ToolTraceStep };
+export type { ConversationToolTraceProps, ToolTraceStatus, ToolTraceStep };
 
 interface ConversationToolTraceProps {
   readonly summary: string;

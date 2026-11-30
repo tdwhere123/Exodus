@@ -47,9 +47,9 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { Button } from "../ui/button";
-import { Input } from "../ui/input";
-import { stackedThreadToast, toastManager } from "../ui/toast";
+import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
+import { stackedThreadToast, toastManager } from "~/ui/layout/toast";
 import {
   buildWorkflowFeed,
   buildWorkflowTimeline,

@@ -12,7 +12,7 @@ import { serverEnvironment } from "../../state/server";
 import { environmentSession, readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { EnvironmentUsageStatus } from "../../state/usage";
-import { Button } from "../ui/button";
+import { Button } from "~/ui/primitives/button";
 import {
   Dialog,
   DialogDescription,
@@ -21,12 +21,11 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
-} from "../ui/dialog";
-import { Input } from "../ui/input";
-import { Label } from "../ui/label";
-import { Menu, MenuCheckboxItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
-import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
+} from "~/ui/overlays/dialog";
+import { Input } from "~/ui/primitives/input";
+import { Menu, MenuCheckboxItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/ui/overlays/menu";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/ui/layout/table";
+import { Tooltip, TooltipTrigger, TooltipPopup } from "~/ui/overlays/tooltip";
 import { isUsagePriceEdit, USAGE_PRICE_FIELDS } from "./usagePriceForm";
 import {
   isEmptyUsagePriceDraft,
@@ -312,9 +311,13 @@ export function UsagePriceOverrides({
         <DialogPanel>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              <Label id="usage-prices-apply-label" className="shrink-0">
+              <label
+                data-slot="label"
+                id="usage-prices-apply-label"
+                className="inline-flex shrink-0 items-center gap-2 text-base/4.5 font-medium text-(color:--ex-text) sm:text-sm/4"
+              >
                 <T>Apply to</T>
-              </Label>
+              </label>
               <Menu>
                 <MenuTrigger
                   render={<Button variant="outline" size="sm" className="min-w-0" />}

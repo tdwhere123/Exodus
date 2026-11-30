@@ -36,6 +36,7 @@ export interface InboxCardProps {
   readonly onApproveItem?: ((itemId: string) => void) | undefined;
   readonly onReviewItem?: ((itemId: string) => void) | undefined;
   readonly onDismissItem?: ((itemId: string) => void) | undefined;
+  readonly renderPendingActions?: ((itemId: string) => ReactNode) | undefined;
   readonly onOpenRunningTask?: ((taskId: string) => void) | undefined;
   readonly onOpenActivityEntry?: ((entryId: string) => void) | undefined;
   readonly onViewAllActivity?: () => void;
@@ -43,7 +44,10 @@ export interface InboxCardProps {
   readonly className?: string;
 }
 
-type InboxItemActions = Pick<InboxCardProps, "onApproveItem" | "onReviewItem" | "onDismissItem">;
+type InboxItemActions = Pick<
+  InboxCardProps,
+  "onApproveItem" | "onReviewItem" | "onDismissItem" | "renderPendingActions"
+>;
 
 const pendingIcons = {
   approval: ShieldCheck,
@@ -161,6 +165,7 @@ function InboxPanel({
   onApproveItem,
   onReviewItem,
   onDismissItem,
+  renderPendingActions,
   onOpenRunningTask,
   onOpenActivityEntry,
 }: InboxItemActions &
@@ -219,6 +224,7 @@ function InboxPanel({
         onApproveItem={onApproveItem}
         onDismissItem={onDismissItem}
         onReviewItem={onReviewItem}
+        renderPendingActions={renderPendingActions}
       />
     ))
   ) : (
@@ -267,7 +273,11 @@ function InboxRowMeta({
   );
 }
 
-function PendingRow({ item, ...actions }: InboxItemActions & { readonly item: InboxPendingItem }) {
+function PendingRow({
+  item,
+  renderPendingActions,
+  ...actions
+}: InboxItemActions & { readonly item: InboxPendingItem }) {
   const Icon = pendingIcons[item.kind];
   return (
     <div data-kind={item.kind} data-slot="inbox-pending-row">
@@ -280,7 +290,11 @@ function PendingRow({ item, ...actions }: InboxItemActions & { readonly item: In
           <InboxRowMeta source={item.sourceLabel} timestamp={item.timestampLabel} />
         </div>
       </div>
-      <PendingActions {...actions} item={item} />
+      {renderPendingActions ? (
+        renderPendingActions(item.id)
+      ) : (
+        <PendingActions {...actions} item={item} />
+      )}
     </div>
   );
 }

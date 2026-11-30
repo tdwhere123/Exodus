@@ -17,9 +17,14 @@ import {
   usePrimaryEnvironmentId,
 } from "../../state/environments";
 import { useWorkflowEnvironmentIds } from "./useWorkflowEnvironmentIds";
-import { Button } from "../ui/button";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { SidebarInset } from "../ui/sidebar";
+import { Button } from "~/ui/primitives/button";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/ui/primitives/select";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -134,7 +139,10 @@ export function WorkflowsPage() {
     select({ ...env, run: runId, ...toggleWorkflowPaneTab(pane, tab) });
 
   return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+    <main
+      data-slot="sidebar-inset"
+      className="surface-grain relative flex h-dvh min-h-0 w-full flex-1 flex-col overflow-hidden overscroll-y-none bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ms-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm/5 md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ms-2"
+    >
       <div className="flex min-h-0 min-w-0 flex-1">
         {/* Below md there is room for one thing, and an open pane is that thing. */}
         <div
@@ -324,6 +332,6 @@ export function WorkflowsPage() {
           </aside>
         )}
       </div>
-    </SidebarInset>
+    </main>
   );
 }

@@ -21,8 +21,8 @@ import { useOpenLink } from "~/browser/useOpenLink";
 import { cn } from "~/lib/utils";
 import { RelativeTime } from "~/components/RelativeTime";
 
-import { Button, InlineButton } from "../ui/button";
-import { MiddleTruncate } from "../ui/middle-truncate";
+import { Button, InlineButton } from "~/ui/primitives/button";
+import { MiddleTruncate } from "~/ui/layout/middle-truncate";
 import { PullRequestCopyableCode } from "./PullRequestCopyableCode";
 import {
   PullRequestChecksStatusLine,

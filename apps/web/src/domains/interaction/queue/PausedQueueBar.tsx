@@ -46,7 +46,6 @@ type PausedQueueBarProps = {
 
 export function PausedQueueBar(props: PausedQueueBarProps) {
   const gt = useGT();
-  const chinese = useLocale().startsWith("zh");
   const { isPaused, heldCount, pauseVersion } = props.pausedQueue;
   if (!isPaused) return null;
 
@@ -60,9 +59,7 @@ export function PausedQueueBar(props: PausedQueueBarProps) {
             <Pause />
           </ComposerBanner.Icon>
           <ComposerBanner.Content role="status">
-            {chinese
-              ? gt("已停止 · {count} 条排队已暂停", { count: heldCount })
-              : gt("Stopped · {count} queued paused", { count: heldCount })}
+            {gt("Stopped · {count} queued paused", { count: heldCount })}
           </ComposerBanner.Content>
           <ComposerBanner.Actions>
             {props.dispositionPromptOpen ? (
@@ -78,7 +75,7 @@ export function PausedQueueBar(props: PausedQueueBarProps) {
                     })
                   }
                 >
-                  {chinese ? gt("恢复队列并发送") : gt("Resume & send")}
+                  {gt("Resume & send")}
                 </Button>
                 <Button
                   size="xs"
@@ -91,7 +88,7 @@ export function PausedQueueBar(props: PausedQueueBarProps) {
                     })
                   }
                 >
-                  {chinese ? gt("清空队列并发送") : gt("Clear & send")}
+                  {gt("Clear & send")}
                 </Button>
                 <Button
                   size="xs"
@@ -99,7 +96,7 @@ export function PausedQueueBar(props: PausedQueueBarProps) {
                   disabled={props.inFlight}
                   onClick={props.onCancelDisposition}
                 >
-                  {chinese ? gt("取消") : gt("Cancel")}
+                  {gt("Cancel")}
                 </Button>
               </>
             ) : (
@@ -110,7 +107,7 @@ export function PausedQueueBar(props: PausedQueueBarProps) {
                   disabled={inFlight}
                   onClick={() => props.onResume(pauseVersion)}
                 >
-                  {chinese ? gt("继续") : gt("Resume")}
+                  {gt("Resume")}
                 </Button>
                 <Button
                   size="xs"
@@ -118,7 +115,7 @@ export function PausedQueueBar(props: PausedQueueBarProps) {
                   disabled={inFlight}
                   onClick={() => props.onClear(pauseVersion)}
                 >
-                  {chinese ? gt("清空") : gt("Clear")}
+                  {gt("Clear")}
                 </Button>
               </>
             )}

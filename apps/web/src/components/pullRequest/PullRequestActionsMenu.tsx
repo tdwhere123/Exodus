@@ -36,7 +36,7 @@ import { shortcutLabelForCommand } from "~/keybindings";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { Button } from "../ui/button";
+import { Button } from "~/ui/primitives/button";
 import {
   Menu,
   MenuCheckboxItem,
@@ -47,10 +47,10 @@ import {
   MenuSeparator,
   MenuShortcut,
   MenuTrigger,
-} from "../ui/menu";
-import { RefreshIcon } from "../ui/refresh-icon";
-import { toastManager } from "../ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+} from "~/ui/overlays/menu";
+import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
+import { toastManager } from "~/ui/layout/toast";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { ActOnEnvironmentPicker, type PerformPullRequestAction } from "./PullRequestDetailActions";
 import {
   PULL_REQUEST_MERGE_METHOD_LABELS,

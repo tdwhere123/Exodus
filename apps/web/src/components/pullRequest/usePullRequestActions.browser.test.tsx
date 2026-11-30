@@ -6,7 +6,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import { ToastProvider } from "../ui/toast";
+import { ToastProvider } from "~/ui/layout/toast";
 import { usePullRequestActionRunner, usePullRequestHandoffs } from "./usePullRequestActions";
 
 const state = vi.hoisted(() => ({

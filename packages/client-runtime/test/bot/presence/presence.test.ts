@@ -1,4 +1,6 @@
 import {
+  ProjectGrantRequestId,
+  ProjectId,
   ProviderInstanceId,
   ThreadId,
   BindingId,
@@ -14,6 +16,7 @@ import {
   WorkAttemptId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
+import { ProjectGrantRequest } from "@exodus/contracts/access";
 import { DomainProjectionStreamItem } from "@exodus/contracts/protocol/projection";
 import { ConversationReadState, ForkProjection } from "@exodus/contracts/conversation";
 import { PhysicalResourceOperationProjection } from "@exodus/contracts/host";
@@ -43,6 +46,7 @@ const model = {
 
 const decodeBot = Schema.decodeUnknownSync(Bot);
 const decodeConv = Schema.decodeUnknownSync(Conversation);
+const decodeGrantRequest = Schema.decodeUnknownSync(ProjectGrantRequest);
 const decodeBinding = Schema.decodeUnknownSync(ExecutionBindingProjection);
 const decodeCurrent = Schema.decodeUnknownSync(CurrentExecutionBinding);
 const decodeWorkItem = Schema.decodeUnknownSync(WorkItemProjection);
@@ -174,6 +178,20 @@ function presenceFixture() {
     workItemId: WorkItemId.make("work:approval"),
     waitingReason: "project_grant_approval",
   });
+  const approvalGrantRequest = decodeGrantRequest({
+    requestId: ProjectGrantRequestId.make("pgr:approval"),
+    targetKind: "worker_dispatch",
+    botId: botA,
+    projectId: ProjectId.make("project:approval"),
+    conversationId: convA,
+    workItemId: approvalWork.workItemId,
+    status: "pending",
+    reason: null,
+    decidedAt: null,
+    version: 1,
+    createdAt: t1,
+    updatedAt: t1,
+  });
   const unviewedDelivery = decodeWorkDelivery({
     deliveryId: DeliveryId.make("del:done"),
     workItemId: completedWork.workItemId,
@@ -200,6 +218,7 @@ function presenceFixture() {
         bots: [activeBot, archivedBot],
         botReadiness: [{ botId: botA, status: "ready", model, reason: null }],
         grants: [],
+        projectGrantRequests: [approvalGrantRequest],
         conversations: [
           decodeConv({
             conversationId: convA,
@@ -371,6 +390,7 @@ describe("client-runtime multi-dimensional Bot presence selectors", () => {
 
     const healthyWork = {
       ...domainState,
+      projectGrantRequests: {},
       workItems: {
         [runningWork.workItemId]: runningWork,
         [completedWork.workItemId]: completedWork,
@@ -577,7 +597,7 @@ describe("client-runtime multi-dimensional Bot presence selectors", () => {
       },
       {
         kind: "pending_attention",
-        attentionItemId: `work-waiting:${approvalWork.workItemId}`,
+        attentionItemId: "project-grant-request:pgr:approval",
         conversationId: convA,
         workItemId: approvalWork.workItemId,
         target: { kind: "background-work", filter: { workItemId: approvalWork.workItemId } },
@@ -867,5 +887,140 @@ describe("client-runtime multi-dimensional Bot presence selectors", () => {
     })!;
     expect(overriddenA.dimensions.unread).toEqual({ status: "known", count: 1 });
     expect(overriddenA.primaryHint).toEqual({ kind: "unread", count: 1 });
+  });
+
+  it("preserves unknown total unread when Main or active Fork readState is partially hydrated", () => {
+    const botPartial = BotId.make("bot:read-partial");
+    const convMain = ConversationId.make("conv:read-partial-main");
+    const convFork = ConversationId.make("conv:read-partial-fork");
+    const bindMain = BindingId.make("bind:read-partial-main");
+    const bindFork = BindingId.make("bind:read-partial-fork");
+    const threadMain = ThreadId.make("thread:read-partial-main");
+    const threadFork = ThreadId.make("thread:read-partial-fork");
+
+    const baseState = foldDomainProjectionStream([
+      decodeItem({
+        kind: "snapshot",
+        page: 0,
+        last: true,
+        snapshot: {
+          cursor: { streamId: "exodus", sequence: 20 },
+          bots: [
+            decodeBot({
+              botId: botPartial,
+              name: "Partial",
+              avatar: null,
+              identityColor: "teal",
+              lifecycle: "active",
+              deletionBarrierAt: null,
+              isMain: false,
+              defaultModel: model,
+              version: 1,
+              createdAt: t0,
+              updatedAt: t0,
+            }),
+          ],
+          botReadiness: [{ botId: botPartial, status: "ready", model, reason: null }],
+          grants: [],
+          conversations: [
+            decodeConv({
+              conversationId: convMain,
+              kind: "main",
+              botId: botPartial,
+              version: 1,
+              createdAt: t0,
+              updatedAt: t0,
+            }),
+            decodeConv({
+              conversationId: convFork,
+              kind: "fork",
+              botId: botPartial,
+              version: 1,
+              createdAt: t0,
+              updatedAt: t0,
+            }),
+          ],
+          bindings: [],
+          currentBindings: [],
+          forks: [
+            decodeFork({
+              forkConversationId: convFork,
+              botId: botPartial,
+              originConversationId: convMain,
+              originBindingId: bindMain,
+              originThreadId: threadMain,
+              originCutRunId: null,
+              originTurnItemId: null,
+              originDisplayOrder: null,
+              mode: "summary_continuation",
+              projectId: null,
+              bindingId: bindFork,
+              threadId: threadFork,
+              modelOverride: null,
+              handoffId: null,
+              title: "Active Fork",
+              status: "active",
+              failureReason: null,
+              version: 1,
+              createdAt: t0,
+              updatedAt: t0,
+            }),
+          ],
+          conversationReadStates: [
+            decodeReadState({
+              conversationId: convMain,
+              conversationKind: "main",
+              cursor: null,
+              unreadCount: 0,
+              firstUnreadAnchor: null,
+              lastDeviceSource: null,
+              version: 1,
+              markedAt: t1,
+              updatedAt: t1,
+            }),
+          ],
+        },
+      }),
+    ]);
+
+    // Main readState is known (0), active Fork readState is missing -> must stay unknown.
+    const forkMissing = selectBotPresence({ domainState: baseState, botId: botPartial })!;
+    expect(forkMissing.dimensions.unread).toEqual({ status: "unknown" });
+    expect("count" in forkMissing.dimensions.unread).toBe(false);
+    expect(forkMissing.primaryHint).toBeNull();
+
+    // Active Fork readState is known (0), Main readState is missing -> must also stay unknown.
+    const mainMissingState = {
+      ...baseState,
+      conversationReadStates: {
+        [convFork]: decodeReadState({
+          conversationId: convFork,
+          conversationKind: "fork",
+          cursor: null,
+          unreadCount: 0,
+          firstUnreadAnchor: null,
+          lastDeviceSource: null,
+          version: 1,
+          markedAt: t1,
+          updatedAt: t1,
+        }),
+      },
+    };
+    const mainMissing = selectBotPresence({ domainState: mainMissingState, botId: botPartial })!;
+    expect(mainMissing.dimensions.unread).toEqual({ status: "unknown" });
+
+    // Once all counted conversations have loaded readStates, unread resolves to known.
+    const fullyHydratedState = {
+      ...baseState,
+      conversationReadStates: {
+        ...baseState.conversationReadStates,
+        ...mainMissingState.conversationReadStates,
+      },
+    };
+    const fullyHydrated = selectBotPresence({
+      domainState: fullyHydratedState,
+      botId: botPartial,
+    })!;
+    expect(fullyHydrated.dimensions.unread).toEqual({ status: "known", count: 0 });
   });
 });

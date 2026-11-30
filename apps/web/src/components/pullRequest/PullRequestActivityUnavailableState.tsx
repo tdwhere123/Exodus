@@ -1,10 +1,10 @@
 import { Branch, T } from "gt-react";
 
-import { RefreshIcon } from "~/components/ui/refresh-icon";
+import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
 
 import { cn } from "~/lib/utils";
 
-import { Button } from "../ui/button";
+import { Button } from "~/ui/primitives/button";
 
 import type { ChangeRequestTermKind } from "./changeRequestTerm";
 

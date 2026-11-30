@@ -110,13 +110,13 @@ interface CatalogModelEntry {
 }
 
 const FALLBACK_EFFORTS: readonly ConfigOption[] = [
-  { id: "off", name: "Off" },
-  { id: "minimal", name: "Minimal" },
-  { id: "low", name: "Low" },
-  { id: "medium", name: "Medium" },
-  { id: "high", name: "High" },
-  { id: "xhigh", name: "Extra High" },
-  { id: "max", name: "Max" },
+  { id: "off", name: msg("Off") },
+  { id: "minimal", name: msg("Minimal") },
+  { id: "low", name: msg("Low") },
+  { id: "medium", name: msg("Medium") },
+  { id: "high", name: msg("High") },
+  { id: "xhigh", name: msg("Extra High") },
+  { id: "max", name: msg("Max") },
 ];
 
 const TRIGGER_LABELS: Record<PersonaTriggerSource, string> = {
@@ -180,7 +180,9 @@ function resolveCatalogEntries(
 function resolveModelEfforts(model: ServerProviderModel | undefined): readonly ConfigOption[] {
   if (!model) return [];
   const descriptors = model.capabilities?.optionDescriptors;
-  if (!descriptors) return FALLBACK_EFFORTS;
+  if (!descriptors) {
+    return FALLBACK_EFFORTS.map((effort) => ({ id: effort.id, name: m(effort.name) }));
+  }
   const reasoning = descriptors.find(isReasoningSelect);
   return reasoning
     ? selectableProviderOptionChoices(reasoning).map((c) => ({ id: c.id, name: c.label }))

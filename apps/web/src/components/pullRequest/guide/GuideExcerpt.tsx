@@ -29,7 +29,7 @@ import {
 
 import { DiffCommentAnnotation } from "../../diffs/DiffCommentAnnotation";
 import { DIFF_VIEW_UNSAFE_CSS } from "~/domains/git/core/diff/StyledDiffCodeView";
-import { Button } from "../../ui/button";
+import { Button } from "~/ui/primitives/button";
 import {
   getReviewPositionAnchor,
   PendingReviewCommentCard,

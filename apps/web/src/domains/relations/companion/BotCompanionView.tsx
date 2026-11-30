@@ -107,7 +107,19 @@ export function BotCompanionView({
   const projects =
     targetEnvironmentId === null
       ? []
-      : allProjects.filter((project) => project.environmentId === targetEnvironmentId);
+      : allProjects.filter(
+          (project) => project.environmentId === targetEnvironmentId && project.isScratch !== true,
+        );
+  const scratchIds = new Set(
+    targetEnvironmentId === null
+      ? []
+      : allProjects
+          .filter(
+            (project) =>
+              project.environmentId === targetEnvironmentId && project.isScratch === true,
+          )
+          .map((project) => project.id),
+  );
 
   const rawBot = botId === null ? undefined : selectBotById(domain.state, botId);
   const mappedBot = mapDomainProjectionToCompanionBot({
@@ -116,6 +128,7 @@ export function BotCompanionView({
     botId,
     providers,
     projects,
+    isInternalScratchProject: (id) => scratchIds.has(id),
     personaSummary,
     contextUsage,
     resolve: resolveMessage,

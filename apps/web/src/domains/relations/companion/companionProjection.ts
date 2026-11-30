@@ -55,6 +55,7 @@ export interface CompanionProjectLike {
   readonly id: ProjectId;
   readonly title: string;
   readonly workspaceRoot?: string | undefined;
+  readonly isScratch?: boolean | undefined;
 }
 
 export interface MapDomainProjectionToCompanionBotInput {
@@ -63,6 +64,7 @@ export interface MapDomainProjectionToCompanionBotInput {
   readonly botId: BotId | null;
   readonly providers?: ReadonlyArray<ServerProvider> | null | undefined;
   readonly projects?: ReadonlyArray<CompanionProjectLike> | undefined;
+  readonly isInternalScratchProject?: ((projectId: ProjectId) => boolean) | undefined;
   readonly personaSummary?: CompanionPersonaSummary | null | undefined;
   readonly contextUsage?: BotContextUsage | null | undefined;
   readonly nowMs?: number | undefined;
@@ -177,10 +179,18 @@ export function mapDomainProjectionToCompanionBot(
   const resolve = input.resolve ?? m;
   const nowMs = input.nowMs ?? Date.now();
   const portrait = resolveNeighborPortrait(bot.avatar, "headshot");
+  const scratchIds = new Set<ProjectId>(
+    (input.projects ?? [])
+      .filter((project) => project.isScratch === true)
+      .map((project) => project.id),
+  );
+  const isScratch = (projectId: ProjectId) =>
+    scratchIds.has(projectId) || input.isInternalScratchProject?.(projectId) === true;
+  const visibleProjects = (input.projects ?? []).filter((project) => !isScratch(project.id));
   const mainConversation = selectMainConversationForBot(input.domainState, bot.botId);
-  const mainBinding = selectMainBindingForBot(input.domainState, bot.botId);
+  const mainBinding = selectMainBindingForBot(input.domainState, bot.botId, isScratch);
   const projectById = new Map<ProjectId, CompanionProjectLike>(
-    (input.projects ?? []).map((project) => [project.id, project]),
+    visibleProjects.map((project) => [project.id, project]),
   );
 
   const boundProject: CompanionProjectBinding | null =
@@ -203,10 +213,12 @@ export function mapDomainProjectionToCompanionBot(
   const runningWorkers: CompanionWorkerSummary[] = activeWorkItems.map((item) => {
     const responsibleBot = selectBotById(input.domainState, item.responsibleBotId);
     const responsiblePortrait = resolveNeighborPortrait(responsibleBot?.avatar, "headshot");
-    const workProject = item.projectId ? projectById.get(item.projectId) : undefined;
+    const workProjectId =
+      item.projectId !== null && !isScratch(item.projectId) ? item.projectId : null;
+    const workProject = workProjectId !== null ? projectById.get(workProjectId) : undefined;
     const workCopyLabel =
-      item.projectId !== null && item.projectId !== boundProject?.id
-        ? (workProject?.title ?? item.projectId)
+      workProjectId !== null && workProjectId !== boundProject?.id
+        ? (workProject?.title ?? workProjectId)
         : undefined;
     return {
       id: item.workItemId,
