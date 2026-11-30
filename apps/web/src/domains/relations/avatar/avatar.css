@@ -1,0 +1,168 @@
+[data-slot="neighbor-avatar"] {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  color: var(--ex-text-muted);
+}
+
+[data-slot="neighbor-avatar-stage"] {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+[data-slot="neighbor-avatar"][data-shape="open"] [data-slot="neighbor-avatar-stage"] {
+  overflow: visible;
+  border-radius: var(--ex-radius-pill);
+}
+
+[data-slot="neighbor-avatar"][data-variant="half-body"][data-shape="open"]
+  [data-slot="neighbor-avatar-stage"] {
+  border-radius: var(--ex-radius-floating);
+}
+
+/* Light mode stays bare transparent; dark mode activates a subtle radial rear soft disc. */
+[data-slot="neighbor-avatar-stage"][data-ex-avatar-stage] {
+  background: var(--ex-avatar-backdrop, none);
+}
+
+:is([data-appearance="dark"], [data-exodus-shell][data-appearance="dark"]):not(
+    [data-exodus-theme="dark"]
+  )
+  [data-slot="neighbor-avatar-stage"][data-ex-avatar-stage] {
+  background: radial-gradient(
+    circle closest-side at 50% 50%,
+    color-mix(in srgb, var(--ex-surface-subtle) 78%, var(--ex-text) 14%) 0%,
+    color-mix(in srgb, var(--ex-surface-subtle) 36%, transparent) 58%,
+    transparent 100%
+  );
+}
+
+/* Avoid double-layering the backdrop since the outer stage already owns it. */
+[data-slot="neighbor-avatar-stage"] [data-slot="portrait-stage"][data-shape="open"] {
+  background: none;
+}
+
+[data-slot="neighbor-avatar"][data-variant="half-body"] [data-slot="portrait-stage-image"] {
+  opacity: 1;
+  transition: opacity var(--ex-duration-card) var(--ex-ease-crisp);
+}
+
+@starting-style {
+  [data-slot="neighbor-avatar"][data-variant="half-body"] [data-slot="portrait-stage-image"] {
+    opacity: 0;
+  }
+}
+
+[data-slot="neighbor-avatar-badge"] {
+  position: absolute;
+  inset-inline-end: -2px;
+  bottom: -2px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+/* Stacked Room headshot portraits with surface-matched separation rims. */
+[data-slot="room-avatar-stack"] {
+  --room-avatar-pad: var(--ex-canvas);
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  isolation: isolate;
+  color: var(--ex-text-muted);
+}
+
+[data-slot="room-avatar-stack"][data-surface="rail"] {
+  --room-avatar-pad: var(--ex-rail);
+}
+
+[data-slot="room-avatar-stack-item"] {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--ex-radius-pill);
+  background: var(--room-avatar-pad);
+  box-shadow: 0 0 0 1.5px var(--room-avatar-pad);
+  transition: transform var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="room-avatar-stack"] [data-slot="portrait-stage"],
+[data-slot="room-avatar-stack"] [data-slot="portrait-stage-fallback"] {
+  border-radius: var(--ex-radius-pill);
+}
+
+[data-slot="room-avatar-stack"]
+  :is([data-slot="hover-scatter-stack-item"], [data-slot="hover-scatter-stack-overflow"]) {
+  box-shadow: 0 0 0 1.5px var(--room-avatar-pad);
+}
+
+[data-slot="room-avatar-stack"]
+  [data-slot="hover-scatter-stack-item"]
+  [data-slot="room-avatar-stack-item"] {
+  box-shadow: none;
+}
+
+[data-slot="room-avatar-stack-coordinator-mark"] {
+  position: absolute;
+  inset-inline-start: -2px;
+  top: -2px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px;
+  border-radius: var(--ex-radius-pill);
+  background: var(--room-avatar-pad);
+  color: var(--ex-text-muted);
+  box-shadow: 0 0 0 1px var(--room-avatar-pad);
+  pointer-events: none;
+}
+
+[data-slot="room-avatar-stack-overflow"] {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+  box-shadow: 0 0 0 1.5px var(--room-avatar-pad);
+  font-family: var(--ex-font-sans);
+  font-size: var(--ex-text-micro);
+  font-weight: var(--ex-weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  user-select: none;
+}
+
+[data-slot="room-avatar-stack-empty"] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="neighbor-avatar"][data-variant="half-body"] [data-slot="portrait-stage-image"],
+  [data-slot="room-avatar-stack-item"] {
+    transition: none;
+  }
+}

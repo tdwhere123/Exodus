@@ -1,0 +1,22 @@
+[data-slot="conversation-queue-detail"],
+[data-slot="conversation-queue-feedback"] {
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+  overflow-wrap: anywhere;
+}
+
+[data-slot="conversation-queue-detail"] {
+  color: var(--ex-text-muted);
+}
+
+span[data-slot="conversation-queue-detail"] {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: var(--ex-radius-inline);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="conversation-queue-feedback"] {
+  color: var(--ex-error);
+}

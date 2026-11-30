@@ -1,5 +1,6 @@
+import type { BotPresenceJumpTarget } from "@exodus/client-runtime/bot";
 import { T, useGT } from "gt-react";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type MouseEvent, type ReactNode } from "react";
 import {
   CaretDown,
   CircleNotch,
@@ -11,7 +12,16 @@ import {
 } from "~/ui/icons";
 import { ExpandableSearch } from "~/ui/motion/ExpandableSearch";
 import { PortraitStage } from "~/ui/motion/PortraitStage";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
+import {
+  BotPresence,
+  ContactContextMenu,
+  RoomPresence,
+  resolveBotMenuActionIds,
+  type BotMenuHandlers,
+  type ContactContextMenuState,
+} from "./ContactOverlays";
 import {
   contactAttention,
   contactLifecycle,
@@ -120,90 +130,29 @@ function ContactGroup({
   );
 }
 
-function BotPresence({ bot }: { bot: BotContact }) {
-  const gt = useGT();
-  const lifecycle = contactLifecycle(bot);
-  const lifecycleLabel = {
-    unready: gt("Model not ready"),
-    ready: gt("Ready"),
-    archived: gt("Archived"),
-  };
-  const rows = [
-    [gt("Chatting"), bot.chatting ? gt("Yes") : gt("No")],
-    [gt("Background work"), bot.running ? (bot.runningPreview ?? gt("Running")) : gt("Idle")],
-    ...(bot.failedReason ? [[gt("Failed"), bot.failedReason] as const] : []),
-    [gt("Waiting for you"), bot.blockingReason ?? gt("No")],
-    [gt("New result"), bot.resultPreview ?? gt("None")],
-    [gt("Unread"), bot.unreadCount ?? gt("Unknown")],
-    [gt("Lifecycle"), lifecycle ? lifecycleLabel[lifecycle] : gt("Unknown")],
-  ] as const;
-  return (
-    <>
-      <strong>{bot.displayName}</strong>
-      {bot.bio && <p>{bot.bio}</p>}
-      <dl data-relation="contact-presence">
-        {rows.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </>
-  );
-}
-
-function RoomPresence({ room }: { room: RoomContact }) {
-  const gt = useGT();
-  const coordinator = room.members.find((member) => member.id === room.coordinatorId);
-  return (
-    <>
-      <strong>{room.displayName}</strong>
-      <dl data-relation="contact-presence">
-        <div>
-          <dt>
-            <T>Members</T>
-          </dt>
-          <dd>{room.members.map((member) => member.displayName).join(", ") || gt("None")}</dd>
-        </div>
-        <div>
-          <dt>
-            <T>Coordinator</T>
-          </dt>
-          <dd>{coordinator?.displayName ?? room.coordinatorId ?? gt("None")}</dd>
-        </div>
-        <div>
-          <dt>
-            <T>Discussion project</T>
-          </dt>
-          <dd>
-            {room.projectId === null
-              ? gt("No project mounted")
-              : (room.projectName ?? room.projectId ?? gt("Unknown"))}
-          </dd>
-        </div>
-      </dl>
-    </>
-  );
-}
-
 function ContactRow({
   contact,
   pinned,
   collapsed,
   selected,
   onSelect,
-  onConfig,
+  onContextMenu,
+  onJumpPresenceTarget,
 }: {
-  contact: BotContact | RoomContact;
-  pinned?: boolean;
-  collapsed: boolean;
-  selected: boolean;
-  onSelect: (id: string) => void;
-  onConfig?: ((id: string) => void) | undefined;
+  readonly contact: BotContact | RoomContact;
+  readonly pinned?: boolean;
+  readonly collapsed: boolean;
+  readonly selected: boolean;
+  readonly onSelect: (id: string) => void;
+  readonly onContextMenu?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
+  readonly onJumpPresenceTarget?:
+    | ((botId: string, target: BotPresenceJumpTarget) => void)
+    | undefined;
 }) {
   const gt = useGT();
+  const [presenceOpen, setPresenceOpen] = useState(false);
   const attention = contactAttention(contact);
+  const isRoom = "members" in contact;
   const preview = {
     needs_you: contact.blockingReason,
     failed: contact.failedReason,
@@ -211,6 +160,7 @@ function ContactRow({
     running: contact.runningPreview ?? gt("Running"),
     unready: gt("Model not ready"),
     archived: gt("Archived"),
+    deleting: gt("Deleting…"),
     result: contact.resultPreview,
     idle: contact.latestMessagePreview,
   }[attention];
@@ -224,6 +174,9 @@ function ContactRow({
           : attention === "running"
             ? gt("Running")
             : undefined;
+  const hasInteractivePresence =
+    !isRoom && Boolean(onJumpPresenceTarget) && (contact.presence?.jumpTargets.length ?? 0) > 0;
+
   const button = (
     <button
       type="button"
@@ -235,17 +188,20 @@ function ContactRow({
           : undefined
       }
       data-attention={attention}
-      onClick={() => onSelect(contact.id)}
+      onClick={() => {
+        if (presenceOpen) setPresenceOpen(false);
+        onSelect(contact.id);
+      }}
       onContextMenu={
-        onConfig
+        onContextMenu
           ? (event) => {
-              event.preventDefault();
-              onConfig(contact.id);
+              if (presenceOpen) setPresenceOpen(false);
+              onContextMenu(event);
             }
           : undefined
       }
     >
-      {"members" in contact ? (
+      {isRoom ? (
         <RoomPortrait members={contact.members} coordinatorId={contact.coordinatorId} />
       ) : (
         <ContactPortrait contact={contact} />
@@ -276,12 +232,44 @@ function ContactRow({
       )}
     </button>
   );
+
+  if (hasInteractivePresence && !isRoom) {
+    return (
+      <div data-relation="contact-entry">
+        <Popover
+          open={presenceOpen}
+          onOpenChange={(nextOpen, details) => {
+            if (details.reason !== "trigger-press") setPresenceOpen(nextOpen);
+          }}
+        >
+          <PopoverTrigger openOnHover delay={280} closeDelay={160} render={button} />
+          <PopoverPopup
+            align="start"
+            data-ex-glass="dropdown"
+            padding="compact"
+            side="right"
+            sideOffset={6}
+            tooltipStyle
+          >
+            <BotPresence
+              bot={contact}
+              onJump={(target) => {
+                setPresenceOpen(false);
+                onJumpPresenceTarget?.(contact.id, target);
+              }}
+            />
+          </PopoverPopup>
+        </Popover>
+      </div>
+    );
+  }
+
   return (
     <div data-relation="contact-entry">
       <Tooltip>
         <TooltipTrigger render={button} />
         <TooltipPopup variant="glass" side="right">
-          {"members" in contact ? <RoomPresence room={contact} /> : <BotPresence bot={contact} />}
+          {isRoom ? <RoomPresence room={contact} /> : <BotPresence bot={contact} />}
         </TooltipPopup>
       </Tooltip>
     </div>
@@ -300,11 +288,23 @@ export function ContactsRail({
   onSelectRoom,
   onCreateBot,
   onCreateRoom,
+  onRenameBot,
   onOpenConfig,
+  onOpenCompanion,
+  onOpenPersona,
+  onArchiveBot,
+  onRestoreBot,
+  onDeleteBot,
   onOpenRoomConfig,
+  onOpenRoomCompanion,
+  onJumpPresenceTarget,
+  footerSlot,
 }: ContactsRailProps) {
   const gt = useGT();
   const [internalQuery, setInternalQuery] = useState("");
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const [contextMenu, setContextMenu] = useState<ContactContextMenuState | null>(null);
+  const archivedListId = useId();
   const currentQuery = searchQuery ?? internalQuery;
   const handleQueryChange = (nextQuery: string) => {
     if (searchQuery === undefined) setInternalQuery(nextQuery);
@@ -314,10 +314,51 @@ export function ContactsRail({
   const activeQuery = collapsed ? "" : currentQuery;
   const hasQuery = activeQuery.trim().length > 0;
   const filtered = filterContacts(ordered, rooms, activeQuery);
+  const isArchived = (bot: BotContact) => {
+    const lifecycle = contactLifecycle(bot);
+    return lifecycle === "archived" || lifecycle === "deleting";
+  };
+  const activeBots = filtered.bots.filter((bot) => !isArchived(bot));
+  const archivedBots = filtered.bots.filter(isArchived);
   const noMatches = hasQuery && filtered.bots.length === 0 && filtered.rooms.length === 0;
+  const botHandlers: BotMenuHandlers = {
+    ...(onRenameBot ? { onRenameBot } : {}),
+    ...(onOpenCompanion ? { onOpenCompanion } : {}),
+    ...(onOpenConfig ? { onOpenConfig } : {}),
+    ...(onOpenPersona ? { onOpenPersona } : {}),
+    ...(onArchiveBot ? { onArchiveBot } : {}),
+    ...(onRestoreBot ? { onRestoreBot } : {}),
+    ...(onDeleteBot ? { onDeleteBot } : {}),
+  };
+  const hasRoomMenu = Boolean(onOpenRoomConfig || onOpenRoomCompanion);
+
+  const renderBotRow = (bot: BotContact) => (
+    <ContactRow
+      key={bot.id}
+      contact={bot}
+      collapsed={collapsed}
+      pinned={bot.id === mainBotId}
+      selected={selected?.kind === "bot" && selected.id === bot.id}
+      onSelect={onSelectBot}
+      onJumpPresenceTarget={onJumpPresenceTarget}
+      onContextMenu={
+        resolveBotMenuActionIds(bot, botHandlers).length > 0
+          ? (event) => {
+              event.preventDefault();
+              setContextMenu({ kind: "bot", bot, x: event.clientX, y: event.clientY });
+            }
+          : undefined
+      }
+    />
+  );
 
   return (
-    <nav data-relation="contacts-rail" aria-label={gt("Contacts")} data-collapsed={collapsed}>
+    <nav
+      data-relation="contacts-rail"
+      aria-label={gt("Contacts")}
+      data-collapsed={collapsed}
+      data-has-footer={footerSlot ? "" : undefined}
+    >
       {!collapsed && (
         <div data-relation="contacts-search">
           <ExpandableSearch
@@ -328,65 +369,97 @@ export function ContactsRail({
           />
         </div>
       )}
-      {noMatches ? (
-        <p data-relation="contact-empty" data-empty-search="">
-          <T>No matching neighbors or rooms</T>
-        </p>
-      ) : (
-        <>
-          {(!hasQuery || filtered.bots.length > 0) && (
-            <ContactGroup
-              name={<T>Neighbors</T>}
-              createLabel={gt("Create Bot")}
-              collapsed={collapsed}
-              forceOpen={hasQuery}
-              onCreate={onCreateBot}
-            >
-              {filtered.bots.map((bot) => (
-                <ContactRow
-                  key={bot.id}
-                  contact={bot}
-                  collapsed={collapsed}
-                  pinned={bot.id === mainBotId}
-                  selected={selected?.kind === "bot" && selected.id === bot.id}
-                  onSelect={onSelectBot}
-                  onConfig={onOpenConfig}
-                />
-              ))}
-              {!collapsed && !hasQuery && !bots.length && (
-                <p data-relation="contact-empty">
-                  <T>No neighbors yet</T>
-                </p>
-              )}
-            </ContactGroup>
-          )}
-          {(!hasQuery || filtered.rooms.length > 0) && (
-            <ContactGroup
-              name={<T>Rooms</T>}
-              createLabel={gt("Create Room")}
-              collapsed={collapsed}
-              forceOpen={hasQuery}
-              onCreate={onCreateRoom}
-            >
-              {filtered.rooms.map((room) => (
-                <ContactRow
-                  key={room.id}
-                  contact={room}
-                  collapsed={collapsed}
-                  selected={selected?.kind === "room" && selected.id === room.id}
-                  onSelect={onSelectRoom}
-                  onConfig={onOpenRoomConfig}
-                />
-              ))}
-              {!collapsed && !hasQuery && !rooms.length && (
-                <p data-relation="contact-empty">
-                  <T>No rooms yet</T>
-                </p>
-              )}
-            </ContactGroup>
-          )}
-        </>
-      )}
+      <div data-relation="contacts-scroll">
+        {noMatches ? (
+          <p data-relation="contact-empty" data-empty-search="">
+            <T>No matching neighbors or rooms</T>
+          </p>
+        ) : (
+          <>
+            {(!hasQuery || filtered.bots.length > 0) && (
+              <ContactGroup
+                name={<T>Neighbors</T>}
+                createLabel={gt("Create Bot")}
+                collapsed={collapsed}
+                forceOpen={hasQuery}
+                onCreate={onCreateBot}
+              >
+                {activeBots.map(renderBotRow)}
+                {archivedBots.length > 0 &&
+                  (!collapsed && activeBots.length > 0 && !hasQuery ? (
+                    <div data-relation="contact-archived-group">
+                      <button
+                        type="button"
+                        data-relation="contact-archived-toggle"
+                        aria-expanded={archivedOpen}
+                        aria-controls={archivedListId}
+                        onClick={() => setArchivedOpen(!archivedOpen)}
+                      >
+                        <span>{gt("Archived ({count})", { count: archivedBots.length })}</span>
+                        <CaretDown size={11} aria-hidden="true" />
+                      </button>
+                      <div id={archivedListId} hidden={!archivedOpen}>
+                        {archivedBots.map(renderBotRow)}
+                      </div>
+                    </div>
+                  ) : !collapsed || activeBots.length === 0 ? (
+                    archivedBots.map(renderBotRow)
+                  ) : null)}
+                {!collapsed && !hasQuery && !bots.length && (
+                  <p data-relation="contact-empty">
+                    <T>No neighbors yet</T>
+                  </p>
+                )}
+              </ContactGroup>
+            )}
+            {(!hasQuery || filtered.rooms.length > 0) && (
+              <ContactGroup
+                name={<T>Rooms</T>}
+                createLabel={gt("Create Room")}
+                collapsed={collapsed}
+                forceOpen={hasQuery}
+                onCreate={onCreateRoom}
+              >
+                {filtered.rooms.map((room) => (
+                  <ContactRow
+                    key={room.id}
+                    contact={room}
+                    collapsed={collapsed}
+                    selected={selected?.kind === "room" && selected.id === room.id}
+                    onSelect={onSelectRoom}
+                    onContextMenu={
+                      hasRoomMenu
+                        ? (event) => {
+                            event.preventDefault();
+                            setContextMenu({
+                              kind: "room",
+                              room,
+                              x: event.clientX,
+                              y: event.clientY,
+                            });
+                          }
+                        : undefined
+                    }
+                  />
+                ))}
+                {!collapsed && !hasQuery && !rooms.length && (
+                  <p data-relation="contact-empty">
+                    <T>No rooms yet</T>
+                  </p>
+                )}
+              </ContactGroup>
+            )}
+          </>
+        )}
+      </div>
+      {footerSlot ? <div data-relation="contacts-footer">{footerSlot}</div> : null}
+      <ContactContextMenu
+        state={contextMenu}
+        onClose={() => setContextMenu(null)}
+        botHandlers={botHandlers}
+        onOpenRoomCompanion={onOpenRoomCompanion}
+        onOpenRoomConfig={onOpenRoomConfig}
+      />
     </nav>
   );
 }

@@ -1,3 +1,6 @@
+import type { BotPresenceJumpTarget, BotPresenceSummary } from "@exodus/client-runtime/bot";
+import type { ReactNode } from "react";
+
 export interface ContactOpticalCenter {
   readonly x: number;
   readonly y: number;
@@ -20,7 +23,7 @@ interface ContactActivity {
   readonly resultPreview?: string;
 }
 
-type BotLifecycle = "ready" | "unready" | "archived";
+export type BotLifecycle = "ready" | "unready" | "archived" | "deleting";
 export type ContactAttentionState =
   | Exclude<BotLifecycle, "ready">
   | "needs_you"
@@ -34,6 +37,8 @@ export interface ContactBotItem extends ContactIdentity, ContactActivity {
   readonly bio: string;
   readonly chatting: boolean;
   readonly lifecycleState?: BotLifecycle;
+  readonly conversationId?: string | null;
+  readonly presence?: BotPresenceSummary;
 }
 
 export interface BotContact extends ContactBotItem {
@@ -52,6 +57,7 @@ export interface RoomContact extends ContactActivity {
   readonly coordinatorId: string | null;
   readonly projectId?: string | null;
   readonly projectName?: string;
+  readonly conversationId?: string | null;
 }
 
 export interface ContactsRailProps {
@@ -66,12 +72,17 @@ export interface ContactsRailProps {
   readonly onSelectRoom: (id: string) => void;
   readonly onCreateBot?: () => void;
   readonly onCreateRoom?: () => void;
+  readonly onRenameBot?: (id: string) => void;
   readonly onOpenConfig?: (id: string) => void;
-  /** @deprecated Companion access is owned by the top-right toggle and conversation header. */
   readonly onOpenCompanion?: (id: string) => void;
+  readonly onOpenPersona?: (id: string) => void;
+  readonly onArchiveBot?: (id: string) => void;
+  readonly onRestoreBot?: (id: string) => void;
+  readonly onDeleteBot?: (id: string) => void;
   readonly onOpenRoomConfig?: (roomId: string) => void;
-  /** @deprecated Companion access is owned by the top-right toggle and conversation header. */
   readonly onOpenRoomCompanion?: (roomId: string) => void;
+  readonly onJumpPresenceTarget?: (botId: string, target: BotPresenceJumpTarget) => void;
+  readonly footerSlot?: ReactNode;
 }
 
 function matchesContactNeedle(value: string | null | undefined, needle: string): boolean {
@@ -104,7 +115,9 @@ export function filterContacts(
 
 export function contactAttention(contact: BotContact | RoomContact): ContactAttentionState {
   const lifecycle = "members" in contact ? undefined : contactLifecycle(contact);
-  if (lifecycle === "unready" || lifecycle === "archived") return lifecycle;
+  if (lifecycle === "unready" || lifecycle === "archived" || lifecycle === "deleting") {
+    return lifecycle;
+  }
   if (contact.blockingReason) return "needs_you";
   if (contact.failedReason) return "failed";
   if (contact.unreadCount !== null && contact.unreadCount > 0) return "unread";

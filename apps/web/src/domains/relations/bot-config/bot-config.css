@@ -148,6 +148,23 @@
   font-size: var(--ex-text-caption);
   color: var(--ex-text-muted);
 }
+[data-relation="skills-loading"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+[data-relation="skills-stale-note"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--ex-warning) 28%, transparent);
+  border-radius: var(--ex-radius-row);
+  background: color-mix(in srgb, var(--ex-warning) 10%, transparent);
+  color: var(--ex-warning-text);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
 [data-relation="persona-body"] {
   background: var(--ex-surface-subtle);
   border: 1px solid var(--ex-border);
@@ -179,10 +196,59 @@
   }
 }
 [data-relation="persona-revisions"] {
-  max-height: 160px;
+  max-height: 180px;
   overflow-y: auto;
   padding-inline-start: 10px;
   border-inline-start: 1px solid var(--ex-border);
+}
+[data-relation="persona-history-footer"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px 2px;
+}
+[data-relation="lifecycle-handover"],
+[data-relation="deletion-progress"] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-card);
+  background: var(--ex-surface-subtle);
+}
+[data-relation="deletion-progress"] {
+  gap: 6px;
+}
+[data-relation="deletion-progress-header"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--ex-text-caption);
+  color: var(--ex-text);
+}
+[data-relation="deletion-progress-track"] {
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-border);
+}
+[data-relation="deletion-progress-fill"] {
+  height: 100%;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-accent);
+  transition: width var(--ex-duration-card) var(--ex-ease-crisp);
+}
+[data-relation="deletion-progress"][data-retryable="true"]
+  [data-relation="deletion-progress-fill"] {
+  background: var(--ex-warning);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-relation="deletion-progress-fill"] {
+    transition: none;
+  }
 }
 [data-relation="persona-actions"],
 [data-relation="room-members"] label {

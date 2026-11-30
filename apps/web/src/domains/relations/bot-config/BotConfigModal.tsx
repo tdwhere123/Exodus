@@ -1,22 +1,22 @@
 import { T, useGT } from "gt-react";
 import { useId, useState, type ReactNode } from "react";
 import { getNeighborAvatarById } from "~/assets/avatars/avatarCatalog";
+import { UserCircle, WarningCircle } from "~/ui/icons";
 import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/collapsible";
-import { Button } from "~/ui/primitives/button";
+import { Alert, AlertDescription } from "~/ui/layout/alert";
 import { Input } from "~/ui/primitives/input";
 import { Switch } from "~/ui/primitives/switch";
-import { CaretRight, UserCircle } from "~/ui/icons";
+import {
+  LifecycleSection,
+  LoadingNote,
+  PersonaSection,
+  type BotModalSettingsProps,
+} from "./BotConfigSections";
 import { OptionPicker, PortraitPicker, RelationDialog } from "./CreateBotModal";
-import type {
-  BotConfigModalProps,
-  PersonaDocument,
-  PersonaDocumentKind,
-  SkillsSnapshot,
-} from "./botConfigTypes";
+import type { BotConfigModalProps, SkillConfigOption, SkillsSnapshot } from "./botConfigTypes";
 
 export function BotConfigModal({ open, onOpenChange, ...props }: BotConfigModalProps) {
   const gt = useGT();
@@ -32,12 +32,13 @@ export function BotConfigModal({ open, onOpenChange, ...props }: BotConfigModalP
   );
 }
 
-type SettingsProps = Omit<BotConfigModalProps, "open" | "onOpenChange">;
-type Section = NonNullable<SettingsProps["initialSection"]>;
+type Section = NonNullable<BotModalSettingsProps["initialSection"]>;
 
-function BotSettings(props: SettingsProps) {
+function BotSettings(props: BotModalSettingsProps) {
   const gt = useGT();
   const [section, setSection] = useState<Section>(props.initialSection ?? "general");
+  const isReadOnlyAccess =
+    props.bot.archived || props.bot.lifecycle === "deleting" || props.bot.lifecycle === "deleted";
   const sections: Record<Section, string> = {
     general: gt("General"),
     access: gt("Project access"),
@@ -63,15 +64,21 @@ function BotSettings(props: SettingsProps) {
         {section === "general" && <General {...props} />}
         {section === "access" && (
           <FormSection title={<T>Project access</T>}>
+            {isReadOnlyAccess && (
+              <p data-relation="relation-note">
+                <T>Restore this Bot to change project access.</T>
+              </p>
+            )}
             {props.projects.length ? (
               <InsetGroup>
-                {props.projects.map((project) => (
+                {props.projects.map((p) => (
                   <ToggleRow
-                    key={project.id}
-                    name={project.name}
-                    description={project.pathHint}
-                    checked={project.granted}
-                    onChange={(granted) => props.onToggleProjectGrant(project.id, granted)}
+                    key={p.id}
+                    name={p.name}
+                    description={p.pathHint}
+                    checked={p.granted}
+                    disabled={isReadOnlyAccess}
+                    onChange={(granted) => props.onToggleProjectGrant(p.id, granted)}
                   />
                 ))}
               </InsetGroup>
@@ -101,6 +108,13 @@ function BotSettings(props: SettingsProps) {
         )}
         {section === "persona" && (
           <>
+            {props.personaLoading && <LoadingNote label={<T>Loading persona…</T>} />}
+            {props.personaError && (
+              <Alert variant="error">
+                <WarningCircle size={16} aria-hidden="true" />
+                <AlertDescription>{props.personaError}</AlertDescription>
+              </Alert>
+            )}
             {(["self_agreement", "self_habits"] as const).map((kind) => (
               <PersonaSection
                 key={kind + props.persona[kind].revision}
@@ -112,7 +126,7 @@ function BotSettings(props: SettingsProps) {
             ))}
           </>
         )}
-        {section === "more" && <Lifecycle {...props} />}
+        {section === "more" && <LifecycleSection {...props} />}
       </div>
       <AutosaveStatus
         status={props.saveStatus ?? "idle"}
@@ -131,7 +145,7 @@ function General({
   onUploadAvatar,
   onSelectModel,
   onSelectEffort,
-}: SettingsProps) {
+}: BotModalSettingsProps) {
   const gt = useGT();
   const nameId = useId();
   const portrait =
@@ -157,13 +171,12 @@ function General({
             key={bot.displayName}
             id={nameId}
             defaultValue={bot.displayName}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing)
-                event.currentTarget.blur();
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
             }}
-            onBlur={(event) => {
-              const next = event.target.value.trim();
-              event.target.value = next || bot.displayName;
+            onBlur={(e) => {
+              const next = e.target.value.trim();
+              e.target.value = next || bot.displayName;
               if (next && next !== bot.displayName) onNameChange(next);
             }}
           />
@@ -194,11 +207,13 @@ function ToggleRow({
   name,
   description,
   checked,
+  disabled = false,
   onChange,
 }: {
   name: string;
   description?: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (next: boolean) => void;
 }) {
   const id = useId();
@@ -207,11 +222,31 @@ function ToggleRow({
       htmlFor={id}
       label={name}
       description={description}
+      disabled={disabled}
       control={
-        <Switch size="sm" id={id} aria-label={name} checked={checked} onCheckedChange={onChange} />
+        <Switch
+          size="sm"
+          id={id}
+          aria-label={name}
+          checked={checked}
+          disabled={disabled}
+          onCheckedChange={onChange}
+        />
       }
     />
   );
+}
+
+function skillRowDescription(
+  s: SkillConfigOption,
+  gt: ReturnType<typeof useGT>,
+): string | undefined {
+  const parts: string[] = [];
+  if (s.shadowedByName)
+    parts.push(gt("Overridden by project skill {name}", { name: s.shadowedByName }));
+  if (s.providerEnabled === false) parts.push(gt("Disabled in Pi"));
+  if (s.description) parts.push(s.description);
+  return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
 function SkillGroup({
@@ -221,176 +256,47 @@ function SkillGroup({
 }: {
   title: ReactNode;
   snapshot: SkillsSnapshot;
-  onToggleSkill: SettingsProps["onToggleSkill"];
+  onToggleSkill: BotModalSettingsProps["onToggleSkill"];
 }) {
+  const gt = useGT();
+  const skills = snapshot.state === "ready" || snapshot.state === "stale" ? snapshot.skills : [];
   return (
     <FormSection title={title}>
-      {snapshot.state === "unavailable" ? (
+      {snapshot.state === "loading" && <LoadingNote label={<T>Loading skills…</T>} />}
+      {snapshot.state === "unavailable" && (
         <p data-relation="relation-note">
           <T>Skills unavailable</T>
           {snapshot.reason && <> · {snapshot.reason}</>}
         </p>
-      ) : snapshot.state === "empty" || !snapshot.skills.length ? (
+      )}
+      {snapshot.state === "stale" && (
+        <div data-relation="skills-stale-note" role="status">
+          <WarningCircle size={14} aria-hidden="true" />
+          <span>{snapshot.note ?? <T>Skill catalog is stale and refreshing.</T>}</span>
+        </div>
+      )}
+      {(snapshot.state === "empty" ||
+        ((snapshot.state === "ready" || snapshot.state === "stale") && !skills.length)) && (
         <p data-relation="relation-note">
           <T>No skills found</T>
         </p>
-      ) : (
+      )}
+      {(snapshot.state === "ready" || snapshot.state === "stale") && skills.length > 0 && (
         <InsetGroup>
-          {snapshot.skills.map((skill) => (
-            <ToggleRow
-              key={skill.id}
-              name={skill.name}
-              checked={skill.enabled}
-              onChange={(enabled) => onToggleSkill(skill.id, enabled)}
-            />
-          ))}
+          {skills.map((skill) => {
+            const description = skillRowDescription(skill, gt);
+            return (
+              <ToggleRow
+                key={skill.id}
+                name={skill.name}
+                {...(description === undefined ? {} : { description })}
+                checked={skill.enabled}
+                onChange={(enabled) => onToggleSkill(skill.id, enabled)}
+              />
+            );
+          })}
         </InsetGroup>
       )}
     </FormSection>
-  );
-}
-
-function PersonaSection({
-  kind,
-  document,
-  onResetPersona,
-  onRevertPersona,
-}: {
-  kind: PersonaDocumentKind;
-  document: PersonaDocument;
-} & Pick<SettingsProps, "onResetPersona" | "onRevertPersona">) {
-  const [confirm, setConfirm] = useState(false);
-  const gt = useGT();
-  return (
-    <FormSection
-      title={kind === "self_agreement" ? <T>Long-Term Agreement</T> : <T>Behavioral Habits</T>}
-      description={gt("Revision {revision} · {updated}", {
-        revision: document.revision,
-        updated: document.updatedLabel,
-      })}
-    >
-      <div data-relation="persona-body">{document.body || <T>Empty</T>}</div>
-      <Collapsible data-relation="persona-history">
-        <CollapsibleTrigger>
-          <CaretRight size={13} aria-hidden="true" />
-          <T>Revision history</T>
-        </CollapsibleTrigger>
-        <CollapsiblePanel>
-          <div data-relation="persona-revisions">
-            {document.history.length ? (
-              document.history.map((revision) => (
-                <Collapsible key={revision.id}>
-                  <CollapsibleTrigger>
-                    <CaretRight size={13} aria-hidden="true" />
-                    {revision.label}
-                  </CollapsibleTrigger>
-                  <CollapsiblePanel>
-                    <div data-relation="persona-body">{revision.content || <T>Empty</T>}</div>
-                  </CollapsiblePanel>
-                </Collapsible>
-              ))
-            ) : (
-              <p data-relation="relation-note">
-                <T>No earlier revisions</T>
-              </p>
-            )}
-          </div>
-        </CollapsiblePanel>
-      </Collapsible>
-      <div data-relation="persona-actions">
-        <Button
-          variant="outline"
-          size="compact"
-          disabled={!document.hasPrevious}
-          onClick={() => onRevertPersona(kind, document.revision)}
-        >
-          <T>Revert to previous</T>
-        </Button>
-        {confirm ? (
-          <>
-            <span>
-              <T>Reset this document?</T>
-            </span>
-            <Button
-              variant="outline"
-              size="compact"
-              onClick={() => {
-                setConfirm(false);
-                onResetPersona(kind, document.revision);
-              }}
-            >
-              <T>Confirm reset</T>
-            </Button>
-            <Button size="compact" variant="ghost" onClick={() => setConfirm(false)}>
-              <T>Cancel</T>
-            </Button>
-          </>
-        ) : (
-          <Button
-            size="compact"
-            variant="ghost"
-            disabled={!document.body}
-            onClick={() => setConfirm(true)}
-          >
-            <T>Reset to empty</T>
-          </Button>
-        )}
-      </div>
-    </FormSection>
-  );
-}
-
-function Lifecycle({
-  bot,
-  automationsSlot,
-  deletionImpact,
-  onArchiveBot,
-  onRestoreBot,
-  onDeleteBot,
-}: SettingsProps) {
-  const [confirm, setConfirm] = useState(false);
-  return (
-    <>
-      {automationsSlot && <FormSection title={<T>Automations</T>}>{automationsSlot}</FormSection>}
-      <FormSection title={<T>Lifecycle</T>}>
-        <FormRow
-          label={bot.archived ? <T>Archived</T> : <T>Active</T>}
-          control={
-            <Button
-              variant="outline"
-              size="compact"
-              onClick={bot.archived ? onRestoreBot : onArchiveBot}
-            >
-              {bot.archived ? <T>Restore</T> : <T>Archive Bot</T>}
-            </Button>
-          }
-        />
-      </FormSection>
-      <FormSection title={<T>Danger zone</T>} description={deletionImpact}>
-        <div data-relation="persona-actions">
-          {confirm ? (
-            <>
-              <Button
-                variant="outline"
-                size="compact"
-                onClick={() => {
-                  setConfirm(false);
-                  onDeleteBot();
-                }}
-              >
-                <T>Confirm permanent deletion</T>
-              </Button>
-              <Button variant="ghost" size="compact" onClick={() => setConfirm(false)}>
-                <T>Cancel</T>
-              </Button>
-            </>
-          ) : (
-            <Button variant="outline" size="compact" onClick={() => setConfirm(true)}>
-              <T>Delete permanently</T>
-            </Button>
-          )}
-        </div>
-      </FormSection>
-    </>
   );
 }

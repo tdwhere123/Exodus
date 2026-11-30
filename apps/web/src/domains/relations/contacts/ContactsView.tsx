@@ -1,0 +1,230 @@
+import type { BotPresenceJumpTarget } from "@exodus/client-runtime/bot";
+import type {
+  BotId,
+  ConversationId,
+  EnvironmentId,
+  RoomId,
+} from "@exodus/contracts/protocol/identity";
+import { T, useGT, useMessages } from "gt-react";
+import type { ReactNode } from "react";
+
+import {
+  defaultInteractionTargetStore,
+  type InteractionTargetStore,
+} from "~/domains/interaction/target/interactionTargetStore";
+import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
+import type { ViewProps } from "~/space/viewRegistry";
+import { useProjects, useQuietThreadShells } from "~/state/entities";
+import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
+import {
+  useExodusDomainProjection,
+  useExodusObservationProjection,
+  useExodusPhysicalResource,
+} from "~/state/exodus";
+import { Skeleton } from "~/ui/layout/skeleton";
+import { ContactsRail } from "./ContactsRail";
+import { mapDomainProjectionToContacts } from "./contactsProjection";
+import "./contacts.css";
+
+export interface ContactsViewProps extends ViewProps<"contacts"> {
+  readonly environmentId?: EnvironmentId | null;
+  readonly collapsed?: boolean;
+  readonly interactionStore?: InteractionTargetStore;
+  readonly onSelectConversation?: (conversationId: ConversationId) => void;
+  readonly onRenameBot?: (botId: BotId) => void;
+  readonly onOpenConfig?: (botId: BotId) => void;
+  readonly onOpenCompanion?: (botId: BotId) => void;
+  readonly onOpenPersona?: (botId: BotId) => void;
+  readonly onArchiveBot?: (botId: BotId) => void;
+  readonly onRestoreBot?: (botId: BotId) => void;
+  readonly onDeleteBot?: (botId: BotId) => void;
+  readonly onOpenRoomConfig?: (roomId: RoomId) => void;
+  readonly onOpenRoomCompanion?: (roomId: RoomId) => void;
+  readonly onCreateBot?: () => void;
+  readonly onCreateRoom?: () => void;
+  readonly onJumpPresenceTarget?: (botId: BotId, target: BotPresenceJumpTarget) => void;
+  readonly footerSlot?: ReactNode;
+}
+
+function resolveDefaultJumpConversationId(target: BotPresenceJumpTarget): ConversationId | null {
+  switch (target.kind) {
+    case "paused_queue":
+    case "resource_wait":
+    case "failed_conversation":
+    case "unread":
+      return target.conversationId;
+    case "pending_attention":
+      return target.conversationId;
+    default:
+      return null;
+  }
+}
+
+export default function ContactsView({
+  environmentId,
+  collapsed = false,
+  interactionStore = defaultInteractionTargetStore,
+  onSelectConversation,
+  onRenameBot,
+  onOpenConfig,
+  onOpenCompanion,
+  onOpenPersona,
+  onArchiveBot,
+  onRestoreBot,
+  onDeleteBot,
+  onOpenRoomConfig,
+  onOpenRoomCompanion,
+  onCreateBot,
+  onCreateRoom,
+  onJumpPresenceTarget,
+  footerSlot,
+}: ContactsViewProps) {
+  const gt = useGT();
+  const resolveMessage = useMessages();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const targetEnvironmentId = environmentId === undefined ? primaryEnvironmentId : environmentId;
+  const domain = useExodusDomainProjection(targetEnvironmentId);
+  const observation = useExodusObservationProjection(targetEnvironmentId);
+  const physicalResource = useExodusPhysicalResource(targetEnvironmentId);
+  const providersByEnvironment = useEnvironmentProviders();
+  const allProjects = useProjects();
+  const allThreadShells = useQuietThreadShells();
+  const activeTarget = useActiveInteractionTarget(interactionStore);
+
+  const providers =
+    targetEnvironmentId === null ? undefined : providersByEnvironment.get(targetEnvironmentId);
+  const projects =
+    targetEnvironmentId === null
+      ? []
+      : allProjects.filter((project) => project.environmentId === targetEnvironmentId);
+  const threads =
+    targetEnvironmentId === null
+      ? []
+      : allThreadShells.filter((thread) => thread.environmentId === targetEnvironmentId);
+
+  const projected = mapDomainProjectionToContacts({
+    domainState: domain.state,
+    observationState: observation.state,
+    providers,
+    threads,
+    physicalResourceWait: physicalResource.waitSummary,
+    physicalResourceAdmission: physicalResource.admission.state,
+    projects,
+    resolve: resolveMessage,
+  });
+
+  const isEmpty = projected.bots.length === 0 && projected.rooms.length === 0;
+  if (domain.status === "error" && isEmpty) {
+    return (
+      <nav
+        data-relation="contacts-rail"
+        aria-label={gt("Contacts")}
+        data-collapsed={collapsed}
+        data-has-footer={footerSlot ? "" : undefined}
+      >
+        <div data-relation="contacts-scroll">
+          <div data-relation="contacts-state" role="alert">
+            <p data-relation="contact-empty">
+              <T>Unable to load contacts</T>
+            </p>
+          </div>
+        </div>
+        {footerSlot ? <div data-relation="contacts-footer">{footerSlot}</div> : null}
+      </nav>
+    );
+  }
+
+  if (
+    (targetEnvironmentId === null || domain.status === "idle" || domain.status === "loading") &&
+    isEmpty
+  ) {
+    return (
+      <nav
+        aria-busy="true"
+        data-relation="contacts-rail"
+        aria-label={gt("Contacts")}
+        data-collapsed={collapsed}
+        data-has-footer={footerSlot ? "" : undefined}
+      >
+        <div data-relation="contacts-scroll">
+          <div data-relation="contacts-state">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-4/5" />
+          </div>
+        </div>
+        {footerSlot ? <div data-relation="contacts-footer">{footerSlot}</div> : null}
+      </nav>
+    );
+  }
+
+  const selected =
+    activeTarget === null
+      ? undefined
+      : projected.botIdByConversationId.has(activeTarget.conversationId)
+        ? ({
+            kind: "bot",
+            id: projected.botIdByConversationId.get(activeTarget.conversationId)!,
+          } as const)
+        : projected.roomIdByConversationId.has(activeTarget.conversationId)
+          ? ({
+              kind: "room",
+              id: projected.roomIdByConversationId.get(activeTarget.conversationId)!,
+            } as const)
+          : undefined;
+
+  const selectConversation = (conversationId: ConversationId) => {
+    interactionStore.setExplicitTarget({ conversationId }, "user-select");
+    onSelectConversation?.(conversationId);
+  };
+
+  const handleSelectBot = (botId: string) => {
+    const conversationId = projected.conversationIdByBotId.get(botId as BotId);
+    if (conversationId) selectConversation(conversationId);
+  };
+
+  const handleSelectRoom = (roomId: string) => {
+    const conversationId = projected.conversationIdByRoomId.get(roomId as RoomId);
+    if (conversationId) selectConversation(conversationId);
+  };
+
+  const handleJumpPresenceTarget = (botId: string, target: BotPresenceJumpTarget) => {
+    if (onJumpPresenceTarget) {
+      onJumpPresenceTarget(botId as BotId, target);
+      return;
+    }
+    const conversationId = resolveDefaultJumpConversationId(target);
+    if (conversationId) {
+      selectConversation(conversationId);
+    } else if (target.kind === "lifecycle_anomaly" && target.target === "bot_config") {
+      onOpenConfig?.(botId as BotId);
+    }
+  };
+
+  return (
+    <ContactsRail
+      bots={projected.bots}
+      rooms={projected.rooms}
+      mainBotId={projected.mainBotId}
+      {...(selected ? { selected } : {})}
+      collapsed={collapsed}
+      onSelectBot={handleSelectBot}
+      onSelectRoom={handleSelectRoom}
+      {...(onCreateBot ? { onCreateBot } : {})}
+      {...(onCreateRoom ? { onCreateRoom } : {})}
+      {...(onRenameBot ? { onRenameBot: (id) => onRenameBot(id as BotId) } : {})}
+      {...(onOpenConfig ? { onOpenConfig: (id) => onOpenConfig(id as BotId) } : {})}
+      {...(onOpenCompanion ? { onOpenCompanion: (id) => onOpenCompanion(id as BotId) } : {})}
+      {...(onOpenPersona ? { onOpenPersona: (id) => onOpenPersona(id as BotId) } : {})}
+      {...(onArchiveBot ? { onArchiveBot: (id) => onArchiveBot(id as BotId) } : {})}
+      {...(onRestoreBot ? { onRestoreBot: (id) => onRestoreBot(id as BotId) } : {})}
+      {...(onDeleteBot ? { onDeleteBot: (id) => onDeleteBot(id as BotId) } : {})}
+      {...(onOpenRoomConfig ? { onOpenRoomConfig: (id) => onOpenRoomConfig(id as RoomId) } : {})}
+      {...(onOpenRoomCompanion
+        ? { onOpenRoomCompanion: (id) => onOpenRoomCompanion(id as RoomId) }
+        : {})}
+      onJumpPresenceTarget={handleJumpPresenceTarget}
+      footerSlot={footerSlot}
+    />
+  );
+}

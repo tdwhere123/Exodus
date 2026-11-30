@@ -1,0 +1,674 @@
+import { selectIsOnboardingRequired } from "@exodus/client-runtime/bot";
+import { T, useGT, Var } from "gt-react";
+import { useId, useRef, useState } from "react";
+
+import {
+  getNeighborAvatarById,
+  NEIGHBOR_AVATARS,
+  type NeighborAvatarId,
+} from "~/assets/avatars/avatarCatalog";
+import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import { newExodusRequestId } from "~/state/exodus";
+import { ExodusWordmark } from "~/ui/brand/ExodusWordmark";
+import { cn } from "~/ui/cn";
+import {
+  ArrowCounterClockwise,
+  CaretLeft,
+  CaretRight,
+  CheckCircle,
+  Cpu,
+  Gear,
+  MinusCircle,
+  UploadSimple,
+  WarningCircle,
+  X,
+} from "~/ui/icons";
+import { Spinner } from "~/ui/layout/spinner";
+import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/ui/primitives/select";
+import {
+  buildOnboardingCreateBotEnvelope,
+  type OnboardingCreateReceiptResolution,
+  type OnboardingFlowProps,
+  type OnboardingModelOption,
+  type OnboardingPortraitDraft,
+  type OnboardingProviderSummary,
+  type OnboardingStep,
+  resolveOnboardingAvatarValue,
+  resolveOnboardingCreateReceipt,
+  resolveOnboardingModelsInput,
+} from "./onboardingTypes";
+import "./onboarding.css";
+
+const DEFAULT_PORTRAIT: OnboardingPortraitDraft = {
+  kind: "neighbor",
+  id: NEIGHBOR_AVATARS[0]!.id,
+};
+
+type ModelChoice =
+  | { readonly kind: "auto" }
+  | { readonly kind: "selected"; readonly id: string }
+  | { readonly kind: "none" };
+
+function formatCreateReceiptError(
+  errorCode: Extract<OnboardingCreateReceiptResolution, { readonly ok: false }>["errorCode"],
+  gt: ReturnType<typeof useGT>,
+): string {
+  switch (errorCode) {
+    case "PersonaDocumentTooLargeError":
+      return gt("The persona seed is too long. Shorten it and try again.");
+    case "PersonaIntegrityError":
+      return gt("Could not save the initial persona document.");
+    case "permission_denied":
+      return gt("You do not have permission to create a Bot.");
+    case "configuration_unavailable":
+      return gt("Check the Bot name and fields, then try again.");
+    case "request_conflict":
+      return gt("This creation request collided with an earlier one. Please try again.");
+    case "target_invalidated":
+    case "internal_fault":
+      return gt("Could not create your Bot. Please try again.");
+  }
+}
+
+function formatProviderSummaryStatus(
+  provider: OnboardingProviderSummary,
+  gt: ReturnType<typeof useGT>,
+): string {
+  if (provider.ready) {
+    return provider.readyModelCount === 1
+      ? gt("1 model ready")
+      : gt("{count} models ready", { count: provider.readyModelCount });
+  }
+  if (provider.authStatus === "unauthenticated") return gt("Needs sign-in");
+  if (provider.status === "error") return gt("Unavailable");
+  if (provider.status === "disabled") return gt("Disabled");
+  return gt("No ready models");
+}
+
+function resolveSelectedModel(
+  modelChoice: ModelChoice,
+  readyModels: ReadonlyArray<OnboardingModelOption>,
+): OnboardingModelOption | null {
+  if (modelChoice.kind === "none") return null;
+  if (modelChoice.kind === "selected") {
+    return readyModels.find((option) => option.id === modelChoice.id) ?? null;
+  }
+  return readyModels.find((option) => option.isDefault) ?? readyModels[0] ?? null;
+}
+
+function ProviderSummaryList({
+  providers,
+}: {
+  readonly providers: ReadonlyArray<OnboardingProviderSummary>;
+}) {
+  const gt = useGT();
+  if (providers.length === 0) return null;
+  return (
+    <div data-slot="onboarding-provider-list">
+      {providers.map((provider) => (
+        <div key={provider.instanceId} data-slot="onboarding-provider-row">
+          <span data-slot="onboarding-provider-name">
+            <Cpu size={15} weight="regular" aria-hidden="true" />
+            <span>{provider.name}</span>
+          </span>
+          <span
+            data-slot="onboarding-provider-status"
+            data-ready={provider.ready ? "true" : "false"}
+          >
+            {provider.ready ? (
+              <CheckCircle size={14} weight="regular" aria-hidden="true" />
+            ) : (
+              <MinusCircle size={14} weight="regular" aria-hidden="true" />
+            )}
+            <span>{formatProviderSummaryStatus(provider, gt)}</span>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function OnboardingModelSelect({
+  label,
+  models,
+  selectedId,
+  emptyLabel,
+  disabled,
+  onSelect,
+}: {
+  readonly label: string;
+  readonly models: ReadonlyArray<OnboardingModelOption>;
+  readonly selectedId: string | null;
+  readonly emptyLabel: string;
+  readonly disabled?: boolean | undefined;
+  readonly onSelect: (id: string | null) => void;
+}) {
+  const selectId = useId();
+  const items = [
+    { value: null as string | null, label: emptyLabel, disabled: false },
+    ...models.map((option) => ({
+      value: option.id as string | null,
+      label: option.providerName ? `${option.label} · ${option.providerName}` : option.label,
+      disabled: false,
+    })),
+  ];
+
+  return (
+    <div data-slot="onboarding-field">
+      <label htmlFor={selectId}>{label}</label>
+      <Select<string | null>
+        items={items}
+        value={selectedId}
+        disabled={disabled}
+        onValueChange={onSelect}
+      >
+        <SelectTrigger id={selectId} size="sm">
+          <SelectValue placeholder={emptyLabel} />
+        </SelectTrigger>
+        <SelectPopup alignItemWithTrigger={false}>
+          {items.map((item) => (
+            <SelectItem key={item.value ?? "__none__"} value={item.value} disabled={item.disabled}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    </div>
+  );
+}
+
+function OnboardingPortraitPicker({
+  portrait,
+  disabled,
+  onPickNeighbor,
+  onUploadFile,
+  onResetPortrait,
+  onUploadError,
+}: {
+  readonly portrait: OnboardingPortraitDraft;
+  readonly disabled: boolean;
+  readonly onPickNeighbor: (id: NeighborAvatarId) => void;
+  readonly onUploadFile: (file: File) => void;
+  readonly onResetPortrait: () => void;
+  readonly onUploadError: (message: string) => void;
+}) {
+  const gt = useGT();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const selectedId = portrait.kind === "neighbor" ? portrait.id : null;
+
+  return (
+    <fieldset data-slot="onboarding-portrait-picker" disabled={disabled}>
+      <legend>
+        <T>Portrait</T>
+      </legend>
+      <div data-slot="onboarding-portrait-grid">
+        {NEIGHBOR_AVATARS.map((avatar) => (
+          <button
+            key={avatar.id}
+            type="button"
+            data-slot="onboarding-portrait-option"
+            aria-label={gt("{name} portrait", { name: avatar.displayName })}
+            aria-pressed={selectedId === avatar.id}
+            disabled={disabled}
+            onClick={() => onPickNeighbor(avatar.id)}
+          >
+            <NeighborAvatar
+              avatar={avatar.id}
+              name={avatar.displayName}
+              variant="headshot"
+              size={38}
+            />
+          </button>
+        ))}
+      </div>
+      <div data-slot="onboarding-upload-row">
+        <input
+          ref={fileInputRef}
+          hidden
+          type="file"
+          accept="image/*"
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (!file) return;
+            if (!file.type.startsWith("image/")) {
+              onUploadError(gt("Choose an image file for the portrait."));
+              return;
+            }
+            onUploadFile(file);
+          }}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="compact"
+          disabled={disabled}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <UploadSimple size={14} weight="regular" aria-hidden="true" />
+          <T>Upload portrait</T>
+        </Button>
+        {portrait.kind === "upload" ? (
+          <>
+            <span data-slot="onboarding-upload-name">{portrait.fileName}</span>
+            <Button
+              type="button"
+              variant="ghost-muted"
+              size="compact"
+              disabled={disabled}
+              onClick={onResetPortrait}
+            >
+              <X size={13} weight="regular" aria-hidden="true" />
+              <T>Reset</T>
+            </Button>
+          </>
+        ) : null}
+      </div>
+    </fieldset>
+  );
+}
+
+function OnboardingModelStep({
+  providers,
+  readyModels,
+  selectedModel,
+  onSelectModel,
+  onContinue,
+  onContinueWithoutModel,
+  onOpenProviderSettings,
+  onRefreshProviders,
+}: {
+  readonly providers: ReadonlyArray<OnboardingProviderSummary>;
+  readonly readyModels: ReadonlyArray<OnboardingModelOption>;
+  readonly selectedModel: OnboardingModelOption | null;
+  readonly onSelectModel: (id: string | null) => void;
+  readonly onContinue: () => void;
+  readonly onContinueWithoutModel: () => void;
+  readonly onOpenProviderSettings?: (() => void) | undefined;
+  readonly onRefreshProviders?: (() => void) | undefined;
+}) {
+  const gt = useGT();
+  return (
+    <div data-slot="onboarding-step-panel">
+      <ProviderSummaryList providers={providers} />
+      {readyModels.length > 0 ? (
+        <>
+          <OnboardingModelSelect
+            label={gt("Default model")}
+            models={readyModels}
+            selectedId={selectedModel?.id ?? null}
+            emptyLabel={gt("No default model (configure later)")}
+            onSelect={onSelectModel}
+          />
+          {selectedModel === null ? (
+            <div data-slot="onboarding-unready-note">
+              <WarningCircle size={14} weight="regular" aria-hidden="true" />
+              <span>
+                <T>Your Bot will be saved as unready until you choose a model.</T>
+              </span>
+            </div>
+          ) : null}
+          <div data-slot="onboarding-actions">
+            <Button type="button" onClick={onContinue}>
+              <T>Continue</T>
+              <CaretRight size={14} weight="regular" aria-hidden="true" />
+            </Button>
+            {onOpenProviderSettings ? (
+              <Button type="button" variant="ghost-muted" onClick={onOpenProviderSettings}>
+                <Gear size={14} weight="regular" aria-hidden="true" />
+                <T>Provider settings</T>
+              </Button>
+            ) : null}
+          </div>
+        </>
+      ) : (
+        <>
+          <div data-slot="onboarding-unready-callout">
+            <WarningCircle size={15} weight="regular" aria-hidden="true" />
+            <span>
+              <T>
+                No Pi model is ready yet. Connect a provider in settings or continue now to create
+                an unready Bot and configure a model later.
+              </T>
+            </span>
+          </div>
+          <div data-slot="onboarding-actions">
+            {onOpenProviderSettings ? (
+              <Button type="button" variant="default" onClick={onOpenProviderSettings}>
+                <Gear size={14} weight="regular" aria-hidden="true" />
+                <T>Provider settings</T>
+              </Button>
+            ) : null}
+            {onRefreshProviders ? (
+              <Button type="button" variant="outline" onClick={onRefreshProviders}>
+                <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
+                <T>Recheck providers</T>
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant={onOpenProviderSettings ? "outline" : "default"}
+              onClick={onContinueWithoutModel}
+            >
+              <T>Create Bot without model (configure later)</T>
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function OnboardingFlow({
+  status = "ready",
+  errorMessage = null,
+  domainState,
+  onboardingRequired,
+  models,
+  providers,
+  defaultStep = "model",
+  step: controlledStep,
+  onStepChange,
+  onOpenProviderSettings,
+  onRefreshProviders,
+  onRetry,
+  onCreateBot,
+  onCompleted,
+  requestIdFactory = newExodusRequestId,
+  className,
+}: OnboardingFlowProps) {
+  const gt = useGT();
+  const nameInputId = useId();
+  const seedInputId = useId();
+  const [internalStep, setInternalStep] = useState<OnboardingStep>(defaultStep);
+  const [modelChoice, setModelChoice] = useState<ModelChoice>({ kind: "auto" });
+  const [portrait, setPortrait] = useState<OnboardingPortraitDraft>(DEFAULT_PORTRAIT);
+  const [name, setName] = useState("");
+  const [personaSeed, setPersonaSeed] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const inFlightRef = useRef(false);
+
+  if (status === "loading" || status === "error") {
+    return (
+      <section
+        aria-busy={status === "loading" ? "true" : undefined}
+        className={cn(className)}
+        data-slot="onboarding-flow"
+        data-status={status}
+        role={status === "error" ? "alert" : undefined}
+      >
+        <div data-slot="onboarding-state">
+          <ExodusWordmark size="compact" />
+          {status === "loading" ? (
+            <>
+              <Spinner size="md" tone="muted" />
+              <p data-slot="onboarding-state-text">
+                <T>Preparing your study…</T>
+              </p>
+            </>
+          ) : (
+            <>
+              <WarningCircle size={24} weight="light" aria-hidden="true" />
+              <p data-slot="onboarding-state-text">
+                {errorMessage ?? <T>Unable to load your workspace right now.</T>}
+              </p>
+              {onRetry ? (
+                <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+                  <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
+                  <T>Retry</T>
+                </Button>
+              ) : null}
+            </>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  const isRequired =
+    onboardingRequired ??
+    (domainState !== undefined ? selectIsOnboardingRequired(domainState) : true);
+  if (!isRequired) return null;
+
+  const currentStep = controlledStep ?? internalStep;
+  const goToStep = (nextStep: OnboardingStep) => {
+    setSubmissionError(null);
+    if (controlledStep === undefined) setInternalStep(nextStep);
+    onStepChange?.(nextStep);
+  };
+
+  const resolvedCatalog = resolveOnboardingModelsInput(models, providers);
+  const readyModels = resolvedCatalog.models;
+  const selectedModel = resolveSelectedModel(modelChoice, readyModels);
+  const activeNeighbor =
+    portrait.kind === "neighbor" ? getNeighborAvatarById(portrait.id) : undefined;
+  const previewName = name.trim() || activeNeighbor?.displayName || gt("Neighbor");
+  const trimmedName = name.trim();
+  const canSubmit = trimmedName.length > 0 && !isSubmitting;
+
+  const handleSelectModel = (nextId: string | null) => {
+    setModelChoice(nextId === null ? { kind: "none" } : { kind: "selected", id: nextId });
+  };
+
+  const handleUploadFile = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string" && reader.result.length > 0) {
+        setPortrait({ kind: "upload", fileName: file.name, dataUrl: reader.result });
+        setSubmissionError(null);
+      } else {
+        setSubmissionError(gt("Could not read the selected image file."));
+      }
+    };
+    reader.onerror = () => {
+      setSubmissionError(gt("Could not read the selected image file."));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canSubmit || inFlightRef.current) return;
+    if (!onCreateBot) {
+      setSubmissionError(gt("Bot creation is unavailable right now."));
+      return;
+    }
+
+    inFlightRef.current = true;
+    setIsSubmitting(true);
+    setSubmissionError(null);
+
+    const envelope = buildOnboardingCreateBotEnvelope({
+      requestId: requestIdFactory(),
+      name: trimmedName,
+      portrait,
+      defaultModel: selectedModel?.selection ?? null,
+      personaSeed,
+    });
+
+    try {
+      const outcome = await onCreateBot(envelope);
+      if ("outcome" in outcome) {
+        const resolution = resolveOnboardingCreateReceipt(outcome);
+        if (resolution.ok) onCompleted?.(resolution.botId);
+        else setSubmissionError(formatCreateReceiptError(resolution.errorCode, gt));
+      } else if (outcome.ok) {
+        onCompleted?.(outcome.botId);
+      } else {
+        setSubmissionError(outcome.error);
+      }
+    } catch (error) {
+      setSubmissionError(
+        error instanceof Error && error.message.trim().length > 0
+          ? error.message
+          : gt("Could not create your Bot. Please try again."),
+      );
+    } finally {
+      inFlightRef.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <section
+      className={cn(className)}
+      data-slot="onboarding-flow"
+      data-status="ready"
+      data-step={currentStep}
+      data-unready-bot={selectedModel === null ? "true" : "false"}
+    >
+      <header data-slot="onboarding-header">
+        <ExodusWordmark size="compact" />
+        <span data-slot="onboarding-step-label">
+          <T>
+            Step <Var>{currentStep === "model" ? 1 : 2}</Var> of 2
+          </T>
+        </span>
+      </header>
+
+      <div data-slot="onboarding-center">
+        <div data-slot="onboarding-stage">
+          <NeighborAvatar
+            variant="half-body"
+            size={156}
+            avatar={resolveOnboardingAvatarValue(portrait)}
+            name={previewName}
+            decorative={false}
+          />
+        </div>
+
+        <div data-slot="onboarding-heading-group">
+          <h1 data-slot="onboarding-title">
+            {currentStep === "model" ? <T>Connect a model</T> : <T>Create your first neighbor</T>}
+          </h1>
+          <p data-slot="onboarding-subtitle">
+            {currentStep === "model" ? (
+              <T>Choose a default Pi model, or create your neighbor first and connect one later.</T>
+            ) : (
+              <T>Give your neighbor a name, portrait, and an optional starting note.</T>
+            )}
+          </p>
+        </div>
+
+        {currentStep === "model" ? (
+          <OnboardingModelStep
+            providers={resolvedCatalog.providers}
+            readyModels={readyModels}
+            selectedModel={selectedModel}
+            onSelectModel={handleSelectModel}
+            onContinue={() => goToStep("create")}
+            onContinueWithoutModel={() => {
+              setModelChoice({ kind: "none" });
+              goToStep("create");
+            }}
+            onOpenProviderSettings={onOpenProviderSettings}
+            onRefreshProviders={onRefreshProviders}
+          />
+        ) : (
+          <form data-slot="onboarding-form" onSubmit={(event) => void handleSubmit(event)}>
+            <OnboardingPortraitPicker
+              portrait={portrait}
+              disabled={isSubmitting}
+              onPickNeighbor={(id) => {
+                setPortrait({ kind: "neighbor", id });
+                setSubmissionError(null);
+              }}
+              onUploadFile={handleUploadFile}
+              onResetPortrait={() => {
+                setPortrait(DEFAULT_PORTRAIT);
+                setSubmissionError(null);
+              }}
+              onUploadError={setSubmissionError}
+            />
+
+            <div data-slot="onboarding-field">
+              <label htmlFor={nameInputId}>
+                <T>Name</T>
+              </label>
+              <Input
+                id={nameInputId}
+                required
+                value={name}
+                disabled={isSubmitting}
+                placeholder={gt("Neighbor name")}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  if (submissionError) setSubmissionError(null);
+                }}
+              />
+            </div>
+
+            <OnboardingModelSelect
+              label={gt("Default model (optional)")}
+              models={readyModels}
+              selectedId={selectedModel?.id ?? null}
+              emptyLabel={gt("No default model (unready)")}
+              disabled={isSubmitting}
+              onSelect={handleSelectModel}
+            />
+
+            {selectedModel === null ? (
+              <div data-slot="onboarding-unready-note">
+                <WarningCircle size={14} weight="regular" aria-hidden="true" />
+                <span>
+                  <T>This Bot will be created as unready until you connect a model.</T>
+                </span>
+              </div>
+            ) : null}
+
+            <div data-slot="onboarding-field">
+              <label htmlFor={seedInputId}>
+                <T>Persona seed (optional)</T>
+              </label>
+              <Input
+                id={seedInputId}
+                value={personaSeed}
+                disabled={isSubmitting}
+                placeholder={gt("One line describing how this neighbor works with you")}
+                onChange={(event) => setPersonaSeed(event.target.value)}
+              />
+            </div>
+
+            {submissionError !== null ? (
+              <div role="alert" data-slot="onboarding-error">
+                <WarningCircle size={15} weight="regular" aria-hidden="true" />
+                <span>{submissionError}</span>
+              </div>
+            ) : null}
+
+            <div data-slot="onboarding-form-actions">
+              <Button
+                type="button"
+                variant="ghost-muted"
+                disabled={isSubmitting}
+                onClick={() => goToStep("model")}
+              >
+                <CaretLeft size={14} weight="regular" aria-hidden="true" />
+                <T>Back</T>
+              </Button>
+              <Button type="submit" disabled={!canSubmit}>
+                {isSubmitting ? (
+                  <>
+                    <Spinner size="sm" />
+                    <T>Creating neighbor…</T>
+                  </>
+                ) : (
+                  <T>Create Bot</T>
+                )}
+              </Button>
+            </div>
+          </form>
+        )}
+      </div>
+    </section>
+  );
+}

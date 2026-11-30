@@ -1,0 +1,216 @@
+import { BotId, ConversationId, RunAttemptId, RunId } from "@exodus/contracts/protocol/identity";
+import { GTProvider, initializeGT } from "gt-react";
+import type { ComponentProps, ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it } from "vite-plus/test";
+
+import { PausedQueueBar, ResourceWaitBanner } from "./PausedQueueBar";
+import { QueuedItemsDrawer } from "./QueuedItemsDrawer";
+import type { ConversationQueueState, QueuedConversationItem } from "./queueTypes";
+
+initializeGT({ defaultLocale: "en", locales: ["en", "zh"], loadTranslations: async () => ({}) });
+
+function render(node: ReactNode, locale = "en") {
+  return renderToStaticMarkup(
+    <GTProvider locale={locale} translations={{ en: {}, zh: {} }}>
+      {node}
+    </GTProvider>,
+  );
+}
+
+const pausedQueue = { isPaused: true, pauseVersion: 8, heldCount: 2 };
+const queuedItem = {
+  runId: RunId.make("queued-run"),
+  revision: 3,
+  text: "Queued message text",
+  status: "queued",
+  hasOutputSchema: false,
+  attachmentsCount: 1,
+} satisfies QueuedConversationItem;
+const state = {
+  scope: { kind: "main", botId: BotId.make("bot") },
+  queuedItems: [queuedItem],
+  activeRun: {
+    runId: RunId.make("current-run"),
+    attemptVersion: RunAttemptId.make("attempt"),
+    canSteer: true,
+  },
+  pausedQueue,
+  resourceWait: null,
+} satisfies ConversationQueueState;
+const resourceWait = {
+  status: "constrained",
+  containment: "host_only",
+  memoryDomain: "host_mem_available",
+  freshnessStatus: "fresh",
+  availableBytes: 100,
+  totalBytes: 1000,
+  limitingHeadroomBytes: 50,
+  cpuUtilization: 0.95,
+  cpuQuotaPercent: null,
+  trackedProcessCount: 2,
+} satisfies NonNullable<ConversationQueueState["resourceWait"]>;
+
+const pauseProps = { pausedQueue, onResume: () => {}, onClear: () => {} };
+const dispositionProps = {
+  dispositionPromptOpen: true,
+  dispositionPauseVersion: 8,
+  onDisposition: () => {},
+  onCancelDisposition: () => {},
+} as const;
+const drawerProps: ComponentProps<typeof QueuedItemsDrawer> = {
+  state,
+  openQuestionCount: 0,
+  onEdit: () => {},
+  onCancel: () => {},
+  onPromoteToSteer: () => {},
+};
+
+it("attaches the paused queue and offers resume and clear", () => {
+  const html = render(<PausedQueueBar {...pauseProps} />);
+  expect(html).toContain('data-slot="composer-banner-attachment"');
+  expect(html).toContain('data-variant="warning"');
+  expect(html).toContain("Stopped · 2 queued paused");
+  expect(html).toContain(">Resume</button>");
+  expect(html).toContain(">Clear</button>");
+  expect(html).not.toContain('disabled=""');
+});
+
+it("shows two explicit choices and cancel in the send disposition prompt", () => {
+  const html = render(<PausedQueueBar {...pauseProps} {...dispositionProps} />);
+  expect(html).toContain(">Resume &amp; send</button>");
+  expect(html).toContain(">Clear &amp; send</button>");
+  expect(html).toContain(">Cancel</button>");
+  expect(html).not.toContain('disabled=""');
+  expect(html).not.toContain(">Clear</button>");
+});
+
+it("blocks both choices when the current pause differs from the displayed prompt version", () => {
+  const html = render(
+    <PausedQueueBar {...pauseProps} {...dispositionProps} dispositionPauseVersion={7} />,
+  );
+  expect(html.match(/<button[^>]* disabled=""/g)).toHaveLength(2);
+  expect(html).toContain('role="alert"');
+  expect(html).toContain("The queue changed");
+});
+
+it("disables controls while the action is pending or its outcome is unknown", () => {
+  const pending = render(<PausedQueueBar {...pauseProps} inFlight />);
+  expect(pending).toContain('aria-busy="true"');
+  expect(pending.match(/<button[^>]* disabled=""/g)).toHaveLength(2);
+  const unknown = render(<PausedQueueBar {...pauseProps} failure={{ kind: "unknown" }} />);
+  expect(unknown.match(/<button[^>]* disabled=""/g)).toHaveLength(2);
+  expect(unknown).toContain("Waiting for the host");
+  const rejected = render(<PausedQueueBar {...pauseProps} failure={{ kind: "error" }} />);
+  expect(rejected).toContain("could not be completed");
+  expect(rejected).not.toContain('disabled=""');
+});
+
+it("renders the Simplified Chinese queue actions and disposition prompt", () => {
+  const paused = render(<PausedQueueBar {...pauseProps} />, "zh");
+  expect(paused).toContain("已停止 · 2 条排队已暂停");
+  expect(paused).toContain(">继续</button>");
+  expect(paused).toContain(">清空</button>");
+  const prompt = render(<PausedQueueBar {...pauseProps} {...dispositionProps} />, "zh");
+  expect(prompt).toContain(">恢复队列并发送</button>");
+  expect(prompt).toContain(">清空队列并发送</button>");
+  expect(prompt).toContain(">取消</button>");
+});
+
+it("shows memory, CPU, or stale telemetry in an independent informational banner", () => {
+  const constrained = render(
+    <>
+      <PausedQueueBar {...pauseProps} pausedQueue={{ ...pausedQueue, isPaused: false }} />
+      <ResourceWaitBanner resourceWait={resourceWait} />
+    </>,
+  );
+  expect(constrained).not.toContain('data-variant="warning"');
+  expect(constrained).toContain('data-variant="info"');
+  expect(constrained).toContain("Waiting for host resources");
+  expect(constrained).toContain("Memory headroom 5%");
+  expect(constrained).toContain("CPU utilization 95%");
+  const stale = render(
+    <>
+      <PausedQueueBar {...pauseProps} />
+      <ResourceWaitBanner resourceWait={{ ...resourceWait, status: "stale" }} />
+    </>,
+  );
+  expect(stale).toContain('data-variant="warning"');
+  expect(stale).toContain('data-variant="info"');
+  expect(stale).toContain("Host telemetry is stale");
+  expect(stale).not.toContain("Memory headroom");
+  expect(render(<ResourceWaitBanner resourceWait={{ ...resourceWait, status: "healthy" }} />)).toBe(
+    "",
+  );
+});
+
+it("collapses multiple pending rows and excludes a run that has started", () => {
+  const extra = { ...queuedItem, runId: RunId.make("next-run"), text: "Next queued message" };
+  const started = {
+    ...queuedItem,
+    runId: RunId.make("started-run"),
+    text: "Started message",
+    status: "starting",
+  } as const;
+  const html = render(
+    <QueuedItemsDrawer
+      {...drawerProps}
+      state={{ ...state, queuedItems: [queuedItem, extra, started] }}
+    />,
+  );
+  expect(html).toContain('aria-expanded="false"');
+  expect(html).toContain('hidden=""');
+  expect(html).toContain("Queued messages (2)");
+  expect(html).toContain("Next queued message");
+  expect(html).not.toContain("Started message");
+  expect(
+    render(<QueuedItemsDrawer {...drawerProps} state={{ ...state, queuedItems: [started] }} />),
+  ).toBe("");
+});
+
+it("shows the item with its attachment count and eligible actions", () => {
+  const html = render(<QueuedItemsDrawer {...drawerProps} />);
+  expect(html).toContain('data-variant="default"');
+  expect(html).toContain(queuedItem.text);
+  expect(html).toContain('aria-label="Attachments: 1"');
+  expect(html).toContain(">Edit</button>");
+  expect(html).toContain(">Cancel queued item</button>");
+  expect(html).toContain(">Steer</button>");
+  expect(html).not.toContain('disabled=""');
+});
+
+it("explains edit restrictions and honors row-level pending and native conflicts", () => {
+  const structured = render(
+    <QueuedItemsDrawer
+      {...drawerProps}
+      state={{ ...state, queuedItems: [{ ...queuedItem, hasOutputSchema: true }] }}
+    />,
+  );
+  expect(structured).toMatch(/<button[^>]* disabled=""[^>]*>Edit<\/button>/);
+  expect(structured).toContain("structured output schema");
+  const pending = render(
+    <QueuedItemsDrawer
+      {...drawerProps}
+      openQuestionCount={1}
+      pendingRunIds={new Set([queuedItem.runId])}
+      failures={new Map([[queuedItem.runId, { kind: "conflict", reason: "version_conflict" }]])}
+    />,
+  );
+  expect(pending.match(/<button[^>]* disabled=""/g)).toHaveLength(3);
+  expect(pending).toContain("Answer the question");
+  expect(pending).toContain("The queue changed");
+});
+
+it("hides promote if the active run cannot steer and shows Fork items read-only", () => {
+  const main = render(<QueuedItemsDrawer {...drawerProps} state={{ ...state, activeRun: null }} />);
+  expect(main).toContain(">Edit</button>");
+  expect(main).not.toContain(">Steer</button>");
+  const fork = render(
+    <QueuedItemsDrawer
+      {...drawerProps}
+      state={{ ...state, scope: { kind: "fork", forkConversationId: ConversationId.make("fork") } }}
+    />,
+  );
+  expect(fork).toContain(queuedItem.text);
+  expect(fork).not.toContain("<button");
+});

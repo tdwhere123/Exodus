@@ -1,131 +1,337 @@
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { BotConfigModal } from "./BotConfigModal";
+import { ConnectedBotConfigModal } from "./ConnectedBotConfigModal";
 import { CreateBotModal } from "./CreateBotModal";
 import { CreateRoomModal } from "./CreateRoomModal";
 import type { BotConfigModalProps } from "./botConfigTypes";
 
-// Inspect dialog content during server rendering, where the portal has no mount point.
-vi.mock("~/ui/overlays/dialog", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/ui/overlays/dialog")>();
-  return {
-    ...actual,
-    DialogPopup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  };
+const atomCommandCalls: unknown[] = [];
+
+vi.mock("~/ui/overlays/dialog", () => ({
+  Dialog: ({ open, children }: { open: boolean; children: ReactNode }) =>
+    open ? <div data-dialog-open="true">{children}</div> : null,
+  DialogPopup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  DialogHeader: ({ children }: { children: ReactNode }) => <header>{children}</header>,
+  DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
+  DialogDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
+  DialogClose: ({ render }: { render: ReactNode }) => <>{render}</>,
+}));
+
+vi.mock("~/state/exodus", () => ({
+  exodusStreams: {
+    personaCurrent: { _tag: "personaCurrent" },
+    personaHistory: { _tag: "personaHistory" },
+    lifecycleArchiveImpact: { _tag: "lifecycleArchiveImpact" },
+    lifecycleDeletionJob: { _tag: "lifecycleDeletionJob" },
+  },
+  newExodusRequestId: () => "req-test",
+  useExodusDomainProjection: () => ({ status: "ready", state: emptyDomainProjectionState }),
+  useExodusDispatchCommand: () => vi.fn(),
+}));
+
+vi.mock("~/state/environments", () => ({
+  useEnvironmentProviders: () => new Map(),
+}));
+
+vi.mock("~/state/entities", () => ({
+  useProjects: () => [],
+}));
+
+vi.mock("~/state/use-atom-command", () => ({
+  useAtomCommand: () => (arg: unknown) => {
+    atomCommandCalls.push(arg);
+    return Promise.resolve({ _tag: "Success", value: {} });
+  },
+}));
+
+beforeAll(async () => {
+  await initializeGT({
+    defaultLocale: "en",
+    locales: ["en"],
+    loadTranslations: async () => ({}),
+  });
 });
-initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
-function render(node: ReactNode) {
+
+function makeProps(overrides: Partial<BotConfigModalProps> = {}): BotConfigModalProps {
+  return {
+    open: true,
+    onOpenChange: () => {},
+    bot: {
+      id: "bot-lin",
+      displayName: "Lin",
+      avatarId: "ada",
+      modelId: "claude-sonnet-4-6",
+      effortId: "medium",
+      modelReady: true,
+      archived: false,
+    },
+    models: [{ id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" }],
+    efforts: [
+      { id: "low", name: "Low" },
+      { id: "medium", name: "Medium" },
+    ],
+    projects: [{ id: "proj-1", name: "Exodus", pathHint: "~/vibe/Exodus", granted: false }],
+    globalSkills: {
+      state: "ready",
+      skills: [{ id: "skill-commit", name: "Commit", enabled: true }],
+    },
+    projectSkills: { state: "empty" },
+    persona: {
+      self_agreement: {
+        body: "Keep code concise.",
+        revision: "r3",
+        updatedLabel: "Today",
+        hasPrevious: true,
+        history: [
+          {
+            id: "r2",
+            label: "Revision r2",
+            content: "Previous agreement body.",
+          },
+        ],
+      },
+      self_habits: {
+        body: "",
+        revision: "r1",
+        updatedLabel: "Today",
+        hasPrevious: false,
+        history: [],
+      },
+    },
+    deletionImpact: "Archiving keeps history.",
+    onNameChange: () => {},
+    onPickAvatar: () => {},
+    onSelectModel: () => {},
+    onSelectEffort: () => {},
+    onToggleProjectGrant: () => {},
+    onToggleSkill: () => {},
+    onRevertPersona: () => {},
+    onResetPersona: () => {},
+    onArchiveBot: () => {},
+    onRestoreBot: () => {},
+    onDeleteBot: () => {},
+    ...overrides,
+  };
+}
+
+function renderTree(element: ReactNode) {
   return renderToStaticMarkup(
     <GTProvider locale="en" translations={{ en: {} }}>
-      {node}
+      {element}
     </GTProvider>,
   );
 }
-const doc = {
-  body: "Ask before dispatching work.",
-  revision: "r3",
-  updatedLabel: "Yesterday",
-  hasPrevious: true,
-  history: [{ id: "r2", label: "Earlier agreement", content: "Review the task first." }],
-};
-const settings: BotConfigModalProps = {
-  open: true,
-  onOpenChange: vi.fn(),
-  bot: {
-    id: "ada",
-    displayName: "Ada",
-    avatarId: "ada",
-    modelReady: false,
-    modelId: null,
-    effortId: null,
-    archived: false,
-  },
-  models: [],
-  efforts: [],
-  projects: [{ id: "desk", name: "Desk", granted: false, pathHint: "/workspace/desk" }],
-  globalSkills: { state: "unavailable", reason: "Directory unavailable" },
-  projectSkills: { state: "empty" },
-  persona: {
-    self_agreement: doc,
-    self_habits: { ...doc, body: "", hasPrevious: false, history: [] },
-  },
-  deletionImpact: "Removes this identity.",
-  onNameChange: vi.fn(),
-  onPickAvatar: vi.fn(),
-  onSelectModel: vi.fn(),
-  onSelectEffort: vi.fn(),
-  onToggleProjectGrant: vi.fn(),
-  onToggleSkill: vi.fn(),
-  onResetPersona: vi.fn(),
-  onRevertPersona: vi.fn(),
-  onDeleteBot: vi.fn(),
-  onArchiveBot: vi.fn(),
-  onRestoreBot: vi.fn(),
-};
-describe("Bot configuration", () => {
-  it("shows the current portrait, all neighbor choices and projected readiness", () => {
-    const html = render(<BotConfigModal {...settings} />);
-    expect(html).toContain("Configure Ada");
+
+const renderModal = (overrides: Partial<BotConfigModalProps> = {}) =>
+  renderTree(<BotConfigModal {...makeProps(overrides)} />);
+
+describe("BotConfigModal", () => {
+  it("renders General section with readiness, 12 portraits, model/effort pickers, and no Long-term memory tab", () => {
+    const html = renderModal({
+      bot: {
+        ...makeProps().bot,
+        modelReady: false,
+      },
+    });
+    expect(html).toContain("Configure Lin");
     expect(html).toContain("Model not ready");
-    expect(html.match(/aria-label="[^"]+ portrait"/g)).toHaveLength(12);
     expect(html).toContain("Reasoning effort");
+    expect(html.match(/aria-label="[^"]+ portrait"/g)?.length).toBe(12);
+    expect(html).not.toContain("Long-term memory");
+    expect(html).not.toContain("Alaya");
   });
-  it("retains a saved model missing from the catalog and labels the selected effort", () => {
-    const html = render(
-      <BotConfigModal
-        {...settings}
-        bot={{ ...settings.bot, modelId: "retired-model", effortId: "high" }}
-        efforts={[{ id: "high", name: "High effort" }]}
-      />,
-    );
+
+  it("retains missing model & effort labels when retired from provider catalog", () => {
+    const html = renderModal({
+      bot: {
+        ...makeProps().bot,
+        modelId: "retired-model",
+        effortId: "high",
+      },
+      efforts: [{ id: "high", name: "High effort" }],
+    });
     expect(html).toContain(">retired-model<");
     expect(html).toContain(">High effort<");
   });
-  it("exposes each grant separately and distinguishes unavailable skills from an empty listing", () => {
-    const access = render(<BotConfigModal {...settings} initialSection="access" />);
-    expect(access).toContain("/workspace/desk");
-    expect(access).toContain('aria-checked="false"');
-    const skills = render(<BotConfigModal {...settings} initialSection="skills" />);
-    expect(skills).toContain("Directory unavailable");
-    expect(skills.match(/No skills found/g)).toHaveLength(1);
-    expect(skills).not.toContain('role="switch"');
+
+  it("renders Project access section with grant switches and read-only note when archived", () => {
+    const activeHtml = renderModal({ initialSection: "access" });
+    expect(activeHtml).toContain("~/vibe/Exodus");
+    expect(activeHtml).toContain('aria-checked="false"');
+
+    const archivedHtml = renderModal({
+      initialSection: "access",
+      bot: { ...makeProps().bot, archived: true },
+    });
+    expect(archivedHtml).toContain("Restore this Bot to change project access.");
+    expect(archivedHtml).toContain("disabled");
   });
-  it("shows the current document and its recovery actions with revision history collapsed", () => {
-    const html = render(<BotConfigModal {...settings} initialSection="persona" />);
-    for (const text of [
-      "Long-Term Agreement",
-      "Behavioral Habits",
-      doc.body,
-      "Revision history",
-      "Revert to previous",
-      "Reset to empty",
-      "Revision r3",
-    ])
-      expect(html).toContain(text);
-    expect(html).not.toContain("<textarea");
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).not.toContain(doc.history[0]!.content);
-    expect(html).not.toContain("<input");
-    expect(html).not.toContain("Confirm reset");
+
+  it("renders all 5 SkillsSnapshot states cleanly (loading, stale, empty, unavailable, ready)", () => {
+    const loadingHtml = renderModal({
+      initialSection: "skills",
+      globalSkills: { state: "loading" },
+      projectSkills: { state: "loading" },
+    });
+    expect(loadingHtml).toContain("Loading skills…");
+
+    const staleHtml = renderModal({
+      initialSection: "skills",
+      globalSkills: {
+        state: "stale",
+        note: "Skill catalog refresh pending.",
+        skills: [
+          {
+            id: "pi:commit",
+            name: "Commit",
+            enabled: true,
+            shadowedByName: "Repo Commit",
+            providerEnabled: false,
+          },
+        ],
+      },
+      projectSkills: { state: "empty" },
+    });
+    expect(staleHtml).toContain("skills-stale-note");
+    expect(staleHtml).toContain("Skill catalog refresh pending.");
+    expect(staleHtml).toContain("Overridden by project skill Repo Commit · Disabled in Pi");
+    expect(staleHtml).toContain("No skills found");
+
+    const unavailableHtml = renderModal({
+      initialSection: "skills",
+      globalSkills: { state: "unavailable", reason: "Directory missing" },
+      projectSkills: { state: "empty" },
+    });
+    expect(unavailableHtml).toContain("Skills unavailable");
+    expect(unavailableHtml).toContain("Directory missing");
+    expect(unavailableHtml.match(/No skills found/g)?.length).toBe(1);
+    expect(unavailableHtml).not.toContain('role="switch"');
   });
-  it("shows restore for an archived Bot alongside the supplied deletion impact", () => {
-    const html = render(
-      <BotConfigModal
-        {...settings}
-        bot={{ ...settings.bot, archived: true }}
-        initialSection="more"
-      />,
+
+  it("keeps Persona revision history collapsed by default and supports paginated lazy-loaded history", () => {
+    const collapsedHtml = renderModal({ initialSection: "persona" });
+    expect(collapsedHtml).toContain("Long-Term Agreement");
+    expect(collapsedHtml).toContain("Behavioral Habits");
+    expect(collapsedHtml).toContain("Keep code concise.");
+    expect(collapsedHtml).toContain("Revision r3");
+    expect(collapsedHtml).toContain("Revision history");
+    expect(collapsedHtml).toContain('aria-expanded="false"');
+    expect(collapsedHtml).not.toContain("Previous agreement body.");
+    expect(collapsedHtml).toContain("Revert to previous");
+    expect(collapsedHtml).toContain("Reset to empty");
+
+    const expandedHtml = renderModal({
+      initialSection: "persona",
+      personaLoading: true,
+      personaError: "Failed to load latest agreement.",
+      persona: {
+        self_agreement: {
+          ...makeProps().persona.self_agreement,
+          defaultHistoryOpen: true,
+          hasMoreHistory: true,
+          loadingHistory: false,
+          historyError: "Older page unavailable.",
+          onLoadMoreHistory: () => {},
+          onInspectHistoryEntry: () => {},
+          history: [
+            { id: "r2", label: "Revision r2", defaultOpen: true, contentLoading: true },
+            { id: "r1", label: "Revision r1", defaultOpen: true, contentError: "Revision missing" },
+          ],
+        },
+        self_habits: makeProps().persona.self_habits,
+      },
+    });
+    expect(expandedHtml).toContain("Loading persona…");
+    expect(expandedHtml).toContain("Failed to load latest agreement.");
+    expect(expandedHtml).toContain("Loading revision…");
+    expect(expandedHtml).toContain("Revision missing");
+    expect(expandedHtml).toContain("Older page unavailable.");
+    expect(expandedHtml).toContain("Load older revisions");
+  });
+
+  it("renders Lifecycle handover blockers, Restore button when archived, and deletion cleanup progress", () => {
+    const activeHandoverHtml = renderModal({
+      initialSection: "more",
+      lifecycleBlockers: {
+        returnsToOnboarding: true,
+        requiresMainSuccessor: true,
+        candidateSuccessorBots: [{ id: "bot-2", name: "Kestrel" }],
+        coordinatorRooms: [
+          {
+            roomId: "room-1",
+            roomName: "Design Review",
+            candidateSuccessorBots: [{ id: "bot-2", name: "Kestrel" }],
+          },
+          {
+            roomId: "room-2",
+            roomName: "Solo Room",
+            candidateSuccessorBots: [],
+          },
+        ],
+        activeWorkItemCount: 2,
+        pendingRoomDeliveryCount: 1,
+        activeObservationRuleCount: 3,
+        exclusiveSubscriptionCount: 1,
+      },
+    });
+    expect(activeHandoverHtml).toContain("returns Exodus to initial onboarding");
+    expect(activeHandoverHtml).toContain("Main Bot successor");
+    expect(activeHandoverHtml).toContain("Coordinator for Design Review");
+    expect(activeHandoverHtml).toContain("No other active member in Solo Room");
+    expect(activeHandoverHtml).toContain(
+      "Active work items or pending Room deliveries block archiving",
     );
-    expect(html).toContain("Restore");
-    expect(html).toContain(settings.deletionImpact);
-    expect(html).not.toContain("Archive Bot");
+    expect(activeHandoverHtml).toContain(
+      "Archiving pauses 3 automation rules and 1 exclusive subscriptions.",
+    );
+
+    const archivedHtml = renderModal({
+      initialSection: "more",
+      bot: { ...makeProps().bot, archived: true, lifecycle: "archived" },
+    });
+    expect(archivedHtml).toContain("Restore");
+    expect(archivedHtml).not.toContain("Archive Bot");
+    expect(archivedHtml).toContain("Archiving keeps history.");
+    expect(archivedHtml).toContain("Delete permanently");
+
+    const deletingHtml = renderModal({
+      initialSection: "more",
+      bot: { ...makeProps().bot, lifecycle: "deleting" },
+      lifecycleBlockers: {
+        requiresMainSuccessor: false,
+        candidateSuccessorBots: [],
+        coordinatorRooms: [],
+        deletionProgress: {
+          status: "failed_retryable",
+          percentComplete: 60,
+          completedSteps: 3,
+          totalSteps: 5,
+          currentStep: "cleanup_persona",
+          isRetryable: true,
+          canResume: true,
+          lastError: "Disk busy",
+        },
+        onResumeDeletionCleanup: () => {},
+      },
+    });
+    expect(deletingHtml).toContain('role="progressbar"');
+    expect(deletingHtml).toContain('aria-valuenow="60"');
+    expect(deletingHtml).toContain("60%");
+    expect(deletingHtml).toContain("Removing persona documents");
+    expect(deletingHtml).toContain("Disk busy");
+    expect(deletingHtml).toContain("Resume cleanup");
+    expect(deletingHtml).not.toContain("Delete permanently");
   });
 });
+
 describe("Creation dialogs", () => {
   it("offers no-model Bot creation and an optional initial persona", () => {
-    const html = render(
+    const html = renderTree(
       <CreateBotModal open onOpenChange={vi.fn()} onCreate={vi.fn()} models={[]} />,
     );
     expect(html).toContain("No default model");
@@ -134,14 +340,16 @@ describe("Creation dialogs", () => {
     expect(html).toContain("Initial persona (optional)");
     expect(html).toMatch(/<button[^>]*(?=[^>]*type="submit")(?=[^>]*disabled)/);
   });
+
   it("starts with unchecked members, an empty coordinator and no mounted project", () => {
-    const html = render(
+    const base = makeProps();
+    const html = renderTree(
       <CreateRoomModal
         open
         onOpenChange={vi.fn()}
         onCreate={vi.fn()}
-        bots={[settings.bot]}
-        projects={settings.projects}
+        bots={[base.bot]}
+        projects={base.projects}
       />,
     );
     expect(html).toContain('role="checkbox"');
@@ -150,5 +358,34 @@ describe("Creation dialogs", () => {
     expect(html).toContain("Select a member");
     expect(html).toContain("No project mounted");
     expect(html).toMatch(/<button[^>]*(?=[^>]*type="submit")(?=[^>]*disabled)/);
+  });
+});
+
+describe("ConnectedBotConfigModal", () => {
+  it("renders nothing and invokes zero commands while closed", () => {
+    atomCommandCalls.length = 0;
+    const html = renderTree(
+      <ConnectedBotConfigModal
+        open={false}
+        onOpenChange={() => {}}
+        environmentId={EnvironmentId.make("env-1")}
+        botId={BotId.make("bot-1")}
+      />,
+    );
+    expect(html).toBe("");
+    expect(atomCommandCalls).toEqual([]);
+  });
+
+  it("renders missing-bot feedback when opened for an absent bot", () => {
+    const html = renderTree(
+      <ConnectedBotConfigModal
+        open={true}
+        onOpenChange={() => {}}
+        environmentId={EnvironmentId.make("env-1")}
+        botId={BotId.make("bot-missing")}
+      />,
+    );
+    expect(html).toContain("Bot settings");
+    expect(html).toContain("Bot was not found.");
   });
 });

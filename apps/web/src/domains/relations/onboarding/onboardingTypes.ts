@@ -1,0 +1,323 @@
+import type {
+  BotBatchCreateItem,
+  BotBatchCreateResultCard,
+  CreateBotCommand,
+  RetryFailedBotBatchCommand,
+} from "@exodus/contracts/bot";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import type {
+  ServerProvider,
+  ServerProviderModel,
+  ServerProviderState,
+} from "@exodus/contracts/host";
+import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
+import {
+  BotId,
+  type EnvironmentId,
+  type PiModelSelection,
+  type ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  makeCreateBotEnvelope,
+  makeRetryFailedBatchFromCardEnvelope,
+  selectBotBatchCreateCardView,
+} from "@exodus/client-runtime/bot";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import { evaluateBotModelReadiness } from "@exodus/shared/exodusModelReadiness";
+
+import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
+import { newExodusRequestId } from "~/state/exodus";
+
+export type OnboardingStep = "model" | "create";
+
+export type OnboardingFlowStatus = "ready" | "loading" | "error";
+
+export type OnboardingPortraitDraft =
+  | { readonly kind: "neighbor"; readonly id: NeighborAvatarId }
+  | { readonly kind: "upload"; readonly fileName: string; readonly dataUrl: string };
+
+export interface OnboardingModelOption {
+  readonly id: string;
+  readonly label: string;
+  readonly selection: PiModelSelection;
+  readonly providerName?: string | undefined;
+  readonly isDefault?: boolean | undefined;
+}
+
+export interface OnboardingProviderSummary {
+  readonly instanceId: ProviderInstanceId;
+  readonly name: string;
+  readonly ready: boolean;
+  readonly status: ServerProviderState;
+  readonly authStatus: ServerProvider["auth"]["status"];
+  readonly readyModelCount: number;
+}
+
+export interface OnboardingProviderModelsSummary {
+  readonly providers: ReadonlyArray<OnboardingProviderSummary>;
+  readonly models: ReadonlyArray<OnboardingModelOption>;
+}
+
+export type OnboardingCreateBotResult =
+  | { readonly ok: true; readonly botId: BotId }
+  | { readonly ok: false; readonly error: string }
+  | CommandReceipt<"bot.create">;
+
+export type OnboardingCreateReceiptResolution =
+  | { readonly ok: true; readonly botId: BotId }
+  | {
+      readonly ok: false;
+      readonly errorCode: CommandReceipt<"bot.create">["outcome"] extends infer O
+        ? O extends { readonly kind: "error"; readonly error: infer E }
+          ? E extends { readonly _tag: infer T }
+            ? T
+            : never
+          : never
+        : never;
+    };
+
+export interface OnboardingFlowProps {
+  readonly status?: OnboardingFlowStatus | undefined;
+  readonly errorMessage?: string | null | undefined;
+  readonly domainState?: DomainProjectionState | undefined;
+  readonly onboardingRequired?: boolean | undefined;
+  readonly models?: ReadonlyArray<OnboardingModelOption | ServerProvider> | undefined;
+  readonly providers?: ReadonlyArray<ServerProvider> | undefined;
+  readonly defaultStep?: OnboardingStep | undefined;
+  readonly step?: OnboardingStep | undefined;
+  readonly onStepChange?: ((step: OnboardingStep) => void) | undefined;
+  readonly onOpenProviderSettings?: (() => void) | undefined;
+  readonly onRefreshProviders?: (() => void) | undefined;
+  readonly onRetry?: (() => void) | undefined;
+  readonly onCreateBot?:
+    | ((envelope: CommandEnvelope<typeof CreateBotCommand>) => Promise<OnboardingCreateBotResult>)
+    | undefined;
+  readonly onCompleted?: ((botId: BotId) => void) | undefined;
+  readonly requestIdFactory?: (() => string) | undefined;
+  readonly className?: string | undefined;
+}
+
+export interface ConnectedOnboardingFlowProps {
+  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly providers?: ReadonlyArray<ServerProvider> | undefined;
+  readonly defaultStep?: OnboardingStep | undefined;
+  readonly onOpenProviderSettings?: (() => void) | undefined;
+  readonly onRefreshProviders?: (() => void) | undefined;
+  readonly onCompleted?: ((botId: BotId) => void) | undefined;
+  readonly className?: string | undefined;
+}
+
+export interface BotBatchCreateCardProps {
+  readonly card: BotBatchCreateResultCard;
+  readonly retrying?: boolean | undefined;
+  readonly error?: string | null | undefined;
+  readonly updatedFailedItems?: ReadonlyArray<BotBatchCreateItem> | undefined;
+  readonly onRetryFailed?:
+    | ((envelope: CommandEnvelope<typeof RetryFailedBotBatchCommand>) => void)
+    | undefined;
+  readonly onOpenBot?: ((botId: BotId) => void) | undefined;
+  readonly requestIdFactory?: (() => string) | undefined;
+  readonly className?: string | undefined;
+}
+
+export interface ConnectedBotBatchCreateCardProps {
+  readonly card: BotBatchCreateResultCard;
+  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly updatedFailedItems?: ReadonlyArray<BotBatchCreateItem> | undefined;
+  readonly onOpenBot?: ((botId: BotId) => void) | undefined;
+  readonly onCardUpdated?: ((card: BotBatchCreateResultCard) => void) | undefined;
+  readonly className?: string | undefined;
+}
+
+export const NEIGHBOR_IDENTITY_COLORS: Readonly<Record<NeighborAvatarId, string>> = {
+  xi: "amber",
+  noah: "blue",
+  mira: "sage",
+  finn: "teal",
+  ren: "slate",
+  ada: "violet",
+  arun: "emerald",
+  clara: "rose",
+  lan: "indigo",
+  ellis: "green",
+  nila: "plum",
+  hugo: "ochre",
+};
+
+const READINESS_PROBE_BOT_ID = BotId.make("onboarding-readiness-probe");
+const CANDIDATE_EFFORTS = ["medium", "low", "high", "off", null] as const;
+
+export function resolveOnboardingIdentityColor(portrait: OnboardingPortraitDraft): string {
+  return portrait.kind === "neighbor" ? NEIGHBOR_IDENTITY_COLORS[portrait.id] : "sage";
+}
+
+export function resolveOnboardingAvatarValue(portrait: OnboardingPortraitDraft): string {
+  return portrait.kind === "neighbor" ? portrait.id : portrait.dataUrl;
+}
+
+function isServerProvider(value: OnboardingModelOption | ServerProvider): value is ServerProvider {
+  return "driver" in value && "models" in value && Array.isArray(value.models);
+}
+
+function resolveCandidateEfforts(model: ServerProviderModel): ReadonlyArray<string | null> {
+  const thinking = model.capabilities?.optionDescriptors?.find(
+    (option) => option.id === "thinking",
+  );
+  if (thinking?.type !== "select") {
+    return CANDIDATE_EFFORTS;
+  }
+  const preferred: Array<string | null> = [];
+  const defaultOption = thinking.options.find((option) => option.isDefault);
+  if (defaultOption) preferred.push(defaultOption.id);
+  for (const effort of CANDIDATE_EFFORTS) {
+    if (!preferred.includes(effort)) preferred.push(effort);
+  }
+  for (const option of thinking.options) {
+    if (!preferred.includes(option.id)) preferred.push(option.id);
+  }
+  return preferred;
+}
+
+function evaluateCandidateModel(
+  provider: ServerProvider,
+  model: ServerProviderModel,
+): PiModelSelection | null {
+  for (const effort of resolveCandidateEfforts(model)) {
+    const readiness = evaluateBotModelReadiness(
+      {
+        botId: READINESS_PROBE_BOT_ID,
+        defaultModel: {
+          instanceId: provider.instanceId,
+          model: model.slug,
+          effort,
+        },
+      },
+      [provider],
+    );
+    if (readiness.status === "ready" && readiness.model !== null) {
+      return readiness.model;
+    }
+  }
+  return null;
+}
+
+export function deriveOnboardingModelsFromProviders(
+  providers: ReadonlyArray<ServerProvider>,
+): OnboardingProviderModelsSummary {
+  const summaries: Array<OnboardingProviderSummary> = [];
+  const options: Array<OnboardingModelOption> = [];
+  const seenIds = new Set<string>();
+
+  for (const provider of providers) {
+    if (provider.driver !== PI_DRIVER_KIND) continue;
+    const providerName = provider.displayName ?? "Pi";
+    let readyModelCount = 0;
+
+    for (const model of provider.models) {
+      const selection = evaluateCandidateModel(provider, model);
+      if (selection === null) continue;
+      readyModelCount += 1;
+      const optionId = `${provider.instanceId}:${selection.model}`;
+      if (seenIds.has(optionId)) continue;
+      seenIds.add(optionId);
+      options.push({
+        id: optionId,
+        label: model.name,
+        selection,
+        providerName,
+        isDefault: model.isDefault === true,
+      });
+    }
+
+    summaries.push({
+      instanceId: provider.instanceId,
+      name: providerName,
+      ready: readyModelCount > 0,
+      status: provider.status,
+      authStatus: provider.auth.status,
+      readyModelCount,
+    });
+  }
+
+  return { providers: summaries, models: options };
+}
+
+export function resolveOnboardingModelsInput(
+  models: ReadonlyArray<OnboardingModelOption | ServerProvider> | undefined,
+  providers: ReadonlyArray<ServerProvider> | undefined,
+): OnboardingProviderModelsSummary {
+  const providerList: Array<ServerProvider> = [...(providers ?? [])];
+  const explicitOptions: Array<OnboardingModelOption> = [];
+
+  for (const entry of models ?? []) {
+    if (isServerProvider(entry)) {
+      providerList.push(entry);
+    } else {
+      explicitOptions.push(entry);
+    }
+  }
+
+  const derived = deriveOnboardingModelsFromProviders(providerList);
+  if (explicitOptions.length === 0) {
+    return derived;
+  }
+
+  const seenIds = new Set<string>(derived.models.map((item) => item.id));
+  const mergedModels = [...derived.models];
+  for (const option of explicitOptions) {
+    if (seenIds.has(option.id)) continue;
+    seenIds.add(option.id);
+    mergedModels.push(option);
+  }
+
+  return {
+    providers: derived.providers,
+    models: mergedModels,
+  };
+}
+
+export function buildOnboardingCreateBotEnvelope(input: {
+  readonly requestId: string;
+  readonly name: string;
+  readonly portrait: OnboardingPortraitDraft;
+  readonly identityColor?: string | undefined;
+  readonly defaultModel: PiModelSelection | null;
+  readonly personaSeed?: string | null | undefined;
+}): CommandEnvelope<typeof CreateBotCommand> {
+  const trimmedSeed = input.personaSeed?.trim() ?? "";
+  return makeCreateBotEnvelope({
+    requestId: input.requestId,
+    name: input.name.trim(),
+    avatar: resolveOnboardingAvatarValue(input.portrait),
+    identityColor: input.identityColor ?? resolveOnboardingIdentityColor(input.portrait),
+    defaultModel: input.defaultModel,
+    personaSeed: trimmedSeed.length > 0 ? trimmedSeed : null,
+  });
+}
+
+export function resolveOnboardingCreateReceipt(
+  receipt: CommandReceipt<"bot.create">,
+): OnboardingCreateReceiptResolution {
+  if (receipt.outcome.kind === "success") {
+    return { ok: true, botId: receipt.outcome.value.bot.botId };
+  }
+  return { ok: false, errorCode: receipt.outcome.error._tag };
+}
+
+export function buildRetryFailedBatchEnvelope(
+  card: BotBatchCreateResultCard,
+  requestId: string = newExodusRequestId(),
+  updatedFailedItems?: ReadonlyArray<BotBatchCreateItem>,
+): CommandEnvelope<typeof RetryFailedBotBatchCommand> {
+  if (updatedFailedItems === undefined) {
+    return makeRetryFailedBatchFromCardEnvelope({ requestId, card });
+  }
+  const view = selectBotBatchCreateCardView(card);
+  const failedKeys = new Set(view.failedItems.map((item) => item.itemKey));
+  const failedOverrides = updatedFailedItems.filter((item) => failedKeys.has(item.itemKey));
+  return makeRetryFailedBatchFromCardEnvelope({
+    requestId,
+    card,
+    ...(failedOverrides.length > 0 ? { updatedFailedItems: failedOverrides } : {}),
+  });
+}

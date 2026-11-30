@@ -8,23 +8,95 @@ export interface ConfigOption {
   name: string;
 }
 
+export interface SkillConfigOption extends ConfigOption {
+  readonly enabled: boolean;
+  readonly description?: string;
+  readonly shadowedByName?: string;
+  readonly providerEnabled?: boolean;
+}
+
 export type SkillsSnapshot =
-  | { state: "ready"; skills: readonly (ConfigOption & { enabled: boolean })[] }
-  | { state: "empty" }
-  | { state: "unavailable"; reason?: string };
+  | { readonly state: "loading" }
+  | { readonly state: "ready"; readonly skills: readonly SkillConfigOption[] }
+  | {
+      readonly state: "stale";
+      readonly skills: readonly SkillConfigOption[];
+      readonly note?: string;
+    }
+  | { readonly state: "empty" }
+  | { readonly state: "unavailable"; readonly reason?: string };
 
 export type PersonaDocumentKind = "self_agreement" | "self_habits";
+
+export interface PersonaHistoryItem {
+  readonly id: string;
+  readonly label: string;
+  readonly content?: string | null;
+  readonly contentLoading?: boolean;
+  readonly contentError?: string;
+  readonly defaultOpen?: boolean;
+}
+
 export interface PersonaDocument {
-  body: string;
-  revision: string;
-  updatedLabel: string;
-  hasPrevious: boolean;
-  history: readonly { id: string; label: string; content: string }[];
+  readonly body: string;
+  readonly revision: string;
+  readonly updatedLabel: string;
+  readonly hasPrevious: boolean;
+  readonly history: readonly PersonaHistoryItem[];
+  readonly hasMoreHistory?: boolean;
+  readonly loadingHistory?: boolean;
+  readonly historyError?: string;
+  readonly defaultHistoryOpen?: boolean;
+  readonly onLoadMoreHistory?: () => void;
+  readonly onInspectHistoryEntry?: (revision: string) => void;
 }
 
 export interface ModalControls {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+}
+
+export interface BotCoordinatorRoomBlocker {
+  readonly roomId: string;
+  readonly roomName: string;
+  readonly candidateSuccessorBots: readonly ConfigOption[];
+}
+
+export interface BotDeletionProgressView {
+  readonly status: "barrier_active" | "cleaning" | "completed" | "failed_retryable";
+  readonly percentComplete: number;
+  readonly completedSteps: number;
+  readonly totalSteps: number;
+  readonly currentStep: string | null;
+  readonly isRetryable: boolean;
+  readonly canResume: boolean;
+  readonly lastError?: string | null;
+}
+
+export interface BotLifecycleHandoverSelection {
+  readonly successorMainBotId: string | null;
+  readonly roomCoordinatorSuccessors: Readonly<Record<string, string>>;
+}
+
+export interface BotLifecycleHandoverProps {
+  readonly loadingImpact?: boolean;
+  readonly impactError?: string | null;
+  readonly canArchive?: boolean;
+  readonly isSoleActiveBot?: boolean;
+  readonly returnsToOnboarding?: boolean;
+  readonly requiresMainSuccessor: boolean;
+  readonly candidateSuccessorBots: readonly ConfigOption[];
+  readonly selectedMainSuccessorId?: string | null;
+  readonly onSelectMainSuccessor?: (botId: string | null) => void;
+  readonly coordinatorRooms: readonly BotCoordinatorRoomBlocker[];
+  readonly selectedRoomSuccessors?: Readonly<Record<string, string | null>>;
+  readonly onSelectRoomSuccessor?: (roomId: string, botId: string | null) => void;
+  readonly activeWorkItemCount?: number;
+  readonly pendingRoomDeliveryCount?: number;
+  readonly activeObservationRuleCount?: number;
+  readonly exclusiveSubscriptionCount?: number;
+  readonly deletionProgress?: BotDeletionProgressView | null;
+  readonly onResumeDeletionCleanup?: () => void;
 }
 
 export interface BotConfigModalProps extends ModalControls {
@@ -35,6 +107,7 @@ export interface BotConfigModalProps extends ModalControls {
     effortId: string | null;
     modelReady: boolean;
     archived: boolean;
+    lifecycle?: "active" | "archived" | "deleting" | "deleted";
   };
   models: readonly ConfigOption[];
   efforts: readonly ConfigOption[];
@@ -42,10 +115,13 @@ export interface BotConfigModalProps extends ModalControls {
   globalSkills: SkillsSnapshot;
   projectSkills: SkillsSnapshot;
   persona: Record<PersonaDocumentKind, PersonaDocument>;
+  personaLoading?: boolean;
+  personaError?: string | null;
   automationsSlot?: ReactNode;
   saveStatus?: AutosaveState;
   saveError?: string;
   deletionImpact: string;
+  lifecycleBlockers?: BotLifecycleHandoverProps;
   onNameChange: (name: string) => void;
   onPickAvatar: (id: NeighborAvatarId) => void;
   onUploadAvatar?: (file: File) => void;
@@ -55,14 +131,15 @@ export interface BotConfigModalProps extends ModalControls {
   onToggleSkill: (skillId: string, enabled: boolean) => void;
   onRevertPersona: (kind: PersonaDocumentKind, expectedRevision: string) => void;
   onResetPersona: (kind: PersonaDocumentKind, expectedRevision: string) => void;
-  onArchiveBot: () => void;
+  onArchiveBot: (handover?: BotLifecycleHandoverSelection) => void;
   onRestoreBot: () => void;
-  onDeleteBot: () => void;
+  onDeleteBot: (handover?: BotLifecycleHandoverSelection) => void;
 }
 
 export type DraftPortrait =
   | { kind: "neighbor"; id: NeighborAvatarId }
   | { kind: "upload"; file: File };
+
 export interface CreateBotModalProps extends ModalControls {
   models: readonly ConfigOption[];
   onCreate: (draft: {
@@ -72,6 +149,7 @@ export interface CreateBotModalProps extends ModalControls {
     personaSeed: string;
   }) => void;
 }
+
 export interface CreateRoomModalProps extends ModalControls {
   bots: readonly ContactIdentity[];
   projects: readonly ConfigOption[];
