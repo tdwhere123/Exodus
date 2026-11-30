@@ -1,19 +1,15 @@
 import { assert, expect, it } from "@effect/vitest";
 import {
-  CommandId,
   MessageId,
   RunId,
   ThreadId,
   AutomationGrantId,
-  BindingId,
-  ConversationId,
   EntityVersion,
   ObservationDeliveryId,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
   Revision,
-  RoomId,
   SourceDisclosureId,
 } from "@exodus/contracts/protocol/identity";
 import {
@@ -48,14 +44,10 @@ import {
   recordObservationFactInTx,
 } from "../../src/observation/truth/observationStore.ts";
 import { cleanupBotObservationsOnDeleteInTx } from "../../src/automation/rule/ruleLifecycle.ts";
-import { bindScheduledTaskOwnerInTx } from "../../src/automation/delivery/scheduledTaskObservation.ts";
 import { recordScheduledObservationInTx } from "../../src/automation/delivery/webhookObservation.ts";
 import { canonicalJsonDigest } from "../../src/protocol/command/CommandReceipts.ts";
 import { reconcileObservationSubscriptionsOnStartup } from "../../src/automation/delivery/observationRecovery.ts";
-import {
-  openHumanSourceReader,
-  lookupFormalSource,
-} from "../../src/source/reader/SourceReader.ts";
+import { openHumanSourceReader, lookupFormalSource } from "../../src/source/reader/SourceReader.ts";
 
 const decodeThinObservationWakeHeader = Schema.decodeUnknownSync(
   Schema.fromJsonString(ThinObservationWakeHeader),
@@ -66,15 +58,12 @@ import {
 } from "../../src/work/result/workResultPublication.ts";
 import { WorkService } from "../../src/work/item/workService.ts";
 import { readWorkAttemptInTx, readWorkItemInTx } from "../../src/work/item/workStore.ts";
-import { dispatchPullRequestWatchBatch } from "../../src/legacy-ade/pull-request-watch/pullRequestWatchDelivery.ts";
 import { PullRequestSharedObservation } from "../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
-import { readPullRequestWatchBinding } from "../../src/legacy-ade/pull-request-watch/PullRequestWakeAuthorization.ts";
 import { makeWorkflowCausality } from "../../src/workflow/signal/workflowCausality.ts";
 import { workflowTargetProblem } from "../../src/workflow/signal/workflowTargetValidation.ts";
 import type { WorkflowStore } from "../../src/workflow/run/WorkflowStore.ts";
 import {
   DEFAULT_MODEL_A,
-  DEFAULT_PI_INSTANCE,
   JOURNEY_TIME,
   JourneyHarness,
   PROJECT_ALPHA,
@@ -88,12 +77,11 @@ const t1 = "2026-11-26T12:01:00.000Z";
 const rev1 = Revision.make(1);
 
 it.effect(
-  "shares PR watch collection atomically, preserves history_gap intervals past latest_snapshot, and fences Main and all 4 Exodus bindings from native PR/schedule wakes",
+  "preserves history_gap intervals past latest_snapshot and rejects legacy main workflow targets",
   () =>
     Effect.gen(function* () {
       const bots = yield* BotService.BotService;
       const main = yield* MainService;
-      const auth = yield* SourceAuthorization.SourceAuthorization;
       const query = yield* ObservationQuery.ObservationQuery;
       const sql = yield* SqlClient.SqlClient;
       const harness = yield* JourneyHarness;
@@ -109,75 +97,11 @@ it.effect(
       });
       yield* grantBotProjectInTx({ botId: bot.botId, projectId: PROJECT_ALPHA });
 
-      const mainSend = yield* main.send({
+      yield* main.send({
         requestId: RequestId.make("journey:obs:main"),
         botId: bot.botId,
         text: "Monitor repo",
       });
-      const suppressed: Array<{ readonly threadId: ThreadId; readonly reason: string }> = [];
-      const dispatchedPrCmds: Array<Record<string, unknown>> = [];
-
-      // Native and Exodus threads receive different wake dispositions for the same watch update.
-      const nativePrThread = ThreadId.make("thread:native-pr-watch");
-      const dispatchWatch = (threadId: ThreadId) =>
-        dispatchPullRequestWatchBatch({
-          commandId: CommandId.make(`cmd:pr-watch:${threadId}`),
-          messageId: MessageId.make(`msg:pr-watch:${threadId}`),
-          authorization: auth,
-          sql,
-          onSuppressed: (item) =>
-            Effect.sync(() => {
-              suppressed.push({ threadId: item.threadId, reason: item.reason });
-            }),
-          dispatch: (cmd) =>
-            Effect.sync(() => {
-              dispatchedPrCmds.push(cmd as unknown as Record<string, unknown>);
-              return {
-                sequence: 1,
-                storedEvents: [],
-              };
-            }),
-          items: [
-            {
-              target: {
-                thread: { id: threadId, projectId: PROJECT_ALPHA },
-                link: {
-                  host: "github.com",
-                  repository: "acme/exodus",
-                  number: 42 as never,
-                  url: "https://github.com/acme/exodus/pull/42",
-                  source: "manual",
-                  linkedAt: JOURNEY_TIME,
-                  snapshot: null,
-                  stack: null,
-                },
-                watch: {
-                  startedAt: JOURNEY_TIME,
-                  headSha: "abc123",
-                  failedChecks: [],
-                  passedChecks: [],
-                  passed: false,
-                  remarksThrough: JOURNEY_TIME,
-                  remarkIds: [],
-                  conflicting: false,
-                  wakes: 0 as never,
-                },
-              },
-              next: null,
-              wake: () => ({
-                text: "CI passed",
-                notification: {
-                  source: { kind: "monitor" },
-                  outcome: "completed",
-                  summary: "Checks passed",
-                },
-              }),
-              payload: { checksPassed: true },
-            },
-          ],
-        }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-      yield* dispatchWatch(nativePrThread);
-      expect(dispatchedPrCmds.at(-1)).toHaveProperty("wake");
 
       // Authored workflow target: main fails explicitly with migration guidance naming definition & step.
       const mainTargetErr = workflowTargetProblem(
@@ -192,97 +116,6 @@ it.effect(
       expect(mainTargetErr?.problem).toContain("legacy-main-flow@1");
       expect(mainTargetErr?.problem).toContain("step-main");
 
-      // Seed all 4 Exodus binding kinds on distinct threads and confirm PR wake & bindToCurrentThread fencing.
-      const bindings: Array<{
-        readonly kind: "bot_main" | "room_member" | "bot_fork" | "ephemeral_worker";
-        readonly threadId: ThreadId;
-        readonly bindingId: BindingId;
-      }> = [
-        {
-          kind: "bot_main",
-          threadId: mainSend.result.threadId,
-          bindingId: mainSend.result.bindingId,
-        },
-        {
-          kind: "room_member",
-          threadId: ThreadId.make("thread:fence-room"),
-          bindingId: BindingId.make("bind:fence-room"),
-        },
-        {
-          kind: "bot_fork",
-          threadId: ThreadId.make("thread:fence-fork"),
-          bindingId: BindingId.make("bind:fence-fork"),
-        },
-        {
-          kind: "ephemeral_worker",
-          threadId: ThreadId.make("thread:fence-worker"),
-          bindingId: BindingId.make("bind:fence-worker"),
-        },
-      ];
-      const forkConv = ConversationId.make("conv:fence-fork");
-      const roomConv = ConversationId.make("conv:fence-room");
-      yield* sql`
-        INSERT INTO exodus_conversations (conversation_id, kind, bot_id, version, created_at, updated_at)
-        VALUES (${forkConv}, 'fork', ${bot.botId}, 1, ${JOURNEY_TIME}, ${JOURNEY_TIME})
-      `;
-      yield* sql`
-        INSERT INTO exodus_conversations (conversation_id, kind, room_id, version, created_at, updated_at)
-        VALUES (${roomConv}, 'room', ${RoomId.make("room:fence")}, 1, ${JOURNEY_TIME}, ${JOURNEY_TIME})
-      `;
-      for (const entry of bindings.slice(1)) {
-        const convId =
-          entry.kind === "room_member" ? roomConv : entry.kind === "bot_fork" ? forkConv : null;
-        yield* sql`
-          INSERT INTO exodus_execution_bindings (
-            binding_id, conversation_id, bot_id, kind, generation, project_id, cwd, thread_id,
-            status, version, created_at, updated_at
-          ) VALUES (
-            ${entry.bindingId}, ${convId}, ${bot.botId}, ${entry.kind}, 1,
-            ${entry.kind === "bot_fork" ? PROJECT_ALPHA : null},
-            ${harness.paths.scratchDir}, ${entry.threadId}, 'valid', 1, ${JOURNEY_TIME}, ${JOURNEY_TIME}
-          )
-        `;
-      }
-
-      for (const entry of bindings) {
-        const seen = yield* readPullRequestWatchBinding(sql, entry.threadId);
-        expect(seen?.kind).toBe(entry.kind);
-        yield* dispatchWatch(entry.threadId);
-        expect(dispatchedPrCmds.at(-1)).toHaveProperty("threadId", entry.threadId);
-        expect(dispatchedPrCmds.at(-1)).not.toHaveProperty("wake");
-        const caller = yield* auth.readLiveCallerByThread(entry.threadId);
-        if (caller !== undefined) {
-          const scheduleErr = yield* Effect.flip(
-            bindScheduledTaskOwnerInTx(
-              {
-                id: `task:${entry.kind}` as never,
-                title: "Auto schedule",
-                prompt: "Run periodically",
-                enabled: true,
-                schedule: { type: "interval", everyMs: 60_000 },
-                projectId: PROJECT_ALPHA,
-                threadId: entry.threadId,
-                threadMode: "fresh_session",
-                workspaceStrategy: { type: "root" },
-                modelSelection: { instanceId: DEFAULT_PI_INSTANCE, model: DEFAULT_MODEL_A.model },
-                runtimeMode: "full-access",
-                interactionMode: "default",
-                createdBy: "agent",
-                creationSource: "mcp",
-                createdAt: JOURNEY_TIME,
-                updatedAt: JOURNEY_TIME,
-                nextRunAt: JOURNEY_TIME,
-                lastRunAt: null,
-                lastRunStatus: "never",
-                lastRunError: null,
-                runCount: 0,
-              },
-              caller,
-            ),
-          );
-          expect(scheduleErr.message.length).toBeGreaterThan(0);
-        }
-      }
       const sharedPrHub = yield* PullRequestSharedObservation;
       expect(yield* sharedPrHub.wakeSuppressions()).toEqual([]);
 

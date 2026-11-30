@@ -11,7 +11,7 @@ import * as McpToolExposure from "../../../access/McpToolExposure.ts";
 
 const ToolSearchTool = Tool.make(TOOL_SEARCH_NAME, {
   description:
-    "Load Exodus tools you do not have yet, then call them by name. Search by name or purpose: threads (exodus_thread_*), projects (exodus_project_*), worktrees, preview_* browser, device_*, html_preview/html_render, schedule_task, pull requests and guides, attachments, request_secret, environment links. Exact names work too.",
+    "Load Exodus tools you do not have yet, then call them by name. Search by name or purpose: threads (exodus_thread_*), projects (exodus_project_*), worktrees, preview_* browser, device_*, html_preview/html_render, pull requests and guides, attachments, request_secret, environment links. Exact names work too.",
   parameters: Schema.Struct({ query: Schema.String.check(Schema.isMaxLength(500)) }),
   success: Schema.Struct({
     tools: Schema.Array(Schema.Struct({ name: Schema.String, description: Schema.String })),

@@ -119,10 +119,6 @@ export const webhookHeldDelay = Metric.timer("exodus_webhook_held_delay", {
     "Time between the relay receiving a webhook request and the environment handling it.",
 });
 
-export const webhookRunsTotal = Metric.counter("exodus_webhook_runs_total", {
-  description: "Runs started from webhook deliveries, by outcome.",
-});
-
 export const secretRequestsTotal = Metric.counter("exodus_secret_requests_total", {
   description: "Secrets agents asked users for, by how each request ended.",
 });

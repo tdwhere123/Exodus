@@ -14,9 +14,7 @@ import {
   ProviderUserInputAnswers,
   RuntimeMode,
 } from "@exodus/contracts/execution";
-import { ScheduledTask } from "@exodus/contracts/legacy-ade";
 import {
-  ScheduledTaskId,
   TrimmedNonEmptyString,
   RuntimeRequestId,
   IsoDateTime,
@@ -228,29 +226,6 @@ const ThreadSearchTool = Tool.make("exodus_thread_search", {
   .annotate(Tool.Destructive, false)
   .annotate(ExodusToolCategoryTag, "project_orchestration");
 
-const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
-  ...commandTool,
-  description:
-    "Run one scheduled task now. Needs a full-access or default caller. Returns its thread, or null if not started. Success means started, not finished.",
-  parameters: Schema.Struct({
-    environmentId: OrchestratorMcpEnvironmentTarget,
-    taskId: ScheduledTaskId,
-  }),
-  success: Schema.Struct({
-    taskId: ScheduledTaskId,
-    threadId: ScheduledTask.fields.threadId,
-    link: Schema.optional(Schema.String),
-    lastRunStatus: ScheduledTask.fields.lastRunStatus,
-    lastRunError: ScheduledTask.fields.lastRunError,
-    runCount: NonNegativeInt,
-    nextRunAt: ScheduledTask.fields.nextRunAt,
-  }),
-  dependencies: [...commandTool.dependencies],
-})
-  .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true)
-  .annotate(ExodusToolCategoryTag, "project_orchestration");
-
 const SubmitOutputTool = Tool.make("exodus_submit_output", {
   ...commandTool,
   description:
@@ -266,7 +241,6 @@ const SubmitOutputTool = Tool.make("exodus_submit_output", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const ThreadToolkit = Toolkit.make(
-  ScheduledTaskRunTool,
   ThreadSearchTool,
   ThreadConfigureTool,
   ThreadTransferTool,

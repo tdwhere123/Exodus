@@ -2,7 +2,6 @@ import type { ExecutionEnvironmentCapabilities } from "@exodus/contracts/host";
 import { ThreadId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
 import {
-  canStartThreadPullRequestWatch,
   planThreadPullRequestMutation,
   threadPullRequestLinkMode,
 } from "../../../src/legacy-ade/pr-watch/threadPullRequestCompatibility.ts";
@@ -43,6 +42,7 @@ describe("thread pull request capability negotiation", () => {
     expect(threadPullRequestLinkMode(undefined)).toBe("unsupported");
     expect(planThreadPullRequestMutation({ ...input, capabilities: undefined })).toBeNull();
   });
+
   it("plans link and unlink commands", () => {
     expect(planThreadPullRequestMutation({ ...input, capabilities })).toEqual({
       type: "thread.pull-request.link",
@@ -57,29 +57,5 @@ describe("thread pull request capability negotiation", () => {
         number: reference.number,
       },
     });
-  });
-
-  it("offers a new watch only where the server accepts one", () => {
-    const active = {
-      archivedAt: null,
-      settledAt: null,
-      settledOverride: null,
-      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: input.threadId },
-    } as const;
-    expect(canStartThreadPullRequestWatch(active)).toBe(true);
-    expect(canStartThreadPullRequestWatch({ ...active, settledOverride: "active" })).toBe(true);
-    expect(canStartThreadPullRequestWatch({ ...active, settledOverride: "settled" })).toBe(false);
-    expect(canStartThreadPullRequestWatch({ ...active, settledAt: "2026-01-01T00:00:00Z" })).toBe(
-      false,
-    );
-    expect(canStartThreadPullRequestWatch({ ...active, archivedAt: "2026-01-01T00:00:00Z" })).toBe(
-      false,
-    );
-    expect(
-      canStartThreadPullRequestWatch({
-        ...active,
-        lineage: { ...active.lineage, relationshipToParent: "subagent" },
-      }),
-    ).toBe(false);
   });
 });

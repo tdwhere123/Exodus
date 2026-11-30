@@ -9,7 +9,6 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { delegatedTaskProgress } from "@exodus/provider-core/server/subagentProjection";
 import * as Clock from "effect/Clock";
-import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -18,7 +17,6 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
-import { threadPullRequestsOf } from "../../../../workspace/source-control/forge/threadPullRequests.ts";
 import type * as ProviderSessionManager from "../../sessions/ProviderSessionManager.ts";
 import type * as ThreadCommandExecutor from "../../commit/ThreadCommandExecutor.ts";
 import { cancelledBeforeStart } from "../../policy/messages/RestartBackgroundNote.ts";
@@ -199,22 +197,12 @@ export const makeThreadCommandWaiter = ({
   const settleAfterRun: ThreadManagementServiceShape["settleAfterRun"] = Effect.fn(
     "orchestrationV2.threadManagement.settleAfterRun",
   )(function* (input) {
-    const requestedAt = yield* DateTime.now;
     const { run } = yield* waitForThread({ ...input, timeoutMs: SETTLE_AFTER_RUN_WAIT_MS });
     if (run?.status !== "completed") return;
     const afterSequence = yield* orchestrator.getThreadEventSequence(input.threadId);
     const trySettle = Effect.gen(function* () {
       const sequence = yield* orchestrator.getThreadEventSequence(input.threadId);
       const records = yield* getProjectThreadRecords(input, ["runs"]);
-      // Settling ends every watch; one the agent started after asking to settle must outlive it.
-      if (
-        threadPullRequestsOf(records.thread).some(
-          (link) =>
-            link.watch !== undefined &&
-            !DateTime.isLessThan(DateTime.makeUnsafe(link.watch.startedAt), requestedAt),
-        )
-      )
-        return true;
       const later = records.runs.filter((candidate) => candidate.ordinal > run.ordinal);
       const cancelledMessageIds = later
         .filter((candidate) => candidate.status === "cancelled")

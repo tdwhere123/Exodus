@@ -1,9 +1,7 @@
-import type { ScheduledTaskId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { retireScheduledTaskObservationInTx } from "../../automation/delivery/scheduledTaskObservation.ts";
 import {
   cleanupBotObservationsOnDeleteInTx,
   listBotObservationDependenciesInTx,
@@ -24,25 +22,7 @@ export const layerBotLifecycleParticipants = Layer.succeed(BotLifecycleParticipa
   },
   onDeleteInTx: {
     cleanupObservations: cleanupBotObservationsOnDeleteInTx,
-    cleanupScheduledTasks: Effect.fn("BotLifecycleParticipants.cleanupScheduledTasks")(function* (
-      threadIds,
-      now,
-    ) {
-      if (threadIds.length === 0) return;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`
-        DELETE FROM scheduled_task_webhook_deliveries
-        WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE thread_id IN ${sql.in(threadIds)})
-      `;
-      const removedTasks = yield* sql<{ readonly task_id: ScheduledTaskId }>`
-        DELETE FROM scheduled_tasks WHERE thread_id IN ${sql.in(threadIds)} RETURNING task_id
-      `;
-      for (const { task_id } of removedTasks) {
-        yield* retireScheduledTaskObservationInTx(task_id, now).pipe(
-          Effect.catchTags({ SchemaError: Effect.die }),
-        );
-      }
-    }),
+    cleanupScheduledTasks: () => Effect.void,
     cancelDeletionWork: cancelBotDeletionWorkInTx,
   },
   onDeleteResources: {

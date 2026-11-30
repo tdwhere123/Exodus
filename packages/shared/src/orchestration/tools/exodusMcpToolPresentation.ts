@@ -10,11 +10,6 @@ export type ExodusMcpToolSummaryAction =
   | "delegate"
   | "task-status"
   | "task-cancel"
-  | "schedule-run"
-  | "schedule-create"
-  | "schedule-list"
-  | "schedule-update"
-  | "schedule-delete"
   | "thread-create"
   | "thread-list"
   | "thread-read"
@@ -62,8 +57,6 @@ export type ExodusMcpToolSummaryAction =
   | "link-pr"
   | "unlink-pr"
   | "list-prs"
-  | "watch-pr"
-  | "unwatch-pr"
   | "write-pr-guides"
   | "read-pr-guide"
   | "list-issues"
@@ -134,16 +127,6 @@ const EXODUS_MCP_TOOLS: Readonly<Record<string, ExodusMcpToolDefinition>> = {
     "list-prs",
     "pull-request",
   ),
-  watch_pull_request: tool(
-    ["Watch", "Watching", "Watching", "a pull request"],
-    "watch-pr",
-    "pull-request",
-  ),
-  unwatch_pull_request: tool(
-    ["Stop watching", "Unwatching", "Stopped watching", "a pull request"],
-    "unwatch-pr",
-    "pull-request",
-  ),
   write_pull_request_guides: tool(
     ["Write", "Writing", "Started writing", "review guides"],
     "write-pr-guides",
@@ -207,16 +190,6 @@ const EXODUS_MCP_TOOLS: Readonly<Record<string, ExodusMcpToolDefinition>> = {
   task_cancel: tool(
     ["Cancel", "Canceling", "Requested cancellation of", "a delegated task"],
     "task-cancel",
-  ),
-  schedule_task: tool(["Schedule", "Scheduling", "Scheduled", "a task"], "schedule-create"),
-  list_scheduled_tasks: tool(["List", "Listing", "Listed", "scheduled tasks"], "schedule-list"),
-  update_scheduled_task: tool(
-    ["Update", "Updating", "Updated", "a scheduled task"],
-    "schedule-update",
-  ),
-  delete_scheduled_task: tool(
-    ["Delete", "Deleting", "Requested deletion of", "a scheduled task"],
-    "schedule-delete",
   ),
   request_secret: tool(["Ask for", "Asking for", "Asked for", "a secret"], "secret-request"),
   create_threads: tool(["Create", "Creating", "Created", "Exodus threads"], "thread-create"),
@@ -342,10 +315,6 @@ const EXODUS_MCP_TOOLS: Readonly<Record<string, ExodusMcpToolDefinition>> = {
     "device",
   ),
   device_close: tool(["Close", "Closing", "Closed", "a device"], "device", "device"),
-  run_scheduled_task_now: tool(
-    ["Run", "Running", "Requested a run of", "a scheduled task"],
-    "schedule-run",
-  ),
   exodus_queue: tool(["Manage", "Managing", "Managed", "queued messages"], "queue-edit"),
   exodus_pending_request: tool(
     ["Handle", "Handling", "Handled", "pending questions"],
@@ -577,8 +546,6 @@ const ACTION_SUMMARIES: Readonly<
 > = {
   exodus_thread_configure: ({ modelSelection }) =>
     modelSelection === undefined ? "thread-configuration" : "thread-configure",
-  schedule_task: ({ scheduledTaskId }) =>
-    scheduledTaskId === undefined ? "schedule-create" : "schedule-update",
 };
 
 export function resolveExodusMcpSummaryAction(

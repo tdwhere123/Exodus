@@ -55,7 +55,6 @@ import {
   unsnoozeThread,
   updateThreadMetadata,
   visitThread,
-  watchThreadPullRequest,
 } from "./commands.ts";
 import { connectionProjectionPhase } from "../../host/connection/model/model.ts";
 import type { EnvironmentRegistry } from "../../host/connection/supervisor/registry.ts";
@@ -259,12 +258,6 @@ export function createThreadEnvironmentAtoms<R, E>(
     unlinkPullRequest: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:unlink-pull-request",
       execute: unlinkThreadPullRequest,
-      scheduler,
-      concurrency,
-    }),
-    watchPullRequest: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:watch-pull-request",
-      execute: watchThreadPullRequest,
       scheduler,
       concurrency,
     }),

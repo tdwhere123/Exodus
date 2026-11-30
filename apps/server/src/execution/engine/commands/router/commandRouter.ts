@@ -6,22 +6,22 @@ import type {
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as SqlClient from "effect/sql/SqlClient";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import type * as Ref from "effect/Ref";
 
 import type { ServerSettingsService } from "../../../../host/settings/serverSettings.ts";
 import type { TaskFolderStore } from "../../../../workspace/files/fs/TaskFolderStore.ts";
-import { PullRequestWatchPort } from "../../policy/pullRequestWatchPort.ts";
 import type { CheckpointServiceV2 } from "../../checkpoints/CheckpointService.ts";
 import type { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
 import type { ContextHandoffServiceV2 } from "../../continuity/ContextHandoffService.ts";
 import type { EffectOutboxV2 } from "../../journal/EffectOutbox.ts";
 import type { EventSinkV2 } from "../../commit/EventSink.ts";
 import type { ProjectStoreV2 } from "../../../../workspace/project/store/ProjectStore.ts";
-import type { ProjectionRecordFilter, ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
+import type {
+  ProjectionRecordFilter,
+  ProjectionStoreV2,
+} from "../../projection/ProjectionStore.ts";
 import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
@@ -67,7 +67,6 @@ import { queuedRunModelSelection } from "../../policy/QueuedRunOrder.ts";
 import { makeQueuedRunStart } from "../queue/queuedRunStart.ts";
 import { makeSteerDispatch } from "../dispatch/steerDispatch.ts";
 import { makePreparedRunCommands } from "../queue/preparedRuns.ts";
-import { makePullRequestLinkCommands } from "../thread/pullRequestLinks.ts";
 import { makeQueueMutationCommands } from "../queue/queueMutations.ts";
 import { makeRecordCommands } from "../thread/recordCommands.ts";
 import { makeRuntimeRequestCommands } from "../thread/runtimeRequests.ts";
@@ -80,25 +79,6 @@ import {
   sessionHasBackgroundWork as checkSessionHasBackgroundWork,
 } from "../thread/threadMetadata.ts";
 import { makeThreadOrganizationCommands } from "../thread/threadOrganization.ts";
-
-const assertNativeWatchTarget = Effect.fn("Orchestrator.assertNativeWatchTarget")(function* (
-  command: Extract<OrchestrationV2ServerCommand, { type: "thread.pull-request.watch" }>,
-) {
-  if (command.watching) {
-    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-    const watch = yield* PullRequestWatchPort;
-    if (
-      Option.isNone(sql) ||
-      (yield* watch.classifyTarget(sql.value, command.threadId).pipe(mapDispatchError(command))) !== "native"
-    ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "Native pull request babysitting requires a verified native coding thread.",
-      });
-    }
-  }
-});
 
 export function makeCommandRouter({
   checkpointService,
@@ -406,15 +386,9 @@ export function makeCommandRouter({
   });
 
   const { dispatchThreadLinkMutation } = makeThreadLinkCommands({
-    projectionStore,
     projects,
     eventSink,
     idAllocator,
-  });
-  const { dispatchPullRequestWatchSync } = makePullRequestLinkCommands({
-    projectionStore,
-    dispatchWatchSyncMutation: dispatchThreadLinkMutation,
-    dispatchMessage,
   });
   const { dispatchProviderSessionDetach, dispatchThreadMetadataMutation } =
     makeThreadMetadataCommands({
@@ -544,11 +518,6 @@ export function makeCommandRouter({
       case "provider.switch":
         yield* dispatchThreadMutation(command, events, effects);
         break;
-      case "thread.pull-request.watch": {
-        yield* assertNativeWatchTarget(command);
-        yield* dispatchThreadMutation(command, events, effects);
-        break;
-      }
       case "thread.metadata.update": {
         const continuation = metadataUpdateContinuation(command);
         if (continuation !== undefined)
@@ -560,12 +529,6 @@ export function makeCommandRouter({
         }
         break;
       }
-      case "thread.pull-request-watch.checks-reopen":
-        yield* dispatchThreadMutation(command, events, effects);
-        break;
-      case "thread.pull-request-watch.sync":
-        yield* dispatchPullRequestWatchSync(command, events, effects);
-        break;
       case "provider-session.detach":
         yield* dispatchProviderSessionDetach(command, events, effects);
         break;

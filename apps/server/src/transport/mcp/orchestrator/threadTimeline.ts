@@ -24,7 +24,10 @@ import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
 } from "../../../workspace/source-control/forge/threadPullRequests.ts";
-import { type McpInvocationScope, threadLinkFor } from "../../../protocol/command/McpInvocationContext.ts";
+import {
+  type McpInvocationScope,
+  threadLinkFor,
+} from "../../../protocol/command/McpInvocationContext.ts";
 
 export const DEFAULT_THREAD_LIST_LIMIT = 10;
 export const DEFAULT_THREAD_READ_LIMIT = 10;
@@ -93,9 +96,7 @@ function threadPullRequests(
   return {
     pullRequests: open
       .toSorted(
-        (left, right) =>
-          Number(right.watch !== undefined) - Number(left.watch !== undefined) ||
-          threadPullRequestUpdatedAtMs(right) - threadPullRequestUpdatedAtMs(left),
+        (left, right) => threadPullRequestUpdatedAtMs(right) - threadPullRequestUpdatedAtMs(left),
       )
       .slice(0, THREAD_PULL_REQUEST_PREVIEW_LIMIT)
       .map((link) => ({
@@ -105,8 +106,8 @@ function threadPullRequests(
         url: link.url,
         source: link.source,
         state: link.snapshot?.state ?? null,
-        watching: link.watch !== undefined,
-        watchStartedAt: link.watch?.startedAt ?? null,
+        watching: false,
+        watchStartedAt: null,
       })),
     pullRequestCount: visible.length,
     openPullRequestCount: open.length,

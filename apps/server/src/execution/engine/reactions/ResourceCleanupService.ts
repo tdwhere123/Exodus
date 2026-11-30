@@ -44,12 +44,6 @@ export class ResourceCleanupService extends Context.Reference<{
   }),
 }) {}
 
-export class ScheduledTaskCleanup extends Context.Reference<
-  (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>
->("@exodus/server/execution/engine/reactions/ResourceCleanupService/ScheduledTaskCleanup", {
-  defaultValue: () => () => Effect.void,
-}) {}
-
 export const layer = Layer.effect(
   ResourceCleanupService,
   Effect.gen(function* () {
@@ -58,9 +52,10 @@ export const layer = Layer.effect(
     const devices = yield* DeviceService.DeviceService;
     const fileSystem = yield* FileSystem.FileSystem;
     const config = yield* ServerConfig.ServerConfig;
-    const cleanupScheduledTasks = yield* ScheduledTaskCleanup;
     return {
-      cleanupScheduledTasks,
+      cleanupScheduledTasks: Effect.fn("ResourceCleanupService.cleanupScheduledTasks")(
+        () => Effect.void,
+      ),
       cleanupTerminals: Effect.fn("ResourceCleanupService.cleanupTerminals")(function (
         threadId: string,
       ) {

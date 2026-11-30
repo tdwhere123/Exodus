@@ -2437,7 +2437,7 @@ it.effect("steers a promoted scheduled delivery with the thread's current select
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const threadId = yield* startFirstTurn;
-        // Bound scheduled tasks send like ScheduledTaskService: no model of their own.
+        // Scheduled deliveries without an explicit selection follow the thread's queued model.
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           commandId: CommandId.make("scheduled"),

@@ -49,69 +49,6 @@ export const orchestrationSummaries = {
           ),
         );
   },
-  "schedule-create": ({ done, entityIds, resolve }) => {
-    const count = countEntities(entityIds("scheduledTaskId"));
-    return done
-      ? resolve(
-          msg("{count, plural, one {Scheduled {count} task} other {Scheduled {count} tasks}}", {
-            count,
-          }),
-        )
-      : resolve(
-          msg(
-            "{count, plural, one {Tried to schedule {count} task} other {Tried to schedule {count} tasks}}",
-            { count },
-          ),
-        );
-  },
-  "schedule-update": ({ done, entityIds, resolve }) => {
-    const count = countEntities(entityIds("scheduledTaskId"));
-    return done
-      ? resolve(
-          msg(
-            "{count, plural, one {Updated {count} scheduled task} other {Updated {count} scheduled tasks}}",
-            { count },
-          ),
-        )
-      : resolve(
-          msg(
-            "{count, plural, one {Tried to update {count} scheduled task} other {Tried to update {count} scheduled tasks}}",
-            { count },
-          ),
-        );
-  },
-  "schedule-delete": ({ done, entityIds, resolve }) => {
-    const count = countEntities(entityIds("scheduledTaskId"));
-    return done
-      ? resolve(
-          msg(
-            "{count, plural, one {Requested deletion of {count} scheduled task} other {Requested deletion of {count} scheduled tasks}}",
-            { count },
-          ),
-        )
-      : resolve(
-          msg(
-            "{count, plural, one {Tried to delete {count} scheduled task} other {Tried to delete {count} scheduled tasks}}",
-            { count },
-          ),
-        );
-  },
-  "schedule-run": ({ selected, done, resolve }) => {
-    const count = selected.length;
-    return done
-      ? resolve(
-          msg(
-            "{count, plural, one {Requested {count} scheduled task run} other {Requested {count} scheduled task runs}}",
-            { count },
-          ),
-        )
-      : resolve(
-          msg(
-            "{count, plural, one {Tried to request {count} scheduled task run} other {Tried to request {count} scheduled task runs}}",
-            { count },
-          ),
-        );
-  },
   "thread-fork": ({ selected, done, resolve }) => {
     const count = selected.length;
     return done
@@ -330,22 +267,6 @@ export const orchestrationSummaries = {
       : resolve(
           msg(
             "{count, plural, one {Tried to update background waits {count} time} other {Tried to update background waits {count} times}}",
-            { count },
-          ),
-        );
-  },
-  "schedule-list": ({ selected, done, resolve }) => {
-    const count = selected.length;
-    return done
-      ? resolve(
-          msg(
-            "{count, plural, one {Listed scheduled tasks {count} time} other {Listed scheduled tasks {count} times}}",
-            { count },
-          ),
-        )
-      : resolve(
-          msg(
-            "{count, plural, one {Tried to list scheduled tasks {count} time} other {Tried to list scheduled tasks {count} times}}",
             { count },
           ),
         );

@@ -23,7 +23,6 @@ import * as ServerHttp from "../../transport/http/routes/http.ts";
 import * as McpSessionRegistry from "../../transport/mcp/server/McpSessionRegistry.ts";
 import * as VcsProcess from "../../workspace/source-control/git/driver/VcsProcess.ts";
 import * as LegacyLayers from "../legacy/legacyLayers.ts";
-import * as LegacyRoutes from "../legacy/legacyRoutes.ts";
 import * as LegacyTransportHandlers from "../legacy/legacyTransportHandlers.ts";
 import * as ServerDependencies from "./serverDependencies.ts";
 import * as ServerRuntimeOrchestration from "./serverRuntimeOrchestration.ts";
@@ -49,7 +48,6 @@ const layerMakeServer = Layer.unwrap(
 
     const layerRuntimeDependencies = ServerDependencies.makeRuntimeDependencies({
       layerProduction: LegacyLayers.layerProductionWithLegacy,
-      layerPullRequestWatchReactor: LegacyLayers.layerPullRequestWatchReactor,
     });
 
     const layerRuntimeServices = ServerRuntimeStartup.layerProduction({
@@ -66,17 +64,11 @@ const layerMakeServer = Layer.unwrap(
       ).pipe(Effect.asVoid),
     }).pipe(Layer.provideMerge(layerRuntimeDependencies), Layer.provide(layerLauncher));
 
-    const layerMakeRoutes = ServerDependencies.makeServerRoutes({
-      layerWebhookApiGroup: LegacyRoutes.layerWebhookApiGroup,
-    });
+    const layerMakeRoutes = ServerDependencies.makeServerRoutes();
 
     const layerRoutes = HttpRouter.serve(
       layerMakeRoutes.pipe(
-        Layer.provide(
-          LegacyTransportHandlers.layerLegacyTransportHandlers.pipe(
-            Layer.provide(ServerDependencies.layerPullRequestService),
-          ),
-        ),
+        Layer.provide(LegacyTransportHandlers.layerLegacyWsExtensions),
         Layer.provide(layerLauncher),
       ),
       {

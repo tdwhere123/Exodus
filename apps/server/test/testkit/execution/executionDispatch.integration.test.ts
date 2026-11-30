@@ -36,7 +36,6 @@ import * as CommandReceiptStore from "../../../src/execution/engine/journal/Comm
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpInvocationContext from "../../../src/protocol/command/McpInvocationContext.ts";
-import * as ScheduledTasks from "../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
 import {
   grantProject,
@@ -55,7 +54,11 @@ import {
 } from "../../../src/execution/binding/executionSnapshots.ts";
 import { makeExecutionHttp } from "../access/executionHttpTestkit.ts";
 import type { ModelReply } from "../model/localModelEndpoint.ts";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
+import {
+  makePiTestHarness,
+  piTestServices,
+  requirePinnedPiExecutable,
+} from "../pi/piTestHarness.ts";
 import { layer as personaRuntimeLayer } from "../persona/personaRuntime.testkit.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
@@ -379,7 +382,6 @@ it.live("rejects an admitted output call after a newer Run becomes active", () =
           Layer.mergeAll(
             NodeCrypto.layer,
             Layer.succeed(ThreadManagement.ThreadManagementService, fx.threads),
-            Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
             Layer.mock(ThreadSearch.ThreadSearch)({}),
           ),
         ),

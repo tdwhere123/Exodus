@@ -2,7 +2,6 @@ import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { webhookSourceDefinition } from "@exodus/connector-webhook/definition";
 import {
-  ScheduledTaskId,
   EntityVersion,
   ObservationCorrelationId,
   ObservationDeliveryId,
@@ -11,6 +10,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
 import { ObservationChangeFeed, ObservationTruthQuery } from "@exodus/observation-core/feed";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -22,20 +22,13 @@ import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 import { layerWebhookObservationConnector } from "../../../src/composition/connectors/webhookObservationConnector.ts";
 import { traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
 import * as Scheduler from "../../../src/platform/clock/Scheduler.ts";
-import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
-import * as SecretRequests from "../../../src/access/secrets/SecretRequests.ts";
-import * as ThreadLaunchService from "../../../src/execution/engine/threads/ThreadLaunchService.ts";
-import * as ThreadManagementService from "../../../src/execution/engine/threads/ThreadManagementService.ts";
-import { ScheduledTaskService } from "../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import { makeTriggerAccounting } from "../../../src/workflow/step/stepServices.ts";
 import * as WorkflowStore from "../../../src/workflow/run/WorkflowStore.ts";
-import * as ScheduledTasksTestkit from "../../legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.testkit.ts";
 import {
   grantProject,
   layer as authorizationLayer,
   mainCaller,
   otherCaller,
-  projectA,
   projectB,
   revokeProject,
   roomCaller,
@@ -63,8 +56,8 @@ import {
 } from "../../../src/observation/truth/observationStore.ts";
 import { makeScheduledObservation } from "../../../src/automation/delivery/scheduledObservation.ts";
 import {
+  ingestFirstClassWebhook,
   recordWebhookObservation,
-  scheduledTaskSubscriptionId,
   webhookCredentialScopeKey,
 } from "../../../src/automation/delivery/webhookObservation.ts";
 import { memoryLedger } from "./observationLedger.testkit.ts";
@@ -165,11 +158,14 @@ it.effect(
         yield* sql`
       SELECT channel, status, coalesce_key FROM exodus_observation_deliveries ORDER BY coalesce_key
     `,
-        rows.map(({ eventId }) => eventId).toSorted().map((eventId) => ({
-          channel: "notification_view",
-          status: "delivered",
-          coalesce_key: eventId,
-        })),
+        rows
+          .map(({ eventId }) => eventId)
+          .toSorted()
+          .map((eventId) => ({
+            channel: "notification_view",
+            status: "delivered",
+            coalesce_key: eventId,
+          })),
       );
       assert.include(yield* readCursorInTx(sub.subscriptionId), {
         cursorValue: thirdDue,
@@ -222,13 +218,16 @@ it.effect("records clean full coverage after a catchup gap", () =>
       coveredFromAt: fifthDue,
       coveredThroughAt: fifthDue,
     });
-    assert.deepEqual(yield* sql`
+    assert.deepEqual(
+      yield* sql`
       SELECT coverage_mode, gap_reason FROM exodus_observation_coverage_intervals
       WHERE subscription_id = ${sub.subscriptionId} ORDER BY cursor_version
-    `, [
-      { coverage_mode: "history_gap", gap_reason: gap?.gapReason },
-      { coverage_mode: "full_catchup", gap_reason: null },
-    ]);
+    `,
+      [
+        { coverage_mode: "history_gap", gap_reason: gap?.gapReason },
+        { coverage_mode: "full_catchup", gap_reason: null },
+      ],
+    );
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
@@ -279,18 +278,24 @@ it.effect("retains the history gap after a later snapshot advances the cursor", 
       gapReason: null,
       lastSyncAt: secondDue,
     });
-    assert.deepEqual(yield* sql`
+    assert.deepEqual(
+      yield* sql`
       SELECT cursor_version, coverage_mode FROM exodus_observation_coverage_intervals
       WHERE subscription_id = ${sub.subscriptionId} ORDER BY cursor_version
-    `, [
-      { cursor_version: 1, coverage_mode: "history_gap" },
-      { cursor_version: 2, coverage_mode: "latest_snapshot" },
-    ]);
-    assert.lengthOf(yield* sql`
+    `,
+      [
+        { cursor_version: 1, coverage_mode: "history_gap" },
+        { cursor_version: 2, coverage_mode: "latest_snapshot" },
+      ],
+    );
+    assert.lengthOf(
+      yield* sql`
       SELECT event_id FROM orchestration_events
       WHERE aggregate_kind = 'exodus_observation'
         AND json_extract(payload_json, '$.entity.entity') = 'coverage_interval'
-    `, 2);
+    `,
+      2,
+    );
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
@@ -318,40 +323,19 @@ it.effect("rebuilds an idle due hint from SQLite and invalidates it after an ear
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
-it.effect("sweeps a Bot-private schedule while leaving the legacy task mirror to its own clock", () =>
+it.effect("sweeps a Bot-private schedule when due", () =>
   Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
     yield* seedMainBot();
-    const taskId = ScheduledTaskId.make("legacy-schedule");
-    const mirrorId = scheduledTaskSubscriptionId({ id: taskId, createdAt });
-    yield* sql`
-      INSERT INTO scheduled_tasks (
-        task_id, title, prompt, enabled, schedule_json, project_id, workspace_strategy_json,
-        model_selection_json, runtime_mode, interaction_mode, created_by, creation_source,
-        created_at, updated_at, next_run_at, last_run_status, run_count
-      ) VALUES (
-        ${taskId}, 'Legacy schedule', 'Run later', 1, '{"type":"interval","everyMs":60000}',
-        ${projectA}, '{}', '{}', 'full-access', 'default', 'user', 'web',
-        ${createdAt}, ${createdAt}, ${firstDue}, 'never', 0
-      )
-    `;
-    yield* createSubscriptionInTx(subscription(mirrorId, {
-      targetKey: taskId,
-      credentialScopeKey: mirrorId,
-      filterDigest: "scheduled-task",
-      ownerKind: "project",
-      ownerId: projectA,
-      projectId: projectA,
-      exclusiveBotId: mainCaller.botId,
-    }));
-    const sub = yield* createSubscriptionInTx(subscription("private-schedule", {
-      sourceKind: "builtin.schedule",
-      targetKey: taskId,
-      ownerKind: "bot_private",
-      ownerId: mainCaller.botId,
-      exclusiveBotId: mainCaller.botId,
-      nextDueAt: secondDue,
-    }));
+    const sub = yield* createSubscriptionInTx(
+      subscription("private-schedule", {
+        sourceKind: "builtin.schedule",
+        targetKey: "schedule:private-check",
+        ownerKind: "bot_private",
+        ownerId: mainCaller.botId,
+        exclusiveBotId: mainCaller.botId,
+        nextDueAt: secondDue,
+      }),
+    );
     const runner = makeScheduledObservation();
     yield* TestClock.setTime(Date.parse(firstDue));
     yield* runner.runDueWork();
@@ -359,9 +343,6 @@ it.effect("sweeps a Bot-private schedule while leaving the legacy task mirror to
     yield* TestClock.setTime(Date.parse(secondDue));
     yield* runner.runDueWork();
     assert.equal((yield* readCursorInTx(sub.subscriptionId))?.cursorValue, secondDue);
-    assert.isUndefined(yield* readCursorInTx(mirrorId));
-    const due = yield* listDueSubscriptionsInTx(secondDue, { limit: 5 });
-    assert.deepEqual(due.map(({ subscriptionId }) => subscriptionId), [mirrorId]);
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
@@ -381,49 +362,58 @@ const webhookInput = {
   },
 } as const;
 
-const seedWebhook = Effect.fn("ObservationFixture.seedWebhook")(function* (hookId: string = webhookInput.hookId) {
+const seedWebhook = Effect.fn("ObservationFixture.seedWebhook")(function* (
+  hookId: string = webhookInput.hookId,
+) {
   const config = { hookId };
-  return yield* createSubscriptionInTx(subscription(`first-class-webhook:${hookId}`, {
-    sourceKind: "builtin.webhook",
-    targetKey: webhookSourceDefinition.normalizeTarget(config),
-    filterDigest: webhookSourceDefinition.normalizeFilter(config),
-    credentialScopeKey: yield* webhookCredentialScopeKey(webhookInput.token),
-    schedule: null,
-    nextDueAt: null,
-  }));
+  return yield* createSubscriptionInTx(
+    subscription(`first-class-webhook:${hookId}`, {
+      sourceKind: "builtin.webhook",
+      targetKey: webhookSourceDefinition.normalizeTarget(config),
+      filterDigest: webhookSourceDefinition.normalizeFilter(config),
+      credentialScopeKey: yield* webhookCredentialScopeKey(webhookInput.token),
+      schedule: null,
+      nextDueAt: null,
+    }),
+  );
 });
 const webhookLayer = Layer.mergeAll(
   SqlitePersistence.layerMemory,
   NodeCrypto.layer,
   layerWebhookObservationConnector,
 );
-const webhookIngressLayer = ScheduledTasksTestkit.layer.pipe(
-  Layer.provide(Layer.mergeAll(
-    Scheduler.layer,
-    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/tmp/projects" }),
-    Layer.mock(SecretRequests.SecretRequests)({}),
-    Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
-    Layer.mock(ThreadManagementService.ThreadManagementService)({}),
-  )),
-  Layer.provideMerge(webhookLayer),
-);
 const workflowAccountingLayer = WorkflowStore.layer.pipe(Layer.provideMerge(memoryLedger));
 
 it.effect("rate limits first-class webhook facts per hook before committing to SQLite", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const service = yield* ScheduledTaskService;
+    const startupAt = yield* DateTime.now;
+    const rateWindows = new Map<string, Array<number>>();
+    const admitHook = (hookId: string) => (nowMs: number) =>
+      Effect.sync(() => {
+        const recent = (rateWindows.get(hookId) ?? []).filter((at) => nowMs - at < 60_000);
+        if (recent.length >= 60) {
+          rateWindows.set(hookId, recent);
+          return false;
+        }
+        rateWindows.set(hookId, [...recent, nowMs]);
+        return true;
+      });
     const first = yield* seedWebhook();
     const secondHookId = "other-issue-events";
     const second = yield* seedWebhook(secondHookId);
     const send = (relayDeliveryId: string, hookId: string = webhookInput.hookId) =>
-      service.triggerWebhook({
-        ...webhookInput.request,
-        hookId,
-        token: webhookInput.token,
-        body: webhookInput.rawBody,
-        relayDeliveryId,
-      });
+      ingestFirstClassWebhook(
+        {
+          ...webhookInput.request,
+          hookId,
+          token: webhookInput.token,
+          body: webhookInput.rawBody,
+          relayDeliveryId,
+        },
+        startupAt,
+        admitHook(hookId),
+      ).pipe(Effect.map(({ result }) => result));
     for (let delivery = 0; delivery < 60; delivery++) {
       const result = yield* send(`accepted-${delivery}`);
       assert.equal(result._tag === "accepted" && result.outcome, "accepted");
@@ -435,51 +425,91 @@ it.effect("rate limits first-class webhook facts per hook before committing to S
     `;
     assert.deepEqual(yield* factCount(first.subscriptionId), [{ count: 60 }]);
     assert.deepEqual(yield* factCount(second.subscriptionId), [{ count: 1 }]);
-    assert.equal((yield* readCursorInTx(first.subscriptionId))?.cursorValue, "delivery:relay:accepted-59");
+    assert.equal(
+      (yield* readCursorInTx(first.subscriptionId))?.cursorValue,
+      "delivery:relay:accepted-59",
+    );
 
     yield* TestClock.adjust("61 seconds");
     assert.equal((yield* send("excess"))._tag, "accepted");
     assert.deepEqual(yield* factCount(first.subscriptionId), [{ count: 61 }]);
-  }).pipe(Effect.provide(webhookIngressLayer)),
+  }).pipe(Effect.provide(webhookLayer)),
 );
 
-const workflowPollSubscriptionId = ObservationSubscriptionId.make(JSON.stringify([
-  JSON.stringify(["coverage", "schedule", "poll"]), null,
-]));
+const workflowPollSubscriptionId = ObservationSubscriptionId.make(
+  JSON.stringify([JSON.stringify(["coverage", "schedule", "poll"]), null]),
+);
 
 it.effect("keeps original gap bounds on empty and duplicate workflow polls", () =>
   Effect.gen(function* () {
     const store = yield* WorkflowStore.WorkflowStore;
     const accounting = yield* makeTriggerAccounting(store, new Map());
     const truth = yield* ObservationTruthQuery;
-    const trigger = { kind: "schedule", id: "poll", schedule: { type: "interval", everyMs: 60_000 } } as const;
+    const trigger = {
+      kind: "schedule",
+      id: "poll",
+      schedule: { type: "interval", everyMs: 60_000 },
+    } as const;
     const coverage = {
-      watermarkAt: thirdDue, coverageMode: "history_gap", coveredFromAt: secondDue,
-      coveredToAt: thirdDue, gapReason: "History expired",
-      gapFromAt: createdAt, gapToAt: firstDue, updatedAt: thirdDue, observedCount: 0,
+      watermarkAt: thirdDue,
+      coverageMode: "history_gap",
+      coveredFromAt: secondDue,
+      coveredToAt: thirdDue,
+      gapReason: "History expired",
+      gapFromAt: createdAt,
+      gapToAt: firstDue,
+      updatedAt: thirdDue,
+      observedCount: 0,
     } as const;
     const id = workflowPollSubscriptionId;
     yield* accounting.record("coverage", trigger, coverage);
     const empty = yield* truth.readCoverage(id);
     assert.deepEqual(empty.cursor?.historyGap, {
-      reason: coverage.gapReason, gapFromAt: createdAt, gapThroughAt: firstDue, detectedAt: thirdDue,
+      reason: coverage.gapReason,
+      gapFromAt: createdAt,
+      gapThroughAt: firstDue,
+      detectedAt: thirdDue,
     });
     const occurrence = { key: "seen-once", occurredAt: thirdDue, title: "Seen once", payload: {} };
-    yield* accounting.record("coverage", trigger, {
-      ...coverage, watermarkAt: fourthDue,
-      coveredToAt: fourthDue, updatedAt: fourthDue, observedCount: 1,
-    }, occurrence);
-    yield* accounting.record("coverage", trigger, {
-      ...coverage, watermarkAt: fifthDue, coveredFromAt: fourthDue, coveredToAt: fifthDue,
-      gapFromAt: firstDue, gapToAt: secondDue, updatedAt: fifthDue, observedCount: 1,
-    }, occurrence);
+    yield* accounting.record(
+      "coverage",
+      trigger,
+      {
+        ...coverage,
+        watermarkAt: fourthDue,
+        coveredToAt: fourthDue,
+        updatedAt: fourthDue,
+        observedCount: 1,
+      },
+      occurrence,
+    );
+    yield* accounting.record(
+      "coverage",
+      trigger,
+      {
+        ...coverage,
+        watermarkAt: fifthDue,
+        coveredFromAt: fourthDue,
+        coveredToAt: fifthDue,
+        gapFromAt: firstDue,
+        gapToAt: secondDue,
+        updatedAt: fifthDue,
+        observedCount: 1,
+      },
+      occurrence,
+    );
     const duplicate = yield* truth.readTruthSnapshot({ subscriptionId: id });
     assert.lengthOf(duplicate.recentFacts, 1);
     assert.deepEqual(duplicate.cursor?.historyGap, {
-      reason: coverage.gapReason, gapFromAt: firstDue, gapThroughAt: secondDue, detectedAt: fifthDue,
+      reason: coverage.gapReason,
+      gapFromAt: firstDue,
+      gapThroughAt: secondDue,
+      detectedAt: fifthDue,
     });
     assert.deepInclude(duplicate.coverage.intervals.at(-1), {
-      coveredFromAt: fourthDue, coveredThroughAt: fifthDue, historyGap: duplicate.cursor?.historyGap ?? null,
+      coveredFromAt: fourthDue,
+      coveredThroughAt: fifthDue,
+      historyGap: duplicate.cursor?.historyGap ?? null,
     });
   }).pipe(Effect.provide(workflowAccountingLayer)),
 );
@@ -490,7 +520,10 @@ it.effect("admits an active webhook directly through the fact sink without a sch
     const sub = yield* seedWebhook();
     assert.deepEqual(yield* sql`SELECT task_id FROM scheduled_tasks`, []);
     assert.equal(
-      yield* recordWebhookObservation({ ...webhookInput, token: "a-different-webhook-capability-token" }),
+      yield* recordWebhookObservation({
+        ...webhookInput,
+        token: "a-different-webhook-capability-token",
+      }),
       "not_found",
     );
     assert.isUndefined(yield* readCursorInTx(sub.subscriptionId));
@@ -504,30 +537,35 @@ it.effect("admits an active webhook directly through the fact sink without a sch
   }).pipe(Effect.provide(webhookLayer)),
 );
 
-it.effect("preserves the admitted webhook fact and checkpoint when Automation consumption fails", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const sub = yield* seedWebhook();
-    let transactionDepth: number | undefined;
-    const brokenFeed = ObservationChangeFeed.of({
-      readAfter: () => Effect.gen(function* () {
-        const transaction = yield* Effect.serviceOption(sql.transactionService);
-        transactionDepth = Option.getOrUndefined(transaction)?.[1];
-        return yield* Effect.fail({ _tag: "internal_fault" } as const);
-      }),
-      subscribe: () => Stream.empty,
-    });
-    const outcome = yield* sql.withTransaction(recordWebhookObservation(webhookInput)).pipe(
-      Effect.provideService(ObservationChangeFeed, brokenFeed),
-    );
-    assert.equal(outcome, "accepted");
-    assert.equal(transactionDepth, 0);
-    assert.equal((yield* readCursorInTx(sub.subscriptionId))?.cursorValue, webhookInput.deliveryId);
-    assert.deepEqual(
-      yield* sql`SELECT subscription_id FROM exodus_observation_events`,
-      [{ subscription_id: sub.subscriptionId }],
-    );
-  }).pipe(Effect.provide(webhookLayer)),
+it.effect(
+  "preserves the admitted webhook fact and checkpoint when Automation consumption fails",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const sub = yield* seedWebhook();
+      let transactionDepth: number | undefined;
+      const brokenFeed = ObservationChangeFeed.of({
+        readAfter: () =>
+          Effect.gen(function* () {
+            const transaction = yield* Effect.serviceOption(sql.transactionService);
+            transactionDepth = Option.getOrUndefined(transaction)?.[1];
+            return yield* Effect.fail({ _tag: "internal_fault" } as const);
+          }),
+        subscribe: () => Stream.empty,
+      });
+      const outcome = yield* sql
+        .withTransaction(recordWebhookObservation(webhookInput))
+        .pipe(Effect.provideService(ObservationChangeFeed, brokenFeed));
+      assert.equal(outcome, "accepted");
+      assert.equal(transactionDepth, 0);
+      assert.equal(
+        (yield* readCursorInTx(sub.subscriptionId))?.cursorValue,
+        webhookInput.deliveryId,
+      );
+      assert.deepEqual(yield* sql`SELECT subscription_id FROM exodus_observation_events`, [
+        { subscription_id: sub.subscriptionId },
+      ]);
+    }).pipe(Effect.provide(webhookLayer)),
 );
 
 it.effect("publishes once per dedupe key and rolls back the source when the cursor is stale", () =>
@@ -587,9 +625,13 @@ it.effect("publishes once per dedupe key and rolls back the source when the curs
 it.effect("batches distinct sources and ordered projection changes while ignoring duplicates", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const sub = yield* createSubscriptionInTx(subscription("batch", {
-      ownerKind: "project", ownerId: projectB, projectId: projectB,
-    }));
+    const sub = yield* createSubscriptionInTx(
+      subscription("batch", {
+        ownerKind: "project",
+        ownerId: projectB,
+        projectId: projectB,
+      }),
+    );
     const first = fact(sub, "first");
     const second = fact(sub, "second");
     const [one, replay, two] = yield* recordObservationFactsInTx([
@@ -598,24 +640,38 @@ it.effect("batches distinct sources and ordered projection changes while ignorin
       { ...second, cursor: { ...second.cursor, expectedVersion: EntityVersion.make(1) } },
     ]);
     assert.equal(one?.kind, "recorded");
-    if (one?.kind !== "recorded") return yield* Effect.die("Expected the first fact to be recorded");
+    if (one?.kind !== "recorded")
+      return yield* Effect.die("Expected the first fact to be recorded");
     assert.deepEqual(replay, { kind: "duplicate", event: one.event });
     assert.equal(two?.kind, "recorded");
     assert.notEqual(one?.event.sourceRef.sourceId, two?.event.sourceRef.sourceId);
-    assert.deepEqual(yield* sql`
+    assert.deepEqual(
+      yield* sql`
       SELECT source.owner_kind, source.owner_id, event.dedupe_key
       FROM exodus_observation_events AS event
       JOIN exodus_source_refs AS source ON source.source_id = event.source_id
       ORDER BY event.dedupe_key
-    `, ["first", "second"].map((dedupe_key) => ({ owner_kind: "project", owner_id: projectB, dedupe_key })));
-    assert.deepEqual(yield* sql`
+    `,
+      ["first", "second"].map((dedupe_key) => ({
+        owner_kind: "project",
+        owner_id: projectB,
+        dedupe_key,
+      })),
+    );
+    assert.deepEqual(
+      yield* sql`
       SELECT cursor_version FROM exodus_observation_coverage_intervals ORDER BY cursor_version
-    `, [{ cursor_version: 1 }, { cursor_version: 2 }]);
-    assert.deepEqual(yield* sql`
+    `,
+      [{ cursor_version: 1 }, { cursor_version: 2 }],
+    );
+    assert.deepEqual(
+      yield* sql`
       SELECT json_extract(payload_json, '$.entity.value.dedupeKey') AS dedupe_key
       FROM orchestration_events WHERE json_extract(payload_json, '$.entity.entity') = 'event'
       ORDER BY stream_version
-    `, [{ dedupe_key: "first" }, { dedupe_key: "second" }]);
+    `,
+      [{ dedupe_key: "first" }, { dedupe_key: "second" }],
+    );
     const third = fact(sub, "third");
     yield* recordObservationFactsInTx([
       { ...third, cursor: { ...third.cursor, expectedVersion: EntityVersion.make(2) } },

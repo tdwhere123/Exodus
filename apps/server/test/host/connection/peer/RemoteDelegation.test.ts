@@ -43,7 +43,10 @@ import { McpSchema, McpServer } from "effect/ai";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
-import { idleThreadProjection, liveThreadShell } from "../../../transport/mcp/access/McpToolAccess.testkit.ts";
+import {
+  idleThreadProjection,
+  liveThreadShell,
+} from "../../../transport/mcp/access/McpToolAccess.testkit.ts";
 
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
@@ -60,7 +63,6 @@ import * as ProjectCloneTracker from "../../../../src/workspace/project/clone/Pr
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
-import * as ScheduledTaskService from "../../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as CommandReceiptStore from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
@@ -605,7 +607,6 @@ const boxToolkitLayer = (thread: BoxThread) => {
         list: () => Effect.succeed([boxClaude.instanceId]),
       }),
     ),
-    Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
     Layer.provide(
       Layer.mock(ProjectService.ProjectService)({
         getById: (id) =>
@@ -751,7 +752,6 @@ const makeLaptop = (
       Layer.provideMerge(layerThreads),
       Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
       Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
-      Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
       Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
       Layer.provide(Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({})),
       Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),

@@ -1,5 +1,13 @@
-import { ProjectCommandPersistence, WorkspaceThreadCommands, WorkspaceThreadRecords } from "../../../src/workspace/project/store/workspaceThreadPorts.ts";
-import { AssetFavicon, AssetTurnItems, AssetWorkspace } from "../../../src/content/media/assetWorkspace.ts";
+import {
+  ProjectCommandPersistence,
+  WorkspaceThreadCommands,
+  WorkspaceThreadRecords,
+} from "../../../src/workspace/project/store/workspaceThreadPorts.ts";
+import {
+  AssetFavicon,
+  AssetTurnItems,
+  AssetWorkspace,
+} from "../../../src/content/media/assetWorkspace.ts";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeWS from "@effect/platform-node/NodeWS";
@@ -131,7 +139,6 @@ import * as RemoteOpenTargets from "../../../src/host/connection/endpoints/Remot
 import * as RepositoryIdentityResolver from "../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
 import * as ResourceTelemetry from "../../../src/host/perception/telemetry/ResourceTelemetry.ts";
 import * as ReviewService from "../../../src/workspace/source-control/review/ReviewService.ts";
-import * as ScheduledTasks from "../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as Workflows from "../../../src/workflow/run/Workflows.ts";
 import * as WorkflowRuntime from "../../../src/workflow/run/WorkflowRuntime.ts";
 import * as SecretRequests from "../../../src/access/secrets/SecretRequests.ts";
@@ -893,7 +900,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
   Layer.mock(ResourceTelemetry.ResourceTelemetry)({}),
   Layer.mock(ReviewService.ReviewService)({}),
-  Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
   Workflows.layerDisabled,
   Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
   Layer.mock(SecretRequests.SecretRequests)({}),

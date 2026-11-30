@@ -8,10 +8,12 @@ import {
   ProjectId,
   TrimmedNonEmptyString,
 } from "../identity/baseSchemas.ts";
-import { ScheduledTaskUpsertSchedule } from "../../observation/subscription/scheduleTrigger.ts";
 import { ProviderInteractionMode, RuntimeMode } from "../../execution/provider/providerPolicy.ts";
 import { OrchestrationV2RunStatus } from "../../execution/engine/orchestrationV2.ts";
-import { ProviderOptionSelection, ProviderOptionSelectionValue } from "../../execution/provider/model.ts";
+import {
+  ProviderOptionSelection,
+  ProviderOptionSelectionValue,
+} from "../../execution/provider/model.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "../identity/providerInstance.ts";
 
 export function hasOnlyPairedSurrogates(value: string): boolean {
@@ -42,21 +44,6 @@ export const OrchestratorMcpClientRequestId = TrimmedNonEmptyString.check(Schema
     ),
   )
   .annotate({ description: "Reuse it to retry the same call. A new call gets a new key." });
-
-// OpenCode 1.15 serializes nested MCP union objects as JSON strings; decode that form at the boundary.
-const OrchestratorMcpScheduleFromJsonString = Schema.fromJsonString(
-  ScheduledTaskUpsertSchedule,
-).annotate({
-  description: "JSON-text schedule. Prefer the object form.",
-});
-
-export const OrchestratorMcpSchedule = Schema.Union([
-  ScheduledTaskUpsertSchedule,
-  OrchestratorMcpScheduleFromJsonString,
-]).annotate({
-  description:
-    "Trigger: {type:'interval',everyMs}, {type:'fixed_time',timeOfDay,weekdays?}, {type:'once',runAt}, or {type:'webhook'}.",
-});
 
 const OrchestratorMcpTargetOptionsFromRecord = Schema.Record(
   Schema.String,

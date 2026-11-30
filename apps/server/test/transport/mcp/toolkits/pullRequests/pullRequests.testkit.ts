@@ -4,9 +4,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2ServerCommand as OrchestrationCommand,
-} from "@exodus/contracts/execution";
+import type { OrchestrationV2ServerCommand as OrchestrationCommand } from "@exodus/contracts/execution";
 import {
   PullRequestOperationError,
   SourceControlProviderKind,
@@ -24,9 +22,11 @@ import * as Stream from "effect/Stream";
 import type { Tool } from "effect/ai";
 import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
 import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
-import { type PullRequestTestThread, v2PullRequestThread } from "../../../../testkit/execution/pullRequestFixtures.ts";
+import {
+  type PullRequestTestThread,
+  v2PullRequestThread,
+} from "../../../../testkit/execution/pullRequestFixtures.ts";
 import * as ProjectService from "../../../../../src/workspace/project/store/ProjectService.ts";
-import * as PullRequestWatchService from "../../../../../src/legacy-ade/pull-request-watch/PullRequestWatchService.ts";
 import * as PullRequestReviewGuideService from "../../../../../src/workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import * as McpInvocationContext from "../../../../../src/protocol/command/McpInvocationContext.ts";
@@ -81,7 +81,9 @@ export function makeProject(
   };
 }
 
-export function makeThread(pullRequests: ReadonlyArray<ThreadPullRequestLink>): PullRequestTestThread {
+export function makeThread(
+  pullRequests: ReadonlyArray<ThreadPullRequestLink>,
+): PullRequestTestThread {
   return {
     id: THREAD_ID,
     projectId: PROJECT_ID,
@@ -170,7 +172,6 @@ export const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function*
       return { sequence: 1, storedEvents: [] };
     });
   const layerDependencies = Layer.mergeAll(
-    Layer.mock(PullRequestWatchService.PullRequestWatchService)({}),
     Layer.mock(ProjectService.ProjectService)({
       getShell: () => Effect.succeed(Option.fromNullishOr(project)),
       listShells: () => Effect.succeed(options.projects ?? (project ? [project] : [])),

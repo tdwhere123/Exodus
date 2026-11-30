@@ -10,10 +10,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@exodus/client-runtime/transport/rpc";
-import {
-  canStartThreadPullRequestWatch,
-  planThreadPullRequestMutation,
-} from "@exodus/client-runtime/legacy-ade/pr-watch";
+import { planThreadPullRequestMutation } from "@exodus/client-runtime/legacy-ade/pr-watch";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
@@ -45,11 +42,8 @@ export function useLinkedPullRequestActions(input: {
     AuthOrchestrationOperateScope,
   );
   const canEdit = canOperate && capabilities !== undefined;
-  const canWatch = canOperate && capabilities?.threadPullRequestWatch === true;
-  const canStartWatch = canWatch && thread !== null && canStartThreadPullRequestWatch(thread);
   const link = useAtomCommand(threadEnvironment.linkPullRequest, { reportFailure: false });
   const unlink = useAtomCommand(threadEnvironment.unlinkPullRequest, { reportFailure: false });
-  const watch = useAtomCommand(threadEnvironment.watchPullRequest, { reportFailure: false });
 
   const run = async (
     failureTitle: string,
@@ -145,20 +139,9 @@ export function useLinkedPullRequestActions(input: {
   };
 
   const menuActions = (link: ThreadPullRequestLink): MenuAction[] => {
-    const open = link.snapshot === null || link.snapshot.state === "open";
-    const watching = link.watch !== undefined;
     return [
       { id: "copy", title: gt("Copy link"), image: "link" },
       { id: "browser", title: gt("Open in browser"), image: "safari" },
-      ...((watching ? canWatch : canStartWatch) && open
-        ? [
-            {
-              id: "watch",
-              title: watching ? gt("Stop watching") : gt("Watch for changes"),
-              image: watching ? "eye.slash" : "eye",
-            },
-          ]
-        : []),
       ...(canEdit
         ? [
             {
@@ -195,20 +178,6 @@ export function useLinkedPullRequestActions(input: {
           );
         }
       });
-    else if (action === "watch" && thread !== null)
-      void run(
-        gt("Couldn't change watching"),
-        watch({
-          environmentId: thread.environmentId,
-          input: {
-            threadId: thread.id,
-            host: link.host,
-            repository: link.repository,
-            number: link.number,
-            watching: link.watch === undefined,
-          },
-        }),
-      );
     else if (action === "unlink") setLinked(link, false);
   };
 

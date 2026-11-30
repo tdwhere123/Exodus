@@ -1,5 +1,8 @@
 import { HtmlPreviewBrowser } from "../../../src/content/artifact/HtmlRender.ts";
-import { layerRichContentSources, layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimePorts.ts";
+import {
+  layerRichContentSources,
+  layerSnapshotPersonaVersions,
+} from "../../../src/composition/runtime/runtimePorts.ts";
 import {
   layerAssetFavicon,
   layerAssetTurnItems,
@@ -105,7 +108,6 @@ import { ProjectSetupScriptRunner } from "../../../src/workspace/project/worktre
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { PullRequestReviewGuideService } from "../../../src/workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts";
 import { PullRequestService } from "../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
-import { ScheduledTaskService } from "../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import { SecretRequests } from "../../../src/access/secrets/SecretRequests.ts";
 import { EnvironmentThemeService } from "../../../src/host/settings/environmentTheme.ts";
 import { SourceControlRepositoryService } from "../../../src/workspace/source-control/forge/SourceControlRepositoryService.ts";
@@ -143,10 +145,16 @@ import { BotService } from "../../../src/bot/identity/BotService.ts";
 import * as ContextAssembler from "../../../src/execution/context/ContextAssembler.ts";
 import * as PersonaLoader from "../../../src/bot/persona/service/personaLoader.ts";
 import { noPersonaVersions } from "../../../src/execution/context/stableContext.ts";
-import { bindExodusTurnSession, getExodusTurnServices } from "../../../src/execution/context/turnSession.ts";
+import {
+  bindExodusTurnSession,
+  getExodusTurnServices,
+} from "../../../src/execution/context/turnSession.ts";
 import { ExodusToolkit } from "../../../src/transport/mcp/exodus/tools.ts";
 import * as PersonaDocuments from "../../../src/bot/persona/storage/PersonaDocuments.ts";
-import { ExodusUiToolName, RichContentService } from "../../../src/content/rich/richContentService.ts";
+import {
+  ExodusUiToolName,
+  RichContentService,
+} from "../../../src/content/rich/richContentService.ts";
 import { executionDispatchSelection } from "../../../src/execution/binding/executionStart.ts";
 import { lookupFormalSource, openSourceReader } from "../../../src/source/reader/SourceReader.ts";
 import {
@@ -156,7 +164,11 @@ import {
 } from "../../../src/source/reader/sourceStore.ts";
 import { makeExecutionHttp, seedExecutionRun } from "../access/executionHttpTestkit.ts";
 import type { ModelReply } from "../model/localModelEndpoint.ts";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
+import {
+  makePiTestHarness,
+  piTestServices,
+  requirePinnedPiExecutable,
+} from "../pi/piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -165,7 +177,10 @@ const scratchProjectId = ProjectId.make("project:scratch");
 const excerptSourceId = SourceId.make("source:excerpt-notes");
 const previewSourceId = SourceId.make("source:preview-report");
 const decodeCaller = Schema.decodeUnknownSync(ExecutionCallerContext);
-const dbServiceLayer = RichContentService.layer.pipe(Layer.provide(layerRichContentSources), Layer.provideMerge(authorizationLayer));
+const dbServiceLayer = RichContentService.layer.pipe(
+  Layer.provide(layerRichContentSources),
+  Layer.provideMerge(authorizationLayer),
+);
 
 const seedViewCredential = Effect.fn("RichContentFixture.seedViewCredential")(function* (
   caller: ExecutionCallerContext,
@@ -303,9 +318,7 @@ const richRuntimeLayer = Layer.unwrap(
       Layer.provideMerge(admissionLayer),
       Layer.provideMerge(snapshotPersonas),
     );
-    const accessPorts = layerAccessPorts.pipe(
-      Layer.provide(Layer.merge(commands, managedLayer)),
-    );
+    const accessPorts = layerAccessPorts.pipe(Layer.provide(Layer.merge(commands, managedLayer)));
     const sourceAuthorization = Layer.merge(
       SourceAuthorization.layer.pipe(Layer.provide(accessPorts)),
       accessPorts,
@@ -319,7 +332,10 @@ const richRuntimeLayer = Layer.unwrap(
     return Layer.mergeAll(
       commands,
       contextLayer,
-      RichContentService.layer.pipe(Layer.provide(layerRichContentSources), Layer.provide(sourceAuthorization)),
+      RichContentService.layer.pipe(
+        Layer.provide(layerRichContentSources),
+        Layer.provide(sourceAuthorization),
+      ),
     ).pipe(
       Layer.provideMerge(piTestServices),
       Layer.provideMerge(Sqlite.layerFromPath(path.join(stateDir, "state.sqlite"))),
@@ -383,7 +399,6 @@ const makeFullMcpRegistrations = (
             }),
         }),
         Layer.mock(RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService)({}),
         Layer.mock(SecretRequests)({}),
         Layer.mock(ServerSecretStoreLive.ServerSecretStore)({}),
         Layer.mock(ServerEnvironment)({
@@ -558,9 +573,7 @@ const layerHtmlRender = HtmlRender.layer.pipe(
   Layer.provideMerge(McpProviderSessions.layer),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "exodus-html-render-" })),
   Layer.provideMerge(NodeServices.layer),
-  Layer.provideMerge(
-    ProjectStore.layer.pipe(Layer.provideMerge(authorizationLayer)),
-  ),
+  Layer.provideMerge(ProjectStore.layer.pipe(Layer.provideMerge(authorizationLayer))),
 );
 
 const layerAssetConfig = ServerConfig.layerTest(process.cwd(), { prefix: "exodus-asset-access-" });
@@ -577,9 +590,11 @@ const layerAssetDependencies = Layer.mergeAll(
   ),
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
-const layerAssetAccess = Layer.mergeAll(layerAssetWorkspace, layerAssetFavicon, layerAssetTurnItems).pipe(
-  Layer.provideMerge(layerAssetDependencies),
-);
+const layerAssetAccess = Layer.mergeAll(
+  layerAssetWorkspace,
+  layerAssetFavicon,
+  layerAssetTurnItems,
+).pipe(Layer.provideMerge(layerAssetDependencies));
 
 it("advertises the structured-view versus visualization channel-selection rule", () => {
   expect(ExodusToolkit.tools[ExodusUiToolName].description).toContain(

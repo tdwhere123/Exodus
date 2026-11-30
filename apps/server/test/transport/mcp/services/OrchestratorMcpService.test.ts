@@ -8,7 +8,6 @@ import {
   EventId,
   MessageId,
   NodeId,
-  ScheduledTaskId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -20,7 +19,6 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import { GitCommandError, type Project } from "@exodus/contracts/workspace";
 import {
   isLiveSubagentShell,
   type OrchestrationV2ThreadShell,
@@ -32,12 +30,7 @@ import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   OrchestratorMcpTarget,
   type OrchestratorMcpCapabilitiesResult,
-  type OrchestratorMcpListScheduledTasksInput,
 } from "@exodus/contracts/protocol/mcp";
-import {
-  type ScheduledTask,
-  type ScheduledTaskUpsertInput,
-} from "@exodus/contracts/legacy-ade";
 import type { ServerProvider } from "@exodus/contracts/host";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
@@ -55,7 +48,6 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import * as SqlClient from "effect/sql/SqlClient";
 
 import * as CommandReceiptStore from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
@@ -79,13 +71,11 @@ import * as ThreadManagementService from "../../../../src/execution/engine/threa
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { buildUnavailableProviderSnapshot } from "../../../../src/execution/provider/catalog/unavailableProviderSnapshot.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
-import * as ScheduledTaskService from "../../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../../../../src/host/connection/peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "../../../../src/protocol/command/McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../access/McpToolAccess.testkit.ts";
-import * as LegacyTransportHandlers from "../../../../src/composition/legacy/legacyTransportHandlers.ts";
 import * as OrchestratorMcpService from "../../../../src/transport/mcp/services/OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "../../../../src/protocol/command/delegatedTaskModes.ts";
 import type { ProjectionRecordFilter } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -94,32 +84,9 @@ import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdap
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
 const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
-  Layer.provide(LegacyTransportHandlers.layerOrchestratorScheduledTaskMcpExtension),
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
 );
-
-const layerNativeScheduleThreads = (
-  threads: ReadonlyArray<{ readonly threadId: ThreadId; readonly projectId: ProjectId }>,
-) =>
-  Layer.effectDiscard(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      for (const thread of threads) {
-        yield* sql`
-          INSERT INTO orchestration_v2_projection_threads (
-            thread_id, project_id, title, default_provider, runtime_mode,
-            interaction_mode, active_provider_thread_id, created_at, updated_at,
-            archived_at, deleted_at, payload_json, provider_instance_id
-          ) VALUES (
-            ${thread.threadId}, ${thread.projectId}, 'Native thread', 'pi', 'approval-required',
-            'default', NULL, '2026-10-05T00:00:00.000Z', '2026-10-05T00:00:00.000Z',
-            NULL, NULL, '{}', 'pi'
-          )
-        `;
-      }
-    }),
-  ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 
 describe("OrchestratorMcpService", () => {
   it.effect("retries terminal acknowledgement with a fresh command id", () =>
@@ -248,7 +215,6 @@ describe("OrchestratorMcpService", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       const scope: McpInvocationScope = {
         environmentId: EnvironmentId.make("environment:mcp-ack"),
@@ -372,7 +338,6 @@ describe("OrchestratorMcpService", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       const scope: McpInvocationScope = {
         environmentId: EnvironmentId.make("environment:mcp-restart"),
@@ -518,7 +483,6 @@ describe("OrchestratorMcpService", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       const scope: McpInvocationScope = {
         environmentId: EnvironmentId.make("environment:mcp-starting"),
@@ -617,7 +581,6 @@ describe("OrchestratorMcpService", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       const scope: McpInvocationScope = {
         environmentId: EnvironmentId.make("environment:mcp-report"),
@@ -737,7 +700,6 @@ describe("OrchestratorMcpService", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       const scope: McpInvocationScope = {
         environmentId: EnvironmentId.make("environment:mcp-next"),
@@ -848,7 +810,6 @@ describe("OrchestratorMcpService", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       const scope: McpInvocationScope = {
         environmentId: EnvironmentId.make("environment:mcp-cancel"),
@@ -950,7 +911,6 @@ describe("OrchestratorMcpService", () => {
           Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         );
         const scope: McpInvocationScope = {
           environmentId: EnvironmentId.make("environment:mcp-orphan"),
@@ -1059,7 +1019,6 @@ describe("OrchestratorMcpService", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       const scope: McpInvocationScope = {
         environmentId: EnvironmentId.make("environment:mcp-cancel-failed"),
@@ -1156,7 +1115,6 @@ describe("OrchestratorMcpService", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       const scope: McpInvocationScope = {
         environmentId: EnvironmentId.make("environment:mcp-cancel-dispose-failed"),
@@ -1250,7 +1208,6 @@ describe("OrchestratorMcpService", () => {
           Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         );
         const scope: McpInvocationScope = {
           environmentId: EnvironmentId.make("environment:mcp-cancel-dispose-cause"),
@@ -1342,7 +1299,6 @@ describe("OrchestratorMcpService", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       const scope: McpInvocationScope = {
         environmentId: EnvironmentId.make("environment:mcp-cancel-dispose-failed"),
@@ -1532,7 +1488,6 @@ describe("OrchestratorMcpService", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       const scope: McpInvocationScope = {
         environmentId: EnvironmentId.make("environment:mcp-cancel-grandchild"),
@@ -1812,7 +1767,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -1942,7 +1896,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -2034,7 +1987,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -2083,7 +2035,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -2149,7 +2100,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.mock(ProjectService.ProjectService)({}),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -2258,7 +2208,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
 
       yield* Effect.gen(function* () {
@@ -2442,7 +2391,6 @@ describe("OrchestratorMcpService provider resolution", () => {
                 Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
                 Layer.mock(SecretRequests.SecretRequests)({}),
                 Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-                Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
               ),
             ),
           ),
@@ -2600,7 +2548,6 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         );
         yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -2705,7 +2652,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -2760,7 +2706,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
 
       yield* Effect.gen(function* () {
@@ -2821,7 +2766,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       const error = yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -2889,7 +2833,6 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         );
         const error = yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -2936,7 +2879,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
 
       yield* Effect.gen(function* () {
@@ -3058,7 +3000,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         ServerSettings.layerTest(),
       );
 
@@ -3159,7 +3100,6 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           ServerSettings.layerTest(),
         );
         const layerService = OrchestratorMcpService.layer.pipe(
@@ -3279,7 +3219,6 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           ServerSettings.layerTest(),
         );
 
@@ -3368,7 +3307,6 @@ describe("OrchestratorMcpService provider resolution", () => {
               Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
               Layer.mock(SecretRequests.SecretRequests)({}),
               Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
             ),
           ),
         );
@@ -3591,7 +3529,6 @@ describe("OrchestratorMcpService provider resolution", () => {
               Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
               Layer.mock(SecretRequests.SecretRequests)({}),
               layerRemoteDelegation,
-              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
             ),
           ),
         );
@@ -3805,7 +3742,6 @@ describe("OrchestratorMcpService provider resolution", () => {
             Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           );
 
           yield* Effect.gen(function* () {
@@ -3906,629 +3842,6 @@ describe("OrchestratorMcpService provider resolution", () => {
       }),
   );
 
-  describe("scheduled tasks at modes above the caller's", () => {
-    const projectId = ProjectId.make("project:scheduled");
-    const boundThreadId = ThreadId.make("thread:scheduled-bound");
-    const task = (overrides: Partial<ScheduledTask>): ScheduledTask => ({
-      id: ScheduledTaskId.make("scheduled-task:webhook"),
-      title: "On push",
-      prompt: "Do {{body.instruction}}",
-      enabled: true,
-      schedule: { type: "webhook", signature: null },
-      projectId,
-      threadId: null,
-      workspaceStrategy: { type: "root" },
-      modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "gpt-5" },
-      runtimeMode: "approval-required",
-      interactionMode: "default",
-      createdBy: "agent",
-      creationSource: "mcp",
-      createdAt: "2026-10-05T00:00:00.000Z",
-      updatedAt: "2026-10-05T00:00:00.000Z",
-      nextRunAt: null,
-      lastRunAt: null,
-      lastRunStatus: "never",
-      lastRunError: null,
-      runCount: 0,
-      webhook: {
-        path: "/hooks/scheduled-task/secret",
-        url: "https://t3.example/hooks/secret",
-        hasSecret: false,
-      },
-      ...overrides,
-    });
-    const supervisedClient: McpInvocationScope = {
-      environmentId: EnvironmentId.make("environment:scheduled"),
-      requestNamespace: "client:scheduled",
-      thread: undefined,
-      client: {
-        sessionId: "scheduled",
-        label: "MCP client",
-        access: "approval-required",
-      },
-      capabilities: new Set(["orchestration"]),
-      issuedAt: 1,
-    };
-    const service = (
-      tasks: ReadonlyArray<ScheduledTask>,
-      boundThread: OrchestrationV2ThreadShell | null,
-      upserted: Ref.Ref<number>,
-      saved: ScheduledTask = tasks[0]!,
-    ) =>
-      OrchestratorMcpService.layer.pipe(
-        Layer.provide(LegacyTransportHandlers.layerOrchestratorScheduledTaskMcpExtension),
-        Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
-        Layer.provide(
-          Layer.mock(GitVcsDriver.GitVcsDriver)({
-            resolvePrimaryRemoteName: () => Effect.succeed("origin"),
-            resolveDefaultBranchName: () => Effect.succeed("main"),
-            resolveCommit: () => Effect.succeed({ commitSha: "abc123" }),
-          }),
-        ),
-        Layer.provide(
-          Layer.mergeAll(
-            NodeServices.layer,
-            NodeCrypto.layer,
-            layerNativeScheduleThreads(
-              boundThread === null ? [] : [{ threadId: boundThreadId, projectId }],
-            ),
-            Layer.mock(ThreadManagementService.ThreadManagementService)({
-              getThreadShell: (threadId) =>
-                Effect.succeed(threadId === boundThreadId ? boundThread : null),
-            }),
-            ServerSettings.layerTest(),
-            Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-            Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
-              list: () => Effect.succeed([]),
-            }),
-            Layer.mock(ProjectService.ProjectService)({
-              getById: (id) =>
-                Effect.succeedSome({
-                  id,
-                  workspaceRoot: "/repo/scheduled",
-                  defaultModelSelection: saved.modelSelection,
-                } as Project),
-            }),
-            Layer.mock(SecretRequests.SecretRequests)({}),
-            Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-            Layer.mock(ScheduledTaskService.ScheduledTaskService)({
-              list: () => Effect.succeed({ tasks }),
-              readObservation: () => Effect.undefined,
-              upsert: () =>
-                Ref.update(upserted, (count) => count + 1).pipe(Effect.as({ task: saved })),
-            }),
-          ),
-        ),
-      );
-
-    it.effect("lists a webhook task without its URL to a caller that may run it", () =>
-      Effect.gen(function* () {
-        const upserted = yield* Ref.make(0);
-        const listed = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.flatMap((mcp) => mcp.listScheduledTasks(supervisedClient, { projectId })),
-          Effect.provide(service([task({})], null, upserted)),
-        );
-        assert.deepEqual(
-          listed.tasks.map((summary) => [summary.webhookUrl, summary.webhookSignature]),
-          [[undefined, "none"]],
-        );
-      }),
-    );
-
-    it.effect("lists only the named task within the requested project", () =>
-      Effect.gen(function* () {
-        const upserted = yield* Ref.make(0);
-        const first = task({});
-        const second = task({ id: ScheduledTaskId.make("scheduled-task:second") });
-        const elsewhere = task({
-          id: ScheduledTaskId.make("scheduled-task:elsewhere"),
-          projectId: ProjectId.make("project:elsewhere"),
-        });
-        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.provide(service([first, second, elsewhere], null, upserted)),
-        );
-        const ids = (input: OrchestratorMcpListScheduledTasksInput) =>
-          mcp
-            .listScheduledTasks(supervisedClient, input)
-            .pipe(Effect.map(({ tasks }) => tasks.map((summary) => summary.scheduledTaskId)));
-        assert.deepEqual(yield* ids({ scheduledTaskId: second.id }), [second.id]);
-        assert.deepEqual(yield* ids({ projectId, scheduledTaskId: elsewhere.id }), []);
-      }),
-    );
-
-    it.effect("returns a webhook URL when creating a task, not when updating it", () =>
-      Effect.gen(function* () {
-        const upserted = yield* Ref.make(0);
-        const hook = task({});
-        const timer = task({
-          schedule: { type: "interval", everyMs: 3_600_000 },
-          webhook: undefined,
-        });
-        const created = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.flatMap((mcp) =>
-            mcp.scheduleTask(supervisedClient, {
-              projectId,
-              prompt: hook.prompt,
-              schedule: { type: "webhook" },
-            }),
-          ),
-          Effect.provide(service([hook], null, upserted)),
-        );
-        assert.equal(created.webhookUrl, "https://t3.example/hooks/secret");
-        const converted = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.flatMap((mcp) =>
-            mcp.updateScheduledTask(supervisedClient, {
-              scheduledTaskId: timer.id,
-              schedule: { type: "webhook" },
-            }),
-          ),
-          Effect.provide(service([timer], null, upserted, hook)),
-        );
-        assert.equal(converted.webhookUrl, undefined);
-      }),
-    );
-
-    it.effect("checks a bound task against its thread's current modes", () =>
-      Effect.gen(function* () {
-        const upserted = yield* Ref.make(0);
-        const bound = task({ threadId: boundThreadId });
-        const layer = service(
-          [bound],
-          liveThreadShell(boundThreadId, { runtimeMode: "full-access" }),
-          upserted,
-        );
-        yield* Effect.gen(function* () {
-          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
-          const listed = yield* mcp.listScheduledTasks(supervisedClient, { projectId });
-          assert.equal(listed.tasks[0]?.webhookUrl, undefined);
-          const error = yield* mcp
-            .updateScheduledTask(supervisedClient, {
-              scheduledTaskId: bound.id,
-              prompt: "Something else",
-            })
-            .pipe(Effect.flip);
-          assert.equal(error.code, "runtime_mode_escalation_denied");
-          assert.equal(yield* Ref.get(upserted), 0);
-        }).pipe(Effect.provide(layer));
-      }),
-    );
-
-    it.effect("reports a saved task even when its bound thread cannot be read", () =>
-      Effect.gen(function* () {
-        const upserted = yield* Ref.make(0);
-        const bound = task({ threadId: boundThreadId });
-        const lookups = yield* Ref.make(0);
-        const updated = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.flatMap((mcp) =>
-            mcp.updateScheduledTask(supervisedClient, {
-              scheduledTaskId: bound.id,
-              prompt: "Something else",
-            }),
-          ),
-          Effect.provide(
-            layerOrchestratorService.pipe(
-              Layer.provide(
-                Layer.mergeAll(
-                  NodeServices.layer,
-                  NodeCrypto.layer,
-                  layerNativeScheduleThreads([{ threadId: boundThreadId, projectId }]),
-                  Layer.mock(ThreadManagementService.ThreadManagementService)({
-                    getThreadShell: (threadId) =>
-                      Ref.getAndUpdate(lookups, (count) => count + 1).pipe(
-                        Effect.flatMap((count) =>
-                          count === 0
-                            ? Effect.succeed(
-                                liveThreadShell(threadId, { runtimeMode: "approval-required" }),
-                              )
-                            : Effect.fail(new OrchestratorProjectionError({ threadId })),
-                        ),
-                      ),
-                  }),
-                  ServerSettings.layerTest(),
-                  Layer.mock(ProviderRegistry.ProviderRegistry)({
-                    getProviders: Effect.succeed([]),
-                  }),
-                  Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
-                    list: () => Effect.succeed([]),
-                  }),
-                  Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
-                  Layer.mock(SecretRequests.SecretRequests)({}),
-                  Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-                  Layer.mock(ScheduledTaskService.ScheduledTaskService)({
-                    list: () => Effect.succeed({ tasks: [bound] }),
-                    readObservation: () => Effect.undefined,
-                    upsert: () =>
-                      Ref.update(upserted, (count) => count + 1).pipe(Effect.as({ task: bound })),
-                  }),
-                ),
-              ),
-            ),
-          ),
-        );
-        assert.equal(yield* Ref.get(upserted), 1);
-        assert.equal(updated.scheduledTaskId, bound.id);
-        assert.equal(updated.webhookUrl, undefined);
-      }),
-    );
-  });
-
-  describe("the base branch of an unbound scheduled task", () => {
-    const projectId = ProjectId.make("project:scheduled-base");
-    const workspaceRoot = "/repo/scheduled-base";
-    const existing: ScheduledTask = {
-      id: ScheduledTaskId.make("scheduled-task:base"),
-      title: "Nightly",
-      prompt: "Check the build",
-      enabled: true,
-      schedule: { type: "interval", everyMs: 3_600_000 },
-      projectId,
-      threadId: null,
-      workspaceStrategy: { type: "root" },
-      modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "gpt-5" },
-      runtimeMode: "approval-required",
-      interactionMode: "default",
-      createdBy: "agent",
-      creationSource: "mcp",
-      createdAt: "2026-10-05T00:00:00.000Z",
-      updatedAt: "2026-10-05T00:00:00.000Z",
-      nextRunAt: null,
-      lastRunAt: null,
-      lastRunStatus: "never",
-      lastRunError: null,
-      runCount: 0,
-    };
-    const client: McpInvocationScope = {
-      environmentId: EnvironmentId.make("environment:scheduled-base"),
-      requestNamespace: "client:scheduled-base",
-      thread: undefined,
-      client: {
-        sessionId: "scheduled-base",
-        label: "MCP client",
-        access: "approval-required",
-      },
-      capabilities: new Set(["orchestration"]),
-      issuedAt: 1,
-    };
-    const service = (
-      git: Partial<GitVcsDriver.GitVcsDriver["Service"]>,
-      saved: Ref.Ref<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>,
-      task: ScheduledTask = existing,
-      inputs?: Ref.Ref<ReadonlyArray<ScheduledTaskUpsertInput>>,
-      defaults: {
-        readonly project: ScheduledTask["modelSelection"] | null;
-        readonly environment?: ScheduledTask["modelSelection"];
-      } = { project: existing.modelSelection },
-    ) =>
-      OrchestratorMcpService.layer.pipe(
-        Layer.provide(LegacyTransportHandlers.layerOrchestratorScheduledTaskMcpExtension),
-        Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
-        Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)(git)),
-        Layer.provide(
-          Layer.mergeAll(
-            NodeServices.layer,
-            NodeCrypto.layer,
-            layerNativeScheduleThreads(
-              task.threadId === null
-                ? []
-                : [{ threadId: task.threadId, projectId: task.projectId }],
-            ),
-            Layer.mock(ThreadManagementService.ThreadManagementService)({
-              getThreadShell: () => Effect.succeed(null),
-            }),
-            ServerSettings.layerTest(
-              defaults.environment === undefined
-                ? {}
-                : { defaultModelSelection: defaults.environment },
-            ),
-            Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-            Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
-              list: () => Effect.succeed([]),
-            }),
-            Layer.mock(ProjectService.ProjectService)({
-              getById: () =>
-                Effect.succeedSome({
-                  id: projectId,
-                  workspaceRoot,
-                  defaultModelSelection: defaults.project,
-                } as never),
-            }),
-            Layer.mock(SecretRequests.SecretRequests)({}),
-            Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-            Layer.mock(ScheduledTaskService.ScheduledTaskService)({
-              list: () => Effect.succeed({ tasks: [task] }),
-              readObservation: () => Effect.undefined,
-              upsert: (input) =>
-                Ref.update(saved, (strategies) => [...strategies, input.workspaceStrategy]).pipe(
-                  Effect.andThen(
-                    inputs === undefined
-                      ? Effect.void
-                      : Ref.update(inputs, (all) => [...all, input]),
-                  ),
-                  Effect.as({ task }),
-                ),
-            }),
-          ),
-        ),
-      );
-    const masterRepository: Partial<GitVcsDriver.GitVcsDriver["Service"]> = {
-      resolvePrimaryRemoteName: () => Effect.succeed("origin"),
-      resolveDefaultBranchName: (cwd, remoteName) =>
-        Effect.succeed(cwd === workspaceRoot && remoteName === "origin" ? "master" : null),
-      resolveCommit: () => Effect.succeed({ commitSha: "abc123" }),
-    };
-    const schedule = { type: "interval", everyMs: 3_600_000 } as const;
-
-    it.effect("starts from the project's default branch", () =>
-      Effect.gen(function* () {
-        const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
-        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.provide(service(masterRepository, saved)),
-        );
-        yield* mcp.scheduleTask(client, { projectId, prompt: "Check the build", schedule });
-        assert.deepEqual(yield* Ref.get(saved), [
-          { type: "worktree", baseRef: "origin/master", startFromOrigin: true },
-        ]);
-      }),
-    );
-
-    it.effect("uses the environment's default model when the project inherits it", () =>
-      Effect.gen(function* () {
-        const environmentDefault = {
-          instanceId: ProviderInstanceId.make("pi"),
-          model: "claude-opus-5-5",
-        };
-        const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
-        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.provide(
-            service(
-              masterRepository,
-              yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]),
-              existing,
-              inputs,
-              { project: null, environment: environmentDefault },
-            ),
-          ),
-        );
-        yield* mcp.scheduleTask(client, { projectId, prompt: "Check the build", schedule });
-        assert.deepEqual(
-          (yield* Ref.get(inputs)).map((input) => input.modelSelection),
-          [environmentDefault],
-        );
-      }),
-    );
-
-    it.effect.each([
-      {
-        name: "drops an emoji the limit splits",
-        prompt: `${"a".repeat(79)}😀 rest`,
-        title: "a".repeat(79),
-      },
-      {
-        name: "keeps an emoji that ends at the limit",
-        prompt: `${"a".repeat(78)}😀 rest`,
-        title: `${"a".repeat(78)}😀`,
-      },
-    ])("a prompt-derived title $name", ({ prompt, title }) =>
-      Effect.gen(function* () {
-        const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
-        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.provide(
-            service(
-              masterRepository,
-              yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]),
-              existing,
-              inputs,
-            ),
-          ),
-        );
-        yield* mcp.scheduleTask(client, { projectId, prompt, schedule });
-        assert.deepEqual(
-          (yield* Ref.get(inputs)).map((input) => input.title),
-          [title],
-        );
-      }),
-    );
-
-    it.effect("keeps one thread when fresh sessions are turned off before the first run", () =>
-      Effect.gen(function* () {
-        const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
-        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.provide(
-            service(
-              masterRepository,
-              yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]),
-              { ...existing, threadMode: "fresh_session" },
-              inputs,
-            ),
-          ),
-        );
-        yield* mcp.updateScheduledTask(client, {
-          scheduledTaskId: existing.id,
-          freshSession: false,
-        });
-        yield* mcp.updateScheduledTask(client, {
-          scheduledTaskId: existing.id,
-          bindToCurrentThread: false,
-        });
-        assert.deepEqual(
-          (yield* Ref.get(inputs)).map((input) => input.threadMode),
-          ["continue", "new_thread"],
-        );
-      }),
-    );
-
-    it.effect(
-      "refuses unbinding into fresh sessions in one call, which would keep the thread",
-      () =>
-        Effect.gen(function* () {
-          const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
-          const refused = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-            Effect.flatMap((mcp) =>
-              mcp
-                .updateScheduledTask(client, {
-                  scheduledTaskId: existing.id,
-                  bindToCurrentThread: false,
-                  freshSession: true,
-                })
-                .pipe(Effect.flip),
-            ),
-            Effect.provide(
-              service(
-                masterRepository,
-                yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]),
-                {
-                  ...existing,
-                  threadId: ThreadId.make("thread:scheduled-base"),
-                  threadMode: "continue",
-                },
-                inputs,
-              ),
-            ),
-          );
-          assert.include(refused.message, "first unbind it");
-          assert.deepEqual(yield* Ref.get(inputs), []);
-        }),
-    );
-
-    it.effect("follows the default branch when a task is unbound from its thread", () =>
-      Effect.gen(function* () {
-        const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
-        yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.flatMap((mcp) =>
-            mcp.updateScheduledTask(client, {
-              scheduledTaskId: existing.id,
-              bindToCurrentThread: false,
-            }),
-          ),
-          Effect.provide(
-            service(masterRepository, saved, {
-              ...existing,
-              threadId: ThreadId.make("thread:scheduled-base"),
-              threadMode: "continue",
-            }),
-          ),
-        );
-        assert.deepEqual(yield* Ref.get(saved), [
-          { type: "worktree", baseRef: "origin/master", startFromOrigin: true },
-        ]);
-      }),
-    );
-
-    it.effect("keeps the saved workspace when an unbound task stays unbound", () =>
-      Effect.gen(function* () {
-        const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
-        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.provide(service(masterRepository, saved)),
-        );
-        yield* mcp.updateScheduledTask(client, {
-          scheduledTaskId: existing.id,
-          bindToCurrentThread: false,
-        });
-        assert.deepEqual(yield* Ref.get(saved), [{ type: "root" }]);
-      }),
-    );
-
-    it.effect.each([
-      {
-        name: "no remote, only master",
-        remote: null,
-        remoteDefault: null,
-        refs: ["refs/heads/master"],
-        baseRef: "master",
-      },
-      {
-        name: "no remote, main and master",
-        remote: null,
-        remoteDefault: null,
-        refs: ["refs/heads/master", "refs/heads/main"],
-        baseRef: "main",
-      },
-      {
-        name: "no remote, neither main nor master",
-        remote: null,
-        remoteDefault: null,
-        refs: ["refs/heads/develop"],
-        baseRef: "main",
-      },
-      {
-        name: "no recorded HEAD, remote main and a stale local master",
-        remote: "origin",
-        remoteDefault: null,
-        refs: ["refs/heads/master", "refs/remotes/origin/main"],
-        baseRef: "origin/main",
-      },
-      {
-        name: "no recorded HEAD, master only on the remote",
-        remote: "origin",
-        remoteDefault: null,
-        refs: ["refs/remotes/origin/master"],
-        baseRef: "origin/master",
-      },
-      {
-        name: "no recorded HEAD, local main and master only on the remote",
-        remote: "origin",
-        remoteDefault: null,
-        refs: ["refs/heads/main", "refs/remotes/origin/master"],
-        baseRef: "origin/master",
-      },
-      {
-        name: "no recorded HEAD, nothing conventional on the remote, local main",
-        remote: "origin",
-        remoteDefault: null,
-        refs: ["refs/heads/main", "refs/remotes/origin/develop"],
-        baseRef: "main",
-      },
-      {
-        name: "a recorded HEAD whose branch is gone",
-        remote: "origin",
-        remoteDefault: "main",
-        refs: ["refs/heads/main", "refs/remotes/origin/master"],
-        baseRef: "origin/master",
-      },
-      {
-        name: "a remote not called origin",
-        remote: "upstream",
-        remoteDefault: "develop",
-        refs: ["refs/remotes/upstream/develop"],
-        baseRef: "upstream/develop",
-      },
-      {
-        name: "a remote not called origin, no recorded HEAD",
-        remote: "upstream",
-        remoteDefault: null,
-        refs: ["refs/remotes/upstream/main"],
-        baseRef: "upstream/main",
-      },
-    ])("$name starts from $baseRef", ({ remote, remoteDefault, refs, baseRef }) =>
-      Effect.gen(function* () {
-        const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
-        const gitFailure = (cwd: string, detail: string) =>
-          new GitCommandError({ operation: "GitVcsDriver.test", command: "git", cwd, detail });
-        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.provide(
-            service(
-              {
-                resolvePrimaryRemoteName: (cwd) =>
-                  remote === null
-                    ? Effect.fail(gitFailure(cwd, "No git remote is configured."))
-                    : Effect.succeed(remote),
-                resolveDefaultBranchName: () => Effect.succeed(remoteDefault),
-                resolveCommit: ({ cwd, revision }) =>
-                  refs.includes(revision)
-                    ? Effect.succeed({ commitSha: "abc123" })
-                    : Effect.fail(gitFailure(cwd, "Needed a single revision")),
-              },
-              saved,
-            ),
-          ),
-        );
-        yield* mcp.scheduleTask(client, { projectId, prompt: "Check the build", schedule });
-        assert.deepEqual(yield* Ref.get(saved), [
-          { type: "worktree", baseRef, startFromOrigin: true },
-        ]);
-      }),
-    );
-  });
   it.effect(
     "reports the child run's selection after a restart and the thread selection before launch",
     () =>
@@ -4596,7 +3909,6 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         );
         yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -4805,7 +4117,6 @@ describe("OrchestratorMcpService provider resolution", () => {
             Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           );
           yield* Effect.gen(function* () {
             const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -4900,7 +4211,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -4954,7 +4264,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       );
       const error = yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -4997,7 +4306,6 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         );
         const error = yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -5078,7 +4386,6 @@ describe("OrchestratorMcpService thread lookup", () => {
           Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         ),
       ),
     );
@@ -5442,7 +4749,6 @@ describe("OrchestratorMcpService thread list", () => {
         }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       ),
     ),
   );
@@ -5682,7 +4988,6 @@ describe("OrchestratorMcpService thread stop", () => {
             Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           ),
         ),
       );
@@ -6126,7 +5431,6 @@ describe("OrchestratorMcpService thread stop", () => {
               }),
               Layer.mock(SecretRequests.SecretRequests)({}),
               Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
             ),
           ),
         );
@@ -6251,7 +5555,6 @@ describe("OrchestratorMcpService thread stop", () => {
               Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
               Layer.mock(SecretRequests.SecretRequests)({}),
               Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
             ),
           ),
         );

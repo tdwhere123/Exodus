@@ -1,7 +1,3 @@
-import {
-  layerPullRequestWatchFactCommit,
-  layerScheduledTaskCleanup,
-} from "../../../src/composition/legacy/legacyLayers.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -13,7 +9,6 @@ import {
   ProviderInstanceId,
 } from "@exodus/contracts/protocol/identity";
 import type { ModelSelection } from "@exodus/contracts/execution";
-import { SourceControlProviderKind, type PullRequestDetail } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -44,19 +39,14 @@ import * as ProjectionStore from "../../../src/execution/engine/projection/Proje
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import { layerNoTaskFolders } from "../../testkit/execution/ProviderTurnStartService.testkit.ts";
 import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
-import * as ThreadManagementService from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as PullRequestSharedObservation from "../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
 import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import * as ScratchThreadPromotion from "../../../src/legacy-ade/threads/ScratchThreadPromotion.ts";
-import * as ScheduledTasksTestkit from "../../legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.testkit.ts";
-import * as Scheduler from "../../../src/platform/clock/Scheduler.ts";
-import * as SecretRequests from "../../../src/access/secrets/SecretRequests.ts";
 import * as DeviceHost from "../../../src/workspace/device/hosts/DeviceHost.ts";
 import * as DeviceService from "../../../src/workspace/device/service/DeviceService.ts";
 import * as PreviewManager from "../../../src/workspace/preview/session/Manager.ts";
 import * as TerminalManager from "../../../src/workspace/terminal/Manager.ts";
 import * as ResourceCleanupService from "../../../src/execution/engine/reactions/ResourceCleanupService.ts";
-import * as ThreadLaunchService from "../../../src/execution/engine/threads/ThreadLaunchService.ts";
 import * as ThreadCommandExecutor from "../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 
 const layerPlatformTest = Layer.merge(
@@ -147,58 +137,6 @@ const layerTestProviderInstanceRegistry = Layer.merge(
   }),
 );
 
-export const watchedPullRequestDetail = (input: {
-  readonly projectId: ProjectId;
-  readonly number: number;
-  readonly at: string;
-}): PullRequestDetail => ({
-  provider: SourceControlProviderKind.make("github"),
-  capabilities: {
-    diff: true,
-    comment: true,
-    actions: [],
-    mergeMethods: [],
-    search: false,
-    checksAlwaysReport: true,
-    review: { inlineComment: false, reply: false, resolve: false, verdicts: [] },
-    reviewers: { request: false, listCandidates: false },
-  },
-  viewerPermissions: {
-    actions: [],
-    comment: true,
-    resolve: true,
-    verdicts: [],
-    requestReviewers: false,
-  },
-  projectId: input.projectId,
-  projectTitle: "Watch wake",
-  workspaceRoot: "/workspace/watch",
-  repository: "pingdotgg/t3code",
-  number: input.number,
-  title: "Watched pull request",
-  body: "",
-  url: `https://github.com/pingdotgg/t3code/pull/${input.number}`,
-  author: { login: "agent-user", name: null, avatarUrl: null },
-  state: "open",
-  isDraft: false,
-  mergeability: "mergeable",
-  additions: 1,
-  deletions: 0,
-  changedFiles: 1,
-  headBranch: "feature",
-  headSha: "abc1234def",
-  baseBranch: "main",
-  createdAt: input.at,
-  updatedAt: input.at,
-  mergedAt: null,
-  closedAt: null,
-  reviewers: [],
-  labels: [],
-  checks: [{ name: "lint", status: "failure", description: null, url: null }],
-  mergeCapabilities: { merge: true, squash: true, rebase: true },
-  viewer: "agent-user",
-});
-
 export const seedProject = (input: {
   readonly projectId: ProjectId;
   readonly title: string;
@@ -282,7 +220,6 @@ export const layerTest = Layer.mergeAll(
 ).pipe(
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
-  Layer.provide(layerPullRequestWatchFactCommit),
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
@@ -293,29 +230,6 @@ export const layerTest = Layer.mergeAll(
   Layer.provide(layerPlatformTest),
 );
 
-const layerScheduledTasksTest = ScheduledTasksTestkit.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
-      // The orchestrator depends on this layer, so read the shell from its projection.
-      Layer.unwrap(
-        ProjectionStore.ProjectionStoreV2.pipe(
-          Effect.map(({ getThreadShell }) =>
-            Layer.mock(ThreadManagementService.ThreadManagementService)({
-              getThreadShell: (threadId) => getThreadShell(threadId).pipe(Effect.orDie),
-            }),
-          ),
-        ),
-      ).pipe(Layer.provide(ProjectionStore.layer)),
-      Layer.mock(SecretRequests.SecretRequests)({}),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-        namedProjectsRoot: "/projects",
-        isScratchProject: () => Effect.succeed(false),
-      }),
-      Scheduler.layer,
-    ),
-  ),
-);
 const bootedSimulatorReady: DeviceHost.DeviceHostAgentReady = {
   nodePath: process.execPath,
   hub: { origin: "http://device.test" },
@@ -362,8 +276,6 @@ const bootedSimulatorHost = DeviceHost.DeviceHost.of({
   stop: Effect.void,
 });
 const layerResourceCleanupTest = ResourceCleanupService.layer.pipe(
-  Layer.provide(layerScheduledTaskCleanup),
-  Layer.provideMerge(layerScheduledTasksTest),
   Layer.provideMerge(
     Layer.effect(
       DeviceService.DeviceService,
@@ -455,7 +367,6 @@ export const layerSharedApplicationDataPlaneTest = Layer.mergeAll(
   ),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
-  Layer.provide(layerPullRequestWatchFactCommit),
   Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),

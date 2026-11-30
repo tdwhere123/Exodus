@@ -97,6 +97,7 @@ import * as OrchestrationHttp from "../../transport/http/routes/orchestrationHtt
 import * as ProjectHttp from "../../transport/http/routes/projectHttp.ts";
 import * as PullRequestHttp from "../../transport/http/routes/pullRequestHttp.ts";
 import { speechHttpApiLayer } from "../../transport/http/routes/speechHttp.ts";
+import * as WebhookRoute from "../../transport/http/routes/webhookRoute.ts";
 import * as McpHttpServer from "../../transport/mcp/server/McpHttpServer.ts";
 import * as Ws from "../../transport/ws/ws.ts";
 import * as WorkflowForge from "../../workflow/observation/WorkflowForge.ts";
@@ -153,7 +154,6 @@ import { layerSecretProviderDrivers } from "../drivers/secretProviderDefinitions
 import * as SourceControlBuiltInDrivers from "../drivers/sourceControlBuiltInDrivers.ts";
 import { BUILT_IN_SOURCE_CONTROL_DRIVER_LIST } from "../drivers/sourceControlDefinitions.ts";
 import type * as LegacyLayers from "../legacy/legacyLayers.ts";
-import type * as LegacyRoutes from "../legacy/legacyRoutes.ts";
 import * as AccessHostPorts from "../runtime/accessHostPorts.ts";
 import * as DatabaseStorage from "../runtime/maintenance/DatabaseStorage.ts";
 import * as StorageCleanup from "../runtime/maintenance/storageCleanup.ts";
@@ -276,7 +276,7 @@ const layerRepositoryIdentityResolver = Layer.effect(
   }),
 ).pipe(Layer.provide(layerSourceControlProviderRegistry), Layer.provide(ProcessRunner.layer));
 
-export const layerPullRequestService = PullRequestService.layer.pipe(
+const layerPullRequestService = PullRequestService.layer.pipe(
   Layer.provide(
     PullRequestProviderRegistry.layer.pipe(Layer.provide(SourceControlBuiltInDrivers.layer)),
   ),
@@ -462,7 +462,6 @@ const layerThreadPullRequestWorker = Layer.effectDiscard(
 
 export const makeRuntimeDependencies = (input: {
   readonly layerProduction: typeof LegacyLayers.layerProductionWithLegacy;
-  readonly layerPullRequestWatchReactor: typeof LegacyLayers.layerPullRequestWatchReactor;
 }) => {
   const layerOrchestrationV2Runtime = input.layerProduction.pipe(
     Layer.provide(
@@ -490,9 +489,7 @@ export const makeRuntimeDependencies = (input: {
   );
 
   const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
-    AgentAwarenessRelay.layer.pipe(
-      Layer.provide(AccessHostPorts.layerAgentAwarenessRuntimePort),
-    ),
+    AgentAwarenessRelay.layer.pipe(Layer.provide(AccessHostPorts.layerAgentAwarenessRuntimePort)),
     HeldHooksWaker.layer,
     layerThreadSettlementWorker,
     layerIdleCompactionWorker,
@@ -513,16 +510,15 @@ export const makeRuntimeDependencies = (input: {
       Layer.provide(layerPullRequestService),
       Layer.provide(ProjectionStoreV2.layer),
     ),
-    input.layerPullRequestWatchReactor.pipe(
-      Layer.provide(layerPullRequestService),
-      Layer.provide(ProjectionStoreV2.layer),
-    ),
     Layer.effectDiscard(
       Effect.gen(function* () {
         const service = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor;
         yield* service.start();
       }),
-    ).pipe(Layer.provide(DelegatedTaskQuestionReactor.layer), Layer.provide(ProjectionStoreV2.layer)),
+    ).pipe(
+      Layer.provide(DelegatedTaskQuestionReactor.layer),
+      Layer.provide(ProjectionStoreV2.layer),
+    ),
     Layer.effectDiscard(
       Effect.gen(function* () {
         yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
@@ -530,44 +526,46 @@ export const makeRuntimeDependencies = (input: {
     ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
     ReplayMarkers.layer,
     Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
-  ).pipe(
-    Layer.provideMerge(
-      ExodusRecoveryService.layer.pipe(Layer.provideMerge(layerOrchestrationApplication)),
-    ),
-    Layer.provideMerge(Layer.merge(StartupBarrierRegistry.layer, HostResources.layer)),
-    // One hub, which the feeders above and the workflow store inside the runtime publish to.
-    Layer.provideMerge(MilestoneHub.layer),
-    Layer.provideMerge(layerTaskFolders),
-    Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
-    Layer.provideMerge(Layer.merge(ProjectStore.layer, ThreadSearch.layer)),
-    Layer.provideMerge(
-      SecretCheck.layer.pipe(Layer.provide(AccessHostPorts.layerSecretCheckProviderPort)),
-    ),
-    Layer.provideMerge(layerSecretResolverProvided),
-    // Above the settings it writes when a theme is applied.
-    Layer.provideMerge(EnvironmentTheme.layer),
-    Layer.provideMerge(layerServerSettings),
-    Layer.provideMerge(layerSourceControlProviderRegistry),
-  ).pipe(
-    Layer.provideMerge(layerGit),
-    Layer.provideMerge(layerVcs),
-    Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
-    Layer.provideMerge(layerPersistence),
-    Layer.provideMerge(Keybindings.layer),
-    Layer.provideMerge(ProviderRegistry.layer),
-    Layer.provideMerge(
-      ProviderInstanceRegistryHydration.layer.pipe(
-        Layer.provide(layerPersistence),
-        Layer.provide(layerProviderDrivers),
-        Layer.provide(layerSecretResolverProvided),
+  )
+    .pipe(
+      Layer.provideMerge(
+        ExodusRecoveryService.layer.pipe(Layer.provideMerge(layerOrchestrationApplication)),
       ),
-    ),
-    Layer.provideMerge(layerProviderDrivers),
-    // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
-    // reference, so the runtime layer shares it.
-    Layer.provideMerge(ProviderInstallationGate.layer),
-    Layer.provideMerge(layerPortScanner),
-  );
+      Layer.provideMerge(Layer.merge(StartupBarrierRegistry.layer, HostResources.layer)),
+      // One hub, which the feeders above and the workflow store inside the runtime publish to.
+      Layer.provideMerge(MilestoneHub.layer),
+      Layer.provideMerge(layerTaskFolders),
+      Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
+      Layer.provideMerge(Layer.merge(ProjectStore.layer, ThreadSearch.layer)),
+      Layer.provideMerge(
+        SecretCheck.layer.pipe(Layer.provide(AccessHostPorts.layerSecretCheckProviderPort)),
+      ),
+      Layer.provideMerge(layerSecretResolverProvided),
+      // Above the settings it writes when a theme is applied.
+      Layer.provideMerge(EnvironmentTheme.layer),
+      Layer.provideMerge(layerServerSettings),
+      Layer.provideMerge(layerSourceControlProviderRegistry),
+    )
+    .pipe(
+      Layer.provideMerge(layerGit),
+      Layer.provideMerge(layerVcs),
+      Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
+      Layer.provideMerge(layerPersistence),
+      Layer.provideMerge(Keybindings.layer),
+      Layer.provideMerge(ProviderRegistry.layer),
+      Layer.provideMerge(
+        ProviderInstanceRegistryHydration.layer.pipe(
+          Layer.provide(layerPersistence),
+          Layer.provide(layerProviderDrivers),
+          Layer.provide(layerSecretResolverProvided),
+        ),
+      ),
+      Layer.provideMerge(layerProviderDrivers),
+      // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
+      // reference, so the runtime layer shares it.
+      Layer.provideMerge(ProviderInstallationGate.layer),
+      Layer.provideMerge(layerPortScanner),
+    );
 
   const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
     Layer.provideMerge(layerPtyAdapter),
@@ -619,22 +617,22 @@ export const makeRuntimeDependencies = (input: {
   );
 };
 
-export const makeServerRoutes = (input: {
-  readonly layerWebhookApiGroup: typeof LegacyRoutes.layerWebhookApiGroup;
-}) =>
+export const makeServerRoutes = () =>
   Layer.mergeAll(
     Layer.mergeAll(
       HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
         Layer.provide(AuthHttp.layer),
         Layer.provide(McpOAuthHttp.layer.pipe(Layer.provide(McpOAuth.layer))),
-        Layer.provide(PeerClientPairingHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer))),
+        Layer.provide(
+          PeerClientPairingHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer)),
+        ),
         Layer.provide(CloudHttp.layer),
         Layer.provide(OrchestrationHttp.layer),
         Layer.provide(PullRequestHttp.layer),
         Layer.provide(ProjectHttp.layer),
         Layer.provide(speechHttpApiLayer),
         Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
-        Layer.provide(input.layerWebhookApiGroup),
+        Layer.provide(WebhookRoute.layerWebhookApiGroup),
         Layer.provide(AuthHttp.layerAuthenticatedAuth),
       ),
       ServerHttp.layerOtlpTracesProxyRoute,
@@ -660,68 +658,69 @@ export const makeServerRoutes = (input: {
     Layer.effectDiscard(
       RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
     ),
-  ).pipe(
-    Layer.provide(
-      PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
-    ),
-    // delegate_task to a linked environment, from /mcp and the follower above.
-    Layer.provide(
-      RemoteDelegation.layer.pipe(
-        Layer.provide(
-          AccessHostPorts.layerRemoteDelegationRuntimePort.pipe(
-            Layer.provide(ProjectionStoreV2.layer),
+  )
+    .pipe(
+      Layer.provide(
+        PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
+      ),
+      // delegate_task to a linked environment, from /mcp and the follower above.
+      Layer.provide(
+        RemoteDelegation.layer.pipe(
+          Layer.provide(
+            AccessHostPorts.layerRemoteDelegationRuntimePort.pipe(
+              Layer.provide(ProjectionStoreV2.layer),
+            ),
           ),
         ),
       ),
-    ),
-    // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
-    Layer.provide(
-      PeerLinkRequests.layer.pipe(Layer.provide(AccessHostPorts.layerPeerLinkThreadPort)),
-    ),
-    // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
-    Layer.provide(layerPullRequestService),
-    Layer.provide(ThreadIssueService.layer),
-    Layer.provide(layerIssueService),
-    // The same activity instance RunExecutionService reports to, by layer memoization.
-    Layer.provide(
-      ServerBrowser.layer.pipe(
-        Layer.provide(Layer.merge(DesktopBrowserChannel.layer, PreviewAgentActivity.layer)),
+      // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
+      Layer.provide(
+        PeerLinkRequests.layer.pipe(Layer.provide(AccessHostPorts.layerPeerLinkThreadPort)),
       ),
-    ),
-    Layer.provide(layerSpeechTextGeneration),
-    Layer.provide(layerWorkspaceTextGeneration),
-    Layer.provide(layerHtmlProjectFiles),
-    Layer.provide(layerHtmlPreviewBrowser),
-    Layer.provide(PreviewBrowser.layer),
-  ).pipe(
-    Layer.provide(Layer.effect(PullRequestMutationSync, PullRequestSyncReactor.PullRequestSyncReactor)),
-    // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
-    Layer.provide(
-      Layer.mergeAll(
-        PeerForwarding.layer.pipe(Layer.provide(AccessHostPorts.layerPeerForwardingCallerPort)),
-        PeerThreadRelay.layer,
-        PeerClientPairing.layer,
-      ).pipe(
-        Layer.provideMerge(PeerMcpClient.layer),
-        Layer.provideMerge(PeerLinks.layer),
+      // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
+      Layer.provide(layerPullRequestService),
+      Layer.provide(ThreadIssueService.layer),
+      Layer.provide(layerIssueService),
+      // The same activity instance RunExecutionService reports to, by layer memoization.
+      Layer.provide(
+        ServerBrowser.layer.pipe(
+          Layer.provide(Layer.merge(DesktopBrowserChannel.layer, PreviewAgentActivity.layer)),
+        ),
       ),
-    ),
-    Layer.provide(
-      SpeechService.layer.pipe(
-        Layer.provide(layerServerSettings),
-        Layer.provide(SpeechModelStore.layer),
+      Layer.provide(layerSpeechTextGeneration),
+      Layer.provide(layerWorkspaceTextGeneration),
+      Layer.provide(layerHtmlProjectFiles),
+      Layer.provide(layerHtmlPreviewBrowser),
+      Layer.provide(PreviewBrowser.layer),
+    )
+    .pipe(
+      Layer.provide(
+        Layer.effect(PullRequestMutationSync, PullRequestSyncReactor.PullRequestSyncReactor),
       ),
-    ),
-    Layer.provide(CloudSpeech.layer.pipe(Layer.provide(layerSecretResolverProvided))),
-    Layer.provide(layerServerSettings),
-    Layer.provide(PreviewAutomationBroker.layer),
-    Layer.provide(
-      ServerSelfUpdate.layer.pipe(
-        Layer.provide(layerDesktopAppUpdate),
-        Layer.provide(layerServerSettings),
+      // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
+      Layer.provide(
+        Layer.mergeAll(
+          PeerForwarding.layer.pipe(Layer.provide(AccessHostPorts.layerPeerForwardingCallerPort)),
+          PeerThreadRelay.layer,
+          PeerClientPairing.layer,
+        ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(PeerLinks.layer)),
       ),
-    ),
-    Layer.provide(ServerRuntimeOrchestration.layerCommandReadiness),
-    Layer.provide(ServerHttp.layerBrowserApiCors),
-    Layer.provide(ServerHttp.layerHttpCompression),
-  );
+      Layer.provide(
+        SpeechService.layer.pipe(
+          Layer.provide(layerServerSettings),
+          Layer.provide(SpeechModelStore.layer),
+        ),
+      ),
+      Layer.provide(CloudSpeech.layer.pipe(Layer.provide(layerSecretResolverProvided))),
+      Layer.provide(layerServerSettings),
+      Layer.provide(PreviewAutomationBroker.layer),
+      Layer.provide(
+        ServerSelfUpdate.layer.pipe(
+          Layer.provide(layerDesktopAppUpdate),
+          Layer.provide(layerServerSettings),
+        ),
+      ),
+      Layer.provide(ServerRuntimeOrchestration.layerCommandReadiness),
+      Layer.provide(ServerHttp.layerBrowserApiCors),
+      Layer.provide(ServerHttp.layerHttpCompression),
+    );

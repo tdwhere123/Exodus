@@ -1,8 +1,4 @@
-import {
-  AuthOrchestrationOperateScope,
-  type AuthEnvironmentScope,
-  type EnvironmentAuthorizationError,
-} from "@exodus/contracts/access";
+import type { AuthEnvironmentScope, EnvironmentAuthorizationError } from "@exodus/contracts/access";
 import {
   AuthorizedExodusCommandRpcGroup,
   AuthorizedExodusQueryRpcGroup,
@@ -18,7 +14,6 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
 } from "@exodus/contracts/host";
-import type { ScheduledTaskListResult } from "@exodus/contracts/legacy-ade";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { type Rpc, RpcGroup } from "effect/rpc";
@@ -36,7 +31,8 @@ export const ServerSystemDevicePreviewRpcGroup =
 export const ServerOrchestrationRpcGroup = OrchestrationRpcGroup.middleware(RpcInstrumentation);
 export const ServerExodusCommandRpcGroup =
   AuthorizedExodusCommandRpcGroup.middleware(RpcInstrumentation);
-export const ServerExodusQueryRpcGroup = AuthorizedExodusQueryRpcGroup.middleware(RpcInstrumentation);
+export const ServerExodusQueryRpcGroup =
+  AuthorizedExodusQueryRpcGroup.middleware(RpcInstrumentation);
 
 export const SERVER_WS_DOMAIN_RPC_GROUPS = [
   ServerCollaborationRpcGroup,
@@ -65,7 +61,10 @@ function assertUniqueTags(tags: Iterable<string>, source: string): void {
 export function assembleServerWsRpcGroup<
   const Groups extends ReadonlyArray<RpcGroup.Any & RpcRequests>,
 >(groups: Groups) {
-  assertUniqueTags(groups.flatMap((group) => [...group.requests.keys()]), "methods");
+  assertUniqueTags(
+    groups.flatMap((group) => [...group.requests.keys()]),
+    "methods",
+  );
   return RpcGroup.make().merge(...groups);
 }
 
@@ -168,19 +167,6 @@ export function hasCompatibleOrchestrationProtocol(url: URL): boolean {
 export function readSettingsClient(url: URL) {
   const capabilities = url.searchParams.get(CLIENT_CAPABILITIES_QUERY_PARAM)?.split(",") ?? [];
   return { secretReferences: capabilities.includes(SETTINGS_SECRET_REFERENCES_CAPABILITY) };
-}
-
-// Webhook URLs start agents; expose them only to operate-scoped sessions while keeping tasks readable.
-export function withVisibleWebhookUrls(
-  scopes: ReadonlyArray<AuthEnvironmentScope>,
-  result: ScheduledTaskListResult,
-): ScheduledTaskListResult {
-  return scopes.includes(AuthOrchestrationOperateScope)
-    ? result
-    : {
-        ...result,
-        tasks: result.tasks.map(({ webhook: _webhook, ...task }) => task),
-      };
 }
 
 export function authorizeScopedEffect<A, E, R>(

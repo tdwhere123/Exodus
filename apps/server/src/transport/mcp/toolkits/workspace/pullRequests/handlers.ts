@@ -7,7 +7,6 @@ import type {
   PullRequestReviewThread,
   OrchestrationProjectShell,
   PullRequestState,
-  PullRequestWatchUntil,
   ThreadPullRequestLink,
 } from "@exodus/contracts/workspace";
 import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
@@ -21,8 +20,10 @@ import { listCursors, readCursors, type ReadCursor } from "./pagination.ts";
 import * as GitManager from "../../../../../workspace/source-control/git/workflows/GitManager.ts";
 import * as Orchestrator from "../../../../../execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectService from "../../../../../workspace/project/store/ProjectService.ts";
-import { LegacyPullRequestWatchMcpExtension } from "../../../access/legacyExtensions.ts";
-import { resolveTarget, type ResolvedTarget } from "../../../../../workspace/source-control/pull-request/core/pullRequestTarget.ts";
+import {
+  resolveTarget,
+  type ResolvedTarget,
+} from "../../../../../workspace/source-control/pull-request/core/pullRequestTarget.ts";
 import * as PullRequestReviewGuideService from "../../../../../workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../../../workspace/source-control/pull-request/core/PullRequestService.ts";
 import { reviewPositionInPatch } from "../../../../../workspace/source-control/pull-request/review/pullRequestReviewPosition.ts";
@@ -61,8 +62,6 @@ import {
   PullRequestProjectNotFoundError,
   PullRequestsToolkit,
   type ThreadPullRequestEntry,
-  alreadyEndedWatchNext,
-  CHECKS_ALREADY_PASSED_WATCH_NEXT,
   CHILD_PULL_REQUEST_REPORT_NEXT,
 } from "./tools.ts";
 
@@ -149,7 +148,7 @@ function entryOf(
     number: link.number,
     url: link.url,
     source: link.source,
-    watching: link.watch !== undefined,
+    watching: false,
     state: link.snapshot?.state ?? null,
     title: link.snapshot?.title ?? null,
     headBranch: link.snapshot?.headBranch ?? null,
@@ -220,7 +219,6 @@ function projectForPullRequest(
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
-  const watches = yield* LegacyPullRequestWatchMcpExtension;
   const pullRequests = yield* PullRequestService.PullRequestService;
   const git = yield* GitManager.GitManager;
 
@@ -292,36 +290,6 @@ const make = Effect.gen(function* () {
       Cause.hasInterruptsOnly(cause)
         ? Effect.failCause(cause as Cause.Cause<never>)
         : Effect.fail(new Failure({ cause }));
-
-  // The domain service owns the registration span.
-  const setWatching = Effect.fnUntraced(function* (
-    input: PullRequestTargetInput & { readonly until?: PullRequestWatchUntil | undefined },
-    watching: boolean,
-  ) {
-    const scope = yield* McpInvocationContext.requireMcpCapability("pull-requests");
-    const threadId = input.threadId ?? scope.thread?.threadId;
-    if (threadId === undefined) return yield* new PullRequestThreadRequiredError();
-    if (scope.thread?.execution !== undefined) {
-      const thread = yield* requireThread(PullRequestForgeError, threadId);
-      const project = yield* projectOf(thread, PullRequestForgeError);
-      yield* authorizeRepository(yield* resolveTarget(input, project), project);
-    }
-    return yield* watches
-      .setWatching({ threadId, target: input, watching, until: input.until })
-      .pipe(
-        Effect.map((result) =>
-          result.state !== undefined
-            ? { ...result, next: alreadyEndedWatchNext(result.state) }
-            : result.checksState === "passing"
-              ? { ...result, next: CHECKS_ALREADY_PASSED_WATCH_NEXT }
-              : result,
-        ),
-        Effect.catchTags({
-          PullRequestWatchThreadNotFoundError: (error) =>
-            threadNotFound(engine, scope, error.threadId, error.message),
-        }),
-      );
-  });
 
   const locateAll = Effect.fn("PullRequestsToolkit.locateAll")(function* (
     targets: ReadonlyArray<Omit<PullRequestTargetInput, "threadId">>,
@@ -778,9 +746,14 @@ const make = Effect.gen(function* () {
             completed.push(`linked ${target.url}`);
           }).pipe(
             Effect.catchCause(dispatchFailure(PullRequestLinkFailedError)),
-            Effect.mapError((error) => completed.length === 0 ? error : new PullRequestLinkFailedError({
-              cause: error, ...mutationOutcome(target, completed, error.message),
-            })),
+            Effect.mapError((error) =>
+              completed.length === 0
+                ? error
+                : new PullRequestLinkFailedError({
+                    cause: error,
+                    ...mutationOutcome(target, completed, error.message),
+                  }),
+            ),
           ),
         );
         const byRepository = (prs: ReadonlyArray<ResolvedTarget>) =>
@@ -862,9 +835,14 @@ const make = Effect.gen(function* () {
             completed.push(`unlinked ${host}/${repository}#${number}`);
           }).pipe(
             Effect.catchCause(dispatchFailure(PullRequestUnlinkFailedError)),
-            Effect.mapError((error) => completed.length === 0 ? error : new PullRequestUnlinkFailedError({
-              cause: error, ...mutationOutcome({ number }, completed, error.message),
-            })),
+            Effect.mapError((error) =>
+              completed.length === 0
+                ? error
+                : new PullRequestUnlinkFailedError({
+                    cause: error,
+                    ...mutationOutcome({ number }, completed, error.message),
+                  }),
+            ),
           ),
         );
         // Numbers grouped by repository and state keep a large batch's result small.
@@ -886,8 +864,6 @@ const make = Effect.gen(function* () {
         Effect.map((thread) => listThreadPullRequests(thread, input.cursor, input.states)),
       ),
     ),
-    watch_pull_request: writesThread((input) => setWatching(input, true)),
-    unwatch_pull_request: writesThread((input) => setWatching(input, false)),
     write_pull_request_guides: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const located = yield* locateAll(input.pullRequests);
@@ -1066,21 +1042,32 @@ const make = Effect.gen(function* () {
             draft: input.draft,
             private: input.private,
           })
-          .pipe(Effect.mapError((error) =>
-            error._tag === "GitManagerError" && error.completedSteps !== undefined
-              ? new PullRequestForgeError({
-                  ...mutationOutcome(error.pullRequest ?? {}, error.completedSteps, error.message),
-                  cause: error,
-                })
-              : forgeFailure(error),
-          ));
+          .pipe(
+            Effect.mapError((error) =>
+              error._tag === "GitManagerError" && error.completedSteps !== undefined
+                ? new PullRequestForgeError({
+                    ...mutationOutcome(
+                      error.pullRequest ?? {},
+                      error.completedSteps,
+                      error.message,
+                    ),
+                    cause: error,
+                  })
+                : forgeFailure(error),
+            ),
+          );
         const completed = created.completedSteps ?? [created.status];
         const afterCreation = (error: { readonly message: string }) =>
           new PullRequestForgeError(mutationOutcome(created, completed, error.message));
         if (created.url === undefined) {
-          return yield* afterCreation({ message: "The host accepted the PR but does not list it yet. Find it with pull_request_list." });
+          return yield* afterCreation({
+            message:
+              "The host accepted the PR but does not list it yet. Find it with pull_request_list.",
+          });
         }
-        const target = yield* resolveTarget({ url: created.url }, project).pipe(Effect.mapError(afterCreation));
+        const target = yield* resolveTarget({ url: created.url }, project).pipe(
+          Effect.mapError(afterCreation),
+        );
         yield* linkToThread(thread, target).pipe(Effect.mapError(afterCreation));
         return {
           ...identityOf(target),
@@ -1108,9 +1095,10 @@ const make = Effect.gen(function* () {
         }
         const { target, ref } = yield* locate(input);
         const completed: string[] = [];
-        const onFailure = (error: { readonly message: string }) => completed.length === 0
-          ? forgeFailure(error)
-          : new PullRequestForgeError(mutationOutcome(target, completed, error.message));
+        const onFailure = (error: { readonly message: string }) =>
+          completed.length === 0
+            ? forgeFailure(error)
+            : new PullRequestForgeError(mutationOutcome(target, completed, error.message));
         if (input.title !== undefined || input.body !== undefined) {
           yield* pullRequests
             .update({
@@ -1187,9 +1175,13 @@ const make = Effect.gen(function* () {
               Effect.mapError((error) =>
                 input.body === undefined
                   ? forgeFailure(error)
-                  : new PullRequestForgeError(mutationOutcome(target, ["posted reply"],
-                      `The reply was posted, but setting resolved failed: ${error.message} Retry without body.`,
-                    )),
+                  : new PullRequestForgeError(
+                      mutationOutcome(
+                        target,
+                        ["posted reply"],
+                        `The reply was posted, but setting resolved failed: ${error.message} Retry without body.`,
+                      ),
+                    ),
               ),
             );
         }
@@ -1225,9 +1217,18 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(forgeFailure));
         const after = yield* pullRequests
           .summary({ ...ref, allowStale: false })
-          .pipe(Effect.mapError((error) => new PullRequestForgeError(mutationOutcome(
-            target, [input.auto === true ? "enabled auto-merge" : "merged"], error.message,
-          ))));
+          .pipe(
+            Effect.mapError(
+              (error) =>
+                new PullRequestForgeError(
+                  mutationOutcome(
+                    target,
+                    [input.auto === true ? "enabled auto-merge" : "merged"],
+                    error.message,
+                  ),
+                ),
+            ),
+          );
         return { ...identityOf(target), state: after.state };
       }),
     ),
@@ -1246,28 +1247,10 @@ const make = Effect.gen(function* () {
     ),
     ci_rerun: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
-        const { thread, target, ref } = yield* locate(input);
+        const { target, ref } = yield* locate(input);
         const checks = yield* pullRequests
           .rerunChecks({ ...ref, ...(input.check === undefined ? {} : { check: input.check }) })
           .pipe(Effect.mapError(forgeFailure));
-        // Like a push, a rerun makes a watch's finished checks stale, so the thread keeps working
-        // until a read sees them run.
-        if (
-          checks.some((check) => check.rerun) &&
-          threadPullRequestsOf(thread).some((link) => link.watch?.checksPending !== undefined)
-        ) {
-          yield* engine
-            .dispatch({
-              type: "thread.pull-request-watch.checks-reopen",
-              commandId: yield* commandId("mcp-ci-rerun-checks", thread.id),
-              threadId: thread.id,
-            })
-            .pipe(
-              Effect.mapError((cause) =>
-                new PullRequestForgeError({ ...mutationOutcome(target, ["reran checks"], "Reopening the watch failed."), cause }),
-              ),
-            );
-        }
         return { ...identityOf(target), checks };
       }),
     ),

@@ -34,7 +34,6 @@ import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessi
 import * as ProjectCloneTracker from "../../../../src/workspace/project/clone/ProjectCloneTracker.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
-import * as ScheduledTaskService from "../../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as RemoteDelegation from "../../../../src/host/connection/peer/RemoteDelegation.ts";
@@ -263,7 +262,6 @@ const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
       ),
       Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
-      Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
       Layer.provide(Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({})),
       Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
       Layer.provide(ServerSettings.layerTest()),
@@ -343,7 +341,6 @@ const makeLaptop = Effect.gen(function* () {
       Layer.mergeAll(
         Layer.mock(ProviderRegistry.ProviderRegistry)({}),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
-        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         Layer.mock(ProjectService.ProjectService)({}),
         Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
         Layer.mock(SecretRequests.SecretRequests)({}),

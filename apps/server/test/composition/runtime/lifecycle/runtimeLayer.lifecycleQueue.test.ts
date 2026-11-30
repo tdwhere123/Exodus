@@ -1460,7 +1460,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           creationSource: "web",
         });
         const active = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
-        // Bound scheduled tasks send like ScheduledTaskService: no model of their own.
+        // Scheduled deliveries without an explicit selection follow the thread's queued model.
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           commandId: CommandId.make(`${threadId}:scheduled`),

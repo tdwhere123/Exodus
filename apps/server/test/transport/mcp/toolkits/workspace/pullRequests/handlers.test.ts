@@ -13,7 +13,12 @@ import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Ref from "effect/Ref";
 import { draftOpenedPullRequest } from "../../../../../../src/workspace/source-control/git/workflows/draftOpenedPullRequest.ts";
-import { PROJECT_ID, THREAD_ID, makeThread, makeLink, makeHarness } from "../../pullRequests/pullRequests.testkit.ts";
+import {
+  PROJECT_ID,
+  makeThread,
+  makeLink,
+  makeHarness,
+} from "../../pullRequests/pullRequests.testkit.ts";
 
 describe("source control tools", () => {
   const branchThread = {
@@ -332,46 +337,6 @@ describe("source control tools", () => {
     }),
   );
 
-  it.effect("re-running checks reopens a watch that saw its checks finish", () =>
-    Effect.gen(function* () {
-      const watch = {
-        startedAt: "2026-08-20T00:00:00.000Z",
-        headSha: "abc123",
-        failedChecks: ["test"],
-        passed: false,
-        passedChecks: [],
-        remarksThrough: "2026-08-20T00:00:00.000Z",
-        remarkIds: [],
-        conflicting: false,
-        wakes: 0,
-      };
-      const rerun = (checksPending: boolean | undefined, reran: boolean) =>
-        Effect.gen(function* () {
-          const harness = yield* makeHarness({
-            thread: {
-              ...branchThread,
-              pullRequests: [
-                makeLink(42, {
-                  watch: checksPending === undefined ? watch : { ...watch, checksPending },
-                }),
-              ],
-            },
-            pullRequests: {
-              rerunChecks: () => Effect.succeed([{ name: "test", rerun: reran, detail: null }]),
-            },
-          });
-          yield* harness.call("ci_rerun", {});
-          return yield* Ref.get(harness.commands);
-        });
-      expect(yield* rerun(false, true)).toMatchObject([
-        { type: "thread.pull-request-watch.checks-reopen", threadId: THREAD_ID },
-      ]);
-      // Nothing re-ran, or the watch has no answer to clear.
-      expect(yield* rerun(false, false)).toEqual([]);
-      expect(yield* rerun(undefined, true)).toEqual([]);
-    }),
-  );
-
   it.effect("opens a PR from the thread's worktree and links it even if dismissed", () =>
     Effect.gen(function* () {
       const opened: Array<{
@@ -419,16 +384,28 @@ describe("source control tools", () => {
       const url = "https://github.com/t3tools/t3code/pull/43";
       const harness = yield* makeHarness({
         thread: branchThread,
-        git: { createPullRequest: () => Effect.succeed({
-          status: "created", title: "Feature", url, number: 43, baseBranch: "main", headBranch: "feature",
-        }) },
+        git: {
+          createPullRequest: () =>
+            Effect.succeed({
+              status: "created",
+              title: "Feature",
+              url,
+              number: 43,
+              baseBranch: "main",
+              headBranch: "feature",
+            }),
+        },
         reject: () => "thread unavailable",
       });
-      const failure = yield* Effect.flip(harness.call("pull_request_create", {
-        title: "Feature", body: "Ready for review.",
-      }));
+      const failure = yield* Effect.flip(
+        harness.call("pull_request_create", {
+          title: "Feature",
+          body: "Ready for review.",
+        }),
+      );
       expect(failure).toMatchObject({
-        completedSteps: ["created"], pullRequest: { number: 43, url },
+        completedSteps: ["created"],
+        pullRequest: { number: 43, url },
       });
     }),
   );
@@ -437,23 +414,44 @@ describe("source control tools", () => {
     Effect.gen(function* () {
       const url = "https://github.com/t3tools/t3code/pull/43";
       const opened = {
-        status: "created" as const, number: 43, url, baseBranch: "main", headBranch: "feature",
-        title: "Feature", completedSteps: ["pushed branch", "created"],
+        status: "created" as const,
+        number: 43,
+        url,
+        baseBranch: "main",
+        headBranch: "feature",
+        title: "Feature",
+        completedSteps: ["pushed branch", "created"],
       };
       const harness = yield* makeHarness({
         thread: branchThread,
-        git: { createPullRequest: (input) => draftOpenedPullRequest(
-          input, opened, Effect.succeed(false), { getShell: () => Effect.succeedNone },
-          {
-            summary: () => Effect.die("Unexpected summary for a new pull request"),
-            runAction: () => Effect.fail(new PullRequestOperationError({ operation: "draft", detail: "Locked." })),
-          },
-        ).pipe(Effect.as(opened)) },
+        git: {
+          createPullRequest: (input) =>
+            draftOpenedPullRequest(
+              input,
+              opened,
+              Effect.succeed(false),
+              { getShell: () => Effect.succeedNone },
+              {
+                summary: () => Effect.die("Unexpected summary for a new pull request"),
+                runAction: () =>
+                  Effect.fail(
+                    new PullRequestOperationError({ operation: "draft", detail: "Locked." }),
+                  ),
+              },
+            ).pipe(Effect.as(opened)),
+        },
       });
-      const failure = yield* Effect.flip(harness.call("pull_request_create", {
-        title: "Feature", body: "Ready for review.", draft: true,
-      }));
-      expect(failure).toMatchObject({ completedSteps: opened.completedSteps, pullRequest: { number: 43, url } });
+      const failure = yield* Effect.flip(
+        harness.call("pull_request_create", {
+          title: "Feature",
+          body: "Ready for review.",
+          draft: true,
+        }),
+      );
+      expect(failure).toMatchObject({
+        completedSteps: opened.completedSteps,
+        pullRequest: { number: 43, url },
+      });
       expect(yield* Ref.get(harness.commands)).toEqual([]);
     }),
   );
@@ -491,7 +489,8 @@ describe("source control tools", () => {
         })
         .pipe(Effect.flip);
       expect(partial).toMatchObject({
-        completedSteps: ["posted reply"], pullRequest: { number: 42, url: branchThread.branchPullRequest.url },
+        completedSteps: ["posted reply"],
+        pullRequest: { number: 42, url: branchThread.branchPullRequest.url },
       });
       expect(partial.message).toContain("The reply was posted");
       const error = yield* harness
@@ -617,10 +616,16 @@ describe("source control tools", () => {
         .call("pull_request_update", { requestReviewers: ["nobody"] })
         .pipe(Effect.flip);
       expect(unknown.message).toContain("No reviewer named nobody");
-      const afterLabels = yield* Effect.flip(harness.call("pull_request_update", {
-        addLabels: ["bug"], requestReviewers: ["nobody"],
-      }));
-      expect(afterLabels).toMatchObject({ completedSteps: ["added labels"], pullRequest: { number: 42 } });
+      const afterLabels = yield* Effect.flip(
+        harness.call("pull_request_update", {
+          addLabels: ["bug"],
+          requestReviewers: ["nobody"],
+        }),
+      );
+      expect(afterLabels).toMatchObject({
+        completedSteps: ["added labels"],
+        pullRequest: { number: 42 },
+      });
     }),
   );
 });

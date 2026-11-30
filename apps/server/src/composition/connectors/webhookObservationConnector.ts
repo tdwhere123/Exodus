@@ -1,14 +1,8 @@
 import {
-  resolveWebhookDedupeKeys,
-} from "@exodus/connector-webhook/dedupe";
-import {
   WebhookSubscriptionConfig,
   webhookSourceDefinition,
 } from "@exodus/connector-webhook/definition";
-import {
-  buildWebhookObservationBatch,
-  evaluateWebhookDelivery,
-} from "@exodus/connector-webhook/ingress";
+import { evaluateWebhookDelivery } from "@exodus/connector-webhook/ingress";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -88,69 +82,6 @@ const webhookObservationConnector: WebhookObservationConnectorContract = {
       coalesceKey: evaluation.dedupe.coalesceKey ?? "",
       coalesceWindowMs: evaluation.dedupe.coalesceWindowMs,
       maxDeliveryAgeMinutes: config.maxDeliveryAgeMinutes ?? null,
-    };
-  },
-  buildScheduledWebhookObservation: ({
-    subscription,
-    owner,
-    taskId,
-    dedupe,
-    deliveryId,
-    request,
-    now,
-    relayReceivedAt,
-    signatureVerified,
-    historyGap,
-  }) => {
-    const resolvedDedupe = resolveWebhookDedupeKeys({
-      dedupe: {
-        ...(dedupe?.replayKey === undefined ? {} : { replayKey: dedupe.replayKey }),
-        ...(dedupe?.coalesceKey === undefined ? {} : { coalesceKey: dedupe.coalesceKey }),
-        ...(dedupe?.coalesceWindowSeconds === undefined
-          ? {}
-          : { coalesceWindowSeconds: dedupe.coalesceWindowSeconds }),
-      },
-      request,
-      fallbackDeliveryId: deliveryId,
-    });
-    const config = { hookId: taskId };
-    const batch = buildWebhookObservationBatch({
-      subscription: {
-        subscriptionId: subscription.subscriptionId,
-        sourceKind: webhookKind,
-        config,
-        configVersion: webhookSourceDefinition.configVersion,
-        trustTier: webhookSourceDefinition.trustTier,
-        audience: owner,
-        cursor: null,
-        hostScope: {
-          owner,
-          credentialScopeKey: subscription.credentialScopeKey,
-          projectId: subscription.projectId,
-          exclusiveBotId: subscription.exclusiveBotId,
-        },
-        normalizedTarget: subscription.targetKey,
-        normalizedFilter: subscription.filterDigest,
-        version: subscription.version,
-      },
-      config,
-      deliveryId,
-      request,
-      occurredAt: now,
-      receivedAt: now,
-      relayReceivedAt,
-      dedupe: resolvedDedupe,
-      signatureVerified,
-      historyGap,
-    });
-    const [fact] = batch.facts;
-    if (fact === undefined) return null;
-    return {
-      fact,
-      nextCursorToken: batch.nextCursor.cursorToken,
-      coverageInterval: batch.coverageInterval,
-      coalesceKey: resolvedDedupe.coalesceKey ?? "",
-      coalesceWindowMs: resolvedDedupe.coalesceWindowMs,
     };
   },
 };

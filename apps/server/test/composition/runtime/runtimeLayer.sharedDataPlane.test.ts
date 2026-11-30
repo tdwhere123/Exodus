@@ -48,27 +48,18 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it
           ...(number === 2 ? { repositoryWebUrl } : {}),
         });
       }
-      const watchedLink = {
+      const thirdLink = {
         url: "https://github.com/pingdotgg/t3code/pull/3",
         repositoryWebUrl: "https://github.com/pingdotgg/t3code/pull/3",
         source: "manual" as const,
       };
       yield* orchestrator.dispatch({
-        type: "thread.pull-request.watch",
-        commandId: CommandId.make("compact-pr-watch-new"),
+        type: "thread.pull-request.link",
+        commandId: CommandId.make("compact-pr-link-3"),
         threadId,
         ...key,
         number: 3,
-        watching: true,
-        link: watchedLink,
-      });
-      yield* orchestrator.dispatch({
-        type: "thread.pull-request.watch",
-        commandId: CommandId.make("compact-pr-watch-existing"),
-        threadId,
-        ...key,
-        number: 2,
-        watching: true,
+        ...thirdLink,
       });
       const before = yield* orchestrator.getThreadShell(threadId);
       yield* orchestrator.dispatch({
@@ -110,7 +101,7 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it
       assert.deepEqual(after?.pullRequests?.[2], before?.pullRequests?.[2]);
       assert.equal(after?.pullRequests?.[1]?.stack?.id, "updated");
       assert.propertyVal(after?.pullRequests?.[1], "repositoryWebUrl", repositoryWebUrl);
-      assert.deepInclude(after?.pullRequests?.[2], watchedLink);
+      assert.deepInclude(after?.pullRequests?.[2], thirdLink);
       assert.isTrue((yield* maintenance.rebuild).valid);
       assert.deepEqual(
         (yield* orchestrator.getThreadShell(threadId))?.pullRequests,

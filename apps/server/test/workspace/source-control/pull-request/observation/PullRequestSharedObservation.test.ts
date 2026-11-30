@@ -1,14 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 import { SourceControlProviderKind, type PullRequestSummary } from "@exodus/contracts/workspace";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as SqlClient from "effect/sql/SqlClient";
 import { TestClock } from "effect/testing";
 
-import * as AuthorizationFixture from "../../../../access/session/Authorization.testkit.ts";
-import * as SourceAuthorization from "../../../../../src/access/disclosure/SourceAuthorization.ts";
 import {
   pullRequestReadFilterKey,
   pullRequestReadScopeKey,
@@ -19,7 +16,6 @@ import {
   makePullRequestSharedReadCache,
   setBoundedMap,
 } from "../../../../../src/workspace/source-control/pull-request/observation/PullRequestSharedReadCache.ts";
-import { authorizePullRequestWake } from "../../../../../src/legacy-ade/pull-request-watch/PullRequestWakeAuthorization.ts";
 
 const NOW = "2026-11-26T00:00:00.000Z";
 
@@ -241,89 +237,5 @@ describe("PullRequestSharedObservation", () => {
       for (let i = 0; i < 5; i++) addBoundedSet(boundedSet, `s-${i}`, 3);
       assert.deepStrictEqual([...boundedSet.values()], ["s-2", "s-3", "s-4"]);
     }),
-  );
-
-  it.effect(
-    "verifies live Exodus binding, Bot lifecycle, and project grant via real SourceAuthorization and SQLite",
-    () =>
-      Effect.gen(function* () {
-        const authorization = yield* SourceAuthorization.SourceAuthorization;
-        const sql = yield* SqlClient.SqlClient;
-        yield* AuthorizationFixture.seedMainBot();
-        yield* AuthorizationFixture.grantProject("req-obs-grant-1", {
-          botId: AuthorizationFixture.botId,
-          projectId: AuthorizationFixture.projectA,
-        });
-
-        // 1. Authorized live Exodus-bound thread + active Bot + active grant -> allowed.
-        const allowedLive = yield* authorizePullRequestWake({
-          threadId: AuthorizationFixture.threadId,
-          projectId: AuthorizationFixture.projectA,
-          authorization,
-          sql,
-        });
-        assert.deepStrictEqual(allowedLive, { allowed: true, subject: "exodus" });
-
-        // 2. Native thread without Exodus binding -> allowed.
-        const allowedNative = yield* authorizePullRequestWake({
-          threadId: ThreadId.make("thread:native-unbound"),
-          projectId: AuthorizationFixture.projectA,
-          authorization,
-          sql,
-        });
-        assert.deepStrictEqual(allowedNative, { allowed: true, subject: "native" });
-
-        // 3. Revoke project grant -> denied before wake.
-        yield* AuthorizationFixture.revokeProject("req-obs-revoke-1", {
-          botId: AuthorizationFixture.botId,
-          projectId: AuthorizationFixture.projectA,
-          expectedVersion: 1,
-        });
-        const afterRevoke = yield* authorizePullRequestWake({
-          threadId: AuthorizationFixture.threadId,
-          projectId: AuthorizationFixture.projectA,
-          authorization,
-          sql,
-        });
-        assert.strictEqual(afterRevoke.allowed, false);
-
-        // 4. Restore grant, then invalidate execution binding -> denied.
-        yield* AuthorizationFixture.grantProject("req-obs-grant-2", {
-          botId: AuthorizationFixture.botId,
-          projectId: AuthorizationFixture.projectA,
-          expectedVersion: 2,
-        });
-        yield* sql`
-        UPDATE exodus_execution_bindings
-        SET status = 'invalidated', invalidation_reason = 'test_invalidation'
-        WHERE thread_id = ${AuthorizationFixture.threadId}
-      `;
-        const afterInvalidate = yield* authorizePullRequestWake({
-          threadId: AuthorizationFixture.threadId,
-          projectId: AuthorizationFixture.projectA,
-          authorization,
-          sql,
-        });
-        assert.deepStrictEqual(afterInvalidate, { allowed: false, reason: "binding_invalidated" });
-
-        // 5. Restore binding validity, then archive Bot -> denied.
-        yield* sql`
-        UPDATE exodus_execution_bindings
-        SET status = 'valid', invalidation_reason = NULL
-        WHERE thread_id = ${AuthorizationFixture.threadId}
-      `;
-        yield* sql`
-        UPDATE exodus_bots
-        SET lifecycle = 'archived'
-        WHERE bot_id = ${AuthorizationFixture.botId}
-      `;
-        const afterArchive = yield* authorizePullRequestWake({
-          threadId: AuthorizationFixture.threadId,
-          projectId: AuthorizationFixture.projectA,
-          authorization,
-          sql,
-        });
-        assert.deepStrictEqual(afterArchive, { allowed: false, reason: "bot_not_active" });
-      }).pipe(Effect.provide(AuthorizationFixture.layer)),
   );
 });

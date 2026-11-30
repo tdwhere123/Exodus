@@ -193,9 +193,7 @@ function resolveExodusMcpToolPresentation(
   const actionKind =
     definition.summaryAction === "link-pr" ||
     definition.summaryAction === "unlink-pr" ||
-    definition.summaryAction === "list-prs" ||
-    definition.summaryAction === "watch-pr" ||
-    definition.summaryAction === "unwatch-pr"
+    definition.summaryAction === "list-prs"
       ? definition.summaryAction
       : undefined;
   const payload = asRecord(data);
@@ -673,10 +671,6 @@ function summaryActionPriority(action: ToolGroupAction | ExodusMcpToolSummaryAct
     case "thread-send":
     case "thread-interrupt":
     case "background-wait":
-    case "schedule-create":
-    case "schedule-update":
-    case "schedule-delete":
-    case "schedule-run":
     case "thread-configure":
     case "thread-fork":
     case "thread-merge":

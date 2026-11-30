@@ -495,7 +495,6 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
   const FALLBACK_DEFERRED_TOOLS = new Set([
     "preview_snapshot",
     "preview_open",
-    "schedule_task",
     "exodus_start_worker",
     "html_preview",
     "html_render",

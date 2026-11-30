@@ -1,23 +1,34 @@
 import { EnvironmentHttpApi } from "@exodus/contracts/host";
+import { withRelayClientTracing } from "@exodus/shared/relayTracing";
 import * as ByteSize from "effect/ByteSize";
+import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Result from "effect/Result";
-import * as Tracer from "effect/Tracer";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpTraceContext from "effect/http/HttpTraceContext";
-import { withRelayClientTracing } from "@exodus/shared/relayTracing";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as Layer from "effect/Layer";
+import * as Metric from "effect/Metric";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Tracer from "effect/Tracer";
 
+import * as RelayDeliveryProof from "../../../automation/delivery/RelayDeliveryProof.ts";
+import { ingestFirstClassWebhook } from "../../../automation/delivery/webhookObservation.ts";
 import * as Metrics from "../../../platform/observability/Metrics.ts";
 import * as Workflows from "../../../workflow/run/Workflows.ts";
-import * as RelayDeliveryProof from "./RelayDeliveryProof.ts";
-import * as ScheduledTaskService from "../schedule/ScheduledTaskService.ts";
 
 /** The relay enforces the same cap. */
 export const WEBHOOK_MAX_BODY_BYTES = 1024 * 1024;
+const WEBHOOK_ROUTE_PREFIX = "/api/hooks";
+export const WEBHOOK_RATE_LIMIT_PER_MINUTE = 60;
 
 // The relay records this outcome header.
 const WEBHOOK_OUTCOME_HEADER = "x-t3-hook-outcome";
@@ -37,12 +48,29 @@ export const layer = HttpApiBuilder.group(
   EnvironmentHttpApi,
   "webhooks",
   Effect.fnUntraced(function* (handlers) {
-    const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
     const relayDeliveryProof = yield* RelayDeliveryProof.RelayDeliveryProof;
     const workflows = yield* Workflows.Workflows;
+    const observationContext = yield* Effect.context<
+      SqlClient.SqlClient | Digest.Digest | SecureRandom.SecureRandom
+    >();
+    const startupAt = yield* DateTime.now;
+    const rateWindows = yield* Ref.make<ReadonlyMap<string, ReadonlyArray<number>>>(new Map());
+
+    const admitHook = (hookId: string) => (nowMs: number) =>
+      Ref.modify(
+        rateWindows,
+        (windows): readonly [boolean, ReadonlyMap<string, ReadonlyArray<number>>] => {
+          const recent = (windows.get(hookId) ?? []).filter((at) => nowMs - at < 60_000);
+          if (recent.length >= WEBHOOK_RATE_LIMIT_PER_MINUTE) {
+            return [false, new Map(windows).set(hookId, recent)];
+          }
+          return [true, new Map(windows).set(hookId, [...recent, nowMs])];
+        },
+      );
+
     /**
      * The endpoint is raw so the signature is checked over the exact body
-     * bytes; the service checks the token and signature.
+     * bytes; the observation connector checks the token and signature.
      */
     // Only verified relay deliveries join a trace; direct requests keep their existing context.
     const handler = Effect.fnUntraced(function* ({
@@ -92,6 +120,7 @@ export const layer = HttpApiBuilder.group(
       const relay = yield* relayDeliveryProof.verify({ headers, hookId: params.hookId });
       const relayDeliveryId = Option.isSome(relay) ? relay.value.deliveryId : undefined;
       const relayReceivedAt = Option.isSome(relay) ? relay.value.receivedAt : undefined;
+      const source = relayDeliveryId === undefined ? "direct" : "relay";
 
       // A relay delivery joins the relay's trace, and goes to the T3 Connect
       // tracer with it. Anyone else's traceparent is never trusted.
@@ -128,33 +157,61 @@ export const layer = HttpApiBuilder.group(
           ? json(404, { error: "hook_not_found" }, "not_found")
           : json(202, { runId: started.success.value.runId }, "accepted");
       }
-      const result = yield* scheduledTasks
-        .triggerWebhook({
-          hookId: params.hookId,
-          token: params.token,
-          method: request.method,
-          path: `${ScheduledTaskService.WEBHOOK_ROUTE_PREFIX}/${encodeURIComponent(params.hookId)}`,
-          query: queryIndex === -1 ? "" : request.url.slice(queryIndex + 1),
-          headers,
-          body: body.value,
-          bodyText: new TextDecoder().decode(body.value),
-          ...(relayDeliveryId ? { relayDeliveryId } : {}),
-          ...(relayReceivedAt ? { receivedAt: relayReceivedAt } : {}),
-        })
-        .pipe(
-          Option.isSome(relayParent)
-            ? (effect) =>
-                effect.pipe(Effect.withParentSpan(relayParent.value), withRelayClientTracing)
-            : (effect) => effect,
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Webhook delivery failed").pipe(
-              Effect.annotateLogs({ hookId: params.hookId }),
-              Effect.andThen(Effect.logDebug("Webhook delivery failure cause", { cause })),
-              Effect.as({ _tag: "error" as const }),
-            ),
-          ),
-        );
 
+      const baseIngest = Effect.context<never>().pipe(
+        Effect.flatMap((requestContext) =>
+          ingestFirstClassWebhook(
+            {
+              hookId: params.hookId,
+              token: params.token,
+              method: request.method,
+              path: `${WEBHOOK_ROUTE_PREFIX}/${encodeURIComponent(params.hookId)}`,
+              query: queryIndex === -1 ? "" : request.url.slice(queryIndex + 1),
+              headers,
+              body: body.value,
+              bodyText: new TextDecoder().decode(body.value),
+              ...(relayDeliveryId ? { relayDeliveryId } : {}),
+              ...(relayReceivedAt ? { receivedAt: relayReceivedAt } : {}),
+            },
+            startupAt,
+            admitHook(params.hookId),
+          ).pipe(
+            // Keep request-scoped Tracer/ParentSpan from withRelayClientTracing over build-time context.
+            Effect.provide(Context.merge(observationContext, requestContext)),
+          ),
+        ),
+        Effect.tap(({ outcome, receivedAt, now }) =>
+          Effect.gen(function* () {
+            yield* Metrics.increment(Metrics.webhookDeliveriesTotal, { outcome, source });
+            if (relayReceivedAt !== undefined && receivedAt !== undefined) {
+              const heldMs = Math.max(
+                0,
+                DateTime.toEpochMillis(now) - DateTime.toEpochMillis(receivedAt),
+              );
+              yield* Metric.update(Metrics.webhookHeldDelay, Duration.millis(heldMs));
+            }
+          }),
+        ),
+        Effect.map(({ result }) => result),
+        Metrics.withMetrics({ timer: Metrics.webhookDeliveryDuration }),
+      );
+      const tracedIngest = Option.isSome(relayParent)
+        ? baseIngest.pipe(Effect.withParentSpan(relayParent.value), withRelayClientTracing)
+        : baseIngest;
+      const ingestEffect = tracedIngest.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Webhook delivery failed").pipe(
+            Effect.annotateLogs({ hookId: params.hookId }),
+            Effect.andThen(Effect.logDebug("Webhook delivery failure cause", { cause })),
+            Effect.andThen(
+              Metrics.increment(Metrics.webhookDeliveriesTotal, { outcome: "error", source }),
+            ),
+            Effect.as({ _tag: "error" as const }),
+          ),
+        ),
+      );
+
+      const result = yield* ingestEffect;
       switch (result._tag) {
         case "accepted":
           return json(202, { deliveryId: result.deliveryId }, result.outcome);
@@ -162,8 +219,6 @@ export const layer = HttpApiBuilder.group(
           return json(404, { error: "hook_not_found" }, "not_found");
         case "rejected_signature":
           return json(401, { error: "invalid_signature" }, "rejected_signature");
-        case "disabled":
-          return json(409, { error: "hook_disabled" }, "disabled");
         case "rate_limited":
           return json(429, { error: result.outcome }, result.outcome);
         case "expired":
@@ -179,3 +234,5 @@ export const layer = HttpApiBuilder.group(
       .handleRaw("webhookGet", handler);
   }),
 );
+
+export const layerWebhookApiGroup = layer.pipe(Layer.provide(RelayDeliveryProof.layer));

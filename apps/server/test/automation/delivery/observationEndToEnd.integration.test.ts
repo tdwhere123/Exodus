@@ -1,7 +1,7 @@
+import { webhookSourceDefinition } from "@exodus/connector-webhook/definition";
 import { expect, it } from "@effect/vitest";
 import {
   CommandId,
-  MessageId,
   ProjectId,
   ThreadId,
   BindingId,
@@ -14,17 +14,14 @@ import {
 import {
   IssueTrackerKind,
   SourceControlProviderKind,
-  type PullRequestComment,
-  type PullRequestDetail,
+  type PullRequestSummary,
 } from "@exodus/contracts/workspace";
-import { ScheduledTaskUpsertInput } from "@exodus/contracts/legacy-ade";
 import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
 import {
   ThinObservationWakeHeader,
   type ObservationEvent,
   type ObservationRule,
 } from "@exodus/contracts/observation";
-import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -38,19 +35,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
-import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as PullRequestWatchReactor from "../../../src/legacy-ade/pull-request-watch/PullRequestWatchReactor.ts";
 import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";
 import { PeerMcpClient } from "../../../src/host/connection/peer/PeerMcpClient.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { layerReaderDatabase } from "../../testkit/sqlite/SqliteRouting.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
-import { PullRequestService } from "../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
-import { PullRequestSharedObservation } from "../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
-import {
-  ScheduledTaskService,
-  layer as scheduledTaskServiceLayer,
-} from "../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
+import * as PullRequestSharedObservation from "../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
+import { pullRequestSharedReadKey } from "../../../src/workspace/source-control/pull-request/core/pullRequestSyncKey.ts";
 import * as Scheduler from "../../../src/platform/clock/Scheduler.ts";
 import * as WorkflowAgentThreads from "../../../src/workflow/step/WorkflowAgentThreads.ts";
 import { WorkflowAgents } from "../../../src/workflow/step/WorkflowAgents.ts";
@@ -65,7 +56,6 @@ import { agent } from "../../../src/workflow/step/workflowAgent.ts";
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
-import { layerPullRequestWatchFactCommit } from "../../../src/composition/legacy/legacyLayers.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
 import * as MilestoneDeepLink from "../../../src/observation/awareness/milestoneDeepLink.ts";
@@ -76,13 +66,18 @@ import { makePiTestHarness, piTestServices } from "../../testkit/pi/piTestHarnes
 import * as UsageAttribution from "../../../src/execution/usage/UsageAttribution.ts";
 import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";
 import { openObservationSourceReader } from "../../../src/observation/truth/observationSourceReader.ts";
-import { createRuleInTx, createSubscriptionInTx, readCursorInTx } from "../../../src/observation/truth/observationStore.ts";
+import {
+  createRuleInTx,
+  createSubscriptionInTx,
+  readCursorInTx,
+} from "../../../src/observation/truth/observationStore.ts";
 import { makeScheduledObservation } from "../../../src/automation/delivery/scheduledObservation.ts";
 import { drainAutomationFeed } from "../../../src/automation/delivery/automationFeedConsumer.ts";
 import { grantObservationWorker } from "./observationWorker.testkit.ts";
 import {
+  ingestFirstClassWebhook,
   recordScheduledObservationInTx,
-  scheduledTaskSubscriptionId,
+  webhookCredentialScopeKey,
 } from "../../../src/automation/delivery/webhookObservation.ts";
 
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
@@ -92,7 +87,6 @@ const model = "local-contract/baseline";
 const done = { chunks: [{ text: "Observation checked." }] };
 const userText = "Ordinary conversation with no observation request.";
 const decodeWake = Schema.decodeUnknownSync(Schema.fromJsonString(ThinObservationWakeHeader));
-const decodeTask = Schema.decodeUnknownEffect(ScheduledTaskUpsertInput);
 
 const until = <A, E, R>(read: Effect.Effect<A, E, R>, ready: (value: A) => boolean) =>
   Effect.gen(function* () {
@@ -398,46 +392,51 @@ const recordFact = (
   );
 
 const webhook = Effect.fn("ObservationFixture.webhook")(function* (target: Main, id: string) {
-  const service = yield* ScheduledTaskService;
-  const { task } = yield* service.upsert(
-    yield* decodeTask({
-      id,
-      title: "Webhook observation",
-      prompt: "This legacy rendered prompt must never be sent: {{body.secret}}",
-      enabled: true,
-      schedule: { type: "webhook", dedupe: { replayKey: "{{headers.delivery}}" } },
-      projectId: target.projectId,
-      workspaceStrategy: { type: "root" },
-      modelSelection: { instanceId: "pi", model },
-      runtimeMode: "full-access",
-      interactionMode: "default",
-    }),
-  );
-  const subscriptionId = scheduledTaskSubscriptionId(task);
-  yield* subscribe(subscriptionId, task.createdAt, target.projectId);
+  const startupAt = yield* DateTime.now;
+  const createdAt = DateTime.formatIso(startupAt);
+  const token = `webhook-token:${id}:0123456789abcdef0123456789abcdef`;
+  const config = { hookId: id, dedupe: { replayKey: "{{headers.delivery}}" } } as const;
+  const subscription = yield* createSubscriptionInTx({
+    subscriptionId: ObservationSubscriptionId.make(`webhook:${id}:${createdAt}`),
+    sourceKind: "webhook",
+    targetKey: JSON.stringify(config),
+    credentialScopeKey: yield* webhookCredentialScopeKey(token),
+    filterDigest: webhookSourceDefinition.normalizeFilter(config),
+    ownerKind: "project",
+    ownerId: target.projectId,
+    projectId: target.projectId,
+    exclusiveBotId: null,
+    schedule: null,
+    nextDueAt: null,
+    status: "active",
+    createdAt,
+    updatedAt: createdAt,
+  });
   return {
-    subscriptionId,
+    subscriptionId: subscription.subscriptionId,
     send: (key: string, bodyText: string, receivedAt?: string) =>
-      service
-        .triggerWebhook({
-          hookId: task.id,
-          token: task.webhook?.path.split("/").at(-1) ?? "",
+      ingestFirstClassWebhook(
+        {
+          hookId: id,
+          token,
           method: "POST",
-          path: `/api/hooks/${task.id}`,
+          path: `/api/hooks/${id}`,
           query: "",
           headers: { delivery: key, "content-type": "application/json" },
           body: new TextEncoder().encode(bodyText),
           bodyText,
           ...(receivedAt === undefined ? {} : { receivedAt, relayDeliveryId: key }),
-        })
-        .pipe(
-          Effect.tap((result) =>
-            Effect.sync(() =>
-              expect(result).toMatchObject({ _tag: "accepted", outcome: "accepted" }),
-            ),
+        },
+        startupAt,
+        () => Effect.succeed(true),
+      ).pipe(
+        Effect.tap(({ result }) =>
+          Effect.sync(() =>
+            expect(result).toMatchObject({ _tag: "accepted", outcome: "accepted" }),
           ),
-          Effect.tap(() => drainAutomationFeed()),
         ),
+        Effect.tap(() => drainAutomationFeed()),
+      ),
   };
 });
 
@@ -468,15 +467,7 @@ const withPi = <A, E, R>(test: (pi: Pi) => Effect.Effect<A, E, R>) =>
     return yield* Effect.gen(function* () {
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
       return yield* test(pi);
-    }).pipe(
-      Effect.provide(
-        scheduledTaskServiceLayer.pipe(
-          Layer.provideMerge(
-            productionPiLayer(pi, { pullRequestWatchLayer: layerPullRequestWatchFactCommit }),
-          ),
-        ),
-      ),
-    );
+    }).pipe(Effect.provide(productionPiLayer(pi)));
   }).pipe(Effect.provide(piTestServices));
 
 it.live("keeps unread private and project facts out of an ordinary Pi request", () =>
@@ -922,197 +913,144 @@ it.live("shares PR reads and publishes a project fact without starting Main", ()
     Effect.gen(function* () {
       const { threadId, projectId, caller } = yield* observationMain(pi);
       const engine = yield* OrchestratorV2;
-      const observation = yield* PullRequestSharedObservation;
+      const observation = yield* PullRequestSharedObservation.PullRequestSharedObservation;
+      const sql = yield* SqlClient.SqlClient;
       const now = yield* nowIso;
       const target = { host: "github.com", repository: "owner/repo", number: 42 };
       const url = "https://github.com/owner/repo/pull/42";
-      // Exodus-bound Main threads cannot enable native PR babysitting.
-      const rejectedMainWatch = yield* engine
-        .dispatch({
-          type: "thread.pull-request.watch",
-          commandId: CommandId.make("watch-pull-request-main"),
-          threadId,
-          ...target,
-          watching: true,
-          link: { url, source: "manual" },
-        })
-        .pipe(Effect.flip);
-      expect(String("cause" in rejectedMainWatch ? rejectedMainWatch.cause : rejectedMainWatch)).toContain(
-        "Native pull request babysitting requires a verified native coding thread.",
-      );
-      const nativeThreadId = ThreadId.make("thread:observations:native-pr");
-      yield* engine.dispatch({
-        type: "thread.create",
-        commandId: CommandId.make("create-native-pr-thread"),
-        threadId: nativeThreadId,
-        projectId,
-        title: "Native PR thread",
-        modelSelection: {
-          instanceId: pi.instanceId,
-          model,
-          options: [{ id: "thinking", value: "off" }],
-        },
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        createdBy: "user",
-        creationSource: "web",
-      });
-      yield* engine.dispatch({
-        type: "thread.pull-request.watch",
-        commandId: CommandId.make("watch-pull-request"),
-        threadId: nativeThreadId,
-        ...target,
-        watching: true,
-        link: { url, source: "manual" },
-      });
-      const detail: PullRequestDetail = {
+      const summary: PullRequestSummary = {
         provider: SourceControlProviderKind.make("github"),
-        capabilities: {
-          diff: true,
-          comment: true,
-          actions: [],
-          mergeMethods: [],
-          search: false,
-          checksAlwaysReport: true,
-          review: { inlineComment: false, reply: false, resolve: false, verdicts: [] },
-          reviewers: { request: false, listCandidates: false },
-        },
-        viewerPermissions: {
-          actions: [],
-          comment: true,
-          resolve: true,
-          verdicts: [],
-          requestReviewers: false,
-        },
         projectId,
-        projectTitle: "Observation project",
-        workspaceRoot: pi.cwd,
         repository: target.repository,
         number: target.number,
         url,
         title: "Project-visible pull request",
-        body: "",
-        author: null,
         state: "open",
         isDraft: false,
-        mergeability: "mergeable",
-        rebaseRequired: false,
-        additions: 0,
-        deletions: 0,
-        changedFiles: 0,
         headBranch: "feature",
-        headSha: "head-commit",
         baseBranch: "main",
-        createdAt: now,
+        headSha: "head-commit",
         updatedAt: now,
-        mergedAt: null,
         closedAt: null,
-        reviewers: [],
-        labels: [],
-        checks: [],
-        mergeCapabilities: { merge: true, squash: true, rebase: true },
+        mergedAt: null,
+        mergeability: "mergeable",
+        checksState: "pending",
       };
       const reads: string[] = [];
-      const comments: PullRequestComment[] = [];
-      const host = Layer.mock(PullRequestService)({
-        watchFingerprint: () =>
-          Effect.sync(() => ({ status: "open", remarks: String(comments.length) })),
-        invalidate: () => Effect.void,
-        detail: () =>
-          Effect.sync(() => {
-            reads.push("project");
-            return detail;
-          }),
-        activity: () =>
-          Effect.sync(() => ({
-            comments: [...comments],
-            commentCount: comments.length,
-            commentsTruncated: false,
-            reviewThreadsTruncated: false,
-            reviewThreads: [],
-            commits: [],
-          })),
+      const matchingFacts: Array<PullRequestSharedObservation.PullRequestObservationFact> = [];
+      const isolatedFacts: Array<PullRequestSharedObservation.PullRequestObservationFact> = [];
+
+      const unregisterA = yield* observation.registerSummaryObserver({
+        subscriberId: "matching-a",
+        target,
+        projectId,
+        onFact: (fact) => {
+          matchingFacts.push(fact);
+        },
       });
-      yield* observation.registerWatchObserver({ subscriberId: "matching", target, projectId });
-      yield* observation.registerWatchObserver({
+      const unregisterB = yield* observation.registerSummaryObserver({
+        subscriberId: "matching-b",
+        target,
+        projectId,
+        onFact: (fact) => {
+          matchingFacts.push(fact);
+        },
+      });
+      const unregisterIsolated = yield* observation.registerSummaryObserver({
         subscriberId: "other-account",
         target,
         credentialFingerprint: "isolated-credential",
-        readDetail: () =>
+        readSummary: () =>
           Effect.sync(() => {
             reads.push("other-credential");
-            return { ...detail, title: "Credential-isolated pull request" };
+            return { ...summary, title: "Credential-isolated pull request" };
           }),
+        onFact: (fact) => {
+          isolatedFacts.push(fact);
+        },
       });
 
-      const reactor = yield* PullRequestWatchReactor.make.pipe(
-        Effect.provide(Layer.mergeAll(ProjectionStore.layer, host)),
-      );
-      yield* reactor.sweep;
-      expect(reads.toSorted()).toEqual(["other-credential", "project"]);
-      const observers = yield* observation.listWatchObservers();
-      const readCached = (id: string) =>
-        observation.readCache.peek<PullRequestDetail>(
-          observers.find(({ subscriberId }) => subscriberId === id)!.detailKey,
-        );
-      expect((yield* readCached("matching"))?.title).toBe(detail.title);
-      expect((yield* readCached("other-account"))?.title).toBe("Credential-isolated pull request");
-      expect(pi.endpoint.requestCount).toBe(0);
+      yield* PullRequestSharedObservation.syncUnmatchedSummaryObservers({
+        observation,
+        syncedKeys: new Set(),
+        scope: "all",
+        pendingTargetKeys: new Set(),
+        readServiceSummary: () =>
+          Effect.sync(() => {
+            reads.push("project");
+            return summary;
+          }),
+        nowMs: Date.parse(now),
+        nowIso: now,
+        isPaused: () => false,
+        onRateLimit: () => {},
+      });
+      yield* unregisterA();
+      yield* unregisterB();
+      yield* unregisterIsolated();
 
-      const [initialLink] =
-        (yield* engine.getThreadProjection(nativeThreadId)).thread.pullRequests ?? [];
-      const initialWatch = initialLink!.watch!;
-      const rejected = yield* engine
-        .dispatch({
-          type: "thread.pull-request-watch.sync",
-          commandId: CommandId.make("reject-bare-observation-wake"),
-          threadId,
-          ...target,
-          startedAt: initialWatch.startedAt,
-          watch: initialWatch,
-          wake: {
-            messageId: MessageId.make("bare-observation-wake"),
-            text: "Bare PR wake",
-            notification: {
-              source: { kind: "monitor" },
-              outcome: "completed",
-              summary: "PR changed",
-            },
-          },
-        })
-        .pipe(Effect.provideContext(Context.empty()), Effect.flip);
-      expect(String("cause" in rejected ? rejected.cause : rejected)).toContain(
-        "The pull request watch ended or its thread settled",
+      expect(reads.toSorted()).toEqual(["other-credential", "project"]);
+      expect(matchingFacts).toHaveLength(2);
+      expect(isolatedFacts).toHaveLength(1);
+      const matchingKey = pullRequestSharedReadKey({
+        target,
+        scope: { projectId, fallbackIsolationId: "matching-a" },
+        filter: { operation: "summary" },
+      });
+      const isolatedKey = pullRequestSharedReadKey({
+        target,
+        scope: {
+          credentialFingerprint: "isolated-credential",
+          fallbackIsolationId: "other-account",
+        },
+        filter: { operation: "summary" },
+      });
+      expect((yield* observation.readCache.peek<PullRequestSummary>(matchingKey))?.title).toBe(
+        summary.title,
+      );
+      expect((yield* observation.readCache.peek<PullRequestSummary>(isolatedKey))?.title).toBe(
+        "Credential-isolated pull request",
       );
       expect(pi.endpoint.requestCount).toBe(0);
 
       const sentinel = "EXTERNAL_PR_REVIEWER_COMMENT_SENTINEL";
-      comments.push({
-        id: "review-comment-1",
-        kind: "review-comment",
-        author: { login: "external-reviewer", name: null, avatarUrl: null },
-        body: sentinel,
-        createdAt: iso(Date.parse(now) + 1_000),
-        url: `${url}#discussion_r1`,
-        path: "README.md",
-        reviewState: null,
+      const prSub = yield* createSubscriptionInTx({
+        subscriptionId: ObservationSubscriptionId.make("sub:project-pr-42"),
+        sourceKind: "pull_request",
+        targetKey: "pr:github.com/owner/repo#42",
+        credentialScopeKey: projectId,
+        filterDigest: "all",
+        ownerKind: "project",
+        ownerId: projectId,
+        projectId,
+        exclusiveBotId: null,
+        schedule: null,
+        nextDueAt: null,
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
       });
-      pi.endpoint.enqueue(done);
-      yield* reactor.sweep;
+      yield* sql.withTransaction(
+        recordScheduledObservationInTx({
+          subscription: prSub,
+          dedupeKey: "review-comment-1",
+          now,
+          occurredAt: iso(Date.parse(now) + 1_000),
+          relayReceivedAt: null,
+          summaryTitle: "Pull request review comment",
+          payload: { comment: sentinel, url: `${url}#discussion_r1` },
+          group: "all",
+        }),
+      );
 
-      const sql = yield* SqlClient.SqlClient;
-      const [cursor] = yield* sql<{ subscriptionId: ObservationSubscriptionId }>`
-        SELECT subscription_id AS subscriptionId FROM exodus_observation_subscriptions
-        WHERE source_kind = 'pull_request'
-      `;
-      const { subscriptionId } = cursor!;
-      const events = yield* factsFor(subscriptionId);
+      const events = yield* factsFor(prSub.subscriptionId);
       expect(events).toHaveLength(1);
       const source = yield* lookupFormalSource(events[0]!.sourceRef.sourceId);
       expect(source?.owner).toEqual({ kind: "project", projectId });
-      expect(source?.locator).toMatchObject({ kind: "environment_event", subscriptionId });
+      expect(source?.locator).toMatchObject({
+        kind: "environment_event",
+        subscriptionId: prSub.subscriptionId,
+      });
       const reader = yield* openObservationSourceReader(caller);
       const { sourceId, revision } = events[0]!.sourceRef;
       const page = yield* reader.read({
@@ -1123,17 +1061,10 @@ it.live("shares PR reads and publishes a project fact without starting Main", ()
       });
       expect(page.kind).toBe("page");
       expect(JSON.stringify(page)).toContain(sentinel);
-      const nativeProjection = yield* engine.getThreadProjection(nativeThreadId);
-      expect(nativeProjection.thread.pullRequests?.[0]?.watch?.remarkIds).toContain(
-        "review-comment-1",
-      );
-      yield* until(
-        engine.getThreadProjection(nativeThreadId),
-        (projection) => projection.runs.some((run) => run.status === "completed"),
-      );
       const mainProjection = yield* engine.getThreadProjection(threadId);
       expect(mainProjection.runs).toEqual([]);
-      expect(yield* wakeStates(subscriptionId)).toEqual([]);
+      expect(yield* wakeStates(prSub.subscriptionId)).toEqual([]);
+      expect(pi.endpoint.requestCount).toBe(0);
     }),
   ),
 );

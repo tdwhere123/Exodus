@@ -44,7 +44,6 @@ import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
-import * as ScheduledTaskService from "../../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
 import type { McpInvocationScope } from "../../../../src/protocol/command/McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../../../../src/transport/mcp/services/OrchestratorMcpService.ts";
@@ -238,7 +237,6 @@ const cancelBackgroundOnlyTask = (
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
             ServerSettings.layerTest(),
-            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
             NodeServices.layer,
             NodeCrypto.layer,
           ),

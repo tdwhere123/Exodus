@@ -9,13 +9,13 @@ are `@exodus/contracts/legacy-ade` inside these modules.
 
 ## Subpaths
 
-| Subpath | Owns | Live consumers | Removal gate |
-| --- | --- | --- | --- |
-| `./legacy-ade/pr-watch` | Thread pull-request watch compatibility (`threadPullRequestLinkMode`, `canStartThreadPullRequestWatch`, visible linked-thread helpers) | `apps/mobile` pull-request and issue surfaces; pre-`F1i` `apps/web` Command Palette, PR/issue thread links, PR watch panel | `F1i` deletes the inherited ADE web shell. `B17` retires the native coding-thread leftover after that. |
-| `./legacy-ade/scheduled-tasks` | Scheduled-task timezone, webhook address, worktree base-ref helpers | `apps/mobile` settings scheduled-task routes; pre-`F1i` `apps/web` scheduled-task settings | Same: `F1i` then `B17`. |
-| `./legacy-ade/thread-controls` | Native thread commands, lifecycle, title, undo, visits, activity announcement, orchestration atoms | `apps/mobile` composer, thread detail, home actions, outbox; pre-`F1i` `apps/web` ChatView, composer send, undo, visits, activity | Same: `F1i` then `B17`. |
-| `./legacy-ade/thread-shell` | Archived threads, families, older-settled shelf, inbox/settled sort, search, tag filter, shell presentation | `apps/mobile` home/archive/thread list; pre-`F1i` `apps/web` Sidebar, Command Palette, older-settled shelf, thread notifications | Same: `F1i` then `B17`. |
-| `./legacy-ade/thread-ui` | Side-thread presentation, composer thread items, prompt links, thread-reference copy targets | `apps/mobile` composer, hardware keyboard, prompt links; pre-`F1i` `apps/web` ChatView, side chat, prompt links, chip copy | Same: `F1i` then `B17`. |
+| Subpath                        | Owns                                                                                                                                                                   | Live consumers                                                                                      | Removal gate                     |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `./legacy-ade/pr-watch`        | Thread pull-request link compatibility (`threadPullRequestLinkMode`, `planThreadPullRequestMutation`, visible linked-thread helpers; native PR watch retired in `B17`) | `apps/mobile` pull-request and issue surfaces (`apps/web` consumers removed in `F1i`)               | Phase-2 `apps/mobile` migration. |
+| `./legacy-ade/scheduled-tasks` | Scheduled-task timezone, webhook address, worktree base-ref helpers (server engine retired in `B17`)                                                                   | `apps/mobile` settings scheduled-task routes (`apps/web` consumers removed in `F1i`)                | Phase-2 `apps/mobile` migration. |
+| `./legacy-ade/thread-controls` | Native thread commands, lifecycle, title, undo, visits, activity announcement, orchestration atoms (`watchThreadPullRequest` retired in `B17`)                         | `apps/mobile` composer, thread detail, home actions, outbox (`apps/web` consumers removed in `F1i`) | Phase-2 `apps/mobile` migration. |
+| `./legacy-ade/thread-shell`    | Archived threads, families, older-settled shelf, inbox/settled sort, search, tag filter, shell presentation                                                            | `apps/mobile` home/archive/thread list (`apps/web` consumers removed in `F1i`)                      | Phase-2 `apps/mobile` migration. |
+| `./legacy-ade/thread-ui`       | Side-thread presentation, composer thread items, prompt links, thread-reference copy targets                                                                           | `apps/mobile` composer, hardware keyboard, prompt links (`apps/web` consumers removed in `F1i`)     | Phase-2 `apps/mobile` migration. |
 
 `apps/desktop` has no `./legacy-ade/*` imports.
 
@@ -44,10 +44,10 @@ are `@exodus/contracts/legacy-ade` inside these modules.
   - `deleteScheduledTask` (line 1318)
   - `runScheduledTaskNow` (line 1327)
   - `rotateScheduledTaskWebhookToken` (line 1331)
-  Live consumers: pre-`F1i` `apps/web` (`ScheduledTasksSettings.tsx`,
-  `ThreadAutomationsPanel.tsx`, `TimelineUserMessageRow.tsx`) and `apps/mobile`
-  (`SettingsScheduledTasksRouteScreen.tsx`, `ThreadFeed.tsx`,
-  `ThreadQueueControl.tsx`).
+    Live consumers: pre-`F1i` `apps/web` (`ScheduledTasksSettings.tsx`,
+    `ThreadAutomationsPanel.tsx`, `TimelineUserMessageRow.tsx`) and `apps/mobile`
+    (`SettingsScheduledTasksRouteScreen.tsx`, `ThreadFeed.tsx`,
+    `ThreadQueueControl.tsx`).
 - **`apps/mobile` live `@exodus/client-runtime/legacy-ade/*` & `@exodus/contracts/legacy-ade` imports:**
   `F1i` retires `apps/web` only; `apps/mobile` remains an active consumer of
   all five `./legacy-ade/*` subpaths (`pr-watch`, `scheduled-tasks`,

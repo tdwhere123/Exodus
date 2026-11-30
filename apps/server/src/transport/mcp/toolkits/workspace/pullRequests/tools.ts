@@ -14,7 +14,6 @@ import {
   PullRequestState,
   PullRequestUnavailableError,
   PullRequestVisibility,
-  PullRequestWatchUntil,
   ThreadPullRequestLinkSource,
 } from "@exodus/contracts/workspace";
 import {
@@ -33,10 +32,6 @@ import * as Orchestrator from "../../../../../execution/engine/commands/router/O
 import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
 import * as GitManager from "../../../../../workspace/source-control/git/workflows/GitManager.ts";
 import * as ProjectService from "../../../../../workspace/project/store/ProjectService.ts";
-import {
-  PullRequestWatchFailedError,
-  PullRequestWatchFromSubagentError,
-} from "../../../../../workspace/source-control/pull-request/observation/pullRequestWatchEvaluation.ts";
 import {
   PullRequestUrlInvalidError,
   PullRequestTargetIncompleteError,
@@ -59,8 +54,6 @@ const guideDependencies = [
   ...dependencies,
   PullRequestReviewGuideService.PullRequestReviewGuideService,
 ];
-
-const watchDependencies = [...dependencies];
 
 interface PullRequestToolHints {
   readonly title: string;
@@ -212,9 +205,7 @@ export const PullRequestToolError = Schema.Union([
   PullRequestLinkFailedError,
   PullRequestUnlinkFailedError,
   PullRequestListFailedError,
-  PullRequestWatchFailedError,
   PullRequestUnavailableError,
-  PullRequestWatchFromSubagentError,
   PullRequestProjectNotFoundError,
   PullRequestGuideFailedError,
   PullRequestForgeError,
@@ -280,26 +271,6 @@ export const UnlinkPullRequestsResult = Schema.Struct({
   remaining: Schema.Int,
 });
 export type UnlinkPullRequestsResult = typeof UnlinkPullRequestsResult.Type;
-
-export const WatchPullRequestResult = Schema.Struct({
-  ...PullRequestIdentity,
-  watching: Schema.Boolean,
-  wasWatching: Schema.Boolean,
-  state: Schema.optional(
-    Schema.Literals(["merged", "closed"]).annotate({
-      description: "The PR already ended, so nothing was watched.",
-    }),
-  ),
-  checksState: Schema.optional(PullRequestChecksState),
-  next: Schema.optional(Schema.String),
-});
-export type WatchPullRequestResult = typeof WatchPullRequestResult.Type;
-
-export const alreadyEndedWatchNext = (state: "merged" | "closed") =>
-  `This PR is already ${state}, so there is nothing to watch. Report that and end your turn.`;
-
-export const CHECKS_ALREADY_PASSED_WATCH_NEXT =
-  "Checks already pass on this head, so no wake will come for them. Act on that now; the watch still wakes you on later changes.";
 
 export const ThreadPullRequestEntry = Schema.Struct({
   ...PullRequestIdentity,
@@ -419,47 +390,6 @@ const ListThreadPullRequestsTool = categorizedPullRequestTool(
   }),
   { title: "List thread pull requests", readonly: true, idempotent: true, openWorld: false },
 );
-
-const WatchPullRequestInput = Schema.Struct({
-  ...PullRequestTargetInput.fields,
-  until: Schema.optional(
-    PullRequestWatchUntil.annotate({
-      description:
-        'How long this thread stays working. Omit to keep the current value; a new watch starts at "checks". "checks": until checks finish, for a PR you hand to the user. "merged": until it merges, closes or is unwatched, when you act on it yourself, such as merging after approval.',
-    }),
-  ),
-});
-
-const WatchPullRequestTool = Tool.make("watch_pull_request", {
-  description:
-    "Watch an open PR for this thread, linking it if needed. Exodus wakes you on failed checks, passed required checks, new comments or reviews, conflicts, and once on merge or close unless you did it via CLI. Handle old comments first; only new ones wake you. After this call, end your turn. The watch stays on: do not call this again on a wake. A wake is not a merge decision. Check readiness yourself.",
-  parameters: WatchPullRequestInput,
-  success: WatchPullRequestResult,
-  failure: PullRequestToolError,
-  dependencies: watchDependencies,
-})
-  .annotate(Tool.Title, "Watch pull request")
-  .annotate(Tool.Readonly, false)
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, false)
-  .annotate(ExodusToolCategoryTag, "project_pull_request")
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromSubagents);
-
-const UnwatchPullRequestTool = Tool.make("unwatch_pull_request", {
-  description: "Stop watching a PR for this thread. It stays linked.",
-  parameters: PullRequestTargetInput,
-  success: WatchPullRequestResult,
-  failure: PullRequestToolError,
-  dependencies: watchDependencies,
-})
-  .annotate(Tool.Title, "Stop watching pull request")
-  .annotate(Tool.Readonly, false)
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, false)
-  .annotate(ExodusToolCategoryTag, "project_pull_request")
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromSubagents);
 
 const GuideTarget = Schema.Struct({
   url: PullRequestTargetInput.fields.url,
@@ -883,8 +813,6 @@ export const PullRequestsToolkit = Toolkit.make(
   UnlinkPullRequestTool,
   UnlinkPullRequestsTool,
   ListThreadPullRequestsTool,
-  WatchPullRequestTool,
-  UnwatchPullRequestTool,
   WritePullRequestGuidesTool,
   ReadPullRequestGuideTool,
   ReadPullRequestTool,

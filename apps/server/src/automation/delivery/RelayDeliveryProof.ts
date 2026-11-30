@@ -12,9 +12,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import * as ServerSecretStore from "../../../access/secrets/ServerSecretStore.ts";
-import { CLOUD_MINT_PUBLIC_KEY, RELAY_ISSUER_SECRET, RELAY_URL_SECRET } from "../../../host/connection/relay/config/config.ts";
-import * as ServerEnvironment from "../../../host/connection/endpoints/ServerEnvironment.ts";
+import * as ServerSecretStore from "../../access/secrets/ServerSecretStore.ts";
+import * as ServerEnvironment from "../../host/connection/endpoints/ServerEnvironment.ts";
+import {
+  CLOUD_MINT_PUBLIC_KEY,
+  RELAY_ISSUER_SECRET,
+  RELAY_URL_SECRET,
+} from "../../host/connection/relay/config/config.ts";
 
 /** Covers the relay's 24-hour hold plus a margin. */
 const MAX_PROOF_AGE = "25 hours";
@@ -32,7 +36,7 @@ export class RelayDeliveryProof extends Context.Service<
       Option.Option<{ readonly deliveryId: string; readonly receivedAt: string }>
     >;
   }
->()("@exodus/server/legacy-ade/scheduled-tasks/webhook/RelayDeliveryProof") {}
+>()("@exodus/server/automation/delivery/RelayDeliveryProof") {}
 
 const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;

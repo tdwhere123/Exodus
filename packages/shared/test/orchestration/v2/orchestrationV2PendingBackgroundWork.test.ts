@@ -387,7 +387,7 @@ describe("derivePendingBackgroundWork kinds", () => {
     ]);
   });
 
-  describe("pull request watches", () => {
+  describe("persisted pull request watch records", () => {
     const watch = {
       startedAt: "2026-10-05T00:00:00.000Z",
       headSha: null,
@@ -399,149 +399,41 @@ describe("derivePendingBackgroundWork kinds", () => {
       conflicting: false,
       wakes: 0,
     };
-    const link = (
-      number: number,
-      extra: {
-        source?: "agent" | "stack-dismissed";
-        watched?: boolean;
-        state?: "open" | "closed" | "merged";
-      },
-    ) => ({
-      host: "github.com",
-      repository: "acme/app",
-      number,
-      url: `https://github.com/acme/app/pull/${number}`,
-      source: extra.source ?? "agent",
-      snapshot: extra.state === undefined ? null : { state: extra.state },
-      ...(extra.watched === false ? {} : { watch }),
-    });
     const pullRequests = [
-      link(1, {}),
-      link(2, { watched: false }),
-      link(3, { source: "stack-dismissed" }),
-      link(4, { state: "merged" }),
-      link(5, { state: "closed" }),
+      {
+        host: "github.com",
+        repository: "acme/app",
+        number: 1,
+        url: "https://github.com/acme/app/pull/1",
+        source: "agent" as const,
+        snapshot: { state: "open" as const },
+        watch,
+      },
     ];
 
-    it("keeps a settled run waiting on each visible watch, as an awaited monitor", () => {
-      const tasks = derivePendingBackgroundWork({
+    it("ignores persisted pull request watch metadata so threads cannot stay trapped waiting", () => {
+      const settled = derivePendingBackgroundWork({
         latestRun: { id: "run-1" as never, ordinal: 1, status: "completed" },
         providerThreads: [],
         turnItems: [],
         pullRequests,
       });
-      expect(tasks).toEqual([
-        {
-          taskId: "pull-request-watch:github.com/acme/app#1",
-          description: "Watching pull request #1",
-          kind: "monitor",
-          awaited: true,
-        },
-        {
-          taskId: "pull-request-watch:github.com/acme/app#4",
-          description: "Watching pull request #4",
-          kind: "monitor",
-          awaited: true,
-        },
-        {
-          taskId: "pull-request-watch:github.com/acme/app#5",
-          description: "Watching pull request #5",
-          kind: "monitor",
-          awaited: true,
-        },
-      ]);
-      expect(backgroundWorkHoldsCompletion(tasks)).toBe(true);
-    });
-
-    it("keeps a thread that never ran waiting on its watch", () => {
+      expect(settled).toEqual([]);
+      expect(backgroundWorkHoldsCompletion(settled)).toBe(false);
       expect(
         derivePendingBackgroundWork({
           latestRun: null,
           providerThreads: [],
           turnItems: [],
           pullRequests,
-        }).map((task) => task.taskId),
-      ).toEqual([
-        "pull-request-watch:github.com/acme/app#1",
-        "pull-request-watch:github.com/acme/app#4",
-        "pull-request-watch:github.com/acme/app#5",
-      ]);
-    });
-
-    it("stops a watch whose checks all finished from holding the thread, while still listing it", () => {
-      const tasks = derivePendingBackgroundWork({
-        latestRun: { id: "run-1" as never, ordinal: 1, status: "completed" },
-        providerThreads: [],
-        turnItems: [],
-        pullRequests: [{ ...link(1, {}), watch: { ...watch, passed: true, checksPending: false } }],
-      });
-      expect(tasks).toEqual([
-        {
-          taskId: "pull-request-watch:github.com/acme/app#1",
-          description: "Watching pull request #1",
-          kind: "monitor",
-        },
-      ]);
-      expect(backgroundWorkHoldsCompletion(tasks)).toBe(false);
-      // Unlike a monitor that wakes per line, it lets a comment wake's run complete too.
-      expect(
-        monitorHoldsWakeCompletion({
-          latestRunBackgroundWake: true,
-          pendingBackgroundTasks: tasks,
-        }),
-      ).toBe(false);
-      expect(
-        monitorHoldsWakeCompletion({
-          latestRunBackgroundWake: true,
-          pendingBackgroundTasks: [...tasks, { taskId: "tail", kind: "monitor" }],
-        }),
-      ).toBe(true);
-
-      const running = derivePendingBackgroundWork({
-        latestRun: { id: "run-1" as never, ordinal: 1, status: "completed" },
-        providerThreads: [],
-        turnItems: [],
-        pullRequests: [{ ...link(1, {}), watch: { ...watch, checksPending: true } }],
-      });
-      expect(backgroundWorkHoldsCompletion(running)).toBe(true);
-
-      // Its watch has yet to wake the agent with the merge, so settling on merge waits for it.
-      const merged = derivePendingBackgroundWork({
-        latestRun: { id: "run-1" as never, ordinal: 1, status: "completed" },
-        providerThreads: [],
-        turnItems: [],
-        pullRequests: [
-          {
-            ...link(1, { state: "merged" }),
-            watch: { ...watch, passed: true, checksPending: false },
-          },
-        ],
-      });
-      expect(backgroundWorkHoldsCompletion(merged)).toBe(true);
-
-      const untilMerged = derivePendingBackgroundWork({
-        latestRun: { id: "run-1" as never, ordinal: 1, status: "completed" },
-        providerThreads: [],
-        turnItems: [],
-        pullRequests: [
-          {
-            ...link(1, { state: "open" }),
-            watch: { ...watch, passed: true, checksPending: false, until: "merged" as const },
-          },
-        ],
-      });
-      expect(backgroundWorkHoldsCompletion(untilMerged)).toBe(true);
-    });
-
-    it("lists no watch while a run is active", () => {
-      expect(
-        derivePendingBackgroundWork({
-          latestRun: { id: "run-1" as never, ordinal: 1, status: "running" },
-          providerThreads: [],
-          turnItems: [],
-          pullRequests,
         }),
       ).toEqual([]);
+      expect(
+        monitorHoldsWakeCompletion({
+          latestRunBackgroundWake: true,
+          pendingBackgroundTasks: [{ taskId: "tail", kind: "monitor" }],
+        }),
+      ).toBe(true);
     });
   });
 });

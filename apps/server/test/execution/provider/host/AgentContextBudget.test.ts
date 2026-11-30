@@ -41,7 +41,6 @@ import { ProjectSetupScriptRunner } from "../../../../src/workspace/project/work
 import { IssueService } from "../../../../src/workspace/source-control/issue/IssueService.ts";
 import { PullRequestReviewGuideService } from "../../../../src/workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts";
 import { PullRequestService } from "../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
-import { ScheduledTaskService } from "../../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import { SecretRequests } from "../../../../src/access/secrets/SecretRequests.ts";
 import { ServerSettingsService } from "../../../../src/host/settings/serverSettings.ts";
 import { SourceControlRepositoryService } from "../../../../src/workspace/source-control/forge/SourceControlRepositoryService.ts";
@@ -84,7 +83,6 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(PullRequestService)({}),
   Layer.mock(GitManager)({}),
   Layer.mock(RemoteDelegation)({}),
-  Layer.mock(ScheduledTaskService)({}),
   Layer.mock(SecretRequests)({}),
   NodeSqliteClient.layer({ filename: ":memory:" }),
   ServerConfig.layerTest(process.cwd(), { prefix: "t3-agent-context-budget-" }),

@@ -68,9 +68,6 @@ describe("resolveExodusMcpSummaryAction", () => {
     expect(resolveExodusMcpSummaryAction("exodus_thread_configure", {})).toBe(
       "thread-configuration",
     );
-    expect(resolveExodusMcpSummaryAction("schedule_task", { scheduledTaskId: "task-1" })).toBe(
-      "schedule-update",
-    );
     expect(resolveExodusMcpSummaryAction("delegate_task", { task: "x" })).toBe("delegate");
   });
 });

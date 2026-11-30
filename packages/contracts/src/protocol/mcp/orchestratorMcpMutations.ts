@@ -9,7 +9,6 @@ import {
   NodeId,
   RunId,
   RuntimeRequestId,
-  ScheduledTaskId,
   SecretRef,
   ThreadId,
   TrimmedNonEmptyString,
@@ -29,17 +28,14 @@ import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpExecutedModel,
   OrchestratorMcpInteractionMode,
-  OrchestratorMcpProjectTarget,
   OrchestratorMcpPrompt,
   OrchestratorMcpRunningTaskNext,
   OrchestratorMcpRuntimeMode,
-  OrchestratorMcpSchedule,
   OrchestratorMcpTarget,
   OrchestratorMcpTaskRole,
   OrchestratorMcpTerminalDelegatedTaskStatus,
   OrchestratorMcpTitle,
 } from "./orchestratorMcpCommon.ts";
-import { OrchestratorMcpScheduledTask } from "./orchestratorMcpRead.ts";
 
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   task: OrchestratorMcpPrompt,
@@ -233,55 +229,6 @@ export const OrchestratorMcpThreadInterruptResult = Schema.Struct({
 });
 export type OrchestratorMcpThreadInterruptResult = typeof OrchestratorMcpThreadInterruptResult.Type;
 
-export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
-  environmentId: OrchestratorMcpEnvironmentTarget,
-  projectId: OrchestratorMcpProjectTarget,
-  prompt: OrchestratorMcpPrompt,
-  schedule: OrchestratorMcpSchedule,
-  title: Schema.optional(OrchestratorMcpTitle),
-  enabled: Schema.optional(Schema.Boolean.annotate({ description: "Default true." })),
-  bindToCurrentThread: Schema.optional(
-    Schema.Boolean.annotate({
-      description:
-        "Post here, else new thread per run. Unset: true in own project, else false; updates keep it.",
-    }),
-  ),
-  freshSession: Schema.optional(
-    Schema.Boolean.annotate({
-      description:
-        "Runs share one thread but each starts a fresh session. Unbound: the first run makes the thread.",
-    }),
-  ),
-  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
-});
-export type OrchestratorMcpScheduleTaskInput = typeof OrchestratorMcpScheduleTaskInput.Type;
-
-/** `schedule_task` creates a task, or updates one when `scheduledTaskId` is given. */
-export const OrchestratorMcpSaveScheduledTaskInput = Schema.Struct({
-  ...OrchestratorMcpScheduleTaskInput.fields,
-  scheduledTaskId: Schema.optional(ScheduledTaskId),
-  prompt: Schema.optional(OrchestratorMcpPrompt),
-  schedule: Schema.optional(OrchestratorMcpSchedule),
-});
-export type OrchestratorMcpSaveScheduledTaskInput =
-  typeof OrchestratorMcpSaveScheduledTaskInput.Type;
-
-export const OrchestratorMcpScheduleTaskResult = OrchestratorMcpScheduledTask;
-export type OrchestratorMcpScheduleTaskResult = typeof OrchestratorMcpScheduleTaskResult.Type;
-
-export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
-  environmentId: OrchestratorMcpEnvironmentTarget,
-  scheduledTaskId: ScheduledTaskId,
-  prompt: Schema.optional(OrchestratorMcpPrompt),
-  title: Schema.optional(OrchestratorMcpTitle),
-  schedule: Schema.optional(OrchestratorMcpSchedule),
-  enabled: Schema.optional(Schema.Boolean),
-  bindToCurrentThread: Schema.optional(Schema.Boolean),
-  freshSession: Schema.optional(Schema.Boolean),
-});
-export type OrchestratorMcpUpdateScheduledTaskInput =
-  typeof OrchestratorMcpUpdateScheduledTaskInput.Type;
-
 // Not trimmed: whitespace in a password matters. The check stays out of the advertised schema.
 const PastedSecretValue = Schema.String.check(
   Schema.makeFilter((value: string) => value.length > 0, { expected: "a non-empty string" }),
@@ -441,17 +388,3 @@ export const OrchestratorMcpEnvironmentUnlinkResult = Schema.Struct({
 });
 export type OrchestratorMcpEnvironmentUnlinkResult =
   typeof OrchestratorMcpEnvironmentUnlinkResult.Type;
-
-export const OrchestratorMcpDeleteScheduledTaskInput = Schema.Struct({
-  environmentId: OrchestratorMcpEnvironmentTarget,
-  scheduledTaskId: ScheduledTaskId,
-});
-export type OrchestratorMcpDeleteScheduledTaskInput =
-  typeof OrchestratorMcpDeleteScheduledTaskInput.Type;
-
-export const OrchestratorMcpDeleteScheduledTaskResult = Schema.Struct({
-  scheduledTaskId: ScheduledTaskId,
-  deleted: Schema.Boolean,
-});
-export type OrchestratorMcpDeleteScheduledTaskResult =
-  typeof OrchestratorMcpDeleteScheduledTaskResult.Type;

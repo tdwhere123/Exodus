@@ -6,7 +6,6 @@ import {
   CommandId,
   MessageId,
   ProjectId,
-  ScheduledTaskId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
@@ -22,7 +21,6 @@ import * as OrchestrationEventStore from "../../../../src/platform/sqlite/Orches
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ScratchThreadPromotion from "../../../../src/legacy-ade/threads/ScratchThreadPromotion.ts";
-import * as ScheduledTaskService from "../../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import {
   SCRATCH_PROJECT_ID,
   SCRATCH_ROOT,
@@ -67,12 +65,11 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
       Effect.flatMap((orchestrator) => orchestrator.getThreadShell(threadId)),
     );
 
-  it.effect("moves every thread in the folder and its bound tasks into one project", () =>
+  it.effect("moves every thread in the folder into one project", () =>
     Effect.gen(function* () {
       const promotion = yield* ScratchThreadPromotion.ScratchThreadPromotion;
       const projects = yield* ProjectService.ProjectService;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const tasks = yield* ScheduledTaskService.ScheduledTaskService;
       const { folder, createThread } = yield* setup("moves");
       const threadId = yield* createThread("main", folder);
       const siblingId = yield* createThread("sibling", folder);
@@ -89,21 +86,6 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
         threadId,
         kind: "bot_main",
         projectId: null,
-      });
-      const { task } = yield* tasks.upsert({
-        id: ScheduledTaskId.make("promotion-moves-bound"),
-        title: "Bound",
-        prompt: "Check in",
-        enabled: true,
-        schedule: { type: "interval", everyMs: 60_000 },
-        projectId: SCRATCH_PROJECT_ID,
-        threadId: siblingId,
-        workspaceStrategy: { type: "root" },
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        createdBy: "user",
-        creationSource: "web",
       });
       yield* orchestrator.dispatch({
         type: "thread.archive",
@@ -142,8 +124,6 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
         assert.isNull(shell?.worktreePath);
       }
       assert.equal((yield* shellOf(otherId))?.projectId, SCRATCH_PROJECT_ID);
-      const saved = (yield* tasks.list()).tasks.find((candidate) => candidate.id === task.id);
-      assert.equal(saved?.projectId, projectId);
       assert.deepEqual(yield* promotion.promote({ threadId }), { projectId });
     }),
   );

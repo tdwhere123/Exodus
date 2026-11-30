@@ -21,38 +21,6 @@ function pullRequestCount(
 }
 
 export const sourceControlSummaries = {
-  "watch-pr": ({ selected, done, resolve }) => {
-    const count = selected.length;
-    return done
-      ? resolve(
-          msg(
-            "{count, plural, one {Watching {count} pull request} other {Watching {count} pull requests}}",
-            { count },
-          ),
-        )
-      : resolve(
-          msg(
-            "{count, plural, one {Tried to watch {count} pull request} other {Tried to watch {count} pull requests}}",
-            { count },
-          ),
-        );
-  },
-  "unwatch-pr": ({ selected, done, resolve }) => {
-    const count = selected.length;
-    return done
-      ? resolve(
-          msg(
-            "{count, plural, one {Stopped watching {count} pull request} other {Stopped watching {count} pull requests}}",
-            { count },
-          ),
-        )
-      : resolve(
-          msg(
-            "{count, plural, one {Tried to stop watching {count} pull request} other {Tried to stop watching {count} pull requests}}",
-            { count },
-          ),
-        );
-  },
   "read-pr-guide": ({ selected, done, resolve }) => {
     const count = selected.length;
     return done

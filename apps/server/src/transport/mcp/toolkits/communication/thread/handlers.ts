@@ -17,13 +17,9 @@ import { modelSelectionCommandType } from "@exodus/shared/model";
 import { topOfPinnedRunOrderKey } from "@exodus/shared/pinOrderKey";
 
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
-import { LegacyThreadScheduledTaskMcpExtension } from "../../../access/legacyExtensions.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 import { assertSameLink } from "../../../access/linkOrigin.ts";
-import {
-  authorizeTarget,
-  targetVisible,
-} from "../../../../../access/session/McpAccess.ts";
+import { authorizeTarget, targetVisible } from "../../../../../access/session/McpAccess.ts";
 import {
   assertLiveCaller,
   assertTargetWithinLimits,
@@ -114,7 +110,8 @@ const isNonWakingDelegatedThread = Effect.fn("mcp.isNonWakingDelegatedThread")(f
 
 const workerQuestionDenied = new OrchestratorMcpFailure({
   code: "capability_denied",
-  message: "Worker runtime requests are for the human user. A dispatching Bot may access its Worker's pending questions.",
+  message:
+    "Worker runtime requests are for the human user. A dispatching Bot may access its Worker's pending questions.",
 });
 
 const readWorkerQuestionCaller = Effect.fn("mcp.readWorkerQuestionCaller")(function* (
@@ -125,11 +122,13 @@ const readWorkerQuestionCaller = Effect.fn("mcp.readWorkerQuestionCaller")(funct
   if (thread?.execution === undefined || scope.executionKind === "ephemeral_worker") return;
   const authorization = Option.getOrUndefined(yield* Effect.serviceOption(SourceAuthorization));
   if (authorization === undefined) return;
-  const decision = yield* authorization.authorizeExecution(thread).pipe(Effect.mapError(unavailable));
+  const decision = yield* authorization
+    .authorizeExecution(thread)
+    .pipe(Effect.mapError(unavailable));
   if (decision.decision !== "allow" || decision.subject !== "exodus") return;
-  const caller = yield* authorization.readLiveCallerByThread(thread.threadId).pipe(
-    Effect.mapError(unavailable),
-  );
+  const caller = yield* authorization
+    .readLiveCallerByThread(thread.threadId)
+    .pipe(Effect.mapError(unavailable));
   if (
     caller === undefined ||
     caller.bindingId !== thread.execution.bindingId ||
@@ -142,32 +141,33 @@ const readWorkerQuestionCaller = Effect.fn("mcp.readWorkerQuestionCaller")(funct
   }
 });
 
-const readPendingRequestThread = Effect.fn("mcp.readPendingRequestThread")(
-  function* (threadId: ThreadId | undefined, includeQuestions: boolean) {
-    const context = yield* readCaller();
-    const target = threadId ?? context.caller?.id;
-    const fields: ReadonlyArray<"runs" | "runtimeRequests" | "turnItems"> = includeQuestions
-      ? ["runs", "runtimeRequests", "turnItems"]
-      : ["runs", "runtimeRequests"];
-    if (
-      target !== undefined &&
-      (yield* hasEphemeralWorkerExecutionBinding(target).pipe(Effect.mapError(unavailable)))
-    ) {
-      const origin = yield* readWorkerQuestionCaller(context.scope, target);
-      if (origin === undefined) return;
-      yield* assertLiveCaller(context);
-      // Worker access is scoped to the admitted origin, including projectless Workers.
-      const projection = yield* context.threads
-        .getThreadRecords(target, fields, { turnItemTypes: ["user_input_request"] })
-        .pipe(Effect.mapError(unavailable));
-      if (projection.thread.deletedAt !== null) return;
-      return { ...context, projection, origin };
-    }
-    const native = yield* readThread(threadId, fields);
-    if (yield* isNonWakingDelegatedThread(native.threads, native.projection)) return;
-    return { ...native, origin: undefined };
-  },
-);
+const readPendingRequestThread = Effect.fn("mcp.readPendingRequestThread")(function* (
+  threadId: ThreadId | undefined,
+  includeQuestions: boolean,
+) {
+  const context = yield* readCaller();
+  const target = threadId ?? context.caller?.id;
+  const fields: ReadonlyArray<"runs" | "runtimeRequests" | "turnItems"> = includeQuestions
+    ? ["runs", "runtimeRequests", "turnItems"]
+    : ["runs", "runtimeRequests"];
+  if (
+    target !== undefined &&
+    (yield* hasEphemeralWorkerExecutionBinding(target).pipe(Effect.mapError(unavailable)))
+  ) {
+    const origin = yield* readWorkerQuestionCaller(context.scope, target);
+    if (origin === undefined) return;
+    yield* assertLiveCaller(context);
+    // Worker access is scoped to the admitted origin, including projectless Workers.
+    const projection = yield* context.threads
+      .getThreadRecords(target, fields, { turnItemTypes: ["user_input_request"] })
+      .pipe(Effect.mapError(unavailable));
+    if (projection.thread.deletedAt !== null) return;
+    return { ...context, projection, origin };
+  }
+  const native = yield* readThread(threadId, fields);
+  if (yield* isNonWakingDelegatedThread(native.threads, native.projection)) return;
+  return { ...native, origin: undefined };
+});
 
 const readQuestion = Effect.fn("mcp.readQuestion")(function* (
   context: NonNullable<Effect.Success<ReturnType<typeof readPendingRequestThread>>>,
@@ -210,14 +210,7 @@ const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A,
   handle: (params: P) => Effect.Effect<A, E, R>,
 ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
 
-export const layer = McpToolAccess.toLayer(
-  ThreadToolkit,
-  Effect.gen(function* () {
-    const legacyScheduledTaskExtension = yield* LegacyThreadScheduledTaskMcpExtension;
-    return {
-      run_scheduled_task_now: McpToolAccess.writes((input) =>
-        legacyScheduledTaskExtension.runScheduledTaskNow(input),
-      ),
+export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   exodus_thread_search: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const { caller, scope } = yield* readCaller();
@@ -554,6 +547,4 @@ export const layer = McpToolAccess.toLayer(
       return { sequence: result.sequence };
     }),
   ),
-    };
-  }),
-);
+});

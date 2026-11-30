@@ -4205,7 +4205,7 @@ describe("orchestration v2 provider switching", () => {
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-          // The command ScheduledTaskService sends for a fresh-session schedule.
+          // Fresh-session scheduled deliveries dispatch with scheduledTaskId and freshContext.
           const fire = (name: string) =>
             orchestrator.dispatch({
               type: "message.dispatch",

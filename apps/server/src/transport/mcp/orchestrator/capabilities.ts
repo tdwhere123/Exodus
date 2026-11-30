@@ -532,7 +532,7 @@ export const makeCapabilities = (deps: CapabilitiesDependencies) => {
         batchThreadCreation: true,
         threadManagement: true,
         incrementalThreadRead: true,
-        scheduledTasks: true,
+        scheduledTasks: false,
         maxBatchThreads: 20,
       },
     } satisfies OrchestratorMcpCapabilitiesResult;

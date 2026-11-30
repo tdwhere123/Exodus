@@ -1,6 +1,5 @@
 import { layer as layerExodusEvents } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { RoomContextProvider } from "../../../src/conversation/room/context/roomContextProvider.ts";
-import { layerPullRequestWatchFactCommit } from "../../../src/composition/legacy/legacyLayers.ts";
 import {
   layerContextHandoffPort,
   layerOutboxEffectHandlers,
@@ -333,17 +332,19 @@ export function layerWithRegistry<Error>(
     makeReplayServerConfig(scenario.name).pipe(Effect.orDie),
   ).pipe(Layer.provide(NodeServices.layer));
   const layerDatabase = options.databaseLayer ?? SqlitePersistence.layerMemory;
-  const layerBoundAuthorization = layerSourceAuthorizationWithFolders(
-    layerNoScratchProjects,
-  ).pipe(Layer.provide(layerDatabase));
-  const layerAuthorization = options.executionMcp === undefined ? Layer.empty : layerBoundAuthorization;
-  const layerTurnBoundPorts = options.executionMcp === undefined
-    ? Layer.empty
-    : Layer.mergeAll(
-        layerContextHandoffPort,
-        layerTurnStartContext.pipe(Layer.provide(RoomContextProvider.layer)),
-        layerWorkerSnapshotAccess,
-      ).pipe(Layer.provide(Layer.merge(layerBoundAuthorization, layerDatabase)));
+  const layerBoundAuthorization = layerSourceAuthorizationWithFolders(layerNoScratchProjects).pipe(
+    Layer.provide(layerDatabase),
+  );
+  const layerAuthorization =
+    options.executionMcp === undefined ? Layer.empty : layerBoundAuthorization;
+  const layerTurnBoundPorts =
+    options.executionMcp === undefined
+      ? Layer.empty
+      : Layer.mergeAll(
+          layerContextHandoffPort,
+          layerTurnStartContext.pipe(Layer.provide(RoomContextProvider.layer)),
+          layerWorkerSnapshotAccess,
+        ).pipe(Layer.provide(Layer.merge(layerBoundAuthorization, layerDatabase)));
   const layerExodusEventsProvided = layerExodusEvents.pipe(Layer.provide(layerDatabase));
   const layerExodusTurn =
     options.executionMcp === undefined
@@ -531,7 +532,9 @@ export function layerWithRegistry<Error>(
         layerEventSinkProvided,
         layerTurnBoundPorts,
         layerTurnStartSettlement.pipe(
-          Layer.provide(Layer.mergeAll(layerDatabase, layerEventSinkProvided, layerExodusEventsProvided)),
+          Layer.provide(
+            Layer.mergeAll(layerDatabase, layerEventSinkProvided, layerExodusEventsProvided),
+          ),
         ),
         layerAuthorization,
         layerExodusTurn,
@@ -620,7 +623,6 @@ export function layerWithRegistry<Error>(
         layerServerSettings,
         layerTaskFolderStore,
         ThreadForkService.layer.pipe(Layer.provide(layerStrictForkCutProvider)),
-        layerPullRequestWatchFactCommit.pipe(Layer.provide(layerDatabase)),
       ),
     ),
   );
@@ -664,7 +666,9 @@ export function layerWithRegistry<Error>(
         layerServerSettings,
         layerThreadManagementProvided,
         layerOutboxEffectHandlers.pipe(
-          Layer.provide(Layer.mergeAll(layerDatabase, layerExodusEventsProvided, layerThreadManagementProvided)),
+          Layer.provide(
+            Layer.mergeAll(layerDatabase, layerExodusEventsProvided, layerThreadManagementProvided),
+          ),
         ),
         layerStores,
       ),

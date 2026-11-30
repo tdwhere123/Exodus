@@ -28,7 +28,6 @@ import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.
 import { liveThreadShell } from "../../transport/mcp/access/McpToolAccess.testkit.ts";
 import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
-import * as ScheduledTasks from "../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import { BUILT_IN_DRIVERS } from "../../../src/composition/drivers/providerBuiltInDrivers.ts";
 import {
   grantProject,
@@ -40,7 +39,10 @@ import {
   revokeProject,
 } from "../../access/session/Authorization.testkit.ts";
 import { openSourceReader } from "../../../src/source/reader/SourceReader.ts";
-import { persistProjectSource, projectSource } from "../../execution/context/ContextAssembler.testkit.ts";
+import {
+  persistProjectSource,
+  projectSource,
+} from "../../execution/context/ContextAssembler.testkit.ts";
 import { readContextEvidence } from "../../../src/execution/context/contextEvidence.ts";
 import { initializeMcp, mcpRequest } from "../access/executionHttpTestkit.ts";
 import { requirePinnedPiExecutable } from "./piTestHarness.ts";
@@ -282,7 +284,6 @@ describe("Pinned Pi production driver orchestration", () => {
               getThreadShell: () =>
                 Effect.succeed({ ...liveThreadShell(mainCaller.threadId), projectId: projectA }),
             }),
-            Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
             Layer.mock(ThreadSearch.ThreadSearch)({
               searchThreads: () =>
                 Effect.succeed({

@@ -8,7 +8,7 @@ import { SourceAccessLookupPort } from "../../access/disclosure/sourceAccessPort
 import * as SecretCheck from "../../access/secrets/SecretCheck.ts";
 import * as SecretRequests from "../../access/secrets/SecretRequests.ts";
 import { McpObservationRuleAuthorizer } from "../../access/session/McpAccess.ts";
-import { authorizeObservationRuleTarget } from "../../automation/delivery/observationExecution.ts";
+import { authorizeObservationRuleTarget } from "../../automation/delivery/observationClaim.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import * as ProjectionStore from "../../execution/engine/projection/ProjectionStore.ts";
@@ -60,7 +60,9 @@ export const layerSecretRequestThreadPort = Layer.effect(
                 runs: records.runs,
                 turnItems: records.turnItems,
               })),
-              Effect.mapError((cause) => new SecretRequests.SecretRequestThreadPortError({ cause })),
+              Effect.mapError(
+                (cause) => new SecretRequests.SecretRequestThreadPortError({ cause }),
+              ),
             );
         },
       ),
@@ -103,12 +105,11 @@ export const layerSourceAccessLookupPort = Layer.effect(
       ),
       readWorkItem: readWorkItemInTx,
       readWorkAttemptByChildThread: readWorkAttemptByChildThreadInTx,
-      admitDisclosureCommand: Effect.fn("accessHostPorts.admitDisclosureCommand")(function* (
-        envelope,
-        write,
-      ) {
-        return yield* admission.admit(envelope, write);
-      }),
+      admitDisclosureCommand: Effect.fn("accessHostPorts.admitDisclosureCommand")(
+        function* (envelope, write) {
+          return yield* admission.admit(envelope, write);
+        },
+      ),
       appendDisclosureObservationChange: Effect.fn(
         "accessHostPorts.appendDisclosureObservationChange",
       )(function* (grant, occurredAt, commandRequestId) {
@@ -160,7 +161,9 @@ export const layerPeerLinkThreadPort = Layer.effect(
             Effect.map((records) => ({
               deletedAt: records.thread.deletedAt,
               items: records.turnItems.filter(
-                (item): item is Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }> =>
+                (
+                  item,
+                ): item is Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }> =>
                   item.type === "link_request",
               ),
             })),
@@ -168,12 +171,10 @@ export const layerPeerLinkThreadPort = Layer.effect(
           );
       }),
       getThreadRuns: Effect.fn("accessHostPorts.getThreadRuns")(function* (threadId) {
-        return yield* threads
-          .getThreadRecords(threadId, ["runs"], { messageRoles: [] })
-          .pipe(
-            Effect.map((records) => records.runs),
-            Effect.mapError((cause) => new PeerRuntimePorts.PeerLinkThreadPortError({ cause })),
-          );
+        return yield* threads.getThreadRecords(threadId, ["runs"], { messageRoles: [] }).pipe(
+          Effect.map((records) => records.runs),
+          Effect.mapError((cause) => new PeerRuntimePorts.PeerLinkThreadPortError({ cause })),
+        );
       }),
       recordLinkRequest: Effect.fn("accessHostPorts.recordLinkRequest")(function* (command) {
         yield* threads
@@ -224,26 +225,24 @@ export const layerRemoteDelegationRuntimePort = Layer.effect(
           );
       }),
       listTasks: Effect.fn("accessHostPorts.listTasks")(function* (parentThreadId) {
-        return yield* threads
-          .getThreadRecords(parentThreadId, ["subagents"])
-          .pipe(
-            Effect.map(({ subagents }) => subagents),
-            Effect.mapError(operationError),
-          );
+        return yield* threads.getThreadRecords(parentThreadId, ["subagents"]).pipe(
+          Effect.map(({ subagents }) => subagents),
+          Effect.mapError(operationError),
+        );
       }),
       dispatchRemoteCommand: Effect.fn("accessHostPorts.dispatchRemoteCommand")(
         function* (command) {
-          return yield* threads
-            .dispatch(command)
-            .pipe(
-              Effect.map(({ storedEvents }) => ({ storedEvents })),
-              Effect.mapError(operationError),
-            );
+          return yield* threads.dispatch(command).pipe(
+            Effect.map(({ storedEvents }) => ({ storedEvents })),
+            Effect.mapError(operationError),
+          );
         },
       ),
       getThreadEventSequence: Effect.fn("accessHostPorts.getThreadEventSequence")(
         function* (threadId) {
-          return yield* threads.getThreadEventSequence(threadId).pipe(Effect.mapError(operationError));
+          return yield* threads
+            .getThreadEventSequence(threadId)
+            .pipe(Effect.mapError(operationError));
         },
       ),
       streamSubagentUpdatesFrom: (threadId, afterSequence) =>
@@ -260,7 +259,9 @@ export const layerRemoteDelegationRuntimePort = Layer.effect(
       ),
       getProjectWorkspaceRoot: Effect.fn("accessHostPorts.getProjectWorkspaceRoot")(
         function* (projectId) {
-          const project = yield* projects.getById(projectId).pipe(Effect.orElseSucceed(Option.none));
+          const project = yield* projects
+            .getById(projectId)
+            .pipe(Effect.orElseSucceed(Option.none));
           return Option.isSome(project) ? project.value.workspaceRoot : undefined;
         },
       ),

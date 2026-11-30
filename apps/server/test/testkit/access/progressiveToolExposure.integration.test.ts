@@ -64,7 +64,6 @@ import { ProjectSetupScriptRunner } from "../../../src/workspace/project/worktre
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { PullRequestReviewGuideService } from "../../../src/workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts";
 import { PullRequestService } from "../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
-import { ScheduledTaskService } from "../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import { SecretRequests } from "../../../src/access/secrets/SecretRequests.ts";
 import { EnvironmentThemeService } from "../../../src/host/settings/environmentTheme.ts";
 import { SourceControlRepositoryService } from "../../../src/workspace/source-control/forge/SourceControlRepositoryService.ts";
@@ -87,12 +86,19 @@ import * as SourceAuthorization from "../../../src/access/disclosure/SourceAutho
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import * as ContextAssembler from "../../../src/execution/context/ContextAssembler.ts";
 import * as PersonaLoader from "../../../src/bot/persona/service/personaLoader.ts";
-import { bindExodusTurnSession, getExodusTurnServices } from "../../../src/execution/context/turnSession.ts";
+import {
+  bindExodusTurnSession,
+  getExodusTurnServices,
+} from "../../../src/execution/context/turnSession.ts";
 import * as PersonaDocuments from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { executionDispatchSelection } from "../../../src/execution/binding/executionStart.ts";
 import { makeExecutionHttp, seedExecutionRun } from "./executionHttpTestkit.ts";
 import type { ModelReply } from "../model/localModelEndpoint.ts";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
+import {
+  makePiTestHarness,
+  piTestServices,
+  requirePinnedPiExecutable,
+} from "../pi/piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -240,7 +246,6 @@ const makeFullMcpRegistrations = (
             }),
         }),
         Layer.mock(RemoteDelegation)({}),
-        Layer.mock(ScheduledTaskService)({}),
         Layer.mock(SecretRequests)({}),
         Layer.mock(ServerEnvironment)({
           getEnvironmentId: Effect.succeed(EnvironmentId.make("progressive-exposure-env")),

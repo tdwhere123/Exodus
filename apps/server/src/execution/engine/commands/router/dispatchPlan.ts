@@ -123,9 +123,6 @@ export function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId
     case "thread.pull-request-link.sync":
     case "thread.issue.link":
     case "thread.issue.unlink":
-    case "thread.pull-request.watch":
-    case "thread.pull-request-watch.sync":
-    case "thread.pull-request-watch.checks-reopen":
     case "thread.pull-request.sync":
     case "thread.title.regeneration.complete":
     case "thread.project.adopt-folder":
@@ -332,8 +329,6 @@ function allowsEmptyCommandEvents(command: OrchestrationV2ServerCommand): boolea
     command.type === "thread.background-work.settle" ||
     // A stale visit changes no read state.
     command.type === "thread.visit" ||
-    // A read can answer a watch again before a push's reopen lands; nothing is left to clear.
-    command.type === "thread.pull-request-watch.checks-reopen" ||
     command.type === "thread.interrupt.unresponsive" ||
     command.type === "thread.stop" ||
     command.type === "subagent.stop" ||

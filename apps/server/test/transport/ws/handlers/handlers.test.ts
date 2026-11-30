@@ -1,18 +1,15 @@
 import { WorkspaceThreadCommands } from "../../../../src/workspace/project/store/workspaceThreadPorts.ts";
-import { AssetFavicon, AssetTurnItems, AssetWorkspace } from "../../../../src/content/media/assetWorkspace.ts";
+import {
+  AssetFavicon,
+  AssetTurnItems,
+  AssetWorkspace,
+} from "../../../../src/content/media/assetWorkspace.ts";
 import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
 } from "@exodus/contracts/access";
-import {
-  AuthSessionId,
-  ProjectId,
-  ProviderInstanceId,
-  ScheduledTaskId,
-  ThreadId,
-  TurnItemId,
-} from "@exodus/contracts/protocol/identity";
+import { AuthSessionId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import {
   DeviceHostId,
   TaskFolderError,
@@ -30,7 +27,6 @@ import {
   ExodusQueryRpcGroup,
   ExodusRpcGroup,
 } from "@exodus/contracts/protocol/rpc";
-import type { ScheduledTaskListResult } from "@exodus/contracts/legacy-ade";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as HostProcess from "@exodus/shared/HostProcess";
@@ -38,7 +34,6 @@ import * as RelayClient from "@exodus/shared/relayClient";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
@@ -126,7 +121,6 @@ import * as PullRequestService from "../../../../src/workspace/source-control/pu
 import * as HostResources from "../../../../src/host/perception/telemetry/HostResources.ts";
 import * as ResourceTelemetry from "../../../../src/host/perception/telemetry/ResourceTelemetry.ts";
 import * as ReviewService from "../../../../src/workspace/source-control/review/ReviewService.ts";
-import * as ScheduledTasks from "../../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as SecretCheck from "../../../../src/access/secrets/SecretCheck.ts";
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
 import * as ServerLifecycleEvents from "../../../../src/platform/lifecycle/serverLifecycleEvents.ts";
@@ -212,7 +206,6 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),
   Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),
   Layer.mock(TerminalManager.TerminalManager)({}),
-  Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
   Workflows.layerDisabled,
   Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
   Layer.mock(IssueService.IssueService)({}),
@@ -297,12 +290,9 @@ const omitAllExcept = <
   );
 
 const makeComposedHandlersLayer = (session: EnvironmentAuth.AuthenticatedSession) =>
-  layerWsRpc(
-    session,
-    {} as ServerBrowser.ServerBrowser["Service"],
-    () => Effect.void,
-    { secretReferences: true },
-  );
+  layerWsRpc(session, {} as ServerBrowser.ServerBrowser["Service"], () => Effect.void, {
+    secretReferences: true,
+  });
 
 it("partitions WebSocket RPCs and applies both middleware services per domain", () => {
   const contractTags = WS_DOMAIN_RPC_GROUPS.flatMap((group) => [...group.requests.keys()]);
@@ -318,7 +308,9 @@ it("partitions WebSocket RPCs and applies both middleware services per domain", 
   assert.deepEqual(
     new Set(ExodusQueryRpcGroup.requests.keys()),
     new Set(
-      [...ExodusRpcGroup.requests.keys()].filter((tag) => tag !== EXODUS_WS_METHODS.dispatchCommand),
+      [...ExodusRpcGroup.requests.keys()].filter(
+        (tag) => tag !== EXODUS_WS_METHODS.dispatchCommand,
+      ),
     ),
   );
 
@@ -463,37 +455,6 @@ it.effect(
         hubBasePath: "/tmp/hub",
         revision: 1,
       };
-      const now = DateTime.formatIso(yield* DateTime.now);
-      const taskResult: ScheduledTaskListResult = {
-        tasks: [
-          {
-            id: ScheduledTaskId.make("task-1"),
-            title: "Nightly",
-            prompt: "Check status",
-            enabled: true,
-            schedule: { type: "interval", everyMs: 60_000 },
-            projectId: ProjectId.make("proj-1"),
-            threadId: null,
-            workspaceStrategy: { type: "root" },
-            modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "default" },
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            createdBy: "user",
-            creationSource: "web",
-            createdAt: now,
-            updatedAt: now,
-            nextRunAt: null,
-            lastRunAt: null,
-            lastRunStatus: "never",
-            lastRunError: null,
-            runCount: 0,
-            webhook: {
-              url: "https://relay.example.test/hook",
-              token: "secret-token",
-            } as unknown as ScheduledTaskListResult["tasks"][number]["webhook"],
-          },
-        ],
-      };
 
       const services = Layer.mergeAll(
         layerBaseMocks,
@@ -515,9 +476,6 @@ it.effect(
           removeIfTaskFolder: () =>
             Effect.fail(new TaskFolderError({ operation: "remove", detail: "remove failed" })),
         }),
-        Layer.mock(ScheduledTasks.ScheduledTaskService)({
-          subscribeList: () => Stream.make(taskResult),
-        }),
         Layer.mock(DeviceService.DeviceService)({
           inspect: Effect.sync(() => {
             deviceCalls.push("inspect");
@@ -537,6 +495,7 @@ it.effect(
         ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,
         WS_METHODS.secretsAnswerRequest,
         WS_METHODS.scheduledTasksSubscribe,
+        WS_METHODS.scheduledTasksDelete,
         WS_METHODS.deviceList,
       ]);
 
@@ -567,10 +526,8 @@ it.effect(
       ]({}).pipe(Effect.flip);
       assert.equal(archivedSnapshotError._tag, "OrchestrationV2GetShellSnapshotError");
 
-      const redactedTasks = yield* Stream.runCollect(
-        reader[WS_METHODS.scheduledTasksSubscribe]({}),
-      );
-      assert.equal("webhook" in (Array.from(redactedTasks)[0]?.tasks[0] ?? {}), false);
+      const readerTasks = yield* Stream.runCollect(reader[WS_METHODS.scheduledTasksSubscribe]({}));
+      assert.deepEqual(Array.from(readerTasks), [{ tasks: [] }]);
 
       yield* reader[WS_METHODS.deviceList]({ inspectOnly: true });
       yield* reader[WS_METHODS.deviceList]({});
@@ -612,13 +569,14 @@ it.effect(
       assert.deepEqual(answeredSecrets, ["item-1"]);
       assert.equal(yield* countSecretAnswers("success"), successesBefore + 1);
 
-      const visibleTasks = yield* Stream.runCollect(
+      const operatorTasks = yield* Stream.runCollect(
         operator[WS_METHODS.scheduledTasksSubscribe]({}),
       );
-      assert.equal(
-        Array.from(visibleTasks)[0]?.tasks[0]?.webhook?.url,
-        "https://relay.example.test/hook",
-      );
+      assert.deepEqual(Array.from(operatorTasks), [{ tasks: [] }]);
+      const retiredMutation = yield* operator[WS_METHODS.scheduledTasksDelete]({
+        id: "retired-task" as never,
+      }).pipe(Effect.flip);
+      assert.equal(retiredMutation._tag, "ScheduledTaskError");
 
       const handlers = yield* makeGitTerminalHandlers({
         refreshGitStatus: () => Effect.void,

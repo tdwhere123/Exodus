@@ -20,7 +20,6 @@ import * as Cleanup from "../../../../src/execution/engine/reactions/ResourceCle
 import * as DeviceService from "../../../../src/workspace/device/service/DeviceService.ts";
 import * as TerminalManager from "../../../../src/workspace/terminal/Manager.ts";
 import * as PreviewManager from "../../../../src/workspace/preview/session/Manager.ts";
-import * as ScheduledTaskService from "../../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as NodeZlib from "node:zlib";
 import { appendUserInputAttachmentPaths } from "../../../../src/execution/provider/host/userInputAttachments.ts";
 
@@ -504,7 +503,6 @@ describe("question answer paths", () => {
                 Layer.mock(TerminalManager.TerminalManager)({}),
                 Layer.mock(PreviewManager.PreviewManager)({}),
                 Layer.mock(DeviceService.DeviceService)({}),
-                Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
               ),
             ),
           ),

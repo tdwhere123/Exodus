@@ -211,7 +211,6 @@ describe("toolExposurePolicy", () => {
       "device_open",
       "delegate_task",
       "exodus_thread_launch",
-      "schedule_task",
       "exodus_workflow",
     ];
     for (const kind of ["bot_main", "room_member", "bot_fork", "ephemeral_worker"] as const) {
@@ -243,7 +242,9 @@ describe("toolExposurePolicy", () => {
       kind: "bot_main",
       projectId: null,
       isMainBot: true,
-      allowedToolIds: new Set([...ALL_MCP_CEILING].filter((id) => id !== "mcp__exodus__task_status")),
+      allowedToolIds: new Set(
+        [...ALL_MCP_CEILING].filter((id) => id !== "mcp__exodus__task_status"),
+      ),
     });
     expect(
       resolveToolExposureTier(PRODUCTION_CATALOG, mainProjectless, "update_self_agreement"),
@@ -327,9 +328,12 @@ describe("toolExposurePolicy", () => {
     ] as const) {
       const session = makeSession({ allowedToolIds });
       expect(resolveToolExposureTier(PRODUCTION_CATALOG, session, "task_status")).toBe(tier);
-      expect(isToolListedByPolicy(PRODUCTION_CATALOG, session, "task_status", {
-        mode: "deferred", isDeferredLoaded: false,
-      })).toBe(tier === "direct");
+      expect(
+        isToolListedByPolicy(PRODUCTION_CATALOG, session, "task_status", {
+          mode: "deferred",
+          isDeferredLoaded: false,
+        }),
+      ).toBe(tier === "direct");
     }
   });
 

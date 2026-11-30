@@ -7,14 +7,8 @@ import {
   type OrchestratorMcpCreateThreadsResult,
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpDelegateTaskResult,
-  type OrchestratorMcpDeleteScheduledTaskInput,
-  type OrchestratorMcpDeleteScheduledTaskResult,
-  type OrchestratorMcpListScheduledTasksInput,
-  type OrchestratorMcpListScheduledTasksResult,
   type OrchestratorMcpRequestSecretInput,
   type OrchestratorMcpRequestSecretResult,
-  type OrchestratorMcpScheduleTaskInput,
-  type OrchestratorMcpScheduleTaskResult,
   type OrchestratorMcpTaskCancelInput,
   type OrchestratorMcpTaskCancelResult,
   type OrchestratorMcpThreadInterruptInput,
@@ -27,7 +21,6 @@ import {
   type OrchestratorMcpThreadSendResult,
   type OrchestratorMcpThreadWaitInput,
   type OrchestratorMcpThreadWaitResult,
-  type OrchestratorMcpUpdateScheduledTaskInput,
 } from "@exodus/contracts/protocol/mcp";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -45,7 +38,6 @@ import * as SecretRequests from "../../../access/secrets/SecretRequests.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as GitVcsDriver from "../../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import { makeCallerContext } from "../access/callerContext.ts";
-import { LegacyOrchestratorScheduledTaskMcpExtension } from "../access/legacyExtensions.ts";
 import type { McpInvocationScope } from "../../../protocol/command/McpInvocationContext.ts";
 import { makeCapabilities } from "../orchestrator/capabilities.ts";
 import { makeDelegation } from "../orchestrator/delegation.ts";
@@ -80,22 +72,6 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpCreateThreadsInput,
   ) => Effect.Effect<OrchestratorMcpCreateThreadsResult, OrchestratorMcpFailure>;
-  readonly scheduleTask: (
-    scope: McpInvocationScope,
-    input: OrchestratorMcpScheduleTaskInput,
-  ) => Effect.Effect<OrchestratorMcpScheduleTaskResult, OrchestratorMcpFailure>;
-  readonly listScheduledTasks: (
-    scope: McpInvocationScope,
-    input: OrchestratorMcpListScheduledTasksInput,
-  ) => Effect.Effect<OrchestratorMcpListScheduledTasksResult, OrchestratorMcpFailure>;
-  readonly updateScheduledTask: (
-    scope: McpInvocationScope,
-    input: OrchestratorMcpUpdateScheduledTaskInput,
-  ) => Effect.Effect<OrchestratorMcpScheduleTaskResult, OrchestratorMcpFailure>;
-  readonly deleteScheduledTask: (
-    scope: McpInvocationScope,
-    input: OrchestratorMcpDeleteScheduledTaskInput,
-  ) => Effect.Effect<OrchestratorMcpDeleteScheduledTaskResult, OrchestratorMcpFailure>;
   /** Only status reaches the agent, never this value. */
   readonly requestSecret: (
     scope: McpInvocationScope,
@@ -133,7 +109,6 @@ const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
-  const scheduledTaskExtension = yield* LegacyOrchestratorScheduledTaskMcpExtension;
   const projects = yield* ProjectService.ProjectService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
@@ -245,10 +220,6 @@ const make = Effect.gen(function* () {
     taskStatus,
     cancelTask,
     createThreads,
-    scheduleTask: scheduledTaskExtension.scheduleTask,
-    listScheduledTasks: scheduledTaskExtension.listScheduledTasks,
-    updateScheduledTask: scheduledTaskExtension.updateScheduledTask,
-    deleteScheduledTask: scheduledTaskExtension.deleteScheduledTask,
     requestSecret,
     listThreads,
     readThread,

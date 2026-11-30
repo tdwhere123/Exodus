@@ -1,10 +1,7 @@
 import { assert, expect, it } from "@effect/vitest";
 import {
-  EnvironmentId,
   MessageId,
-  ProviderInstanceId,
   RunId,
-  ThreadId,
   EntityVersion,
   ObservationDeliveryId,
   ObservationRuleId,
@@ -35,10 +32,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SourceAuthorization from "../../src/access/disclosure/SourceAuthorization.ts";
-import {
-  fenceScheduledTaskTools,
-  readScheduledTaskCaller,
-} from "../../src/access/session/McpAccess.ts";
 import * as BotService from "../../src/bot/identity/BotService.ts";
 import { MainService } from "../../src/conversation/main/MainService.ts";
 import { MilestoneDeepLink } from "../../src/observation/awareness/milestoneDeepLink.ts";
@@ -48,14 +41,14 @@ import {
   recordDeliveryInTx,
   recordObservationFactInTx,
 } from "../../src/observation/truth/observationStore.ts";
-import {
-  bindScheduledTaskOwnerInTx,
-} from "../../src/automation/delivery/scheduledTaskObservation.ts";
 import { insertView } from "../../src/content/rich/richContentStore.ts";
 import { RichContentService } from "../../src/content/rich/richContentService.ts";
 import { readExecutionSnapshot } from "../../src/execution/binding/executionSnapshots.ts";
 import { workerToolPolicy } from "../../src/work/attempt/workerToolPolicy.ts";
-import { admissionEffectCommandId, workerDelegationCommandId } from "../../src/execution/binding/DispatchEffect.ts";
+import {
+  admissionEffectCommandId,
+  workerDelegationCommandId,
+} from "../../src/execution/binding/DispatchEffect.ts";
 import { EffectOutboxV2 } from "../../src/execution/engine/journal/EffectOutbox.ts";
 import { WorkReconciler } from "../../src/work/attempt/workReconciler.ts";
 import { WorkService } from "../../src/work/item/workService.ts";
@@ -64,7 +57,6 @@ import {
   readWorkAttemptInTx,
   readWorkItemInTx,
 } from "../../src/work/item/workStore.ts";
-import type { McpInvocationScope } from "../../src/protocol/command/McpInvocationContext.ts";
 import {
   DEFAULT_MODEL_A,
   DEFAULT_PI_INSTANCE,
@@ -82,7 +74,9 @@ import {
 } from "./journeyTestkit.ts";
 
 const decodeStartWorkerResult = Schema.decodeUnknownSync(StartWorkerResult);
-const encodeMsgJson = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2ConversationMessageJson));
+const encodeMsgJson = Schema.encodeEffect(
+  Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
+);
 
 it.effect(
   "executes conversational and detached Workers with snapshot freezing, outbox settlement, result publication, and delivery receipts",
@@ -165,11 +159,17 @@ it.effect(
       const convWork = decodeStartWorkerResult(convStart.outcome.value);
 
       // The conversational Worker retains its origin without taking over the current binding.
-      const [convBindingRow] = yield* sql<{ readonly kind: string; readonly conversationId: string | null }>`
+      const [convBindingRow] = yield* sql<{
+        readonly kind: string;
+        readonly conversationId: string | null;
+      }>`
         SELECT kind, conversation_id AS conversationId FROM exodus_execution_bindings
         WHERE binding_id = ${convWork.workerBindingId}
       `;
-      expect(convBindingRow).toEqual({ kind: "ephemeral_worker", conversationId: mainConversation.conversationId });
+      expect(convBindingRow).toEqual({
+        kind: "ephemeral_worker",
+        conversationId: mainConversation.conversationId,
+      });
       const [inCurrentBindings] = yield* sql`
         SELECT 1 FROM exodus_current_bindings WHERE binding_id = ${convWork.workerBindingId}
       `;
@@ -246,7 +246,10 @@ it.effect(
       const effects = yield* outbox.listByCommandId(admissionEffectCommandId(convStart.receiptId));
       const effect = effects.find((item) => item.threadId === convWork.childThreadId);
       assert(effect?.request.type === "exodus.native.dispatch");
-      yield* reconciler.dispatch({ id: effect.id, threadId: effect.threadId, request: effect.request }, false);
+      yield* reconciler.dispatch(
+        { id: effect.id, threadId: effect.threadId, request: effect.request },
+        false,
+      );
       const settledConvItem = yield* readWorkItemInTx(convWork.workItem.workItemId);
       expect(settledConvItem?.status).toBe("completed");
       expect(settledConvItem?.result?.sourceId).toBe(`worker-result:${childMsgId}`);
@@ -320,8 +323,13 @@ it.effect(
         dedupeKey: "evt-1",
         createdAt: JOURNEY_TIME,
         cursor: {
-          expectedVersion: null, cursorValue: "evt-1", coverageMode: "full_catchup",
-          coveredFromAt: JOURNEY_TIME, coveredThroughAt: JOURNEY_TIME, gapReason: null, lastSyncAt: JOURNEY_TIME,
+          expectedVersion: null,
+          cursorValue: "evt-1",
+          coverageMode: "full_catchup",
+          coveredFromAt: JOURNEY_TIME,
+          coveredThroughAt: JOURNEY_TIME,
+          gapReason: null,
+          lastSyncAt: JOURNEY_TIME,
         },
         occurredAt: JOURNEY_TIME,
         receivedAt: JOURNEY_TIME,
@@ -453,7 +461,7 @@ it.effect(
 );
 
 it.effect(
-  "isolates projectless ephemeral Workers with zero repo/git/project-skill/scratch bleed and denies schedule/automation tools",
+  "isolates projectless ephemeral Workers with zero repo/git/project-skill/scratch bleed and denies scratch project work",
   () =>
     Effect.gen(function* () {
       const bots = yield* BotService.BotService;
@@ -517,7 +525,11 @@ it.effect(
             goal: "Isolated projectless computation",
             completionCondition: "Deliver private result",
             prompt: "Reason with zero repository context.",
-            allowedToolIds: [ToolId.make("tool_search"), ToolId.make("bash"), ToolId.make("schedule_task")],
+            allowedToolIds: [
+              ToolId.make("tool_search"),
+              ToolId.make("bash"),
+              ToolId.make("exodus_workflow"),
+            ],
           },
         },
         { kind: "bot", caller: mainCallerCtx, runId: projlessParentRunId },
@@ -530,7 +542,9 @@ it.effect(
       expect(workerToolPolicy(null, [ToolId.make("bash"), ToolId.make("tool_search")])).toEqual([
         ToolId.make("tool_search"),
       ]);
-      const snap = yield* readExecutionSnapshot({ snapshotId: started.attempt.executionSnapshotId! });
+      const snap = yield* readExecutionSnapshot({
+        snapshotId: started.attempt.executionSnapshotId!,
+      });
       expect(snap?.projectId).toBeNull();
       expect(snap?.workspaceIdentity.cwdSource).toBe("override");
       expect(snap?.workspaceIdentity.cwd).toContain("exodus-isolated-workers");
@@ -540,7 +554,7 @@ it.effect(
       expect(snap?.allowedSkillIds).toEqual([]);
       expect(snap?.allowedToolIds).toEqual([ToolId.make("tool_search")]);
 
-      // Associate snapshot with a Run and confirm schedule/automation MCP fences block ephemeral_worker.
+      // Associate snapshot with a Run and confirm ephemeral_worker caller identity and scratch refusal.
       const runId = RunId.make("run:projectless-worker-fence");
       yield* seedNativeThread({
         threadId: started.childThreadId,
@@ -561,45 +575,7 @@ it.effect(
       expect(workerCaller?.kind).toBe("ephemeral_worker");
       expect(workerCaller?.projectId).toBeNull();
 
-      // Inject schedule_task into snapshot allowedToolIds in DB to prove runtime fence still strips it.
-      yield* sql`
-        UPDATE exodus_execution_snapshots
-        SET snapshot_json = json_set(snapshot_json, '$.allowedToolIds', json('["tool_search","mcp__exodus__schedule_task"]'))
-        WHERE snapshot_id = ${started.attempt.executionSnapshotId}
-      `;
-      const fencedTools = yield* fenceScheduledTaskTools(auth, {
-        threadId: started.childThreadId,
-        providerInstanceId: ProviderInstanceId.make(DEFAULT_PI_INSTANCE),
-        execution: {
-          runId,
-          bindingId: started.workerBindingId,
-          bindingGeneration: Revision.make(1),
-        },
-      });
-      expect(fencedTools).toEqual([ToolId.make("tool_search")]);
-
-      const fakeScope: McpInvocationScope = {
-        environmentId: EnvironmentId.make("env:journey"),
-        capabilities: new Set(),
-        issuedAt: 0,
-        requestNamespace: "journey-ns",
-        client: undefined,
-        executionKind: "ephemeral_worker",
-        thread: {
-          threadId: started.childThreadId,
-          providerSessionId: "provider-session:worker",
-          providerInstanceId: DEFAULT_PI_INSTANCE,
-          execution: {
-            runId,
-            bindingId: started.workerBindingId,
-            bindingGeneration: Revision.make(1),
-          },
-        },
-      };
-      const callerErr = yield* Effect.flip(readScheduledTaskCaller(fakeScope));
-      expect(callerErr.code).toBe("capability_denied");
-
-      // Scratch project ID must also be refused by bindScheduledTaskOwnerInTx & Worker start.
+      // Scratch project ID must also be refused by Worker start.
       yield* grantBotProjectInTx({ botId: bot.botId, projectId: SCRATCH_PROJECT_ID });
       const scratchAttempt = yield* work.startWorker(
         {
@@ -622,36 +598,6 @@ it.effect(
         { kind: "bot", caller: mainCallerCtx, runId: projlessParentRunId },
       );
       expect(scratchAttempt.outcome.kind).toBe("error");
-
-      const bindOwnerReject = yield* Effect.flip(
-        bindScheduledTaskOwnerInTx(
-          {
-            id: "task-worker-fence" as never,
-            title: "Task",
-            prompt: "Prompt",
-            enabled: true,
-            schedule: { type: "interval", everyMs: 60_000 },
-            projectId: PROJECT_ALPHA,
-            threadId: ThreadId.make("thread:wrong-attach"),
-            threadMode: "fresh_session",
-            workspaceStrategy: { type: "root" },
-            modelSelection: { instanceId: DEFAULT_PI_INSTANCE, model: DEFAULT_MODEL_A.model },
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            createdBy: "agent",
-            creationSource: "mcp",
-            createdAt: JOURNEY_TIME,
-            updatedAt: JOURNEY_TIME,
-            nextRunAt: JOURNEY_TIME,
-            lastRunAt: null,
-            lastRunStatus: "never",
-            lastRunError: null,
-            runCount: 0,
-          },
-          workerCaller!,
-        ),
-      );
-      expect(bindOwnerReject._tag).toBe("ScheduledTaskError");
     }).pipe(Effect.provide(makeJourneyLayer())),
 );
 

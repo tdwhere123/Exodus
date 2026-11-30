@@ -20,8 +20,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
-import * as SqlClient from "effect/sql/SqlClient";
-import { PullRequestWatchPort } from "../../policy/pullRequestWatchPort.ts";
 
 import { isActiveRun } from "../../policy/CommandPolicy.ts";
 import type {
@@ -42,7 +40,6 @@ import {
   OrchestratorProjectionError,
   type OrchestratorV2Error,
 } from "../router/errors.ts";
-import { withPullRequestWatch } from "../thread/pullRequestLinks.ts";
 import type { makeQueueMutationCommands } from "../queue/queueMutations.ts";
 import type { makeRecordCommands } from "../thread/recordCommands.ts";
 import { makeBackgroundSettle, nativeSubagentRef } from "./backgroundSettle.ts";
@@ -294,22 +291,6 @@ export function makeStopCommands({
         );
       }
     }
-    const pullRequests = thread.pullRequests ?? [];
-    if (
-      pullRequests.some((link) => link.watch !== undefined) &&
-      (yield* isNativeWatchThread(thread.id))
-    ) {
-      yield* emitEvent({
-        type: "thread.pull-request-synced",
-        threadId: thread.id,
-        providerInstanceId: thread.providerInstanceId,
-        occurredAt: input.now,
-        payload: {
-          ...thread,
-          pullRequests: pullRequests.map((link) => withPullRequestWatch(link, undefined)),
-        },
-      });
-    }
     const cohortRunIds = new Set<RunId>();
     for (const run of runs) {
       if (run.delegatedCompletion?.delivery != null) cohortRunIds.add(run.id);
@@ -342,23 +323,6 @@ export function makeStopCommands({
       });
     }
     yield* closePendingLinkRequests({ ...input, threadId: thread.id });
-  });
-
-  const isNativeWatchThread = Effect.fn("Orchestrator.isNativeWatchThread")(function* (
-    threadId: ThreadId,
-  ) {
-    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-    if (Option.isNone(sql)) return false;
-    const watch = yield* PullRequestWatchPort;
-    return yield* watch.classifyTarget(sql.value, threadId).pipe(
-      Effect.map((target) => target === "native"),
-      Effect.catch((cause) =>
-        Effect.logWarning("Stop could not resolve the pull request watch binding", {
-          threadId,
-          cause,
-        }).pipe(Effect.as(false)),
-      ),
-    );
   });
 
   const { dispatchRunInterrupt, dispatchRunTermination, dispatchSubagentStop } =

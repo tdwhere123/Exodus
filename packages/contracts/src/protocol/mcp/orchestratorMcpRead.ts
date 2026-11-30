@@ -10,12 +10,10 @@ import {
   PositiveInt,
   ProjectId,
   RunId,
-  ScheduledTaskId,
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
 } from "../identity/baseSchemas.ts";
-import { ScheduledTaskRunStatus, ScheduledTaskSchedule } from "../../observation/subscription/scheduleTrigger.ts";
 import { ProviderInteractionMode, RuntimeMode } from "../../execution/provider/providerPolicy.ts";
 import { PullRequestState } from "../../workspace/source-control/pull-request/pullRequestModel.ts";
 import {
@@ -23,7 +21,10 @@ import {
   ThreadPullRequestKey,
   ThreadPullRequestLinkSource,
 } from "../../workspace/source-control/pull-request/threadPullRequest.ts";
-import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "../../execution/engine/threads/threadTitle.ts";
+import {
+  LastThreadTitleRegeneration,
+  ThreadTitleRegeneration,
+} from "../../execution/engine/threads/threadTitle.ts";
 import {
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
@@ -31,7 +32,10 @@ import {
   OrchestrationV2RunStatus,
   OrchestrationV2TurnItemStatus,
 } from "../../execution/engine/orchestrationV2.ts";
-import { ProviderOptionSelection, ProviderOptionSelectionValue } from "../../execution/provider/model.ts";
+import {
+  ProviderOptionSelection,
+  ProviderOptionSelectionValue,
+} from "../../execution/provider/model.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "../identity/providerInstance.ts";
 import {
   OrchestratorMcpEnvironmentTarget,
@@ -352,43 +356,3 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   }),
 });
 export type OrchestratorMcpCapabilitiesResult = typeof OrchestratorMcpCapabilitiesResult.Type;
-
-export const OrchestratorMcpScheduledTask = Schema.Struct({
-  scheduledTaskId: ScheduledTaskId,
-  title: Schema.String,
-  prompt: Schema.String,
-  enabled: Schema.Boolean,
-  projectId: ProjectId,
-  boundThreadId: Schema.NullOr(ThreadId),
-  freshSession: Schema.Boolean,
-  schedule: ScheduledTaskSchedule,
-  nextRunAt: Schema.NullOr(IsoDateTime),
-  lastRunStatus: ScheduledTaskRunStatus,
-  webhookUrl: Schema.optional(Schema.String).annotate({
-    description:
-      "Webhook bearer URL, returned only on task creation to callers allowed to run it. Lists and updates omit it; the user can copy it from Settings. Creation may omit it without T3 Connect remote access or run permission.",
-  }),
-  webhookSignature: Schema.optional(Schema.Literals(["none", "set"])),
-  blockedByPolicy: Schema.optional(Schema.String).annotate({
-    description: "Present when an administrator's policy stops this task from running.",
-  }),
-});
-export type OrchestratorMcpScheduledTask = typeof OrchestratorMcpScheduledTask.Type;
-
-export const OrchestratorMcpListScheduledTasksInput = Schema.Struct({
-  environmentId: OrchestratorMcpEnvironmentTarget,
-  projectId: Schema.optional(
-    ProjectId.annotate({
-      description: "Default: your thread's project, or all outside a thread.",
-    }),
-  ),
-  scheduledTaskId: Schema.optional(ScheduledTaskId),
-});
-export type OrchestratorMcpListScheduledTasksInput =
-  typeof OrchestratorMcpListScheduledTasksInput.Type;
-
-export const OrchestratorMcpListScheduledTasksResult = Schema.Struct({
-  tasks: Schema.Array(OrchestratorMcpScheduledTask),
-});
-export type OrchestratorMcpListScheduledTasksResult =
-  typeof OrchestratorMcpListScheduledTasksResult.Type;

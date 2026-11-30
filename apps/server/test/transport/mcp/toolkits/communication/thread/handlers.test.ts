@@ -29,7 +29,6 @@ import * as ThreadCommandExecutor from "../../../../../../src/execution/engine/c
 import * as ThreadManagement from "../../../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as SqlitePersistence from "../../../../../../src/platform/sqlite/Sqlite.ts";
 import * as ThreadSearch from "../../../../../../src/execution/engine/streams/ThreadSearch.ts";
-import * as ScheduledTasks from "../../../../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 
 const now = DateTime.makeUnsafe("2026-08-01T12:00:00.000Z");
 const parentThreadId = ThreadId.make("thread_mcp_worker_parent");
@@ -202,7 +201,6 @@ const makeHarness = (dispatched: Array<unknown>) => {
     Layer.provide(ServerSettings.layerTest()),
     Layer.provide(layerMockThreads),
     Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
-    Layer.provide(Layer.mock(ScheduledTasks.ScheduledTaskService)({})),
   );
 };
 

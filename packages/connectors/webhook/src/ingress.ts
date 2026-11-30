@@ -72,7 +72,7 @@ export interface WebhookDeliveryEvaluationInput {
   readonly historyGap?: ObservationHistoryGap | null;
 }
 
-export interface WebhookObservationBatchInput {
+interface WebhookObservationBatchInput {
   readonly subscription: ScopedObservationSubscription;
   readonly config: WebhookSubscriptionConfig;
   readonly deliveryId: string;
@@ -181,9 +181,7 @@ function resolveNonAuthorizingHints(
   return hints;
 }
 
-export function buildWebhookObservationBatch(
-  input: WebhookObservationBatchInput,
-): ObservationFactBatch {
+function buildWebhookObservationBatch(input: WebhookObservationBatchInput): ObservationFactBatch {
   const nextVersionNumber = (input.priorCursor?.version ?? 0) + 1;
   const coveredFromAt = input.occurredAt <= input.receivedAt ? input.occurredAt : input.receivedAt;
   const historyGap = input.historyGap ?? null;

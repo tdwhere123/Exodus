@@ -1730,7 +1730,7 @@ it.effect("hides tools for links and refuses another environment while the beta 
 );
 
 it.effect(
-  "lists watch tools only to threads that are not delegated children, and forge tools only where the project has a forge",
+  "lists PR forge tools only where the project has a forge, and never exposes retired watch tools",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1822,13 +1822,9 @@ it.effect(
 
         const parentTools = yield* listedTools("parentToken");
         const childTools = yield* listedTools("childToken");
-        expect(parentTools).toEqual(
-          expect.arrayContaining([
-            "link_pull_request",
-            "watch_pull_request",
-            "unwatch_pull_request",
-          ]),
-        );
+        expect(parentTools).toContain("link_pull_request");
+        expect(parentTools).not.toContain("watch_pull_request");
+        expect(parentTools).not.toContain("unwatch_pull_request");
         expect(childTools).toContain("link_pull_request");
         expect(childTools).not.toContain("watch_pull_request");
         expect(childTools).not.toContain("unwatch_pull_request");
@@ -1842,9 +1838,9 @@ it.effect(
           ]),
         );
         const noForgeTools = yield* listedTools("noForgeToken");
-        expect(noForgeTools).toEqual(
-          expect.arrayContaining(["link_pull_request", "watch_pull_request"]),
-        );
+        expect(noForgeTools).toContain("link_pull_request");
+        expect(noForgeTools).not.toContain("watch_pull_request");
+        expect(noForgeTools).not.toContain("unwatch_pull_request");
         expect(
           noForgeTools.filter((name) => name.startsWith("pull_request_") || name.startsWith("ci_")),
         ).toEqual([]);
@@ -2033,7 +2029,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const OptionalToolkit = Toolkit.make(
         tool("delegate_task", "Delegates a task.", "project_orchestration", true),
         tool("preview_open", "Opens a browser preview.", "project_preview"),
-        tool("schedule_task", "Schedules a task.", "project_orchestration"),
+        tool("search_threads", "Searches threads.", "project_orchestration"),
       );
       const reads = McpToolAccess.reads(() => Effect.succeed({}));
       const serverLayer = McpHttpServer.layerMcpTransport(
@@ -2043,7 +2039,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
             McpToolAccess.toLayer(OptionalToolkit, {
               delegate_task: reads,
               preview_open: reads,
-              schedule_task: reads,
+              search_threads: reads,
             }),
           ),
           McpHttpServer.layerToolSearch,
@@ -2117,15 +2113,15 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const deferring = yield* session("deferringToken", true);
       const other = yield* session("otherToken", false);
       expect(yield* deferring.listed).toEqual(["delegate_task", "tool_search"]);
-      expect(yield* other.listed).toEqual(["delegate_task", "preview_open", "schedule_task"]);
+      expect(yield* other.listed).toEqual(["delegate_task", "preview_open", "search_threads"]);
       // Unlisted tools stay callable.
-      expect((yield* deferring.call("schedule_task", {})).structuredContent).toEqual({});
+      expect((yield* deferring.call("search_threads", {})).structuredContent).toEqual({});
 
       expect(
         (yield* deferring.call("tool_search", { query: "browser" })).structuredContent,
       ).toEqual({ tools: [{ name: "preview_open", description: "Opens a browser preview." }] });
       expect(yield* deferring.listed).toEqual(["delegate_task", "preview_open", "tool_search"]);
-      expect(yield* other.listed).toEqual(["delegate_task", "preview_open", "schedule_task"]);
+      expect(yield* other.listed).toEqual(["delegate_task", "preview_open", "search_threads"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -2169,7 +2165,7 @@ it.effect(
         const OptionalToolkit = Toolkit.make(
           tool("delegate_task", "Delegates a task.", "project_orchestration", true),
           tool("preview_open", "Opens a browser preview.", "project_preview"),
-          tool("schedule_task", "Schedules a task.", "project_orchestration"),
+          tool("search_threads", "Searches threads.", "project_orchestration"),
         );
         const reads = McpToolAccess.reads(() => Effect.succeed({}));
         const serverLayer = McpHttpServer.layerMcpTransport(
@@ -2179,7 +2175,7 @@ it.effect(
               McpToolAccess.toLayer(OptionalToolkit, {
                 delegate_task: reads,
                 preview_open: reads,
-                schedule_task: reads,
+                search_threads: reads,
               }),
             ),
             McpHttpServer.layerToolSearch,
@@ -2237,7 +2233,7 @@ it.effect(
           });
 
         const catalogResult = yield* listWithMode("catalogToken", "catalog");
-        expect(catalogResult.tools).toEqual(["delegate_task", "preview_open", "schedule_task"]);
+        expect(catalogResult.tools).toEqual(["delegate_task", "preview_open", "search_threads"]);
         expect(catalogResult.directHeader).toBe("delegate_task");
 
         const directResult = yield* listWithMode("directToken", "direct");

@@ -29,7 +29,6 @@ import {
   OrchestratorProjectionError,
   type OrchestratorV2Error,
 } from "../router/errors.ts";
-import { withPullRequestWatch } from "./pullRequestLinks.ts";
 import { emitProviderSessionDetaches, liveProviderSessionsForIds } from "./threadMetadata.ts";
 
 export type ThreadOrganizationMutationCommand = Extract<
@@ -113,7 +112,6 @@ function applyOrganizationMutation(
         limitRecovery: thread.limitRecovery
           ? { ...thread.limitRecovery, autoResume: false, snooze: false }
           : thread.limitRecovery,
-        pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
         unsettledAt: null,
         pinnedAt: null,
         pinOrderKey: null,

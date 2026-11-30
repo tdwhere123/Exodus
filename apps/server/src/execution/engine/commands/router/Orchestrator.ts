@@ -15,7 +15,6 @@ import type {
   OrchestrationV2StoredEvent,
   OrchestrationV2Subagent,
 } from "@exodus/contracts/execution";
-import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
@@ -37,10 +36,6 @@ import {
 import { DispatchExecutionSnapshot } from "../../../binding/executionSnapshots.ts";
 import { withCommandMetrics } from "../../../../platform/observability/Metrics.ts";
 import { AcceptedCommandSettlement } from "../../../../platform/sqlite/OrchestrationCommandReceipts.ts";
-import {
-  applyThreadPullRequestLinkUpdate,
-  threadPullRequestKeyOf,
-} from "../../../../workspace/source-control/forge/threadPullRequests.ts";
 import * as ServerSettings from "../../../../host/settings/serverSettings.ts";
 import * as TaskFolderStore from "../../../../workspace/files/fs/TaskFolderStore.ts";
 import { CheckpointServiceV2 } from "../../checkpoints/CheckpointService.ts";
@@ -88,11 +83,6 @@ import {
   OrchestratorProjectionError,
   type OrchestratorV2Error,
 } from "./errors.ts";
-import { toPersistenceSqlError } from "../../../../platform/sqlite/Errors.ts";
-import {
-  PullRequestWatchPort,
-  type PullRequestWatchPortShape,
-} from "../../policy/pullRequestWatchPort.ts";
 import { startOrchestratorReactions } from "./reactions.ts";
 import { makeOrchestratorReadFacade, type OrchestratorV2ReadShape } from "./readFacade.ts";
 
@@ -166,9 +156,7 @@ const provideDispatchContext =
   ) =>
   <A, E>(dispatch: Effect.Effect<A, E>) => {
     const withSnapshot = Effect.provideService(dispatch, DispatchExecutionSnapshot, snapshotId);
-    return (command.type === "thread.pull-request-watch.sync" ||
-      command.type === "thread.pull-request.watch" ||
-      command.type === "thread.stop" ||
+    return (command.type === "thread.stop" ||
       command.type === "runtime-request.respond" ||
       command.type === "thread.user-input.dismiss") &&
       Option.isSome(sql)
@@ -178,55 +166,9 @@ const provideDispatchContext =
 
 const commitDispatchPlan = Effect.fn("orchestrationV2.dispatch.commitPlan")(function* (
   eventSink: EventSinkV2["Service"],
-  watch: PullRequestWatchPortShape,
   input: Parameters<typeof buildCommandCommitInput>[0],
 ) {
-  const { command } = input;
-  let { plan } = input;
-  const batch = yield* watch.readFactBatch;
-  const watchFacts =
-    command.type === "thread.pull-request-watch.sync" && batch?.commandId === command.commandId
-      ? batch
-      : undefined;
-  if (
-    watchFacts !== undefined &&
-    command.type === "thread.pull-request-watch.sync" &&
-    plan.events.some(
-      (event) => event.type === "message.updated" && event.payload.id === command.wake?.messageId,
-    )
-  ) {
-    const commentKeys = new Set(
-      watchFacts.items
-        .filter((item) => item.commentOnly)
-        .map((item) => threadPullRequestKeyOf(item.key)),
-    );
-    const incrementedLinks = new Map<string, ThreadPullRequestLink>();
-    plan = {
-      ...plan,
-      events: plan.events.map((event) => {
-        if (
-          event.type === "thread.pull-request-link-updated" &&
-          event.payload.watch !== undefined &&
-          commentKeys.has(threadPullRequestKeyOf(event.payload))
-        ) {
-          const link: ThreadPullRequestLink = {
-            ...event.payload,
-            watch: { ...event.payload.watch, wakes: event.payload.watch.wakes + 1 },
-          };
-          incrementedLinks.set(threadPullRequestKeyOf(link), link);
-          return { ...event, payload: link };
-        }
-        if (incrementedLinks.size > 0 && event.type === "thread.metadata-updated") {
-          const payload = [...incrementedLinks.values()].reduce(
-            applyThreadPullRequestLinkUpdate,
-            event.payload,
-          );
-          return { ...event, payload };
-        }
-        return event;
-      }),
-    };
-  }
+  const { command, plan } = input;
   const proof = queueResultProof(command, plan.events);
   const committed = yield* eventSink
     .commitCommand(buildCommandCommitInput({ ...input, plan }))
@@ -234,12 +176,6 @@ const commitDispatchPlan = Effect.fn("orchestrationV2.dispatch.commitPlan")(func
       Effect.provideService(AcceptedCommandSettlement, {
         commandId: command.commandId,
         proof,
-        writeFactInTx:
-          watchFacts === undefined
-            ? undefined
-            : Effect.suspend(() => watch.writeFacts(plan.events, watchFacts)).pipe(
-                Effect.mapError(toPersistenceSqlError("Orchestrator.commitPullRequestWatchFacts")),
-              ),
       }),
       mapDispatchError(command),
     );
@@ -282,11 +218,14 @@ const resolveCommandExecutionAttachment = Effect.fn("Orchestrator.resolveExecuti
   ) {
     if (command.type === "runtime-request.respond" && snapshotId !== undefined) {
       const messageId = workerOverrideMessageId(command.commandId);
-      const run = events.find((event) =>
-        event.type === "run.created" && event.threadId === command.threadId &&
-        event.payload.userMessageId === messageId,
+      const run = events.find(
+        (event) =>
+          event.type === "run.created" &&
+          event.threadId === command.threadId &&
+          event.payload.userMessageId === messageId,
       );
-      if (run?.type === "run.created") return { snapshotId, runId: run.payload.id, threadId: run.threadId };
+      if (run?.type === "run.created")
+        return { snapshotId, runId: run.payload.id, threadId: run.threadId };
     }
     return yield* resolveExecutionRunAttachment(command, events, snapshotId);
   },
@@ -301,7 +240,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const commandPolicy = yield* CommandPolicyV2;
   const contextHandoffService = yield* ContextHandoffServiceV2;
   const eventSink = yield* EventSinkV2;
-  const watch = yield* PullRequestWatchPort;
   const commandReceipts = yield* CommandReceiptStoreV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
@@ -349,17 +287,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     dispatchOnce,
     findThread,
     liveSideChatIds,
-    startNextQueuedRun: startNextQueuedRunWithWatch,
+    startNextQueuedRun,
     requeueUnreadSteers,
     resumeQueuedRuns,
     offerDelegatedCompletionDeliveries,
     stopReachedRun,
   } = router;
 
-  const startNextQueuedRun = Effect.fn("Orchestrator.startNextQueuedRunWithWatch")(
-    (...args: Parameters<typeof startNextQueuedRunWithWatch>) =>
-      startNextQueuedRunWithWatch(...args).pipe(Effect.provideService(PullRequestWatchPort, watch)),
-  );
   const startAcceptedQueue = makeAcceptedQueueStart({ projectionStore, startNextQueuedRun });
 
   const replayCommandReceipt = Effect.fn("orchestrationV2.dispatch.replayReceipt")(function* (
@@ -446,7 +380,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     const plan = yield* dispatchOnce(command, sideChatIds).pipe(
       provideDispatchContext(command, executionSql, execution.snapshotId),
-      Effect.provideService(PullRequestWatchPort, watch),
       Effect.flatMap((planned) =>
         validateDispatchPlan(command, planned, "protectedSteer" in execution ? execution : {}),
       ),
@@ -523,7 +456,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             occurredAt: cancelledTask.updatedAt,
             payload: cancelledTask,
           }).pipe(mapDispatchError(command));
-    const { committed, proof } = yield* commitDispatchPlan(eventSink, watch, {
+    const { committed, proof } = yield* commitDispatchPlan(eventSink, {
       command,
       plan,
       acceptedAt,

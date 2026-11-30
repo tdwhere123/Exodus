@@ -36,7 +36,6 @@ import * as ManagedProjectFolders from "../../../../src/workspace/project/store/
 import * as ProjectCloneTracker from "../../../../src/workspace/project/clone/ProjectCloneTracker.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
-import * as ScheduledTaskService from "../../../../src/legacy-ade/scheduled-tasks/schedule/ScheduledTaskService.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as CommandReceiptStore from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
@@ -132,7 +131,6 @@ const layerTools = Layer.mergeAll(
       list: () => Effect.succeed([]),
     }),
   ),
-  Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
   Layer.provide(
     Layer.mock(ProjectService.ProjectService)({
       getById: (id) =>
@@ -394,9 +392,14 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
         assert.equal(failureCode(result), "capability_denied", name);
       }
 
-      // Nor scheduled tasks, which belong to no thread.
+      // Nor project mutations, which belong to no thread.
       assert.equal(
-        failureCode(yield* call(laptop, "delete_scheduled_task", { scheduledTaskId: "any" })),
+        failureCode(
+          yield* call(laptop, "exodus_project_update", {
+            projectId,
+            title: "Not the laptop's",
+          }),
+        ),
         "capability_denied",
       );
 

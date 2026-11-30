@@ -31,7 +31,6 @@ import {
   OrchestratorThreadAlreadyExistsError,
   type OrchestratorV2Error,
 } from "../router/errors.ts";
-import { withPullRequestWatch } from "./pullRequestLinks.ts";
 import type { ThreadLinkMutationCommand } from "./threadLinks.ts";
 import {
   emitProviderSessionDetaches,
@@ -444,7 +443,6 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
       ...thread,
       archivedAt: now,
       titleRegeneration: null,
-      pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
       updatedAt: now,
     };
     yield* emitCommandEvent(
@@ -501,9 +499,6 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
       case "thread.pull-request-link.sync":
       case "thread.issue.link":
       case "thread.issue.unlink":
-      case "thread.pull-request.watch":
-      case "thread.pull-request-watch.sync":
-      case "thread.pull-request-watch.checks-reopen":
       case "thread.pull-request.sync":
         return yield* dispatchThreadLinkMutation(command, thread, events);
       case "thread.archive":
