@@ -1,8 +1,8 @@
 # B17 — 原生编程线程临时遗留路径退役
 
-| 状态    | 依赖 | 实现 | 评审                       |
-| ------- | ---- | ---- | -------------------------- |
-| planned | F1i  | Grok | 协调者自检 + Neon 定点快检 |
+| 状态        | 依赖 | 实现                       | 评审                       |
+| ----------- | ---- | -------------------------- | -------------------------- |
+| in_progress | F1i  | Hydrogen xhigh + Neon high | 协调者自检 + Neon 定点快检 |
 
 **规范**：[product](../../specs/product.md) D24、D29；[B13-architecture-decisions §3.4](../../reviews/B13-architecture-decisions.md#34-temporary-native-coding-thread-registry-zero-permanent-dual-track)。
 
