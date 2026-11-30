@@ -8,6 +8,7 @@ import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSectio
 import { EXODUS_BASE_PRESETS } from "~/domains/settings/theme-editor/exodusThemeEngine";
 import { ThemeEditorDrawer } from "~/domains/settings/theme-editor/ThemeEditorDrawer";
 import { ViewPluginCatalog } from "~/domains/settings/ViewPluginCatalog";
+import { ProjectsSettingsSection } from "~/domains/settings/WorkspaceSections";
 
 initializeGT({
   defaultLocale: "en",
@@ -168,5 +169,60 @@ describe("Settings rich interactive sections", () => {
     expect(html).toContain("Not loaded");
     expect(html).toContain("v1.2");
     expect(html).toContain("Disabling a view unloads its UI without changing Bot permissions.");
+  });
+
+  it("disables switches for core views marked disableable: false", () => {
+    const html = renderEn(
+      <ViewPluginCatalog
+        capabilities={[
+          {
+            id: "files",
+            name: "Files explorer",
+            enabled: true,
+            disableable: false,
+          },
+          {
+            id: "browser",
+            name: "Browser preview",
+            enabled: true,
+            disableable: true,
+          },
+        ]}
+        onToggleViewCapability={() => {}}
+      />,
+    );
+
+    expect(html).toContain('aria-label="Files explorer"');
+    expect(html).toContain('aria-disabled="true"');
+  });
+
+  it("shows No Bots granted and hides Revoke when a folder has zero active Bot grants", () => {
+    const html = renderEn(
+      <ProjectsSettingsSection
+        projects={{
+          folders: [
+            {
+              id: "proj-empty",
+              name: "Empty Folder",
+              path: "/work/empty",
+              scopeLabel: "No Bots granted",
+              activeGrantCount: 0,
+            },
+            {
+              id: "proj-granted",
+              name: "Granted Folder",
+              path: "/work/granted",
+              scopeLabel: "2 Bots granted",
+              activeGrantCount: 2,
+            },
+          ],
+        }}
+        onRevokeProjectFolder={() => {}}
+      />,
+    );
+
+    expect(html).toContain("No Bots granted");
+    expect(html).toContain("2 Bots granted");
+    expect(html.match(/>Revoke</gu)).toHaveLength(1);
   });
 });

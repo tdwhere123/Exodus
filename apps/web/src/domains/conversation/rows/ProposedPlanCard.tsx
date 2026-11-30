@@ -2,7 +2,7 @@ import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@exodus/shared/proposedPlanText";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { memo, use, useId, useState } from "react";
+import { memo, useId, useState } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import {
@@ -30,7 +30,6 @@ import { Input } from "~/ui/primitives/input";
 
 import ChatMarkdown from "../markdown/blocks/ChatMarkdown";
 import { findRevealRef } from "../markdown/pipeline/markdownFindContext";
-import { WorkRowsHostContext } from "./workRowContext";
 
 export type ProposedPlanSaveOutcome =
   | { readonly status: "saved"; readonly relativePath: string }
@@ -54,26 +53,6 @@ export interface ProposedPlanCardProps {
       }) => Promise<ProposedPlanSaveOutcome>)
     | undefined;
 }
-
-export const ProposedPlanCard = memo(function ProposedPlanCard(props: ProposedPlanCardProps) {
-  const host = use(WorkRowsHostContext);
-  if (
-    props.canWriteFiles === undefined &&
-    props.onSaveToWorkspace === undefined &&
-    host?.renderConnectedPlanCard
-  ) {
-    return host.renderConnectedPlanCard({
-      planMarkdown: props.planMarkdown,
-      environmentId: props.environmentId,
-      threadRef: props.threadRef,
-      cwd: props.cwd,
-      workspaceRoot: props.workspaceRoot,
-      findActive: props.findActive,
-      onNotify: props.onNotify,
-    });
-  }
-  return <PureProposedPlanCard {...props} />;
-});
 
 function PureProposedPlanCard({
   planMarkdown,
@@ -356,3 +335,5 @@ function SavePlanToWorkspaceForm({
     </>
   );
 }
+
+export const ProposedPlanCard = memo(PureProposedPlanCard);

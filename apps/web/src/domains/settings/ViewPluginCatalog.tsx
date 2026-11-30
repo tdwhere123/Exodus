@@ -217,7 +217,7 @@ export function ViewPluginCatalog({
                     ) : null}
                   </div>
                   <Switch
-                    disabled={!onToggleViewCapability}
+                    disabled={!onToggleViewCapability || capability.disableable === false}
                     checked={capability.enabled}
                     aria-label={capability.name}
                     onCheckedChange={(checked) => onToggleViewCapability?.(capability.id, checked)}

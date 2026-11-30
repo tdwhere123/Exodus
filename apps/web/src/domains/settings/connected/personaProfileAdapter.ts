@@ -143,6 +143,19 @@ export function parseAboutMePersonaDocument(
   };
 }
 
+function parseRawAboutMeJsonObject(
+  document: PersonaDocumentView | null | undefined,
+): Record<string, unknown> | null {
+  const trimmed = (document?.content ?? "").trim();
+  if (!trimmed.startsWith("{")) return null;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function serializeAboutMePersonaDocument(
   currentDocument: PersonaDocumentView | null | undefined,
   patch: UserProfilePatch,
@@ -152,23 +165,68 @@ export function serializeAboutMePersonaDocument(
     readonly language?: string | undefined;
   },
 ): string {
+  const rawRecord = parseRawAboutMeJsonObject(currentDocument);
   const current = parseAboutMePersonaDocument(currentDocument, defaults);
+
+  if (rawRecord !== null) {
+    const nextRecord: Record<string, unknown> = { ...rawRecord };
+    if (patch.displayName !== undefined) {
+      nextRecord.displayName = patch.displayName.trim() || current.displayName;
+    }
+    if (patch.handle !== undefined) {
+      nextRecord.handle = patch.handle.trim() || current.handle;
+    }
+    if (patch.bio !== undefined) {
+      nextRecord.bio = patch.bio;
+    }
+    if (patch.avatarUrl !== undefined) {
+      const trimmedAvatar = patch.avatarUrl === null ? "" : patch.avatarUrl.trim();
+      if (trimmedAvatar.length > 0) {
+        nextRecord.avatarUrl = trimmedAvatar;
+      } else {
+        delete nextRecord.avatarUrl;
+      }
+    }
+    if (patch.preferences !== undefined) {
+      const rawPreferences = isRecord(rawRecord.preferences) ? rawRecord.preferences : undefined;
+      const nextPreferences: Record<string, unknown> = { ...rawPreferences };
+      if (patch.preferences.language !== undefined) {
+        nextPreferences.language =
+          patch.preferences.language.trim() || current.preferences.language;
+      }
+      if (patch.preferences.replyStyle !== undefined) {
+        nextPreferences.replyStyle = patch.preferences.replyStyle;
+      }
+      if (patch.preferences.workingHours !== undefined) {
+        nextPreferences.workingHours =
+          patch.preferences.workingHours.trim() || current.preferences.workingHours;
+      }
+      nextRecord.preferences = nextPreferences;
+    }
+    return JSON.stringify(nextRecord, null, 2);
+  }
+
   const nextPreferences: CommunicationPreferences = {
     language: patch.preferences?.language?.trim() || current.preferences.language,
     replyStyle: patch.preferences?.replyStyle ?? current.preferences.replyStyle,
     workingHours: patch.preferences?.workingHours?.trim() || current.preferences.workingHours,
   };
-  return JSON.stringify(
-    {
-      displayName: patch.displayName?.trim() || current.displayName,
-      handle: patch.handle?.trim() || current.handle,
-      ...(current.avatarUrl ? { avatarUrl: current.avatarUrl } : {}),
-      bio: patch.bio ?? current.bio,
-      preferences: nextPreferences,
-    },
-    null,
-    2,
-  );
+  const nextAvatarUrl =
+    patch.avatarUrl === undefined
+      ? current.avatarUrl
+      : patch.avatarUrl === null
+        ? undefined
+        : patch.avatarUrl.trim() || undefined;
+  const nextRecord: Record<string, unknown> = {
+    displayName: patch.displayName?.trim() || current.displayName,
+    handle: patch.handle?.trim() || current.handle,
+    bio: patch.bio ?? current.bio,
+    preferences: nextPreferences,
+  };
+  if (nextAvatarUrl !== undefined) {
+    nextRecord.avatarUrl = nextAvatarUrl;
+  }
+  return JSON.stringify(nextRecord, null, 2);
 }
 
 function sumUsageBucketTokens(bucket: UsageBucket): number {

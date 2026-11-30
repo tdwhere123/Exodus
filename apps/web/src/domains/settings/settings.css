@@ -21,12 +21,11 @@
   height: 100%;
 }
 
-/* Quiet left navigation rail (204px); collapses cleanly to top scroll nav under 720px. */
 [data-slot="settings-nav-pane"] {
   display: flex;
   flex: none;
   flex-direction: column;
-  width: 204px;
+  width: 264px;
   box-sizing: border-box;
   padding: 18px 10px 16px;
   border-inline-start: 1px solid var(--ex-border);

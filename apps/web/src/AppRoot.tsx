@@ -1,4 +1,5 @@
 import { RouterProvider } from "@tanstack/react-router";
+import { MotionConfig } from "motion/react";
 
 import { QuitHoldOverlay } from "./components/QuitHoldOverlay";
 import { I18nProvider } from "./i18n/I18nProvider";
@@ -7,11 +8,13 @@ import type { AppRouter } from "./router";
 
 export function AppRoot({ router }: { readonly router: AppRouter }) {
   return (
-    <I18nProvider>
-      <AppAtomRegistryProvider>
-        <RouterProvider router={router} />
-        <QuitHoldOverlay />
-      </AppAtomRegistryProvider>
-    </I18nProvider>
+    <MotionConfig reducedMotion="user">
+      <I18nProvider>
+        <AppAtomRegistryProvider>
+          <RouterProvider router={router} />
+          <QuitHoldOverlay />
+        </AppAtomRegistryProvider>
+      </I18nProvider>
+    </MotionConfig>
   );
 }

@@ -63,6 +63,7 @@ export interface VoiceDictationControlProps {
   readonly cancelShortcutLabel?: string | null | undefined;
   readonly finishShortcutLabel?: string | null | undefined;
   readonly allowSetupWhenUnavailable?: boolean | undefined;
+  readonly unavailableTooltip?: string | undefined;
   readonly error?: VoiceDictationErrorState | null | undefined;
   readonly setup?: VoiceDictationSetupState | undefined;
   readonly onStart: () => void;
@@ -151,6 +152,32 @@ export function VoiceDictationControl(props: VoiceDictationControlProps) {
 
   if (props.status === "unavailable") {
     if (!props.allowSetupWhenUnavailable) {
+      if (props.unavailableTooltip) {
+        return (
+          <>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    size={compact ? "icon-xs" : "icon-sm"}
+                    variant="ghost-muted"
+                    data-slot="voice-dictation-trigger"
+                    data-state="unavailable"
+                    aria-label={props.unavailableTooltip}
+                    disabled
+                    className="shrink-0"
+                  >
+                    <Microphone aria-hidden />
+                  </Button>
+                }
+              />
+              <TooltipPopup side="top">{props.unavailableTooltip}</TooltipPopup>
+            </Tooltip>
+            {setupOpen ? setupDialog : null}
+          </>
+        );
+      }
       return setupOpen ? setupDialog : null;
     }
     const setupLabel = gt("Set up voice input");

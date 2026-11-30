@@ -16,11 +16,12 @@ interface RoomRecipientBarProps {
 export function RoomRecipientBar({
   members,
   coordinator,
-  coordinatorMissing = coordinator === undefined,
+  coordinatorMissing: coordinatorMissingProp,
   selectedBotIds,
   onToggleMember,
 }: RoomRecipientBarProps) {
   const gt = useGT();
+  const coordinatorMissing = coordinatorMissingProp ?? coordinator === undefined;
   const selected = new Set(selectedBotIds);
   const membersById = new Map(members.map((member) => [member.botId, member]));
   return (

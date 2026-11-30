@@ -51,7 +51,10 @@ import { ManagedProjectFolders } from "../../../src/workspace/project/store/Mana
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as CommandAdmission from "../../../src/execution/binding/CommandAdmission.ts";
-import { layerCommandHandlers, makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
+import {
+  layerCommandHandlers,
+  makeCommandDispatch,
+} from "../../../src/composition/runtime/CommandDispatch.ts";
 import { layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimePorts.ts";
 import {
   botId,
@@ -1085,4 +1088,225 @@ it.effect(
       expect(forgedDelivery.references).toEqual([]);
       expect(forgedDelivery.handoffs[0]?.summaryDroppedReason).toBe("unverified_handoff_source");
     }).pipe(Effect.provide(rootDispatchTestLayer)),
+);
+
+const rejectingNativeForkLayer = ForkServiceModule.layer.pipe(
+  Layer.provide(Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed(readyProviders) })),
+  Layer.provide(
+    Layer.effect(
+      OrchestratorV2,
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        return {
+          dispatch: (command: {
+            readonly type: string;
+            readonly commandId: string;
+            readonly targetThreadId: string;
+          }) =>
+            Effect.gen(function* () {
+              const now = "2026-11-26T00:00:05.000Z";
+              yield* sql`
+                INSERT OR REPLACE INTO orchestration_command_receipts (
+                  command_id, aggregate_kind, aggregate_id, command_type,
+                  accepted_at, result_sequence, status, error
+                ) VALUES (
+                  ${command.commandId}, 'thread', ${command.targetThreadId}, ${command.type},
+                  ${now}, 0, 'rejected', 'Strict native fork unavailable: missing native session'
+                )
+              `;
+              return yield* Effect.fail({
+                message: "Strict native fork unavailable: missing native session",
+              } as never);
+            }),
+        } as unknown as OrchestratorV2["Service"];
+      }),
+    ),
+  ),
+  Layer.provideMerge(forkServicesLayer),
+);
+
+it.effect(
+  "returns NativeForkUnavailableGuidance when native fork planning is rejected for a valid origin and keeps target_invalidated for invalid origins",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const forks = yield* ForkServiceModule.ForkService;
+      const { runId } = yield* seedMainOrigin({ projectId: projectA });
+
+      const unavailableRequestId = RequestId.make("req-native-unavailable-1");
+      const first = yield* forks.createNative({
+        requestId: unavailableRequestId,
+        originConversationId: mainCaller.conversationId,
+        originBindingId: mainCaller.bindingId,
+        originCutRunId: runId,
+      });
+      expect(first.result).toEqual({
+        kind: "native_fork_unavailable",
+        originConversationId: mainCaller.conversationId,
+        originBindingId: mainCaller.bindingId,
+        originProjectId: projectA,
+        suggestedCommand: ForkCreateSummaryContinuationCommand,
+        message: "Strict native fork unavailable: missing native session",
+      });
+      expect(yield* sql`SELECT fork_conversation_id FROM exodus_forks`).toEqual([]);
+
+      // Replay with the same RequestId returns the stored NativeForkUnavailableGuidance receipt.
+      const replayed = yield* forks.createNative({
+        requestId: unavailableRequestId,
+        originConversationId: mainCaller.conversationId,
+        originBindingId: mainCaller.bindingId,
+        originCutRunId: runId,
+      });
+      expect(replayed.receipt.receiptId).toBe(first.receipt.receiptId);
+      expect(replayed.result).toEqual(first.result);
+
+      // Crash-recovery replay (rejected native plan receipt persisted, Exodus receipt not yet written)
+      // still returns NativeForkUnavailableGuidance while the origin remains valid.
+      yield* sql`DELETE FROM exodus_command_receipts WHERE request_id = ${unavailableRequestId}`;
+      const recovered = yield* forks.createNative({
+        requestId: unavailableRequestId,
+        originConversationId: mainCaller.conversationId,
+        originBindingId: mainCaller.bindingId,
+        originCutRunId: runId,
+      });
+      expect(recovered.result).toEqual(first.result);
+
+      // Once the origin Bot is inactive/deleting, both replay and fresh requests return target_invalidated.
+      yield* sql`
+        UPDATE exodus_bots
+        SET lifecycle = 'deleting', deletion_barrier_at = '2026-11-26T00:01:00.000Z'
+        WHERE bot_id = ${botId}
+      `;
+      yield* sql`DELETE FROM exodus_command_receipts WHERE request_id = ${unavailableRequestId}`;
+      const replayAfterInvalidation = yield* Effect.flip(
+        forks.createNative({
+          requestId: unavailableRequestId,
+          originConversationId: mainCaller.conversationId,
+          originBindingId: mainCaller.bindingId,
+          originCutRunId: runId,
+        }),
+      );
+      expect(replayAfterInvalidation.reason).toBe("target_invalidated");
+
+      const freshAfterInvalidation = yield* Effect.flip(
+        forks.createNative({
+          requestId: RequestId.make("req-inactive-origin-1"),
+          originConversationId: mainCaller.conversationId,
+          originBindingId: mainCaller.bindingId,
+          originCutRunId: runId,
+        }),
+      );
+      expect(freshAfterInvalidation.reason).toBe("target_invalidated");
+    }).pipe(Effect.provide(rejectingNativeForkLayer)),
+);
+
+const makeInvalidatingDuringDispatchLayer = (invalidate: "bot" | "binding") =>
+  ForkServiceModule.layer.pipe(
+    Layer.provide(Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed(readyProviders) })),
+    Layer.provide(
+      Layer.effect(
+        OrchestratorV2,
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          return {
+            dispatch: (command: {
+              readonly type: string;
+              readonly commandId: string;
+              readonly targetThreadId: string;
+            }) =>
+              Effect.gen(function* () {
+                const now = "2026-11-26T00:00:05.000Z";
+                if (invalidate === "bot") {
+                  yield* sql`
+                    UPDATE exodus_bots
+                    SET lifecycle = 'deleting', deletion_barrier_at = '2026-11-26T00:00:04.000Z'
+                    WHERE bot_id = ${botId}
+                  `;
+                } else {
+                  yield* sql`
+                    UPDATE exodus_execution_bindings
+                    SET status = 'invalidated', invalidation_reason = 'binding_replaced'
+                    WHERE binding_id = ${mainCaller.bindingId}
+                  `;
+                }
+                yield* sql`
+                  INSERT OR REPLACE INTO orchestration_command_receipts (
+                    command_id, aggregate_kind, aggregate_id, command_type,
+                    accepted_at, result_sequence, status, error
+                  ) VALUES (
+                    ${command.commandId}, 'thread', ${command.targetThreadId}, ${command.type},
+                    ${now}, 0, 'rejected', 'Strict native fork unavailable: missing native session'
+                  )
+                `;
+                return yield* Effect.fail({
+                  message: "Strict native fork unavailable: missing native session",
+                } as never);
+              }),
+          } as unknown as OrchestratorV2["Service"];
+        }),
+      ),
+    ),
+    Layer.provideMerge(forkServicesLayer),
+  );
+
+it.effect(
+  "commits target_invalidated instead of native_fork_unavailable when the origin Bot begins deletion during native fork dispatch",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const forks = yield* ForkServiceModule.ForkService;
+      const { runId } = yield* seedMainOrigin({ projectId: projectA });
+
+      const requestId = RequestId.make("req-race-bot-delete-1");
+      const failed = yield* Effect.flip(
+        forks.createNative({
+          requestId,
+          originConversationId: mainCaller.conversationId,
+          originBindingId: mainCaller.bindingId,
+          originCutRunId: runId,
+        }),
+      );
+      expect(failed.reason).toBe("target_invalidated");
+
+      const [receiptRow] = yield* sql<{ readonly outcome_json: string }>`
+        SELECT outcome_json FROM exodus_command_receipts WHERE request_id = ${requestId}
+      `;
+      expect(receiptRow).toBeDefined();
+      expect(JSON.parse(receiptRow!.outcome_json)).toEqual({
+        kind: "error",
+        error: { _tag: "target_invalidated" },
+      });
+      expect(yield* sql`SELECT fork_conversation_id FROM exodus_forks`).toEqual([]);
+    }).pipe(Effect.provide(makeInvalidatingDuringDispatchLayer("bot"))),
+);
+
+it.effect(
+  "commits target_invalidated instead of native_fork_unavailable when the origin binding is invalidated during native fork dispatch",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const forks = yield* ForkServiceModule.ForkService;
+      const { runId } = yield* seedMainOrigin({ projectId: projectA });
+
+      const requestId = RequestId.make("req-race-binding-invalid-1");
+      const failed = yield* Effect.flip(
+        forks.createNative({
+          requestId,
+          originConversationId: mainCaller.conversationId,
+          originBindingId: mainCaller.bindingId,
+          originCutRunId: runId,
+        }),
+      );
+      expect(failed.reason).toBe("target_invalidated");
+
+      const [receiptRow] = yield* sql<{ readonly outcome_json: string }>`
+        SELECT outcome_json FROM exodus_command_receipts WHERE request_id = ${requestId}
+      `;
+      expect(receiptRow).toBeDefined();
+      expect(JSON.parse(receiptRow!.outcome_json)).toEqual({
+        kind: "error",
+        error: { _tag: "target_invalidated" },
+      });
+      expect(yield* sql`SELECT fork_conversation_id FROM exodus_forks`).toEqual([]);
+    }).pipe(Effect.provide(makeInvalidatingDuringDispatchLayer("binding"))),
 );

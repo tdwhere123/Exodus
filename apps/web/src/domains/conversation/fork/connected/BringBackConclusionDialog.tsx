@@ -152,7 +152,8 @@ function BringBackConclusionDialogContent({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const selectedCandidate =
-    candidates.find((candidate) => candidate.citedSource.sourceId === selectedSourceId) ?? null;
+    candidates.find((candidate) => candidate.citedSource.sourceId === selectedSourceId) ??
+    (selectedSourceId === "" ? defaultCandidate : null);
   const activeCitedSource: SourceRevisionRef | null =
     selectedCandidate?.citedSource ??
     (initialCitedSource && initialCitedSource.sourceId === selectedSourceId

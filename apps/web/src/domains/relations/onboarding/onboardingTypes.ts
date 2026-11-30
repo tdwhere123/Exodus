@@ -13,6 +13,7 @@ import type {
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
 import {
   BotId,
+  type ConversationId,
   type EnvironmentId,
   type PiModelSelection,
   type ProviderInstanceId,
@@ -59,12 +60,12 @@ export interface OnboardingProviderModelsSummary {
 }
 
 export type OnboardingCreateBotResult =
-  | { readonly ok: true; readonly botId: BotId }
+  | { readonly ok: true; readonly botId: BotId; readonly conversationId?: ConversationId }
   | { readonly ok: false; readonly error: string }
   | CommandReceipt<"bot.create">;
 
 export type OnboardingCreateReceiptResolution =
-  | { readonly ok: true; readonly botId: BotId }
+  | { readonly ok: true; readonly botId: BotId; readonly conversationId: ConversationId }
   | {
       readonly ok: false;
       readonly errorCode: CommandReceipt<"bot.create">["outcome"] extends infer O
@@ -92,7 +93,8 @@ export interface OnboardingFlowProps {
   readonly onCreateBot?:
     | ((envelope: CommandEnvelope<typeof CreateBotCommand>) => Promise<OnboardingCreateBotResult>)
     | undefined;
-  readonly onCompleted?: ((botId: BotId) => void) | undefined;
+  readonly onCompleted?: ((botId: BotId, conversationId?: ConversationId) => void) | undefined;
+  readonly showWordmark?: boolean | undefined;
   readonly requestIdFactory?: (() => string) | undefined;
   readonly className?: string | undefined;
 }
@@ -103,7 +105,8 @@ export interface ConnectedOnboardingFlowProps {
   readonly defaultStep?: OnboardingStep | undefined;
   readonly onOpenProviderSettings?: (() => void) | undefined;
   readonly onRefreshProviders?: (() => void) | undefined;
-  readonly onCompleted?: ((botId: BotId) => void) | undefined;
+  readonly onCompleted?: OnboardingFlowProps["onCompleted"];
+  readonly showWordmark?: boolean | undefined;
   readonly className?: string | undefined;
 }
 
@@ -299,7 +302,8 @@ export function resolveOnboardingCreateReceipt(
   receipt: CommandReceipt<"bot.create">,
 ): OnboardingCreateReceiptResolution {
   if (receipt.outcome.kind === "success") {
-    return { ok: true, botId: receipt.outcome.value.bot.botId };
+    const { bot, mainConversation } = receipt.outcome.value;
+    return { ok: true, botId: bot.botId, conversationId: mainConversation.conversationId };
   }
   return { ok: false, errorCode: receipt.outcome.error._tag };
 }

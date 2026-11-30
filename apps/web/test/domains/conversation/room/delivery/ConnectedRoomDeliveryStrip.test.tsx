@@ -2,7 +2,7 @@ import {
   roomMemberKey,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
-import { EnvironmentId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentId, type BotId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
@@ -129,12 +129,21 @@ it("keeps a removed author's reply visible as Interrupted", () => {
 
 it("shows the Coordinator default, explicit chips and unavailable-recipient feedback", () => {
   const state = makeRoomState();
-  mock.state = state;
-  const show = (selectedBotIds: readonly (typeof adaId)[]) =>
+  const coordinator = state.bots[coordinatorId]!;
+  const ada = state.bots[adaId]!;
+  const lin = state.bots[linId]!;
+  const show = (
+    selectedBotIds: readonly BotId[],
+    props: Partial<Parameters<typeof ConnectedRoomRecipientBar>[0]> = {},
+  ) =>
     render(
       <ConnectedRoomRecipientBar
-        {...{ environmentId, roomId, selectedBotIds }}
-        onSelectedBotIdsChange={() => {}}
+        members={[coordinator, ada, lin]}
+        coordinator={coordinator}
+        selectedBotIds={selectedBotIds}
+        unavailableRecipientLabels={[]}
+        onToggleMember={() => {}}
+        {...props}
       />,
     );
   expect(show([])).toContain('aria-label="Coordinator: Coordinator"');
@@ -142,16 +151,18 @@ it("shows the Coordinator default, explicit chips and unavailable-recipient feed
   expect(explicit).toContain("Remove Ada from recipients");
   expect(explicit).toContain("Remove Lin from recipients");
 
-  mock.state = {
-    ...state,
-    roomMembers: {
-      ...state.roomMembers,
-      [roomMemberKey(roomId, coordinatorId)]: makeRoomMember(coordinatorId, "removed"),
-      [roomMemberKey(roomId, linId)]: makeRoomMember(linId, "removed"),
-    },
-  };
-  const invalid = show([linId]);
-  expect(invalid).toContain("Choose an active recipient to send.");
+  const invalid = show([linId], {
+    members: [coordinator, ada],
+    unavailableRecipientLabels: [lin.name],
+  });
+  expect(invalid).toContain("Remove unavailable recipients before sending.");
   expect(invalid).toContain("Remove unavailable recipient");
-  expect(show([])).toContain("No coordinator. Choose a recipient.");
+  expect(invalid).toContain(lin.name);
+  expect(invalid).not.toContain('aria-label="Coordinator: Coordinator"');
+  expect(show([], { coordinator: null })).toContain("No coordinator. Choose a recipient.");
+
+  const corrupt = show([], { onRemoveInvalidRecipients: () => {} });
+  expect(corrupt).toContain("Remove invalid saved recipients before sending.");
+  expect(corrupt).toContain("Remove invalid recipients</button>");
+  expect(corrupt).not.toContain('aria-label="Coordinator: Coordinator"');
 });

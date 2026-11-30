@@ -217,7 +217,9 @@ function buildSpaceEntry(
   const displayName = space.isDefault ? translate(msg("Default")) : space.name;
   const subtitle =
     space.viewCount !== undefined
-      ? translate(msg("{count} views", { count: space.viewCount }))
+      ? space.viewCount === 1
+        ? translate(msg("1 view"))
+        : translate(msg("{count} views", { count: space.viewCount }))
       : space.isDefault
         ? translate(msg("Default space"))
         : undefined;
@@ -382,6 +384,30 @@ function buildDefaultGlobalCommands(
   const nextThemeLabel = resolveThemeDisplayName(nextTheme, translate);
 
   return [
+    ...(source.canCreateBot
+      ? [
+          {
+            id: "command:create-bot",
+            group: "commands",
+            title: translate(msg("Create Bot")),
+            keywords: ["new bot", "新建 Bot"],
+            iconKind: "bot",
+            action: { kind: "create-bot" },
+          } satisfies CommandPaletteEntry,
+        ]
+      : []),
+    ...(source.canCreateRoom
+      ? [
+          {
+            id: "command:create-room",
+            group: "commands",
+            title: translate(msg("Create Room")),
+            keywords: ["new room", "新建聊天室"],
+            iconKind: "room",
+            action: { kind: "create-room" },
+          } satisfies CommandPaletteEntry,
+        ]
+      : []),
     {
       id: "command:new-space",
       group: "commands",
@@ -514,6 +540,14 @@ export function executeCommandPaletteEntry(
       break;
     case "new-space":
       handlers.onCreateSpace?.();
+      break;
+    case "create-bot":
+      if (!handlers.onCreateBot) return false;
+      handlers.onCreateBot();
+      break;
+    case "create-room":
+      if (!handlers.onCreateRoom) return false;
+      handlers.onCreateRoom();
       break;
     case "switch-theme":
       handlers.onSwitchTheme?.(action.theme);

@@ -59,6 +59,8 @@ export interface ConversationBranchHistoryProps {
   readonly visibleDisplayOrderRange?: { readonly start: number; readonly end: number } | null;
   readonly isViewingHistory: boolean;
   readonly chapterTarget?: ChapterMarkTargetContext | null;
+  readonly popoverOpen?: boolean | undefined;
+  readonly onPopoverOpenChange?: ((open: boolean) => void) | undefined;
   readonly userAuthorLabel?: string;
   readonly assistantAuthorLabel?: string;
   readonly timelineRef?: RefObject<HTMLElement | null> | undefined;
@@ -125,6 +127,8 @@ export function ConversationBranchHistory({
   visibleDisplayOrderRange,
   isViewingHistory,
   chapterTarget,
+  popoverOpen: controlledPopoverOpen,
+  onPopoverOpenChange,
   userAuthorLabel,
   assistantAuthorLabel,
   timelineRef,
@@ -141,10 +145,16 @@ export function ConversationBranchHistory({
   const gt = useGT();
   const rootRef = useRef<HTMLDivElement>(null);
   const [hostWidth, setHostWidth] = useState<number | null>(null);
-  const [popoverOpen, setPopoverOpen] = useState(false);
+  const [uncontrolledPopoverOpen, setUncontrolledPopoverOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [editingAnchorId, setEditingAnchorId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
+  const popoverOpen =
+    controlledPopoverOpen === undefined ? uncontrolledPopoverOpen : controlledPopoverOpen;
+  const setPopoverOpen = (nextOpen: boolean) => {
+    if (controlledPopoverOpen === undefined) setUncontrolledPopoverOpen(nextOpen);
+    onPopoverOpenChange?.(nextOpen);
+  };
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- mirrors container width to hide rail chrome below 560px
   useEffect(() => {
@@ -171,6 +181,7 @@ export function ConversationBranchHistory({
     visibleRange ??
     resolveVisibleRailRangeForDisplayOrder(projection, visibleDisplayOrderRange ?? null);
   const railHidden = hostWidth !== null && hostWidth < HIDE_BELOW_HOST_WIDTH;
+  const showRailActions = loadedItems.length > 0;
   const creationContext = resolveChapterCreationContext(chapterTarget, loadedItems);
   const fallbackChapterTitle = gt("Chapter");
   const defaultTitlePreview = creationContext
@@ -248,150 +259,152 @@ export function ConversationBranchHistory({
   return (
     <div ref={rootRef} data-slot="conversation-branch-history" className={cn(className)}>
       <div data-slot="history-rail-frame" hidden={railHidden}>
-        <div data-slot="history-rail-actions">
-          {onOpenSearch ? (
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              data-slot="history-search-trigger"
-              aria-label={gt("Search conversation")}
-              onClick={onOpenSearch}
-            >
-              <MagnifyingGlass aria-hidden />
-            </Button>
-          ) : null}
+        {showRailActions ? (
+          <div data-slot="history-rail-actions">
+            {onOpenSearch ? (
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                data-slot="history-search-trigger"
+                aria-label={gt("Search conversation")}
+                onClick={onOpenSearch}
+              >
+                <MagnifyingGlass aria-hidden />
+              </Button>
+            ) : null}
 
-          <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-            <PopoverTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  data-slot="chapter-popover-trigger"
-                  aria-label={gt("Chapter marks")}
-                />
-              }
-            >
-              <Tag aria-hidden />
-            </PopoverTrigger>
-            <PopoverPopup
-              align="end"
-              side="left"
-              sideOffset={8}
-              width="md"
-              padding="compact"
-              data-slot="chapter-popover"
-              data-ex-glass="dropdown"
-            >
-              <div data-slot="chapter-popover-header">
-                <PopoverTitle>
-                  <T>Chapters</T>
-                </PopoverTitle>
-              </div>
-              {onChapterCommand && creationContext ? (
-                <form data-slot="chapter-create-form" onSubmit={handleCreateMark}>
-                  <Input
-                    size="compact"
-                    value={newTitle}
-                    aria-label={gt("New chapter title")}
-                    placeholder={defaultTitlePreview}
-                    onChange={(event) => setNewTitle(event.target.value)}
-                  />
+            <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
+              <PopoverTrigger
+                render={
                   <Button
-                    type="submit"
                     size="icon-xs"
-                    variant="secondary"
-                    aria-label={gt("Add chapter mark")}
-                  >
-                    <Plus aria-hidden />
-                  </Button>
-                </form>
-              ) : null}
-              {projection.chapterAnchors.length === 0 ? (
-                <p data-slot="chapter-empty">
-                  <T>No chapters marked yet.</T>
-                </p>
-              ) : (
-                <ul data-slot="chapter-list">
-                  {projection.chapterAnchors.map((anchor) => {
-                    const permissions = resolveChapterAnchorActions(anchor);
-                    const isEditing = editingAnchorId === anchor.anchorId;
-                    return (
-                      <li key={anchor.anchorId} data-slot="chapter-list-item">
-                        {isEditing ? (
-                          <>
-                            <Input
-                              size="compact"
-                              value={editingTitle}
-                              aria-label={gt("Rename chapter")}
-                              onChange={(event) => setEditingTitle(event.target.value)}
-                            />
-                            <Button
-                              size="icon-xs"
-                              variant="ghost"
-                              aria-label={gt("Save chapter title")}
-                              onClick={() => handleRenameMark(anchor)}
-                            >
-                              <Check aria-hidden />
-                            </Button>
-                            <Button
-                              size="icon-xs"
-                              variant="ghost-muted"
-                              aria-label={gt("Cancel rename")}
-                              onClick={() => {
-                                setEditingAnchorId(null);
-                                setEditingTitle("");
-                              }}
-                            >
-                              <X aria-hidden />
-                            </Button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              data-slot="chapter-jump-button"
-                              onClick={() => handleJumpChapter(anchor)}
-                            >
-                              <span data-slot="chapter-jump-title">{anchor.title}</span>
-                            </button>
-                            {onChapterCommand ? (
-                              <span data-slot="chapter-row-actions">
-                                {permissions.canRename ? (
-                                  <Button
-                                    size="icon-tiny"
-                                    variant="ghost-muted"
-                                    aria-label={gt("Rename chapter")}
-                                    onClick={() => {
-                                      setEditingAnchorId(anchor.anchorId);
-                                      setEditingTitle(anchor.title);
-                                    }}
-                                  >
-                                    <PencilSimple aria-hidden />
-                                  </Button>
-                                ) : null}
-                                {permissions.canDelete ? (
-                                  <Button
-                                    size="icon-tiny"
-                                    variant="ghost-destructive"
-                                    aria-label={gt("Delete chapter")}
-                                    onClick={() => handleDeleteMark(anchor)}
-                                  >
-                                    <Trash aria-hidden />
-                                  </Button>
-                                ) : null}
-                              </span>
-                            ) : null}
-                          </>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </PopoverPopup>
-          </Popover>
-        </div>
+                    variant="ghost-muted"
+                    data-slot="chapter-popover-trigger"
+                    aria-label={gt("Chapter marks")}
+                  />
+                }
+              >
+                <Tag aria-hidden />
+              </PopoverTrigger>
+              <PopoverPopup
+                align="end"
+                side="left"
+                sideOffset={8}
+                width="md"
+                padding="compact"
+                data-slot="chapter-popover"
+                data-ex-glass="dropdown"
+              >
+                <div data-slot="chapter-popover-header">
+                  <PopoverTitle>
+                    <T>Chapters</T>
+                  </PopoverTitle>
+                </div>
+                {onChapterCommand && creationContext ? (
+                  <form data-slot="chapter-create-form" onSubmit={handleCreateMark}>
+                    <Input
+                      size="compact"
+                      value={newTitle}
+                      aria-label={gt("New chapter title")}
+                      placeholder={defaultTitlePreview}
+                      onChange={(event) => setNewTitle(event.target.value)}
+                    />
+                    <Button
+                      type="submit"
+                      size="icon-xs"
+                      variant="secondary"
+                      aria-label={gt("Add chapter mark")}
+                    >
+                      <Plus aria-hidden />
+                    </Button>
+                  </form>
+                ) : null}
+                {projection.chapterAnchors.length === 0 ? (
+                  <p data-slot="chapter-empty">
+                    <T>No chapters marked yet.</T>
+                  </p>
+                ) : (
+                  <ul data-slot="chapter-list">
+                    {projection.chapterAnchors.map((anchor) => {
+                      const permissions = resolveChapterAnchorActions(anchor);
+                      const isEditing = editingAnchorId === anchor.anchorId;
+                      return (
+                        <li key={anchor.anchorId} data-slot="chapter-list-item">
+                          {isEditing ? (
+                            <>
+                              <Input
+                                size="compact"
+                                value={editingTitle}
+                                aria-label={gt("Rename chapter")}
+                                onChange={(event) => setEditingTitle(event.target.value)}
+                              />
+                              <Button
+                                size="icon-xs"
+                                variant="ghost"
+                                aria-label={gt("Save chapter title")}
+                                onClick={() => handleRenameMark(anchor)}
+                              >
+                                <Check aria-hidden />
+                              </Button>
+                              <Button
+                                size="icon-xs"
+                                variant="ghost-muted"
+                                aria-label={gt("Cancel rename")}
+                                onClick={() => {
+                                  setEditingAnchorId(null);
+                                  setEditingTitle("");
+                                }}
+                              >
+                                <X aria-hidden />
+                              </Button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                data-slot="chapter-jump-button"
+                                onClick={() => handleJumpChapter(anchor)}
+                              >
+                                <span data-slot="chapter-jump-title">{anchor.title}</span>
+                              </button>
+                              {onChapterCommand ? (
+                                <span data-slot="chapter-row-actions">
+                                  {permissions.canRename ? (
+                                    <Button
+                                      size="icon-tiny"
+                                      variant="ghost-muted"
+                                      aria-label={gt("Rename chapter")}
+                                      onClick={() => {
+                                        setEditingAnchorId(anchor.anchorId);
+                                        setEditingTitle(anchor.title);
+                                      }}
+                                    >
+                                      <PencilSimple aria-hidden />
+                                    </Button>
+                                  ) : null}
+                                  {permissions.canDelete ? (
+                                    <Button
+                                      size="icon-tiny"
+                                      variant="ghost-destructive"
+                                      aria-label={gt("Delete chapter")}
+                                      onClick={() => handleDeleteMark(anchor)}
+                                    >
+                                      <Trash aria-hidden />
+                                    </Button>
+                                  ) : null}
+                                </span>
+                              ) : null}
+                            </>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </PopoverPopup>
+            </Popover>
+          </div>
+        ) : null}
 
         <div data-slot="history-rail-body">
           <SmartBranchRail

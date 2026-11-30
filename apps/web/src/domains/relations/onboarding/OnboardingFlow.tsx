@@ -35,6 +35,7 @@ import {
 } from "~/ui/primitives/select";
 import {
   buildOnboardingCreateBotEnvelope,
+  type OnboardingCreateBotResult,
   type OnboardingCreateReceiptResolution,
   type OnboardingFlowProps,
   type OnboardingModelOption,
@@ -46,6 +47,9 @@ import {
   resolveOnboardingModelsInput,
 } from "./onboardingTypes";
 import "./onboarding.css";
+
+export { buildOnboardingCreateBotEnvelope, type OnboardingPortraitDraft };
+export { deriveOnboardingModelsFromProviders } from "./onboardingTypes";
 
 const DEFAULT_PORTRAIT: OnboardingPortraitDraft = {
   kind: "neighbor",
@@ -91,6 +95,33 @@ function formatProviderSummaryStatus(
   if (provider.status === "error") return gt("Unavailable");
   if (provider.status === "disabled") return gt("Disabled");
   return gt("No ready models");
+}
+
+type NormalizedCreateBotOutcome = Extract<OnboardingCreateBotResult, { readonly ok: boolean }>;
+
+async function executeOnboardingCreateBot(
+  onCreateBot: NonNullable<OnboardingFlowProps["onCreateBot"]>,
+  envelope: Parameters<NonNullable<OnboardingFlowProps["onCreateBot"]>>[0],
+  gt: ReturnType<typeof useGT>,
+): Promise<NormalizedCreateBotOutcome> {
+  try {
+    const outcome = await onCreateBot(envelope);
+    if ("outcome" in outcome) {
+      const resolution = resolveOnboardingCreateReceipt(outcome);
+      return resolution.ok
+        ? resolution
+        : { ok: false, error: formatCreateReceiptError(resolution.errorCode, gt) };
+    }
+    return outcome;
+  } catch (error) {
+    return {
+      ok: false,
+      error:
+        error instanceof Error && error.message.trim().length > 0
+          ? error.message
+          : gt("Could not create your Bot. Please try again."),
+    };
+  }
 }
 
 function resolveSelectedModel(
@@ -382,6 +413,7 @@ export function OnboardingFlow({
   onRetry,
   onCreateBot,
   onCompleted,
+  showWordmark = true,
   requestIdFactory = newExodusRequestId,
   className,
 }: OnboardingFlowProps) {
@@ -407,7 +439,7 @@ export function OnboardingFlow({
         role={status === "error" ? "alert" : undefined}
       >
         <div data-slot="onboarding-state">
-          <ExodusWordmark size="compact" />
+          {showWordmark ? <ExodusWordmark size="compact" /> : null}
           {status === "loading" ? (
             <>
               <Spinner size="md" tone="muted" />
@@ -495,27 +527,11 @@ export function OnboardingFlow({
       personaSeed,
     });
 
-    try {
-      const outcome = await onCreateBot(envelope);
-      if ("outcome" in outcome) {
-        const resolution = resolveOnboardingCreateReceipt(outcome);
-        if (resolution.ok) onCompleted?.(resolution.botId);
-        else setSubmissionError(formatCreateReceiptError(resolution.errorCode, gt));
-      } else if (outcome.ok) {
-        onCompleted?.(outcome.botId);
-      } else {
-        setSubmissionError(outcome.error);
-      }
-    } catch (error) {
-      setSubmissionError(
-        error instanceof Error && error.message.trim().length > 0
-          ? error.message
-          : gt("Could not create your Bot. Please try again."),
-      );
-    } finally {
-      inFlightRef.current = false;
-      setIsSubmitting(false);
-    }
+    const outcome = await executeOnboardingCreateBot(onCreateBot, envelope, gt);
+    inFlightRef.current = false;
+    setIsSubmitting(false);
+    if (outcome.ok) onCompleted?.(outcome.botId, outcome.conversationId);
+    else setSubmissionError(outcome.error);
   };
 
   return (
@@ -527,7 +543,7 @@ export function OnboardingFlow({
       data-unready-bot={selectedModel === null ? "true" : "false"}
     >
       <header data-slot="onboarding-header">
-        <ExodusWordmark size="compact" />
+        {showWordmark ? <ExodusWordmark size="compact" /> : null}
         <span data-slot="onboarding-step-label">
           <T>
             Step <Var>{currentStep === "model" ? 1 : 2}</Var> of 2

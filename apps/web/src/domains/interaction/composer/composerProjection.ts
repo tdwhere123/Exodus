@@ -1,12 +1,11 @@
 import { selectActiveBots, selectBotById } from "@exodus/client-runtime/bot";
 import {
-  selectActiveRoomMembers,
   selectForkById,
   selectForkEffectiveModel,
   selectMainBindingForBot,
   selectRoomById,
-  selectRoomCoordinator,
 } from "@exodus/client-runtime/conversation";
+import { isReasoningControl, type EnvironmentThreadState } from "@exodus/client-runtime/execution";
 import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import {
   currentBindingKey,
@@ -14,12 +13,24 @@ import {
 } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
-import type { BotId, ProjectId, RoomId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type { BotId, ProjectId, RoomId, ThreadId } from "@exodus/contracts/protocol/identity";
+import * as Option from "effect/Option";
 
-import type { ConversationQueueState, QueuedConversationItem } from "../queue/queueTypes";
-import type { InteractionTarget } from "../target/interactionTargetTypes";
-import { createDefaultQueueState } from "./composerSendState";
 import type {
+  ConversationQueueLoadState,
+  ConversationQueueState,
+  QueuedConversationItem,
+} from "../queue/queueTypes";
+import type { InteractionTarget } from "../target/interactionTargetTypes";
+import { createDefaultQueueState } from "./composerEnvelope";
+import {
+  projectRoomRecipientMembership,
+  resolveEffectiveRoomRecipients,
+} from "./composerRoomRecipients";
+import type {
+  ComposerModelEffortOption,
+  ComposerModelOption,
   ComposerModelSummary,
   ComposerTargetBinding,
   RoomComposerTargetBinding,
@@ -44,20 +55,29 @@ function deriveRoomTargetBinding(input: {
   readonly projects: readonly ComposerProjectLike[];
   readonly isScratch?: ((projectId: ProjectId) => boolean) | undefined;
   readonly roomRecipientBotIds?: readonly BotId[] | undefined;
+  readonly roomRecipientSelectionInvalid?: true | undefined;
+  readonly draftText?: string | undefined;
 }): RoomComposerTargetBinding {
   const room = selectRoomById(input.domainState, input.roomId);
-  const members = selectActiveRoomMembers(input.domainState, input.roomId);
-  const coordinator = selectRoomCoordinator(input.domainState, input.roomId);
+  const { activeMemberBotIds, coordinatorBotId } = projectRoomRecipientMembership(
+    input.domainState,
+    input.roomId,
+  );
   const rawProjectId = room?.projectId ?? null;
   const projectId = rawProjectId !== null && input.isScratch?.(rawProjectId) ? null : rawProjectId;
-  const recipientBotIds =
-    input.roomRecipientBotIds && input.roomRecipientBotIds.length > 0
-      ? input.roomRecipientBotIds
-      : coordinator?.isValid
-        ? [coordinator.botId]
-        : members.map((member) => member.botId);
 
-  const recipientBindings = recipientBotIds.flatMap((botId) => {
+  const explicitRecipientBotIds = input.roomRecipientBotIds ?? [];
+  const recipientInput = {
+    activeMemberBotIds,
+    coordinatorBotId,
+    explicitRecipientBotIds,
+    ...(input.roomRecipientSelectionInvalid === true
+      ? { roomRecipientSelectionInvalid: true as const }
+      : {}),
+  };
+  const { recipientBotIds } = resolveEffectiveRoomRecipients(recipientInput, input.draftText ?? "");
+
+  const recipientBindings = activeMemberBotIds.flatMap((botId) => {
     const pointer =
       input.domainState.currentBindings[
         currentBindingKey({
@@ -77,6 +97,7 @@ function deriveRoomTargetBinding(input: {
     targetLabel: room?.name ?? input.roomId,
     projectId,
     projectName: resolveProjectName(input.projects, projectId),
+    ...recipientInput,
     recipientBotIds,
     recipientBindings,
   };
@@ -88,6 +109,8 @@ export function deriveComposerTargetBinding(input: {
   readonly projects: readonly ComposerProjectLike[];
   readonly isInternalScratchProject?: ((projectId: ProjectId) => boolean) | undefined;
   readonly roomRecipientBotIds?: readonly BotId[] | undefined;
+  readonly roomRecipientSelectionInvalid?: true | undefined;
+  readonly draftText?: string | undefined;
 }): ComposerTargetBinding | null {
   if (input.activeTarget === null) return null;
   const conversation = input.domainState.conversations[input.activeTarget.conversationId];
@@ -141,23 +164,76 @@ export function deriveComposerTargetBinding(input: {
       projects: visibleProjects,
       isScratch,
       roomRecipientBotIds: input.roomRecipientBotIds,
+      roomRecipientSelectionInvalid: input.roomRecipientSelectionInvalid,
+      draftText: input.draftText,
     });
   }
 
   return null;
 }
 
+function resolveThreadLoadState(input: {
+  readonly target: ComposerTargetBinding | null;
+  readonly threadId?: ThreadId | null | undefined;
+  readonly threadState?: EnvironmentThreadState | undefined;
+  readonly thread?: OrchestrationV2ThreadProjection | undefined;
+}): {
+  readonly loadState: ConversationQueueLoadState;
+  readonly thread: OrchestrationV2ThreadProjection | undefined;
+} {
+  if (input.target === null) {
+    return { loadState: { status: "unbound" }, thread: undefined };
+  }
+  if (input.thread !== undefined) {
+    return { loadState: { status: "ready" }, thread: input.thread };
+  }
+  if (input.threadId === null) {
+    if (input.target.kind === "room" && input.target.recipientBotIds.length === 0) {
+      return { loadState: { status: "unbound" }, thread: undefined };
+    }
+    return { loadState: { status: "no_thread" }, thread: undefined };
+  }
+  if (input.threadState !== undefined) {
+    if (Option.isSome(input.threadState.error)) {
+      return {
+        loadState: { status: "error", message: input.threadState.error.value },
+        thread: undefined,
+      };
+    }
+    if (input.threadState.status === "deleted") {
+      return { loadState: { status: "error" }, thread: undefined };
+    }
+    if (Option.isSome(input.threadState.data)) {
+      return { loadState: { status: "ready" }, thread: input.threadState.data.value };
+    }
+    return { loadState: { status: "loading" }, thread: undefined };
+  }
+  return { loadState: { status: "loading" }, thread: undefined };
+}
+
 export function deriveConversationQueueStateFromThread(input: {
   readonly target: ComposerTargetBinding | null;
-  readonly thread: OrchestrationV2ThreadProjection | undefined;
+  readonly threadId?: ThreadId | null | undefined;
+  readonly threadState?: EnvironmentThreadState | undefined;
+  readonly thread?: OrchestrationV2ThreadProjection | undefined;
   readonly resourceWait: PhysicalResourceWaitSummary | null;
-}): { readonly queueState: ConversationQueueState; readonly openQuestionCount: number } {
-  const base = createDefaultQueueState(input.target, input.resourceWait);
-  if (!input.thread) {
-    return { queueState: base, openQuestionCount: 0 };
+}): {
+  readonly queueState: ConversationQueueState;
+  readonly openQuestionCount: number | null;
+  readonly threadLoadState: ConversationQueueLoadState;
+} {
+  const { loadState, thread } = resolveThreadLoadState(input);
+  const base = createDefaultQueueState(input.target, input.resourceWait, loadState);
+  const queueBase = { ...base, threadId: input.threadId ?? null };
+  if (!thread) {
+    return {
+      queueState: queueBase,
+      openQuestionCount: loadState.status === "no_thread" ? 0 : null,
+      threadLoadState: loadState,
+    };
   }
 
-  const activeRunRecord = input.thread.runs.find(
+  const activeRunRecord = thread.runs.find(
     (run) =>
       run.status === "preparing" ||
       run.status === "starting" ||
@@ -173,8 +249,8 @@ export function deriveConversationQueueStateFromThread(input: {
         }
       : null;
 
-  const messageById = new Map(input.thread.messages.map((message) => [message.id, message]));
-  const queuedItems: QueuedConversationItem[] = input.thread.runs
+  const messageById = new Map(thread.messages.map((message) => [message.id, message]));
+  const queuedItems: QueuedConversationItem[] = thread.runs
     .filter((run) => run.status === "queued")
     .sort(
       (left, right) =>
@@ -193,15 +269,18 @@ export function deriveConversationQueueStateFromThread(input: {
       };
     });
 
-  const pause = input.thread.thread.queuePause;
-  const openQuestionCount = input.thread.runtimeRequests.filter(
+  const pause = thread.thread.queuePause;
+  const openQuestionCount = thread.runtimeRequests.filter(
     (request) => request.status === "pending" && request.kind === "user_input",
   ).length;
 
   return {
     openQuestionCount,
+    threadLoadState: loadState,
     queueState: {
       scope: base.scope,
+      threadId: input.threadId ?? thread.thread.id,
+      loadState,
       activeRun,
       queuedItems,
       pausedQueue: {
@@ -214,20 +293,80 @@ export function deriveConversationQueueStateFromThread(input: {
   };
 }
 
+function extractEffortLevels(
+  model: ServerProvider["models"][number],
+): readonly ComposerModelEffortOption[] {
+  const descriptors = model.capabilities?.optionDescriptors ?? [];
+  for (const descriptor of descriptors) {
+    if (
+      descriptor.type === "select" &&
+      (isReasoningControl(descriptor) ||
+        descriptor.id === "reasoningEffort" ||
+        descriptor.id === "effort")
+    ) {
+      return descriptor.options.map((option) => ({
+        id: option.id,
+        label: option.label,
+      }));
+    }
+  }
+  return [];
+}
+
+function buildComposerModelOptions(
+  providers: ReadonlyArray<ServerProvider> | undefined,
+): readonly ComposerModelOption[] {
+  if (!providers || providers.length === 0) return [];
+  const options: ComposerModelOption[] = [];
+  for (const provider of providers) {
+    if (!provider.enabled) continue;
+    for (const model of provider.models) {
+      if (model.supportsTextGeneration === false) continue;
+      const effortLevels = extractEffortLevels(model);
+      options.push({
+        instanceId: provider.instanceId,
+        model: model.slug,
+        label: model.shortName ?? model.name,
+        ...(effortLevels.length > 0 ? { effortLevels } : {}),
+      });
+    }
+  }
+  return options;
+}
+
 export function deriveComposerModelSummary(
   domainState: DomainProjectionState,
   target: ComposerTargetBinding | null,
+  providers?: ReadonlyArray<ServerProvider>,
+  fallbackModelLabel?: string,
+  effortDisplay?: ComposerModelSummary["effortDisplay"],
 ): ComposerModelSummary | undefined {
   if (target === null || target.kind === "room") return undefined;
   const selection =
     target.kind === "main"
       ? (selectBotById(domainState, target.botId)?.defaultModel ?? null)
       : selectForkEffectiveModel(domainState, target.forkConversationId);
-  if (selection === null) return undefined;
+  const options = buildComposerModelOptions(providers);
+  if (selection === null) {
+    if (options.length === 0 && fallbackModelLabel === undefined) return undefined;
+    return {
+      selection: null,
+      modelLabel: fallbackModelLabel ?? options[0]?.label ?? "",
+      ...(options[0]?.effortLevels ? { effortLevels: options[0].effortLevels } : {}),
+      ...(effortDisplay === undefined ? {} : { effortDisplay }),
+      ...(options.length > 0 ? { options } : {}),
+    };
+  }
+  const matched = options.find(
+    (option) => option.instanceId === selection.instanceId && option.model === selection.model,
+  );
   return {
     selection,
-    modelLabel: selection.model,
+    modelLabel: matched?.label ?? selection.model,
     effortLabel: selection.effort,
+    ...(matched?.effortLevels ? { effortLevels: matched.effortLevels } : {}),
+    ...(effortDisplay === undefined ? {} : { effortDisplay }),
+    ...(options.length > 0 ? { options } : {}),
   };
 }
 
@@ -244,19 +383,27 @@ export function resolveComposerThreadId(
   }
   const primaryRecipient = target.recipientBotIds[0];
   if (primaryRecipient === undefined) return null;
+  const room = selectRoomById(domainState, target.roomId);
   const pointer =
     domainState.currentBindings[
       currentBindingKey({
         kind: "room_member",
         roomId: target.roomId,
         botId: primaryRecipient,
-        scopeProjectId: target.projectId,
+        scopeProjectId: room?.projectId ?? target.projectId,
       })
     ];
   return pointer ? (domainState.bindings[pointer.bindingId]?.threadId ?? null) : null;
 }
 
-export function deriveMentionBotsFromProjection(domainState: DomainProjectionState) {
+export function deriveMentionBotsFromProjection(
+  domainState: DomainProjectionState,
+  target?: ComposerTargetBinding | null,
+) {
+  if (target !== undefined) {
+    if (target?.kind !== "room") return [];
+    return projectRoomRecipientMembership(domainState, target.roomId).members;
+  }
   return selectActiveBots(domainState).map((bot) => ({
     botId: bot.botId,
     name: bot.name,

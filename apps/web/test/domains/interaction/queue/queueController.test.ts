@@ -136,12 +136,41 @@ describe("queued item commands", () => {
   it.each([
     { kind: "fork", forkConversationId },
     { kind: "room_member", roomId, botId },
-  ] as const)("offers only native binding controls for $kind", (scope) => {
-    const sibling = { ...state, scope };
-    expect(editQueuedItem(sibling, requestId, edit)).toBeNull();
-    expect(cancelQueuedItem(sibling, requestId, target)).toBeNull();
-    expect(promoteQueuedItemToSteer(sibling, requestId, promotion)).toBeNull();
-  });
+  ] as const)(
+    "dispatches thread-scoped queue edits, cancels, and steers for $kind when threadId is known",
+    (scope) => {
+      const withoutThread = { ...state, scope };
+      expect(editQueuedItem(withoutThread, requestId, edit)).toBeNull();
+      expect(cancelQueuedItem(withoutThread, requestId, target)).toBeNull();
+      expect(promoteQueuedItemToSteer(withoutThread, requestId, promotion)).toBeNull();
+
+      const threadId = ThreadId.make("sibling-thread");
+      const withThread = { ...state, scope, threadId };
+      expect(editQueuedItem(withThread, requestId, edit)).toEqual({
+        type: "queued-run.edit",
+        commandId: requestId,
+        threadId,
+        runId: queuedItem.runId,
+        expectedRevision: queuedItem.revision,
+        text: "edited",
+      });
+      expect(cancelQueuedItem(withThread, requestId, target)).toEqual({
+        type: "queued-run.cancel",
+        commandId: requestId,
+        threadId,
+        runId: queuedItem.runId,
+        expectedRevision: queuedItem.revision,
+      });
+      expect(promoteQueuedItemToSteer(withThread, requestId, promotion)).toEqual({
+        type: "queued-message.promote-to-steer",
+        commandId: requestId,
+        threadId,
+        queuedRunId: queuedItem.runId,
+        targetRunId: activeRun.runId,
+        expectedRevision: queuedItem.revision,
+      });
+    },
+  );
 });
 
 describe("binding controls", () => {

@@ -22,19 +22,30 @@ import type { ReactNode } from "react";
 import type { ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
 
 import type {
+  ComposerAttachmentUploadTarget,
+  UploadedComposerAttachment,
+} from "../controls/attachments/composerAttachments";
+import type {
   BotMentionSource,
   FileMentionCandidate,
   FileMentionSource,
 } from "../controls/composerMentions";
 import type {
   ConversationQueueState,
+  QueueDispatchAction,
   QueuedSendDisposition,
   QueueReceiptOutcome,
 } from "../queue/queueTypes";
+import type {
+  ComposerPullRequestSource,
+  ComposerSkillSource,
+  ComposerSlashCommandSource,
+} from "./composerTriggers";
 import type { InteractionTargetStore } from "../target/interactionTargetStore";
 import type {
+  ComposerSendState,
   ConversationDraft,
-  DraftAttachmentRef,
+  FrozenComposerSubmission,
   SelectionReference,
 } from "../target/interactionTargetTypes";
 import type { VoiceDictationControlProps } from "../voice/VoiceDictationControl";
@@ -68,6 +79,10 @@ export interface RoomComposerTargetBinding {
   readonly targetLabel: string;
   readonly projectName: string | null;
   readonly projectId: ProjectId | null;
+  readonly activeMemberBotIds: readonly BotId[];
+  readonly coordinatorBotId: BotId | null;
+  readonly explicitRecipientBotIds: readonly BotId[];
+  readonly roomRecipientSelectionInvalid?: true | undefined;
   readonly recipientBotIds: readonly BotId[];
   readonly recipientBindings?: readonly {
     readonly botId: BotId;
@@ -88,18 +103,7 @@ export type ComposerSendPhase =
   | "error"
   | "unknown";
 
-export type ComposerSendState =
-  | { readonly phase: "idle" }
-  | { readonly phase: "sending"; readonly requestId: RequestId }
-  | { readonly phase: "accepted_running"; readonly requestId: RequestId }
-  | { readonly phase: "accepted_queued"; readonly requestId: RequestId }
-  | {
-      readonly phase: "error";
-      readonly requestId: RequestId;
-      readonly reason: string;
-      readonly message?: string;
-    }
-  | { readonly phase: "unknown"; readonly requestId: RequestId };
+export type { ComposerSendState, FrozenComposerSubmission };
 
 export type ComposerSendReceiptClassification =
   | {
@@ -128,7 +132,7 @@ export interface ComposerSendEnvelopeBuildInput {
   readonly target: ComposerTargetBinding;
   readonly requestId: RequestId;
   readonly text: string;
-  readonly attachments?: readonly DraftAttachmentRef[] | undefined;
+  readonly attachments?: readonly UploadedComposerAttachment[] | undefined;
   readonly selection?: SelectionReference | null | undefined;
   readonly queueState: ConversationQueueState;
   readonly chosenDisposition?: QueuedSendDisposition | undefined;
@@ -177,11 +181,14 @@ export interface ComposerModelOption {
   readonly effortLevels?: readonly ComposerModelEffortOption[];
 }
 
+export type ComposerEffortDisplayMode = "label" | "dots" | "bars";
+
 export interface ComposerModelSummary {
   readonly selection: PiModelSelection | null;
   readonly modelLabel: string;
   readonly effortLabel?: string | null;
   readonly effortLevels?: readonly ComposerModelEffortOption[];
+  readonly effortDisplay?: ComposerEffortDisplayMode | undefined;
   readonly options?: readonly ComposerModelOption[];
 }
 
@@ -194,20 +201,31 @@ export type ComposerDispatchHandler = (
   envelope: CommandEnvelope,
 ) => Promise<ComposerDispatchResult>;
 
+type ComposerQueueActionHandler = (
+  action: QueueDispatchAction,
+) => Promise<ComposerDispatchResult | QueueReceiptOutcome>;
+
 export interface ExodusComposerProps {
   readonly target: ComposerTargetBinding | null;
+  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly attachmentUploadTarget?: ComposerAttachmentUploadTarget | undefined;
   readonly store?: InteractionTargetStore | undefined;
   readonly queueState?: ConversationQueueState | undefined;
   readonly resourceWait?: PhysicalResourceWaitSummary | null | undefined;
   readonly modelSummary?: ComposerModelSummary | undefined;
+  readonly effortDisplay?: ComposerEffortDisplayMode | undefined;
   readonly modelPickerSlot?: ReactNode;
   readonly topSlot?: ReactNode;
   readonly extraBanners?: readonly ComposerBannerStackItem[] | undefined;
   readonly leftToolbarSlot?: ReactNode;
   readonly mentionBots?: readonly BotMentionSource[] | undefined;
   readonly mentionPaths?: readonly FileMentionSource[] | undefined;
+  readonly slashCommands?: readonly ComposerSlashCommandSource[] | undefined;
+  readonly skills?: readonly ComposerSkillSource[] | undefined;
+  readonly pullRequests?: readonly ComposerPullRequestSource[] | undefined;
   readonly voiceControl?: Omit<VoiceDictationControlProps, "onInsertTranscript"> | undefined;
-  readonly openQuestionCount?: number | undefined;
+  readonly openQuestionCount?: number | null | undefined;
+  readonly showTargetStrip?: boolean | undefined;
   readonly queueBusy?: boolean | undefined;
   readonly queueFailure?: Exclude<QueueReceiptOutcome, { kind: "success" }> | undefined;
   readonly pendingQueuedRunIds?: ReadonlySet<RunId> | undefined;
@@ -220,8 +238,11 @@ export interface ExodusComposerProps {
   readonly initialSendState?: ComposerSendState | undefined;
   readonly initialDispositionPrompt?: ComposerSendDispositionPromptState | null | undefined;
   readonly onDispatchEnvelope?: ComposerDispatchHandler | undefined;
+  readonly onDispatchQueueAction?: ComposerQueueActionHandler | undefined;
   readonly onAttachFiles?: (() => void) | undefined;
+  readonly onFilesSelected?: ((files: FileList) => void) | undefined;
   readonly onSelectMentionFile?: ((candidate: FileMentionCandidate) => void) | undefined;
+  readonly onSendAccepted?: (() => void) | undefined;
   readonly onUpdateModel?:
     | ((selection: PiModelSelection, envelope: CommandEnvelope | null) => void | Promise<unknown>)
     | undefined;
@@ -231,16 +252,22 @@ export interface ExodusComposerProps {
 
 export interface ConnectedExodusComposerProps {
   readonly environmentId?: EnvironmentId | null | undefined;
+  readonly conversationId?: ConversationId | null | undefined;
   readonly store?: InteractionTargetStore | undefined;
   readonly targetOverride?: ComposerTargetBinding | null | undefined;
   readonly roomRecipientBotIds?: readonly BotId[] | undefined;
+  readonly showTargetStrip?: boolean | undefined;
   readonly topSlot?: ReactNode;
   readonly extraBanners?: readonly ComposerBannerStackItem[] | undefined;
   readonly leftToolbarSlot?: ReactNode;
   readonly modelPickerSlot?: ReactNode;
   readonly mentionPaths?: readonly FileMentionSource[] | undefined;
+  readonly slashCommands?: readonly ComposerSlashCommandSource[] | undefined;
+  readonly skills?: readonly ComposerSkillSource[] | undefined;
+  readonly pullRequests?: readonly ComposerPullRequestSource[] | undefined;
   readonly voiceControl?: Omit<VoiceDictationControlProps, "onInsertTranscript"> | undefined;
   readonly onAttachFiles?: (() => void) | undefined;
   readonly onSelectMentionFile?: ((candidate: FileMentionCandidate) => void) | undefined;
+  readonly onSendAccepted?: (() => void) | undefined;
   readonly className?: string | undefined;
 }

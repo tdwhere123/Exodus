@@ -3,16 +3,16 @@ import {
   makeMilestoneDeepLinkOpenRequest,
   requiresServerResourceResolution,
 } from "@exodus/client-runtime/protocol/resource-ref";
-import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentId, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { useGT, useLocale, useMessages } from "gt-react";
-import { useContext, useState, useSyncExternalStore } from "react";
+import { useContext, useRef, useState, useSyncExternalStore } from "react";
 
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/state/environments";
 import {
   exodusStreams,
   useExodusDomainProjection,
@@ -20,6 +20,7 @@ import {
   useExodusPhysicalResource,
 } from "~/state/exodus";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { Button } from "~/ui/primitives/button";
 import { ActivityFeedWorkspace, type ActivityFeedWorkspaceStatus } from "./ActivityFeedWorkspace";
 import { defaultActivityAlertPreferencesStore, projectActivityFeed } from "./activityProjection";
 
@@ -28,6 +29,8 @@ function formatProjectionError(error: unknown): string | null {
   if (typeof error === "string" && error.trim().length > 0) return error;
   return null;
 }
+
+type InspectContext = { readonly title: string; readonly sourceLabel: string };
 
 export default function ActivityFeedResourceView({
   resource,
@@ -64,6 +67,12 @@ export default function ActivityFeedResourceView({
   });
 
   const [inspectNotice, setInspectNotice] = useState<string | null>(null);
+  const [inspectFailure, setInspectFailure] = useState<{
+    readonly environmentId: EnvironmentId | null;
+    readonly target: ResourceRef;
+    readonly context: InspectContext;
+  } | null>(null);
+  const inspectAttempt = useRef(0);
 
   const projection = projectActivityFeed({
     domainState: domain.state,
@@ -96,6 +105,8 @@ export default function ActivityFeedResourceView({
 
   const handleRefreshAll = () => {
     if (environmentId === null) return;
+    inspectAttempt.current++;
+    setInspectFailure(null);
     setInspectNotice(null);
     registry.refresh(exodusStreams.domainProjection({ environmentId, input: {} }));
     registry.refresh(
@@ -107,6 +118,8 @@ export default function ActivityFeedResourceView({
 
   const handleRefreshSubscription = (subscriptionId: ObservationSubscriptionId) => {
     if (environmentId === null) return;
+    inspectAttempt.current++;
+    setInspectFailure(null);
     setInspectNotice(null);
     registry.refresh(
       exodusStreams.observationProjection({ environmentId, input: observationInput }),
@@ -114,10 +127,7 @@ export default function ActivityFeedResourceView({
     void runObservationSnapshot({ environmentId, input: { subscriptionId } });
   };
 
-  const openResolvedResource = (
-    target: ResourceRef,
-    context: { readonly title: string; readonly sourceLabel: string },
-  ) => {
+  const openResolvedResource = (target: ResourceRef, context: InspectContext) => {
     if (target.kind === "conversation") {
       defaultInteractionTargetStore.setExplicitTarget(
         { conversationId: target.conversationId },
@@ -139,86 +149,109 @@ export default function ActivityFeedResourceView({
     }
   };
 
-  const handleInspectTarget = (
-    target: ResourceRef,
-    context: { readonly title: string; readonly sourceLabel: string },
-  ) => {
+  const handleInspectTarget = async (target: ResourceRef, context: InspectContext) => {
+    const attempt = ++inspectAttempt.current;
     setInspectNotice(null);
-    if (environmentId !== null && requiresServerResourceResolution(target)) {
-      void runOpenDeepLink({
-        environmentId,
-        input: makeMilestoneDeepLinkOpenRequest(target),
-      }).then((result) => {
-        if (result._tag !== "Success") {
-          openResolvedResource(target, context);
-          return;
-        }
-        if (result.value.status === "denied") {
-          setInspectNotice(gt("Access to this source is currently unavailable."));
-          return;
-        }
-        const route = result.value.route;
-        if (
-          defaultSpaceStore.openResourceInTemporaryLayer(route.resource, { label: context.title })
-        ) {
-          return;
-        }
-        if (route.workItemId !== undefined) {
-          openResolvedResource(
-            { kind: "background-work", filter: { workItemId: route.workItemId } },
-            context,
-          );
-          return;
-        }
-        if (route.ruleId !== undefined) {
-          openResolvedResource({ kind: "automation", ruleId: route.ruleId }, context);
-          return;
-        }
-        if (route.conversationId !== undefined) {
-          openResolvedResource(
-            {
-              kind: "conversation",
-              conversationId: route.conversationId,
-              presentation: "timeline",
-            },
-            context,
-          );
-          return;
-        }
-        setInspectNotice(
-          gt("Source reference verified ({source}): {title}", {
-            source: context.sourceLabel,
-            title: context.title,
-          }),
-        );
-      });
+    setInspectFailure(null);
+    if (!requiresServerResourceResolution(target)) {
+      openResolvedResource(target, context);
       return;
     }
-    openResolvedResource(target, context);
+
+    const fail = () => setInspectFailure({ environmentId, target, context });
+    if (environmentId === null) {
+      fail();
+      return;
+    }
+    const isCurrent = () =>
+      attempt === inspectAttempt.current && readPrimaryEnvironmentId() === environmentId;
+    let result: Awaited<ReturnType<typeof runOpenDeepLink>>;
+    try {
+      result = await runOpenDeepLink({
+        environmentId,
+        input: makeMilestoneDeepLinkOpenRequest(target),
+      });
+    } catch {
+      if (isCurrent()) fail();
+      return;
+    }
+
+    if (!isCurrent()) return;
+    if (result._tag !== "Success") {
+      fail();
+      return;
+    }
+    if (result.value.status === "denied") {
+      setInspectNotice(gt("Access to this source is currently unavailable."));
+      return;
+    }
+    const route = result.value.route;
+    if (defaultSpaceStore.openResourceInTemporaryLayer(route.resource, { label: context.title })) {
+      return;
+    }
+    if (route.workItemId !== undefined) {
+      openResolvedResource(
+        { kind: "background-work", filter: { workItemId: route.workItemId } },
+        context,
+      );
+      return;
+    }
+    if (route.ruleId !== undefined) {
+      openResolvedResource({ kind: "automation", ruleId: route.ruleId }, context);
+      return;
+    }
+    if (route.conversationId !== undefined) {
+      openResolvedResource(
+        { kind: "conversation", conversationId: route.conversationId, presentation: "timeline" },
+        context,
+      );
+      return;
+    }
+    setInspectNotice(
+      gt("Source reference verified ({source}): {title}", {
+        source: context.sourceLabel,
+        title: context.title,
+      }),
+    );
   };
 
   return (
-    <ActivityFeedWorkspace
-      alertPreferences={alertPreferences}
-      emptyDescription={
-        environmentId === null
-          ? gt("Connect an environment to view background work, automations, and events.")
-          : null
-      }
-      errorMessage={errorMessage}
-      inspectNotice={inspectNotice}
-      onChangeAlertIntensity={(sourceId, intensity) =>
-        defaultActivityAlertPreferencesStore.setIntensity(sourceId, intensity)
-      }
-      onDismissInspectNotice={() => setInspectNotice(null)}
-      onInspectTarget={handleInspectTarget}
-      onRefreshAll={environmentId === null ? undefined : handleRefreshAll}
-      onRefreshSubscription={environmentId === null ? undefined : handleRefreshSubscription}
-      onResetAlertPreferences={() => defaultActivityAlertPreferencesStore.resetAll()}
-      onRetry={environmentId === null ? undefined : handleRefreshAll}
-      projection={projection}
-      status={status}
-      visible={visible}
-    />
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
+      {inspectFailure?.environmentId === environmentId ? (
+        <div data-slot="activity-inspect-notice" className="shrink-0" role="alert">
+          <span>{gt("Could not verify access to this source. Try again.")}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void handleInspectTarget(inspectFailure.target, inspectFailure.context)}
+          >
+            {gt("Retry")}
+          </Button>
+        </div>
+      ) : null}
+      <ActivityFeedWorkspace
+        className="flex-1"
+        alertPreferences={alertPreferences}
+        emptyDescription={
+          environmentId === null
+            ? gt("Connect an environment to view background work, automations, and events.")
+            : null
+        }
+        errorMessage={errorMessage}
+        inspectNotice={inspectNotice}
+        onChangeAlertIntensity={(sourceId, intensity) =>
+          defaultActivityAlertPreferencesStore.setIntensity(sourceId, intensity)
+        }
+        onDismissInspectNotice={() => setInspectNotice(null)}
+        onInspectTarget={(target, context) => void handleInspectTarget(target, context)}
+        onRefreshAll={environmentId === null ? undefined : handleRefreshAll}
+        onRefreshSubscription={environmentId === null ? undefined : handleRefreshSubscription}
+        onResetAlertPreferences={() => defaultActivityAlertPreferencesStore.resetAll()}
+        onRetry={environmentId === null ? undefined : handleRefreshAll}
+        projection={projection}
+        status={status}
+        visible={visible}
+      />
+    </div>
   );
 }

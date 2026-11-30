@@ -4,7 +4,10 @@ import {
   BotId,
   ConversationId,
   EntityVersion,
+  ProjectGrantRequestId,
   ProjectId,
+  ReceiptId,
+  RequestId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import {
@@ -42,6 +45,7 @@ import {
   ConnectedConversationHeader,
   ConversationHeader,
 } from "~/domains/conversation/header/ConversationHeader";
+import { submitProjectGrantConfirm } from "~/domains/conversation/header/ProjectGrantConfirmDialog";
 import { RestartSegmentDialog } from "~/domains/conversation/header/RestartSegmentDialog";
 import type { HeaderProjectLike } from "~/domains/conversation/header/headerTypes";
 
@@ -160,7 +164,7 @@ function renderEn(node: ReactNode) {
 }
 
 describe("ConversationHeader", () => {
-  it("hides the project pill completely when projectless and keeps header chrome minimal", () => {
+  it("hides the project pill when projectless and keeps Main right-side actions serene without search or overflow menu buttons", () => {
     const html = renderEn(
       <ConversationHeader
         botId={BOT_ID}
@@ -176,11 +180,23 @@ describe("ConversationHeader", () => {
     expect(html).toContain('data-slot="conversation-header-subject"');
     expect(html).toContain("Lin");
     expect(html).not.toContain('data-slot="conversation-header-project"');
-    expect(html).toContain('data-slot="conversation-header-search"');
-    expect(html).toContain('data-slot="conversation-header-menu"');
+    expect(html).not.toContain('data-slot="conversation-header-search"');
+    expect(html).not.toContain('data-slot="conversation-header-menu"');
     expect(html).toContain('data-slot="conversation-header-companion"');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain(" title=");
+
+    const sereneHtml = renderEn(
+      <ConversationHeader
+        botId={BOT_ID}
+        domainState={makeDomainState(null)}
+        projects={PROJECTS}
+        companionOpen={false}
+        onOpenCompanion={() => {}}
+      />,
+    );
+    expect(sereneHtml).toMatch(/<button[^>]*data-slot="conversation-header-subject"/);
+    expect(sereneHtml).not.toContain('data-slot="conversation-header-companion"');
   });
 
   it("renders the project capsule when bound to a project and exposes companion toggle state", () => {
@@ -276,5 +292,114 @@ describe("ConversationHeader", () => {
 
   it("exports ConnectedConversationHeader for shell mounting", () => {
     expect(ConnectedConversationHeader).toBeTypeOf("function");
+  });
+
+  it("consumes resumedSegmentBindingId on pending project grant approval without double-dispatching segment.switch", async () => {
+    const resumedBindingId = BindingId.make("bind-resumed-1");
+    const dispatches: Array<{ readonly command: string }> = [];
+    const onDispatchEnvelope = vi.fn(async (envelope: { readonly command: string }) => {
+      dispatches.push(envelope);
+      return {
+        _tag: "Success" as const,
+        value: {
+          requestId: RequestId.make("req-approve-1"),
+          receiptId: ReceiptId.make("rcpt-approve-1"),
+          command: "access.approveProjectGrantRequest" as const,
+          createdAt: timestamp,
+          outcome: {
+            kind: "success" as const,
+            value: {
+              resumedSegmentBindingId: resumedBindingId,
+            },
+          },
+        },
+      };
+    });
+
+    const result = await submitProjectGrantConfirm({
+      blocker: {
+        kind: "grantRequired",
+        botId: BOT_ID,
+        projectId: PROJ_UNGRANTED,
+        conversationId: CONV_ID,
+        currentBindingId: BIND_PROJECTLESS,
+        pendingRequest: {
+          requestId: ProjectGrantRequestId.make("pgr-1"),
+          botId: BOT_ID,
+          projectId: PROJ_UNGRANTED,
+          conversationId: CONV_ID,
+          targetKind: "main_project_switch",
+          workItemId: null,
+          status: "pending",
+          reason: null,
+          version: EntityVersion.make(2),
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          decidedAt: null,
+        },
+      },
+      domainState: makeDomainState(null),
+      grantReason: "Approve project access",
+      onDispatchEnvelope,
+      createRequestId: () => "req-approve-1",
+    });
+
+    expect(result).toEqual({ kind: "completed", resumedSegmentBindingId: resumedBindingId });
+    expect(onDispatchEnvelope).toHaveBeenCalledTimes(1);
+    expect(dispatches.map((entry) => entry.command)).toEqual(["access.approveProjectGrantRequest"]);
+  });
+
+  it("classifies direct grant partial failure when grant succeeds but segment.switch conflicts", async () => {
+    let callCount = 0;
+    const onDispatchEnvelope = vi.fn(async (envelope: { readonly command: string }) => {
+      callCount += 1;
+      if (envelope.command === "bot.project.grant") {
+        return {
+          _tag: "Success" as const,
+          value: {
+            requestId: RequestId.make("req-grant-1"),
+            receiptId: ReceiptId.make("rcpt-grant-1"),
+            command: "bot.project.grant" as const,
+            createdAt: timestamp,
+            outcome: { kind: "success" as const, value: {} },
+          },
+        };
+      }
+      return {
+        _tag: "Success" as const,
+        value: {
+          requestId: RequestId.make("req-switch-1"),
+          receiptId: ReceiptId.make("rcpt-switch-1"),
+          command: "segment.switchProject" as const,
+          createdAt: timestamp,
+          outcome: {
+            kind: "error" as const,
+            error: { _tag: "version_conflict" as const },
+          },
+        },
+      };
+    });
+
+    const result = await submitProjectGrantConfirm({
+      blocker: {
+        kind: "grantRequired",
+        botId: BOT_ID,
+        projectId: PROJ_UNGRANTED,
+        conversationId: CONV_ID,
+        currentBindingId: BIND_PROJECTLESS,
+        pendingRequest: null,
+      },
+      domainState: makeDomainState(null),
+      grantReason: "Direct grant",
+      onDispatchEnvelope,
+      createRequestId: () => `req-${callCount + 1}`,
+    });
+
+    expect(onDispatchEnvelope).toHaveBeenCalledTimes(2);
+    expect(result.kind).toBe("switch_failed");
+    if (result.kind === "switch_failed") {
+      expect(result.message).toContain("Project access was granted");
+      expect(result.message).not.toContain("Could not grant project access");
+    }
   });
 });

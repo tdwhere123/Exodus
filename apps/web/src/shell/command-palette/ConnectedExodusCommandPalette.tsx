@@ -8,8 +8,8 @@ import {
   selectObservationRules,
   selectObservationSubscriptions,
 } from "@exodus/client-runtime/observation";
-import type { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
-import type { ResourceRef, ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
+import type { ConversationId } from "@exodus/contracts/protocol/identity";
+import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { msg, useGT, useMessages } from "gt-react";
 import { useSyncExternalStore } from "react";
 
@@ -18,20 +18,19 @@ import { useActiveInteractionTarget } from "~/domains/interaction/target/useInte
 import type { MessageResolver } from "~/i18n/messages";
 import type { SpaceLayout } from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
-import {
-  describeResourceKind,
-  describeResourceSummary,
-  describeResourceTitle,
-  type ViewRegistry,
-} from "~/space/viewRegistry";
+import { describeResourceTitle, type ViewRegistry } from "~/space/viewRegistry";
 import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useExodusDomainProjection, useExodusObservationProjection } from "~/state/exodus";
+import {
+  buildWorkspaceViewPool,
+  openWorkspaceResource,
+  resolveWorkspaceProjectId,
+} from "../workspace/workspaceViewPool";
 import type {
   CommandPaletteAutomationInput,
   CommandPaletteBotInput,
   CommandPaletteOpenResourceInput,
-  CommandPaletteOptionalViewInput,
   CommandPaletteRoomInput,
   CommandPaletteSpaceInput,
   ConnectedExodusCommandPaletteProps,
@@ -46,22 +45,46 @@ function countLayoutViews(layout: SpaceLayout): number {
   return count;
 }
 
+function describeOpenResourceSubtitle(
+  ref: ResourceRef,
+  projectTitles: ReadonlyMap<string, string>,
+): string | undefined {
+  const projectLabel = "projectId" in ref ? projectTitles.get(ref.projectId) : undefined;
+  switch (ref.kind) {
+    case "file":
+      return projectLabel ? `${projectLabel} / ${ref.path}` : ref.path;
+    case "diff":
+    case "git":
+    case "pr":
+    case "issue":
+      return projectLabel;
+    case "workflow":
+      return ref.workflow ? ref.runId : undefined;
+    case "automation":
+      return ref.ruleId;
+    default:
+      return undefined;
+  }
+}
+
 function collectOpenResourcesFromLayout(
   layout: SpaceLayout,
   registry: ViewRegistry,
   translate: MessageResolver,
+  projectTitles: ReadonlyMap<string, string>,
 ): readonly CommandPaletteOpenResourceInput[] {
   const openResources: CommandPaletteOpenResourceInput[] = [];
 
   for (const view of layout.activity.extras.views) {
     const manifest = registry.get(view.resource.kind);
+    const subtitle = describeOpenResourceSubtitle(view.resource, projectTitles);
     openResources.push({
       identityKey: view.identityKey,
       resource: view.resource,
       title: manifest
         ? manifest.title(view.resource, translate)
         : describeResourceTitle(view.resource, translate),
-      subtitle: describeResourceSummary(view.resource),
+      ...(subtitle ? { subtitle } : {}),
       container: "activity",
       isActive: layout.activity.extras.activeKey === view.identityKey,
     });
@@ -71,13 +94,14 @@ function collectOpenResourcesFromLayout(
     const paneIndex = index === 1 ? 1 : 0;
     for (const view of pane.views) {
       const manifest = registry.get(view.resource.kind);
+      const subtitle = describeOpenResourceSubtitle(view.resource, projectTitles);
       openResources.push({
         identityKey: view.identityKey,
         resource: view.resource,
         title: manifest
           ? manifest.title(view.resource, translate)
           : describeResourceTitle(view.resource, translate),
-        subtitle: describeResourceSummary(view.resource),
+        ...(subtitle ? { subtitle } : {}),
         container: "resources",
         paneIndex,
         isActive: pane.activeKey === view.identityKey,
@@ -86,57 +110,6 @@ function collectOpenResourcesFromLayout(
   });
 
   return openResources;
-}
-
-function defaultResourceForOptionalKind(
-  kind: ResourceRefKind,
-  primaryProjectId: ProjectId | null,
-): ResourceRef | null {
-  switch (kind) {
-    case "attention":
-      return { kind: "attention" };
-    case "activity-feed":
-      return { kind: "activity-feed", filter: {} };
-    case "background-work":
-      return { kind: "background-work", filter: {} };
-    case "automation":
-      return { kind: "automation" };
-    case "git":
-      return primaryProjectId ? { kind: "git", projectId: primaryProjectId } : null;
-    default:
-      return null;
-  }
-}
-
-function buildConnectedOptionalViews(
-  registry: ViewRegistry,
-  provided: readonly CommandPaletteOptionalViewInput[] | undefined,
-  primaryProjectId: ProjectId | null,
-  translate: MessageResolver,
-): readonly CommandPaletteOptionalViewInput[] {
-  if (provided !== undefined) {
-    return provided.filter((view) => {
-      if (!view.enabled) return false;
-      return registry.get(view.kind) ? registry.isEnabled(view.kind) : true;
-    });
-  }
-
-  const views: CommandPaletteOptionalViewInput[] = [];
-  for (const manifest of registry.list()) {
-    if (!manifest.disableable) continue;
-    if (!registry.isEnabled(manifest.kind)) continue;
-    const resource = defaultResourceForOptionalKind(manifest.kind, primaryProjectId);
-    if (!resource) continue;
-    const descriptor = describeResourceKind(manifest.kind);
-    views.push({
-      kind: manifest.kind,
-      title: translate(descriptor.label),
-      subtitle: translate(msg("Open {name} view", { name: translate(descriptor.label) })),
-      enabled: true,
-      resource,
-    });
-  }
-  return views;
 }
 
 export function ConnectedExodusCommandPalette({
@@ -220,6 +193,7 @@ export function ConnectedExodusCommandPalette({
     snapshot.effectiveLayout,
     spaceStore.registry,
     translate,
+    projectTitles,
   );
 
   const automations: CommandPaletteAutomationInput[] = [
@@ -268,13 +242,26 @@ export function ConnectedExodusCommandPalette({
     ),
   ];
 
-  const primaryProjectId = envProjects[0]?.id ?? null;
-  const optionalViews = buildConnectedOptionalViews(
-    spaceStore.registry,
-    optionalViewsProp,
-    primaryProjectId,
-    translate,
+  const activeResource = snapshot.effectiveLayout.activity.extras;
+  const displayed = activeResource.views.find(
+    (view) => view.identityKey === activeResource.activeKey,
+  )?.resource;
+  const targetId =
+    displayed?.kind === "conversation" ? displayed.conversationId : activeConversationId;
+  const projectId = resolveWorkspaceProjectId(
+    domain.state,
+    targetId === null ? null : domain.state.conversations[targetId],
   );
+  const optionalViews =
+    optionalViewsProp?.filter(
+      (view) =>
+        view.enabled &&
+        (!spaceStore.registry.get(view.kind) || spaceStore.registry.isEnabled(view.kind)),
+    ) ??
+    buildWorkspaceViewPool(spaceStore.registry, snapshot, projectId, translate).map((view) => ({
+      ...view,
+      enabled: true,
+    }));
 
   const activeSpaceName = snapshot.activeSpace.isDefault
     ? gt("Default")
@@ -291,6 +278,8 @@ export function ConnectedExodusCommandPalette({
         openResources,
         automations,
         optionalViews,
+        canCreateBot: handlers.onCreateBot !== undefined,
+        canCreateRoom: handlers.onCreateRoom !== undefined,
         ...(currentTheme !== undefined ? { currentTheme } : {}),
         ...(extraCommands !== undefined ? { extraCommands } : {}),
       }}
@@ -315,6 +304,8 @@ export function ConnectedExodusCommandPalette({
           mode: "default",
         });
       }}
+      onCreateBot={handlers.onCreateBot}
+      onCreateRoom={handlers.onCreateRoom}
       onFocusOpenResource={(resource) => {
         spaceStore.activateView(resource.container, resource.identityKey, resource.paneIndex);
         if (resource.container === "resources") {
@@ -327,7 +318,7 @@ export function ConnectedExodusCommandPalette({
           handlers.onOpenView(resource, kind);
           return;
         }
-        spaceStore.openResourceInTemporaryLayer(resource);
+        openWorkspaceResource(spaceStore, resource);
       }}
       onOpenAutomation={(automation) => {
         if (handlers.onOpenAutomation) {

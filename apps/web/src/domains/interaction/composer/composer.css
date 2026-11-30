@@ -1,7 +1,34 @@
+[data-slot="composer-shell"] {
+  box-sizing: border-box;
+  padding: 0 16px 16px;
+}
+
 [data-slot="exodus-composer"] {
   width: 100%;
   max-width: 740px;
   margin-inline: auto;
+}
+
+[data-slot="exodus-composer"][data-drag-active="true"] [data-slot="composer-surface-host"] {
+  box-shadow: 0 0 0 2px var(--ex-focus-ring);
+}
+
+[data-slot="composer-attachment-thumb"] {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--ex-radius-inline);
+}
+
+[data-slot="composer-inline-status"] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 6px 16px 0;
 }
 
 [data-slot="composer-target-strip"] {
@@ -126,6 +153,10 @@
   line-height: 1.58;
   outline: none;
   resize: none;
+}
+
+[data-slot="exodus-composer"][data-target-kind="main"] [data-slot="composer-input"] {
+  padding-top: 14px;
 }
 
 [data-slot="composer-input"]::placeholder {
@@ -346,6 +377,12 @@
 [data-slot="composer-model-option"]:hover,
 [data-slot="composer-model-option"][aria-checked="true"] {
   background-color: var(--ex-hover-fill);
+}
+
+[data-slot="composer-model-empty"] {
+  padding: 4px 6px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
 }
 
 [data-slot="composer-model-scope"] {

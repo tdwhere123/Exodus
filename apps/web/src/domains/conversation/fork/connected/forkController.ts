@@ -10,6 +10,7 @@ import {
   selectMainActiveProjectGrant,
 } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import type { ServerProvider } from "@exodus/contracts/host";
 import {
   ForkBringBackConclusionCommand,
   ForkCreateNativeCommand,
@@ -97,6 +98,22 @@ export {
 };
 
 export { makeBringBackForkConclusionEnvelope, makeCreateSummaryContinuationEnvelope };
+
+export function deriveForkModelOptionsFromProviders(
+  providers: readonly ServerProvider[],
+): readonly ForkModelOption[] {
+  const options: ForkModelOption[] = [];
+  for (const provider of providers) {
+    if (!provider.enabled) continue;
+    for (const model of provider.models) {
+      options.push({
+        label: model.name || model.slug,
+        selection: { instanceId: provider.instanceId, model: model.slug, effort: null },
+      });
+    }
+  }
+  return options;
+}
 
 export type NativeForkEnvelopeBuildResult =
   | {

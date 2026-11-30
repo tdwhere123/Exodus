@@ -34,10 +34,10 @@ export interface ExodusDebugBarProps {
 
 function statusBadgeVariant(
   status: DebugInspectorStatus,
-): "success" | "warning" | "error" | "info" {
+): "secondary" | "warning" | "error" | "info" {
   switch (status) {
     case "ready":
-      return "success";
+      return "secondary";
     case "loading":
       return "info";
     case "empty":
@@ -97,13 +97,28 @@ export function ExodusDebugBar({
       <aside
         aria-label="Exodus dev debug bar"
         data-testid="exodus-debug-bar"
-        className="fixed end-3 bottom-3 z-40 flex max-w-4xl flex-col gap-2 rounded-xl border border-border bg-popover p-2.5 text-popover-foreground shadow-lg"
+        data-expanded={expanded ? "true" : "false"}
+        className={
+          expanded
+            ? "fixed start-2.5 bottom-11 z-40 flex max-w-[min(56rem,calc(100vw-1.5rem))] flex-col gap-2 rounded-xl border border-border bg-popover p-2.5 text-popover-foreground shadow-lg"
+            : "fixed start-2.5 bottom-11 z-40 flex max-w-[min(224px,calc(100vw-1.5rem))] flex-col rounded-xl border border-border bg-popover/95 px-2 py-1 text-popover-foreground shadow-md backdrop-blur-sm"
+        }
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5">
-            <Bug className="size-3.5 text-muted-foreground" />
-            <span className="text-xs font-semibold text-foreground">Exodus Debug</span>
-            <Badge size="sm" variant={statusBadgeVariant(controller.status)}>
+        <div
+          className={expanded ? "flex flex-wrap items-center gap-1.5" : "flex items-center gap-1.5"}
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Bug className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate text-xs font-semibold text-foreground">
+              {expanded ? "Exodus Debug" : "Debug"}
+            </span>
+            <Badge
+              size="sm"
+              variant={statusBadgeVariant(controller.status)}
+              {...(controller.status === "ready"
+                ? { className: "bg-(--ex-selected-fill) text-(color:--ex-text-muted)" }
+                : {})}
+            >
               {controller.status}
             </Badge>
           </div>
@@ -115,11 +130,13 @@ export function ExodusDebugBar({
             onClick={() => setExpanded((current) => !current)}
           >
             {expanded ? <CaretDown /> : <CaretUp />}
-            {expanded ? "Hide" : "Show"}
+            {expanded ? "Hide" : null}
           </Button>
-          <Button size="xs" variant="outline" onClick={() => openTab(activeTab)}>
-            Details
-          </Button>
+          {expanded ? (
+            <Button size="xs" variant="outline" onClick={() => openTab(activeTab)}>
+              Details
+            </Button>
+          ) : null}
         </div>
 
         {expanded ? (

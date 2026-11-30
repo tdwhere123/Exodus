@@ -9,7 +9,7 @@ import {
 } from "@exodus/client-runtime/execution";
 import type { WorkRuntimeRequestResponse } from "@exodus/contracts/work";
 import { T, useGT, Var } from "gt-react";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type RefObject } from "react";
 
 import { newExodusRequestId } from "~/state/exodus";
 import { Button } from "~/ui/primitives/button";
@@ -25,6 +25,28 @@ import "./attention.css";
 
 export type OpenAttentionSource = (row: AttentionRow) => void;
 
+type AttentionSubmissionStatus = "idle" | "submitting" | "committed" | "error";
+
+async function submitAttentionResponse(
+  row: AttentionRow,
+  response: AttentionResponse,
+  dispatch: DispatchAttentionCommand,
+  submitting: RefObject<boolean>,
+  setStatus: (status: AttentionSubmissionStatus) => void,
+) {
+  if (submitting.current) return;
+  submitting.current = true;
+  setStatus("submitting");
+  try {
+    const command = buildAttentionCommand(row, newExodusRequestId(), response);
+    setStatus(command && (await dispatch(command)) ? "committed" : "error");
+  } catch {
+    setStatus("error");
+  } finally {
+    submitting.current = false;
+  }
+}
+
 export function AttentionItemActions({
   row,
   dispatch,
@@ -34,23 +56,13 @@ export function AttentionItemActions({
   readonly dispatch: DispatchAttentionCommand;
   readonly onOpenSource?: OpenAttentionSource | undefined;
 }) {
-  const [status, setStatus] = useState<"idle" | "submitting" | "committed" | "error">("idle");
+  const [status, setStatus] = useState<AttentionSubmissionStatus>("idle");
   const submitting = useRef(false);
   const disabled = status === "submitting" || status === "committed";
   const action = row.action;
 
-  async function submit(response: AttentionResponse) {
-    if (submitting.current || disabled) return;
-    submitting.current = true;
-    setStatus("submitting");
-    try {
-      const command = buildAttentionCommand(row, newExodusRequestId(), response);
-      setStatus(command && (await dispatch(command)) ? "committed" : "error");
-    } catch {
-      setStatus("error");
-    } finally {
-      submitting.current = false;
-    }
+  function submit(response: AttentionResponse) {
+    if (!disabled) void submitAttentionResponse(row, response, dispatch, submitting, setStatus);
   }
 
   return (

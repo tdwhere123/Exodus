@@ -1,8 +1,14 @@
 import { TimelineWindowCursor } from "@exodus/contracts/conversation";
 import {
+  AnchorId,
+  BindingId,
+  BotId,
   ContextHandoffId,
+  ConversationId,
   ProviderInstanceId,
   ProviderThreadId,
+  ThreadId,
+  WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
@@ -16,6 +22,7 @@ import {
 } from "./timeline.test-fixtures";
 import {
   buildTimelineRows,
+  displayRowContainsItem,
   mergeTimelineItems,
   mergeTimelinePage,
   openTimelineWindow,
@@ -189,4 +196,102 @@ it("derives segment, model handoff, compaction, and a turn change summary from h
       changes: { fileCount: 1, additions: 5, deletions: 2, files: [{ path: "sort.ts" }] },
     },
   ]);
+});
+
+it("folds consecutive tool items of one run into a single trace row keyed by its first item", () => {
+  const question = timelineItem("question", 1, firstBinding, { type: "user_message" });
+  const tool = (id: string, displayOrder: number) => ({
+    ...timelineItem(id, displayOrder),
+    item: {
+      ...turnItemBase(id, displayOrder),
+      type: "command_execution" as const,
+      input: `run ${id}`,
+      output: "",
+    },
+  });
+  const read = tool("read", 2);
+  const build = tool("build", 3);
+  const reply = timelineItem("reply", 4);
+  const followUp = tool("follow-up", 5);
+  const rows = buildTimelineRows(
+    openTimelineWindow(timelineWindow([question, read, build, reply, followUp]), "live"),
+    () => undefined,
+  );
+  expect(rows.map((row) => row.kind)).toEqual(["item", "trace", "item", "trace"]);
+  const trace = rows[1]!;
+  expect(trace).toMatchObject({ kind: "trace", key: `trace:${timelineItemKey(read)}` });
+  expect(trace.kind === "trace" ? trace.items : []).toEqual([read, build]);
+  expect(displayRowContainsItem(trace, timelineItemKey(build))).toBe(true);
+  expect(displayRowContainsItem(trace, timelineItemKey(reply))).toBe(false);
+});
+
+it("emits inline fork-anchor rows and groups parallel worker_dispatch anchors by binding", () => {
+  const reply = timelineItem("reply", 1, firstBinding);
+  const state = openTimelineWindow(
+    timelineWindow([reply], {
+      anchorsInWindow: [
+        {
+          anchorId: AnchorId.make("anchor-fork"),
+          conversationId: reply.conversationId,
+          bindingId: firstBinding,
+          threadId: reply.threadId,
+          projectId: null,
+          turnItemId: reply.turnItemId,
+          displayOrder: reply.displayOrder,
+          kind: "fork_cut_point",
+          title: "Explore alternate architecture",
+          anchoredAt: reply.createdAt,
+          forkConversationId: ConversationId.make("conv-fork-1"),
+          forkBindingId: BindingId.make("binding-fork-1"),
+          forkThreadId: ThreadId.make("thread-fork-1"),
+          botId: BotId.make("bot-alpha"),
+          forkProjectId: null,
+          originCutRunId: reply.runId,
+          mode: "native_fork",
+          status: "active",
+        },
+        {
+          anchorId: AnchorId.make("anchor-worker-1"),
+          conversationId: reply.conversationId,
+          bindingId: firstBinding,
+          threadId: reply.threadId,
+          projectId: null,
+          turnItemId: reply.turnItemId,
+          displayOrder: reply.displayOrder,
+          kind: "worker_dispatch",
+          title: "Audit tests",
+          anchoredAt: reply.createdAt,
+          workItemId: WorkItemId.make("work-1"),
+          responsibleBotId: BotId.make("bot-alpha"),
+          workStatus: "running",
+          waitingReason: null,
+        },
+        {
+          anchorId: AnchorId.make("anchor-worker-2"),
+          conversationId: reply.conversationId,
+          bindingId: firstBinding,
+          threadId: reply.threadId,
+          projectId: null,
+          turnItemId: reply.turnItemId,
+          displayOrder: reply.displayOrder,
+          kind: "worker_dispatch",
+          title: "Check lint",
+          anchoredAt: reply.createdAt,
+          workItemId: WorkItemId.make("work-2"),
+          responsibleBotId: BotId.make("bot-alpha"),
+          workStatus: "completed",
+          waitingReason: null,
+        },
+      ],
+    }),
+    "live",
+  );
+  const rows = buildTimelineRows(state, () => undefined);
+  expect(rows.map((row) => row.kind)).toEqual(["item", "fork-anchor", "worker-group"]);
+  const workerRow = rows[2]!;
+  expect(workerRow.kind).toBe("worker-group");
+  if (workerRow.kind === "worker-group") {
+    expect(workerRow.bindingId).toBe(firstBinding);
+    expect(workerRow.anchors).toHaveLength(2);
+  }
 });

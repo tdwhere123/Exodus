@@ -95,6 +95,23 @@ interface EditorFormBodyProps {
   readonly onSaved: (outcome: AutomationCommandOutcome) => void;
 }
 
+async function saveAutomation(
+  input: Parameters<typeof submitConnectedAutomationEditor>[0],
+  onSaved: EditorFormBodyProps["onSaved"],
+  setErrorMessage: (message: string | null) => void,
+  setSubmitting: (submitting: boolean) => void,
+) {
+  setErrorMessage(null);
+  setSubmitting(true);
+  try {
+    const outcome = await submitConnectedAutomationEditor(input);
+    if (outcome.kind === "accepted") onSaved(outcome);
+    else setErrorMessage(outcome.message);
+  } finally {
+    setSubmitting(false);
+  }
+}
+
 function AutomationEditorFormBody({
   domainState,
   observationState,
@@ -161,13 +178,11 @@ function AutomationEditorFormBody({
     mode === "subscription" ||
     (mode === "rule" && !editingRule && subscriptionSelection === SENTINEL_NEW_TRIGGER);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting) return;
-    setErrorMessage(null);
-    setSubmitting(true);
-    try {
-      const outcome = await submitConnectedAutomationEditor({
+    void saveAutomation(
+      {
         domainState,
         observationState,
         dispatchCommand,
@@ -190,16 +205,15 @@ function AutomationEditorFormBody({
           roomId: roomId === SENTINEL_NONE ? null : (roomId as RoomId),
           schedulePreset,
         },
-      });
-      if (outcome.kind === "accepted") onSaved(outcome);
-      else setErrorMessage(outcome.message);
-    } finally {
-      setSubmitting(false);
-    }
+      },
+      onSaved,
+      setErrorMessage,
+      setSubmitting,
+    );
   }
 
   return (
-    <form onSubmit={(event) => void handleSubmit(event)}>
+    <form onSubmit={handleSubmit}>
       <DialogPanel>
         <div data-slot="automation-editor-body">
           {errorMessage ? (

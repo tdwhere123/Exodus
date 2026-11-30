@@ -1,9 +1,13 @@
 import { ChatAttachmentId } from "@exodus/contracts/content";
+import type { MainHeldQueueDisposition } from "@exodus/contracts/conversation";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   BotId,
   ConversationId,
+  type EnvironmentId,
   NonNegativeInt,
   PositiveInt,
+  type RequestId,
   TrimmedNonEmptyString,
 } from "@exodus/contracts/protocol/identity";
 import { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
@@ -22,6 +26,16 @@ const Attachment = Schema.Struct({
   sizeBytes: NonNegativeInt,
 });
 export type DraftAttachmentRef = typeof Attachment.Type;
+
+export type DraftAttachmentUpload = { readonly file: File } & (
+  | { readonly status: "pending" | "uploading" }
+  | {
+      readonly status: "uploaded";
+      readonly attachmentId: ChatAttachmentId;
+      readonly environmentId: EnvironmentId;
+    }
+  | { readonly status: "failed"; readonly reason: "unavailable" | "prepare" | "upload" }
+);
 
 const SelectionRange = Schema.Struct({
   startLine: Schema.optionalKey(PositiveInt),
@@ -146,13 +160,73 @@ const Draft = Schema.Struct({
     }),
   ),
   selection: Schema.optionalKey(Schema.NullOr(Selection)),
+  roomRecipientBotIds: Schema.optionalKey(Schema.Array(BotId)),
+  roomRecipientSelectionInvalid: Schema.optionalKey(Schema.Literal(true)),
   updatedAtMs: NonNegativeInt,
   revision: PositiveInt,
 });
 export type ConversationDraft = typeof Draft.Type;
 
-export const decodeConversationDraft = Schema.decodeUnknownSync(Draft, strict);
+const decodeDraft = Schema.decodeUnknownSync(Draft, strict);
+const decodeRecipientBotId = Schema.decodeUnknownOption(BotId);
+
+export function decodeConversationDraft(value: unknown): ConversationDraft {
+  if (typeof value !== "object" || value === null || !("roomRecipientBotIds" in value)) {
+    return decodeDraft(value);
+  }
+  const { roomRecipientBotIds, ...draft } = value;
+  const ids = Array.isArray(roomRecipientBotIds)
+    ? roomRecipientBotIds.flatMap((rawId: unknown) => {
+        const id = decodeRecipientBotId(rawId);
+        return Option.isSome(id) ? [id.value] : [];
+      })
+    : [];
+  const invalid =
+    roomRecipientBotIds !== undefined &&
+    (!Array.isArray(roomRecipientBotIds) || ids.length !== roomRecipientBotIds.length);
+  return decodeDraft({
+    ...draft,
+    ...(ids.length === 0 ? {} : { roomRecipientBotIds: [...new Set(ids)] }),
+    ...(invalid ? { roomRecipientSelectionInvalid: true } : {}),
+  });
+}
 export const decodeInteractionTarget = Schema.decodeUnknownSync(Target, strict);
 const ExplicitTargetReason = Schema.Literals(["user-select", "composer-focus", "command"]);
 export type ExplicitTargetReason = typeof ExplicitTargetReason.Type;
 export const decodeExplicitTargetReason = Schema.decodeUnknownSync(ExplicitTargetReason);
+
+export interface FrozenComposerSubmission {
+  readonly envelope: CommandEnvelope;
+  readonly conversationId: ConversationId;
+  readonly submittedDraft: ConversationDraft | undefined;
+  readonly activeRunPresent: boolean;
+  readonly pausedQueue: {
+    readonly isPaused: boolean;
+    readonly pauseVersion: number;
+    readonly heldCount: number;
+  };
+  readonly heldQueueDisposition: MainHeldQueueDisposition | undefined;
+  readonly steered: boolean;
+}
+
+export type ComposerSendState =
+  | { readonly phase: "idle" }
+  | {
+      readonly phase: "sending";
+      readonly requestId: RequestId;
+      readonly submission?: FrozenComposerSubmission;
+    }
+  | { readonly phase: "accepted_running"; readonly requestId: RequestId }
+  | { readonly phase: "accepted_queued"; readonly requestId: RequestId }
+  | {
+      readonly phase: "error";
+      readonly requestId: RequestId;
+      readonly reason: string;
+      readonly message?: string;
+    }
+  | {
+      readonly phase: "unknown";
+      readonly requestId: RequestId;
+      readonly submission: FrozenComposerSubmission;
+      readonly retryBlockedReason?: "storage_write_failed";
+    };

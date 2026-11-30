@@ -577,7 +577,17 @@ describe("ExodusDebugBar", () => {
       router: false,
     });
 
+    const debugBar = screen.getByTestId("exodus-debug-bar");
+    await expect.element(debugBar).toHaveAttribute("data-expanded", "true");
+    await expect.element(debugBar).toHaveClass("start-2.5", "bottom-11");
+
     await expect.element(screen.getByText("loading")).toBeVisible();
+
+    await screen.getByRole("button", { name: "Collapse debug bar" }).click();
+    await expect.element(debugBar).toHaveAttribute("data-expanded", "false");
+    expect(debugBar.element().getBoundingClientRect().width).toBeLessThanOrEqual(224);
+    await screen.getByRole("button", { name: "Expand debug bar" }).click();
+    await expect.element(debugBar).toHaveAttribute("data-expanded", "true");
 
     await screen.rerender(
       <ExodusDebugBar
@@ -621,6 +631,9 @@ describe("ExodusDebugBar", () => {
     await expect
       .element(screen.getByText("obs 2 (c:1 p:0 gap:1 paused:1 off:2 q:1)"))
       .toBeVisible();
+    await expect
+      .element(screen.getByText("ready", { exact: true }))
+      .toHaveClass("bg-(--ex-selected-fill)", "text-(color:--ex-text-muted)");
     await expect.element(screen.getByText("res: healthy (cgroup_and_host)")).toBeVisible();
     await expect.element(screen.getByText("bind: bind-atlas-2 (v5)")).toBeVisible();
 

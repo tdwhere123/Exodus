@@ -284,6 +284,7 @@ describe("OnboardingFlow model & envelope helpers", () => {
     expect(resolveOnboardingCreateReceipt(successReceipt)).toEqual({
       ok: true,
       botId: bot.botId,
+      conversationId: ConversationId.make("conv-main"),
     });
 
     const errorReceipt = decodeCreateBotReceipt({

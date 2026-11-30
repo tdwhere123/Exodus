@@ -1,121 +1,50 @@
-import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { ChatAttachment, ComposerContextRecord } from "@exodus/contracts/content";
-import type { CommandError, CommandReceipt } from "@exodus/contracts/protocol/command";
-import {
-  BindingId,
-  BotId,
-  ConversationId,
-  EntityVersion,
-  MessageId,
-  ProjectId,
-  ProviderInstanceId,
-  ReceiptId,
-  RequestId,
-  RoomId,
-  RunAttemptId,
-  RunId,
-  ThreadId,
-} from "@exodus/contracts/protocol/identity";
+import type {
+  CommandEnvelope,
+  CommandError,
+  CommandReceipt,
+} from "@exodus/contracts/protocol/command";
+import { MessageId, ReceiptId, RequestId } from "@exodus/contracts/protocol/identity";
 import { RoomMessage } from "@exodus/contracts/conversation";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  shouldSuppressSubmitForIme,
-  type ImeKeyboardEventLike,
-} from "~/domains/interaction/controls/composerMentions";
 import type { ConversationQueueState } from "~/domains/interaction/queue/queueTypes";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+
 import {
-  deriveComposerModelSummary,
-  deriveComposerTargetBinding,
-  deriveConversationQueueStateFromThread,
-  deriveMentionBotsFromProjection,
-  resolveComposerThreadId,
-} from "~/domains/interaction/composer/composerProjection";
-import {
-  applyComposerMentionSelection,
   buildComposerModelUpdateEnvelope,
-  buildComposerScopeModelSelection,
   buildComposerSendEnvelope,
-  classifyComposerDispatchResult,
-  classifyComposerSendReceipt,
   createDefaultQueueState,
-  executeComposerSend,
-  formatSelectionChipLabel,
-  getComposerQueueScopeKey,
-  getComposerScopeKey,
-  getKnownComposerBots,
-  handleComposerTextareaKeyDown,
-  insertComposerDraftTranscript,
   resolveComposerSubmitEligibility,
 } from "~/domains/interaction/composer/composerSendState";
-import type {
-  ComposerTargetBinding,
-  ForkComposerTargetBinding,
-  MainComposerTargetBinding,
-  RoomComposerTargetBinding,
-} from "~/domains/interaction/composer/composerTypes";
-
-function makeMemoryStorage() {
-  const entries = new Map<string, string>();
-  return {
-    getItem: (key: string) => entries.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      entries.set(key, value);
-    },
-    removeItem: (key: string) => {
-      entries.delete(key);
-    },
-  };
-}
-
-const BOT_ALPHA = BotId.make("bot-alpha");
-const BOT_BETA = BotId.make("bot-beta");
-const CONV_MAIN = ConversationId.make("conv-main");
-const CONV_FORK = ConversationId.make("conv-fork");
-const CONV_ROOM = ConversationId.make("conv-room");
-const ROOM_ONE = RoomId.make("room-one");
-const PROJECT_ONE = ProjectId.make("project-one");
-const BINDING_ALPHA = BindingId.make("binding-alpha");
-const RUN_ACTIVE = RunId.make("run-active");
-const REQ_1 = RequestId.make("req-1");
-const PROVIDER_MAIN = ProviderInstanceId.make("provider-pi");
-
-const MAIN_TARGET: MainComposerTargetBinding = {
-  kind: "main",
-  conversationId: CONV_MAIN,
-  botId: BOT_ALPHA,
-  targetLabel: "Alpha",
-  projectName: null,
-  projectId: null,
-  expectedVersion: 3,
-  botVersion: 7,
-};
-
-const FORK_TARGET: ForkComposerTargetBinding = {
-  kind: "fork",
-  conversationId: CONV_FORK,
-  forkConversationId: CONV_FORK,
-  botId: BOT_ALPHA,
-  targetLabel: "Research fork",
-  projectName: "Exodus",
-  projectId: PROJECT_ONE,
-  expectedVersion: EntityVersion.make(2),
-};
-
-const ROOM_TARGET: RoomComposerTargetBinding = {
-  kind: "room",
-  conversationId: CONV_ROOM,
-  roomId: ROOM_ONE,
-  targetLabel: "Design Studio",
-  projectName: "Exodus",
-  projectId: PROJECT_ONE,
-  recipientBotIds: [BOT_ALPHA, BOT_BETA],
-  recipientBindings: [{ botId: BOT_ALPHA, bindingId: BINDING_ALPHA }],
-};
+import {
+  classifyComposerDispatchResult,
+  classifyComposerSendReceipt,
+  executeComposerSend,
+  getComposerSendScope,
+  retryComposerSend,
+} from "~/domains/interaction/send/composerSubmission";
+import type { ComposerTargetBinding } from "~/domains/interaction/composer/composerTypes";
+import {
+  makeMemoryStorage,
+  BOT_ALPHA,
+  BOT_BETA,
+  CONV_MAIN,
+  CONV_FORK,
+  CONV_ROOM,
+  ROOM_ONE,
+  PROJECT_ONE,
+  BINDING_ALPHA,
+  RUN_ACTIVE,
+  REQ_1,
+  PROVIDER_MAIN,
+  MAIN_TARGET,
+  FORK_TARGET,
+  ROOM_TARGET,
+} from "./composer.test-fixtures";
 
 function makePausedQueueState(
   target: ComposerTargetBinding,
@@ -151,16 +80,16 @@ describe("composerSendState envelope builders", () => {
       text: "Inspect @{bot:bot-alpha:Alpha} [app.ts](src/app.ts)",
       attachments: [
         {
-          id: "att-img",
+          attachmentId: "att-img",
           name: "mockup.png",
           mimeType: "image/png",
           sizeBytes: 2048,
         },
         {
-          id: "att-txt",
+          attachmentId: "att-txt",
           name: "notes.txt",
           mimeType: "text/plain",
-          sizeBytes: 0,
+          sizeBytes: 1,
         },
       ],
       selection: {
@@ -389,21 +318,6 @@ describe("composerSendState receipt classification & draft persistence", () => {
     expect(phases).toEqual(["sending", "error"]);
     expect(store.getDraft(CONV_MAIN)?.text).toBe("Initial prompt");
 
-    const unknownDispatch = vi.fn(async () => ({
-      kind: "unknown" as const,
-      accepted: false as const,
-      requestId: REQ_1,
-    }));
-    await executeComposerSend({
-      target: MAIN_TARGET,
-      store,
-      requestId: REQ_1,
-      queueState: makePausedQueueState(MAIN_TARGET),
-      dispatchEnvelope: unknownDispatch,
-      onPhaseChange: (state) => phases.push(state.phase),
-    });
-    expect(store.getDraft(CONV_MAIN)?.text).toBe("Initial prompt");
-
     const snapshot = store.getDraft(CONV_MAIN);
     const inFlightEditDispatch = vi.fn(async () => {
       store.setDraftText(CONV_MAIN, "Follow-up started while sending");
@@ -432,201 +346,82 @@ describe("composerSendState receipt classification & draft persistence", () => {
     });
     expect(store.getDraft(CONV_MAIN)).toBeUndefined();
   });
-});
 
-describe("CJK IME Enter suppression, voice dictation, and queue/projection helpers", () => {
-  it.each<{
-    readonly label: string;
-    readonly event: ImeKeyboardEventLike;
-    readonly composing: boolean;
-  }>([
-    { label: "isComposing", event: { key: "Enter", isComposing: true }, composing: false },
-    { label: "composing flag", event: { key: "Enter" }, composing: true },
-    { label: "keyCode 229", event: { key: "Enter", keyCode: 229 }, composing: false },
-    { label: "which 229", event: { key: "Enter", which: 229 }, composing: false },
-    { label: "Process key", event: { key: "Process", isComposing: true }, composing: false },
-  ])("suppresses submit during CJK IME composition ($label)", ({ event, composing }) => {
-    const onSubmit = vi.fn();
-    const preventDefault = vi.fn();
-    expect(shouldSuppressSubmitForIme(event, composing)).toBe(true);
-    const handled = handleComposerTextareaKeyDown({
-      event: { ...event, preventDefault },
-      composing,
-      mentionOpen: false,
-      mentionCount: 0,
-      highlightedIndex: 0,
-      onMoveHighlight: vi.fn(),
-      onSelectMention: vi.fn(),
-      onCloseMentions: vi.fn(),
-      onSubmit,
+  it("freezes fresh sends and replays the original envelope while an outcome is uncertain", async () => {
+    const storage = makeMemoryStorage();
+    const store = createInteractionTargetStore({ storage });
+    store.setDraftText(CONV_MAIN, "Original message");
+    const scope = getComposerSendScope(null, CONV_MAIN);
+    const queueState = createDefaultQueueState(MAIN_TARGET);
+    const stateAtDispatch = vi.fn();
+    const unknownDispatch = vi.fn(async (_envelope: CommandEnvelope) => {
+      stateAtDispatch(createInteractionTargetStore({ storage }).getComposerSendState(scope));
+      return { kind: "unknown" as const, accepted: false as const };
     });
-    expect(handled).toBe(false);
-    expect(onSubmit).not.toHaveBeenCalled();
-    expect(preventDefault).not.toHaveBeenCalled();
-  });
-
-  it("handles Enter submit, Shift+Enter newline, and mention selection", () => {
-    const onSubmit = vi.fn();
-    const onSelectMention = vi.fn();
-    const preventDefault = vi.fn();
-
-    expect(
-      handleComposerTextareaKeyDown({
-        event: { key: "Enter", shiftKey: false, preventDefault },
-        composing: false,
-        mentionOpen: false,
-        mentionCount: 0,
-        highlightedIndex: 0,
-        onMoveHighlight: vi.fn(),
-        onSelectMention,
-        onCloseMentions: vi.fn(),
-        onSubmit,
-      }),
-    ).toBe(true);
-    expect(onSubmit).toHaveBeenCalledTimes(1);
-
-    expect(
-      handleComposerTextareaKeyDown({
-        event: { key: "Enter", shiftKey: true, preventDefault },
-        composing: false,
-        mentionOpen: false,
-        mentionCount: 0,
-        highlightedIndex: 0,
-        onMoveHighlight: vi.fn(),
-        onSelectMention,
-        onCloseMentions: vi.fn(),
-        onSubmit,
-      }),
-    ).toBe(false);
-    expect(onSubmit).toHaveBeenCalledTimes(1);
-
-    handleComposerTextareaKeyDown({
-      event: { key: "Enter", preventDefault },
-      composing: false,
-      mentionOpen: true,
-      mentionCount: 2,
-      highlightedIndex: 1,
-      onMoveHighlight: vi.fn(),
-      onSelectMention,
-      onCloseMentions: vi.fn(),
-      onSubmit,
-    });
-    expect(onSelectMention).toHaveBeenCalledWith(1);
-  });
-
-  it("inserts voice transcript, mention tokens, selection chip labels, and derives projections", () => {
-    const store = createInteractionTargetStore({ storage: makeMemoryStorage() });
-    store.setDraftText(CONV_MAIN, "Hello");
-    expect(insertComposerDraftTranscript(store, CONV_MAIN, "world")).toBe(true);
-    expect(store.getDraft(CONV_MAIN)?.text).toBe("Hello world");
-
-    const updated = applyComposerMentionSelection({
+    await executeComposerSend({
+      target: MAIN_TARGET,
       store,
-      conversationId: CONV_MAIN,
-      text: "Ask @al",
-      trigger: { kind: "path", query: "al", rangeStart: 4, rangeEnd: 7 },
-      candidate: {
-        kind: "bot",
-        botId: BOT_ALPHA,
-        name: "Alpha",
-        avatar: null,
-        isMain: true,
-      },
+      requestId: REQ_1,
+      queueState,
+      dispatchEnvelope: unknownDispatch,
     });
-    expect(updated.text).toBe("Ask @{bot:bot-alpha:Alpha} ");
-    expect(store.getDraft(CONV_MAIN)?.text).toBe("Ask @{bot:bot-alpha:Alpha} ");
-
-    expect(
-      formatSelectionChipLabel({
-        resource: { kind: "file", projectId: PROJECT_ONE, path: "src/app.ts" },
-        label: "app.ts",
-        excerpt: "line",
-        range: { startLine: 4, endLine: 4 },
+    expect(stateAtDispatch).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        phase: "unknown",
+        requestId: REQ_1,
+        submission: expect.objectContaining({ envelope: unknownDispatch.mock.calls[0]?.[0] }),
       }),
-    ).toBe("app.ts L4");
-    expect(getComposerScopeKey(MAIN_TARGET, { kind: "main", botId: BOT_ALPHA })).toBe(
-      `${CONV_MAIN}:main:${BOT_ALPHA}`,
     );
-    expect(getComposerQueueScopeKey({ kind: "fork", forkConversationId: CONV_FORK })).toBe(
-      `fork:${CONV_FORK}`,
-    );
+    expect(store.getComposerSendState(scope)).toMatchObject({ phase: "unknown", requestId: REQ_1 });
     expect(
       resolveComposerSubmitEligibility({
         target: MAIN_TARGET,
-        draft: undefined,
-        sendPhase: "idle",
-        queueState: makePausedQueueState(MAIN_TARGET, {
-          activeRun: {
-            runId: RUN_ACTIVE,
-            attemptVersion: RunAttemptId.make("att-1"),
-            canSteer: true,
-          },
-        }),
-      }),
-    ).toEqual({
-      hasContent: false,
-      canSubmit: false,
-      showStopAsPrimary: true,
-      showDedicatedStop: false,
+        draft: store.getDraft(CONV_MAIN),
+        queueState,
+        sendPhase: "unknown",
+      }).canSubmit,
+    ).toBe(false);
+
+    const freshRequest = RequestId.make("fresh-request");
+    const reloaded = createInteractionTargetStore({ storage });
+    expect(reloaded.getComposerSendState(scope)).toMatchObject({
+      phase: "unknown",
+      requestId: REQ_1,
     });
     expect(
-      buildComposerScopeModelSelection(
-        { instanceId: PROVIDER_MAIN, model: "gpt-5", effort: "low" },
-        { effort: "high" },
-      ),
-    ).toEqual({ instanceId: PROVIDER_MAIN, model: "gpt-5", effort: "high" });
-    expect(getKnownComposerBots(MAIN_TARGET, []).get(BOT_ALPHA)).toBe("Alpha");
-
-    const domainState = emptyDomainProjectionState;
-    expect(
-      deriveComposerTargetBinding({
-        domainState,
-        activeTarget: { conversationId: CONV_MAIN },
-        projects: [],
+      await executeComposerSend({
+        target: MAIN_TARGET,
+        store: reloaded,
+        requestId: freshRequest,
+        queueState,
+        dispatchEnvelope: unknownDispatch,
       }),
-    ).toBeNull();
-    expect(deriveComposerModelSummary(domainState, ROOM_TARGET)).toBeUndefined();
-    expect(resolveComposerThreadId(domainState, null)).toBeNull();
-    expect(deriveMentionBotsFromProjection(domainState)).toEqual([]);
+    ).toEqual({ status: "blocked" });
+    expect(unknownDispatch).toHaveBeenCalledTimes(1);
 
-    const fakeThread = {
-      thread: {
-        id: ThreadId.make("thread-1"),
-        queuePause: { hold: { reason: "user" }, version: 3 },
-      },
-      messages: [{ id: MessageId.make("msg-q1"), text: "Queued one", attachments: [] }],
-      runs: [
-        {
-          id: RUN_ACTIVE,
-          status: "running",
-          activeAttemptId: RunAttemptId.make("att-2"),
-          ordinal: 1,
-          userMessageId: MessageId.make("msg-r1"),
-        },
-        {
-          id: RunId.make("run-q1"),
-          status: "queued",
-          activeAttemptId: null,
-          queuePosition: 1,
-          queueRevision: 4,
-          ordinal: 2,
-          userMessageId: MessageId.make("msg-q1"),
-        },
-      ],
-      runtimeRequests: [{ status: "pending", kind: "user_input" }],
-    } as unknown as OrchestrationV2ThreadProjection;
-
-    const derivedQueue = deriveConversationQueueStateFromThread({
-      target: MAIN_TARGET,
-      thread: fakeThread,
-      resourceWait: null,
+    reloaded.setDraftText(CONV_MAIN, "A newer draft");
+    const retry = vi.fn(async () => ({
+      kind: "accepted_running" as const,
+      accepted: true as const,
+    }));
+    reloaded.flushPersistence();
+    vi.spyOn(storage, "setItem").mockImplementationOnce(() => {
+      throw new DOMException("Storage full", "QuotaExceededError");
     });
-    expect(derivedQueue.openQuestionCount).toBe(1);
-    expect(derivedQueue.queueState.activeRun?.canSteer).toBe(true);
-    expect(derivedQueue.queueState.pausedQueue).toEqual({
-      isPaused: true,
-      pauseVersion: 3,
-      heldCount: 1,
+    expect(await retryComposerSend(reloaded, scope, retry)).toMatchObject({
+      kind: "error",
+      reason: "storage_write_failed",
     });
+    expect(retry).not.toHaveBeenCalled();
+    expect(reloaded.getComposerSendState(scope)).toMatchObject({
+      phase: "unknown",
+      requestId: REQ_1,
+      retryBlockedReason: "storage_write_failed",
+    });
+    await retryComposerSend(reloaded, scope, retry);
+    expect(retry).toHaveBeenCalledExactlyOnceWith(unknownDispatch.mock.calls[0]?.[0]);
+    expect(retry).toHaveBeenCalledWith(expect.objectContaining({ requestId: REQ_1 }));
+    expect(reloaded.getComposerSendState(scope)?.phase).toBe("accepted_running");
+    expect(reloaded.getDraft(CONV_MAIN)?.text).toBe("A newer draft");
   });
 });

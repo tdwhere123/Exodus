@@ -2,7 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import type { TerminalSessionState } from "@exodus/client-runtime/workspace";
 import type { TerminalResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { getTerminalLabel } from "@exodus/shared/terminalLabels";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import { useContext, useRef, useState } from "react";
 import {
   KeepAliveTerminalSurface,
@@ -297,9 +297,13 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
                 <TerminalWindow size={14} aria-hidden="true" />
                 <span>
                   {props.exitCode !== null && props.exitCode !== undefined ? (
-                    <T>Session exited with code {props.exitCode}.</T>
+                    <T>
+                      Session exited with code <Var>{props.exitCode}</Var>.
+                    </T>
                   ) : props.exitSignal !== null && props.exitSignal !== undefined ? (
-                    <T>Session terminated by signal {props.exitSignal}.</T>
+                    <T>
+                      Session terminated by signal <Var>{props.exitSignal}</Var>.
+                    </T>
                   ) : (
                     <T>Session exited.</T>
                   )}

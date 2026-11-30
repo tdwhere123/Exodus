@@ -228,6 +228,23 @@ describe("ConversationBranchHistory", () => {
     expect(html).not.toMatch(/\stitle="/);
   });
 
+  it("suppresses rail action icons when the timeline is empty so empty states stay quiet", () => {
+    const emptyHtml = render(
+      <ConversationBranchHistory
+        conversationId={CONV_ID}
+        ruler={null}
+        loadedItems={[]}
+        isViewingHistory={false}
+        onOpenSearch={() => {}}
+        onChapterCommand={() => {}}
+      />,
+    );
+
+    expect(emptyHtml).not.toContain('data-slot="history-rail-actions"');
+    expect(emptyHtml).not.toContain('data-slot="history-search-trigger"');
+    expect(emptyHtml).not.toContain('data-slot="chapter-popover-trigger"');
+  });
+
   it("shows frosted Back to latest pill only when viewing anchored history", () => {
     const onBackToLatest = vi.fn();
     const html = render(

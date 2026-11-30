@@ -1,7 +1,19 @@
-import type { ReactNode } from "react";
-import { T } from "gt-react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { T, useGT, Var } from "gt-react";
 
 import type { ViewProps } from "~/space/viewRegistry";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/ui/overlays/dialog";
+import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 
 import { GitWorkbench } from "../workbench/GitWorkbench";
@@ -70,9 +82,92 @@ function buildEmptyState(
   return undefined;
 }
 
+function CreateBranchDialog({
+  commitHash,
+  shortHash,
+  creating,
+  error,
+  onClose,
+  onSubmit,
+}: {
+  readonly commitHash: string | null;
+  readonly shortHash: string | null;
+  readonly creating: boolean;
+  readonly error: string | null;
+  readonly onClose: () => void;
+  readonly onSubmit: (branchName: string) => void;
+}) {
+  const gt = useGT();
+  const [branchName, setBranchName] = useState("");
+  const defaultSuggestion = shortHash ? `branch-${shortHash}` : "";
+  const effectiveValue = branchName || defaultSuggestion;
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    onSubmit(effectiveValue);
+  };
+
+  return (
+    <Dialog
+      open={commitHash !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          setBranchName("");
+          onClose();
+        }
+      }}
+    >
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>
+            <T>Create branch</T>
+          </DialogTitle>
+          <DialogDescription>
+            {shortHash ? (
+              <T>
+                Create and switch to a new branch at commit <Var>{shortHash}</Var>.
+              </T>
+            ) : (
+              <T>Create a new branch.</T>
+            )}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={handleSubmit}>
+          <DialogPanel>
+            <Input
+              value={effectiveValue}
+              onChange={(event) => setBranchName(event.target.value)}
+              placeholder={gt("feature/branch-name")}
+              aria-label={gt("Branch name")}
+              disabled={creating}
+            />
+            {error ? (
+              <p role="alert" className="text-xs text-(--ex-danger)">
+                {error}
+              </p>
+            ) : null}
+          </DialogPanel>
+          <DialogFooter>
+            <DialogClose render={<Button type="button" size="sm" variant="ghost" />}>
+              <T>Cancel</T>
+            </DialogClose>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={creating || effectiveValue.trim().length === 0}
+            >
+              <T>Create branch</T>
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
 export function ConnectedGitWorkbench(props: ConnectedGitWorkbenchProps) {
   const { theme, attachTheme } = useSurfaceTheme();
-  const { projectScope, isRepo, workbenchProps } = useGitWorkbench(props);
+  const { projectScope, isRepo, workbenchProps, branchDialog } = useGitWorkbench(props);
 
   return (
     <div ref={attachTheme} className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col">
@@ -80,6 +175,14 @@ export function ConnectedGitWorkbench(props: ConnectedGitWorkbenchProps) {
         {...workbenchProps}
         appearance={theme.appearance}
         emptyState={buildEmptyState(projectScope.status, isRepo)}
+      />
+      <CreateBranchDialog
+        commitHash={branchDialog.commit?.hash ?? null}
+        shortHash={branchDialog.commit?.shortHash ?? null}
+        creating={branchDialog.creating}
+        error={branchDialog.error}
+        onClose={branchDialog.close}
+        onSubmit={branchDialog.submit}
       />
     </div>
   );

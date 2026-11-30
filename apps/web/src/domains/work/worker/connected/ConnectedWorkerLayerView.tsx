@@ -72,6 +72,21 @@ export interface WorkerLayerSurfaceProps {
   readonly onOpenArtifact?: ((artifactId: string) => void) | undefined;
 }
 
+async function dispatchWorkerAction(
+  dispatch: DispatchWorkerCommand,
+  envelope: Parameters<DispatchWorkerCommand>[0],
+  onFailure: () => void,
+  onSettled: () => void,
+) {
+  try {
+    if ((await dispatch(envelope)) === false) onFailure();
+  } catch {
+    onFailure();
+  } finally {
+    onSettled();
+  }
+}
+
 export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
   const gt = useGT();
   const resolveMessages = useMessages();
@@ -168,34 +183,25 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
     );
   }
 
-  const runCommand = async (
-    envelope: Parameters<DispatchWorkerCommand>[0],
-    requestKey?: string,
-  ): Promise<boolean> => {
-    if (!props.dispatchCommand) return false;
+  const runCommand = (envelope: Parameters<DispatchWorkerCommand>[0], requestKey?: string) => {
+    if (!dispatchCommand) return;
     setActionError(null);
     if (requestKey) {
       setSubmittingRequestIds((current) => new Set([...current, requestKey]));
     }
-    try {
-      const outcome = await props.dispatchCommand(envelope);
-      if (outcome === false) {
-        setActionError(gt("Could not confirm the Worker action."));
-        return false;
-      }
-      return true;
-    } catch {
-      setActionError(gt("Could not confirm the Worker action."));
-      return false;
-    } finally {
-      if (requestKey) {
+    return dispatchWorkerAction(
+      dispatchCommand,
+      envelope,
+      () => setActionError(gt("Could not confirm the Worker action.")),
+      () => {
+        if (!requestKey) return;
         setSubmittingRequestIds((current) => {
           const next = new Set(current);
           next.delete(requestKey);
           return next;
         });
-      }
-    }
+      },
+    );
   };
 
   const handleCancel = () => {

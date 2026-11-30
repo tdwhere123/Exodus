@@ -8,7 +8,6 @@ import {
 } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { Check } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -41,6 +40,7 @@ import {
 } from "../clerk/T3ConnectAccountPages";
 import { CloudEnvironmentConnectRows } from "./CloudEnvironmentConnectList";
 import { TunnelLimitAlert } from "./TunnelUsage";
+import { Check } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { Checkbox } from "~/ui/primitives/checkbox";
 import {
@@ -229,9 +229,9 @@ function ConfiguredConnectOnboardingDialog() {
     if (!ok) return;
     toastManager.add({
       type: "success",
-      title: gt("T3 Connect enabled"),
+      title: gt("Exodus Connect enabled"),
       description: exposeEnvironment
-        ? gt("This environment is available to your other devices through T3 Connect.")
+        ? gt("This environment is available to your other devices through Exodus Connect.")
         : gt("This environment publishes agent activity to your mobile clients."),
     });
     setStep("devices");
@@ -255,7 +255,7 @@ function ConfiguredConnectOnboardingDialog() {
     >
       <DialogPopup className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>{gt("Set up T3 Connect")}</DialogTitle>
+          <DialogTitle>{gt("Set up Exodus Connect")}</DialogTitle>
           <DialogDescription>
             <T>
               Mesh your devices together. Publish this environment and connect the rest, all in one
@@ -441,7 +441,7 @@ function PublishStep({
         <OnboardingToggleRow
           title={gt("Publish this environment")}
           description={gt(
-            "Make this environment available to your other devices through T3 Connect.",
+            "Make this environment available to your other devices through Exodus Connect.",
           )}
           checked={exposeEnvironment}
           disabled={disabled}
@@ -460,7 +460,7 @@ function PublishStep({
           <OnboardingToggleRow
             title={gt("Require approval for new devices")}
             description={gt(
-              "Devices that sign in to your T3 Connect account wait until someone already connected here approves them.",
+              "Devices that sign in to your Exodus Connect account wait until someone already connected here approves them.",
             )}
             checked={requireDeviceApproval}
             disabled={disabled || requireDeviceApprovalLocked}

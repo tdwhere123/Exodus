@@ -2,8 +2,7 @@ import type { DomainProjectionState } from "@exodus/client-runtime/protocol/proj
 import type { SegmentSwitchSuccess } from "@exodus/contracts/conversation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { BotId, EntityVersion } from "@exodus/contracts/protocol/identity";
-import { useGT } from "gt-react";
-import { T } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useState, type ReactNode, type Ref } from "react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
@@ -35,7 +34,7 @@ import {
   buildOpenNewSegmentPlan,
   buildRestoreSegmentPlan,
   buildSwitchProjectPlan,
-  classifySegmentDispatchResult,
+  dispatchSegmentEnvelope,
   formatSegmentUnavailableReason,
   getHeaderSearchShortcut,
   projectConversationHeaderState,
@@ -53,6 +52,12 @@ import type {
 import { HeaderSegmentMenuItems } from "./HeaderSegmentMenus";
 import { RestartSegmentDialog } from "./RestartSegmentDialog";
 import "./header.css";
+
+export {
+  ProjectGrantConfirmDialog,
+  type ProjectGrantConfirmDialogProps,
+} from "./ProjectGrantConfirmDialog";
+export type { ProjectGrantRequiredOutcome } from "./headerTypes";
 
 export type ConversationHeaderSubject =
   | {
@@ -88,6 +93,7 @@ export interface ConversationHeaderProps {
   readonly contextSlot?: ReactNode;
   readonly companionOpen?: boolean | undefined;
   readonly companionAnchorRef?: Ref<HTMLButtonElement> | undefined;
+  readonly onOpenCompanion?: (() => void) | undefined;
   readonly onToggleCompanion?: (() => void) | undefined;
   readonly onOpenSearch?: (() => void) | undefined;
   readonly searchShortcut?: string | undefined;
@@ -158,6 +164,7 @@ export function ConversationHeader({
   contextSlot,
   companionOpen = false,
   companionAnchorRef,
+  onOpenCompanion,
   onToggleCompanion,
   onOpenSearch,
   searchShortcut,
@@ -184,7 +191,11 @@ export function ConversationHeader({
   );
   const currentProjectTitle =
     projection !== null ? (projection.currentProject?.title ?? null) : (projectNameProp ?? null);
-  const showSegmentMenu = projection !== null && botId != null;
+  // Main 1:1 conversation headers stay serene and icon-free on the right;
+  // search stays on Cmd/Ctrl+F and segment actions live on the project pill when mounted.
+  const isMainSubject = subject.kind === "bot";
+  const showRightSearch = !isMainSubject && onOpenSearch !== undefined;
+  const showSegmentMenu = !isMainSubject && projection !== null && botId != null;
 
   const reportError = (message: string) => {
     setActionError(message);
@@ -207,72 +218,41 @@ export function ConversationHeader({
     }
     setActionPending(true);
     setActionError(null);
-    try {
-      const outcome = classifySegmentDispatchResult(await onDispatchEnvelope(plan.envelope));
-      if (outcome.kind === "switched") {
-        onSegmentSwitched?.(outcome.result);
-      } else if (outcome.kind === "grantRequired" || outcome.kind === "grantPending") {
-        onGrantRequired?.(toHeaderGrantBlocker(outcome, projection?.conversationId ?? null));
-      } else if (outcome.kind === "error") {
-        reportError(outcome.message);
-      }
-    } catch (error) {
-      reportError(
-        error instanceof Error && error.message.trim().length > 0
-          ? error.message
-          : gt("Segment action failed. Try again."),
-      );
-    } finally {
-      setActionPending(false);
+    const outcome = await dispatchSegmentEnvelope(
+      onDispatchEnvelope,
+      plan.envelope,
+      gt("Segment action failed. Try again."),
+    );
+    setActionPending(false);
+    if (outcome.kind === "switched") {
+      onSegmentSwitched?.(outcome.result);
+    } else if (outcome.kind === "grantRequired" || outcome.kind === "grantPending") {
+      onGrantRequired?.(toHeaderGrantBlocker(outcome, projection?.conversationId ?? null));
+    } else if (outcome.kind === "error") {
+      reportError(outcome.message);
     }
   };
 
+  const runPlan = (
+    build: (input: {
+      readonly domainState: DomainProjectionState;
+      readonly botId: BotId;
+      readonly requestId: string | undefined;
+    }) => SegmentPlanResult,
+  ) => {
+    if (!domainState || !botId || actionPending) return;
+    void executePlan(build({ domainState, botId, requestId: createRequestId?.() }));
+  };
+
   const handleSelectProject = (option: HeaderProjectOption) => {
-    if (!domainState || !botId || actionPending || option.isCurrent) return;
-    void executePlan(
-      buildSwitchProjectPlan({
-        domainState,
-        botId,
-        projectId: option.projectId,
-        requestId: createRequestId?.(),
-      }),
-    );
+    if (option.isCurrent) return;
+    runPlan((input) => buildSwitchProjectPlan({ ...input, projectId: option.projectId }));
   };
-
-  const handleReturnToProjectless = () => {
-    if (!domainState || !botId || actionPending) return;
-    void executePlan(
-      buildSwitchProjectPlan({
-        domainState,
-        botId,
-        projectId: null,
-        requestId: createRequestId?.(),
-      }),
-    );
-  };
-
-  const handleOpenNewSegment = () => {
-    if (!domainState || !botId || actionPending) return;
-    void executePlan(
-      buildOpenNewSegmentPlan({
-        domainState,
-        botId,
-        requestId: createRequestId?.(),
-      }),
-    );
-  };
-
-  const handleRestoreSegment = (segment: HeaderRestorableSegment) => {
-    if (!domainState || !botId || actionPending) return;
-    void executePlan(
-      buildRestoreSegmentPlan({
-        domainState,
-        botId,
-        bindingId: segment.bindingId,
-        requestId: createRequestId?.(),
-      }),
-    );
-  };
+  const handleReturnToProjectless = () =>
+    runPlan((input) => buildSwitchProjectPlan({ ...input, projectId: null }));
+  const handleOpenNewSegment = () => runPlan(buildOpenNewSegmentPlan);
+  const handleRestoreSegment = (segment: HeaderRestorableSegment) =>
+    runPlan((input) => buildRestoreSegmentPlan({ ...input, bindingId: segment.bindingId }));
 
   const handleOpenRestartDialog = () => {
     setActionError(null);
@@ -281,6 +261,7 @@ export function ConversationHeader({
 
   const resolvedShortcut = searchShortcut ?? getHeaderSearchShortcut();
   const companionLabel = subject.kind === "room" ? gt("Room info card") : gt("Companion card");
+  const handleSubjectClick = onOpenCompanion ?? onToggleCompanion;
 
   return (
     <>
@@ -302,12 +283,12 @@ export function ConversationHeader({
             </>
           ) : null}
 
-          {onToggleCompanion ? (
+          {handleSubjectClick ? (
             <button
               type="button"
               data-slot="conversation-header-subject"
               aria-pressed={companionOpen}
-              onClick={onToggleCompanion}
+              onClick={handleSubjectClick}
             >
               <SubjectAvatar subject={subject} />
               <span data-slot="conversation-header-title">{subject.name}</span>
@@ -375,7 +356,7 @@ export function ConversationHeader({
             </div>
           ) : null}
 
-          {onOpenSearch ? (
+          {showRightSearch && onOpenSearch ? (
             <Tooltip>
               <TooltipTrigger
                 render={

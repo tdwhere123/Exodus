@@ -31,6 +31,7 @@ import { useFilesystemReadAccess } from "~/state/filesystem";
 import { environmentProjects } from "~/state/projects";
 import { useEnvironmentThread } from "~/state/threads";
 import { FilesExplorerWorkspace } from "./FilesExplorerWorkspace";
+import { FilesMermaidDiagram } from "./FilesMermaidDiagram";
 import {
   insertFileReferenceIntoDraft,
   normalizeExplorerPath,
@@ -297,6 +298,9 @@ export default function FilesResourceView({ resource, container: _container }: V
       {...(resolvedWriter ? { activeWriterId: resolvedWriter.writerId } : {})}
       {...(resource.revealLine !== undefined ? { revealLine: resource.revealLine } : {})}
       {...(environmentId ? { editorIo: createProjectFileEditorIo(environmentId) } : {})}
+      renderMermaid={({ source, onExpand }) => (
+        <FilesMermaidDiagram source={source} onExpand={onExpand} />
+      )}
       onSelectFile={(nextPath) => {
         setSelectedState({
           resourcePath: initialPath,

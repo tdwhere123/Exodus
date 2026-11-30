@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - verifies command-palette stylesheet empty-state collapse on disk.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 import {
   emptyObservationProjectionState,
   type ObservationProjectionState,
@@ -357,6 +360,18 @@ describe("ExodusCommandPalette", () => {
           disableable: true,
           load: async () => ({ default: () => null }),
         }),
+        defineViewManifest({
+          kind: "activity-feed",
+          domain: "work",
+          title: () => "Activity feed",
+          icon: GitBranch,
+          containers: ["resources"],
+          identityKey: () => "activity-feed:[]",
+          persistenceKey: () => "activity-feed:[]",
+          defaultEnabled: true,
+          disableable: true,
+          load: async () => ({ default: () => null }),
+        }),
       ],
     });
     const { domainState, observationState } = createProjectionFixtures();
@@ -369,6 +384,7 @@ describe("ExodusCommandPalette", () => {
       interactionStore.setExplicitTarget({ conversationId: CONV_ADA }, "user-select");
       spaceStore.createSpace({ name: "Focus Space", mode: "default", activate: false });
       spaceStore.addViewToResources({ kind: "git", projectId: PROJECT_ONE });
+      spaceStore.addViewToResources({ kind: "activity-feed", filter: {} });
       spaceStore.setViewKindEnabled("git", false);
 
       const targetBefore = interactionStore.getActiveTarget();
@@ -416,9 +432,13 @@ describe("ExodusCommandPalette", () => {
       expect(openHtml).toContain("Lin");
       expect(openHtml).toContain("Study Room");
       expect(openHtml).toContain("Focus Space");
+      expect(openHtml).toContain("2 views");
       expect(openHtml).toContain("Daily reading digest");
       expect(openHtml).toContain("schedule: morning-brief");
       expect(openHtml).toContain("Pending");
+      expect(openHtml).toContain("Activity feed");
+      expect(openHtml).toContain("Right pane");
+      expect(openHtml).not.toContain("activity-feed:[]");
       // Disabled optional view kind in SpaceStore is omitted from runnable view commands.
       expect(openHtml).not.toContain('data-entry-group="commands">Git workbench');
       expect(onSelectConversation).not.toHaveBeenCalled();
@@ -441,7 +461,16 @@ describe("ExodusCommandPalette", () => {
     expect(html).toContain("No matching bots, rooms, spaces, or commands.");
   });
 
-  it("exports useCommandPaletteShortcut for shell mounting", () => {
+  it("exports useCommandPaletteShortcut for shell mounting and collapses empty state slot when items exist", () => {
     expect(useCommandPaletteShortcut).toBeTypeOf("function");
+    const css = NodeFS.readFileSync(
+      NodePath.resolve(
+        import.meta.dirname,
+        "../../../src/shell/command-palette/command-palette.css",
+      ),
+      "utf8",
+    );
+    expect(css).toContain('[data-slot="command-palette-empty"]:empty');
+    expect(css).toContain("display: none");
   });
 });

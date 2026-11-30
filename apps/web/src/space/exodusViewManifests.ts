@@ -23,7 +23,7 @@ import { defaultSpaceStore, type SpaceStore } from "./spaceStore";
 import { defineViewManifest, describeResourceTitle, type AnyViewManifest } from "./viewRegistry";
 
 export const EXODUS_VIEW_MANIFESTS: readonly AnyViewManifest[] = [
-  defineViewManifest({
+  defineViewManifest<"contacts">({
     kind: "contacts",
     domain: "relations",
     title: (_, translate) => translate(msg("Contacts")),
@@ -34,7 +34,10 @@ export const EXODUS_VIEW_MANIFESTS: readonly AnyViewManifest[] = [
     singleton: true,
     defaultEnabled: true,
     disableable: false,
-    load: () => import("~/domains/relations/contacts/ContactsView"),
+    load: () =>
+      import("~/shell/ConnectedContactsWorkspace").then((module) => ({
+        default: module.ConnectedContactsWorkspace,
+      })),
   }),
   defineViewManifest({
     kind: "bot-profile",
@@ -49,10 +52,10 @@ export const EXODUS_VIEW_MANIFESTS: readonly AnyViewManifest[] = [
     disableable: false,
     load: () => import("~/domains/relations/companion/BotCompanionView"),
   }),
-  defineViewManifest({
+  defineViewManifest<"conversation">({
     kind: "conversation",
     domain: "conversation",
-    title: (ref, translate) => describeResourceTitle(ref, translate),
+    title: (_, translate) => translate(msg("Conversation")),
     icon: ChatCircle,
     containers: ["activity"],
     identityKey: resourceRefIdentityKey,
@@ -60,7 +63,10 @@ export const EXODUS_VIEW_MANIFESTS: readonly AnyViewManifest[] = [
     keepAlive: true,
     defaultEnabled: true,
     disableable: false,
-    load: () => import("~/domains/conversation/timeline/ConversationTimelineView"),
+    load: () =>
+      import("~/shell/ConnectedConversationWorkspace").then((module) => ({
+        default: module.ConnectedConversationWorkspace,
+      })),
   }),
   defineViewManifest({
     kind: "attention",

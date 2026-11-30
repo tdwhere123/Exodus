@@ -198,6 +198,46 @@ export function BotBatchCreateCard({
   );
 }
 
+type RetryBatchOutcome =
+  | { readonly ok: true; readonly card: BotBatchCreateResultCard }
+  | { readonly ok: false; readonly error: string };
+
+async function runRetryFailedBatch(input: {
+  readonly dispatchCommand: ReturnType<typeof useExodusDispatchCommand>;
+  readonly environmentId: NonNullable<ReturnType<typeof usePrimaryEnvironmentId>>;
+  readonly envelope: Parameters<NonNullable<BotBatchCreateCardProps["onRetryFailed"]>>[0];
+  readonly gt: ReturnType<typeof useGT>;
+}): Promise<RetryBatchOutcome> {
+  try {
+    const result = await input.dispatchCommand(input.environmentId, input.envelope);
+    if (result._tag === "Failure") {
+      const squashed = Cause.squash(result.cause);
+      return {
+        ok: false,
+        error:
+          squashed instanceof Error && squashed.message.trim().length > 0
+            ? squashed.message
+            : input.gt("Could not retry failed items."),
+      };
+    }
+    if (result.value.command !== "bot.batchRetryFailed") {
+      return { ok: false, error: input.gt("Unexpected command receipt received.") };
+    }
+    if (result.value.outcome.kind === "error") {
+      return { ok: false, error: input.gt("Could not retry failed items.") };
+    }
+    return { ok: true, card: result.value.outcome.value };
+  } catch (error) {
+    return {
+      ok: false,
+      error:
+        error instanceof Error && error.message.trim().length > 0
+          ? error.message
+          : input.gt("Could not retry failed items."),
+    };
+  }
+}
+
 export function ConnectedBotBatchCreateCard({
   card,
   environmentId,
@@ -225,30 +265,19 @@ export function ConnectedBotBatchCreateCard({
     }
     setRetrying(true);
     setError(null);
-    try {
-      const result = await dispatchCommand(targetEnvironmentId, envelope);
-      if (result._tag === "Failure") {
-        const squashed = Cause.squash(result.cause);
-        setError(
-          squashed instanceof Error && squashed.message.trim().length > 0
-            ? squashed.message
-            : gt("Could not retry failed items."),
-        );
-        return;
-      }
-      if (result.value.command !== "bot.batchRetryFailed") {
-        setError(gt("Unexpected command receipt received."));
-        return;
-      }
-      if (result.value.outcome.kind === "error") {
-        setError(gt("Could not retry failed items."));
-        return;
-      }
-      setLatestCard(result.value.outcome.value);
-      onCardUpdated?.(result.value.outcome.value);
-    } finally {
-      setRetrying(false);
+    const outcome = await runRetryFailedBatch({
+      dispatchCommand,
+      environmentId: targetEnvironmentId,
+      envelope,
+      gt,
+    });
+    setRetrying(false);
+    if (!outcome.ok) {
+      setError(outcome.error);
+      return;
     }
+    setLatestCard(outcome.card);
+    onCardUpdated?.(outcome.card);
   };
 
   return (

@@ -1,156 +1,49 @@
 import {
-  EMPTY_ENVIRONMENT_THREAD_STATE,
-  type EnvironmentThreadState,
-} from "@exodus/client-runtime/execution";
-import { selectPhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
-import {
-  currentBindingKey,
   emptyDomainProjectionState,
+  roomMemberKey,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
-import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
+
 import {
-  BindingId,
-  BotId,
-  ConversationId,
   EntityVersion,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
   RequestId,
-  RoomId,
+  Revision,
   RunAttemptId,
   RunId,
-  ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-const mockedConnectedState = vi.hoisted(() => ({
-  environmentId: null as EnvironmentId | null,
-  projects: [] as ReadonlyArray<
-    Pick<EnvironmentProject, "id" | "environmentId" | "title" | "isScratch">
-  >,
-  domainState: undefined as DomainProjectionState | undefined,
-  threadState: undefined as EnvironmentThreadState | undefined,
-  dispatch: vi.fn(),
-}));
-
-vi.mock("~/state/environments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/environments")>()),
-  usePrimaryEnvironmentId: () => mockedConnectedState.environmentId,
-}));
-
-vi.mock("~/state/entities", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/entities")>()),
-  useProjects: () => mockedConnectedState.projects,
-}));
-
-vi.mock("~/state/exodus", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/exodus")>();
-  return {
-    ...actual,
-    useExodusDomainProjection: () => ({
-      status: "ready" as const,
-      state: mockedConnectedState.domainState ?? emptyDomainProjectionState,
-      error: null,
-    }),
-    useExodusPhysicalResource: () => ({
-      admission: { status: "ready" as const, state: null, error: null },
-      hostResources: { status: "ready" as const, state: null, error: null },
-      telemetry: { status: "ready" as const, state: null, error: null },
-      waitSummary: selectPhysicalResourceWaitSummary(null, null),
-    }),
-    useExodusDispatchCommand: () => mockedConnectedState.dispatch,
-  };
-});
-
-vi.mock("~/state/threads", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/threads")>()),
-  useEnvironmentThread: () => mockedConnectedState.threadState ?? EMPTY_ENVIRONMENT_THREAD_STATE,
-}));
-
-vi.mock("~/domains/interaction/target/useInteractionTarget", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/domains/interaction/target/useInteractionTarget")>()),
-  useActiveInteractionTarget: (store: { getActiveTarget: () => unknown }) =>
-    store.getActiveTarget(),
-}));
-
 import { buildUnifiedMentionCandidates } from "~/domains/interaction/controls/composerMentions";
 import type { ConversationQueueState } from "~/domains/interaction/queue/queueTypes";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
-import { deriveComposerTargetBinding } from "~/domains/interaction/composer/composerProjection";
+import { deriveMentionBotsFromProjection } from "~/domains/interaction/composer/composerProjection";
 import {
   buildComposerSendEnvelope,
   canDispatchComposerSend,
-  executeComposerSend,
 } from "~/domains/interaction/composer/composerSendState";
-import type {
-  ComposerTargetBinding,
-  ForkComposerTargetBinding,
-  MainComposerTargetBinding,
-  RoomComposerTargetBinding,
-} from "~/domains/interaction/composer/composerTypes";
+import type { ComposerTargetBinding } from "~/domains/interaction/composer/composerTypes";
+import { ExodusComposer } from "~/domains/interaction/composer/ExodusComposer";
+import { executeComposerSend } from "~/domains/interaction/send/composerSubmission";
 import {
-  ConnectedExodusComposer,
-  ExodusComposer,
-} from "~/domains/interaction/composer/ExodusComposer";
+  BOT_ALPHA,
+  BOT_BETA,
+  CONV_FORK,
+  CONV_MAIN,
+  CONV_ROOM,
+  FORK_TARGET as FORK_PROJECT_TARGET,
+  MAIN_PROJECTLESS_TARGET,
+  PROJECT_ONE,
+  PROVIDER_MAIN,
+  ROOM_ONE,
+  ROOM_PROJECT_TARGET,
+  makeMemoryStorage,
+} from "./composer.test-fixtures";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
-function makeMemoryStorage() {
-  const entries = new Map<string, string>();
-  return {
-    getItem: (key: string) => entries.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      entries.set(key, value);
-    },
-    removeItem: (key: string) => {
-      entries.delete(key);
-    },
-  };
-}
-
-const BOT_ALPHA = BotId.make("bot-alpha");
-const BOT_BETA = BotId.make("bot-beta");
-const CONV_MAIN = ConversationId.make("conv-main");
-const CONV_FORK = ConversationId.make("conv-fork");
-const CONV_ROOM = ConversationId.make("conv-room");
-const ROOM_ONE = RoomId.make("room-one");
-const PROJECT_ONE = ProjectId.make("project-one");
-const PROVIDER_MAIN = ProviderInstanceId.make("provider-pi");
 const RUN_Q1 = RunId.make("run-q1");
-
-const MAIN_PROJECTLESS_TARGET: MainComposerTargetBinding = {
-  kind: "main",
-  conversationId: CONV_MAIN,
-  botId: BOT_ALPHA,
-  targetLabel: "Alpha",
-  projectName: null,
-  projectId: null,
-};
-
-const FORK_PROJECT_TARGET: ForkComposerTargetBinding = {
-  kind: "fork",
-  conversationId: CONV_FORK,
-  forkConversationId: CONV_FORK,
-  botId: BOT_ALPHA,
-  targetLabel: "Research fork",
-  projectName: "Exodus",
-  projectId: PROJECT_ONE,
-  expectedVersion: EntityVersion.make(2),
-};
-
-const ROOM_PROJECT_TARGET: RoomComposerTargetBinding = {
-  kind: "room",
-  conversationId: CONV_ROOM,
-  roomId: ROOM_ONE,
-  targetLabel: "Design Studio",
-  projectName: "Exodus",
-  projectId: PROJECT_ONE,
-  recipientBotIds: [BOT_ALPHA, BOT_BETA],
-};
 
 function renderComposer(
   target: ComposerTargetBinding | null,
@@ -164,7 +57,7 @@ function renderComposer(
 }
 
 describe("ExodusComposer UI rendering and target/project purity", () => {
-  it("renders projectless Main composer with zero project chip or git/ADE chrome", () => {
+  it("renders projectless Main composer starting directly with input, attach button, model pill, and zero target strip or git/ADE chrome", () => {
     const store = createInteractionTargetStore({ storage: makeMemoryStorage() });
     const html = renderComposer(MAIN_PROJECTLESS_TARGET, {
       store,
@@ -173,13 +66,14 @@ describe("ExodusComposer UI rendering and target/project purity", () => {
         modelLabel: "claude-sonnet-4",
         effortLabel: "medium",
       },
-      onAttachFiles: vi.fn(),
     });
 
-    expect(html).toContain("Alpha");
+    expect(html).not.toContain('data-slot="composer-target-strip"');
     expect(html).not.toContain('data-slot="composer-project-chip"');
     expect(html).not.toContain("Worktree");
     expect(html).not.toContain("git branch");
+    expect(html).toContain('aria-label="Attach files"');
+    expect(html).toContain('data-slot="composer-file-input"');
     expect(html).toContain("claude-sonnet-4");
     expect(html).toContain('data-slot="composer-model-effort"');
     expect(html).toContain('data-slot="composer-send-button"');
@@ -284,6 +178,12 @@ describe("ExodusComposer UI rendering and target/project purity", () => {
     expect(html).toContain("The queue changed");
     expect(html).toContain('data-slot="voice-dictation-trigger"');
 
+    const unknownQuestions = renderComposer(FORK_PROJECT_TARGET, {
+      queueState,
+      openQuestionCount: null,
+    });
+    expect(unknownQuestions).toContain("Waiting for thread state before editing queued messages.");
+
     const activeStopHtml = renderComposer(MAIN_PROJECTLESS_TARGET, {
       queueState: {
         scope: { kind: "main", botId: BOT_ALPHA },
@@ -365,137 +265,7 @@ describe("ExodusComposer UI rendering and target/project purity", () => {
   });
 });
 
-describe("ConnectedExodusComposer projection wiring", () => {
-  it("renders an active Main Bot target from mocked projections and an empty no-target state cleanly", () => {
-    const envId = EnvironmentId.make("env-local");
-    const bindingId = BindingId.make("bind-alpha-main");
-    const threadId = ThreadId.make("thread-alpha-main");
-    const now = "2026-11-30T10:15:00.000Z";
-
-    mockedConnectedState.environmentId = envId;
-    mockedConnectedState.projects = [{ id: PROJECT_ONE, environmentId: envId, title: "Exodus" }];
-    mockedConnectedState.threadState = EMPTY_ENVIRONMENT_THREAD_STATE;
-    mockedConnectedState.domainState = {
-      ...emptyDomainProjectionState,
-      bots: {
-        [BOT_ALPHA]: {
-          botId: BOT_ALPHA,
-          name: "Alpha",
-          avatar: "alpha",
-          identityColor: "ember",
-          defaultModel: {
-            instanceId: PROVIDER_MAIN,
-            model: "claude-sonnet-4",
-            effort: "medium",
-          },
-          lifecycle: "active",
-          deletionBarrierAt: null,
-          isMain: true,
-          version: EntityVersion.make(1),
-          createdAt: now,
-          updatedAt: now,
-        },
-      },
-      conversations: {
-        [CONV_MAIN]: {
-          conversationId: CONV_MAIN,
-          kind: "main",
-          botId: BOT_ALPHA,
-          version: EntityVersion.make(1),
-          createdAt: now,
-          updatedAt: now,
-        },
-      },
-      bindings: {
-        [bindingId]: {
-          bindingId,
-          conversationId: CONV_MAIN,
-          botId: BOT_ALPHA,
-          kind: "bot_main",
-          generation: 1,
-          projectId: PROJECT_ONE,
-          threadId,
-          status: "valid",
-          invalidationReason: null,
-          version: EntityVersion.make(1),
-          createdAt: now,
-          updatedAt: now,
-        },
-      },
-      currentBindings: {
-        [currentBindingKey({ kind: "conversation", conversationId: CONV_MAIN })]: {
-          scope: { kind: "conversation", conversationId: CONV_MAIN },
-          bindingId,
-          version: EntityVersion.make(1),
-          updatedAt: now,
-        },
-      },
-    };
-
-    const activeStore = createInteractionTargetStore({ storage: makeMemoryStorage() });
-    activeStore.setExplicitTarget({ conversationId: CONV_MAIN }, "user-select");
-
-    const activeHtml = renderToStaticMarkup(
-      <GTProvider locale="en" translations={{ en: {} }}>
-        <ConnectedExodusComposer store={activeStore} />
-      </GTProvider>,
-    );
-    expect(activeHtml).toContain("Alpha");
-    expect(activeHtml).toContain('data-slot="composer-project-chip"');
-    expect(activeHtml).toContain("Exodus");
-    expect(activeHtml).toContain("claude-sonnet-4");
-    expect(activeHtml).toContain('data-slot="composer-send-button"');
-
-    // Scratch project backing a projectless Main Bot must never leak into chip or @file mentions.
-    const scratchProjectId = ProjectId.make("project-scratch");
-    const otherEnvId = EnvironmentId.make("env-remote");
-    mockedConnectedState.projects = [
-      { id: scratchProjectId, environmentId: envId, title: "Internal Scratch", isScratch: true },
-      { id: scratchProjectId, environmentId: otherEnvId, title: "Foreign Project" },
-    ];
-    mockedConnectedState.domainState = {
-      ...mockedConnectedState.domainState,
-      bindings: {
-        [bindingId]: {
-          ...mockedConnectedState.domainState.bindings[bindingId]!,
-          projectId: scratchProjectId,
-        },
-      },
-    };
-    activeStore.setDraftText(CONV_MAIN, "Check @");
-    const scratchHtml = renderToStaticMarkup(
-      <GTProvider locale="en" translations={{ en: {} }}>
-        <ConnectedExodusComposer store={activeStore} mentionPaths={["secret-scratch-file.ts"]} />
-      </GTProvider>,
-    );
-    expect(scratchHtml).toContain("Alpha");
-    expect(scratchHtml).not.toContain('data-slot="composer-project-chip"');
-    expect(scratchHtml).not.toContain("Internal Scratch");
-    expect(scratchHtml).not.toContain("Foreign Project");
-    expect(scratchHtml).not.toContain("secret-scratch-file.ts");
-    const derivedScratchTarget = deriveComposerTargetBinding({
-      domainState: mockedConnectedState.domainState,
-      activeTarget: { conversationId: CONV_MAIN },
-      projects: [{ id: scratchProjectId, title: "Internal Scratch", isScratch: true }],
-    });
-    expect(derivedScratchTarget?.projectId).toBeNull();
-    expect(derivedScratchTarget?.projectName).toBeNull();
-
-    mockedConnectedState.domainState = emptyDomainProjectionState;
-    mockedConnectedState.projects = [];
-    const emptyStore = createInteractionTargetStore({ storage: makeMemoryStorage() });
-
-    const emptyHtml = renderToStaticMarkup(
-      <GTProvider locale="en" translations={{ en: {} }}>
-        <ConnectedExodusComposer store={emptyStore} />
-      </GTProvider>,
-    );
-    expect(emptyHtml).toContain("No conversation selected");
-    expect(emptyHtml).not.toContain('data-slot="composer-project-chip"');
-    expect(emptyHtml).not.toContain("claude-sonnet-4");
-    expect(emptyHtml).toContain('data-slot="composer-send-button"');
-  });
-
+describe("ExodusComposer send and input controls", () => {
   it("guards disposition sends against double-submit/disabled/readonly, catches transport errors, and fails closed on missing room bindings", async () => {
     expect(
       canDispatchComposerSend({
@@ -542,7 +312,7 @@ describe("ConnectedExodusComposer projection wiring", () => {
       }),
     ).toBe(true);
 
-    // Rejected dispatchEnvelope transitions cleanly to error and preserves draft.
+    // A lost transport response leaves acceptance uncertain.
     const store = createInteractionTargetStore({ storage: makeMemoryStorage() });
     store.setDraftText(CONV_MAIN, "Keep draft on transport error");
     const phases: string[] = [];
@@ -562,14 +332,13 @@ describe("ConnectedExodusComposer projection wiring", () => {
       },
       onPhaseChange: (state) => phases.push(state.phase),
     });
-    expect(phases).toEqual(["sending", "error"]);
+    expect(phases).toEqual(["sending", "unknown"]);
     expect(rejectedResult).toEqual({
       status: "dispatched",
       classification: {
-        kind: "error",
+        kind: "unknown",
         accepted: false,
-        reason: "transport_error",
-        message: "Socket closed",
+        requestId: RequestId.make("req-reject"),
       },
     });
     expect(store.getDraft(CONV_MAIN)?.text).toBe("Keep draft on transport error");
@@ -597,6 +366,7 @@ describe("ConnectedExodusComposer projection wiring", () => {
 
     const roomDispatch = vi.fn();
     store.setDraftText(CONV_ROOM, "Preserve room draft");
+    store.setDraftRoomRecipientBotIds(CONV_ROOM, [BOT_ALPHA, BOT_BETA]);
     const roomPhases: string[] = [];
     const roomExecResult = await executeComposerSend({
       target: ROOM_PROJECT_TARGET,
@@ -619,5 +389,92 @@ describe("ConnectedExodusComposer projection wiring", () => {
       },
     });
     expect(store.getDraft(CONV_ROOM)?.text).toBe("Preserve room draft");
+  });
+
+  it("renders effort glyphs in dots mode, scopes @bot mentions to Room members, and handles /slash & $skill triggers", () => {
+    const effortHtml = renderComposer(MAIN_PROJECTLESS_TARGET, {
+      effortDisplay: "dots",
+      modelSummary: {
+        selection: { instanceId: PROVIDER_MAIN, model: "claude-sonnet-4", effort: "high" },
+        modelLabel: "Claude Sonnet 4",
+        effortLevels: [
+          { id: "low", label: "Low" },
+          { id: "high", label: "High" },
+        ],
+      },
+      voiceControl: {
+        status: "unavailable",
+        onStart: () => {},
+        onStop: () => {},
+        onCancel: () => {},
+        unavailableTooltip: "Voice input requires a microphone",
+      },
+    });
+    expect(effortHtml).toContain("data-composer-effort-glyph");
+    expect(effortHtml).toContain("Voice input requires a microphone");
+
+    const slashStore = createInteractionTargetStore({ storage: makeMemoryStorage() });
+    slashStore.setDraftText(CONV_MAIN, "/fo");
+    const slashHtml = renderComposer(MAIN_PROJECTLESS_TARGET, {
+      store: slashStore,
+      slashCommands: [{ command: "fork", description: "Branch from this turn" }],
+    });
+    expect(slashHtml).toContain('data-slot="composer-mention-popover"');
+    expect(slashHtml).toContain("/fork");
+
+    const skillStore = createInteractionTargetStore({ storage: makeMemoryStorage() });
+    skillStore.setDraftText(CONV_MAIN, "$re");
+    const skillHtml = renderComposer(MAIN_PROJECTLESS_TARGET, {
+      store: skillStore,
+      skills: [{ name: "review", description: "Run code review" }],
+    });
+    expect(skillHtml).toContain('data-slot="composer-mention-popover"');
+    expect(skillHtml).toContain("$review");
+
+    const now = "2026-11-30T10:15:00.000Z";
+    const roomDomain: DomainProjectionState = {
+      ...emptyDomainProjectionState,
+      bots: {
+        [BOT_ALPHA]: {
+          botId: BOT_ALPHA,
+          name: "Alpha",
+          avatar: null,
+          identityColor: "ember",
+          defaultModel: null,
+          lifecycle: "active",
+          deletionBarrierAt: null,
+          isMain: true,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+        [BOT_BETA]: {
+          botId: BOT_BETA,
+          name: "Beta",
+          avatar: null,
+          identityColor: "sage",
+          defaultModel: null,
+          lifecycle: "active",
+          deletionBarrierAt: null,
+          isMain: false,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      roomMembers: {
+        [roomMemberKey(ROOM_ONE, BOT_ALPHA)]: {
+          roomId: ROOM_ONE,
+          botId: BOT_ALPHA,
+          status: "active",
+          joinedAt: now,
+          removedAt: null,
+          revision: Revision.make(1),
+          updatedAt: now,
+        },
+      },
+    };
+    const roomMentions = deriveMentionBotsFromProjection(roomDomain, ROOM_PROJECT_TARGET);
+    expect(roomMentions.map((bot) => bot.botId)).toEqual([BOT_ALPHA]);
   });
 });

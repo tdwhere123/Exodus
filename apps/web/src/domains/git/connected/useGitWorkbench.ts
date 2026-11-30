@@ -1,4 +1,5 @@
 import { useGT, useMessages } from "gt-react";
+import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
@@ -28,6 +29,7 @@ import type {
   GitBranchScope,
   GitChangeFile,
   GitCommitSubmitPayload,
+  GitCommitSummary,
   GitWorkbenchProps,
   GitWorkbenchTab,
 } from "../workbench/gitWorkbenchTypes";
@@ -131,10 +133,14 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
     ReadonlyMap<string, ReadonlySet<string>>
   >(() => new Map());
   const [commitMessage, setCommitMessage] = useState("");
+  const [amend, setAmend] = useState(false);
   const [branchScope, setBranchScope] = useState<GitBranchScope>("local");
   const [selectedBranchFilter, setSelectedBranchFilter] = useState<string | null>(null);
   const [selectedCommitHash, setSelectedCommitHash] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [branchPromptCommit, setBranchPromptCommit] = useState<GitCommitSummary | null>(null);
+  const [branchCreating, setBranchCreating] = useState(false);
+  const [branchDialogError, setBranchDialogError] = useState<string | null>(null);
 
   const primaryThreadWorktree =
     mainCwd === null
@@ -269,6 +275,14 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
     label: gt("Clean up isolated copy"),
     reportFailure: false,
   });
+  const createRefCmd = useAtomCommand(vcsEnvironment.createRef, {
+    label: gt("Create branch"),
+    reportFailure: false,
+  });
+  const switchRefCmd = useAtomCommand(vcsEnvironment.switchRef, {
+    label: gt("Switch branch or commit"),
+    reportFailure: false,
+  });
   const commitAction = useGitStackedAction({
     environmentId: readyEnvId,
     cwd: activeCwd,
@@ -342,9 +356,20 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
     });
   };
 
+  const handleAmendChange = (nextAmend: boolean) => {
+    setAmend(nextAmend);
+    if (nextAmend && commitMessage.trim().length === 0 && commits[0]?.subject) {
+      setCommitMessage(commits[0].subject);
+    }
+  };
+
   const handleCommit = async (payload: GitCommitSubmitPayload) => {
     const trimmed = payload.message.trim();
     if (!trimmed || readyEnvId === null || activeCwd === null || projectId === null) {
+      return;
+    }
+    if (payload.amend) {
+      setActionError(gt("Amending the previous commit is not supported by this host yet."));
       return;
     }
     setActionError(null);
@@ -359,6 +384,7 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
 
     if (AsyncResult.isSuccess(result)) {
       setCommitMessage("");
+      setAmend(false);
       updateStagedForCwd((set) => set.clear());
       refreshAllQueries();
       return;
@@ -366,6 +392,104 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
 
     setActionError(
       formatErrorDetail(commitAction.error, gt("Failed to commit working tree changes.")),
+    );
+  };
+
+  const handleDiscardFile = (file: GitChangeFile) => {
+    setActionError(
+      gt("Discarding unstaged changes for {path} is not supported by this host yet.", {
+        path: file.path,
+      }),
+    );
+  };
+
+  const handleMergeWorkspaceCopy = (copyId: string) => {
+    const target = copyEntries.find((entry) => entry.copy.id === copyId);
+    setActionError(
+      target
+        ? gt("Merging isolated branch {branch} into main is not supported by this host yet.", {
+            branch: target.copy.branch,
+          })
+        : gt("Merging isolated workspace copies is not supported by this host yet."),
+    );
+  };
+
+  const handleCheckoutCommit = async (commit: GitCommitSummary) => {
+    if (readyEnvId === null || activeCwd === null) return;
+    setActionError(null);
+    const result = await switchRefCmd({
+      environmentId: readyEnvId,
+      input: { cwd: activeCwd, refName: commit.hash },
+    });
+    if (AsyncResult.isSuccess(result)) {
+      refreshAllQueries();
+      return;
+    }
+    const detail =
+      result._tag === "Failure"
+        ? formatErrorDetail(Cause.squash(result.cause), gt("Could not check out commit."))
+        : gt("Could not check out commit.");
+    setActionError(detail);
+  };
+
+  const handleRequestCreateBranch = (commit: GitCommitSummary) => {
+    setBranchDialogError(null);
+    setBranchPromptCommit(commit);
+  };
+
+  const submitCreateBranch = async (rawBranchName: string) => {
+    const branchName = rawBranchName.trim();
+    if (!branchName) {
+      setBranchDialogError(gt("Enter a branch name."));
+      return;
+    }
+    if (readyEnvId === null || activeCwd === null || branchPromptCommit === null) return;
+    setBranchCreating(true);
+    setBranchDialogError(null);
+    setActionError(null);
+    const createBranch = async () => {
+      if (!branchPromptCommit.isHead) {
+        const checkoutResult = await switchRefCmd({
+          environmentId: readyEnvId,
+          input: { cwd: activeCwd, refName: branchPromptCommit.hash },
+        });
+        if (!AsyncResult.isSuccess(checkoutResult)) {
+          const err =
+            checkoutResult._tag === "Failure"
+              ? formatErrorDetail(
+                  Cause.squash(checkoutResult.cause),
+                  gt("Could not switch to base commit before creating branch."),
+                )
+              : gt("Could not switch to base commit before creating branch.");
+          setBranchDialogError(err);
+          setActionError(err);
+          return;
+        }
+      }
+      const createResult = await createRefCmd({
+        environmentId: readyEnvId,
+        input: { cwd: activeCwd, refName: branchName, switchRef: true },
+      });
+      if (AsyncResult.isSuccess(createResult)) {
+        setBranchPromptCommit(null);
+        refreshAllQueries();
+        return;
+      }
+      const err =
+        createResult._tag === "Failure"
+          ? formatErrorDetail(Cause.squash(createResult.cause), gt("Could not create branch."))
+          : gt("Could not create branch.");
+      setBranchDialogError(err);
+      setActionError(err);
+    };
+    await createBranch().finally(() => setBranchCreating(false));
+  };
+
+  const handleCherryPick = (commit: GitCommitSummary) => {
+    setActionError(
+      gt("Cherry-picking commit {hash} is not supported by this host yet.", {
+        hash: commit.shortHash,
+      }),
     );
   };
 
@@ -463,6 +587,7 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
       setSelectedCommitHash(null);
     },
     onOpenCopyWorker: handleOpenCopyWorker,
+    onMergeWorkspaceCopy: handleMergeWorkspaceCopy,
     ...(activeCopyEntry?.canCleanup
       ? { onCleanupWorkspaceCopy: (copyId: string) => void handleCleanupCopy(copyId) }
       : {}),
@@ -483,10 +608,13 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
     onSelectChangeFile: (file: GitChangeFile) => setSelectedChangeFileId(file.id),
     commitMessage,
     onCommitMessageChange: setCommitMessage,
+    amend,
+    onAmendChange: handleAmendChange,
     isCommitting: commitAction.isPending,
     onCommit: (payload) => void handleCommit(payload),
     onStageFile: (file) => updateStagedForCwd((set) => set.add(file.path)),
     onUnstageFile: (file) => updateStagedForCwd((set) => set.delete(file.path)),
+    onDiscardFile: handleDiscardFile,
     onStageAll: () =>
       updateStagedForCwd((set) => {
         for (const path of partition.allPaths) set.add(path);
@@ -504,14 +632,30 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
     onSelectCommit: (hash: string | null) => setSelectedCommitHash(hash),
     commitDetail,
     onCopySha: (commit) => copyTextToClipboard(commit.hash),
+    onCreateBranch: handleRequestCreateBranch,
+    onCherryPick: handleCherryPick,
+    onCheckoutCommit: (commit) => void handleCheckoutCommit(commit),
     loading: isLoading,
     error: primaryError,
-    onRetry: refreshAllQueries,
+    onRetry: () => {
+      setActionError(null);
+      refreshAllQueries();
+    },
   };
 
   return {
     projectScope,
     isRepo: activeStatus?.isRepo,
     workbenchProps,
+    branchDialog: {
+      commit: branchPromptCommit,
+      creating: branchCreating,
+      error: branchDialogError,
+      close: () => {
+        setBranchDialogError(null);
+        setBranchPromptCommit(null);
+      },
+      submit: (branchName: string) => void submitCreateBranch(branchName),
+    },
   };
 }

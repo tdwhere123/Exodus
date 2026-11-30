@@ -214,6 +214,9 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
         data-slot="settings-surface"
         data-active-section={section}
         data-status={status}
+        data-bio-empty={
+          status === "ready" && settings.profile.bio.trim().length === 0 ? "" : undefined
+        }
         className={cn(settings.className)}
       >
         <div data-slot="settings-layout">
@@ -244,6 +247,11 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
                             ? {}
                             : { errorMessage: settings.autosaveError })}
                         />
+                        {settings.autosaveStatus === "saved" && settings.autosaveError ? (
+                          <span data-slot="autosave-status-detail" role="status">
+                            {settings.autosaveError}
+                          </span>
+                        ) : null}
                       </header>
                     )}
                     <SettingsPane section={section} settings={settings} />

@@ -103,6 +103,7 @@ export interface UserProfilePatch {
   readonly displayName?: string;
   readonly handle?: string;
   readonly bio?: string;
+  readonly avatarUrl?: string | null;
   readonly preferences?: Partial<CommunicationPreferences>;
 }
 
@@ -195,6 +196,7 @@ export interface ViewCapabilityToggle {
   readonly name: string;
   readonly description?: string;
   readonly enabled: boolean;
+  readonly disableable?: boolean | undefined;
   readonly category?: ViewCapabilityCategory;
   readonly icon?: ViewCapabilityIconId;
   readonly versionLabel?: string;
@@ -213,6 +215,7 @@ export interface AuthorizedProjectItem {
   readonly name: string;
   readonly path: string;
   readonly scopeLabel?: string;
+  readonly activeGrantCount?: number;
 }
 
 export interface ProjectsSettingsData {

@@ -2,7 +2,7 @@ import type { RunId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { useId, useState } from "react";
 
-import { Paperclip, Queue } from "~/ui/icons";
+import { ArrowDown, ArrowUp, Paperclip, Queue } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { Textarea } from "~/ui/primitives/textarea";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
@@ -11,6 +11,7 @@ import { QueueActionFeedback } from "./PausedQueueBar";
 import {
   canEditQueuedItem,
   canPromoteQueuedItemToSteer,
+  isQueueStateAuthoritative,
   type cancelQueuedItem,
   type editQueuedItem,
   type promoteQueuedItemToSteer,
@@ -19,25 +20,31 @@ import type {
   ConversationQueueState,
   QueuedConversationItem,
   QueueReceiptOutcome,
+  QueueReorderTarget,
 } from "./queueTypes";
 import "./queue.css";
 
 interface QueuedItemsDrawerProps {
   readonly state: ConversationQueueState;
-  readonly openQuestionCount: number;
+  readonly openQuestionCount: number | null;
   readonly pendingRunIds?: ReadonlySet<RunId>;
   readonly failures?: ReadonlyMap<RunId, Exclude<QueueReceiptOutcome, { kind: "success" }>>;
   readonly onEdit: (target: Parameters<typeof editQueuedItem>[2]) => void;
   readonly onCancel: (target: Parameters<typeof cancelQueuedItem>[2]) => void;
   readonly onPromoteToSteer: (target: Parameters<typeof promoteQueuedItemToSteer>[2]) => void;
+  readonly onReorder?: ((target: QueueReorderTarget) => void) | undefined;
 }
 
 function QueuedItemRow({
   drawer,
   item,
+  index,
+  totalCount,
 }: {
   readonly drawer: QueuedItemsDrawerProps;
   readonly item: QueuedConversationItem;
+  readonly index: number;
+  readonly totalCount: number;
 }) {
   const gt = useGT();
   const textId = useId();
@@ -46,15 +53,21 @@ function QueuedItemRow({
   const { state, openQuestionCount } = drawer;
   const activeRun = state.activeRun;
   const editable = canEditQueuedItem(item, openQuestionCount);
-  const supported = state.scope.kind === "main";
+  const supported =
+    state.scope.kind === "main" ||
+    state.scope.kind === "fork" ||
+    state.scope.kind === "room_member";
   const failure = drawer.failures?.get(item.runId);
   const busy = drawer.pendingRunIds?.has(item.runId) || failure?.kind === "unknown";
   const target = { runId: item.runId, expectedRevision: item.revision };
   const canSteer = activeRun !== null && canPromoteQueuedItemToSteer(item, activeRun);
+  const showReorder = totalCount > 1 && drawer.onReorder !== undefined;
   const blockReason = editable.allowed ? null : editable.reason === "structured_output_schema" ? (
     <T>This queued message has a structured output schema.</T>
   ) : editable.reason === "open_question" ? (
     <T>Answer the question to edit queued messages.</T>
+  ) : editable.reason === "open_question_unknown" ? (
+    <T>Waiting for thread state before editing queued messages.</T>
   ) : null;
 
   return (
@@ -79,6 +92,32 @@ function QueuedItemRow({
         </ComposerBanner.Content>
         {supported && editText === null && (
           <ComposerBanner.Actions>
+            {showReorder && (
+              <>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  data-slot="queue-reorder-up"
+                  aria-label={gt("Move queued item up")}
+                  aria-describedby={textId}
+                  disabled={busy || index === 0}
+                  onClick={() => drawer.onReorder?.({ ...target, direction: "up" })}
+                >
+                  <ArrowUp size={13} aria-hidden />
+                </Button>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  data-slot="queue-reorder-down"
+                  aria-label={gt("Move queued item down")}
+                  aria-describedby={textId}
+                  disabled={busy || index >= totalCount - 1}
+                  onClick={() => drawer.onReorder?.({ ...target, direction: "down" })}
+                >
+                  <ArrowDown size={13} aria-hidden />
+                </Button>
+              </>
+            )}
             <Button
               size="xs"
               variant="ghost"
@@ -166,7 +205,9 @@ function QueueDrawerContent(props: QueuedItemsDrawerProps) {
   const gt = useGT();
   const listId = useId();
   const [expanded, setExpanded] = useState(false);
-  const items = props.state.queuedItems.filter((item) => item.status === "queued");
+  const items = isQueueStateAuthoritative(props.state)
+    ? props.state.queuedItems.filter((item) => item.status === "queued")
+    : [];
   if (items.length === 0) return null;
 
   const collapsible = items.length > 1;
@@ -192,8 +233,14 @@ function QueueDrawerContent(props: QueuedItemsDrawerProps) {
         <div id={listId} hidden={collapsible && !expanded}>
           <ComposerBanner.Scroll>
             <ComposerBanner.Children render={<ul />} aria-label={gt("Queued messages")}>
-              {items.map((item) => (
-                <QueuedItemRow key={`${item.runId}:${item.revision}`} drawer={props} item={item} />
+              {items.map((item, index) => (
+                <QueuedItemRow
+                  key={`${item.runId}:${item.revision}`}
+                  drawer={props}
+                  item={item}
+                  index={index}
+                  totalCount={items.length}
+                />
               ))}
             </ComposerBanner.Children>
           </ComposerBanner.Scroll>

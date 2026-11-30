@@ -1,24 +1,13 @@
 import "./history.css";
 
-import {
-  makeTimelineSearchRequest,
-  makeTimelineWindowAroundAnchorRequest,
-  makeTimelineWindowAroundTurnItemRequest,
-  type TimelineQueryRpcFailure,
-  type TimelineQueryTransport,
-} from "@exodus/client-runtime/conversation/timeline";
+import { makeTimelineSearchRequest } from "@exodus/client-runtime/conversation/timeline";
 import type {
-  TimelineSearchHit,
+  RoomMessage,
   TimelineSearchResponse,
   TimelineWindowAroundRequest,
   TimelineWindowItem,
 } from "@exodus/contracts/conversation";
-import type {
-  AnchorId,
-  BindingId,
-  ConversationId,
-  TurnItemId,
-} from "@exodus/contracts/protocol/identity";
+import type { BotId, ConversationId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
@@ -31,27 +20,41 @@ import {
   syncDomFindHighlights,
 } from "~/ui/overlays/FindBar";
 
-export interface ConversationSearchHit {
-  readonly key: string;
-  readonly source: "loaded" | "remote";
-  readonly conversationId: ConversationId;
-  readonly bindingId: BindingId;
-  readonly turnItemId: TurnItemId;
-  readonly displayOrder: number;
-  readonly anchorId: AnchorId | null;
-  readonly snippet: string;
-  readonly matchCount: number;
-  readonly createdAt: string;
-}
+import type { TimelineSearchTransport } from "../timeline/timelineQueries";
+import {
+  buildSearchHitJumpRequest,
+  dispatchSearchHitSelection,
+  executeConversationSearch,
+  isConversationSearchShortcut,
+  mergeConversationSearchHits,
+  resolveConversationSearchStatus,
+  searchLoadedRoomMessages,
+  searchLoadedTimelineItems,
+  type ConversationSearchHit,
+  type ConversationSearchOrder,
+  type ConversationSearchStatus,
+} from "./conversationSearchLogic";
 
-export type ConversationSearchOrder = "chronological" | "newest_first";
-
-export type ConversationSearchStatus = "idle" | "loading" | "ready" | "empty" | "error";
+export {
+  buildSearchHitJumpRequest,
+  dispatchSearchHitSelection,
+  executeConversationSearch,
+  isConversationSearchShortcut,
+  mergeConversationSearchHits,
+  resolveConversationSearchStatus,
+  searchLoadedRoomMessages,
+  searchLoadedTimelineItems,
+  type ConversationSearchHit,
+  type ConversationSearchOrder,
+  type ConversationSearchStatus,
+};
 
 export interface ConversationSearchBarProps {
   readonly conversationId: ConversationId;
   readonly loadedItems: readonly TimelineWindowItem[];
-  readonly searchTransport?: Pick<TimelineQueryTransport<TimelineQueryRpcFailure>, "search"> | null;
+  readonly roomMessages?: readonly RoomMessage[] | undefined;
+  readonly resolveRoomBotName?: ((botId: BotId) => string | undefined) | undefined;
+  readonly searchTransport?: TimelineSearchTransport | null;
   readonly open?: boolean;
   readonly defaultOpen?: boolean;
   readonly initialQuery?: string;
@@ -69,230 +72,11 @@ export interface ConversationSearchBarProps {
   readonly onActiveHitChange?: (hit: ConversationSearchHit | null) => void;
 }
 
-const SNIPPET_RADIUS = 44;
-
-function makeConversationSearchHitKey(bindingId: BindingId, turnItemId: TurnItemId): string {
-  return `${bindingId}::${turnItemId}`;
-}
-
-export function isConversationSearchShortcut(event: {
-  readonly key: string;
-  readonly metaKey: boolean;
-  readonly ctrlKey: boolean;
-  readonly altKey: boolean;
-  readonly shiftKey: boolean;
-}): boolean {
-  return (
-    (event.metaKey || event.ctrlKey) &&
-    !event.altKey &&
-    !event.shiftKey &&
-    event.key.toLowerCase() === "f"
-  );
-}
-
-function extractSearchableText(item: TimelineWindowItem): string {
-  if (item.item.type === "user_message" || item.item.type === "assistant_message") {
-    const raw = item.item.text.trim();
-    return raw.length > 0 ? raw : item.textPreview;
-  }
-  return item.textPreview;
-}
-
-function buildMatchSnippet(text: string, matchStart: number, needleLength: number): string {
-  const normalized = text.replace(/\s+/g, " ");
-  const start = Math.max(0, matchStart - SNIPPET_RADIUS);
-  const end = Math.min(normalized.length, matchStart + needleLength + SNIPPET_RADIUS);
-  const prefix = start > 0 ? "…" : "";
-  const suffix = end < normalized.length ? "…" : "";
-  return `${prefix}${normalized.slice(start, end).trim()}${suffix}`;
-}
-
-export function searchLoadedTimelineItems(
-  items: readonly TimelineWindowItem[],
-  query: string,
-  order: ConversationSearchOrder = "chronological",
-): readonly ConversationSearchHit[] {
-  const needle = query.trim().toLowerCase();
-  if (needle.length === 0) return [];
-  const hits: ConversationSearchHit[] = [];
-
-  for (const item of items) {
-    if (item.item.type === "subagent" || item.item.type === "dynamic_tool") {
-      continue;
-    }
-    const text = extractSearchableText(item);
-    if (text.length === 0) continue;
-    const haystack = text.toLowerCase();
-    let offset = haystack.indexOf(needle);
-    if (offset === -1) continue;
-    const firstOffset = offset;
-    let count = 0;
-    while (offset !== -1) {
-      count += 1;
-      offset = haystack.indexOf(needle, offset + needle.length);
-    }
-    hits.push({
-      key: makeConversationSearchHitKey(item.bindingId, item.turnItemId),
-      source: "loaded",
-      conversationId: item.conversationId,
-      bindingId: item.bindingId,
-      turnItemId: item.turnItemId,
-      displayOrder: item.displayOrder,
-      anchorId: null,
-      snippet: buildMatchSnippet(text, firstOffset, needle.length),
-      matchCount: count,
-      createdAt: item.createdAt,
-    });
-  }
-
-  return sortSearchHits(hits, order);
-}
-
-function fromRemoteSearchHit(hit: TimelineSearchHit): ConversationSearchHit {
-  return {
-    key: makeConversationSearchHitKey(hit.bindingId, hit.turnItemId),
-    source: "remote",
-    conversationId: hit.conversationId,
-    bindingId: hit.bindingId,
-    turnItemId: hit.turnItemId,
-    displayOrder: hit.displayOrder,
-    anchorId: hit.anchorId,
-    snippet: hit.snippet,
-    matchCount: hit.matchCount,
-    createdAt: hit.createdAt,
-  };
-}
-
-function sortSearchHits(
-  hits: readonly ConversationSearchHit[],
-  order: ConversationSearchOrder,
-): readonly ConversationSearchHit[] {
-  return hits.toSorted((left, right) => {
-    const orderDelta =
-      order === "newest_first"
-        ? right.displayOrder - left.displayOrder
-        : left.displayOrder - right.displayOrder;
-    return orderDelta || left.key.localeCompare(right.key);
-  });
-}
-
-export function mergeConversationSearchHits(
-  localHits: readonly ConversationSearchHit[],
-  remoteResponse: TimelineSearchResponse | null,
-  order: ConversationSearchOrder = "chronological",
-): readonly ConversationSearchHit[] {
-  const merged = new Map<string, ConversationSearchHit>();
-  for (const hit of localHits) {
-    merged.set(hit.key, hit);
-  }
-  for (const remoteHit of remoteResponse?.hits ?? []) {
-    const converted = fromRemoteSearchHit(remoteHit);
-    const existing = merged.get(converted.key);
-    if (existing) {
-      merged.set(converted.key, {
-        ...existing,
-        anchorId: existing.anchorId ?? converted.anchorId,
-        matchCount: Math.max(existing.matchCount, converted.matchCount),
-      });
-    } else {
-      merged.set(converted.key, converted);
-    }
-  }
-  return sortSearchHits([...merged.values()], order);
-}
-
-export function buildSearchHitJumpRequest(
-  hit: ConversationSearchHit,
-  options?: { readonly beforeCount?: number; readonly afterCount?: number },
-): TimelineWindowAroundRequest {
-  if (hit.anchorId !== null) {
-    return makeTimelineWindowAroundAnchorRequest({
-      conversationId: hit.conversationId,
-      anchorId: hit.anchorId,
-      ...(options?.beforeCount === undefined ? {} : { beforeCount: options.beforeCount }),
-      ...(options?.afterCount === undefined ? {} : { afterCount: options.afterCount }),
-    });
-  }
-  return makeTimelineWindowAroundTurnItemRequest({
-    conversationId: hit.conversationId,
-    bindingId: hit.bindingId,
-    turnItemId: hit.turnItemId,
-    ...(options?.beforeCount === undefined ? {} : { beforeCount: options.beforeCount }),
-    ...(options?.afterCount === undefined ? {} : { afterCount: options.afterCount }),
-  });
-}
-
-export function dispatchSearchHitSelection(
-  hit: ConversationSearchHit,
-  handlers: {
-    readonly onSelectLoadedHit?: (hit: ConversationSearchHit) => void;
-    readonly onJumpToRemoteHit?: (
-      request: TimelineWindowAroundRequest,
-      hit: ConversationSearchHit,
-    ) => void;
-    readonly onActiveHitChange?: (hit: ConversationSearchHit | null) => void;
-  },
-): TimelineWindowAroundRequest | null {
-  handlers.onActiveHitChange?.(hit);
-  if (hit.source === "loaded") {
-    handlers.onSelectLoadedHit?.(hit);
-    return null;
-  }
-  const request = buildSearchHitJumpRequest(hit);
-  handlers.onJumpToRemoteHit?.(request, hit);
-  return request;
-}
-
-export function executeConversationSearch(input: {
-  readonly conversationId: ConversationId;
-  readonly query: string;
-  readonly loadedItems: readonly TimelineWindowItem[];
-  readonly searchTransport?: Pick<TimelineQueryTransport<TimelineQueryRpcFailure>, "search"> | null;
-  readonly order?: ConversationSearchOrder;
-  readonly limit?: number;
-}): Effect.Effect<
-  {
-    readonly hits: readonly ConversationSearchHit[];
-    readonly hasMore: boolean;
-  },
-  TimelineQueryRpcFailure
-> {
-  const order = input.order ?? "chronological";
-  const trimmed = input.query.trim();
-  const localHits = searchLoadedTimelineItems(input.loadedItems, trimmed, order);
-  if (trimmed.length === 0 || !input.searchTransport) {
-    return Effect.succeed({ hits: localHits, hasMore: false });
-  }
-  const request = makeTimelineSearchRequest({
-    conversationId: input.conversationId,
-    query: trimmed,
-    order,
-    ...(input.limit === undefined ? {} : { limit: input.limit }),
-  });
-  return input.searchTransport.search(request).pipe(
-    Effect.map((response) => ({
-      hits: mergeConversationSearchHits(localHits, response, order),
-      hasMore: response.hasMore,
-    })),
-  );
-}
-
-export function resolveConversationSearchStatus(input: {
-  readonly query: string;
-  readonly remoteLoading: boolean;
-  readonly remoteError: boolean;
-  readonly hitCount: number;
-}): ConversationSearchStatus {
-  if (input.query.trim().length === 0) return "idle";
-  if (input.remoteError && input.hitCount === 0) return "error";
-  if (input.remoteLoading && input.hitCount === 0) return "loading";
-  if (input.hitCount === 0) return "empty";
-  return "ready";
-}
-
 export function ConversationSearchBar({
   conversationId,
   loadedItems,
+  roomMessages,
+  resolveRoomBotName,
   searchTransport = null,
   open: controlledOpen,
   defaultOpen = false,
@@ -382,11 +166,22 @@ export function ConversationSearchBar({
     };
   }, [conversationId, currentQueryKey, isOpen, order, remoteLimit, searchTransport, trimmedQuery]);
 
-  const localHits = isOpen ? searchLoadedTimelineItems(loadedItems, trimmedQuery, order) : [];
+  const isRoomSearch = roomMessages !== undefined;
+  const localHits = isOpen
+    ? isRoomSearch
+      ? searchLoadedRoomMessages({
+          conversationId,
+          messages: roomMessages,
+          query: trimmedQuery,
+          order,
+          resolveBotName: resolveRoomBotName,
+        })
+      : searchLoadedTimelineItems(loadedItems, trimmedQuery, order)
+    : [];
+  const remoteUnavailable = !isRoomSearch && searchTransport === null;
   const remoteSettled = remoteState.queryKey === currentQueryKey;
-  const remoteLoading =
-    isOpen && trimmedQuery.length > 0 && searchTransport !== null && !remoteSettled;
-  const remoteError = remoteSettled && remoteState.error;
+  const remoteLoading = isOpen && trimmedQuery.length > 0 && !remoteUnavailable && !remoteSettled;
+  const remoteError = !remoteUnavailable && remoteSettled && remoteState.error;
   const mergedHits = mergeConversationSearchHits(
     localHits,
     remoteSettled ? remoteState.response : null,
@@ -398,6 +193,7 @@ export function ConversationSearchBar({
     query: trimmedQuery,
     remoteLoading,
     remoteError,
+    remoteUnavailable,
     hitCount: mergedHits.length,
   });
 
@@ -441,7 +237,7 @@ export function ConversationSearchBar({
   };
 
   const findBarStatus: "loading" | "error" | null =
-    status === "loading" ? "loading" : status === "error" ? "error" : null;
+    status === "loading" ? "loading" : status === "error" || remoteError ? "error" : null;
 
   if (!isOpen) return null;
 
@@ -486,14 +282,32 @@ export function ConversationSearchBar({
           ) : null}
 
           {status === "error" ? (
-            <p data-slot="conversation-search-status" data-tone="error">
+            <p data-slot="conversation-search-status" data-tone="error" role="alert">
               <T>Unable to search older history.</T>
+            </p>
+          ) : null}
+
+          {status === "degraded" ? (
+            <p data-slot="conversation-search-status" data-tone="degraded" role="status">
+              <T>No matches in loaded messages. Full history search is unavailable.</T>
             </p>
           ) : null}
 
           {status === "empty" ? (
             <p data-slot="conversation-search-status">
               <T>No matching messages found.</T>
+            </p>
+          ) : null}
+
+          {mergedHits.length > 0 && remoteError ? (
+            <p data-slot="conversation-search-status" data-tone="error" role="alert">
+              <T>Showing loaded matches only. Unable to search older history.</T>
+            </p>
+          ) : null}
+
+          {mergedHits.length > 0 && remoteUnavailable ? (
+            <p data-slot="conversation-search-status" data-tone="degraded" role="status">
+              <T>Showing loaded matches only. Full history search is unavailable.</T>
             </p>
           ) : null}
 

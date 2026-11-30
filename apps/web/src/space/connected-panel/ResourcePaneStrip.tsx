@@ -70,7 +70,7 @@ export function ActivityTabsBar({
 }: ActivityTabsBarProps) {
   const gt = useGT();
   const translate = useMessages();
-  if (extraViews.length === 0 && !addableViews?.length) return null;
+  if (extraViews.length === 0) return null;
 
   const tabs = [
     ...(anchorViewRef

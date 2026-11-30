@@ -1,0 +1,486 @@
+import { RequestId, type PiModelSelection } from "@exodus/contracts/protocol/identity";
+import { detectComposerTrigger } from "@exodus/shared/composerTrigger";
+import { useGT } from "gt-react";
+import { useId, useRef, useState, useSyncExternalStore } from "react";
+
+import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
+import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
+
+import { ComposerDraftChips } from "../controls/attachments/ComposerDraftChips";
+import { ComposerQueueSection, useComposerQueueController } from "../queue/ComposerQueueSection";
+import { isQueueStateAuthoritative, stopActiveRun } from "../queue/queueController";
+import type { QueuedSendDisposition } from "../queue/queueTypes";
+import { ComposerSendRecovery } from "../send/ComposerSendRecovery";
+import {
+  executeComposerSend,
+  getComposerSendScope,
+  retryComposerSend,
+} from "../send/composerSubmission";
+import { defaultInteractionTargetStore } from "../target/interactionTargetStore";
+import type { ConversationDraft } from "../target/interactionTargetTypes";
+import { ComposerMentionPopover, ComposerTargetStrip, SendStatusPill } from "./ComposerControls";
+import { ComposerFooter } from "./ComposerFooter";
+import {
+  extractClipboardImageFiles,
+  extractDroppedFiles,
+  resolveComposerAttachments,
+  stageComposerFiles,
+  uploadComposerDraftAttachment,
+} from "../controls/attachments/composerAttachments";
+import {
+  buildComposerModelUpdateEnvelope,
+  canDispatchComposerSend,
+  createDefaultQueueState,
+  getComposerScopeKey,
+  getKnownComposerBots,
+  handleComposerTextareaKeyDown,
+  resolveComposerSubmitEligibility,
+} from "./composerSendState";
+import { applyComposerTriggerSelection, buildComposerTriggerCandidates } from "./composerTriggers";
+import type { ComposerSendDispositionPromptState, ExodusComposerProps } from "./composerTypes";
+import "./composer.css";
+
+const EMPTY_SERVER_DRAFT: ConversationDraft | undefined = undefined;
+const IDLE_SEND_STATE = { phase: "idle" } as const;
+let fallbackRequestCounter = 0;
+
+function createFallbackRequestId(): RequestId {
+  fallbackRequestCounter += 1;
+  return RequestId.make(`composer-${fallbackRequestCounter}`);
+}
+
+export function ExodusComposer({
+  target,
+  environmentId,
+  attachmentUploadTarget,
+  store = defaultInteractionTargetStore,
+  queueState: queueStateProp,
+  resourceWait = null,
+  modelSummary,
+  effortDisplay,
+  modelPickerSlot,
+  topSlot,
+  extraBanners = [],
+  leftToolbarSlot,
+  mentionBots = [],
+  mentionPaths = [],
+  slashCommands,
+  skills,
+  pullRequests,
+  voiceControl,
+  openQuestionCount = 0,
+  showTargetStrip: showTargetStripProp,
+  queueBusy = false,
+  queueFailure,
+  pendingQueuedRunIds,
+  queuedItemFailures,
+  disabled = false,
+  readOnlyReason = null,
+  placeholder,
+  initialSendState,
+  initialDispositionPrompt = null,
+  onDispatchEnvelope,
+  onDispatchQueueAction,
+  onAttachFiles,
+  onFilesSelected,
+  onSelectMentionFile,
+  onSendAccepted,
+  onUpdateModel,
+  createRequestId = createFallbackRequestId,
+  className,
+}: ExodusComposerProps) {
+  const gt = useGT();
+  const inputId = useId();
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const effectiveQueueState = queueStateProp ?? createDefaultQueueState(target, resourceWait);
+  const queueAuthoritative = isQueueStateAuthoritative(effectiveQueueState);
+  const scopeKey = getComposerScopeKey(target, effectiveQueueState.scope);
+  const conversationId = target?.conversationId ?? null;
+
+  const draft = useSyncExternalStore(
+    store.subscribe,
+    () => (conversationId === null ? EMPTY_SERVER_DRAFT : store.getDraft(conversationId)),
+    () => (conversationId === null ? EMPTY_SERVER_DRAFT : store.getDraft(conversationId)),
+  );
+  const text = draft?.text ?? "";
+
+  const sendScope = getComposerSendScope(environmentId, conversationId);
+  const readSendState = () =>
+    store.getComposerSendState(sendScope) ?? initialSendState ?? IDLE_SEND_STATE;
+  const sendState = useSyncExternalStore(store.subscribe, readSendState, readSendState);
+  const sendUncertain = sendState.phase === "unknown";
+
+  const [dispositionPrompt, setDispositionPrompt] =
+    useState<ComposerSendDispositionPromptState | null>(initialDispositionPrompt);
+  const activeDispositionPrompt =
+    dispositionPrompt !== null &&
+    dispositionPrompt.scopeKey === scopeKey &&
+    dispositionPrompt.submittedDraft === draft &&
+    !sendUncertain &&
+    queueAuthoritative &&
+    effectiveQueueState.pausedQueue.isPaused
+      ? dispositionPrompt
+      : null;
+
+  const uploads = useSyncExternalStore(
+    store.subscribe,
+    store.getDraftAttachmentUploads,
+    store.getDraftAttachmentUploads,
+  );
+  const [dragActive, setDragActive] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [cursorState, setCursorState] = useState<{
+    readonly conversationId: string;
+    readonly offset: number;
+  } | null>(null);
+  const [dismissedTriggerKey, setDismissedTriggerKey] = useState<string | null>(null);
+  const [highlightedMentionIndex, setHighlightedMentionIndex] = useState(0);
+
+  const queueCtrl = useComposerQueueController({
+    scopeKey,
+    queueBusy,
+    queueFailure,
+    pendingQueuedRunIds,
+    queuedItemFailures,
+    onDispatchEnvelope,
+    onDispatchQueueAction,
+  });
+
+  const activeCursor =
+    conversationId !== null && cursorState?.conversationId === conversationId
+      ? Math.min(cursorState.offset, text.length)
+      : text.length;
+  const activeTrigger =
+    conversationId !== null && text.length > 0 ? detectComposerTrigger(text, activeCursor) : null;
+  const triggerKey =
+    activeTrigger !== null && conversationId !== null
+      ? `${conversationId}:${activeTrigger.kind}:${activeTrigger.rangeStart}`
+      : null;
+  const triggerCandidates = buildComposerTriggerCandidates({
+    trigger: activeTrigger,
+    bots: mentionBots,
+    paths: mentionPaths,
+    projectId: target?.projectId ?? null,
+    slashCommands,
+    skills,
+    pullRequests,
+  });
+  const mentionOpen =
+    activeTrigger !== null &&
+    triggerKey !== dismissedTriggerKey &&
+    triggerCandidates.length > 0 &&
+    !disabled &&
+    !readOnlyReason &&
+    !sendUncertain;
+
+  const knownBots = getKnownComposerBots(target, mentionBots);
+  const eligibility = resolveComposerSubmitEligibility({
+    target,
+    draft,
+    sendPhase: sendState.phase,
+    queueState: effectiveQueueState,
+    attachmentsReady:
+      resolveComposerAttachments(draft?.attachments ?? [], uploads, environmentId) !== null,
+    disabled,
+    readOnlyReason,
+  });
+
+  const stageFiles = (files: readonly File[]) => {
+    if (files.length === 0 || conversationId === null) return;
+    void stageComposerFiles({ files, conversationId, store, uploadTarget: attachmentUploadTarget });
+  };
+
+  const handleSend = (chosenDisposition?: QueuedSendDisposition) => {
+    if (target === null || !onDispatchEnvelope) return;
+    const liveDraft = store.getDraft(target.conversationId);
+    if (
+      !canDispatchComposerSend({
+        target,
+        hasDispatchHandler: Boolean(onDispatchEnvelope),
+        sendPhase: readSendState().phase,
+        disabled,
+        readOnlyReason,
+        hasChosenDisposition: chosenDisposition !== undefined,
+        canSubmit: eligibility.canSubmit,
+      }) ||
+      (chosenDisposition !== undefined &&
+        (activeDispositionPrompt === null || activeDispositionPrompt.submittedDraft !== liveDraft))
+    ) {
+      return;
+    }
+
+    const requestId = createRequestId();
+    void executeComposerSend({
+      target,
+      store,
+      environmentId,
+      requestId,
+      submittedDraft: liveDraft,
+      queueState: effectiveQueueState,
+      ...(chosenDisposition === undefined ? {} : { chosenDisposition }),
+      knownBotIds: [...knownBots.keys()],
+      botLabelsById: knownBots,
+      dispatchEnvelope: onDispatchEnvelope,
+      onDispositionRequired: (prompt) => setDispositionPrompt(prompt),
+      onStalePauseVersion: () =>
+        store.setComposerSendState(sendScope, {
+          phase: "error",
+          requestId,
+          reason: "stale_pause_version",
+        }),
+    }).then((outcome) => {
+      if (outcome.status === "dispatched" && outcome.classification.accepted) {
+        setDispositionPrompt(null);
+        onSendAccepted?.();
+      }
+    });
+  };
+
+  const handleSelectMention = (index: number) => {
+    if (conversationId === null || activeTrigger === null) return;
+    const candidate = triggerCandidates[index];
+    if (!candidate) return;
+    const updated = applyComposerTriggerSelection({
+      store,
+      conversationId,
+      text,
+      trigger: activeTrigger,
+      candidate,
+    });
+    setCursorState({ conversationId, offset: updated.cursor });
+    setHighlightedMentionIndex(0);
+    if (dispositionPrompt !== null) setDispositionPrompt(null);
+    if (candidate.kind === "file") onSelectMentionFile?.(candidate);
+    textareaRef.current?.focus();
+  };
+
+  const handleModelSelection = (nextSelection: PiModelSelection) => {
+    if (target === null) return;
+    const envelope = buildComposerModelUpdateEnvelope(target, nextSelection, createRequestId());
+    if (onUpdateModel) {
+      void onUpdateModel(nextSelection, envelope);
+      return;
+    }
+    if (envelope !== null && onDispatchEnvelope) void onDispatchEnvelope(envelope);
+  };
+
+  const handleNativeFilesSelected = (files: FileList | null) => {
+    if (!files || files.length === 0 || conversationId === null) return;
+    if (onFilesSelected) {
+      onFilesSelected(files);
+      return;
+    }
+    stageFiles(Array.from(files));
+  };
+
+  const resolvedPlaceholder =
+    placeholder ??
+    (target === null
+      ? gt("Choose a Bot or Room to start")
+      : queueAuthoritative && effectiveQueueState.activeRun !== null
+        ? gt("Send to queue or steer…")
+        : gt("Ask or describe what you want…"));
+
+  const isInputDisabled = disabled || Boolean(readOnlyReason) || target === null || sendUncertain;
+  const showTargetStrip = showTargetStripProp ?? target?.kind !== "main";
+  const showInlineStatus =
+    !showTargetStrip && sendState.phase !== "idle" && sendState.phase !== "accepted_running";
+
+  return (
+    <ComposerSurface.Shell {...(className === undefined ? {} : { className })}>
+      <div
+        data-slot="exodus-composer"
+        data-target-kind={target?.kind ?? "none"}
+        data-thread-status={effectiveQueueState.loadState?.status ?? "ready"}
+        data-drag-active={dragActive ? "true" : undefined}
+        onDragOver={(event) => {
+          if (isInputDisabled || !event.dataTransfer?.types.includes("Files")) return;
+          event.preventDefault();
+          setDragActive(true);
+        }}
+        onDragLeave={() => setDragActive(false)}
+        onDrop={(event) => {
+          setDragActive(false);
+          if (isInputDisabled) return;
+          const dropped = extractDroppedFiles(event.dataTransfer);
+          if (dropped.length === 0) return;
+          event.preventDefault();
+          stageFiles(dropped);
+        }}
+      >
+        {topSlot == null ? null : <div inert={sendUncertain}>{topSlot}</div>}
+        <ComposerBanner.Stack items={extraBanners} />
+        <ComposerQueueSection
+          queueState={effectiveQueueState}
+          queueAuthoritative={queueAuthoritative}
+          inFlight={queueCtrl.inFlight || sendState.phase === "sending"}
+          queueFailure={queueCtrl.queueFailure}
+          pendingRunIds={queueCtrl.pendingRunIds}
+          itemFailures={queueCtrl.itemFailures}
+          openQuestionCount={openQuestionCount}
+          activeDispositionPrompt={activeDispositionPrompt}
+          createRequestId={createRequestId}
+          onDispatchAction={queueCtrl.dispatchAction}
+          onDisposition={(choice) => handleSend(choice)}
+          onCancelDisposition={() => setDispositionPrompt(null)}
+        />
+
+        <ComposerSurface.Host>
+          <ComposerSurface.Main>
+            {showTargetStrip ? (
+              <ComposerTargetStrip target={target} sendState={sendState} />
+            ) : showInlineStatus ? (
+              <div data-slot="composer-inline-status">
+                <SendStatusPill state={sendState} />
+              </div>
+            ) : null}
+            {sendUncertain && (
+              <ComposerSendRecovery
+                onRetry={
+                  disabled || readOnlyReason || !onDispatchEnvelope
+                    ? undefined
+                    : () => {
+                        void retryComposerSend(store, sendScope, onDispatchEnvelope)?.then(
+                          (result) => {
+                            if (result.accepted) onSendAccepted?.();
+                          },
+                        );
+                      }
+                }
+                onDismiss={() => {
+                  if (readSendState().phase === "unknown")
+                    store.setComposerSendState(sendScope, IDLE_SEND_STATE);
+                }}
+              />
+            )}
+            <ComposerDraftChips
+              draft={draft}
+              uploads={uploads}
+              environmentId={environmentId}
+              store={store}
+              disabled={isInputDisabled || sendState.phase === "sending"}
+              onRetryAttachment={
+                conversationId === null || attachmentUploadTarget === undefined
+                  ? undefined
+                  : (id) =>
+                      void uploadComposerDraftAttachment(
+                        { conversationId, store, uploadTarget: attachmentUploadTarget },
+                        id,
+                      )
+              }
+            />
+
+            <textarea
+              ref={textareaRef}
+              id={inputId}
+              data-slot="composer-input"
+              aria-label={gt("Message composer")}
+              aria-expanded={mentionOpen}
+              placeholder={resolvedPlaceholder}
+              disabled={isInputDisabled}
+              readOnly={Boolean(readOnlyReason)}
+              value={text}
+              rows={2}
+              onPaste={(event) => {
+                if (isInputDisabled) return;
+                const pastedImages = extractClipboardImageFiles(event.clipboardData);
+                if (pastedImages.length === 0) return;
+                event.preventDefault();
+                stageFiles(pastedImages);
+              }}
+              onChange={(event) => {
+                if (conversationId === null) return;
+                store.setDraftText(conversationId, event.currentTarget.value);
+                setCursorState({
+                  conversationId,
+                  offset: event.currentTarget.selectionStart ?? event.currentTarget.value.length,
+                });
+                setDismissedTriggerKey(null);
+                setHighlightedMentionIndex(0);
+                if (dispositionPrompt !== null) setDispositionPrompt(null);
+                if (sendState.phase === "error") {
+                  store.setComposerSendState(sendScope, IDLE_SEND_STATE);
+                }
+              }}
+              onSelect={(event) => {
+                if (conversationId === null) return;
+                setCursorState({
+                  conversationId,
+                  offset: event.currentTarget.selectionStart ?? text.length,
+                });
+              }}
+              onCompositionStart={() => setComposing(true)}
+              onCompositionEnd={() => setComposing(false)}
+              onKeyDown={(event) => {
+                handleComposerTextareaKeyDown({
+                  event: {
+                    key: event.key,
+                    isComposing: event.nativeEvent.isComposing,
+                    keyCode: event.nativeEvent.keyCode,
+                    which: event.nativeEvent.which,
+                    shiftKey: event.shiftKey,
+                    metaKey: event.metaKey,
+                    ctrlKey: event.ctrlKey,
+                    preventDefault: () => event.preventDefault(),
+                  },
+                  composing,
+                  mentionOpen,
+                  mentionCount: triggerCandidates.length,
+                  highlightedIndex: highlightedMentionIndex,
+                  onMoveHighlight: (delta) =>
+                    setHighlightedMentionIndex((previous) => {
+                      const count = triggerCandidates.length;
+                      return count === 0 ? 0 : (previous + delta + count) % count;
+                    }),
+                  onSelectMention: handleSelectMention,
+                  onCloseMentions: () => setDismissedTriggerKey(triggerKey),
+                  onSubmit: () => handleSend(),
+                });
+              }}
+            />
+
+            {mentionOpen ? (
+              <ComposerMentionPopover
+                candidates={triggerCandidates}
+                highlightedIndex={highlightedMentionIndex}
+                onSelectMention={handleSelectMention}
+              />
+            ) : null}
+
+            {readOnlyReason ? (
+              <div data-slot="composer-readonly-note" role="status">
+                {readOnlyReason}
+              </div>
+            ) : null}
+
+            <ComposerFooter
+              target={target}
+              conversationId={conversationId}
+              store={store}
+              sendState={sendState}
+              isInputDisabled={isInputDisabled}
+              canSubmit={eligibility.canSubmit}
+              showDedicatedStop={eligibility.showDedicatedStop}
+              showStopAsPrimary={eligibility.showStopAsPrimary}
+              {...(modelSummary === undefined ? {} : { modelSummary })}
+              {...(effortDisplay === undefined ? {} : { effortDisplay })}
+              {...(modelPickerSlot === undefined ? {} : { modelPickerSlot })}
+              {...(leftToolbarSlot === undefined ? {} : { leftToolbarSlot })}
+              {...(voiceControl === undefined ? {} : { voiceControl })}
+              {...(onAttachFiles === undefined ? {} : { onAttachFiles })}
+              onNativeFilesSelected={handleNativeFilesSelected}
+              onSelectModel={handleModelSelection}
+              onStop={() =>
+                void queueCtrl.dispatchAction(stopActiveRun(effectiveQueueState, createRequestId()))
+              }
+              onSend={() => handleSend()}
+              onTranscriptInserted={() => {
+                if (dispositionPrompt !== null) setDispositionPrompt(null);
+              }}
+            />
+          </ComposerSurface.Main>
+        </ComposerSurface.Host>
+      </div>
+    </ComposerSurface.Shell>
+  );
+}

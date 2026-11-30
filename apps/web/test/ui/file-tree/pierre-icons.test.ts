@@ -1,10 +1,10 @@
 import { assert, describe, it } from "vite-plus/test";
 
 import {
+  EXODUS_PIERRE_ICONS,
   hasSpecificPierreIconForFileName,
   resolvePierreIconForEntry,
   syntheticFileNameForLanguageId,
-  T3_PIERRE_ICONS,
 } from "~/ui/file-tree/pierre-icons";
 
 describe("Pierre file icons", () => {
@@ -49,7 +49,7 @@ describe("Pierre file icons", () => {
     ["epub", "epub"],
   ])("uses the document family icon for %s", (extension, family) => {
     for (const path of [`report.${extension}`, `folder/REPORT.${extension.toUpperCase()}`]) {
-      assert.equal(resolvePierreIconForEntry(path, "file")?.name, `t3-file-icon-${family}`);
+      assert.equal(resolvePierreIconForEntry(path, "file")?.name, `exodus-file-icon-${family}`);
       assert.isTrue(hasSpecificPierreIconForFileName(path));
     }
   });
@@ -57,13 +57,17 @@ describe("Pierre file icons", () => {
   it("ships every custom icon referenced by the extended resolver", () => {
     const customIconNames = new Set(
       [
-        ...Object.values(T3_PIERRE_ICONS.byFileName),
-        ...Object.values(T3_PIERRE_ICONS.byFileExtension),
-      ].filter((name) => name.startsWith("t3-")),
+        ...Object.values(EXODUS_PIERRE_ICONS.byFileName),
+        ...Object.values(EXODUS_PIERRE_ICONS.byFileExtension),
+      ].filter((name) => name.startsWith("exodus-")),
     );
     for (const iconName of customIconNames) {
-      assert.include(T3_PIERRE_ICONS.spriteSheet, `id="${iconName}"`);
+      assert.include(EXODUS_PIERRE_ICONS.spriteSheet, `id="${iconName}"`);
     }
+  });
+
+  it("ships the Exodus loading icon", () => {
+    assert.include(EXODUS_PIERRE_ICONS.spriteSheet, 'id="exodus-tree-icon-loading"');
   });
 
   it.each([
@@ -73,7 +77,7 @@ describe("Pierre file icons", () => {
     ["xslt", "xml"],
   ])("gives %s files and fences the %s icon", (dialect, base) => {
     const baseIcon = resolvePierreIconForEntry(`file.${base}`, "file")?.name;
-    assert.equal(baseIcon, `t3-file-icon-${base}`);
+    assert.equal(baseIcon, `exodus-file-icon-${base}`);
     for (const path of [`src/init.${dialect}`, `src/INIT.${dialect.toUpperCase()}`]) {
       assert.equal(resolvePierreIconForEntry(path, "file")?.name, baseIcon);
       assert.isTrue(hasSpecificPierreIconForFileName(path));

@@ -1,27 +1,35 @@
 import { it as effectIt } from "@effect/vitest";
 import type { TimelineQueryTransport } from "@exodus/client-runtime/conversation/timeline";
-import type {
-  TimelineSearchHit,
-  TimelineSearchResponse,
-  TimelineWindowItem,
+import {
+  RoomMessage,
+  type TimelineSearchHit,
+  type TimelineSearchResponse,
+  type TimelineWindowItem,
 } from "@exodus/contracts/conversation";
 import {
   AnchorId,
   BindingId,
+  BotId,
   ConversationId,
   MessageId,
   NonNegativeInt,
   PositiveInt,
   ProjectId,
+  Revision,
+  RoomId,
   RunId,
+  SourceId,
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+
+const decodeRoomMessageId = Schema.decodeSync(RoomMessage.fields.messageId);
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -32,6 +40,7 @@ import {
   isConversationSearchShortcut,
   mergeConversationSearchHits,
   resolveConversationSearchStatus,
+  searchLoadedRoomMessages,
   searchLoadedTimelineItems,
 } from "~/domains/conversation/history/ConversationSearchBar";
 
@@ -304,6 +313,16 @@ describe("ConversationSearchBar search logic", () => {
         query: "cache",
         remoteLoading: false,
         remoteError: false,
+        remoteUnavailable: true,
+        hitCount: 0,
+      }),
+    ).toBe("degraded");
+    expect(
+      resolveConversationSearchStatus({
+        query: "cache",
+        remoteLoading: false,
+        remoteError: false,
+        remoteUnavailable: false,
         hitCount: 0,
       }),
     ).toBe("empty");
@@ -319,7 +338,7 @@ describe("ConversationSearchBar search logic", () => {
 });
 
 describe("ConversationSearchBar rendering", () => {
-  it("renders FindBar and frosted result tray for matched and empty queries", () => {
+  it("renders FindBar and honest degraded state when search transport is unavailable instead of false empty", () => {
     const closedHtml = render(
       <ConversationSearchBar conversationId={CONV_ID} loadedItems={LOADED_ITEMS} open={false} />,
     );
@@ -338,9 +357,10 @@ describe("ConversationSearchBar rendering", () => {
     expect(matchedHtml).toContain('data-ex-glass="dropdown"');
     expect(matchedHtml).toContain('data-search-status="ready"');
     expect(matchedHtml).toContain("Offline cache uses SQLite WAL mode");
+    expect(matchedHtml).toContain("Full history search is unavailable.");
     expect(matchedHtml).not.toMatch(/\stitle="/);
 
-    const emptyHtml = render(
+    const unavailableHtml = render(
       <ConversationSearchBar
         conversationId={CONV_ID}
         loadedItems={LOADED_ITEMS}
@@ -348,7 +368,102 @@ describe("ConversationSearchBar rendering", () => {
         initialQuery="nonexistent-token"
       />,
     );
-    expect(emptyHtml).toContain('data-search-status="empty"');
-    expect(emptyHtml).toContain("No matching messages found.");
+    expect(unavailableHtml).toContain('data-search-status="degraded"');
+    expect(unavailableHtml).toContain(
+      "No matches in loaded messages. Full history search is unavailable.",
+    );
+    expect(unavailableHtml).not.toContain("No matching messages found.");
+
+    const loadingRemoteHtml = render(
+      <ConversationSearchBar
+        conversationId={CONV_ID}
+        loadedItems={LOADED_ITEMS}
+        searchTransport={{
+          search: () =>
+            Effect.succeed({
+              conversationId: CONV_ID,
+              snapshotVersion: NonNegativeInt.make(4),
+              query: "nonexistent-token",
+              totalHits: NonNegativeInt.make(0),
+              hits: [],
+              hasMore: false,
+            }),
+        }}
+        open
+        initialQuery="nonexistent-token"
+      />,
+    );
+    expect(loadingRemoteHtml).toContain('data-search-status="loading"');
+    expect(loadingRemoteHtml).toContain("Searching conversation history");
+  });
+
+  it("searches loaded Room messages by text and sender name without degraded warning and emits roomMessageKey hits", () => {
+    const roomId = RoomId.make("room-search");
+    const miraId = BotId.make("bot-mira");
+    const roomMessages: readonly RoomMessage[] = [
+      {
+        messageId: decodeRoomMessageId("rm-1"),
+        roomId,
+        seq: PositiveInt.make(1),
+        author: { kind: "bot", botId: miraId },
+        sourceId: SourceId.make("room-msg:1"),
+        revision: Revision.make(1),
+        publicationStatus: "committed",
+        replyToMessageId: null,
+        mentions: [],
+        bodyText: "Let's finalize the migration checklist.",
+        nativeSource: null,
+        createdAt: ISO_OLD,
+        updatedAt: ISO_OLD,
+      },
+      {
+        messageId: decodeRoomMessageId("rm-2"),
+        roomId,
+        seq: PositiveInt.make(2),
+        author: { kind: "user" },
+        sourceId: SourceId.make("room-msg:2"),
+        revision: Revision.make(1),
+        publicationStatus: "deleted",
+        replyToMessageId: null,
+        mentions: [],
+        bodyText: "Deleted migration note.",
+        nativeSource: null,
+        createdAt: ISO_NEW,
+        updatedAt: ISO_NEW,
+      },
+    ];
+
+    const byBody = searchLoadedRoomMessages({
+      conversationId: CONV_ID,
+      messages: roomMessages,
+      query: "migration",
+      resolveBotName: (id) => (id === miraId ? "Mira" : undefined),
+    });
+    expect(byBody).toHaveLength(1);
+    expect(byBody[0]?.roomMessageKey).toBe(JSON.stringify([roomId, 1]));
+    expect(byBody[0]?.snippet).toContain("Mira:");
+
+    const bySender = searchLoadedRoomMessages({
+      conversationId: CONV_ID,
+      messages: roomMessages,
+      query: "mira",
+      resolveBotName: (id) => (id === miraId ? "Mira" : undefined),
+    });
+    expect(bySender).toHaveLength(1);
+    expect(bySender[0]?.roomMessageKey).toBe(JSON.stringify([roomId, 1]));
+
+    const html = render(
+      <ConversationSearchBar
+        conversationId={CONV_ID}
+        loadedItems={[]}
+        roomMessages={roomMessages}
+        resolveRoomBotName={(id) => (id === miraId ? "Mira" : undefined)}
+        open
+        initialQuery="migration"
+      />,
+    );
+    expect(html).toContain('data-search-status="ready"');
+    expect(html).toContain("Mira: Let&#x27;s finalize the migration checklist.");
+    expect(html).not.toContain("Full history search is unavailable.");
   });
 });

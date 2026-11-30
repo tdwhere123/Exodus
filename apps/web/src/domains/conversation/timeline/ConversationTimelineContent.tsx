@@ -1,0 +1,602 @@
+import type {
+  ConversationReadState,
+  ForkAnchorL1,
+  RoomMessage,
+  TimelineRulerResponse,
+  TimelineWindowItem,
+} from "@exodus/contracts/conversation";
+import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
+import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
+import type {
+  BotId,
+  ConversationId,
+  EnvironmentId,
+  RuntimeRequestId,
+} from "@exodus/contracts/protocol/identity";
+import { LegendList, type LegendListRef } from "@legendapp/list/react";
+import * as DateTime from "effect/DateTime";
+import { T, useGT } from "gt-react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
+
+import { useLegendListRef } from "~/hooks/useLegendListRef";
+import { ArrowDown, WarningCircle } from "~/ui/icons";
+import { Spinner } from "~/ui/layout/spinner";
+import { InlineButton } from "~/ui/primitives/button";
+import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
+
+import {
+  TimelinePageButton,
+  TimelineRow,
+  TimelineUnreadDivider,
+  type TimelineWorkerDelegationGroup,
+} from "./TimelineRow";
+import type {
+  TimelineApprovalResponseInput,
+  TimelineUserInputResponseInput,
+} from "./TimelineRuntimeRequestCard";
+import { useViewportReadCursor } from "./readCursorController";
+import type { TimelineQueries, TimelineSearchTransport } from "./timelineQueries";
+import {
+  buildTimelineRows,
+  compareTimelineItems,
+  displayRowContainsItem,
+  readAnchorKey,
+  roomReadAnchor,
+  roomTimelineRows,
+  timelineItemKey,
+  timelineReadAnchor,
+  withTimelineViewport,
+  type TimelineAnchorTarget,
+  type TimelineDiffTarget,
+  type TimelineDisplayRow,
+  type TimelineFileTarget,
+} from "./timelineState";
+import { useTimelineWindow, type TimelineLiveItems } from "./useTimelineWindow";
+import "./timeline.css";
+
+export type TimelineNativeThreadState =
+  | { readonly kind: "unbound" }
+  | { readonly kind: "loading" }
+  | { readonly kind: "error"; readonly message?: string | undefined }
+  | { readonly kind: "ready" };
+
+type TimelineSourceStatus = "unbound" | "loading" | "error" | "valid-empty" | "ready";
+
+export type TimelineSource =
+  | { readonly kind: "loading" | "unbound" }
+  | { readonly kind: "error"; readonly onRetry?: (() => void) | undefined }
+  | {
+      readonly kind: "room";
+      readonly messages: readonly RoomMessage[];
+      readonly resolveBotName?: ((botId: BotId) => string | undefined) | undefined;
+    }
+  | {
+      readonly kind: "native";
+      readonly queries: TimelineQueries;
+      readonly liveItems?: TimelineLiveItems;
+      readonly runtimeRequestStatusById?:
+        | ReadonlyMap<RuntimeRequestId, OrchestrationV2RuntimeRequest["status"]>
+        | undefined;
+      readonly hasActiveBinding?: boolean | undefined;
+      readonly activeThreadState?: TimelineNativeThreadState | undefined;
+      readonly onRetryActiveThread?: (() => void) | undefined;
+      readonly projectName?: (projectId: TimelineWindowItem["projectId"]) => string | undefined;
+    };
+
+export interface TimelineSlotControls {
+  readonly openAnchor: (target: TimelineAnchorTarget) => void;
+  readonly returnToLatest: () => void;
+  readonly isViewingHistory: boolean;
+  readonly items: readonly TimelineWindowItem[];
+  readonly roomMessages?: readonly RoomMessage[] | undefined;
+  readonly resolveRoomBotName?: ((botId: BotId) => string | undefined) | undefined;
+  readonly ruler: TimelineRulerResponse | null;
+  readonly searchTransport: TimelineSearchTransport | null;
+  readonly notifyUserSent: () => void;
+}
+
+export type TimelineSlotRenderer = (controls: TimelineSlotControls) => ReactNode;
+
+export interface TimelineSlotProps {
+  readonly renderHeader?: TimelineSlotRenderer | undefined;
+  readonly renderComposer?: TimelineSlotRenderer | undefined;
+  readonly renderBranchRail?: TimelineSlotRenderer | undefined;
+  readonly renderContainer?:
+    | ((slots: {
+        readonly timeline: ReactNode;
+        readonly controls: TimelineSlotControls;
+      }) => ReactNode)
+    | undefined;
+  readonly emptyState?: ReactNode;
+  readonly bodyRef?: Ref<HTMLDivElement> | undefined;
+  readonly renderRichContentSlot?: ((item: TimelineWindowItem) => ReactNode) | undefined;
+  readonly renderWorkerDelegationSlot?:
+    | ((group: TimelineWorkerDelegationGroup) => ReactNode)
+    | undefined;
+  readonly onOpenForkLayer?:
+    | ((forkConversationId: ConversationId, anchor: ForkAnchorL1) => void)
+    | undefined;
+  readonly onRespondApproval?:
+    | ((input: TimelineApprovalResponseInput) => Promise<boolean> | boolean | void)
+    | undefined;
+  readonly onRespondUserInput?:
+    | ((input: TimelineUserInputResponseInput) => Promise<boolean> | boolean | void)
+    | undefined;
+  readonly onMarkChapterHere?: ((item: TimelineWindowItem) => void) | undefined;
+  readonly onForkFromHere?: ((item: TimelineWindowItem) => void) | undefined;
+  readonly onJumpToDiff?: ((target: TimelineDiffTarget) => void) | undefined;
+  readonly onOpenFile?: ((target: TimelineFileTarget) => void) | undefined;
+  readonly onOpenAnchor?: ((target: TimelineAnchorTarget) => void) | undefined;
+}
+
+interface ConversationTimelineContentProps extends TimelineSlotProps {
+  readonly conversationId: ConversationId;
+  readonly environmentId: EnvironmentId | null;
+  readonly visible: boolean;
+  readonly source: TimelineSource;
+  readonly readState: ConversationReadState | null;
+  readonly dispatch: (envelope: CommandEnvelope) => Promise<CommandReceipt>;
+  readonly requestId: () => string;
+}
+
+type FeedRow = TimelineDisplayRow | { readonly kind: "unread"; readonly key: "unread" };
+const noProjectName = () => undefined;
+const viewabilityConfig = { itemVisiblePercentThreshold: 0 };
+const feedRowKey = (row: FeedRow) => row.key;
+
+function viewportAtEnd(viewport: HTMLElement) {
+  return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 2;
+}
+
+function rowIsOnScreen(node: HTMLElement, viewport: HTMLElement) {
+  const row = node.getBoundingClientRect();
+  const clip = viewport.getBoundingClientRect();
+  return (
+    node.checkVisibility?.() !== false &&
+    Math.min(row.bottom, clip.bottom, window.innerHeight) > Math.max(row.top, clip.top, 0) &&
+    Math.min(row.right, clip.right, window.innerWidth) > Math.max(row.left, clip.left, 0)
+  );
+}
+
+export function ConversationTimelineContent(props: ConversationTimelineContentProps) {
+  return (
+    <MountedTimeline {...props} key={JSON.stringify([props.environmentId, props.conversationId])} />
+  );
+}
+
+function MountedTimeline({
+  conversationId,
+  environmentId,
+  visible,
+  source,
+  readState,
+  dispatch,
+  requestId,
+  renderHeader,
+  renderComposer,
+  renderBranchRail,
+  renderContainer,
+  emptyState,
+  bodyRef,
+  renderRichContentSlot,
+  renderWorkerDelegationSlot,
+  onOpenForkLayer,
+  onRespondApproval,
+  onRespondUserInput,
+  onMarkChapterHere,
+  onForkFromHere,
+  onJumpToDiff,
+  onOpenFile,
+  onOpenAnchor,
+}: ConversationTimelineContentProps) {
+  const gt = useGT();
+  const committed = readState?.cursor ?? null;
+  const history = useTimelineWindow({
+    conversationId,
+    enabled: source.kind === "native",
+    visible,
+    queries: source.kind === "native" ? source.queries : undefined,
+    liveItems: source.kind === "native" ? source.liveItems : undefined,
+    committed,
+  });
+  const [roomScrollVersion, setRoomScrollVersion] = useState(0);
+  const [roomJump, setRoomJump] = useState<{
+    readonly key: string;
+    readonly nonce: number;
+  } | null>(null);
+  const highlightedRoomKey = roomJump?.key ?? null;
+  const scrollVersion = source.kind === "room" ? roomScrollVersion : history.scrollVersion;
+  const [position, setPosition] = useState({ version: 0, atEnd: true });
+  const atEnd = position.version === scrollVersion ? position.atEnd : true;
+  const baseWindow = history.window;
+  const liveItems = source.kind === "native" ? source.liveItems : undefined;
+  const items = liveItems
+    ? baseWindow.items.map((row) => {
+        const live = liveItems.get(timelineItemKey(row));
+        return live &&
+          DateTime.toEpochMillis(live.updatedAt) > DateTime.toEpochMillis(row.item.updatedAt)
+          ? { ...row, item: live }
+          : row;
+      })
+    : baseWindow.items;
+  const timeline = withTimelineViewport({ ...baseWindow, items }, atEnd);
+
+  const roomMessages = source.kind === "room" ? source.messages : [];
+  const latestRoom = roomMessages.findLast((message) => roomReadAnchor(message) !== null);
+  const latestItem = items.findLast((item) => timelineReadAnchor(item) !== null);
+  const latest =
+    source.kind === "room"
+      ? latestRoom
+        ? roomReadAnchor(latestRoom)
+        : null
+      : source.kind === "native" && latestItem
+        ? timelineReadAnchor(latestItem)
+        : null;
+  const latestKey = latest ? readAnchorKey(latest) : null;
+  const committedItem =
+    committed?.kind === "timeline_item"
+      ? (items.find((item) => timelineItemKey(item) === readAnchorKey(committed)) ??
+        history.cursorItem)
+      : null;
+  const isNewerThanCommitted =
+    latest?.kind === "room_seq" && committed?.kind === "room_seq"
+      ? latest.roomId === committed.roomId && latest.seq > committed.seq
+      : Boolean(latestItem && committedItem && compareTimelineItems(latestItem, committedItem) > 0);
+
+  const listRef = useRef<LegendListRef | null>(null);
+  const readCursor = useViewportReadCursor(conversationId, {
+    visible,
+    isViewingHistory: timeline.isViewingHistory,
+    latest,
+    committed,
+    isNewerThanCommitted,
+    isLatestInViewport: () => {
+      if (source.kind === "native" && history.isReadBlocked()) return false;
+      const viewport = listRef.current?.getScrollableNode();
+      const row = viewport?.querySelector<HTMLElement>("[data-timeline-latest]");
+      return Boolean(
+        viewport &&
+        row &&
+        row.dataset.timelineLatest === latestKey &&
+        viewportAtEnd(viewport) &&
+        rowIsOnScreen(row, viewport),
+      );
+    },
+    dispatch,
+    requestId,
+  });
+
+  function measureViewport() {
+    const viewport = listRef.current?.getScrollableNode();
+    if (!viewport || viewport.clientHeight === 0) return;
+    const atEndNow = viewportAtEnd(viewport);
+    setPosition((previous) =>
+      previous.version === scrollVersion && previous.atEnd === atEndNow
+        ? previous
+        : { version: scrollVersion, atEnd: atEndNow },
+    );
+    readCursor.refresh();
+  }
+  const attachList = useLegendListRef(listRef, measureViewport);
+
+  const [markingAll, setMarkingAll] = useState(false);
+  const [markAllFailed, setMarkAllFailed] = useState(false);
+  async function markAllRead() {
+    setMarkingAll(true);
+    const result = await readCursor.markAllRead();
+    setMarkingAll(false);
+    setMarkAllFailed(result === false);
+  }
+
+  const displayRows =
+    source.kind === "room"
+      ? roomTimelineRows(roomMessages)
+      : source.kind === "native"
+        ? buildTimelineRows(timeline, source.projectName ?? noProjectName)
+        : [];
+  const unreadKey = readState?.firstUnreadAnchor
+    ? readAnchorKey(readState.firstUnreadAnchor)
+    : null;
+  const showUnread = (readState?.unreadCount ?? 0) > 0;
+  const unreadInWindow = showUnread && displayRows.some((row) => row.key === unreadKey);
+  const rows: FeedRow[] = displayRows.flatMap((row): FeedRow[] =>
+    unreadInWindow && row.key === unreadKey ? [{ kind: "unread", key: "unread" }, row] : [row],
+  );
+
+  const scrollToRoomRow = useEffectEvent((targetKey: string) => {
+    const targetIndex = rows.findIndex((row) => row.kind === "room" && row.key === targetKey);
+    if (targetIndex < 0) return;
+    listRef.current?.scrollToIndex?.({ index: targetIndex, viewPosition: 0.25, animated: true });
+    const viewport = listRef.current?.getScrollableNode();
+    const targetElement = Array.from(
+      viewport?.querySelectorAll<HTMLElement>("[data-room-row-key]") ?? [],
+    ).find((element) => element.dataset.roomRowKey === targetKey);
+    targetElement?.scrollIntoView?.({ block: "center" });
+  });
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- scrolls the virtualized Room list to the selected search jump target
+  useEffect(() => {
+    if (source.kind !== "room" || roomJump === null) return;
+    scrollToRoomRow(roomJump.key);
+  }, [source.kind, roomJump]);
+
+  function openAnchor(target: TimelineAnchorTarget) {
+    if (!visible) return;
+    if ("roomMessageKey" in target) {
+      if (source.kind !== "room") return;
+      const targetIndex = rows.findIndex(
+        (row) => row.kind === "room" && row.key === target.roomMessageKey,
+      );
+      if (targetIndex < 0) return;
+      setRoomJump((previous) => ({
+        key: target.roomMessageKey,
+        nonce: (previous?.nonce ?? 0) + 1,
+      }));
+      readCursor.refresh();
+      onOpenAnchor?.(target);
+      return;
+    }
+    if (source.kind !== "native") return;
+    void history.run({ kind: "jump", target });
+    readCursor.refresh();
+    onOpenAnchor?.(target);
+  }
+
+  function returnToLatest() {
+    if (source.kind === "room") {
+      setRoomJump(null);
+      setRoomScrollVersion((version) => version + 1);
+    } else {
+      void history.run({ kind: "latest" });
+    }
+  }
+
+  const anchoredItem =
+    timeline.anchoredTargetDisplayOrder === null
+      ? undefined
+      : items.find((item) => item.displayOrder === timeline.anchoredTargetDisplayOrder);
+  const anchoredKey = anchoredItem ? timelineItemKey(anchoredItem) : null;
+  const anchorIndex =
+    source.kind === "room"
+      ? highlightedRoomKey === null
+        ? -1
+        : rows.findIndex((row) => row.kind === "room" && row.key === highlightedRoomKey)
+      : anchoredKey === null
+        ? -1
+        : rows.findIndex(
+            (row) => row.kind !== "unread" && displayRowContainsItem(row, anchoredKey),
+          );
+
+  const nativeHasActiveBinding =
+    source.kind === "native" ? (source.hasActiveBinding ?? true) : false;
+  const activeThreadState: TimelineNativeThreadState | null =
+    source.kind === "native"
+      ? (source.activeThreadState ??
+        (nativeHasActiveBinding ? { kind: "ready" } : { kind: "unbound" }))
+      : null;
+  const activeThreadError = activeThreadState?.kind === "error";
+  const activeThreadLoading = nativeHasActiveBinding && activeThreadState?.kind === "loading";
+  const nativeReady =
+    source.kind !== "native" || (nativeHasActiveBinding && activeThreadState?.kind === "ready");
+  const historyError = source.kind === "native" && history.failed !== null;
+  const historyLoading = source.kind === "native" && !history.settled && !historyError;
+  const hasError = source.kind === "error" || historyError || activeThreadError;
+  const canRetry =
+    Boolean(history.failed) ||
+    (source.kind === "error" && Boolean(source.onRetry)) ||
+    (source.kind === "native" && activeThreadError && Boolean(source.onRetryActiveThread));
+
+  const handleRetry = () => {
+    if (history.failed) void history.run(history.failed);
+    if (source.kind === "error") source.onRetry?.();
+    if (source.kind === "native" && activeThreadError) source.onRetryActiveThread?.();
+  };
+
+  const sourceStatus: TimelineSourceStatus =
+    rows.length > 0
+      ? "ready"
+      : hasError
+        ? "error"
+        : source.kind === "unbound"
+          ? "unbound"
+          : source.kind === "loading" || historyLoading || activeThreadLoading
+            ? "loading"
+            : source.kind === "native" && !nativeHasActiveBinding
+              ? "unbound"
+              : source.kind === "native" && (!history.settled || !nativeReady)
+                ? "loading"
+                : "valid-empty";
+
+  const state =
+    sourceStatus === "error"
+      ? "error"
+      : sourceStatus === "unbound"
+        ? "unbound"
+        : sourceStatus === "loading"
+          ? "loading"
+          : sourceStatus === "valid-empty"
+            ? "empty"
+            : timeline.mode === "anchored"
+              ? "history-anchored"
+              : "normal";
+
+  const controls: TimelineSlotControls = {
+    openAnchor,
+    returnToLatest,
+    isViewingHistory: timeline.isViewingHistory,
+    items,
+    ...(source.kind === "room" ? { roomMessages, resolveRoomBotName: source.resolveBotName } : {}),
+    ruler: source.kind === "native" ? history.ruler : null,
+    searchTransport: source.kind === "native" ? (source.queries.searchTransport ?? null) : null,
+    notifyUserSent: readCursor.notifyUserSent,
+  };
+  const resolveRoomBotName = source.kind === "room" ? source.resolveBotName : undefined;
+  const runtimeRequestStatusById =
+    source.kind === "native" ? source.runtimeRequestStatusById : undefined;
+  const composerNode = renderComposer?.(controls) ?? null;
+
+  const timelineNode = (
+    <div
+      data-slot="conversation-timeline"
+      data-timeline-state={state}
+      data-timeline-source-status={sourceStatus}
+    >
+      {renderHeader?.(controls)}
+      {hasError && (
+        <div
+          data-slot={rows.length ? "conversation-timeline-page" : "conversation-timeline-state"}
+          role="alert"
+        >
+          <WarningCircle size={16} aria-hidden="true" />
+          <span>
+            {rows.length > 0 && activeThreadError && !historyError ? (
+              <T>Could not refresh live conversation updates.</T>
+            ) : (
+              <T>Could not load the conversation.</T>
+            )}
+          </span>
+          {canRetry && (
+            <InlineButton onClick={handleRetry}>
+              <T>Retry</T>
+            </InlineButton>
+          )}
+        </div>
+      )}
+      {showUnread && !unreadInWindow && (
+        <TimelineUnreadDivider
+          markAllRead={() => void markAllRead()}
+          disabled={markingAll || !visible}
+        />
+      )}
+      {markAllFailed && (
+        <p data-slot="conversation-timeline-page" role="alert">
+          <T>Could not mark messages as read.</T>
+        </p>
+      )}
+      <div
+        data-slot="conversation-timeline-stage"
+        data-has-composer={composerNode !== null ? "true" : undefined}
+      >
+        <div data-slot="conversation-timeline-body" ref={bodyRef}>
+          {rows.length === 0 ? (
+            sourceStatus === "loading" ? (
+              <div data-slot="conversation-timeline-state">
+                <Spinner size="sm" aria-hidden="true" />
+                <span role="status">
+                  <T>Loading conversation…</T>
+                </span>
+              </div>
+            ) : sourceStatus === "unbound" ? (
+              <p data-slot="conversation-timeline-state" role="status">
+                <T>This conversation does not have an active session yet.</T>
+              </p>
+            ) : (
+              sourceStatus === "valid-empty" &&
+              (emptyState ?? (
+                <p data-slot="conversation-timeline-state">
+                  <T>No messages yet.</T>
+                </p>
+              ))
+            )
+          ) : (
+            <LegendList<FeedRow>
+              key={scrollVersion}
+              ref={attachList}
+              data-slot="conversation-timeline-list"
+              aria-label={gt("Conversation timeline")}
+              tabIndex={0}
+              data={rows}
+              estimatedItemSize={80}
+              keyExtractor={feedRowKey}
+              initialScrollAtEnd={anchorIndex < 0 && timeline.mode === "live"}
+              {...(anchorIndex >= 0
+                ? { initialScrollIndex: { index: anchorIndex, viewPosition: 0.25 } }
+                : {})}
+              maintainScrollAtEnd={timeline.mode === "live" && highlightedRoomKey === null}
+              maintainScrollAtEndThreshold={0}
+              maintainVisibleContentPosition
+              viewabilityConfig={viewabilityConfig}
+              onViewableItemsChanged={measureViewport}
+              onScroll={measureViewport}
+              ListHeaderComponent={
+                timeline.hasOlder ? (
+                  <TimelinePageButton
+                    edge="older"
+                    pending={history.pending}
+                    disabled={history.pending !== null || !visible}
+                    onLoad={() => void history.run({ kind: "older" })}
+                  />
+                ) : undefined
+              }
+              ListFooterComponent={
+                timeline.hasNewer || composerNode !== null ? (
+                  <>
+                    {timeline.hasNewer ? (
+                      <TimelinePageButton
+                        edge="newer"
+                        pending={history.pending}
+                        disabled={history.pending !== null || !visible}
+                        onLoad={() => void history.run({ kind: "newer" })}
+                      />
+                    ) : null}
+                    {composerNode !== null ? (
+                      <div data-slot="conversation-timeline-composer-spacer" aria-hidden="true" />
+                    ) : null}
+                  </>
+                ) : undefined
+              }
+              renderItem={({ item }) => (
+                <div data-slot="conversation-timeline-row">
+                  {item.kind === "unread" ? (
+                    <TimelineUnreadDivider
+                      markAllRead={() => void markAllRead()}
+                      disabled={markingAll || !visible}
+                    />
+                  ) : (
+                    <TimelineRow
+                      row={item}
+                      latestKey={item.key === latestKey ? latestKey : undefined}
+                      highlighted={item.kind === "room" && item.key === highlightedRoomKey}
+                      environmentId={environmentId}
+                      resolveRoomBotName={resolveRoomBotName}
+                      runtimeRequestStatusById={runtimeRequestStatusById}
+                      onOpenAnchor={openAnchor}
+                      onJumpToDiff={onJumpToDiff}
+                      onOpenFile={onOpenFile}
+                      renderRichContentSlot={renderRichContentSlot}
+                      renderWorkerDelegationSlot={renderWorkerDelegationSlot}
+                      onOpenForkLayer={onOpenForkLayer}
+                      onRespondApproval={onRespondApproval}
+                      onRespondUserInput={onRespondUserInput}
+                      onMarkChapterHere={onMarkChapterHere}
+                      onForkFromHere={onForkFromHere}
+                    />
+                  )}
+                </div>
+              )}
+            />
+          )}
+          {renderBranchRail?.(controls)}
+          {timeline.isViewingHistory && (
+            <button
+              data-slot="conversation-timeline-return"
+              type="button"
+              disabled={history.pending === "latest" || !visible}
+              onClick={returnToLatest}
+            >
+              <ArrowDown size={15} aria-hidden="true" />
+              <T>Return to latest</T>
+            </button>
+          )}
+        </div>
+        {composerNode !== null ? (
+          <>
+            <ComposerSurface.Veil />
+            <div data-slot="conversation-timeline-composer">{composerNode}</div>
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+  return renderContainer ? renderContainer({ timeline: timelineNode, controls }) : timelineNode;
+}

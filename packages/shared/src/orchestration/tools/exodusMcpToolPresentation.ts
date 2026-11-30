@@ -432,6 +432,7 @@ const EXODUS_MCP_TOOLS: Readonly<Record<string, ExodusMcpToolDefinition>> = {
     ["Send", "Sending", "Sent", "attachments"],
     "attachment-send",
   ),
+  exodus_ui: tool(["Render", "Rendering", "Rendered", "an interactive view"], "html-render"),
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),

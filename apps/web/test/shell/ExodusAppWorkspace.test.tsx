@@ -9,12 +9,15 @@ import {
   RichViewId,
 } from "@exodus/contracts/content";
 import {
+  BotId,
   ConversationId,
   EntityVersion,
   EnvironmentId,
   IsoDateTime,
   ProjectId,
+  RoomId,
 } from "@exodus/contracts/protocol/identity";
+import { DeviceHostId, DeviceId, IssueTrackerKind } from "@exodus/contracts/workspace";
 import { Atom } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
@@ -27,6 +30,11 @@ import type { InteractionTarget } from "~/domains/interaction/target/interaction
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
 import { createSpaceStore } from "~/space/spaceStore";
+import { m } from "~/i18n/messages";
+import {
+  buildWorkspaceViewPool,
+  toggleWorkspaceResources,
+} from "~/shell/workspace/workspaceViewPool";
 import type { ExodusProjectionStatus } from "~/state/exodus";
 
 const mocked = vi.hoisted(() => ({
@@ -99,6 +107,7 @@ import {
   ExodusAppWorkspace,
   registerDefaultExodusWorkspaceResources,
   registerDefaultL1RichCards,
+  resolveDefaultBotConversationId,
 } from "~/shell/ExodusAppWorkspace";
 
 initializeGT({
@@ -212,6 +221,64 @@ describe("ExodusAppWorkspace default shell cutover", () => {
     const html = renderEn(<ExodusAppWorkspace />);
     expect(html).toContain('data-testid="exodus-shell"');
     expect(html).toContain('data-exodus-theme="ember"');
+    expect(html).toContain('aria-label="Workbench" aria-pressed="false"');
+  });
+
+  it("offers enabled workbench views using the active project and concrete secondary references", () => {
+    const store = createSpaceStore({ storage: null });
+    const projectId = ProjectId.make("bound-project");
+    const device = {
+      kind: "device",
+      hostId: DeviceHostId.make("host"),
+      deviceId: DeviceId.make("device"),
+    } as const;
+    try {
+      registerDefaultExodusWorkspaceResources(store);
+      const readPool = () =>
+        buildWorkspaceViewPool(store.registry, store.getSnapshot(), projectId, m, [
+          device,
+          { kind: "preview", sessionId: "browser-tab" },
+          { kind: "workflow", runId: "run" },
+          { kind: "pr", projectId, repository: "project/repo", number: 1 },
+          {
+            kind: "issue",
+            projectId,
+            tracker: IssueTrackerKind.make("github"),
+            scope: "project/repo",
+            key: "2",
+          },
+        ]);
+      expect(readPool().map(({ kind }) => kind)).toEqual(
+        expect.arrayContaining([
+          "attention",
+          "activity-feed",
+          "background-work",
+          "automation",
+          "file",
+          "git",
+          "diff",
+          "terminal",
+          "preview",
+        ]),
+      );
+      expect(readPool().some(({ kind }) => kind === "device")).toBe(false);
+      for (const kind of ["pr", "issue", "workflow", "device"] as const) {
+        expect(store.setViewKindEnabled(kind, true)).toBe(true);
+        expect(readPool().some((entry) => entry.kind === kind)).toBe(true);
+      }
+      expect(readPool().find(({ kind }) => kind === "git")?.resource).toEqual({
+        kind: "git",
+        projectId,
+      });
+      store.setViewKindEnabled("file", false);
+      toggleWorkspaceResources(store, readPool());
+      expect(store.getSnapshot().effectiveLayout.resources.panes[0]?.views[0]?.resource).toEqual({
+        kind: "git",
+        projectId,
+      });
+    } finally {
+      store.dispose();
+    }
   });
 
   it("renders ConnectedOnboardingFlow inside ExodusShell when onboarding is required", () => {
@@ -232,6 +299,147 @@ describe("ExodusAppWorkspace default shell cutover", () => {
     expect(html).toContain('data-testid="exodus-shell"');
     expect(html).toContain('data-slot="onboarding-title"');
     expect(html).toContain("Connect a model");
+    expect(html.match(/data-slot="exodus-wordmark"/g)).toHaveLength(1);
+  });
+
+  it.each(["main", "room"] as const)(
+    "shows the Companion Card control for a selected %s conversation",
+    (kind) => {
+      const conversationId = ConversationId.make("selected-conversation");
+      const now = IsoDateTime.make("2026-01-01T00:00:00.000Z");
+      const identity =
+        kind === "main"
+          ? { kind, botId: BotId.make("xi") }
+          : { kind, roomId: RoomId.make("studio") };
+      mocked.environmentId = EnvironmentId.make("env-1");
+      mocked.domainProjection = {
+        status: "ready",
+        state: {
+          ...emptyDomainProjectionState,
+          conversations: {
+            [conversationId]: {
+              ...identity,
+              conversationId,
+              version: EntityVersion.make(1),
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+        },
+        error: null,
+      };
+      mocked.activeTarget = { conversationId };
+
+      const html = renderEn(<ExodusAppWorkspace />);
+      expect(html).toContain('aria-label="Companion Card"');
+      const inboxPos = html.indexOf('data-slot="inbox-anchor"');
+      const companionPos = html.indexOf('aria-label="Companion Card"');
+      const workbenchPos = html.indexOf('aria-label="Workbench"');
+      expect(inboxPos).toBeGreaterThan(-1);
+      expect(companionPos).toBeGreaterThan(inboxPos);
+      expect(workbenchPos).toBeGreaterThan(companionPos);
+    },
+  );
+
+  it("resolves the pinned Main Bot or first active Bot main conversation and skips deleted Bots", () => {
+    const t0 = IsoDateTime.make("2026-01-01T00:00:00.000Z");
+    const t1 = IsoDateTime.make("2026-01-02T00:00:00.000Z");
+    const botDeleted = BotId.make("bot-deleted");
+    const botFirst = BotId.make("bot-first");
+    const botMain = BotId.make("bot-main");
+    const convDeleted = ConversationId.make("conv-deleted");
+    const convFirst = ConversationId.make("conv-first");
+    const convMain = ConversationId.make("conv-main");
+
+    const baseBot = {
+      avatar: null,
+      identityColor: "mint" as const,
+      defaultModel: null,
+      version: EntityVersion.make(1),
+      deletionBarrierAt: null,
+    };
+
+    const deletedBot = {
+      ...baseBot,
+      botId: botDeleted,
+      name: "Deleted",
+      createdAt: t0,
+      updatedAt: t0,
+      lifecycle: "deleted" as const,
+      deletionBarrierAt: t0,
+      isMain: false as const,
+    };
+    const firstBot = {
+      ...baseBot,
+      botId: botFirst,
+      name: "First",
+      createdAt: t0,
+      updatedAt: t0,
+      lifecycle: "active" as const,
+      isMain: false,
+    };
+    const mainBot = {
+      ...baseBot,
+      botId: botMain,
+      name: "Main",
+      createdAt: t1,
+      updatedAt: t1,
+      lifecycle: "active" as const,
+      isMain: true,
+    };
+
+    const withMainBot = {
+      ...emptyDomainProjectionState,
+      bots: {
+        [botDeleted]: deletedBot,
+        [botFirst]: firstBot,
+        [botMain]: mainBot,
+      },
+      conversations: {
+        [convDeleted]: {
+          conversationId: convDeleted,
+          kind: "main" as const,
+          botId: botDeleted,
+          version: EntityVersion.make(1),
+          createdAt: t0,
+          updatedAt: t0,
+        },
+        [convFirst]: {
+          conversationId: convFirst,
+          kind: "main" as const,
+          botId: botFirst,
+          version: EntityVersion.make(1),
+          createdAt: t0,
+          updatedAt: t0,
+        },
+        [convMain]: {
+          conversationId: convMain,
+          kind: "main" as const,
+          botId: botMain,
+          version: EntityVersion.make(1),
+          createdAt: t1,
+          updatedAt: t1,
+        },
+      },
+    };
+    expect(resolveDefaultBotConversationId(withMainBot)).toBe(convMain);
+
+    const withoutMainBot = {
+      ...withMainBot,
+      bots: {
+        [botDeleted]: deletedBot,
+        [botFirst]: firstBot,
+      },
+    };
+    expect(resolveDefaultBotConversationId(withoutMainBot)).toBe(convFirst);
+
+    const onlyDeleted = {
+      ...withMainBot,
+      bots: {
+        [botDeleted]: deletedBot,
+      },
+    };
+    expect(resolveDefaultBotConversationId(onlyDeleted)).toBeNull();
   });
 
   it("keeps slice files under 500 lines and free of legacy UI/shell imports", () => {
@@ -252,6 +460,17 @@ describe("ExodusAppWorkspace default shell cutover", () => {
         expect(content).not.toContain("~/components/");
       }
     }
+
+    const workspaceSource = NodeFS.readFileSync(
+      NodePath.join(repoWebSrc, "shell/ExodusAppWorkspace.tsx"),
+      "utf8",
+    );
+    expect(workspaceSource).not.toMatch(
+      /^import\s+.*from\s+["']~\/domains\/relations\/companion\/BotCompanionView["']/m,
+    );
+    expect(workspaceSource).not.toMatch(
+      /^import\s+.*from\s+["']~\/domains\/work\/automation\/connected\/AutomationResourceView["']/m,
+    );
 
     const richContentSource = NodeFS.readFileSync(
       NodePath.join(repoWebSrc, "domains/conversation/rich-content/registerDefaultRichContent.ts"),

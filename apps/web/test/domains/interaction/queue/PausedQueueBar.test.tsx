@@ -1,10 +1,17 @@
-import { BotId, ConversationId, RunAttemptId, RunId } from "@exodus/contracts/protocol/identity";
+import {
+  BotId,
+  ConversationId,
+  RequestId,
+  RunAttemptId,
+  RunId,
+} from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ComponentProps, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import { PausedQueueBar, ResourceWaitBanner } from "~/domains/interaction/queue/PausedQueueBar";
+import { ComposerQueueSection } from "~/domains/interaction/queue/ComposerQueueSection";
 import { QueuedItemsDrawer } from "~/domains/interaction/queue/QueuedItemsDrawer";
 import type {
   ConversationQueueState,
@@ -204,7 +211,7 @@ it("explains edit restrictions and honors row-level pending and native conflicts
   expect(pending).toContain("The queue changed");
 });
 
-it("hides promote if the active run cannot steer and shows Fork items read-only", () => {
+it("hides promote if the active run cannot steer, enables Fork actions, and requires a reorder capability", () => {
   const main = render(<QueuedItemsDrawer {...drawerProps} state={{ ...state, activeRun: null }} />);
   expect(main).toContain(">Edit</button>");
   expect(main).not.toContain(">Steer</button>");
@@ -215,5 +222,42 @@ it("hides promote if the active run cannot steer and shows Fork items read-only"
     />,
   );
   expect(fork).toContain(queuedItem.text);
-  expect(fork).not.toContain("<button");
+  expect(fork).toContain(">Edit</button>");
+  expect(fork).toContain(">Steer</button>");
+  expect(fork).toContain(">Cancel queued item</button>");
+
+  const second: QueuedConversationItem = {
+    ...queuedItem,
+    runId: RunId.make("queued-2"),
+    text: "Second queued item",
+  };
+  const multiState = { ...state, queuedItems: [queuedItem, second] };
+  const unsupported = render(
+    <ComposerQueueSection
+      queueState={multiState}
+      queueAuthoritative
+      inFlight={false}
+      queueFailure={undefined}
+      pendingRunIds={undefined}
+      itemFailures={new Map()}
+      openQuestionCount={0}
+      activeDispositionPrompt={null}
+      createRequestId={() => RequestId.make("queue-action")}
+      onDispatchAction={vi.fn()}
+      onDisposition={vi.fn()}
+      onCancelDisposition={vi.fn()}
+    />,
+  );
+  expect(unsupported).not.toContain('data-slot="queue-reorder-up"');
+  expect(unsupported).not.toContain('data-slot="queue-reorder-down"');
+  expect(unsupported).toContain(">Edit</button>");
+  expect(unsupported).toContain(">Steer</button>");
+  expect(unsupported).toContain(">Cancel queued item</button>");
+  expect(unsupported).toContain(">Resume</button>");
+  expect(unsupported).toContain(">Clear</button>");
+  const multi = render(
+    <QueuedItemsDrawer {...drawerProps} state={multiState} onReorder={vi.fn()} />,
+  );
+  expect(multi).toContain('data-slot="queue-reorder-up"');
+  expect(multi).toContain('data-slot="queue-reorder-down"');
 });

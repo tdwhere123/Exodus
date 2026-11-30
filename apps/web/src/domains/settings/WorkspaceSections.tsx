@@ -146,31 +146,38 @@ export function ProjectsSettingsSection({
             description={<T>Add a project folder to enable file and Git tools.</T>}
           />
         ) : (
-          projects.folders.map((folder) => (
-            <FormRow
-              key={folder.id}
-              label={folder.name}
-              description={<span data-slot="settings-mono-value">{folder.path}</span>}
-              control={
-                <>
-                  {folder.scopeLabel ? (
-                    <Badge size="sm" variant="secondary">
-                      {folder.scopeLabel}
-                    </Badge>
-                  ) : null}
-                  {onRevokeProjectFolder ? (
-                    <Button
-                      size="xs"
-                      variant="ghost-destructive"
-                      onClick={() => onRevokeProjectFolder(folder.id)}
-                    >
-                      <T>Revoke</T>
-                    </Button>
-                  ) : null}
-                </>
-              }
-            />
-          ))
+          projects.folders.map((folder) => {
+            const hasZeroGrants = folder.activeGrantCount === 0;
+            return (
+              <FormRow
+                key={folder.id}
+                label={folder.name}
+                description={<span data-slot="settings-mono-value">{folder.path}</span>}
+                control={
+                  <>
+                    {hasZeroGrants ? (
+                      <Badge size="sm" variant="secondary">
+                        <T>No Bots granted</T>
+                      </Badge>
+                    ) : folder.scopeLabel ? (
+                      <Badge size="sm" variant="secondary">
+                        {folder.scopeLabel}
+                      </Badge>
+                    ) : null}
+                    {onRevokeProjectFolder && !hasZeroGrants ? (
+                      <Button
+                        size="xs"
+                        variant="ghost-destructive"
+                        onClick={() => onRevokeProjectFolder(folder.id)}
+                      >
+                        <T>Revoke</T>
+                      </Button>
+                    ) : null}
+                  </>
+                }
+              />
+            );
+          })
         )}
       </InsetGroup>
     </FormSection>

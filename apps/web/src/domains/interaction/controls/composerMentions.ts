@@ -310,7 +310,8 @@ export function shouldSuppressSubmitForIme(
 
 export function extractStructuredMentions(
   text: string,
-  knownBotIds: ReadonlySet<BotId | string> | ReadonlyArray<BotId | string> = [],
+  knownBotIds: ReadonlySet<BotId | string> | ReadonlyArray<BotId | string> | "room" = [],
+  onBotMention?: (botId: BotId, start: number, end: number) => void,
 ): ExtractedStructuredMentions {
   if (!text) {
     return {
@@ -322,7 +323,12 @@ export function extractStructuredMentions(
     };
   }
 
-  const knownBotIdSet = knownBotIds instanceof Set ? knownBotIds : new Set<string>(knownBotIds);
+  const isRoom = knownBotIds === "room";
+  const knownBotIdSet = isRoom
+    ? null
+    : knownBotIds instanceof Set
+      ? knownBotIds
+      : new Set<string>(knownBotIds);
   // Appending a sentinel space lets trailing file links and `@path` tokens resolve at end-of-message.
   const scanText = /\s$/.test(text) ? text : `${text} `;
   const tokens = collectComposerPromptInlineTokens(scanText).filter(
@@ -345,13 +351,15 @@ export function extractStructuredMentions(
     plainText += text.slice(cursor, token.start);
 
     if (token.type === "bot-mention") {
-      if (knownBotIdSet.has(token.botId)) {
-        if (!seenBotIds.has(token.botId)) {
-          seenBotIds.add(token.botId);
-          mentionedBotIds.push(token.botId);
-          roomMentions.push({ kind: "bot", botId: token.botId, label: token.label });
+      const { botId, label } = token;
+      if (knownBotIdSet === null || knownBotIdSet.has(botId)) {
+        onBotMention?.(botId, token.start, token.end);
+        if (!seenBotIds.has(botId)) {
+          seenBotIds.add(botId);
+          mentionedBotIds.push(botId);
+          roomMentions.push({ kind: "bot", botId, label });
         }
-        plainText += `@${token.label}`;
+        plainText += `@${label}`;
       } else {
         plainText += token.source;
       }
@@ -359,7 +367,7 @@ export function extractStructuredMentions(
       continue;
     }
 
-    if (token.type === "mention") {
+    if (token.type === "mention" && (!isRoom || token.source.startsWith("["))) {
       const path = token.value.trim();
       if (path.length > 0 && path.length <= MAX_MENTION_PATH_LENGTH) {
         const displayName = fileDisplayName(path);

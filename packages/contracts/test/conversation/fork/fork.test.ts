@@ -22,6 +22,7 @@ import {
   ForkUpdateModelOverrideCommand,
   ForkUpdateModelOverrideResult,
   ForkUserCommands,
+  NativeForkUnavailableGuidance,
   RoomForkNotSupportedError,
 } from "@exodus/contracts/conversation";
 import { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
@@ -49,31 +50,37 @@ it.each([
     invalidInput: {},
     result: { pauseVersion: 3, cancelledRunIds: ["run-2"] },
   },
-])("decodes $command with typed preconditions and receipts", ({
-  command,
-  input,
-  invalidInput,
-  result,
-}) => {
-  const target = { forkConversationId: "fork-1" };
-  const envelope = { requestId: "request-1", command, payload: { ...target, ...input } };
-  expect(decodeEnvelope(envelope)).toEqual(envelope);
-  expect(() => decodeEnvelope({ ...envelope, payload: { ...target, ...invalidInput } })).toThrow();
-  expect(() =>
-    decodeEnvelope({ ...envelope, payload: { ...envelope.payload, threadId: "spoofed" } }),
-  ).toThrow();
-  const receipt = {
-    requestId: envelope.requestId,
-    receiptId: "receipt-1",
-    command,
-    createdAt: timestamp,
-    outcome: {
-      kind: "success",
-      value: { ...target, botId: "bot-1", bindingId: "binding-1", threadId: "thread-1", ...result },
-    },
-  };
-  expect(decodeReceipt(receipt)).toEqual(receipt);
-});
+])(
+  "decodes $command with typed preconditions and receipts",
+  ({ command, input, invalidInput, result }) => {
+    const target = { forkConversationId: "fork-1" };
+    const envelope = { requestId: "request-1", command, payload: { ...target, ...input } };
+    expect(decodeEnvelope(envelope)).toEqual(envelope);
+    expect(() =>
+      decodeEnvelope({ ...envelope, payload: { ...target, ...invalidInput } }),
+    ).toThrow();
+    expect(() =>
+      decodeEnvelope({ ...envelope, payload: { ...envelope.payload, threadId: "spoofed" } }),
+    ).toThrow();
+    const receipt = {
+      requestId: envelope.requestId,
+      receiptId: "receipt-1",
+      command,
+      createdAt: timestamp,
+      outcome: {
+        kind: "success",
+        value: {
+          ...target,
+          botId: "bot-1",
+          bindingId: "binding-1",
+          threadId: "thread-1",
+          ...result,
+        },
+      },
+    };
+    expect(decodeReceipt(receipt)).toEqual(receipt);
+  },
+);
 
 function expectRoundTrip<S extends Schema.Constraint>(
   schema: S & { readonly DecodingServices: never; readonly EncodingServices: never },
@@ -209,6 +216,16 @@ describe("Exodus fork contracts", () => {
       suggestedCommand: ForkCreateSummaryContinuationCommand,
       message: "Cross-project forks require explicit summary continuation.",
     });
+    const nativeUnavailable = {
+      kind: "native_fork_unavailable",
+      originConversationId: "conv-main-1",
+      originBindingId: "bind-main-1",
+      originProjectId: "proj-1",
+      suggestedCommand: ForkCreateSummaryContinuationCommand,
+      message: "Native session fork is unavailable for this cut point.",
+    } as const;
+    expectRoundTrip(NativeForkUnavailableGuidance, nativeUnavailable);
+    expectRoundTrip(ForkCreateResult, nativeUnavailable);
     expectRoundTrip(ForkProjectGrantRequired, {
       kind: "project_grant_required",
       botId: "bot-1",

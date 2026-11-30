@@ -43,6 +43,7 @@ interface CompactToolOutput {
   messageId?: string;
   taskId?: string;
   scheduledTaskId?: string;
+  viewId?: string;
   status?: "rolled_back";
   htmlRender?: HtmlRenderReference;
   thread?: { threadId: string };
@@ -120,7 +121,10 @@ function boundedId(value: unknown): string | undefined {
   return Array.from(value).join("");
 }
 
-export function compactDynamicToolOutput(value: unknown): CompactToolOutput | undefined {
+export function compactDynamicToolOutput(
+  value: unknown,
+  options?: { readonly toolName?: string | null | undefined },
+): CompactToolOutput | undefined {
   const budget: ResultReadBudget = {
     remainingBytes: MAX_PARSED_BYTES,
     remainingNodes: MAX_ENVELOPE_NODES,
@@ -134,6 +138,13 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
       const id = boundedId(data[key]);
       if (id !== undefined) output[key] = id;
     }
+    const allowsViewId = resolveExodusMcpToolId(options?.toolName) === "exodus_ui";
+    if (allowsViewId) {
+      const viewId =
+        boundedId(data.viewId) ??
+        (Predicate.isObject(data.view) ? boundedId(data.view.viewId) : undefined);
+      if (viewId !== undefined) output.viewId = viewId;
+    }
     if (data.status === "rolled_back") output.status = "rolled_back";
     for (const key of ["linkedCount", "unlinkedCount"] as const) {
       const count = data[key];
@@ -146,8 +157,13 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
     ) {
       output.sentMessage = data.sentMessage;
     }
-    const htmlRender = readHtmlRenderReference(data.htmlRender);
-    if (htmlRender !== undefined) output.htmlRender = htmlRender;
+    const allowsHtmlRender =
+      options?.toolName === OPENCODE_CODE_MODE_TOOL_NAME ||
+      resolveExodusMcpToolId(options?.toolName) === HTML_RENDER_TOOL_NAME;
+    if (allowsHtmlRender) {
+      const htmlRender = readHtmlRenderReference(data.htmlRender);
+      if (htmlRender !== undefined) output.htmlRender = htmlRender;
+    }
     const nestedThreadId = Predicate.isObject(data.thread)
       ? boundedId(data.thread.threadId)
       : undefined;
@@ -204,7 +220,7 @@ export function htmlRenderFromToolItem(item: {
   ) {
     return undefined;
   }
-  const output = compactDynamicToolOutput(item.output);
+  const output = compactDynamicToolOutput(item.output, { toolName: item.toolName });
   return output?.isError ? undefined : output?.htmlRender;
 }
 

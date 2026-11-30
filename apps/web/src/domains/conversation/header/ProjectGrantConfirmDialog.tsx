@@ -1,0 +1,268 @@
+import {
+  makeApproveProjectGrantRequestEnvelope,
+  makeGrantBotProjectEnvelope,
+} from "@exodus/client-runtime/access";
+import {
+  makeSegmentSwitchProjectEnvelope,
+  selectCurrentSegmentBindingForBot,
+} from "@exodus/client-runtime/conversation";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
+import type { BindingId } from "@exodus/contracts/protocol/identity";
+import * as Cause from "effect/Cause";
+import { msg, T, useGT, Var } from "gt-react";
+import { useState } from "react";
+
+import { m } from "~/i18n/messages";
+import { useProjects } from "~/state/entities";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/ui/overlays/dialog";
+import { Button } from "~/ui/primitives/button";
+
+import { classifySegmentDispatchResult, formatSegmentCommandError } from "./headerController";
+import type { ProjectGrantRequiredOutcome, SegmentDispatchInput } from "./headerTypes";
+
+export interface ProjectGrantConfirmDialogProps {
+  readonly blocker: ProjectGrantRequiredOutcome | null;
+  readonly botName?: string | undefined;
+  readonly projectName?: string | undefined;
+  readonly domainState: DomainProjectionState;
+  readonly onClose: () => void;
+  readonly onDispatchEnvelope: (envelope: CommandEnvelope) => Promise<unknown>;
+  readonly createRequestId: () => string;
+}
+
+type ProjectGrantConfirmSubmissionResult =
+  | { readonly kind: "completed"; readonly resumedSegmentBindingId: BindingId | null }
+  | { readonly kind: "grant_failed"; readonly message: string }
+  | { readonly kind: "switch_failed"; readonly message: string };
+
+const isCommandReceipt = (value: unknown): value is CommandReceipt =>
+  typeof value === "object" &&
+  value !== null &&
+  "receiptId" in value &&
+  "command" in value &&
+  "outcome" in value;
+
+function classifyGrantStepResult(
+  raw: unknown,
+):
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly message: string } {
+  if (typeof raw !== "object" || raw === null) {
+    return { ok: true, value: undefined };
+  }
+  if ("_tag" in raw && raw._tag === "Failure" && "cause" in raw) {
+    const squashed = Cause.squash(raw.cause as Cause.Cause<unknown>);
+    return {
+      ok: false,
+      message:
+        errorDisplayMessage(squashed, m) ?? m(msg("Could not grant project access. Try again.")),
+    };
+  }
+  if ("_tag" in raw && raw._tag === "Success" && "value" in raw) {
+    return classifyGrantStepResult(raw.value);
+  }
+  if (isCommandReceipt(raw)) {
+    if (raw.outcome.kind === "error") {
+      return { ok: false, message: formatSegmentCommandError(raw.outcome.error) };
+    }
+    return { ok: true, value: raw.outcome.value };
+  }
+  if ("outcome" in raw && typeof raw.outcome === "object" && raw.outcome !== null) {
+    const outcome = raw.outcome as { readonly kind?: unknown; readonly value?: unknown };
+    if (outcome.kind === "error") {
+      return { ok: false, message: m(msg("Could not grant project access. Try again.")) };
+    }
+    return { ok: true, value: outcome.value };
+  }
+  return { ok: true, value: raw };
+}
+
+function readResumedSegmentBindingId(value: unknown): BindingId | null {
+  if (typeof value !== "object" || value === null || !("resumedSegmentBindingId" in value)) {
+    return null;
+  }
+  const id = (value as { readonly resumedSegmentBindingId?: unknown }).resumedSegmentBindingId;
+  return typeof id === "string" && id.trim().length > 0 ? (id as BindingId) : null;
+}
+
+export async function submitProjectGrantConfirm(input: {
+  readonly blocker: ProjectGrantRequiredOutcome;
+  readonly domainState: DomainProjectionState;
+  readonly grantReason: string;
+  readonly onDispatchEnvelope: (envelope: CommandEnvelope) => Promise<unknown>;
+  readonly createRequestId: () => string;
+}): Promise<ProjectGrantConfirmSubmissionResult> {
+  const { blocker, domainState, grantReason, onDispatchEnvelope, createRequestId } = input;
+  const isPendingApproval = blocker.pendingRequest !== null;
+  const grantEnvelope =
+    blocker.pendingRequest !== null
+      ? makeApproveProjectGrantRequestEnvelope({
+          requestId: createRequestId(),
+          grantRequestId: blocker.pendingRequest.requestId,
+          expectedVersion: blocker.pendingRequest.version,
+        })
+      : makeGrantBotProjectEnvelope({
+          requestId: createRequestId(),
+          botId: blocker.botId,
+          projectId: blocker.projectId,
+          reason: grantReason,
+          expectedVersion: null,
+        });
+
+  let rawGrantResult: unknown;
+  try {
+    rawGrantResult = await onDispatchEnvelope(grantEnvelope);
+  } catch (error) {
+    return {
+      kind: "grant_failed",
+      message:
+        error instanceof Error && error.message.trim().length > 0
+          ? error.message
+          : m(msg("Could not grant project access. Try again.")),
+    };
+  }
+
+  const grantClassified = classifyGrantStepResult(rawGrantResult);
+  if (!grantClassified.ok) {
+    return { kind: "grant_failed", message: grantClassified.message };
+  }
+
+  if (isPendingApproval) {
+    const resumedSegmentBindingId = readResumedSegmentBindingId(grantClassified.value);
+    if (resumedSegmentBindingId !== null) {
+      return { kind: "completed", resumedSegmentBindingId };
+    }
+  }
+
+  const currentSegment = selectCurrentSegmentBindingForBot(domainState, blocker.botId);
+  const switchEnvelope = makeSegmentSwitchProjectEnvelope({
+    requestId: createRequestId(),
+    botId: blocker.botId,
+    projectId: blocker.projectId,
+    expectedVersion: currentSegment?.currentBinding.version ?? null,
+  });
+
+  let rawSwitchResult: unknown;
+  try {
+    rawSwitchResult = await onDispatchEnvelope(switchEnvelope);
+  } catch (error) {
+    const detail = error instanceof Error && error.message.trim().length > 0 ? error.message : null;
+    return {
+      kind: "switch_failed",
+      message:
+        detail ??
+        m(
+          msg(
+            "Project access was granted, but switching this conversation failed. Try selecting the project again.",
+          ),
+        ),
+    };
+  }
+
+  const switchOutcome = classifySegmentDispatchResult(rawSwitchResult as SegmentDispatchInput);
+  if (switchOutcome.kind === "switched") {
+    return { kind: "completed", resumedSegmentBindingId: switchOutcome.result.binding.bindingId };
+  }
+  const reason =
+    switchOutcome.kind === "error"
+      ? switchOutcome.message
+      : m(msg("Try selecting the project again."));
+  return {
+    kind: "switch_failed",
+    message: m(
+      msg("Project access was granted, but switching this conversation did not complete: {reason}"),
+      { reason },
+    ),
+  };
+}
+
+export function ProjectGrantConfirmDialog({
+  blocker,
+  botName: botNameProp,
+  projectName: projectNameProp,
+  domainState,
+  onClose,
+  onDispatchEnvelope,
+  createRequestId,
+}: ProjectGrantConfirmDialogProps) {
+  const gt = useGT();
+  const projects = useProjects();
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const botName =
+    botNameProp ?? (blocker ? (domainState.bots[blocker.botId]?.name ?? gt("This Bot")) : "");
+  const projectName =
+    projectNameProp ??
+    (blocker
+      ? (projects.find((project) => project.id === blocker.projectId)?.title ?? blocker.projectId)
+      : "");
+
+  const handleConfirm = async () => {
+    if (!blocker || submitting) return;
+    setSubmitting(true);
+    setErrorMessage(null);
+    const result = await submitProjectGrantConfirm({
+      blocker,
+      domainState,
+      grantReason: gt("User granted project access to switch this conversation."),
+      onDispatchEnvelope,
+      createRequestId,
+    });
+    setSubmitting(false);
+    if (result.kind === "completed") {
+      onClose();
+      return;
+    }
+    setErrorMessage(result.message);
+  };
+
+  return (
+    <Dialog
+      open={blocker !== null}
+      onOpenChange={(open) => {
+        if (!open && !submitting) {
+          setErrorMessage(null);
+          onClose();
+        }
+      }}
+    >
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>
+            <T>Grant project access</T>
+          </DialogTitle>
+          <DialogDescription>
+            <T>
+              Allow <Var>{botName}</Var> to access <Var>{projectName}</Var> and switch this
+              conversation into that project.
+            </T>
+          </DialogDescription>
+        </DialogHeader>
+        {errorMessage !== null ? (
+          <DialogPanel>
+            <p role="alert">{errorMessage}</p>
+          </DialogPanel>
+        ) : null}
+        <DialogFooter>
+          <Button variant="ghost-muted" disabled={submitting} onClick={onClose}>
+            <T>Cancel</T>
+          </Button>
+          <Button disabled={submitting} onClick={() => void handleConfirm()}>
+            <T>Grant and switch</T>
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}

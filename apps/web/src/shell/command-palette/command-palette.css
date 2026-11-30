@@ -125,7 +125,11 @@
   gap: 6px;
 }
 
-[data-slot="command-palette-empty"] {
+[data-slot="command-palette-empty"]:empty {
+  display: none;
+}
+
+[data-slot="command-palette-empty"]:not(:empty) {
   display: flex;
   flex-direction: column;
   align-items: center;

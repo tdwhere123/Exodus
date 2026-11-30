@@ -1,4 +1,3 @@
-import { DownloadIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useSyncExternalStore } from "react";
 import type { RelayClientInstallProgressStage } from "@exodus/contracts/host";
@@ -9,6 +8,7 @@ import {
   respondToRelayClientInstallConfirmation,
   subscribeRelayClientInstallDialog,
 } from "../../cloud/relayClientInstallDialog";
+import { DownloadSimple } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import {
   Dialog,
@@ -66,16 +66,16 @@ export function RelayClientInstallDialog() {
       <DialogPopup className="max-w-md" showCloseButton={isConfirming}>
         <DialogHeader>
           <div className="flex size-9 items-center justify-center rounded-lg border border-border/70 bg-muted/60">
-            <DownloadIcon aria-hidden className="size-4.5 text-muted-foreground" />
+            <DownloadSimple aria-hidden className="size-4.5 text-muted-foreground" />
           </div>
           <DialogTitle>
             {isInstalling ? gt("Installing relay client") : gt("Install relay client?")}
           </DialogTitle>
           <DialogDescription>
             {isInstalling
-              ? gt("T3 Code is preparing this environment for secure access through T3 Connect.")
+              ? gt("Exodus is preparing this environment for secure access through Exodus Connect.")
               : gt(
-                  "T3 Code needs the relay client to make this environment available through T3 Connect.",
+                  "Exodus needs the relay client to make this environment available through Exodus Connect.",
                 )}
           </DialogDescription>
         </DialogHeader>
@@ -100,7 +100,7 @@ export function RelayClientInstallDialog() {
                 value={activeStepIndex + 1}
               />
               <p className="text-xs leading-relaxed text-muted-foreground">
-                <T>Keep T3 Code open while the relay client is installed.</T>
+                <T>Keep Exodus open while the relay client is installed.</T>
               </p>
             </div>
           ) : (
@@ -110,7 +110,7 @@ export function RelayClientInstallDialog() {
               </p>
               <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                 <T>
-                  T3 Code will download and install version{" "}
+                  Exodus will download and install version{" "}
                   <Var>{view.status === "confirming" ? view.version : ""}</Var> locally.
                 </T>
               </p>

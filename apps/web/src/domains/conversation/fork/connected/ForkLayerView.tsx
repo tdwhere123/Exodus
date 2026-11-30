@@ -17,7 +17,7 @@ import { useState, type ReactNode, type Ref } from "react";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { randomUUID } from "~/lib/utils";
 import { useProjects } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
 import {
   newExodusRequestId,
   useExodusDispatchCommand,
@@ -53,6 +53,7 @@ import {
 import {
   buildForkModelOverrideEnvelope,
   classifyForkModelOverrideDispatchResult,
+  deriveForkModelOptionsFromProviders,
   projectForkLayerState,
   type ForkDispatchInput,
   type ForkModelOption,
@@ -64,6 +65,13 @@ import {
   type ForkFailureContinuationDialogProps,
 } from "./ForkFailureContinuationDialog";
 import "./fork-connected.css";
+
+export {
+  buildNativeForkEnvelope,
+  buildSummaryContinuationEnvelope,
+  classifyForkCreateOutcome,
+  deriveForkModelOptionsFromProviders,
+} from "./forkController";
 
 export {
   BringBackConclusionDialog,
@@ -441,6 +449,7 @@ export interface ConnectedForkLayerViewProps extends Omit<
 
 export function ConnectedForkLayerView({
   environmentId: environmentIdProp,
+  modelOptions: modelOptionsProp,
   ...props
 }: ConnectedForkLayerViewProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -448,17 +457,24 @@ export function ConnectedForkLayerView({
     environmentIdProp === undefined ? primaryEnvironmentId : environmentIdProp;
   const domain = useExodusDomainProjection(targetEnvironmentId);
   const allProjects = useProjects();
+  const providersByEnv = useEnvironmentProviders();
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const envProjects =
     targetEnvironmentId === null
       ? []
       : allProjects.filter((project) => project.environmentId === targetEnvironmentId);
+  const resolvedModelOptions =
+    modelOptionsProp ??
+    deriveForkModelOptionsFromProviders(
+      targetEnvironmentId === null ? [] : (providersByEnv.get(targetEnvironmentId) ?? []),
+    );
 
   return (
     <ForkLayerView
       {...props}
       domainState={domain.state}
       projects={envProjects}
+      modelOptions={resolvedModelOptions}
       onDispatchEnvelope={(envelope) => {
         if (targetEnvironmentId === null) {
           return Promise.resolve(undefined);

@@ -439,6 +439,10 @@ describe("ActivityFeedWorkspace", () => {
       <ActivityFeedWorkspace projection={emptyProjection} status="ready" />,
     );
     expect(emptyHtml).toContain("No activity yet");
+    expect(emptyHtml).toContain(
+      "Background work, automations, and environment events will appear here.",
+    );
+    expect(emptyHtml).not.toContain("without unread counts");
 
     const errorHtml = renderEn(
       <ActivityFeedWorkspace

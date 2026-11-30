@@ -280,6 +280,7 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
     const html = renderEn(<SettingsSurface {...fixture} activeSection="profile" />);
 
     expect(html).toContain('data-slot="personal-center"');
+    expect(html).not.toContain("data-bio-empty");
     expect(html).toContain("Signed in with Google");
     expect(html).toContain("linwei@gmail.com");
     expect(html).toContain("Local only");
@@ -299,6 +300,17 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
     expect(html).toContain('data-slot="heatmap-daily-grid"');
     expect(html).toContain('data-slot="heatmap-dot"');
     expect(html).toContain('data-level="4"');
+
+    const renderBio = (bio: string) =>
+      renderEn(
+        <SettingsSurface
+          {...fixture}
+          activeSection="profile"
+          profile={{ ...fixture.profile, bio }}
+        />,
+      );
+    expect(renderBio("   ")).toContain('data-bio-empty=""');
+    expect(renderBio("")).toContain('data-slot="personal-field-text">Short introduction');
   });
 
   it("displays unknown token metric as em dash when totalTokens is null and renders signed-out Google button", () => {

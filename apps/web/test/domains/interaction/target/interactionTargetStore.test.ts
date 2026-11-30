@@ -1,4 +1,4 @@
-import { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { BotId, ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
@@ -103,6 +103,85 @@ describe("interaction target store", () => {
     store.setDraftSelection(first, null);
     expect(store.getDraft(first)).toBeUndefined();
     expect(storage.getItem(storageKey(first))).toBeNull();
+  });
+
+  it("round-trips recipient-only and text drafts with ordered, unique Bot IDs", () => {
+    const storage = memoryStorage();
+    const store = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
+    const beta = BotId.make("bot-beta");
+    const alpha = BotId.make("bot-alpha");
+    store.setDraftRoomRecipientBotIds(second, [beta, alpha, beta]);
+    expect(createInteractionTargetStore({ storage }).getDraft(second)).toMatchObject({
+      text: "",
+      roomRecipientBotIds: [beta, alpha],
+    });
+
+    store.setDraftText(second, "Read the notes");
+    const reloaded = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
+    expect(reloaded.getDraft(second)).toMatchObject({
+      text: "Read the notes",
+      roomRecipientBotIds: [beta, alpha],
+    });
+    reloaded.setDraftText(second, " ");
+    expect(reloaded.getDraft(second)?.roomRecipientBotIds).toEqual([beta, alpha]);
+    reloaded.setDraftRoomRecipientBotIds(second, []);
+    expect(reloaded.getDraft(second)).toBeUndefined();
+    expect(storage.getItem(storageKey(second))).toBeNull();
+  });
+
+  it("retains valid stored recipients and marks a mixed selection invalid until reselection", () => {
+    const beta = BotId.make("bot-beta");
+    const raw = JSON.stringify({
+      version: 1,
+      conversationId: second,
+      text: "Keep this draft",
+      attachments: [],
+      roomRecipientBotIds: [null, beta, 7, {}, "", beta],
+      updatedAtMs: 1,
+      revision: 1,
+    });
+    const storage = memoryStorage([[storageKey(second), raw]]);
+    const store = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
+    expect(store.getDraft(second)).toMatchObject({
+      text: "Keep this draft",
+      roomRecipientBotIds: [beta],
+      roomRecipientSelectionInvalid: true,
+    });
+    store.setDraftText(second, "Updated draft");
+    expect(createInteractionTargetStore({ storage }).getDraft(second)).toMatchObject({
+      text: "Updated draft",
+      roomRecipientBotIds: [beta],
+      roomRecipientSelectionInvalid: true,
+    });
+    store.setDraftRoomRecipientBotIds(second, [beta]);
+    const reloaded = createInteractionTargetStore({ storage }).getDraft(second);
+    expect(reloaded?.roomRecipientBotIds).toEqual([beta]);
+    expect(reloaded).not.toHaveProperty("roomRecipientSelectionInvalid");
+  });
+
+  it("keeps an invalid recipient-only draft until the user clears the selection", () => {
+    const storage = memoryStorage([
+      [
+        storageKey(second),
+        JSON.stringify({
+          version: 1,
+          conversationId: second,
+          text: "",
+          attachments: [],
+          roomRecipientBotIds: [null],
+          updatedAtMs: 1,
+          revision: 1,
+        }),
+      ],
+    ]);
+    const store = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
+    store.setDraftText(second, " ");
+    expect(createInteractionTargetStore({ storage }).getDraft(second)).toMatchObject({
+      roomRecipientSelectionInvalid: true,
+    });
+    store.setDraftRoomRecipientBotIds(second, []);
+    expect(store.getDraft(second)).toBeUndefined();
+    expect(storage.getItem(storageKey(second))).toBeNull();
   });
 
   it("keeps edits made while a submitted snapshot is awaiting its receipt", () => {

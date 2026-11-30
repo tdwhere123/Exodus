@@ -1,0 +1,165 @@
+import { useAtomValue } from "@effect/atom-react";
+import { selectBotById } from "@exodus/client-runtime/bot";
+import {
+  selectConversationReadCursor,
+  selectConversationReadState,
+  selectForkById,
+  selectMainBindingForBot,
+  selectRoomTimelineMessages,
+  selectSegmentBindingsForConversation,
+} from "@exodus/client-runtime/conversation";
+import type { EnvironmentThreadState } from "@exodus/client-runtime/execution";
+import { threadKey } from "@exodus/client-runtime/protocol/identity";
+import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
+import type {
+  ConversationId,
+  EnvironmentId,
+  RuntimeRequestId,
+} from "@exodus/contracts/protocol/identity";
+import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
+
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { useProjects } from "~/state/entities";
+import {
+  newExodusRequestId,
+  useExodusDispatchCommand,
+  useExodusDomainProjection,
+} from "~/state/exodus";
+import { environmentThreadDetails, useEnvironmentThread } from "~/state/threads";
+
+import { ConversationEmptyState } from "./ConversationEmptyState";
+import {
+  ConversationTimelineContent,
+  type TimelineNativeThreadState,
+  type TimelineSlotProps,
+  type TimelineSource,
+} from "./ConversationTimelineContent";
+import { useTimelineQueries } from "./timelineQueries";
+import { liveItemsAtom } from "./useTimelineWindow";
+
+export interface ConnectedConversationTimelineProps extends TimelineSlotProps {
+  readonly conversationId: ConversationId;
+  readonly environmentId: EnvironmentId;
+  readonly visible: boolean;
+}
+
+function toTimelineNativeThreadState(
+  hasActiveBinding: boolean,
+  state: EnvironmentThreadState,
+): TimelineNativeThreadState {
+  if (!hasActiveBinding) return { kind: "unbound" };
+  if (Option.isSome(state.error)) {
+    return { kind: "error", message: state.error.value };
+  }
+  if (state.status === "deleted") {
+    return { kind: "error" };
+  }
+  if (state.status === "live" && Option.isSome(state.data)) {
+    return { kind: "ready" };
+  }
+  return { kind: "loading" };
+}
+
+export function ConnectedConversationTimeline({
+  conversationId,
+  environmentId,
+  visible,
+  ...slots
+}: ConnectedConversationTimelineProps) {
+  const projection = useExodusDomainProjection(environmentId);
+  const dispatch = useExodusDispatchCommand({ reportFailure: false });
+  const queries = useTimelineQueries(environmentId, conversationId);
+  const projects = useProjects();
+  const bindings = selectSegmentBindingsForConversation(projection.state, conversationId);
+  const liveItems = useAtomValue(
+    liveItemsAtom(
+      JSON.stringify(
+        bindings.map(({ bindingId, threadId }) => [
+          bindingId,
+          threadKey({ environmentId, threadId }),
+        ]),
+      ),
+    ),
+  );
+  const conversation = projection.state.conversations[conversationId];
+  const fork =
+    conversation?.kind === "fork" ? selectForkById(projection.state, conversationId) : null;
+  const rawActiveBinding =
+    conversation?.kind === "main"
+      ? selectMainBindingForBot(projection.state, conversation.botId)
+      : fork?.status === "active"
+        ? (projection.state.bindings[fork.bindingId] ?? null)
+        : null;
+  const activeBinding = rawActiveBinding?.status === "valid" ? rawActiveBinding : null;
+  const activeThreadState = useEnvironmentThread(
+    activeBinding ? environmentId : null,
+    activeBinding ? activeBinding.threadId : null,
+  );
+  const nativeThreadState = toTimelineNativeThreadState(activeBinding !== null, activeThreadState);
+  const runtimeRequestStatusById:
+    | ReadonlyMap<RuntimeRequestId, OrchestrationV2RuntimeRequest["status"]>
+    | undefined = Option.isSome(activeThreadState.data)
+    ? new Map(
+        activeThreadState.data.value.runtimeRequests.map((request) => [request.id, request.status]),
+      )
+    : undefined;
+
+  const readState = selectConversationReadState(projection.state, conversationId);
+  const cursor = selectConversationReadCursor(projection.state, conversationId);
+  const ready = projection.status === "ready";
+  const source: TimelineSource =
+    projection.status === "error" || (ready && !conversation)
+      ? { kind: "error" }
+      : !ready
+        ? { kind: "loading" }
+        : conversation?.kind === "room"
+          ? {
+              kind: "room",
+              messages: selectRoomTimelineMessages(projection.state, conversation.roomId),
+              resolveBotName: (botId) => projection.state.bots[botId]?.name,
+            }
+          : activeBinding === null && bindings.length === 0
+            ? { kind: "unbound" }
+            : {
+                kind: "native",
+                queries,
+                liveItems,
+                runtimeRequestStatusById,
+                hasActiveBinding: activeBinding !== null,
+                activeThreadState: nativeThreadState,
+                onRetryActiveThread: activeBinding
+                  ? () =>
+                      appAtomRegistry.refresh(
+                        environmentThreadDetails.stateAtom({
+                          environmentId,
+                          threadId: activeBinding.threadId,
+                        }),
+                      )
+                  : undefined,
+                projectName: (id) =>
+                  projects.find(
+                    (project) => project.environmentId === environmentId && project.id === id,
+                  )?.title,
+              };
+  const mainBot =
+    conversation?.kind === "main" ? selectBotById(projection.state, conversation.botId) : undefined;
+
+  return (
+    <ConversationTimelineContent
+      {...(mainBot ? { emptyState: <ConversationEmptyState botName={mainBot.name} /> } : {})}
+      {...slots}
+      conversationId={conversationId}
+      environmentId={environmentId}
+      visible={visible}
+      source={source}
+      readState={readState ? { ...readState, cursor } : null}
+      dispatch={async (envelope) => {
+        const result = await dispatch(environmentId, envelope);
+        if (result._tag === "Failure") throw Cause.squash(result.cause);
+        return result.value;
+      }}
+      requestId={newExodusRequestId}
+    />
+  );
+}

@@ -1,5 +1,5 @@
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
-import { BotId } from "@exodus/contracts/protocol/identity";
+import { BotId, ConversationId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { m } from "~/i18n/messages";
@@ -43,6 +43,15 @@ describe("EXODUS_VIEW_MANIFESTS", () => {
     expect(conversation?.keepAlive).toBe(true);
     expect(conversation?.disableable).toBe(false);
     expect(conversation?.icon).toBe(ChatCircle);
+    expect(
+      conversation?.title(
+        {
+          kind: "conversation",
+          conversationId: ConversationId.make("13c454ff-1ad5-0000-0000-000000000001"),
+        },
+        m,
+      ),
+    ).toBe("Conversation");
 
     const git = registry.get("git");
     expect(git?.domain).toBe("git");

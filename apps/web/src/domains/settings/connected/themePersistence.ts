@@ -16,6 +16,47 @@ const CUSTOM_THEMES_STORAGE_KEY = "exodus:settings:custom-themes:v1";
 const ACTIVE_CUSTOM_THEME_STORAGE_KEY = "exodus:settings:active-custom-theme-id:v1";
 const TYPOGRAPHY_SCALE_STORAGE_KEY = "exodus:settings:typography-scale:v1";
 const REDUCED_MOTION_STORAGE_KEY = "exodus:settings:reduced-motion:v1";
+const APPEARANCE_PREFS_STYLE_ATTR = "data-exodus-appearance-prefs";
+
+const APPEARANCE_PREFS_CSS = `
+:root[data-ex-text-scale="compact"] [data-exodus-shell] {
+  --ex-text-display: 19px;
+  --ex-text-title: 15px;
+  --ex-text-body: 13.5px;
+  --ex-text-ui: 12.5px;
+  --ex-text-caption: 11.5px;
+  --ex-text-micro: 10.5px;
+}
+:root[data-ex-text-scale="comfortable"] [data-exodus-shell] {
+  --ex-text-display: 26px;
+  --ex-text-title: 19px;
+  --ex-text-body: 16.5px;
+  --ex-text-ui: 15px;
+  --ex-text-caption: 13.5px;
+  --ex-text-micro: 12.5px;
+}
+:root[data-ex-reduced-motion="true"] [data-exodus-shell] {
+  --ex-duration-micro: 0ms;
+  --ex-duration-card: 0ms;
+  --ex-duration-panel: 0ms;
+  --ex-press-scale: 1;
+}
+`.trim();
+
+function ensureAppearancePrefsStyleElement(root: HTMLElement | null): void {
+  const doc = root?.ownerDocument ?? (typeof document !== "undefined" ? document : null);
+  const head = doc?.head;
+  if (!head || typeof head.querySelector !== "function") return;
+  let styleEl = head.querySelector<HTMLStyleElement>(`style[${APPEARANCE_PREFS_STYLE_ATTR}]`);
+  if (!styleEl) {
+    styleEl = doc.createElement("style");
+    styleEl.setAttribute(APPEARANCE_PREFS_STYLE_ATTR, "true");
+    head.appendChild(styleEl);
+  }
+  if (styleEl.textContent !== APPEARANCE_PREFS_CSS) {
+    styleEl.textContent = APPEARANCE_PREFS_CSS;
+  }
+}
 
 export interface PersistedExodusThemeState {
   readonly presetThemeId: ExodusThemeId;
@@ -262,6 +303,12 @@ export function applyTypographyScalePreference(
   const root = resolveRootElement(options?.root);
   if (root) {
     root.setAttribute("data-ex-text-scale", scale);
+    root.setAttribute("data-text-scale", scale);
+    const shells = root.querySelectorAll?.("[data-exodus-shell]") ?? [];
+    for (const shell of shells) {
+      shell.setAttribute("data-text-scale", scale);
+    }
+    ensureAppearancePrefsStyleElement(root);
   }
 }
 
@@ -278,6 +325,32 @@ export function applyReducedMotionPreference(
   }
   const root = resolveRootElement(options?.root);
   if (root) {
-    root.setAttribute("data-ex-reduced-motion", reducedMotion ? "true" : "false");
+    const flag = reducedMotion ? "true" : "false";
+    root.setAttribute("data-ex-reduced-motion", flag);
+    const shells = root.querySelectorAll?.("[data-exodus-shell]") ?? [];
+    for (const shell of shells) {
+      shell.setAttribute("data-ex-reduced-motion", flag);
+    }
+    ensureAppearancePrefsStyleElement(root);
   }
+}
+
+/** Rehydrates custom theme tokens, typography scale, and reduced motion at app boot. */
+export function restorePersistedExodusAppearance(options?: {
+  readonly root?: HTMLElement | null | undefined;
+  readonly storage?: Storage | undefined;
+}): PersistedExodusThemeState {
+  const state = loadPersistedExodusThemeState(options?.storage);
+  const activeCustomTheme =
+    state.activeCustomThemeId !== null
+      ? (state.customThemes.find((item) => item.id === state.activeCustomThemeId) ?? null)
+      : null;
+  if (activeCustomTheme) {
+    applyCustomExodusTheme(activeCustomTheme, options);
+  } else {
+    applyExodusPresetTheme(state.presetThemeId, options);
+  }
+  applyTypographyScalePreference(state.typographyScale, options);
+  applyReducedMotionPreference(state.reducedMotion, options);
+  return state;
 }

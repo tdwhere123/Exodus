@@ -307,6 +307,18 @@ describe("ConnectedRoomCompanionCard and ConnectedRoomHeader", () => {
     expect(html).toContain("Design Ops Room");
     expect(html).toContain("Product Repo");
     expect(html).not.toMatch(/\btitle=/);
+
+    const shellHeaderHtml = renderWithGT(
+      createElement(ConnectedRoomHeader, {
+        roomId: ROOM_ID,
+        state: makeRoomState({ projectId: PROJECT_ID }),
+        projects: makeProjects(),
+        companionOpen: false,
+        renderInlineCompanion: false,
+      }),
+    );
+    expect(shellHeaderHtml).toMatch(/<button[^>]*data-slot="room-title"/);
+    expect(shellHeaderHtml).not.toContain('data-slot="room-header-actions"');
   });
 
   it("renders Coordinator handover requirement and run-interruption warning when removing Coordinator", () => {

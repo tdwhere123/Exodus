@@ -259,6 +259,19 @@ describe("settingsProjection", () => {
     expect(mapped.folders[0]?.id).toBe("proj-exodus");
     expect(mapped.folders[0]?.name).toBe("Exodus");
     expect(mapped.folders[0]?.scopeLabel).toContain("1");
+    expect(mapped.folders[0]?.activeGrantCount).toBe(1);
+
+    const revokedOnly = mapProjectsFromState({
+      projects: [realProject],
+      domainProjection: {
+        ...projection,
+        grants: {
+          "bot-2:proj-exodus": withGrants.grants["bot-2:proj-exodus"]!,
+        },
+      },
+    });
+    expect(revokedOnly.folders[0]?.activeGrantCount).toBe(0);
+    expect(revokedOnly.folders[0]?.scopeLabel).toBe("No Bots granted");
   });
 
   it("maps Pi server providers, custom models, favorites, and visibility filters", () => {
@@ -452,5 +465,45 @@ describe("settingsProjection", () => {
     expect(
       diagnostics.extraMetrics?.find((row) => row.id === "app-version-and-licenses")?.sizeLabel,
     ).toBe("Exodus 1.2.3");
+  });
+
+  it("keeps sqlitePath as em-dash instead of falling back to logsDirectoryPath and avoids broken license route", () => {
+    const diagnostics = mapDiagnosticsFromResources({
+      sqlitePath: null,
+      serverConfig: {
+        environment: {
+          environmentId: EnvironmentId.make("env-1"),
+          label: "Local",
+          kind: "localDesktop",
+          serverVersion: "1.0.0",
+        },
+        observability: {
+          logsDirectoryPath: "/var/log/exodus",
+          serverLogPath: "/var/log/exodus/server.log",
+        },
+      } as never,
+      translate: EN_IDENTITY as never,
+    });
+
+    expect(diagnostics.sqlitePath).toBe("—");
+    const licensesDetail =
+      diagnostics.extraMetrics?.find((row) => row.id === "app-version-and-licenses")?.detail ?? "";
+    expect(licensesDetail).toContain("/third-party-licenses.json");
+    expect(licensesDetail).not.toContain("/settings/open-source-licenses");
+  });
+
+  it("serializes and clears avatarUrl in about_me persona documents", () => {
+    const updated = serializeAboutMePersonaDocument(null, {
+      displayName: "Ada",
+      avatarUrl: "data:image/webp;base64,AAAA",
+    });
+    expect(JSON.parse(updated).avatarUrl).toBe("data:image/webp;base64,AAAA");
+
+    const parsedDoc = {
+      ...Persona.emptyPersonaDocument({ kind: "about_me" }),
+      content: updated,
+    };
+    const cleared = serializeAboutMePersonaDocument(parsedDoc, { avatarUrl: null });
+    expect(JSON.parse(cleared).avatarUrl).toBeUndefined();
   });
 });

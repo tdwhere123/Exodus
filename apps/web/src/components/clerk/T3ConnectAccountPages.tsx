@@ -1,9 +1,9 @@
 import { useAuth, useClerk } from "@clerk/react";
-import { ServerIcon, SmartphoneIcon } from "lucide-react";
 import { msg, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { DeviceMobile, HardDrives } from "~/ui/icons";
 import { MobileClientsUserProfilePage } from "./MobileClientsUserProfilePage";
 import { T3ConnectUserProfilePage } from "./T3ConnectUserProfilePage";
 
@@ -11,13 +11,13 @@ const T3_CONNECT_ACCOUNT_PAGES = [
   {
     label: msg("Mobile clients"),
     url: "mobile-clients",
-    icon: <SmartphoneIcon className="size-4" />,
+    icon: <DeviceMobile className="size-4" />,
     content: <MobileClientsUserProfilePage />,
   },
   {
-    label: "T3 Connect",
+    label: msg("Exodus Connect"),
     url: "t3-connect",
-    icon: <ServerIcon className="size-4" />,
+    icon: <HardDrives className="size-4" />,
     content: <T3ConnectUserProfilePage />,
   },
 ] as const;

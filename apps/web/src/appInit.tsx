@@ -20,6 +20,7 @@ import {
 } from "./hooks/useSettings";
 import { startExodusTheme, syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startI18n, subscribeI18n } from "./i18n/runtime";
+import { restorePersistedExodusAppearance } from "./domains/settings/connected/ConnectedSettingsOverlay";
 import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
 import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
 import {
@@ -135,6 +136,7 @@ export function startAppServices(): AppRouter {
   guardDomAgainstPageTranslation();
 
   startExodusTheme();
+  restorePersistedExodusAppearance();
   startClientAppearance();
   startI18n();
   startDocumentTitle();

@@ -33,7 +33,7 @@ import { Switch } from "~/ui/primitives/switch";
 import {
   buildConfirmRestartSummaryPlan,
   buildRestartSegmentPlan,
-  classifySegmentDispatchResult,
+  dispatchSegmentEnvelope,
   formatSegmentUnavailableReason,
   previewRestartSummaryCard,
   toHeaderGrantBlocker,
@@ -202,35 +202,27 @@ function RestartSegmentDialogContent({
     }
     updatePhase(nextPhase);
     setErrorMessage(null);
-    try {
-      const outcome = classifySegmentDispatchResult(await onDispatchEnvelope(envelope));
-      if (outcome.kind === "switched") {
-        updatePhase("idle");
-        onRestarted?.(outcome.result);
-        onOpenChange(false);
-        return;
-      }
-      if (outcome.kind === "restartSummaryConfirmation") {
-        setLoadedSummaryCard(outcome.card);
-        return;
-      }
-      if (outcome.kind === "grantRequired" || outcome.kind === "grantPending") {
-        onGrantRequired?.(toHeaderGrantBlocker(outcome));
-        setErrorMessage(
-          outcome.kind === "grantPending"
-            ? gt("Project access approval is pending.")
-            : gt("Project access approval is required before restarting this segment."),
-        );
-        return;
-      }
-      setErrorMessage(outcome.message);
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error && error.message.trim().length > 0 ? error.message : fallbackError,
-      );
-    } finally {
-      updatePhase("idle");
+    const outcome = await dispatchSegmentEnvelope(onDispatchEnvelope, envelope, fallbackError);
+    updatePhase("idle");
+    if (outcome.kind === "switched") {
+      onRestarted?.(outcome.result);
+      onOpenChange(false);
+      return;
     }
+    if (outcome.kind === "restartSummaryConfirmation") {
+      setLoadedSummaryCard(outcome.card);
+      return;
+    }
+    if (outcome.kind === "grantRequired" || outcome.kind === "grantPending") {
+      onGrantRequired?.(toHeaderGrantBlocker(outcome));
+      setErrorMessage(
+        outcome.kind === "grantPending"
+          ? gt("Project access approval is pending.")
+          : gt("Project access approval is required before restarting this segment."),
+      );
+      return;
+    }
+    setErrorMessage(outcome.message);
   };
 
   const handleSelectMode = (nextMode: SegmentRestartMode) => {

@@ -200,6 +200,8 @@ describe("ConversationHeader interactive flows", () => {
     );
 
     expect(screen.container.querySelector('[data-slot="conversation-header-project"]')).toBeNull();
+    expect(screen.container.querySelector('[data-slot="conversation-header-search"]')).toBeNull();
+    expect(screen.container.querySelector('[data-slot="conversation-header-menu"]')).toBeNull();
 
     await userEvent.click(
       screen.container.querySelector<HTMLButtonElement>(
@@ -208,13 +210,27 @@ describe("ConversationHeader interactive flows", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Companion card" }));
     expect(onToggleCompanion).toHaveBeenCalledTimes(2);
+    expect(onOpenSearch).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole("button", { name: "Search conversation" }));
-    expect(onOpenSearch).toHaveBeenCalledTimes(1);
+    await screen.rerender(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConversationHeader
+          botId={BOT_ID}
+          domainState={makeDomainState(PROJ_EXODUS)}
+          projects={PROJECTS}
+          companionOpen
+          onToggleCompanion={onToggleCompanion}
+          onOpenSearch={onOpenSearch}
+          onGrantRequired={onGrantRequired}
+          onDispatchEnvelope={onDispatchEnvelope}
+          createRequestId={() => "req-1"}
+        />
+      </GTProvider>,
+    );
 
-    await userEvent.click(screen.getByRole("button", { name: "Segment and project actions" }));
-    await expect.element(page.getByRole("menuitem", { name: "Link project" })).toBeVisible();
-    await userEvent.hover(page.getByRole("menuitem", { name: "Link project" }));
+    await userEvent.click(screen.getByRole("button", { name: "Project context: Exodus" }));
+    await expect.element(page.getByRole("menuitem", { name: "Switch project" })).toBeVisible();
+    await userEvent.hover(page.getByRole("menuitem", { name: "Switch project" }));
     await expect
       .element(page.getByRole("menuitem", { name: "Restricted Requires project access" }))
       .toBeVisible();
@@ -230,22 +246,6 @@ describe("ConversationHeader interactive flows", () => {
       }),
     );
     expect(onDispatchEnvelope).not.toHaveBeenCalled();
-
-    await screen.rerender(
-      <GTProvider locale="en" translations={{ en: {} }}>
-        <ConversationHeader
-          botId={BOT_ID}
-          domainState={makeDomainState(PROJ_EXODUS)}
-          projects={PROJECTS}
-          companionOpen
-          onToggleCompanion={onToggleCompanion}
-          onOpenSearch={onOpenSearch}
-          onGrantRequired={onGrantRequired}
-          onDispatchEnvelope={onDispatchEnvelope}
-          createRequestId={() => "req-2"}
-        />
-      </GTProvider>,
-    );
 
     await userEvent.click(screen.getByRole("button", { name: "Project context: Exodus" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Return to personal (no project)" }));
@@ -327,7 +327,7 @@ describe("ConversationHeader interactive flows", () => {
       { router: false },
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Segment and project actions" }));
+    await userEvent.click(screen.getByRole("button", { name: "Project context: Exodus" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Restart segment…" }));
 
     // Mode A fails with version_conflict and stays open with explicit error alert.

@@ -176,6 +176,19 @@ describe("commandPaletteSearch", () => {
     expect(ids).not.toContain("view:git");
     expect(ids).not.toContain("view:device");
 
+    const singleViewPalette = searchCommandPalette(
+      makeSampleDataSource({
+        spaces: [{ id: "default", name: "Default", isDefault: true, isActive: true, viewCount: 1 }],
+      }),
+      "",
+    );
+    const spaceEntry = singleViewPalette.entries.find((entry) => entry.id === "space:default");
+    expect(spaceEntry?.subtitle).toBe("1 view");
+    const multiViewPalette = searchCommandPalette(makeSampleDataSource(), "");
+    expect(multiViewPalette.entries.find((entry) => entry.id === "space:default")?.subtitle).toBe(
+      "2 views",
+    );
+
     const titles = result.entries.map((entry) => entry.title.toLowerCase());
     expect(titles.some((title) => title.includes("thread"))).toBe(false);
     expect(titles.some((title) => title.includes("terminal drawer"))).toBe(false);
@@ -227,6 +240,26 @@ describe("commandPaletteSearch", () => {
     expect(resolveNextExodusTheme("grove")).toBe("ocean");
     expect(resolveNextExodusTheme("ocean")).toBe("dark");
     expect(resolveNextExodusTheme("dark")).toBe("ember");
+  });
+
+  it.each([
+    ["Create Bot", "command:create-bot", "onCreateBot"],
+    ["Create Room", "command:create-room", "onCreateRoom"],
+  ] as const)("dispatches the %s command to its modal callback", (query, id, handler) => {
+    const source = makeSampleDataSource({ canCreateBot: true, canCreateRoom: true });
+    const entry = searchCommandPalette(source, query).entries.find((item) => item.id === id);
+    expect(entry).toBeDefined();
+    if (!entry) return;
+    const onCreateBot = vi.fn();
+    const onCreateRoom = vi.fn();
+    const handlers = { onCreateBot, onCreateRoom };
+    const close = vi.fn();
+    expect(executeCommandPaletteEntry(entry, handlers, close)).toBe(true);
+    expect(handlers[handler]).toHaveBeenCalledOnce();
+    expect(
+      handlers[handler === "onCreateBot" ? "onCreateRoom" : "onCreateBot"],
+    ).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it("matches Cmd+K / Ctrl+K shortcuts and ignores IME composition events", () => {

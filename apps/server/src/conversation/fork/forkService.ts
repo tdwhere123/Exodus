@@ -66,7 +66,11 @@ import {
 } from "../../execution/binding/CommandAdmission.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
-import { fingerprintRequest, isCommandReceiptFor, readReceipt } from "../../protocol/command/CommandReceipts.ts";
+import {
+  fingerprintRequest,
+  isCommandReceiptFor,
+  readReceipt,
+} from "../../protocol/command/CommandReceipts.ts";
 import { ExecutionSkillCatalog } from "../../execution/binding/skillResolution.ts";
 import { writeBringBackConclusionInTx } from "./forkBringBack.ts";
 import {
@@ -139,6 +143,54 @@ function toCommandError(error: ForkCommandError): CommandError {
     ? ({ _tag: "target_invalidated" } as const)
     : ({ _tag: "internal_fault" } as const);
 }
+
+const writeNativeForkUnavailableInTx = Effect.fn("ExodusForkService.writeNativeForkUnavailable")(
+  function* (
+    envelope: CommandEnvelope<typeof ForkCreateNativeCommand>,
+    prepared: {
+      readonly originBinding: { readonly threadId: ThreadId };
+      readonly targetProjectId: ProjectId | null;
+    },
+    reason: string | null | undefined,
+  ): Effect.fn.Return<
+    AdmissionWrite<typeof ForkCreateNativeCommand>,
+    PreconditionError | SqlError,
+    SqlClient.SqlClient
+  > {
+    const live = yield* prepareNativeForkInTx(envelope);
+    if (live.kind !== "ready") {
+      return {
+        value: live,
+        changes: [] as const,
+        effects: [] as const,
+      };
+    }
+    if (
+      live.originBinding.threadId !== prepared.originBinding.threadId ||
+      live.targetProjectId !== prepared.targetProjectId
+    ) {
+      return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+    }
+    const trimmedReason = reason?.trim();
+    const message =
+      trimmedReason !== undefined && trimmedReason.length > 0
+        ? trimmedReason
+        : "Native fork is unavailable for this conversation cut point; use explicit summary continuation instead.";
+    const value: ForkCreateResult = {
+      kind: "native_fork_unavailable",
+      originConversationId: live.payload.originConversationId,
+      originBindingId: live.payload.originBindingId,
+      originProjectId: live.originBinding.projectId,
+      suggestedCommand: ForkCreateSummaryContinuationCommand,
+      message,
+    };
+    return {
+      value,
+      changes: [] as const,
+      effects: [] as const,
+    };
+  },
+);
 
 function decodeReceiptOutcome<A>(
   receipt: CommandReceipt,
@@ -304,7 +356,6 @@ const make = Effect.gen(function* () {
         ) {
           return yield* requestConflict();
         }
-        if (priorPlan?.status === "rejected") return yield* admit(Effect.fail(targetInvalidated));
 
         const prepared = yield* sql.withTransaction(prepareNativeForkInTx(envelope)).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
@@ -317,6 +368,11 @@ const make = Effect.gen(function* () {
           }),
         );
         if (prepared === undefined) return yield* admit(Effect.fail(targetInvalidated));
+
+        if (prepared.kind === "ready" && priorPlan?.status === "rejected") {
+          return yield* admit(writeNativeForkUnavailableInTx(envelope, prepared, priorPlan.error));
+        }
+
         if (prepared.kind === "ready" && priorPlan === undefined) {
           const planned = yield* Effect.result(
             orchestrator
@@ -341,7 +397,13 @@ const make = Effect.gen(function* () {
               return yield* requestConflict();
             }
             if (settledPlan?.status === "rejected") {
-              return yield* admit(Effect.fail(targetInvalidated));
+              return yield* admit(
+                writeNativeForkUnavailableInTx(
+                  envelope,
+                  prepared,
+                  settledPlan.error ?? planned.failure.message,
+                ),
+              );
             }
             if (settledPlan === undefined) {
               return yield* new ForkCommandError({

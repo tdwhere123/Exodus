@@ -134,7 +134,6 @@ function useDockDragEvents(
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- owns the pointer gesture outside the originating tab, including after the pointer leaves its strip
   useEffect(() => {
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
-    let settleId = 0;
     let suppressClick = false;
 
     const clearSession = () => {
@@ -188,7 +187,10 @@ function useDockDragEvents(
         current,
       );
       if (!target || !command || !current.onCommit(command, session.revision)) return;
-      setSettlingGhost({ id: ++settleId, rect: target.previewRect });
+      setSettlingGhost((previous) => ({
+        id: (previous?.id ?? 0) + 1,
+        rect: target.previewRect,
+      }));
       settleTimer = setTimeout(() => setSettlingGhost(null), 220);
     };
 

@@ -338,6 +338,11 @@ export function PersonalCenterSection({
             status={autosaveStatus}
             {...(autosaveError === undefined ? {} : { errorMessage: autosaveError })}
           />
+          {autosaveStatus === "saved" && autosaveError ? (
+            <span data-slot="autosave-status-detail" role="status">
+              {autosaveError}
+            </span>
+          ) : null}
         </div>
         <div data-slot="personal-bio">
           <InlineField

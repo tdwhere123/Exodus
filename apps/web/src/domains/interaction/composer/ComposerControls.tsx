@@ -1,30 +1,31 @@
-import type { ConversationId, PiModelSelection } from "@exodus/contracts/protocol/identity";
+import type { PiModelSelection } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 
 import {
   CaretDown,
   ChatCircleDots,
   Check,
-  Code,
   File,
   FolderSimple,
   GitFork,
-  Image,
+  GitPullRequest,
+  Lightning,
   Robot,
   Stop,
+  TerminalWindow,
   UsersThree,
   WarningCircle,
-  X,
 } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 
-import type { UnifiedMentionCandidate } from "../controls/composerMentions";
-import type { InteractionTargetStore } from "../target/interactionTargetStore";
-import type { DraftAttachmentRef, SelectionReference } from "../target/interactionTargetTypes";
-import { buildComposerScopeModelSelection, formatSelectionChipLabel } from "./composerSendState";
+import { EffortGlyph, resolveEffortGlyph } from "../controls/model/EffortGlyph";
+import { buildComposerScopeModelSelection } from "./composerSendState";
+import type { ComposerTriggerCandidate } from "./composerTriggers";
 import type {
+  ComposerEffortDisplayMode,
+  ComposerModelEffortOption,
   ComposerModelSummary,
   ComposerSendState,
   ComposerTargetBinding,
@@ -41,7 +42,7 @@ function TargetIdentityIcon({ kind }: { readonly kind: ComposerTargetBinding["ki
   }
 }
 
-function SendStatusPill({ state }: { readonly state: ComposerSendState }) {
+export function SendStatusPill({ state }: { readonly state: ComposerSendState }) {
   if (state.phase === "idle" || state.phase === "accepted_running") return null;
 
   if (state.phase === "sending") {
@@ -65,7 +66,11 @@ function SendStatusPill({ state }: { readonly state: ComposerSendState }) {
     return (
       <span data-slot="composer-send-status" data-status="unknown" role="status" aria-live="polite">
         <WarningCircle size={12} weight="fill" />
-        <T>Outcome uncertain. Verify before retrying.</T>
+        {state.retryBlockedReason === "storage_write_failed" ? (
+          <T>Send outcome uncertain. Could not save recovery state in browser storage to retry.</T>
+        ) : (
+          <T>Send outcome uncertain.</T>
+        )}
       </span>
     );
   }
@@ -79,6 +84,20 @@ function SendStatusPill({ state }: { readonly state: ComposerSendState }) {
         <T>Project access required.</T>
       ) : state.reason === "stale_pause_version" ? (
         <T>Queue pause changed. Review before sending.</T>
+      ) : state.reason === "no_active_coordinator" ? (
+        <T>No active coordinator. Choose a recipient to send.</T>
+      ) : state.reason === "blocked_removed_recipient" ? (
+        <T>Remove unavailable recipients before sending.</T>
+      ) : state.reason === "blocked_invalid_recipient_selection" ? (
+        <T>Remove invalid saved recipients or choose recipients before sending.</T>
+      ) : state.reason === "attachment_upload_required" ? (
+        <T>Finish uploading attachments before sending.</T>
+      ) : state.reason === "storage_write_failed" ? (
+        <T>Could not save recovery state in browser storage. Your message was not sent.</T>
+      ) : state.reason === "thread_loading" ? (
+        <T>Loading conversation state…</T>
+      ) : state.reason === "thread_unavailable" ? (
+        <T>Conversation state unavailable. Try again after reconnecting.</T>
       ) : (
         <T>Not sent. Draft preserved.</T>
       )}
@@ -118,53 +137,49 @@ export function ComposerTargetStrip({
   );
 }
 
-export function ComposerDraftChips({
-  conversationId,
-  selection,
-  attachments,
-  store,
-}: {
-  readonly conversationId: ConversationId | null;
-  readonly selection: SelectionReference | null;
-  readonly attachments: readonly DraftAttachmentRef[];
-  readonly store: InteractionTargetStore;
-}) {
-  const gt = useGT();
-  if (conversationId === null || (selection === null && attachments.length === 0)) {
-    return null;
+function triggerCandidateKey(candidate: ComposerTriggerCandidate): string {
+  switch (candidate.kind) {
+    case "bot":
+      return `bot:${candidate.botId}`;
+    case "file":
+      return `file:${candidate.path}`;
+    case "slash-command":
+      return `slash:${candidate.command}`;
+    case "skill":
+      return `skill:${candidate.name}`;
+    case "pull-request":
+      return `pr:${candidate.number}`;
   }
+}
 
-  return (
-    <div data-slot="composer-chips">
-      {selection !== null ? (
-        <button
-          type="button"
-          data-slot="composer-selection-chip"
-          aria-label={gt("Remove selection {label}", {
-            label: formatSelectionChipLabel(selection),
-          })}
-          onClick={() => store.setDraftSelection(conversationId, null)}
-        >
-          <Code size={12} />
-          <span data-slot="composer-chip-text">{formatSelectionChipLabel(selection)}</span>
-          <X size={11} />
-        </button>
-      ) : null}
-      {attachments.map((attachment) => (
-        <button
-          key={attachment.id}
-          type="button"
-          data-slot="composer-attachment-chip"
-          aria-label={gt("Remove attachment {name}", { name: attachment.name })}
-          onClick={() => store.removeDraftAttachment(conversationId, attachment.id)}
-        >
-          {/^image\//i.test(attachment.mimeType) ? <Image size={12} /> : <File size={12} />}
-          <span data-slot="composer-chip-text">{attachment.name}</span>
-          <X size={11} />
-        </button>
-      ))}
-    </div>
-  );
+function TriggerCandidateIcon({ candidate }: { readonly candidate: ComposerTriggerCandidate }) {
+  switch (candidate.kind) {
+    case "bot":
+      return <Robot size={13} />;
+    case "file":
+      return <File size={13} />;
+    case "slash-command":
+      return <TerminalWindow size={13} />;
+    case "skill":
+      return <Lightning size={13} />;
+    case "pull-request":
+      return <GitPullRequest size={13} />;
+  }
+}
+
+function triggerCandidateLabel(candidate: ComposerTriggerCandidate): string {
+  switch (candidate.kind) {
+    case "bot":
+      return candidate.name;
+    case "file":
+      return candidate.path;
+    case "slash-command":
+      return candidate.label;
+    case "skill":
+      return candidate.label;
+    case "pull-request":
+      return `${candidate.reference} ${candidate.title}`;
+  }
 }
 
 export function ComposerMentionPopover({
@@ -172,7 +187,7 @@ export function ComposerMentionPopover({
   highlightedIndex,
   onSelectMention,
 }: {
-  readonly candidates: readonly UnifiedMentionCandidate[];
+  readonly candidates: readonly ComposerTriggerCandidate[];
   readonly highlightedIndex: number;
   readonly onSelectMention: (index: number) => void;
 }) {
@@ -181,11 +196,12 @@ export function ComposerMentionPopover({
     <div data-slot="composer-mention-popover" role="listbox" aria-label={gt("Mentions")}>
       {candidates.map((candidate, index) => (
         <button
-          key={candidate.kind === "bot" ? `bot:${candidate.botId}` : `file:${candidate.path}`}
+          key={triggerCandidateKey(candidate)}
           type="button"
           role="option"
           aria-selected={index === highlightedIndex}
           data-slot="composer-mention-item"
+          data-candidate-kind={candidate.kind}
           data-highlighted={index === highlightedIndex ? "true" : "false"}
           onMouseDown={(event) => {
             event.preventDefault();
@@ -193,11 +209,21 @@ export function ComposerMentionPopover({
           }}
         >
           <span data-slot="composer-target-identity">
-            {candidate.kind === "bot" ? <Robot size={13} /> : <File size={13} />}
-            <span>{candidate.kind === "bot" ? candidate.name : candidate.path}</span>
+            <TriggerCandidateIcon candidate={candidate} />
+            <span>{triggerCandidateLabel(candidate)}</span>
           </span>
           <span data-slot="composer-mention-meta">
-            {candidate.kind === "bot" ? <T>Bot</T> : <T>File</T>}
+            {candidate.kind === "bot" ? (
+              <T>Bot</T>
+            ) : candidate.kind === "file" ? (
+              <T>File</T>
+            ) : candidate.kind === "slash-command" ? (
+              <T>Command</T>
+            ) : candidate.kind === "skill" ? (
+              <T>Skill</T>
+            ) : (
+              <T>Pull request</T>
+            )}
           </span>
         </button>
       ))}
@@ -205,14 +231,45 @@ export function ComposerMentionPopover({
   );
 }
 
+function resolveComposerEffortDisplay(
+  effortLevels: readonly ComposerModelEffortOption[],
+  currentEffort: string | null,
+  effortDisplay: ComposerEffortDisplayMode,
+  effortLabel: string,
+) {
+  if (!currentEffort) return null;
+  const matchedLevel = effortLevels.find((level) => level.id === currentEffort);
+  const label = matchedLevel?.label ?? currentEffort;
+  if (effortDisplay === "dots" || effortDisplay === "bars") {
+    const glyph =
+      effortLevels.length >= 2
+        ? resolveEffortGlyph(
+            {
+              type: "select",
+              id: "effort",
+              label: effortLabel,
+              options: effortLevels.map((level) => ({ id: level.id, label: level.label })),
+            },
+            currentEffort,
+          )
+        : null;
+    if (glyph && !glyph.special) {
+      return { kind: "glyph" as const, count: glyph.count, filled: glyph.filled, label };
+    }
+  }
+  return { kind: "label" as const, label };
+}
+
 export function ComposerModelPicker({
   target,
   summary,
+  effortDisplay = "label",
   disabled,
   onSelectModel,
 }: {
   readonly target: ComposerTargetBinding;
   readonly summary: ComposerModelSummary;
+  readonly effortDisplay?: ComposerEffortDisplayMode | undefined;
   readonly disabled: boolean;
   readonly onSelectModel: (selection: PiModelSelection) => void;
 }) {
@@ -225,6 +282,13 @@ export function ComposerModelPicker({
   );
   const effortLevels = activeOption?.effortLevels ?? summary.effortLevels ?? [];
   const currentEffort = summary.effortLabel ?? summary.selection?.effort ?? null;
+  const effectiveEffortDisplay = summary.effortDisplay ?? effortDisplay;
+  const effortPresentation = resolveComposerEffortDisplay(
+    effortLevels,
+    currentEffort,
+    effectiveEffortDisplay,
+    gt("Effort"),
+  );
 
   return (
     <Popover>
@@ -235,7 +299,25 @@ export function ComposerModelPicker({
         disabled={disabled}
       >
         <span>{summary.modelLabel}</span>
-        {currentEffort ? <span data-slot="composer-model-effort">{currentEffort}</span> : null}
+        {effortPresentation ? (
+          <span
+            data-slot="composer-model-effort"
+            data-effort-display={effortPresentation.kind === "glyph" ? "dots" : "label"}
+          >
+            {effortPresentation.kind === "glyph" ? (
+              <>
+                <EffortGlyph
+                  count={effortPresentation.count}
+                  filled={effortPresentation.filled}
+                  size="xs"
+                />
+                <span className="sr-only">{effortPresentation.label}</span>
+              </>
+            ) : (
+              effortPresentation.label
+            )}
+          </span>
+        ) : null}
         <CaretDown size={12} />
       </PopoverTrigger>
       <PopoverPopup align="end" padding="compact" side="top">
@@ -270,7 +352,11 @@ export function ComposerModelPicker({
                 );
               })}
             </div>
-          ) : null}
+          ) : (
+            <div data-slot="composer-model-empty">
+              <T>No selectable models reported by connected providers.</T>
+            </div>
+          )}
           {effortLevels.length > 0 ? (
             <div>
               <div data-slot="composer-model-section-title">

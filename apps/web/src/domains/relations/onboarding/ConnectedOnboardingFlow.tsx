@@ -30,6 +30,7 @@ export function ConnectedOnboardingFlow({
   onOpenProviderSettings,
   onRefreshProviders,
   onCompleted,
+  showWordmark,
   className,
 }: ConnectedOnboardingFlowProps) {
   const gt = useGT();
@@ -94,6 +95,7 @@ export function ConnectedOnboardingFlow({
       onRefreshProviders={onRefreshProviders}
       onCreateBot={handleCreateBot}
       onCompleted={onCompleted}
+      showWordmark={showWordmark}
       requestIdFactory={newExodusRequestId}
       className={className}
     />

@@ -1,0 +1,429 @@
+import {
+  EMPTY_ENVIRONMENT_THREAD_STATE,
+  type EnvironmentThreadState,
+} from "@exodus/client-runtime/execution";
+import {
+  currentBindingKey,
+  emptyDomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import {
+  BindingId,
+  BotId,
+  ConversationId,
+  EntityVersion,
+  EnvironmentId,
+  PositiveInt,
+  ProjectId,
+  ProviderThreadId,
+  ProviderTurnId,
+  ReceiptId,
+  RequestId,
+  RunAttemptId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import { GTProvider, initializeGT } from "gt-react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+const mocked = vi.hoisted(() => ({
+  primaryEnvId: null as EnvironmentId | null,
+  threadState: null as EnvironmentThreadState | null,
+  toasts: [] as Array<{
+    readonly id: string;
+    readonly type?: string;
+    readonly title?: string;
+    readonly description?: string;
+    readonly actionProps?: { readonly children?: string; readonly onClick?: () => void };
+  }>,
+  closedToasts: [] as string[],
+  refreshedAtoms: [] as unknown[],
+  stateAtomSpy: vi.fn((ref: unknown) => ({ ref })),
+  canFocus: true,
+}));
+
+vi.mock("~/state/environments", () => ({
+  readPrimaryEnvironmentId: () => mocked.primaryEnvId,
+}));
+vi.mock("~/state/entities", () => ({
+  useQuietThreadProjection: () => null,
+}));
+vi.mock("~/state/threads", () => ({
+  useEnvironmentThread: () => mocked.threadState ?? EMPTY_ENVIRONMENT_THREAD_STATE,
+  environmentThreadDetails: {
+    stateAtom: mocked.stateAtomSpy,
+  },
+}));
+vi.mock("~/rpc/atomRegistry", () => ({
+  appAtomRegistry: {
+    refresh: (atom: unknown) => {
+      mocked.refreshedAtoms.push(atom);
+    },
+  },
+}));
+vi.mock("~/state/exodus", () => ({
+  newExodusRequestId: () => RequestId.make("req-fork-test"),
+}));
+vi.mock("~/shell/workspace/useExodusWorkspaceActions", () => ({
+  captureWorkspaceFocus: () => () => mocked.canFocus,
+}));
+vi.mock("~/ui/layout/toast", () => ({
+  toastManager: {
+    add: (toast: {
+      readonly type?: string;
+      readonly title?: string;
+      readonly description?: string;
+      readonly actionProps?: { readonly children?: string; readonly onClick?: () => void };
+    }) => {
+      const id = `toast-${mocked.toasts.length + 1}`;
+      mocked.toasts.push({ id, ...toast });
+      return id;
+    },
+    close: (id: string) => {
+      mocked.closedToasts.push(id);
+    },
+  },
+}));
+vi.mock("~/domains/relations/bot-config/ConnectedBotConfigModal", () => ({
+  formatBotConfigFailureCause: () => "Dispatch failed",
+  formatCommandReceiptError: (error: { readonly _tag: string }) => `Error: ${error._tag}`,
+}));
+
+import {
+  resolveOriginThreadLoadState,
+  useWorkspaceFork,
+  type OriginThreadLoadState,
+} from "~/shell/workspace/useWorkspaceFork";
+
+const ENV_ID = EnvironmentId.make("env-1");
+const BOT_ID = BotId.make("bot-1");
+const CONV_ID = ConversationId.make("conv-main-1");
+const BINDING_ID = BindingId.make("bind-1");
+const THREAD_ID = ThreadId.make("thread-1");
+const PROJECT_ID = ProjectId.make("proj-1");
+const NOW_ISO = "2026-11-30T10:00:00.000Z";
+const NOW_DT = DateTime.makeUnsafe(NOW_ISO);
+
+function makeDomainState() {
+  return {
+    ...emptyDomainProjectionState,
+    conversations: {
+      [CONV_ID]: {
+        conversationId: CONV_ID,
+        kind: "main" as const,
+        botId: BOT_ID,
+        version: EntityVersion.make(1),
+        createdAt: NOW_ISO,
+        updatedAt: NOW_ISO,
+      },
+    },
+    bindings: {
+      [BINDING_ID]: {
+        bindingId: BINDING_ID,
+        conversationId: CONV_ID,
+        botId: BOT_ID,
+        kind: "bot_main" as const,
+        generation: PositiveInt.make(1),
+        projectId: PROJECT_ID,
+        threadId: THREAD_ID,
+        status: "valid" as const,
+        invalidationReason: null,
+        version: EntityVersion.make(1),
+        createdAt: NOW_ISO,
+        updatedAt: NOW_ISO,
+      },
+    },
+    currentBindings: {
+      [currentBindingKey({ kind: "conversation", conversationId: CONV_ID })]: {
+        scope: { kind: "conversation" as const, conversationId: CONV_ID },
+        bindingId: BINDING_ID,
+        version: EntityVersion.make(1),
+        updatedAt: NOW_ISO,
+      },
+    },
+  };
+}
+
+function makeProjection(withClosedRun: boolean): OrchestrationV2ThreadProjection {
+  const providerThreadId = ProviderThreadId.make("pt-1");
+  const attemptId = RunAttemptId.make("attempt-1");
+  const runId = RunId.make("run-1");
+  return {
+    runs: withClosedRun
+      ? [
+          {
+            id: runId,
+            ordinal: 1,
+            status: "completed",
+            completedAt: NOW_DT,
+            activeAttemptId: attemptId,
+            providerThreadId,
+          },
+        ]
+      : [],
+    providerThreads: withClosedRun
+      ? [{ id: providerThreadId, nativeThreadRef: { strength: "strong", id: "native-t1" } }]
+      : [],
+    providerTurns: withClosedRun
+      ? [
+          {
+            id: ProviderTurnId.make("turn-1"),
+            runAttemptId: attemptId,
+            ordinal: 1,
+            providerThreadId,
+            status: "completed",
+            completedAt: NOW_DT,
+            nativeTurnRef: { strength: "strong", id: "native-turn-1" },
+          },
+        ]
+      : [],
+  } as unknown as OrchestrationV2ThreadProjection;
+}
+
+function mountHook(dispatchCommand = vi.fn()) {
+  const domainState = makeDomainState();
+  const captured: Array<ReturnType<typeof useWorkspaceFork>> = [];
+  function Probe({
+    onCapture,
+  }: {
+    readonly onCapture: (value: ReturnType<typeof useWorkspaceFork>) => void;
+  }) {
+    onCapture(
+      useWorkspaceFork({
+        activeConversation: domainState.conversations[CONV_ID],
+        dispatchCommand,
+        domainState,
+        environmentId: ENV_ID,
+        onCreated: vi.fn(),
+      }),
+    );
+    return null;
+  }
+  renderToStaticMarkup(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <Probe onCapture={(value) => captured.push(value)} />
+    </GTProvider>,
+  );
+  return captured.at(-1)!;
+}
+
+beforeAll(async () => {
+  await initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
+});
+
+beforeEach(() => {
+  mocked.primaryEnvId = ENV_ID;
+  mocked.threadState = EMPTY_ENVIRONMENT_THREAD_STATE;
+  mocked.toasts = [];
+  mocked.closedToasts = [];
+  mocked.refreshedAtoms = [];
+  mocked.stateAtomSpy.mockClear();
+  mocked.canFocus = true;
+});
+
+describe("useWorkspaceFork thread load state handling", () => {
+  it("classifies unbound, loading, error, and ready EnvironmentThreadState explicitly", () => {
+    const unbound: OriginThreadLoadState = resolveOriginThreadLoadState(
+      false,
+      EMPTY_ENVIRONMENT_THREAD_STATE,
+    );
+    expect(unbound.status).toBe("unbound");
+
+    expect(
+      resolveOriginThreadLoadState(true, {
+        ...EMPTY_ENVIRONMENT_THREAD_STATE,
+        status: "synchronizing",
+      }).status,
+    ).toBe("loading");
+
+    expect(
+      resolveOriginThreadLoadState(true, {
+        ...EMPTY_ENVIRONMENT_THREAD_STATE,
+        status: "empty",
+        error: Option.some("RPC timeout"),
+      }),
+    ).toEqual({ status: "error", message: "RPC timeout" });
+
+    expect(
+      resolveOriginThreadLoadState(true, {
+        ...EMPTY_ENVIRONMENT_THREAD_STATE,
+        status: "deleted",
+      }).status,
+    ).toBe("error");
+
+    const projection = makeProjection(false);
+    expect(
+      resolveOriginThreadLoadState(true, {
+        ...EMPTY_ENVIRONMENT_THREAD_STATE,
+        status: "live",
+        data: Option.some(projection),
+      }),
+    ).toEqual({ status: "ready", projection });
+  });
+
+  it("reports loading state without offering summary continuation while origin thread is loading", () => {
+    mocked.threadState = {
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: "synchronizing",
+    };
+    const dispatch = vi.fn();
+    const fork = mountHook(dispatch);
+    expect(fork.originThreadLoadState.status).toBe("loading");
+
+    fork.handleCreateFork();
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(mocked.toasts).toHaveLength(1);
+    expect(mocked.toasts[0]?.title).toContain("Loading conversation history");
+    expect(mocked.toasts[0]?.actionProps).toBeUndefined();
+  });
+
+  it("surfaces thread-load error with Retry and never offers summary continuation on read error", () => {
+    mocked.threadState = {
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: "empty",
+      error: Option.some("Failed to read thread projection"),
+    };
+    const dispatch = vi.fn();
+    const fork = mountHook(dispatch);
+    expect(fork.originThreadLoadState.status).toBe("error");
+
+    fork.handleCreateFork();
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(mocked.toasts).toHaveLength(1);
+    expect(mocked.toasts[0]?.type).toBe("error");
+    expect(mocked.toasts[0]?.description).toContain("Failed to read thread projection");
+    expect(mocked.toasts[0]?.actionProps?.children).toBe("Retry");
+
+    mocked.toasts[0]?.actionProps?.onClick?.();
+    expect(mocked.refreshedAtoms).toHaveLength(1);
+    expect(mocked.stateAtomSpy).toHaveBeenCalledWith({
+      environmentId: ENV_ID,
+      threadId: THREAD_ID,
+    });
+  });
+
+  it("offers summary continuation when origin thread is explicitly ready with zero closed runs", () => {
+    mocked.threadState = {
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: "live",
+      data: Option.some(makeProjection(false)),
+    };
+    const dispatch = vi.fn();
+    const fork = mountHook(dispatch);
+    expect(fork.originThreadLoadState.status).toBe("ready");
+
+    fork.handleCreateFork();
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(mocked.toasts).toHaveLength(1);
+    expect(mocked.toasts[0]?.title).toBe("Native Fork unavailable");
+    expect(mocked.toasts[0]?.actionProps?.children).toBe("Summary continuation");
+  });
+
+  it("offers summary continuation when host returns a classified native-fork refusal", async () => {
+    mocked.threadState = {
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: "live",
+      data: Option.some(makeProjection(true)),
+    };
+    const dispatch = vi.fn(async () => ({
+      _tag: "Success" as const,
+      value: {
+        requestId: RequestId.make("req-fork-test"),
+        receiptId: ReceiptId.make("rcpt-1"),
+        command: "fork.createNative" as const,
+        createdAt: NOW_ISO,
+        outcome: {
+          kind: "success" as const,
+          value: {
+            kind: "cross_project_requires_summary_continuation" as const,
+            message: "Switch projects with summary continuation.",
+            targetProjectId: PROJECT_ID,
+          },
+        },
+      },
+    }));
+    const fork = mountHook(dispatch);
+    fork.handleCreateFork();
+
+    await vi.waitFor(() => {
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(mocked.toasts).toHaveLength(1);
+    });
+    expect(mocked.toasts[0]?.title).toBe("Native Fork unavailable");
+    expect(mocked.toasts[0]?.actionProps?.children).toBe("Summary continuation");
+  });
+
+  it("offers summary continuation when host returns native_fork_unavailable guidance", async () => {
+    mocked.threadState = {
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: "live",
+      data: Option.some(makeProjection(true)),
+    };
+    const dispatch = vi.fn(async () => ({
+      _tag: "Success" as const,
+      value: {
+        requestId: RequestId.make("req-fork-test"),
+        receiptId: ReceiptId.make("rcpt-unavailable"),
+        command: "fork.createNative" as const,
+        createdAt: NOW_ISO,
+        outcome: {
+          kind: "success" as const,
+          value: {
+            kind: "native_fork_unavailable" as const,
+            originConversationId: CONV_ID,
+            originBindingId: BINDING_ID,
+            originProjectId: PROJECT_ID,
+            suggestedCommand: "fork.createSummaryContinuation" as const,
+            message: "Native session boundary could not be proved.",
+          },
+        },
+      },
+    }));
+    const fork = mountHook(dispatch);
+    fork.handleCreateFork();
+
+    await vi.waitFor(() => {
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(mocked.toasts).toHaveLength(1);
+    });
+    expect(mocked.toasts[0]?.type).toBe("info");
+    expect(mocked.toasts[0]?.title).toBe("Native Fork unavailable");
+    expect(mocked.toasts[0]?.description).toBe("Native session boundary could not be proved.");
+    expect(mocked.toasts[0]?.actionProps?.children).toBe("Summary continuation");
+  });
+
+  it("shows an error and never offers summary continuation on target_invalidated error receipt", async () => {
+    mocked.threadState = {
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: "live",
+      data: Option.some(makeProjection(true)),
+    };
+    const dispatch = vi.fn(async () => ({
+      _tag: "Success" as const,
+      value: {
+        requestId: RequestId.make("req-fork-test"),
+        receiptId: ReceiptId.make("rcpt-invalidated"),
+        command: "fork.createNative" as const,
+        createdAt: NOW_ISO,
+        outcome: {
+          kind: "error" as const,
+          error: { _tag: "target_invalidated" as const },
+        },
+      },
+    }));
+    const fork = mountHook(dispatch);
+    fork.handleCreateFork();
+
+    await vi.waitFor(() => {
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(mocked.toasts).toHaveLength(1);
+    });
+    expect(mocked.toasts[0]?.type).toBe("error");
+    expect(mocked.toasts[0]?.title).toBe("Could not create Fork");
+    expect(mocked.toasts[0]?.description).toBe("Error: target_invalidated");
+    expect(mocked.toasts[0]?.actionProps).toBeUndefined();
+  });
+});

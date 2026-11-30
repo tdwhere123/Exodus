@@ -1,12 +1,17 @@
+import { useState, useSyncExternalStore } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../render";
 import { InboxAnchor } from "~/domains/work/inbox/InboxAnchor";
 import { createSpaceStore } from "~/space/spaceStore";
-import { IdentificationCard, Layout } from "~/ui/icons";
+import { IdentificationCard } from "~/ui/icons";
 import { DesktopWindowControls } from "~/shell/DesktopWindowControls";
 import { ExodusShell } from "~/shell/ExodusShell";
+import { WorkbenchToggle } from "~/shell/ShellTopBar";
+import { useWorkspaceSettingsShortcut } from "~/shell/workspace/useExodusWorkspaceActions";
+import { toggleWorkspaceResources } from "~/shell/workspace/workspaceViewPool";
+import { registerExodusViewManifests } from "~/space/exodusViewManifests";
 
 it("toggles the active Space's navigation from the titlebar", async () => {
   const store = createSpaceStore({ storage: null });
@@ -59,6 +64,62 @@ it("covers the workspace stage with Settings and leaves the navigation rail inte
   }
 });
 
+it("opens Settings with the standard keyboard shortcut from inside an editor", async () => {
+  function Workspace() {
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    useWorkspaceSettingsShortcut(() => setSettingsOpen(true));
+    return (
+      <ExodusShell settingsOpen={settingsOpen} renderSettingsOverlay={() => <h1>Settings</h1>}>
+        <textarea aria-label="Draft" />
+      </ExodusShell>
+    );
+  }
+
+  await using screen = await render(<Workspace />);
+  await screen.getByRole("textbox", { name: "Draft" }).click();
+  await userEvent.keyboard("{Control>},{/Control}");
+  await expect.element(screen.getByRole("heading", { name: "Settings" })).toBeVisible();
+});
+
+it("opens the projectless Workbench and preserves the tab when toggled closed", async () => {
+  const store = createSpaceStore({ storage: null });
+  registerExodusViewManifests(store);
+  function Workspace() {
+    const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+    return (
+      <ExodusShell
+        store={store}
+        topBarTrailingSlot={
+          <WorkbenchToggle
+            open={!snapshot.effectiveLayout.resources.collapsed}
+            onToggle={() =>
+              toggleWorkspaceResources(store, [{ resource: { kind: "activity-feed", filter: {} } }])
+            }
+          />
+        }
+      >
+        <main />
+      </ExodusShell>
+    );
+  }
+
+  try {
+    await using screen = await render(<Workspace />);
+    const button = screen.getByRole("button", { name: "Workbench" });
+    await expect.element(button).toHaveAttribute("aria-pressed", "false");
+    await button.click();
+    await expect.element(button).toHaveAttribute("aria-pressed", "true");
+    const opened = store.getSnapshot().effectiveLayout.resources.panes[0]?.views[0];
+    expect(opened?.resource.kind).toBe("activity-feed");
+    await button.click();
+    await expect.element(button).toHaveAttribute("aria-pressed", "false");
+    await button.click();
+    expect(store.getSnapshot().effectiveLayout.resources.panes[0]?.views[0]).toEqual(opened);
+  } finally {
+    store.dispose();
+  }
+});
+
 it("renders Settings over custom shell content and preserves that content", async () => {
   const store = createSpaceStore({ storage: null });
   const shell = (settingsOpen: boolean) => (
@@ -94,9 +155,7 @@ it.each([1440, 760])("keeps the three surface controls clear at %ipx", async (wi
             <IdentificationCard size={16} aria-hidden="true" />
           </button>
           <InboxAnchor pendingCount={3} runningCount={0} open={false} onToggle={() => {}} />
-          <button type="button" data-ex-topbar-btn="" aria-label="Workbench" aria-pressed={true}>
-            <Layout size={16} aria-hidden="true" />
-          </button>
+          <WorkbenchToggle open onToggle={() => {}} />
         </>
       }
       windowControlsSlot={<DesktopWindowControls {...actions} maximized={maximized} />}

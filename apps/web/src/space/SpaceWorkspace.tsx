@@ -320,7 +320,6 @@ export function SpaceWorkspace({
                   registry={registry}
                   store={store}
                   dockDrag={dockDrag}
-                  addableViews={!resourcesOpen ? addableViews : undefined}
                   suppressLayoutAnimation={suppressLayoutAnimation}
                   onContextMenu={openContextMenu}
                 />

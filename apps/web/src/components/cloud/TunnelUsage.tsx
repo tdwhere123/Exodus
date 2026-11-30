@@ -1,8 +1,8 @@
-import { TriangleAlertIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
+import { Warning } from "~/ui/icons";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/ui/layout/alert";
 import { Button } from "~/ui/primitives/button";
 
@@ -34,7 +34,7 @@ export function TunnelUsageMeter({
       </div>
       <div
         role="meter"
-        aria-label={gt("T3 Connect tunnels in use")}
+        aria-label={gt("Exodus Connect tunnels in use")}
         aria-valuemin={0}
         aria-valuemax={limit}
         aria-valuenow={used}
@@ -68,7 +68,7 @@ export function TunnelLimitAlert({
 }) {
   return (
     <Alert variant="warning">
-      <TriangleAlertIcon />
+      <Warning />
       <AlertTitle>
         <T>Tunnel limit reached</T>
       </AlertTitle>

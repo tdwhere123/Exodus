@@ -4,6 +4,7 @@ import {
   EXODUS_MCP_TOOL_NAMES,
   resolveExodusMcpSummaryAction,
   resolveExodusMcpToolDefinition,
+  resolveExodusMcpToolId,
   resolveExodusMcpToolPresentation,
 } from "../../../src/orchestration/tools/exodusMcpToolPresentation.ts";
 
@@ -39,6 +40,13 @@ describe("resolveExodusMcpToolPresentation", () => {
     expect(
       resolveExodusMcpToolPresentation("exodus-thread_opencode2-adapter_not_a_tool"),
     ).toBeNull();
+  });
+
+  it("resolves exodus_ui tool identifiers across bare and MCP-prefixed forms", () => {
+    expect(resolveExodusMcpToolId("exodus_ui")).toBe("exodus_ui");
+    expect(resolveExodusMcpToolId("mcp__exodus__exodus_ui")).toBe("exodus_ui");
+    expect(resolveExodusMcpToolId("exodus.exodus_ui")).toBe("exodus_ui");
+    expect(resolveExodusMcpToolId("mcp__another-server__exodus_ui")).toBeNull();
   });
 });
 

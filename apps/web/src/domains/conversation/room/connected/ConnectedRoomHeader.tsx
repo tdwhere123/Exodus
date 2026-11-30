@@ -191,7 +191,9 @@ export function ConnectedRoomHeader({
           onSelectProject={() => openManage("mount_project")}
           companionOpen={isCompanionOpen}
           companionAnchorRef={companionAnchorRef}
-          onToggleCompanion={handleToggleCompanion}
+          {...(renderInlineCompanion
+            ? { onToggleCompanion: handleToggleCompanion }
+            : { onOpenCompanion: handleToggleCompanion })}
           onSetCoordinator={(botId) => void handleSetCoordinator(botId)}
           onRemoveMember={(botId) => openManage("remove_member", botId as BotId)}
           {...(onConfigureMember

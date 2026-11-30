@@ -374,7 +374,7 @@ export function previewRestartSummaryCard(
   return formatRestartSummaryConfirmationPreview(card);
 }
 
-function formatSegmentCommandError(error: CommandError): string {
+export function formatSegmentCommandError(error: CommandError): string {
   return m(SEGMENT_ERROR_MESSAGES[error._tag]);
 }
 
@@ -476,6 +476,23 @@ function classifySegmentReceipt(receipt: CommandReceipt): SegmentDispatchOutcome
     errorTag: "unexpected_receipt",
     message: m(msg("Received an unexpected segment response. Try again.")),
   };
+}
+
+export async function dispatchSegmentEnvelope(
+  dispatch: (envelope: CommandEnvelope) => Promise<SegmentDispatchInput>,
+  envelope: CommandEnvelope,
+  failureMessage: string,
+): Promise<SegmentDispatchOutcome> {
+  try {
+    return classifySegmentDispatchResult(await dispatch(envelope));
+  } catch (error) {
+    return {
+      kind: "error",
+      errorTag: "dispatch_failed",
+      message:
+        error instanceof Error && error.message.trim().length > 0 ? error.message : failureMessage,
+    };
+  }
 }
 
 export function classifySegmentDispatchResult(raw: SegmentDispatchInput): SegmentDispatchOutcome {

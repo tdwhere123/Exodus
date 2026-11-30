@@ -1,0 +1,520 @@
+import {
+  currentBindingKey,
+  emptyDomainProjectionState,
+  roomMemberKey,
+  type DomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
+
+import {
+  BindingId,
+  BotId,
+  EntityVersion,
+  PositiveInt,
+  Revision,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import {
+  deriveComposerTargetBinding,
+  resolveComposerThreadId,
+} from "~/domains/interaction/composer/composerProjection";
+import { resolveEffectiveRoomRecipients } from "~/domains/interaction/composer/composerRoomRecipients";
+import {
+  buildComposerSendEnvelope,
+  createDefaultQueueState,
+  resolveComposerSubmitEligibility,
+} from "~/domains/interaction/composer/composerSendState";
+import type { RoomComposerTargetBinding } from "~/domains/interaction/composer/composerTypes";
+import { executeComposerSend } from "~/domains/interaction/send/composerSubmission";
+import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import {
+  BOT_ALPHA,
+  BOT_BETA,
+  CONV_ROOM,
+  ROOM_ONE,
+  REQ_1,
+  ROOM_TARGET,
+  makeMemoryStorage,
+} from "./composer.test-fixtures";
+
+const defaultRoomTarget: RoomComposerTargetBinding = {
+  ...ROOM_TARGET,
+  explicitRecipientBotIds: [],
+  recipientBotIds: [BOT_ALPHA],
+};
+
+function loadRoomDraft(recipientFields: { readonly roomRecipientBotIds?: unknown }) {
+  const storage = makeMemoryStorage();
+  storage.setItem(
+    `exodus:interaction-draft:v1:${CONV_ROOM}`,
+    JSON.stringify({
+      version: 1,
+      conversationId: CONV_ROOM,
+      text: "Keep this draft",
+      attachments: [],
+      updatedAtMs: 1,
+      revision: 1,
+      ...recipientFields,
+    }),
+  );
+  return createInteractionTargetStore({ storage, persistDebounceMs: 0 });
+}
+
+describe("Room composer recipient routing", () => {
+  it("routes structured Bot IDs and preserves plain Room text across Bot name changes", () => {
+    const now = "2026-11-30T10:00:00.000Z";
+    const botRemoved = BotId.make("bot-removed");
+    const memberBindings = [BOT_ALPHA, BOT_BETA].map(
+      (botId) =>
+        ({
+          bindingId: BindingId.make(`binding-${botId}`),
+          conversationId: CONV_ROOM,
+          botId,
+          kind: "room_member",
+          generation: PositiveInt.make(1),
+          projectId: null,
+          threadId: ThreadId.make(`thread-${botId}`),
+          status: "valid",
+          invalidationReason: null,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        }) as const,
+    );
+    const makeRoomProjection = (coordinatorBotId: BotId): DomainProjectionState => ({
+      ...emptyDomainProjectionState,
+      bindings: Object.fromEntries(memberBindings.map((binding) => [binding.bindingId, binding])),
+      currentBindings: Object.fromEntries(
+        memberBindings.map(({ botId, bindingId }) => {
+          const scope = {
+            kind: "room_member",
+            roomId: ROOM_ONE,
+            botId,
+            scopeProjectId: null,
+          } as const;
+          return [
+            currentBindingKey(scope),
+            { scope, bindingId, version: EntityVersion.make(1), updatedAt: now },
+          ];
+        }),
+      ),
+      bots: {
+        [BOT_ALPHA]: {
+          botId: BOT_ALPHA,
+          name: "Alpha",
+          avatar: "alpha",
+          identityColor: "ember",
+          defaultModel: null,
+          lifecycle: "active",
+          deletionBarrierAt: null,
+          isMain: true,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+        [BOT_BETA]: {
+          botId: BOT_BETA,
+          name: "Beta",
+          avatar: "beta",
+          identityColor: "sage",
+          defaultModel: null,
+          lifecycle: "active",
+          deletionBarrierAt: null,
+          isMain: false,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+        [botRemoved]: {
+          botId: botRemoved,
+          name: "Removed",
+          avatar: "removed",
+          identityColor: "slate",
+          defaultModel: null,
+          lifecycle: "archived",
+          deletionBarrierAt: null,
+          isMain: false,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      conversations: {
+        [CONV_ROOM]: {
+          conversationId: CONV_ROOM,
+          kind: "room",
+          roomId: ROOM_ONE,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      rooms: {
+        [ROOM_ONE]: {
+          roomId: ROOM_ONE,
+          conversationId: CONV_ROOM,
+          name: "Study",
+          coordinatorBotId,
+          projectId: null,
+          nextSeq: PositiveInt.make(1),
+          revision: Revision.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      roomMembers: {
+        [roomMemberKey(ROOM_ONE, BOT_ALPHA)]: {
+          roomId: ROOM_ONE,
+          botId: BOT_ALPHA,
+          status: "active",
+          revision: Revision.make(1),
+          joinedAt: now,
+          removedAt: null,
+          updatedAt: now,
+        },
+        [roomMemberKey(ROOM_ONE, BOT_BETA)]: {
+          roomId: ROOM_ONE,
+          botId: BOT_BETA,
+          status: "active",
+          revision: Revision.make(1),
+          joinedAt: now,
+          removedAt: null,
+          updatedAt: now,
+        },
+      },
+    });
+
+    // An inactive coordinator leaves implicit recipients empty.
+    const noCoordinatorTarget = deriveComposerTargetBinding({
+      domainState: makeRoomProjection(botRemoved),
+      activeTarget: { conversationId: CONV_ROOM },
+      projects: [],
+      roomRecipientBotIds: [],
+    }) as RoomComposerTargetBinding;
+    expect(noCoordinatorTarget.recipientBotIds).toEqual([]);
+    const store = createInteractionTargetStore({ storage: null });
+    store.setDraftText(CONV_ROOM, "Hello everyone");
+    expect(
+      resolveComposerSubmitEligibility({
+        target: noCoordinatorTarget,
+        draft: store.getDraft(CONV_ROOM),
+        sendPhase: "idle",
+        queueState: createDefaultQueueState(noCoordinatorTarget, null, { status: "unbound" }),
+      }).canSubmit,
+    ).toBe(false);
+    expect(
+      buildComposerSendEnvelope({
+        target: noCoordinatorTarget,
+        requestId: REQ_1,
+        text: "Hello everyone",
+        queueState: createDefaultQueueState(noCoordinatorTarget, null, { status: "unbound" }),
+      }),
+    ).toEqual({
+      kind: "error",
+      reason: "no_active_coordinator",
+      scopeKey: `${CONV_ROOM}:room:${ROOM_ONE}:member:`,
+    });
+
+    // Unavailable chip blocks the entire send, even with an active mention.
+    const mixedTarget = deriveComposerTargetBinding({
+      domainState: makeRoomProjection(botRemoved),
+      activeTarget: { conversationId: CONV_ROOM },
+      projects: [],
+      roomRecipientBotIds: [botRemoved],
+    }) as RoomComposerTargetBinding;
+    expect(mixedTarget.recipientBotIds).toEqual([]);
+    const onlyUnavailable = buildComposerSendEnvelope({
+      target: mixedTarget,
+      requestId: REQ_1,
+      text: "Ping @{bot:bot-removed:Removed}",
+      knownBotIds: [BOT_ALPHA, BOT_BETA, botRemoved],
+      queueState: createDefaultQueueState(mixedTarget, null, { status: "unbound" }),
+    });
+    expect(onlyUnavailable).toEqual({
+      kind: "error",
+      reason: "blocked_removed_recipient",
+      scopeKey: `${CONV_ROOM}:room:${ROOM_ONE}:member:`,
+    });
+
+    const mixedWithActiveMention = buildComposerSendEnvelope({
+      target: mixedTarget,
+      requestId: REQ_1,
+      text: "Ask @{bot:bot-alpha:Alpha} and @{bot:bot-removed:Removed}",
+      knownBotIds: [BOT_ALPHA, BOT_BETA, botRemoved],
+      botLabelsById: { [BOT_ALPHA]: "Alpha", [botRemoved]: "Removed" },
+      queueState: createDefaultQueueState(mixedTarget, null, { status: "unbound" }),
+    });
+    expect(mixedWithActiveMention).toMatchObject({
+      kind: "error",
+      reason: "blocked_removed_recipient",
+    });
+
+    const roomState = makeRoomProjection(BOT_ALPHA);
+    const renamedState: DomainProjectionState = {
+      ...roomState,
+      bots: {
+        ...roomState.bots,
+        [BOT_BETA]: { ...roomState.bots[BOT_BETA]!, name: "Renamed" },
+      },
+    };
+    const duplicateNameState: DomainProjectionState = {
+      ...roomState,
+      bots: {
+        ...roomState.bots,
+        [BOT_ALPHA]: { ...roomState.bots[BOT_ALPHA]!, name: "Beta" },
+      },
+    };
+    const removedKey = roomMemberKey(ROOM_ONE, BOT_BETA);
+    const removedState: DomainProjectionState = {
+      ...roomState,
+      roomMembers: {
+        ...roomState.roomMembers,
+        [removedKey]: {
+          ...roomState.roomMembers[removedKey]!,
+          status: "removed",
+          removedAt: now,
+        },
+      },
+    };
+    const resolveDraft = (text: string, domainState = roomState) => {
+      store.setDraftText(CONV_ROOM, text);
+      const target = deriveComposerTargetBinding({
+        domainState,
+        activeTarget: { conversationId: CONV_ROOM },
+        projects: [],
+        draftText: text,
+      }) as RoomComposerTargetBinding;
+      const queueState = createDefaultQueueState(target);
+      const eligibility = resolveComposerSubmitEligibility({
+        target,
+        draft: store.getDraft(CONV_ROOM),
+        queueState,
+        sendPhase: "idle",
+      });
+      return {
+        routing: resolveEffectiveRoomRecipients(target, text),
+        threadId: resolveComposerThreadId(domainState, target),
+        queueState,
+        eligibility,
+        built: buildComposerSendEnvelope({ target, requestId: REQ_1, text, queueState }),
+      };
+    };
+    const plainText = "Ask @Beta and @bot-beta, please";
+    for (const state of [roomState, renamedState, duplicateNameState, removedState]) {
+      const plain = resolveDraft(plainText, state);
+      expect(plain.routing.recipientBotIds).toEqual([BOT_ALPHA]);
+      expect(plain.eligibility.canSubmit).toBe(true);
+      expect(plain.built).toMatchObject({
+        kind: "ready",
+        envelope: { command: "room.sendMessage", payload: { text: plainText } },
+      });
+      expect(plain.routing.extracted.roomMentions).toEqual([]);
+    }
+
+    const typed = resolveDraft("Ask @{bot:bot-beta:Beta}, please", renamedState);
+    expect(typed.routing.recipientBotIds).toEqual([BOT_BETA]);
+    expect(typed.threadId).toBe(ThreadId.make("thread-bot-beta"));
+    expect(typed.queueState.scope).toEqual({
+      kind: "room_member",
+      roomId: ROOM_ONE,
+      botId: BOT_BETA,
+    });
+    expect(typed.eligibility.canSubmit).toBe(true);
+    expect(typed.built).toMatchObject({
+      kind: "ready",
+      envelope: {
+        command: "room.sendMessage",
+        payload: { mentions: [{ kind: "bot", botId: BOT_BETA, label: "Beta" }] },
+      },
+    });
+
+    for (const [text, id] of [
+      ["Ask @{bot:bot-beta:Beta} for help", BOT_BETA],
+      ["Ask @{bot:bot-missing:Missing} for help", BotId.make("bot-missing")],
+    ] as const) {
+      const removed = resolveDraft(text, removedState);
+      expect(removed.routing).toMatchObject({ unavailableBotIds: [id], recipientBotIds: [] });
+      expect(removed.threadId).toBeNull();
+      expect(removed.eligibility.canSubmit).toBe(false);
+      expect(removed.built).toMatchObject({ kind: "error", reason: "blocked_removed_recipient" });
+    }
+    const cleared = resolveDraft("Ask for help", removedState);
+    expect(cleared.eligibility.canSubmit).toBe(true);
+    expect(cleared.routing.recipientBotIds).toEqual([BOT_ALPHA]);
+    expect(cleared.threadId).toBe(ThreadId.make("thread-bot-alpha"));
+    expect(cleared.queueState.scope).toMatchObject({ botId: BOT_ALPHA });
+
+    // Valid coordinator + zero explicit recipients leaves bot mentions empty for server coordinator routing.
+    const coordinatorTarget = deriveComposerTargetBinding({
+      domainState: makeRoomProjection(BOT_ALPHA),
+      activeTarget: { conversationId: CONV_ROOM },
+      projects: [],
+      roomRecipientBotIds: [],
+    }) as RoomComposerTargetBinding;
+    expect(coordinatorTarget.recipientBotIds).toEqual([BOT_ALPHA]);
+    const coordBuilt = buildComposerSendEnvelope({
+      target: coordinatorTarget,
+      requestId: REQ_1,
+      text: "Route to coordinator",
+      queueState: createDefaultQueueState(coordinatorTarget, null, { status: "ready" }),
+    });
+    expect(coordBuilt.kind).toBe("ready");
+    if (coordBuilt.kind === "ready" && coordBuilt.envelope.command === "room.sendMessage") {
+      expect(coordBuilt.envelope.payload.mentions).toBeUndefined();
+    }
+  });
+
+  it.each([
+    { saved: [null], next: [BOT_BETA], recipient: BOT_BETA },
+    { saved: "bad", next: [], recipient: BOT_ALPHA },
+    { saved: [BOT_ALPHA, null], next: [BOT_ALPHA], recipient: BOT_ALPHA },
+  ])("blocks malformed saved selection $saved until edited", async ({ saved, next, recipient }) => {
+    const store = loadRoomDraft({ roomRecipientBotIds: saved });
+    const draft = store.getDraft(CONV_ROOM)!;
+    const queueState = createDefaultQueueState(defaultRoomTarget);
+    expect(draft.roomRecipientSelectionInvalid).toBe(true);
+    expect(
+      resolveComposerSubmitEligibility({
+        target: defaultRoomTarget,
+        draft,
+        queueState,
+        sendPhase: "idle",
+      }).canSubmit,
+    ).toBe(false);
+    expect(
+      buildComposerSendEnvelope({
+        target: { ...defaultRoomTarget, roomRecipientSelectionInvalid: true },
+        text: draft.text,
+        requestId: REQ_1,
+        queueState,
+      }),
+    ).toMatchObject({ kind: "error", reason: "blocked_invalid_recipient_selection" });
+
+    const dispatchEnvelope = vi.fn(async (_envelope: CommandEnvelope) => ({
+      kind: "accepted_running" as const,
+      accepted: true as const,
+    }));
+    const submit = (target: RoomComposerTargetBinding) =>
+      executeComposerSend({
+        target,
+        store,
+        requestId: REQ_1,
+        queueState: createDefaultQueueState(target),
+        dispatchEnvelope,
+      });
+    expect(await submit(defaultRoomTarget)).toMatchObject({
+      status: "error",
+      reason: "blocked_invalid_recipient_selection",
+    });
+    expect(dispatchEnvelope).not.toHaveBeenCalled();
+    store.setDraftRoomRecipientBotIds(CONV_ROOM, next);
+    expect(store.getDraft(CONV_ROOM)).not.toHaveProperty("roomRecipientSelectionInvalid");
+    const repairedTarget = {
+      ...defaultRoomTarget,
+      explicitRecipientBotIds: next,
+      recipientBotIds: [recipient],
+    };
+    expect(
+      resolveComposerSubmitEligibility({
+        target: repairedTarget,
+        draft: store.getDraft(CONV_ROOM),
+        queueState: createDefaultQueueState(repairedTarget),
+        sendPhase: "idle",
+      }).canSubmit,
+    ).toBe(true);
+    expect(await submit(repairedTarget)).toMatchObject({
+      status: "dispatched",
+      classification: { accepted: true },
+    });
+    expect(dispatchEnvelope).toHaveBeenCalledOnce();
+    const sent = dispatchEnvelope.mock.calls[0]?.[0];
+    if (sent?.command !== "room.sendMessage") throw new Error("Expected a Room submission");
+    expect(sent.payload.mentions).toEqual(
+      next.length === 0 ? undefined : [{ kind: "bot", botId: recipient }],
+    );
+    expect(store.getDraft(CONV_ROOM)).toBeUndefined();
+  });
+
+  it.each([{}, { roomRecipientBotIds: [] }])(
+    "keeps the coordinator default for a draft with recipient fields %j",
+    (saved) => {
+      const draft = loadRoomDraft(saved).getDraft(CONV_ROOM)!;
+      const queueState = createDefaultQueueState(defaultRoomTarget);
+      expect(draft).not.toHaveProperty("roomRecipientSelectionInvalid");
+      expect(draft).not.toHaveProperty("roomRecipientBotIds");
+      expect(resolveEffectiveRoomRecipients(defaultRoomTarget, draft.text).recipientBotIds).toEqual(
+        [BOT_ALPHA],
+      );
+      expect(
+        resolveComposerSubmitEligibility({
+          target: defaultRoomTarget,
+          draft,
+          queueState,
+          sendPhase: "idle",
+        }).canSubmit,
+      ).toBe(true);
+      const built = buildComposerSendEnvelope({
+        target: defaultRoomTarget,
+        text: draft.text,
+        requestId: REQ_1,
+        queueState,
+      });
+      expect(built.kind).toBe("ready");
+      if (built.kind === "ready" && built.envelope.command === "room.sendMessage") {
+        expect(built.envelope.payload.mentions).toBeUndefined();
+      }
+    },
+  );
+
+  it("blocks a reloaded unavailable chip even before the target updates, then clears recipients on acceptance", async () => {
+    const storage = makeMemoryStorage();
+    const original = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
+    original.setDraftRoomRecipientBotIds(CONV_ROOM, [BOT_BETA]);
+    original.setDraftText(CONV_ROOM, "Keep this selection");
+    const store = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
+    const coordinatorTarget = {
+      ...ROOM_TARGET,
+      activeMemberBotIds: [BOT_ALPHA],
+      explicitRecipientBotIds: [],
+      recipientBotIds: [BOT_ALPHA],
+    };
+    const dispatchEnvelope = vi.fn(async () => ({
+      kind: "accepted_running" as const,
+      accepted: true as const,
+    }));
+    const submit = (target: RoomComposerTargetBinding) =>
+      executeComposerSend({
+        store,
+        target,
+        requestId: REQ_1,
+        queueState: createDefaultQueueState(target),
+        dispatchEnvelope,
+      });
+    expect(await submit(coordinatorTarget)).toMatchObject({
+      status: "error",
+      reason: "blocked_removed_recipient",
+    });
+    expect(dispatchEnvelope).not.toHaveBeenCalled();
+    expect(store.getDraft(CONV_ROOM)?.roomRecipientBotIds).toEqual([BOT_BETA]);
+
+    const restoredTarget = {
+      ...ROOM_TARGET,
+      explicitRecipientBotIds: [BOT_BETA],
+      recipientBotIds: [BOT_BETA],
+    };
+    expect(await submit(restoredTarget)).toMatchObject({
+      status: "dispatched",
+      classification: { accepted: true },
+    });
+    expect(dispatchEnvelope).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        command: "room.sendMessage",
+        payload: expect.objectContaining({ mentions: [{ kind: "bot", botId: BOT_BETA }] }),
+      }),
+    );
+    expect(createInteractionTargetStore({ storage }).getDraft(CONV_ROOM)).toBeUndefined();
+  });
+});

@@ -5,6 +5,7 @@ import type {
   EnvironmentId,
   RoomId,
 } from "@exodus/contracts/protocol/identity";
+import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { T, useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
@@ -43,6 +44,7 @@ export interface ContactsViewProps extends ViewProps<"contacts"> {
   readonly onCreateBot?: () => void;
   readonly onCreateRoom?: () => void;
   readonly onJumpPresenceTarget?: (botId: BotId, target: BotPresenceJumpTarget) => void;
+  readonly onOpenResource?: (resource: ResourceRef) => void;
   readonly footerSlot?: ReactNode;
 }
 
@@ -77,6 +79,7 @@ export default function ContactsView({
   onCreateBot,
   onCreateRoom,
   onJumpPresenceTarget,
+  onOpenResource,
   footerSlot,
 }: ContactsViewProps) {
   const gt = useGT();
@@ -191,6 +194,14 @@ export default function ContactsView({
   const handleJumpPresenceTarget = (botId: string, target: BotPresenceJumpTarget) => {
     if (onJumpPresenceTarget) {
       onJumpPresenceTarget(botId as BotId, target);
+      return;
+    }
+    if (target.kind === "background_work" || target.kind === "failed_work") {
+      onOpenResource?.({ kind: "background-work", filter: { workItemId: target.workItemId } });
+      return;
+    }
+    if (target.kind === "new_outcome") {
+      onOpenResource?.({ kind: "activity-feed", filter: { botId: botId as BotId } });
       return;
     }
     const conversationId = resolveDefaultJumpConversationId(target);

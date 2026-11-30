@@ -1,12 +1,16 @@
 [data-slot="onboarding-flow"] {
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
+  width: 100%;
+  min-width: 0;
   min-height: 100%;
   padding: clamp(20px, 4vw, 48px) 20px;
   background: var(--ex-canvas);
   color: var(--ex-text);
+  overflow: auto;
 }
 
 [data-slot="onboarding-header"] {
@@ -19,6 +23,7 @@
 }
 
 [data-slot="onboarding-step-label"] {
+  margin-inline-start: auto;
   color: var(--ex-text-muted);
   font-size: var(--ex-text-caption);
   line-height: var(--ex-leading-caption);

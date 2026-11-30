@@ -43,7 +43,7 @@ vi.mock("~/state/exodus", () => ({
   useExodusDomainProjection: vi.fn(),
 }));
 vi.mock("~/state/entities", () => ({ useAssistantMessageText: () => null, useProjects: vi.fn() }));
-vi.mock("~/state/threads", () => ({ environmentThreadDetails: {} }));
+vi.mock("~/state/threads", () => ({ environmentThreadDetails: {}, useEnvironmentThread: vi.fn() }));
 vi.mock("~/domains/conversation/markdown/blocks/ChatMarkdown", () => ({
   default: ({ text }: { readonly text: string }) => <p>{text}</p>,
 }));
@@ -141,7 +141,7 @@ it("jumps to a historic window, pages both edges, and returns to the current tai
     timeline({
       source: { kind: "native", queries: { latest, windowAround } },
       readState: readState({ unreadCount: 1, firstUnreadAnchor: timelineReadAnchor(current) }),
-      branchRailSlot: ({ openAnchor }) => (
+      renderBranchRail: ({ openAnchor }) => (
         <button onClick={() => openAnchor({ anchorId })}>Jump to chapter</button>
       ),
     }),
@@ -276,10 +276,12 @@ it("ignores send while anchored with the latest reply in view and marks it after
         queries: { latest: async () => timelineWindow(items), windowAround },
       },
       readState: null,
-      branchRailSlot: ({ openAnchor }) => (
+      renderBranchRail: ({ openAnchor }) => (
         <button onClick={() => openAnchor({ anchorId })}>Earlier discussion anchor</button>
       ),
-      composerSlot: ({ notifyUserSent }) => <button onClick={notifyUserSent}>Composer sent</button>,
+      renderComposer: ({ notifyUserSent }) => (
+        <button onClick={notifyUserSent}>Composer sent</button>
+      ),
     }),
   );
   await expect.element(screen.getByText("Final reply")).toBeVisible();
@@ -350,4 +352,98 @@ it("virtualizes long history and preserves an older segment row when its result 
   expect(viewport.scrollTop).toBe(0);
   await expect.element(screen.getByRole("button", { name: "Return to latest" })).toBeVisible();
   expect(view.dispatch).not.toHaveBeenCalled();
+});
+
+it("gates valid-empty strictly on current snapshot settlement across liveItems refresh and retry", async () => {
+  using view = fixture();
+  let resolveRefresh!: (value: ReturnType<typeof timelineWindow>) => void;
+  let rejectRefresh!: (reason?: unknown) => void;
+  let resolveRetry!: (value: ReturnType<typeof timelineWindow>) => void;
+
+  const latest = vi
+    .fn()
+    .mockResolvedValueOnce(timelineWindow([]))
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          resolveRefresh = resolve;
+          rejectRefresh = reject;
+        }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRetry = resolve;
+        }),
+    );
+
+  const queries = { latest, windowAround: vi.fn() };
+  const initialLiveItems = new Map();
+  await using screen = await render(
+    view.timeline({
+      source: { kind: "native", queries, liveItems: initialLiveItems },
+      readState: null,
+    }),
+  );
+
+  // Initial empty snapshot settles to valid-empty.
+  await expect.element(screen.getByText("No messages yet.")).toBeVisible();
+  expect(
+    screen.container
+      .querySelector("[data-timeline-source-status]")
+      ?.getAttribute("data-timeline-source-status"),
+  ).toBe("valid-empty");
+
+  // Updating liveItems invalidates the previous empty snapshot and transitions to loading.
+  const incoming = timelineItem("Incoming reply", 0);
+  const updatedLiveItems = new Map([[timelineItemKey(incoming), incoming.item]]);
+  await screen.rerender(
+    view.timeline({
+      source: { kind: "native", queries, liveItems: updatedLiveItems },
+      readState: null,
+    }),
+  );
+  await expect.element(screen.getByText("Loading conversation…")).toBeVisible();
+  expect(
+    screen.container
+      .querySelector("[data-timeline-source-status]")
+      ?.getAttribute("data-timeline-source-status"),
+  ).toBe("loading");
+
+  // Wait for the debounced refresh request to fire, then fail it.
+  await vi.waitFor(() => {
+    expect(latest).toHaveBeenCalledTimes(2);
+  });
+  await act(() => {
+    rejectRefresh(new Error("refresh failed"));
+  });
+  await expect
+    .element(screen.getByRole("alert").getByText("Could not load the conversation."))
+    .toBeVisible();
+  expect(
+    screen.container
+      .querySelector("[data-timeline-source-status]")
+      ?.getAttribute("data-timeline-source-status"),
+  ).toBe("error");
+
+  // Clicking Retry enters loading (never valid-empty) until the replacement read settles.
+  await screen.getByRole("button", { name: "Retry" }).click();
+  await expect.element(screen.getByText("Loading conversation…")).toBeVisible();
+  expect(
+    screen.container
+      .querySelector("[data-timeline-source-status]")
+      ?.getAttribute("data-timeline-source-status"),
+  ).toBe("loading");
+  expect(screen.container.textContent).not.toContain("No messages yet.");
+
+  await act(() => {
+    resolveRetry(timelineWindow([incoming]));
+  });
+  await expect.element(screen.getByText("Incoming reply")).toBeVisible();
+  expect(
+    screen.container
+      .querySelector("[data-timeline-source-status]")
+      ?.getAttribute("data-timeline-source-status"),
+  ).toBe("ready");
+  void resolveRefresh;
 });

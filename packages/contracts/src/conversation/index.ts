@@ -33,6 +33,7 @@ export {
   ForkUpdateModelOverridePayload,
   ForkUpdateModelOverrideResult,
   ForkUserCommands,
+  NativeForkUnavailableGuidance,
   RoomForkNotSupportedError,
 } from "./fork/fork.ts";
 
@@ -66,9 +67,7 @@ export {
   toMainBindingView,
 } from "./main/main.ts";
 
-export type {
-  MainConversation,
-} from "./main/main.ts";
+export type { MainConversation } from "./main/main.ts";
 
 export {
   AddRoomMemberPayload,
@@ -190,9 +189,7 @@ export {
   WorkerDispatchAnchorL1,
 } from "./timeline/timeline.ts";
 
-export {
-  MessageId,
-} from "../protocol/identity/ids.ts";
+export { MessageId } from "../protocol/identity/ids.ts";
 
 export {
   ConversationKind,

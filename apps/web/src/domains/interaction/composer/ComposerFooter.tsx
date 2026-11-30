@@ -1,0 +1,175 @@
+import type { ConversationId, PiModelSelection } from "@exodus/contracts/protocol/identity";
+import { T, useGT } from "gt-react";
+import { useRef, type ReactNode } from "react";
+
+import { ArrowUp, Paperclip } from "~/ui/icons";
+import { Spinner } from "~/ui/layout/spinner";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
+
+import type { InteractionTargetStore } from "../target/interactionTargetStore";
+import {
+  VoiceDictationControl,
+  type VoiceDictationControlProps,
+} from "../voice/VoiceDictationControl";
+import { ComposerModelPicker, ComposerStopButton } from "./ComposerControls";
+import { insertComposerDraftTranscript } from "./composerSendState";
+import type {
+  ComposerEffortDisplayMode,
+  ComposerModelSummary,
+  ComposerSendState,
+  ComposerTargetBinding,
+} from "./composerTypes";
+
+export interface ComposerFooterProps {
+  readonly target: ComposerTargetBinding | null;
+  readonly conversationId: ConversationId | null;
+  readonly store: InteractionTargetStore;
+  readonly sendState: ComposerSendState;
+  readonly isInputDisabled: boolean;
+  readonly canSubmit: boolean;
+  readonly showDedicatedStop: boolean;
+  readonly showStopAsPrimary: boolean;
+  readonly modelSummary?: ComposerModelSummary | undefined;
+  readonly effortDisplay?: ComposerEffortDisplayMode | undefined;
+  readonly modelPickerSlot?: ReactNode;
+  readonly leftToolbarSlot?: ReactNode;
+  readonly voiceControl?: Omit<VoiceDictationControlProps, "onInsertTranscript"> | undefined;
+  readonly onAttachFiles?: (() => void) | undefined;
+  readonly onNativeFilesSelected: (files: FileList | null) => void;
+  readonly onSelectModel: (selection: PiModelSelection) => void;
+  readonly onStop: () => void;
+  readonly onSend: () => void;
+  readonly onTranscriptInserted: () => void;
+}
+
+export function ComposerFooter({
+  target,
+  conversationId,
+  store,
+  sendState,
+  isInputDisabled,
+  canSubmit,
+  showDedicatedStop,
+  showStopAsPrimary,
+  modelSummary,
+  effortDisplay,
+  modelPickerSlot,
+  leftToolbarSlot,
+  voiceControl,
+  onAttachFiles,
+  onNativeFilesSelected,
+  onSelectModel,
+  onStop,
+  onSend,
+  onTranscriptInserted,
+}: ComposerFooterProps) {
+  const gt = useGT();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const showAttachControl = onAttachFiles !== undefined || conversationId !== null;
+  const showModelControl =
+    modelPickerSlot !== undefined ||
+    (target !== null && target.kind !== "room" && modelSummary !== undefined);
+
+  const handleAttachButtonClick = () => {
+    if (onAttachFiles) {
+      onAttachFiles();
+      return;
+    }
+    fileInputRef.current?.click();
+  };
+
+  return (
+    <div data-slot="composer-footer">
+      <div data-slot="composer-footer-lead">
+        {showAttachControl ? (
+          <>
+            {onAttachFiles === undefined ? (
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                hidden
+                aria-hidden="true"
+                tabIndex={-1}
+                data-slot="composer-file-input"
+                onChange={(event) => {
+                  onNativeFilesSelected(event.currentTarget.files);
+                  event.currentTarget.value = "";
+                }}
+              />
+            ) : null}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    data-slot="composer-icon-btn"
+                    aria-label={gt("Attach files")}
+                    disabled={isInputDisabled}
+                    onClick={handleAttachButtonClick}
+                  >
+                    <Paperclip size={16} />
+                  </button>
+                }
+              />
+              <TooltipPopup side="top">
+                <T>Attach files</T>
+              </TooltipPopup>
+            </Tooltip>
+          </>
+        ) : null}
+        {leftToolbarSlot}
+      </div>
+
+      <div data-slot="composer-spacer" />
+
+      <div data-slot="composer-footer-trail">
+        {modelPickerSlot ? (
+          modelPickerSlot
+        ) : showModelControl && target && modelSummary ? (
+          <ComposerModelPicker
+            target={target}
+            summary={modelSummary}
+            effortDisplay={effortDisplay}
+            disabled={isInputDisabled}
+            onSelectModel={onSelectModel}
+          />
+        ) : null}
+
+        {voiceControl ? (
+          <VoiceDictationControl
+            {...voiceControl}
+            size="compact"
+            disabled={isInputDisabled || voiceControl.disabled}
+            onInsertTranscript={(transcript) => {
+              if (conversationId === null) return false;
+              const inserted = insertComposerDraftTranscript(store, conversationId, transcript);
+              if (inserted) onTranscriptInserted();
+              return inserted;
+            }}
+          />
+        ) : null}
+
+        {showDedicatedStop ? <ComposerStopButton onStop={onStop} /> : null}
+
+        {showStopAsPrimary ? (
+          <ComposerStopButton onStop={onStop} />
+        ) : (
+          <button
+            type="button"
+            data-slot="composer-send-button"
+            aria-label={sendState.phase === "sending" ? gt("Sending…") : gt("Send")}
+            disabled={!canSubmit}
+            onClick={onSend}
+          >
+            {sendState.phase === "sending" ? (
+              <Spinner size="xs" />
+            ) : (
+              <ArrowUp size={16} weight="bold" />
+            )}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -16,6 +16,27 @@ export interface ShellTopBarProps {
   readonly windowControlsSlot?: ReactNode;
 }
 
+export function WorkbenchToggle({
+  open,
+  onToggle,
+}: {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <button
+      type="button"
+      data-ex-topbar-btn=""
+      aria-label={gt("Workbench")}
+      aria-pressed={open}
+      onClick={onToggle}
+    >
+      <SidebarSimple mirrored size={17} aria-hidden="true" />
+    </button>
+  );
+}
+
 export function ShellTopBar({
   store,
   snapshot,

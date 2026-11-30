@@ -47,7 +47,7 @@ export function StudyConversation({ context }: { readonly context: SpecimenConte
     for (const element of timeline.querySelectorAll<HTMLElement>("[data-path-index]")) {
       if (element.offsetTop + element.offsetHeight > top && element.offsetTop < bottom) {
         const index = Number(element.dataset.pathIndex);
-        start ??= index;
+        if (start === null) start = index;
         end = index;
       }
     }

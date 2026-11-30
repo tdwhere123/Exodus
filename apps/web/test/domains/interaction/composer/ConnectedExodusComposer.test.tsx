@@ -1,0 +1,452 @@
+import {
+  EMPTY_ENVIRONMENT_THREAD_STATE,
+  type EnvironmentThreadState,
+} from "@exodus/client-runtime/execution";
+import { selectPhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
+import {
+  currentBindingKey,
+  emptyDomainProjectionState,
+  type DomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
+import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
+import {
+  BindingId,
+  ConversationId,
+  EntityVersion,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import * as Option from "effect/Option";
+import { GTProvider, initializeGT } from "gt-react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import {
+  deriveComposerTargetBinding,
+  deriveMentionBotsFromProjection,
+} from "~/domains/interaction/composer/composerProjection";
+import type { useComposerPathSearch } from "~/state/queries";
+
+import { ConnectedExodusComposer } from "~/domains/interaction/composer/ExodusComposer";
+import {
+  BOT_ALPHA,
+  BOT_BETA,
+  CONV_MAIN,
+  PROJECT_ONE,
+  PROVIDER_MAIN,
+  makeMemoryStorage,
+} from "./composer.test-fixtures";
+
+const mockedConnectedState = vi.hoisted(() => ({
+  environmentId: null as EnvironmentId | null,
+  projects: [] as ReadonlyArray<
+    Pick<EnvironmentProject, "id" | "environmentId" | "title" | "isScratch">
+  >,
+  providersByEnvironment: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
+  domainState: undefined as DomainProjectionState | undefined,
+  threadState: undefined as EnvironmentThreadState | undefined,
+  dispatch: vi.fn(),
+}));
+
+vi.mock("~/state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/environments")>()),
+  usePrimaryEnvironmentId: () => mockedConnectedState.environmentId,
+  useEnvironmentProviders: () => mockedConnectedState.providersByEnvironment,
+}));
+
+vi.mock("~/state/entities", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/entities")>()),
+  useProjects: () => mockedConnectedState.projects,
+}));
+
+vi.mock("~/state/exodus", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/exodus")>();
+  return {
+    ...actual,
+    useExodusDomainProjection: () => ({
+      status: "ready" as const,
+      state: mockedConnectedState.domainState ?? emptyDomainProjectionState,
+      error: null,
+    }),
+    useExodusPhysicalResource: () => ({
+      admission: { status: "ready" as const, state: null, error: null },
+      hostResources: { status: "ready" as const, state: null, error: null },
+      telemetry: { status: "ready" as const, state: null, error: null },
+      waitSummary: selectPhysicalResourceWaitSummary(null, null),
+    }),
+    useExodusDispatchCommand: () => mockedConnectedState.dispatch,
+  };
+});
+
+vi.mock("~/state/threads", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/threads")>()),
+  useEnvironmentThread: () => mockedConnectedState.threadState ?? EMPTY_ENVIRONMENT_THREAD_STATE,
+}));
+
+vi.mock("~/domains/interaction/target/useInteractionTarget", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/domains/interaction/target/useInteractionTarget")>()),
+  useActiveInteractionTarget: (store: { getActiveTarget: () => unknown }) =>
+    store.getActiveTarget(),
+}));
+
+vi.mock("~/hooks/useSettings", () => ({
+  useClientSettings: (
+    selector?: (settings: { readonly effortDisplay: "label" | "bars" }) => unknown,
+  ) => {
+    const settings = { effortDisplay: "label" as const };
+    return selector ? selector(settings) : settings;
+  },
+}));
+
+vi.mock("~/state/queries", () => ({
+  useComposerPathSearch: ((target) => ({
+    entries: [],
+    error: null,
+    isPending: false,
+    searchedTarget: { ...target, kind: undefined, imageOnly: undefined },
+    searchedQuery: target.query ?? "",
+    truncated: false,
+    refresh: vi.fn(),
+  })) satisfies typeof useComposerPathSearch,
+}));
+
+vi.mock("~/state/use-atom-command", () => ({
+  useAtomCommand: () => vi.fn(async () => ({ _tag: "Success", value: undefined })),
+}));
+
+vi.mock("~/domains/interaction/voice/useBrowserVoiceControl", () => ({
+  useBrowserVoiceControl: () => ({
+    status: "unavailable" as const,
+    onStart: () => {},
+    onStop: () => {},
+    onCancel: () => {},
+    unavailableTooltip: "Voice input requires a microphone",
+  }),
+}));
+
+initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
+
+describe("ConnectedExodusComposer projection wiring", () => {
+  it("renders an active Main Bot target from mocked projections and an empty no-target state cleanly", () => {
+    const envId = EnvironmentId.make("env-local");
+    const bindingId = BindingId.make("bind-alpha-main");
+    const threadId = ThreadId.make("thread-alpha-main");
+    const now = "2026-11-30T10:15:00.000Z";
+
+    mockedConnectedState.environmentId = envId;
+    mockedConnectedState.projects = [{ id: PROJECT_ONE, environmentId: envId, title: "Exodus" }];
+    mockedConnectedState.threadState = EMPTY_ENVIRONMENT_THREAD_STATE;
+    mockedConnectedState.domainState = {
+      ...emptyDomainProjectionState,
+      bots: {
+        [BOT_ALPHA]: {
+          botId: BOT_ALPHA,
+          name: "Alpha",
+          avatar: "alpha",
+          identityColor: "ember",
+          defaultModel: {
+            instanceId: PROVIDER_MAIN,
+            model: "claude-sonnet-4",
+            effort: "medium",
+          },
+          lifecycle: "active",
+          deletionBarrierAt: null,
+          isMain: true,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      conversations: {
+        [CONV_MAIN]: {
+          conversationId: CONV_MAIN,
+          kind: "main",
+          botId: BOT_ALPHA,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      bindings: {
+        [bindingId]: {
+          bindingId,
+          conversationId: CONV_MAIN,
+          botId: BOT_ALPHA,
+          kind: "bot_main",
+          generation: 1,
+          projectId: PROJECT_ONE,
+          threadId,
+          status: "valid",
+          invalidationReason: null,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      currentBindings: {
+        [currentBindingKey({ kind: "conversation", conversationId: CONV_MAIN })]: {
+          scope: { kind: "conversation", conversationId: CONV_MAIN },
+          bindingId,
+          version: EntityVersion.make(1),
+          updatedAt: now,
+        },
+      },
+    };
+
+    const liveThreadProjection = {
+      thread: { id: threadId, queuePause: null },
+      messages: [],
+      runs: [],
+      runtimeRequests: [],
+    } as unknown as OrchestrationV2ThreadProjection;
+    mockedConnectedState.threadState = {
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: "live",
+      data: Option.some(liveThreadProjection),
+    };
+
+    const activeStore = createInteractionTargetStore({ storage: makeMemoryStorage() });
+    activeStore.setExplicitTarget({ conversationId: CONV_MAIN }, "user-select");
+
+    const activeHtml = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedExodusComposer store={activeStore} />
+      </GTProvider>,
+    );
+    expect(activeHtml).not.toContain('data-slot="composer-target-strip"');
+    expect(activeHtml).toContain('data-thread-status="ready"');
+    expect(activeHtml).toContain('aria-label="Attach files"');
+    expect(activeHtml).toContain("claude-sonnet-4");
+    expect(activeHtml).toContain('data-slot="composer-send-button"');
+
+    // Scratch project backing a projectless Main Bot must never leak into chip or @file mentions.
+    const scratchProjectId = ProjectId.make("project-scratch");
+    const otherEnvId = EnvironmentId.make("env-remote");
+    mockedConnectedState.projects = [
+      { id: scratchProjectId, environmentId: envId, title: "Internal Scratch", isScratch: true },
+      { id: scratchProjectId, environmentId: otherEnvId, title: "Foreign Project" },
+    ];
+    mockedConnectedState.domainState = {
+      ...mockedConnectedState.domainState,
+      bindings: {
+        [bindingId]: {
+          ...mockedConnectedState.domainState.bindings[bindingId]!,
+          projectId: scratchProjectId,
+        },
+      },
+    };
+    activeStore.setDraftText(CONV_MAIN, "Check @");
+    const scratchHtml = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedExodusComposer store={activeStore} mentionPaths={["secret-scratch-file.ts"]} />
+      </GTProvider>,
+    );
+    // Main 1:1 suppresses @bot mentions and scratch projects never leak into chips or @file mentions.
+    expect(scratchHtml).not.toContain('data-slot="composer-mention-popover"');
+    expect(scratchHtml).not.toContain('data-slot="composer-project-chip"');
+    expect(scratchHtml).not.toContain("Internal Scratch");
+    expect(scratchHtml).not.toContain("Foreign Project");
+    expect(scratchHtml).not.toContain("secret-scratch-file.ts");
+    const derivedScratchTarget = deriveComposerTargetBinding({
+      domainState: mockedConnectedState.domainState,
+      activeTarget: { conversationId: CONV_MAIN },
+      projects: [{ id: scratchProjectId, title: "Internal Scratch", isScratch: true }],
+    });
+    expect(derivedScratchTarget?.projectId).toBeNull();
+    expect(derivedScratchTarget?.projectName).toBeNull();
+    expect(
+      deriveMentionBotsFromProjection(mockedConnectedState.domainState, derivedScratchTarget),
+    ).toEqual([]);
+
+    mockedConnectedState.domainState = emptyDomainProjectionState;
+    mockedConnectedState.projects = [];
+    const emptyStore = createInteractionTargetStore({ storage: makeMemoryStorage() });
+
+    const emptyHtml = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedExodusComposer store={emptyStore} />
+      </GTProvider>,
+    );
+    expect(emptyHtml).toContain("No conversation selected");
+    expect(emptyHtml).toContain('data-thread-status="unbound"');
+    expect(emptyHtml).not.toContain('data-slot="composer-project-chip"');
+    expect(emptyHtml).not.toContain("claude-sonnet-4");
+    expect(emptyHtml).toContain('data-slot="composer-send-button"');
+  });
+
+  it("binds ConnectedExodusComposer to its explicit conversationId even when another conversation is globally selected", () => {
+    const envId = EnvironmentId.make("env-local");
+    const convA = ConversationId.make("conv-a");
+    const convB = ConversationId.make("conv-b");
+    const now = "2026-11-30T10:15:00.000Z";
+
+    mockedConnectedState.environmentId = envId;
+    mockedConnectedState.projects = [];
+    mockedConnectedState.threadState = EMPTY_ENVIRONMENT_THREAD_STATE;
+    mockedConnectedState.domainState = {
+      ...emptyDomainProjectionState,
+      bots: {
+        [BOT_ALPHA]: {
+          botId: BOT_ALPHA,
+          name: "Alpha",
+          avatar: "alpha",
+          identityColor: "ember",
+          defaultModel: {
+            instanceId: PROVIDER_MAIN,
+            model: "model-alpha",
+            effort: null,
+          },
+          lifecycle: "active",
+          deletionBarrierAt: null,
+          isMain: true,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+        [BOT_BETA]: {
+          botId: BOT_BETA,
+          name: "Beta",
+          avatar: "beta",
+          identityColor: "sage",
+          defaultModel: {
+            instanceId: PROVIDER_MAIN,
+            model: "model-beta",
+            effort: null,
+          },
+          lifecycle: "active",
+          deletionBarrierAt: null,
+          isMain: true,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      conversations: {
+        [convA]: {
+          conversationId: convA,
+          kind: "main",
+          botId: BOT_ALPHA,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+        [convB]: {
+          conversationId: convB,
+          kind: "main",
+          botId: BOT_BETA,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+    };
+
+    const store = createInteractionTargetStore({ storage: makeMemoryStorage() });
+    store.setExplicitTarget({ conversationId: convB }, "user-select");
+    store.setDraftText(convA, "Draft strictly for A");
+    store.setDraftText(convB, "Draft strictly for B");
+
+    const htmlA = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedExodusComposer store={store} conversationId={convA} />
+      </GTProvider>,
+    );
+    expect(htmlA).toContain("Draft strictly for A");
+    expect(htmlA).not.toContain("Draft strictly for B");
+    expect(htmlA).toContain("model-alpha");
+    expect(htmlA).not.toContain("model-beta");
+    expect(htmlA).toContain('data-thread-status="no_thread"');
+  });
+
+  it("surfaces explicit thread loading and error states instead of fabricating empty ready queues", () => {
+    const envId = EnvironmentId.make("env-local");
+    const bindingId = BindingId.make("bind-alpha-state");
+    const threadId = ThreadId.make("thread-alpha-state");
+    const now = "2026-11-30T10:15:00.000Z";
+
+    mockedConnectedState.environmentId = envId;
+    mockedConnectedState.projects = [];
+    mockedConnectedState.domainState = {
+      ...emptyDomainProjectionState,
+      bots: {
+        [BOT_ALPHA]: {
+          botId: BOT_ALPHA,
+          name: "Alpha",
+          avatar: "alpha",
+          identityColor: "ember",
+          defaultModel: null,
+          lifecycle: "active",
+          deletionBarrierAt: null,
+          isMain: true,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      conversations: {
+        [CONV_MAIN]: {
+          conversationId: CONV_MAIN,
+          kind: "main",
+          botId: BOT_ALPHA,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      bindings: {
+        [bindingId]: {
+          bindingId,
+          conversationId: CONV_MAIN,
+          botId: BOT_ALPHA,
+          kind: "bot_main",
+          generation: 1,
+          projectId: null,
+          threadId,
+          status: "valid",
+          invalidationReason: null,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      currentBindings: {
+        [currentBindingKey({ kind: "conversation", conversationId: CONV_MAIN })]: {
+          scope: { kind: "conversation", conversationId: CONV_MAIN },
+          bindingId,
+          version: EntityVersion.make(1),
+          updatedAt: now,
+        },
+      },
+    };
+
+    const store = createInteractionTargetStore({ storage: makeMemoryStorage() });
+    store.setDraftText(CONV_MAIN, "Waiting to send");
+
+    mockedConnectedState.threadState = EMPTY_ENVIRONMENT_THREAD_STATE;
+    const loadingHtml = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedExodusComposer store={store} conversationId={CONV_MAIN} />
+      </GTProvider>,
+    );
+    expect(loadingHtml).toContain('data-thread-status="loading"');
+    expect(loadingHtml).toContain("Choose model");
+    expect(loadingHtml).toMatch(/data-slot="composer-send-button"[^>]*disabled=""/);
+
+    mockedConnectedState.threadState = {
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      error: Option.some("Thread stream disconnected"),
+    };
+    const errorHtml = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedExodusComposer store={store} conversationId={CONV_MAIN} />
+      </GTProvider>,
+    );
+    expect(errorHtml).toContain('data-thread-status="error"');
+    expect(errorHtml).toContain("Thread stream disconnected");
+    expect(errorHtml).toMatch(/data-slot="composer-send-button"[^>]*disabled=""/);
+  });
+});

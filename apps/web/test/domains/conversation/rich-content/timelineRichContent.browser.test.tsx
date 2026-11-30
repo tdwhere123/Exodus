@@ -1,0 +1,294 @@
+import type { RichReplayedView } from "@exodus/contracts/content";
+import type { TimelineWindowItem } from "@exodus/contracts/conversation";
+import {
+  BindingId,
+  ConversationId,
+  EntityVersion,
+  EnvironmentId,
+  ProjectId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
+import { GTProvider } from "gt-react";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+const mocked = vi.hoisted(() => ({
+  listViews: vi.fn(),
+}));
+
+vi.mock("~/assets/assetUrls", () => ({
+  useAssetUrlState: () => ({ _tag: "Pending" }),
+  useAssetUrlRefresh: () => vi.fn(async () => null),
+}));
+vi.mock("~/state/exodus", () => ({
+  useExodusDispatchCommand: () => vi.fn(),
+  newExodusRequestId: () => "req-rich-live",
+}));
+vi.mock("~/state/use-atom-command", () => ({
+  useAtomCommand: () => mocked.listViews,
+}));
+
+import { act, render } from "../../../render";
+import { registerDefaultRichContent } from "~/domains/conversation/rich-content/registerDefaultRichContent";
+import { createRichContentRegistry } from "~/domains/conversation/rich-content/registry/richContentRegistry";
+import {
+  renderTimelineRichContent,
+  useConversationRichViews,
+} from "~/domains/conversation/rich-content/registry/RichContentHost";
+
+const ENV_ID = EnvironmentId.make("env-rich-live");
+const CONV_ID = ConversationId.make("conv-rich-live");
+const BINDING_ID = BindingId.make("bind-rich-live");
+const PROJECT_ID = ProjectId.make("proj-rich-live");
+const ISO_NOW = "2026-11-30T10:00:00.000Z";
+
+function makeView(viewId: string, title: string, metricValue: string): RichReplayedView {
+  return {
+    viewId: viewId as RichReplayedView["viewId"],
+    author: { kind: "system", originBindingId: BINDING_ID },
+    conversationId: CONV_ID,
+    roomId: null,
+    workItemId: null,
+    projectId: PROJECT_ID,
+    sourceVersion: EntityVersion.make(1),
+    title,
+    components: [
+      {
+        kind: "metric_compare",
+        componentId: `metric-${viewId}` as RichReplayedView["components"][number]["componentId"],
+        items: [{ label: "Score", value: metricValue }],
+      },
+    ],
+    referencedSources: [],
+    status: "active",
+    createdAt: ISO_NOW,
+    updatedAt: ISO_NOW,
+    deletedAt: null,
+  };
+}
+
+function makeExodusUiRow(viewId: string): TimelineWindowItem {
+  return {
+    conversationId: CONV_ID,
+    bindingId: BINDING_ID,
+    projectId: PROJECT_ID,
+    turnItemId: TurnItemId.make(`turn-${viewId}`),
+    createdAt: ISO_NOW,
+    item: {
+      type: "dynamic_tool",
+      toolName: "exodus_ui",
+      output: { viewId },
+    },
+  } as unknown as TimelineWindowItem;
+}
+
+function LiveRichContentHarness({
+  rows,
+  registry,
+}: {
+  readonly rows: readonly TimelineWindowItem[];
+  readonly registry: ReturnType<typeof createRichContentRegistry>;
+}) {
+  const richViews = useConversationRichViews(ENV_ID, CONV_ID);
+  return (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div>
+        {rows.map((row) => (
+          <div key={row.turnItemId}>
+            {renderTimelineRichContent({
+              row,
+              environmentId: ENV_ID,
+              persistedViewsById: richViews.viewsById,
+              persistedViewsStatus: richViews.status,
+              replayingViewIds: richViews.replayingViewIds,
+              failedViewIds: richViews.failedViewIds,
+              onRequestViewReplay: richViews.requestReplay,
+              registry,
+            })}
+          </div>
+        ))}
+      </div>
+    </GTProvider>
+  );
+}
+
+function richViewsFixture() {
+  mocked.listViews.mockReset();
+  return {
+    [Symbol.dispose]: () => {
+      mocked.listViews.mockReset();
+    },
+  };
+}
+
+describe("useConversationRichViews live L2 replay", () => {
+  it("replays a newly observed exodus_ui viewId on demand and renders live without remount, while settling unpersisted viewIds once", async () => {
+    using _fixture = richViewsFixture();
+    const registry = registerDefaultRichContent(createRichContentRegistry());
+    const liveView = makeView("view-live-2", "Live Latency Report", "12ms");
+
+    let resolveLiveReplay!: (value: {
+      readonly _tag: "Success";
+      readonly value: { readonly views: readonly RichReplayedView[] };
+    }) => void;
+    let resolveMissingReplay!: (value: {
+      readonly _tag: "Success";
+      readonly value: { readonly views: readonly RichReplayedView[] };
+    }) => void;
+
+    mocked.listViews
+      .mockResolvedValueOnce({ _tag: "Success", value: { views: [] } })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveLiveReplay = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveMissingReplay = resolve;
+          }),
+      );
+
+    await using screen = await render(<LiveRichContentHarness rows={[]} registry={registry} />);
+    await vi.waitFor(() => {
+      expect(mocked.listViews).toHaveBeenCalledTimes(1);
+    });
+
+    // A live exodus_ui tool item arrives after initial load.
+    const liveRow = makeExodusUiRow("view-live-2");
+    await screen.rerender(<LiveRichContentHarness rows={[liveRow]} registry={registry} />);
+
+    // While host replay is in flight, card shows loading (not unavailable).
+    await expect.element(screen.getByText("Loading interactive view")).toBeVisible();
+    expect(mocked.listViews).toHaveBeenCalledTimes(2);
+    expect(screen.container.textContent).not.toContain("Interactive view unavailable");
+
+    // Once host replay returns the persisted view, it renders live without remounting.
+    await act(() => {
+      resolveLiveReplay({ _tag: "Success", value: { views: [liveView] } });
+    });
+    await expect.element(screen.getByText("Live Latency Report")).toBeVisible();
+    await expect.element(screen.getByText("12ms")).toBeVisible();
+
+    // An unpersisted viewId attempts replay once and settles to unavailable without looping.
+    const missingRow = makeExodusUiRow("view-missing-3");
+    await screen.rerender(
+      <LiveRichContentHarness rows={[liveRow, missingRow]} registry={registry} />,
+    );
+    await expect.element(screen.getByText("Loading interactive view")).toBeVisible();
+    expect(mocked.listViews).toHaveBeenCalledTimes(3);
+
+    await act(() => {
+      resolveMissingReplay({ _tag: "Success", value: { views: [liveView] } });
+    });
+    await expect.element(screen.getByText("Interactive view unavailable")).toBeVisible();
+    expect(
+      screen.container
+        .querySelector('[data-view-id="view-missing-3"]')
+        ?.getAttribute("data-view-replay-status"),
+    ).toBe("unavailable");
+    expect(mocked.listViews).toHaveBeenCalledTimes(3);
+  });
+
+  it("allows a newly observed viewId to perform its bounded lookup after an initial list failure", async () => {
+    using _fixture = richViewsFixture();
+    const registry = registerDefaultRichContent(createRichContentRegistry());
+    const recoveredView = makeView("view-after-initial-error", "Recovered After Error", "99%");
+
+    let resolveRecovery!: (value: {
+      readonly _tag: "Success";
+      readonly value: { readonly views: readonly RichReplayedView[] };
+    }) => void;
+
+    mocked.listViews.mockResolvedValueOnce({ _tag: "Failure" }).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRecovery = resolve;
+        }),
+    );
+
+    await using screen = await render(<LiveRichContentHarness rows={[]} registry={registry} />);
+    await vi.waitFor(() => {
+      expect(mocked.listViews).toHaveBeenCalledTimes(1);
+    });
+
+    const newRow = makeExodusUiRow("view-after-initial-error");
+    await screen.rerender(<LiveRichContentHarness rows={[newRow]} registry={registry} />);
+
+    await expect.element(screen.getByText("Loading interactive view")).toBeVisible();
+    expect(
+      screen.container
+        .querySelector('[data-view-id="view-after-initial-error"]')
+        ?.getAttribute("data-view-replay-status"),
+    ).toBe("loading");
+    expect(mocked.listViews).toHaveBeenCalledTimes(2);
+
+    await act(() => {
+      resolveRecovery({ _tag: "Success", value: { views: [recoveredView] } });
+    });
+    await expect.element(screen.getByText("Recovered After Error")).toBeVisible();
+    await expect.element(screen.getByText("99%")).toBeVisible();
+  });
+
+  it("distinguishes on-demand lookup failure from confirmed absence and resolves live on manual Retry", async () => {
+    using _fixture = richViewsFixture();
+    const registry = registerDefaultRichContent(createRichContentRegistry());
+    const retriedView = makeView("view-retry-1", "Retried Live Metrics", "42ms");
+
+    let resolveFailedLookup!: (value: { readonly _tag: "Failure" }) => void;
+    let resolveRetryLookup!: (value: {
+      readonly _tag: "Success";
+      readonly value: { readonly views: readonly RichReplayedView[] };
+    }) => void;
+
+    mocked.listViews
+      .mockResolvedValueOnce({ _tag: "Success", value: { views: [] } })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFailedLookup = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRetryLookup = resolve;
+          }),
+      );
+
+    await using screen = await render(<LiveRichContentHarness rows={[]} registry={registry} />);
+    await vi.waitFor(() => {
+      expect(mocked.listViews).toHaveBeenCalledTimes(1);
+    });
+
+    const row = makeExodusUiRow("view-retry-1");
+    await screen.rerender(<LiveRichContentHarness rows={[row]} registry={registry} />);
+    await expect.element(screen.getByText("Loading interactive view")).toBeVisible();
+    expect(mocked.listViews).toHaveBeenCalledTimes(2);
+
+    await act(() => {
+      resolveFailedLookup({ _tag: "Failure" });
+    });
+    await expect.element(screen.getByText("Could not load interactive view")).toBeVisible();
+    expect(
+      screen.container
+        .querySelector('[data-view-id="view-retry-1"]')
+        ?.getAttribute("data-view-replay-status"),
+    ).toBe("error");
+    expect(screen.container.textContent).not.toContain(
+      "This interactive view is not available in persisted replay.",
+    );
+    expect(mocked.listViews).toHaveBeenCalledTimes(2);
+
+    await screen.getByRole("button", { name: "Retry" }).click();
+    await expect.element(screen.getByText("Loading interactive view")).toBeVisible();
+    expect(mocked.listViews).toHaveBeenCalledTimes(3);
+
+    await act(() => {
+      resolveRetryLookup({ _tag: "Success", value: { views: [retriedView] } });
+    });
+    await expect.element(screen.getByText("Retried Live Metrics")).toBeVisible();
+    await expect.element(screen.getByText("42ms")).toBeVisible();
+  });
+});

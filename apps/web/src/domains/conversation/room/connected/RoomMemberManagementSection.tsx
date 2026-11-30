@@ -1,5 +1,5 @@
 import type { BotId } from "@exodus/contracts/protocol/identity";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { MinusCircle, Plus, Warning } from "~/ui/icons";
@@ -70,7 +70,9 @@ export function RoomMemberManagementSection({
           <Warning size={16} aria-hidden="true" />
           <div data-slot="connected-room-callout-body">
             <strong>
-              <T>Confirm removal of {pendingRemoveMember.name}</T>
+              <T>
+                Confirm removal of <Var>{pendingRemoveMember.name}</Var>
+              </T>
             </strong>
             <span>{pendingRemoveMember.interruptWarning.message}</span>
             {pendingRemoveMember.removeRequiresSuccessor ? (

@@ -170,6 +170,7 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     await using screen = await render(<ExodusShell store={store} activeConversationId={target} />, {
       container: fullViewportContainer(),
     });
+    expect(screen.container.querySelector("[data-ex-activity-tabs]")).toBeNull();
     const input = screen.getByRole("textbox", { name: "Draft live-target" });
     await userEvent.fill(input, "unsent");
     const node = input.element();

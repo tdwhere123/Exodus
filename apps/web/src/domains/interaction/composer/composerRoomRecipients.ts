@@ -1,0 +1,112 @@
+import {
+  selectActiveRoomMembers,
+  selectRoomCoordinator,
+} from "@exodus/client-runtime/conversation";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import type { BotId, ConversationId, RoomId } from "@exodus/contracts/protocol/identity";
+
+import { extractStructuredMentions } from "../controls/composerMentions";
+import type { ConversationQueueState } from "../queue/queueTypes";
+import type { InteractionTargetStore } from "../target/interactionTargetStore";
+import type { RoomComposerTargetBinding } from "./composerTypes";
+
+type RoomRecipientInput = Pick<
+  RoomComposerTargetBinding,
+  | "activeMemberBotIds"
+  | "coordinatorBotId"
+  | "explicitRecipientBotIds"
+  | "roomRecipientSelectionInvalid"
+>;
+
+export function projectRoomRecipientMembership(state: DomainProjectionState, roomId: RoomId) {
+  const members = selectActiveRoomMembers(state, roomId).flatMap(({ botId }) => {
+    const bot = state.bots[botId];
+    return bot?.lifecycle === "active" ? [bot] : [];
+  });
+  const coordinatorView = selectRoomCoordinator(state, roomId);
+  const coordinator = coordinatorView?.isValid ? coordinatorView.bot : null;
+  return {
+    members,
+    coordinator,
+    activeMemberBotIds: members.map(({ botId }) => botId),
+    coordinatorBotId: coordinator?.botId ?? null,
+  };
+}
+
+export function resolveEffectiveRoomRecipients(input: RoomRecipientInput, text: string) {
+  const mentionRanges: { readonly botId: BotId; readonly start: number; readonly end: number }[] =
+    [];
+  const extracted = extractStructuredMentions(text, "room", (botId, start, end) =>
+    mentionRanges.push({ botId, start, end }),
+  );
+  const explicitBotIds = [
+    ...new Set([...extracted.mentionedBotIds, ...input.explicitRecipientBotIds]),
+  ];
+  const active = new Set(input.activeMemberBotIds);
+  const unavailableBotIds = explicitBotIds.filter((id) => !active.has(id));
+  const coordinator = input.coordinatorBotId;
+  const defaultBotIds = coordinator !== null && active.has(coordinator) ? [coordinator] : [];
+  const blockedReason =
+    input.roomRecipientSelectionInvalid === true
+      ? ("blocked_invalid_recipient_selection" as const)
+      : unavailableBotIds.length > 0
+        ? ("blocked_removed_recipient" as const)
+        : explicitBotIds.length === 0 && defaultBotIds.length === 0
+          ? ("no_active_coordinator" as const)
+          : null;
+  return {
+    extracted,
+    mentionRanges,
+    explicitBotIds,
+    unavailableBotIds,
+    recipientBotIds:
+      blockedReason !== null ? [] : explicitBotIds.length === 0 ? defaultBotIds : explicitBotIds,
+    blockedReason,
+  };
+}
+
+export type EffectiveRoomRecipients = ReturnType<typeof resolveEffectiveRoomRecipients>;
+
+export function toggleRoomDraftRecipient(
+  store: InteractionTargetStore,
+  conversationId: ConversationId,
+  membership: Pick<RoomRecipientInput, "activeMemberBotIds" | "coordinatorBotId">,
+  botId: string,
+) {
+  const draft = store.getDraft(conversationId);
+  const text = draft?.text ?? "";
+  const selectedIds = draft?.roomRecipientBotIds ?? [];
+  const routing = resolveEffectiveRoomRecipients(
+    { ...membership, explicitRecipientBotIds: selectedIds },
+    text,
+  );
+  if (routing.explicitBotIds.some((id) => id === botId)) {
+    const mentions = routing.mentionRanges.filter((mention) => mention.botId === botId);
+    const remainingText = mentions.reduceRight(
+      (next, { start, end }) => next.slice(0, start) + next.slice(end),
+      text,
+    );
+    store.setDraftRoomRecipientBotIds(
+      conversationId,
+      selectedIds.filter((id) => id !== botId),
+      mentions.length > 0 ? { text: remainingText } : undefined,
+    );
+    return;
+  }
+  const memberId = membership.activeMemberBotIds.find((id) => id === botId);
+  if (memberId !== undefined) {
+    store.setDraftRoomRecipientBotIds(conversationId, [...selectedIds, memberId]);
+  }
+}
+
+export function matchesRoomRecipientQueue(
+  roomId: RoomId,
+  routing: EffectiveRoomRecipients,
+  scope: ConversationQueueState["scope"],
+) {
+  return (
+    scope.kind === "room_member" &&
+    scope.roomId === roomId &&
+    scope.botId === routing.recipientBotIds[0]
+  );
+}

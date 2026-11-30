@@ -1,10 +1,22 @@
 import { assert, it } from "@effect/vitest";
+import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
 import { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import {
+  EventId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import { GrantBotProjectCommand } from "@exodus/contracts/access";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
+import * as EventStore from "../../../src/execution/engine/journal/EventStore.ts";
+import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import {
   botId,
@@ -14,6 +26,7 @@ import {
   projectA,
   revokeProject,
   seedMainBot,
+  threadId,
 } from "../session/Authorization.testkit.ts";
 
 const readGrant = Effect.fn("ProjectGrantsTest.readGrant")(function* () {
@@ -129,4 +142,131 @@ it.effect("conflicts on a stale grant revision and refuses a revoke of a missing
       assert.equal(stale.outcome.error._tag, "version_conflict");
     }
   }).pipe(Effect.provide(layer)),
+);
+
+const layerEventPersistence = EventSink.layer.pipe(
+  Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+);
+const layerWithThreadProjections = Layer.mergeAll(
+  layer,
+  layerEventPersistence.pipe(Layer.provide(layer)),
+);
+
+function makeThreadPayload(
+  projectId: ProjectId,
+  id: ThreadId,
+  archivedAt: DateTime.Utc | null,
+): OrchestrationV2AppThread {
+  const createdAt = DateTime.makeUnsafe("2026-11-20T00:00:00.000Z");
+  const providerInstanceId = ProviderInstanceId.make("pi");
+  return {
+    createdBy: "user",
+    creationSource: "web",
+    id,
+    projectId,
+    title: id,
+    providerInstanceId,
+    modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+    forkedFrom: null,
+    createdAt,
+    updatedAt: archivedAt ?? createdAt,
+    archivedAt,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: null,
+    deletedAt: null,
+  };
+}
+
+it.effect(
+  "revoking project access via bot.project.revoke invalidates bindings while preserving active and archived project threads",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      const sql = yield* SqlClient.SqlClient;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const archivedThreadId = ThreadId.make("thread:archived");
+      const createdAt = DateTime.makeUnsafe("2026-11-20T00:00:00.000Z");
+      const providerInstanceId = ProviderInstanceId.make("pi");
+
+      yield* sql`
+        INSERT INTO projection_projects (
+          project_id, title, workspace_root, default_model_selection_json,
+          scripts_json, created_at, updated_at, deleted_at
+        ) VALUES (
+          ${projectA}, 'Granted Project', '/work/granted', NULL,
+          '[]', '2026-11-20T00:00:00.000Z', '2026-11-20T00:00:00.000Z', NULL
+        )
+      `;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("evt:active:created"),
+            type: "thread.created",
+            threadId,
+            providerInstanceId,
+            occurredAt: createdAt,
+            payload: makeThreadPayload(projectA, threadId, null),
+          },
+          {
+            id: EventId.make("evt:archived:created"),
+            type: "thread.created",
+            threadId: archivedThreadId,
+            providerInstanceId,
+            occurredAt: createdAt,
+            payload: makeThreadPayload(projectA, archivedThreadId, null),
+          },
+          {
+            id: EventId.make("evt:archived:archived"),
+            type: "thread.archived",
+            threadId: archivedThreadId,
+            providerInstanceId,
+            occurredAt: createdAt,
+            payload: makeThreadPayload(projectA, archivedThreadId, createdAt),
+          },
+        ],
+      });
+
+      const granted = yield* grantProject("request:grant-preserve");
+      assert.equal(granted.outcome.kind, "success");
+      assert.deepEqual(yield* readGrant(), { status: "active", revision: 1 });
+      assert.deepEqual(yield* readBinding(), {
+        status: "valid",
+        invalidationReason: null,
+        version: 1,
+      });
+
+      const revoked = yield* revokeProject("request:revoke-preserve");
+      assert.equal(revoked.outcome.kind, "success");
+      assert.deepEqual(yield* readGrant(), { status: "revoked", revision: 2 });
+      assert.deepEqual(yield* readBinding(), {
+        status: "invalidated",
+        invalidationReason: "grant_revoked",
+        version: 2,
+      });
+
+      const activeThread = yield* projections.getThreadProjection(threadId);
+      assert.equal(activeThread.thread.projectId, projectA);
+      assert.isNull(activeThread.thread.deletedAt);
+      assert.isNull(activeThread.thread.archivedAt);
+
+      const archivedThread = yield* projections.getThreadProjection(archivedThreadId);
+      assert.equal(archivedThread.thread.projectId, projectA);
+      assert.isNull(archivedThread.thread.deletedAt);
+      assert.isNotNull(archivedThread.thread.archivedAt);
+
+      const [projectRow] = yield* sql<{ readonly deletedAt: string | null }>`
+        SELECT deleted_at AS deletedAt
+        FROM projection_projects
+        WHERE project_id = ${projectA}
+      `;
+      assert.deepEqual(projectRow, { deletedAt: null });
+    }).pipe(Effect.provide(layerWithThreadProjections)),
 );

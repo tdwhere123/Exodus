@@ -11,7 +11,7 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
-import type { ComponentProps, CSSProperties, ReactNode } from "react";
+import { lazy, Suspense, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import {
@@ -48,6 +48,7 @@ import { toastManager } from "~/ui/layout/toast";
 import { TooltipProvider } from "~/ui/overlays/tooltip";
 
 const decodeFileResourceRef = Schema.decodeUnknownOption(FileResourceRef);
+const LazyPdfViewer = lazy(() => import("~/domains/files/preview-core/documents/pdf/PdfViewer"));
 
 function normalizeProjectRelativePath(rawPath: string, workspaceRoot: string | undefined): string {
   const slashPath = rawPath.trim().replaceAll("\\", "/");
@@ -228,6 +229,24 @@ export function EnvironmentMarkdownProvider({ children }: { readonly children: R
     blockedShortcuts,
     isElectron: typeof window !== "undefined" && window.desktopBridge !== undefined,
     pdfLoadingFallback: <Spinner size="sm" tone="muted" />,
+    renderPdf: (pdfProps) => (
+      <Suspense
+        fallback={
+          <div className="flex flex-1 items-center justify-center p-4">
+            <Spinner size="sm" tone="muted" />
+          </div>
+        }
+      >
+        <LazyPdfViewer
+          src={pdfProps.src}
+          title={pdfProps.title}
+          positionKey={pdfProps.positionKey}
+          {...(pdfProps.initialView === undefined ? {} : { initialView: pdfProps.initialView })}
+          {...(pdfProps.onViewChange === undefined ? {} : { onViewChange: pdfProps.onViewChange })}
+          {...(pdfProps.actions === undefined ? {} : { actions: pdfProps.actions })}
+        />
+      </Suspense>
+    ),
   };
 
   return (

@@ -11,6 +11,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "../../protocol/identity/baseSchemas.ts";
+import { OrchestrationV2RuntimeRequest } from "../../execution/engine/v2/v2RunRecords.ts";
 import { OrchestrationV2TurnItem } from "../../execution/engine/v2/v2TurnItems.ts";
 import {
   defineCommandDescriptor,
@@ -18,7 +19,14 @@ import {
   strictCommandStruct,
 } from "../../protocol/command/primitives.ts";
 import { ForkAnchorL1 } from "../fork/fork.ts";
-import { AnchorId, BindingId, BotId, ConversationId, EntityVersion, WorkItemId } from "../../protocol/identity/ids.ts";
+import {
+  AnchorId,
+  BindingId,
+  BotId,
+  ConversationId,
+  EntityVersion,
+  WorkItemId,
+} from "../../protocol/identity/ids.ts";
 import { CompactionId, HandoffId } from "../segment/segments.ts";
 import { WorkItemStatus, WorkWaitingReason } from "../../work/item/work.ts";
 
@@ -228,6 +236,7 @@ export const TimelineWindowItem = Schema.Struct({
   runId: Schema.NullOr(RunId),
   messageId: Schema.NullOr(NativeMessageId),
   item: OrchestrationV2TurnItem,
+  runtimeRequestStatus: Schema.optionalKey(OrchestrationV2RuntimeRequest.fields.status),
   textPreview: Schema.String,
   createdAt: IsoDateTime,
 });

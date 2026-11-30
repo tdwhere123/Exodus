@@ -12,7 +12,7 @@ import type {
   SourceDisclosureId,
 } from "@exodus/contracts/protocol/identity";
 import { T, msg, useMessages } from "gt-react";
-import { useState } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 
 import type { ViewProps } from "~/space/viewRegistry";
 import { cn } from "~/ui/cn";
@@ -66,6 +66,27 @@ export interface ConnectedGlobalAutomationsProps {
   readonly className?: string | undefined;
 }
 
+async function dispatchAutomationPlan(
+  pendingKey: string,
+  envelope: CommandEnvelope,
+  dispatchCommand: (envelope: CommandEnvelope) => Promise<unknown>,
+  setPendingKeys: Dispatch<SetStateAction<ReadonlySet<string>>>,
+  setCommandError: (message: string | null) => void,
+) {
+  setCommandError(null);
+  setPendingKeys((prev) => new Set([...prev, pendingKey]));
+  try {
+    const outcome = classifyAutomationCommandResult(await dispatchCommand(envelope));
+    if (outcome.kind !== "accepted") setCommandError(outcome.message);
+  } finally {
+    setPendingKeys((prev) => {
+      const next = new Set(prev);
+      next.delete(pendingKey);
+      return next;
+    });
+  }
+}
+
 export function ConnectedGlobalAutomations({
   highlightedRuleId = null,
   defaultResponsibleBotId = null,
@@ -111,32 +132,20 @@ export function ConnectedGlobalAutomations({
     editingSubscriptionId: null,
   });
 
-  async function runPlan(pendingKey: string, plan: AutomationCommandPlan) {
+  function runPlan(pendingKey: string, plan: AutomationCommandPlan) {
     if (pendingKeys.has(pendingKey)) return;
     if (plan.kind === "invalid") {
       setCommandError(plan.message);
       return;
     }
 
-    setCommandError(null);
-    setPendingKeys((prev) => {
-      const next = new Set(prev);
-      next.add(pendingKey);
-      return next;
-    });
-
-    try {
-      const outcome = classifyAutomationCommandResult(await runtime.dispatchCommand(plan.envelope));
-      if (outcome.kind !== "accepted") {
-        setCommandError(outcome.message);
-      }
-    } finally {
-      setPendingKeys((prev) => {
-        const next = new Set(prev);
-        next.delete(pendingKey);
-        return next;
-      });
-    }
+    return dispatchAutomationPlan(
+      pendingKey,
+      plan.envelope,
+      runtime.dispatchCommand,
+      setPendingKeys,
+      setCommandError,
+    );
   }
 
   function openCreateModal(defaultKind: AutomationKind) {

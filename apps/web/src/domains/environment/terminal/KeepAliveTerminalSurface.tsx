@@ -37,6 +37,20 @@ function terminalFontOptions(family: string, size: number): { family?: string; s
   return trimmed.length > 0 ? { family: trimmed, size } : { size };
 }
 
+function createTerminalSurface(
+  mount: HTMLDivElement,
+  options: Omit<GhosttyTerminalSurfaceOptions, "visible">,
+  readVisible: () => boolean,
+) {
+  return GhosttyTerminalSurface.create(mount, {
+    ...options,
+    // The renderer reads visibility after its asynchronous initialization.
+    get visible() {
+      return readVisible();
+    },
+  });
+}
+
 export function KeepAliveTerminalSurface({
   resource,
   visible,
@@ -103,14 +117,15 @@ export function KeepAliveTerminalSurface({
       const connection = await openConnection(mount, controller.signal);
       if (!connection || disposed) return;
       const initialFont = readFont();
-      const surface = await GhosttyTerminalSurface.create(mount, {
-        ...connection.options,
-        theme: readTheme(mount),
-        font: initialFont,
-        get visible() {
-          return readVisible();
+      const surface = await createTerminalSurface(
+        mount,
+        {
+          ...connection.options,
+          theme: readTheme(mount),
+          font: initialFont,
         },
-      });
+        () => readVisible(),
+      );
       if (disposed) {
         surface.dispose();
         return;

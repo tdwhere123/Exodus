@@ -52,32 +52,34 @@ export function themeCssLoadsRemoteFiles(css: string): boolean {
 }
 
 /**
- * Selectors that theme CSS may rely on. Other class names are Tailwind utilities and change
- * between releases. themeCss.test.ts in apps/web fails when one of these leaves the source.
+ * Selectors that theme CSS may rely on. Other class names may change between releases.
+ * themeCssHooks.test.ts in apps/web fails when one of these leaves the source.
  */
 export const THEME_CSS_HOOKS = [
-  { selector: '[data-slot="sidebar"]', styles: "app sidebar" },
-  { selector: '[data-slot="sidebar-inner"]', styles: "sidebar surface" },
-  { selector: "[data-thread-item]", styles: "sidebar thread row" },
+  { selector: "[data-exodus-shell]", styles: "Exodus shell" },
+  { selector: "[data-ex-shell-topbar]", styles: "shell top bar" },
+  { selector: "[data-ex-nav-rail]", styles: "Space navigation rail" },
+  { selector: '[data-relation="contacts-rail"]', styles: "contacts navigation" },
+  { selector: '[data-relation="contact-row"]', styles: "Bot or Room contact row" },
+  { selector: '[data-slot="contact-portrait"]', styles: "Bot portrait in the contacts rail" },
+  { selector: '[data-slot="conversation-header"]', styles: "conversation header" },
+  { selector: '[data-slot="conversation-timeline"]', styles: "conversation timeline surface" },
+  { selector: '[data-slot="conversation-timeline-list"]', styles: "timeline scroller" },
+  { selector: '[data-slot="conversation-timeline-row"]', styles: "timeline row" },
   {
-    selector: '[data-slot="project-monogram"]',
-    styles: "project icon with letters; its svg holds the tile",
+    selector: '[data-slot="conversation-timeline-message"]',
+    styles:
+      'message card. Add [data-author="user"] or [data-author="assistant"] to target those messages.',
   },
-  { selector: "[data-chat-header]", styles: "chat header" },
-  { selector: '[data-workspace-area="conversation"]', styles: "chat area, behind the messages" },
-  { selector: ".messages-timeline-scroll", styles: "chat scroller" },
-  { selector: "[data-timeline-row-kind]", styles: 'chat row, such as ="message" or ="work"' },
-  { selector: '[data-message-role="user"]', styles: "user message row" },
-  { selector: "[data-user-message-bubble]", styles: "user message bubble" },
-  { selector: '[data-message-role="assistant"]', styles: "assistant message row" },
-  { selector: ".chat-markdown", styles: "assistant text" },
+  { selector: ".chat-markdown", styles: "message text" },
   { selector: ".chat-markdown-codeblock", styles: "code block" },
-  { selector: "[data-chat-composer-form]", styles: "composer" },
-  { selector: '[data-slot="composer-host"]', styles: "composer card" },
+  { selector: '[data-slot="composer-shell"]', styles: "composer layout" },
+  { selector: '[data-slot="composer-host"]', styles: "composer card with a context row" },
+  { selector: '[data-slot="composer-main"]', styles: "composer input and controls" },
   { selector: ".composer-tiptap", styles: "composer text" },
-  { selector: "[data-thread-details-card]", styles: "thread details card" },
-  { selector: "[data-thread-terminal-drawer]", styles: "terminal drawer" },
-  { selector: "[data-settings-page-scroll]", styles: "settings page" },
+  { selector: '[data-slot="connected-right-panel"]', styles: "right panel" },
+  { selector: '[data-slot="terminal-resource-view"]', styles: "terminal resource surface" },
+  { selector: '[data-slot="settings-surface"]', styles: "settings overlay" },
   { selector: '[data-slot="button"]', styles: "button" },
   { selector: '[data-slot="input"]', styles: "text input" },
   { selector: '[data-slot="switch"]', styles: "switch" },
@@ -92,22 +94,21 @@ export const THEME_CSS_HOOKS = [
 
 /** What an agent needs to restyle the app. `exodus_theme_read` returns it. */
 export const THEME_GUIDE = [
-  "Themes restyle T3 Code on web and desktop. Mobile does not use them.",
+  "Themes restyle Exodus on web and desktop. Mobile does not use them.",
   "",
   "Colors: `canvas` and `accent` (hex) derive a full palette. `colors` overrides single roles, and `variants.light` or `variants.dark` does that for the other appearance. Prefer colors over CSS.",
   `Roles: ${THEME_COLOR_ROLES.join(", ")}.`,
   "",
   "CSS: `css` applies after the app's styles. Use `.dark` or `:root:not(.dark)` for one appearance.",
   "It cannot load files: no @import, no image-set(), and url() only with data: or #id.",
-  'For a background image, copy a JPEG, PNG, or WebP file of up to 16 MB to `<themesDir>/<themeId>.jpg` (or .png, .webp), beside the theme file. CSS shows it with `var(--theme-background-image)`, such as `[data-workspace-area="conversation"] { background: var(--theme-background-image) center / cover no-repeat; }`. Delete the file to remove it. Do not embed images in `css`: it holds 100,000 characters.',
+  'For a background image, copy a JPEG, PNG, or WebP file of up to 16 MB to `<themesDir>/<themeId>.jpg` (or .png, .webp), beside the theme file. CSS shows it with `var(--theme-background-image)`, such as `[data-slot="conversation-timeline"] { background: var(--theme-background-image) center / cover no-repeat; }`. Delete the file to remove it. The `css` field holds up to 100,000 characters, so use the separate file for images.',
   "The app's own rules can be more specific. If a rule has no effect, add !important.",
   "It cannot reach the terminal text, the file tree, or diff internals. Use color roles for those.",
   "Native scrollbars take `::-webkit-scrollbar` and `::-webkit-scrollbar-thumb`.",
-  "Icons are `svg.lucide`. stroke-width, stroke-linecap, and stroke-linejoin restyle them.",
   "",
   "Stable selectors (other class names change between releases, so do not use them):",
   ...THEME_CSS_HOOKS.map((hook) => `- ${hook.selector}: ${hook.styles}`),
   "",
   "You cannot see the result. Make small changes, then ask the user how it looks.",
-  "To undo, set `t3-code`, the stock T3 Code theme, or another built-in theme. An empty `current` means the stock theme or no environment theme.",
+  "To restore the built-in Exodus look, set `themeId` to `ember`. Set `appearance` to `dark` for the built-in dark look, or choose `light` or `system`. An empty `current` means no environment theme is selected.",
 ].join("\n");

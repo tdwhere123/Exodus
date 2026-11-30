@@ -171,11 +171,11 @@ export function mapDiagnosticsFromResources(input: MapDiagnosticsInput): Diagnos
           )
         : serverVersion
           ? translate(
-              msg("Server {server} · Open-source notices in /settings/open-source-licenses", {
+              msg("Server {server} · Third-party notices available at /third-party-licenses.json", {
                 server: serverVersion,
               }),
             )
-          : translate(msg("Open-source notices available in /settings/open-source-licenses")),
+          : translate(msg("Third-party notices available at /third-party-licenses.json")),
   });
 
   const logsPath = input.serverConfig?.observability.logsDirectoryPath ?? UNKNOWN_METRIC;
@@ -189,8 +189,7 @@ export function mapDiagnosticsFromResources(input: MapDiagnosticsInput): Diagnos
   const logsBytes = sumCleanupEntryBytes(input.storageCleanupReport, "logs");
 
   return {
-    sqlitePath:
-      input.sqlitePath?.trim() || (logsPath !== UNKNOWN_METRIC ? logsPath : UNKNOWN_METRIC),
+    sqlitePath: input.sqlitePath?.trim() || UNKNOWN_METRIC,
     sqliteSizeLabel:
       sqliteBytes !== null
         ? reclaimableBytes !== null && reclaimableBytes > 0

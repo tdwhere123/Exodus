@@ -20,8 +20,20 @@ import {
   strictCommandStruct,
 } from "../../protocol/command/primitives.ts";
 import { ExecutionBindingProjection, PiModelSelection } from "../../protocol/identity/domain.ts";
-import { ExecutionSnapshotId, ExplicitPiModelSelection, SkillId, ToolId } from "../../execution/binding/execution.ts";
-import { AnchorId, BindingId, BotId, ConversationId, EntityVersion, SourceId } from "../../protocol/identity/ids.ts";
+import {
+  ExecutionSnapshotId,
+  ExplicitPiModelSelection,
+  SkillId,
+  ToolId,
+} from "../../execution/binding/execution.ts";
+import {
+  AnchorId,
+  BindingId,
+  BotId,
+  ConversationId,
+  EntityVersion,
+  SourceId,
+} from "../../protocol/identity/ids.ts";
 import { CompactionId, HandoffId } from "../segment/segments.ts";
 import { SourceRevisionRef } from "../../source/catalog/sources.ts";
 
@@ -171,6 +183,16 @@ export const CrossProjectForkGuidance = Schema.Struct({
 });
 export type CrossProjectForkGuidance = typeof CrossProjectForkGuidance.Type;
 
+export const NativeForkUnavailableGuidance = Schema.Struct({
+  kind: Schema.Literal("native_fork_unavailable"),
+  originConversationId: ConversationId,
+  originBindingId: BindingId,
+  originProjectId: Schema.NullOr(ProjectId),
+  suggestedCommand: Schema.Literal(ForkCreateSummaryContinuationCommand),
+  message: TrimmedNonEmptyString,
+});
+export type NativeForkUnavailableGuidance = typeof NativeForkUnavailableGuidance.Type;
+
 export const ForkProjectGrantRequired = Schema.Struct({
   kind: Schema.Literal("project_grant_required"),
   botId: BotId,
@@ -193,6 +215,7 @@ export const ForkCreateResult = Schema.Union([
   ForkCreateSuccess,
   RoomForkNotSupportedError,
   CrossProjectForkGuidance,
+  NativeForkUnavailableGuidance,
   ForkProjectGrantRequired,
 ]);
 export type ForkCreateResult = typeof ForkCreateResult.Type;

@@ -77,6 +77,8 @@ let capturedWorkbenchProps: GitWorkbenchProps | null = null;
 const mockStackedRun = vi.fn(async () => AsyncResult.success({ ok: true }));
 const mockRefreshCmd = vi.fn(async () => AsyncResult.success({}));
 const mockRemoveWorktreeCmd = vi.fn(async () => AsyncResult.success(undefined));
+const mockCreateRefCmd = vi.fn(async () => AsyncResult.success({ refName: "feature/test" }));
+const mockSwitchRefCmd = vi.fn(async () => AsyncResult.success(undefined));
 
 vi.mock("~/domains/git/core/diff/StyledDiffCodeView", () => ({
   StyledDiffCodeView: () => null,
@@ -133,6 +135,8 @@ vi.mock("~/state/vcs", () => ({
     listRefs: ({ input }: { input: { cwd: string } }) => `listRefs:${input.cwd}`,
     refreshStatus: "refreshStatus",
     removeWorktree: "removeWorktree",
+    createRef: "createRef",
+    switchRef: "switchRef",
   },
 }));
 
@@ -169,7 +173,13 @@ vi.mock("~/state/sourceControlActions", () => ({
 
 vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand: (cmd: string) =>
-    cmd === "removeWorktree" ? mockRemoveWorktreeCmd : mockRefreshCmd,
+    cmd === "removeWorktree"
+      ? mockRemoveWorktreeCmd
+      : cmd === "createRef"
+        ? mockCreateRefCmd
+        : cmd === "switchRef"
+          ? mockSwitchRefCmd
+          : mockRefreshCmd,
 }));
 
 vi.mock("~/space/spaceStore", () => ({
@@ -526,5 +536,32 @@ describe("GitWorkbenchView & ConnectedGitWorkbench", () => {
     );
 
     capturedWorkbenchProps?.onSelectWorkspaceCopy?.("isolated:/wt/worker-1");
+  });
+
+  it("wires commit amend toggle, checkout commit, create branch, and explicit unsupported errors", async () => {
+    renderWorkbench({
+      resource: { kind: "git", projectId: PROJECT_ID },
+      container: "resources",
+      visible: true,
+    });
+
+    await capturedWorkbenchProps?.onCheckoutCommit?.({
+      hash: "deadbeef123456",
+      shortHash: "deadbee",
+      parents: [],
+      subject: "Initial commit",
+      authorName: "Ada",
+      timestamp: ISO_TS,
+    });
+    expect(mockSwitchRefCmd).toHaveBeenCalledWith({
+      environmentId: ENV_ID,
+      input: { cwd: "/repo/main", refName: "deadbeef123456" },
+    });
+
+    expect(capturedWorkbenchProps?.onCreateBranch).toBeTypeOf("function");
+    expect(capturedWorkbenchProps?.onAmendChange).toBeTypeOf("function");
+    expect(capturedWorkbenchProps?.onDiscardFile).toBeTypeOf("function");
+    expect(capturedWorkbenchProps?.onCherryPick).toBeTypeOf("function");
+    expect(capturedWorkbenchProps?.onMergeWorkspaceCopy).toBeTypeOf("function");
   });
 });

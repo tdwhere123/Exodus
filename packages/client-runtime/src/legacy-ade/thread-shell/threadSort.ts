@@ -1,4 +1,3 @@
-import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
   SidebarProjectSortOrder,
   SidebarThreadSortOrder,
@@ -160,30 +159,6 @@ export function sortThreads<T extends { readonly id: string } & ThreadSortInput>
         (left.thread.id < right.thread.id ? 1 : left.thread.id > right.thread.id ? -1 : 0),
     )
     .map(({ thread }) => thread);
-}
-
-export function getLatestThreadForProject<
-  T extends {
-    readonly id: string;
-    readonly projectId: ProjectId;
-    readonly archivedAt: string | null;
-  } & ThreadSortInput,
->(threads: readonly T[], projectId: ProjectId, sortOrder: SidebarThreadSortOrder): T | null {
-  let latest: T | null = null;
-  let latestTimestamp = Number.NEGATIVE_INFINITY;
-  for (const thread of threads) {
-    if (thread.projectId !== projectId || thread.archivedAt !== null) continue;
-    const timestamp = getThreadSortTimestamp(thread, sortOrder);
-    if (
-      latest === null ||
-      timestamp > latestTimestamp ||
-      (timestamp === latestTimestamp && thread.id > latest.id)
-    ) {
-      latest = thread;
-      latestTimestamp = timestamp;
-    }
-  }
-  return latest;
 }
 
 export function planPinnedReorder(input: {

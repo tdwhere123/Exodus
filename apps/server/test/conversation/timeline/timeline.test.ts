@@ -356,7 +356,9 @@ describe("Exodus cross-binding timeline queries", () => {
         { name: "Room coordinator", identityColor: "blue" },
         undefined,
       );
-      const { result: { room } } = yield* createRoomInTx({
+      const {
+        result: { room },
+      } = yield* createRoomInTx({
         name: "Shared timeline",
         coordinatorBotId: successor.bot.botId,
         memberBotIds: [BOT_ID],
@@ -385,14 +387,36 @@ describe("Exodus cross-binding timeline queries", () => {
       `;
 
       const privateTimelines = [
-        { conversationId: CONV_MAIN, bindingId: BIND_1, turnItemId: TurnItemId.make("item-s1-2"), text: "obsidian monolith" },
-        { conversationId: CONV_OTHER, bindingId: BIND_OTHER, turnItemId: TurnItemId.make("item-other-1"), text: "private text" },
+        {
+          conversationId: CONV_MAIN,
+          bindingId: BIND_1,
+          turnItemId: TurnItemId.make("item-s1-2"),
+          text: "obsidian monolith",
+        },
+        {
+          conversationId: CONV_OTHER,
+          bindingId: BIND_OTHER,
+          turnItemId: TurnItemId.make("item-other-1"),
+          text: "private text",
+        },
       ];
-      const readHistory = ({ conversationId, bindingId, turnItemId, text }: (typeof privateTimelines)[number]) => [
-        query.readRuler({ conversationId }),
-        query.windowAround({ conversationId, bindingId, turnItemId, beforeCount: 0, afterCount: 0 }),
-        query.searchHistory({ conversationId, query: text }),
-      ] as const;
+      const readHistory = ({
+        conversationId,
+        bindingId,
+        turnItemId,
+        text,
+      }: (typeof privateTimelines)[number]) =>
+        [
+          query.readRuler({ conversationId }),
+          query.windowAround({
+            conversationId,
+            bindingId,
+            turnItemId,
+            beforeCount: 0,
+            afterCount: 0,
+          }),
+          query.searchHistory({ conversationId, query: text }),
+        ] as const;
       for (const target of privateTimelines) {
         const [ruler, window, search] = yield* Effect.all(readHistory(target));
         expect(ruler.totalVisibleTurns).toBeGreaterThan(0);
@@ -405,7 +429,9 @@ describe("Exodus cross-binding timeline queries", () => {
       for (const target of privateTimelines) {
         const [ruler, window, search] = readHistory(target);
         const errors = yield* Effect.all([
-          Effect.flip(ruler), Effect.flip(window), Effect.flip(search),
+          Effect.flip(ruler),
+          Effect.flip(window),
+          Effect.flip(search),
         ]);
         expect(errors).toEqual(
           Array.from({ length: 3 }, () => ({
@@ -414,12 +440,14 @@ describe("Exodus cross-binding timeline queries", () => {
           })),
         );
       }
-      const [roomRuler, roomWindow, roomSearch] = yield* Effect.all(readHistory({
-        conversationId: room.conversationId,
-        bindingId: roomBinding,
-        turnItemId: TurnItemId.make("item-shared-timeline"),
-        text: "archive marker",
-      }));
+      const [roomRuler, roomWindow, roomSearch] = yield* Effect.all(
+        readHistory({
+          conversationId: room.conversationId,
+          bindingId: roomBinding,
+          turnItemId: TurnItemId.make("item-shared-timeline"),
+          text: "archive marker",
+        }),
+      );
       expect(roomRuler.totalVisibleTurns).toBe(1);
       expect(roomWindow.items[0]?.turnItemId).toBe("item-shared-timeline");
       expect(roomSearch.hits).toHaveLength(1);
@@ -848,6 +876,88 @@ describe("Exodus cross-binding timeline queries", () => {
         });
         expect(jumpAfterRollback.targetDisplayOrder).toBe(29);
         expect(jumpAfterRollback.items.map((item) => item.turnItemId)).toEqual(["item-s1-ret-0"]);
+      }).pipe(Effect.provide(baseLayers)),
+  );
+
+  it.effect(
+    "projects authoritative runtimeRequestStatus from runtime requests onto cancelled user_input_request window items",
+    () =>
+      Effect.gen(function* () {
+        yield* seedMultiSegmentFixture;
+        const sql = yield* SqlClient.SqlClient;
+        const query = yield* TimelineQuery.TimelineQuery;
+
+        const expiredItemId = TurnItemId.make("item-question-expired");
+        const expiredRequestId = "req-question-expired";
+        const timestamp = isoAt(50);
+        const payload = JSON.stringify({
+          id: expiredItemId,
+          threadId: THREAD_1,
+          runId: "run-s1-expired",
+          nodeId: "node-question-expired",
+          providerThreadId: "pi-thr",
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          type: "user_input_request",
+          status: "cancelled",
+          title: "Choose deployment target",
+          ordinal: 300,
+          startedAt: timestamp,
+          completedAt: timestamp,
+          updatedAt: timestamp,
+          requestId: expiredRequestId,
+          questions: [
+            {
+              id: "target",
+              header: "Target",
+              question: "Which environment should we deploy to?",
+              options: [{ label: "Staging", description: "Pre-production", value: "staging" }],
+              multiSelect: false,
+              allowCustomAnswer: false,
+            },
+          ],
+        });
+
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_runs (
+            run_id, thread_id, ordinal, provider, provider_thread_id, status,
+            requested_at, completed_at, payload_json, provider_instance_id
+          ) VALUES (
+            'run-s1-expired', ${THREAD_1}, 300, 'pi', 'pi-thr',
+            'cancelled', ${timestamp}, ${timestamp}, '{}', 'pi-default'
+          )
+        `;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_turn_items (
+            turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
+            parent_item_id, ordinal, type, status, updated_at, payload_json, inline_work_output
+          ) VALUES (
+            ${expiredItemId}, ${THREAD_1}, 'run-s1-expired', 'node-question-expired', 'pi-thr', NULL,
+            NULL, 300, 'user_input_request', 'cancelled', ${timestamp}, ${payload}, 0
+          )
+        `;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_runtime_requests (
+            runtime_request_id, thread_id, node_id, provider_turn_id, kind, status,
+            created_at, resolved_at, payload_json
+          ) VALUES (
+            ${expiredRequestId}, ${THREAD_1}, 'node-question-expired', NULL, 'user_input', 'expired',
+            ${timestamp}, ${timestamp}, '{}'
+          )
+        `;
+
+        const window = yield* query.windowAround({
+          conversationId: CONV_MAIN,
+          bindingId: BIND_1,
+          turnItemId: expiredItemId,
+          beforeCount: 0,
+          afterCount: 0,
+        });
+        expect(window.items).toHaveLength(1);
+        expect(window.items[0]?.item.type).toBe("user_input_request");
+        expect(window.items[0]?.item.status).toBe("cancelled");
+        expect(window.items[0]?.runtimeRequestStatus).toBe("expired");
       }).pipe(Effect.provide(baseLayers)),
   );
 });

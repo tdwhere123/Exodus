@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import {
@@ -19,6 +20,7 @@ import {
   TimelineWindowAroundRequest,
   TimelineWindowAroundResponse,
   TimelineWindowCursor,
+  TimelineWindowItem,
   WorkerDispatchAnchorL1,
 } from "@exodus/contracts/conversation";
 import { DomainProjectionStreamItem } from "@exodus/contracts/protocol/projection";
@@ -197,6 +199,41 @@ describe("Exodus timeline and chapter contracts", () => {
       direction: "older",
       limit: 20,
     });
+    const turnTimestamp = DateTime.makeUnsafe(timestamp);
+    expectRoundTrip(TimelineWindowItem, {
+      displayOrder: 5,
+      conversationId: "conv-main",
+      bindingId: "bind-1",
+      bindingGeneration: 1,
+      threadId: "thread-1",
+      projectId: null,
+      turnItemId: "item-q-1",
+      runId: "run-1",
+      messageId: null,
+      item: {
+        id: "item-q-1",
+        threadId: "thread-1",
+        runId: "run-1",
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 5,
+        type: "user_input_request",
+        status: "cancelled",
+        title: "Choose environment",
+        startedAt: turnTimestamp,
+        completedAt: turnTimestamp,
+        updatedAt: turnTimestamp,
+        requestId: "req-q-1",
+        questions: [],
+      },
+      runtimeRequestStatus: "expired",
+      textPreview: "Choose environment",
+      createdAt: timestamp,
+    });
+
     expectRoundTrip(TimelineWindowAroundResponse, {
       conversationId: "conv-main",
       snapshotVersion: 42,

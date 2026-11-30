@@ -65,6 +65,8 @@ import type {
   PersonaDocumentKind,
 } from "./botConfigTypes";
 
+export { formatBotConfigFailureCause, formatCommandReceiptError };
+
 const HISTORY_PAGE_LIMIT = 10;
 
 export interface ConnectedBotConfigModalProps extends ModalControls {
@@ -265,6 +267,11 @@ interface SessionProps extends ModalControls {
   readonly onUploadAvatar?: (file: File) => void;
 }
 
+type SaveFeedback =
+  | { readonly status: "saving"; readonly requestId: CommandEnvelope["requestId"] }
+  | { readonly status: "saved" }
+  | { readonly status: "error"; readonly error: string };
+
 function ConnectedBotConfigSession(props: SessionProps) {
   const { environmentId, bot, domainState, providers, projects, activeProjectId } = props;
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
@@ -277,8 +284,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
     reportFailure: false,
   });
 
-  const [saveStatus, setSaveStatus] = useState<AutosaveState>("idle");
-  const [saveError, setSaveError] = useState<string | undefined>(undefined);
+  const [saveFeedback, setSaveFeedback] = useState<Record<string, SaveFeedback>>({});
   const [personaState, setPersonaState] = useState<PersonaSessionState>({
     loading: true,
     error: null,
@@ -463,45 +469,54 @@ function ConnectedBotConfigSession(props: SessionProps) {
   };
 
   const runCmd = async (
+    field: string,
     envelope: CommandEnvelope,
     onSuccess?: (receipt: CommandReceipt) => void | Promise<void>,
   ): Promise<boolean> => {
-    setSaveStatus("saving");
-    setSaveError(undefined);
+    const { requestId } = envelope;
+    setSaveFeedback((current) => ({ ...current, [field]: { status: "saving", requestId } }));
+    const settle = (feedback: SaveFeedback) =>
+      setSaveFeedback((current) => {
+        const prior = current[field];
+        return prior?.status === "saving" && prior.requestId === requestId
+          ? { ...current, [field]: feedback }
+          : current;
+      });
     const res = await dispatchCommand(environmentId, envelope);
     if (res._tag === "Failure") {
-      setSaveStatus("error");
-      setSaveError(formatBotConfigFailureCause(res.cause));
+      settle({ status: "error", error: formatBotConfigFailureCause(res.cause) });
       return false;
     }
     const receipt = res.value;
     if (receipt.outcome.kind === "error") {
-      setSaveStatus("error");
-      setSaveError(formatCommandReceiptError(receipt.outcome.error));
+      settle({ status: "error", error: formatCommandReceiptError(receipt.outcome.error) });
       return false;
     }
     if (
       (receipt.command === "persona.revert" || receipt.command === "persona.reset") &&
       Persona.isPersonaWriteConflict(receipt.outcome.value)
     ) {
-      setSaveStatus("error");
-      setSaveError(m(msg("Persona changed concurrently. Refreshed to latest revision.")));
+      settle({
+        status: "error",
+        error: m(msg("Persona changed concurrently. Refreshed to latest revision.")),
+      });
       await onSuccess?.(receipt);
       return false;
     }
-    setSaveStatus("saved");
-    setSaveError(undefined);
+    settle({ status: "saved" });
     await onSuccess?.(receipt);
     return true;
   };
 
-  const runBuilt = (built: EnvelopeBuildResult) => {
+  const setSaveFailure = (field: string, error: string) =>
+    setSaveFeedback((current) => ({ ...current, [field]: { status: "error", error } }));
+
+  const runBuilt = (field: string, built: EnvelopeBuildResult) => {
     if (!built.ok) {
-      setSaveStatus("error");
-      setSaveError(built.error);
+      setSaveFailure(field, built.error);
       return;
     }
-    void runCmd(built.envelope);
+    void runCmd(field, built.envelope);
   };
 
   const lifecycleSameState = lifecycleFetch.forLifecycle === bot.lifecycle;
@@ -531,14 +546,13 @@ function ConnectedBotConfigSession(props: SessionProps) {
         ? buildArchiveWithHandoverEnvelopes(input)
         : buildPermanentDeleteWithHandoverEnvelopes(input);
     if (!plan.ok) {
-      setSaveStatus("error");
-      setSaveError(plan.error);
+      setSaveFailure("lifecycle", plan.error);
       return;
     }
     for (const coordEnv of plan.coordinatorEnvelopes) {
-      if (!(await runCmd(coordEnv))) return;
+      if (!(await runCmd("lifecycle", coordEnv))) return;
     }
-    await runCmd(plan.lifecycleEnvelope, (receipt) => {
+    await runCmd("lifecycle", plan.lifecycleEnvelope, (receipt) => {
       if (receipt.command === "bot.permanentDelete" && receipt.outcome.kind === "success") {
         setLifecycleFetch({
           forLifecycle: receipt.outcome.value.job.status === "completed" ? "deleted" : "deleting",
@@ -550,6 +564,17 @@ function ConnectedBotConfigSession(props: SessionProps) {
       }
     });
   };
+
+  const feedback = Object.values(saveFeedback);
+  const saveError = feedback.find((entry) => entry.status === "error")?.error;
+  const saveStatus: AutosaveState =
+    saveError !== undefined
+      ? "error"
+      : feedback.some((entry) => entry.status === "saving")
+        ? "saving"
+        : feedback.length > 0
+          ? "saved"
+          : "idle";
 
   const view = mapDomainBotToConfigView({
     domainState,
@@ -602,6 +627,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
           setRoomSuccessors((prev) => ({ ...prev, [roomId]: id })),
         onResumeDeletionCleanup: () =>
           void runCmd(
+            "lifecycle",
             buildResumeDeletionCleanupEnvelope({
               botId: bot.botId,
               ...(deletionProgress ? { jobId: deletionProgress.job.jobId } : {}),
@@ -624,10 +650,13 @@ function ConnectedBotConfigSession(props: SessionProps) {
           ),
       }}
       onNameChange={(name) =>
-        runBuilt(buildRenameBotEnvelope({ bot, name, requestId: newExodusRequestId() }))
+        runBuilt("name", buildRenameBotEnvelope({ bot, name, requestId: newExodusRequestId() }))
       }
       onPickAvatar={(avatar) =>
-        void runCmd(buildUpdateAvatarEnvelope({ bot, avatar, requestId: newExodusRequestId() }))
+        void runCmd(
+          "avatar",
+          buildUpdateAvatarEnvelope({ bot, avatar, requestId: newExodusRequestId() }),
+        )
       }
       onUploadAvatar={
         props.onUploadAvatar ??
@@ -636,6 +665,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
           reader.onload = () => {
             if (typeof reader.result === "string") {
               void runCmd(
+                "avatar",
                 buildUpdateAvatarEnvelope({
                   bot,
                   avatar: reader.result,
@@ -645,14 +675,14 @@ function ConnectedBotConfigSession(props: SessionProps) {
             }
           };
           reader.onerror = () => {
-            setSaveStatus("error");
-            setSaveError(m(msg("Could not read the selected image file.")));
+            setSaveFailure("avatar", m(msg("Could not read the selected image file.")));
           };
           reader.readAsDataURL(file);
         })
       }
       onSelectModel={(modelOptionId) =>
         void runCmd(
+          "defaultModel",
           buildUpdateDefaultModelEnvelope({
             bot,
             defaultModel: resolveDefaultModelSelection({ bot, providers, modelOptionId, cwd }),
@@ -663,6 +693,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
       onSelectEffort={(effort) => {
         if (bot.defaultModel === null) return;
         void runCmd(
+          "defaultModel",
           buildUpdateDefaultModelEnvelope({
             bot,
             defaultModel: { ...bot.defaultModel, effort },
@@ -672,6 +703,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
       }}
       onToggleProjectGrant={(projectId, granted) =>
         runBuilt(
+          `project:${projectId}`,
           buildToggleProjectGrantEnvelope({
             domainState,
             botId: bot.botId,
@@ -683,6 +715,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
       }
       onToggleSkill={(skillId, enabled) =>
         void runCmd(
+          `skill:${skillId}`,
           buildToggleSkillEnvelope({
             domainState,
             botId: bot.botId,
@@ -694,6 +727,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
       }
       onRevertPersona={(kind, expectedRevision) =>
         void runCmd(
+          `persona:${kind}`,
           buildRevertPersonaEnvelope({
             botId: bot.botId,
             kind,
@@ -705,6 +739,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
       }
       onResetPersona={(kind, expectedRevision) =>
         void runCmd(
+          `persona:${kind}`,
           buildResetPersonaEnvelope({
             botId: bot.botId,
             kind,
@@ -716,7 +751,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
       }
       onArchiveBot={(handover) => void runHandover("archive", handover)}
       onRestoreBot={() =>
-        void runCmd(buildRestoreBotEnvelope({ bot, requestId: newExodusRequestId() }))
+        void runCmd("lifecycle", buildRestoreBotEnvelope({ bot, requestId: newExodusRequestId() }))
       }
       onDeleteBot={(handover) => void runHandover("permanentDelete", handover)}
     />

@@ -354,14 +354,17 @@ export function mapProjectsFromState(input: MapProjectsInput): ProjectsSettingsD
         (grant) => grant.projectId === project.id && grant.status === "active",
       );
       const scopeLabel =
-        activeGrants.length > 0
-          ? translate(msg("{count} active Bot grants", { count: String(activeGrants.length) }))
-          : translate(msg("No active Bot grants"));
+        activeGrants.length === 1
+          ? translate(msg("1 Bot granted"))
+          : activeGrants.length > 1
+            ? translate(msg("{count} Bots granted", { count: String(activeGrants.length) }))
+            : translate(msg("No Bots granted"));
       return {
         id: project.id,
         name: project.title,
         path: project.workspaceRoot,
         scopeLabel,
+        activeGrantCount: activeGrants.length,
       };
     });
 

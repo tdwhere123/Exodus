@@ -83,6 +83,26 @@ interface RoomManageDialogBodyProps {
   readonly onClose: () => void;
 }
 
+type RoomDispatchStep =
+  | { readonly kind: "accepted" }
+  | { readonly kind: "error"; readonly message: string };
+
+async function dispatchRoomEnvelopes(
+  dispatchCommand: RoomManageDialogBodyProps["dispatchCommand"],
+  envelopes: readonly AnyRoomManagementEnvelope[],
+  failureMessage: string,
+): Promise<RoomDispatchStep> {
+  try {
+    for (const envelope of envelopes) {
+      const outcome = classifyRoomCommandDispatchResult(await dispatchCommand(envelope));
+      if (outcome.kind !== "accepted") return { kind: "error", message: outcome.message };
+    }
+    return { kind: "accepted" };
+  } catch (error) {
+    return { kind: "error", message: errorDisplayMessage(error, m) ?? failureMessage };
+  }
+}
+
 function renderDialogHeadingTitle(intent: RoomManageIntent) {
   switch (intent) {
     case "remove_member":
@@ -150,18 +170,14 @@ function RoomManageDialogBody({
   ): Promise<void> {
     setIsBusy(true);
     setErrorMessage(null);
-    try {
-      const outcome = classifyRoomCommandDispatchResult(await dispatchCommand(envelope));
-      if (outcome.kind === "accepted") {
-        onAccepted();
-        return;
-      }
-      setErrorMessage(outcome.message);
-    } catch (error) {
-      setErrorMessage(errorDisplayMessage(error, m) ?? m(msg("Room update failed.")));
-    } finally {
-      setIsBusy(false);
-    }
+    const step = await dispatchRoomEnvelopes(
+      dispatchCommand,
+      [envelope],
+      m(msg("Room update failed.")),
+    );
+    setIsBusy(false);
+    if (step.kind === "accepted") onAccepted();
+    else setErrorMessage(step.message);
   }
 
   async function handleRenameSubmit() {
@@ -221,37 +237,29 @@ function RoomManageDialogBody({
     }
     setIsBusy(true);
     setErrorMessage(null);
-    try {
-      for (const envelope of grantEnvelopes) {
-        const outcome = classifyRoomCommandDispatchResult(await dispatchCommand(envelope));
-        if (outcome.kind !== "accepted") {
-          setErrorMessage(outcome.message);
-          return;
-        }
-      }
-      const mountPlan = buildSetRoomProjectPlan(state, projected.room, projects, {
-        requestId: newExodusRequestId(),
-        projectId: blocker.projectId,
-      });
-      if (mountPlan.kind !== "ready") {
-        setErrorMessage(mountPlan.message);
-        return;
-      }
-      const mountOutcome = classifyRoomCommandDispatchResult(
-        await dispatchCommand(mountPlan.envelope),
-      );
-      if (mountOutcome.kind === "accepted") {
-        setGrantBlocker(null);
-        setSelectedProjectValue(blocker.projectId);
-        if (initialIntent === "mount_project") onClose();
-        return;
-      }
-      setErrorMessage(mountOutcome.message);
-    } catch (error) {
-      setErrorMessage(errorDisplayMessage(error, m) ?? m(msg("Failed to grant project access.")));
-    } finally {
-      setIsBusy(false);
+    const failureMessage = m(msg("Failed to grant project access."));
+    const granted = await dispatchRoomEnvelopes(dispatchCommand, grantEnvelopes, failureMessage);
+    const mountPlan =
+      granted.kind === "accepted"
+        ? buildSetRoomProjectPlan(state, projected.room, projects, {
+            requestId: newExodusRequestId(),
+            projectId: blocker.projectId,
+          })
+        : null;
+    const mounted: RoomDispatchStep =
+      granted.kind !== "accepted"
+        ? granted
+        : mountPlan?.kind !== "ready"
+          ? { kind: "error", message: mountPlan?.message ?? failureMessage }
+          : await dispatchRoomEnvelopes(dispatchCommand, [mountPlan.envelope], failureMessage);
+    setIsBusy(false);
+    if (mounted.kind !== "accepted") {
+      setErrorMessage(mounted.message);
+      return;
     }
+    setGrantBlocker(null);
+    setSelectedProjectValue(blocker.projectId);
+    if (initialIntent === "mount_project") onClose();
   }
 
   async function handleChangeCoordinator(targetBotId: BotId) {

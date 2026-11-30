@@ -1,0 +1,208 @@
+import type {
+  ConversationId,
+  EnvironmentId,
+  PiModelSelection,
+  BotId,
+  RoomId,
+} from "@exodus/contracts/protocol/identity";
+import { msg } from "gt-react";
+import { createContext, useState, type Dispatch, type SetStateAction } from "react";
+
+import { CreateRoomModal } from "~/domains/conversation/room/connected/CreateRoomModal";
+import {
+  formatBotConfigFailureCause,
+  formatCommandReceiptError,
+} from "~/domains/relations/bot-config/ConnectedBotConfigModal";
+import { CreateBotModal } from "~/domains/relations/bot-config/CreateBotModal";
+import type {
+  ConfigOption,
+  CreateBotModalProps,
+} from "~/domains/relations/bot-config/botConfigTypes";
+import {
+  buildOnboardingCreateBotEnvelope,
+  deriveOnboardingModelsFromProviders,
+  type OnboardingPortraitDraft,
+} from "~/domains/relations/onboarding/OnboardingFlow";
+import { m } from "~/i18n/messages";
+import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
+import { newExodusRequestId, useExodusDispatchCommand } from "~/state/exodus";
+import { toastManager } from "~/ui/layout/toast";
+
+import { captureWorkspaceFocus, focusWorkspaceConversation } from "./useExodusWorkspaceActions";
+
+type CreateBotDraft = Parameters<CreateBotModalProps["onCreate"]>[0];
+
+type CreateBotSubmitOutcome =
+  | { readonly ok: true; readonly conversationId: ConversationId }
+  | { readonly ok: false; readonly error: string };
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string" && reader.result.length > 0) {
+        resolve(reader.result);
+      } else {
+        reject(new Error(m(msg("Could not read the selected image file."))));
+      }
+    };
+    reader.onerror = () => {
+      reject(new Error(m(msg("Could not read the selected image file."))));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function resolveDraftPortrait(
+  portrait: CreateBotDraft["portrait"],
+): Promise<OnboardingPortraitDraft> {
+  if (portrait.kind === "neighbor") {
+    return portrait;
+  }
+  const dataUrl = await readFileAsDataUrl(portrait.file);
+  return {
+    kind: "upload",
+    fileName: portrait.file.name,
+    dataUrl,
+  };
+}
+
+async function submitCreateBotDraft(input: {
+  readonly environmentId: EnvironmentId | null;
+  readonly draft: CreateBotDraft;
+  readonly modelSelectionById: ReadonlyMap<string, PiModelSelection>;
+  readonly dispatchCommand: ReturnType<typeof useExodusDispatchCommand>;
+}): Promise<CreateBotSubmitOutcome> {
+  if (input.environmentId === null) {
+    return { ok: false, error: m(msg("Connect an environment before creating a Bot.")) };
+  }
+
+  try {
+    const portrait = await resolveDraftPortrait(input.draft.portrait);
+    const defaultModel =
+      input.draft.modelId === null
+        ? null
+        : (input.modelSelectionById.get(input.draft.modelId) ?? null);
+    const envelope = buildOnboardingCreateBotEnvelope({
+      requestId: newExodusRequestId(),
+      name: input.draft.name,
+      portrait,
+      defaultModel,
+      personaSeed: input.draft.personaSeed,
+    });
+    const result = await input.dispatchCommand(input.environmentId, envelope);
+    if (result._tag === "Failure") {
+      return { ok: false, error: formatBotConfigFailureCause(result.cause) };
+    }
+    if (result.value.command !== "bot.create") {
+      return { ok: false, error: m(msg("Unexpected command receipt received.")) };
+    }
+    if (result.value.outcome.kind === "error") {
+      return { ok: false, error: formatCommandReceiptError(result.value.outcome.error) };
+    }
+    return {
+      ok: true,
+      conversationId: result.value.outcome.value.mainConversation.conversationId,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error:
+        error instanceof Error && error.message.trim().length > 0
+          ? error.message
+          : m(msg("Could not create Bot. Try again.")),
+    };
+  }
+}
+
+export type WorkspaceCreationKind = "bot" | "room";
+
+export const WorkspaceContactActions = createContext<{
+  readonly onCreate: (kind: WorkspaceCreationKind) => void;
+  readonly onOpenBotCompanion: (botId: BotId) => void;
+  readonly onOpenRoomCompanion: (roomId: RoomId) => void;
+  readonly onOpenRoomConfig: (roomId: RoomId) => void;
+} | null>(null);
+
+export function WorkspaceCreationDialogs({
+  open,
+  onOpenChange,
+}: {
+  readonly open: WorkspaceCreationKind | null;
+  readonly onOpenChange: Dispatch<SetStateAction<WorkspaceCreationKind | null>>;
+}) {
+  const environmentId = usePrimaryEnvironmentId();
+  const providersByEnvironment = useEnvironmentProviders();
+  const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
+  const [creatingBot, setCreatingBot] = useState(false);
+
+  const providers = environmentId === null ? [] : (providersByEnvironment.get(environmentId) ?? []);
+  const catalog = deriveOnboardingModelsFromProviders(providers);
+  const modelOptions: ConfigOption[] = catalog.models.map((option) => ({
+    id: option.id,
+    name: option.providerName ? `${option.label} · ${option.providerName}` : option.label,
+  }));
+  const modelSelectionById = new Map<string, PiModelSelection>(
+    catalog.models.map((option) => [option.id, option.selection]),
+  );
+
+  const handleCreateBot = async (draft: CreateBotDraft) => {
+    if (creatingBot) return;
+    const canFocus = captureWorkspaceFocus(environmentId);
+    setCreatingBot(true);
+    const outcome = await submitCreateBotDraft({
+      environmentId,
+      draft,
+      modelSelectionById,
+      dispatchCommand,
+    });
+    setCreatingBot(false);
+    if (!outcome.ok) {
+      toastManager.add({
+        type: "error",
+        title: m(msg("Could not create Bot")),
+        description: outcome.error,
+      });
+      return;
+    }
+    onOpenChange((current) => (current === "bot" ? null : current));
+    if (canFocus()) focusWorkspaceConversation(outcome.conversationId);
+  };
+
+  return (
+    <>
+      <CreateBotModal
+        open={open === "bot"}
+        onOpenChange={(visible) =>
+          onOpenChange((current) => (visible ? "bot" : current === "bot" ? null : current))
+        }
+        models={modelOptions}
+        onCreate={(draft) => {
+          void handleCreateBot(draft);
+        }}
+      />
+
+      <CreateRoomModal
+        open={open === "room"}
+        onOpenChange={(visible) =>
+          onOpenChange((current) => (visible ? "room" : current === "room" ? null : current))
+        }
+        environmentId={environmentId}
+        onDispatchCommand={async (envelope) => {
+          if (environmentId === null) return undefined;
+          const canFocus = captureWorkspaceFocus(environmentId);
+          const result = await dispatchCommand(environmentId, envelope);
+          if (
+            result._tag === "Success" &&
+            result.value.command === "room.create" &&
+            result.value.outcome.kind === "success" &&
+            canFocus()
+          ) {
+            focusWorkspaceConversation(result.value.outcome.value.conversation.conversationId);
+          }
+          return result;
+        }}
+      />
+    </>
+  );
+}

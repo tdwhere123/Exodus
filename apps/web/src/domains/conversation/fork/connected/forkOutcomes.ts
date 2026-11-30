@@ -98,7 +98,7 @@ export type ForkCreateFailureClassification =
       readonly errorTag: string;
       readonly message: string;
       readonly detail: string | null;
-      readonly canContinueWithSummary: boolean;
+      readonly canContinueWithSummary: false;
     };
 
 export type ForkCreateOutcome =
@@ -195,6 +195,7 @@ const isForkCreateResult = (value: unknown): value is ForkCreateResult =>
   (value.kind === "created" ||
     value.kind === "room_fork_not_supported" ||
     value.kind === "cross_project_requires_summary_continuation" ||
+    value.kind === "native_fork_unavailable" ||
     value.kind === "project_grant_required");
 
 function classifyNativeReasonDetail(reason: string): {
@@ -262,6 +263,14 @@ function classifyCreateResultValue(value: ForkCreateResult): ForkCreateOutcome {
         detail: value.message,
         canContinueWithSummary: true,
       };
+    case "native_fork_unavailable":
+      return {
+        kind: "native_fork_failed",
+        reasonCode: "native_fork_unavailable",
+        message: m(msg("Native Fork is unavailable for this session.")),
+        detail: value.message,
+        canContinueWithSummary: true,
+      };
     case "project_grant_required":
       return {
         kind: "project_grant_required",
@@ -292,24 +301,6 @@ function classifyCommandErrorForCreate(error: CommandError): ForkCreateFailureCl
       canContinueWithSummary: false,
     };
   }
-  if (error._tag === "target_invalidated") {
-    return {
-      kind: "native_fork_failed",
-      reasonCode: "target_invalidated",
-      message: m(FORK_COMMAND_ERROR_MESSAGES.target_invalidated),
-      detail: null,
-      canContinueWithSummary: true,
-    };
-  }
-  if (error._tag === "configuration_unavailable") {
-    return {
-      kind: "error",
-      errorTag: error._tag,
-      message: m(FORK_COMMAND_ERROR_MESSAGES.configuration_unavailable),
-      detail: null,
-      canContinueWithSummary: true,
-    };
-  }
   return {
     kind: "error",
     errorTag: error._tag,
@@ -326,7 +317,7 @@ export function classifyForkCreateOutcome(raw: ForkCreateClassificationInput): F
       errorTag: "no_receipt",
       message: m(msg("No confirmation receipt was received for this Fork.")),
       detail: null,
-      canContinueWithSummary: true,
+      canContinueWithSummary: false,
     };
   }
   if (isForkProjection(raw)) {
@@ -429,9 +420,9 @@ export function classifyForkCreateOutcome(raw: ForkCreateClassificationInput): F
   return {
     kind: "error",
     errorTag: "transport_error",
-    message: translated ?? m(msg("Fork creation failed. Try again or continue with summary.")),
+    message: translated ?? m(msg("Fork creation failed. Try again.")),
     detail: translated,
-    canContinueWithSummary: true,
+    canContinueWithSummary: false,
   };
 }
 

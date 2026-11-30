@@ -9,14 +9,23 @@ import type {
   TimelineWindowAroundResponse,
   TimelineWindowItem,
 } from "@exodus/contracts/conversation";
-import type { AnchorId, BindingId, TurnItemId } from "@exodus/contracts/protocol/identity";
+import type { BindingId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 
 import type { TimelineHandoff } from "../handoff/handoffTypes";
+import {
+  buildTurnChanges,
+  groupConsecutiveToolRows,
+  groupConsecutiveWorkerRows,
+  groupToMap,
+  pushPostTurnAnchors,
+  type TimelineAnchorTarget,
+  type TimelineDiffTarget,
+  type TimelineDisplayRow,
+  type TimelineFileTarget,
+} from "./timelineRowGrouping";
 
-export type TimelineAnchorTarget =
-  | { readonly anchorId: AnchorId }
-  | { readonly bindingId: BindingId; readonly turnItemId: TurnItemId };
+export type { TimelineAnchorTarget, TimelineDiffTarget, TimelineDisplayRow, TimelineFileTarget };
 
 export interface TimelineState {
   readonly mode: "live" | "anchored";
@@ -187,93 +196,6 @@ export function readAnchorKey(anchor: ConversationReadAnchor): string {
     : JSON.stringify([anchor.roomId, anchor.seq]);
 }
 
-type HandoffSource = { readonly target: TimelineAnchorTarget; readonly preview: string };
-
-export interface TimelineDiffTarget {
-  readonly item: TimelineWindowItem;
-  readonly path?: string;
-}
-
-interface TimelineChanges {
-  readonly item: TimelineWindowItem;
-  readonly fileCount: number;
-  readonly additions: number;
-  readonly deletions: number;
-  readonly files: readonly {
-    readonly path: string;
-    readonly additions: number;
-    readonly deletions: number;
-  }[];
-}
-
-export type TimelineDisplayRow =
-  | { readonly kind: "item"; readonly key: string; readonly item: TimelineWindowItem }
-  | { readonly kind: "room"; readonly key: string; readonly message: RoomMessage }
-  | {
-      readonly kind: "handoff";
-      readonly key: string;
-      readonly handoff: TimelineHandoff;
-      readonly source?: HandoffSource;
-      readonly item?: TimelineWindowItem;
-    }
-  | { readonly kind: "changes"; readonly key: string; readonly changes: TimelineChanges };
-
-function buildTurnChanges(rows: readonly TimelineWindowItem[]): TimelineChanges | null {
-  const checkpoint = rows.findLast(
-    (row) => row.item.type === "checkpoint" && row.item.status === "completed",
-  );
-  if (checkpoint?.item.type === "checkpoint") {
-    const { files, filesTotal } = checkpoint.item;
-    const fileCount = filesTotal?.count ?? files.length;
-    if (fileCount === 0) return null;
-    return {
-      item: checkpoint,
-      files,
-      fileCount,
-      additions: filesTotal?.additions ?? files.reduce((sum, file) => sum + file.additions, 0),
-      deletions: filesTotal?.deletions ?? files.reduce((sum, file) => sum + file.deletions, 0),
-    };
-  }
-
-  const files = new Map<string, TimelineChanges["files"][number]>();
-  let source: TimelineWindowItem | undefined;
-  for (const row of rows) {
-    const item = row.item;
-    if (item.type !== "file_change" || item.status !== "completed") continue;
-    source = row;
-    const { fileName: path, additions = 0, deletions = 0 } = item;
-    const previous = files.get(path);
-    files.set(path, {
-      path,
-      additions: (previous?.additions ?? 0) + additions,
-      deletions: (previous?.deletions ?? 0) + deletions,
-    });
-  }
-  if (!source) return null;
-  const values = [...files.values()];
-  return {
-    item: source,
-    fileCount: values.length,
-    files: values,
-    additions: values.reduce((sum, file) => sum + file.additions, 0),
-    deletions: values.reduce((sum, file) => sum + file.deletions, 0),
-  };
-}
-
-function groupToMap<T, K>(items: readonly T[], keyOf: (item: T) => K): Map<K, T[]> {
-  const grouped = new Map<K, T[]>();
-  for (const item of items) {
-    const key = keyOf(item);
-    const group = grouped.get(key);
-    if (group) {
-      group.push(item);
-    } else {
-      grouped.set(key, [item]);
-    }
-  }
-  return grouped;
-}
-
 export function buildTimelineRows(
   state: TimelineState,
   projectName: (projectId: TimelineWindowItem["projectId"]) => string | undefined,
@@ -303,13 +225,16 @@ export function buildTimelineRows(
     state.items.filter((row) => row.item.type === "compaction").map(timelineItemKey),
   );
   const anchors = groupToMap(state.anchors, (anchor) => anchor.displayOrder);
+  const consumedOrders = new Set<number>();
   const sourceByProviderThread = new Map<string, TimelineWindowItem>();
   const seenBindings = new Set<BindingId>();
   if (state.hasOlder && state.items[0]) seenBindings.add(state.items[0].bindingId);
   for (const row of state.items) {
     const key = timelineItemKey(row);
     const item = row.item;
-    const landmarks = anchors.get(row.displayOrder) ?? [];
+    const firstForOrder = !consumedOrders.has(row.displayOrder);
+    const landmarks = firstForOrder ? (anchors.get(row.displayOrder) ?? []) : [];
+    consumedOrders.add(row.displayOrder);
     const segmentMarker = landmarks.some(
       (anchor) => anchor.kind === "project_switch" && anchor.bindingId === row.bindingId,
     );
@@ -412,8 +337,20 @@ export function buildTimelineRows(
     }
     const change = changes.get(key);
     if (change) rows.push(change);
+    if (landmarks.length > 0) pushPostTurnAnchors(rows, landmarks);
   }
-  return rows;
+  for (const [displayOrder, remaining] of anchors) {
+    if (!consumedOrders.has(displayOrder)) {
+      pushPostTurnAnchors(rows, remaining);
+    }
+  }
+  return groupConsecutiveToolRows(groupConsecutiveWorkerRows(rows));
+}
+
+export function displayRowContainsItem(row: TimelineDisplayRow, itemKey: string): boolean {
+  return row.kind === "trace"
+    ? row.items.some((item) => timelineItemKey(item) === itemKey)
+    : row.key === itemKey;
 }
 
 export function roomTimelineRows(messages: readonly RoomMessage[]): readonly TimelineDisplayRow[] {

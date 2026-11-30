@@ -15,13 +15,15 @@ import {
   type TimelineWindowAroundResponse,
   type TimelineWindowItem,
 } from "@exodus/contracts/conversation";
+import { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
 import { EXODUS_TIMELINE_QUERY_METHODS } from "@exodus/contracts/protocol/rpc";
 import type { InternalFault } from "@exodus/contracts/protocol/command";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type * as Schema from "effect/Schema";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
@@ -51,6 +53,15 @@ interface TurnPayloadRow {
   readonly turn_item_id: string;
   readonly payload_json: string;
 }
+
+interface RuntimeRequestStatusRow {
+  readonly runtime_request_id: string;
+  readonly status: string;
+}
+
+const decodeRuntimeRequestStatus = Schema.decodeUnknownOption(
+  OrchestrationV2RuntimeRequest.fields.status,
+);
 
 interface SnapshotVersionRow {
   readonly exodus_seq: number;
@@ -322,12 +333,42 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
   for (const row of payloadRows) {
     payloadById.set(row.turn_item_id, row.payload_json);
   }
-  const items: Array<TimelineWindowItem> = [];
+  const decodedEntries: Array<{
+    readonly entry: ConversationTimelineEntry;
+    readonly decoded: Effect.Success<ReturnType<typeof decodeTurnItemPayload>>;
+  }> = [];
+  const runtimeRequestIds = new Set<string>();
   for (const entry of slicedEntries) {
     const rawPayload = payloadById.get(entry.turnItemId);
     if (rawPayload === undefined) continue;
     const decoded = yield* decodeTurnItemPayload(rawPayload);
+    decodedEntries.push({ entry, decoded });
+    if (decoded.type === "approval_request" || decoded.type === "user_input_request") {
+      runtimeRequestIds.add(decoded.requestId);
+    }
+  }
+  const runtimeRequestStatusById = new Map<string, OrchestrationV2RuntimeRequest["status"]>();
+  if (runtimeRequestIds.size > 0) {
+    const encodedRequestIds = encodeIdList([...runtimeRequestIds]);
+    const statusRows = yield* sql<RuntimeRequestStatusRow>`
+      SELECT runtime_request_id, status
+      FROM orchestration_v2_projection_runtime_requests
+      WHERE runtime_request_id IN (SELECT value FROM json_each(${encodedRequestIds}))
+    `;
+    for (const row of statusRows) {
+      const status = decodeRuntimeRequestStatus(row.status);
+      if (Option.isSome(status)) {
+        runtimeRequestStatusById.set(row.runtime_request_id, status.value);
+      }
+    }
+  }
+  const items: Array<TimelineWindowItem> = [];
+  for (const { entry, decoded } of decodedEntries) {
     const projected = projectTurnItemForWire(decoded);
+    const runtimeRequestStatus =
+      decoded.type === "approval_request" || decoded.type === "user_input_request"
+        ? runtimeRequestStatusById.get(decoded.requestId)
+        : undefined;
     items.push({
       displayOrder: entry.displayOrder,
       conversationId: entry.conversationId,
@@ -339,6 +380,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       runId: entry.runId,
       messageId: entry.messageId,
       item: projected,
+      ...(runtimeRequestStatus === undefined ? {} : { runtimeRequestStatus }),
       textPreview: summarizeTurnItemPreview(decoded),
       createdAt: entry.createdAt,
     });

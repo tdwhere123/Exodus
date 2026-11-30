@@ -87,6 +87,9 @@ export type CommandPaletteAction =
       readonly kind: "new-space";
     }
   | {
+      readonly kind: "create-bot" | "create-room";
+    }
+  | {
       readonly kind: "switch-theme";
       readonly theme?: ExodusThemeId | undefined;
     }
@@ -208,6 +211,8 @@ export interface CommandPaletteDataSource {
   readonly optionalViews?: readonly CommandPaletteOptionalViewInput[] | undefined;
   readonly currentTheme?: ExodusThemeId | undefined;
   readonly includeDefaultCommands?: boolean | undefined;
+  readonly canCreateBot?: boolean | undefined;
+  readonly canCreateRoom?: boolean | undefined;
   readonly extraCommands?: readonly CommandPaletteCustomCommandInput[] | undefined;
 }
 
@@ -240,6 +245,8 @@ export interface CommandPaletteActionHandlers {
     | undefined;
   readonly onSwitchSpace?: ((spaceId: string) => void) | undefined;
   readonly onCreateSpace?: (() => void) | undefined;
+  readonly onCreateBot?: (() => void) | undefined;
+  readonly onCreateRoom?: (() => void) | undefined;
   readonly onFocusOpenResource?:
     | ((resource: {
         readonly resource: ResourceRef;

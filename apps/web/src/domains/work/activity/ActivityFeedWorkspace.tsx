@@ -673,9 +673,7 @@ export function ActivityFeedWorkspace({
                   </EmptyTitle>
                   <EmptyDescription>
                     {emptyDescription ??
-                      gt(
-                        "Background work results, automation runs, and environment events will appear here calmly without unread counts.",
-                      )}
+                      gt("Background work, automations, and environment events will appear here.")}
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>

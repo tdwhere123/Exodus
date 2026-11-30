@@ -14,28 +14,39 @@ import {
 } from "@exodus/client-runtime/conversation";
 import type { MainHeldQueueDisposition } from "@exodus/contracts/conversation";
 import type { CommandReceipt } from "@exodus/contracts/protocol/command";
-import type { RunId } from "@exodus/contracts/protocol/identity";
+import { CommandId, NonNegativeInt, type RunId } from "@exodus/contracts/protocol/identity";
 
 import type {
   ConversationQueueState,
+  OrchestrationQueueCommand,
+  QueueDispatchAction,
+  QueueReceiptOutcome,
   QueuedConversationItem,
   QueuedSendDisposition,
-  QueueReceiptOutcome,
 } from "./queueTypes";
 
 type QueuedEditEligibility =
   | { readonly allowed: true }
   | {
       readonly allowed: false;
-      readonly reason: "not_queued" | "structured_output_schema" | "open_question";
+      readonly reason:
+        | "not_queued"
+        | "structured_output_schema"
+        | "open_question"
+        | "open_question_unknown";
     };
+
+export function isQueueStateAuthoritative(state: ConversationQueueState): boolean {
+  return state.loadState === undefined || state.loadState.status === "ready";
+}
 
 export function canEditQueuedItem(
   item: QueuedConversationItem,
-  openQuestionCount: number,
+  openQuestionCount: number | null,
 ): QueuedEditEligibility {
   if (item.status !== "queued") return { allowed: false, reason: "not_queued" };
   if (item.hasOutputSchema) return { allowed: false, reason: "structured_output_schema" };
+  if (openQuestionCount === null) return { allowed: false, reason: "open_question_unknown" };
   if (openQuestionCount > 0) return { allowed: false, reason: "open_question" };
   return { allowed: true };
 }
@@ -80,8 +91,9 @@ export function resolveSendDispositionGate(
   };
 }
 
-export function stopActiveRun({ scope, activeRun }: ConversationQueueState, requestId: string) {
-  if (activeRun === null) return null;
+export function stopActiveRun(state: ConversationQueueState, requestId: string) {
+  if (!isQueueStateAuthoritative(state) || state.activeRun === null) return null;
+  const { scope, activeRun } = state;
   const { runId, attemptVersion } = activeRun;
   switch (scope.kind) {
     case "main":
@@ -110,10 +122,12 @@ export function stopActiveRun({ scope, activeRun }: ConversationQueueState, requ
 }
 
 export function resumePausedQueue(
-  { scope, pausedQueue }: ConversationQueueState,
+  state: ConversationQueueState,
   requestId: string,
   expectedPauseVersion: number,
 ) {
+  if (!isQueueStateAuthoritative(state)) return null;
+  const { scope, pausedQueue } = state;
   if (!pausedQueue.isPaused || expectedPauseVersion !== pausedQueue.pauseVersion) return null;
   switch (scope.kind) {
     case "main":
@@ -135,10 +149,12 @@ export function resumePausedQueue(
 }
 
 export function clearPausedQueue(
-  { scope, pausedQueue }: ConversationQueueState,
+  state: ConversationQueueState,
   requestId: string,
   expectedPauseVersion: number,
 ) {
+  if (!isQueueStateAuthoritative(state)) return null;
+  const { scope, pausedQueue } = state;
   if (!pausedQueue.isPaused || expectedPauseVersion !== pausedQueue.pauseVersion) return null;
   switch (scope.kind) {
     case "main":
@@ -170,50 +186,92 @@ function findQueuedTarget(state: ConversationQueueState, target: QueuedItemTarge
   );
 }
 
+export function isOrchestrationQueueCommand(
+  action: QueueDispatchAction,
+): action is OrchestrationQueueCommand {
+  return "type" in action;
+}
+
 export function editQueuedItem(
   state: ConversationQueueState,
   requestId: string,
-  target: QueuedItemTarget & { readonly text: string; readonly openQuestionCount: number },
-) {
-  if (state.scope.kind !== "main") return null;
+  target: QueuedItemTarget & { readonly text: string; readonly openQuestionCount: number | null },
+): ReturnType<typeof makeMainEditQueuedItemEnvelope> | OrchestrationQueueCommand | null {
+  if (!isQueueStateAuthoritative(state)) return null;
   const item = findQueuedTarget(state, target);
   const text = target.text.trim();
   if (!item || !canEditQueuedItem(item, target.openQuestionCount).allowed || text === "") {
     return null;
   }
-  return makeMainEditQueuedItemEnvelope({
-    requestId,
-    botId: state.scope.botId,
+  if (state.scope.kind === "main") {
+    return makeMainEditQueuedItemEnvelope({
+      requestId,
+      botId: state.scope.botId,
+      runId: target.runId,
+      expectedRevision: target.expectedRevision,
+      text,
+    });
+  }
+  if (!state.threadId) return null;
+  return {
+    type: "queued-run.edit",
+    commandId: CommandId.make(requestId),
+    threadId: state.threadId,
     runId: target.runId,
-    expectedRevision: target.expectedRevision,
+    expectedRevision: NonNegativeInt.make(target.expectedRevision),
     text,
-  });
+  };
 }
 
 export function cancelQueuedItem(
   state: ConversationQueueState,
   requestId: string,
   target: QueuedItemTarget,
-) {
-  if (state.scope.kind !== "main" || !findQueuedTarget(state, target)) return null;
-  return makeMainCancelQueuedItemEnvelope({ requestId, botId: state.scope.botId, ...target });
+): ReturnType<typeof makeMainCancelQueuedItemEnvelope> | OrchestrationQueueCommand | null {
+  if (!isQueueStateAuthoritative(state) || !findQueuedTarget(state, target)) {
+    return null;
+  }
+  if (state.scope.kind === "main") {
+    return makeMainCancelQueuedItemEnvelope({ requestId, botId: state.scope.botId, ...target });
+  }
+  if (!state.threadId) return null;
+  return {
+    type: "queued-run.cancel",
+    commandId: CommandId.make(requestId),
+    threadId: state.threadId,
+    runId: target.runId,
+    expectedRevision: NonNegativeInt.make(target.expectedRevision),
+  };
 }
 
 export function promoteQueuedItemToSteer(
   state: ConversationQueueState,
   requestId: string,
   target: QueuedItemTarget & { readonly targetRunId: RunId },
-) {
-  if (state.scope.kind !== "main" || state.activeRun?.runId !== target.targetRunId) return null;
+): ReturnType<typeof makeMainPromoteQueuedItemToSteerEnvelope> | OrchestrationQueueCommand | null {
+  if (!isQueueStateAuthoritative(state) || state.activeRun?.runId !== target.targetRunId) {
+    return null;
+  }
   const item = findQueuedTarget(state, target);
   if (!item || !canPromoteQueuedItemToSteer(item, state.activeRun)) return null;
-  return makeMainPromoteQueuedItemToSteerEnvelope({
-    requestId,
-    botId: state.scope.botId,
+  if (state.scope.kind === "main") {
+    return makeMainPromoteQueuedItemToSteerEnvelope({
+      requestId,
+      botId: state.scope.botId,
+      queuedRunId: target.runId,
+      targetRunId: target.targetRunId,
+      expectedRevision: target.expectedRevision,
+    });
+  }
+  if (!state.threadId) return null;
+  return {
+    type: "queued-message.promote-to-steer",
+    commandId: CommandId.make(requestId),
+    threadId: state.threadId,
     queuedRunId: target.runId,
     targetRunId: target.targetRunId,
-    expectedRevision: target.expectedRevision,
-  });
+    expectedRevision: NonNegativeInt.make(target.expectedRevision),
+  };
 }
 
 export function classifyQueueReceiptOutcome({ outcome }: CommandReceipt): QueueReceiptOutcome {

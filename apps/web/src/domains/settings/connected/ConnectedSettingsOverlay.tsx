@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { Persona } from "@exodus/client-runtime/bot";
+import {
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
+  type AuthAccessStreamEvent,
+} from "@exodus/contracts/access";
 import type { PersonaDocumentView } from "@exodus/contracts/bot";
 import type { UsageProviderKind } from "@exodus/contracts/execution";
 import {
@@ -10,13 +14,14 @@ import {
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import { makeWindow } from "@exodus/shared/usageFormat";
-import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
-import { T, useGT } from "gt-react";
+import { useGT } from "gt-react";
 import {
   useEffect,
   useEffectEvent,
+  useRef,
   useState,
   useSyncExternalStore,
   type KeyboardEvent,
@@ -27,31 +32,39 @@ import { getI18nSnapshot, persistGTLocale, subscribeI18n } from "~/i18n/runtime"
 import { m, setActiveLocale } from "~/i18n/messages";
 import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
+import { authEnvironment } from "~/state/auth";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentProviders, useEnvironments } from "~/state/environments";
 import {
   exodusStreams,
-  newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
   useExodusPhysicalResource,
 } from "~/state/exodus";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { useEnvironmentQuery } from "~/state/query";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
+import { useEnvironmentScope } from "~/state/session";
 import { useUsage } from "~/state/usage";
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import { DEFAULT_EXODUS_THEME_ID, isExodusThemeId, type ExodusThemeId } from "~/ui/theme";
 import { SettingsSurface } from "../SettingsSurface";
-import {
-  UNKNOWN_METRIC,
-  type AppearanceSettingsData,
-  type SettingsSectionId,
-  type SettingsSurfaceProps,
-  type TypographyScale,
-  type UserProfilePatch,
+import type {
+  AppearanceSettingsData,
+  PairedDeviceItem,
+  SettingsSectionId,
+  SettingsSurfaceProps,
+  TypographyScale,
+  UserProfilePatch,
 } from "../settingsTypes";
 import type { CustomExodusTheme } from "../theme-editor/exodusThemeEngine";
+import { AddProjectFolderDialog, ProviderConfigDialog } from "./SettingsActionDialogs";
+import {
+  defaultProfileAutosaveRegistry,
+  saveAboutMeProfile,
+  type EnvironmentAutosaveSnapshot,
+} from "./profileAutosave";
 import {
   buildModelFavoritePatch,
   buildModelVisibilityPatch,
@@ -64,7 +77,6 @@ import {
   resolveEnvironmentUsageSelection,
   resolveHostConnectionStatus,
   serializeAboutMePersonaDocument,
-  type ResolvedUsageCompleteness,
 } from "./settingsProjection";
 import { createSpacesController, type SpacesController } from "./spacesController";
 import {
@@ -77,7 +89,11 @@ import {
   persistCustomExodusTheme,
   removePersistedCustomExodusTheme,
 } from "./themePersistence";
+import { buildLocalAboutMeDoc, useSettingsActions } from "./useSettingsActions";
 import "./connected-settings.css";
+
+export { saveAboutMeProfile } from "./profileAutosave";
+export { restorePersistedExodusAppearance } from "./themePersistence";
 
 const isResourceRefKind = Schema.is(ResourceRefKind);
 const EMPTY_HIDDEN_PROVIDERS: ReadonlySet<UsageProviderKind> = new Set();
@@ -93,44 +109,6 @@ const DEFAULT_APPEARANCE_SETTINGS: AppearanceSettingsData = {
 
 export interface ConnectedSettingsOverlayViewProps extends SettingsSurfaceProps {
   readonly onClose: () => void;
-  readonly usageCompleteness?: ResolvedUsageCompleteness;
-  readonly hostPressureStatus?: string;
-}
-
-function UsageCompletenessStrip({
-  usageCompleteness,
-  hostPressureStatus,
-}: {
-  readonly usageCompleteness?: ResolvedUsageCompleteness | undefined;
-  readonly hostPressureStatus?: string | undefined;
-}) {
-  if (!usageCompleteness && !hostPressureStatus) return null;
-  const completeness = usageCompleteness ?? "unavailable";
-  return (
-    <div data-slot="connected-settings-status-strip">
-      <div data-slot="connected-settings-status-group">
-        <span
-          aria-hidden="true"
-          data-slot="connected-settings-status-dot"
-          data-completeness={completeness}
-        />
-        <span data-slot="connected-settings-usage-note">
-          {completeness === "complete" ? (
-            <T>Usage attribution verified complete</T>
-          ) : completeness === "partial" ? (
-            <T>Usage partial: exact totals unavailable ({UNKNOWN_METRIC})</T>
-          ) : (
-            <T>Usage unknown: metric withheld ({UNKNOWN_METRIC})</T>
-          )}
-        </span>
-      </div>
-      {hostPressureStatus ? (
-        <span data-slot="connected-settings-usage-note">
-          <T>Host status: {hostPressureStatus}</T>
-        </span>
-      ) : null}
-    </div>
-  );
 }
 
 /**
@@ -139,7 +117,7 @@ function UsageCompletenessStrip({
  */
 export function ConnectedSettingsOverlayView(props: ConnectedSettingsOverlayViewProps) {
   const gt = useGT();
-  const { usageCompleteness, hostPressureStatus, ...surfaceProps } = props;
+  const surfaceProps = props;
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {
       event.stopPropagation();
@@ -159,10 +137,6 @@ export function ConnectedSettingsOverlayView(props: ConnectedSettingsOverlayView
       tabIndex={-1}
       onKeyDown={handleKeyDown}
     >
-      <UsageCompletenessStrip
-        usageCompleteness={usageCompleteness}
-        hostPressureStatus={hostPressureStatus}
-      />
       <SettingsSurface {...surfaceProps} />
     </div>
   );
@@ -187,8 +161,60 @@ interface ScopedAboutMeDoc {
   readonly doc: PersonaDocumentView;
 }
 
+interface UnsavedProfileEdit {
+  readonly environmentId: EnvironmentId;
+  readonly content: string;
+}
+
+function toScopedAboutMeEntry(snapshot: EnvironmentAutosaveSnapshot): ScopedAboutMeDoc | null {
+  return snapshot.acknowledgedDoc
+    ? { environmentId: snapshot.environmentId, doc: snapshot.acknowledgedDoc }
+    : null;
+}
+
+function toUnsavedProfileEdit(snapshot: EnvironmentAutosaveSnapshot): UnsavedProfileEdit | null {
+  return snapshot.effectiveDraftContent !== null
+    ? { environmentId: snapshot.environmentId, content: snapshot.effectiveDraftContent }
+    : null;
+}
+
+function mapPairedDevicesFromAccess(
+  event: AuthAccessStreamEvent | null | undefined,
+  gt: ReturnType<typeof useGT>,
+): ReadonlyArray<PairedDeviceItem> {
+  if (!event || event.type !== "snapshot") return [];
+  return event.payload.clientSessions.map(
+    ({
+      client: deviceMetadata,
+      sessionId,
+      subject,
+      method,
+      connected,
+      lastConnectedAt,
+      current,
+    }) => {
+      const platform = [deviceMetadata.deviceType, deviceMetadata.os, deviceMetadata.browser]
+        .filter(Boolean)
+        .join(" · ");
+      const lastSeen = connected
+        ? gt("Active")
+        : lastConnectedAt
+          ? new Date(DateTime.toEpochMillis(lastConnectedAt)).toLocaleString()
+          : undefined;
+      return {
+        id: sessionId,
+        name: deviceMetadata.label ?? deviceMetadata.browser ?? subject,
+        platform: platform || method,
+        ...(lastSeen ? { lastSeen } : {}),
+        current,
+      };
+    },
+  );
+}
+
 export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const gt = useGT();
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const primaryEnvId = useAtomValue(primaryEnvironmentIdAtom);
   const { environments } = useEnvironments();
   const connectedEnvs = environments.filter((env) => env.connection.phase === "connected");
@@ -223,16 +249,43 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     envId: resolvedEnvId,
     set: resolvedEnvId ? new Set([resolvedEnvId]) : null,
   }));
+  const initialSnapshot = resolvedEnvId
+    ? defaultProfileAutosaveRegistry.getSnapshot(resolvedEnvId)
+    : null;
+  const [aboutMeEntry, setAboutMeEntry] = useState<ScopedAboutMeDoc | null>(() =>
+    initialSnapshot ? toScopedAboutMeEntry(initialSnapshot) : null,
+  );
+  const [localAboutMeDoc, setLocalAboutMeDoc] = useState<PersonaDocumentView | null>(null);
+  const [unsavedProfileEdit, setUnsavedProfileEdit] = useState<UnsavedProfileEdit | null>(() =>
+    initialSnapshot ? toUnsavedProfileEdit(initialSnapshot) : null,
+  );
+  const [autosaveStatus, setAutosaveStatus] = useState<AutosaveState>(
+    () => initialSnapshot?.status ?? "idle",
+  );
+  const [autosaveError, setAutosaveError] = useState<string | undefined>(
+    () => initialSnapshot?.error,
+  );
   if (envFilterState.envId !== resolvedEnvId) {
     setEnvFilterState({
       envId: resolvedEnvId,
       set: resolvedEnvId ? new Set([resolvedEnvId]) : null,
     });
+    if (initialSnapshot) {
+      setAboutMeEntry(toScopedAboutMeEntry(initialSnapshot));
+      setUnsavedProfileEdit(toUnsavedProfileEdit(initialSnapshot));
+      setAutosaveStatus(initialSnapshot.status);
+      setAutosaveError(initialSnapshot.error);
+    } else {
+      setAboutMeEntry(null);
+      setUnsavedProfileEdit(null);
+      setAutosaveStatus("idle");
+      setAutosaveError(undefined);
+    }
   }
   const selectedEnvFilter = envFilterState.envId === resolvedEnvId ? envFilterState.set : null;
   const usageState = useUsage(usageWindow, selectedEnvFilter, EMPTY_HIDDEN_PROVIDERS);
 
-  const dispatchCommand = useExodusDispatchCommand();
+  const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const readPersonaCurrent = useAtomCommand(exodusStreams.personaCurrent, {
     reportFailure: false,
   });
@@ -240,10 +293,6 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     reportFailure: false,
   });
 
-  const [aboutMeEntry, setAboutMeEntry] = useState<ScopedAboutMeDoc | null>(null);
-  const [localAboutMeDoc, setLocalAboutMeDoc] = useState<PersonaDocumentView | null>(null);
-  const [autosaveStatus, setAutosaveStatus] = useState<AutosaveState>("idle");
-  const [autosaveError, setAutosaveError] = useState<string | undefined>(undefined);
   const [themeState, setThemeState] = useState(() => loadPersistedExodusThemeState());
 
   const aboutMeDoc = resolvedEnvId
@@ -252,7 +301,33 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
       : null
     : localAboutMeDoc;
 
-  const loadAboutMeDoc = useEffectEvent((envId: EnvironmentId, signal: AbortSignal) => {
+  const activeUnsavedContent =
+    resolvedEnvId !== null && unsavedProfileEdit?.environmentId === resolvedEnvId
+      ? unsavedProfileEdit.content
+      : null;
+  const effectiveAboutMeDoc =
+    activeUnsavedContent !== null
+      ? buildLocalAboutMeDoc(aboutMeDoc, activeUnsavedContent)
+      : aboutMeDoc;
+
+  const onEnvEffectMount = useEffectEvent((envId: EnvironmentId | null, signal: AbortSignal) => {
+    if (!envId) return () => {};
+    let hydrated = false;
+    let lastSlotStatus: AutosaveState | null = null;
+    const detach = defaultProfileAutosaveRegistry.attach(
+      envId,
+      (snapshot: EnvironmentAutosaveSnapshot) => {
+        if (signal.aborted) return;
+        setAboutMeEntry(toScopedAboutMeEntry(snapshot));
+        setUnsavedProfileEdit(toUnsavedProfileEdit(snapshot));
+        if (!hydrated || snapshot.status !== "idle" || lastSlotStatus !== "idle") {
+          setAutosaveError(snapshot.error);
+          setAutosaveStatus(snapshot.status);
+        }
+        hydrated = true;
+        lastSlotStatus = snapshot.status;
+      },
+    );
     void readPersonaCurrent(
       {
         environmentId: envId,
@@ -262,21 +337,22 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     )
       .then((result) => {
         if (!signal.aborted && result._tag === "Success" && "selector" in result.value) {
-          setAboutMeEntry({ environmentId: envId, doc: result.value });
+          defaultProfileAutosaveRegistry.applyLoadedDocument(envId, result.value);
         }
       })
       .catch(() => {
         // Leave null so projection shows safe fallback without fabricating values.
       });
+    return detach;
   });
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Synchronize external Persona "about_me" document from environment RPC on mount or environment change.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Synchronize external Persona "about_me" document and attach persistent autosave listener on mount or environment change.
   useEffect(() => {
-    if (!resolvedEnvId) return;
     const abortController = new AbortController();
-    loadAboutMeDoc(resolvedEnvId, abortController.signal);
+    const detach = onEnvEffectMount(resolvedEnvId, abortController.signal);
     return () => {
       abortController.abort();
+      detach();
     };
   }, [resolvedEnvId]);
 
@@ -291,50 +367,30 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   };
 
   const handleUpdateProfile = (patch: UserProfilePatch) => {
-    const serialized = serializeAboutMePersonaDocument(aboutMeDoc, patch, {
+    const defaults = {
       displayName: gt("Personal Workspace"),
       handle: "@local",
       language: i18nSnapshot.locale,
-    });
+    };
 
     if (!resolvedEnvId) {
-      setLocalAboutMeDoc({
-        ...(aboutMeDoc ?? Persona.emptyPersonaDocument({ kind: "about_me" })),
-        content: serialized,
-        updatedAt: new Date().toISOString(),
-      });
+      const serialized = serializeAboutMePersonaDocument(effectiveAboutMeDoc, patch, defaults);
+      setLocalAboutMeDoc(buildLocalAboutMeDoc(aboutMeDoc, serialized));
       markSaved();
       return;
     }
 
-    setAutosaveStatus("saving");
-    setAutosaveError(undefined);
-    const envelope = Persona.makeEditAboutMeEnvelope({
-      requestId: newExodusRequestId(),
-      expectedRevision: aboutMeDoc?.revision ?? null,
-      content: serialized,
+    defaultProfileAutosaveRegistry.enqueuePatch({
+      environmentId: resolvedEnvId,
+      patch,
+      defaults,
+      saveProfile: (saveInput) =>
+        saveAboutMeProfile({
+          ...saveInput,
+          dispatchCommand,
+          readPersonaCurrent,
+        }),
     });
-    void dispatchCommand(resolvedEnvId, envelope)
-      .then(async (result) => {
-        if (result._tag === "Failure") {
-          const squashed = Cause.squash(result.cause);
-          markError(
-            squashed instanceof Error ? squashed.message : gt("Could not save profile changes."),
-          );
-          return;
-        }
-        const refreshed = await readPersonaCurrent({
-          environmentId: resolvedEnvId,
-          input: { selector: { kind: "about_me" } },
-        }).catch(() => null);
-        if (refreshed && refreshed._tag === "Success" && "selector" in refreshed.value) {
-          setAboutMeEntry({ environmentId: resolvedEnvId, doc: refreshed.value });
-        }
-        markSaved();
-      })
-      .catch((error) => {
-        markError(error instanceof Error ? error.message : gt("Could not save profile changes."));
-      });
   };
 
   const updateThemeState = (patch: Partial<typeof themeState>) => {
@@ -411,7 +467,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   });
   const { profile } = mapProfileFromProjection({
     domainProjection: domainProjection.state,
-    personaAboutMe: aboutMeDoc,
+    personaAboutMe: effectiveAboutMeDoc,
     usageSummary,
     ...(usageResolution.completeness !== "unavailable"
       ? { usageCompleteness: usageResolution.completeness }
@@ -434,10 +490,54 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     translate: m,
   });
   const activeEnv = connectedEnvs.find((env) => env.environmentId === resolvedEnvId);
+  const canReadAccess = useEnvironmentScope(resolvedEnvId, AuthAccessReadScope);
+  const canWriteAccess = useEnvironmentScope(resolvedEnvId, AuthAccessWriteScope);
+  const accessQuery = useEnvironmentQuery(
+    resolvedEnvId && canReadAccess
+      ? authEnvironment.accessChanges({ environmentId: resolvedEnvId, input: null })
+      : null,
+  );
+  const databaseStorageQuery = useEnvironmentQuery(
+    resolvedEnvId
+      ? serverEnvironment.databaseStorage({ environmentId: resolvedEnvId, input: {} })
+      : null,
+  );
+  const storageCleanupReportQuery = useEnvironmentQuery(
+    resolvedEnvId
+      ? serverEnvironment.storageCleanupReport({ environmentId: resolvedEnvId, input: {} })
+      : null,
+  );
+
+  const actions = useSettingsActions({
+    resolvedEnvId,
+    serverConfig: activeEnv?.serverConfig ?? null,
+    projects,
+    grants: domainProjection.state.grants,
+    dispatchCommand,
+    serverProviders,
+    environmentSettings,
+    canWriteAccess,
+    onUpdateProfile: handleUpdateProfile,
+    markSaved,
+    markError,
+    setSaving: () => {
+      setAutosaveError(undefined);
+      setAutosaveStatus("saving");
+    },
+    onAddProjectFolderOverride: props.onAddProjectFolder,
+    onOpenLogsOverride: props.onOpenLogs,
+    onConfigureProviderOverride: props.onConfigureProvider,
+    onRefreshStorage: () => {
+      databaseStorageQuery.refresh();
+      storageCleanupReportQuery.refresh();
+    },
+  });
+
   const devices = mapDevicesFromHost({
     hostName: activeEnv?.label,
     hostAddress: activeEnv?.displayUrl,
     hostStatus: resolveHostConnectionStatus(activeEnv?.connection.phase),
+    pairedDevices: mapPairedDevicesFromAccess(accessQuery.data, gt),
     clientSettings,
     serverSettings: environmentSettings,
     translate: m,
@@ -445,6 +545,8 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const diagnostics = mapDiagnosticsFromResources({
     physicalResource,
     serverConfig: activeEnv?.serverConfig ?? null,
+    databaseStorage: databaseStorageQuery.data,
+    storageCleanupReport: storageCleanupReportQuery.data,
     usage: usageResolution,
     translate: m,
   });
@@ -459,79 +561,112 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   };
 
   return (
-    <ConnectedSettingsOverlayView
-      {...(props.activeSection !== undefined ? { activeSection: props.activeSection } : {})}
-      {...(props.defaultSection !== undefined ? { defaultSection: props.defaultSection } : {})}
-      {...(props.onSelectSection !== undefined ? { onSelectSection: props.onSelectSection } : {})}
-      {...(autosaveError !== undefined ? { autosaveError } : {})}
-      {...(props.onConfigureProvider !== undefined
-        ? { onConfigureProvider: props.onConfigureProvider }
-        : {})}
-      {...(props.automationsSlot !== undefined ? { automationsSlot: props.automationsSlot } : {})}
-      {...(props.onAddProjectFolder !== undefined
-        ? { onAddProjectFolder: props.onAddProjectFolder }
-        : {})}
-      {...(props.onOpenLogs !== undefined ? { onOpenLogs: props.onOpenLogs } : {})}
-      onClose={props.onClose}
-      autosaveStatus={autosaveStatus}
-      profile={profile}
-      onUpdateProfile={handleUpdateProfile}
-      appearance={{
-        ...DEFAULT_APPEARANCE_SETTINGS,
-        theme: themeState.presetThemeId,
-        typographyScale: themeState.typographyScale,
-        reducedMotion: themeState.reducedMotion,
-      }}
-      onChangeTheme={handleChangeTheme}
-      customThemes={themeState.customThemes}
-      activeCustomThemeId={themeState.activeCustomThemeId}
-      onSelectCustomTheme={handleSelectCustomTheme}
-      onSaveCustomTheme={handleSaveCustomTheme}
-      onDeleteCustomTheme={handleDeleteCustomTheme}
-      onChangeTypographyScale={(scale: TypographyScale) => {
-        applyTypographyScalePreference(scale);
-        updateThemeState({ typographyScale: scale });
-      }}
-      onToggleReducedMotion={(reduced: boolean) => {
-        applyReducedMotionPreference(reduced);
-        updateThemeState({ reducedMotion: reduced });
-      }}
-      locale={i18nSnapshot.locale.startsWith("zh") ? "zh" : "en"}
-      onLocaleChange={(nextLocale) => {
-        persistGTLocale(nextLocale);
-        setActiveLocale(nextLocale);
-        updateClientPref({ language: nextLocale });
-      }}
-      effortDisplay={clientSettings.effortDisplay === "bars" ? "dots" : "label"}
-      onEffortDisplayChange={(display) => {
-        updateClientPref({ effortDisplay: display === "dots" ? "bars" : "label" });
-      }}
-      models={models}
-      onRefreshRuntime={() => {
-        if (resolvedEnvId) void refreshProvidersCmd({ environmentId: resolvedEnvId, input: {} });
-      }}
-      onToggleModelVisibility={handleToggleModelVisibility}
-      onToggleModelFavorite={handleToggleModelFavorite}
-      spaces={spaces}
-      onRestoreDefaultSpaces={() => {
-        controller.resetDefaultSpace();
-        markSaved();
-      }}
-      onDeleteSpace={(spaceId) => {
-        if (controller.deleteSpace(spaceId)) markSaved();
-      }}
-      onToggleViewCapability={(capabilityId, enabled) => {
-        if (isResourceRefKind(capabilityId) && controller.setViewEnabled(capabilityId, enabled)) {
+    <>
+      <input
+        ref={avatarInputRef}
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={actions.handleAvatarFileChange}
+      />
+      <ConnectedSettingsOverlayView
+        {...(props.activeSection !== undefined ? { activeSection: props.activeSection } : {})}
+        {...(props.defaultSection !== undefined ? { defaultSection: props.defaultSection } : {})}
+        {...(props.onSelectSection !== undefined ? { onSelectSection: props.onSelectSection } : {})}
+        {...(autosaveError !== undefined ? { autosaveError } : {})}
+        {...(props.automationsSlot !== undefined ? { automationsSlot: props.automationsSlot } : {})}
+        onClose={props.onClose}
+        autosaveStatus={autosaveStatus}
+        profile={profile}
+        onUpdateProfile={handleUpdateProfile}
+        onUploadAvatar={() => avatarInputRef.current?.click()}
+        appearance={{
+          ...DEFAULT_APPEARANCE_SETTINGS,
+          theme: themeState.presetThemeId,
+          typographyScale: themeState.typographyScale,
+          reducedMotion: themeState.reducedMotion,
+        }}
+        onChangeTheme={handleChangeTheme}
+        customThemes={themeState.customThemes}
+        activeCustomThemeId={themeState.activeCustomThemeId}
+        onSelectCustomTheme={handleSelectCustomTheme}
+        onSaveCustomTheme={handleSaveCustomTheme}
+        onDeleteCustomTheme={handleDeleteCustomTheme}
+        onChangeTypographyScale={(scale: TypographyScale) => {
+          applyTypographyScalePreference(scale);
+          updateThemeState({ typographyScale: scale });
+        }}
+        onToggleReducedMotion={(reduced: boolean) => {
+          applyReducedMotionPreference(reduced);
+          updateThemeState({ reducedMotion: reduced });
+        }}
+        locale={i18nSnapshot.locale.startsWith("zh") ? "zh" : "en"}
+        onLocaleChange={(nextLocale) => {
+          persistGTLocale(nextLocale);
+          setActiveLocale(nextLocale);
+          updateClientPref({ language: nextLocale });
+        }}
+        effortDisplay={clientSettings.effortDisplay === "bars" ? "dots" : "label"}
+        onEffortDisplayChange={(display) => {
+          updateClientPref({ effortDisplay: display === "dots" ? "bars" : "label" });
+        }}
+        models={models}
+        onRefreshRuntime={() => {
+          if (resolvedEnvId) void refreshProvidersCmd({ environmentId: resolvedEnvId, input: {} });
+        }}
+        onConfigureProvider={actions.handleConfigureProvider}
+        onChangeDefaultModel={actions.handleChangeDefaultModel}
+        onChangeReasoningEffort={actions.handleChangeReasoningEffort}
+        onAddCustomModel={actions.handleAddCustomModel}
+        onToggleModelVisibility={handleToggleModelVisibility}
+        onToggleModelFavorite={handleToggleModelFavorite}
+        spaces={spaces}
+        onRestoreDefaultSpaces={() => {
+          controller.resetDefaultSpace();
           markSaved();
-        }
-      }}
-      projects={mappedProjects}
-      devices={devices}
-      onToggleSpeech={(enabled) => updateClientPref({ speechStreaming: enabled })}
-      diagnostics={diagnostics}
-      onCopyDiagnostics={handleCopyDiagnostics}
-      usageCompleteness={usageResolution.completeness}
-      hostPressureStatus={physicalResource.waitSummary.status}
-    />
+        }}
+        onDeleteSpace={(spaceId) => {
+          if (controller.deleteSpace(spaceId)) markSaved();
+        }}
+        onToggleViewCapability={(capabilityId, enabled) => {
+          if (isResourceRefKind(capabilityId) && controller.setViewEnabled(capabilityId, enabled)) {
+            markSaved();
+          }
+        }}
+        projects={mappedProjects}
+        onAddProjectFolder={actions.handleAddProjectFolder}
+        onRevokeProjectFolder={actions.handleRevokeProjectFolder}
+        devices={devices}
+        onRevokeDevice={actions.handleRevokeDevice}
+        onToggleSpeech={(enabled) => updateClientPref({ speechStreaming: enabled })}
+        diagnostics={diagnostics}
+        onCopyDiagnostics={handleCopyDiagnostics}
+        onOpenLogs={actions.handleOpenLogs}
+        onClearCache={actions.handleClearCache}
+      />
+      <AddProjectFolderDialog
+        open={actions.addProjectOpen}
+        onOpenChange={actions.setAddProjectOpen}
+        existingProjects={projects}
+        environmentId={resolvedEnvId}
+        submitting={actions.projectSubmitting}
+        error={actions.projectDialogError}
+        onSubmit={(workspaceRoot) => void actions.registerProjectFolder(workspaceRoot)}
+      />
+      <ProviderConfigDialog
+        open={actions.configuringProvider !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) actions.setConfiguringProviderId(null);
+        }}
+        environmentId={resolvedEnvId}
+        provider={actions.configuringProvider}
+        onToggleEnabled={actions.handleToggleProviderEnabled}
+        onRefresh={() => {
+          if (resolvedEnvId) void refreshProvidersCmd({ environmentId: resolvedEnvId, input: {} });
+        }}
+      />
+    </>
   );
 }

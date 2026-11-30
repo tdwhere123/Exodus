@@ -463,6 +463,55 @@ describe("forkController eligibility and envelopes", () => {
     expect(classifyForkCreateFailure(undefined)).toMatchObject({
       kind: "error",
       errorTag: "no_receipt",
+      canContinueWithSummary: false,
+    });
+    expect(
+      classifyForkCreateFailure({
+        receiptId: ReceiptId.make("rcpt-config-unavailable"),
+        requestId: RequestId.make("req-config-unavailable"),
+        command: ForkCreateNativeCommand,
+        createdAt: T0,
+        outcome: { kind: "error", error: { _tag: "configuration_unavailable" } },
+      }),
+    ).toMatchObject({
+      kind: "error",
+      errorTag: "configuration_unavailable",
+      canContinueWithSummary: false,
+    });
+    const transportFailure = classifyForkCreateFailure({});
+    expect(transportFailure).toMatchObject({
+      kind: "error",
+      errorTag: "transport_error",
+      canContinueWithSummary: false,
+    });
+    expect(transportFailure?.message.toLowerCase()).not.toContain("summary");
+    expect(
+      classifyForkCreateFailure({
+        kind: "native_fork_unavailable",
+        originConversationId: CONV_MAIN,
+        originBindingId: BIND_MAIN,
+        originProjectId: PROJ_A,
+        suggestedCommand: ForkCreateSummaryContinuationCommand,
+        message: "Native session is missing.",
+      }),
+    ).toMatchObject({
+      kind: "native_fork_failed",
+      reasonCode: "native_fork_unavailable",
+      detail: "Native session is missing.",
+      canContinueWithSummary: true,
+    });
+    expect(
+      classifyForkCreateFailure({
+        receiptId: ReceiptId.make("rcpt-target-invalid"),
+        requestId: RequestId.make("req-target-invalid"),
+        command: ForkCreateNativeCommand,
+        createdAt: T0,
+        outcome: { kind: "error", error: { _tag: "target_invalidated" } },
+      }),
+    ).toMatchObject({
+      kind: "error",
+      errorTag: "target_invalidated",
+      canContinueWithSummary: false,
     });
     expect(
       buildSummaryContinuationEnvelope({
