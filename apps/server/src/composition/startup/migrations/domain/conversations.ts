@@ -20,7 +20,7 @@ export const createConversationSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE UNIQUE INDEX exodus_conversations_main_idx ON exodus_conversations(bot_id)
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_conversations_main_idx ON exodus_conversations(bot_id)
     WHERE kind = 'main'
   `;
   yield* sql`CREATE INDEX IF NOT EXISTS exodus_conversations_bot_idx ON exodus_conversations(bot_id, kind)`;
@@ -61,7 +61,7 @@ export const createConversationSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE UNIQUE INDEX exodus_execution_bindings_generation_idx
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_execution_bindings_generation_idx
     ON exodus_execution_bindings (conversation_id, bot_id, kind, generation)
     WHERE kind <> 'ephemeral_worker'
   `;
@@ -91,11 +91,11 @@ export const createConversationSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE UNIQUE INDEX exodus_current_bindings_conversation_idx
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_current_bindings_conversation_idx
     ON exodus_current_bindings (conversation_id) WHERE binding_kind <> 'room_member'
   `;
   yield* sql`
-    CREATE UNIQUE INDEX exodus_current_bindings_room_member_idx
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_current_bindings_room_member_idx
     ON exodus_current_bindings (conversation_id, bot_id, scope_project_key) WHERE binding_kind = 'room_member'
   `;
 
@@ -240,7 +240,7 @@ export const createConversationExpansionSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE UNIQUE INDEX exodus_compaction_records_binding_entry_idx
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_compaction_records_binding_entry_idx
     ON exodus_compaction_records (binding_id, pi_entry_id)
   `;
   yield* sql`

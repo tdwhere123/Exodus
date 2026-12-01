@@ -673,10 +673,17 @@ async function restoreDatabaseBackup(
   for (const directory of directories) await syncDirectory(directory);
 }
 
-async function discardDatabaseBackup(baseDir: string, updateId: string): Promise<void> {
+async function discardDatabaseBackup(
+  baseDir: string,
+  updateId: string,
+  rm: (
+    path: string,
+    options?: { recursive?: boolean; force?: boolean },
+  ) => Promise<unknown> = NodeFSP.rm,
+): Promise<void> {
   const backupDir = databaseBackupDir(baseDir, updateId);
   if (!(await pathExists(backupDir))) return;
-  await NodeFSP.rm(backupDir, { recursive: true, force: true });
+  await rm(backupDir, { recursive: true, force: true });
   await syncDirectory(NodePath.dirname(backupDir));
 }
 
@@ -783,6 +790,28 @@ export const serviceTaskName = (domain: string, userName: string) => `exodus-${d
 export const serviceLauncherLockPath = (baseDir: string) =>
   NodePath.join(baseDir, "runtime", SERVICE_LAUNCHER_LOCK_FILE);
 
+const SQLITE_BUSY = 5;
+const SQLITE_LOCKED = 6;
+
+// Same-process exclusive holders often yield SQLITE_LOCKED; Node may put the code on `.code`.
+function isSqliteLockContention(cause: unknown): boolean {
+  if (!(cause instanceof Error)) return false;
+  const errcode = "errcode" in cause ? cause.errcode : undefined;
+  const code = "code" in cause ? cause.code : undefined;
+  if (
+    errcode === SQLITE_BUSY ||
+    errcode === SQLITE_LOCKED ||
+    code === SQLITE_BUSY ||
+    code === SQLITE_LOCKED ||
+    code === "SQLITE_BUSY" ||
+    code === "SQLITE_LOCKED"
+  ) {
+    return true;
+  }
+  const message = cause.message.toLowerCase();
+  return message.includes("database is locked") || message.includes("database table is locked");
+}
+
 // An exclusive SQLite transaction, like the server's owner lock: the OS drops it when the holder dies.
 async function tryAcquireSqliteLock(
   lockPath: string,
@@ -795,7 +824,7 @@ async function tryAcquireSqliteLock(
     return db;
   } catch (cause) {
     db.close();
-    if (cause instanceof Error && "errcode" in cause && cause.errcode === 5) return undefined;
+    if (isSqliteLockContention(cause)) return undefined;
     throw cause;
   }
 }
@@ -855,38 +884,64 @@ export class Launcher {
   #done = false;
   readonly #completion = Promise.withResolvers<void>();
   readonly #backupSpaceProbe: Partial<BackupSpaceProbe> | undefined;
+  readonly #readStartFreeBytes: BackupSpaceProbe["readFreeBytes"] | undefined;
   readonly #serviceUnit: ServiceUnit | undefined;
   readonly #environment: Readonly<NodeJS.ProcessEnv>;
   readonly #stateDirOwnerPollMs: number;
+  readonly #diskSpaceRetryMs: number;
   #stateDirFreeProbes = 0;
   readonly #output: number | undefined;
   readonly #lockPath: string | undefined;
   #servingLock: { readonly close: () => void } | undefined;
   readonly #stopChildOverIpc: boolean;
+  readonly #spawn: (
+    command: string,
+    args: readonly string[],
+    options: NodeChildProcess.SpawnOptions,
+  ) => NodeChildProcess.ChildProcess;
+  readonly #rm: (
+    path: string,
+    options?: { recursive?: boolean; force?: boolean },
+  ) => Promise<unknown>;
 
   constructor(
     baseDir: string,
     state: ServiceState,
     options: {
       readonly backupSpaceProbe?: Partial<BackupSpaceProbe>;
+      readonly readStartFreeBytes?: BackupSpaceProbe["readFreeBytes"];
       readonly serviceUnit?: ServiceUnit;
       readonly environment?: Readonly<NodeJS.ProcessEnv>;
       readonly stateDirOwnerPollMs?: number;
+      readonly diskSpaceRetryMs?: number;
       /** Launcher and server output, for managers that cannot redirect it. */
       readonly output?: number;
       /** Makes this the only launcher for its home; a replacement waits for the one stopping. */
       readonly lockPath?: string;
       /** Windows `kill()` is TerminateProcess, which skips the server's shutdown finalizers. */
       readonly stopChildOverIpc?: boolean;
+      readonly spawn?: (
+        command: string,
+        args: readonly string[],
+        options: NodeChildProcess.SpawnOptions,
+      ) => NodeChildProcess.ChildProcess;
+      readonly rm?: (
+        path: string,
+        options?: { recursive?: boolean; force?: boolean },
+      ) => Promise<unknown>;
     } = {},
   ) {
     this.#baseDir = baseDir;
     this.#stateDirOwnerPollMs = options.stateDirOwnerPollMs ?? STATE_DIR_OWNER_POLL_MS;
+    this.#diskSpaceRetryMs = options.diskSpaceRetryMs ?? DISK_SPACE_RETRY_MS;
     this.#backupSpaceProbe = options.backupSpaceProbe;
+    this.#readStartFreeBytes = options.readStartFreeBytes;
     this.#serviceUnit = options.serviceUnit;
     this.#environment = { ...(options.environment ?? process.env) };
     this.#output = options.output;
     this.#lockPath = options.lockPath;
+    this.#spawn = options.spawn ?? NodeChildProcess.spawn;
+    this.#rm = options.rm ?? NodeFSP.rm;
     // oxlint-disable-next-line exodus/no-global-process-runtime -- Standalone launcher has no Effect runtime.
     this.#stopChildOverIpc = options.stopChildOverIpc ?? process.platform === "win32";
     this.#statePath = NodePath.join(baseDir, "runtime", SERVICE_STATE_FILE);
@@ -1014,15 +1069,18 @@ export class Launcher {
         ? this.#state.update.dbPath
         : NodePath.join(this.#baseDir, "userdata", "statev2.sqlite");
     const resolvedDatabasePath = await restoreTarget(databasePath).catch(() => databasePath);
+    const readFreeBytes =
+      this.#readStartFreeBytes ?? filesystemBackupSpaceProbe.readFreeBytes;
     const freeBytes = async (directory: string): Promise<number> => {
       try {
-        return await filesystemBackupSpaceProbe.readFreeBytes(directory);
+        return await readFreeBytes(directory);
       } catch (cause) {
         const parent = NodePath.dirname(directory);
         if ((cause as NodeJS.ErrnoException).code === "ENOENT" && parent !== directory) {
           return freeBytes(parent);
         }
-        return Number.POSITIVE_INFINITY;
+        // An unreadable probe is not proof of space: treat it as empty so startup waits.
+        return 0;
       }
     };
     const available = await Promise.all([
@@ -1052,7 +1110,7 @@ export class Launcher {
           await this.#claimServing();
           await retry();
         }),
-      DISK_SPACE_RETRY_MS,
+      this.#diskSpaceRetryMs,
     );
     return true;
   }
@@ -1111,7 +1169,7 @@ export class Launcher {
     const update = this.#state.update;
     if (update?.status !== "pending") {
       if (update !== undefined) {
-        await discardDatabaseBackup(this.#baseDir, update.id).catch(() => undefined);
+        await discardDatabaseBackup(this.#baseDir, update.id, this.#rm).catch(() => undefined);
       }
       try {
         await this.#startChild(this.#state.activeVersion, "active", update);
@@ -1172,7 +1230,7 @@ export class Launcher {
     const spawnArguments = runtimeSpawnArguments(paths);
     const appendStdout = this.#output === undefined && isRegularFile(1);
     const appendStderr = this.#output === undefined && isRegularFile(2);
-    const child = NodeChildProcess.spawn(spawnArguments.command, spawnArguments.args, {
+    const child = this.#spawn(spawnArguments.command, spawnArguments.args, {
       env: { ...this.#environment, [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify(context) },
       stdio:
         this.#output === undefined
@@ -1334,7 +1392,7 @@ export class Launcher {
     };
     await this.#selectState(next);
     child.role = "active";
-    await discardDatabaseBackup(this.#baseDir, committed.id).catch(() => undefined);
+    await discardDatabaseBackup(this.#baseDir, committed.id, this.#rm).catch(() => undefined);
     try {
       await sendMessage(child.process, { type: "committed", updateId: committed.id });
     } finally {
@@ -1443,7 +1501,7 @@ export class Launcher {
     this.#clearTimer();
     const pending = this.#state.update;
     if (pending?.status === "pending") {
-      const discarded = await discardDatabaseBackup(this.#baseDir, pending.id).then(
+      const discarded = await discardDatabaseBackup(this.#baseDir, pending.id, this.#rm).then(
         () => true,
         () => false,
       );
@@ -1509,7 +1567,7 @@ export class Launcher {
       update: outcome,
     };
     await this.#selectState(next);
-    await discardDatabaseBackup(this.#baseDir, pending.id).catch(() => undefined);
+    await discardDatabaseBackup(this.#baseDir, pending.id, this.#rm).catch(() => undefined);
     try {
       await this.#startChild(next.activeVersion, "active", outcome);
     } finally {

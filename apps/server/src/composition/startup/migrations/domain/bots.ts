@@ -25,7 +25,7 @@ export const createBotSchema = Effect.gen(function* () {
       CHECK (default_effort IS NULL OR default_model IS NOT NULL)
     ) STRICT
   `;
-  yield* sql`CREATE UNIQUE INDEX exodus_bots_main_idx ON exodus_bots(is_main) WHERE is_main = 1`;
+  yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS exodus_bots_main_idx ON exodus_bots(is_main) WHERE is_main = 1`;
   yield* sql`
     CREATE TRIGGER IF NOT EXISTS exodus_bots_preserve_deletion_barrier
     BEFORE UPDATE OF deletion_barrier_at, lifecycle ON exodus_bots

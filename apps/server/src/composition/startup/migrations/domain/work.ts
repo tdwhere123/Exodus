@@ -93,11 +93,11 @@ export const createWorkSchema = Effect.gen(function* () {
     ON exodus_work_items (current_attempt_id) WHERE current_attempt_id IS NOT NULL
   `;
   yield* sql`
-    CREATE UNIQUE INDEX exodus_work_items_delivery_idx
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_work_items_delivery_idx
     ON exodus_work_items (origin_delivery_id) WHERE origin_delivery_id IS NOT NULL
   `;
   yield* sql`
-    CREATE UNIQUE INDEX exodus_work_items_workflow_step_idx
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_work_items_workflow_step_idx
     ON exodus_work_items (workflow_run_id, workflow_step_name)
     WHERE workflow_run_id IS NOT NULL AND workflow_step_name IS NOT NULL
   `;
@@ -171,11 +171,11 @@ export const createWorkSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE UNIQUE INDEX exodus_work_attempts_delegated_task_idx
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_work_attempts_delegated_task_idx
     ON exodus_work_attempts (delegated_task_id) WHERE delegated_task_id IS NOT NULL
   `;
   yield* sql`
-    CREATE UNIQUE INDEX exodus_work_attempts_run_idx
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_work_attempts_run_idx
     ON exodus_work_attempts (run_id) WHERE run_id IS NOT NULL
   `;
   yield* sql`

@@ -1,6 +1,7 @@
 // Agent steps as threads: a step's turn is an ordinary thread turn that was asked for a result.
 import {
   CommandId,
+  MessageId,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -29,6 +30,7 @@ import { isProjectPath } from "../definition/options.ts";
 import * as WorkflowAgentLinks from "./WorkflowAgentLinks.ts";
 import {
   checkWorkflowBot,
+  launchOnContinue,
   WorkflowAgentError,
   WorkflowAgents,
 } from "./WorkflowAgents.ts";
@@ -217,6 +219,41 @@ const make = Effect.gen(function* () {
     return yield* awaitTurn(sql, worker.childThreadId, snapshotId);
   });
 
+  const continueWorker = Effect.fn("WorkflowAgentThreads.continueWorker")(function* (
+    input: StartInput,
+    id: string,
+    projectId: ProjectId,
+    threadId: ThreadId,
+  ) {
+    const sent = yield* threads
+      .sendToThread({
+        projectId,
+        commandId: CommandId.make(id),
+        threadId,
+        messageId: MessageId.make(id),
+        text: input.prompt,
+        attachments: [],
+        mode: "queue",
+        createdBy: "system",
+        creationSource: "server",
+        ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
+      })
+      .pipe(Effect.mapError(failed("Could not continue the Worker thread")));
+    return { threadId: sent.run.threadId, turnId: sent.run.id };
+  });
+
+  const rejectContinuedThread = Effect.fn("WorkflowAgentThreads.rejectContinuedThread")(
+    function* (runId: string, stepName: string) {
+      const [run] = yield* sql<{ workflow: string; version: number }>`
+        SELECT workflow, version FROM workflow_runs WHERE run_id = ${runId}
+      `.pipe(Effect.mapError(failed("Could not read the workflow definition")));
+      const definition = run === undefined ? runId : `${run.workflow}@${run.version}`;
+      return yield* new WorkflowAgentError({
+        reason: mainTargetMigrationMessage(definition, stepName),
+      });
+    },
+  );
+
   return WorkflowAgents.of({
     start: Effect.fn("WorkflowAgentThreads.start")(function* (input) {
       if (input.botId === undefined) {
@@ -226,13 +263,12 @@ const make = Effect.gen(function* () {
       }
       if (input.thread !== undefined) {
         const { runId, step: stepName } = input.origin;
-        const [run] = yield* sql<{ workflow: string; version: number }>`
-          SELECT workflow, version FROM workflow_runs WHERE run_id = ${runId}
-        `.pipe(Effect.mapError(failed("Could not read the workflow definition")));
-        const definition = run === undefined ? runId : `${run.workflow}@${run.version}`;
-        return yield* new WorkflowAgentError({
-          reason: mainTargetMigrationMessage(definition, stepName),
-        });
+        const [owned] = yield* sql<{ thread_id: string }>`
+          SELECT thread_id FROM workflow_steps
+          WHERE run_id = ${runId} AND thread_id = ${input.thread}
+        `.pipe(Effect.mapError(failed("Could not authorize the Worker thread")));
+        if (owned === undefined) return yield* rejectContinuedThread(runId, stepName);
+        if (input.launch !== undefined) return yield* launchOnContinue;
       }
 
       const id = yield* idOf(input.key);
@@ -240,6 +276,20 @@ const make = Effect.gen(function* () {
       if (environment !== undefined) return yield* linked.start(input, environment, id, here);
       const target = input.project === undefined ? null : yield* projectIdOf(input.project);
       yield* checkProject(input, target);
+      if (input.thread !== undefined) {
+        const threadId = ThreadId.make(input.thread);
+        if (target !== null) return yield* continueWorker(input, id, target, threadId);
+        const shell = yield* threads
+          .getThreadShell(threadId)
+          .pipe(Effect.mapError(failed("Could not read the thread")));
+        if (shell === null) {
+          return yield* new WorkflowAgentError({
+            reason: `Thread ${input.thread} no longer exists.`,
+          });
+        }
+        yield* checkProject(input, shell.projectId);
+        return yield* continueWorker(input, id, shell.projectId, threadId);
+      }
       return yield* startWorker(input, id, input.botId, target);
     }),
     result: Effect.fn("WorkflowAgentThreads.result")(function* (turn, options) {

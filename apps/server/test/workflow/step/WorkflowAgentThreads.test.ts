@@ -133,6 +133,104 @@ it.effect(
     }).pipe(Effect.provide(authorization)),
 );
 
+it.effect(
+  "continues a Worker thread recorded on this run through sendToThread instead of startWorker",
+  () =>
+    Effect.gen(function* () {
+      const unexpected = (call: string) => Effect.die(new Error(call));
+      const sent: Array<{
+        readonly threadId: string;
+        readonly text: string;
+        readonly mode: string;
+        readonly createdBy: string;
+        readonly creationSource: string;
+      }> = [];
+      const workerThread = "thread:workflow-worker";
+      const services = Layer.mergeAll(
+        Layer.mock(ServerEnvironment)({
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("here")),
+        }),
+        Layer.mock(ProjectService)({
+          getById: (id) => Effect.succeedSome({ id, deletedAt: null } as never),
+        }),
+        Layer.mock(MainService)({ send: () => unexpected("main.send") }),
+        Layer.mock(WorkService)({ startWorker: () => unexpected("WorkService.startWorker") }),
+        Layer.mock(ThreadManagementService)({
+          sendToThread: (input) => {
+            sent.push({
+              threadId: input.threadId,
+              text: input.text,
+              mode: input.mode,
+              createdBy: input.createdBy,
+              creationSource: input.creationSource,
+            });
+            return Effect.succeed({
+              run: { id: "turn:continued", threadId: input.threadId },
+            } as never);
+          },
+        }),
+        Layer.mock(ThreadLaunchService)({ launch: () => unexpected("native.launch") }),
+        Layer.mock(ThreadIssueService)({}),
+        Layer.mock(ProviderRegistry)({}),
+        Layer.mock(ServerSettingsService)({}),
+        Layer.mock(PeerLinks)({}),
+        Layer.mock(PeerMcpClient)({}),
+        Layer.succeed(WorkflowForge, unavailable),
+        NodeCrypto.layer,
+      );
+      yield* seedMainBot();
+      assert.equal((yield* grantProject("continue-grant")).outcome.kind, "success");
+      yield* Effect.gen(function* () {
+        const agents = yield* WorkflowAgents;
+        const input = {
+          key: "workflow-run/step",
+          origin: { runId: "workflow-run", workflow: "workflow", step: "step" },
+          title: "Handle a task",
+          prompt: "Continue the Worker.",
+          outputSchema: undefined,
+          model: undefined,
+          project: projectA,
+          environment: undefined,
+          thread: workerThread,
+        };
+        const store = yield* WorkflowStore.make;
+        yield* store.runStarted({
+          runId: input.origin.runId,
+          workflow: "workflow",
+          version: 2,
+          engineTag: "workflow@2",
+          idempotencyKey: "worker-continue",
+          input: {},
+        });
+        yield* store.stepStarted(input.origin.runId, input.origin.step, "agent");
+        yield* store.stepThread(
+          input.origin.runId,
+          input.origin.step,
+          workerThread,
+          null,
+          "turn:0",
+        );
+        const turn = yield* agents.start({ ...input, botId });
+        assert.equal(turn.threadId, workerThread);
+        assert.equal(turn.turnId, "turn:continued");
+        assert.deepStrictEqual(sent, [
+          {
+            threadId: workerThread,
+            text: "Continue the Worker.",
+            mode: "queue",
+            createdBy: "system",
+            creationSource: "server",
+          },
+        ]);
+        assert.match(
+          (yield* agents.start({ ...input, botId, thread: threadId }).pipe(Effect.flip)).reason,
+          /Migration required for workflow workflow@2, step step/,
+        );
+        assert.lengthOf(sent, 1);
+      }).pipe(Effect.provide(layer.pipe(Layer.provide(services))));
+    }).pipe(Effect.provide(authorization)),
+);
+
 it.live.each(["before_check", "before_work_tx"] as const)(
   "denies child workflow Worker start when parent workflow Bot loses its project grant (%s)",
   (timing) =>

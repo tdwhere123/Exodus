@@ -38,11 +38,6 @@ import {
 } from "./managedEndpointConnector.ts";
 import * as RelayClientLedger from "./RelayClientLedger.ts";
 
-export {
-  classifyRelayClientOutput,
-  isRejectedRelayClientTunnelOutput,
-} from "./relayClientOutput.ts";
-
 export type CloudManagedEndpointRuntimeStatus =
   | {
       readonly status: "disabled";
