@@ -1,5 +1,6 @@
 // Isolated process for ManagedEndpointRuntime SIGINT/SIGTERM and IPC-stop drain.
 // @effect-diagnostics nodeBuiltinImport:off -- Fixture talks to the parent over Node IPC.
+import * as NodeFs from "node:fs";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -12,7 +13,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as Sink from "effect/Sink";
-import { ChildProcessSpawner } from "effect/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { HttpClient } from "effect/http";
 
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
@@ -30,6 +31,7 @@ const send = (message: unknown) => {
 const spawned: Array<number> = [];
 const killed: Array<number> = [];
 let completeExit: (() => void) | undefined;
+const useRealChild = mode === "real-group-exit";
 
 const layerRelayClientAvailable = Layer.succeed(
   RelayClient.RelayClient,
@@ -46,7 +48,7 @@ const layerRelayClientAvailable = Layer.succeed(
   }),
 );
 
-const spawner = ChildProcessSpawner.make(() =>
+const fakeSpawner = ChildProcessSpawner.make(() =>
   Effect.gen(function* () {
     const pid = 400 + spawned.length;
     spawned.push(pid);
@@ -78,11 +80,55 @@ const spawner = ChildProcessSpawner.make(() =>
   }),
 );
 
+const layerRealSpawner = Layer.effect(
+  ChildProcessSpawner.ChildProcessSpawner,
+  Effect.gen(function* () {
+    const live = yield* ChildProcessSpawner.ChildProcessSpawner;
+    return ChildProcessSpawner.make(() =>
+      live
+        .spawn(
+          ChildProcess.make(process.execPath, ["-e", "setInterval(() => {}, 1 << 30)"], {
+            detached: false,
+            shell: false,
+            stdin: "ignore",
+            stdout: "ignore",
+            stderr: "ignore",
+          }),
+        )
+        .pipe(
+          Effect.tap((handle) =>
+            Effect.sync(() => {
+              const pid = Number(handle.pid);
+              spawned.push(pid);
+              send({ type: "spawn", pid, count: spawned.length });
+            }),
+          ),
+        ),
+    );
+  }),
+).pipe(Layer.provide(NodeServices.layer));
+
+const pgidOf = (pid: number) => {
+  try {
+    const stat = NodeFs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    const afterComm = stat.slice(stat.lastIndexOf(")") + 2);
+    const pgid = Number(afterComm.split(" ")[2]);
+    return Number.isFinite(pgid) ? pgid : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 const runtimeLayer = ManagedEndpointRuntime.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      Layer.succeed(HttpClient.HttpClient, HttpClient.make(() => Effect.die("unused"))),
+      useRealChild
+        ? layerRealSpawner
+        : Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, fakeSpawner),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make(() => Effect.die("unused")),
+      ),
       layerRelayClientAvailable,
       Layer.mock(ServerSecretStore.ServerSecretStore)({
         get: () => Effect.succeedNone,
@@ -100,8 +146,10 @@ const completeConnectorIfGroupExit = () => {
   if (mode === "group-exit" || mode === "duplicate") completeExit?.();
 };
 
-process.on("SIGINT", completeConnectorIfGroupExit);
-process.on("SIGTERM", completeConnectorIfGroupExit);
+if (!useRealChild) {
+  process.on("SIGINT", completeConnectorIfGroupExit);
+  process.on("SIGTERM", completeConnectorIfGroupExit);
+}
 
 NodeRuntime.runMain(
   Effect.gen(function* () {
@@ -111,6 +159,7 @@ NodeRuntime.runMain(
       connectorToken: "token",
       tunnelId: "tunnel-isolated",
     });
+    const childPid = spawned.at(-1);
     send({
       type: "ready",
       mode,
@@ -118,6 +167,10 @@ NodeRuntime.runMain(
       spawned: spawned.length,
       sigintListeners: listenerCount("SIGINT"),
       sigtermListeners: listenerCount("SIGTERM"),
+      parentPid: process.pid,
+      childPid,
+      parentPgid: pgidOf(process.pid),
+      childPgid: childPid === undefined ? undefined : pgidOf(childPid),
     });
     if (mode === "ipc-stop") {
       yield* Effect.callback<void>((resume) => {

@@ -13,6 +13,10 @@ type FixtureMessage =
       readonly spawned: number;
       readonly sigintListeners: number;
       readonly sigtermListeners: number;
+      readonly parentPid?: number;
+      readonly childPid?: number;
+      readonly parentPgid?: number;
+      readonly childPgid?: number;
     }
   | { readonly type: "spawn"; readonly pid: number; readonly count: number }
   | { readonly type: "kill"; readonly pid: number; readonly count: number }
@@ -29,20 +33,19 @@ const fixtureUrl = new URL("./managedEndpointRuntime-exit.fixture.ts", import.me
 const runIsolated = Effect.fn("ManagedEndpointRuntimeIsolated.run")(function* (
   mode: string,
   afterReady: (child: NodeChildProcess.ChildProcess) => void,
+  options: { readonly detached?: boolean } = {},
 ) {
   const ready = yield* Deferred.make<Extract<FixtureMessage, { type: "ready" }>>();
   const final = yield* Deferred.make<Extract<FixtureMessage, { type: "final" }>>();
   const exited = yield* Deferred.make<readonly [number | null, NodeJS.Signals | null]>();
+  const detached = options.detached === true;
   const child = yield* Effect.acquireRelease(
     Effect.sync(() => {
-      const child = NodeChildProcess.fork(
-        NodeURL.fileURLToPath(fixtureUrl),
-        [mode],
-        {
-          execArgv: [],
-          stdio: ["ignore", "inherit", "inherit", "ipc"],
-        },
-      );
+      const child = NodeChildProcess.fork(NodeURL.fileURLToPath(fixtureUrl), [mode], {
+        execArgv: [],
+        detached,
+        stdio: ["ignore", "inherit", "inherit", "ipc"],
+      });
       child.on("message", (message: FixtureMessage) => {
         if (message.type === "ready") Deferred.doneUnsafe(ready, Effect.succeed(message));
         if (message.type === "final") Deferred.doneUnsafe(final, Effect.succeed(message));
@@ -60,7 +63,16 @@ const runIsolated = Effect.fn("ManagedEndpointRuntimeIsolated.run")(function* (
     (child) =>
       Effect.sync(() => {
         if (child.exitCode === null && child.signalCode === null && !child.killed) {
-          child.kill("SIGKILL");
+          const pid = child.pid;
+          if (detached && pid !== undefined) {
+            try {
+              process.kill(-pid, "SIGKILL");
+            } catch {
+              child.kill("SIGKILL");
+            }
+          } else {
+            child.kill("SIGKILL");
+          }
         }
       }).pipe(Effect.andThen(Deferred.await(exited))),
   );
@@ -109,14 +121,34 @@ it.live("isolated process duplicate SIGTERM still drains once and removes listen
   }),
 );
 
-it.live(
-  "isolated process IPC stop plus connector exit does not respawn before drain",
+it.live("isolated process IPC stop plus connector exit does not respawn before drain", () =>
+  Effect.gen(function* () {
+    const result = yield* runIsolated("ipc-stop", (child) => {
+      assert.isTrue(child.send("stop"));
+    });
+    assert.equal(result.finalMessage.spawned, 1);
+    assert.equal(result.finalMessage.killed, 1);
+  }),
+);
+
+it.live.skipIf(process.platform !== "linux")(
+  "isolated process does not respawn a real same-process-group child on group SIGTERM",
   () =>
     Effect.gen(function* () {
-      const result = yield* runIsolated("ipc-stop", (child) => {
-        assert.isTrue(child.send("stop"));
-      });
+      const result = yield* runIsolated(
+        "real-group-exit",
+        (child) => {
+          const pid = child.pid;
+          if (pid === undefined) throw new Error("isolated process has no pid");
+          process.kill(-pid, "SIGTERM");
+        },
+        { detached: true },
+      );
+      assert.equal(result.readyMessage.status, "running");
+      assert.equal(result.readyMessage.spawned, 1);
+      assert.isTrue(result.readyMessage.childPid !== undefined);
+      assert.notEqual(result.readyMessage.childPid, result.readyMessage.parentPid);
+      assert.equal(result.readyMessage.childPgid, result.readyMessage.parentPgid);
       assert.equal(result.finalMessage.spawned, 1);
-      assert.equal(result.finalMessage.killed, 1);
     }),
 );
