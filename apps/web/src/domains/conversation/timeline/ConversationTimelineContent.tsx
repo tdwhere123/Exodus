@@ -35,6 +35,7 @@ import {
 } from "./TimelineRow";
 import type {
   TimelineApprovalResponseInput,
+  TimelineRuntimeRequestRespondHandler,
   TimelineUserInputResponseInput,
 } from "./TimelineRuntimeRequestCard";
 import { useViewportReadCursor } from "./readCursorController";
@@ -123,6 +124,7 @@ export interface TimelineSlotProps {
   readonly onOpenForkLayer?:
     | ((forkConversationId: ConversationId, anchor: ForkAnchorL1) => void)
     | undefined;
+  readonly onRespondRuntimeRequest?: TimelineRuntimeRequestRespondHandler | undefined;
   readonly onRespondApproval?:
     | ((input: TimelineApprovalResponseInput) => Promise<boolean> | boolean | void)
     | undefined;
@@ -191,6 +193,7 @@ function MountedTimeline({
   renderRichContentSlot,
   renderWorkerDelegationSlot,
   onOpenForkLayer,
+  onRespondRuntimeRequest,
   onRespondApproval,
   onRespondUserInput,
   onMarkChapterHere,
@@ -588,6 +591,7 @@ function MountedTimeline({
                       renderRichContentSlot={renderRichContentSlot}
                       renderWorkerDelegationSlot={renderWorkerDelegationSlot}
                       onOpenForkLayer={onOpenForkLayer}
+                      onRespondRuntimeRequest={onRespondRuntimeRequest}
                       onRespondApproval={onRespondApproval}
                       onRespondUserInput={onRespondUserInput}
                       onMarkChapterHere={onMarkChapterHere}

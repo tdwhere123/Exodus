@@ -1,0 +1,399 @@
+import {
+  makeCreateNativeForkEnvelope,
+  selectForkById,
+  selectMainBindingForBot,
+} from "@exodus/client-runtime/conversation";
+import type { EnvironmentThreadState } from "@exodus/client-runtime/execution";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import type { TimelineWindowItem } from "@exodus/contracts/conversation";
+import {
+  latestProviderTurnForAttempt,
+  type OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
+import type { ConversationId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import * as Option from "effect/Option";
+import { msg, useGT } from "gt-react";
+import { useRef, type RefObject } from "react";
+
+import {
+  formatBotConfigFailureCause,
+  formatCommandReceiptError,
+} from "~/domains/relations/bot-config/ConnectedBotConfigModal";
+import { m } from "~/i18n/messages";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { useQuietThreadProjection } from "~/state/entities";
+import { readPrimaryEnvironmentId } from "~/state/environments";
+import { newExodusRequestId, useExodusDispatchCommand } from "~/state/exodus";
+import { environmentThreadDetails, useEnvironmentThread } from "~/state/threads";
+import { toastManager } from "~/ui/layout/toast";
+
+import {
+  buildNativeForkEnvelope,
+  buildSummaryContinuationEnvelope,
+  classifyForkCreateOutcome,
+} from "./forkController";
+
+export type OriginThreadLoadState =
+  | { readonly status: "unbound" }
+  | { readonly status: "loading" }
+  | { readonly status: "error"; readonly message: string | null }
+  | { readonly status: "ready"; readonly projection: OrchestrationV2ThreadProjection };
+
+export function resolveOriginThreadLoadState(
+  bound: boolean,
+  state: EnvironmentThreadState,
+): OriginThreadLoadState {
+  if (!bound) return { status: "unbound" };
+  if (Option.isSome(state.error)) {
+    return { status: "error", message: state.error.value };
+  }
+  if (state.status === "deleted") {
+    return { status: "error", message: null };
+  }
+  if (state.status === "live" && Option.isSome(state.data)) {
+    return { status: "ready", projection: state.data.value };
+  }
+  return { status: "loading" };
+}
+
+function latestClosedForkRun(
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerTurns" | "providerThreads">,
+) {
+  return projection.runs
+    .toSorted((a, b) => b.ordinal - a.ordinal)
+    .find((run) => {
+      if (run.status !== "completed" || run.completedAt === null) return false;
+      const turn = latestProviderTurnForAttempt(projection.providerTurns, run.activeAttemptId);
+      const session = projection.providerThreads.find(
+        (thread) => thread.id === run.providerThreadId,
+      );
+      return (
+        session?.nativeThreadRef?.strength === "strong" &&
+        turn?.providerThreadId === session.id &&
+        turn.status === "completed" &&
+        turn.completedAt !== null &&
+        turn.nativeTurnRef?.strength === "strong"
+      );
+    });
+}
+
+function showOriginForkError(description: string) {
+  toastManager.add({
+    type: "error",
+    title: m(msg("Could not create Fork")),
+    description,
+  });
+}
+
+async function dispatchOriginForkCreation(input: {
+  readonly environmentId: EnvironmentId;
+  readonly dispatchCommand: ReturnType<typeof useExodusDispatchCommand>;
+  readonly envelope: Parameters<ReturnType<typeof useExodusDispatchCommand>>[1];
+  readonly canFocus: () => boolean;
+  readonly onFocusConversation: (conversationId: ConversationId) => void;
+  readonly onOfferContinuation: (description: string, targetProjectId: ProjectId | null) => void;
+}) {
+  const result = await input.dispatchCommand(input.environmentId, input.envelope);
+  if (result._tag === "Failure") {
+    showOriginForkError(formatBotConfigFailureCause(result.cause));
+    return;
+  }
+  const { command, outcome } = result.value;
+  if (
+    (command !== "fork.createNative" && command !== "fork.createSummaryContinuation") ||
+    command !== input.envelope.command
+  ) {
+    showOriginForkError(m(msg("Unexpected command receipt received.")));
+  } else if (outcome.kind === "error") {
+    showOriginForkError(formatCommandReceiptError(outcome.error));
+  } else if (
+    command === "fork.createNative" &&
+    outcome.value.kind === "cross_project_requires_summary_continuation"
+  ) {
+    input.onOfferContinuation(outcome.value.message, outcome.value.targetProjectId);
+  } else if (command === "fork.createNative" && outcome.value.kind === "native_fork_unavailable") {
+    input.onOfferContinuation(outcome.value.message, outcome.value.originProjectId);
+  } else if (outcome.value.kind !== "created") {
+    showOriginForkError(outcome.value.message);
+  } else if (input.canFocus()) {
+    input.onFocusConversation(outcome.value.fork.forkConversationId);
+  }
+}
+
+export interface UseForkCreationInput {
+  readonly activeConversation: DomainProjectionState["conversations"][string] | null | undefined;
+  readonly dispatchCommand?: ReturnType<typeof useExodusDispatchCommand> | undefined;
+  readonly domainState: DomainProjectionState;
+  readonly environmentId: EnvironmentId | null;
+  readonly captureFocus?: ((environmentId: EnvironmentId | null) => () => boolean) | undefined;
+  readonly onFocusConversation: (conversationId: ConversationId) => void;
+}
+
+export function useForkCreation({
+  activeConversation,
+  dispatchCommand: dispatchCommandOverride,
+  domainState,
+  environmentId,
+  captureFocus,
+  onFocusConversation,
+}: UseForkCreationInput) {
+  const defaultDispatch = useExodusDispatchCommand({ reportFailure: false });
+  const dispatchCommand = dispatchCommandOverride ?? defaultDispatch;
+  const forkInFlight = useRef(false);
+  const originFork =
+    activeConversation?.kind === "fork"
+      ? selectForkById(domainState, activeConversation.conversationId)
+      : null;
+  const originBinding =
+    activeConversation?.kind === "main"
+      ? selectMainBindingForBot(domainState, activeConversation.botId)
+      : originFork?.status === "active"
+        ? domainState.bindings[originFork.bindingId]
+        : null;
+  const hasValidOriginBinding =
+    environmentId !== null &&
+    Boolean(activeConversation) &&
+    originBinding?.status === "valid" &&
+    originBinding.conversationId === activeConversation?.conversationId;
+  const originThreadRef =
+    hasValidOriginBinding && originBinding
+      ? { environmentId, threadId: originBinding.threadId }
+      : null;
+  const originThread = useQuietThreadProjection(originThreadRef);
+  const rawOriginThreadState = useEnvironmentThread(
+    originThreadRef?.environmentId ?? null,
+    originThreadRef?.threadId ?? null,
+  );
+  const originThreadLoadState = resolveOriginThreadLoadState(
+    hasValidOriginBinding,
+    rawOriginThreadState,
+  );
+
+  const retryOriginThreadLoad = () => {
+    if (originThreadRef === null) return;
+    appAtomRegistry.refresh(environmentThreadDetails.stateAtom(originThreadRef));
+  };
+
+  const handleCreateFork = (continuation?: { targetProjectId: ProjectId | null }) => {
+    if (forkInFlight.current || environmentId !== readPrimaryEnvironmentId()) return;
+    if (
+      environmentId === null ||
+      !activeConversation ||
+      originBinding?.status !== "valid" ||
+      originBinding.conversationId !== activeConversation.conversationId
+    ) {
+      showOriginForkError(m(msg("Start a conversation before creating a Fork.")));
+      return;
+    }
+    const origin = {
+      originConversationId: activeConversation.conversationId,
+      originBindingId: originBinding.bindingId,
+    };
+    const canFocus = captureFocus
+      ? captureFocus(environmentId)
+      : () => environmentId === readPrimaryEnvironmentId();
+    const originProjectId = originBinding.projectId;
+    const offerContinuation = (description: string, targetProjectId = originProjectId) => {
+      if (!canFocus()) return;
+      const id = toastManager.add({
+        type: "info",
+        title: m(msg("Native Fork unavailable")),
+        description,
+        actionProps: {
+          children: m(msg("Summary continuation")),
+          onClick: () => {
+            if (forkInFlight.current || !canFocus()) return;
+            toastManager.close(id);
+            handleCreateFork({ targetProjectId });
+          },
+        },
+      });
+    };
+
+    if (!continuation) {
+      if (originThreadLoadState.status === "loading") {
+        toastManager.add({
+          type: "info",
+          title: m(msg("Loading conversation history")),
+          description: m(
+            msg("Wait for this conversation to finish loading before creating a Fork."),
+          ),
+        });
+        return;
+      }
+      if (originThreadLoadState.status === "error") {
+        const errorToastId = toastManager.add({
+          type: "error",
+          title: m(msg("Could not load conversation history")),
+          description:
+            originThreadLoadState.message ??
+            m(msg("Failed to read thread details for native Fork. Retry loading the thread.")),
+          actionProps: {
+            children: m(msg("Retry")),
+            onClick: () => {
+              toastManager.close(errorToastId);
+              retryOriginThreadLoad();
+            },
+          },
+        });
+        return;
+      }
+      if (originThreadLoadState.status !== "ready") {
+        showOriginForkError(m(msg("Start a conversation before creating a Fork.")));
+        return;
+      }
+    }
+
+    const cut =
+      !continuation && originThreadLoadState.status === "ready"
+        ? latestClosedForkRun(originThreadLoadState.projection)
+        : undefined;
+    if (!cut && !continuation) {
+      offerContinuation(m(msg("This conversation has no closed native cut point available.")));
+      return;
+    }
+
+    const requestId = newExodusRequestId();
+    let envelope: Parameters<typeof dispatchCommand>[1] | undefined =
+      cut && !continuation
+        ? makeCreateNativeForkEnvelope({ ...origin, originCutRunId: cut.id, requestId })
+        : undefined;
+    if (continuation) {
+      const plan = buildSummaryContinuationEnvelope({
+        ...origin,
+        ...continuation,
+        domainState,
+        requestId,
+      });
+      if (plan.kind !== "envelope") {
+        showOriginForkError(plan.message);
+        return;
+      }
+      envelope = plan.envelope;
+    }
+    if (!envelope) return;
+
+    forkInFlight.current = true;
+    void dispatchOriginForkCreation({
+      environmentId,
+      dispatchCommand,
+      envelope,
+      canFocus,
+      onFocusConversation,
+      onOfferContinuation: offerContinuation,
+    })
+      .catch(() => showOriginForkError(m(msg("Could not create Fork. Try again."))))
+      .finally(() => {
+        forkInFlight.current = false;
+      });
+  };
+
+  return {
+    handleCreateFork,
+    originBinding,
+    originThread,
+    originThreadLoadState,
+    retryOriginThreadLoad,
+  };
+}
+
+async function runForkFromTimelineItem(input: {
+  readonly environmentId: EnvironmentId;
+  readonly conversationId: ConversationId;
+  readonly domainState: DomainProjectionState;
+  readonly item: TimelineWindowItem;
+  readonly inFlightRef: RefObject<boolean>;
+  readonly dispatch: ReturnType<typeof useExodusDispatchCommand>;
+  readonly captureFocus: (environmentId: EnvironmentId) => () => boolean;
+  readonly onFocusConversation: (conversationId: ConversationId) => void;
+  readonly failureTitle: string;
+  readonly genericFailureDescription: string;
+}) {
+  if (input.inFlightRef.current) return;
+  const built = buildNativeForkEnvelope({
+    domainState: input.domainState,
+    originConversationId: input.conversationId,
+    originBindingId: input.item.bindingId,
+    item: input.item,
+    targetProjectId: input.item.projectId,
+    requestId: newExodusRequestId(),
+  });
+  if (built.kind !== "envelope") {
+    toastManager.add({
+      type: "error",
+      title: input.failureTitle,
+      description: built.eligibility.disabledMessage,
+    });
+    return;
+  }
+  const isFocusCurrent = input.captureFocus(input.environmentId);
+  input.inFlightRef.current = true;
+  let dispatchResult: Awaited<ReturnType<typeof input.dispatch>>;
+  try {
+    dispatchResult = await input.dispatch(input.environmentId, built.envelope);
+  } catch {
+    input.inFlightRef.current = false;
+    toastManager.add({
+      type: "error",
+      title: input.failureTitle,
+      description: input.genericFailureDescription,
+    });
+    return;
+  }
+  input.inFlightRef.current = false;
+  const outcome = classifyForkCreateOutcome(dispatchResult);
+  if (outcome.kind === "created") {
+    if (isFocusCurrent()) {
+      input.onFocusConversation(outcome.result.fork.forkConversationId);
+    }
+    return;
+  }
+  toastManager.add({
+    type: "error",
+    title: input.failureTitle,
+    description: outcome.message,
+  });
+}
+
+export interface UseForkFromTimelineItemInput {
+  readonly environmentId: EnvironmentId;
+  readonly conversationId: ConversationId;
+  readonly domainState: DomainProjectionState;
+  readonly enabled: boolean;
+  readonly captureFocus?: ((environmentId: EnvironmentId) => () => boolean) | undefined;
+  readonly onFocusConversation: (conversationId: ConversationId) => void;
+}
+
+export function useForkFromTimelineItem({
+  environmentId,
+  conversationId,
+  domainState,
+  enabled,
+  captureFocus,
+  onFocusConversation,
+}: UseForkFromTimelineItemInput): ((item: TimelineWindowItem) => void) | undefined {
+  const gt = useGT();
+  const dispatch = useExodusDispatchCommand({ reportFailure: false });
+  const inFlightRef = useRef(false);
+  if (!enabled) return undefined;
+
+  const resolvedCaptureFocus =
+    captureFocus ?? ((envId: EnvironmentId) => () => envId === readPrimaryEnvironmentId());
+  const failureTitle = gt("Could not fork from this message");
+  const genericFailureDescription = gt("Could not create Fork. Try again.");
+
+  return (item: TimelineWindowItem) => {
+    void runForkFromTimelineItem({
+      environmentId,
+      conversationId,
+      domainState,
+      item,
+      inFlightRef,
+      dispatch,
+      captureFocus: resolvedCaptureFocus,
+      onFocusConversation,
+      failureTitle,
+      genericFailureDescription,
+    });
+  };
+}

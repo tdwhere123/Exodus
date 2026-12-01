@@ -1,38 +1,25 @@
 import { selectBotById } from "@exodus/client-runtime/bot";
 import type { RichAnyView, RichArtifactPreviewSelection } from "@exodus/client-runtime/content";
 import { selectForkById } from "@exodus/client-runtime/conversation";
-import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
 import type {
   TimelineWindowAroundRequest,
   TimelineWindowItem,
 } from "@exodus/contracts/conversation";
-import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
-import {
-  CommandId,
-  type ConversationId,
-  type EnvironmentId,
-  type ProjectId,
-} from "@exodus/contracts/protocol/identity";
+import type { ConversationId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { FileResourceRef, type ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { use, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { use, useRef, useState, type RefObject } from "react";
 
-import { connectionAtomRuntime } from "~/connection/runtime";
 import {
-  buildNativeForkEnvelope,
-  classifyForkCreateOutcome,
   ConnectedForkLayerView,
   deriveForkModelOptionsFromProviders,
+  useForkFromTimelineItem,
 } from "~/domains/conversation/fork/connected/ForkLayerView";
-import {
-  ConnectedConversationHeader,
-  ProjectGrantConfirmDialog,
-  type ProjectGrantRequiredOutcome,
-} from "~/domains/conversation/header/ConversationHeader";
+import { ConnectedConversationHeader } from "~/domains/conversation/header/ConversationHeader";
 import {
   ConversationBranchHistory,
-  type ChapterMarkTargetContext,
+  useConversationChapterMarkState,
 } from "~/domains/conversation/history/ConversationBranchHistory";
 import { ConversationSearchBar } from "~/domains/conversation/history/ConversationSearchBar";
 import {
@@ -40,33 +27,21 @@ import {
   useConversationRichViews,
 } from "~/domains/conversation/rich-content/registry/RichContentHost";
 import { ConnectedRoomHeader } from "~/domains/conversation/room/connected/ConnectedRoomHeader";
-import { ConnectedRoomRecipientBar } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
 import {
   ConnectedConversationTimeline,
   ConversationEmptyState,
   type TimelineSlotControls,
   type TimelineSlotProps,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
-import {
-  ConnectedExodusComposer,
-  projectRoomRecipientMembership,
-  resolveEffectiveRoomRecipients,
-  toggleRoomDraftRecipient,
-} from "~/domains/interaction/composer/ExodusComposer";
+import { ConnectedExodusComposer } from "~/domains/interaction/composer/ExodusComposer";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { ConnectedWorkerDelegation } from "~/domains/work/worker/connected/ConnectedWorkerDelegation";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
-import {
-  newExodusRequestId,
-  useExodusDispatchCommand,
-  useExodusDomainProjection,
-} from "~/state/exodus";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useExodusDispatchCommand, useExodusDomainProjection } from "~/state/exodus";
 import { MagnifyingGlass } from "~/ui/icons";
-import { toastManager } from "~/ui/layout/toast";
 import { Button } from "~/ui/primitives/button";
 
 import {
@@ -90,11 +65,6 @@ interface WorkspaceProps {
 
 const EMPTY_PORTRAIT_HEIGHT = 156;
 const isFileResourceRef = Schema.is(FileResourceRef);
-
-const dispatchRuntimeRequestResponse = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "conversation.respondRuntimeRequest",
-  tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
-});
 
 function selectConversation(conversationId: ConversationId) {
   defaultInteractionTargetStore.setExplicitTarget({ conversationId }, "user-select");
@@ -201,95 +171,19 @@ function useSharedTimelineSlotProps(input: {
   | "onOpenHistoryLink"
   | "onOpenForkLayer"
   | "onForkFromHere"
-  | "onRespondApproval"
-  | "onRespondUserInput"
   | "renderWorkerDelegationSlot"
   | "renderRichContentSlot"
 > {
-  const gt = useGT();
   const openHistory = useOpenWorkspaceHistory();
-  const dispatch = useExodusDispatchCommand({ reportFailure: false });
-  const sendRuntimeCommand = useAtomCommand(dispatchRuntimeRequestResponse, {
-    reportFailure: false,
-  });
   const richViews = useConversationRichViews(input.environmentId, input.conversationId);
-  const forkFromMessageInFlightRef = useRef(false);
-
-  const handleForkFromHere = async (item: TimelineWindowItem) => {
-    if (forkFromMessageInFlightRef.current) return;
-    const built = buildNativeForkEnvelope({
-      domainState: input.domainState,
-      originConversationId: input.conversationId,
-      originBindingId: item.bindingId,
-      item,
-      targetProjectId: item.projectId,
-      requestId: newExodusRequestId(),
-    });
-    if (built.kind !== "envelope") {
-      toastManager.add({
-        type: "error",
-        title: gt("Could not fork from this message"),
-        description: built.eligibility.disabledMessage,
-      });
-      return;
-    }
-    const isFocusCurrent = captureWorkspaceFocus(input.environmentId);
-    forkFromMessageInFlightRef.current = true;
-    let dispatchResult: Awaited<ReturnType<typeof dispatch>>;
-    try {
-      dispatchResult = await dispatch(input.environmentId, built.envelope);
-    } catch {
-      forkFromMessageInFlightRef.current = false;
-      toastManager.add({
-        type: "error",
-        title: gt("Could not fork from this message"),
-        description: gt("Could not create Fork. Try again."),
-      });
-      return;
-    }
-    forkFromMessageInFlightRef.current = false;
-    const outcome = classifyForkCreateOutcome(dispatchResult);
-    if (outcome.kind === "created") {
-      if (isFocusCurrent()) {
-        focusWorkspaceConversation(outcome.result.fork.forkConversationId);
-      }
-      return;
-    }
-    toastManager.add({
-      type: "error",
-      title: gt("Could not fork from this message"),
-      description: outcome.message,
-    });
-  };
-
-  const sendResponse = async (
-    threadId: TimelineWindowItem["threadId"],
-    requestId: Parameters<NonNullable<TimelineSlotProps["onRespondApproval"]>>[0]["requestId"],
-    payload:
-      | {
-          readonly decision: Parameters<
-            NonNullable<TimelineSlotProps["onRespondApproval"]>
-          >[0]["decision"];
-        }
-      | {
-          readonly answers: Parameters<
-            NonNullable<TimelineSlotProps["onRespondUserInput"]>
-          >[0]["answers"];
-        },
-  ) => {
-    const result = await sendRuntimeCommand({
-      environmentId: input.environmentId,
-      input: {
-        type: "runtime-request.respond",
-        commandId: CommandId.make(newExodusRequestId()),
-        threadId,
-        requestId,
-        ...payload,
-        answeredBy: { kind: "user" },
-      },
-    });
-    return result._tag === "Success";
-  };
+  const onForkFromHere = useForkFromTimelineItem({
+    environmentId: input.environmentId,
+    conversationId: input.conversationId,
+    domainState: input.domainState,
+    enabled: input.allowForkFromHere,
+    captureFocus: captureWorkspaceFocus,
+    onFocusConversation: focusWorkspaceConversation,
+  });
 
   return {
     onJumpToDiff: (target) => openResource(diffResourceForProject(target.item.projectId)),
@@ -303,11 +197,7 @@ function useSharedTimelineSlotProps(input: {
         current: { conversationId: input.conversationId, openAnchor },
       }),
     onOpenForkLayer: selectConversation,
-    onForkFromHere: input.allowForkFromHere ? (item) => void handleForkFromHere(item) : undefined,
-    onRespondApproval: ({ item, requestId, decision }) =>
-      sendResponse(item.threadId, requestId, { decision }),
-    onRespondUserInput: ({ item, requestId, answers }) =>
-      sendResponse(item.threadId, requestId, { answers }),
+    onForkFromHere,
     renderWorkerDelegationSlot: ({ bindingId }) => (
       <ConnectedWorkerDelegation
         environmentId={input.environmentId}
@@ -331,17 +221,21 @@ function useSharedTimelineSlotProps(input: {
   };
 }
 
-function ForkWorkspace({ conversationId, environmentId, visible }: WorkspaceProps) {
-  const projection = useExodusDomainProjection(environmentId);
+function ForkWorkspace({
+  conversationId,
+  environmentId,
+  visible,
+  domainState,
+}: WorkspaceProps & { readonly domainState: DomainState }) {
   const providersByEnv = useEnvironmentProviders();
   const contactActions = use(WorkspaceContactActions);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
-  const fork = selectForkById(projection.state, conversationId);
+  const fork = selectForkById(domainState, conversationId);
   const sharedSlots = useSharedTimelineSlotProps({
     environmentId,
     conversationId,
-    domainState: projection.state,
+    domainState,
     allowForkFromHere: true,
   });
   const modelOptions = deriveForkModelOptionsFromProviders(providersByEnv.get(environmentId) ?? []);
@@ -391,85 +285,13 @@ function ForkWorkspace({ conversationId, environmentId, visible }: WorkspaceProp
   );
 }
 
-function WorkspaceComposer({
-  environmentId,
-  conversationId,
-  conversation,
-  domainState,
-  onSendAccepted,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly conversationId: ConversationId;
-  readonly conversation: ConversationRecord | null;
-  readonly domainState: DomainState;
-  readonly onSendAccepted: () => void;
-}) {
-  const store = defaultInteractionTargetStore;
-  const roomId = conversation?.kind === "room" ? conversation.roomId : null;
-  const readDraft = () => (roomId === null ? undefined : store.getDraft(conversationId));
-  const draft = useSyncExternalStore(store.subscribe, readDraft, readDraft);
-  const membership = roomId === null ? null : projectRoomRecipientMembership(domainState, roomId);
-  const recipientBotIds = draft?.roomRecipientBotIds ?? [];
-  const routing =
-    membership === null
-      ? null
-      : resolveEffectiveRoomRecipients(
-          {
-            ...membership,
-            explicitRecipientBotIds: recipientBotIds,
-            roomRecipientSelectionInvalid: draft?.roomRecipientSelectionInvalid,
-          },
-          draft?.text ?? "",
-        );
-  return (
-    <ConnectedExodusComposer
-      environmentId={environmentId}
-      conversationId={conversationId}
-      onSendAccepted={onSendAccepted}
-      {...(routing === null || membership === null
-        ? {}
-        : {
-            roomRecipientBotIds: recipientBotIds,
-            topSlot: (
-              <ConnectedRoomRecipientBar
-                members={membership.members}
-                coordinator={membership.coordinator}
-                selectedBotIds={routing.explicitBotIds}
-                unavailableRecipientLabels={routing.unavailableBotIds.map(
-                  (id) => domainState.bots[id]?.name ?? id,
-                )}
-                {...(routing.blockedReason === "blocked_invalid_recipient_selection"
-                  ? {
-                      onRemoveInvalidRecipients: () => {
-                        const current = store.getDraft(conversationId);
-                        if (current?.roomRecipientSelectionInvalid === true) {
-                          store.setDraftRoomRecipientBotIds(
-                            conversationId,
-                            current.roomRecipientBotIds ?? [],
-                          );
-                        }
-                      },
-                    }
-                  : {})}
-                onToggleMember={(id) =>
-                  toggleRoomDraftRecipient(store, conversationId, membership, id)
-                }
-              />
-            ),
-          })}
-    />
-  );
-}
-
 function WorkspaceHeader({
   environmentId,
   conversation,
-  onGrantRequired,
   onOpenSearch,
 }: {
   readonly environmentId: EnvironmentId;
   readonly conversation: ConversationRecord | null;
-  readonly onGrantRequired: (blocker: ProjectGrantRequiredOutcome) => void;
   readonly onOpenSearch: () => void;
 }) {
   const contactActions = use(WorkspaceContactActions);
@@ -501,7 +323,6 @@ function WorkspaceHeader({
     <ConnectedConversationHeader
       environmentId={environmentId}
       botId={conversation.botId}
-      onGrantRequired={onGrantRequired}
       onOpenCompanion={
         contactActions ? () => contactActions.onOpenBotCompanion(conversation.botId) : undefined
       }
@@ -522,10 +343,8 @@ function TimelineWorkspace({
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [chapterTarget, setChapterTarget] = useState<ChapterMarkTargetContext | null>(null);
-  const [chapterPopoverOpen, setChapterPopoverOpen] = useState(false);
-  const [grantBlocker, setGrantBlocker] = useState<ProjectGrantRequiredOutcome | null>(null);
   const isMain = conversation?.kind === "main";
+  const chapterMarks = useConversationChapterMarkState(isMain);
   const mainBot =
     conversation?.kind === "main" ? selectBotById(domainState, conversation.botId) : undefined;
   const sharedSlots = useSharedTimelineSlotProps({
@@ -537,111 +356,89 @@ function TimelineWorkspace({
   const openSearch = () => setSearchOpen(true);
 
   return (
-    <>
-      <ConnectedConversationTimeline
-        {...sharedSlots}
-        conversationId={conversationId}
-        environmentId={environmentId}
-        visible={visible}
-        bodyRef={bodyRef}
-        {...(mainBot
-          ? {
-              emptyState: (
-                <ConversationEmptyState
-                  botName={mainBot.name}
-                  portrait={
-                    <NeighborAvatar
-                      variant="half-body"
-                      size={EMPTY_PORTRAIT_HEIGHT}
-                      avatar={mainBot.avatar ?? null}
-                      name={mainBot.name}
-                      decorative
-                    />
-                  }
-                />
-              ),
-            }
-          : {})}
-        onMarkChapterHere={
-          !isMain
-            ? undefined
-            : (item) => {
-                setChapterTarget({
-                  bindingId: item.bindingId,
-                  turnItemId: item.turnItemId,
-                  anchoredAtIso: item.createdAt,
-                  excerptText: item.textPreview,
-                });
-                setChapterPopoverOpen(true);
-              }
-        }
-        renderHeader={(controls) => (
-          <>
-            <WorkspaceHeader
-              environmentId={environmentId}
-              conversation={conversation}
-              onGrantRequired={setGrantBlocker}
-              onOpenSearch={openSearch}
-            />
-            <WorkspaceSearchBar
-              conversationId={conversationId}
-              environmentId={environmentId}
-              controls={controls}
-              open={searchOpen}
-              onOpenChange={setSearchOpen}
-              visible={visible}
-              bodyRef={bodyRef}
-            />
-          </>
-        )}
-        renderBranchRail={
-          !isMain
-            ? undefined
-            : (controls) => (
-                <ConversationBranchHistory
-                  conversationId={conversationId}
-                  ruler={controls.ruler}
-                  loadedItems={controls.items}
-                  projectionState={domainState}
-                  isViewingHistory={controls.isViewingHistory}
-                  chapterTarget={chapterTarget}
-                  popoverOpen={chapterPopoverOpen}
-                  onPopoverOpenChange={setChapterPopoverOpen}
-                  timelineRef={bodyRef}
-                  onJumpToAnchor={(request) => openAnchorForRequest(controls, request)}
-                  onJumpToTurnItem={(request) => openAnchorForRequest(controls, request)}
-                  onBackToLatest={controls.returnToLatest}
-                  onOpenSearch={openSearch}
-                  onSwitchForkLayer={selectConversation}
-                  onChapterCommand={(envelope) => dispatch(environmentId, envelope)}
-                />
-              )
-        }
-        renderComposer={(controls) => (
-          <WorkspaceComposer
+    <ConnectedConversationTimeline
+      {...sharedSlots}
+      conversationId={conversationId}
+      environmentId={environmentId}
+      visible={visible}
+      bodyRef={bodyRef}
+      {...(mainBot
+        ? {
+            emptyState: (
+              <ConversationEmptyState
+                botName={mainBot.name}
+                portrait={
+                  <NeighborAvatar
+                    variant="half-body"
+                    size={EMPTY_PORTRAIT_HEIGHT}
+                    avatar={mainBot.avatar ?? null}
+                    name={mainBot.name}
+                    decorative
+                  />
+                }
+              />
+            ),
+          }
+        : {})}
+      onMarkChapterHere={chapterMarks.onMarkChapterHere}
+      renderHeader={(controls) => (
+        <>
+          <WorkspaceHeader
             environmentId={environmentId}
-            conversationId={conversationId}
             conversation={conversation}
-            domainState={domainState}
-            onSendAccepted={controls.notifyUserSent}
+            onOpenSearch={openSearch}
           />
-        )}
-      />
-      <ProjectGrantConfirmDialog
-        blocker={grantBlocker}
-        domainState={domainState}
-        onClose={() => setGrantBlocker(null)}
-        onDispatchEnvelope={(envelope) => dispatch(environmentId, envelope)}
-        createRequestId={newExodusRequestId}
-      />
-    </>
+          <WorkspaceSearchBar
+            conversationId={conversationId}
+            environmentId={environmentId}
+            controls={controls}
+            open={searchOpen}
+            onOpenChange={setSearchOpen}
+            visible={visible}
+            bodyRef={bodyRef}
+          />
+        </>
+      )}
+      renderBranchRail={
+        !isMain
+          ? undefined
+          : (controls) => (
+              <ConversationBranchHistory
+                conversationId={conversationId}
+                ruler={controls.ruler}
+                loadedItems={controls.items}
+                projectionState={domainState}
+                isViewingHistory={controls.isViewingHistory}
+                chapterTarget={chapterMarks.chapterTarget}
+                popoverOpen={chapterMarks.popoverOpen}
+                onPopoverOpenChange={chapterMarks.onPopoverOpenChange}
+                timelineRef={bodyRef}
+                onJumpToAnchor={(request) => openAnchorForRequest(controls, request)}
+                onJumpToTurnItem={(request) => openAnchorForRequest(controls, request)}
+                onBackToLatest={controls.returnToLatest}
+                onOpenSearch={openSearch}
+                onSwitchForkLayer={selectConversation}
+                onChapterCommand={(envelope) => dispatch(environmentId, envelope)}
+              />
+            )
+      }
+      renderComposer={(controls) => (
+        <ConnectedExodusComposer
+          environmentId={environmentId}
+          conversationId={conversationId}
+          onSendAccepted={controls.notifyUserSent}
+        />
+      )}
+    />
   );
 }
 
 function ConversationWorkspace(props: WorkspaceProps) {
   const projection = useExodusDomainProjection(props.environmentId);
   const conversation = projection.state.conversations[props.conversationId] ?? null;
-  if (conversation?.kind === "fork") return <ForkWorkspace {...props} />;
+  if (conversation?.kind === "fork") {
+    return <ForkWorkspace {...props} domainState={projection.state} />;
+  }
   return (
     <TimelineWorkspace {...props} conversation={conversation} domainState={projection.state} />
   );

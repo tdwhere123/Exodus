@@ -12,7 +12,7 @@ import { Button } from "~/ui/primitives/button";
 
 import { ForkAnchorCard } from "../ForkAnchorCard";
 import { projectForkAnchorCardState } from "./forkController";
-import "./fork-connected.css";
+import "../fork.css";
 
 const FORK_ANCHOR_L1_CARD_KIND = "fork_cut_point" as const;
 

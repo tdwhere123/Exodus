@@ -46,7 +46,7 @@ import type {
   RoomMemberThreadInput,
   RoomProjectInput,
 } from "./roomManagementTypes";
-import "./room-connected.css";
+import "../room.css";
 
 export interface ConnectedRoomCompanionCardProps {
   readonly roomId: RoomId;

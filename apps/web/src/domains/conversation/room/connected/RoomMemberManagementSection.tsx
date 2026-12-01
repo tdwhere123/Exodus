@@ -18,7 +18,7 @@ import type {
   RoomProjectedState,
   RoomRemoveMemberPlan,
 } from "./roomManagementTypes";
-import "./room-connected.css";
+import "../room.css";
 
 export interface RoomMemberManagementSectionProps {
   readonly projected: RoomProjectedState;

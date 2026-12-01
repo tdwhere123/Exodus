@@ -1,19 +1,14 @@
 import type { RichAnyView } from "@exodus/client-runtime/content";
-import {
-  roomMemberKey,
-  type DomainProjectionState,
-} from "@exodus/client-runtime/protocol/projection";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { RoomMessage, TimelineWindowItem } from "@exodus/contracts/conversation";
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
   BindingId,
-  BotId,
   ConversationId,
   PositiveInt,
   ReceiptId,
   RequestId,
   Revision,
-  RuntimeRequestId,
   SourceId,
 } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
@@ -60,7 +55,6 @@ const mocked = vi.hoisted(() => ({
   searchProps: [] as unknown[],
   branchRailProps: [] as unknown[],
   composerProps: [] as unknown[],
-  toggleRoomRecipient: null as ((botId: string) => void) | null,
   forkLayerProps: [] as unknown[],
   richHostProps: [] as unknown[],
   lastControls: null as TimelineSlotControls | null,
@@ -189,12 +183,11 @@ vi.mock("~/domains/conversation/header/ConversationHeader", () => ({
     mocked.headerProps.push(props);
     return <header data-testid="main-header" data-bot={props.botId} />;
   },
-  ProjectGrantConfirmDialog: (props: { readonly blocker: unknown }) =>
-    props.blocker ? <div data-testid="grant-dialog" /> : null,
 }));
 vi.mock("~/domains/conversation/room/connected/ConnectedRoomHeader", () => ({
   ConnectedRoomHeader: (props: {
     readonly renderInlineCompanion: boolean;
+    readonly trailingActions?: ReactNode;
     readonly onCompanionOpenChange?: (open: boolean) => void;
   }) => {
     mocked.roomHeaderProps.push(props);
@@ -202,6 +195,7 @@ vi.mock("~/domains/conversation/room/connected/ConnectedRoomHeader", () => ({
       <header
         data-testid="room-header"
         data-inline-companion={String(props.renderInlineCompanion)}
+        data-has-trailing={String(Boolean(props.trailingActions))}
       />
     );
   },
@@ -217,22 +211,6 @@ vi.mock("~/domains/work/worker/connected/ConnectedWorkerDelegation", () => ({
       data-binding={props.bindingId ?? ""}
     />
   ),
-}));
-vi.mock("~/domains/conversation/room/delivery/ConnectedRoomRecipientBar", () => ({
-  ConnectedRoomRecipientBar: (props: {
-    readonly selectedBotIds: readonly string[];
-    readonly unavailableRecipientLabels: readonly string[];
-    readonly onToggleMember: (botId: string) => void;
-  }) => {
-    mocked.toggleRoomRecipient = props.onToggleMember;
-    return (
-      <div
-        data-testid="recipient-bar"
-        data-selected={props.selectedBotIds.join(",")}
-        data-unavailable={props.unavailableRecipientLabels.join(",")}
-      />
-    );
-  },
 }));
 vi.mock("~/domains/conversation/history/ConversationSearchBar", () => ({
   ConversationSearchBar: (props: {
@@ -256,12 +234,29 @@ vi.mock("~/domains/conversation/history/ConversationSearchBar", () => ({
     );
   },
 }));
-vi.mock("~/domains/conversation/history/ConversationBranchHistory", () => ({
-  ConversationBranchHistory: (props: { readonly ruler: unknown }) => {
-    mocked.branchRailProps.push(props);
-    return <nav data-testid="branch-rail" data-has-ruler={String(props.ruler !== null)} />;
-  },
-}));
+vi.mock("~/domains/conversation/history/ConversationBranchHistory", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("~/domains/conversation/history/ConversationBranchHistory")
+    >();
+  return {
+    ...actual,
+    ConversationBranchHistory: (props: {
+      readonly ruler: unknown;
+      readonly chapterTarget?: unknown;
+      readonly popoverOpen?: boolean;
+    }) => {
+      mocked.branchRailProps.push(props);
+      return (
+        <nav
+          data-testid="branch-rail"
+          data-has-ruler={String(props.ruler !== null)}
+          data-chapter-open={String(Boolean(props.popoverOpen))}
+        />
+      );
+    },
+  };
+});
 vi.mock("~/domains/conversation/rich-content/registry/RichContentHostView", () => ({
   RichContentHost: (props: {
     readonly blocks: readonly unknown[];
@@ -277,11 +272,9 @@ vi.mock("~/domains/conversation/rich-content/registry/richContentRegistry", () =
     getL1Card: (kind: string) => (kind === "approval" ? {} : undefined),
   },
 }));
-vi.mock("~/domains/interaction/composer/ExodusComposer", async () => ({
-  ...(await import("~/domains/interaction/composer/composerRoomRecipients")),
+vi.mock("~/domains/interaction/composer/ExodusComposer", () => ({
   ConnectedExodusComposer: (props: {
     readonly conversationId?: string;
-    readonly roomRecipientBotIds?: readonly string[];
     readonly topSlot?: ReactNode;
   }) => {
     mocked.composerProps.push(props);
@@ -289,7 +282,7 @@ vi.mock("~/domains/interaction/composer/ExodusComposer", async () => ({
       <footer
         data-testid="composer"
         data-conversation-id={props.conversationId ?? "missing"}
-        data-room-recipients={props.roomRecipientBotIds === undefined ? "none" : "wired"}
+        data-has-top-slot={String(props.topSlot !== undefined)}
       >
         {props.topSlot}
       </footer>
@@ -336,7 +329,6 @@ beforeEach(() => {
   mocked.searchProps = [];
   mocked.branchRailProps = [];
   mocked.composerProps = [];
-  mocked.toggleRoomRecipient = null;
   defaultInteractionTargetStore.clearDraft(roomConversationId);
   mocked.forkLayerProps = [];
   mocked.richHostProps = [];
@@ -447,74 +439,22 @@ describe("ConnectedConversationWorkspace", () => {
     expect(mocked.atomCommand).not.toHaveBeenCalled();
   });
 
-  it("preserves a selected Room Bot across workspace remounts and removes it if unavailable", () => {
-    const state = mocked.state as DomainProjectionState;
-    const coordinator = state.bots[botId]!;
-    const recipientId = BotId.make("room-reviewer");
-    const membership = {
-      roomId,
-      status: "active",
-      revision: Revision.make(1),
-      joinedAt: coordinator.createdAt,
-      removedAt: null,
-      updatedAt: coordinator.updatedAt,
-    } as const;
-    const memberKey = roomMemberKey(roomId, recipientId);
-    const roomState: DomainProjectionState = {
-      ...state,
-      bots: {
-        ...state.bots,
-        [recipientId]: { ...coordinator, botId: recipientId, name: "Reviewer", isMain: false },
-      },
-      rooms: {
-        [roomId]: {
-          roomId,
-          conversationId: roomConversationId,
-          name: "Review",
-          coordinatorBotId: botId,
-          projectId: null,
-          nextSeq: PositiveInt.make(1),
-          revision: Revision.make(1),
-          createdAt: coordinator.createdAt,
-          updatedAt: coordinator.updatedAt,
-        },
-      },
-      roomMembers: {
-        [roomMemberKey(roomId, botId)]: { ...membership, botId },
-        [memberKey]: { ...membership, botId: recipientId },
-      },
+  it("wires useConversationChapterMarkState between timeline chapter action and ConversationBranchHistory without shell-owned grant or recipient state", () => {
+    render(mainId);
+    const { onMarkChapterHere } = lastTimelineProps();
+    expect(onMarkChapterHere).toBeTypeOf("function");
+
+    const branchProps = mocked.branchRailProps.at(-1) as {
+      readonly chapterTarget: unknown;
+      readonly popoverOpen: boolean;
+      readonly onPopoverOpenChange: (open: boolean) => void;
     };
-    mocked.state = roomState;
+    expect(branchProps.chapterTarget).toBeNull();
+    expect(branchProps.popoverOpen).toBe(false);
+    expect(branchProps.onPopoverOpenChange).toBeTypeOf("function");
 
     render(roomConversationId);
-    mocked.toggleRoomRecipient!(recipientId);
-    defaultInteractionTargetStore.setDraftText(roomConversationId, "Review these notes");
-    expect(render(roomConversationId)).toContain(`data-selected="${recipientId}"`);
-    expect(mocked.composerProps.at(-1)).toMatchObject({ roomRecipientBotIds: [recipientId] });
-
-    mocked.state = {
-      ...roomState,
-      roomMembers: {
-        ...roomState.roomMembers,
-        [memberKey]: {
-          ...membership,
-          botId: recipientId,
-          status: "removed",
-          removedAt: membership.updatedAt,
-        },
-      },
-    } satisfies DomainProjectionState;
-    const unavailable = render(roomConversationId);
-    expect(unavailable).toContain('data-unavailable="Reviewer"');
-    expect(unavailable).toContain(`data-selected="${recipientId}"`);
-    mocked.toggleRoomRecipient!(recipientId);
-    expect(render(roomConversationId)).toContain('data-selected=""');
-    expect(defaultInteractionTargetStore.getDraft(roomConversationId)).toMatchObject({
-      text: "Review these notes",
-    });
-    expect(
-      defaultInteractionTargetStore.getDraft(roomConversationId)?.roomRecipientBotIds,
-    ).toBeUndefined();
+    expect(lastTimelineProps().onMarkChapterHere).toBeUndefined();
   });
 
   it("composes a Main conversation with serene header, wired search transport, shared ruler, portrait empty state, and view-bound composer", () => {
@@ -524,7 +464,7 @@ describe("ConnectedConversationWorkspace", () => {
     expect(html).toContain('data-testid="search-bar" data-open="false" data-has-transport="true"');
     expect(html).toContain('data-testid="branch-rail" data-has-ruler="true"');
     expect(html).toContain(
-      `data-testid="composer" data-conversation-id="${mainId}" data-room-recipients="none"`,
+      `data-testid="composer" data-conversation-id="${mainId}" data-has-top-slot="false"`,
     );
     expect(html).not.toContain('data-testid="room-header"');
     expect(
@@ -545,16 +485,17 @@ describe("ConnectedConversationWorkspace", () => {
     expect(emptyHtml).toContain("Mira");
   });
 
-  it("composes a Room with header, recipient bar, Room search + jump wiring, and no inline companion or branch rail", () => {
+  it("composes a Room with header, Room search + jump wiring, view-bound composer, and no inline companion or branch rail", () => {
     mocked.controlsRoomMessages = [roomHistoryMessage()];
     mocked.controlsResolveRoomBotName = () => "Mira";
 
     const html = render(roomConversationId);
-    expect(html).toContain('data-testid="room-header" data-inline-companion="false"');
     expect(html).toContain(
-      `data-testid="composer" data-conversation-id="${roomConversationId}" data-room-recipients="wired"`,
+      'data-testid="room-header" data-inline-companion="false" data-has-trailing="true"',
     );
-    expect(html).toContain('data-testid="recipient-bar"');
+    expect(html).toContain(
+      `data-testid="composer" data-conversation-id="${roomConversationId}" data-has-top-slot="false"`,
+    );
     expect(html).toContain(
       'data-testid="search-bar" data-open="false" data-has-transport="true" data-room-count="1"',
     );
@@ -743,28 +684,15 @@ describe("ConnectedConversationWorkspace", () => {
       "user-select",
     );
 
-    await mainTimeline.onRespondApproval?.({
-      item: sampleForkReply,
-      requestId: RuntimeRequestId.make("req-a1"),
-      decision: "accept",
-    });
-    expect(mocked.atomCommand).toHaveBeenCalledWith(
-      expect.objectContaining({
-        environmentId,
-        input: expect.objectContaining({
-          type: "runtime-request.respond",
-          requestId: "req-a1",
-          decision: "accept",
-        }),
-      }),
-    );
+    expect(mainTimeline.onRespondApproval).toBeUndefined();
+    expect(mainTimeline.onRespondUserInput).toBeUndefined();
 
     const headerProps = mocked.headerProps.at(-1) as {
       readonly onOpenCompanion?: () => void;
       readonly onToggleCompanion?: () => void;
       readonly onGrantRequired?: unknown;
     };
-    expect(headerProps.onGrantRequired).toBeTypeOf("function");
+    expect(headerProps.onGrantRequired).toBeUndefined();
     expect(headerProps.onToggleCompanion).toBeUndefined();
     headerProps.onOpenCompanion?.();
     expect(onOpenBotCompanion).toHaveBeenCalledWith(botId);

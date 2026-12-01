@@ -55,7 +55,7 @@ import type {
   RoomProjectGrantBlocker,
   RoomProjectInput,
 } from "./roomManagementTypes";
-import "./room-connected.css";
+import "../room.css";
 
 export interface RoomManageDialogProps {
   readonly open: boolean;

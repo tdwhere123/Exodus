@@ -117,6 +117,29 @@ it("exposes interactive member avatar triggers and + add member menu in the room
   expect(html).toContain('aria-label="Ada actions"');
   expect(html).toContain('data-slot="room-header-add-member"');
   expect(html).toContain('aria-label="Add member to Room"');
+
+  const unifiedHtml = render(
+    <RoomHeader
+      title="Design review"
+      members={members}
+      coordinatorId="lin"
+      avatarStack={<span data-testid="custom-avatar-stack">Stack</span>}
+      errorMessage="Room update failed"
+      companionSlot={<aside data-testid="inline-companion">Companion</aside>}
+      trailingActions={<button type="button">Search room</button>}
+      companionOpen
+      onOpenCompanion={() => {}}
+    />,
+  );
+  expect(unifiedHtml).toContain('data-slot="room-header-avatar-trigger"');
+  expect(unifiedHtml).toContain('aria-label="Toggle Room companion for Design review"');
+  expect(unifiedHtml).toContain('data-testid="custom-avatar-stack"');
+  expect(unifiedHtml).not.toContain('data-slot="hover-scatter-stack"');
+  expect(unifiedHtml).toContain('data-slot="room-header-error"');
+  expect(unifiedHtml).toContain("Room update failed");
+  expect(unifiedHtml).toContain('data-testid="inline-companion"');
+  expect(unifiedHtml).toContain('data-slot="room-header-actions"');
+  expect(unifiedHtml).toContain("Search room");
 });
 
 it("switches from the coordinator to explicit members and warns when no recipient is available", () => {

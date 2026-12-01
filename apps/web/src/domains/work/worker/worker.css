@@ -333,6 +333,52 @@ button[data-slot="worker-artifact-chip"]:focus-visible {
   font-weight: 500;
 }
 
+[data-slot="worker-banners"] {
+  display: grid;
+  gap: 8px;
+  flex: none;
+  padding: 10px 18px 0;
+}
+
+[data-slot="worker-notice-actions"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+[data-slot="worker-state-header"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--ex-border-subtle);
+}
+
+[data-slot="worker-state"] {
+  display: grid;
+  gap: 10px;
+  padding: 20px 18px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-ui);
+}
+
+[data-slot="worker-delegation-group"] {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+[data-slot="worker-feedback"],
+[data-slot="worker-delegation-feedback"] {
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: var(--ex-radius-inline);
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-slot="worker-disclosure"],
   [data-slot="worker-disclosure"] svg,

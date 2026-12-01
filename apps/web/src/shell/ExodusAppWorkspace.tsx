@@ -15,6 +15,7 @@ import { msg } from "gt-react";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { createForkAnchorL1Registration } from "~/domains/conversation/fork/connected/ConnectedForkAnchorCard";
+import { useForkCreation } from "~/domains/conversation/fork/connected/ForkLayerView";
 import { registerDefaultRichContent } from "~/domains/conversation/rich-content/registerDefaultRichContent";
 import {
   type RichContentRegistry,
@@ -63,12 +64,12 @@ import { ConnectedExodusCommandPalette } from "./command-palette/ConnectedExodus
 import { useCommandPaletteShortcut } from "./command-palette/ExodusCommandPalette";
 import { resolveNextExodusTheme } from "./command-palette/commandPaletteEntries";
 import {
+  captureWorkspaceFocus,
   focusWorkspaceConversation,
   openWorkspaceInboxTarget,
   useWorkspaceViewOptions,
   useWorkspaceSettingsShortcut,
 } from "./workspace/useExodusWorkspaceActions";
-import { useWorkspaceFork } from "./workspace/useWorkspaceFork";
 import {
   openWorkspaceResource,
   resolveRoomPreviewThread,
@@ -189,12 +190,13 @@ export function ExodusAppWorkspace() {
   const domainState = domainProjection.state;
   const activeConversation =
     displayedConversationId === null ? null : domainState.conversations[displayedConversationId];
-  const { handleCreateFork, originBinding, originThread } = useWorkspaceFork({
+  const { handleCreateFork, originBinding, originThread } = useForkCreation({
     activeConversation,
     dispatchCommand,
     domainState,
     environmentId,
-    onCreated: (conversationId) => {
+    captureFocus: captureWorkspaceFocus,
+    onFocusConversation: (conversationId) => {
       setRightDockSlot(null);
       focusWorkspaceConversation(conversationId);
     },

@@ -10,6 +10,14 @@ export {
   type TimelineSlotRenderer,
   type TimelineSource,
 } from "./ConversationTimelineContent";
+export { useTimelineRuntimeRequestResponder } from "./requests/useTimelineRuntimeRequestResponder";
+export type {
+  TimelineApprovalResponseInput,
+  TimelineRuntimeRequestRespondHandler,
+  TimelineRuntimeRequestRespondInput,
+  TimelineRuntimeRequestResponsePayload,
+  TimelineUserInputResponseInput,
+} from "./TimelineRuntimeRequestCard";
 export {
   consumePendingHistoryJump,
   discardPendingHistoryJumpOutsideConversation,

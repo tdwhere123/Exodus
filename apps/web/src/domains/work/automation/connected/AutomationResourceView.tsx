@@ -15,12 +15,11 @@ import { T, msg, useMessages } from "gt-react";
 import { useState, type Dispatch, type SetStateAction } from "react";
 
 import type { ViewProps } from "~/space/viewRegistry";
-import { cn } from "~/ui/cn";
 import { Plus, Warning, WarningCircle } from "~/ui/icons";
 import { Alert, AlertDescription, AlertTitle } from "~/ui/layout/alert";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "~/ui/layout/tabs";
 import { Button } from "~/ui/primitives/button";
-import { GlobalAutomationsList } from "../GlobalAutomationsList";
+import { GlobalAutomationSections, GlobalAutomationsList } from "../GlobalAutomationsList";
 import type { AutomationKind } from "../automationTypes";
 import {
   BotAutomationGroupSection,
@@ -51,7 +50,6 @@ import {
 } from "./automationProjection";
 import { useConnectedAutomationRuntime } from "./useAutomationRuntime";
 import "../automation.css";
-import "./automation-connected.css";
 
 export interface ConnectedGlobalAutomationsProps {
   readonly highlightedRuleId?: ObservationRuleId | null | undefined;
@@ -63,6 +61,8 @@ export interface ConnectedGlobalAutomationsProps {
   readonly observationState?: ObservationProjectionState | undefined;
   readonly projects?: ReadonlyArray<AutomationProjectOption> | undefined;
   readonly dispatchCommand?: ((envelope: CommandEnvelope) => Promise<unknown>) | undefined;
+  readonly container?: ViewProps<"automation">["container"] | undefined;
+  readonly hidden?: boolean | undefined;
   readonly className?: string | undefined;
 }
 
@@ -97,6 +97,8 @@ export function ConnectedGlobalAutomations({
   observationState: observationOverride,
   projects: projectsOverride,
   dispatchCommand: dispatchOverride,
+  container,
+  hidden,
   className,
 }: ConnectedGlobalAutomationsProps) {
   const t = useMessages();
@@ -340,37 +342,9 @@ export function ConnectedGlobalAutomations({
     grouped.unassignedGroup.deterministicRules.length > 0 ||
     grouped.unassignedGroup.standaloneSubscriptions.length > 0;
 
-  return (
-    <div className={cn(className)} data-slot="connected-automations-view">
-      <div data-slot="connected-automations-toolbar">
-        <div data-slot="connected-automations-titlegroup">
-          <h2 data-slot="connected-automations-heading">
-            <T>Automations & subscriptions</T>
-          </h2>
-          <p data-slot="connected-automations-subtitle">
-            <T>
-              Grouped strictly by responsible Bot, plus deterministic workflows and standalone
-              environment triggers.
-            </T>
-          </p>
-        </div>
-        <div data-slot="connected-automations-actions">
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            onClick={() => openCreateModal("subscription")}
-          >
-            <Plus size={12} />
-            <T>New subscription</T>
-          </Button>
-          <Button type="button" variant="default" size="xs" onClick={() => openCreateModal("rule")}>
-            <Plus size={12} />
-            <T>New automation</T>
-          </Button>
-        </div>
-      </div>
-
+  const hasBanners = Boolean(commandError || grouped.historyGaps.length > 0);
+  const banners = hasBanners ? (
+    <>
       {commandError ? (
         <Alert variant="error" data-testid="automation-command-error">
           <WarningCircle size={15} />
@@ -380,7 +354,6 @@ export function ConnectedGlobalAutomations({
           <AlertDescription>{commandError}</AlertDescription>
         </Alert>
       ) : null}
-
       {grouped.historyGaps.length > 0 ? (
         <Alert variant="warning" data-testid="automation-history-gap-banner">
           <Warning size={15} />
@@ -400,18 +373,55 @@ export function ConnectedGlobalAutomations({
           </AlertDescription>
         </Alert>
       ) : null}
+    </>
+  ) : undefined;
 
-      {resolvedStatus !== "ready" ? (
-        <GlobalAutomationsList
-          rules={grouped.allRuleSummaries}
-          status={resolvedStatus}
-          errorMessage={resolvedError}
-          pendingToggleIds={pendingKeys}
-          onRetry={onRetry}
-          onCreateRule={() => openCreateModal("rule")}
-          onCreateSubscription={() => openCreateModal("subscription")}
-        />
-      ) : (
+  return (
+    <>
+      <GlobalAutomationsList
+        className={className}
+        container={container}
+        hidden={hidden}
+        rules={grouped.allRuleSummaries}
+        status={resolvedStatus}
+        errorMessage={resolvedError}
+        pendingToggleIds={pendingKeys}
+        onRetry={onRetry}
+        onCreateRule={() => openCreateModal("rule")}
+        onCreateSubscription={() => openCreateModal("subscription")}
+        toolbar={{
+          title: <T>Automations & subscriptions</T>,
+          subtitle: (
+            <T>
+              Grouped strictly by responsible Bot, plus deterministic workflows and standalone
+              environment triggers.
+            </T>
+          ),
+          actions: (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => openCreateModal("subscription")}
+              >
+                <Plus size={12} />
+                <T>New subscription</T>
+              </Button>
+              <Button
+                type="button"
+                variant="default"
+                size="xs"
+                onClick={() => openCreateModal("rule")}
+              >
+                <Plus size={12} />
+                <T>New automation</T>
+              </Button>
+            </>
+          ),
+        }}
+        banners={banners}
+      >
         <Tabs
           value={viewTab}
           onValueChange={(next) => {
@@ -429,7 +439,7 @@ export function ConnectedGlobalAutomations({
 
           <TabsPanel value="grouped">
             {hasAnyItems ? (
-              <div data-slot="connected-automations-groups">
+              <div data-slot="automation-groups">
                 {grouped.botGroups.map((group) => (
                   <BotAutomationGroupSection key={group.botId} group={group} handlers={handlers} />
                 ))}
@@ -439,9 +449,8 @@ export function ConnectedGlobalAutomations({
                 />
               </div>
             ) : (
-              <GlobalAutomationsList
+              <GlobalAutomationSections
                 rules={[]}
-                status="ready"
                 onCreateRule={() => openCreateModal("rule")}
                 onCreateSubscription={() => openCreateModal("subscription")}
               />
@@ -449,9 +458,8 @@ export function ConnectedGlobalAutomations({
           </TabsPanel>
 
           <TabsPanel value="directory" keepMounted>
-            <GlobalAutomationsList
+            <GlobalAutomationSections
               rules={grouped.allRuleSummaries}
-              status="ready"
               pendingToggleIds={pendingKeys}
               onToggleEnabled={handleDirectoryToggle}
               onReviewApproval={handleDirectoryApprove}
@@ -461,7 +469,7 @@ export function ConnectedGlobalAutomations({
             />
           </TabsPanel>
         </Tabs>
-      )}
+      </GlobalAutomationsList>
 
       <ConnectedAutomationEditorModal
         open={editorState.open}
@@ -475,18 +483,16 @@ export function ConnectedGlobalAutomations({
         projects={runtime.projects}
         dispatchCommand={dispatchOverride}
       />
-    </div>
+    </>
   );
 }
 
 export default function AutomationResourceView(props: ViewProps<"automation">) {
   return (
-    <section
-      data-slot="automation-resource-view"
-      data-container={props.container}
-      hidden={!props.visible ? true : undefined}
-    >
-      <ConnectedGlobalAutomations highlightedRuleId={props.resource.ruleId ?? null} />
-    </section>
+    <ConnectedGlobalAutomations
+      highlightedRuleId={props.resource.ruleId ?? null}
+      container={props.container}
+      hidden={!props.visible}
+    />
   );
 }

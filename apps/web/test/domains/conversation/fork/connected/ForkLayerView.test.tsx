@@ -260,7 +260,7 @@ function makeAnchor(status: ForkAnchorL1["status"] = "active"): ForkAnchorL1 {
 }
 
 describe("ForkLayerView, dialogs, and ConnectedForkAnchorCard", () => {
-  it("renders ForkLayerView with ForkHeaderBar, origin breadcrumb, Bot avatar, Fork model override, and slots", () => {
+  it("renders ForkLayerView with a single unified ForkHeaderBar, Bot avatar, Fork model override, and slots", () => {
     const html = renderEn(
       <ForkLayerView
         forkConversationId={CONV_FORK}
@@ -273,9 +273,13 @@ describe("ForkLayerView, dialogs, and ConnectedForkAnchorCard", () => {
     );
 
     expect(html).toContain('data-slot="fork-layer-view"');
-    expect(html).toContain('data-slot="fork-header"');
+    expect(html.match(/data-slot="fork-header"/g)).toHaveLength(1);
+    expect(html).not.toContain('data-slot="fork-layer-bar"');
+    expect(html).not.toContain('data-slot="fork-layer-origin-back"');
     expect(html).toContain('data-slot="neighbor-avatar"');
+    expect(html).toContain("Exodus");
     expect(html).toContain("Back to origin conversation");
+    expect(html).not.toContain("Back to main");
     expect(html).toContain("Bring back conclusion");
     expect(html).toContain("Fork model: ");
     expect(html).toContain("openai/gpt-5 (high)");
@@ -487,14 +491,16 @@ describe("ForkLayerView, dialogs, and ConnectedForkAnchorCard", () => {
     expect(failedAnchorHtml).toContain("Continue with summary");
   });
 
-  it("keeps fork-connected.css on --ex-* tokens and enforces web hygiene across connected files", () => {
+  it("keeps fork.css on --ex-* tokens, deletes fork-connected.css, and enforces web hygiene across connected files", () => {
     const dir = new URL("../../../../../src/domains/conversation/fork/connected/", import.meta.url);
-    const css = NodeFS.readFileSync(new URL("./fork-connected.css", dir), "utf8");
+    const forkDir = new URL("../../../../../src/domains/conversation/fork/", import.meta.url);
+    const css = NodeFS.readFileSync(new URL("./fork.css", forkDir), "utf8");
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(css).not.toMatch(/\brgba?\(/i);
     expect(css).not.toMatch(/\bhsla?\(/i);
     expect(css).not.toMatch(/\boklch\(/i);
     expect(css).toContain("--ex-");
+    expect(NodeFS.existsSync(new URL("./fork-connected.css", dir))).toBe(false);
 
     const files = NodeFS.readdirSync(dir).filter(
       (name) => !name.endsWith(".test.ts") && !name.endsWith(".test.tsx"),

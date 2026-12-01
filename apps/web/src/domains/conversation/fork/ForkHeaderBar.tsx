@@ -1,7 +1,8 @@
 import { T, Var } from "gt-react";
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 
-import { ArrowBendUpLeft, ArrowUDownLeft, GitFork } from "~/ui/icons";
+import { ArrowBendUpLeft, ArrowUDownLeft, FolderSimple, GitFork } from "~/ui/icons";
+import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 
@@ -10,9 +11,14 @@ import "./fork.css";
 interface ForkHeaderBarProps {
   readonly title: string;
   readonly sourceLabel: string;
-  readonly modelLabel?: string;
+  readonly botAvatar?: ReactNode;
+  readonly botName?: string;
+  readonly projectName?: string | null;
+  readonly modeBadge?: ReactNode;
+  readonly statusBadge?: ReactNode;
+  readonly modelControlSlot?: ReactNode;
+  readonly backLabel?: string;
   readonly onBack?: () => void;
-  readonly onSelectModel?: () => void;
   readonly onBringBack?: () => void;
   readonly companionOpen?: boolean;
   readonly companionAnchorRef?: Ref<HTMLButtonElement>;
@@ -29,17 +35,25 @@ interface ForkComposerBannerProps {
 export function ForkHeaderBar({
   title,
   sourceLabel,
+  botAvatar,
+  botName,
+  projectName,
+  modeBadge,
+  statusBadge,
+  modelControlSlot,
+  backLabel,
   onBack,
   onBringBack,
   companionOpen = false,
   companionAnchorRef,
   onToggleCompanion,
 }: ForkHeaderBarProps) {
-  const hasActions = Boolean(onBack || onBringBack);
+  const hasActions = Boolean(modeBadge || statusBadge || modelControlSlot || onBack || onBringBack);
 
   return (
     <header data-slot="fork-header">
       <div data-slot="fork-identity">
+        {botAvatar ? <span data-slot="fork-bot-avatar">{botAvatar}</span> : null}
         {onToggleCompanion ? (
           <button
             ref={companionAnchorRef}
@@ -53,18 +67,30 @@ export function ForkHeaderBar({
         ) : (
           <span data-slot="fork-source">{sourceLabel}</span>
         )}
+        {botName && botName !== sourceLabel ? (
+          <span data-slot="fork-bot-name">{botName}</span>
+        ) : null}
         <span data-slot="fork-separator" aria-hidden="true">
           /
         </span>
         <GitFork size={14} aria-hidden="true" />
         <h2>{title}</h2>
+        {projectName ? (
+          <Badge variant="outline" size="sm">
+            <FolderSimple size={11} aria-hidden="true" />
+            <span>{projectName}</span>
+          </Badge>
+        ) : null}
       </div>
       {hasActions && (
         <div data-slot="fork-actions">
+          {modeBadge}
+          {statusBadge}
+          {modelControlSlot}
           {onBack && (
             <Button variant="ghost-muted" size="compact" onClick={onBack}>
               <ArrowBendUpLeft size={13} aria-hidden="true" />
-              <T>Back to main</T>
+              {backLabel ?? <T>Back to main</T>}
             </Button>
           )}
           {onBringBack && (
@@ -101,14 +127,13 @@ export function ForkComposerBanner({
             </span>
           </ComposerBanner.Content>
           <ComposerBanner.Actions>
-            <Button size="xs" variant="ghost-muted" className="h-6 px-2 text-xs" onClick={onBack}>
+            <Button size="xs" variant="ghost-muted" onClick={onBack}>
               <ArrowBendUpLeft size={12} aria-hidden="true" />
               <T>Back to main</T>
             </Button>
             <Button
               size="xs"
               variant="ghost"
-              className="h-6 px-2 text-xs"
               data-slot="fork-banner-bring-back"
               onClick={onBringBack}
             >

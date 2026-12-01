@@ -34,7 +34,7 @@ import {
   type ForkCreateFailureClassification,
   type ForkDispatchInput,
 } from "./forkController";
-import "./fork-connected.css";
+import "../fork.css";
 
 export async function submitForkSummaryContinuation(input: {
   readonly domainState?: DomainProjectionState | undefined;

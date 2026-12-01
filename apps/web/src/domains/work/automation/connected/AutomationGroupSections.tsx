@@ -26,6 +26,7 @@ import type {
   ProjectedObservationSubscription,
   UnassignedAutomationGroup,
 } from "./automationProjection";
+import "../automation.css";
 
 export type { AutomationSectionHandlers } from "./AutomationRuleRowConnected";
 
@@ -50,7 +51,7 @@ function SubscriptionDetailsRow({
 
   return (
     <div
-      data-slot="connected-automations-row-shell"
+      data-slot="automation-row-shell"
       data-subscription-id={sub.subscriptionId}
       data-lifecycle-state={sub.lifecycleState}
     >
@@ -62,7 +63,7 @@ function SubscriptionDetailsRow({
         onInspectRule={() => handlers.onEditSubscription(sub)}
       />
 
-      <div data-slot="connected-automations-row-tags">
+      <div data-slot="automation-row-tags">
         <Badge variant="outline" size="sm">
           {sub.ownerKind}
         </Badge>
@@ -98,7 +99,7 @@ function SubscriptionDetailsRow({
         {sub.ownerKind === "user_private" &&
         sub.status === "active" &&
         handlers.activeBots.length > 0 ? (
-          <div data-slot="connected-automations-disclosure-grant">
+          <div data-slot="automation-disclosure-grant">
             <Select<string>
               value={selectedBotId}
               onValueChange={(next) => {
@@ -177,7 +178,7 @@ export function BotAutomationGroupSection({
     <FormSection
       data-automation-group={group.botId}
       title={
-        <span data-slot="connected-automations-bot-heading">
+        <span data-slot="automation-bot-heading">
           <NeighborAvatar
             avatar={group.botAvatar}
             name={group.botName}
@@ -199,11 +200,8 @@ export function BotAutomationGroupSection({
         </span>
       }
     >
-      <div
-        data-slot="connected-automations-grant-row"
-        data-testid={`bot-grant-strip-${group.botId}`}
-      >
-        <div data-slot="connected-automations-grant-title">
+      <div data-slot="automation-grant-row" data-testid={`bot-grant-strip-${group.botId}`}>
+        <div data-slot="automation-grant-title">
           <ShieldCheck size={14} />
           <span>
             {group.activeContinuousGrant
@@ -213,7 +211,7 @@ export function BotAutomationGroupSection({
               : t(msg("No active continuous execution grant"))}
           </span>
         </div>
-        <div data-slot="connected-automations-inline-buttons">
+        <div data-slot="automation-inline-buttons">
           <Button
             type="button"
             variant="outline"
@@ -257,7 +255,7 @@ export function BotAutomationGroupSection({
           ))}
         </InsetGroup>
       ) : (
-        <div data-slot="connected-automations-empty">
+        <div data-slot="automation-group-empty">
           <T>No automations bound to this Bot yet.</T>
         </div>
       )}

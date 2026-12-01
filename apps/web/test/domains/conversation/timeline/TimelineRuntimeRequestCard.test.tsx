@@ -159,4 +159,39 @@ describe("TimelineRuntimeRequestCard authoritative runtimeRequestStatus", () => 
     expect(html).not.toContain("<form");
     expect(html).not.toContain("Send answer");
   });
+
+  it("renders interactive approval and user-input actions via unified onRespondRuntimeRequest", () => {
+    const onRespondRuntimeRequest = vi.fn();
+    const pendingApproval = {
+      ...timelineItem("approval-unified", 2, firstBinding),
+      item: {
+        ...turnItemBase("approval-unified", 2, firstBinding),
+        type: "approval_request" as const,
+        status: "waiting" as const,
+        requestId: RuntimeRequestId.make("req-approval-unified"),
+        requestKind: "command" as const,
+        title: "Approve command",
+      },
+    };
+    const pendingQuestion = makeQuestionRow({
+      id: "question-unified",
+      status: "waiting",
+    });
+
+    const html = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <TimelineRuntimeRequestCard
+          row={pendingApproval}
+          onRespondRuntimeRequest={onRespondRuntimeRequest}
+        />
+        <TimelineRuntimeRequestCard
+          row={pendingQuestion}
+          onRespondRuntimeRequest={onRespondRuntimeRequest}
+        />
+      </GTProvider>,
+    );
+    expect(html).toContain("Approve");
+    expect(html).toContain("Deny");
+    expect(html).toContain("Send answer");
+  });
 });

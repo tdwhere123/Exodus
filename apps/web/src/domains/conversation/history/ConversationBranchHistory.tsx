@@ -47,6 +47,30 @@ export interface ChapterMarkTargetContext {
   readonly excerptText?: string;
 }
 
+export function useConversationChapterMarkState(enabled = true) {
+  const [chapterTarget, setChapterTarget] = useState<ChapterMarkTargetContext | null>(null);
+  const [popoverOpen, setPopoverOpen] = useState(false);
+
+  const onMarkChapterHere = enabled
+    ? (item: TimelineWindowItem) => {
+        setChapterTarget({
+          bindingId: item.bindingId,
+          turnItemId: item.turnItemId,
+          anchoredAtIso: item.createdAt,
+          excerptText: item.textPreview,
+        });
+        setPopoverOpen(true);
+      }
+    : undefined;
+
+  return {
+    chapterTarget,
+    popoverOpen,
+    onPopoverOpenChange: setPopoverOpen,
+    onMarkChapterHere,
+  };
+}
+
 export interface ConversationBranchHistoryProps {
   readonly conversationId: ConversationId;
   readonly activeBranchId?: string;

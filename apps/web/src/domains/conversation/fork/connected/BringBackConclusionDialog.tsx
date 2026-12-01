@@ -29,7 +29,7 @@ import {
   type ForkBringBackCandidate,
   type ForkDispatchInput,
 } from "./forkController";
-import "./fork-connected.css";
+import "../fork.css";
 
 export async function submitBringBackConclusion(input: {
   readonly domainState?: DomainProjectionState | undefined;

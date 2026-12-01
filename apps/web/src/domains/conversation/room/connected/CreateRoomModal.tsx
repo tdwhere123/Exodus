@@ -47,7 +47,7 @@ import type {
   RoomCommandDispatchOutcome,
   RoomProjectInput,
 } from "./roomManagementTypes";
-import "./room-connected.css";
+import "../room.css";
 
 const NO_PROJECT_VALUE = "__no_project__";
 

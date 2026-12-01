@@ -291,7 +291,7 @@ describe("ConnectedRoomCompanionCard and ConnectedRoomHeader", () => {
     expect(html).not.toMatch(/\btitle=/);
   });
 
-  it("renders ConnectedRoomHeader with stacked RoomAvatarStack and explicit Companion toggle button", () => {
+  it("renders ConnectedRoomHeader natively inside RoomHeader without double-chrome wrappers", () => {
     const html = renderWithGT(
       createElement(ConnectedRoomHeader, {
         roomId: ROOM_ID,
@@ -301,9 +301,14 @@ describe("ConnectedRoomCompanionCard and ConnectedRoomHeader", () => {
       }),
     );
 
-    expect(html).toContain('data-slot="connected-room-header"');
+    expect(html.match(/data-slot="room-header"/g)).toHaveLength(1);
+    expect(html).not.toContain('data-slot="connected-room-header"');
+    expect(html).not.toContain('data-slot="connected-room-header-bar"');
+    expect(html).not.toContain('data-slot="connected-room-header-avatar-trigger"');
+    expect(html).toContain('data-slot="room-header-avatar-trigger"');
     expect(html).toContain('data-slot="room-avatar-stack"');
-    expect(html).toContain('data-slot="room-header"');
+    expect(html.match(/data-slot="hover-scatter-stack"/g)).toHaveLength(1);
+    expect(html).not.toContain('data-slot="room-header-member-trigger"');
     expect(html).toContain("Design Ops Room");
     expect(html).toContain("Product Repo");
     expect(html).not.toMatch(/\btitle=/);
@@ -319,6 +324,20 @@ describe("ConnectedRoomCompanionCard and ConnectedRoomHeader", () => {
     );
     expect(shellHeaderHtml).toMatch(/<button[^>]*data-slot="room-title"/);
     expect(shellHeaderHtml).not.toContain('data-slot="room-header-actions"');
+
+    const shellWithTrailingHtml = renderWithGT(
+      createElement(ConnectedRoomHeader, {
+        roomId: ROOM_ID,
+        state: makeRoomState({ projectId: PROJECT_ID }),
+        projects: makeProjects(),
+        companionOpen: false,
+        renderInlineCompanion: false,
+        trailingActions: createElement("button", { type: "button" }, "Search room"),
+      }),
+    );
+    expect(shellWithTrailingHtml).toContain('data-slot="room-header-actions"');
+    expect(shellWithTrailingHtml).toContain("Search room");
+    expect(shellWithTrailingHtml).not.toContain('aria-label="Room companion card"');
   });
 
   it("renders Coordinator handover requirement and run-interruption warning when removing Coordinator", () => {
@@ -365,6 +384,15 @@ describe("ConnectedRoomCompanionCard and ConnectedRoomHeader", () => {
       NodePath.dirname(new URL(import.meta.url).pathname),
       "../../../../../src/domains/conversation/room/connected",
     );
+    const roomCssPath = NodePath.resolve(directory, "../room.css");
+    const roomCss = NodeFS.readFileSync(roomCssPath, "utf8");
+    expect(roomCss).toContain("--ex-");
+    expect(roomCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(roomCss).not.toMatch(/\brgba?\(/i);
+    expect(roomCss).not.toMatch(/\bhsla?\(/i);
+    expect(roomCss).not.toMatch(/\boklch\(/i);
+    expect(NodeFS.existsSync(NodePath.join(directory, "room-connected.css"))).toBe(false);
+
     const entries = NodeFS.readdirSync(directory).filter((name) => !name.includes(".test."));
 
     for (const fileName of entries) {
@@ -375,9 +403,6 @@ describe("ConnectedRoomCompanionCard and ConnectedRoomHeader", () => {
       expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
       if (fileName.endsWith(".tsx")) {
         expect(source).not.toMatch(/<[a-z][a-zA-Z0-9-]*\b[^>]*\btitle=/);
-      }
-      if (fileName === "room-connected.css") {
-        expect(source).toContain("--ex-");
       }
     }
   });

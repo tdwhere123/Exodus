@@ -29,6 +29,7 @@ import {
   mergeRuntimeRequestStatus,
   TimelineRuntimeRequestCard,
   type TimelineApprovalResponseInput,
+  type TimelineRuntimeRequestRespondHandler,
   type TimelineUserInputResponseInput,
 } from "./TimelineRuntimeRequestCard";
 import {
@@ -65,6 +66,7 @@ interface TimelineRowProps {
   readonly onOpenForkLayer?:
     | ((forkConversationId: ConversationId, anchor: ForkAnchorL1) => void)
     | undefined;
+  readonly onRespondRuntimeRequest?: TimelineRuntimeRequestRespondHandler | undefined;
   readonly onRespondApproval?:
     | ((input: TimelineApprovalResponseInput) => Promise<boolean> | boolean | void)
     | undefined;
@@ -206,6 +208,7 @@ export function TimelineRow({
   renderRichContentSlot,
   renderWorkerDelegationSlot,
   onOpenForkLayer,
+  onRespondRuntimeRequest,
   onRespondApproval,
   onRespondUserInput,
   onMarkChapterHere,
@@ -353,6 +356,7 @@ export function TimelineRow({
                 runtimeRequestStatusById?.get(turn.requestId),
                 item.runtimeRequestStatus,
               )}
+              onRespondRuntimeRequest={onRespondRuntimeRequest}
               onRespondApproval={onRespondApproval}
               onRespondUserInput={onRespondUserInput}
             />

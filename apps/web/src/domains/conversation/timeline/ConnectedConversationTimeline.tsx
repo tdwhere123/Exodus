@@ -35,6 +35,7 @@ import {
   type TimelineSlotProps,
   type TimelineSource,
 } from "./ConversationTimelineContent";
+import { useTimelineRuntimeRequestResponder } from "./requests/useTimelineRuntimeRequestResponder";
 import { useTimelineQueries } from "./timelineQueries";
 import { liveItemsAtom } from "./useTimelineWindow";
 
@@ -70,6 +71,7 @@ export function ConnectedConversationTimeline({
   const projection = useExodusDomainProjection(environmentId);
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
   const queries = useTimelineQueries(environmentId, conversationId);
+  const responder = useTimelineRuntimeRequestResponder(environmentId);
   const projects = useProjects();
   const bindings = selectSegmentBindingsForConversation(projection.state, conversationId);
   const liveItems = useAtomValue(
@@ -151,6 +153,7 @@ export function ConnectedConversationTimeline({
     <ConversationTimelineContent
       {...(mainBot ? { emptyState: <ConversationEmptyState botName={mainBot.name} /> } : {})}
       {...slots}
+      onRespondRuntimeRequest={slots.onRespondRuntimeRequest ?? responder.respondToRuntimeRequest}
       conversationId={conversationId}
       environmentId={environmentId}
       visible={visible}

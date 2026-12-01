@@ -312,3 +312,64 @@ it("uses calm info tone for running worker stacks and supports inline quick acti
   expect(cardHtml).toContain('data-tone="warning"');
   expect(cardHtml).toContain(">Approve</button>");
 });
+
+it("renders loading, error, missing states and optional top banners inside WorkerReadOnlyView", () => {
+  const loadingHtml = render(<WorkerReadOnlyView state="loading" onBack={() => {}} />);
+  expect(loadingHtml).toContain('data-slot="worker-view"');
+  expect(loadingHtml).toContain('data-state="loading"');
+  expect(loadingHtml).toContain('aria-busy="true"');
+  expect(loadingHtml).toContain("Loading Worker details");
+  expect(loadingHtml).toContain("Back to origin");
+
+  const errorHtml = render(<WorkerReadOnlyView state="error" onBack={() => {}} />);
+  expect(errorHtml).toContain('data-state="error"');
+  expect(errorHtml).toContain("Unable to load this Worker right now.");
+
+  const missingHtml = render(<WorkerReadOnlyView state="missing" onBack={() => {}} />);
+  expect(missingHtml).toContain('data-state="missing"');
+  expect(missingHtml).toContain("This Worker is no longer available.");
+
+  const bannerHtml = render(
+    <WorkerReadOnlyView
+      {...identity}
+      status="unknown"
+      onBack={() => {}}
+      onCancel={() => {}}
+      banners={{
+        waitingResourceNotice: "Memory constrained",
+        unknownOutcomeNotice: "Checking child process state.",
+        showCancelAction: true,
+        actionError: "Cancel timed out",
+        actionStatus: "Copied reference",
+      }}
+    />,
+  );
+  expect(bannerHtml).toContain('data-slot="worker-banners"');
+  expect(bannerHtml).toContain('data-slot="worker-resource-wait-notice"');
+  expect(bannerHtml).toContain('data-slot="worker-unknown-outcome-notice"');
+  expect(bannerHtml).toContain("Cancel Worker");
+  expect(bannerHtml).toContain("Cancel timed out");
+  expect(bannerHtml).toContain('data-slot="worker-feedback"');
+  expect(bannerHtml).toContain("Copied reference");
+});
+
+it("renders optional inline feedback and error messages inside WorkerDelegationStack", () => {
+  const singleWithFeedback = render(
+    <WorkerDelegationStack workers={workers.slice(0, 1)} feedback="Added reference to draft." />,
+  );
+  expect(singleWithFeedback).toContain('data-slot="worker-delegation-group"');
+  expect(singleWithFeedback).toContain('data-slot="worker-delegation-feedback"');
+  expect(singleWithFeedback).toContain("Added reference to draft.");
+
+  const stackWithFeedback = render(
+    <WorkerDelegationStack workers={workers} feedback="Select a conversation first." />,
+  );
+  expect(stackWithFeedback).toContain('data-slot="worker-stack"');
+  expect(stackWithFeedback).toContain("Select a conversation first.");
+
+  const errorFeedback = render(
+    <WorkerDelegationStack workers={[]} errorMessage="Unable to load delegated Workers." />,
+  );
+  expect(errorFeedback).toContain('role="alert"');
+  expect(errorFeedback).toContain("Unable to load delegated Workers.");
+});

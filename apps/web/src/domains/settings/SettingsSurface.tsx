@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import { useState, type ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { cn } from "~/ui/cn";
 import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
@@ -198,6 +198,8 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
     defaultSection = "profile",
     onSelectSection,
     onClose,
+    dialog = false,
+    dialogLabel,
     status = "ready",
   } = settings;
   const [selection, setSelection] = useState(defaultSection);
@@ -207,10 +209,20 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
     if (activeSection === undefined) setSelection(next);
     onSelectSection?.(next);
   };
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (dialog && event.key === "Escape" && !event.defaultPrevented && onClose) {
+      event.stopPropagation();
+      onClose();
+    }
+  };
   return (
     <TooltipProvider delay={180}>
       <section
-        aria-label={gt("Settings")}
+        aria-label={dialogLabel ?? (dialog ? gt("Workspace settings") : gt("Settings"))}
+        role={dialog ? "dialog" : undefined}
+        aria-modal={dialog ? "true" : undefined}
+        tabIndex={dialog ? -1 : undefined}
+        onKeyDown={dialog ? handleKeyDown : undefined}
         data-slot="settings-surface"
         data-active-section={section}
         data-status={status}

@@ -8,12 +8,15 @@ import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 
 import { WorkerDelegationCard } from "./WorkerDelegationCard";
 import type { WorkerStackItem, WorkerStatus } from "./workerTypes";
+import "./worker.css";
 import "./worker-delegation.css";
 
-interface WorkerDelegationStackProps {
+export interface WorkerDelegationStackProps {
   readonly workers: readonly WorkerStackItem[];
   readonly defaultExpanded?: boolean;
   readonly elapsedLabel?: string;
+  readonly feedback?: string | null | undefined;
+  readonly errorMessage?: string | null | undefined;
 }
 
 const MAX_STACK_AVATARS = 3;
@@ -22,13 +25,38 @@ export function WorkerDelegationStack({
   workers,
   defaultExpanded = false,
   elapsedLabel,
+  feedback,
+  errorMessage,
 }: WorkerDelegationStackProps) {
   const gt = useGT();
   const [open, setOpen] = useState(defaultExpanded);
   const panelId = useId();
 
-  if (workers.length === 0) return null;
-  if (workers.length === 1) return <WorkerDelegationCard {...workers[0]!} />;
+  if (errorMessage) {
+    return (
+      <p data-slot="worker-delegation-feedback" role="alert">
+        {errorMessage}
+      </p>
+    );
+  }
+  if (workers.length === 0) {
+    return feedback ? (
+      <p data-slot="worker-delegation-feedback" role="status">
+        {feedback}
+      </p>
+    ) : null;
+  }
+  if (workers.length === 1) {
+    if (!feedback) return <WorkerDelegationCard {...workers[0]!} />;
+    return (
+      <div data-slot="worker-delegation-group">
+        <WorkerDelegationCard {...workers[0]!} />
+        <p data-slot="worker-delegation-feedback" role="status">
+          {feedback}
+        </p>
+      </div>
+    );
+  }
 
   const counts: Partial<Record<WorkerStatus, number>> = {};
   for (const { status } of workers) counts[status] = (counts[status] ?? 0) + 1;
@@ -119,6 +147,11 @@ export function WorkerDelegationStack({
           ))}
         </div>
       </RevealDisclosure>
+      {feedback ? (
+        <p data-slot="worker-delegation-feedback" role="status">
+          {feedback}
+        </p>
+      ) : null}
     </div>
   );
 }

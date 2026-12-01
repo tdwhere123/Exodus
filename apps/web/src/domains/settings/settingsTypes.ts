@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
 
-import type { CustomExodusTheme, CustomExodusThemeOverrides, ExodusThemePalette } from "~/appearance/themeEngine";
+import type {
+  CustomExodusTheme,
+  CustomExodusThemeOverrides,
+  ExodusThemePalette,
+} from "~/appearance/themeEngine";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import { EXODUS_THEME_IDS, type ExodusThemeId, type TypographyScale } from "~/ui/theme";
 
@@ -253,6 +257,8 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly defaultSection?: SettingsSectionId;
   readonly onSelectSection?: (section: SettingsSectionId) => void;
   readonly onClose?: () => void;
+  readonly dialog?: boolean | undefined;
+  readonly dialogLabel?: string | undefined;
   readonly status?: SettingsSurfaceStatus;
   readonly errorMessage?: string;
   readonly onRetry?: () => void;

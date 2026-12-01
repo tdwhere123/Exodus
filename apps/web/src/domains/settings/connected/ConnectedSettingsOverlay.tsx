@@ -24,7 +24,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type KeyboardEvent,
   type ReactNode,
 } from "react";
 
@@ -68,7 +67,6 @@ import type {
   AppearanceSettingsData,
   PairedDeviceItem,
   SettingsSectionId,
-  SettingsSurfaceProps,
   TypographyScale,
   UserProfilePatch,
 } from "../settingsTypes";
@@ -93,7 +91,6 @@ import {
 } from "./settingsProjection";
 import { createSpacesController, type SpacesController } from "./spacesController";
 import { buildLocalAboutMeDoc, useSettingsActions } from "./useSettingsActions";
-import "./connected-settings.css";
 
 export { saveAboutMeProfile } from "./profileAutosave";
 
@@ -108,41 +105,6 @@ const DEFAULT_APPEARANCE_SETTINGS: AppearanceSettingsData = {
   typographyScale: "default",
   reducedMotion: false,
 };
-
-export interface ConnectedSettingsOverlayViewProps extends SettingsSurfaceProps {
-  readonly onClose: () => void;
-}
-
-/**
- * Pure presentation wrapper around `SettingsSurface` inside an overlay container.
- * Keeps the left navigation rail visible and leaves `InteractionTarget` unmutated on close.
- */
-export function ConnectedSettingsOverlayView(props: ConnectedSettingsOverlayViewProps) {
-  const gt = useGT();
-  const surfaceProps = props;
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape" && !event.defaultPrevented) {
-      event.stopPropagation();
-      props.onClose();
-    }
-  };
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={gt("Workspace settings")}
-      data-slot="connected-settings-overlay"
-      data-ex-text-scale={props.appearance.typographyScale}
-      data-ex-reduced-motion={props.appearance.reducedMotion ? "true" : "false"}
-      className={props.className}
-      tabIndex={-1}
-      onKeyDown={handleKeyDown}
-    >
-      <SettingsSurface {...surfaceProps} />
-    </div>
-  );
-}
 
 export interface ConnectedSettingsOverlayProps {
   readonly environmentId?: EnvironmentId | null | undefined;
@@ -566,7 +528,8 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         tabIndex={-1}
         onChange={actions.handleAvatarFileChange}
       />
-      <ConnectedSettingsOverlayView
+      <SettingsSurface
+        dialog
         {...(props.activeSection !== undefined ? { activeSection: props.activeSection } : {})}
         {...(props.defaultSection !== undefined ? { defaultSection: props.defaultSection } : {})}
         {...(props.onSelectSection !== undefined ? { onSelectSection: props.onSelectSection } : {})}

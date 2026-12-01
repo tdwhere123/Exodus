@@ -22,11 +22,13 @@ import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { DEFAULT_EXODUS_THEME_ID, EXODUS_THEME_IDS } from "~/ui/theme";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
+import { SettingsSurface } from "~/domains/settings/SettingsSurface";
 import {
   SETTINGS_SECTION_IDS,
   UNKNOWN_METRIC,
   type AppearanceSettingsData,
   type SettingsSectionId,
+  type SettingsSurfaceProps,
 } from "~/domains/settings/settingsTypes";
 
 const DEFAULT_APPEARANCE_SETTINGS: AppearanceSettingsData = {
@@ -48,9 +50,7 @@ import {
 } from "~/appearance/themeRuntime";
 import {
   ConnectedSettingsOverlay,
-  ConnectedSettingsOverlayView,
   saveAboutMeProfile,
-  type ConnectedSettingsOverlayViewProps,
 } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import {
   createProfileAutosaveRegistry,
@@ -112,8 +112,8 @@ function createAttributeTarget() {
 }
 
 function buildSampleProps(
-  overrides: Partial<ConnectedSettingsOverlayViewProps> = {},
-): ConnectedSettingsOverlayViewProps {
+  overrides: Partial<SettingsSurfaceProps> = {},
+): SettingsSurfaceProps & { readonly onClose: () => void } {
   return {
     onClose: vi.fn(),
     autosaveStatus: "saved",
@@ -218,21 +218,24 @@ function buildSampleProps(
   };
 }
 
-describe("ConnectedSettingsOverlayView", () => {
-  it("renders all 8 settings sections, shows Unknown -> em-dash, separates About Me from licenses, and mounts automationsSlot", () => {
+describe("SettingsSurface dialog presentation", () => {
+  it("renders a single settings-surface dialog across all 8 settings sections without wrapper chrome, shows Unknown -> em-dash, separates About Me from licenses, and mounts automationsSlot", () => {
     for (const section of SETTINGS_SECTION_IDS) {
       const html = renderEn(
-        <ConnectedSettingsOverlayView {...buildSampleProps({ activeSection: section })} />,
+        <SettingsSurface dialog {...buildSampleProps({ activeSection: section })} />,
       );
-      expect(html).toContain('data-slot="connected-settings-overlay"');
+      expect(html).toContain('data-slot="settings-surface"');
       expect(html).toContain('role="dialog"');
-      expect(html).not.toContain('data-slot="connected-settings-status-strip"');
+      expect(html).toContain('aria-modal="true"');
+      expect(html).not.toContain('data-slot="connected-settings-overlay"');
+      expect(html).not.toContain("data-ex-text-scale");
+      expect(html).not.toContain("data-ex-reduced-motion");
       expect(html).not.toContain("metric withheld");
       expect(html).not.toContain("Host status:");
     }
 
     const personalHtml = renderEn(
-      <ConnectedSettingsOverlayView {...buildSampleProps({ activeSection: "profile" })} />,
+      <SettingsSurface dialog {...buildSampleProps({ activeSection: "profile" })} />,
     );
     expect(personalHtml).toContain("Ada Lovelace");
     expect(personalHtml).toContain("Analytical workspace user");
@@ -241,7 +244,8 @@ describe("ConnectedSettingsOverlayView", () => {
     expect(personalHtml).not.toContain("0 tokens");
 
     const diagnosticsHtml = renderEn(
-      <ConnectedSettingsOverlayView
+      <SettingsSurface
+        dialog
         {...buildSampleProps({ activeSection: "diagnostics" as SettingsSectionId })}
       />,
     );
@@ -250,7 +254,7 @@ describe("ConnectedSettingsOverlayView", () => {
     expect(diagnosticsHtml).toContain("Version &amp; Open-Source Licenses");
 
     const automationsHtml = renderEn(
-      <ConnectedSettingsOverlayView {...buildSampleProps({ activeSection: "automations" })} />,
+      <SettingsSurface dialog {...buildSampleProps({ activeSection: "automations" })} />,
     );
     expect(automationsHtml).toContain("Global Automations Mounted");
   });
@@ -326,20 +330,22 @@ describe("ConnectedSettingsOverlayView", () => {
     expect(interactionStore.getActiveTarget()).toEqual(before);
   });
 
-  it("uses strict tokenized styles with zero hardcoded color literals in connected-settings.css", () => {
+  it("uses strict tokenized styles with zero hardcoded color literals in settings.css and removes redundant overlay CSS", () => {
     const css = NodeFS.readFileSync(
-      NodePath.resolve(
-        import.meta.dirname,
-        "../../../../src/domains/settings/connected/connected-settings.css",
-      ),
+      NodePath.resolve(import.meta.dirname, "../../../../src/domains/settings/settings.css"),
       "utf8",
     );
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(css).not.toMatch(/\brgba?\s*\(/i);
     expect(css).not.toMatch(/\bhsla?\s*\(/i);
     expect(css).not.toMatch(/\boklch\s*\(/i);
+    expect(css).toContain("--ex-canvas");
     expect(css).toContain("--ex-surface");
     expect(css).toContain("--ex-text");
+    expect(css).not.toContain('data-slot="settings-status-strip"');
+    expect(css).not.toContain("connected-settings-overlay");
+    expect(css).not.toContain("data-ex-text-scale");
+    expect(css).not.toContain("data-ex-reduced-motion");
   });
 
   it("exports ConnectedSettingsOverlay for shell mounting", () => {
@@ -571,7 +577,8 @@ describe("ConnectedSettingsOverlayView", () => {
 
     // UI preserves unsaved bio text and displays Couldn't save (not Saved) on conflict error
     const errorHtml = renderEn(
-      <ConnectedSettingsOverlayView
+      <SettingsSurface
+        dialog
         {...buildSampleProps({
           activeSection: "profile",
           autosaveStatus: "error",

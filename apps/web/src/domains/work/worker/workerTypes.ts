@@ -73,3 +73,13 @@ export interface WorkerResult {
   readonly summary?: string;
   readonly artifacts?: readonly { readonly id: string; readonly label: string }[];
 }
+
+export type WorkerReadOnlyState = "ready" | "loading" | "error" | "missing";
+
+export interface WorkerReadOnlyBanners {
+  readonly waitingResourceNotice?: string | null | undefined;
+  readonly unknownOutcomeNotice?: string | null | undefined;
+  readonly showCancelAction?: boolean | undefined;
+  readonly actionError?: string | null | undefined;
+  readonly actionStatus?: string | null | undefined;
+}

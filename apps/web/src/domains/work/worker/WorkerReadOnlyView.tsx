@@ -1,5 +1,5 @@
 import { T, Var, useGT } from "gt-react";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode, type Ref } from "react";
 
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { ConversationToolTrace } from "~/domains/conversation/trace/ConversationToolTrace";
@@ -8,11 +8,16 @@ import {
   ArrowBendUpLeft,
   CaretRight,
   ChatCircle,
+  Clock,
+  Cpu,
   Eye,
   FileText,
   Lock,
   ShieldCheck,
+  WarningCircle,
 } from "~/ui/icons";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/ui/layout/alert";
+import { Skeleton } from "~/ui/layout/skeleton";
 import { PortraitStage } from "~/ui/motion/PortraitStage";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
@@ -25,13 +30,19 @@ import type {
   WorkerDetailQuestion,
   WorkerIdentity,
   WorkerPermissionApproval,
+  WorkerReadOnlyBanners,
+  WorkerReadOnlyState,
   WorkerResult,
   WorkerRuntimeRequest,
   WorkerStep,
 } from "./workerTypes";
 import "./worker.css";
 
-interface WorkerReadOnlyViewProps extends WorkerIdentity {
+export interface WorkerReadOnlyViewProps extends Partial<WorkerIdentity> {
+  readonly state?: WorkerReadOnlyState | undefined;
+  readonly stateMessage?: string | undefined;
+  readonly banners?: WorkerReadOnlyBanners | undefined;
+  readonly containerRef?: Ref<HTMLElement> | undefined;
   readonly onBack: () => void;
   readonly onCancel?: () => void;
   readonly onRetry?: () => void;
@@ -267,18 +278,158 @@ function WorkerApproval({
   );
 }
 
-export function WorkerReadOnlyView(props: WorkerReadOnlyViewProps) {
-  const {
-    title,
-    status,
-    dispatchedByName,
-    responsibleBotName,
-    appearance = "light",
-    requests = [],
-    result,
-  } = props;
+function WorkerStateView({
+  state,
+  stateMessage,
+  containerRef,
+  onBack,
+}: {
+  readonly state: Exclude<WorkerReadOnlyState, "ready">;
+  readonly stateMessage?: string | undefined;
+  readonly containerRef?: Ref<HTMLElement> | undefined;
+  readonly onBack: () => void;
+}) {
+  return (
+    <section
+      ref={containerRef}
+      data-slot="worker-view"
+      data-state={state}
+      aria-busy={state === "loading" ? "true" : undefined}
+    >
+      <div data-slot="worker-state-header">
+        <Button size="sm" variant="ghost" onClick={onBack}>
+          <ArrowBendUpLeft size={14} aria-hidden="true" />
+          <T>Back to origin</T>
+        </Button>
+      </div>
+      {state === "loading" && (
+        <div data-slot="worker-state" role="status">
+          {stateMessage ?? <T>Loading Worker details…</T>}
+          <Skeleton className="h-16 w-full" />
+        </div>
+      )}
+      {state === "error" && (
+        <div data-slot="worker-state" role="alert">
+          {stateMessage ?? <T>Unable to load this Worker right now.</T>}
+        </div>
+      )}
+      {state === "missing" && (
+        <div data-slot="worker-state">
+          {stateMessage ?? <T>This Worker is no longer available.</T>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function WorkerTopBanners({
+  banners,
+  onCancel,
+}: {
+  readonly banners: WorkerReadOnlyBanners;
+  readonly onCancel?: (() => void) | undefined;
+}) {
+  const hasBanners = Boolean(
+    banners.waitingResourceNotice ||
+    banners.unknownOutcomeNotice ||
+    (banners.showCancelAction && onCancel) ||
+    banners.actionError ||
+    banners.actionStatus,
+  );
+  if (!hasBanners) return null;
+  return (
+    <div data-slot="worker-banners">
+      {banners.waitingResourceNotice && (
+        <Alert variant="warning" data-slot="worker-resource-wait-notice">
+          <Cpu size={16} aria-hidden="true" />
+          <AlertTitle>
+            <T>Waiting for host physical resources</T>
+          </AlertTitle>
+          <AlertDescription>{banners.waitingResourceNotice}</AlertDescription>
+        </Alert>
+      )}
+      {banners.unknownOutcomeNotice && (
+        <Alert variant="info" data-slot="worker-unknown-outcome-notice">
+          <Clock size={16} aria-hidden="true" />
+          <AlertTitle>
+            <T>Verifying outcome...</T>
+          </AlertTitle>
+          <AlertDescription>{banners.unknownOutcomeNotice}</AlertDescription>
+          {banners.showCancelAction && onCancel && (
+            <AlertAction>
+              <Button size="sm" variant="outline" onClick={onCancel}>
+                <T>Cancel Worker</T>
+              </Button>
+            </AlertAction>
+          )}
+        </Alert>
+      )}
+      {!banners.unknownOutcomeNotice && banners.showCancelAction && onCancel && (
+        <div data-slot="worker-notice-actions">
+          <Button size="sm" variant="outline" onClick={onCancel}>
+            <T>Cancel Worker</T>
+          </Button>
+        </div>
+      )}
+      {banners.actionError && (
+        <Alert variant="error">
+          <WarningCircle size={16} aria-hidden="true" />
+          <AlertDescription>{banners.actionError}</AlertDescription>
+        </Alert>
+      )}
+      {banners.actionStatus && (
+        <p data-slot="worker-feedback" role="status">
+          {banners.actionStatus}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function WorkerReadOnlyView({
+  state = "ready",
+  stateMessage,
+  containerRef,
+  title = "",
+  status = "unknown",
+  dispatchedByName = "",
+  responsibleBotName = "",
+  responsibleBotPortraitSrc,
+  appearance = "light",
+  workspaceCopyLabel,
+  onOpenWorkspaceCopy,
+  banners,
+  restrictedReason,
+  brief,
+  traceSlot,
+  steps,
+  traceSummary,
+  durationLabel,
+  requests = [],
+  result,
+  changeCapsuleSlot,
+  onAnswerQuestion,
+  onOverrideQuestion,
+  onApproveRequest,
+  onDenyRequest,
+  onOpenArtifact,
+  onBack,
+  onCancel,
+  onRetry,
+  onBringIntoConversation,
+}: WorkerReadOnlyViewProps) {
   const gt = useGT();
   const headingId = useId();
+  if (state !== "ready") {
+    return (
+      <WorkerStateView
+        state={state}
+        stateMessage={stateMessage}
+        containerRef={containerRef}
+        onBack={onBack}
+      />
+    );
+  }
   const isActive =
     status === "running" ||
     status === "waiting_approval" ||
@@ -298,14 +449,14 @@ export function WorkerReadOnlyView(props: WorkerReadOnlyViewProps) {
   );
 
   return (
-    <section data-slot="worker-view" aria-labelledby={headingId}>
+    <section ref={containerRef} data-slot="worker-view" aria-labelledby={headingId}>
       <header data-slot="worker-view-header">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <Tooltip>
             <TooltipTrigger
               render={<Button variant="ghost-muted" size="icon-sm" />}
               aria-label={gt("Back to origin")}
-              onClick={props.onBack}
+              onClick={onBack}
             >
               <ArrowBendUpLeft size={15} aria-hidden="true" />
             </TooltipTrigger>
@@ -318,35 +469,35 @@ export function WorkerReadOnlyView(props: WorkerReadOnlyViewProps) {
             shape="circle"
             running={isActive}
             responsibleBotName={responsibleBotName}
-            {...(props.responsibleBotPortraitSrc
-              ? { responsibleBotPortraitSrc: props.responsibleBotPortraitSrc }
-              : {})}
+            {...(responsibleBotPortraitSrc ? { responsibleBotPortraitSrc } : {})}
           />
           <h2 id={headingId} data-slot="worker-title" className="min-w-0 truncate">
             {title}
           </h2>
           <WorkerStatus status={status} />
         </div>
-        {props.workspaceCopyLabel && (
+        {workspaceCopyLabel && (
           <div className="flex flex-none items-center gap-2">
             <WorkerWorkspaceCopy
-              workspaceCopyLabel={props.workspaceCopyLabel}
-              onOpenWorkspaceCopy={props.onOpenWorkspaceCopy}
+              workspaceCopyLabel={workspaceCopyLabel}
+              onOpenWorkspaceCopy={onOpenWorkspaceCopy}
             />
           </div>
         )}
       </header>
 
+      {banners ? <WorkerTopBanners banners={banners} onCancel={onCancel} /> : null}
+
       <div data-slot="worker-timeline-frame">
         <div data-slot="worker-timeline">
           <div data-slot="worker-column">
-            {props.restrictedReason && (
+            {restrictedReason && (
               <p data-slot="worker-restriction">
                 <Lock size={14} aria-hidden="true" />
-                <span>{props.restrictedReason}</span>
+                <span>{restrictedReason}</span>
               </p>
             )}
-            {props.brief && (
+            {brief && (
               <article data-slot="worker-brief-turn" className="grid justify-items-end gap-1">
                 <div data-slot="worker-caption">
                   {distinctResponsible ? (
@@ -361,17 +512,17 @@ export function WorkerReadOnlyView(props: WorkerReadOnlyViewProps) {
                   )}
                 </div>
                 <div data-slot="worker-brief-bubble">
-                  <ChatMarkdown text={props.brief} cwd={undefined} theme={appearance} />
+                  <ChatMarkdown text={brief} cwd={undefined} theme={appearance} />
                 </div>
               </article>
             )}
-            {props.traceSlot ??
-              (props.steps?.length ? (
+            {traceSlot ??
+              (steps?.length ? (
                 <ConversationToolTrace
-                  summary={props.traceSummary ?? gt("Work log")}
-                  {...(props.durationLabel ? { durationLabel: props.durationLabel } : {})}
+                  summary={traceSummary ?? gt("Work log")}
+                  {...(durationLabel ? { durationLabel } : {})}
                   status={isActive ? "running" : status === "failed" ? "error" : "done"}
-                  steps={props.steps.map((step) => ({
+                  steps={steps.map((step) => ({
                     id: step.id,
                     kind: step.kind ?? "command",
                     label: step.label,
@@ -388,15 +539,15 @@ export function WorkerReadOnlyView(props: WorkerReadOnlyViewProps) {
                     <WorkerQuestion
                       key={request.id}
                       request={request}
-                      onAnswerQuestion={props.onAnswerQuestion}
-                      onOverrideQuestion={props.onOverrideQuestion}
+                      onAnswerQuestion={onAnswerQuestion}
+                      onOverrideQuestion={onOverrideQuestion}
                     />
                   ) : (
                     <WorkerApproval
                       key={request.id}
                       request={request}
-                      onApproveRequest={props.onApproveRequest}
-                      onDenyRequest={props.onDenyRequest}
+                      onApproveRequest={onApproveRequest}
+                      onDenyRequest={onDenyRequest}
                     />
                   ),
                 )}
@@ -407,7 +558,7 @@ export function WorkerReadOnlyView(props: WorkerReadOnlyViewProps) {
                 <ChatMarkdown text={result.summary} cwd={undefined} theme={appearance} />
               </div>
             )}
-            {hasResult && props.changeCapsuleSlot}
+            {hasResult && changeCapsuleSlot}
             {hasResult && Boolean(result?.artifacts?.length) && (
               <ul
                 data-slot="worker-artifacts"
@@ -423,11 +574,11 @@ export function WorkerReadOnlyView(props: WorkerReadOnlyViewProps) {
                   );
                   return (
                     <li key={artifact.id}>
-                      {props.onOpenArtifact ? (
+                      {onOpenArtifact ? (
                         <button
                           type="button"
                           data-slot="worker-artifact-chip"
-                          onClick={() => props.onOpenArtifact?.(artifact.id)}
+                          onClick={() => onOpenArtifact(artifact.id)}
                         >
                           {content}
                         </button>
@@ -456,22 +607,22 @@ export function WorkerReadOnlyView(props: WorkerReadOnlyViewProps) {
               <p data-slot="worker-meta">{attribution}</p>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <Button size="sm" variant="ghost" onClick={props.onBack}>
+              <Button size="sm" variant="ghost" onClick={onBack}>
                 <ArrowBendUpLeft size={14} aria-hidden="true" />
                 <T>Back to origin</T>
               </Button>
-              {isActive && props.onCancel && (
-                <Button size="sm" variant="outline" onClick={props.onCancel}>
+              {isActive && onCancel && (
+                <Button size="sm" variant="outline" onClick={onCancel}>
                   <T>Stop</T>
                 </Button>
               )}
-              {canRetry && props.onRetry && (
-                <Button size="sm" variant="outline" onClick={props.onRetry}>
+              {canRetry && onRetry && (
+                <Button size="sm" variant="outline" onClick={onRetry}>
                   <T>Retry</T>
                 </Button>
               )}
-              {hasResult && props.onBringIntoConversation && (
-                <Button size="sm" variant="default" onClick={props.onBringIntoConversation}>
+              {hasResult && onBringIntoConversation && (
+                <Button size="sm" variant="default" onClick={onBringIntoConversation}>
                   <T>Bring into conversation</T>
                 </Button>
               )}

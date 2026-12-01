@@ -408,7 +408,7 @@ describe("BackgroundWorkResourceView and BackgroundWorkWorkspace", () => {
         }}
       />,
     );
-    expect(layerHtml).toContain('data-slot="connected-worker-layer"');
+    expect(layerHtml).toContain('data-slot="worker-view"');
     expect(layerHtml).toContain("Audit release notes");
     expect(layerHtml).toContain("Read-only Worker view");
   });

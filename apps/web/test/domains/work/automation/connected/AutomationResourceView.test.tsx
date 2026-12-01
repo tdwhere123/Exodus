@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - verifies automation stylesheet token contract on disk.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 import {
   emptyObservationProjectionState,
   type ObservationProjectionState,
@@ -276,6 +279,10 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
         visible={true}
       />,
     );
+    expect(html).toContain('data-slot="global-automations-list"');
+    expect(html).toContain('data-container="activity"');
+    expect(html).not.toContain('data-slot="automation-resource-view"');
+    expect(html).not.toContain('data-slot="connected-automations-view"');
     expect(html).toContain("Automations &amp; subscriptions");
   });
 
@@ -292,6 +299,8 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
       />,
     );
 
+    expect(html.match(/data-slot="global-automations-list"/gu)).toHaveLength(1);
+    expect(html).not.toContain('data-slot="connected-automations-view"');
     expect(html).toContain("Alpha");
     expect(html).toContain("No responsible Bot");
     expect(html).toContain("automation-history-gap-banner");
@@ -309,8 +318,26 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
         status="loading"
       />,
     );
-    expect(loadingHtml).toContain('data-slot="global-automations-list"');
+    expect(loadingHtml.match(/data-slot="global-automations-list"/gu)).toHaveLength(1);
     expect(loadingHtml).toContain('data-status="loading"');
+  });
+
+  it("keeps automation.css strictly tokenized and free of hardcoded colors after folding connected styles", () => {
+    const css = NodeFS.readFileSync(
+      NodePath.resolve(
+        import.meta.dirname,
+        "../../../../../src/domains/work/automation/automation.css",
+      ),
+      "utf8",
+    );
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(css).not.toMatch(/\brgba?\s*\(/i);
+    expect(css).not.toMatch(/\bhsla?\s*\(/i);
+    expect(css).not.toMatch(/\boklch\s*\(/i);
+    expect(css).toContain('data-slot="automation-report-card"');
+    expect(css).toContain('data-slot="automation-grant-row"');
+    expect(css).toContain('data-slot="automation-editor-body"');
+    expect(css).not.toContain("connected-automations-");
   });
 
   it("enforces responsibleBotId on submit and requires accepted receipts for two-step rule creation", async () => {

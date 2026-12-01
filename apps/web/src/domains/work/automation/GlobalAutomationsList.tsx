@@ -1,6 +1,7 @@
 import { T } from "gt-react";
 import type { ReactNode } from "react";
 
+import { cn } from "~/ui/cn";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
@@ -13,17 +14,28 @@ import "./automation.css";
 
 export type GlobalAutomationsStatus = "ready" | "loading" | "error";
 
+export interface GlobalAutomationsToolbarProps {
+  readonly title: ReactNode;
+  readonly subtitle?: ReactNode | undefined;
+  readonly actions?: ReactNode | undefined;
+}
+
 export interface GlobalAutomationsListProps {
   readonly rules: ReadonlyArray<AutomationRuleSummary>;
-  readonly status?: GlobalAutomationsStatus;
+  readonly status?: GlobalAutomationsStatus | undefined;
   readonly errorMessage?: string | undefined;
-  readonly pendingToggleIds?: ReadonlySet<string>;
-  readonly onToggleEnabled?: (ruleId: string, enabled: boolean) => void;
-  readonly onReviewApproval?: (approvalId: string, ruleId: string) => void;
-  readonly onInspectRule?: (ruleId: string) => void;
-  readonly onCreateRule?: () => void;
-  readonly onCreateSubscription?: () => void;
+  readonly pendingToggleIds?: ReadonlySet<string> | undefined;
+  readonly onToggleEnabled?: ((ruleId: string, enabled: boolean) => void) | undefined;
+  readonly onReviewApproval?: ((approvalId: string, ruleId: string) => void) | undefined;
+  readonly onInspectRule?: ((ruleId: string) => void) | undefined;
+  readonly onCreateRule?: (() => void) | undefined;
+  readonly onCreateSubscription?: (() => void) | undefined;
   readonly onRetry?: (() => void) | undefined;
+  readonly toolbar?: GlobalAutomationsToolbarProps | undefined;
+  readonly banners?: ReactNode | undefined;
+  readonly children?: ReactNode | undefined;
+  readonly container?: string | undefined;
+  readonly hidden?: boolean | undefined;
   readonly className?: string | undefined;
 }
 
@@ -69,38 +81,30 @@ function GlobalAutomationFormRow({
   );
 }
 
-function AutomationsLoading({ className }: Pick<GlobalAutomationsListProps, "className">) {
+function AutomationsLoadingContent() {
   return (
-    <div
-      aria-busy="true"
-      className={className}
-      data-slot="global-automations-list"
-      data-status="loading"
-    >
-      <FormSection title={<T>Bot automations</T>}>
-        <InsetGroup>
-          {[0, 1, 2].map((index) => (
-            <div data-slot="global-automations-skeleton-row" key={index}>
-              <div data-slot="global-automations-skeleton-text">
-                <Skeleton className="h-3.5 w-44" />
-                <Skeleton className="h-3 w-64" />
-              </div>
-              <Skeleton className="h-4 w-7" shape="pill" />
+    <FormSection title={<T>Bot automations</T>}>
+      <InsetGroup>
+        {[0, 1, 2].map((index) => (
+          <div data-slot="global-automations-skeleton-row" key={index}>
+            <div data-slot="global-automations-skeleton-text">
+              <Skeleton className="h-3.5 w-44" />
+              <Skeleton className="h-3 w-64" />
             </div>
-          ))}
-        </InsetGroup>
-      </FormSection>
-    </div>
+            <Skeleton className="h-4 w-7" shape="pill" />
+          </div>
+        ))}
+      </InsetGroup>
+    </FormSection>
   );
 }
 
-function AutomationsError({
-  className,
+function AutomationsErrorContent({
   errorMessage,
   onRetry,
-}: Pick<GlobalAutomationsListProps, "className" | "errorMessage" | "onRetry">) {
+}: Pick<GlobalAutomationsListProps, "errorMessage" | "onRetry">) {
   return (
-    <div className={className} data-slot="global-automations-list" data-status="error" role="alert">
+    <div role="alert">
       <FormSection
         action={
           onRetry ? (
@@ -116,22 +120,85 @@ function AutomationsError({
   );
 }
 
+export function GlobalAutomationSections({
+  rules,
+  pendingToggleIds,
+  onToggleEnabled,
+  onReviewApproval,
+  onInspectRule,
+  onCreateRule,
+  onCreateSubscription,
+}: Pick<
+  GlobalAutomationsListProps,
+  | "rules"
+  | "pendingToggleIds"
+  | "onToggleEnabled"
+  | "onReviewApproval"
+  | "onInspectRule"
+  | "onCreateRule"
+  | "onCreateSubscription"
+>) {
+  return (
+    <GlobalAutomationGroups
+      groups={partitionGlobalAutomations(rules)}
+      pendingToggleIds={pendingToggleIds}
+      onToggleEnabled={onToggleEnabled}
+      onReviewApproval={onReviewApproval}
+      onInspectRule={onInspectRule}
+      onCreateRule={onCreateRule}
+      onCreateSubscription={onCreateSubscription}
+    />
+  );
+}
+
 export function GlobalAutomationsList({
   rules,
   status = "ready",
   errorMessage,
   onRetry,
+  toolbar,
+  banners,
+  children,
+  container,
+  hidden,
   className,
   ...groupProps
 }: GlobalAutomationsListProps) {
-  if (status === "loading") return <AutomationsLoading className={className} />;
-  if (status === "error") {
-    return <AutomationsError className={className} errorMessage={errorMessage} onRetry={onRetry} />;
-  }
+  const hasChrome = Boolean(toolbar || banners);
   return (
-    <div className={className} data-slot="global-automations-list" data-status="ready">
-      <GlobalAutomationGroups {...groupProps} groups={partitionGlobalAutomations(rules)} />
-    </div>
+    <section
+      aria-busy={status === "loading" ? "true" : undefined}
+      className={cn(className)}
+      data-container={container}
+      data-has-chrome={hasChrome ? "" : undefined}
+      data-slot="global-automations-list"
+      data-status={status}
+      hidden={hidden ? true : undefined}
+    >
+      {toolbar ? (
+        <div data-slot="global-automations-toolbar">
+          <div data-slot="global-automations-titlegroup">
+            <h2 data-slot="global-automations-heading">{toolbar.title}</h2>
+            {toolbar.subtitle ? (
+              <p data-slot="global-automations-subtitle">{toolbar.subtitle}</p>
+            ) : null}
+          </div>
+          {toolbar.actions ? (
+            <div data-slot="global-automations-actions">{toolbar.actions}</div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {banners ? <div data-slot="global-automations-banners">{banners}</div> : null}
+
+      {status === "loading" ? (
+        <AutomationsLoadingContent />
+      ) : status === "error" ? (
+        <AutomationsErrorContent errorMessage={errorMessage} onRetry={onRetry} />
+      ) : (
+        (children ?? <GlobalAutomationSections {...groupProps} rules={rules} />)
+      )}
+    </section>
   );
 }
 

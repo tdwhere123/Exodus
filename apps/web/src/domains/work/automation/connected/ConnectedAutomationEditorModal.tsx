@@ -57,7 +57,6 @@ import {
 } from "./automationProjection";
 import { useConnectedAutomationRuntime } from "./useAutomationRuntime";
 import "../automation.css";
-import "./automation-connected.css";
 
 export {
   submitConnectedAutomationEditor,

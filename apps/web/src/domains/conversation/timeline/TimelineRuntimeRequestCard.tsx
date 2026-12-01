@@ -11,6 +11,7 @@ import type {
   OrchestrationV2RuntimeRequest,
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
+  UserInputAttachments,
 } from "@exodus/contracts/execution";
 import type { RuntimeRequestId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
@@ -33,9 +34,27 @@ export interface TimelineUserInputResponseInput {
   readonly answers: ProviderUserInputAnswers;
 }
 
+export type TimelineRuntimeRequestResponsePayload =
+  | { readonly decision: ProviderApprovalDecision; readonly feedback?: string | undefined }
+  | {
+      readonly answers: ProviderUserInputAnswers;
+      readonly attachmentsByQuestionId?: UserInputAttachments | undefined;
+    };
+
+export interface TimelineRuntimeRequestRespondInput {
+  readonly item: TimelineWindowItem;
+  readonly requestId: RuntimeRequestId;
+  readonly payload: TimelineRuntimeRequestResponsePayload;
+}
+
+export type TimelineRuntimeRequestRespondHandler = (
+  input: TimelineRuntimeRequestRespondInput,
+) => Promise<boolean> | boolean | void;
+
 export interface TimelineRuntimeRequestCardProps {
   readonly row: TimelineWindowItem;
   readonly runtimeRequestStatus?: OrchestrationV2RuntimeRequest["status"] | undefined;
+  readonly onRespondRuntimeRequest?: TimelineRuntimeRequestRespondHandler | undefined;
   readonly onRespondApproval?:
     | ((input: TimelineApprovalResponseInput) => Promise<boolean> | boolean | void)
     | undefined;
@@ -413,24 +432,37 @@ function UserInputRequestCard({
 export function TimelineRuntimeRequestCard({
   row,
   runtimeRequestStatus,
+  onRespondRuntimeRequest,
   onRespondApproval,
   onRespondUserInput,
 }: TimelineRuntimeRequestCardProps) {
   if (row.item.type === "approval_request") {
+    const respondApproval =
+      onRespondApproval ??
+      (onRespondRuntimeRequest
+        ? ({ item, requestId, decision }: TimelineApprovalResponseInput) =>
+            onRespondRuntimeRequest({ item, requestId, payload: { decision } })
+        : undefined);
     return (
       <ApprovalRequestCard
         row={row}
         runtimeRequestStatus={runtimeRequestStatus}
-        onRespondApproval={onRespondApproval}
+        onRespondApproval={respondApproval}
       />
     );
   }
   if (row.item.type === "user_input_request") {
+    const respondUserInput =
+      onRespondUserInput ??
+      (onRespondRuntimeRequest
+        ? ({ item, requestId, answers }: TimelineUserInputResponseInput) =>
+            onRespondRuntimeRequest({ item, requestId, payload: { answers } })
+        : undefined);
     return (
       <UserInputRequestCard
         row={row}
         runtimeRequestStatus={runtimeRequestStatus}
-        onRespondUserInput={onRespondUserInput}
+        onRespondUserInput={respondUserInput}
       />
     );
   }

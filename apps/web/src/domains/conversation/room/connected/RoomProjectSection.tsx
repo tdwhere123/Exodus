@@ -13,7 +13,7 @@ import {
 } from "~/ui/primitives/select";
 
 import type { RoomProjectedState, RoomProjectGrantBlocker } from "./roomManagementTypes";
-import "./room-connected.css";
+import "../room.css";
 
 export const ROOM_NO_PROJECT_VALUE = "__no_project__";
 

@@ -22,7 +22,7 @@ import { ArrowSquareOut, ChatCircle, CheckCircle, Lightning, Lock } from "~/ui/i
 import { Alert, AlertDescription, AlertTitle } from "~/ui/layout/alert";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
-import "./automation-connected.css";
+import "../automation.css";
 
 const isAutomationReportCardL1 = Schema.is(AutomationReportCardL1Schema);
 

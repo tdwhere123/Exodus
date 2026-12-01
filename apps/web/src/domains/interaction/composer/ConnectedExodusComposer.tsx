@@ -5,6 +5,7 @@ import { T, useGT } from "gt-react";
 import { useSyncExternalStore } from "react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
+import { ConnectedRoomRecipientBar } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
 import { useClientSettings } from "~/state/settings/clientSettings";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
@@ -34,6 +35,11 @@ import {
   deriveMentionBotsFromProjection,
   resolveComposerThreadId,
 } from "./composerProjection";
+import {
+  projectRoomRecipientMembership,
+  resolveEffectiveRoomRecipients,
+  toggleRoomDraftRecipient,
+} from "./composerRoomRecipients";
 import {
   deriveComposerSkillsFromProviders,
   deriveComposerSlashCommandsFromProviders,
@@ -115,6 +121,11 @@ export function ConnectedExodusComposer({
     draftConversationId === null ? undefined : store.getDraft(draftConversationId);
   const draft = useSyncExternalStore(store.subscribe, readDraft, readDraft);
   const draftText = draft?.text ?? "";
+  const resolvedRoomRecipientBotIds =
+    roomRecipientBotIds ??
+    (draftConversationId !== null && domainState.conversations[draftConversationId]?.kind === "room"
+      ? (draft?.roomRecipientBotIds ?? [])
+      : undefined);
   const target =
     targetOverride !== undefined
       ? targetOverride
@@ -125,8 +136,59 @@ export function ConnectedExodusComposer({
           isInternalScratchProject: (projectId) => scratchIds.has(projectId),
           draftText,
           roomRecipientSelectionInvalid: draft?.roomRecipientSelectionInvalid,
-          ...(roomRecipientBotIds === undefined ? {} : { roomRecipientBotIds }),
+          ...(resolvedRoomRecipientBotIds === undefined
+            ? {}
+            : { roomRecipientBotIds: resolvedRoomRecipientBotIds }),
         });
+
+  const roomMembership =
+    topSlot === undefined && target?.kind === "room"
+      ? projectRoomRecipientMembership(domainState, target.roomId)
+      : null;
+  const roomRecipientIds =
+    roomRecipientBotIds ??
+    draft?.roomRecipientBotIds ??
+    (target?.kind === "room" ? target.explicitRecipientBotIds : []);
+  const roomRouting =
+    roomMembership === null
+      ? null
+      : resolveEffectiveRoomRecipients(
+          {
+            ...roomMembership,
+            explicitRecipientBotIds: roomRecipientIds,
+            roomRecipientSelectionInvalid: draft?.roomRecipientSelectionInvalid,
+          },
+          draftText,
+        );
+  const resolvedTopSlot =
+    topSlot !== undefined ? (
+      topSlot
+    ) : target?.kind === "room" && roomMembership !== null && roomRouting !== null ? (
+      <ConnectedRoomRecipientBar
+        members={roomMembership.members}
+        coordinator={roomMembership.coordinator}
+        selectedBotIds={roomRouting.explicitBotIds}
+        unavailableRecipientLabels={roomRouting.unavailableBotIds.map(
+          (id) => domainState.bots[id]?.name ?? id,
+        )}
+        {...(roomRouting.blockedReason === "blocked_invalid_recipient_selection"
+          ? {
+              onRemoveInvalidRecipients: () => {
+                const current = store.getDraft(target.conversationId);
+                if (current?.roomRecipientSelectionInvalid === true) {
+                  store.setDraftRoomRecipientBotIds(
+                    target.conversationId,
+                    current.roomRecipientBotIds ?? [],
+                  );
+                }
+              },
+            }
+          : {})}
+        onToggleMember={(id) =>
+          toggleRoomDraftRecipient(store, target.conversationId, roomMembership, id)
+        }
+      />
+    ) : undefined;
 
   const targetConversationId = target?.conversationId ?? null;
   const activeDraftTrigger =
@@ -257,7 +319,7 @@ export function ConnectedExodusComposer({
       effortDisplay={effortDisplay}
       {...(modelPickerSlot === undefined ? {} : { modelPickerSlot })}
       {...(showTargetStrip === undefined ? {} : { showTargetStrip })}
-      {...(topSlot === undefined ? {} : { topSlot })}
+      {...(resolvedTopSlot === undefined ? {} : { topSlot: resolvedTopSlot })}
       extraBanners={threadBanners}
       {...(leftToolbarSlot === undefined ? {} : { leftToolbarSlot })}
       mentionBots={mentionBots}

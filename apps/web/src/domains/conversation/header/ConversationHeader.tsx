@@ -50,13 +50,11 @@ import type {
   SegmentPlanResult,
 } from "./headerTypes";
 import { HeaderSegmentMenuItems } from "./HeaderSegmentMenus";
+import { ProjectGrantConfirmDialog } from "./ProjectGrantConfirmDialog";
 import { RestartSegmentDialog } from "./RestartSegmentDialog";
 import "./header.css";
 
-export {
-  ProjectGrantConfirmDialog,
-  type ProjectGrantConfirmDialogProps,
-} from "./ProjectGrantConfirmDialog";
+export type { ProjectGrantConfirmDialogProps } from "./ProjectGrantConfirmDialog";
 export type { ProjectGrantRequiredOutcome } from "./headerTypes";
 
 export type ConversationHeaderSubject =
@@ -454,6 +452,7 @@ export function ConversationHeader({
 export function ConnectedConversationHeader({
   environmentId: environmentIdProp,
   botId,
+  onGrantRequired,
   ...props
 }: ConnectedConversationHeaderProps) {
   const gt = useGT();
@@ -463,28 +462,43 @@ export function ConnectedConversationHeader({
   const domain = useExodusDomainProjection(targetEnvironmentId);
   const allProjects = useProjects();
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
+  const [grantBlocker, setGrantBlocker] = useState<ProjectGrantRequiredOutcome | null>(null);
   const envProjects =
     targetEnvironmentId === null
       ? []
       : allProjects.filter((project) => project.environmentId === targetEnvironmentId);
 
+  const dispatchEnvelope = (envelope: CommandEnvelope) => {
+    if (targetEnvironmentId === null) {
+      return Promise.resolve({
+        kind: "error" as const,
+        errorTag: "no_environment",
+        message: gt("No active environment is connected."),
+      });
+    }
+    return dispatchCommand(targetEnvironmentId, envelope);
+  };
+
   return (
-    <ConversationHeader
-      {...props}
-      botId={botId}
-      domainState={domain.state}
-      projects={envProjects}
-      onDispatchEnvelope={(envelope) => {
-        if (targetEnvironmentId === null) {
-          return Promise.resolve({
-            kind: "error",
-            errorTag: "no_environment",
-            message: gt("No active environment is connected."),
-          });
-        }
-        return dispatchCommand(targetEnvironmentId, envelope);
-      }}
-      createRequestId={() => newExodusRequestId()}
-    />
+    <>
+      <ConversationHeader
+        {...props}
+        botId={botId}
+        domainState={domain.state}
+        projects={envProjects}
+        onGrantRequired={onGrantRequired ?? setGrantBlocker}
+        onDispatchEnvelope={dispatchEnvelope}
+        createRequestId={() => newExodusRequestId()}
+      />
+      {onGrantRequired === undefined ? (
+        <ProjectGrantConfirmDialog
+          blocker={grantBlocker}
+          domainState={domain.state}
+          onClose={() => setGrantBlocker(null)}
+          onDispatchEnvelope={dispatchEnvelope}
+          createRequestId={() => newExodusRequestId()}
+        />
+      ) : null}
+    </>
   );
 }

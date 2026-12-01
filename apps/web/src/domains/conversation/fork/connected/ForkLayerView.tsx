@@ -23,15 +23,7 @@ import {
   useExodusDispatchCommand,
   useExodusDomainProjection,
 } from "~/state/exodus";
-import {
-  ArrowBendUpLeft,
-  CaretDown,
-  Check,
-  Cpu,
-  FolderSimple,
-  GitFork,
-  WarningCircle,
-} from "~/ui/icons";
+import { CaretDown, Check, Cpu, GitFork, WarningCircle } from "~/ui/icons";
 import {
   Menu,
   MenuItem,
@@ -64,14 +56,9 @@ import {
   submitForkSummaryContinuation,
   type ForkFailureContinuationDialogProps,
 } from "./ForkFailureContinuationDialog";
-import "./fork-connected.css";
+import "../fork.css";
 
-export {
-  buildNativeForkEnvelope,
-  buildSummaryContinuationEnvelope,
-  classifyForkCreateOutcome,
-  deriveForkModelOptionsFromProviders,
-} from "./forkController";
+export { deriveForkModelOptionsFromProviders } from "./forkController";
 
 export {
   BringBackConclusionDialog,
@@ -81,6 +68,15 @@ export {
   type BringBackConclusionDialogProps,
   type ForkFailureContinuationDialogProps,
 };
+
+export {
+  resolveOriginThreadLoadState,
+  useForkCreation,
+  useForkFromTimelineItem,
+  type OriginThreadLoadState,
+  type UseForkCreationInput,
+  type UseForkFromTimelineItemInput,
+} from "./useForkCreation";
 
 export async function submitForkModelOverride(input: {
   readonly domainState: DomainProjectionState;
@@ -210,6 +206,83 @@ export function ForkLayerView({
     </>
   );
 
+  const modelControlSlot = (
+    <div data-slot="fork-layer-model-indicator">
+      {modelOptions.length > 0 && onDispatchEnvelope ? (
+        <Menu>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <MenuTrigger
+                  render={
+                    <button
+                      type="button"
+                      data-slot="fork-layer-model-trigger"
+                      data-override={view.isModelOverridden ? "true" : "false"}
+                      disabled={!view.canUpdateModelOverride || modelUpdating}
+                      aria-label={gt("Fork-only model override: {model}", {
+                        model: view.modelLabel,
+                      })}
+                    />
+                  }
+                />
+              }
+            >
+              {modelBadgeContent}
+              <CaretDown size={11} aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">{modelTooltip}</TooltipPopup>
+          </Tooltip>
+          <MenuPopup align="end" side="bottom">
+            <MenuItem
+              disabled={!view.isModelOverridden || modelUpdating}
+              onClick={() => void handleModelOverrideChange(null)}
+            >
+              <MenuItemLabel>
+                <T>Use Bot default model</T>
+              </MenuItemLabel>
+              {!view.isModelOverridden ? <Check size={13} aria-hidden="true" /> : null}
+            </MenuItem>
+            <MenuSeparator />
+            {modelOptions.map((option) => {
+              const active =
+                view.isModelOverridden &&
+                view.fork?.modelOverride?.instanceId === option.selection.instanceId &&
+                view.fork?.modelOverride?.model === option.selection.model &&
+                (view.fork?.modelOverride?.effort ?? null) === (option.selection.effort ?? null);
+              return (
+                <MenuItem
+                  key={`${option.selection.instanceId}:${option.selection.model}:${option.selection.effort ?? ""}`}
+                  disabled={modelUpdating}
+                  onClick={() => void handleModelOverrideChange(option.selection)}
+                >
+                  <MenuItemLabel>{option.label}</MenuItemLabel>
+                  {active ? <Check size={13} aria-hidden="true" /> : null}
+                </MenuItem>
+              );
+            })}
+          </MenuPopup>
+        </Menu>
+      ) : (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Badge
+                variant={view.isModelOverridden ? "info" : "secondary"}
+                size="sm"
+                data-slot="fork-layer-model-badge"
+                data-override={view.isModelOverridden ? "true" : "false"}
+              />
+            }
+          >
+            {modelBadgeContent}
+          </TooltipTrigger>
+          <TooltipPopup side="bottom">{modelTooltip}</TooltipPopup>
+        </Tooltip>
+      )}
+    </div>
+  );
+
   return (
     <section
       data-slot="fork-layer-view"
@@ -221,129 +294,36 @@ export function ForkLayerView({
         <ForkHeaderBar
           title={forkTitle}
           sourceLabel={view.originLabel}
-          modelLabel={view.modelLabel}
+          botAvatar={
+            <NeighborAvatar
+              variant="headshot"
+              size={20}
+              avatar={view.bot?.avatar ?? null}
+              name={view.botName}
+              decorative
+            />
+          }
+          botName={view.botName}
+          projectName={view.projectTitle}
+          modeBadge={
+            <Badge variant="secondary" size="sm">
+              <GitFork size={11} aria-hidden="true" />
+              <span>{view.modeLabel}</span>
+            </Badge>
+          }
+          statusBadge={
+            <Badge variant={view.isFailed ? "error" : "secondary"} size="sm">
+              <span>{view.statusLabel}</span>
+            </Badge>
+          }
+          modelControlSlot={modelControlSlot}
+          backLabel={gt("Back to origin conversation")}
           onBack={onBack}
           {...(view.canBringBack ? { onBringBack: () => setBringBackOpen(true) } : {})}
           companionOpen={companionOpen}
           {...(companionAnchorRef ? { companionAnchorRef } : {})}
           {...(onToggleCompanion ? { onToggleCompanion } : {})}
         />
-
-        <div data-slot="fork-layer-bar">
-          <div data-slot="fork-layer-bar-lead">
-            <button type="button" data-slot="fork-layer-origin-back" onClick={onBack}>
-              <ArrowBendUpLeft size={13} aria-hidden="true" />
-              <span>
-                <T>Back to origin conversation</T>
-              </span>
-            </button>
-
-            <div data-slot="fork-layer-bot">
-              <NeighborAvatar
-                variant="headshot"
-                size={20}
-                avatar={view.bot?.avatar ?? null}
-                name={view.botName}
-                decorative
-              />
-              <span data-slot="fork-layer-bot-name">{view.botName}</span>
-            </div>
-
-            {view.projectTitle !== null ? (
-              <Badge variant="outline" size="sm">
-                <FolderSimple size={11} aria-hidden="true" />
-                <span>{view.projectTitle}</span>
-              </Badge>
-            ) : null}
-          </div>
-
-          <div data-slot="fork-layer-bar-meta">
-            <Badge variant="secondary" size="sm">
-              <GitFork size={11} aria-hidden="true" />
-              <span>{view.modeLabel}</span>
-            </Badge>
-
-            <Badge variant={view.isFailed ? "error" : "secondary"} size="sm">
-              <span>{view.statusLabel}</span>
-            </Badge>
-
-            <div data-slot="fork-layer-model-indicator">
-              {modelOptions.length > 0 && onDispatchEnvelope ? (
-                <Menu>
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <MenuTrigger
-                          render={
-                            <button
-                              type="button"
-                              data-slot="fork-layer-model-trigger"
-                              data-override={view.isModelOverridden ? "true" : "false"}
-                              disabled={!view.canUpdateModelOverride || modelUpdating}
-                              aria-label={gt("Fork-only model override: {model}", {
-                                model: view.modelLabel,
-                              })}
-                            />
-                          }
-                        />
-                      }
-                    >
-                      {modelBadgeContent}
-                      <CaretDown size={11} aria-hidden="true" />
-                    </TooltipTrigger>
-                    <TooltipPopup side="bottom">{modelTooltip}</TooltipPopup>
-                  </Tooltip>
-                  <MenuPopup align="end" side="bottom">
-                    <MenuItem
-                      disabled={!view.isModelOverridden || modelUpdating}
-                      onClick={() => void handleModelOverrideChange(null)}
-                    >
-                      <MenuItemLabel>
-                        <T>Use Bot default model</T>
-                      </MenuItemLabel>
-                      {!view.isModelOverridden ? <Check size={13} aria-hidden="true" /> : null}
-                    </MenuItem>
-                    <MenuSeparator />
-                    {modelOptions.map((option) => {
-                      const active =
-                        view.isModelOverridden &&
-                        view.fork?.modelOverride?.instanceId === option.selection.instanceId &&
-                        view.fork?.modelOverride?.model === option.selection.model &&
-                        (view.fork?.modelOverride?.effort ?? null) ===
-                          (option.selection.effort ?? null);
-                      return (
-                        <MenuItem
-                          key={`${option.selection.instanceId}:${option.selection.model}:${option.selection.effort ?? ""}`}
-                          disabled={modelUpdating}
-                          onClick={() => void handleModelOverrideChange(option.selection)}
-                        >
-                          <MenuItemLabel>{option.label}</MenuItemLabel>
-                          {active ? <Check size={13} aria-hidden="true" /> : null}
-                        </MenuItem>
-                      );
-                    })}
-                  </MenuPopup>
-                </Menu>
-              ) : (
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Badge
-                        variant={view.isModelOverridden ? "info" : "secondary"}
-                        size="sm"
-                        data-slot="fork-layer-model-badge"
-                        data-override={view.isModelOverridden ? "true" : "false"}
-                      />
-                    }
-                  >
-                    {modelBadgeContent}
-                  </TooltipTrigger>
-                  <TooltipPopup side="bottom">{modelTooltip}</TooltipPopup>
-                </Tooltip>
-              )}
-            </div>
-          </div>
-        </div>
 
         {view.isFailed && view.failure !== null ? (
           <div data-slot="fork-layer-failure-banner" role="alert">

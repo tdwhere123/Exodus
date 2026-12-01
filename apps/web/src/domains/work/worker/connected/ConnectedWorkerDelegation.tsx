@@ -9,7 +9,7 @@ import type {
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
-import { T, useGT, useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -35,7 +35,6 @@ import {
   type ProjectedWorkerDelegation,
   type WorkerThreadDetailInput,
 } from "./workerProjection";
-import "./connected-worker.css";
 
 export type DispatchWorkerCommand = (
   envelope: CommandEnvelope,
@@ -170,18 +169,12 @@ export function WorkerDelegationSurface(props: WorkerDelegationSurfaceProps) {
   const resolvedElapsedLabel = props.elapsedLabel ?? delegations[0]?.elapsedLabel;
 
   return (
-    <div data-slot="connected-worker-delegation">
-      <WorkerDelegationStack
-        workers={stackItems}
-        {...(props.defaultExpanded === undefined ? {} : { defaultExpanded: props.defaultExpanded })}
-        {...(resolvedElapsedLabel ? { elapsedLabel: resolvedElapsedLabel } : {})}
-      />
-      {feedback && (
-        <p data-slot="connected-worker-feedback" role="status">
-          {feedback}
-        </p>
-      )}
-    </div>
+    <WorkerDelegationStack
+      workers={stackItems}
+      {...(props.defaultExpanded === undefined ? {} : { defaultExpanded: props.defaultExpanded })}
+      {...(resolvedElapsedLabel ? { elapsedLabel: resolvedElapsedLabel } : {})}
+      feedback={feedback}
+    />
   );
 }
 
@@ -200,6 +193,7 @@ export interface ConnectedWorkerDelegationProps {
 }
 
 export function ConnectedWorkerDelegation(props: ConnectedWorkerDelegationProps) {
+  const gt = useGT();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environmentId =
     props.environmentId === undefined ? primaryEnvironmentId : props.environmentId;
@@ -222,9 +216,7 @@ export function ConnectedWorkerDelegation(props: ConnectedWorkerDelegationProps)
 
   if (domain.status === "error") {
     return (
-      <p data-slot="connected-worker-feedback" role="alert">
-        <T>Unable to load delegated Workers.</T>
-      </p>
+      <WorkerDelegationStack workers={[]} errorMessage={gt("Unable to load delegated Workers.")} />
     );
   }
 

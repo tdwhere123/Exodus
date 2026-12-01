@@ -390,11 +390,7 @@ describe("SettingsSurface sections and states", () => {
     expect(html).not.toContain("UI language");
     expect(html).not.toContain("Reasoning effort display");
 
-    for (const relPath of [
-      "settings.css",
-      "personalCenter.css",
-      "providers/providers.css",
-    ]) {
+    for (const relPath of ["settings.css", "personalCenter.css", "providers/providers.css"]) {
       const cssSource = NodeFS.readFileSync(
         NodePath.resolve(import.meta.dirname, "../../../src/domains/settings", relPath),
         "utf8",
@@ -499,5 +495,14 @@ describe("SettingsSurface sections and states", () => {
 
     const emptyHtml = renderEn(<SettingsSurface {...fixture} status="empty" />);
     expect(emptyHtml).toContain("Settings unavailable");
+  });
+
+  it("renders dialog role, aria-modal, and custom dialogLabel directly on settings-surface", () => {
+    const fixture = createFixtureProps();
+    const html = renderEn(<SettingsSurface {...fixture} dialog dialogLabel="Custom settings" />);
+
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('aria-label="Custom settings"');
   });
 });

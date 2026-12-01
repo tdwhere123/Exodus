@@ -26,6 +26,9 @@ export interface RoomHeaderProps {
   readonly coordinatorId?: string | null;
   readonly coordinatorName?: string;
   readonly projectName?: string;
+  readonly avatarStack?: ReactNode;
+  readonly errorMessage?: string | null | undefined;
+  readonly companionSlot?: ReactNode;
   readonly onSelectProject?: () => void;
   readonly companionOpen?: boolean;
   readonly companionAnchorRef?: Ref<HTMLButtonElement>;
@@ -233,6 +236,9 @@ export function RoomHeader({
   coordinatorId,
   coordinatorName,
   projectName,
+  avatarStack,
+  errorMessage,
+  companionSlot,
   onSelectProject,
   companionOpen,
   companionAnchorRef,
@@ -254,36 +260,54 @@ export function RoomHeader({
     coordinatorName ??
     (coordinatorId ? members.find((member) => member.botId === coordinatorId)?.name : undefined);
   const canAddMember = Boolean(onAddMember && availableBots && availableBots.length > 0);
-  const avatarItems = members.map((member) => {
-    const isCoordinator =
-      coordinatorId !== undefined
-        ? member.botId === coordinatorId
-        : Boolean(coordinatorName && member.name === coordinatorName);
-    return (
-      <RoomHeaderMemberMenu
-        key={member.botId}
-        member={member}
-        isCoordinator={isCoordinator}
-        memberCount={members.length}
-        onSetCoordinator={onSetCoordinator}
-        onConfigureMember={onConfigureMember}
-        onRemoveMember={onRemoveMember}
-      />
-    );
-  });
+  const avatarItems = avatarStack
+    ? []
+    : members.map((member) => {
+        const isCoordinator =
+          coordinatorId !== undefined
+            ? member.botId === coordinatorId
+            : Boolean(coordinatorName && member.name === coordinatorName);
+        return (
+          <RoomHeaderMemberMenu
+            key={member.botId}
+            member={member}
+            isCoordinator={isCoordinator}
+            memberCount={members.length}
+            onSetCoordinator={onSetCoordinator}
+            onConfigureMember={onConfigureMember}
+            onRemoveMember={onRemoveMember}
+          />
+        );
+      });
 
-  return (
+  const headerElement = (
     <header data-slot="room-header">
       <div data-slot="room-header-main">
-        {(members.length > 0 || canAddMember) && (
+        {(members.length > 0 || Boolean(avatarStack) || canAddMember) && (
           <div data-slot="room-header-members">
-            {members.length > 0 && (
-              <HoverScatterStack
-                items={avatarItems}
-                overlapPx={8}
-                scatterGapPx={4}
-                maxVisible={4}
-              />
+            {avatarStack ? (
+              handleTitleClick ? (
+                <button
+                  type="button"
+                  data-slot="room-header-avatar-trigger"
+                  aria-expanded={Boolean(companionOpen)}
+                  aria-label={gt("Toggle Room companion for {name}", { name: title })}
+                  onClick={handleTitleClick}
+                >
+                  {avatarStack}
+                </button>
+              ) : (
+                <span data-slot="room-header-avatar-trigger">{avatarStack}</span>
+              )
+            ) : (
+              members.length > 0 && (
+                <HoverScatterStack
+                  items={avatarItems}
+                  overlapPx={8}
+                  scatterGapPx={4}
+                  maxVisible={4}
+                />
+              )
             )}
             {canAddMember && availableBots && onAddMember && (
               <Menu>
@@ -359,28 +383,46 @@ export function RoomHeader({
             </span>
           ))}
       </div>
-      {onToggleCompanion && (
+      {(trailingActions || onToggleCompanion) && (
         <div data-slot="room-header-actions">
           {trailingActions}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  ref={companionAnchorRef}
-                  variant={companionOpen ? "secondary" : "ghost-muted"}
-                  size="icon-sm"
-                />
-              }
-              onClick={onToggleCompanion}
-              aria-pressed={companionOpen}
-              aria-label={companionLabel}
-            >
-              <IdentificationCard aria-hidden="true" />
-            </TooltipTrigger>
-            <TooltipPopup>{companionLabel}</TooltipPopup>
-          </Tooltip>
+          {onToggleCompanion && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    ref={companionAnchorRef}
+                    variant={companionOpen ? "secondary" : "ghost-muted"}
+                    size="icon-sm"
+                  />
+                }
+                onClick={onToggleCompanion}
+                aria-pressed={companionOpen}
+                aria-label={companionLabel}
+              >
+                <IdentificationCard aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipPopup>{companionLabel}</TooltipPopup>
+            </Tooltip>
+          )}
         </div>
       )}
     </header>
+  );
+
+  if (!errorMessage && !companionSlot) {
+    return headerElement;
+  }
+
+  return (
+    <>
+      {headerElement}
+      {errorMessage ? (
+        <div data-slot="room-header-error" role="alert">
+          {errorMessage}
+        </div>
+      ) : null}
+      {companionSlot}
+    </>
   );
 }

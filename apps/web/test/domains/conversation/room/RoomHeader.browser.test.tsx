@@ -46,4 +46,37 @@ describe("RoomHeader interactive member avatars", () => {
     await userEvent.click(page.getByRole("menuitem", { name: "Ren" }));
     expect(onAddMember).toHaveBeenCalledWith("ren");
   });
+
+  it("toggles companion from the native avatar trigger and renders trailing actions without onToggleCompanion", async () => {
+    const onOpenCompanion = vi.fn();
+    const onSearch = vi.fn();
+
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <RoomHeader
+          title="Design review"
+          members={[
+            { botId: "lin", name: "Lin" },
+            { botId: "ada", name: "Ada" },
+          ]}
+          avatarStack={<span data-testid="room-stack">Lin + Ada</span>}
+          onOpenCompanion={onOpenCompanion}
+          trailingActions={
+            <button type="button" onClick={onSearch}>
+              Search room
+            </button>
+          }
+        />
+      </GTProvider>,
+      { router: false },
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Toggle Room companion for Design review" }),
+    );
+    expect(onOpenCompanion).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Search room" }));
+    expect(onSearch).toHaveBeenCalledTimes(1);
+  });
 });

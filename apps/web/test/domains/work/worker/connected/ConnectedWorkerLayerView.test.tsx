@@ -145,6 +145,8 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
       />,
     );
     expect(completedHtml.match(/data-slot="worker-delegation"/g)).toHaveLength(1);
+    expect(completedHtml).not.toContain('data-slot="connected-worker-delegation"');
+    expect(completedHtml).not.toContain('data-slot="connected-worker-feedback"');
     expect(completedHtml).toContain("Completed");
     expect(completedHtml).toContain("Bring into conversation");
     expect(completedState.conversationReadStates[CONV_MAIN]?.unreadCount).toBe(0);
@@ -224,6 +226,8 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
         onBack={() => {}}
       />,
     );
+    expect(html).toContain('data-slot="worker-view"');
+    expect(html).not.toContain('data-slot="connected-worker-layer"');
     expect(html).toContain("Bring into conversation");
     capturedReadOnlyProps!.onBringIntoConversation?.();
     expect(store.getActiveTarget()).toEqual({ conversationId: CONV_MAIN });
@@ -376,6 +380,45 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
       answeredBy: { kind: "user" },
       response: { kind: "user_input", answers: { q1: "Sort alphabetically instead." } },
     });
+  });
+
+  it("renders loading, error, and missing states through WorkerReadOnlyView without wrapper chrome", () => {
+    const emptyState = makeWorkerBaseDomainState();
+    const missingId = WorkItemId.make("work-missing");
+
+    const loadingHtml = render(
+      <WorkerLayerSurface
+        domainState={emptyState}
+        workItemId={missingId}
+        status="loading"
+        onBack={() => {}}
+      />,
+    );
+    expect(loadingHtml).toContain('data-slot="worker-view"');
+    expect(loadingHtml).toContain('data-state="loading"');
+    expect(loadingHtml).not.toContain('data-slot="connected-worker-layer"');
+
+    const errorHtml = render(
+      <WorkerLayerSurface
+        domainState={emptyState}
+        workItemId={missingId}
+        status="error"
+        onBack={() => {}}
+      />,
+    );
+    expect(errorHtml).toContain('data-state="error"');
+    expect(errorHtml).not.toContain('data-slot="connected-worker-layer"');
+
+    const missingHtml = render(
+      <WorkerLayerSurface
+        domainState={emptyState}
+        workItemId={missingId}
+        status="ready"
+        onBack={() => {}}
+      />,
+    );
+    expect(missingHtml).toContain('data-state="missing"');
+    expect(missingHtml).not.toContain('data-slot="connected-worker-layer"');
   });
 
   it("exports ConnectedWorkerDelegation and ConnectedWorkerLayerView for shell mounting", () => {

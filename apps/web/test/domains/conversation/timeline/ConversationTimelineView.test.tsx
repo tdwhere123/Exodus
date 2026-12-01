@@ -1,7 +1,10 @@
+import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@exodus/client-runtime/execution";
+import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { RoomMessage } from "@exodus/contracts/conversation";
 import {
   AnchorId,
   BotId,
+  EnvironmentId,
   PositiveInt,
   Revision,
   RoomId,
@@ -12,27 +15,79 @@ import {
 import { GTProvider, initializeGT } from "gt-react";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeAll, expect, it, vi } from "vite-plus/test";
+import { beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { ConversationEmptyState } from "~/domains/conversation/timeline/ConversationEmptyState";
 import {
+  ConnectedConversationTimeline,
   ConversationTimelineContent,
+  useTimelineRuntimeRequestResponder,
   type TimelineSlotControls,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
 import { TimelineRow } from "~/domains/conversation/timeline/TimelineRow";
+import type { TimelineRuntimeRequestRespondHandler } from "~/domains/conversation/timeline/TimelineRuntimeRequestCard";
 import { conversationId, firstBinding, timelineItem, turnItemBase } from "./timeline.test-fixtures";
 
-vi.mock("~/domains/conversation/timeline/timelineQueries", () => ({ useTimelineQueries: vi.fn() }));
+const mockedTimeline = vi.hoisted(() => ({
+  atomCommand: vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
+  contentSpy: vi.fn<(props: Record<string, unknown>) => void>(),
+}));
+
+vi.mock("~/domains/conversation/timeline/ConversationTimelineContent", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("~/domains/conversation/timeline/ConversationTimelineContent")
+    >();
+  return {
+    ...actual,
+    ConversationTimelineContent: vi.fn(
+      (props: ComponentProps<typeof actual.ConversationTimelineContent>) => {
+        mockedTimeline.contentSpy(props as unknown as Record<string, unknown>);
+        return <actual.ConversationTimelineContent {...props} />;
+      },
+    ),
+  };
+});
+
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => [] }));
+vi.mock("~/connection/runtime", () => ({ connectionAtomRuntime: {} }));
+vi.mock("~/domains/conversation/timeline/timelineQueries", () => ({
+  useTimelineQueries: () => ({
+    loadBefore: vi.fn(async () => ({ items: [], hasOlder: false })),
+    loadAround: vi.fn(async () => ({ items: [], hasOlder: false, hasNewer: false })),
+    loadLatest: vi.fn(async () => ({ items: [], hasOlder: false })),
+    searchTransport: vi.fn(),
+  }),
+}));
 vi.mock("~/state/environments", () => ({ usePrimaryEnvironmentId: vi.fn() }));
-vi.mock("~/state/exodus", () => ({}));
-vi.mock("~/state/entities", () => ({ useAssistantMessageText: () => undefined }));
-vi.mock("~/state/threads", () => ({}));
+vi.mock("~/state/exodus", () => ({
+  newExodusRequestId: () => "cmd-req-1",
+  useExodusDispatchCommand: () => vi.fn(),
+  useExodusDomainProjection: () => ({ state: emptyDomainProjectionState }),
+}));
+vi.mock("~/state/entities", () => ({
+  useAssistantMessageText: () => undefined,
+  useProjects: () => [],
+}));
+vi.mock("~/state/threads", () => ({
+  environmentThreadDetails: { stateAtom: vi.fn() },
+  useEnvironmentThread: () => EMPTY_ENVIRONMENT_THREAD_STATE,
+}));
+vi.mock("~/state/use-atom-command", () => ({
+  useAtomCommand: () => mockedTimeline.atomCommand,
+}));
 vi.mock("~/domains/conversation/markdown/blocks/ChatMarkdown", () => ({
   default: ({ text }: { readonly text: string }) => <p>{text}</p>,
 }));
 
 beforeAll(async () => {
   await initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
+});
+
+beforeEach(() => {
+  mockedTimeline.atomCommand.mockReset();
+  mockedTimeline.atomCommand.mockResolvedValue({ _tag: "Success", value: undefined });
+  mockedTimeline.contentSpy.mockReset();
 });
 
 type ContentProps = ComponentProps<typeof ConversationTimelineContent>;
@@ -410,4 +465,144 @@ it("renders Cancelled/Failed/Closed rather than Answered for non-answered termin
   );
   expect(answeredHtml).toContain('data-request-status="answered"');
   expect(answeredHtml).toContain("Answered");
+});
+
+it("dispatches runtime-request.respond directly from useTimelineRuntimeRequestResponder", async () => {
+  const envId = EnvironmentId.make("env-timeline");
+  const item = timelineItem("req-row", 6, firstBinding);
+  const captured: Array<ReturnType<typeof useTimelineRuntimeRequestResponder>> = [];
+  function Probe({
+    environmentId,
+    onCapture,
+  }: {
+    readonly environmentId: EnvironmentId | null;
+    readonly onCapture: (value: ReturnType<typeof useTimelineRuntimeRequestResponder>) => void;
+  }) {
+    onCapture(useTimelineRuntimeRequestResponder(environmentId));
+    return null;
+  }
+
+  renderToStaticMarkup(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <Probe environmentId={envId} onCapture={(value) => captured.push(value)} />
+    </GTProvider>,
+  );
+
+  const ok = await captured[0]!.respondApproval({
+    item,
+    requestId: RuntimeRequestId.make("req-a1"),
+    decision: "accept",
+  });
+  expect(ok).toBe(true);
+  expect(mockedTimeline.atomCommand).toHaveBeenCalledWith(
+    expect.objectContaining({
+      environmentId: envId,
+      input: expect.objectContaining({
+        type: "runtime-request.respond",
+        threadId: item.threadId,
+        requestId: "req-a1",
+        decision: "accept",
+        answeredBy: { kind: "user" },
+      }),
+    }),
+  );
+
+  const okGeneric = await captured[0]!.respondToRuntimeRequest({
+    item,
+    requestId: RuntimeRequestId.make("req-u1"),
+    payload: { answers: { target: "staging" } },
+  });
+  expect(okGeneric).toBe(true);
+  expect(mockedTimeline.atomCommand).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      environmentId: envId,
+      input: expect.objectContaining({
+        type: "runtime-request.respond",
+        requestId: "req-u1",
+        answers: { target: "staging" },
+        answeredBy: { kind: "user" },
+      }),
+    }),
+  );
+
+  renderToStaticMarkup(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <Probe environmentId={null} onCapture={(value) => captured.push(value)} />
+    </GTProvider>,
+  );
+  expect(
+    await captured[1]!.respondApproval({
+      item,
+      requestId: RuntimeRequestId.make("req-none"),
+      decision: "decline",
+    }),
+  ).toBe(false);
+});
+
+it("forwards caller-provided onRespondRuntimeRequest on ConnectedConversationTimeline without shadowing approval/user-input handlers", async () => {
+  const envId = EnvironmentId.make("env-override");
+  const customRespond = vi.fn(async () => true);
+  const approvalRow = {
+    ...timelineItem("approval-override", 7, firstBinding),
+    item: {
+      ...turnItemBase("approval-override", 7, firstBinding),
+      type: "approval_request" as const,
+      status: "waiting" as const,
+      requestId: RuntimeRequestId.make("req-custom-1"),
+      requestKind: "command" as const,
+      title: "Run deploy",
+    },
+  };
+
+  renderToStaticMarkup(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <ConnectedConversationTimeline
+        environmentId={envId}
+        conversationId={conversationId}
+        visible
+        onRespondRuntimeRequest={customRespond}
+      />
+    </GTProvider>,
+  );
+
+  const overrideProps = mockedTimeline.contentSpy.mock.calls.at(-1)?.[0];
+  expect(overrideProps?.onRespondRuntimeRequest).toBe(customRespond);
+  expect(overrideProps?.onRespondApproval).toBeUndefined();
+  expect(overrideProps?.onRespondUserInput).toBeUndefined();
+
+  renderToStaticMarkup(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <ConnectedConversationTimeline
+        environmentId={envId}
+        conversationId={conversationId}
+        visible
+      />
+    </GTProvider>,
+  );
+
+  const defaultProps = mockedTimeline.contentSpy.mock.calls.at(-1)?.[0];
+  const defaultResponder = defaultProps?.onRespondRuntimeRequest as
+    | TimelineRuntimeRequestRespondHandler
+    | undefined;
+  expect(defaultResponder).toBeTypeOf("function");
+  expect(defaultProps?.onRespondApproval).toBeUndefined();
+  expect(defaultProps?.onRespondUserInput).toBeUndefined();
+
+  expect(
+    await defaultResponder!({
+      item: approvalRow,
+      requestId: RuntimeRequestId.make("req-custom-1"),
+      payload: { decision: "accept" },
+    }),
+  ).toBe(true);
+  expect(mockedTimeline.atomCommand).toHaveBeenCalledWith(
+    expect.objectContaining({
+      environmentId: envId,
+      input: expect.objectContaining({
+        type: "runtime-request.respond",
+        requestId: "req-custom-1",
+        decision: "accept",
+      }),
+    }),
+  );
 });

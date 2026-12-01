@@ -1022,7 +1022,12 @@
     "apps/web/src/browser",
     "apps/web/src/lib",
     "apps/web/src/hooks",
-    "apps/web/src/domains/git/core"
+    "apps/web/src/domains/git/core",
+    "apps/web/src/domains/conversation/fork/connected/fork-connected.css",
+    "apps/web/src/domains/conversation/room/connected/room-connected.css",
+    "apps/web/src/domains/settings/connected/connected-settings.css",
+    "apps/web/src/domains/work/automation/connected/automation-connected.css",
+    "apps/web/src/domains/work/worker/connected/connected-worker.css"
   ],
   "sizeBudgets": {
     "roots": [

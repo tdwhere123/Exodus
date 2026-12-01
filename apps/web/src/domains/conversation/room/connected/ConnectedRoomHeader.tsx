@@ -1,7 +1,7 @@
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { BotId, EnvironmentId, RoomId } from "@exodus/contracts/protocol/identity";
-import { msg, useGT } from "gt-react";
+import { msg } from "gt-react";
 import type * as React from "react";
 import { useRef, useState } from "react";
 
@@ -20,7 +20,6 @@ import { ConnectedRoomCompanionCard } from "./ConnectedRoomCompanionCard";
 import { RoomManageDialog } from "./RoomManageDialog";
 import {
   buildAddRoomMemberPlan,
-  buildChangeRoomCoordinatorPlan,
   classifyRoomCommandDispatchResult,
   projectRoomManagementState,
 } from "./roomManagementController";
@@ -30,7 +29,6 @@ import type {
   RoomMemberThreadInput,
   RoomProjectInput,
 } from "./roomManagementTypes";
-import "./room-connected.css";
 
 export interface ConnectedRoomHeaderProps {
   readonly roomId: RoomId;
@@ -63,7 +61,6 @@ export function ConnectedRoomHeader({
   trailingActions,
   renderInlineCompanion = true,
 }: ConnectedRoomHeaderProps) {
-  const gt = useGT();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const resolvedEnvironmentId = environmentId ?? primaryEnvironmentId;
   const domainStatus = useExodusDomainProjection(resolvedEnvironmentId);
@@ -142,92 +139,52 @@ export function ConnectedRoomHeader({
     await dispatchInline(plan.envelope);
   }
 
-  async function handleSetCoordinator(botId: string | null) {
-    if (!resolvedState || !projected) {
-      return;
-    }
-    if (!botId) {
-      openManage("change_coordinator");
-      return;
-    }
-    const plan = buildChangeRoomCoordinatorPlan(resolvedState, projected.room, {
-      requestId: newExodusRequestId(),
-      coordinatorBotId: botId as BotId,
-    });
-    if (plan.kind === "unchanged") {
-      return;
-    }
-    if (plan.kind !== "ready") {
-      setHeaderError(plan.message);
-      return;
-    }
-    await dispatchInline(plan.envelope);
-  }
-
   return (
-    <div data-slot="connected-room-header">
-      <div data-slot="connected-room-header-bar">
-        <button
-          type="button"
-          data-slot="connected-room-header-avatar-trigger"
-          aria-expanded={isCompanionOpen}
-          aria-label={gt("Toggle Room companion for {name}", { name: projected.name })}
-          onClick={handleToggleCompanion}
-        >
+    <>
+      <RoomHeader
+        title={projected.name}
+        members={projected.headerMembers}
+        coordinatorId={projected.coordinatorBotId}
+        {...(projected.coordinatorName ? { coordinatorName: projected.coordinatorName } : {})}
+        {...(projected.projectName ? { projectName: projected.projectName } : {})}
+        avatarStack={
           <RoomAvatarStack
             members={projected.avatarStackMembers}
             coordinatorId={projected.coordinatorBotId}
             size={24}
             interactive
           />
-        </button>
-
-        <RoomHeader
-          title={projected.name}
-          members={projected.headerMembers}
-          coordinatorId={projected.coordinatorBotId}
-          {...(projected.coordinatorName ? { coordinatorName: projected.coordinatorName } : {})}
-          {...(projected.projectName ? { projectName: projected.projectName } : {})}
-          onSelectProject={() => openManage("mount_project")}
-          companionOpen={isCompanionOpen}
-          companionAnchorRef={companionAnchorRef}
-          {...(renderInlineCompanion
-            ? { onToggleCompanion: handleToggleCompanion }
-            : { onOpenCompanion: handleToggleCompanion })}
-          onSetCoordinator={(botId) => void handleSetCoordinator(botId)}
-          onRemoveMember={(botId) => openManage("remove_member", botId as BotId)}
-          {...(onConfigureMember
-            ? { onConfigureMember: (botId: string) => onConfigureMember(botId as BotId) }
-            : {})}
-          availableBots={projected.availableHeaderBots}
-          onAddMember={(botId) => void handleAddMember(botId)}
-          trailingActions={trailingActions}
-        />
-      </div>
-
-      {headerError ? (
-        <div data-slot="connected-room-callout" data-tone="error" role="alert">
-          <div data-slot="connected-room-callout-body">{headerError}</div>
-        </div>
-      ) : null}
-
-      {renderInlineCompanion ? (
-        <ConnectedRoomCompanionCard
-          roomId={roomId}
-          open={isCompanionOpen}
-          onOpenChange={setCompanionOpen}
-          anchorRef={companionAnchorRef}
-          environmentId={resolvedEnvironmentId}
-          state={resolvedState}
-          projects={resolvedProjects}
-          memberThreads={memberThreads}
-          onDispatchCommand={handleDispatch}
-          {...(onConfigureMember ? { onConfigureMember } : {})}
-          {...(onSelectMember ? { onSelectMember } : {})}
-          {...(onOpenWorker ? { onOpenWorker } : {})}
-          onOpenManageDialog={openManage}
-        />
-      ) : null}
+        }
+        errorMessage={headerError}
+        companionSlot={
+          renderInlineCompanion ? (
+            <ConnectedRoomCompanionCard
+              roomId={roomId}
+              open={isCompanionOpen}
+              onOpenChange={setCompanionOpen}
+              anchorRef={companionAnchorRef}
+              environmentId={resolvedEnvironmentId}
+              state={resolvedState}
+              projects={resolvedProjects}
+              memberThreads={memberThreads}
+              onDispatchCommand={handleDispatch}
+              {...(onConfigureMember ? { onConfigureMember } : {})}
+              {...(onSelectMember ? { onSelectMember } : {})}
+              {...(onOpenWorker ? { onOpenWorker } : {})}
+              onOpenManageDialog={openManage}
+            />
+          ) : null
+        }
+        onSelectProject={() => openManage("mount_project")}
+        companionOpen={isCompanionOpen}
+        companionAnchorRef={companionAnchorRef}
+        {...(renderInlineCompanion
+          ? { onToggleCompanion: handleToggleCompanion }
+          : { onOpenCompanion: handleToggleCompanion })}
+        availableBots={projected.availableHeaderBots}
+        onAddMember={(botId) => void handleAddMember(botId)}
+        trailingActions={trailingActions}
+      />
 
       <RoomManageDialog
         open={manageDialogOpen}
@@ -242,6 +199,6 @@ export function ConnectedRoomHeader({
         onDispatchCommand={handleDispatch}
         {...(onConfigureMember ? { onConfigureMember } : {})}
       />
-    </div>
+    </>
   );
 }

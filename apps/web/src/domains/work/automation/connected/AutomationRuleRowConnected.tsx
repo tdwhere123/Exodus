@@ -37,6 +37,7 @@ import type {
   ProjectedAutomationRule,
   ProjectedObservationSubscription,
 } from "./automationProjection";
+import "../automation.css";
 
 export const SECTION_SENTINEL_NONE = "__none__";
 
@@ -163,7 +164,7 @@ export function RuleDetailsRow({
 
   return (
     <div
-      data-slot="connected-automations-row-shell"
+      data-slot="automation-row-shell"
       data-rule-id={item.ruleId}
       data-lifecycle-state={item.lifecycleState}
       data-highlighted={isHighlighted ? "true" : undefined}
@@ -181,7 +182,7 @@ export function RuleDetailsRow({
         onInspectRule={() => handlers.onEditRule(item)}
       />
 
-      <div data-slot="connected-automations-row-tags">
+      <div data-slot="automation-row-tags">
         <Badge variant={lifecycle.variant} size="sm" data-testid={`rule-status-${item.ruleId}`}>
           {lifecycle.label}
         </Badge>
@@ -209,7 +210,7 @@ export function RuleDetailsRow({
         ) : null}
 
         {item.lifecycleState !== "revoked" && item.lifecycleState !== "unbound" ? (
-          <div data-slot="connected-automations-target-select">
+          <div data-slot="automation-target-select">
             <Select<string>
               value={item.reportTarget?.conversationId ?? SECTION_SENTINEL_NONE}
               onValueChange={(next) => {

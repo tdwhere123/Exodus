@@ -6,6 +6,7 @@ import { selectPhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import {
   currentBindingKey,
   emptyDomainProjectionState,
+  roomMemberKey,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
@@ -16,7 +17,10 @@ import {
   ConversationId,
   EntityVersion,
   EnvironmentId,
+  PositiveInt,
   ProjectId,
+  Revision,
+  RoomId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
@@ -32,6 +36,7 @@ import {
 import type { useComposerPathSearch } from "~/state/queries";
 
 import { ConnectedExodusComposer } from "~/domains/interaction/composer/ExodusComposer";
+import { toggleRoomDraftRecipient } from "~/domains/interaction/composer/composerRoomRecipients";
 import {
   BOT_ALPHA,
   BOT_BETA,
@@ -448,5 +453,152 @@ describe("ConnectedExodusComposer projection wiring", () => {
     expect(errorHtml).toContain('data-thread-status="error"');
     expect(errorHtml).toContain("Thread stream disconnected");
     expect(errorHtml).toMatch(/data-slot="composer-send-button"[^>]*disabled=""/);
+  });
+
+  it("natively renders Room recipients, preserves selection across remounts, and surfaces unavailable/invalid recipients", () => {
+    const envId = EnvironmentId.make("env-local");
+    const roomId = RoomId.make("room-review");
+    const roomConvId = ConversationId.make("conv-room-review");
+    const now = "2026-11-30T10:15:00.000Z";
+    const membershipBase = {
+      roomId,
+      status: "active" as const,
+      revision: Revision.make(1),
+      joinedAt: now,
+      removedAt: null,
+      updatedAt: now,
+    };
+
+    mockedConnectedState.environmentId = envId;
+    mockedConnectedState.projects = [];
+    mockedConnectedState.threadState = EMPTY_ENVIRONMENT_THREAD_STATE;
+    const baseRoomState: DomainProjectionState = {
+      ...emptyDomainProjectionState,
+      bots: {
+        [BOT_ALPHA]: {
+          botId: BOT_ALPHA,
+          name: "Alpha",
+          avatar: "alpha",
+          identityColor: "ember",
+          defaultModel: null,
+          lifecycle: "active",
+          deletionBarrierAt: null,
+          isMain: true,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+        [BOT_BETA]: {
+          botId: BOT_BETA,
+          name: "Reviewer",
+          avatar: "beta",
+          identityColor: "sage",
+          defaultModel: null,
+          lifecycle: "active",
+          deletionBarrierAt: null,
+          isMain: false,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      rooms: {
+        [roomId]: {
+          roomId,
+          conversationId: roomConvId,
+          name: "Review",
+          coordinatorBotId: BOT_ALPHA,
+          projectId: null,
+          nextSeq: PositiveInt.make(1),
+          revision: Revision.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      roomMembers: {
+        [roomMemberKey(roomId, BOT_ALPHA)]: { ...membershipBase, botId: BOT_ALPHA },
+        [roomMemberKey(roomId, BOT_BETA)]: { ...membershipBase, botId: BOT_BETA },
+      },
+      conversations: {
+        [roomConvId]: {
+          conversationId: roomConvId,
+          kind: "room",
+          roomId,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+    };
+    mockedConnectedState.domainState = baseRoomState;
+
+    const store = createInteractionTargetStore({ storage: makeMemoryStorage() });
+    toggleRoomDraftRecipient(
+      store,
+      roomConvId,
+      { activeMemberBotIds: [BOT_ALPHA, BOT_BETA], coordinatorBotId: BOT_ALPHA },
+      BOT_BETA,
+    );
+    store.setDraftText(roomConvId, "Review these notes");
+
+    const selectedHtml = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedExodusComposer store={store} conversationId={roomConvId} />
+      </GTProvider>,
+    );
+    expect(selectedHtml).toContain('data-slot="connected-room-recipient-bar"');
+    expect(selectedHtml).toContain('aria-label="Remove Reviewer from recipients"');
+
+    mockedConnectedState.domainState = {
+      ...baseRoomState,
+      roomMembers: {
+        ...baseRoomState.roomMembers,
+        [roomMemberKey(roomId, BOT_BETA)]: {
+          ...membershipBase,
+          botId: BOT_BETA,
+          status: "removed",
+          removedAt: now,
+        },
+      },
+    };
+    const unavailableHtml = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedExodusComposer store={store} conversationId={roomConvId} />
+      </GTProvider>,
+    );
+    expect(unavailableHtml).toContain("Remove unavailable recipients before sending.");
+    expect(unavailableHtml).toContain("Reviewer");
+
+    const invalidStorage = makeMemoryStorage();
+    invalidStorage.setItem(
+      `exodus:interaction-draft:v1:${roomConvId}`,
+      JSON.stringify({
+        version: 1,
+        conversationId: roomConvId,
+        text: "Review these notes",
+        attachments: [],
+        roomRecipientBotIds: [null, BOT_ALPHA],
+        updatedAtMs: 1,
+        revision: 1,
+      }),
+    );
+    const invalidStore = createInteractionTargetStore({ storage: invalidStorage });
+    mockedConnectedState.domainState = baseRoomState;
+    const invalidHtml = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedExodusComposer store={invalidStore} conversationId={roomConvId} />
+      </GTProvider>,
+    );
+    expect(invalidHtml).toContain("Remove invalid saved recipients before sending.");
+    expect(invalidHtml).toContain("Remove invalid recipients");
+
+    toggleRoomDraftRecipient(
+      store,
+      roomConvId,
+      { activeMemberBotIds: [BOT_ALPHA], coordinatorBotId: BOT_ALPHA },
+      BOT_BETA,
+    );
+    expect(store.getDraft(roomConvId)?.roomRecipientBotIds).toBeUndefined();
+    expect(store.getDraft(roomConvId)?.text).toBe("Review these notes");
   });
 });

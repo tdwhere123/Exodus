@@ -5,7 +5,9 @@ import {
 import {
   currentBindingKey,
   emptyDomainProjectionState,
+  grantKey,
 } from "@exodus/client-runtime/protocol/projection";
+import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import {
   BindingId,
@@ -13,15 +15,19 @@ import {
   ConversationId,
   EntityVersion,
   EnvironmentId,
+  MessageId,
+  NonNegativeInt,
   PositiveInt,
   ProjectId,
   ProviderThreadId,
   ProviderTurnId,
   ReceiptId,
   RequestId,
+  Revision,
   RunAttemptId,
   RunId,
   ThreadId,
+  TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -32,6 +38,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 const mocked = vi.hoisted(() => ({
   primaryEnvId: null as EnvironmentId | null,
   threadState: null as EnvironmentThreadState | null,
+  dispatch: vi.fn(),
   toasts: [] as Array<{
     readonly id: string;
     readonly type?: string;
@@ -66,9 +73,7 @@ vi.mock("~/rpc/atomRegistry", () => ({
 }));
 vi.mock("~/state/exodus", () => ({
   newExodusRequestId: () => RequestId.make("req-fork-test"),
-}));
-vi.mock("~/shell/workspace/useExodusWorkspaceActions", () => ({
-  captureWorkspaceFocus: () => () => mocked.canFocus,
+  useExodusDispatchCommand: () => mocked.dispatch,
 }));
 vi.mock("~/ui/layout/toast", () => ({
   toastManager: {
@@ -94,13 +99,15 @@ vi.mock("~/domains/relations/bot-config/ConnectedBotConfigModal", () => ({
 
 import {
   resolveOriginThreadLoadState,
-  useWorkspaceFork,
+  useForkCreation,
+  useForkFromTimelineItem,
   type OriginThreadLoadState,
-} from "~/shell/workspace/useWorkspaceFork";
+} from "~/domains/conversation/fork/connected/ForkLayerView";
 
 const ENV_ID = EnvironmentId.make("env-1");
 const BOT_ID = BotId.make("bot-1");
 const CONV_ID = ConversationId.make("conv-main-1");
+const FORK_CREATED_ID = ConversationId.make("conv-fork-created");
 const BINDING_ID = BindingId.make("bind-1");
 const THREAD_ID = ThreadId.make("thread-1");
 const PROJECT_ID = ProjectId.make("proj-1");
@@ -110,6 +117,31 @@ const NOW_DT = DateTime.makeUnsafe(NOW_ISO);
 function makeDomainState() {
   return {
     ...emptyDomainProjectionState,
+    bots: {
+      [BOT_ID]: {
+        botId: BOT_ID,
+        name: "Lin",
+        avatar: "lin",
+        identityColor: "ember" as const,
+        defaultModel: null,
+        lifecycle: "active" as const,
+        isMain: true,
+        deletionBarrierAt: null,
+        version: EntityVersion.make(1),
+        createdAt: NOW_ISO,
+        updatedAt: NOW_ISO,
+      },
+    },
+    grants: {
+      [grantKey(BOT_ID, PROJECT_ID)]: {
+        botId: BOT_ID,
+        projectId: PROJECT_ID,
+        status: "active" as const,
+        revision: Revision.make(1),
+        createdAt: NOW_ISO,
+        updatedAt: NOW_ISO,
+      },
+    },
     conversations: {
       [CONV_ID]: {
         conversationId: CONV_ID,
@@ -183,21 +215,61 @@ function makeProjection(withClosedRun: boolean): OrchestrationV2ThreadProjection
   } as unknown as OrchestrationV2ThreadProjection;
 }
 
-function mountHook(dispatchCommand = vi.fn()) {
+function makeTimelineItem(): TimelineWindowItem {
+  const runId = RunId.make("run-1");
+  const turnItemId = TurnItemId.make("turn-1");
+  const messageId = MessageId.make("msg-1");
+  return {
+    displayOrder: NonNegativeInt.make(1),
+    conversationId: CONV_ID,
+    bindingId: BINDING_ID,
+    bindingGeneration: PositiveInt.make(1),
+    threadId: THREAD_ID,
+    projectId: PROJECT_ID,
+    turnItemId,
+    runId,
+    messageId,
+    item: {
+      id: turnItemId,
+      threadId: THREAD_ID,
+      runId,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: NonNegativeInt.make(1),
+      status: "completed",
+      title: null,
+      startedAt: NOW_DT,
+      completedAt: NOW_DT,
+      updatedAt: NOW_DT,
+      type: "assistant_message",
+      messageId,
+      text: "Completed reply",
+      streaming: false,
+    },
+    textPreview: "Completed reply",
+    createdAt: NOW_ISO,
+  };
+}
+
+function mountHook(dispatchCommand = vi.fn(), onFocusConversation = vi.fn()) {
   const domainState = makeDomainState();
-  const captured: Array<ReturnType<typeof useWorkspaceFork>> = [];
+  const captured: Array<ReturnType<typeof useForkCreation>> = [];
   function Probe({
     onCapture,
   }: {
-    readonly onCapture: (value: ReturnType<typeof useWorkspaceFork>) => void;
+    readonly onCapture: (value: ReturnType<typeof useForkCreation>) => void;
   }) {
     onCapture(
-      useWorkspaceFork({
+      useForkCreation({
         activeConversation: domainState.conversations[CONV_ID],
         dispatchCommand,
         domainState,
         environmentId: ENV_ID,
-        onCreated: vi.fn(),
+        captureFocus: () => () => mocked.canFocus,
+        onFocusConversation,
       }),
     );
     return null;
@@ -210,6 +282,34 @@ function mountHook(dispatchCommand = vi.fn()) {
   return captured.at(-1)!;
 }
 
+function mountTimelineForkHook(enabled = true, onFocusConversation = vi.fn()) {
+  const domainState = makeDomainState();
+  const captured: Array<ReturnType<typeof useForkFromTimelineItem>> = [];
+  function Probe({
+    onCapture,
+  }: {
+    readonly onCapture: (value: ReturnType<typeof useForkFromTimelineItem>) => void;
+  }) {
+    onCapture(
+      useForkFromTimelineItem({
+        environmentId: ENV_ID,
+        conversationId: CONV_ID,
+        domainState,
+        enabled,
+        captureFocus: () => () => mocked.canFocus,
+        onFocusConversation,
+      }),
+    );
+    return null;
+  }
+  renderToStaticMarkup(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <Probe onCapture={(value) => captured.push(value)} />
+    </GTProvider>,
+  );
+  return captured.at(-1);
+}
+
 beforeAll(async () => {
   await initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 });
@@ -217,6 +317,7 @@ beforeAll(async () => {
 beforeEach(() => {
   mocked.primaryEnvId = ENV_ID;
   mocked.threadState = EMPTY_ENVIRONMENT_THREAD_STATE;
+  mocked.dispatch.mockReset();
   mocked.toasts = [];
   mocked.closedToasts = [];
   mocked.refreshedAtoms = [];
@@ -224,7 +325,7 @@ beforeEach(() => {
   mocked.canFocus = true;
 });
 
-describe("useWorkspaceFork thread load state handling", () => {
+describe("useForkCreation thread load state and focus guards", () => {
   it("classifies unbound, loading, error, and ready EnvironmentThreadState explicitly", () => {
     const unbound: OriginThreadLoadState = resolveOriginThreadLoadState(
       false,
@@ -425,5 +526,83 @@ describe("useWorkspaceFork thread load state handling", () => {
     expect(mocked.toasts[0]?.title).toBe("Could not create Fork");
     expect(mocked.toasts[0]?.description).toBe("Error: target_invalidated");
     expect(mocked.toasts[0]?.actionProps).toBeUndefined();
+  });
+
+  it("enforces single-flight lock and suppresses late focus if workspace moved while Fork creation was in flight", async () => {
+    mocked.threadState = {
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: "live",
+      data: Option.some(makeProjection(true)),
+    };
+    let resolveDispatch!: (value: unknown) => void;
+    const dispatch = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveDispatch = resolve;
+        }),
+    );
+    const onFocusConversation = vi.fn();
+    const fork = mountHook(dispatch, onFocusConversation);
+
+    fork.handleCreateFork();
+    fork.handleCreateFork();
+    expect(dispatch).toHaveBeenCalledTimes(1);
+
+    mocked.canFocus = false;
+    resolveDispatch({
+      _tag: "Success" as const,
+      value: {
+        requestId: RequestId.make("req-fork-test"),
+        receiptId: ReceiptId.make("rcpt-ok"),
+        command: "fork.createNative" as const,
+        createdAt: NOW_ISO,
+        outcome: {
+          kind: "success" as const,
+          value: { kind: "created" as const, fork: { forkConversationId: FORK_CREATED_ID } },
+        },
+      },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onFocusConversation).not.toHaveBeenCalled();
+  });
+
+  it("deduplicates timeline Fork-from-here dispatches and focuses only when focus guard remains current", async () => {
+    expect(mountTimelineForkHook(false)).toBeUndefined();
+
+    let resolveDispatch!: (value: unknown) => void;
+    mocked.dispatch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveDispatch = resolve;
+        }),
+    );
+    const onFocusConversation = vi.fn();
+    const forkFromHere = mountTimelineForkHook(true, onFocusConversation);
+    expect(forkFromHere).toBeTypeOf("function");
+
+    const item = makeTimelineItem();
+    forkFromHere?.(item);
+    forkFromHere?.(item);
+    expect(mocked.dispatch).toHaveBeenCalledTimes(1);
+
+    resolveDispatch({
+      _tag: "Success" as const,
+      value: {
+        requestId: RequestId.make("req-fork-test"),
+        receiptId: ReceiptId.make("rcpt-tl-ok"),
+        command: "fork.createNative" as const,
+        createdAt: NOW_ISO,
+        outcome: {
+          kind: "success" as const,
+          value: { kind: "created" as const, fork: { forkConversationId: FORK_CREATED_ID } },
+        },
+      },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onFocusConversation).toHaveBeenCalledExactlyOnceWith(FORK_CREATED_ID);
   });
 });

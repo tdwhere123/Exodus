@@ -8,7 +8,7 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
 import * as Option from "effect/Option";
-import { T, useGT, useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -24,10 +24,6 @@ import {
   useExodusPhysicalResource,
 } from "~/state/exodus";
 import { useEnvironmentThread } from "~/state/threads";
-import { ArrowBendUpLeft, Clock, Cpu, WarningCircle } from "~/ui/icons";
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/ui/layout/alert";
-import { Skeleton } from "~/ui/layout/skeleton";
-import { Button } from "~/ui/primitives/button";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 
 import { WorkerReadOnlyView } from "../WorkerReadOnlyView";
@@ -45,7 +41,6 @@ import {
   type ProjectedWorkerDelegation,
   type WorkerThreadDetailInput,
 } from "./workerProjection";
-import "./connected-worker.css";
 
 export interface WorkerLayerSurfaceProps {
   readonly domainState: DomainProjectionState;
@@ -135,52 +130,15 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
   };
 
   if (loadStatus === "loading") {
-    return (
-      <section data-slot="connected-worker-layer" aria-busy="true">
-        <div data-slot="connected-worker-state-header">
-          <Button size="sm" variant="ghost" onClick={handleBack}>
-            <ArrowBendUpLeft size={14} aria-hidden="true" />
-            <T>Back to origin</T>
-          </Button>
-        </div>
-        <div data-slot="connected-worker-state" role="status">
-          <T>Loading Worker details…</T>
-          <Skeleton className="h-16 w-full" />
-        </div>
-      </section>
-    );
+    return <WorkerReadOnlyView state="loading" containerRef={attachTheme} onBack={handleBack} />;
   }
 
   if (loadStatus === "error") {
-    return (
-      <section data-slot="connected-worker-layer">
-        <div data-slot="connected-worker-state-header">
-          <Button size="sm" variant="ghost" onClick={handleBack}>
-            <ArrowBendUpLeft size={14} aria-hidden="true" />
-            <T>Back to origin</T>
-          </Button>
-        </div>
-        <div data-slot="connected-worker-state" role="alert">
-          <T>Unable to load this Worker right now.</T>
-        </div>
-      </section>
-    );
+    return <WorkerReadOnlyView state="error" containerRef={attachTheme} onBack={handleBack} />;
   }
 
   if (!projected) {
-    return (
-      <section data-slot="connected-worker-layer">
-        <div data-slot="connected-worker-state-header">
-          <Button size="sm" variant="ghost" onClick={handleBack}>
-            <ArrowBendUpLeft size={14} aria-hidden="true" />
-            <T>Back to origin</T>
-          </Button>
-        </div>
-        <div data-slot="connected-worker-state">
-          <T>This Worker is no longer available.</T>
-        </div>
-      </section>
-    );
+    return <WorkerReadOnlyView state="missing" containerRef={attachTheme} onBack={handleBack} />;
   }
 
   const runCommand = (envelope: Parameters<DispatchWorkerCommand>[0], requestKey?: string) => {
@@ -294,102 +252,63 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
     submittingRequestIds.has(request.id) ? { ...request, submitting: true } : request,
   );
 
-  const needsExternalCancelButton =
+  const showCancelAction = Boolean(
     projected.delegation.canCancel &&
-    (projected.identity.status === "unknown" || projected.identity.status === "failed");
+    props.dispatchCommand &&
+    (projected.unknownOutcomeNotice ||
+      projected.identity.status === "unknown" ||
+      projected.identity.status === "failed"),
+  );
 
   const hasBanners = Boolean(
     projected.waitingResourceNotice ||
     projected.unknownOutcomeNotice ||
     actionStatus ||
     actionError ||
-    needsExternalCancelButton,
+    showCancelAction,
   );
 
   return (
-    <div ref={attachTheme} data-slot="connected-worker-layer">
-      {hasBanners && (
-        <div data-slot="connected-worker-banners">
-          {projected.waitingResourceNotice && (
-            <Alert variant="warning" data-slot="worker-resource-wait-notice">
-              <Cpu size={16} aria-hidden="true" />
-              <AlertTitle>
-                <T>Waiting for host physical resources</T>
-              </AlertTitle>
-              <AlertDescription>{projected.waitingResourceNotice}</AlertDescription>
-            </Alert>
-          )}
-          {projected.unknownOutcomeNotice && (
-            <Alert variant="info" data-slot="worker-unknown-outcome-notice">
-              <Clock size={16} aria-hidden="true" />
-              <AlertTitle>
-                <T>Verifying outcome...</T>
-              </AlertTitle>
-              <AlertDescription>{projected.unknownOutcomeNotice}</AlertDescription>
-              {projected.delegation.canCancel && props.dispatchCommand && (
-                <AlertAction>
-                  <Button size="sm" variant="outline" onClick={handleCancel}>
-                    <T>Cancel Worker</T>
-                  </Button>
-                </AlertAction>
-              )}
-            </Alert>
-          )}
-          {!projected.unknownOutcomeNotice &&
-            needsExternalCancelButton &&
-            props.dispatchCommand && (
-              <div data-slot="connected-worker-notice-actions">
-                <Button size="sm" variant="outline" onClick={handleCancel}>
-                  <T>Cancel Worker</T>
-                </Button>
-              </div>
-            )}
-          {actionError && (
-            <Alert variant="error">
-              <WarningCircle size={16} aria-hidden="true" />
-              <AlertDescription>{actionError}</AlertDescription>
-            </Alert>
-          )}
-          {actionStatus && (
-            <p data-slot="connected-worker-feedback" role="status">
-              {actionStatus}
-            </p>
-          )}
-        </div>
-      )}
-      <div data-slot="connected-worker-view-host">
-        <WorkerReadOnlyView
-          {...projected.identity}
-          appearance={props.appearance ?? theme.appearance}
-          brief={projected.brief}
-          onBack={handleBack}
-          {...(projected.delegation.canCancel && props.dispatchCommand
-            ? { onCancel: handleCancel }
-            : {})}
-          {...(projected.delegation.canRetry && props.dispatchCommand
-            ? { onRetry: handleRetry }
-            : {})}
-          {...(projected.restrictedReason ? { restrictedReason: projected.restrictedReason } : {})}
-          {...(projected.traceSummary ? { traceSummary: projected.traceSummary } : {})}
-          {...(projected.steps.length > 0 ? { steps: projected.steps } : {})}
-          {...(requestsWithSubmitting.length > 0 ? { requests: requestsWithSubmitting } : {})}
-          {...(props.dispatchCommand
-            ? {
-                onAnswerQuestion: (requestId, answer) =>
-                  handleAnswerOrOverrideQuestion(requestId, answer, "answer"),
-                onOverrideQuestion: (requestId, answer) =>
-                  handleAnswerOrOverrideQuestion(requestId, answer, "override"),
-                onApproveRequest: (requestId) => handleApprovalDecision(requestId, true),
-                onDenyRequest: (requestId) => handleApprovalDecision(requestId, false),
-              }
-            : {})}
-          {...(projected.result ? { result: projected.result } : {})}
-          {...(handleOpenWorkspaceCopy ? { onOpenWorkspaceCopy: handleOpenWorkspaceCopy } : {})}
-          {...(props.onOpenArtifact ? { onOpenArtifact: props.onOpenArtifact } : {})}
-          onBringIntoConversation={handleBringIntoConversation}
-        />
-      </div>
-    </div>
+    <WorkerReadOnlyView
+      {...projected.identity}
+      containerRef={attachTheme}
+      appearance={props.appearance ?? theme.appearance}
+      brief={projected.brief}
+      onBack={handleBack}
+      {...(hasBanners
+        ? {
+            banners: {
+              waitingResourceNotice: projected.waitingResourceNotice,
+              unknownOutcomeNotice: projected.unknownOutcomeNotice,
+              showCancelAction,
+              actionError,
+              actionStatus,
+            },
+          }
+        : {})}
+      {...(projected.delegation.canCancel && props.dispatchCommand
+        ? { onCancel: handleCancel }
+        : {})}
+      {...(projected.delegation.canRetry && props.dispatchCommand ? { onRetry: handleRetry } : {})}
+      {...(projected.restrictedReason ? { restrictedReason: projected.restrictedReason } : {})}
+      {...(projected.traceSummary ? { traceSummary: projected.traceSummary } : {})}
+      {...(projected.steps.length > 0 ? { steps: projected.steps } : {})}
+      {...(requestsWithSubmitting.length > 0 ? { requests: requestsWithSubmitting } : {})}
+      {...(props.dispatchCommand
+        ? {
+            onAnswerQuestion: (requestId, answer) =>
+              handleAnswerOrOverrideQuestion(requestId, answer, "answer"),
+            onOverrideQuestion: (requestId, answer) =>
+              handleAnswerOrOverrideQuestion(requestId, answer, "override"),
+            onApproveRequest: (requestId) => handleApprovalDecision(requestId, true),
+            onDenyRequest: (requestId) => handleApprovalDecision(requestId, false),
+          }
+        : {})}
+      {...(projected.result ? { result: projected.result } : {})}
+      {...(handleOpenWorkspaceCopy ? { onOpenWorkspaceCopy: handleOpenWorkspaceCopy } : {})}
+      {...(props.onOpenArtifact ? { onOpenArtifact: props.onOpenArtifact } : {})}
+      onBringIntoConversation={handleBringIntoConversation}
+    />
   );
 }
 

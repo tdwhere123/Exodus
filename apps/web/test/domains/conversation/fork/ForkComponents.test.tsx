@@ -39,20 +39,41 @@ it("renders a calm Fork header without actions or duplicate model picker by defa
   expect(withCompanion).toContain('aria-pressed="true"');
   expect(withCompanion).not.toContain('data-slot="fork-actions"');
 
-  const withLegacyActions = render(
+  const withActions = render(
     <ForkHeaderBar
       title="Stable sorting"
       sourceLabel="Mira"
-      modelLabel="Branch model"
-      onSelectModel={() => {}}
       onBack={() => {}}
       onBringBack={() => {}}
     />,
   );
-  expect(withLegacyActions).toContain('data-slot="fork-actions"');
-  expect(withLegacyActions).toContain("Back to main");
-  expect(withLegacyActions).toContain("Bring back conclusion");
-  expect(withLegacyActions).not.toContain("Branch model");
+  expect(withActions).toContain('data-slot="fork-actions"');
+  expect(withActions).toContain("Back to main");
+  expect(withActions).toContain("Bring back conclusion");
+
+  const unified = render(
+    <ForkHeaderBar
+      title="Stable sorting"
+      sourceLabel="Mira"
+      botAvatar={<span data-testid="fork-avatar">M</span>}
+      projectName="Exodus"
+      modeBadge={<span data-testid="mode-badge">Native branch</span>}
+      statusBadge={<span data-testid="status-badge">Active</span>}
+      modelControlSlot={<span data-testid="model-slot">Sonnet 4</span>}
+      backLabel="Back to origin conversation"
+      onBack={() => {}}
+      onBringBack={() => {}}
+      onToggleCompanion={() => {}}
+    />,
+  );
+  expect(unified.match(/data-slot="fork-header"/g)).toHaveLength(1);
+  expect(unified).toContain('data-testid="fork-avatar"');
+  expect(unified).toContain("Exodus");
+  expect(unified).toContain('data-testid="mode-badge"');
+  expect(unified).toContain('data-testid="status-badge"');
+  expect(unified).toContain('data-testid="model-slot"');
+  expect(unified).toContain("Back to origin conversation");
+  expect(unified).toContain("Bring back conclusion");
 });
 
 it("renders ForkComposerBanner as an attached frosted ComposerBanner with branch actions", () => {
