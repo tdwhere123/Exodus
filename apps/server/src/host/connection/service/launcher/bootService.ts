@@ -45,6 +45,8 @@ import {
   serviceTaskIsDisabled,
   serviceUnitBaseDirOf as bootServiceBaseDirOf,
   serviceUnitEnvironmentValueOf,
+  renderSystemdEnvironmentAssignment,
+  withoutSystemdEnvironmentAssignment,
   parseServiceState,
   serviceStateActiveVersion,
   serviceStateHasPendingUpdate,
@@ -59,7 +61,7 @@ export {
 
 const BOOT_SERVICE_NAME = "exodus";
 export const BOOT_SERVICE_UNIT_FILE = `${BOOT_SERVICE_NAME}.service`;
-// Distinct from the desktop bundle id (com.exodus.exodus) so launchd and TCC records never collide.
+// Distinct from the desktop bundle id so launchd and TCC records never collide.
 export const BOOT_SERVICE_LAUNCHD_LABEL = "com.exodus.exodus.service";
 export const BOOT_SERVICE_PLIST_FILE = `${BOOT_SERVICE_LAUNCHD_LABEL}.plist`;
 const BOOT_SERVICE_LOG_FILE = "boot-service.log";
@@ -90,7 +92,6 @@ export interface BootServicePlan {
   readonly unitPath: string;
   readonly installBinDir?: string;
   readonly environmentPath?: string;
-  /** The manager accepted a detached install; its outcome is written to `logPath`. */
   readonly handedOff?: boolean;
 }
 
@@ -115,12 +116,12 @@ export function renderBootServiceUnit(plan: BootServicePlan): string {
     "WorkingDirectory=%h",
     ...(plan.environmentPath === undefined
       ? []
-      : [`Environment=PATH=${quoteSystemdValue(plan.environmentPath)}`]),
-    `Environment=EXODUS_HOME=${quoteSystemdValue(plan.baseDir)}`,
+      : [renderSystemdEnvironmentAssignment("PATH", plan.environmentPath)]),
+    renderSystemdEnvironmentAssignment("EXODUS_HOME", plan.baseDir),
     ...(plan.installBinDir === undefined
       ? []
-      : [`Environment=EXODUS_INSTALL_BIN_DIR=${quoteSystemdValue(plan.installBinDir)}`]),
-    `Environment=${SERVICE_UNIT_ENV}=${BOOT_SERVICE_UNIT_FILE}`,
+      : [renderSystemdEnvironmentAssignment("EXODUS_INSTALL_BIN_DIR", plan.installBinDir)]),
+    renderSystemdEnvironmentAssignment(SERVICE_UNIT_ENV, BOOT_SERVICE_UNIT_FILE),
     `ExecStart=${plan.program.map(quoteSystemdValue).join(" ")}`,
     // Launcher marks an explicit stop first; systemd SIGKILLs the cgroup if that times out.
     "KillMode=mixed",
@@ -128,14 +129,12 @@ export function renderBootServiceUnit(plan: BootServicePlan): string {
     "OOMPolicy=continue",
     "Restart=always",
     "RestartSec=5",
-    // Weights favor the server over the sibling agents slice; IOWeight needs a delegated io controller.
     "CPUWeight=1000",
     "IOWeight=1000",
     // Reclaim takes the agents' unprotected pages first; root caps user.slice / user@.service.
     "MemoryLow=1536M",
     // Lowest user-manager score (below other services at 200 and agents at 800); protect drops further.
     "OOMScoreAdjust=100",
-    // systemd-oomd ignores this preference when the watched cgroup is root-owned, as user-1000.slice usually is.
     "ManagedOOMPreference=avoid",
     `StandardOutput=append:${escapeSystemdSpecifiers(plan.logPath)}`,
     `StandardError=append:${escapeSystemdSpecifiers(plan.logPath)}`,
@@ -1605,9 +1604,10 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     const installedBaseDir = bootServiceBaseDirOf(unit);
     const otherBaseDir = otherBaseDirOf(unit);
     const normalizeUnit = (contents: string) =>
-      contents
-        .replace(/^Environment=PATH=.*$/m, "Environment=PATH=")
-        .replace(/(<key>PATH<\/key>\n\s*<string>)[^<]*(<\/string>)/, "$1$2");
+      withoutSystemdEnvironmentAssignment(contents, "PATH").replace(
+        /(<key>PATH<\/key>\n\s*<string>)[^<]*(<\/string>)/,
+        "$1$2",
+      );
     const problems: BootServiceProblem[] =
       manager.kind === "systemd"
         ? [...(yield* readSystemdProblems(true))]

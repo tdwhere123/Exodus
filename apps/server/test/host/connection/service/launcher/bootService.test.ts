@@ -32,6 +32,7 @@ import {
   SERVICE_LAUNCHER_PROTOCOL,
   SERVICE_RESTART_PENDING_FILE,
   serviceStateHasPendingUpdate,
+  serviceUnitEnvironmentValueOf,
   serviceUnitLogPathOf,
 } from "../../../../../src/host/connection/service/launcher/serviceProtocol.ts";
 
@@ -115,16 +116,13 @@ it("pins PATH in a systemd unit instead of inheriting the user manager environme
     logPath: "/home/theo/.t3/userdata/logs/boot-service.log",
     unitPath: "/home/theo/.config/systemd/user/exodus.service",
   };
-  const service = BootService.renderBootServiceUnit({
-    ...plan,
-    environmentPath: "/home/theo/T3 Data/bin:/usr/bin",
-  }).split("\n");
-  expect(service).toContain('Environment=PATH="/home/theo/T3 Data/bin:/usr/bin"');
-  expect(
-    BootService.renderBootServiceUnit(plan)
-      .split("\n")
-      .filter((line) => line.startsWith("Environment=PATH=")),
-  ).toEqual([]);
+  const environmentPath = "/home/theo/T3 Data/$bin:/usr/bin";
+  const unit = BootService.renderBootServiceUnit({ ...plan, environmentPath });
+  expect(serviceUnitEnvironmentValueOf(unit, "PATH")).toBe(environmentPath);
+  expect(unit.split("\n")).toContain(`Environment="PATH=${environmentPath}"`);
+  expect(serviceUnitEnvironmentValueOf(BootService.renderBootServiceUnit(plan), "PATH")).toBe(
+    undefined,
+  );
 });
 
 it.each([
@@ -715,11 +713,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         );
         const plan = yield* service.install();
         const unit = yield* fs.readFileString(plan.unitPath);
-        expect(unit).toContain(
-          platform === "linux"
-            ? 'Environment=EXODUS_INSTALL_BIN_DIR="/custom/T3\t& <100%%>/\\"quoted\\"\\\\bin"'
-            : '<key>EXODUS_INSTALL_BIN_DIR</key>\n    <string>/custom/T3\t&amp; &lt;100%&gt;/"quoted"\\bin</string>',
-        );
+        expect(serviceUnitEnvironmentValueOf(unit, "EXODUS_INSTALL_BIN_DIR")).toBe(installBinDir);
         expect((yield* service.status).current).toBe(true);
 
         const ordinaryCli = yield* makeService(
@@ -1698,13 +1692,10 @@ process.disconnect();
       Effect.gen(function* () {
         const { service, fs } = yield* makeHarness(platform, "");
         const plan = yield* service.install();
-
-        expect(yield* fs.readFileString(plan.unitPath)).toContain(
-          servicePathLine(
-            platform,
-            "/usr/bin:/opt/homebrew/bin:/usr/local/bin:/bin:/usr/sbin:/sbin",
-          ),
-        );
+        const unit = yield* fs.readFileString(plan.unitPath);
+        const environmentPath = "/usr/bin:/opt/homebrew/bin:/usr/local/bin:/bin:/usr/sbin:/sbin";
+        expect(serviceUnitEnvironmentValueOf(unit, "PATH")).toBe(environmentPath);
+        expect(unit).toContain(servicePathLine(platform, environmentPath));
         expect((yield* service.status).current).toBe(true);
       }),
   );
@@ -1715,13 +1706,10 @@ process.disconnect();
       Effect.gen(function* () {
         const { service, fs } = yield* makeHarness(platform, "/usr/bin:/bin");
         const plan = yield* service.install();
-
-        expect(yield* fs.readFileString(plan.unitPath)).toContain(
-          servicePathLine(
-            platform,
-            "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin",
-          ),
-        );
+        const unit = yield* fs.readFileString(plan.unitPath);
+        const environmentPath = "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin";
+        expect(serviceUnitEnvironmentValueOf(unit, "PATH")).toBe(environmentPath);
+        expect(unit).toContain(servicePathLine(platform, environmentPath));
         expect((yield* service.status).current).toBe(true);
       }),
   );
@@ -1756,13 +1744,10 @@ process.disconnect();
           runtime.entryPath,
         );
         const plan = yield* updated.install();
-
-        expect(yield* fs.readFileString(plan.unitPath)).toContain(
-          servicePathLine(
-            platform,
-            `/usr/bin:${installed}:/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin`,
-          ),
-        );
+        const unit = yield* fs.readFileString(plan.unitPath);
+        const environmentPath = `/usr/bin:${installed}:/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin`;
+        expect(serviceUnitEnvironmentValueOf(unit, "PATH")).toBe(environmentPath);
+        expect(unit).toContain(servicePathLine(platform, environmentPath));
       }),
   );
 
@@ -1776,13 +1761,9 @@ process.disconnect();
         );
         const plan = yield* service.install();
         const unit = yield* fs.readFileString(plan.unitPath);
-
-        expect(unit).toContain(
-          servicePathLine(
-            platform,
-            "/opt/homebrew/bin:/usr/bin:/usr/local/bin:/bin:/usr/sbin:/sbin",
-          ),
-        );
+        const environmentPath = "/opt/homebrew/bin:/usr/bin:/usr/local/bin:/bin:/usr/sbin:/sbin";
+        expect(serviceUnitEnvironmentValueOf(unit, "PATH")).toBe(environmentPath);
+        expect(unit).toContain(servicePathLine(platform, environmentPath));
         expect(unit).not.toContain("\u0001");
         expect((yield* service.status).current).toBe(true);
       }),
