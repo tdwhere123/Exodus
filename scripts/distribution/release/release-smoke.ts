@@ -12,45 +12,72 @@ const repoRoot = NodePath.resolve(
   "../../..",
 );
 
-const workspaceFiles = [
-  "package.json",
-  "pnpm-lock.yaml",
-  "pnpm-workspace.yaml",
-  "apps/server/package.json",
-  "apps/desktop/package.json",
-  "apps/web/package.json",
-  "apps/mobile/package.json",
+const workspaceRootFiles = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"] as const;
+
+const nestedFilePackageManifests = [
   "apps/mobile/modules/t3-highlights/package.json",
   "apps/mobile/modules/t3-source-text/package.json",
   "apps/mobile/modules/t3-review-diff/package.json",
   "apps/mobile/modules/t3-terminal/package.json",
-  "infra/relay/package.json",
-  "oxlint-plugin-exodus/package.json",
-  "packages/client-runtime/package.json",
-  "packages/contracts/package.json",
-  "packages/shared/package.json",
-  "packages/ssh/package.json",
-  "packages/tailscale/package.json",
-  "packages/providers/core/package.json",
-  "packages/providers/testing/package.json",
-  "packages/providers/pi/package.json",
-  "packages/issue-trackers/linear/package.json",
-  "packages/secret-providers/core/package.json",
-  "packages/secret-providers/definitions/package.json",
-  "packages/secret-providers/onepassword/package.json",
-  "packages/source-control/azure-devops/package.json",
-  "packages/source-control/bitbucket/package.json",
-  "packages/source-control/core/package.json",
-  "packages/source-control/definitions/package.json",
-  "packages/source-control/forgejo/package.json",
-  "packages/source-control/github/package.json",
-  "packages/source-control/gitlab/package.json",
-  "packages/source-control/testing/package.json",
-  "scripts/package.json",
 ] as const;
 
+function parseWorkspacePackageGlobs(yamlText: string): string[] {
+  const patterns: string[] = [];
+  let inPackages = false;
+  for (const line of yamlText.split(/\r?\n/)) {
+    if (/^\s*(?:#.*)?$/.test(line)) continue;
+    if (/^packages\s*:/.test(line)) {
+      inPackages = true;
+      continue;
+    }
+    if (inPackages) {
+      if (/^[^\s#]/.test(line)) break;
+      const match = /^\s*-\s*["']?([^"'\s#]+)["']?/.exec(line);
+      if (match?.[1] && !match[1].startsWith("!")) {
+        patterns.push(match[1]);
+      }
+    }
+  }
+  return patterns;
+}
+
+function expandWorkspaceGlob(root: string, pattern: string): string[] {
+  const clean = pattern.replace(/\/+$/, "");
+  if (!clean.endsWith("/*")) return [clean];
+  const baseDir = clean.slice(0, -2);
+  const absBase = NodePath.join(root, baseDir);
+  if (!NodeFS.existsSync(absBase)) return [];
+  return NodeFS.readdirSync(absBase, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => `${baseDir}/${entry.name}`);
+}
+
+export function listReleaseSmokeWorkspaceManifests(root: string): string[] {
+  const yamlText = NodeFS.readFileSync(NodePath.join(root, "pnpm-workspace.yaml"), "utf8");
+  const manifests: string[] = [];
+  const seen = new Set<string>();
+  for (const pattern of parseWorkspacePackageGlobs(yamlText)) {
+    for (const dir of expandWorkspaceGlob(root, pattern)) {
+      const relativePath = `${dir}/package.json`;
+      if (seen.has(relativePath)) continue;
+      if (!NodeFS.existsSync(NodePath.join(root, relativePath))) continue;
+      seen.add(relativePath);
+      manifests.push(relativePath);
+    }
+  }
+  return manifests;
+}
+
+export function listReleaseSmokeManifestFiles(root: string): string[] {
+  return [
+    ...workspaceRootFiles,
+    ...listReleaseSmokeWorkspaceManifests(root),
+    ...nestedFilePackageManifests,
+  ];
+}
+
 function copyWorkspaceManifestFixture(targetRoot: string): void {
-  for (const relativePath of workspaceFiles) {
+  for (const relativePath of listReleaseSmokeManifestFiles(repoRoot)) {
     const sourcePath = NodePath.resolve(repoRoot, relativePath);
     const destinationPath = NodePath.resolve(targetRoot, relativePath);
     NodeFS.mkdirSync(NodePath.dirname(destinationPath), { recursive: true });
@@ -208,191 +235,213 @@ function assertMissing(path: string, message: string): void {
   }
 }
 
-const tempRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-release-smoke-"));
+function runReleaseSmoke(): void {
+  const tempRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-release-smoke-"));
 
-try {
-  NodeChildProcess.execFileSync(
-    process.execPath,
-    ["--test", NodePath.resolve(repoRoot, ".github/scripts/relay-state-output.test.cjs")],
-    { stdio: "inherit" },
-  );
+  try {
+    NodeChildProcess.execFileSync(
+      process.execPath,
+      ["--test", NodePath.resolve(repoRoot, ".github/scripts/relay-state-output.test.cjs")],
+      { stdio: "inherit" },
+    );
 
-  copyWorkspaceManifestFixture(tempRoot);
+    copyWorkspaceManifestFixture(tempRoot);
 
-  NodeChildProcess.execFileSync(
-    process.execPath,
-    [
-      NodePath.resolve(repoRoot, "scripts/distribution/release/update-release-package-versions.ts"),
-      "9.9.9-smoke.0",
-      "--root",
-      tempRoot,
-    ],
-    {
-      cwd: repoRoot,
+    NodeChildProcess.execFileSync(
+      process.execPath,
+      [
+        NodePath.resolve(
+          repoRoot,
+          "scripts/distribution/release/update-release-package-versions.ts",
+        ),
+        "9.9.9-smoke.0",
+        "--root",
+        tempRoot,
+      ],
+      {
+        cwd: repoRoot,
+        stdio: "inherit",
+      },
+    );
+
+    NodeChildProcess.execFileSync("vp", ["install", "--lockfile-only", "--ignore-scripts"], {
+      cwd: tempRoot,
       stdio: "inherit",
-    },
-  );
+    });
 
-  NodeChildProcess.execFileSync("vp", ["install", "--lockfile-only", "--ignore-scripts"], {
-    cwd: tempRoot,
-    stdio: "inherit",
-  });
+    const lockfile = NodeFS.readFileSync(NodePath.resolve(tempRoot, "pnpm-lock.yaml"), "utf8");
+    assertContains(lockfile, "lockfileVersion:", "Expected pnpm-lock.yaml to be regenerated.");
 
-  const lockfile = NodeFS.readFileSync(NodePath.resolve(tempRoot, "pnpm-lock.yaml"), "utf8");
-  assertContains(lockfile, "lockfileVersion:", "Expected pnpm-lock.yaml to be regenerated.");
+    for (const relativePath of [
+      "apps/server/package.json",
+      "apps/desktop/package.json",
+      "apps/web/package.json",
+      "packages/contracts/package.json",
+    ]) {
+      assertPackageVersion(NodePath.resolve(tempRoot, relativePath), "9.9.9-smoke.0");
+    }
 
-  for (const relativePath of [
-    "apps/server/package.json",
-    "apps/desktop/package.json",
-    "apps/web/package.json",
-    "packages/contracts/package.json",
-  ]) {
-    assertPackageVersion(NodePath.resolve(tempRoot, relativePath), "9.9.9-smoke.0");
+    const nightlyReleaseMetadata = NodeChildProcess.execFileSync(
+      process.execPath,
+      [
+        NodePath.resolve(repoRoot, "scripts/distribution/release/resolve-nightly-release.ts"),
+        "--date",
+        "20260413",
+        "--run-number",
+        "321",
+        "--sha",
+        "abcdef1234567890",
+        "--root",
+        tempRoot,
+      ],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+      },
+    );
+    assertContains(
+      nightlyReleaseMetadata,
+      "version=9.9.10-nightly.20260413.321",
+      "Expected nightly metadata to contain the derived nightly version.",
+    );
+    assertContains(
+      nightlyReleaseMetadata,
+      "tag=v9.9.10-nightly.20260413.321",
+      "Expected nightly metadata to contain the derived nightly tag.",
+    );
+    assertContains(
+      nightlyReleaseMetadata,
+      "name=T3 Code Nightly 9.9.10-nightly.20260413.321 (abcdef123456)",
+      "Expected nightly metadata to include the short commit SHA in the release name.",
+    );
+
+    const { arm64Path, x64Path } = writeMacManifestFixtures(tempRoot);
+    const { arm64Path: winArm64Path, x64Path: winX64Path } = writeWindowsManifestFixtures(
+      tempRoot,
+      "latest",
+    );
+    const mergedWindowsManifestPath = NodePath.resolve(tempRoot, "release-assets/latest.yml");
+    const { arm64Path: nightlyWinArm64Path, x64Path: nightlyWinX64Path } =
+      writeWindowsManifestFixtures(tempRoot, "nightly");
+    const mergedNightlyWindowsManifestPath = NodePath.resolve(
+      tempRoot,
+      "release-assets/nightly.yml",
+    );
+    const { arm64Path: previewWinArm64Path, x64Path: previewWinX64Path } =
+      writeWindowsManifestFixtures(tempRoot, "preview");
+    const mergedPreviewWindowsManifestPath = NodePath.resolve(
+      tempRoot,
+      "release-assets/preview.yml",
+    );
+    const { arm64Path: winDebugArm64Path, x64Path: winDebugX64Path } =
+      writeWindowsBuilderDebugFixtures(tempRoot);
+    NodeChildProcess.execFileSync(
+      process.execPath,
+      [
+        NodePath.resolve(
+          repoRoot,
+          "scripts/distribution/release/merge-release-update-manifests.ts",
+        ),
+        NodePath.resolve(tempRoot, "release-assets"),
+      ],
+      {
+        cwd: repoRoot,
+        stdio: "inherit",
+      },
+    );
+
+    const mergedManifest = NodeFS.readFileSync(arm64Path, "utf8");
+    assertContains(
+      mergedManifest,
+      "T3-Code-9.9.9-smoke.0-arm64.zip",
+      "Merged manifest is missing the arm64 asset.",
+    );
+    assertContains(
+      mergedManifest,
+      "T3-Code-9.9.9-smoke.0-x64.zip",
+      "Merged manifest is missing the x64 asset.",
+    );
+    assertMissing(x64Path, "Release smoke unexpectedly kept the x64 macOS updater manifest.");
+
+    const mergedWindowsManifest = NodeFS.readFileSync(mergedWindowsManifestPath, "utf8");
+    assertContains(
+      mergedWindowsManifest,
+      "T3-Code-9.9.9-smoke.0-arm64.exe",
+      "Merged Windows manifest is missing the arm64 asset.",
+    );
+    assertContains(
+      mergedWindowsManifest,
+      "T3-Code-9.9.9-smoke.0-x64.exe",
+      "Merged Windows manifest is missing the x64 asset.",
+    );
+    const mergedNightlyWindowsManifest = NodeFS.readFileSync(
+      mergedNightlyWindowsManifestPath,
+      "utf8",
+    );
+    assertContains(
+      mergedNightlyWindowsManifest,
+      "T3-Code-9.9.9-smoke.0-arm64.exe",
+      "Merged nightly Windows manifest is missing the arm64 asset.",
+    );
+    assertContains(
+      mergedNightlyWindowsManifest,
+      "T3-Code-9.9.9-smoke.0-x64.exe",
+      "Merged nightly Windows manifest is missing the x64 asset.",
+    );
+    const mergedPreviewWindowsManifest = NodeFS.readFileSync(
+      mergedPreviewWindowsManifestPath,
+      "utf8",
+    );
+    assertContains(
+      mergedPreviewWindowsManifest,
+      "T3-Code-9.9.9-smoke.0-arm64.exe",
+      "Merged preview Windows manifest is missing the arm64 asset.",
+    );
+    assertContains(
+      mergedPreviewWindowsManifest,
+      "T3-Code-9.9.9-smoke.0-x64.exe",
+      "Merged preview Windows manifest is missing the x64 asset.",
+    );
+    assertMissing(
+      winArm64Path,
+      "Windows release smoke unexpectedly kept the arm64 updater manifest.",
+    );
+    assertMissing(winX64Path, "Windows release smoke unexpectedly kept the x64 updater manifest.");
+    assertMissing(
+      nightlyWinArm64Path,
+      "Windows release smoke unexpectedly kept the nightly arm64 updater manifest.",
+    );
+    assertMissing(
+      nightlyWinX64Path,
+      "Windows release smoke unexpectedly kept the nightly x64 updater manifest.",
+    );
+    assertMissing(
+      previewWinArm64Path,
+      "Windows release smoke unexpectedly kept the preview arm64 updater manifest.",
+    );
+    assertMissing(
+      previewWinX64Path,
+      "Windows release smoke unexpectedly kept the preview x64 updater manifest.",
+    );
+    assertExists(
+      winDebugArm64Path,
+      "Windows release smoke unexpectedly removed the arm64 builder debug fixture.",
+    );
+    assertExists(
+      winDebugX64Path,
+      "Windows release smoke unexpectedly removed the x64 builder debug fixture.",
+    );
+
+    Effect.runSync(Console.log("Release smoke checks passed."));
+  } finally {
+    NodeFS.rmSync(tempRoot, { recursive: true, force: true });
   }
+}
 
-  const nightlyReleaseMetadata = NodeChildProcess.execFileSync(
-    process.execPath,
-    [
-      NodePath.resolve(repoRoot, "scripts/distribution/release/resolve-nightly-release.ts"),
-      "--date",
-      "20260413",
-      "--run-number",
-      "321",
-      "--sha",
-      "abcdef1234567890",
-      "--root",
-      tempRoot,
-    ],
-    {
-      cwd: repoRoot,
-      encoding: "utf8",
-    },
-  );
-  assertContains(
-    nightlyReleaseMetadata,
-    "version=9.9.10-nightly.20260413.321",
-    "Expected nightly metadata to contain the derived nightly version.",
-  );
-  assertContains(
-    nightlyReleaseMetadata,
-    "tag=v9.9.10-nightly.20260413.321",
-    "Expected nightly metadata to contain the derived nightly tag.",
-  );
-  assertContains(
-    nightlyReleaseMetadata,
-    "name=T3 Code Nightly 9.9.10-nightly.20260413.321 (abcdef123456)",
-    "Expected nightly metadata to include the short commit SHA in the release name.",
-  );
+const isMain =
+  process.argv[1] !== undefined &&
+  NodePath.resolve(process.argv[1]) === NodeURL.fileURLToPath(import.meta.url);
 
-  const { arm64Path, x64Path } = writeMacManifestFixtures(tempRoot);
-  const { arm64Path: winArm64Path, x64Path: winX64Path } = writeWindowsManifestFixtures(
-    tempRoot,
-    "latest",
-  );
-  const mergedWindowsManifestPath = NodePath.resolve(tempRoot, "release-assets/latest.yml");
-  const { arm64Path: nightlyWinArm64Path, x64Path: nightlyWinX64Path } =
-    writeWindowsManifestFixtures(tempRoot, "nightly");
-  const mergedNightlyWindowsManifestPath = NodePath.resolve(tempRoot, "release-assets/nightly.yml");
-  const { arm64Path: previewWinArm64Path, x64Path: previewWinX64Path } =
-    writeWindowsManifestFixtures(tempRoot, "preview");
-  const mergedPreviewWindowsManifestPath = NodePath.resolve(tempRoot, "release-assets/preview.yml");
-  const { arm64Path: winDebugArm64Path, x64Path: winDebugX64Path } =
-    writeWindowsBuilderDebugFixtures(tempRoot);
-  NodeChildProcess.execFileSync(
-    process.execPath,
-    [
-      NodePath.resolve(repoRoot, "scripts/distribution/release/merge-release-update-manifests.ts"),
-      NodePath.resolve(tempRoot, "release-assets"),
-    ],
-    {
-      cwd: repoRoot,
-      stdio: "inherit",
-    },
-  );
-
-  const mergedManifest = NodeFS.readFileSync(arm64Path, "utf8");
-  assertContains(
-    mergedManifest,
-    "T3-Code-9.9.9-smoke.0-arm64.zip",
-    "Merged manifest is missing the arm64 asset.",
-  );
-  assertContains(
-    mergedManifest,
-    "T3-Code-9.9.9-smoke.0-x64.zip",
-    "Merged manifest is missing the x64 asset.",
-  );
-  assertMissing(x64Path, "Release smoke unexpectedly kept the x64 macOS updater manifest.");
-
-  const mergedWindowsManifest = NodeFS.readFileSync(mergedWindowsManifestPath, "utf8");
-  assertContains(
-    mergedWindowsManifest,
-    "T3-Code-9.9.9-smoke.0-arm64.exe",
-    "Merged Windows manifest is missing the arm64 asset.",
-  );
-  assertContains(
-    mergedWindowsManifest,
-    "T3-Code-9.9.9-smoke.0-x64.exe",
-    "Merged Windows manifest is missing the x64 asset.",
-  );
-  const mergedNightlyWindowsManifest = NodeFS.readFileSync(
-    mergedNightlyWindowsManifestPath,
-    "utf8",
-  );
-  assertContains(
-    mergedNightlyWindowsManifest,
-    "T3-Code-9.9.9-smoke.0-arm64.exe",
-    "Merged nightly Windows manifest is missing the arm64 asset.",
-  );
-  assertContains(
-    mergedNightlyWindowsManifest,
-    "T3-Code-9.9.9-smoke.0-x64.exe",
-    "Merged nightly Windows manifest is missing the x64 asset.",
-  );
-  const mergedPreviewWindowsManifest = NodeFS.readFileSync(
-    mergedPreviewWindowsManifestPath,
-    "utf8",
-  );
-  assertContains(
-    mergedPreviewWindowsManifest,
-    "T3-Code-9.9.9-smoke.0-arm64.exe",
-    "Merged preview Windows manifest is missing the arm64 asset.",
-  );
-  assertContains(
-    mergedPreviewWindowsManifest,
-    "T3-Code-9.9.9-smoke.0-x64.exe",
-    "Merged preview Windows manifest is missing the x64 asset.",
-  );
-  assertMissing(
-    winArm64Path,
-    "Windows release smoke unexpectedly kept the arm64 updater manifest.",
-  );
-  assertMissing(winX64Path, "Windows release smoke unexpectedly kept the x64 updater manifest.");
-  assertMissing(
-    nightlyWinArm64Path,
-    "Windows release smoke unexpectedly kept the nightly arm64 updater manifest.",
-  );
-  assertMissing(
-    nightlyWinX64Path,
-    "Windows release smoke unexpectedly kept the nightly x64 updater manifest.",
-  );
-  assertMissing(
-    previewWinArm64Path,
-    "Windows release smoke unexpectedly kept the preview arm64 updater manifest.",
-  );
-  assertMissing(
-    previewWinX64Path,
-    "Windows release smoke unexpectedly kept the preview x64 updater manifest.",
-  );
-  assertExists(
-    winDebugArm64Path,
-    "Windows release smoke unexpectedly removed the arm64 builder debug fixture.",
-  );
-  assertExists(
-    winDebugX64Path,
-    "Windows release smoke unexpectedly removed the x64 builder debug fixture.",
-  );
-
-  Effect.runSync(Console.log("Release smoke checks passed."));
-} finally {
-  NodeFS.rmSync(tempRoot, { recursive: true, force: true });
+if (isMain) {
+  runReleaseSmoke();
 }
