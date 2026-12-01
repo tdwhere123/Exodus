@@ -180,13 +180,15 @@ export const startAssignedAgent = Effect.fn("WorkflowAgents.startAssigned")(func
     return yield* agents.start(input);
   }
   const { botId, projectId, target } = scope.agent;
-  const thread = target.kind === "main" ? target.threadId : undefined;
+  const assignedThread = target.kind === "main" ? target.threadId : undefined;
   const project = target.kind === "worker" ? (projectId ?? undefined) : undefined;
   const environment = target.kind === "worker" ? target.environment : undefined;
   if (
     (input.botId !== undefined && input.botId !== botId) ||
     input.ancestorBotIds !== undefined ||
-    (input.thread !== undefined && input.thread !== thread) ||
+    (assignedThread !== undefined &&
+      input.thread !== undefined &&
+      input.thread !== assignedThread) ||
     (input.project !== undefined && input.project !== project) ||
     (input.environment !== undefined && input.environment !== environment)
   ) {
@@ -202,7 +204,7 @@ export const startAssignedAgent = Effect.fn("WorkflowAgents.startAssigned")(func
       : {}),
     assignedProjectId: projectId,
     project,
-    thread,
+    thread: assignedThread ?? input.thread,
     environment,
   });
 });
