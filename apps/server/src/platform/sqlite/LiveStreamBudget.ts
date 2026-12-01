@@ -46,6 +46,7 @@ export const makeLiveStreamBudget = Effect.fn("makeLiveStreamBudget")(function* 
   const cleanupComplete = yield* Deferred.make<void>();
   let failure: LiveStreamBufferError | undefined;
   const retained = new Set<RetainedLiveItem<unknown>>();
+  const replayRetained = new Set<RetainedLiveItem<unknown>>();
   let retainedSerializedBytes = 0;
 
   const release = (items: Iterable<RetainedLiveItem<unknown>>) => {
@@ -54,6 +55,7 @@ export const makeLiveStreamBudget = Effect.fn("makeLiveStreamBudget")(function* 
         continue;
       }
       retainedSerializedBytes -= item.serializedBytes;
+      replayRetained.delete(item);
     }
   };
   yield* Effect.addFinalizer(() =>
@@ -83,6 +85,9 @@ export const makeLiveStreamBudget = Effect.fn("makeLiveStreamBudget")(function* 
     return yield* failure;
   });
 
+  const wouldOverflow = (nextItems: number, nextSerializedBytes: number) =>
+    nextItems > maxItems || nextSerializedBytes > maxSerializedBytes;
+
   const retain = <A extends object>(value: A, payload: object = value) =>
     Effect.suspend(() => {
       if (failure) {
@@ -91,20 +96,34 @@ export const makeLiveStreamBudget = Effect.fn("makeLiveStreamBudget")(function* 
       const serializedBytes = serializedSize(payload);
       const nextItems = retained.size + 1;
       const nextSerializedBytes = retainedSerializedBytes + serializedBytes;
-      // Live-tail overflow is accumulated pressure (many unacked items). A
-      // single already-committed durable record may exceed the byte cap even
-      // with an empty buffer; refusing it would livelock replay at one cursor.
-      const oversizedSingleton =
-        retained.size === 0 && nextItems === 1 && serializedBytes > maxSerializedBytes;
-      if (
-        !oversizedSingleton &&
-        (nextItems > maxItems || nextSerializedBytes > maxSerializedBytes)
-      ) {
+      if (wouldOverflow(nextItems, nextSerializedBytes)) {
         return overflow(nextItems, nextSerializedBytes);
       }
       const item = { value, serializedBytes };
       retained.add(item);
       retainedSerializedBytes = nextSerializedBytes;
+      return Effect.succeed(item);
+    });
+
+  // Durable catch-up is independent of queued live occupancy. One in-flight
+  // replay item is reserved even when the live tail already holds the cap or
+  // the committed record itself exceeds the byte limit. Live/RPC retain()
+  // keeps a hard per-item cap.
+  const retainReplay = <A extends object>(value: A, payload: object = value) =>
+    Effect.suspend(() => {
+      if (failure) {
+        return Effect.fail(failure);
+      }
+      const serializedBytes = serializedSize(payload);
+      const nextItems = retained.size + 1;
+      const nextSerializedBytes = retainedSerializedBytes + serializedBytes;
+      if (replayRetained.size > 0 && wouldOverflow(nextItems, nextSerializedBytes)) {
+        return overflow(nextItems, nextSerializedBytes);
+      }
+      const item = { value, serializedBytes };
+      retained.add(item);
+      replayRetained.add(item);
+      retainedSerializedBytes += serializedBytes;
       return Effect.succeed(item);
     });
 
@@ -195,6 +214,7 @@ export const makeLiveStreamBudget = Effect.fn("makeLiveStreamBudget")(function* 
 
   return {
     retain,
+    retainReplay,
     replace,
     release,
     deliver,
@@ -370,11 +390,11 @@ export const replayAndBufferProjectedLiveEvents = <
             throughSequence = Math.max(highWater, input.afterSequence ?? 0);
             return input.replay(highWater).pipe(
               // The finite database page is independent of the live tail.
-              // Charge only the item being delivered so a fast reader can
-              // consume a page larger than the budget without overflowing.
+              // Charge one replay item at a time on a reserved slot so a live
+              // append during the high-water read cannot livelock catch-up.
               Stream.filter((event) => input.filter?.(event) ?? true),
               Stream.rechunk(1),
-              Stream.mapEffect((event) => budget.retain(input.project(event))),
+              Stream.mapEffect((event) => budget.retainReplay(input.project(event))),
             );
           }),
         ),
