@@ -1,4 +1,5 @@
 import { layerOutboxEffectHandlers } from "../../../../src/composition/runtime/runtimePorts.ts";
+import { layerSqliteMigrator } from "../../../../src/composition/startup/migrations/Migrations.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { PI_DRIVER_KIND, type OrchestrationV2Command } from "@exodus/contracts/execution";
 import {
@@ -87,7 +88,9 @@ export const makeRecoveryDirectory = FileSystem.FileSystem.use((fs) =>
 ).pipe(Effect.provide(NodeServices.layer));
 
 export function recoveryLayer(directory: string) {
-  const database = databaseLayer(`${directory}/state.sqlite`);
+  const database = databaseLayer(`${directory}/state.sqlite`).pipe(
+    Layer.provide(layerSqliteMigrator),
+  );
   const personas = PersonaDocuments.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
