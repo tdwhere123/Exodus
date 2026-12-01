@@ -2546,8 +2546,19 @@ describe("orchestration v2 provider switching", () => {
         yield* Fiber.join(toolCallRunning);
 
         // The handoff itself is not a failure: the run completes once the session closes.
+        // waiting is the provider-finished state; completed is the later checkpoint write.
+        // Drain can return while the daemon still holds checkpoint.capture, so wait for both events.
         const runSettled = yield* awaitEvent(
-          (event) => event.type === "run.updated" && event.payload.status === "waiting",
+          (event) =>
+            event.type === "run.updated" &&
+            event.threadId === scenarioThreadId &&
+            event.payload.status === "waiting",
+        );
+        const runCompleted = yield* awaitEvent(
+          (event) =>
+            event.type === "run.updated" &&
+            event.threadId === scenarioThreadId &&
+            event.payload.status === "completed",
         );
         yield* orchestrator.dispatch({
           type: "thread.metadata.update",
@@ -2560,6 +2571,7 @@ describe("orchestration v2 provider switching", () => {
         yield* worker.drain();
         yield* Fiber.join(runSettled);
         yield* worker.drain();
+        yield* Fiber.join(runCompleted);
 
         const projection = yield* orchestrator.getThreadProjection(scenarioThreadId);
         assert.equal(projection.runs.at(-1)?.status, "completed");
