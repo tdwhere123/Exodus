@@ -1,6 +1,5 @@
 // The author-facing primitives. A workflow body is replayed after a restart, so anything that
 // touches the world goes through `step`; these are all a body may use.
-import { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -728,12 +727,8 @@ export const workflow = <P, PI, A = void, AI = void, EndError = never>(
     readonly resumeAfter?: ReadonlyArray<Duration.Input>;
     /** What starts a run by itself. Each must give what `payload` takes. */
     readonly triggers?: ReadonlyArray<Trigger<P>>;
-    /** The Bot and target authorized by the locally installed definition. Authored files use plain ids. */
-    readonly agent?: {
-      readonly botId: string;
-      readonly projectId: string | null;
-      readonly target: WorkflowAgentAssignment["target"];
-    };
+    /** The Bot and target authorized by the locally installed definition. */
+    readonly agent?: WorkflowAgentAssignment;
     /** Releases resources by run ID even if the body never acquired them. */
     readonly onEnd?: (payload: P, end: RunEnd) => Effect.Effect<unknown, EndError, InStep>;
   },
@@ -771,15 +766,7 @@ const definitionOf = <P, PI, A, AI, EndError>(
   returns: (options.returns ?? ANY_JSON) as Schema.Codec<unknown, unknown>,
   resumeAfter: options.resumeAfter ?? DEFAULT_RESUME_AFTER,
   triggers: options.triggers ?? [],
-  agent:
-    options.agent === undefined
-      ? undefined
-      : {
-          botId: BotId.make(options.agent.botId),
-          projectId:
-            options.agent.projectId === null ? null : ProjectId.make(options.agent.projectId),
-          target: options.agent.target,
-        },
+  agent: options.agent,
   onEnd:
     options.onEnd === undefined
       ? undefined
