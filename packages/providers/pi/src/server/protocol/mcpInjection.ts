@@ -112,6 +112,14 @@ function normalizePiBuiltInEqualsArguments(args: ReadonlyArray<string>): Readonl
 export function resolvePiLaunchArgs(launchArgs: string): PiLaunchArgsResolution {
   // Pi treats equals-form tokens as extension flags; split only known built-ins.
   const args = normalizePiBuiltInEqualsArguments(tokenizeCliArgs(launchArgs));
+  // Pi scans for this option before parsing any other flags or their values.
+  if (args.some((arg) => arg === "--agent-dir" || arg.startsWith("--agent-dir="))) {
+    return {
+      ok: false,
+      message:
+        "Pi launch argument '--agent-dir' is controlled by Exodus. Set PI_CODING_AGENT_DIR in the provider environment.",
+    };
+  }
   let hasProvider = false;
   let hasModel = false;
   for (let index = 0; index < args.length; index += 1) {
@@ -355,10 +363,15 @@ export function buildPiRpcLaunch(input: PiRpcLaunchInput): {
   if (extensionPath !== undefined && !hasExplicitExtension(args, extensionPath)) {
     args.push("--extension", extensionPath);
   }
+  const env = scrubSubprocessEnvironment(input.environment);
+  // RPC owns no terminal resume registration.
+  for (const key of Object.keys(env)) {
+    if (key.toUpperCase() === "OSC7577_TOKEN") delete env[key];
+  }
   return {
     args,
     env: {
-      ...scrubSubprocessEnvironment(input.environment),
+      ...env,
       ...(input.threadId === undefined ? {} : { [AGENT_THREAD_ENV]: input.threadId }),
       ...(extensionPath !== undefined ? { [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: extensionPath } : {}),
       ...(extensionPath !== undefined && input.runtimeMode !== undefined

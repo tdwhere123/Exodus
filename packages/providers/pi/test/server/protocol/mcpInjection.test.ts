@@ -89,6 +89,8 @@ describe("pi Exodus MCP injection", () => {
       launchArgs: resolvedArgs.args,
       environment: {
         ...foreignSubprocessEnvironment,
+        OSC7577_TOKEN: "terminal-resume-fixture",
+        osc7577_token: "lowercase-terminal-resume-fixture",
         [EXODUS_MCP_BEARER_ENV]: "old-run-token",
         EXODUS_THREAD_ID: "old-thread",
         exodus_thread_id: "older-thread",
@@ -123,6 +125,8 @@ describe("pi Exodus MCP injection", () => {
     assert.equal(launch.env[EXODUS_MCP_BEARER_ENV], "secret-pi-token");
     assert.equal(launch.env.EXODUS_THREAD_ID, mcpSession.threadId);
     assert.notProperty(launch.env, "exodus_thread_id");
+    assert.notProperty(launch.env, "OSC7577_TOKEN");
+    assert.notProperty(launch.env, "osc7577_token");
     assert.equal(launch.env.PATH, "/usr/bin");
     for (const key of Object.keys(foreignSubprocessEnvironment)) {
       assert.notProperty(launch.env, key);
@@ -228,7 +232,19 @@ describe("pi Exodus MCP injection", () => {
     assert.deepInclude(resolvePiLaunchArgs("--plan @instructions.md"), { ok: false });
   });
 
-  it("rejects --provider without --model, which Pi 1.0 refuses at startup", () => {
+  it.each([
+    "--agent-dir /alternate",
+    "--agent-dir=/alternate",
+    "--name --agent-dir /alternate",
+    "--name=--agent-dir /alternate",
+  ])("rejects a CLI profile override in %s before Pi can scan it", (args) => {
+    expect(resolvePiLaunchArgs(args)).toEqual({
+      ok: false,
+      message: expect.stringContaining("'--agent-dir' is controlled by Exodus"),
+    });
+  });
+
+  it("rejects --provider without --model, which Pi refuses at startup", () => {
     const rejection = {
       ok: false,
       message: "Pi launch argument '--provider' requires '--model'.",

@@ -598,9 +598,9 @@ registerHooks({
     const expected = hashes.get(url);
     if (expected === undefined) return nextLoad(url, options);
     let source = verifiedSource(url, expected);
-    if (url.endsWith("/chunk-P5VHIEWH.js")) source = modelRuntime(source);
-    if (url.endsWith("/chunk-KSDI5FD4.js")) source = codingAgent(source);
-    if (url.endsWith("/openai-codex-responses-MSQDSDUR.js")) source = codex(source);
+    if (url.endsWith("/chunk-4RDFYA35.js")) source = modelRuntime(source);
+    if (url.endsWith("/chunk-Q6QBNASS.js")) source = codingAgent(source);
+    if (url.endsWith("/openai-codex-responses-B54DADY4.js")) source = codex(source);
     return { format: "module", source, shortCircuit: true };
   },
 });

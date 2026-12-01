@@ -246,7 +246,17 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
       expect(pending).toMatchObject({
         cause: expect.stringContaining("awaiting steer reconciliation"),
       });
-      yield* drain;
+      yield* EffectWorker.runDaemon.pipe(Effect.provide(runtime), Effect.forkScoped);
+      yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
+        Stream.filter(
+          ({ event }) =>
+            event.type === "thread.queue-pause-updated" &&
+            event.payload.hold?.interruptCommandId === stop &&
+            event.payload.hold.steerClear.status === "reconciled",
+        ),
+        Stream.runHead,
+        Effect.timeout("12 seconds"),
+      );
 
       const paused = yield* records;
       expect(paused.thread.queuePause?.hold).toMatchObject({
@@ -276,7 +286,6 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
         cause: expect.stringContaining("Choose whether to resume or clear"),
       });
       yield* dispatchFrozen({ ...next, heldQueueDisposition }, nextSnapshotId);
-      yield* EffectWorker.runDaemon.pipe(Effect.provide(runtime), Effect.forkScoped);
       yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
         Stream.filter(
           ({ event }) =>

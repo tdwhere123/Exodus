@@ -57,6 +57,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     readonly modelOptions?: Readonly<Record<string, unknown>>;
     readonly codexBaseUrl?: string;
     readonly anthropicFederation?: boolean;
+    readonly anthropicThreads?: boolean;
     readonly azureEndpoint?: boolean;
     readonly googleEndpoint?: {
       readonly baseUrlPath: string;
@@ -153,7 +154,12 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
       encodeJson({
         providers: {
           [modelProvider]: options.anthropicFederation
-            ? { baseUrl: new URL(endpoint.baseUrl).origin, api: "anthropic-messages", models }
+            ? {
+                baseUrl: new URL(endpoint.baseUrl).origin,
+                api: "anthropic-messages",
+                ...(options.anthropicThreads ? { compat: { supportsMessageThreads: true } } : {}),
+                models,
+              }
             : options.googleEndpoint !== undefined
               ? {
                   baseUrl: `${new URL(endpoint.baseUrl).origin}${options.googleEndpoint.baseUrlPath}`,
@@ -249,6 +255,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     home,
     agentDir,
     sessionDir,
+    version: version.trim(),
     endpoint,
     instanceId,
     model: `${modelProvider}/${model}`,

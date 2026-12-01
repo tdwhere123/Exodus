@@ -21,7 +21,10 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type { McpServer } from "effect/ai";
 import type { McpInvocationContext } from "../../../src/protocol/command/McpInvocationContext.ts";
-import type { ContextBudget, ContextReferenceMaterial } from "../../../src/execution/context/contextMaterial.ts";
+import type {
+  ContextBudget,
+  ContextReferenceMaterial,
+} from "../../../src/execution/context/contextMaterial.ts";
 import {
   bindExodusTurnSession,
   deliverExodusTurn,
@@ -48,6 +51,7 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
     readonly cacheWarmer?: boolean;
     readonly codexBaseUrl?: string;
     readonly anthropicFederation?: boolean;
+    readonly anthropicThreads?: boolean;
     readonly azureEndpoint?: boolean;
     readonly googleEndpoint?: {
       readonly baseUrlPath: string;
@@ -65,6 +69,7 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
     replies,
     ...(options.codexBaseUrl === undefined ? {} : { codexBaseUrl: options.codexBaseUrl }),
     ...(options.anthropicFederation ? { anthropicFederation: true } : {}),
+    ...(options.anthropicThreads ? { anthropicThreads: true } : {}),
     ...(options.azureEndpoint ? { azureEndpoint: true } : {}),
     ...(options.googleEndpoint === undefined ? {} : { googleEndpoint: options.googleEndpoint }),
     ...(options.contextFiles === true ? { contextFiles: true } : {}),

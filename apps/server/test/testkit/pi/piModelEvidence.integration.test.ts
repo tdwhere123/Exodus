@@ -103,6 +103,67 @@ it.live("settles Anthropic evidence when federation is followed by inference", (
   }).pipe(Effect.provide(layer)),
 );
 
+it.live.each(["active", "revoked"] as const)(
+  "checks live permission again before an Anthropic thread fallback with the grant %s",
+  (grant) =>
+    Effect.gen(function* () {
+      const threadArrived = Promise.withResolvers<void>();
+      const rejectThread = Promise.withResolvers<void>();
+      yield* Effect.addFinalizer(() => Effect.sync(rejectThread.resolve));
+      const permitIds: Array<readonly string[] | undefined> = [];
+      const pi = yield* fixture(
+        [
+          {
+            path: "/v1/oauth/token",
+            json: { access_token: "loopback-fixture", expires_in: 3600 },
+          },
+          {
+            path: "/v1/messages?beta=true",
+            status: 400,
+            message: "thread: Unsupported request",
+            beforeReply: () => {
+              threadArrived.resolve();
+              return grant === "revoked" ? rejectThread.promise : Promise.resolve();
+            },
+          },
+          { path: "/v1/messages?beta=true", status: 400, message: "Captured full inference" },
+        ],
+        {
+          anthropicFederation: true,
+          anthropicThreads: true,
+          beforePermitDecision: (ids) => Effect.sync(() => void permitIds.push(ids)),
+        },
+      );
+      const session = yield* launch(pi);
+      yield* session.start("Protected Anthropic question");
+      if (grant === "revoked") {
+        yield* Effect.promise(() => threadArrived.promise).pipe(Effect.timeout("10 seconds"));
+        yield* revokeProject("revoke-before-anthropic-thread-fallback");
+        rejectThread.resolve();
+      }
+      expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "failed" });
+      expect(pi.http.permits.slice(0, 2)).toEqual([204, 204]);
+      expect(permitIds).toEqual([undefined, ...pi.http.permits.slice(1).map(() => [])]);
+      const [token, thread, fallback] = pi.harness.endpoint.requests;
+      expect(token?.url).toBe("/v1/oauth/token");
+      expect(thread).toMatchObject({
+        method: "POST",
+        url: "/v1/messages?beta=true",
+        body: { thread: { type: "create" } },
+      });
+      if (grant === "revoked") {
+        const deniedPermits = pi.http.permits.slice(2);
+        expect(deniedPermits.length).toBeGreaterThan(0);
+        expect(deniedPermits.every((status) => status === 403)).toBe(true);
+        expect(pi.harness.endpoint.requests).toHaveLength(2);
+      } else {
+        expect(pi.http.permits).toEqual([204, 204, 204]);
+        expect(fallback).toMatchObject({ method: "POST", url: "/v1/messages?beta=true" });
+        expect(fallback?.body).not.toHaveProperty("thread");
+      }
+    }).pipe(Effect.provide(layer)),
+);
+
 it.live(
   "settles Azure OpenAI-completions evidence when Pi resolves the configured Azure endpoint",
   () =>

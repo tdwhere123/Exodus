@@ -4,7 +4,7 @@ T3 Code snapshot: `pingdotgg/t3code@b9c310971001a4b0ca3010ddb13af4d028c60acc`.
 Upstream is not tracked. Every T3/Pi core change lands in the ledger below.
 
 Toolchain pins: [`pins.json`](../../pins.json) (Node `26.13.1`, pnpm
-`12.14.0`, Pi `1.6.0` from `earendil-works/pi@69a6993486acee850d14a4a1547daa4a167228ad`,
+`12.14.0`, Pi `1.7.0` from `earendil-works/pi@fb0fe823539f6d04850f6e34748c01f01f212e1f`,
 Linux x64 CLI SHA-256 `e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774`).
 
 T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
@@ -35,6 +35,14 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 Template for later cards: **file**, **reason**, **call boundary**,
 **regression tests**.
+
+### Pi 1.7.0 runtime upgrade
+
+Updated the workspace dependency and pinned transport guard inputs for Pi 1.7.0.
+Anthropic thread creation and fallback both use the guarded Messages route.
+RPC launch rejects `--agent-dir` overrides so profile selection stays with the
+provider environment, and strips the terminal resume token from the child
+environment. The Run-bound MCP bridge continues to negotiate `2025-06-18`.
 
 ### B0 — local isolation (this import)
 

@@ -78,7 +78,7 @@ const readyProvider = (
   driver: PI_DRIVER_KIND,
   enabled: true,
   installed: true,
-  version: "1.6.0",
+  version: pi.version,
   status: "ready",
   auth: { status: "authenticated", type: "pi" },
   checkedAt: "2026-11-26T00:00:00.000Z",
@@ -215,15 +215,22 @@ it.live.each(cases)("$name", (scenario) =>
         const entered = yield* Deferred.make<void>();
         const proceed = yield* Deferred.make<void>();
         const decision = yield* Deferred.make<boolean>();
-        const spy = vi.spyOn(registry, "authorizeMaintenance").mockImplementation(<E>(caller: Parameters<typeof check>[0], operationId: string, authorize: Effect.Effect<boolean, E>) =>
-          Effect.gen(function* () {
-            yield* Deferred.succeed(entered, undefined);
-            yield* Deferred.await(proceed);
-            const allowed = yield* check(caller, operationId, authorize);
-            yield* Deferred.succeed(decision, allowed);
-            return allowed;
-          }),
-        );
+        const spy = vi
+          .spyOn(registry, "authorizeMaintenance")
+          .mockImplementation(
+            <E>(
+              caller: Parameters<typeof check>[0],
+              operationId: string,
+              authorize: Effect.Effect<boolean, E>,
+            ) =>
+              Effect.gen(function* () {
+                yield* Deferred.succeed(entered, undefined);
+                yield* Deferred.await(proceed);
+                const allowed = yield* check(caller, operationId, authorize);
+                yield* Deferred.succeed(decision, allowed);
+                return allowed;
+              }),
+          );
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => {
             spy.mockRestore();

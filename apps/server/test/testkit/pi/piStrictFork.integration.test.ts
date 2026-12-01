@@ -47,7 +47,7 @@ const provider = (pi: PiFixture): ServerProvider => ({
   driver: PI_DRIVER_KIND,
   enabled: true,
   installed: true,
-  version: "1.6.0",
+  version: pi.version,
   status: "ready",
   auth: { status: "authenticated", type: "pi" },
   checkedAt: "2026-11-26T00:00:00.000Z",
