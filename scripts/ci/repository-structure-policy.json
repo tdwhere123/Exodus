@@ -1076,7 +1076,6 @@
       "apps/server/src/host/connection/peer/RemoteDelegation.ts": 1092,
       "apps/server/src/host/connection/relay/AgentAwarenessRelay.ts": 995,
       "apps/server/src/host/connection/relay/CloudLink.ts": 1691,
-      "apps/server/src/host/connection/relay/ManagedEndpointRuntime.ts": 982,
       "apps/server/src/host/connection/service/launcher/bootService.ts": 1650,
       "apps/server/src/host/connection/service/serviceLauncher.ts": 1605,
       "apps/server/src/host/perception/telemetry/DesktopTelemetryReceiver.ts": 814,
