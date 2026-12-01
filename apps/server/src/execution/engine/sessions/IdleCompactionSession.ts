@@ -62,7 +62,7 @@ export const observeSessionActivity = <E>(
   );
 
 interface LiveMaintenanceSession {
-  readonly runtime: ProviderAdapterV2SessionRuntime;
+  readonly runtime: Pick<ProviderAdapterV2SessionRuntime, "compactIdle">;
   readonly execution?: ExecutionRunIdentity;
   readonly mcpCredentialIdByThread: ReadonlyMap<ThreadId, string>;
   readonly busyTurns: { readonly size: number };
