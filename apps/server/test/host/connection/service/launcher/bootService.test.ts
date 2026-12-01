@@ -1,6 +1,8 @@
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@exodus/contracts/host";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Cross-process launcher contention uses real filesystem leases and IPC barriers.
 import * as NodeChildProcess from "node:child_process";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Wall-clock lease polling; Effect Clock is frozen in this suite.
+import * as NodeFSP from "node:fs/promises";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -16,7 +18,6 @@ import * as Path from "effect/Path";
 import { CliError } from "effect/cli";
 import { HttpClient } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { vi } from "vite-plus/test";
 
 import * as ProcessRunner from "../../../../../src/platform/process/processRunner.ts";
 import { serviceLauncherLockPath } from "../../../../../src/host/connection/service/serviceLauncher.ts";
@@ -34,23 +35,10 @@ import {
   serviceUnitLogPathOf,
 } from "../../../../../src/host/connection/service/launcher/serviceProtocol.ts";
 
-const leaseObserver = vi.hoisted(() => ({ contended: (_destination: string) => {} }));
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>();
-  return {
-    ...actual,
-    renameSync: (...args: Parameters<typeof actual.renameSync>) => {
-      try {
-        return actual.renameSync(...args);
-      } catch (error) {
-        if (["EEXIST", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) {
-          leaseObserver.contended(String(args[1]));
-        }
-        throw error;
-      }
-    },
-  };
-});
+const servicePathLine = (platform: "linux" | "darwin", pathValue: string) =>
+  platform === "linux"
+    ? `Environment=PATH=${pathValue}`
+    : `    <key>PATH</key>\n    <string>${pathValue}</string>`;
 
 const windowsTaskOptions = {
   userId: "PC\\theo",
@@ -118,6 +106,25 @@ it("protects the server unit from agents under CPU and memory pressure", () => {
   ]) {
     expect(service.split("\n")).toContain(line);
   }
+});
+
+it("pins PATH in a systemd unit instead of inheriting the user manager environment", () => {
+  const plan = {
+    program: ["/home/theo/.t3/runtime/versions/1.2.3/t3", "__service-launcher"],
+    baseDir: "/home/theo/.t3",
+    logPath: "/home/theo/.t3/userdata/logs/boot-service.log",
+    unitPath: "/home/theo/.config/systemd/user/exodus.service",
+  };
+  const service = BootService.renderBootServiceUnit({
+    ...plan,
+    environmentPath: "/home/theo/T3 Data/bin:/usr/bin",
+  }).split("\n");
+  expect(service).toContain('Environment=PATH="/home/theo/T3 Data/bin:/usr/bin"');
+  expect(
+    BootService.renderBootServiceUnit(plan)
+      .split("\n")
+      .filter((line) => line.startsWith("Environment=PATH=")),
+  ).toEqual([]);
 });
 
 it.each([
@@ -1064,7 +1071,6 @@ process.on("message", message => {
         const newer = yield* makeService(undefined, "1.2.4");
         yield* makeService(undefined, "1.2.5");
         const snapshot = Promise.withResolvers<void>();
-        const milestone = Promise.withResolvers<void>();
         const script = path.join(plan.baseDir, "launcher-contention.mjs");
         yield* fs.writeFileString(
           script,
@@ -1134,20 +1140,27 @@ process.disconnect();
             }),
           ]),
         );
-        leaseObserver.contended = (destination) => {
-          if (destination === plan.unitPath + ".selection-lock") milestone.resolve();
-        };
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            leaseObserver.contended = () => {};
-          }),
+        const lockPrefix = `${path.basename(plan.unitPath)}.selection-lock.`;
+        const unitDir = path.dirname(plan.unitPath);
+        const installing = yield* newer.install({ start: false }).pipe(Effect.forkChild);
+        // The launcher holds the unit lease across the snapshot. Vite does not intercept
+        // rename(2) for the lock helper, so wait for this installer's candidate directory.
+        yield* Effect.promise(() =>
+          expect
+            .poll(
+              async () => {
+                try {
+                  return (await NodeFSP.readdir(unitDir)).some((name) =>
+                    name.startsWith(lockPrefix),
+                  );
+                } catch {
+                  return false;
+                }
+              },
+              { timeout: 5_000, interval: 20 },
+            )
+            .toBe(true),
         );
-        const installing = yield* newer
-          .install({ start: false })
-          .pipe(Effect.ensuring(Effect.sync(() => milestone.resolve())), Effect.forkChild);
-        // Resume the launcher once the installer contends for the unit lease, or once an
-        // uncoordinated installer has finished, which makes the stale snapshot win.
-        yield* Effect.promise(() => milestone.promise);
         child.send("resume");
         yield* Fiber.join(installing);
         child.send("installed");
@@ -1678,79 +1691,101 @@ process.disconnect();
     }),
   );
 
-  // regression: #8173 keep provider CLIs available in the macOS service
-  it.effect("reconstructs a launch agent search path when the installer has no PATH", () =>
-    Effect.gen(function* () {
-      const { service, fs } = yield* makeHarness("darwin", "");
-      const plan = yield* service.install();
+  // regression: #8173 keep provider CLIs available when the manager has no login PATH
+  it.effect.each(["linux", "darwin"] as const)(
+    "pins a reconstructed search path when the installer has no PATH on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        const { service, fs } = yield* makeHarness(platform, "");
+        const plan = yield* service.install();
 
-      expect(yield* fs.readFileString(plan.unitPath)).toContain(
-        "    <key>PATH</key>\n    <string>/usr/bin:/opt/homebrew/bin:/usr/local/bin:/bin:/usr/sbin:/sbin</string>",
-      );
-      expect((yield* service.status).current).toBe(true);
-    }),
+        expect(yield* fs.readFileString(plan.unitPath)).toContain(
+          servicePathLine(
+            platform,
+            "/usr/bin:/opt/homebrew/bin:/usr/local/bin:/bin:/usr/sbin:/sbin",
+          ),
+        );
+        expect((yield* service.status).current).toBe(true);
+      }),
   );
 
-  it.effect("adds missing provider directories to a minimal installer PATH", () =>
-    Effect.gen(function* () {
-      const { service, fs } = yield* makeHarness("darwin", "/usr/bin:/bin");
-      const plan = yield* service.install();
+  it.effect.each(["linux", "darwin"] as const)(
+    "adds missing provider directories to a minimal installer PATH on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        const { service, fs } = yield* makeHarness(platform, "/usr/bin:/bin");
+        const plan = yield* service.install();
 
-      expect(yield* fs.readFileString(plan.unitPath)).toContain(
-        "    <key>PATH</key>\n    <string>/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin</string>",
-      );
-      expect((yield* service.status).current).toBe(true);
-    }),
+        expect(yield* fs.readFileString(plan.unitPath)).toContain(
+          servicePathLine(
+            platform,
+            "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin",
+          ),
+        );
+        expect((yield* service.status).current).toBe(true);
+      }),
   );
 
-  it.effect("keeps an installed launch agent current when the process PATH changes", () =>
-    Effect.gen(function* () {
-      const { service, makeService } = yield* makeHarness("darwin");
-      yield* service.install();
+  it.effect.each(["linux", "darwin"] as const)(
+    "keeps an installed service current when the process PATH changes on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        const { service, makeService } = yield* makeHarness(platform);
+        yield* service.install();
 
-      const restartedService = yield* makeService("/usr/local/bin:/usr/bin:/bin");
-      expect((yield* restartedService.status).current).toBe(true);
-    }),
+        const restartedService = yield* makeService("/usr/local/bin:/usr/bin:/bin");
+        expect((yield* restartedService.status).current).toBe(true);
+      }),
   );
 
   // regression: #17532
-  it.effect("puts the runtime an update installs on the launch agent PATH", () =>
-    Effect.gen(function* () {
-      const { makeService, fs, baseDir, runtime } = yield* makeHarness("darwin");
-      const path = yield* Path.Path;
-      const previous = runtime.versionDir;
-      const installed = pinnedRuntimePaths(path, baseDir, "1.2.4", "darwin").versionDir;
-      // The 1.2.3 CLI, or the 1.2.3 service's own PATH, installs 1.2.4.
-      const updated = yield* makeService(
-        `/usr/bin:${previous}:/bin`,
-        "1.2.4",
-        undefined,
-        false,
-        runtime.entryPath,
-      );
-      const plan = yield* updated.install();
+  it.effect.each(["linux", "darwin"] as const)(
+    "puts the runtime an update installs on the service PATH on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        const { makeService, fs, baseDir, runtime } = yield* makeHarness(platform);
+        const path = yield* Path.Path;
+        const previous = runtime.versionDir;
+        const installed = pinnedRuntimePaths(path, baseDir, "1.2.4", platform).versionDir;
+        // The 1.2.3 CLI, or the 1.2.3 service's own PATH, installs 1.2.4.
+        const updated = yield* makeService(
+          `/usr/bin:${previous}:/bin`,
+          "1.2.4",
+          undefined,
+          false,
+          runtime.entryPath,
+        );
+        const plan = yield* updated.install();
 
-      expect(yield* fs.readFileString(plan.unitPath)).toContain(
-        `    <key>PATH</key>\n    <string>/usr/bin:${installed}:/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin</string>`,
-      );
-    }),
+        expect(yield* fs.readFileString(plan.unitPath)).toContain(
+          servicePathLine(
+            platform,
+            `/usr/bin:${installed}:/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin`,
+          ),
+        );
+      }),
   );
 
-  it.effect("drops PATH directories that cannot be represented in a launch agent plist", () =>
-    Effect.gen(function* () {
-      const { service, fs } = yield* makeHarness(
-        "darwin",
-        "/opt/homebrew/bin:/Users/theo/\u0001invalid:/usr/bin",
-      );
-      const plan = yield* service.install();
-      const plist = yield* fs.readFileString(plan.unitPath);
+  it.effect.each(["linux", "darwin"] as const)(
+    "drops PATH directories that cannot be represented in the service definition on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        const { service, fs } = yield* makeHarness(
+          platform,
+          "/opt/homebrew/bin:/Users/theo/\u0001invalid:/usr/bin",
+        );
+        const plan = yield* service.install();
+        const unit = yield* fs.readFileString(plan.unitPath);
 
-      expect(plist).toContain(
-        "    <key>PATH</key>\n    <string>/opt/homebrew/bin:/usr/bin:/usr/local/bin:/bin:/usr/sbin:/sbin</string>",
-      );
-      expect(plist).not.toContain("\u0001");
-      expect((yield* service.status).current).toBe(true);
-    }),
+        expect(unit).toContain(
+          servicePathLine(
+            platform,
+            "/opt/homebrew/bin:/usr/bin:/usr/local/bin:/bin:/usr/sbin:/sbin",
+          ),
+        );
+        expect(unit).not.toContain("\u0001");
+        expect((yield* service.status).current).toBe(true);
+      }),
   );
 
   it.effect("ignores a bootout for an agent that is not loaded", () =>
