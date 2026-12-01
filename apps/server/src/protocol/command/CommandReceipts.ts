@@ -4,7 +4,7 @@ import {
   IsoDateTime,
   ReceiptId,
   RequestId,
-  type WorkAttemptId,
+  WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
 import {
   CommandError,
@@ -43,6 +43,7 @@ const encodeInternalOutcome = Schema.encodeEffect(Schema.fromJsonString(Internal
 const encodeNativeCommands = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Array(NativeCommandReference)),
 );
+const encodeStoredAttemptId = Schema.encodeUnknownEffect(Schema.NullOr(WorkAttemptId));
 
 export type StoredCommandReceipt = {
   readonly receipt: CommandReceipt;
@@ -128,8 +129,7 @@ export function fingerprintRequest(
         readonly payload: unknown;
       },
 ) {
-  const expectedVersion =
-    "expectedVersion" in envelope ? (envelope.expectedVersion ?? null) : null;
+  const expectedVersion = "expectedVersion" in envelope ? (envelope.expectedVersion ?? null) : null;
   const payloadHash = canonicalJsonDigest(envelope.payload);
   return {
     requestDigest: canonicalJsonDigest([envelope.command, expectedVersion, payloadHash]),
@@ -192,13 +192,14 @@ export const insertReceipt = Effect.fn("ExodusCommandReceipts.insert")(function*
 ) {
   const outcome = yield* encodeReceiptOutcome(receipt);
   const nativeCommands = yield* encodeNativeCommands(metadata.nativeCommands);
+  const attemptId = yield* encodeStoredAttemptId(metadata.attemptId);
   yield* sql`
     INSERT INTO exodus_command_receipts
       (request_id, receipt_id, command, request_digest, payload_hash, outcome_json,
        attempt_id, native_commands_json, created_at)
     VALUES (${receipt.requestId}, ${receipt.receiptId}, ${receipt.command},
             ${fingerprint.requestDigest}, ${fingerprint.payloadHash}, ${outcome},
-            ${metadata.attemptId}, ${nativeCommands}, ${receipt.createdAt})
+            ${attemptId}, ${nativeCommands}, ${receipt.createdAt})
   `;
 });
 
@@ -214,12 +215,13 @@ export const insertInternalReceipt = Effect.fn("ExodusCommandReceipts.insertInte
 ) {
   const outcome = yield* encodeInternalOutcome(receipt.outcome);
   const nativeCommands = yield* encodeNativeCommands(metadata.nativeCommands);
+  const attemptId = yield* encodeStoredAttemptId(metadata.attemptId);
   yield* sql`
     INSERT INTO exodus_command_receipts
       (request_id, receipt_id, command, request_digest, payload_hash, outcome_json,
        attempt_id, native_commands_json, created_at)
     VALUES (${receipt.requestId}, ${receipt.receiptId}, ${command},
             ${fingerprint.requestDigest}, ${fingerprint.payloadHash}, ${outcome},
-            ${metadata.attemptId}, ${nativeCommands}, ${receipt.createdAt})
+            ${attemptId}, ${nativeCommands}, ${receipt.createdAt})
   `;
 });
