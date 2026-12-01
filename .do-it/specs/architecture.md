@@ -129,7 +129,7 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 
 ## 5. 持久化与接纳
 
-- `exodus_` 表与底座共用 SQLite、迁移与 `SqlClient`；当前迁移以 `apps/server/src/composition/startup/migrations/Migrations.ts` 的 manifest 为权威；本次基线包含 001–003 与 015–020（head 20），不为整理文档再次 squash。保留迁移历史冲突守卫与逐迁移外键校验，拒绝静默改写不兼容旧库。
+- `exodus_` 表与底座共用 SQLite、迁移与 `SqlClient`；当前迁移以 `apps/server/src/composition/startup/migrations/Migrations.ts` 的 manifest 为权威；本次基线包含 001–003 与 015–020（head 20），不为整理文档再次 squash。保留迁移历史冲突守卫与逐迁移外键校验，拒绝静默改写不兼容旧库。B17 已退役原生 `scheduled_tasks` 写入器；基线 DDL 与 webhook FK、观察独立日程排除、Bot/存储清理仍保留该表，供升级库存量行兼容。`observationRecovery` 对 `["scheduled-task",…]` 订阅在匹配 `enabled = 1` 行缺失时 `denied_auth`。不得为清名而 squash `001` 或在仍有这些读者/FK 时 DROP 表。
 - 领域命令在单事务内写领域记录、业务回执（规范化摘要幂等：同键同载荷回原结果，异载荷报冲突）、领域事件与 `EffectOutbox` effect。Main 控制类命令（Stop / 队列变更 / 审批确认）统一先通过 `requestReservation` 在短事务占住请求指纹与冻结原生目标，再执行原生动作。
 - 原生 `orchestration_command_receipts` 保存自包含 `result_proof_json`（原目标、结果摘要、队列/暂停版本与受影响 Run），确保 24h 事件日志裁剪后幂等恢复不失效。`orchestration_v2_effect_outbox` 以机器可读 `outcome_code` 驱动恢复、指标与 GC（`last_error` 仅作诊断文本）。
 - 派发类 effect 声明穷尽恢复分类，只等原生接纳即释放槽位；超时或缺失回执保持 `unknown` 原位对账，严禁换新键盲重派。时间语义严格分离：外部时间/日历计划/外部过期用民用 UTC；进程内延迟与配额窗用成对 `(generation, mono_ms)` 单调计时且跨重启保守重建；顺序与代次用单调序列/版本。
