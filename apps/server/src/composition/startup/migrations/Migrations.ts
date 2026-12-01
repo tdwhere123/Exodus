@@ -16,6 +16,7 @@ import {
 import EngineBaselineV2 from "./001_EngineBaselineV2.ts";
 import WorkflowsBaseline from "./002_WorkflowsBaseline.ts";
 import ExodusBaseline, { ensureExpandedExodusBaselineSchema } from "./003_ExodusBaseline.ts";
+import { ensureReceiptProofAndOutboxOutcome } from "./engine/receiptProofAndOutboxOutcome.ts";
 import ObservationTruthLedger from "./015_ObservationTruthLedger.ts";
 import ObservationLedgerHardening from "./016_ObservationLedgerHardening.ts";
 import ObservationLedgerGenerationRepair from "./017_ObservationLedgerGenerationRepair.ts";
@@ -128,13 +129,16 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: { readonly toMigrationInclusive?: number | undefined } = {}) {
   const recorded = yield* readCompatibleMigrationHistory();
-  // Old 003 did not include rooms/observation/work. Create those objects without re-running 001.
+  // 001 already ran on EngineBaseline DBs. Fill objects later folded into 001/003 without replaying them.
   // Sentinel reads, group DDL, and FK check share one transaction so a crash cannot keep a partial group.
-  if (recordedEngineBaseline(recorded) && recorded.some(({ id }) => id === 3)) {
+  if (recordedEngineBaseline(recorded)) {
     const sql = yield* SqlClient.SqlClient;
     yield* sql.withTransaction(
       Effect.gen(function* () {
-        yield* ensureExpandedExodusBaselineSchema();
+        yield* ensureReceiptProofAndOutboxOutcome();
+        if (recorded.some(({ id }) => id === 3)) {
+          yield* ensureExpandedExodusBaselineSchema();
+        }
         yield* verifyForeignKeys;
       }),
     );

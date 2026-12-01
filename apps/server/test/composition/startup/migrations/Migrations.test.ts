@@ -1435,6 +1435,17 @@ describe("runMigrations", () => {
           `,
           [{ name: "exodus_rooms" }],
         );
+        const outboxColumns = yield* sql<{ name: string }>`
+          PRAGMA table_info(orchestration_v2_effect_outbox)
+        `;
+        assert.isTrue(outboxColumns.some(({ name }) => name === "outcome_code"));
+        const receiptColumns = yield* sql<{ name: string }>`
+          PRAGMA table_info(orchestration_command_receipts)
+        `;
+        assert.isTrue(receiptColumns.some(({ name }) => name === "result_proof_json"));
+        yield* sql`SELECT outcome_code FROM orchestration_v2_effect_outbox`;
+        yield* sql`SELECT result_proof_json FROM orchestration_command_receipts`;
+        assert.deepStrictEqual(yield* runMigrations(), []);
         assert.isFalse(yield* hasPendingMigrations);
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
     }).pipe(Effect.provide(NodeServices.layer)),
