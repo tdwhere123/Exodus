@@ -330,8 +330,9 @@ queue P95 0.027ms; sample-driven recovery 1007ms (1s waiter loop, not
 hardcoded). RSS is start/end of the run (215.6→256.4 MB), plus a
 checkpoint high-water of sampled RSS (not a continuous profiler).
 Reproduce:
-`vp test run apps/server/test/host/admission/resourceAdmission.measurement.test.ts`.
-cgroup hard-enforce, Windows/macOS **NOT_VERIFIED**.
+`vp test run apps/server/test/host/admission/resourceAdmission.measurement.test.ts`
+on SHA `71e2c34f253069c41f5dc8d3d41f6823e18f120a`. cgroup hard-enforce,
+Windows/macOS **NOT_VERIFIED**.
 
 | File | Reason | Call boundary | Regression tests |
 | ---- | ------ | ------------- | ---------------- |
