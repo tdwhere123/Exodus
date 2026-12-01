@@ -1,5 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import { ExecutionSnapshot } from "@exodus/contracts/execution";
+import { BotHistoryToolNames, HistorySearchToolName } from "@exodus/contracts/conversation";
 import {
   BindingId,
   BotId,
@@ -7,7 +9,9 @@ import {
   IsoDateTime,
   PositiveInt,
   ProjectId,
+  ProviderInstanceId,
   RoomId,
+  RunId,
   SourceId,
   ThreadId,
   TurnItemId,
@@ -16,13 +20,41 @@ import { parseHistoryLinkHref } from "@exodus/shared/historyLinks";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as BotHistoryService from "../../../src/conversation/history/BotHistoryService.ts";
-import { layer as authLayer } from "../../access/session/Authorization.testkit.ts";
+import {
+  HISTORY_RECORD_INACCESSIBLE_REASON,
+  type BotHistoryPrincipal,
+} from "../../../src/conversation/history/historyScope.ts";
+import {
+  associateExecutionRun,
+  freezeExecutionSnapshot,
+  SnapshotPersonaVersions,
+} from "../../../src/execution/binding/executionSnapshots.ts";
+import { noPersonaVersions } from "../../../src/execution/context/stableContext.ts";
+import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
+import { layerWithManagedFolders } from "../../access/session/Authorization.testkit.ts";
 import { traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
 
-const historyLayer = BotHistoryService.layer.pipe(Layer.provideMerge(authLayer));
+const decodeSnapshotAdmission = Schema.decodeEffect(
+  ExecutionSnapshot.mapFields(({ personaVersionRefs: _refs, ...fields }) => fields),
+);
+
+const PROJ_SCRATCH = ProjectId.make("proj-hist-scratch");
+const PROJ_ALPHA = ProjectId.make("proj-hist-alpha");
+const PROVIDER_INSTANCE = ProviderInstanceId.make("pi-default");
+const ALL_HISTORY_TOOLS = BotHistoryToolNames.map((name) => `mcp__exodus__${name}`);
+
+const scratchFoldersLayer = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+  namedProjectsRoot: "/fixture",
+  isScratchProject: (projectId) => Effect.succeed(projectId === PROJ_SCRATCH),
+});
+
+const historyLayer = BotHistoryService.layer.pipe(
+  Layer.provideMerge(layerWithManagedFolders(scratchFoldersLayer)),
+);
 
 const BASE = DateTime.makeUnsafe("2026-11-20T10:00:00.000Z");
 const isoAt = (minutes: number) =>
@@ -32,6 +64,7 @@ const BOT_A = BotId.make("bot-hist-a");
 const BOT_B = BotId.make("bot-hist-b");
 const CONV_A_MAIN = ConversationId.make("conv-hist-a-main");
 const CONV_A_FORK = ConversationId.make("conv-hist-a-fork");
+const CONV_A_PROJ_FORK = ConversationId.make("conv-hist-a-proj-fork");
 const CONV_B_MAIN = ConversationId.make("conv-hist-b-main");
 const CONV_ROOM_ACTIVE = ConversationId.make("conv-hist-room-active");
 const CONV_ROOM_REMOVED = ConversationId.make("conv-hist-room-removed");
@@ -41,6 +74,7 @@ const ROOM_REMOVED = RoomId.make("room-hist-removed");
 const BIND_A_SEG1 = BindingId.make("bind-hist-a-seg1");
 const BIND_A_SEG2 = BindingId.make("bind-hist-a-seg2");
 const BIND_A_FORK = BindingId.make("bind-hist-a-fork");
+const BIND_A_PROJ_FORK = BindingId.make("bind-hist-a-proj-fork");
 const BIND_A_ROOM = BindingId.make("bind-hist-a-room");
 const BIND_A_WORKER = BindingId.make("bind-hist-a-worker");
 const BIND_B_MAIN = BindingId.make("bind-hist-b-main");
@@ -48,11 +82,10 @@ const BIND_B_MAIN = BindingId.make("bind-hist-b-main");
 const THREAD_A_SEG1 = ThreadId.make("thread-hist-a-seg1");
 const THREAD_A_SEG2 = ThreadId.make("thread-hist-a-seg2");
 const THREAD_A_FORK = ThreadId.make("thread-hist-a-fork");
+const THREAD_A_PROJ_FORK = ThreadId.make("thread-hist-a-proj-fork");
 const THREAD_A_ROOM = ThreadId.make("thread-hist-a-room");
 const THREAD_A_WORKER = ThreadId.make("thread-hist-a-worker");
 const THREAD_B_MAIN = ThreadId.make("thread-hist-b-main");
-
-const PROJ_ALPHA = ProjectId.make("proj-hist-alpha");
 
 const callerAMain: ExecutionCallerContext = {
   bindingId: BIND_A_SEG2,
@@ -104,6 +137,87 @@ const callerBMain: ExecutionCallerContext = {
   threadId: THREAD_B_MAIN,
 };
 
+const seedActiveRunPrincipal = Effect.fn("BotHistoryTest.seedActiveRunPrincipal")(function* (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly caller: ExecutionCallerContext;
+    readonly runId: RunId;
+    readonly ordinal: number;
+    readonly allowedToolIds?: ReadonlyArray<string>;
+    readonly status?: "running" | "completed";
+  },
+) {
+  const { caller, runId, ordinal } = input;
+  const status = input.status ?? "running";
+  const ts = isoAt(40 + ordinal);
+  const threadProjectId = caller.projectId ?? PROJ_SCRATCH;
+  yield* sql`
+    INSERT OR IGNORE INTO orchestration_v2_projection_threads (
+      thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
+      interaction_mode, created_at, updated_at, payload_json
+    ) VALUES (
+      ${caller.threadId}, ${threadProjectId}, 'History Test', 'pi', ${PROVIDER_INSTANCE},
+      'full-access', 'default', ${ts}, ${ts}, '{}'
+    )
+  `;
+  yield* sql`
+    INSERT INTO orchestration_v2_projection_runs (
+      run_id, thread_id, ordinal, provider, provider_thread_id, status,
+      requested_at, completed_at, payload_json, provider_instance_id
+    ) VALUES (
+      ${runId}, ${caller.threadId}, ${ordinal}, 'pi', 'pi-thr', ${status},
+      ${ts}, ${status === "completed" ? ts : null}, '{}', ${PROVIDER_INSTANCE}
+    )
+  `;
+  const snapshot = yield* decodeSnapshotAdmission({
+    snapshotId: `snapshot:${runId}`,
+    bindingId: caller.bindingId,
+    bindingGeneration: caller.generation,
+    conversationId: caller.conversationId,
+    projectId: caller.projectId,
+    t3ThreadId: caller.threadId,
+    workspaceIdentity: {
+      cwd: "/workspace",
+      cwdSource: "projectRoot",
+      trackedRoots: [],
+      extraRoots: [],
+    },
+    modelSelection: {
+      instanceId: PROVIDER_INSTANCE,
+      model: "openai/gpt-5.4",
+      effort: "medium",
+    },
+    allowedToolIds: [...(input.allowedToolIds ?? ALL_HISTORY_TOOLS)],
+    allowedSkillIds: [],
+    toolPolicyRevision: 1,
+    createdAt: ts,
+  });
+  const frozen = yield* freezeExecutionSnapshot(snapshot).pipe(
+    Effect.provideService(SnapshotPersonaVersions, {
+      resolveVersionRefs: () => Effect.succeed(noPersonaVersions),
+    }),
+  );
+  expect(frozen).toBe(true);
+  const associated = yield* associateExecutionRun({
+    snapshotId: snapshot.snapshotId,
+    threadId: caller.threadId,
+    runId,
+  });
+  expect(associated).toBe(true);
+  return {
+    kind: "credential" as const,
+    credential: {
+      threadId: caller.threadId,
+      providerInstanceId: PROVIDER_INSTANCE,
+      execution: {
+        bindingId: caller.bindingId,
+        bindingGeneration: caller.generation,
+        runId,
+      },
+    },
+  } satisfies BotHistoryPrincipal;
+});
+
 const seedTurn = Effect.fn("BotHistoryTest.seedTurn")(function* (
   sql: SqlClient.SqlClient,
   input: {
@@ -115,8 +229,13 @@ const seedTurn = Effect.fn("BotHistoryTest.seedTurn")(function* (
     readonly text: string;
     readonly minuteOffset: number;
     readonly role: "user" | "assistant";
-    readonly sourceOwnerBotId?: BotId;
+    readonly createdBy?: "user" | "agent" | "system";
+    readonly senderThreadId?: ThreadId;
+    readonly sourceOwnerKind?: "bot_private" | "project";
+    readonly sourceOwnerId?: string;
+    readonly sourceAuthorBotId?: BotId | null;
     readonly sourceId?: SourceId;
+    readonly deletedAt?: string | null;
   },
 ) {
   const ts = isoAt(input.minuteOffset);
@@ -153,8 +272,9 @@ const seedTurn = Effect.fn("BotHistoryTest.seedTurn")(function* (
           nativeItemRef: null,
           parentItemId: null,
           type: "user_message",
-          createdBy: "user",
-          creationSource: "web",
+          createdBy: input.createdBy ?? "user",
+          creationSource: input.createdBy === "agent" ? "server" : "web",
+          ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
           inputIntent: "turn_start",
           status: "completed",
           title: null,
@@ -173,7 +293,7 @@ const seedTurn = Effect.fn("BotHistoryTest.seedTurn")(function* (
       requested_at, completed_at, payload_json, provider_instance_id
     ) VALUES (
       ${input.runId}, ${input.threadId}, ${input.ordinal}, 'pi', 'pi-thr',
-      'completed', ${ts}, ${ts}, '{}', 'pi-default'
+      'completed', ${ts}, ${ts}, '{}', ${PROVIDER_INSTANCE}
     )
   `;
   yield* sql`
@@ -193,15 +313,23 @@ const seedTurn = Effect.fn("BotHistoryTest.seedTurn")(function* (
       ${JSON.stringify({ id: input.messageId, role: input.role, text: input.text })}
     )
   `;
-  if (input.sourceId !== undefined && input.sourceOwnerBotId !== undefined) {
+  if (input.sourceId !== undefined && input.sourceOwnerId !== undefined) {
+    const ownerKind = input.sourceOwnerKind ?? "bot_private";
+    const authorKind = input.role === "user" ? "user" : "bot";
+    const authorBotId =
+      input.sourceAuthorBotId !== undefined
+        ? input.sourceAuthorBotId
+        : authorKind === "user"
+          ? null
+          : input.sourceOwnerId;
     yield* sql`
       INSERT INTO exodus_source_refs (
         source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-        author_kind, author_bot_id, revision, digest, publication_status, created_at
+        author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
       ) VALUES (
-        ${input.sourceId}, 'bot_private', ${input.sourceOwnerBotId}, 'thread_message',
-        ${input.threadId}, ${input.messageId}, ${input.role === "user" ? "user" : "bot"},
-        ${input.role === "user" ? null : input.sourceOwnerBotId}, 1, 'digest', 'committed', ${ts}
+        ${input.sourceId}, ${ownerKind}, ${input.sourceOwnerId}, 'thread_message',
+        ${input.threadId}, ${input.messageId}, ${authorKind}, ${authorBotId},
+        1, 'digest', 'committed', ${ts}, ${input.deletedAt ?? null}
       )
     `;
   }
@@ -252,9 +380,17 @@ const seedHistoryWorld = Effect.gen(function* () {
       (${BOT_B}, 'Boreal', 'blue', 'active', 0, 1, ${isoAt(0)}, ${isoAt(0)})
   `;
   yield* sql`
+    INSERT INTO exodus_bot_project_grants (
+      bot_id, project_id, status, revision, created_at, updated_at
+    ) VALUES (
+      ${BOT_A}, ${PROJ_ALPHA}, 'active', 1, ${isoAt(0)}, ${isoAt(0)}
+    )
+  `;
+  yield* sql`
     INSERT INTO exodus_conversations (conversation_id, kind, bot_id, room_id, version, created_at, updated_at) VALUES
       (${CONV_A_MAIN}, 'main', ${BOT_A}, NULL, 1, ${isoAt(0)}, ${isoAt(0)}),
       (${CONV_A_FORK}, 'fork', ${BOT_A}, NULL, 1, ${isoAt(5)}, ${isoAt(5)}),
+      (${CONV_A_PROJ_FORK}, 'fork', ${BOT_A}, NULL, 1, ${isoAt(14)}, ${isoAt(14)}),
       (${CONV_B_MAIN}, 'main', ${BOT_B}, NULL, 1, ${isoAt(0)}, ${isoAt(0)}),
       (${CONV_ROOM_ACTIVE}, 'room', NULL, ${ROOM_ACTIVE}, 1, ${isoAt(1)}, ${isoAt(1)}),
       (${CONV_ROOM_REMOVED}, 'room', NULL, ${ROOM_REMOVED}, 1, ${isoAt(1)}, ${isoAt(1)})
@@ -269,6 +405,7 @@ const seedHistoryWorld = Effect.gen(function* () {
       (${BIND_A_SEG1}, ${CONV_A_MAIN}, ${BOT_A}, 'bot_main', 1, NULL, '/scratch', ${THREAD_A_SEG1}, 'invalidated', 'project_switched', 2, ${isoAt(0)}, ${isoAt(10)}),
       (${BIND_A_SEG2}, ${CONV_A_MAIN}, ${BOT_A}, 'bot_main', 2, ${PROJ_ALPHA}, '/alpha', ${THREAD_A_SEG2}, 'valid', NULL, 1, ${isoAt(10)}, ${isoAt(10)}),
       (${BIND_A_FORK}, ${CONV_A_FORK}, ${BOT_A}, 'bot_fork', 1, NULL, '/scratch', ${THREAD_A_FORK}, 'valid', NULL, 1, ${isoAt(5)}, ${isoAt(5)}),
+      (${BIND_A_PROJ_FORK}, ${CONV_A_PROJ_FORK}, ${BOT_A}, 'bot_fork', 1, ${PROJ_ALPHA}, '/alpha', ${THREAD_A_PROJ_FORK}, 'valid', NULL, 1, ${isoAt(14)}, ${isoAt(14)}),
       (${BIND_A_ROOM}, ${CONV_ROOM_ACTIVE}, ${BOT_A}, 'room_member', 1, NULL, '/room', ${THREAD_A_ROOM}, 'valid', NULL, 1, ${isoAt(1)}, ${isoAt(1)}),
       (${BIND_A_WORKER}, ${CONV_A_MAIN}, ${BOT_A}, 'ephemeral_worker', 1, ${PROJ_ALPHA}, '/alpha', ${THREAD_A_WORKER}, 'valid', NULL, 1, ${isoAt(12)}, ${isoAt(12)}),
       (${BIND_B_MAIN}, ${CONV_B_MAIN}, ${BOT_B}, 'bot_main', 1, NULL, '/scratch-b', ${THREAD_B_MAIN}, 'valid', NULL, 1, ${isoAt(0)}, ${isoAt(0)})
@@ -279,11 +416,17 @@ const seedHistoryWorld = Effect.gen(function* () {
       fork_conversation_id, bot_id, origin_conversation_id, origin_binding_id, origin_thread_id,
       origin_cut_run_id, origin_turn_item_id, origin_display_order, mode, project_id, binding_id,
       title, status, failure_reason, version, created_at, updated_at
-    ) VALUES (
-      ${CONV_A_FORK}, ${BOT_A}, ${CONV_A_MAIN}, ${BIND_A_SEG1}, ${THREAD_A_SEG1},
-      NULL, NULL, NULL, 'summary_continuation', NULL, ${BIND_A_FORK},
-      'Protocol Exploration Fork', 'active', NULL, 1, ${isoAt(5)}, ${isoAt(5)}
-    )
+    ) VALUES
+      (
+        ${CONV_A_FORK}, ${BOT_A}, ${CONV_A_MAIN}, ${BIND_A_SEG1}, ${THREAD_A_SEG1},
+        NULL, NULL, NULL, 'summary_continuation', NULL, ${BIND_A_FORK},
+        'Protocol Exploration Fork', 'active', NULL, 1, ${isoAt(5)}, ${isoAt(5)}
+      ),
+      (
+        ${CONV_A_PROJ_FORK}, ${BOT_A}, ${CONV_A_MAIN}, ${BIND_A_SEG2}, ${THREAD_A_SEG2},
+        NULL, NULL, NULL, 'summary_continuation', ${PROJ_ALPHA}, ${BIND_A_PROJ_FORK},
+        'Alpha Release Fork', 'active', NULL, 1, ${isoAt(14)}, ${isoAt(14)}
+      )
   `;
 
   yield* sql`
@@ -310,7 +453,7 @@ const seedHistoryWorld = Effect.gen(function* () {
     text: "Let us pick the cobalt lantern protocol for early history.",
     minuteOffset: 1,
     role: "user",
-    sourceOwnerBotId: BOT_A,
+    sourceOwnerId: BOT_A,
     sourceId: seg1Source,
   });
   yield* seedTurn(sql, {
@@ -325,6 +468,8 @@ const seedHistoryWorld = Effect.gen(function* () {
   });
 
   // Bot A Main Segment 2 (active project-bound segment)
+  const seg2UserSource = SourceId.make("main-message:msg-a-seg2-0");
+  const seg2ProjectReplySource = SourceId.make("main-reply:msg-a-seg2-1");
   yield* seedTurn(sql, {
     threadId: THREAD_A_SEG2,
     runId: "run-a-s2-0",
@@ -334,8 +479,8 @@ const seedHistoryWorld = Effect.gen(function* () {
     text: "Now inside Project Alpha, verify the cobalt lantern protocol.",
     minuteOffset: 11,
     role: "user",
-    sourceOwnerBotId: BOT_A,
-    sourceId: SourceId.make("main-message:msg-a-seg2-0"),
+    sourceOwnerId: BOT_A,
+    sourceId: seg2UserSource,
   });
   yield* seedTurn(sql, {
     threadId: THREAD_A_SEG2,
@@ -346,9 +491,13 @@ const seedHistoryWorld = Effect.gen(function* () {
     text: "Checking Segment 1 and Room decisions now.",
     minuteOffset: 12,
     role: "assistant",
+    sourceOwnerKind: "project",
+    sourceOwnerId: PROJ_ALPHA,
+    sourceAuthorBotId: BOT_A,
+    sourceId: seg2ProjectReplySource,
   });
 
-  // Bot A Fork
+  // Bot A projectless Fork
   yield* seedTurn(sql, {
     threadId: THREAD_A_FORK,
     runId: "run-a-fork-0",
@@ -358,8 +507,25 @@ const seedHistoryWorld = Effect.gen(function* () {
     text: "Fork hypothesis comparing cobalt lantern against amber beacon.",
     minuteOffset: 6,
     role: "user",
-    sourceOwnerBotId: BOT_A,
+    sourceOwnerId: BOT_A,
     sourceId: SourceId.make("main-message:msg-a-fork-0"),
+  });
+
+  // Bot A project-scoped Fork (scoped to PROJ_ALPHA)
+  const projForkReplySource = SourceId.make("main-reply:msg-a-proj-fork-0");
+  yield* seedTurn(sql, {
+    threadId: THREAD_A_PROJ_FORK,
+    runId: "run-a-proj-fork-0",
+    turnItemId: "item-a-proj-fork-0",
+    messageId: "msg-a-proj-fork-0",
+    ordinal: 1,
+    text: "Alpha fork deployment checklist for cobalt lantern rollout.",
+    minuteOffset: 15,
+    role: "assistant",
+    sourceOwnerKind: "project",
+    sourceOwnerId: PROJ_ALPHA,
+    sourceAuthorBotId: BOT_A,
+    sourceId: projForkReplySource,
   });
 
   // Active Room messages (2 committed + 1 publishing draft that must NEVER appear)
@@ -423,7 +589,7 @@ const seedHistoryWorld = Effect.gen(function* () {
     text: "Bot B private cobalt lantern diary.",
     minuteOffset: 7,
     role: "user",
-    sourceOwnerBotId: BOT_B,
+    sourceOwnerId: BOT_B,
     sourceId: botBSource,
   });
 
@@ -439,12 +605,52 @@ const seedHistoryWorld = Effect.gen(function* () {
     role: "assistant",
   });
 
-  return { sql, seg1Source, roomCommittedSource, removedRoomSource, botBSource };
+  const principalAMain = yield* seedActiveRunPrincipal(sql, {
+    caller: callerAMain,
+    runId: RunId.make("run-active-a-main"),
+    ordinal: 10,
+  });
+  const principalAFork = yield* seedActiveRunPrincipal(sql, {
+    caller: callerAFork,
+    runId: RunId.make("run-active-a-fork"),
+    ordinal: 10,
+  });
+  const principalARoom = yield* seedActiveRunPrincipal(sql, {
+    caller: callerARoom,
+    runId: RunId.make("run-active-a-room"),
+    ordinal: 10,
+  });
+  const principalAWorker = yield* seedActiveRunPrincipal(sql, {
+    caller: callerAWorker,
+    runId: RunId.make("run-active-a-worker"),
+    ordinal: 10,
+  });
+  const principalBMain = yield* seedActiveRunPrincipal(sql, {
+    caller: callerBMain,
+    runId: RunId.make("run-active-b-main"),
+    ordinal: 10,
+  });
+
+  return {
+    sql,
+    seg1Source,
+    seg2UserSource,
+    seg2ProjectReplySource,
+    projForkReplySource,
+    roomCommittedSource,
+    removedRoomSource,
+    botBSource,
+    principalAMain,
+    principalAFork,
+    principalARoom,
+    principalAWorker,
+    principalBMain,
+  };
 });
 
 describe("BotHistoryService", () => {
   it.effect(
-    "searches across switched Segments, Forks, and active Rooms while enforcing strict read-only zero side effects",
+    "searches across switched Segments, Forks, and active Rooms while enforcing strict read-only reader routing and zero side effects",
     () =>
       Effect.gen(function* () {
         const fixture = yield* seedHistoryWorld;
@@ -457,23 +663,25 @@ describe("BotHistoryService", () => {
         const beforeOutbox =
           yield* fixture.sql`SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox`;
         const beforeDeps =
-          yield* fixture.sql`SELECT COUNT(*) AS count FROM exodus_binding_source_dependencies`;
+          yield* fixture.sql`SELECT binding_id, project_id FROM exodus_binding_source_dependencies`;
 
         // 1. Search across all authorized scopes for Bot A Main
         const allSearch = yield* history
-          .search(
-            { kind: "caller", caller: callerAMain },
-            { query: "cobalt lantern", order: "chronological", limit: 10 },
-          )
+          .search(fixture.principalAMain, {
+            query: "cobalt lantern",
+            order: "chronological",
+            limit: 10,
+          })
           .pipe(trace);
 
-        expect(allSearch.totalHits).toBe(5);
+        expect(allSearch.totalHits).toBe(6);
         expect(allSearch.hits.map((hit) => hit.messageId)).toEqual([
           "msg-a-seg1-0",
           "msg-a-seg1-1",
           "rmsg-active-1",
           "msg-a-fork-0",
           "msg-a-seg2-0",
+          "msg-a-proj-fork-0",
         ]);
         // Never leaks Bot B private, removed Room, unpublished Room draft, or worker item
         expect(allSearch.hits.some((hit) => hit.conversationId === CONV_B_MAIN)).toBe(false);
@@ -503,54 +711,53 @@ describe("BotHistoryService", () => {
           messageId: "rmsg-active-1",
         });
 
-        // 2. Scope filters (forks, rooms, time range, bindingId, pagination)
+        // 2. Scope filters (forks, time range, bindingId, pagination)
         const forkOnly = yield* history
-          .search({ kind: "caller", caller: callerAMain }, { query: "cobalt", scope: "forks" })
+          .search(fixture.principalAMain, {
+            query: "cobalt",
+            scope: "forks",
+            order: "chronological",
+          })
           .pipe(trace);
-        expect(forkOnly.hits.map((h) => h.conversationId)).toEqual([CONV_A_FORK]);
+        expect(forkOnly.hits.map((h) => h.conversationId)).toEqual([CONV_A_FORK, CONV_A_PROJ_FORK]);
 
         const seg1Only = yield* history
-          .search(
-            { kind: "caller", caller: callerAMain },
-            {
-              query: "cobalt",
-              conversationId: CONV_A_MAIN,
-              bindingId: BIND_A_SEG1,
-              from: isoAt(0),
-              to: isoAt(5),
-              order: "chronological",
-              limit: 1,
-            },
-          )
+          .search(fixture.principalAMain, {
+            query: "cobalt",
+            conversationId: CONV_A_MAIN,
+            bindingId: BIND_A_SEG1,
+            from: isoAt(0),
+            to: isoAt(5),
+            order: "chronological",
+            limit: 1,
+          })
           .pipe(trace);
         expect(seg1Only.totalHits).toBe(2);
         expect(seg1Only.hasMore).toBe(true);
         expect(seg1Only.hits.map((h) => h.messageId)).toEqual(["msg-a-seg1-0"]);
 
         const seg1Page2 = yield* history
-          .search(
-            { kind: "caller", caller: callerAMain },
-            {
-              query: "cobalt",
-              conversationId: CONV_A_MAIN,
-              bindingId: BIND_A_SEG1,
-              from: isoAt(0),
-              to: isoAt(5),
-              order: "chronological",
-              cursor: seg1Only.nextCursor,
-              limit: 5,
-            },
-          )
+          .search(fixture.principalAMain, {
+            query: "cobalt",
+            conversationId: CONV_A_MAIN,
+            bindingId: BIND_A_SEG1,
+            from: isoAt(0),
+            to: isoAt(5),
+            order: "chronological",
+            cursor: seg1Only.nextCursor,
+            limit: 5,
+          })
           .pipe(trace);
         expect(seg1Page2.hasMore).toBe(false);
         expect(seg1Page2.hits.map((h) => h.messageId)).toEqual(["msg-a-seg1-1"]);
 
         // 3. Read pagination across switched Segments (Segment 2 -> Segment 1)
         const latestPage = yield* history
-          .read(
-            { kind: "caller", caller: callerAMain },
-            { conversationId: CONV_A_MAIN, direction: "older", limit: 2 },
-          )
+          .read(fixture.principalAMain, {
+            conversationId: CONV_A_MAIN,
+            direction: "older",
+            limit: 2,
+          })
           .pipe(trace);
         expect(latestPage.entries.map((e) => e.messageId)).toEqual([
           "msg-a-seg2-0",
@@ -560,26 +767,24 @@ describe("BotHistoryService", () => {
         expect(latestPage.hasNewer).toBe(false);
 
         const olderPage = yield* history
-          .read(
-            { kind: "caller", caller: callerAMain },
-            {
-              conversationId: CONV_A_MAIN,
-              direction: "older",
-              cursor: latestPage.olderCursor,
-              limit: 2,
-            },
-          )
+          .read(fixture.principalAMain, {
+            conversationId: CONV_A_MAIN,
+            direction: "older",
+            cursor: latestPage.olderCursor,
+            limit: 2,
+          })
           .pipe(trace);
         expect(olderPage.entries.map((e) => e.messageId)).toEqual(["msg-a-seg1-0", "msg-a-seg1-1"]);
         expect(olderPage.hasOlder).toBe(false);
         expect(olderPage.hasNewer).toBe(true);
 
-        // 4. Context expansion via SourceReader (sourceId) for Main Segment 1 and active Room
+        // 4. Context expansion via read-only SourceReader for bot_private, project, and active Room sources
         const seg1Context = yield* history
-          .context(
-            { kind: "caller", caller: callerAMain },
-            { sourceId: fixture.seg1Source, beforeCount: 1, afterCount: 2 },
-          )
+          .context(fixture.principalAMain, {
+            sourceId: fixture.seg1Source,
+            beforeCount: 1,
+            afterCount: 2,
+          })
           .pipe(trace);
         expect(seg1Context.target.messageId).toBe("msg-a-seg1-0");
         expect(seg1Context.targetIndex).toBe(0);
@@ -588,29 +793,44 @@ describe("BotHistoryService", () => {
           "msg-a-seg1-1",
           "msg-a-seg2-0",
         ]);
-        expect(seg1Context.hasOlder).toBe(false);
-        expect(seg1Context.hasNewer).toBe(true);
+
+        const projectReplyContext = yield* history
+          .context(fixture.principalAMain, {
+            sourceId: fixture.seg2ProjectReplySource,
+            beforeCount: 1,
+            afterCount: 0,
+          })
+          .pipe(trace);
+        expect(projectReplyContext.target.messageId).toBe("msg-a-seg2-1");
+        expect(projectReplyContext.entries.map((e) => e.messageId)).toEqual([
+          "msg-a-seg2-0",
+          "msg-a-seg2-1",
+        ]);
 
         const roomContextBySource = yield* history
-          .context(
-            { kind: "caller", caller: callerAMain },
-            { sourceId: fixture.roomCommittedSource, beforeCount: 1, afterCount: 1 },
-          )
+          .context(fixture.principalAMain, {
+            sourceId: fixture.roomCommittedSource,
+            beforeCount: 1,
+            afterCount: 1,
+          })
           .pipe(trace);
         expect(roomContextBySource.conversationKind).toBe("room");
         expect(roomContextBySource.entries.map((e) => e.roomSeq)).toEqual([1, 2]);
 
         // 5. Fork caller can also inspect Bot A's Main, Forks, and active Rooms
         const forkSearch = yield* history
-          .search({ kind: "caller", caller: callerAFork }, { query: "cobalt", scope: "main" })
+          .search(fixture.principalAFork, { query: "cobalt", scope: "main" })
           .pipe(trace);
         expect(forkSearch.totalHits).toBe(3);
 
-        // 6. Verify 100% read-only SQLite routing and zero side-effect mutations
+        // 6. Verify 100% reader connection routing and zero side-effect mutations
         expect(queries.length).toBeGreaterThan(0);
         for (const q of queries) {
           const upper = q.query.trim().toUpperCase();
           expect(/\b(INSERT|UPDATE|DELETE)\b/.test(upper)).toBe(false);
+          if (upper.startsWith("SELECT")) {
+            expect(q.connection).toBe("reader");
+          }
         }
         expect(
           yield* fixture.sql`SELECT COUNT(*) AS count FROM exodus_conversation_read_cursors`,
@@ -622,125 +842,287 @@ describe("BotHistoryService", () => {
           yield* fixture.sql`SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox`,
         ).toEqual(beforeOutbox);
         expect(
-          yield* fixture.sql`SELECT COUNT(*) AS count FROM exodus_binding_source_dependencies`,
+          yield* fixture.sql`SELECT binding_id, project_id FROM exodus_binding_source_dependencies`,
         ).toEqual(beforeDeps);
       }).pipe(Effect.provide(Layer.fresh(historyLayer))),
   );
 
   it.effect(
-    "enforces cross-Bot isolation, room_member privacy boundary, Worker denial, and archived/invalidated denial",
+    "enforces BotProjectGrant revocation across project Segments, project Forks, and project-owned thread_message sources",
     () =>
       Effect.gen(function* () {
         const fixture = yield* seedHistoryWorld;
         const history = yield* BotHistoryService.BotHistoryService;
 
-        // 1. Cross-Bot denial: Bot A cannot access Bot B's Main or Bot B's sourceId or removed Room
+        // While PROJ_ALPHA is granted, Fork caller can expand project-owned thread_message sources and search project Segments/Forks.
+        const beforeRevokeCtx = yield* history.context(fixture.principalAFork, {
+          sourceId: fixture.seg2ProjectReplySource,
+          beforeCount: 0,
+          afterCount: 0,
+        });
+        expect(beforeRevokeCtx.target.messageId).toBe("msg-a-seg2-1");
+
+        const beforeRevokeForkCtx = yield* history.context(fixture.principalAFork, {
+          sourceId: fixture.projForkReplySource,
+          beforeCount: 0,
+          afterCount: 0,
+        });
+        expect(beforeRevokeForkCtx.target.messageId).toBe("msg-a-proj-fork-0");
+
+        // Revoke PROJ_ALPHA grant for Bot A.
+        yield* fixture.sql`
+          UPDATE exodus_bot_project_grants
+          SET status = 'revoked', revision = 2, updated_at = ${isoAt(60)}
+          WHERE bot_id = ${BOT_A} AND project_id = ${PROJ_ALPHA}
+        `;
+
+        // Project-owned thread_message, project-bound bot_private thread_message, and project Fork are all denied.
+        const inaccessible = {
+          _tag: "capability_denied",
+          reason: HISTORY_RECORD_INACCESSIBLE_REASON,
+        };
         expect(
           yield* Effect.flip(
-            history.read({ kind: "caller", caller: callerAMain }, { conversationId: CONV_B_MAIN }),
+            history.context(fixture.principalAFork, { sourceId: fixture.seg2ProjectReplySource }),
           ),
+        ).toEqual(inaccessible);
+        expect(
+          yield* Effect.flip(
+            history.context(fixture.principalAFork, { sourceId: fixture.seg2UserSource }),
+          ),
+        ).toEqual(inaccessible);
+        expect(
+          yield* Effect.flip(
+            history.context(fixture.principalAFork, { sourceId: fixture.projForkReplySource }),
+          ),
+        ).toEqual(inaccessible);
+        expect(
+          yield* Effect.flip(
+            history.read(fixture.principalAFork, { conversationId: CONV_A_PROJ_FORK }),
+          ),
+        ).toEqual(inaccessible);
+
+        // Search and Main read exclude revoked PROJ_ALPHA Segment 2 and PROJ_ALPHA Fork while retaining projectless Segment 1, Fork, and active Room.
+        const afterRevokeSearch = yield* history.search(fixture.principalAFork, {
+          query: "cobalt lantern",
+          order: "chronological",
+        });
+        expect(afterRevokeSearch.hits.map((h) => h.messageId)).toEqual([
+          "msg-a-seg1-0",
+          "msg-a-seg1-1",
+          "rmsg-active-1",
+          "msg-a-fork-0",
+        ]);
+
+        const afterRevokeMainRead = yield* history.read(fixture.principalAFork, {
+          conversationId: CONV_A_MAIN,
+          direction: "older",
+          limit: 10,
+        });
+        expect(afterRevokeMainRead.entries.map((e) => e.messageId)).toEqual([
+          "msg-a-seg1-0",
+          "msg-a-seg1-1",
+        ]);
+      }).pipe(Effect.provide(Layer.fresh(historyLayer))),
+  );
+
+  it.effect(
+    "eliminates private source existence oracle, enforces Run credentials & tool ceiling, excludes tombstoned thread_message, attributes agent messages, and validates timestamps",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* seedHistoryWorld;
+        const history = yield* BotHistoryService.BotHistoryService;
+
+        // Seed tombstoned thread_message + agent-originated user_message entries in Segment 1.
+        const tombstonedSource = SourceId.make("main-message:msg-a-seg1-tombstoned");
+        yield* seedTurn(fixture.sql, {
+          threadId: THREAD_A_SEG1,
+          runId: "run-a-s1-2",
+          turnItemId: "item-a-s1-tombstoned",
+          messageId: "msg-a-seg1-tombstoned",
+          ordinal: 3,
+          text: "Deleted obsidian secret cobalt lantern entry.",
+          minuteOffset: 3,
+          role: "user",
+          sourceOwnerId: BOT_A,
+          sourceId: tombstonedSource,
+          deletedAt: isoAt(4),
+        });
+        yield* seedTurn(fixture.sql, {
+          threadId: THREAD_A_SEG1,
+          runId: "run-a-s1-3",
+          turnItemId: "item-a-s1-agent-bot",
+          messageId: "msg-a-seg1-agent-bot",
+          ordinal: 4,
+          text: "Agent relay message from Boreal.",
+          minuteOffset: 4,
+          role: "user",
+          createdBy: "agent",
+          senderThreadId: THREAD_B_MAIN,
+        });
+        yield* seedTurn(fixture.sql, {
+          threadId: THREAD_A_SEG1,
+          runId: "run-a-s1-4",
+          turnItemId: "item-a-s1-agent-unknown",
+          messageId: "msg-a-seg1-agent-unknown",
+          ordinal: 5,
+          text: "Agent relay message without bound thread.",
+          minuteOffset: 5,
+          role: "user",
+          createdBy: "agent",
+          senderThreadId: ThreadId.make("thread-unbound-external"),
+        });
+
+        // 1. Uniform inaccessible error eliminates private source & conversation existence oracle.
+        const expectedInaccessible = {
+          _tag: "capability_denied",
+          reason: HISTORY_RECORD_INACCESSIBLE_REASON,
+        };
+        const nonexistentSourceErr = yield* Effect.flip(
+          history.context(fixture.principalAMain, {
+            sourceId: SourceId.make("main-message:does-not-exist"),
+          }),
+        );
+        const otherBotSourceErr = yield* Effect.flip(
+          history.context(fixture.principalAMain, { sourceId: fixture.botBSource }),
+        );
+        const deletedSourceErr = yield* Effect.flip(
+          history.context(fixture.principalAMain, { sourceId: tombstonedSource }),
+        );
+        const removedRoomSourceErr = yield* Effect.flip(
+          history.context(fixture.principalAMain, { sourceId: fixture.removedRoomSource }),
+        );
+        expect(nonexistentSourceErr).toEqual(expectedInaccessible);
+        expect(otherBotSourceErr).toEqual(nonexistentSourceErr);
+        expect(deletedSourceErr).toEqual(nonexistentSourceErr);
+        expect(removedRoomSourceErr).toEqual(nonexistentSourceErr);
+
+        const nonexistentConvErr = yield* Effect.flip(
+          history.read(fixture.principalAMain, {
+            conversationId: ConversationId.make("conv-does-not-exist"),
+          }),
+        );
+        const otherBotConvErr = yield* Effect.flip(
+          history.read(fixture.principalAMain, { conversationId: CONV_B_MAIN }),
+        );
+        const removedRoomConvErr = yield* Effect.flip(
+          history.read(fixture.principalAMain, { conversationId: CONV_ROOM_REMOVED }),
+        );
+        expect(nonexistentConvErr).toEqual(expectedInaccessible);
+        expect(otherBotConvErr).toEqual(nonexistentConvErr);
+        expect(removedRoomConvErr).toEqual(nonexistentConvErr);
+
+        // 2. Tombstoned thread_message is excluded from search and read; agent user_messages carry accurate authors.
+        const seg1Search = yield* history.search(fixture.principalAMain, {
+          query: "obsidian secret",
+          conversationId: CONV_A_MAIN,
+        });
+        expect(seg1Search.totalHits).toBe(0);
+
+        const seg1Read = yield* history.read(fixture.principalAMain, {
+          conversationId: CONV_A_MAIN,
+          bindingId: BIND_A_SEG1,
+          direction: "newer",
+          limit: 10,
+        });
+        expect(seg1Read.entries.some((e) => e.messageId === "msg-a-seg1-tombstoned")).toBe(false);
+        const userEntry = seg1Read.entries.find((e) => e.messageId === "msg-a-seg1-0");
+        const agentBotEntry = seg1Read.entries.find((e) => e.messageId === "msg-a-seg1-agent-bot");
+        const agentFallbackEntry = seg1Read.entries.find(
+          (e) => e.messageId === "msg-a-seg1-agent-unknown",
+        );
+        expect(userEntry?.author).toEqual({ kind: "user" });
+        expect(agentBotEntry?.author).toEqual({ kind: "bot", botId: BOT_B });
+        expect(agentFallbackEntry?.author).toEqual({ kind: "system" });
+
+        // 3. Frozen tool ceiling and Run liveness are strictly enforced per invoked history tool.
+        const searchOnlyPrincipal = yield* seedActiveRunPrincipal(fixture.sql, {
+          caller: callerAFork,
+          runId: RunId.make("run-active-a-fork-search-only"),
+          ordinal: 11,
+          allowedToolIds: [`mcp__exodus__${HistorySearchToolName}`],
+        });
+        const searchAllowed = yield* history.search(searchOnlyPrincipal, { query: "cobalt" });
+        expect(searchAllowed.totalHits).toBeGreaterThan(0);
+        expect(
+          yield* Effect.flip(history.read(searchOnlyPrincipal, { conversationId: CONV_A_MAIN })),
         ).toMatchObject({ _tag: "capability_denied" });
         expect(
           yield* Effect.flip(
-            history.context(
-              { kind: "caller", caller: callerAMain },
-              { sourceId: fixture.botBSource },
-            ),
-          ),
-        ).toMatchObject({ _tag: "capability_denied" });
-        expect(
-          yield* Effect.flip(
-            history.read(
-              { kind: "caller", caller: callerAMain },
-              { conversationId: CONV_ROOM_REMOVED },
-            ),
-          ),
-        ).toMatchObject({ _tag: "capability_denied" });
-        expect(
-          yield* Effect.flip(
-            history.context(
-              { kind: "caller", caller: callerAMain },
-              { sourceId: fixture.removedRoomSource },
-            ),
+            history.context(searchOnlyPrincipal, { sourceId: fixture.seg1Source }),
           ),
         ).toMatchObject({ _tag: "capability_denied" });
 
-        // Bot B sees its own Main + both active Rooms, never Bot A's Main
-        const botBSearch = yield* history.search(
-          { kind: "caller", caller: callerBMain },
-          { query: "cobalt" },
-        );
-        expect(botBSearch.hits.some((hit) => hit.conversationId === CONV_A_MAIN)).toBe(false);
-        expect(botBSearch.hits.some((hit) => hit.conversationId === CONV_B_MAIN)).toBe(true);
-        expect(botBSearch.hits.some((hit) => hit.conversationId === CONV_ROOM_REMOVED)).toBe(true);
+        const staleCompletedPrincipal = yield* seedActiveRunPrincipal(fixture.sql, {
+          caller: callerBMain,
+          runId: RunId.make("run-completed-b"),
+          ordinal: 11,
+          status: "completed",
+        });
+        expect(
+          yield* Effect.flip(history.search(staleCompletedPrincipal, { query: "cobalt" })),
+        ).toMatchObject({ _tag: "capability_denied" });
 
-        // 2. room_member privacy boundary: sees ONLY its own Room, NEVER bot_private Main/Forks
-        const roomMemberSearch = yield* history.search(
-          { kind: "caller", caller: callerARoom },
-          { query: "cobalt", scope: "all" },
-        );
+        // 4. room_member privacy boundary and Worker denial.
+        const roomMemberSearch = yield* history.search(fixture.principalARoom, {
+          query: "cobalt",
+          scope: "all",
+        });
         expect(roomMemberSearch.hits.map((h) => h.conversationId)).toEqual([CONV_ROOM_ACTIVE]);
         expect(
-          yield* Effect.flip(
-            history.read({ kind: "caller", caller: callerARoom }, { conversationId: CONV_A_MAIN }),
-          ),
-        ).toMatchObject({ _tag: "capability_denied" });
+          yield* Effect.flip(history.read(fixture.principalARoom, { conversationId: CONV_A_MAIN })),
+        ).toEqual(expectedInaccessible);
         expect(
           yield* Effect.flip(
-            history.context(
-              { kind: "caller", caller: callerARoom },
-              { sourceId: fixture.seg1Source },
-            ),
+            history.context(fixture.principalARoom, { sourceId: fixture.seg1Source }),
           ),
-        ).toMatchObject({ _tag: "capability_denied" });
-        // room_member CAN expand context via SourceReader on its own active Room source
-        const roomMemberCtx = yield* history.context(
-          { kind: "caller", caller: callerARoom },
-          { sourceId: fixture.roomCommittedSource, beforeCount: 0, afterCount: 1 },
-        );
+        ).toEqual(expectedInaccessible);
+        const roomMemberCtx = yield* history.context(fixture.principalARoom, {
+          sourceId: fixture.roomCommittedSource,
+          beforeCount: 0,
+          afterCount: 1,
+        });
         expect(roomMemberCtx.entries.map((e) => e.roomSeq)).toEqual([1, 2]);
 
-        // 3. ephemeral_worker is STRICTLY DENIED on all three operations
+        expect(
+          yield* Effect.flip(history.search(fixture.principalAWorker, { query: "cobalt" })),
+        ).toMatchObject({ _tag: "capability_denied" });
         expect(
           yield* Effect.flip(
-            history.search({ kind: "caller", caller: callerAWorker }, { query: "cobalt" }),
+            history.read(fixture.principalAWorker, { conversationId: CONV_A_MAIN }),
           ),
         ).toMatchObject({ _tag: "capability_denied" });
         expect(
           yield* Effect.flip(
-            history.read(
-              { kind: "caller", caller: callerAWorker },
-              { conversationId: CONV_A_MAIN },
-            ),
-          ),
-        ).toMatchObject({ _tag: "capability_denied" });
-        expect(
-          yield* Effect.flip(
-            history.context(
-              { kind: "caller", caller: callerAWorker },
-              { sourceId: fixture.seg1Source },
-            ),
+            history.context(fixture.principalAWorker, { sourceId: fixture.seg1Source }),
           ),
         ).toMatchObject({ _tag: "capability_denied" });
 
-        // 4. Invalid time range rejected with invalid_request
-        expect(
-          yield* Effect.flip(
-            history.search(
-              { kind: "caller", caller: callerAMain },
-              { query: "cobalt", from: isoAt(20), to: isoAt(10) },
+        // 5. Strict timestamp validation rejects invalid single bounds and reversed ranges on both search and read.
+        for (const badBounds of [
+          { from: IsoDateTime.make("not-a-date") },
+          { to: IsoDateTime.make("2026-02-30T10:00:00.000Z") },
+          { from: IsoDateTime.make("12345") },
+          { from: isoAt(20), to: isoAt(10) },
+        ]) {
+          expect(
+            yield* Effect.flip(
+              history.search(fixture.principalAMain, { query: "cobalt", ...badBounds }),
             ),
-          ),
-        ).toMatchObject({ _tag: "invalid_request" });
+          ).toMatchObject({ _tag: "invalid_request" });
+          expect(
+            yield* Effect.flip(
+              history.read(fixture.principalAMain, { conversationId: CONV_A_MAIN, ...badBounds }),
+            ),
+          ).toMatchObject({ _tag: "invalid_request" });
+        }
 
-        // 5. Archived Bot is denied immediately
+        // 6. Archived Bot is denied immediately.
         yield* fixture.sql`
           UPDATE exodus_bots SET lifecycle = 'archived', is_main = 0 WHERE bot_id = ${BOT_A}
         `;
         expect(
-          yield* Effect.flip(
-            history.search({ kind: "caller", caller: callerAMain }, { query: "cobalt" }),
-          ),
+          yield* Effect.flip(history.search(fixture.principalAMain, { query: "cobalt" })),
         ).toMatchObject({ _tag: "capability_denied" });
       }).pipe(Effect.provide(Layer.fresh(historyLayer))),
   );

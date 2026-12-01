@@ -17,6 +17,9 @@ it("passes only ordinary environment variables to a background probe", () => {
       PATH: "/fixture/bin",
       OPENAI_API_KEY: "configured-provider-key",
       MISE_OFFLINE: "0",
+      OSC7577_TOKEN: "upper-secret",
+      osc7577_token: "lower-secret",
+      Osc7577_Token: "mixed-secret",
     }),
   ).toEqual({
     PATH: "/fixture/bin",
@@ -121,22 +124,17 @@ describe("parseGenericCliVersion", () => {
 });
 
 describe("resolveProviderProbeTimeoutMs", () => {
-  it.each([
-    "antigravity",
-    "grok",
-    "kiro",
-    "fx",
-    "pi",
-    "muse",
-    "acp_registry",
-  ])("uses only %s's readiness override", (provider) => {
-    const key = `EXODUS_${provider.toUpperCase()}_PROBE_TIMEOUT_MS`;
-    expect(resolveProviderProbeTimeoutMs(provider, 25000, { [key]: "60000" })).toBe(60000);
-    expect(resolveProviderProbeTimeoutMs(provider, 25000, { [key]: "1000" })).toBe(25000);
-    expect(
-      resolveProviderProbeTimeoutMs(provider, 25000, { EXODUS_OTHER_PROBE_TIMEOUT_MS: "60000" }),
-    ).toBe(25000);
-  });
+  it.each(["antigravity", "grok", "kiro", "fx", "pi", "muse", "acp_registry"])(
+    "uses only %s's readiness override",
+    (provider) => {
+      const key = `EXODUS_${provider.toUpperCase()}_PROBE_TIMEOUT_MS`;
+      expect(resolveProviderProbeTimeoutMs(provider, 25000, { [key]: "60000" })).toBe(60000);
+      expect(resolveProviderProbeTimeoutMs(provider, 25000, { [key]: "1000" })).toBe(25000);
+      expect(
+        resolveProviderProbeTimeoutMs(provider, 25000, { EXODUS_OTHER_PROBE_TIMEOUT_MS: "60000" }),
+      ).toBe(25000);
+    },
+  );
   it.each([undefined, "", " ", "bad", "0", "-1", "1.5", "Infinity", "2147483648"])(
     "retains the phase default for invalid value %s",
     (value) => {

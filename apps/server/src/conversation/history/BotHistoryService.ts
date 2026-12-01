@@ -1,11 +1,14 @@
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
-import type {
-  BotHistoryContextInput,
-  BotHistoryContextResult,
-  BotHistoryReadInput,
-  BotHistoryReadResult,
-  BotHistorySearchInput,
-  BotHistorySearchResult,
+import {
+  HistoryContextToolName,
+  HistoryReadToolName,
+  HistorySearchToolName,
+  type BotHistoryContextInput,
+  type BotHistoryContextResult,
+  type BotHistoryReadInput,
+  type BotHistoryReadResult,
+  type BotHistorySearchInput,
+  type BotHistorySearchResult,
 } from "@exodus/contracts/conversation";
 import { BindingId, ConversationId, type SourceId } from "@exodus/contracts/protocol/identity";
 import type { SourceRef } from "@exodus/contracts/source";
@@ -17,7 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
-import { lookupFormalSource, openSourceReader } from "../../source/reader/SourceReader.ts";
+import { lookupFormalSource, openHistorySourceReader } from "../../source/reader/SourceReader.ts";
 import {
   compareSearchHitRecords,
   decodeBotHistoryCursor,
@@ -29,8 +32,7 @@ import {
   type SearchHitRecord,
 } from "./historyEntries.ts";
 import {
-  capabilityDenied,
-  historyNotFound,
+  historyRecordInaccessible,
   invalidRequest,
   isBotHistoryError,
   loadAuthorizedConversationsInTx,
@@ -112,63 +114,39 @@ const verifyHistorySourceLocator = Effect.fn("BotHistoryService.verifySourceLoca
     source.deletedAt !== null ||
     source.publicationStatus !== "committed"
   ) {
-    return yield* Effect.fail(historyNotFound("Referenced history source was not found."));
+    return yield* Effect.fail(historyRecordInaccessible());
   }
-  const isBotPrivateThread =
-    source.owner.kind === "bot_private" && source.locator.kind === "thread_message";
-  const isRoomMessage = source.owner.kind === "room" && source.locator.kind === "room_message";
-  if (!isBotPrivateThread && !isRoomMessage) {
-    return yield* Effect.fail(
-      capabilityDenied("Referenced source is not a conversation history record."),
-    );
+  const reader = yield* openHistorySourceReader({
+    caller,
+    readBodyPage: readFormalHistoryBodyPage(sql),
+  }).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.provideService(SourceAuthorization.SourceAuthorization, authorization),
+  );
+  const read = yield* reader.read({
+    sourceRef: source.sourceId,
+    revision: source.revision,
+    cursor: null,
+    limit: 16_384,
+  });
+  if (read.kind !== "page") {
+    return yield* Effect.fail(historyRecordInaccessible());
   }
-  if (isBotPrivateThread || caller.kind === "room_member") {
-    const reader = yield* openSourceReader({
-      caller,
-      readBodyPage: readFormalHistoryBodyPage(sql),
-    }).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.provideService(SourceAuthorization.SourceAuthorization, authorization),
-    );
-    const read = yield* reader.read({
-      sourceRef: source.sourceId,
-      revision: source.revision,
-      cursor: null,
-      limit: 16_384,
-    });
-    if (read.kind === "unauthorized") {
-      return yield* Effect.fail(
-        capabilityDenied("This Bot is not authorized to read the requested history source."),
-      );
-    }
-    if (read.kind !== "page") {
-      return yield* Effect.fail(historyNotFound("Referenced history source could not be read."));
-    }
-  } else if (isRoomMessage) {
-    const [membership] = yield* sql<{ readonly ok: number }>`
-      SELECT 1 AS ok
-      FROM exodus_room_members
-      WHERE room_id = ${source.owner.roomId}
-        AND bot_id = ${caller.botId}
-        AND status = 'active'
-      LIMIT 1
-    `.pipe(
-      NodeSqliteClient.readOnly,
-      Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
-    );
-    if (membership === undefined) {
-      return yield* Effect.fail(
-        capabilityDenied("This Bot is not an active member of the requested Room."),
-      );
-    }
+  if (source.locator.kind === "thread_message") {
+    return {
+      kind: "thread_message",
+      threadId: source.locator.threadId,
+      messageId: source.locator.messageId,
+    };
   }
-  return source.locator.kind === "thread_message"
-    ? {
-        kind: "thread_message",
-        threadId: source.locator.threadId,
-        messageId: source.locator.messageId,
-      }
-    : { kind: "room_message", roomId: source.locator.roomId, messageId: source.locator.messageId };
+  if (source.locator.kind === "room_message") {
+    return {
+      kind: "room_message",
+      roomId: source.locator.roomId,
+      messageId: source.locator.messageId,
+    };
+  }
+  return yield* Effect.fail(historyRecordInaccessible());
 });
 
 function sliceReadPage(input: {
@@ -277,9 +255,7 @@ const resolveContextTargetInTx = Effect.fn("BotHistoryService.resolveContextTarg
         (item) => item.kind === "room" && item.roomId === verifiedSource.roomId,
       );
       if (room === undefined) {
-        return yield* Effect.fail(
-          capabilityDenied("Referenced history source is outside this Bot's scope."),
-        );
+        return yield* Effect.fail(historyRecordInaccessible());
       }
       return { conversation: room, matcher: { messageId: verifiedSource.messageId } };
     }
@@ -298,9 +274,7 @@ const resolveContextTargetInTx = Effect.fn("BotHistoryService.resolveContextTarg
         ? undefined
         : authorized.find((item) => item.conversationId === bindingRow.conversation_id);
     if (bindingRow === undefined || conversation === undefined) {
-      return yield* Effect.fail(
-        capabilityDenied("Referenced history source is outside this Bot's scope."),
-      );
+      return yield* Effect.fail(historyRecordInaccessible());
     }
     return {
       conversation,
@@ -318,9 +292,7 @@ const resolveContextTargetInTx = Effect.fn("BotHistoryService.resolveContextTarg
     conversationId: input.conversationId,
   });
   if (conversation === undefined) {
-    return yield* Effect.fail(
-      capabilityDenied("Requested conversation is outside this Bot's history scope."),
-    );
+    return yield* Effect.fail(historyRecordInaccessible());
   }
   const hasTimelineTarget = input.bindingId !== undefined && input.turnItemId !== undefined;
   if (!hasTimelineTarget && input.roomSeq === undefined && input.messageId === undefined) {
@@ -349,7 +321,10 @@ const executeSearchInTx = Effect.fn("BotHistoryService.executeSearchInTx")(funct
   limit: number,
   cursor: ReturnType<typeof decodeBotHistoryCursor>,
 ) {
-  const authorized = yield* loadAuthorizedConversationsInTx(sql, caller);
+  const { conversations: authorized, activeProjectIds } = yield* loadAuthorizedConversationsInTx(
+    sql,
+    caller,
+  );
   const scoped = yield* selectScopedConversations({
     authorized,
     caller,
@@ -359,6 +334,7 @@ const executeSearchInTx = Effect.fn("BotHistoryService.executeSearchInTx")(funct
   const allHits: Array<SearchHitRecord> = [];
   for (const conversation of scoped) {
     const records = yield* loadConversationHistoryRecordsInTx(sql, conversation, {
+      activeProjectIds,
       ...(input.bindingId === undefined ? {} : { bindingId: input.bindingId }),
       ...(input.from === undefined ? {} : { from: input.from }),
       ...(input.to === undefined ? {} : { to: input.to }),
@@ -429,7 +405,11 @@ const make = Effect.gen(function* () {
     input: BotHistorySearchInput,
   ) {
     yield* validateTimeBounds(input.from, input.to);
-    const caller = yield* resolveAuthorizedHistoryCaller(authorization, principal);
+    const caller = yield* resolveAuthorizedHistoryCaller(
+      authorization,
+      principal,
+      HistorySearchToolName,
+    );
     const order = input.order ?? "newest_first";
     const limit = input.limit ?? DEFAULT_SEARCH_LIMIT;
     const cursor =
@@ -455,14 +435,19 @@ const make = Effect.gen(function* () {
     input: BotHistoryReadInput,
   ) {
     yield* validateTimeBounds(input.from, input.to);
-    const caller = yield* resolveAuthorizedHistoryCaller(authorization, principal);
+    const caller = yield* resolveAuthorizedHistoryCaller(
+      authorization,
+      principal,
+      HistoryReadToolName,
+    );
     const direction = input.direction ?? "older";
     const limit = input.limit ?? DEFAULT_READ_LIMIT;
     return yield* mapUnexpectedToFault(
       sql
         .withTransaction(
           Effect.gen(function* () {
-            const authorized = yield* loadAuthorizedConversationsInTx(sql, caller);
+            const { conversations: authorized, activeProjectIds } =
+              yield* loadAuthorizedConversationsInTx(sql, caller);
             const [conversation] = yield* selectScopedConversations({
               authorized,
               caller,
@@ -470,11 +455,10 @@ const make = Effect.gen(function* () {
               conversationId: input.conversationId,
             });
             if (conversation === undefined) {
-              return yield* Effect.fail(
-                capabilityDenied("Requested conversation is outside this Bot's history scope."),
-              );
+              return yield* Effect.fail(historyRecordInaccessible());
             }
             const records = yield* loadConversationHistoryRecordsInTx(sql, conversation, {
+              activeProjectIds,
               ...(input.bindingId === undefined ? {} : { bindingId: input.bindingId }),
               ...(input.from === undefined ? {} : { from: input.from }),
               ...(input.to === undefined ? {} : { to: input.to }),
@@ -496,7 +480,11 @@ const make = Effect.gen(function* () {
     principal: BotHistoryPrincipal,
     input: BotHistoryContextInput,
   ) {
-    const caller = yield* resolveAuthorizedHistoryCaller(authorization, principal);
+    const caller = yield* resolveAuthorizedHistoryCaller(
+      authorization,
+      principal,
+      HistoryContextToolName,
+    );
     const beforeCount = input.beforeCount ?? DEFAULT_CONTEXT_BEFORE;
     const afterCount = input.afterCount ?? DEFAULT_CONTEXT_AFTER;
     const verifiedSource =
@@ -514,7 +502,8 @@ const make = Effect.gen(function* () {
       sql
         .withTransaction(
           Effect.gen(function* () {
-            const authorized = yield* loadAuthorizedConversationsInTx(sql, caller);
+            const { conversations: authorized, activeProjectIds } =
+              yield* loadAuthorizedConversationsInTx(sql, caller);
             const { conversation, matcher } = yield* resolveContextTargetInTx(
               sql,
               caller,
@@ -522,10 +511,12 @@ const make = Effect.gen(function* () {
               input,
               verifiedSource,
             );
-            const records = yield* loadConversationHistoryRecordsInTx(sql, conversation);
+            const records = yield* loadConversationHistoryRecordsInTx(sql, conversation, {
+              activeProjectIds,
+            });
             const targetIdx = findContextTargetIndex(records, matcher);
             if (targetIdx < 0) {
-              return yield* Effect.fail(historyNotFound("Target history entry was not found."));
+              return yield* Effect.fail(historyRecordInaccessible());
             }
             const start = Math.max(0, targetIdx - beforeCount);
             const end = Math.min(records.length, targetIdx + afterCount + 1);

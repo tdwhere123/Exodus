@@ -30,15 +30,20 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { SourceAccessLookupPort, defaultSourceAccessLookupPort } from "./sourceAccessPorts.ts";
 import {
-  SourceAccessLookupPort,
-  defaultSourceAccessLookupPort,
-} from "./sourceAccessPorts.ts";
+  authorizeGrantInTx,
+  authorizeHistorySourceInTx,
+  authorizeProjectScopeReadOnlyInTx,
+} from "./historySourceAuthorization.ts";
 import {
   verifyCallerUserPrivateDisclosureInTx,
   verifyWorkItemDisclosuresLiveInTx,
 } from "./sourceDisclosureStore.ts";
-import { isVerifiedHumanPrincipal, type VerifiedHumanPrincipal } from "../session/HumanPrincipal.ts";
+import {
+  isVerifiedHumanPrincipal,
+  type VerifiedHumanPrincipal,
+} from "../session/HumanPrincipal.ts";
 
 export type SourceReadPrincipal = ExecutionCallerContext | VerifiedHumanPrincipal;
 
@@ -154,19 +159,7 @@ const requireLiveCaller = (
   return { ok: true, caller: live.caller, hasConversation: live.hasConversation };
 };
 
-const authorizeGrant = Effect.fn("ExodusSourceAuthorization.authorizeGrant")(function* (
-  botId: BotId,
-  projectId: ProjectId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ readonly status: string }>`
-    SELECT status FROM exodus_bot_project_grants
-    WHERE bot_id = ${botId} AND project_id = ${projectId}
-  `;
-  if (row === undefined) return deny("project_grant_missing");
-  if (row.status !== "active") return deny("project_grant_revoked");
-  return allowExodus;
-});
+const authorizeGrant = authorizeGrantInTx;
 
 const recordBindingProjectDependency = Effect.fn(
   "ExodusSourceAuthorization.recordBindingProjectDependency",
@@ -181,21 +174,30 @@ const recordBindingProjectDependency = Effect.fn(
 
 const authorizeProjectScope = Effect.fn("ExodusSourceAuthorization.authorizeProjectScope")(
   function* (caller: ExecutionCallerContext, targetProjectId: ProjectId) {
-    if (caller.kind === "bot_fork" && caller.projectId !== targetProjectId) {
-      return deny("fork_scope_denied");
-    }
-    if (caller.kind === "ephemeral_worker" && caller.projectId !== targetProjectId) {
-      return deny("worker_scope_denied");
-    }
-    if (caller.kind === "room_member" && caller.projectId !== targetProjectId) {
-      return deny("source_scope_denied");
-    }
-    const decision = yield* authorizeGrant(caller.botId, targetProjectId);
+    const decision = yield* authorizeProjectScopeReadOnlyInTx(caller, targetProjectId);
     if (decision.decision === "deny") return decision;
     yield* recordBindingProjectDependency(caller.bindingId, targetProjectId);
     return decision;
   },
 );
+
+const checkProjectAccessReadOnly = Effect.fn(
+  "ExodusSourceAuthorization.checkProjectAccessReadOnly",
+)(function* (identity: ExecutionCallerContext, targetProjectId: ProjectId) {
+  const live = requireLiveCaller(yield* loadLiveCallerByBinding(identity.bindingId), identity);
+  if (!live.ok) return live.decision;
+  return yield* authorizeProjectScopeReadOnlyInTx(live.caller, targetProjectId);
+});
+
+const authorizeHistorySourceReadOnly = Effect.fn(
+  "ExodusSourceAuthorization.authorizeHistorySourceReadOnly",
+)(function* (identity: ExecutionCallerContext, source: SourceRef) {
+  const liveRow = yield* loadLiveCallerByBinding(identity.bindingId);
+  const live = requireLiveCaller(liveRow, identity);
+  if (!live.ok) return live.decision;
+  if (liveRow?.deletionBarrierAt !== null) return deny("bot_not_active");
+  return yield* authorizeHistorySourceInTx(live.caller, live.hasConversation, source);
+});
 
 const authorizeProjectAccess = Effect.fn("ExodusSourceAuthorization.authorizeProjectAccess")(
   function* (identity: ExecutionCallerContext, targetProjectId: ProjectId) {
@@ -626,6 +628,14 @@ export class SourceAuthorization extends Context.Service<
       caller: ExecutionCallerContext,
       targetProjectId: ProjectId,
     ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly checkProjectAccessReadOnly: (
+      caller: ExecutionCallerContext,
+      targetProjectId: ProjectId,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizeHistorySourceReadOnly: (
+      caller: ExecutionCallerContext,
+      source: SourceRef,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
     readonly authorizeSourceRead: (
       caller: ExecutionCallerContext,
       source: SourceRef,
@@ -699,6 +709,14 @@ const make = Effect.gen(function* () {
     ),
     authorizeProjectAccess: Effect.fn("SourceAuthorization.authorizeProjectAccess")(
       (caller, projectId) => run(authorizeProjectAccess(caller, projectId)),
+    ),
+    checkProjectAccessReadOnly: Effect.fn("SourceAuthorization.checkProjectAccessReadOnly")(
+      (caller, projectId) =>
+        run(checkProjectAccessReadOnly(caller, projectId)).pipe(NodeSqliteClient.readOnly),
+    ),
+    authorizeHistorySourceReadOnly: Effect.fn("SourceAuthorization.authorizeHistorySourceReadOnly")(
+      (caller, source) =>
+        run(authorizeHistorySourceReadOnly(caller, source)).pipe(NodeSqliteClient.readOnly),
     ),
     authorizeSourceRead: Effect.fn("SourceAuthorization.authorizeSourceRead")(
       (caller, source, options) => run(authorizeSourceRead(caller, source, options)),

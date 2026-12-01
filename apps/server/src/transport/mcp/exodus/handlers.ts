@@ -178,7 +178,6 @@ const mapHistoryFailure = (error: BotHistoryError | OrchestratorMcpFailure) => {
     case "capability_denied":
       return new OrchestratorMcpFailure({ code: "capability_denied", message: error.reason });
     case "invalid_request":
-    case "not_found":
       return new OrchestratorMcpFailure({ code: "invalid_request", message: error.reason });
     default:
       return failWrite("History inspection failed.");
@@ -195,7 +194,7 @@ const runHistoryTool = Effect.fn("ExodusMcp.runHistoryTool")(function* <A>(
   const credential = yield* requireExecutionCredential(toolName, historyDenied);
   const service = yield* Effect.serviceOption(BotHistoryService);
   if (Option.isNone(service)) return yield* failWrite("History inspection is unavailable.");
-  return yield* invoke(service.value, { kind: "credential", credential, toolName }).pipe(
+  return yield* invoke(service.value, { kind: "credential", credential }).pipe(
     Effect.mapError(mapHistoryFailure),
   );
 });

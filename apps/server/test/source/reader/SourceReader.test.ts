@@ -24,18 +24,24 @@ import {
   projectB,
   revokeProject,
   roomCaller,
+  roomId,
   seedMainBot,
   seedOtherBot,
   seedRoomMember,
   sourceId,
   threadId,
 } from "../../access/session/Authorization.testkit.ts";
+import { traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
 import { verifyHumanReadPrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import {
   createSourceDisclosureInTx,
   revokeSourceDisclosureInTx,
 } from "../../../src/access/disclosure/sourceDisclosureStore.ts";
-import { lookupFormalSource, openSourceReader } from "../../../src/source/reader/SourceReader.ts";
+import {
+  lookupFormalSource,
+  openHistorySourceReader,
+  openSourceReader,
+} from "../../../src/source/reader/SourceReader.ts";
 import {
   createFormalSource,
   reviseFormalSource,
@@ -401,5 +407,97 @@ it.effect(
       );
       expect(yield* botReader.read(req)).toEqual({ kind: "unauthorized" });
       expect(yield* humanReader.read(req)).toMatchObject({ kind: "page", text: "HUMAN_SECRET" });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "openHistorySourceReader reads project thread_message and active Room room_message strictly read-only with zero dependency writes",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainBot();
+      yield* seedRoomMember();
+      yield* grantProject("req-hist-reader-grant");
+      yield* sql`
+        INSERT INTO exodus_rooms (
+          room_id, conversation_id, name, coordinator_bot_id, project_id, next_seq, revision, created_at, updated_at
+        ) VALUES (
+          ${roomId}, ${roomCaller.conversationId}, 'Reader Room', ${botId}, NULL, 2, 1, ${time}, ${time}
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_room_members (
+          room_id, bot_id, status, revision, joined_at, removed_at, updated_at
+        ) VALUES (${roomId}, ${botId}, 'active', 1, ${time}, NULL, ${time})
+      `;
+
+      const projMsgSourceId = SourceId.make("source:hist-proj-thread-msg");
+      const roomMsgSourceId = SourceId.make("source:hist-room-msg");
+      const projFileSourceId = SourceId.make("source:hist-proj-file");
+      yield* insertSource({
+        sourceId: projMsgSourceId,
+        ownerKind: "project",
+        ownerId: projectA,
+        nativeKind: "thread_message",
+        scopeId: threadId,
+        nativeId: "msg:hist-proj-1",
+        authorKind: "bot",
+        authorBotId: botId,
+      });
+      yield* insertSource({
+        sourceId: roomMsgSourceId,
+        ownerKind: "room",
+        ownerId: roomId,
+        nativeKind: "room_message",
+        scopeId: roomId,
+        nativeId: "rmsg:hist-1",
+      });
+      yield* insertSource({
+        sourceId: projFileSourceId,
+        ownerKind: "project",
+        ownerId: projectA,
+        nativeKind: "project_file",
+        scopeId: projectA,
+        nativeId: "README.md",
+      });
+
+      const reader = yield* openHistorySourceReader({
+        caller: mainCaller,
+        readBodyPage: (source) =>
+          Effect.succeed({ kind: "page", text: `BODY:${source.sourceId}`, hasMore: false }),
+      });
+
+      const { queries, trace } = traceSqlRouting();
+      expect(
+        yield* reader
+          .read({ sourceRef: projMsgSourceId, revision: Revision.make(1), cursor: null, limit: 64 })
+          .pipe(trace),
+      ).toMatchObject({ kind: "page", text: `BODY:${projMsgSourceId}` });
+      expect(
+        yield* reader
+          .read({ sourceRef: roomMsgSourceId, revision: Revision.make(1), cursor: null, limit: 64 })
+          .pipe(trace),
+      ).toMatchObject({ kind: "page", text: `BODY:${roomMsgSourceId}` });
+      expect(
+        yield* reader
+          .read({
+            sourceRef: projFileSourceId,
+            revision: Revision.make(1),
+            cursor: null,
+            limit: 64,
+          })
+          .pipe(trace),
+      ).toEqual({ kind: "unauthorized" });
+
+      expect(queries.length).toBeGreaterThan(0);
+      for (const q of queries) {
+        expect(/\b(INSERT|UPDATE|DELETE)\b/i.test(q.query)).toBe(false);
+        if (q.query.trim().toUpperCase().startsWith("SELECT")) {
+          expect(q.connection).toBe("reader");
+        }
+      }
+      expect(
+        yield* sql`SELECT binding_id, project_id FROM exodus_binding_source_dependencies`,
+      ).toEqual([]);
     }).pipe(Effect.provide(layer)),
 );

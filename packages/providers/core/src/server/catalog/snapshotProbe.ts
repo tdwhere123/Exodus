@@ -60,7 +60,12 @@ export type ServerProviderDraft = Omit<ServerProvider, "instanceId" | "driver">;
  * Sessions and user-started commands keep the plain environment, so mise still installs there.
  */
 export function providerProbeEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return { ...scrubSubprocessEnvironment(environment), MISE_OFFLINE: "1" };
+  const scrubbed = scrubSubprocessEnvironment(environment);
+  // Background probes own no terminal resume registration.
+  for (const key of Object.keys(scrubbed)) {
+    if (key.toUpperCase() === "OSC7577_TOKEN") delete scrubbed[key];
+  }
+  return { ...scrubbed, MISE_OFFLINE: "1" };
 }
 
 export function parseGenericCliVersion(output: string): string | null {

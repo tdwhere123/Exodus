@@ -1,3 +1,4 @@
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
   SourceRef,
   SourcePageCursor,
@@ -135,6 +136,7 @@ export type SourceReaderHost = {
     source: SourceRef,
     range: { readonly offset: number; readonly limit: number },
   ) => Effect.Effect<FormalBodyPage, InternalFault>;
+  readonly mode?: "standard" | "history_read_only";
   readonly ruleId?: ObservationRuleId;
   readonly disclosureId?: SourceDisclosureId;
 } & (
@@ -147,6 +149,16 @@ const authorizeSourceHost = Effect.fn("ExodusSourceReader.authorizeHost")(functi
   host: SourceReaderHost,
   source: SourceRef,
 ) {
+  if (host.mode === "history_read_only") {
+    if (
+      host.principal !== undefined ||
+      HumanPrincipal.isVerifiedHumanPrincipal(host.caller) ||
+      (host.caller as { readonly kind?: string }).kind === "verified_human"
+    ) {
+      return { decision: "deny", reason: "source_scope_denied" } as const;
+    }
+    return yield* authorization.authorizeHistorySourceReadOnly(host.caller, source);
+  }
   const options =
     host.ruleId !== undefined || host.disclosureId !== undefined
       ? {
@@ -239,6 +251,22 @@ export const openSourceReader = Effect.fn("ExodusSourceReader.open")(function* (
   });
   return { read } satisfies SourceReader;
 });
+
+export const openHistorySourceReader = Effect.fn("ExodusSourceReader.openHistory")(
+  function* (host: {
+    readonly caller: ExecutionCallerContext;
+    readonly readBodyPage: (
+      source: SourceRef,
+      range: { readonly offset: number; readonly limit: number },
+    ) => Effect.Effect<FormalBodyPage, InternalFault>;
+  }) {
+    return yield* openSourceReader({
+      caller: host.caller,
+      readBodyPage: host.readBodyPage,
+      mode: "history_read_only",
+    });
+  },
+);
 
 export const openHumanSourceReader = Effect.fn("ExodusSourceReader.openHuman")(function* (host: {
   readonly principal: HumanPrincipal.VerifiedHumanPrincipal;

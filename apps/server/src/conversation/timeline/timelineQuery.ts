@@ -44,6 +44,7 @@ import {
   searchConversationHistoryInTx,
   searchRoomHistoryInTx,
   summarizeTurnItemPreview,
+  validateIsoTimeBounds,
 } from "./earlyHistorySearch.ts";
 import { computeRulerBuckets } from "./rulerBuckets.ts";
 import { decodeTimelineWindowCursor, encodeTimelineWindowCursor } from "./timelineCursor.ts";
@@ -573,6 +574,12 @@ const make = Effect.gen(function* () {
   const searchHistory = Effect.fn("ExodusTimelineQuery.searchHistory")(function* (
     request: TimelineSearchRequest,
   ) {
+    if (!validateIsoTimeBounds(request.from, request.to).ok) {
+      return yield* Effect.fail({
+        _tag: "invalid_timeline_cursor",
+        conversationId: request.conversationId,
+      } as const);
+    }
     return yield* mapUnexpectedToInternalFault(
       sql
         .withTransaction(

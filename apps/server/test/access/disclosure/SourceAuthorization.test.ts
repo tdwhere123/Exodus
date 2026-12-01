@@ -28,6 +28,7 @@ import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as PersonaDocuments from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { lookupFormalSource, openSourceReader } from "../../../src/source/reader/SourceReader.ts";
 import { createFormalSource } from "../../../src/source/reader/sourceStore.ts";
+import { traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
 import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
 import {
   appendRetryAttemptInTx,
@@ -1038,6 +1039,138 @@ it.effect(
       assert.deepEqual(yield* authorization.authorizeSourceRead(workerCaller, userSource), {
         decision: "deny",
         reason: "source_scope_denied",
+      });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "evaluates read-only project access and history source authorization on the reader connection with zero dependency writes",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* seedOtherBot();
+      yield* seedRoomMember();
+      yield* seedWorker();
+      yield* grantProject("request:ro-grant");
+      const sql = yield* SqlClient.SqlClient;
+      const now = "2026-11-20T00:00:00.000Z";
+      yield* sql`
+        INSERT INTO exodus_rooms (
+          room_id, conversation_id, name, coordinator_bot_id, project_id, next_seq, revision, created_at, updated_at
+        ) VALUES (
+          ${roomId}, ${roomCaller.conversationId}, 'Auth Room', ${botId}, NULL, 2, 1, ${now}, ${now}
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_room_members (
+          room_id, bot_id, status, revision, joined_at, removed_at, updated_at
+        ) VALUES (${roomId}, ${botId}, 'active', 1, ${now}, NULL, ${now})
+      `;
+
+      const authorization = yield* SourceAuthorization.SourceAuthorization;
+      const { queries, trace } = traceSqlRouting();
+
+      assert.deepEqual(
+        yield* authorization.checkProjectAccessReadOnly(mainCaller, projectA).pipe(trace),
+        { decision: "allow", subject: "exodus" },
+      );
+      assert.deepEqual(
+        yield* authorization.checkProjectAccessReadOnly(mainCaller, projectB).pipe(trace),
+        { decision: "deny", reason: "project_grant_missing" },
+      );
+
+      const roomMsgSource = {
+        sourceId: SourceId.make("source:hist-room-msg"),
+        revision: Revision.make(1),
+        owner: { kind: "room" as const, roomId },
+        locator: { kind: "room_message" as const, roomId, messageId: RoomMessageId.make("rm:1") },
+        digest: "digest-rm",
+        author: { kind: "user" as const },
+        publicationStatus: "committed" as const,
+        createdAt: now,
+        deletedAt: null,
+      };
+      const roomEnvSource = {
+        sourceId: SourceId.make("source:hist-room-env"),
+        revision: Revision.make(1),
+        owner: { kind: "room" as const, roomId },
+        locator: {
+          kind: "environment_event" as const,
+          subscriptionId: "sub:1",
+          eventId: "evt:1",
+        },
+        digest: "digest-env",
+        author: { kind: "system" as const },
+        publicationStatus: "committed" as const,
+        createdAt: now,
+        deletedAt: null,
+      };
+      const projectThreadSource = {
+        sourceId: SourceId.make("source:hist-project-thread"),
+        revision: Revision.make(1),
+        owner: { kind: "project" as const, projectId: projectA },
+        locator: {
+          kind: "thread_message" as const,
+          threadId,
+          messageId: MessageId.make("msg:proj-1"),
+        },
+        digest: "digest-proj-msg",
+        author: { kind: "bot" as const, botId },
+        publicationStatus: "committed" as const,
+        createdAt: now,
+        deletedAt: null,
+      };
+
+      // bot_main can read committed room_message for its active Room via history read-only auth,
+      // while non-history Room sources stay denied and standard authorizeSourceRead stays strict.
+      assert.deepEqual(
+        yield* authorization.authorizeHistorySourceReadOnly(mainCaller, roomMsgSource).pipe(trace),
+        { decision: "allow", subject: "exodus" },
+      );
+      assert.deepEqual(
+        yield* authorization.authorizeHistorySourceReadOnly(mainCaller, roomEnvSource).pipe(trace),
+        { decision: "deny", reason: "source_scope_denied" },
+      );
+      assert.deepEqual(
+        yield* authorization.authorizeHistorySourceReadOnly(roomCaller, roomMsgSource).pipe(trace),
+        { decision: "allow", subject: "exodus" },
+      );
+      assert.deepEqual(
+        yield* authorization
+          .authorizeHistorySourceReadOnly(mainCaller, projectThreadSource)
+          .pipe(trace),
+        { decision: "allow", subject: "exodus" },
+      );
+      assert.deepEqual(
+        yield* authorization
+          .authorizeHistorySourceReadOnly(otherCaller, projectThreadSource)
+          .pipe(trace),
+        { decision: "deny", reason: "project_grant_missing" },
+      );
+      assert.deepEqual(
+        yield* authorization
+          .authorizeHistorySourceReadOnly(workerCaller, projectThreadSource)
+          .pipe(trace),
+        { decision: "deny", reason: "worker_scope_denied" },
+      );
+
+      // Every traced query used the reader connection with zero mutations and zero dependency rows.
+      assert.isAbove(queries.length, 0);
+      for (const q of queries) {
+        assert.isFalse(/\b(INSERT|UPDATE|DELETE)\b/i.test(q.query));
+        if (q.query.trim().toUpperCase().startsWith("SELECT")) {
+          assert.equal(q.connection, "reader");
+        }
+      }
+      assert.deepEqual(
+        yield* sql`SELECT binding_id, project_id FROM exodus_binding_source_dependencies`,
+        [],
+      );
+
+      // Non-history authorizeSourceRead continues to reject non-room_member callers for Room sources.
+      assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, roomMsgSource), {
+        decision: "deny",
+        reason: "room_membership_denied",
       });
     }).pipe(Effect.provide(layer)),
 );

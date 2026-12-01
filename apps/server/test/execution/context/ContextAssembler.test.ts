@@ -66,9 +66,32 @@ it.effect(
       assert.include(first.stablePrefix, "without needing to stay consistent");
       assert.include(first.stablePrefix, "exodus_history_search");
       assert.include(first.stablePrefix, "read-only History");
+      assert.include(first.stablePrefix, "across earlier Segments, Forks, or active Rooms");
       assert.notInclude(first.stablePrefix, "Stay in character");
     }).pipe(Effect.provide(layerWithPersona(load)));
   },
+);
+
+it.effect(
+  "specializes room_member capabilities history scope to the Room's committed history",
+  () =>
+    Effect.gen(function* () {
+      const { assemble } = yield* ContextAssembler;
+      const roomResult = yield* assemble({
+        ...input,
+        caller: { ...input.caller, kind: "room_member" },
+      });
+      assert(roomResult.kind === "prepared");
+      assert.include(roomResult.stablePrefix, "for this Room's committed history");
+      assert.notInclude(roomResult.stablePrefix, "across earlier Segments, Forks, or active Rooms");
+
+      const forkResult = yield* assemble({
+        ...input,
+        caller: { ...input.caller, kind: "bot_fork" },
+      });
+      assert(forkResult.kind === "prepared");
+      assert.include(forkResult.stablePrefix, "across earlier Segments, Forks, or active Rooms");
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(

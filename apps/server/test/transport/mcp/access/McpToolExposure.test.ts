@@ -208,6 +208,8 @@ it.effect("resolves live SourceAuthorization grant and fails closed without live
     const layer = Layer.mock(SourceAuthorization)({
       readLiveCallerByThread: () => Effect.succeed(caller),
       authorizeProjectAccess: () =>
+        Effect.die("Tool exposure must not use write-capable project auth"),
+      checkProjectAccessReadOnly: () =>
         Effect.succeed(
           grantDecision === "allow"
             ? { decision: "allow" as const, subject: "exodus" as const }
@@ -293,7 +295,7 @@ it.effect("retries a failed authorization lookup within the same request", () =>
         ++attempts === 1
           ? Effect.fail({ _tag: "internal_fault" } as const)
           : Effect.succeed(baseCaller),
-      authorizeProjectAccess: () => Effect.succeed({ decision: "allow", subject: "exodus" }),
+      checkProjectAccessReadOnly: () => Effect.succeed({ decision: "allow", subject: "exodus" }),
     });
     expect((yield* check.pipe(Effect.provide(auth))).failClosed).toBe(true);
     expect((yield* check.pipe(Effect.provide(auth))).hasActiveProjectGrant).toBe(true);
@@ -523,6 +525,8 @@ it.effect(
               readLiveCallerByThread: (tid) => Effect.succeed(callers.get(tid)),
               readAuthorizedToolIds: () => Effect.succeed(allPolicyToolIds),
               authorizeProjectAccess: () =>
+                Effect.die("Tool exposure must not use write-capable project auth"),
+              checkProjectAccessReadOnly: () =>
                 Effect.succeed(
                   grantDecision === "allow"
                     ? { decision: "allow" as const, subject: "exodus" as const }

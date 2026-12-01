@@ -84,7 +84,7 @@ const resolveAuthorizedExecutionBaseSession = Effect.fnUntraced(function* (
   let hasActiveProjectGrant = false;
   if (liveCaller.projectId !== null) {
     const grant = yield* Effect.result(
-      sourceAuth.authorizeProjectAccess(liveCaller, liveCaller.projectId),
+      sourceAuth.checkProjectAccessReadOnly(liveCaller, liveCaller.projectId),
     );
     if (Result.isFailure(grant)) return FAIL_CLOSED_BASE_SESSION;
     hasActiveProjectGrant = grant.success.decision === "allow";

@@ -13,6 +13,7 @@ import {
   TrimmedNonEmptyString,
   type BindingId,
   type ConversationId,
+  type ProjectId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import type { SourceAuthor } from "@exodus/contracts/source";
@@ -28,6 +29,8 @@ import {
   extractTurnItemSearchSegments,
   matchesIsoTimeBounds,
   readThreadMessageSourceRefsInTx,
+  readTombstonedThreadMessageKeysInTx,
+  validateIsoTimeBounds,
 } from "../timeline/earlyHistorySearch.ts";
 import {
   invalidRequest,
@@ -145,22 +148,50 @@ export function validateTimeBounds(
   from: IsoDateTime | undefined,
   to: IsoDateTime | undefined,
 ): Effect.Effect<void, BotHistoryError> {
-  if (from === undefined || to === undefined) return Effect.void;
-  const fromMs = Date.parse(from);
-  const toMs = Date.parse(to);
-  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs > toMs) {
-    return Effect.fail(invalidRequest("Invalid time range: 'from' must be on or before 'to'."));
-  }
-  return Effect.void;
+  const result = validateIsoTimeBounds(from, to);
+  return result.ok ? Effect.void : Effect.fail(invalidRequest(result.reason));
 }
 
-function resolveTurnItemAuthor(item: OrchestrationV2TurnItem, botId: BotId | null): SourceAuthor {
-  if (item.type === "user_message") return { kind: "user" };
+function resolveTurnItemAuthor(
+  item: OrchestrationV2TurnItem,
+  botId: BotId | null,
+  senderBotByThreadId: ReadonlyMap<string, BotId>,
+): SourceAuthor {
+  if (item.type === "user_message") {
+    if (item.createdBy === "agent") {
+      const senderBotId =
+        item.senderThreadId === undefined
+          ? undefined
+          : senderBotByThreadId.get(item.senderThreadId);
+      return senderBotId === undefined ? { kind: "system" } : { kind: "bot", botId: senderBotId };
+    }
+    if (item.createdBy === "system") return { kind: "system" };
+    return { kind: "user" };
+  }
   if ((item.type === "assistant_message" || item.type === "proposed_plan") && botId !== null) {
     return { kind: "bot", botId };
   }
   return { kind: "system" };
 }
+
+const readSenderBotsByThreadIdInTx = Effect.fn("BotHistoryEntries.readSenderBots")(function* (
+  sql: SqlClient.SqlClient,
+  threadIds: ReadonlyArray<string>,
+) {
+  const uniqueIds = [...new Set(threadIds)];
+  const map = new Map<string, BotId>();
+  if (uniqueIds.length === 0) return map;
+  const encoded = encodeIdList(uniqueIds);
+  const rows = yield* sql<{ readonly thread_id: string; readonly bot_id: string }>`
+    SELECT thread_id, bot_id
+    FROM exodus_execution_bindings
+    WHERE thread_id IN (SELECT value FROM json_each(${encoded}))
+  `;
+  for (const row of rows) {
+    map.set(row.thread_id, BotId.make(row.bot_id));
+  }
+  return map;
+});
 
 function resolveTurnItemText(item: OrchestrationV2TurnItem): string {
   switch (item.type) {
@@ -185,10 +216,11 @@ const loadTimelineHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadTimeline
   sql: SqlClient.SqlClient,
   conversation: AuthorizedHistoryConversation,
   options: {
+    readonly activeProjectIds: ReadonlySet<ProjectId>;
     readonly bindingId?: BindingId;
     readonly from?: IsoDateTime;
     readonly to?: IsoDateTime;
-  } = {},
+  },
 ) {
   const timeline = yield* readConversationTimelineEntriesInTx(sql, conversation.conversationId);
   if (timeline === undefined) return [] as ReadonlyArray<MaterializedHistoryRecord>;
@@ -196,6 +228,7 @@ const loadTimelineHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadTimeline
   const eligible = timeline.entries.filter(
     (entry) =>
       HISTORY_TURN_ITEM_TYPES.has(entry.itemType) &&
+      (entry.projectId === null || options.activeProjectIds.has(entry.projectId)) &&
       (options.bindingId === undefined || entry.bindingId === options.bindingId) &&
       matchesIsoTimeBounds(entry.createdAt, options.from, options.to),
   );
@@ -212,12 +245,33 @@ const loadTimelineHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadTimeline
     .map((entry) => entry.messageId)
     .filter((id): id is NonNullable<typeof id> => id !== null);
   const sourceRefs = yield* readThreadMessageSourceRefsInTx(sql, messageIds);
+  const tombstonedKeys = yield* readTombstonedThreadMessageKeysInTx(sql, messageIds);
 
-  const records: Array<MaterializedHistoryRecord> = [];
+  const decodedEntries: Array<{
+    readonly entry: (typeof eligible)[number];
+    readonly decoded: OrchestrationV2TurnItem;
+  }> = [];
+  const agentSenderThreadIds: Array<string> = [];
   for (const entry of eligible) {
+    if (entry.messageId !== null && tombstonedKeys.has(`${entry.threadId}:${entry.messageId}`)) {
+      continue;
+    }
     const rawPayload = payloadById.get(entry.turnItemId);
     if (rawPayload === undefined) continue;
     const decoded = yield* decodeTurnItemPayload(rawPayload);
+    decodedEntries.push({ entry, decoded });
+    if (
+      decoded.type === "user_message" &&
+      decoded.createdBy === "agent" &&
+      decoded.senderThreadId !== undefined
+    ) {
+      agentSenderThreadIds.push(decoded.senderThreadId);
+    }
+  }
+  const senderBotByThreadId = yield* readSenderBotsByThreadIdInTx(sql, agentSenderThreadIds);
+
+  const records: Array<MaterializedHistoryRecord> = [];
+  for (const { entry, decoded } of decodedEntries) {
     const text = resolveTurnItemText(decoded);
     const searchText = extractTurnItemSearchSegments(decoded).join("\n") || text;
     const sourceRef =
@@ -245,7 +299,7 @@ const loadTimelineHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadTimeline
         turnItemId: entry.turnItemId,
         messageId: entry.messageId === null ? null : TrimmedNonEmptyString.make(entry.messageId),
         roomSeq: null,
-        author: resolveTurnItemAuthor(decoded, conversation.botId),
+        author: resolveTurnItemAuthor(decoded, conversation.botId, senderBotByThreadId),
         createdAt: entry.createdAt,
         text,
         sourceRef,
@@ -347,10 +401,11 @@ export const loadConversationHistoryRecordsInTx = Effect.fn("BotHistoryEntries.l
     sql: SqlClient.SqlClient,
     conversation: AuthorizedHistoryConversation,
     options: {
+      readonly activeProjectIds: ReadonlySet<ProjectId>;
       readonly bindingId?: BindingId;
       readonly from?: IsoDateTime;
       readonly to?: IsoDateTime;
-    } = {},
+    },
   ) {
     return conversation.kind === "room"
       ? yield* loadRoomHistoryRecordsInTx(sql, conversation, options)

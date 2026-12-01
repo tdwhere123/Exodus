@@ -516,6 +516,11 @@ it.live(
         yield* sql`SELECT COUNT(*) AS count FROM exodus_conversation_read_cursors`;
       const beforeWork = yield* sql`SELECT COUNT(*) AS count FROM exodus_work_items`;
       const beforeOutbox = yield* sql`SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox`;
+      const beforeDeps = yield* sql`
+        SELECT binding_id, project_id, recorded_at
+        FROM exodus_binding_source_dependencies
+        ORDER BY project_id, binding_id
+      `;
 
       const scenario = yield* startPiScenario([
         toolReply(
@@ -586,7 +591,7 @@ it.live(
       expect(req2Text).toContain("capability_denied");
       expect(req2Text).not.toContain("Bot B secret vermilion compass diary.");
 
-      // Zero history-inspection side effects in SQLite (McpToolExposure may record only the active turn's own project grant dependency).
+      // Zero side effects in SQLite across the entire history-inspection turn, including zero dependency rows written.
       expect(yield* sql`SELECT COUNT(*) AS count FROM exodus_conversation_read_cursors`).toEqual(
         beforeCursors,
       );
@@ -596,11 +601,11 @@ it.live(
       );
       expect(
         yield* sql`
-          SELECT binding_id, project_id
+          SELECT binding_id, project_id, recorded_at
           FROM exodus_binding_source_dependencies
-          WHERE binding_id <> ${seg2Binding} OR project_id <> ${projectA}
+          ORDER BY project_id, binding_id
         `,
-      ).toEqual([]);
+      ).toEqual(beforeDeps);
     }).pipe(Effect.provide(Layer.fresh(historyRuntimeLayer))),
 );
 

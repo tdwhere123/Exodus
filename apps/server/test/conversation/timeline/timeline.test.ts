@@ -654,6 +654,26 @@ describe("Exodus cross-binding timeline queries", () => {
         expect(seg3WindowFiltered.totalHits).toBe(1);
         expect(seg3WindowFiltered.hits[0]?.turnItemId).toBe("item-s3-5");
 
+        // Strict timestamp validation rejects invalid single bounds and reversed ranges.
+        for (const badBounds of [
+          { from: "not-a-date" as never },
+          { to: "2026-02-30T10:00:00.000Z" as never },
+          { from: "12345" as never },
+          { from: isoAt(30) as never, to: isoAt(10) as never },
+        ]) {
+          const rangeErr = yield* Effect.flip(
+            query.searchHistory({
+              conversationId: CONV_MAIN,
+              query: "obsidian monolith",
+              ...badBounds,
+            }),
+          );
+          expect(rangeErr).toEqual({
+            _tag: "invalid_timeline_cursor",
+            conversationId: CONV_MAIN,
+          });
+        }
+
         // Cross-conversation anchor rejection.
         const crossAnchorErr = yield* Effect.flip(
           query.windowAround({

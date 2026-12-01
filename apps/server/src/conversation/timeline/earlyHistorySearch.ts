@@ -64,22 +64,89 @@ function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
 
+const STRICT_ISO_DATETIME_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/;
+
+export type IsoTimeBoundsValidation =
+  | { readonly ok: true; readonly fromMs: number | null; readonly toMs: number | null }
+  | { readonly ok: false; readonly reason: string };
+
+const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
+
+function daysInGregorianMonth(year: number, month: number): number {
+  if (month === 2 && ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0)) {
+    return 29;
+  }
+  return DAYS_IN_MONTH[month - 1] ?? 0;
+}
+
+function parseStrictIsoTimestampMs(value: string): number | null {
+  const match = STRICT_ISO_DATETIME_PATTERN.exec(value);
+  if (match === null) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] === undefined ? 0 : Number(match[6]);
+  const tzHour = match[9] === undefined ? 0 : Number(match[9]);
+  const tzMinute = match[10] === undefined ? 0 : Number(match[10]);
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > daysInGregorianMonth(year, month) ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59 ||
+    tzHour > 23 ||
+    tzMinute > 59
+  ) {
+    return null;
+  }
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+export function validateIsoTimeBounds(
+  from: string | undefined,
+  to: string | undefined,
+): IsoTimeBoundsValidation {
+  const fromMs = from === undefined ? null : parseStrictIsoTimestampMs(from);
+  if (from !== undefined && fromMs === null) {
+    return {
+      ok: false,
+      reason: "Invalid 'from' timestamp: expected an ISO-8601 date-time with timezone.",
+    };
+  }
+  const toMs = to === undefined ? null : parseStrictIsoTimestampMs(to);
+  if (to !== undefined && toMs === null) {
+    return {
+      ok: false,
+      reason: "Invalid 'to' timestamp: expected an ISO-8601 date-time with timezone.",
+    };
+  }
+  if (fromMs !== null && toMs !== null && fromMs > toMs) {
+    return {
+      ok: false,
+      reason: "Invalid time range: 'from' must be on or before 'to'.",
+    };
+  }
+  return { ok: true, fromMs, toMs };
+}
+
 export function matchesIsoTimeBounds(
   timestamp: string,
   from: string | undefined,
   to: string | undefined,
 ): boolean {
   if (from === undefined && to === undefined) return true;
+  const bounds = validateIsoTimeBounds(from, to);
+  if (!bounds.ok) return false;
   const valueMs = Date.parse(timestamp);
   if (!Number.isFinite(valueMs)) return false;
-  if (from !== undefined) {
-    const fromMs = Date.parse(from);
-    if (Number.isFinite(fromMs) && valueMs < fromMs) return false;
-  }
-  if (to !== undefined) {
-    const toMs = Date.parse(to);
-    if (Number.isFinite(toMs) && valueMs > toMs) return false;
-  }
+  if (bounds.fromMs !== null && valueMs < bounds.fromMs) return false;
+  if (bounds.toMs !== null && valueMs > bounds.toMs) return false;
   return true;
 }
 
@@ -175,16 +242,46 @@ export const readThreadMessageSourceRefsInTx = Effect.fn("ExodusTimelineSearch.r
   },
 );
 
+export const readTombstonedThreadMessageKeysInTx = Effect.fn(
+  "ExodusTimelineSearch.readTombstonedMessageKeys",
+)(function* (
+  sql: SqlClient.SqlClient,
+  messageIds: ReadonlyArray<string>,
+): Effect.fn.Return<ReadonlySet<string>, SqlError> {
+  const uniqueIds = [...new Set(messageIds)];
+  const tombstoned = new Set<string>();
+  if (uniqueIds.length === 0) return tombstoned;
+  const encoded = encodeIdList(uniqueIds);
+  const rows = yield* sql<{ readonly thread_id: string; readonly message_id: string }>`
+    SELECT native_scope_id AS thread_id, native_id AS message_id
+    FROM exodus_source_refs
+    WHERE native_kind = 'thread_message'
+      AND deleted_at IS NOT NULL
+      AND native_id IN (SELECT value FROM json_each(${encoded}))
+  `;
+  for (const row of rows) {
+    tombstoned.add(`${row.thread_id}:${row.message_id}`);
+  }
+  return tombstoned;
+});
+
 const collectMatchingHits = Effect.fn("ExodusTimelineSearch.collectMatchingHits")(
   function* (input: {
     readonly entries: ReadonlyArray<ConversationTimelineEntry>;
     readonly payloadById: ReadonlyMap<string, string>;
     readonly anchorByBindingAndItem: ReadonlyMap<string, ChapterAnchor>;
     readonly sourceRefByThreadAndMessage: ReadonlyMap<string, SourceRevisionRef>;
+    readonly tombstonedMessageKeys: ReadonlySet<string>;
     readonly query: string;
   }) {
     const matches: Array<TimelineSearchHit> = [];
     for (const entry of input.entries) {
+      if (
+        entry.messageId !== null &&
+        input.tombstonedMessageKeys.has(`${entry.threadId}:${entry.messageId}`)
+      ) {
+        continue;
+      }
       const rawPayload = input.payloadById.get(entry.turnItemId);
       if (rawPayload === undefined) continue;
       const decoded = yield* decodeTurnItemPayload(rawPayload);
@@ -296,12 +393,14 @@ export const searchConversationHistoryInTx = Effect.fn("ExodusTimelineSearch.sea
       .map((entry) => entry.messageId)
       .filter((id): id is NonNullable<typeof id> => id !== null);
     const sourceRefByThreadAndMessage = yield* readThreadMessageSourceRefsInTx(sql, messageIds);
+    const tombstonedMessageKeys = yield* readTombstonedThreadMessageKeysInTx(sql, messageIds);
 
     const allMatches = yield* collectMatchingHits({
       entries: scopedEntries,
       payloadById,
       anchorByBindingAndItem,
       sourceRefByThreadAndMessage,
+      tombstonedMessageKeys,
       query: input.query,
     });
     const page = paginateHits({
