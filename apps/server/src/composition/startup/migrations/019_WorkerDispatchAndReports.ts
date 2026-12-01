@@ -1,6 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { createCausalWorkItemGuard, createWorkItemIndexes } from "./domain/work.ts";
+
 const rebuildWorkItems = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -137,49 +139,8 @@ const rebuildWorkItems = Effect.gen(function* () {
 
   yield* sql`DROP TABLE exodus_work_items_backup`;
 
-  yield* sql`
-    CREATE INDEX exodus_work_items_origin_idx
-    ON exodus_work_items (origin_conversation_id, created_at, work_item_id)
-  `;
-  yield* sql`
-    CREATE INDEX exodus_work_items_responsible_bot_idx
-    ON exodus_work_items (responsible_bot_id, status, updated_at)
-  `;
-  yield* sql`
-    CREATE INDEX exodus_work_items_current_attempt_idx
-    ON exodus_work_items (current_attempt_id) WHERE current_attempt_id IS NOT NULL
-  `;
-  yield* sql`
-    CREATE UNIQUE INDEX exodus_work_items_delivery_idx
-    ON exodus_work_items (origin_delivery_id) WHERE origin_delivery_id IS NOT NULL
-  `;
-  yield* sql`
-    CREATE UNIQUE INDEX exodus_work_items_workflow_step_idx
-    ON exodus_work_items (workflow_run_id, workflow_step_name)
-    WHERE workflow_run_id IS NOT NULL AND workflow_step_name IS NOT NULL
-  `;
-  yield* sql`
-    CREATE TRIGGER exodus_work_items_preserve_invariants
-    BEFORE UPDATE ON exodus_work_items
-    WHEN NEW.work_item_id <> OLD.work_item_id
-      OR NEW.origin_conversation_id IS NOT OLD.origin_conversation_id
-      OR NEW.origin_binding_id IS NOT OLD.origin_binding_id
-      OR NEW.origin_message_id IS NOT OLD.origin_message_id
-      OR NEW.origin_initiator_kind <> OLD.origin_initiator_kind
-      OR NEW.origin_initiator_bot_id IS NOT OLD.origin_initiator_bot_id
-      OR NEW.origin_delivery_id IS NOT OLD.origin_delivery_id
-      OR NEW.workflow_run_id IS NOT OLD.workflow_run_id
-      OR NEW.workflow_step_name IS NOT OLD.workflow_step_name
-      OR NEW.origin_audience_json <> OLD.origin_audience_json
-      OR NEW.causal_depth <> OLD.causal_depth
-      OR (OLD.causal_root_id IS NOT NULL AND NEW.causal_root_id IS NOT OLD.causal_root_id)
-      OR NEW.created_at <> OLD.created_at
-      OR NEW.version < OLD.version
-      OR (OLD.status IN ('cancelled', 'rejected') AND NEW.status <> OLD.status)
-    BEGIN
-      SELECT RAISE(ABORT, 'WorkItem origin, causal lineage, and terminal states are immutable');
-    END
-  `;
+  yield* createWorkItemIndexes;
+  yield* createCausalWorkItemGuard;
 });
 
 const rebuildSourceRefs = Effect.gen(function* () {

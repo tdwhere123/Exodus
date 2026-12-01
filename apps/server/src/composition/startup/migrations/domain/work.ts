@@ -80,47 +80,12 @@ export const createWorkSchema = Effect.gen(function* () {
     ) STRICT
   `;
 
-  yield* sql`
-    CREATE INDEX IF NOT EXISTS exodus_work_items_origin_idx
-    ON exodus_work_items (origin_conversation_id, created_at, work_item_id)
+  yield* createWorkItemIndexes;
+  const [causalColumn] = yield* sql`
+    SELECT 1 FROM pragma_table_info('exodus_work_items') WHERE name = 'causal_depth'
   `;
-  yield* sql`
-    CREATE INDEX IF NOT EXISTS exodus_work_items_responsible_bot_idx
-    ON exodus_work_items (responsible_bot_id, status, updated_at)
-  `;
-  yield* sql`
-    CREATE INDEX IF NOT EXISTS exodus_work_items_current_attempt_idx
-    ON exodus_work_items (current_attempt_id) WHERE current_attempt_id IS NOT NULL
-  `;
-  yield* sql`
-    CREATE UNIQUE INDEX IF NOT EXISTS exodus_work_items_delivery_idx
-    ON exodus_work_items (origin_delivery_id) WHERE origin_delivery_id IS NOT NULL
-  `;
-  yield* sql`
-    CREATE UNIQUE INDEX IF NOT EXISTS exodus_work_items_workflow_step_idx
-    ON exodus_work_items (workflow_run_id, workflow_step_name)
-    WHERE workflow_run_id IS NOT NULL AND workflow_step_name IS NOT NULL
-  `;
-  yield* sql`
-    CREATE TRIGGER IF NOT EXISTS exodus_work_items_preserve_invariants
-    BEFORE UPDATE ON exodus_work_items
-    WHEN NEW.work_item_id <> OLD.work_item_id
-      OR NEW.origin_conversation_id IS NOT OLD.origin_conversation_id
-      OR NEW.origin_binding_id IS NOT OLD.origin_binding_id
-      OR NEW.origin_message_id IS NOT OLD.origin_message_id
-      OR NEW.origin_initiator_kind <> OLD.origin_initiator_kind
-      OR NEW.origin_initiator_bot_id IS NOT OLD.origin_initiator_bot_id
-      OR NEW.origin_delivery_id IS NOT OLD.origin_delivery_id
-      OR NEW.workflow_run_id IS NOT OLD.workflow_run_id
-      OR NEW.workflow_step_name IS NOT OLD.workflow_step_name
-      OR NEW.origin_audience_json <> OLD.origin_audience_json
-      OR NEW.created_at <> OLD.created_at
-      OR NEW.version < OLD.version
-      OR (OLD.status = 'cancelled' AND NEW.status <> 'cancelled')
-    BEGIN
-      SELECT RAISE(ABORT, 'WorkItem origin and cancelled terminal state are immutable');
-    END
-  `;
+  // Legacy repair can also run after 019 rebuilt WorkItems with stronger invariants.
+  yield* (causalColumn === undefined ? createLegacyWorkItemGuard : createCausalWorkItemGuard);
 
   yield* sql`
     CREATE TABLE IF NOT EXISTS exodus_work_attempts (
@@ -295,6 +260,81 @@ export const createWorkSchema = Effect.gen(function* () {
         ABORT,
         'WorkDelivery identity, publication target, and monotonic receipts are immutable'
       );
+    END
+  `;
+});
+
+export const createWorkItemIndexes = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS exodus_work_items_origin_idx
+    ON exodus_work_items (origin_conversation_id, created_at, work_item_id)
+  `;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS exodus_work_items_responsible_bot_idx
+    ON exodus_work_items (responsible_bot_id, status, updated_at)
+  `;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS exodus_work_items_current_attempt_idx
+    ON exodus_work_items (current_attempt_id) WHERE current_attempt_id IS NOT NULL
+  `;
+  yield* sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_work_items_delivery_idx
+    ON exodus_work_items (origin_delivery_id) WHERE origin_delivery_id IS NOT NULL
+  `;
+  yield* sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_work_items_workflow_step_idx
+    ON exodus_work_items (workflow_run_id, workflow_step_name)
+    WHERE workflow_run_id IS NOT NULL AND workflow_step_name IS NOT NULL
+  `;
+});
+
+const createLegacyWorkItemGuard = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    CREATE TRIGGER IF NOT EXISTS exodus_work_items_preserve_invariants
+    BEFORE UPDATE ON exodus_work_items
+    WHEN NEW.work_item_id <> OLD.work_item_id
+      OR NEW.origin_conversation_id IS NOT OLD.origin_conversation_id
+      OR NEW.origin_binding_id IS NOT OLD.origin_binding_id
+      OR NEW.origin_message_id IS NOT OLD.origin_message_id
+      OR NEW.origin_initiator_kind <> OLD.origin_initiator_kind
+      OR NEW.origin_initiator_bot_id IS NOT OLD.origin_initiator_bot_id
+      OR NEW.origin_delivery_id IS NOT OLD.origin_delivery_id
+      OR NEW.workflow_run_id IS NOT OLD.workflow_run_id
+      OR NEW.workflow_step_name IS NOT OLD.workflow_step_name
+      OR NEW.origin_audience_json <> OLD.origin_audience_json
+      OR NEW.created_at <> OLD.created_at
+      OR NEW.version < OLD.version
+      OR (OLD.status = 'cancelled' AND NEW.status <> 'cancelled')
+    BEGIN
+      SELECT RAISE(ABORT, 'WorkItem origin and cancelled terminal state are immutable');
+    END
+  `;
+});
+
+export const createCausalWorkItemGuard = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    CREATE TRIGGER IF NOT EXISTS exodus_work_items_preserve_invariants
+    BEFORE UPDATE ON exodus_work_items
+    WHEN NEW.work_item_id <> OLD.work_item_id
+      OR NEW.origin_conversation_id IS NOT OLD.origin_conversation_id
+      OR NEW.origin_binding_id IS NOT OLD.origin_binding_id
+      OR NEW.origin_message_id IS NOT OLD.origin_message_id
+      OR NEW.origin_initiator_kind <> OLD.origin_initiator_kind
+      OR NEW.origin_initiator_bot_id IS NOT OLD.origin_initiator_bot_id
+      OR NEW.origin_delivery_id IS NOT OLD.origin_delivery_id
+      OR NEW.workflow_run_id IS NOT OLD.workflow_run_id
+      OR NEW.workflow_step_name IS NOT OLD.workflow_step_name
+      OR NEW.origin_audience_json <> OLD.origin_audience_json
+      OR NEW.causal_depth <> OLD.causal_depth
+      OR (OLD.causal_root_id IS NOT NULL AND NEW.causal_root_id IS NOT OLD.causal_root_id)
+      OR NEW.created_at <> OLD.created_at
+      OR NEW.version < OLD.version
+      OR (OLD.status IN ('cancelled', 'rejected') AND NEW.status <> OLD.status)
+    BEGIN
+      SELECT RAISE(ABORT, 'WorkItem origin, causal lineage, and terminal states are immutable');
     END
   `;
 });

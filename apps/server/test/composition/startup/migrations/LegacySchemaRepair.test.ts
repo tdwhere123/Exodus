@@ -55,3 +55,28 @@ it.effect("reports repairs as pending on a legacy database at the current migrat
     assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
+
+it.effect("restores missing Work guards at the current migration ID", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`PRAGMA foreign_keys = ON`;
+    yield* runMigrations();
+    yield* sql`UPDATE effect_sql_migrations SET name = 'EngineBaseline' WHERE migration_id = 1`;
+    yield* sql`DROP INDEX exodus_work_attempts_run_idx`;
+    yield* sql`DROP TRIGGER exodus_work_items_preserve_invariants`;
+
+    assert.isTrue(yield* hasPendingMigrations);
+    assert.deepStrictEqual(yield* runMigrations(), []);
+    assert.isFalse(yield* hasPendingMigrations);
+    const [runIndex] = yield* sql<{ sql: string }>`
+      SELECT sql FROM sqlite_master WHERE name = 'exodus_work_attempts_run_idx'
+    `;
+    const [guard] = yield* sql<{ sql: string }>`
+      SELECT sql FROM sqlite_master WHERE name = 'exodus_work_items_preserve_invariants'
+    `;
+    assert.include(runIndex?.sql ?? "", "CREATE UNIQUE INDEX");
+    assert.include(guard?.sql ?? "", "NEW.causal_depth <> OLD.causal_depth");
+    assert.include(guard?.sql ?? "", "OLD.status IN ('cancelled', 'rejected')");
+    assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
