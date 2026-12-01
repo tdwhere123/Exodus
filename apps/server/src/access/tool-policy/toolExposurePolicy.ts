@@ -275,6 +275,11 @@ export function resolveToolExposureTier(
     if (!PERSONA_BEARING_KINDS.has(session.kind)) return "forbidden";
     return session.projectId === null || session.hasActiveProjectGrant ? "deferred" : "forbidden";
   }
+  // Exodus bindings admit Workers only through `exodus_start_worker`.
+  // Native ADE `delegate_task` stays on `native_thread` / outside clients.
+  if (toolName === "delegate_task" && isExodusExecutionKind(session.kind)) {
+    return "forbidden";
+  }
   if (session.kind === "outside_client") return "direct";
   if (session.kind === "native_thread") {
     return entry.nativeDirect ? "direct" : "deferred";

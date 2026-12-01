@@ -239,6 +239,9 @@ it.effect("resolves live SourceAuthorization grant and fails closed without live
     expect(resolveToolExposureTier(sampleCatalog, grantedSession, "pull_request_list")).toBe(
       "deferred",
     );
+    expect(resolveToolExposureTier(sampleCatalog, grantedSession, "delegate_task")).toBe(
+      "forbidden",
+    );
 
     grantDecision = "deny";
     const revokedScope = makeExecutionScope({
