@@ -38,25 +38,59 @@ function workspacePackageNames(root: string): {
   };
 }
 
-it("discovers workspace packages from pnpm-workspace.yaml globs", () => {
+function writeWorkspaceFixture(
+  yaml: string,
+  packages: ReadonlyArray<{ readonly dir: string; readonly name: string }>,
+): { readonly root: string; [Symbol.dispose](): void } {
   const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "release-smoke-workspace-"));
-  try {
-    NodeFS.mkdirSync(NodePath.join(root, "packages/connectors/issue"), { recursive: true });
+  NodeFS.writeFileSync(
+    NodePath.join(root, "package.json"),
+    JSON.stringify({ name: "root", private: true }),
+  );
+  NodeFS.writeFileSync(NodePath.join(root, "pnpm-workspace.yaml"), yaml);
+  for (const workspacePackage of packages) {
+    NodeFS.mkdirSync(NodePath.join(root, workspacePackage.dir), { recursive: true });
     NodeFS.writeFileSync(
-      NodePath.join(root, "pnpm-workspace.yaml"),
-      "packages:\n  - packages/connectors/*\n",
+      NodePath.join(root, workspacePackage.dir, "package.json"),
+      JSON.stringify({ name: workspacePackage.name }),
     );
-    NodeFS.writeFileSync(
-      NodePath.join(root, "packages/connectors/issue/package.json"),
-      JSON.stringify({ name: "@exodus/connector-issue" }),
-    );
-
-    expect(listReleaseSmokeWorkspaceManifests(root)).toEqual([
-      "packages/connectors/issue/package.json",
-    ]);
-  } finally {
-    NodeFS.rmSync(root, { recursive: true, force: true });
   }
+  return {
+    root,
+    [Symbol.dispose]: () => NodeFS.rmSync(root, { recursive: true, force: true }),
+  };
+}
+
+it("discovers workspace packages with pnpm list, including @exodus/connector-issue", () => {
+  using fixture = writeWorkspaceFixture("packages:\n  - packages/connectors/*\n", [
+    { dir: "packages/connectors/issue", name: "@exodus/connector-issue" },
+  ]);
+
+  expect(listReleaseSmokeWorkspaceManifests(fixture.root)).toEqual([
+    "packages/connectors/issue/package.json",
+  ]);
+});
+
+it("honors pnpm workspace exclusions instead of silently staging them", () => {
+  using fixture = writeWorkspaceFixture(
+    'packages:\n  - packages/*\n  - "!packages/experimental"\n',
+    [
+      { dir: "packages/keep", name: "keep" },
+      { dir: "packages/experimental", name: "experimental" },
+    ],
+  );
+
+  expect(listReleaseSmokeWorkspaceManifests(fixture.root)).toEqual(["packages/keep/package.json"]);
+});
+
+it("honors recursive pnpm workspace globs", () => {
+  using fixture = writeWorkspaceFixture("packages:\n  - packages/**\n", [
+    { dir: "packages/connectors/issue", name: "@exodus/connector-issue" },
+  ]);
+
+  expect(listReleaseSmokeWorkspaceManifests(fixture.root)).toEqual([
+    "packages/connectors/issue/package.json",
+  ]);
 });
 
 it("stages every pnpm workspace package.json, including @exodus/connector-issue", () => {

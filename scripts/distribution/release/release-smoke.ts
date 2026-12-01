@@ -21,49 +21,41 @@ const nestedFilePackageManifests = [
   "apps/mobile/modules/t3-terminal/package.json",
 ] as const;
 
-function parseWorkspacePackageGlobs(yamlText: string): string[] {
-  const patterns: string[] = [];
-  let inPackages = false;
-  for (const line of yamlText.split(/\r?\n/)) {
-    if (/^\s*(?:#.*)?$/.test(line)) continue;
-    if (/^packages\s*:/.test(line)) {
-      inPackages = true;
-      continue;
-    }
-    if (inPackages) {
-      if (/^[^\s#]/.test(line)) break;
-      const match = /^\s*-\s*["']?([^"'\s#]+)["']?/.exec(line);
-      if (match?.[1] && !match[1].startsWith("!")) {
-        patterns.push(match[1]);
-      }
-    }
-  }
-  return patterns;
+function posixRelative(from: string, to: string): string {
+  return NodePath.relative(from, to).split(NodePath.sep).join("/");
 }
 
-function expandWorkspaceGlob(root: string, pattern: string): string[] {
-  const clean = pattern.replace(/\/+$/, "");
-  if (!clean.endsWith("/*")) return [clean];
-  const baseDir = clean.slice(0, -2);
-  const absBase = NodePath.join(root, baseDir);
-  if (!NodeFS.existsSync(absBase)) return [];
-  return NodeFS.readdirSync(absBase, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => `${baseDir}/${entry.name}`);
+function listPnpmWorkspaceProjectPaths(root: string): string[] {
+  const output = NodeChildProcess.execFileSync("pnpm", ["list", "-r", "--depth", "-1", "--json"], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const parsed: unknown = JSON.parse(output);
+  if (!Array.isArray(parsed)) {
+    throw new Error(`pnpm list -r --depth -1 --json did not return an array from ${root}.`);
+  }
+
+  const paths: string[] = [];
+  for (const project of parsed) {
+    if (project === null || typeof project !== "object" || !("path" in project)) continue;
+    if (typeof project.path !== "string") continue;
+    paths.push(project.path);
+  }
+  return paths;
 }
 
 export function listReleaseSmokeWorkspaceManifests(root: string): string[] {
-  const yamlText = NodeFS.readFileSync(NodePath.join(root, "pnpm-workspace.yaml"), "utf8");
   const manifests: string[] = [];
   const seen = new Set<string>();
-  for (const pattern of parseWorkspacePackageGlobs(yamlText)) {
-    for (const dir of expandWorkspaceGlob(root, pattern)) {
-      const relativePath = `${dir}/package.json`;
-      if (seen.has(relativePath)) continue;
-      if (!NodeFS.existsSync(NodePath.join(root, relativePath))) continue;
-      seen.add(relativePath);
-      manifests.push(relativePath);
-    }
+  for (const projectPath of listPnpmWorkspaceProjectPaths(root)) {
+    const relativeDir = posixRelative(root, projectPath);
+    if (relativeDir === "" || relativeDir === ".") continue;
+    const relativePath = `${relativeDir}/package.json`;
+    if (seen.has(relativePath)) continue;
+    if (!NodeFS.existsSync(NodePath.join(root, relativePath))) continue;
+    seen.add(relativePath);
+    manifests.push(relativePath);
   }
   return manifests;
 }
