@@ -8,6 +8,7 @@ import * as OtelEnvironment from "@exodus/shared/otelEnvironment";
 import { parsePersistedServerObservabilitySettings } from "@exodus/shared/serverSettings";
 import { DesktopBackendBootstrap } from "@exodus/contracts/host";
 import { PortSchema } from "@exodus/contracts/protocol/identity";
+import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -33,6 +34,7 @@ import {
 } from "../../../platform/lifecycle/serverRuntimeState.ts";
 import { isServerOwnershipHeld } from "../../../host/connection/service/serverOwnership.ts";
 import { resolveHostCliCommand } from "../../../platform/lifecycle/invocation.ts";
+import { sweepStalePendingAttachments } from "../../../content/attachment/attachmentStore.ts";
 
 const modeFlag = Flag.Literals("mode", ServerConfig.RuntimeMode.literals).pipe(
   Flag.withDescription("Runtime mode. `desktop` keeps loopback defaults unless overridden."),
@@ -382,6 +384,13 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   }
   yield* fs.makeDirectory(cwd, { recursive: true });
   yield* ServerConfig.ensureServerDirectories(derivedPaths);
+  const swept = sweepStalePendingAttachments({
+    attachmentsDir: derivedPaths.attachmentsDir,
+    nowMs: yield* Clock.currentTimeMillis,
+  });
+  if (swept.deleted > 0) {
+    yield* Effect.logInfo("Removed expired attachment uploads.", { deleted: swept.deleted });
+  }
   const persistedObservabilitySettings = yield* loadPersistedObservabilitySettings(
     derivedPaths.settingsPath,
   );

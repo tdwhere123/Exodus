@@ -248,7 +248,10 @@ it.live(
         const denied = yield* change("denied", null, "segment.switchProject", {
           projectId: projectA,
         });
-        expect(denied).toMatchObject({ kind: "project_grant_required", projectId: projectA });
+        expect(denied).toMatchObject({
+          kind: "project_grant_pending",
+          request: { projectId: projectA, targetKind: "main_project_switch", status: "pending" },
+        });
         expect(yield* sql`SELECT binding_id FROM exodus_execution_bindings`).toEqual([]);
         expect(yield* sql`SELECT thread_id FROM orchestration_v2_projection_threads`).toEqual([]);
         for (const projectId of [projectA, projectB]) {

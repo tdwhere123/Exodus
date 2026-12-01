@@ -11,8 +11,8 @@ import {
   associateExecutionRun,
   freezeExecutionSnapshot,
   readExecutionSnapshot,
+  SnapshotPersonaVersions,
 } from "../../../../src/execution/binding/executionSnapshots.ts";
-import { PersonaDocuments } from "../../../../src/bot/persona/storage/PersonaDocuments.ts";
 import {
   listExecutionAdoptions,
   recordExecutionAdoption,
@@ -49,7 +49,7 @@ const snapshot = Schema.decodeSync(ExecutionSnapshot)({
 
 const sqlite = Layer.merge(
   NodeSqliteClient.layer({ filename: ":memory:" }),
-  Layer.mock(PersonaDocuments)({
+  Layer.mock(SnapshotPersonaVersions)({
     resolveVersionRefs: () => Effect.succeed(snapshot.personaVersionRefs),
   }),
 );
