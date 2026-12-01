@@ -34,14 +34,13 @@
 | [FE-17](frontend/17-workbench-and-resources.md)                         | Stage 4 | 专业工作台（凹弧页签、Git 工作副本、Diff、文件/写作帷幕、终端/预览/PR）收口 | `FE-05`、`FE-08`、`FE-12`                                      | `space/{connected-panel,dock,layout}/`、`domains/{git,files,editing,environment}/`                                                     |
 | [FE-18](frontend/18-settings-and-bot-config.md)                         | Stage 4 | 设置覆盖层、个人中心与专属 `BotConfigModal` 旅程收口                        | `FE-02`、`FE-05`、`FE-08`、`FE-09`                             | `domains/settings/**`、`domains/relations/bot-config/`                                                                                 |
 
-## 2. 后端卡片（`BE-05`、`BE-07`）
+## 2. 后端卡片（`BE-07`）
 
-`BE-07` 为解决当前图形界面无法登录配置模型的最高优可用性切片；`BE-05` 为独立的「核查证实 → 按需最小修复/测量/研究」单切片。`BE-01` EventSink 背压、`BE-02` 退役 Native Schedule 残余、`BE-03` 宿主 Relay 退出、`BE-04` 空闲压缩时钟、`BE-06` 多 Bot Room 对照研究已收口（BE-02 保留兼容表与恢复门闩，BE-06 保留现状，均无后续实施卡），结论见 [research.md §3](../research.md#3-后端检查结果) 与 [§6](../research.md#6-be-06-room-通信研究收口)。
+`BE-07` 为解决当前图形界面无法登录配置模型的最高优可用性切片。`BE-01` EventSink 背压、`BE-02` 退役 Native Schedule 残余、`BE-03` 宿主 Relay 退出、`BE-04` 空闲压缩时钟、`BE-05` 宿主资源准入测量、`BE-06` 多 Bot Room 对照研究已收口（BE-02 保留兼容表与恢复门闩，BE-05 不改生产，BE-06 保留现状，均无后续实施卡），结论见 [research.md §3](../research.md#3-后端检查结果) 与 [§6](../research.md#6-be-06-room-通信研究收口)。
 
 | 卡                                                    | 独立交付目标                                                      | 依赖 | 主要写入范围                                                                                            |
 | ----------------------------------------------------- | ----------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------- |
 | [BE-07](backend/07-pi-provider-auth-and-models.md)    | Pi 模型提供商登录、API Key 与自定义端点认证接入（支撑 `FE-09`）   | —    | `packages/providers/pi/src/**`、`apps/server/src/execution/provider/credentials/ProviderAuthService.ts` |
-| [BE-05](backend/05-resource-admission-measurement.md) | 宿主物理资源准入真实压力测量与单点瓶颈优化                        | —    | `apps/server/test/host/admission/`、证实瓶颈时 `apps/server/src/host/admission/`                        |
 
 ## 3. 编排、共享文件与资源纪律
 
