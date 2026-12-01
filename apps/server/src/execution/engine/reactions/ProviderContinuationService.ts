@@ -121,8 +121,10 @@ export const layer = Layer.effectDiscard(
           fixtureName: "delegated-completion",
           commandName: "dispatch",
         });
-        const dispose = Effect.forEach(delivery.taskIds, (taskId) =>
-          disposeUnavailableWake(request.threadId, delivery.messageId, taskId),
+        const dispose = disposeUnavailableWake(
+          request.threadId,
+          delivery.messageId,
+          delivery.taskIds[0]!,
         );
         yield* threads.dispatch({
           type: "message.dispatch",

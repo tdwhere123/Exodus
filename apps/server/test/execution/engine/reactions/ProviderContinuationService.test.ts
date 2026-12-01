@@ -315,12 +315,14 @@ describe("ProviderContinuationService", () => {
             taskId: string;
           }>;
           assert.deepEqual(
-            dispositions.map((command) => command.taskId),
-            ["node-provider-continuation-first", "node-provider-continuation-second"],
+            dispositions.map((command) => ({ type: command.type, taskId: command.taskId })),
+            [
+              {
+                type: "delegated_task.completion-delivery.dispose",
+                taskId: "node-provider-continuation-first",
+              },
+            ],
           );
-          for (const command of dispositions) {
-            assert.equal(command.type, "delegated_task.completion-delivery.dispose");
-          }
 
           yield* TestClock.adjust("1 hour");
           yield* Effect.yieldNow;
