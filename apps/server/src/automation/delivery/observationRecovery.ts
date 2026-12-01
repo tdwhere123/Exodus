@@ -413,6 +413,10 @@ const evaluateOfflinePendingWake = Effect.fn("ObservationRecovery.evaluateOfflin
       return { outcome: "withheld_rule_paused" as const, changed };
     }
 
+    // Native schedule writers are gone (B17). Leftover `["scheduled-task",…]`
+    // subscriptions still exist on upgraded DBs; this gate denies their pending
+    // wakes unless a matching enabled `scheduled_tasks` row remains. Do not drop
+    // the table: observationStore, cleanup, and webhook FKs still join it.
     let scheduledTaskActive = true;
     if (
       subscription !== undefined &&

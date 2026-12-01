@@ -6577,6 +6577,7 @@ it.effect(
           providerThread: ptInFlight,
           settledRunId: runInFlight,
           cacheExpiresAtMs: Number.MAX_SAFE_INTEGER,
+          readNowMs: Effect.succeed(0),
         }).pipe(Effect.forkChild);
         yield* Deferred.await(compactionEntered);
 
@@ -6606,6 +6607,7 @@ it.effect(
           providerThread: ptSkip,
           settledRunId: runSkip,
           cacheExpiresAtMs: Number.MAX_SAFE_INTEGER,
+          readNowMs: Effect.succeed(0),
         });
         assert.deepEqual(skippedResult, {
           status: "skipped",
@@ -6721,6 +6723,7 @@ it.effect("ProviderSessionManagerV2 tries cold compaction after a healthy pool-c
         }),
         settledRunId,
         cacheExpiresAtMs: Number.MAX_SAFE_INTEGER,
+        readNowMs: Effect.succeed(0),
       });
       assert.deepEqual(result, {
         status: "skipped",

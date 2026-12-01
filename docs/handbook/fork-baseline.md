@@ -36,6 +36,20 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 Template for later cards: **file**, **reason**, **call boundary**,
 **regression tests**.
 
+### BE-04 — Idle compaction monotonic wait budget
+
+Service-layer in-process wait consumes a process-local remaining budget on
+the monotonic clock (`idleCompactionNowMs`). Civil `promptCacheExpiresAt`
+stays the persisted expiry and the restart-reconciliation timestamp.
+`IdleCompactionSession.compact` expires against the same `nowMs`, not
+wall `DateTime.now`.
+
+| File                                                                  | Reason                                                    | Call boundary                                 | Regression tests                                                                      |
+| --------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `apps/server/src/execution/engine/policy/IdleCompaction.ts`           | Split civil window from process-local now                 | `idleCompactionWindow`, `idleCompactionNowMs` | `apps/server/test/execution/engine/policy/IdleCompaction.test.ts`                     |
+| `apps/server/src/execution/engine/reactions/IdleCompactionService.ts` | Pin first-observation origin; pass `nowMs` into compact   | `compactWhenDue`                              | same                                                                                  |
+| `apps/server/src/execution/engine/sessions/IdleCompactionSession.ts`  | Expiry owner uses monotonic `nowMs` instead of wall clock | `IdleCompactionSession.compact`               | `apps/server/test/execution/engine/sessions/IdleCompactionSession.test.ts`            |
+
 ### Pi 1.7.0 runtime upgrade
 
 Updated the workspace dependency and pinned transport guard inputs for Pi 1.7.0.
@@ -306,6 +320,51 @@ Closed on local `main` (**final verified code SHA `d4e219ec`**, linearly landed 
 - **Runtime-request channel split, Bot question routing, escalation & human override:** separated runtime-request channels so approval requests remain strictly human-only; Bot-dispatched `user_input` questions route first to the origin Bot via `mcp__exodus__exodus_pending_request` (with wake-scoped `mcp__exodus__task_status` granted only during question wakes for projectless Bots), record `RuntimeRequestAnswerActor` Bot attribution without triggering human `waiting(user_decision)` / `PendingAttention` until escalated, atomically cancel queued Bot question wakes upon escalation, and allow non-destructive human overrides appending over Bot answers (`WorkService.answerRuntimeRequest` / `runtimeRequests.ts`); Automation/Workflow questions route directly to the human.
 - **Shared blocking `ProjectGrantRequest` approval & Automation L1 report delivery:** added `ProjectGrantRequest` (`exodus_project_grant_requests`, `access.approveProjectGrantRequest` / `access.rejectProjectGrantRequest`, `apps/server/src/access/project-grants/projectGrantRequestStore.ts`) shared by `worker_dispatch` (`waiting(project_grant_approval)`, retaining `parent_run_delegation`, return route, question routing, and causal guards on resume, rejecting `work.retry` on `currentAttemptId === null` or `waiting(project_grant_approval)`, and handling preflight/commit grant TOCTOU races without dirty state while headless Automation fails with `permission_denied`) and `main_project_switch` (superseding conflicting pending switch requests). Added `reportTargetConversationId` and `AutomationReportCardL1` (`exodus_automation_reports` + `automation_report` formal `SourceRef` readable via `SourceReader`) in `apps/server/src/automation/delivery/{automationReportDelivery,automationReportDisclosure}.ts`: zero-model/zero-wakeup delivery freezing `reportTargetConversationId` into `sealed_action_json` with strict `delivery_id` dedupe, evaluating live audience and disclosure expiry at delivery time (`DateTime.now`), requiring `roomProjectId === projectId` for Room targets and immutable `origin.audience` + project grant checks for Main `restricted_work` evidence, and withholding failed checks to `withheld_disclosure`.
 - **Astra single-pass redline review & verification (`d4e219ec`):** `gpt-6.2-astra` high on `ff7a1480..e1e1b738` returned `CHANGES_REQUESTED` with 5 P0 + 13 P1 findings; all **5 P0 + 12 P1** concrete defects were fixed with real-boundary regressions across `843a5047`..`d4e219ec` (with P1-13 raw `delegate_task` `capability_denied` intentionally retained as the settled `B8` fail-closed boundary). Verified at `d4e219ec` (and `b09db0fe`/`9bcf621c`/`60ad310e` with zero `src` diff for unchanged suites): `check-repository-structure.mjs` (`7,447` code files / `32` workspaces, `errors=0 staleRatchets=0`), `pnpm lint` (`0` errors), `knip:check:{files,exports}` (`0`/`0`), `vp run -r --cache --concurrency-limit 1 typecheck` (`32/32`), `@exodus/server build:bundle` (`exodus v0.1.11`), `@exodus/web build` (`60ad310e`), isolated real-Pi `1.6.0` (`workerCompletionWake` `10/10`, `workerQuestionRouting` `5/5`, `workerExecution` `1/1`, plus core redline smoke `CommandAdmission`, `SourceAuthorization` `15/15`, `piToolCeiling`, `piNodeTransportGuard`, `executionMcp`, `personaMcp`, `personaInjection` `6/6`, `progressiveToolExposure`, `verify-isolated-coexistence` `8/8`), and unit/integration suites (`automationReportDelivery` `11/11`, `observationExecution` `6/6`, `projectGrantRequest` `8/8`, `toolExposurePolicy` `10/10`, `workService` `6/6`, `workStore` `8/8`, `workCausalGuards` `4/4`, `DelegatedCompletionDelivery` `74/74`, `runtimeRequests` `5/5`, `DelegatedTaskQuestionReactor` `2/2`, `segments` `3/3`, `roomWorker` `4/4`, `recovery` `15/15`, `workerAndRichContent.e2e` `3/3`, `Migrations` `27/27`, `003_ExodusBaseline`, `domain/work`, `readCursor` `9/9`, `ProjectionStream` `9/9`, `packages/contracts` `4/4` files / `11/11`, `packages/client-runtime` `3/3` files / `6/6`, `exodusDebugInspector.test.ts` `6/6`). Closes `S23`, `S24`, and the `B15` scope of `S15`, `S25`, `S32`. `NOT_VERIFIED`: frontend production UI (`F1f`), native mobile, desktop/SEA packaging, and commercial paid endpoints.
+
+### BE-05 — Host physical resource admission measurement
+
+Cloud VM measurement (linux 6.12.113+, 4 CPU, 16 GB RAM, Node 26.13.1):
+light P95 0.016ms; FIFO finish-promote max 0.14ms; light during heavy
+queue P95 0.029ms; sample-driven recovery 1003ms (the 1s refresh loop);
+RSS 208→260MB. No production change: finish/cancel already admit waiters
+immediately. cgroup hard-enforce, Windows/macOS **NOT_VERIFIED**.
+
+| File | Reason | Call boundary | Regression tests |
+| ---- | ------ | ------------- | ---------------- |
+| `apps/server/test/host/admission/resourceAdmission.measurement.test.ts` | Record wait/RSS/light-path evidence; no src change | `PhysicalResourceAdmission.handle` | same file + existing scenario tests |
+
+### BE-03 — Host Relay SIGINT/SIGTERM drain
+
+Isolated-process tests showed a same-tick child-exit vs `process.on` listener
+race: the supervisor could respawn after group SIGTERM. Listeners now
+`prependListener`, and the scope finalizer sets `shutdownSignalReceived`
+before `applyConfig(null)` so IPC `stop` + `Effect.interrupt` also inhibits
+restart.
+
+| File | Reason | Call boundary | Regression tests |
+| ---- | ------ | ------------- | ---------------- |
+| `apps/server/src/host/connection/relay/ManagedEndpointRuntime.ts` | Prepend shutdown flag; set it on scope close | `superviseConnector`, `applyConfig(null)` | `ManagedEndpointRuntime.isolated-process.test.ts`, existing unit SIGINT/SIGTERM cases |
+
+### BE-02 — Retired native schedule leftover compatibility
+
+B17 removed native schedule writers. Zero production `INSERT INTO scheduled_tasks`.
+The baseline table, webhook FKs, independent-schedule exclusion, and cleanup
+deletes stay for leftover upgraded rows. Recovery denies leftover
+`["scheduled-task",…]` wakes unless a matching enabled row remains. No DROP
+migration; `001_EngineBaselineV2` is not squashed.
+
+| File | Reason | Call boundary | Regression tests |
+| ---- | ------ | ------------- | ---------------- |
+| `apps/server/src/automation/delivery/observationRecovery.ts` | Keep leftover-row `denied_auth` gate; comment the compatibility reason | `evaluateOfflinePendingWake` | `apps/server/test/composition/startup/recovery.test.ts` leftover native scheduled-task case |
+
+### BE-01 — EventSink live-tail bound and durable resync
+
+| File                                                   | Reason                                                                                                | Call boundary                                                                                          | Regression tests                                                                               |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `apps/server/src/platform/sqlite/LiveStreamBudget.ts`  | Per-subscriber overflow resyncs from last delivered sequence without failing the logical subscription | EventSink internal `stream`                                                                            | `LiveStreamBudget.test.ts`                                                                     |
+| `apps/server/src/execution/engine/commit/EventSink.ts` | Default `stream` uses bounded live tail + durable resync; `bounded: true` still fails for RPC         | `publishAll` stays on unbounded PubSub; commit path unchanged                                          | `EventSink.backpressure.test.ts`, `EventSink.test.ts`, FoundationPersistence live-stream cases |
+| `apps/server/src/execution/engine/commands/router/readFacade.ts` | `streamStoredEventsFrom` defaults to overflow-fail; internal watches may pass `bounded: false` | WS `threadStreams` stays default-true; `ProviderContinuationService` passes `bounded: false` | continuation overflow case in `EventSink.backpressure.test.ts` |
+| `apps/server/src/execution/engine/reactions/ProviderContinuationService.ts` | Wake-latch watch resyncs after overflow instead of ending on `run-watch-failed` | `releaseIfNeverStarted` | same |
 
 ### Brand icons & wordmark asset replacement
 

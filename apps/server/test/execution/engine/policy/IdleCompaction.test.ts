@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import {
+  CommandId,
   EventId,
   MessageId,
   NodeId,
@@ -14,9 +15,11 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
@@ -29,7 +32,12 @@ import * as ProjectionStore from "../../../../src/execution/engine/projection/Pr
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 
-import { idleCompactionWindow, type IdleCompactionRecords } from "../../../../src/execution/engine/policy/IdleCompaction.ts";
+import {
+  idleCompactionNowMs,
+  idleCompactionWindow,
+  type IdleCompactionClockSample,
+  type IdleCompactionRecords,
+} from "../../../../src/execution/engine/policy/IdleCompaction.ts";
 
 const NOW_MS = Date.parse("2026-10-19T12:00:00.000Z");
 const MINUTE_MS = 60_000;
@@ -257,6 +265,23 @@ describe("idleCompactionWindow", () => {
       lineage: { ...sideChat.thread.lineage, relationshipToParent: "fork", sideChat: true },
     };
     expect(idleCompactionWindow(sideChat, NOW_MS)).toBeNull();
+    const stopped = records(cache);
+    stopped.thread = {
+      ...stopped.thread,
+      queuePause: {
+        version: 1,
+        hold: {
+          reason: "user_stop",
+          runId,
+          interruptCommandId: CommandId.make("stop-1"),
+          steerClear: { status: "reconciled", messageIds: [] },
+        },
+      },
+    };
+    expect(idleCompactionWindow(stopped, NOW_MS)).toBeNull();
+    const active = records(cache);
+    active.runs = [{ ...active.runs[0]!, status: "running", completedAt: null }];
+    expect(idleCompactionWindow(active, NOW_MS)).toBeNull();
   });
 
   it("still compacts while a delegated child thread runs on its own", () => {
@@ -288,6 +313,39 @@ describe("idleCompactionWindow", () => {
       },
     ];
     expect(idleCompactionWindow(delegating, NOW_MS)?.runId).toBe(runId);
+  });
+});
+
+describe("idleCompactionNowMs", () => {
+  const origin: IdleCompactionClockSample = { wallMs: NOW_MS, monotonicMs: 1_000 };
+  const shortTtl = records({
+    promptCacheTtlMs: MINUTE_MS,
+    cacheExpiresInMs: MINUTE_MS,
+  });
+
+  it("uses civil wall time on first observation and across restart", () => {
+    const jumped = { wallMs: NOW_MS + 3_600_000, monotonicMs: origin.monotonicMs };
+    expect(idleCompactionNowMs(jumped)).toBe(jumped.wallMs);
+    expect(idleCompactionWindow(shortTtl, idleCompactionNowMs(jumped))).toBeNull();
+  });
+
+  it("consumes the pinned wait on monotonic elapsed and ignores later wall jumps", () => {
+    const elapsed = {
+      wallMs: NOW_MS + 3_600_000,
+      monotonicMs: origin.monotonicMs + 10_000,
+    };
+    expect(idleCompactionNowMs(elapsed, origin)).toBe(NOW_MS + 10_000);
+    expect(idleCompactionWindow(shortTtl, idleCompactionNowMs(elapsed, origin))).toEqual({
+      runId,
+      startMs: NOW_MS + 30_000,
+      endMs: NOW_MS + MINUTE_MS,
+    });
+    expect(
+      idleCompactionNowMs(
+        { wallMs: NOW_MS - 3_600_000, monotonicMs: origin.monotonicMs + 10_000 },
+        origin,
+      ),
+    ).toBe(NOW_MS + 10_000);
   });
 });
 
@@ -573,6 +631,218 @@ describe("IdleCompactionService", () => {
         yield* TestClock.adjust(9 * MINUTE_MS);
       }).pipe(Effect.provide(dependencies));
       expect(dispatched).toEqual([laterRunId]);
+    }),
+  );
+
+  const HOUR_MS = 3_600_000;
+  const shortIdle = () =>
+    ({
+      ...records({ promptCacheTtlMs: MINUTE_MS, cacheExpiresInMs: MINUTE_MS }),
+      attempts: [],
+      nodes: [],
+      subagents: [],
+      providerSessions: [],
+      plans: [],
+      checkpointScopes: [],
+      checkpoints: [],
+      contextHandoffs: [],
+      visibleTurnItems: [],
+      updatedAt: at(),
+    }) as OrchestrationV2ThreadProjection;
+
+  const splitWallClock = (baseClock: Clock.Clock, wallOffsetMs: { current: number }) =>
+    Clock.Clock.of({
+      currentTimeMillisUnsafe: () => baseClock.currentTimeMillisUnsafe() + wallOffsetMs.current,
+      currentTimeNanosUnsafe: () =>
+        baseClock.currentTimeNanosUnsafe() + BigInt(wallOffsetMs.current) * 1_000_000n,
+      monotonicTimeNanosUnsafe: () => baseClock.monotonicTimeNanosUnsafe(),
+      currentTimeMillis: Effect.sync(
+        () => baseClock.currentTimeMillisUnsafe() + wallOffsetMs.current,
+      ),
+      currentTimeNanos: Effect.sync(
+        () => baseClock.currentTimeNanosUnsafe() + BigInt(wallOffsetMs.current) * 1_000_000n,
+      ),
+      monotonicTimeNanos: baseClock.monotonicTimeNanos,
+      sleep: (duration) => baseClock.sleep(duration),
+    });
+
+  const compactOnDue = (
+    box: { current: OrchestrationV2ThreadProjection },
+    compact: (run: RunId) => void,
+    wallOffsetMs: { current: number },
+  ) =>
+    Effect.gen(function* () {
+      const baseClock = yield* Clock.Clock;
+      yield* Effect.gen(function* () {
+        const service = yield* IdleCompactionService.make;
+        yield* service.compactWhenDue(threadId, runId);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            maintenanceSessions(compact),
+            Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.empty }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThread: () => Effect.sync(() => box.current.thread),
+              getThreadRecords: () => Effect.sync(() => box.current),
+            }),
+            Layer.mock(ServerSettings.ServerSettingsService)({
+              getSettings: Effect.succeed({
+                ...DEFAULT_SERVER_SETTINGS,
+                idleCompaction: "beforeCacheExpires",
+              }),
+            }),
+          ),
+        ),
+        Effect.provideService(Clock.Clock, splitWallClock(baseClock, wallOffsetMs)),
+      );
+    });
+
+  const armWait = (program: Effect.Effect<void>) =>
+    Effect.gen(function* () {
+      const baseClock = yield* Clock.Clock;
+      const fiber = yield* Effect.forkChild(program);
+      for (let i = 0; i < 8; i += 1) yield* Effect.yieldNow;
+      return { baseClock, fiber };
+    });
+
+  it.effect("compacts after the short TTL lead on the monotonic clock", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const box = { current: shortIdle() };
+      const dispatched: Array<RunId> = [];
+      const wallOffsetMs = { current: 0 };
+      const { baseClock, fiber } = yield* armWait(
+        compactOnDue(box, (run) => dispatched.push(run), wallOffsetMs),
+      );
+      yield* TestClock.adjust(29_000).pipe(Effect.provideService(Clock.Clock, baseClock));
+      expect(dispatched).toEqual([]);
+      yield* TestClock.adjust(1_000).pipe(Effect.provideService(Clock.Clock, baseClock));
+      yield* Fiber.join(fiber);
+      expect(dispatched).toEqual([runId]);
+    }),
+  );
+
+  it.effect("does not false-trigger or skip a short TTL when wall time jumps forward", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const box = { current: shortIdle() };
+      const dispatched: Array<RunId> = [];
+      const wallOffsetMs = { current: 0 };
+      const { baseClock, fiber } = yield* armWait(
+        compactOnDue(box, (run) => dispatched.push(run), wallOffsetMs),
+      );
+      wallOffsetMs.current = HOUR_MS;
+      expect(dispatched).toEqual([]);
+      yield* TestClock.adjust(29_000).pipe(Effect.provideService(Clock.Clock, baseClock));
+      expect(dispatched).toEqual([]);
+      yield* TestClock.adjust(1_000).pipe(Effect.provideService(Clock.Clock, baseClock));
+      yield* Fiber.join(fiber);
+      expect(dispatched).toEqual([runId]);
+    }),
+  );
+
+  it.effect("does not stretch the remaining wait when wall time jumps backward", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const box = { current: shortIdle() };
+      const dispatched: Array<RunId> = [];
+      const wallOffsetMs = { current: 0 };
+      const { baseClock, fiber } = yield* armWait(
+        compactOnDue(box, (run) => dispatched.push(run), wallOffsetMs),
+      );
+      wallOffsetMs.current = -HOUR_MS;
+      yield* TestClock.adjust(30_000).pipe(Effect.provideService(Clock.Clock, baseClock));
+      yield* Fiber.join(fiber);
+      expect(dispatched).toEqual([runId]);
+    }),
+  );
+
+  it.effect("abandons idle compaction when an active turn starts during the wait", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const box = { current: shortIdle() };
+      const dispatched: Array<RunId> = [];
+      const wallOffsetMs = { current: 0 };
+      const { baseClock, fiber } = yield* armWait(
+        compactOnDue(box, (run) => dispatched.push(run), wallOffsetMs),
+      );
+      box.current = {
+        ...box.current,
+        runs: [{ ...box.current.runs[0]!, status: "running", completedAt: null }],
+      };
+      yield* TestClock.adjust(30_000).pipe(Effect.provideService(Clock.Clock, baseClock));
+      yield* Fiber.join(fiber);
+      expect(dispatched).toEqual([]);
+    }),
+  );
+
+  it.effect("does not compact while queuePause.hold Stop excludes the binding", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const box = { current: shortIdle() };
+      const dispatched: Array<RunId> = [];
+      const wallOffsetMs = { current: 0 };
+      const { baseClock, fiber } = yield* armWait(
+        compactOnDue(box, (run) => dispatched.push(run), wallOffsetMs),
+      );
+      box.current = {
+        ...box.current,
+        thread: {
+          ...box.current.thread,
+          queuePause: {
+            version: 1,
+            hold: {
+              reason: "user_stop",
+              runId,
+              interruptCommandId: CommandId.make("stop-idle"),
+              steerClear: { status: "reconciled", messageIds: [] },
+            },
+          },
+        },
+      };
+      yield* TestClock.adjust(30_000).pipe(Effect.provideService(Clock.Clock, baseClock));
+      yield* Fiber.join(fiber);
+      expect(dispatched).toEqual([]);
+    }),
+  );
+
+  it.effect("reconciles civil expiry across restart and skips an already-expired cache", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const box = { current: shortIdle() };
+      const dispatched: Array<RunId> = [];
+      const wallOffsetMs = { current: 0 };
+      const first = yield* armWait(compactOnDue(box, (run) => dispatched.push(run), wallOffsetMs));
+      yield* Fiber.interrupt(first.fiber);
+      wallOffsetMs.current = HOUR_MS;
+      const restarted = yield* Effect.forkChild(
+        compactOnDue(box, (run) => dispatched.push(run), wallOffsetMs),
+      );
+      yield* TestClock.adjust(MINUTE_MS).pipe(Effect.provideService(Clock.Clock, first.baseClock));
+      yield* Fiber.join(restarted);
+      expect(dispatched).toEqual([]);
+    }),
+  );
+
+  it.effect("starts a new monotonic wait from remaining wall time after restart", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const box = { current: shortIdle() };
+      const dispatched: Array<RunId> = [];
+      const wallOffsetMs = { current: 0 };
+      const first = yield* armWait(compactOnDue(box, (run) => dispatched.push(run), wallOffsetMs));
+      yield* TestClock.adjust(10_000).pipe(Effect.provideService(Clock.Clock, first.baseClock));
+      yield* Fiber.interrupt(first.fiber);
+      expect(dispatched).toEqual([]);
+      const restarted = yield* armWait(
+        compactOnDue(box, (run) => dispatched.push(run), wallOffsetMs),
+      );
+      // Restart re-samples civil time: 10s of wall already elapsed, 20s remain to start.
+      yield* TestClock.adjust(19_000).pipe(Effect.provideService(Clock.Clock, restarted.baseClock));
+      expect(dispatched).toEqual([]);
+      yield* TestClock.adjust(1_000).pipe(Effect.provideService(Clock.Clock, restarted.baseClock));
+      yield* Fiber.join(restarted.fiber);
+      expect(dispatched).toEqual([runId]);
     }),
   );
 });
