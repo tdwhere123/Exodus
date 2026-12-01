@@ -1,16 +1,14 @@
 import type { RichAnyView } from "@exodus/client-runtime/content";
 import {
-  emptyDomainProjectionState,
   roomMemberKey,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
-import { RoomMessage, type TimelineWindowItem } from "@exodus/contracts/conversation";
+import type { RoomMessage, TimelineWindowItem } from "@exodus/contracts/conversation";
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
   BindingId,
   BotId,
   ConversationId,
-  EntityVersion,
   PositiveInt,
   ReceiptId,
   RequestId,
@@ -18,7 +16,6 @@ import {
   RuntimeRequestId,
   SourceId,
 } from "@exodus/contracts/protocol/identity";
-import * as Schema from "effect/Schema";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -28,6 +25,11 @@ import type {
   TimelineSlotControls,
   TimelineSlotProps,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
+import {
+  consumePendingHistoryJump,
+  readPendingHistoryJump,
+} from "~/domains/conversation/history/historyNavigation";
+import { toastManager } from "~/ui/layout/toast";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { ConnectedConversationWorkspace } from "~/shell/ConnectedConversationWorkspace";
 import { WorkspaceContactActions } from "~/shell/workspace/WorkspaceCreationDialogs";
@@ -38,8 +40,10 @@ import {
   forkId,
   l2View,
   mainId,
+  makeWorkspaceDomainState,
   projectId,
   roomConversationId,
+  roomHistoryMessage,
   roomId,
   sampleForkReply,
   sampleProviders,
@@ -47,8 +51,6 @@ import {
   sampleSearchTransport,
   toolRow,
 } from "../domains/conversation/conversationWorkspace.test-fixtures";
-
-const decodeRoomMessageId = Schema.decodeSync(RoomMessage.fields.messageId);
 
 const mocked = vi.hoisted(() => ({
   state: null as unknown,
@@ -79,6 +81,7 @@ const mocked = vi.hoisted(() => ({
 function currentControls(): TimelineSlotControls {
   const controls: TimelineSlotControls = {
     openAnchor: vi.fn(),
+    canOpenAnchor: true,
     returnToLatest: vi.fn(),
     isViewingHistory: false,
     items: mocked.controlsItems,
@@ -86,10 +89,11 @@ function currentControls(): TimelineSlotControls {
       ? {}
       : {
           roomMessages: mocked.controlsRoomMessages,
+          roomId,
           resolveRoomBotName: mocked.controlsResolveRoomBotName,
         }),
     ruler: sampleRuler,
-    searchTransport: mocked.controlsRoomMessages ? null : sampleSearchTransport,
+    searchTransport: sampleSearchTransport,
     notifyUserSent: vi.fn(),
   };
   mocked.lastControls = controls;
@@ -353,43 +357,7 @@ beforeEach(() => {
   mocked.dispatchCommand.mockReset();
   mocked.atomCommand.mockClear();
   mocked.state = {
-    ...emptyDomainProjectionState,
-    bots: {
-      [botId]: {
-        botId,
-        name: "Mira",
-        avatar: "mira",
-        identityColor: "ember",
-        defaultModel: null,
-        lifecycle: "active",
-        isMain: true,
-        deletionBarrierAt: null,
-        version: EntityVersion.make(1),
-        createdAt: "2026-11-30T10:00:00.000Z",
-        updatedAt: "2026-11-30T10:00:00.000Z",
-      },
-    },
-    conversations: {
-      [mainId]: { conversationId: mainId, kind: "main", botId },
-      [roomConversationId]: { conversationId: roomConversationId, kind: "room", roomId },
-      [forkId]: { conversationId: forkId, kind: "fork", botId },
-    },
-    bindings: {
-      [sampleForkReply.bindingId]: {
-        bindingId: sampleForkReply.bindingId,
-        conversationId: mainId,
-        botId,
-        kind: "bot_main",
-        generation: 1,
-        projectId: null,
-        threadId: sampleForkReply.threadId,
-        status: "valid",
-        invalidationReason: null,
-        version: EntityVersion.make(1),
-        createdAt: "2026-11-30T10:00:00.000Z",
-        updatedAt: "2026-11-30T10:00:00.000Z",
-      },
-    },
+    ...makeWorkspaceDomainState(),
     forks: { [forkId]: { forkConversationId: forkId, botId, originConversationId: mainId } },
   };
 });
@@ -411,6 +379,69 @@ function lastTimelineProps() {
 }
 
 describe("ConnectedConversationWorkspace", () => {
+  it("opens a historical Segment through the read-only anchor without dispatching commands", () => {
+    render(mainId);
+    const openAnchor = mocked.lastControls!.openAnchor;
+    const target = {
+      bindingId: BindingId.make("earlier-segment"),
+      turnItemId: sampleForkReply.turnItemId,
+    };
+    lastTimelineProps().onOpenHistoryLink?.({ conversationId: mainId, ...target }, openAnchor);
+    expect(openAnchor).toHaveBeenCalledExactlyOnceWith(target);
+    expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
+    expect(mocked.dispatchCommand).not.toHaveBeenCalled();
+    expect(mocked.atomCommand).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { conversationId: roomConversationId, roomSeq: PositiveInt.make(12) },
+    {
+      conversationId: forkId,
+      bindingId: sampleForkReply.bindingId,
+      turnItemId: sampleForkReply.turnItemId,
+    },
+  ])(
+    "focuses the citation destination and queues its anchor without dispatching commands ($conversationId)",
+    (target) => {
+      render(mainId);
+      const openAnchor = mocked.lastControls!.openAnchor;
+      lastTimelineProps().onOpenHistoryLink?.(target, openAnchor);
+      const jump = readPendingHistoryJump(environmentId, target.conversationId);
+      expect(jump?.anchor).toEqual(
+        "roomSeq" in target
+          ? { roomMessageKey: JSON.stringify([roomId, 12]) }
+          : { bindingId: target.bindingId, turnItemId: target.turnItemId },
+      );
+      expect(consumePendingHistoryJump(jump!)).toBe(true);
+      expect(mocked.setExplicitTarget).toHaveBeenCalledExactlyOnceWith(
+        { conversationId: target.conversationId },
+        "user-select",
+      );
+      expect(mocked.activateView).toHaveBeenCalledExactlyOnceWith("activity", null);
+      expect(openAnchor).not.toHaveBeenCalled();
+      expect(mocked.dispatchCommand).not.toHaveBeenCalled();
+      expect(mocked.atomCommand).not.toHaveBeenCalled();
+    },
+  );
+
+  it("toasts when a citation conversation is missing", () => {
+    render(mainId);
+    using toast = vi.spyOn(toastManager, "add").mockImplementation(() => "history-toast");
+    const openAnchor = mocked.lastControls!.openAnchor;
+    lastTimelineProps().onOpenHistoryLink?.(
+      { conversationId: ConversationId.make("missing") },
+      openAnchor,
+    );
+    expect(toast).toHaveBeenCalledExactlyOnceWith({
+      type: "error",
+      title: "Unable to open referenced history.",
+    });
+    expect(openAnchor).not.toHaveBeenCalled();
+    expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
+    expect(mocked.dispatchCommand).not.toHaveBeenCalled();
+    expect(mocked.atomCommand).not.toHaveBeenCalled();
+  });
+
   it("preserves a selected Room Bot across workspace remounts and removes it if unavailable", () => {
     const state = mocked.state as DomainProjectionState;
     const coordinator = state.bots[botId]!;
@@ -510,22 +541,7 @@ describe("ConnectedConversationWorkspace", () => {
   });
 
   it("composes a Room with header, recipient bar, Room search + jump wiring, and no inline companion or branch rail", () => {
-    const roomMessage: RoomMessage = {
-      messageId: decodeRoomMessageId("room-msg-1"),
-      roomId,
-      seq: PositiveInt.make(1),
-      author: { kind: "bot", botId },
-      sourceId: SourceId.make("room-msg:1"),
-      revision: Revision.make(1),
-      publicationStatus: "committed",
-      replyToMessageId: null,
-      mentions: [],
-      bodyText: "Room milestone check",
-      nativeSource: null,
-      createdAt: "2026-11-30T10:00:00.000Z",
-      updatedAt: "2026-11-30T10:00:00.000Z",
-    };
-    mocked.controlsRoomMessages = [roomMessage];
+    mocked.controlsRoomMessages = [roomHistoryMessage()];
     mocked.controlsResolveRoomBotName = () => "Mira";
 
     const html = render(roomConversationId);
@@ -535,24 +551,18 @@ describe("ConnectedConversationWorkspace", () => {
     );
     expect(html).toContain('data-testid="recipient-bar"');
     expect(html).toContain(
-      'data-testid="search-bar" data-open="false" data-has-transport="false" data-room-count="1"',
+      'data-testid="search-bar" data-open="false" data-has-transport="true" data-room-count="1"',
     );
     expect(html).not.toContain('data-testid="branch-rail"');
     expect(html).not.toContain('data-testid="main-header"');
 
     const searchProps = mocked.searchProps.at(-1) as {
-      readonly onSelectLoadedHit?: (hit: {
-        readonly bindingId: BindingId;
-        readonly turnItemId: TimelineWindowItem["turnItemId"];
-        readonly roomMessageKey?: string;
-      }) => void;
+      readonly roomId?: string;
+      readonly onJumpToRoomHit?: (key: string) => void;
     };
     const key = JSON.stringify([roomId, 1]);
-    searchProps.onSelectLoadedHit?.({
-      bindingId: BindingId.make(roomId),
-      turnItemId: sampleForkReply.turnItemId,
-      roomMessageKey: key,
-    });
+    expect(searchProps.roomId).toBe(roomId);
+    searchProps.onJumpToRoomHit?.(key);
     expect(mocked.lastControls?.openAnchor).toHaveBeenCalledWith({ roomMessageKey: key });
   });
 

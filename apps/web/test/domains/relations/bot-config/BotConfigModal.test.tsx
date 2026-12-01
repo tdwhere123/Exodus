@@ -160,6 +160,15 @@ describe("BotConfigModal", () => {
     expect(html).toContain(">High effort<");
   });
 
+  it("describes the default read-only history capability without a control", () => {
+    const html = renderModal();
+    expect(html).toContain("History inspection");
+    expect(html).toContain("Enabled by default");
+    expect(html).toContain("its own conversations, Forks, and active Rooms");
+    expect(html).toContain("Workers do not inherit this access.");
+    expect(html).not.toContain('role="switch"');
+  });
+
   it("renders Project access section with grant switches and read-only note when archived", () => {
     const activeHtml = renderModal({ initialSection: "access" });
     expect(activeHtml).toContain("~/vibe/Exodus");

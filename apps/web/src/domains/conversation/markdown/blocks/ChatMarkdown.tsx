@@ -1,4 +1,5 @@
 import { parseAssistantCitationHref } from "@exodus/shared/assistantCitations";
+import { parseHistoryLinkHref } from "@exodus/shared/historyLinks";
 import {
   artifactTemplateFromHastProperties,
   type CodexArtifactTemplate,
@@ -90,6 +91,7 @@ import { MarkdownFileLinkChip } from "./MarkdownFileLink";
 import { MarkdownMermaidCodeBlock } from "./MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./MarkdownTable";
 import { MarkdownThreadLink } from "./MarkdownThreadLink";
+import { MarkdownHistoryLink } from "./MarkdownHistoryLink";
 
 export interface ChatMarkdownProps {
   renderInsights?: boolean | undefined;
@@ -461,6 +463,15 @@ const CHAT_MARKDOWN_COMPONENTS = {
         <blockquote>{citation.text}</blockquote>
       );
     }
+    const historyLink = href ? parseHistoryLinkHref(href) : null;
+    if (historyLink)
+      return (
+        <MarkdownHistoryLink
+          link={historyLink}
+          label={hastPlainTextDeep(node)}
+          onOpenHistoryLink={host?.onOpenHistoryLink}
+        />
+      );
     const threadLink = href ? parseThreadLinkHref(href) : null;
     if (threadLink) {
       const written = hastPlainTextDeep(node);

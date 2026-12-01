@@ -17,8 +17,11 @@ import {
   type AnchorId,
   type BotId,
   type ConversationId,
+  type RoomId,
 } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
+
+import { roomTimelineMessageKey } from "../timeline/timelineState";
 
 export interface ConversationSearchHit {
   readonly key: string;
@@ -36,6 +39,33 @@ export interface ConversationSearchHit {
 }
 
 export type ConversationSearchOrder = "chronological" | "newest_first";
+
+interface SearchTimeBounds {
+  readonly from: string | undefined;
+  readonly to: string | undefined;
+}
+
+export function conversationSearchTimeBounds(fromDay: string, toDay: string): SearchTimeBounds {
+  const from = new Date(`${fromDay}T00:00:00`);
+  const to = new Date(`${toDay}T23:59:59.999`);
+  return {
+    from: Number.isFinite(from.getTime()) ? from.toISOString() : undefined,
+    to: Number.isFinite(to.getTime()) ? to.toISOString() : undefined,
+  };
+}
+
+export function filterConversationSearchHits(
+  hits: readonly ConversationSearchHit[],
+  { from, to }: SearchTimeBounds,
+): readonly ConversationSearchHit[] {
+  if (from === undefined && to === undefined) return hits;
+  const earliest = from === undefined ? -Infinity : Date.parse(from);
+  const latest = to === undefined ? Infinity : Date.parse(to);
+  return hits.filter(({ createdAt }) => {
+    const time = Date.parse(createdAt);
+    return time >= earliest && time <= latest;
+  });
+}
 
 export type ConversationSearchStatus =
   | "idle"
@@ -177,7 +207,7 @@ export function searchLoadedRoomMessages(input: {
     const matchCount =
       (bodyOffset === -1 ? 0 : countOccurrences(bodyLower, needle)) +
       (senderOffset === -1 ? 0 : countOccurrences(senderLower, needle));
-    const roomMessageKey = JSON.stringify([message.roomId, message.seq]);
+    const roomMessageKey = roomTimelineMessageKey(message.roomId, message.seq);
     const bodySnippet =
       bodyOffset !== -1
         ? buildMatchSnippet(bodyText, bodyOffset, needle.length)
@@ -203,13 +233,22 @@ export function searchLoadedRoomMessages(input: {
   return sortSearchHits(hits, order);
 }
 
-function fromRemoteSearchHit(hit: TimelineSearchHit): ConversationSearchHit {
+function fromRemoteSearchHit(
+  hit: TimelineSearchHit,
+  roomId?: RoomId,
+): ConversationSearchHit | null {
+  if (hit.roomSeq !== undefined && roomId === undefined) return null;
+  const roomMessageKey =
+    hit.roomSeq !== undefined && roomId !== undefined
+      ? roomTimelineMessageKey(roomId, hit.roomSeq)
+      : undefined;
   return {
-    key: makeConversationSearchHitKey(hit.bindingId, hit.turnItemId),
+    key: roomMessageKey ?? makeConversationSearchHitKey(hit.bindingId, hit.turnItemId),
     source: "remote",
     conversationId: hit.conversationId,
     bindingId: hit.bindingId,
     turnItemId: hit.turnItemId,
+    roomMessageKey,
     displayOrder: hit.displayOrder,
     anchorId: hit.anchorId,
     snippet: hit.snippet,
@@ -222,13 +261,15 @@ export function mergeConversationSearchHits(
   localHits: readonly ConversationSearchHit[],
   remoteResponse: TimelineSearchResponse | null,
   order: ConversationSearchOrder = "chronological",
+  roomId?: RoomId,
 ): readonly ConversationSearchHit[] {
   const merged = new Map<string, ConversationSearchHit>();
   for (const hit of localHits) {
     merged.set(hit.key, hit);
   }
   for (const remoteHit of remoteResponse?.hits ?? []) {
-    const converted = fromRemoteSearchHit(remoteHit);
+    const converted = fromRemoteSearchHit(remoteHit, roomId);
+    if (converted === null) continue;
     const existing = merged.get(converted.key);
     if (existing) {
       merged.set(converted.key, {
@@ -268,6 +309,7 @@ export function dispatchSearchHitSelection(
   hit: ConversationSearchHit,
   handlers: {
     readonly onSelectLoadedHit?: (hit: ConversationSearchHit) => void;
+    readonly onJumpToRoomHit?: (roomMessageKey: string) => void;
     readonly onJumpToRemoteHit?: (
       request: TimelineWindowAroundRequest,
       hit: ConversationSearchHit,
@@ -276,10 +318,15 @@ export function dispatchSearchHitSelection(
   },
 ): TimelineWindowAroundRequest | null {
   handlers.onActiveHitChange?.(hit);
+  if (hit.roomMessageKey !== undefined && handlers.onJumpToRoomHit) {
+    handlers.onJumpToRoomHit(hit.roomMessageKey);
+    return null;
+  }
   if (hit.source === "loaded") {
     handlers.onSelectLoadedHit?.(hit);
     return null;
   }
+  if (hit.roomMessageKey !== undefined) return null;
   const request = buildSearchHitJumpRequest(hit);
   handlers.onJumpToRemoteHit?.(request, hit);
   return request;

@@ -1,4 +1,6 @@
 import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { useGT, useMessages } from "gt-react";
 
 import { ConversationToolTrace } from "./ConversationToolTrace";
@@ -6,6 +8,7 @@ import { projectTurnItemsToToolTrace, type TraceDiffTarget } from "./traceProjec
 
 export interface TurnToolTraceGroupProps {
   readonly items: readonly OrchestrationV2TurnItem[];
+  readonly environmentId?: EnvironmentId | null | undefined;
   readonly workspaceRoot?: string | undefined;
   readonly summary?: string | undefined;
   readonly nowMs?: number | undefined;
@@ -13,10 +16,12 @@ export interface TurnToolTraceGroupProps {
   readonly separator?: boolean | undefined;
   readonly onOpenFile?: ((path: string) => void) | undefined;
   readonly onOpenDiff?: ((target: TraceDiffTarget) => void) | undefined;
+  readonly onOpenHistoryLink?: ((target: HistoryLinkTarget) => void) | undefined;
 }
 
 export function TurnToolTraceGroup({
   items,
+  environmentId,
   workspaceRoot,
   summary: summaryOverride,
   nowMs,
@@ -24,6 +29,7 @@ export function TurnToolTraceGroup({
   separator = false,
   onOpenFile,
   onOpenDiff,
+  onOpenHistoryLink,
 }: TurnToolTraceGroupProps) {
   const gt = useGT();
   const messages = useMessages();
@@ -33,6 +39,7 @@ export function TurnToolTraceGroup({
     resolve: messages,
     onOpenFile,
     onOpenDiff,
+    onOpenHistoryLink,
   });
 
   if (projection === null) return null;
@@ -48,6 +55,7 @@ export function TurnToolTraceGroup({
         {...(projection.durationLabel ? { durationLabel: projection.durationLabel } : {})}
         status={projection.status}
         steps={projection.steps}
+        environmentId={environmentId}
         defaultExpanded={defaultExpanded}
         separator={separator}
       />

@@ -2,6 +2,7 @@ import type { Element } from "hast";
 import { parseAssistantCitationHref } from "@exodus/shared/assistantCitations";
 import { parseComposerContextHref } from "@exodus/shared/composerContextReferences";
 import { buildFileLinkParentSuffixByPath } from "@exodus/shared/fileLinks";
+import { parseHistoryLinkHref } from "@exodus/shared/historyLinks";
 import {
   extractInlineCodeSpans,
   extractMarkdownLinkHrefs,
@@ -111,6 +112,7 @@ function safeUrl(value: string): string {
 }
 
 export function markdownUrlTransform(href: string): string {
+  if (parseHistoryLinkHref(href)) return href;
   if (parseAssistantCitationHref(href)) return href;
   if (parseComposerContextHref(href)) return href;
   if (parseThreadLinkHref(href)) return href;

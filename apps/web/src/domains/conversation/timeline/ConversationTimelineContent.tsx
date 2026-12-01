@@ -11,13 +11,16 @@ import type {
   BotId,
   ConversationId,
   EnvironmentId,
+  RoomId,
   RuntimeRequestId,
 } from "@exodus/contracts/protocol/identity";
+import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import * as DateTime from "effect/DateTime";
 import { T, useGT } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
+import { use, useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
 
+import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/markdownHostContext";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
 import { ArrowDown, WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
@@ -67,8 +70,10 @@ export type TimelineSource =
   | { readonly kind: "error"; readonly onRetry?: (() => void) | undefined }
   | {
       readonly kind: "room";
+      readonly roomId?: RoomId | undefined;
       readonly messages: readonly RoomMessage[];
       readonly resolveBotName?: ((botId: BotId) => string | undefined) | undefined;
+      readonly searchTransport?: TimelineSearchTransport | undefined;
     }
   | {
       readonly kind: "native";
@@ -85,10 +90,12 @@ export type TimelineSource =
 
 export interface TimelineSlotControls {
   readonly openAnchor: (target: TimelineAnchorTarget) => void;
+  readonly canOpenAnchor: boolean;
   readonly returnToLatest: () => void;
   readonly isViewingHistory: boolean;
   readonly items: readonly TimelineWindowItem[];
   readonly roomMessages?: readonly RoomMessage[] | undefined;
+  readonly roomId?: RoomId | undefined;
   readonly resolveRoomBotName?: ((botId: BotId) => string | undefined) | undefined;
   readonly ruler: TimelineRulerResponse | null;
   readonly searchTransport: TimelineSearchTransport | null;
@@ -127,6 +134,9 @@ export interface TimelineSlotProps {
   readonly onJumpToDiff?: ((target: TimelineDiffTarget) => void) | undefined;
   readonly onOpenFile?: ((target: TimelineFileTarget) => void) | undefined;
   readonly onOpenAnchor?: ((target: TimelineAnchorTarget) => void) | undefined;
+  readonly onOpenHistoryLink?:
+    | ((target: HistoryLinkTarget, openAnchor: TimelineSlotControls["openAnchor"]) => void)
+    | undefined;
 }
 
 interface ConversationTimelineContentProps extends TimelineSlotProps {
@@ -188,8 +198,10 @@ function MountedTimeline({
   onJumpToDiff,
   onOpenFile,
   onOpenAnchor,
+  onOpenHistoryLink,
 }: ConversationTimelineContentProps) {
   const gt = useGT();
+  const markdownHost = use(MarkdownHostContext);
   const committed = readState?.cursor ?? null;
   const history = useTimelineWindow({
     conversationId,
@@ -220,6 +232,7 @@ function MountedTimeline({
       })
     : baseWindow.items;
   const timeline = withTimelineViewport({ ...baseWindow, items }, atEnd);
+  const isViewingHistory = source.kind === "room" ? roomJump !== null : timeline.isViewingHistory;
 
   const roomMessages = source.kind === "room" ? source.messages : [];
   const latestRoom = roomMessages.findLast((message) => roomReadAnchor(message) !== null);
@@ -246,7 +259,7 @@ function MountedTimeline({
   const listRef = useRef<LegendListRef | null>(null);
   const readCursor = useViewportReadCursor(conversationId, {
     visible,
-    isViewingHistory: timeline.isViewingHistory,
+    isViewingHistory,
     latest,
     committed,
     isNewerThanCommitted,
@@ -303,9 +316,11 @@ function MountedTimeline({
     unreadInWindow && row.key === unreadKey ? [{ kind: "unread", key: "unread" }, row] : [row],
   );
 
-  const scrollToRoomRow = useEffectEvent((targetKey: string) => {
-    const targetIndex = rows.findIndex((row) => row.kind === "room" && row.key === targetKey);
-    if (targetIndex < 0) return;
+  const roomJumpIndex =
+    roomJump === null
+      ? -1
+      : rows.findIndex((row) => row.kind === "room" && row.key === roomJump.key);
+  const scrollToRoomRow = useEffectEvent((targetKey: string, targetIndex: number) => {
     listRef.current?.scrollToIndex?.({ index: targetIndex, viewPosition: 0.25, animated: true });
     const viewport = listRef.current?.getScrollableNode();
     const targetElement = Array.from(
@@ -316,23 +331,18 @@ function MountedTimeline({
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- scrolls the virtualized Room list to the selected search jump target
   useEffect(() => {
-    if (source.kind !== "room" || roomJump === null) return;
-    scrollToRoomRow(roomJump.key);
-  }, [source.kind, roomJump]);
+    if (!visible || source.kind !== "room" || roomJump === null || roomJumpIndex < 0) return;
+    scrollToRoomRow(roomJump.key, roomJumpIndex);
+  }, [visible, source.kind, roomJump, roomJumpIndex]);
 
   function openAnchor(target: TimelineAnchorTarget) {
     if (!visible) return;
     if ("roomMessageKey" in target) {
       if (source.kind !== "room") return;
-      const targetIndex = rows.findIndex(
-        (row) => row.kind === "room" && row.key === target.roomMessageKey,
-      );
-      if (targetIndex < 0) return;
       setRoomJump((previous) => ({
         key: target.roomMessageKey,
         nonce: (previous?.nonce ?? 0) + 1,
       }));
-      readCursor.refresh();
       onOpenAnchor?.(target);
       return;
     }
@@ -416,24 +426,35 @@ function MountedTimeline({
           ? "loading"
           : sourceStatus === "valid-empty"
             ? "empty"
-            : timeline.mode === "anchored"
+            : timeline.mode === "anchored" || roomJump !== null
               ? "history-anchored"
               : "normal";
 
   const controls: TimelineSlotControls = {
     openAnchor,
+    canOpenAnchor: source.kind === "native" || source.kind === "room",
     returnToLatest,
-    isViewingHistory: timeline.isViewingHistory,
+    isViewingHistory,
     items,
-    ...(source.kind === "room" ? { roomMessages, resolveRoomBotName: source.resolveBotName } : {}),
+    ...(source.kind === "room"
+      ? { roomId: source.roomId, roomMessages, resolveRoomBotName: source.resolveBotName }
+      : {}),
     ruler: source.kind === "native" ? history.ruler : null,
-    searchTransport: source.kind === "native" ? (source.queries.searchTransport ?? null) : null,
+    searchTransport:
+      (source.kind === "native"
+        ? source.queries.searchTransport
+        : source.kind === "room"
+          ? source.searchTransport
+          : undefined) ?? null,
     notifyUserSent: readCursor.notifyUserSent,
   };
   const resolveRoomBotName = source.kind === "room" ? source.resolveBotName : undefined;
   const runtimeRequestStatusById =
     source.kind === "native" ? source.runtimeRequestStatusById : undefined;
   const composerNode = renderComposer?.(controls) ?? null;
+  const openHistoryLink = onOpenHistoryLink
+    ? (target: HistoryLinkTarget) => onOpenHistoryLink(target, openAnchor)
+    : undefined;
 
   const timelineNode = (
     <div
@@ -561,6 +582,7 @@ function MountedTimeline({
                       resolveRoomBotName={resolveRoomBotName}
                       runtimeRequestStatusById={runtimeRequestStatusById}
                       onOpenAnchor={openAnchor}
+                      onOpenHistoryLink={openHistoryLink}
                       onJumpToDiff={onJumpToDiff}
                       onOpenFile={onOpenFile}
                       renderRichContentSlot={renderRichContentSlot}
@@ -577,7 +599,7 @@ function MountedTimeline({
             />
           )}
           {renderBranchRail?.(controls)}
-          {timeline.isViewingHistory && (
+          {isViewingHistory && (
             <button
               data-slot="conversation-timeline-return"
               type="button"
@@ -598,5 +620,12 @@ function MountedTimeline({
       </div>
     </div>
   );
-  return renderContainer ? renderContainer({ timeline: timelineNode, controls }) : timelineNode;
+  const content = openHistoryLink ? (
+    <MarkdownHostContext value={{ ...markdownHost, onOpenHistoryLink: openHistoryLink }}>
+      {timelineNode}
+    </MarkdownHostContext>
+  ) : (
+    timelineNode
+  );
+  return renderContainer ? renderContainer({ timeline: content, controls }) : content;
 }

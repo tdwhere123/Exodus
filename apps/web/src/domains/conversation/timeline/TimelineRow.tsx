@@ -11,6 +11,7 @@ import type {
   EnvironmentId,
   RuntimeRequestId,
 } from "@exodus/contracts/protocol/identity";
+import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { T, useGT } from "gt-react";
 import { Fragment, type ReactNode } from "react";
 
@@ -54,6 +55,7 @@ interface TimelineRowProps {
     | ReadonlyMap<RuntimeRequestId, OrchestrationV2RuntimeRequest["status"]>
     | undefined;
   readonly onOpenAnchor: (target: TimelineAnchorTarget) => void;
+  readonly onOpenHistoryLink?: ((target: HistoryLinkTarget) => void) | undefined;
   readonly onJumpToDiff?: ((target: TimelineDiffTarget) => void) | undefined;
   readonly onOpenFile?: ((target: TimelineFileTarget) => void) | undefined;
   readonly renderRichContentSlot?: ((item: TimelineWindowItem) => ReactNode) | undefined;
@@ -75,13 +77,17 @@ interface TimelineRowProps {
 
 function ToolTraceRow({
   items,
+  environmentId,
   onJumpToDiff,
   onOpenFile,
+  onOpenHistoryLink,
   renderRichContentSlot,
 }: {
   readonly items: readonly TimelineWindowItem[];
+  readonly environmentId: EnvironmentId | null;
   readonly onJumpToDiff: TimelineRowProps["onJumpToDiff"];
   readonly onOpenFile: TimelineRowProps["onOpenFile"];
+  readonly onOpenHistoryLink: TimelineRowProps["onOpenHistoryLink"];
   readonly renderRichContentSlot: TimelineRowProps["renderRichContentSlot"];
 }) {
   const sourceOf = (turnItemId: string) =>
@@ -90,8 +96,10 @@ function ToolTraceRow({
     <>
       <TurnToolTraceGroup
         items={items.map((row) => row.item)}
+        environmentId={environmentId}
         separator
         onOpenFile={onOpenFile && ((path) => onOpenFile({ item: items[0]!, path }))}
+        onOpenHistoryLink={onOpenHistoryLink}
         onOpenDiff={
           onJumpToDiff &&
           ((target) =>
@@ -192,6 +200,7 @@ export function TimelineRow({
   resolveRoomBotName,
   runtimeRequestStatusById,
   onOpenAnchor,
+  onOpenHistoryLink,
   onJumpToDiff,
   onOpenFile,
   renderRichContentSlot,
@@ -317,8 +326,10 @@ export function TimelineRow({
       return (
         <ToolTraceRow
           items={row.items}
+          environmentId={environmentId}
           onJumpToDiff={onJumpToDiff}
           onOpenFile={onOpenFile}
+          onOpenHistoryLink={onOpenHistoryLink}
           renderRichContentSlot={renderRichContentSlot}
         />
       );

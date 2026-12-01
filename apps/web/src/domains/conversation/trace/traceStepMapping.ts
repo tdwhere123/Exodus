@@ -347,7 +347,7 @@ export function projectExecutionStep(
     case "web_search":
       return mapWebSearchStep(item, status, resolve);
     case "dynamic_tool":
-      return mapDynamicToolStep(item, status, options.workspaceRoot, resolve);
+      return mapDynamicToolStep(item, status, options, resolve);
     case "subagent":
       return mapSubagentStep(item, status, resolve);
     case "checkpoint":

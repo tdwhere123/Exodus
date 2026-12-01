@@ -1,0 +1,129 @@
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { turnItemOutputText } from "@exodus/client-runtime/execution/work-log";
+import { createEnvironmentRpcQueryAtomFamily } from "@exodus/client-runtime/transport/rpc";
+import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
+import { T, useLocale, useMessages } from "gt-react";
+
+import { connectionAtomRuntime } from "~/connection/runtime";
+import { InlineButton } from "~/ui/primitives/button";
+
+import { mapHistoryTrace } from "./historyTraceMapping";
+import type { HistoryTraceCitation, ToolTraceStep } from "./traceTypes";
+
+const historyToolDetail = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "conversation-history:turn-item",
+  tag: ORCHESTRATION_V2_WS_METHODS.getTurnItem,
+  staleTimeMs: 60_000,
+  idleTtlMs: 60_000,
+});
+
+function HistoryCitations({
+  citations,
+  onOpen,
+}: {
+  readonly citations: readonly HistoryTraceCitation[];
+  readonly onOpen: ToolTraceStep["onOpenHistoryLink"];
+}) {
+  const locale = useLocale();
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  return (
+    <ul data-slot="tool-trace-citations">
+      {citations.map((citation) => {
+        const content = (
+          <>
+            <span data-slot="tool-trace-citation-meta">
+              <span>{citation.conversationTitle}</span>
+              {Number.isFinite(Date.parse(citation.createdAt)) && (
+                <time dateTime={citation.createdAt}>
+                  {date.format(new Date(citation.createdAt))}
+                </time>
+              )}
+            </span>
+            {citation.excerpt && <span>{citation.excerpt}</span>}
+          </>
+        );
+        return (
+          <li key={citation.href}>
+            {onOpen ? (
+              <button
+                type="button"
+                data-slot="tool-trace-citation"
+                onClick={() => onOpen(citation.link)}
+              >
+                {content}
+              </button>
+            ) : (
+              <div data-slot="tool-trace-citation">{content}</div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function TraceStepDetail({ step }: { readonly step: ToolTraceStep }) {
+  return (
+    <>
+      {step.detail && <p data-slot="tool-trace-detail-text">{step.detail}</p>}
+      {step.status === "done" && step.historyCitations?.length ? (
+        <HistoryCitations citations={step.historyCitations} onOpen={step.onOpenHistoryLink} />
+      ) : step.monoOutput !== undefined ? (
+        <pre data-slot="tool-trace-detail-output">
+          <code>{step.monoOutput}</code>
+        </pre>
+      ) : null}
+    </>
+  );
+}
+
+export function HistoryTraceStepDetail({
+  step,
+  environmentId,
+  request,
+}: {
+  readonly step: ToolTraceStep;
+  readonly environmentId: EnvironmentId;
+  readonly request: NonNullable<ToolTraceStep["historyDetailRequest"]>;
+}) {
+  const resolve = useMessages();
+  const atom = historyToolDetail({ environmentId, input: request });
+  const detail = useAtomValue(atom);
+  const retry = useAtomRefresh(atom);
+  const item = detail._tag === "Success" ? detail.value.item : null;
+  if (item?.type === "dynamic_tool") {
+    const history = mapHistoryTrace(resolveExodusMcpToolId(item.toolName), item, resolve);
+    const output = turnItemOutputText(item);
+    return (
+      <TraceStepDetail
+        step={{
+          ...step,
+          ...(history?.detail ? { detail: history.detail } : {}),
+          ...(history?.citations.length ? { historyCitations: history.citations } : {}),
+          ...(output === null ? {} : { monoOutput: output }),
+        }}
+      />
+    );
+  }
+  return (
+    <>
+      <TraceStepDetail step={step} />
+      {detail.waiting || detail._tag === "Initial" ? (
+        <span role="status">
+          <T>Loading tool details…</T>
+        </span>
+      ) : (
+        <div>
+          <p role="status">
+            <T>Unable to load tool details.</T>
+          </p>
+          <InlineButton onClick={retry}>
+            <T>Retry</T>
+          </InlineButton>
+        </div>
+      )}
+    </>
+  );
+}

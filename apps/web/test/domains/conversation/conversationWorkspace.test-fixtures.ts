@@ -1,5 +1,13 @@
+import {
+  emptyDomainProjectionState,
+  type DomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
 import type { RichReplayedView } from "@exodus/contracts/content";
-import type { TimelineRulerResponse, TimelineWindowItem } from "@exodus/contracts/conversation";
+import {
+  RoomMessage,
+  type TimelineRulerResponse,
+  type TimelineWindowItem,
+} from "@exodus/contracts/conversation";
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
   BindingId,
@@ -22,6 +30,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { vi } from "vite-plus/test";
 
 export const environmentId = EnvironmentId.make("env-test");
@@ -33,6 +42,73 @@ export const roomId = RoomId.make("room-study");
 export const projectId = ProjectId.make("project-exodus");
 const ISO_NOW = "2026-11-30T10:00:00.000Z";
 const DT_NOW = DateTime.makeUnsafe(ISO_NOW);
+const decodeRoomMessageId = Schema.decodeSync(RoomMessage.fields.messageId);
+
+export function roomHistoryMessage(): RoomMessage {
+  return {
+    messageId: decodeRoomMessageId("room-msg-1"),
+    roomId,
+    seq: PositiveInt.make(1),
+    author: { kind: "bot", botId },
+    sourceId: SourceId.make("room-msg:1"),
+    revision: Revision.make(1),
+    publicationStatus: "committed",
+    replyToMessageId: null,
+    mentions: [],
+    bodyText: "Room milestone check",
+    nativeSource: null,
+    createdAt: ISO_NOW,
+    updatedAt: ISO_NOW,
+  };
+}
+
+export function makeWorkspaceDomainState(): DomainProjectionState {
+  const versioned = { version: EntityVersion.make(1), createdAt: ISO_NOW, updatedAt: ISO_NOW };
+  return {
+    ...emptyDomainProjectionState,
+    bots: {
+      [botId]: {
+        botId,
+        name: "Mira",
+        avatar: "mira",
+        identityColor: "ember",
+        defaultModel: null,
+        lifecycle: "active",
+        isMain: true,
+        deletionBarrierAt: null,
+        version: EntityVersion.make(1),
+        createdAt: ISO_NOW,
+        updatedAt: ISO_NOW,
+      },
+    },
+    conversations: {
+      [mainId]: { conversationId: mainId, kind: "main", botId, ...versioned },
+      [roomConversationId]: {
+        conversationId: roomConversationId,
+        kind: "room",
+        roomId,
+        ...versioned,
+      },
+      [forkId]: { conversationId: forkId, kind: "fork", botId, ...versioned },
+    },
+    bindings: {
+      [sampleForkReply.bindingId]: {
+        bindingId: sampleForkReply.bindingId,
+        conversationId: mainId,
+        botId,
+        kind: "bot_main",
+        generation: PositiveInt.make(1),
+        projectId: null,
+        threadId: sampleForkReply.threadId,
+        status: "valid",
+        invalidationReason: null,
+        version: EntityVersion.make(1),
+        createdAt: ISO_NOW,
+        updatedAt: ISO_NOW,
+      },
+    },
+  };
+}
 
 export const sampleRuler: TimelineRulerResponse = {
   conversationId: mainId,

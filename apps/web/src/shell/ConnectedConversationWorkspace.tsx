@@ -65,8 +65,14 @@ import {
   useExodusDomainProjection,
 } from "~/state/exodus";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { MagnifyingGlass } from "~/ui/icons";
 import { toastManager } from "~/ui/layout/toast";
+import { Button } from "~/ui/primitives/button";
 
+import {
+  useOpenWorkspaceHistory,
+  usePendingWorkspaceHistoryJump,
+} from "./workspace/historyWorkspaceNavigation";
 import {
   captureWorkspaceFocus,
   focusWorkspaceConversation,
@@ -105,6 +111,7 @@ function openAnchorForRequest(
 
 function WorkspaceSearchBar({
   conversationId,
+  environmentId,
   controls,
   open,
   onOpenChange,
@@ -112,15 +119,18 @@ function WorkspaceSearchBar({
   bodyRef,
 }: {
   readonly conversationId: ConversationId;
+  readonly environmentId: EnvironmentId;
   readonly controls: TimelineSlotControls;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly visible: boolean;
   readonly bodyRef: RefObject<HTMLDivElement | null>;
 }) {
+  usePendingWorkspaceHistoryJump({ environmentId, conversationId, visible, controls });
   return (
     <ConversationSearchBar
       conversationId={conversationId}
+      roomId={controls.roomId}
       loadedItems={controls.items}
       roomMessages={controls.roomMessages}
       resolveRoomBotName={controls.resolveRoomBotName}
@@ -129,6 +139,7 @@ function WorkspaceSearchBar({
       onOpenChange={onOpenChange}
       enableKeyboardShortcut={visible}
       highlightContainerRef={bodyRef}
+      onJumpToRoomHit={(roomMessageKey) => controls.openAnchor({ roomMessageKey })}
       onSelectLoadedHit={(hit) =>
         hit.roomMessageKey !== undefined
           ? controls.openAnchor({ roomMessageKey: hit.roomMessageKey })
@@ -187,6 +198,7 @@ function useSharedTimelineSlotProps(input: {
   TimelineSlotProps,
   | "onJumpToDiff"
   | "onOpenFile"
+  | "onOpenHistoryLink"
   | "onOpenForkLayer"
   | "onForkFromHere"
   | "onRespondApproval"
@@ -195,6 +207,7 @@ function useSharedTimelineSlotProps(input: {
   | "renderRichContentSlot"
 > {
   const gt = useGT();
+  const openHistory = useOpenWorkspaceHistory();
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
   const sendRuntimeCommand = useAtomCommand(dispatchRuntimeRequestResponse, {
     reportFailure: false,
@@ -282,6 +295,13 @@ function useSharedTimelineSlotProps(input: {
     onJumpToDiff: (target) => openResource(diffResourceForProject(target.item.projectId)),
     onOpenFile: (target) =>
       openResource(fileResourceForProject(target.item.projectId, target.path)),
+    onOpenHistoryLink: (target, openAnchor) =>
+      openHistory({
+        target,
+        domainState: input.domainState,
+        environmentId: input.environmentId,
+        current: { conversationId: input.conversationId, openAnchor },
+      }),
     onOpenForkLayer: selectConversation,
     onForkFromHere: input.allowForkFromHere ? (item) => void handleForkFromHere(item) : undefined,
     onRespondApproval: ({ item, requestId, decision }) =>
@@ -336,6 +356,7 @@ function ForkWorkspace({ conversationId, environmentId, visible }: WorkspaceProp
       renderHeader={(controls) => (
         <WorkspaceSearchBar
           conversationId={conversationId}
+          environmentId={environmentId}
           controls={controls}
           open={searchOpen}
           onOpenChange={setSearchOpen}
@@ -444,18 +465,31 @@ function WorkspaceHeader({
   environmentId,
   conversation,
   onGrantRequired,
+  onOpenSearch,
 }: {
   readonly environmentId: EnvironmentId;
   readonly conversation: ConversationRecord | null;
   readonly onGrantRequired: (blocker: ProjectGrantRequiredOutcome) => void;
+  readonly onOpenSearch: () => void;
 }) {
   const contactActions = use(WorkspaceContactActions);
+  const gt = useGT();
   if (conversation?.kind === "room") {
     return (
       <ConnectedRoomHeader
         roomId={conversation.roomId}
         environmentId={environmentId}
         renderInlineCompanion={false}
+        trailingActions={
+          <Button
+            variant="ghost-muted"
+            size="icon-sm"
+            aria-label={gt("Search in conversation")}
+            onClick={onOpenSearch}
+          >
+            <MagnifyingGlass aria-hidden />
+          </Button>
+        }
         onCompanionOpenChange={(open) => {
           if (open) contactActions?.onOpenRoomCompanion(conversation.roomId);
         }}
@@ -547,9 +581,11 @@ function TimelineWorkspace({
               environmentId={environmentId}
               conversation={conversation}
               onGrantRequired={setGrantBlocker}
+              onOpenSearch={openSearch}
             />
             <WorkspaceSearchBar
               conversationId={conversationId}
+              environmentId={environmentId}
               controls={controls}
               open={searchOpen}
               onOpenChange={setSearchOpen}

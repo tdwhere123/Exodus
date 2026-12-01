@@ -193,7 +193,11 @@ export function roomReadAnchor(message: RoomMessage): ConversationReadAnchor | n
 export function readAnchorKey(anchor: ConversationReadAnchor): string {
   return anchor.kind === "timeline_item"
     ? timelineItemKey(anchor)
-    : JSON.stringify([anchor.roomId, anchor.seq]);
+    : roomTimelineMessageKey(anchor.roomId, anchor.seq);
+}
+
+export function roomTimelineMessageKey(roomId: RoomMessage["roomId"], seq: number): string {
+  return JSON.stringify([roomId, seq]);
 }
 
 export function buildTimelineRows(
@@ -358,7 +362,7 @@ export function roomTimelineRows(messages: readonly RoomMessage[]): readonly Tim
     .filter((message) => message.publicationStatus !== "deleted")
     .map((message) => ({
       kind: "room",
-      key: JSON.stringify([message.roomId, message.seq]),
+      key: roomTimelineMessageKey(message.roomId, message.seq),
       message,
     }));
 }

@@ -205,6 +205,20 @@ function General({
           emptyLabel={gt("Model default")}
         />
       </div>
+      <FormSection title={<T>Capabilities</T>}>
+        <InsetGroup>
+          <FormRow
+            label={<T>History inspection</T>}
+            description={
+              <T>
+                This Bot has read-only access to history from its own conversations, Forks, and
+                active Rooms. Workers do not inherit this access.
+              </T>
+            }
+            control={<T>Enabled by default</T>}
+          />
+        </InsetGroup>
+      </FormSection>
     </FormSection>
   );
 }

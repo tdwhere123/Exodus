@@ -1,6 +1,32 @@
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type {
+  OrchestrationV2GetTurnItemInput,
+  OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
+import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 
-import type { ToolTraceStatus, ToolTraceStep } from "./ConversationToolTrace";
+export type ToolTraceStatus = "running" | "done" | "error";
+
+export interface HistoryTraceCitation {
+  readonly href: string;
+  readonly link: HistoryLinkTarget;
+  readonly conversationTitle: string;
+  readonly excerpt: string;
+  readonly createdAt: string;
+}
+
+export interface ToolTraceStep {
+  readonly id: string;
+  readonly kind: "thinking" | "read" | "edit" | "command" | "search" | "delegate";
+  readonly label: string;
+  readonly detail?: string;
+  readonly monoOutput?: string;
+  readonly historyCitations?: readonly HistoryTraceCitation[];
+  readonly historyDetailRequest?: OrchestrationV2GetTurnItemInput;
+  readonly onOpenHistoryLink?: ((target: HistoryLinkTarget) => void) | undefined;
+  readonly status?: ToolTraceStatus;
+  readonly actionLabel?: string;
+  readonly onAction?: () => void;
+}
 
 export type ExecutionTraceTurnItem = Extract<
   OrchestrationV2TurnItem,
@@ -27,6 +53,7 @@ export interface TraceActionHooks {
   readonly workspaceRoot?: string | undefined;
   readonly onOpenFile?: ((path: string) => void) | undefined;
   readonly onOpenDiff?: ((target: TraceDiffTarget) => void) | undefined;
+  readonly onOpenHistoryLink?: ((target: HistoryLinkTarget) => void) | undefined;
 }
 
 export type SummaryBucket =

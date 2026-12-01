@@ -3,6 +3,7 @@ import type {
   AssetResource,
   SOURCE_CONTROL_MEDIA_ASSET,
 } from "@exodus/contracts/content";
+import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import type { ThreadLink } from "@exodus/shared/threadLinks";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef, ServerProviderSkill } from "@exodus/contracts/host";
@@ -84,6 +85,7 @@ export interface MarkdownExternalAnchorBridgeProps {
 }
 
 export interface MarkdownHostValue {
+  readonly onOpenHistoryLink?: ((target: HistoryLinkTarget) => void) | undefined;
   readonly theme?: "light" | "dark" | undefined;
   readonly diffThemeName?: DiffThemeName | undefined;
   readonly mathEnabled?: boolean | undefined;

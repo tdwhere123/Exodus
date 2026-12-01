@@ -209,6 +209,43 @@
   font-family: var(--ex-font-mono);
 }
 
+[data-slot="tool-trace-citations"] {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--ex-font-sans);
+  white-space: normal;
+}
+
+[data-slot="tool-trace-citation"] {
+  display: grid;
+  width: 100%;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: var(--ex-radius-control);
+  text-align: start;
+}
+
+button[data-slot="tool-trace-citation"]:is(:hover, :focus-visible) {
+  background: var(--ex-hover-fill);
+  color: var(--ex-text);
+  cursor: pointer;
+}
+
+[data-slot="tool-trace-citation-meta"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--ex-text);
+}
+
+[data-slot="tool-trace-citation-meta"] time {
+  color: var(--ex-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-slot="tool-trace-trigger"],
   [data-slot="tool-trace-icon"],

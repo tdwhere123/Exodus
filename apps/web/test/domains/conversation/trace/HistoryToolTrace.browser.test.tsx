@@ -1,0 +1,202 @@
+import "../conversation.test.css";
+import {
+  HistoryContextToolName,
+  HistoryReadToolName,
+  HistorySearchToolName,
+  type BotHistoryEntry,
+} from "@exodus/contracts/conversation";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
+import { NonNegativeInt, PositiveInt, TurnItemId } from "@exodus/contracts/protocol/identity";
+import { formatHistoryLinkHref } from "@exodus/shared/historyLinks";
+import * as DateTime from "effect/DateTime";
+import { expect, it, vi } from "vite-plus/test";
+
+import { TurnToolTraceGroup } from "~/domains/conversation/trace/TurnToolTraceGroup";
+
+import { render } from "../../../render";
+import {
+  botId,
+  environmentId,
+  forkId,
+  sampleForkReply,
+} from "../conversationWorkspace.test-fixtures";
+
+const detailReads = vi.hoisted(() => vi.fn());
+vi.mock(import("@exodus/client-runtime/transport/rpc"), async (load) => {
+  const actual = await load();
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    createEnvironmentRpcQueryAtomFamily: (runtime, options) =>
+      options.tag === ORCHESTRATION_V2_WS_METHODS.getTurnItem
+        ? (key) => Atom.make(() => AsyncResult.success(detailReads(key)))
+        : actual.createEnvironmentRpcQueryAtomFamily(runtime, options),
+  };
+});
+
+const target = {
+  conversationId: forkId,
+  bindingId: sampleForkReply.bindingId,
+  turnItemId: sampleForkReply.turnItemId,
+};
+const entry: BotHistoryEntry = {
+  ...target,
+  conversationKind: "fork",
+  conversationTitle: "Earlier Fork",
+  projectId: null,
+  messageId: null,
+  roomSeq: null,
+  author: { kind: "bot", botId },
+  createdAt: sampleForkReply.createdAt,
+  sourceRef: null,
+  text: "Preserve the release checklist.",
+  link: formatHistoryLinkHref(target),
+};
+const searchResult = {
+  query: "release checklist",
+  totalHits: 1,
+  hits: [{ ...entry, snippet: entry.text, matchCount: PositiveInt.make(1) }],
+  hasMore: false,
+  nextCursor: null,
+};
+const readResult = {
+  conversationId: forkId,
+  conversationKind: "fork",
+  conversationTitle: entry.conversationTitle,
+  entries: [entry],
+  olderCursor: null,
+  newerCursor: null,
+  hasOlder: false,
+  hasNewer: false,
+};
+const contextResult = { ...readResult, targetIndex: 0, target: entry };
+
+function toolItem(
+  toolId: string,
+  input: unknown,
+  output: unknown,
+): Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }> {
+  const base = sampleForkReply.item;
+  return {
+    id: TurnItemId.make(toolId),
+    threadId: base.threadId,
+    runId: base.runId,
+    nodeId: base.nodeId,
+    providerThreadId: base.providerThreadId ?? null,
+    providerTurnId: base.providerTurnId,
+    nativeItemRef: base.nativeItemRef,
+    parentItemId: base.parentItemId,
+    ordinal: NonNegativeInt.make(0),
+    status: "completed",
+    title: null,
+    startedAt: base.startedAt,
+    completedAt: base.completedAt,
+    updatedAt: base.updatedAt,
+    type: "dynamic_tool",
+    toolName: `mcp__exodus__${toolId}`,
+    input,
+    output,
+  };
+}
+
+it.each([
+  {
+    toolId: HistorySearchToolName,
+    input: { query: "release checklist", scope: "forks" },
+    output: searchResult,
+    kind: "search",
+    detail: /Query: release checklist/,
+  },
+  {
+    toolId: HistoryReadToolName,
+    input: { conversationId: forkId },
+    output: JSON.stringify(readResult),
+    kind: "read",
+    detail: /Conversation: conversation-fork/,
+  },
+  {
+    toolId: HistoryContextToolName,
+    input: { turnItemId: target.turnItemId },
+    output: {
+      structuredContent: contextResult,
+      content: [{ type: "text", text: JSON.stringify(contextResult) }],
+    },
+    kind: "read",
+    detail: /Timeline item: turn-fork-reply/,
+  },
+])(
+  "opens $toolId details and a deduplicated citation from the collapsed WorkLog",
+  async ({ toolId, input, output, kind, detail }) => {
+    const onOpenHistoryLink = vi.fn();
+    await using screen = await render(
+      <TurnToolTraceGroup
+        items={[toolItem(toolId, input, output)]}
+        onOpenHistoryLink={onOpenHistoryLink}
+      />,
+    );
+    const trigger = screen.getByRole("button");
+    await expect.element(trigger).toHaveAttribute("aria-expanded", "false");
+    await trigger.click();
+    expect(
+      screen.container.querySelector('[data-slot="tool-trace-step"]')?.getAttribute("data-kind"),
+    ).toBe(kind);
+    const step = screen.getByRole("button").nth(1);
+    await expect.element(step).toHaveAttribute("aria-expanded", "false");
+    await step.click();
+    await expect.element(screen.getByText(detail)).toBeVisible();
+    await screen
+      .getByRole("button", { name: /Earlier Fork.*Preserve the release checklist/ })
+      .click();
+    expect(onOpenHistoryLink).toHaveBeenCalledExactlyOnceWith(target);
+    expect(screen.container.querySelector("pre")).toBeNull();
+  },
+);
+
+it("loads withheld output only after the user expands the history step", async () => {
+  const item = toolItem(
+    HistorySearchToolName,
+    { query: "release checklist" },
+    {
+      content: [{ type: "text", text: JSON.stringify(searchResult) }],
+    },
+  );
+  detailReads.mockReset().mockReturnValue({ item });
+  const onOpenHistoryLink = vi.fn();
+  await using screen = await render(
+    <TurnToolTraceGroup
+      environmentId={environmentId}
+      items={[{ ...item, output: undefined, outputOmitted: true }]}
+      onOpenHistoryLink={onOpenHistoryLink}
+    />,
+  );
+  await screen.getByRole("button").click();
+  expect(detailReads).not.toHaveBeenCalled();
+  await screen.getByRole("button").nth(1).click();
+  await screen
+    .getByRole("button", { name: /Earlier Fork.*Preserve the release checklist/ })
+    .click();
+  expect(detailReads).toHaveBeenCalledWith({
+    environmentId,
+    input: {
+      threadId: item.threadId,
+      itemId: item.id,
+      revision: DateTime.formatIso(item.updatedAt),
+    },
+  });
+  expect(onOpenHistoryLink).toHaveBeenCalledExactlyOnceWith(target);
+});
+
+it("keeps raw diagnostics available if a history step fails", async () => {
+  const item = toolItem(
+    HistorySearchToolName,
+    { query: "release checklist" },
+    "History access denied.",
+  );
+  await using screen = await render(<TurnToolTraceGroup items={[{ ...item, status: "failed" }]} />);
+  await screen.getByRole("button").click();
+  await screen.getByRole("button").nth(1).click();
+  await expect.element(screen.getByText("History access denied.")).toBeVisible();
+});

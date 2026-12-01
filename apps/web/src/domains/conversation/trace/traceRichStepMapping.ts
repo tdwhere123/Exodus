@@ -1,9 +1,14 @@
 import {
   resolveWorkEntryToolPresentation,
   toolCallLines,
+  turnItemDetailRevision,
+  turnItemNeedsDetailFetch,
   turnItemOutputText,
 } from "@exodus/client-runtime/execution/work-log";
-import { resolveExodusMcpToolDefinition } from "@exodus/shared/exodusMcpToolPresentation";
+import {
+  resolveExodusMcpToolDefinition,
+  resolveExodusMcpToolId,
+} from "@exodus/shared/exodusMcpToolPresentation";
 import {
   classifyToolActivity,
   collectToolFilePaths,
@@ -20,6 +25,7 @@ import { formatWorkspaceRelativePath } from "~/lib/filePathDisplay";
 import type { MessageResolver } from "~/i18n/messages";
 
 import type { ToolTraceStatus, ToolTraceStep } from "./ConversationToolTrace";
+import { mapHistoryTrace } from "./historyTraceMapping";
 import type {
   ExecutionTraceTurnItem,
   ProjectedStepEntry,
@@ -143,14 +149,18 @@ function resolveDynamicToolLabel(
 export function mapDynamicToolStep(
   item: Extract<ExecutionTraceTurnItem, { type: "dynamic_tool" }>,
   status: ToolTraceStatus,
-  workspaceRoot: string | undefined,
+  options: TraceActionHooks,
   resolve: MessageResolver,
 ): ProjectedStepEntry {
-  const { kind, bucket } = resolveDynamicToolKind(item);
-  const label = resolveDynamicToolLabel(item, kind, status, workspaceRoot, resolve);
+  const history = mapHistoryTrace(resolveExodusMcpToolId(item.toolName), item, resolve);
+  const { kind, bucket } = history
+    ? { kind: history.kind, bucket: history.kind }
+    : resolveDynamicToolKind(item);
+  const label = resolveDynamicToolLabel(item, kind, status, options.workspaceRoot, resolve);
   const lines = toolCallLines({ args: item.input });
-  const detail =
-    lines.args !== null
+  const detail = history
+    ? history.detail
+    : lines.args !== null
       ? lines.args.map(([key, value]) => `${key}: ${value}`).join("\n")
       : (lines.argsText ?? undefined);
   const monoOutput = turnItemOutputText(item) ?? undefined;
@@ -165,6 +175,19 @@ export function mapDynamicToolStep(
       label,
       ...(detail ? { detail } : {}),
       ...(monoOutput !== undefined ? { monoOutput } : {}),
+      ...(history && status !== "running" && turnItemNeedsDetailFetch(item)
+        ? {
+            historyDetailRequest: {
+              threadId: item.threadId,
+              itemId: item.id,
+              revision: turnItemDetailRevision(item),
+            },
+          }
+        : {}),
+      ...(history && options.onOpenHistoryLink
+        ? { onOpenHistoryLink: options.onOpenHistoryLink }
+        : {}),
+      ...(history && history.citations.length > 0 ? { historyCitations: history.citations } : {}),
       status,
     },
   };

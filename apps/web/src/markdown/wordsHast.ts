@@ -17,12 +17,12 @@ import { absoluteFilePathMatches } from "@exodus/shared/markdownLinks";
 import {
   rehypeNormalizeLocalEditorLinks,
   rehypePreserveImageSourceMeta,
-  sanitizeChatHast,
 } from "@exodus/shared/markdownHast";
 
 import { rehypeChipPunctuation } from "~/domains/conversation/markdown/pipeline/markdownChipPunctuation";
 import { rehypeHeadingIds } from "~/domains/conversation/markdown/pipeline/markdownFragments";
 import { rehypeTextDirection } from "~/domains/conversation/markdown/pipeline/markdownTextDirection";
+import { sanitizeMarkdownWithHistoryLinks } from "./markdownHistoryLinks";
 
 /** What a kind of message adds to chat Markdown. Pass a stable object: renderers cache by it. */
 export interface MarkdownExtensions {
@@ -1135,7 +1135,7 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
   transform(tree, walk, false, false);
   preserveImageSourceMeta(tree as never);
   normalizeLocalEditorLinks(tree as never);
-  const hast = sanitizeChatHast(tree);
+  const hast = sanitizeMarkdownWithHistoryLinks(tree, source);
   if (walk.math.size > 0) restoreMath(hast, walk.math);
   if (insights) restorePositions(hast, insights.toOriginal);
   if (extensions.inert) makeInert(hast);

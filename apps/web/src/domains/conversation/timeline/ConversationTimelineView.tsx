@@ -10,3 +10,10 @@ export {
   type TimelineSlotRenderer,
   type TimelineSource,
 } from "./ConversationTimelineContent";
+export {
+  consumePendingHistoryJump,
+  enqueuePendingHistoryJump,
+  readPendingHistoryJump,
+  resolveHistoryJumpPlan,
+  subscribePendingHistoryJump,
+} from "../history/historyNavigation";

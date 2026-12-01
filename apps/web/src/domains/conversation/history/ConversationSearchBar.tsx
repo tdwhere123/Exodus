@@ -7,12 +7,14 @@ import type {
   TimelineWindowAroundRequest,
   TimelineWindowItem,
 } from "@exodus/contracts/conversation";
-import type { BotId, ConversationId } from "@exodus/contracts/protocol/identity";
+import type { BotId, ConversationId, RoomId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
-import { T, useGT } from "gt-react";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { T, useGT, useLocale } from "gt-react";
+import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 
 import { cn } from "~/ui/cn";
+import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
 import {
   FindBar,
   collectDomFindRanges,
@@ -23,8 +25,10 @@ import {
 import type { TimelineSearchTransport } from "../timeline/timelineQueries";
 import {
   buildSearchHitJumpRequest,
+  conversationSearchTimeBounds,
   dispatchSearchHitSelection,
   executeConversationSearch,
+  filterConversationSearchHits,
   isConversationSearchShortcut,
   mergeConversationSearchHits,
   resolveConversationSearchStatus,
@@ -51,6 +55,7 @@ export {
 
 export interface ConversationSearchBarProps {
   readonly conversationId: ConversationId;
+  readonly roomId?: RoomId | undefined;
   readonly loadedItems: readonly TimelineWindowItem[];
   readonly roomMessages?: readonly RoomMessage[] | undefined;
   readonly resolveRoomBotName?: ((botId: BotId) => string | undefined) | undefined;
@@ -65,6 +70,7 @@ export interface ConversationSearchBarProps {
   readonly className?: string | undefined;
   readonly onOpenChange?: (open: boolean) => void;
   readonly onSelectLoadedHit?: (hit: ConversationSearchHit) => void;
+  readonly onJumpToRoomHit?: (roomMessageKey: string) => void;
   readonly onJumpToRemoteHit?: (
     request: TimelineWindowAroundRequest,
     hit: ConversationSearchHit,
@@ -72,180 +78,320 @@ export interface ConversationSearchBarProps {
   readonly onActiveHitChange?: (hit: ConversationSearchHit | null) => void;
 }
 
-export function ConversationSearchBar({
-  conversationId,
-  loadedItems,
-  roomMessages,
-  resolveRoomBotName,
-  searchTransport = null,
-  open: controlledOpen,
-  defaultOpen = false,
-  initialQuery = "",
-  order = "chronological",
-  remoteLimit = 50,
-  enableKeyboardShortcut = true,
-  highlightContainerRef,
-  className,
-  onOpenChange,
-  onSelectLoadedHit,
-  onJumpToRemoteHit,
-  onActiveHitChange,
-}: ConversationSearchBarProps) {
-  const gt = useGT();
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
-  const [query, setQuery] = useState(initialQuery);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [focusRequestId, setFocusRequestId] = useState(0);
-  const [navigationId, setNavigationId] = useState(0);
+function useConversationSearchResults(
+  {
+    conversationId,
+    roomId,
+    loadedItems,
+    roomMessages,
+    resolveRoomBotName,
+    searchTransport = null,
+    order = "chronological",
+    remoteLimit = 50,
+  }: ConversationSearchBarProps,
+  query: string,
+  isOpen: boolean,
+  { from, to }: ReturnType<typeof conversationSearchTimeBounds>,
+) {
   const [retryToken, setRetryToken] = useState(0);
   const [remoteState, setRemoteState] = useState<{
     readonly queryKey: string;
     readonly error: boolean;
     readonly response: TimelineSearchResponse | null;
-  }>({
-    queryKey: "",
-    error: false,
-    response: null,
-  });
-  const requestSequenceRef = useRef(0);
+  }>({ queryKey: "", error: false, response: null });
+  const invalidRange = from !== undefined && to !== undefined && Date.parse(from) > Date.parse(to);
+  const queryKey = JSON.stringify([
+    conversationId,
+    order,
+    query,
+    from,
+    to,
+    remoteLimit,
+    retryToken,
+  ]);
+  const enabled = isOpen && !invalidRange && query.length > 0;
 
-  const isOpen = controlledOpen ?? uncontrolledOpen;
-  const trimmedQuery = query.trim();
-  const currentQueryKey = `${conversationId}::${order}::${trimmedQuery}::${retryToken}`;
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- global Cmd/Ctrl+F listener opens and focuses the search bar
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Execute the timeline query and cancel it when the filter or conversation changes.
   useEffect(() => {
-    if (!enableKeyboardShortcut || typeof window === "undefined") return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!isConversationSearchShortcut(event)) return;
-      event.preventDefault();
-      if (controlledOpen === undefined) {
-        setUncontrolledOpen(true);
-      }
-      onOpenChange?.(true);
-      setFocusRequestId((current) => current + 1);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enableKeyboardShortcut, controlledOpen, onOpenChange]);
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- executes remote timeline search transport when query changes
-  useEffect(() => {
-    if (!isOpen || trimmedQuery.length === 0 || !searchTransport) {
-      return;
-    }
-    const sequence = requestSequenceRef.current + 1;
-    requestSequenceRef.current = sequence;
-    let cancelled = false;
+    if (!enabled || !searchTransport) return;
+    const controller = new AbortController();
     const request = makeTimelineSearchRequest({
       conversationId,
-      query: trimmedQuery,
+      query,
       limit: remoteLimit,
       order,
+      ...(from === undefined ? {} : { from }),
+      ...(to === undefined ? {} : { to }),
     });
-    void Effect.runPromise(searchTransport.search(request)).then(
+    void Effect.runPromise(searchTransport.search(request), { signal: controller.signal }).then(
       (response) => {
-        if (cancelled || requestSequenceRef.current !== sequence) return;
-        setRemoteState({
-          queryKey: currentQueryKey,
-          error: false,
-          response,
-        });
+        if (!controller.signal.aborted) setRemoteState({ queryKey, error: false, response });
       },
       () => {
-        if (cancelled || requestSequenceRef.current !== sequence) return;
-        setRemoteState({
-          queryKey: currentQueryKey,
-          error: true,
-          response: null,
-        });
+        if (!controller.signal.aborted) setRemoteState({ queryKey, error: true, response: null });
       },
     );
-    return () => {
-      cancelled = true;
-    };
-  }, [conversationId, currentQueryKey, isOpen, order, remoteLimit, searchTransport, trimmedQuery]);
+    return () => controller.abort();
+  }, [conversationId, enabled, from, order, query, queryKey, remoteLimit, searchTransport, to]);
 
-  const isRoomSearch = roomMessages !== undefined;
-  const localHits = isOpen
-    ? isRoomSearch
-      ? searchLoadedRoomMessages({
+  const localHits = !enabled
+    ? []
+    : roomMessages === undefined
+      ? searchLoadedTimelineItems(loadedItems, query, order)
+      : searchLoadedRoomMessages({
           conversationId,
           messages: roomMessages,
-          query: trimmedQuery,
+          query,
           order,
           resolveBotName: resolveRoomBotName,
-        })
-      : searchLoadedTimelineItems(loadedItems, trimmedQuery, order)
-    : [];
-  const remoteUnavailable = !isRoomSearch && searchTransport === null;
-  const remoteSettled = remoteState.queryKey === currentQueryKey;
-  const remoteLoading = isOpen && trimmedQuery.length > 0 && !remoteUnavailable && !remoteSettled;
-  const remoteError = !remoteUnavailable && remoteSettled && remoteState.error;
+        });
+  const remoteUnavailable = roomMessages === undefined && searchTransport === null;
+  const remoteSettled = remoteState.queryKey === queryKey;
+  const remoteLoading = enabled && searchTransport !== null && !remoteSettled;
+  const remoteError = enabled && searchTransport !== null && remoteSettled && remoteState.error;
   const mergedHits = mergeConversationSearchHits(
-    localHits,
-    remoteSettled ? remoteState.response : null,
+    filterConversationSearchHits(localHits, { from, to }),
+    enabled && remoteSettled ? remoteState.response : null,
     order,
+    roomId,
   );
-  const clampedActiveIndex =
-    mergedHits.length === 0 ? 0 : Math.min(Math.max(0, activeIndex), mergedHits.length - 1);
   const status = resolveConversationSearchStatus({
-    query: trimmedQuery,
+    query,
     remoteLoading,
     remoteError,
     remoteUnavailable,
     hitCount: mergedHits.length,
   });
+  return {
+    mergedHits,
+    status,
+    invalidRange,
+    remoteError,
+    remoteLoading,
+    remoteUnavailable,
+    retry: () => setRetryToken((current) => current + 1),
+  };
+}
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- syncs CSS Custom Highlight API ranges without mutating text nodes
+function useSearchDisclosure({
+  open: controlledOpen,
+  defaultOpen = false,
+  onOpenChange,
+  enableKeyboardShortcut = true,
+}: ConversationSearchBarProps) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const [focusRequestId, setFocusRequestId] = useState(0);
+  const changeOpen = (open: boolean) => {
+    if (controlledOpen === undefined) setUncontrolledOpen(open);
+    onOpenChange?.(open);
+  };
+
+  const focusSearch = useEffectEvent(() => {
+    changeOpen(true);
+    setFocusRequestId((current) => current + 1);
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- The workspace owns the global Cmd/Ctrl+F shortcut while visible.
   useEffect(() => {
-    const container = highlightContainerRef?.current;
-    if (!container) return;
-    if (!isOpen || trimmedQuery.length === 0) {
-      syncDomFindHighlights([], 0);
-      return;
-    }
-    const ranges = collectDomFindRanges(container, trimmedQuery);
-    syncDomFindHighlights(ranges, clampedActiveIndex);
-    return () => syncDomFindHighlights([], 0);
-  }, [clampedActiveIndex, highlightContainerRef, isOpen, trimmedQuery]);
+    if (!enableKeyboardShortcut) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isConversationSearchShortcut(event)) return;
+      event.preventDefault();
+      focusSearch();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [enableKeyboardShortcut]);
 
-  const selectHitAtIndex = (index: number) => {
-    const targetHit = mergedHits[index];
-    if (!targetHit) return;
+  return { isOpen: controlledOpen ?? uncontrolledOpen, changeOpen, focusRequestId };
+}
+
+function useSearchHighlights(
+  containerRef: ConversationSearchBarProps["highlightContainerRef"],
+  query: string,
+  activeIndex: number,
+) {
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Synchronize CSS Custom Highlight API ranges without mutating text nodes.
+  useEffect(() => {
+    const container = containerRef?.current;
+    if (!container || !query) return;
+    syncDomFindHighlights(collectDomFindRanges(container, query), activeIndex);
+    return () => syncDomFindHighlights([], 0);
+  }, [activeIndex, containerRef, query]);
+}
+
+function SearchDateFilter({
+  fromDay,
+  toDay,
+  updateRange,
+}: {
+  readonly fromDay: string;
+  readonly toDay: string;
+  readonly updateRange: (fromDay: string, toDay: string) => void;
+}) {
+  return (
+    <details data-slot="conversation-search-dates" data-ex-glass="dropdown">
+      <summary>{fromDay || toDay ? <T>Date range applied</T> : <T>Date range</T>}</summary>
+      <div data-slot="conversation-search-date-fields">
+        <label>
+          <T>Start date</T>
+          <Input
+            type="date"
+            value={fromDay}
+            onChange={(event) => updateRange(event.target.value, toDay)}
+          />
+        </label>
+        <label>
+          <T>End date</T>
+          <Input
+            type="date"
+            value={toDay}
+            onChange={(event) => updateRange(fromDay, event.target.value)}
+          />
+        </label>
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          disabled={!fromDay && !toDay}
+          onClick={() => updateRange("", "")}
+        >
+          <T>Clear</T>
+        </Button>
+      </div>
+    </details>
+  );
+}
+
+function ConversationSearchResults({
+  mergedHits,
+  status,
+  remoteError,
+  remoteUnavailable,
+  clampedActiveIndex,
+  selectHitAtIndex,
+}: Pick<
+  ReturnType<typeof useConversationSearchResults>,
+  "mergedHits" | "status" | "remoteError" | "remoteUnavailable"
+> & {
+  readonly clampedActiveIndex: number;
+  readonly selectHitAtIndex: (index: number) => void;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  return (
+    <div
+      data-slot="conversation-search-results"
+      data-ex-glass="dropdown"
+      role="region"
+      aria-label={gt("Search results")}
+    >
+      {status === "loading" ? (
+        <p data-slot="conversation-search-status">
+          <T>Searching conversation history…</T>
+        </p>
+      ) : null}
+
+      {status === "error" ? (
+        <p data-slot="conversation-search-status" data-tone="error" role="alert">
+          <T>Unable to search older history.</T>
+        </p>
+      ) : null}
+
+      {status === "degraded" ? (
+        <p data-slot="conversation-search-status" data-tone="degraded" role="status">
+          <T>No matches in loaded messages. Full history search is unavailable.</T>
+        </p>
+      ) : null}
+
+      {status === "empty" ? (
+        <p data-slot="conversation-search-status">
+          <T>No matching messages found.</T>
+        </p>
+      ) : null}
+
+      {mergedHits.length > 0 && remoteError ? (
+        <p data-slot="conversation-search-status" data-tone="error" role="alert">
+          <T>Showing loaded matches only. Unable to search older history.</T>
+        </p>
+      ) : null}
+
+      {mergedHits.length > 0 && remoteUnavailable ? (
+        <p data-slot="conversation-search-status" data-tone="degraded" role="status">
+          <T>Showing loaded matches only. Full history search is unavailable.</T>
+        </p>
+      ) : null}
+
+      {mergedHits.length > 0 ? (
+        <ul data-slot="conversation-search-hit-list">
+          {mergedHits.map((hit, index) => (
+            <li key={hit.key}>
+              <button
+                type="button"
+                data-slot="conversation-search-hit"
+                data-source={hit.source}
+                data-active={index === clampedActiveIndex ? "true" : undefined}
+                onClick={() => selectHitAtIndex(index)}
+              >
+                <span data-slot="conversation-search-hit-snippet">{hit.snippet}</span>
+                <span data-slot="conversation-search-hit-meta">
+                  <span>{hit.source === "loaded" ? <T>In view</T> : <T>Earlier history</T>}</span>
+                  {Number.isFinite(Date.parse(hit.createdAt)) && (
+                    <time dateTime={hit.createdAt}>
+                      {dateFormat.format(new Date(hit.createdAt))}
+                    </time>
+                  )}
+                  <span>
+                    {hit.matchCount} {hit.matchCount === 1 ? <T>match</T> : <T>matches</T>}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+export function ConversationSearchBar(props: ConversationSearchBarProps) {
+  const gt = useGT();
+  const { isOpen, changeOpen, focusRequestId } = useSearchDisclosure(props);
+  const [query, setQuery] = useState(props.initialQuery ?? "");
+  const [{ fromDay, toDay }, setRange] = useState({ fromDay: "", toDay: "" });
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [navigationId, setNavigationId] = useState(0);
+
+  const trimmedQuery = query.trim();
+  const bounds = conversationSearchTimeBounds(fromDay, toDay);
+  const results = useConversationSearchResults(props, trimmedQuery, isOpen, bounds);
+  const { mergedHits, status, remoteLoading, remoteError, invalidRange } = results;
+  const clampedActiveIndex = Math.max(0, Math.min(activeIndex, mergedHits.length - 1));
+  const hasBounds = bounds.from !== undefined || bounds.to !== undefined;
+  useSearchHighlights(
+    props.highlightContainerRef,
+    isOpen && !hasBounds ? trimmedQuery : "",
+    clampedActiveIndex,
+  );
+
+  const changeActiveIndex = (index: number) => {
     setActiveIndex(index);
     setNavigationId((current) => current + 1);
-    dispatchSearchHitSelection(targetHit, {
-      ...(onSelectLoadedHit ? { onSelectLoadedHit } : {}),
-      ...(onJumpToRemoteHit ? { onJumpToRemoteHit } : {}),
-      ...(onActiveHitChange ? { onActiveHitChange } : {}),
-    });
   };
-
-  const handleQueryChange = (nextQuery: string) => {
-    setQuery(nextQuery);
-    setActiveIndex(0);
-    setNavigationId((current) => current + 1);
+  const selectHitAtIndex = (index: number) => {
+    const hit = mergedHits[index];
+    if (!hit) return;
+    changeActiveIndex(index);
+    dispatchSearchHitSelection(hit, props);
   };
-
-  const handleClose = () => {
-    if (controlledOpen === undefined) {
-      setUncontrolledOpen(false);
-    }
-    onOpenChange?.(false);
-    onActiveHitChange?.(null);
-  };
-
-  const findBarStatus: "loading" | "error" | null =
+  const findBarStatus =
     status === "loading" ? "loading" : status === "error" || remoteError ? "error" : null;
 
   if (!isOpen) return null;
-
   return (
     <div
       data-slot="conversation-search-overlay"
       data-search-status={status}
-      className={cn(className)}
+      className={cn(props.className)}
     >
       <FindBar
         open={isOpen}
@@ -259,84 +405,38 @@ export function ConversationSearchBar({
         focusRequestId={focusRequestId}
         ariaLabel={gt("Search in conversation")}
         placeholder={gt("Search conversation")}
-        onRetry={() => setRetryToken((current) => current + 1)}
-        onQueryChange={handleQueryChange}
+        onRetry={results.retry}
+        onQueryChange={(nextQuery) => {
+          setQuery(nextQuery);
+          changeActiveIndex(0);
+        }}
         onNext={() => selectHitAtIndex(stepFindIndex(clampedActiveIndex, mergedHits.length, 1))}
         onPrevious={() =>
           selectHitAtIndex(stepFindIndex(clampedActiveIndex, mergedHits.length, -1))
         }
-        onClose={handleClose}
+        onClose={() => {
+          changeOpen(false);
+          props.onActiveHitChange?.(null);
+        }}
       />
-
-      {trimmedQuery.length > 0 ? (
-        <div
-          data-slot="conversation-search-results"
-          data-ex-glass="dropdown"
-          role="region"
-          aria-label={gt("Search results")}
-        >
-          {status === "loading" ? (
-            <p data-slot="conversation-search-status">
-              <T>Searching conversation history…</T>
-            </p>
-          ) : null}
-
-          {status === "error" ? (
-            <p data-slot="conversation-search-status" data-tone="error" role="alert">
-              <T>Unable to search older history.</T>
-            </p>
-          ) : null}
-
-          {status === "degraded" ? (
-            <p data-slot="conversation-search-status" data-tone="degraded" role="status">
-              <T>No matches in loaded messages. Full history search is unavailable.</T>
-            </p>
-          ) : null}
-
-          {status === "empty" ? (
-            <p data-slot="conversation-search-status">
-              <T>No matching messages found.</T>
-            </p>
-          ) : null}
-
-          {mergedHits.length > 0 && remoteError ? (
-            <p data-slot="conversation-search-status" data-tone="error" role="alert">
-              <T>Showing loaded matches only. Unable to search older history.</T>
-            </p>
-          ) : null}
-
-          {mergedHits.length > 0 && remoteUnavailable ? (
-            <p data-slot="conversation-search-status" data-tone="degraded" role="status">
-              <T>Showing loaded matches only. Full history search is unavailable.</T>
-            </p>
-          ) : null}
-
-          {mergedHits.length > 0 ? (
-            <ul data-slot="conversation-search-hit-list">
-              {mergedHits.map((hit, index) => (
-                <li key={hit.key}>
-                  <button
-                    type="button"
-                    data-slot="conversation-search-hit"
-                    data-source={hit.source}
-                    data-active={index === clampedActiveIndex ? "true" : undefined}
-                    onClick={() => selectHitAtIndex(index)}
-                  >
-                    <span data-slot="conversation-search-hit-snippet">{hit.snippet}</span>
-                    <span data-slot="conversation-search-hit-meta">
-                      <span>
-                        {hit.source === "loaded" ? <T>In view</T> : <T>Earlier history</T>}
-                      </span>
-                      <span>
-                        {hit.matchCount} {hit.matchCount === 1 ? <T>match</T> : <T>matches</T>}
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
+      <SearchDateFilter
+        fromDay={fromDay}
+        toDay={toDay}
+        updateRange={(fromDay, toDay) => {
+          setRange({ fromDay, toDay });
+          changeActiveIndex(0);
+        }}
+      />
+      {invalidRange ? (
+        <p data-slot="conversation-search-status" role="status">
+          <T>Choose an end date on or after the start date.</T>
+        </p>
+      ) : trimmedQuery.length > 0 ? (
+        <ConversationSearchResults
+          {...results}
+          clampedActiveIndex={clampedActiveIndex}
+          selectHitAtIndex={selectHitAtIndex}
+        />
       ) : null}
     </div>
   );

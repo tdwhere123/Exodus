@@ -183,6 +183,32 @@
   color: var(--ex-text);
 }
 
+[data-exodus-shell] [data-slot="conversation-search-dates"] {
+  padding: 4px 8px;
+  border-radius: var(--ex-radius-control);
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-exodus-shell] [data-slot="conversation-search-dates"] summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+[data-exodus-shell] [data-slot="conversation-search-date-fields"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+[data-exodus-shell] [data-slot="conversation-search-date-fields"] label {
+  display: grid;
+  flex: 1 1 8rem;
+  gap: 2px;
+}
+
 [data-exodus-shell] [data-slot="conversation-search-status"] {
   margin: 0;
   padding: 8px 6px;

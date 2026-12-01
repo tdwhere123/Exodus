@@ -116,8 +116,10 @@ export function ConnectedConversationTimeline({
         : conversation?.kind === "room"
           ? {
               kind: "room",
+              roomId: conversation.roomId,
               messages: selectRoomTimelineMessages(projection.state, conversation.roomId),
               resolveBotName: (botId) => projection.state.bots[botId]?.name,
+              searchTransport: queries.searchTransport,
             }
           : activeBinding === null && bindings.length === 0
             ? { kind: "unbound" }

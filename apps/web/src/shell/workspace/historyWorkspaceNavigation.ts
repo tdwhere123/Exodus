@@ -1,0 +1,76 @@
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
+import { useGT } from "gt-react";
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+
+import {
+  consumePendingHistoryJump,
+  enqueuePendingHistoryJump,
+  readPendingHistoryJump,
+  resolveHistoryJumpPlan,
+  subscribePendingHistoryJump,
+  type TimelineSlotControls,
+} from "~/domains/conversation/timeline/ConversationTimelineView";
+import { toastManager } from "~/ui/layout/toast";
+
+import { focusWorkspaceConversation } from "./useExodusWorkspaceActions";
+
+export function useOpenWorkspaceHistory() {
+  const gt = useGT();
+  return ({
+    target,
+    domainState,
+    environmentId,
+    current,
+  }: {
+    readonly target: HistoryLinkTarget;
+    readonly domainState: DomainProjectionState | undefined;
+    readonly environmentId: EnvironmentId | null;
+    readonly current?: {
+      readonly conversationId: ConversationId;
+      readonly openAnchor: TimelineSlotControls["openAnchor"];
+    };
+  }) => {
+    const plan = domainState && resolveHistoryJumpPlan({ target, domainState });
+    if (!plan || plan.kind === "unavailable" || environmentId === null) {
+      toastManager.add({ type: "error", title: gt("Unable to open referenced history.") });
+      return;
+    }
+    const inCurrentConversation = current?.conversationId === plan.conversationId;
+    const jump =
+      plan.kind === "anchor" && !inCurrentConversation
+        ? { environmentId, conversationId: plan.conversationId, anchor: plan.anchor }
+        : null;
+    enqueuePendingHistoryJump(jump);
+    if (inCurrentConversation) {
+      if (plan.kind === "anchor") current.openAnchor(plan.anchor);
+    } else {
+      focusWorkspaceConversation(plan.conversationId);
+    }
+  };
+}
+
+export function usePendingWorkspaceHistoryJump({
+  environmentId,
+  conversationId,
+  visible,
+  controls,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly conversationId: ConversationId;
+  readonly visible: boolean;
+  readonly controls: TimelineSlotControls;
+}) {
+  const snapshot = () => readPendingHistoryJump(environmentId, conversationId);
+  const jump = useSyncExternalStore(subscribePendingHistoryJump, snapshot, snapshot);
+  const openAnchor = useEffectEvent(controls.openAnchor);
+  const { canOpenAnchor } = controls;
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Deliver one citation once its destination timeline is visible and can anchor.
+  useEffect(() => {
+    if (visible && canOpenAnchor && jump && consumePendingHistoryJump(jump)) {
+      openAnchor(jump.anchor);
+    }
+  }, [visible, canOpenAnchor, jump]);
+}

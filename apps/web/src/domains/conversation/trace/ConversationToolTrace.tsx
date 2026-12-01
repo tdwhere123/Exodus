@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { useId, useState } from "react";
 
@@ -21,20 +22,9 @@ import {
   WorkLogList,
   WorkLogRow,
 } from "../rows/WorkLog";
+import { HistoryTraceStepDetail, TraceStepDetail } from "./HistoryTraceStepDetail";
+import type { ToolTraceStatus, ToolTraceStep } from "./traceTypes";
 import "./trace.css";
-
-type ToolTraceStatus = "running" | "done" | "error";
-
-interface ToolTraceStep {
-  readonly id: string;
-  readonly kind: "thinking" | "read" | "edit" | "command" | "search" | "delegate";
-  readonly label: string;
-  readonly detail?: string;
-  readonly monoOutput?: string;
-  readonly status?: ToolTraceStatus;
-  readonly actionLabel?: string;
-  readonly onAction?: () => void;
-}
 
 export type { ConversationToolTraceProps, ToolTraceStatus, ToolTraceStep };
 
@@ -43,6 +33,7 @@ interface ConversationToolTraceProps {
   readonly durationLabel?: string;
   readonly status?: ToolTraceStatus;
   readonly steps: readonly ToolTraceStep[];
+  readonly environmentId?: EnvironmentId | null | undefined;
   readonly defaultExpanded?: boolean;
   readonly separator?: boolean;
 }
@@ -70,14 +61,23 @@ function dominantKind(steps: readonly ToolTraceStep[]) {
   return dominant;
 }
 
-function TraceStep({ step }: { readonly step: ToolTraceStep }) {
+function TraceStep({
+  step,
+  environmentId,
+}: {
+  readonly step: ToolTraceStep;
+  readonly environmentId: ConversationToolTraceProps["environmentId"];
+}) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
   const Icon = stepIcons[step.kind];
-  const hasMultilineDetail = Boolean(step.detail?.includes("\n"));
-  const expandable = step.monoOutput !== undefined || Boolean(step.detail);
+  const request = environmentId ? step.historyDetailRequest : undefined;
+  const hasSeparateDetails = Boolean(
+    request || step.historyCitations?.length || step.monoOutput !== undefined,
+  );
+  const expandable = hasSeparateDetails || Boolean(step.detail);
   const showInlineDetail =
-    Boolean(step.detail) && !hasMultilineDetail && step.monoOutput === undefined && !expanded;
+    Boolean(step.detail) && !step.detail?.includes("\n") && !hasSeparateDetails && !expanded;
 
   return (
     <div data-slot="tool-trace-step" data-kind={step.kind} data-status={step.status}>
@@ -128,11 +128,14 @@ function TraceStep({ step }: { readonly step: ToolTraceStep }) {
           <RevealDisclosure open={expanded}>
             <WorkLogDetails followLive={step.status === "running"}>
               <div data-slot="tool-trace-detail" data-kind={step.kind} data-status={step.status}>
-                {step.detail && <p data-slot="tool-trace-detail-text">{step.detail}</p>}
-                {step.monoOutput !== undefined && (
-                  <pre data-slot="tool-trace-detail-output">
-                    <code>{step.monoOutput}</code>
-                  </pre>
+                {environmentId && request ? (
+                  <HistoryTraceStepDetail
+                    step={step}
+                    environmentId={environmentId}
+                    request={request}
+                  />
+                ) : (
+                  <TraceStepDetail step={step} />
                 )}
               </div>
             </WorkLogDetails>
@@ -153,6 +156,7 @@ export function ConversationToolTrace({
   durationLabel,
   status,
   steps,
+  environmentId,
   defaultExpanded = false,
   separator = false,
 }: ConversationToolTraceProps) {
@@ -196,7 +200,9 @@ export function ConversationToolTrace({
           <div data-slot="tool-trace-body">
             <WorkLogList>
               {steps.length ? (
-                steps.map((step) => <TraceStep key={step.id} step={step} />)
+                steps.map((step) => (
+                  <TraceStep key={step.id} step={step} environmentId={environmentId} />
+                ))
               ) : (
                 <WorkLogRow label={<T>No steps recorded</T>} />
               )}

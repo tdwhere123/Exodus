@@ -39,7 +39,10 @@ import { shortcutConflictKey } from "~/shortcuts/keybindings";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { sourceControlIcon } from "~/lib/sourceControlPresentation";
+import { useOpenWorkspaceHistory } from "~/shell/workspace/historyWorkspaceNavigation";
 import { defaultSpaceStore } from "~/space/spaceStore";
+import { readPrimaryEnvironmentId } from "~/state/environments";
+import { exodusStreams } from "~/state/exodus";
 import { environmentProjects } from "~/state/projects";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { environmentThreadShells } from "~/state/threads";
@@ -174,6 +177,7 @@ function EnvironmentAssetMedia(props: {
 
 export function EnvironmentMarkdownProvider({ children }: { readonly children: ReactNode }) {
   const m = useMessages();
+  const openHistory = useOpenWorkspaceHistory();
   const { resolvedTheme } = useTheme();
   const mathEnabled = useClientSettings((settings) => settings.mathRenderingEnabled);
   const defaultCodeWrap = useClientSettings((settings) => settings.wordWrap);
@@ -206,6 +210,18 @@ export function EnvironmentMarkdownProvider({ children }: { readonly children: R
     diffThemeName: resolveDiffThemeName(resolvedTheme),
     mathEnabled,
     defaultCodeWrap,
+    onOpenHistoryLink: (target) => {
+      const environmentId = readPrimaryEnvironmentId();
+      const projection =
+        environmentId === null
+          ? null
+          : appAtomRegistry.get(exodusStreams.domainProjection({ environmentId, input: {} }));
+      openHistory({
+        target,
+        environmentId,
+        domainState: projection?._tag === "Success" ? projection.value : undefined,
+      });
+    },
     renderAssetMedia: (props) => <EnvironmentAssetMedia {...props} />,
     renderExternalHostIcon: (host, className) => {
       const definition = sourceControlClients.findByPublicDomain(host);
