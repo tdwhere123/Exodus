@@ -1452,6 +1452,87 @@ describe("runMigrations", () => {
   );
 
   it.effect(
+    "backfills EngineBaseline outbox outcomes and keeps the status pairing guard",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "desktop-launch-outbox-" });
+        const dbPath = path.join(dir, "statev2.sqlite");
+        yield* fs.copyFile(
+          path.join(
+            import.meta.dirname,
+            "../../../../../../scripts/fixtures/desktop-launch/statev2.sqlite",
+          ),
+          dbPath,
+        );
+        const seededAt = "2026-11-26T00:00:00.000Z";
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`PRAGMA foreign_keys = ON`;
+          for (const [effectId, status] of [
+            ["eff-pending", "pending"],
+            ["eff-succeeded", "succeeded"],
+            ["eff-failed", "failed"],
+            ["eff-cancelled", "cancelled"],
+          ] as const) {
+            yield* sql`
+              INSERT INTO orchestration_v2_effect_outbox (
+                effect_id, command_id, thread_id, effect_type, payload_json, status,
+                available_at, created_at, updated_at
+              ) VALUES (
+                ${effectId}, 'cmd-seed', 'thread', 'provider-turn.start', '{}', ${status},
+                ${seededAt}, ${seededAt}, ${seededAt}
+              )
+            `;
+          }
+
+          yield* runMigrations();
+          assert.deepStrictEqual(
+            yield* sql<{ effect_id: string; status: string; outcome_code: string | null }>`
+              SELECT effect_id, status, outcome_code FROM orchestration_v2_effect_outbox
+              ORDER BY effect_id
+            `,
+            [
+              { effect_id: "eff-cancelled", status: "cancelled", outcome_code: "cancelled" },
+              { effect_id: "eff-failed", status: "failed", outcome_code: "failed" },
+              { effect_id: "eff-pending", status: "pending", outcome_code: null },
+              { effect_id: "eff-succeeded", status: "succeeded", outcome_code: "succeeded" },
+            ],
+          );
+          const [table] = yield* sql<{ sql: string }>`
+            SELECT sql FROM sqlite_master
+            WHERE type = 'table' AND name = 'orchestration_v2_effect_outbox'
+          `;
+          assert.include(table.sql, "status = 'succeeded' AND outcome_code = 'succeeded'");
+
+          yield* Effect.flip(sql`
+            UPDATE orchestration_v2_effect_outbox
+            SET status = 'succeeded' WHERE effect_id = 'eff-pending'
+          `);
+          yield* Effect.flip(sql`
+            UPDATE orchestration_v2_effect_outbox
+            SET outcome_code = 'succeeded' WHERE effect_id = 'eff-pending'
+          `);
+          yield* sql`
+            UPDATE orchestration_v2_effect_outbox
+            SET status = 'succeeded', outcome_code = 'succeeded'
+            WHERE effect_id = 'eff-pending'
+          `;
+          assert.deepStrictEqual(
+            yield* sql<{ status: string; outcome_code: string | null }>`
+              SELECT status, outcome_code FROM orchestration_v2_effect_outbox
+              WHERE effect_id = 'eff-pending'
+            `,
+            [{ status: "succeeded", outcome_code: "succeeded" }],
+          );
+          assert.deepStrictEqual(yield* runMigrations(), []);
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
     "completes bot expansion after an interrupted first table instead of treating it as the whole group",
     () =>
       Effect.gen(function* () {
