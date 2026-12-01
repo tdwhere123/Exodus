@@ -59,8 +59,7 @@ export {
 
 const BOOT_SERVICE_NAME = "exodus";
 export const BOOT_SERVICE_UNIT_FILE = `${BOOT_SERVICE_NAME}.service`;
-// `.service` suffix keeps the label distinct from the desktop app's bundle id
-// (com.exodus.exodus), so launchd and TCC records never collide.
+// Distinct from the desktop bundle id (com.exodus.exodus) so launchd and TCC records never collide.
 export const BOOT_SERVICE_LAUNCHD_LABEL = "com.exodus.exodus.service";
 export const BOOT_SERVICE_PLIST_FILE = `${BOOT_SERVICE_LAUNCHD_LABEL}.plist`;
 const BOOT_SERVICE_LOG_FILE = "boot-service.log";
@@ -90,12 +89,12 @@ export interface BootServicePlan {
   readonly logPath: string;
   readonly unitPath: string;
   readonly installBinDir?: string;
+  readonly environmentPath?: string;
   /** The manager accepted a detached install; its outcome is written to `logPath`. */
   readonly handedOff?: boolean;
 }
 
-// systemd refuses an executable with a quote, backslash or control character even when
-// quoted. The executable lives under the T3 home, so this also catches a home with a newline.
+// systemd refuses quotes, backslashes and controls in the executable, even quoted.
 const systemdUnsafeValue = (plan: BootServicePlan) =>
   /[\x00-\x1f\x7f"'\\]/.test(plan.program[0] ?? "");
 
@@ -114,14 +113,16 @@ export function renderBootServiceUnit(plan: BootServicePlan): string {
     "[Service]",
     "Type=simple",
     "WorkingDirectory=%h",
+    ...(plan.environmentPath === undefined
+      ? []
+      : [`Environment=PATH=${quoteSystemdValue(plan.environmentPath)}`]),
     `Environment=EXODUS_HOME=${quoteSystemdValue(plan.baseDir)}`,
     ...(plan.installBinDir === undefined
       ? []
       : [`Environment=EXODUS_INSTALL_BIN_DIR=${quoteSystemdValue(plan.installBinDir)}`]),
     `Environment=${SERVICE_UNIT_ENV}=${BOOT_SERVICE_UNIT_FILE}`,
     `ExecStart=${plan.program.map(quoteSystemdValue).join(" ")}`,
-    // Let the launcher mark an explicit stop before it signals the server.
-    // systemd still SIGKILLs the whole cgroup if graceful shutdown times out.
+    // Launcher marks an explicit stop first; systemd SIGKILLs the cgroup if that times out.
     "KillMode=mixed",
     // Helpers share this cgroup; default OOMPolicy=stop would stop the unit if one is OOM-killed.
     "OOMPolicy=continue",
@@ -130,11 +131,9 @@ export function renderBootServiceUnit(plan: BootServicePlan): string {
     // Weights favor the server over the sibling agents slice; IOWeight needs a delegated io controller.
     "CPUWeight=1000",
     "IOWeight=1000",
-    // Reclaim takes the agents' unprotected pages first. The kernel caps this at the
-    // protection of user.slice and user@.service, which only root can grant.
+    // Reclaim takes the agents' unprotected pages first; root caps user.slice / user@.service.
     "MemoryLow=1536M",
-    // A user manager's own score, the lowest it may set: below its other services (200) and agents (800).
-    // `exodus service protect` lowers it further through a drop-in.
+    // Lowest user-manager score (below other services at 200 and agents at 800); protect drops further.
     "OOMScoreAdjust=100",
     // systemd-oomd ignores this preference when the watched cgroup is root-owned, as user-1000.slice usually is.
     "ManagedOOMPreference=avoid",
@@ -1013,6 +1012,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       baseDir: input.baseDir,
       logPath,
       unitPath,
+      environmentPath,
     };
     return { manager, unitPath, plan };
   };
@@ -1605,9 +1605,9 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     const installedBaseDir = bootServiceBaseDirOf(unit);
     const otherBaseDir = otherBaseDirOf(unit);
     const normalizeUnit = (contents: string) =>
-      manager.kind === "launchd"
-        ? contents.replace(/(<key>PATH<\/key>\n\s*<string>)[^<]*(<\/string>)/, "$1$2")
-        : contents;
+      contents
+        .replace(/^Environment=PATH=.*$/m, "Environment=PATH=")
+        .replace(/(<key>PATH<\/key>\n\s*<string>)[^<]*(<\/string>)/, "$1$2");
     const problems: BootServiceProblem[] =
       manager.kind === "systemd"
         ? [...(yield* readSystemdProblems(true))]
