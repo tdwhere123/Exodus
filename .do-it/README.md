@@ -1,38 +1,26 @@
-# Exodus `.do-it` 总入口
+# Exodus 工作入口
 
-Exodus 正在从 DSH 实现整体改造为 **T3 Code 固定版 fork + Pi 唯一 runtime** 的 personal agent。旧 DSH 实现与旧文档已停止使用，保留在 git tag `dsh-v1-final`（分支 `archive/dsh-v1`），不是现行依据。
+一期前后端 38 张计划、后续人格/认知种子调整、Pi 1.7.0 与 Bot 历史查阅已经完成。现在围绕现有产品继续改善工程质量、补齐真实交互，再打磨组件和页面。本包依据 `f222ee157e34681ba16c87c51320aac2b3f4c09d` 整理；本地收尾完成后，以实际 HEAD 核对差异再开工。
 
-## 1. 文档地图
+| 需要什么                           | 入口                                                                                     |
+| ---------------------------------- | ---------------------------------------------------------------------------------------- |
+| 当前做哪些事、依赖关系             | [plans/README.md](plans/README.md)                                                       |
+| 后端计划                           | [plans/backend/](plans/backend/)                                                         |
+| 前端计划                           | [plans/frontend/](plans/frontend/)                                                       |
+| 完整后置方向与进入条件             | [plans/backlog.md](plans/backlog.md)                                                     |
+| 本轮源码发现、外部参考与未验证范围 | [research.md](research.md)                                                               |
+| 产品决定 D01–D33                   | [specs/product.md](specs/product.md)                                                     |
+| 权威、事务、权限、运行与恢复       | [specs/architecture.md](specs/architecture.md)                                           |
+| 会话、Worker、Room、Fork 行为      | [specs/conversations.md](specs/conversations.md)                                         |
+| 系统卡、exodus_ui 与 html_render   | [specs/rich-content.md](specs/rich-content.md)                                           |
+| 前端交互与空间规范                 | [ui-ux/README.md](ui-ux/README.md)、[space-architecture.md](ui-ux/space-architecture.md) |
+| 已确认视觉与素材规则               | [ui-ux/DESIGN.md](ui-ux/DESIGN.md)                                                       |
+| 历史验收与证据                     | [plans/acceptance.md](plans/acceptance.md)                                               |
 
-| 文件                                                       | 回答什么                                                                                                                                   |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| [specs/product.md](specs/product.md)                       | 产品定位、底座决定、核心概念、**已确认的产品决定（D01–D33）**、一期范围与完成判定                                                          |
-| [specs/architecture.md](specs/architecture.md)             | 事实权威、领域对象、状态域、事务接纳、投影、Pi-only、冻结、工具上限、发送屏障、准入与授权、生命周期、Alaya 二期、本机隔离                  |
-| [specs/conversations.md](specs/conversations.md)           | Bot 创建、人格、Main 与执行段、空闲压缩与交接、章节与轨道投影、发送与队列、Room、Worker、Fork、WorkItem                                    |
-| [specs/rich-content.md](specs/rich-content.md)             | 富内容三层分工、`exodus_ui` 组件、动作重验、`html_render` 加固                                                                             |
-| [ui-ux/README.md](ui-ux/README.md)                         | 前端：已确定的约束、十条前端工程准则、默认空间与核心交互（含议题 B–E 定稿）、视觉与素材状态                                                |
-| [ui-ux/space-architecture.md](ui-ux/space-architecture.md) | 前端 Space、容器、视图、资源引用、交互目标、Presence、注意力、动效分层与结构守卫契约                                                       |
-| [ui-ux/DESIGN.md](ui-ux/DESIGN.md)                         | 前端视觉与交互设计契约：浅色默认 `Ember` 暖纸 + `Grove / Ocean` + 纯黑松绿、Phosphor 图标、四大招牌件、离线中文字体与三层动效              |
-| [plans/README.md](plans/README.md)                         | 路线图、卡片总表与状态、依赖与并行车道、**编排规则**（含前端五轨与看图评审）、卡片模板                                                     |
-| [plans/acceptance.md](plans/acceptance.md)                 | 验收场景与证据记录                                                                                                                         |
-| [plans/backlog.md](plans/backlog.md)                       | T3 继承功能登记表、Alaya 二期、ui-craft 候选、其他后置                                                                                     |
-| `plans/`（后续打磨卡片）                                   | 一期前后端卡片（`B0–B17`、`F0, F0R1–F0R3, F1a–F1i, F2`）均已完成封板并归档于 Git 历史（提交 `9a9eb764`），当前目录已清空待编排后续打磨计划 |
-| `docs/handbook/`（B0 后）                                  | 代码级手册：版本、fork 基线与改动台账、验证命令                                                                                            |
+`specs/` 和 `ui-ux/` 保存长期决定；计划只保存尚未完成的工作。通用调研、实现、验证和 review 使用已安装的 do-it，不另建后端流程或重复的通用 skill。仓库前端 skill 补充前端工程、设计与页面验证约束。
 
-## 2. 边界规则
+计划和 Issue 不指定 bot、模型或运行地点。可以由云端提出 Issue，后续执行者按 Issue 实现，再经云端 review 与用户本地最终 review。提 Issue、提交代码、合并与发布仍分别遵循当前会话授权；本包本身没有创建远程 Issue 或修改生产源码。
 
-- **specs** 只写“必须遵守什么”，不写排期、不写实现步骤。
-- **卡片**只写“做什么、改哪里、不做什么、怎么验收”，引用 specs 章节，不复制规范正文；与上游源码相关的事实（文件与行号）写在需要它的卡片里。
-- **acceptance** 记录实际测到什么；**backlog** 只登记不在一期关键路径上的事。
-- 产品决定以 `product.md` 为准，运行、数据与权限语义以 `architecture.md` 为准，会话行为以 `conversations.md` 为准，富内容以 `rich-content.md` 为准。卡片与规范冲突时改卡片。新的产品决定先更新 `product.md` 第 4 节，再改受影响的规范与卡片。
+完成后先把长期决定更新到规范，将提交、验证环境、实际结果和 `NOT_VERIFIED` 留在 PR/必要验收记录，再删除已通过的计划并从总表移除。旧卡与旧 reviews 由 Git 历史保留，不另建归档目录。
 
-## 3. 阅读路径
-
-- **实现者**：先读自己的卡片，再按卡片顶部“规范”链接读对应章节；需要整体背景时读 `product.md`。
-- **评审者**：读卡片的范围内/范围外与验收，再读对应规范章节。
-- **协调者**：维护 `plans/README.md` 总表与编排。
-- 任何文件超过 30KB 时禁止整读：先 `rg -n '^#{1,4} ' <path>` 定位标题，再按段读取。
-
-## 4. 状态口径
-
-设计目标 / 代码已实现 / 真实边界实测通过 / `NOT_VERIFIED`，四者不得混用。源码存在不等于已接通，mock 通过不等于实测通过。
+读取时先看当前任务卡和所引章节；超过 30KB 的文件先定位标题再分段读取。设计目标、源码事实、真实运行结果和未验证项必须分开写。

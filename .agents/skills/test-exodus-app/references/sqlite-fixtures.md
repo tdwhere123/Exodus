@@ -1,49 +1,44 @@
-# SQLite fixtures
+# Isolated SQLite fixtures
 
-Load this reference only when inspecting or seeding local T3 state directly.
+Read this only when the test needs database inspection or fixture data.
+Use the running task's explicit isolated base directory. Never copy a live
+user database, migrate it for a test, or read protected host configuration.
 
-## Select the correct database
+## Discover the current schema
 
-When `--base-dir` or `--home-dir` is explicit, runtime state lives under `<base-dir>/userdata` and the database path is `<base-dir>/userdata/statev2.sqlite`. The `<base-dir>/dev` state directory is only the fallback for an implicit development home, preventing an ordinary `vp run dev` from touching production state.
-
-The server copies the V1 `state.sqlite` into `statev2.sqlite` only when `statev2.sqlite` is missing. After the first start, edits to `state.sqlite` change nothing.
-
-Start the target runtime once before seeding so all migrations have run. Use an isolated base directory. Stop the server before writes to avoid racing application state or an active projection.
-
-## Use the helper
-
-List tables:
+`apps/server/scripts/exodus-sqlite-state.ts` is the existing query/fixture tool;
+it uses `<base-dir>/userdata/statev2.sqlite`, protects host paths, and backs up
+fixture mutations. Inspect its current help and implementation before use:
 
 ```bash
+node apps/server/scripts/exodus-sqlite-state.ts --help
 node apps/server/scripts/exodus-sqlite-state.ts query \
-  --base-dir <base-dir> \
-  --sql "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name"
+  --base-dir /absolute/path/to/worktree/.exodus \
+  --sql "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"
 ```
 
-Inspect current columns before writing a fixture:
+Use the base directory printed by the task's dev runner; the path above is an
+example, not a directory to create blindly. For writes, stop the owned server
+first and use the tool's supported mutation operation after reading its help.
+Keep SQL in a task-local file when it is nontrivial.
 
-```bash
-node apps/server/scripts/exodus-sqlite-state.ts query \
-  --base-dir <base-dir> \
-  --sql "PRAGMA table_info(orchestration_v2_projection_threads)"
-```
+The authority is the current migration manifest in
+`apps/server/src/composition/startup/migrations/Migrations.ts` and the relevant
+domain's contracts. Do not infer a V1 auto-import path from old documentation
+or bypass migration conflicts by editing the migration history table.
 
-Apply a SQL fixture from a file:
+## What fixtures can establish
 
-```bash
-node apps/server/scripts/exodus-sqlite-state.ts exec \
-  --base-dir <base-dir> \
-  --file /tmp/t3-seed.sql
-```
+- Visual fixtures may seed valid current-schema data to exercise long names,
+  long history, partial state, or error presentation. Label that evidence as
+  rendering/interaction only.
+- Behavior and permission tests must go through the real acceptance owner,
+  command path, transactions, and projections. Direct inserts cannot prove
+  those paths work.
+- For model behavior use the existing local harness under
+  `apps/server/test/testkit/pi/`; inspect the focused test and `piTestHarness.ts`.
+  Do not switch to a paid provider to make a scenario easier.
 
-Use one statement per invocation for both `query` and `exec`; the helper wraps writes in a transaction and prints the backup path after a successful mutation. Use a single insert with multiple value rows when a fixture needs several records.
-
-## Seed projection data carefully
-
-Clients read projects from `projection_projects` and everything else from the `orchestration_v2_projection_*` tables: threads, runs, messages, turn items, runtime requests, plans, and provider sessions. The older `projection_thread*` tables hold V1 history, which the server imports once per thread at startup; later edits there do not reach the UI.
-
-Most V2 rows carry a `payload_json` that must decode against the schemas in `packages/contracts/src/orchestration/v2/orchestrationV2.ts`. The safest start is a row the app wrote itself: create a thread through the UI, copy its rows, and edit them. Keep identifiers unique, timestamps as ISO strings, and related project, thread, and run IDs consistent.
-
-Direct projection writes are appropriate for ephemeral visual states, edge-case counts, long titles, long timelines, and similar UI fixtures. They do not create a coherent event history. Leave the event log (`orchestration_events`) unchanged, and do not use direct projection writes to claim backend business behavior works.
-
-Use the app's commands or APIs for behavior tests. Use `node apps/server/src/bin.ts auth ...` for auth state rather than editing `auth_pairing_links` or `auth_sessions`.
+After controlled writes, validate relevant foreign keys and projections,
+restart only this task's server, and record the fixture recipe. Generated
+databases, tokens, screenshots, and local backups stay outside committed source.

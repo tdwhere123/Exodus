@@ -1,0 +1,4 @@
+interface:
+  display_name: "Exodus Frontend Design"
+  short_description: "Design Exodus components and complete pages"
+  default_prompt: "Use $frontend-design to refine the requested Exodus page within its approved product and design contracts."

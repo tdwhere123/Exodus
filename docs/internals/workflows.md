@@ -7,13 +7,30 @@ outside the run must be safe to repeat. The code is in
 [`apps/server/src/workflow`](../../apps/server/src/workflow). This page holds what is not
 obvious from it.
 
+The execution-path notes below were checked against
+`f222ee157e34681ba16c87c51320aac2b3f4c09d`. The author-facing DSL and the production agent
+adapter do not support identical options. See the skill's
+[runtime boundaries](../../.agents/skills/exodus-workflows/references/runtime-boundaries.md)
+for the capability checks required before writing an agent step. These are source findings,
+not a claim that the examples or adapters have been run on the current checkout.
+
+New persistent scheduled, webhook, or issue/PR work follows the current Automation source,
+authorization, pause and budget model. Workflow supplies the durable steps and recovery kernel;
+it is not a reason to restore the retired scheduled-task MCP path or install a second scheduler.
+
+Workflow TypeScript is trusted host code evaluated inside the server process. A Bot or Automation
+grant authorizes registered, version-bound capabilities with enforced ceilings; it does not
+authorize arbitrary source writes, imports, or module evaluation. Keep definition loading within
+the user's host-code authorization. Do not treat model output or external content as permission
+to load code, or claim that ordinary model tool ceilings sandbox imported TypeScript.
+
 ## Why it is shaped this way
 
 **The engine is Effect's, in the server's database.** `effect/workflow` on one runner journals
 runs in tables it creates itself. Runs, steps, waits and kept signals are rows of ours beside them,
 not orchestration events: the event store knows projects and threads, a run is neither, and its
-journal is the engine's to read. Clients follow runs the way they follow scheduled tasks, by a
-list that is sent again when something changes.
+journal is the engine's to read. Clients follow a list of runs that is sent again when something
+changes.
 
 **Off until turned on, then until something is defined.** Workflows are a Labs setting,
 `workflowsEnabled`, and the runtime's lifetime follows it: while it is off no file is loaded, no
@@ -30,26 +47,36 @@ a dependency that is back in a minute. Resuming runs the failed step again and n
 Effect's engine suspends the body when a step fails, so no handler in the body ever sees the
 error: the primitives type their error as `never`, and `step.try` and `agent.try` return a failure
 as data instead. A step runs once unless it asks for retries, since a lost reply to a post or a
-merge would otherwise do it again. A run paused by an agent that gave up waits for a person rather
-than `resumeAfter`: resuming starts the agent's whole job again. `stop` is the workflow's own
-decision to end, and is not a failure.
+merge would otherwise do it again. The DSL distinguishes agent failures held for a person from
+ordinary resumable step failures; the actual agent retry and result path must also be supported
+by its production adapter. A resume can start the agent's work again, so it is not an external
+side-effect rollback. `stop` is the workflow's own decision to end, and is not a failure.
 
-**An agent step is a thread.** It completes when the agent submits a result the server checked
-against the step's schema, not when a turn ends, and a person can open the thread and talk to it.
-See `exodus_submit_output` for typed results.
+**A production agent step is an independently admitted Worker.** The trusted workflow definition
+assigns its responsible Bot and project scope. `WorkflowAgents.startAssignedAgent` prevents a
+step from overriding that assignment; `WorkflowAgentThreads.start` rejects a missing Bot and
+any continued `thread`. The local adapter uses `WorkService.startWorker`, with a `workflow_step`
+initiator and null binding, conversation, message and parent-run IDs, then requires the admitted
+Worker's execution snapshot. It does not manufacture a user message or use Main as a background
+execution target. The responsible Bot supplies authorization and attribution, not an identity
+for the Worker; background completion must not automatically wake Main. See
+[`WorkflowAgents.ts`](../../apps/server/src/workflow/step/WorkflowAgents.ts) and
+[`WorkflowAgentThreads.ts`](../../apps/server/src/workflow/step/WorkflowAgentThreads.ts).
 
-**A run stays where it started; its agents need not.** An agent step that names a linked
-environment runs its thread there through that environment's own thread tools, with the step's key
-as the request id, so a replay finds the thread it already started. The run is no agent and has no
-modes to pass on, so the link's access is the only ceiling on what it starts there. Making and
-linking machines is the workflow author's own code in a `step`; nothing here knows how.
+**A DSL option is not a production capability.** The DSL still declares typed agent results,
+continuation and launch options. At the checked revision, the local formal Worker adapter
+rejects `outputSchema` and `launch`; `workflowAgent.ts` creates those from agent `returns` and
+`workspace` / `runtimeMode` / `interactionMode`. Do not reuse the former ordinary-thread or
+`exodus_submit_output` examples as supported Workflow recipes. Workflow-level and ordinary
+`step` result schemas remain supported through their journal codecs. Add agent capabilities
+through formal admission and adapter tests before promising them in author documentation.
 
-**An agent step's thread says which run it belongs to.** The thread is created with the run, the
-workflow and the step it is, and its lineage marks it as a workflow step, so the default lists
-of threads leave it out the way they leave out subagents (a list that asks for subagents gets
-them too): a run can have dozens, and they are read
-through the run. Only the server may set this, as with a link's origin; over a link the launch
-tool carries it and it is kept only for a link session.
+**Linked execution needs its own capability check.** The run stays on its originating server,
+but a remote assignment also depends on `WorkflowAgentLinks` and the remote server's actual
+admission and result APIs. Verify the trusted Bot/project scope and link access together; link
+access alone is not the authorization ceiling. Do not fall back to old thread tools or machine
+provisioning to bypass a rejected Worker option. The presence of a remote branch in the DSL is
+not evidence that every local or historical agent feature is available remotely.
 
 **An invoked run is a run of its own.** `invoke` starts it from a step with this run as its
 parent and then waits like any `wait`; the engine signals that wait when the child ends, however
@@ -66,24 +93,26 @@ one that sends somewhere new is not taken for what an earlier try sent.
 **A run keeps what it touched.** A reference is a `kind`, a `key` naming the thing within its
 kind, and an `address` that only that kind's client reads, so a new kind is a new caller of
 [`noteReference`](../../apps/server/src/workflow/step/runReferences.ts) and nothing more. It is called
-from inside a step: by the forge helpers, by an agent step's thread for its `issue` and the pull
-requests linked to it while the step ran, and by the engine's look at a pull request a wait is
-on. An issue or pull request trigger notes its item with no step. There is one row per run, kind
+from inside a step by the forge helpers and by the engine's look at a pull request a wait is
+on. The agent adapter also has reference-collection plumbing; verify the particular admitted
+Worker path before promising automatic issue/PR links. An issue or pull request trigger notes
+its item with no step. There is one row per run, kind
 and key, so a retry or replay that touches the same thing adds nothing. It is only for a person
 to read: a failure to keep it is logged and never fails a step. Only a run's detail carries
 references, not the list that is sent again on every change.
 
-**A thread owes its result across turns.** An agent that waits for something ends its turn and is
-woken later, in a turn nobody asked a result of. A submission from such a turn goes to the newest
-turn that was asked and has not answered, so the result lands on the turn the step started, and a
-wait with `untilOutput` holds past that turn's end for it. The `quiet` option of an agent step is
-that wait with a limit: quiet is counted from the thread's last turn, and when it passes the
-step asks for the result as it would have at once without the option.
+**Cross-turn typed results are retained plumbing, not a current formal Worker promise.** The DSL
+and thread wait code still contain `quiet`, `untilOutput` and output-correction handling. In
+`workflowAgent.ts`, `quiet` is only applied when an output schema exists; the checked local
+Worker admission rejects that schema before it starts. Do not describe a Workflow agent as
+waiting across turns for a typed submission unless its actual adapter now supports the whole
+start, wait, result and resume path and that path has been tested.
 
-**A failed agent is an answer only when the workflow asks for that.** `agent.try` journals the same
-turns as `agent` and differs at the end: it marks the step failed and returns, where `agent`
-fails the step and pauses the run. A start that failed is journaled as a turn without ids, so a
-replay does not try the start again.
+**A failed agent is an answer only when the workflow asks for that.** At the DSL layer,
+`agent.try` records an attempt and returns a failure value, whereas `agent` fails the step and
+pauses the run. A rejected start is recorded with no execution IDs, so replay does not itself
+turn that rejection into a fresh launch. This failure representation does not grant an adapter
+capability it lacks or bypass its admission checks.
 
 **`onEnd` gets the payload and the run's id, not the body's values.** A cancelled run's body is
 gone, so its cleanup runs outside the engine and has only what the run was started with. Inside
@@ -142,8 +171,10 @@ paused run's other wait is only claimed; the resume sends the wakes its run has 
 
 **A step in flight cannot be interrupted.** The engine runs a step's body to its end. `cancel`
 therefore ends the run's row first, so nothing the step still does is recorded as the outcome, and
-stops the step's own turn, which is what makes a long agent step return. Only that turn: someone
-else's turn on the same thread is left alone. The cancelled run's `onEnd` waits for the steps still
+asks the agent adapter to stop the step's own execution. The current local interrupt path
+carries the recorded run ID; it must not stop an unrelated Main run or another binding's work.
+This cancellation path needs adapter-level verification when execution capabilities change.
+The cancelled run's `onEnd` waits for the steps still
 running in this process, or a cleanup would take away what a step is still making. A version stays
 required while a cancelled run's cleanup still has tries left, since only that version can run it;
 one that has used them up stays failed on the run for a person to see.
@@ -153,9 +184,8 @@ key, so after a version bump the same key would be a new run: a trigger that see
 again, or a webhook retry, would start the work twice. The key is unique per workflow, so the row
 that takes it is the run; a start that finds a row the engine never got executes it.
 
-**An ended run's journal is deleted.** The engine keeps every request and reply of a run, which
-grew one large deployment's database by gigabytes in two weeks, so the sweep clears a run's engine
-messages (its sleeps included) an hour after it ends with no step still going. Our rows stay, and
+**An ended run's journal is deleted.** To bound retained engine data, the sweep clears a run's
+engine messages (its sleeps included) an hour after it ends with no step still going. Our rows stay, and
 they are all that shows a run. Nothing may hand an ended run to the engine again: with no journal
 it would run the body from the start, so a start for an ended run's key returns that run as it is.
 

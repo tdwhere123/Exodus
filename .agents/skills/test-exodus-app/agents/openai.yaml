@@ -1,4 +1,4 @@
 interface:
-  display_name: "T3 App Testing"
-  short_description: "Test web and desktop in T3's Browser panel"
-  default_prompt: "Use $test-exodus-app to verify the affected web or desktop flow through T3's Browser panel."
+  display_name: "Exodus App Testing"
+  short_description: "Verify isolated Exodus web and desktop flows"
+  default_prompt: "Use $test-exodus-app to verify the affected Exodus flow against isolated development state."

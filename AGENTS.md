@@ -27,14 +27,17 @@ conversation or projectless sessions.
   memory) is phase 2; phase 1 keeps stable source identities and a disabled
   `ExperiencePort` only.
 - **Archive & skills:** tag `dsh-v1-final` (`archive/dsh-v1`) is historical
-  reference only, not a requirement source. `.agents/skills/` holds
-  `design-taste-frontend`, `redesign-skill`, and `soft-skill` (apply only after
-  F0 design approval), plus `test-exodus-app` and `test-exodus-mobile`.
+  reference only, not a requirement source. `.agents/skills/` holds the project
+  skills `frontend-engineering`, `frontend-design`, `frontend-review`,
+  `test-exodus-app`, `test-exodus-mobile`, and `exodus-workflows`.
+  Use the do-it plugin for generic research, engineering, audit, and review;
+  project skills add Exodus-specific boundaries and evidence requirements.
+  Follow the user's authorized scope; a skill never authorizes unrelated work.
 
 Required references before making changes:
 
 - Entry and document map: [`.do-it/README.md`](.do-it/README.md)
-- Product decisions (`D01`–`D28`): [`.do-it/specs/product.md`](.do-it/specs/product.md)
+- Product decisions (`D01`–`D33`): [`.do-it/specs/product.md`](.do-it/specs/product.md)
 - Architecture, data, runtime, permissions:
   [`.do-it/specs/architecture.md`](.do-it/specs/architecture.md)
 - Conversation behavior: [`.do-it/specs/conversations.md`](.do-it/specs/conversations.md)
@@ -48,7 +51,7 @@ Required references before making changes:
 
 ## Working scope
 
-- Preserve the user's goal, settled decisions (`D01`–`D28`), and authorization
+- Preserve the user's goal, settled decisions (`D01`–`D33`), and authorization
   boundary. Review, diagnosis, and planning requests authorize inspection and
   reporting, not implementation.
 - Work from the assigned card and stay within its "in scope" list and write
@@ -99,14 +102,13 @@ Required references before making changes:
 - **Deep modules, not micro-files:** split only at a genuine domain, phase,
   side-effect, or reuse boundary. Do not create one-use pass-through wrappers,
   single-call helpers, or tiny barrels merely to satisfy a line count.
-- **Size budgets (review triggers, not mechanical split targets):** source files
-  target `<500` lines; at `500+` justify single-owner cohesion, and at `800+`
-  split mixed responsibilities before adding behavior. Functions target `<50`
-  lines; review at `80+`, and split mixed decisions/effects before extending at
-  `120+`. Do not split cohesive declarative tables or schemas merely for size.
+- **Size review:** use size to locate mixed responsibilities, not as a quota.
+  Split at an actual authority, lifecycle, side-effect, or reusable contract;
+  keep cohesive declarative tables and schemas together. A smaller file is not
+  evidence of a simpler design.
 - **Directory layout:** flat is fine while names and ownership stay predictable.
-  At roughly **10–12** sibling modules, review the directory and create a
-  subfolder only for a real domain or phase boundary, not to lower a file count.
+  Create a subfolder only for a real domain or phase boundary, not to lower a
+  file count.
   Never create new `utils`, `helpers`, `misc`, or `common` ownership directories
   or card/wave/rollout directories. Organize `packages/contracts/src/`,
   `packages/client-runtime/src/`, and `apps/server/src/` (plus
@@ -155,8 +157,8 @@ Required references before making changes:
 ## Frontend architecture and UI conventions
 
 - **Component-first, page-composed:** components own standalone, explicit
-  contracts and must be independently renderable and testable across normal,
-  loading, empty, error, and interactive states without coupling to a route.
+  contracts and must be independently renderable and testable in the states
+  their actual contract supports, without coupling to a route.
   Pages and routes only compose layout and wire inputs.
 - **Responsibility & state separation:** separate presentation, local
   interaction logic, domain projections (`client-runtime` is the sole client
@@ -167,17 +169,21 @@ Required references before making changes:
   prop drilling.
 - **Container vs. capability decoupling:** conversation feeds, `RightPanel`,
   dialogs, and standalone routes are mount slots/containers, not capability
-  silos. Integrate specialized views and rich content via lightweight
-  declarative slot/capability registrations rather than shotgun edits across
-  `ChatView`, `ChatComposer`, `Sidebar`, and `RightPanel` — without building a
+  silos. Integrate specialized views and rich content via the existing
+  declarative view/capability registrations rather than shotgun edits across
+  shell, workspace, composer, and panel hosts — without building a
   speculative plugin framework ahead of real consumers.
 - **Unified design system & replacement refactoring:** colors, typography,
   spacing, radii, icons, motion, and states follow a single semantic token
-  contract ([`.do-it/ui-ux/README.md`](.do-it/ui-ux/README.md) / F0 `DESIGN.md`)
-  and `apps/web/src/components/ui` primitives (never restyle `ui/` primitives
+  contract ([`.do-it/ui-ux/README.md`](.do-it/ui-ux/README.md) and
+  [`.do-it/ui-ux/DESIGN.md`](.do-it/ui-ux/DESIGN.md))
+  and `apps/web/src/ui/` primitives (never restyle `ui/` primitives
   with ad-hoc `className`s or per-page visual rules). When touching tangled
   inherited UI modules, refactor mixed responsibilities and delete superseded
-  components and state in scope.
+  components and state in scope. Engineering cleanup preserves the approved
+  visual and interaction baseline. Design exploration stays in the existing
+  development gallery until the user selects a direction; then consolidate
+  the chosen result into the single design contract.
 - **Runtime & rendering baseline:** React 19 with React Compiler (`no useMemo`,
   `no useCallback`, no hookless `use*`; use explicit boundary stabilization only
   where virtualized/large lists require it), Tailwind v4 + Base UI, TanStack
@@ -210,7 +216,7 @@ Required references before making changes:
   `pkill -f` or kill a PID by name/path match; stop only a PID captured at spawn
   or a port owner whose `/proc/<pid>/cwd` matches this worktree.
 - Report exact commands and outcomes; mark unchecked seams `NOT_VERIFIED`.
-  Orchestration follows [`.do-it/plans/README.md`](.do-it/plans/README.md) (§4).
+  Coordination follows [`.do-it/plans/README.md`](.do-it/plans/README.md).
   Remote push, PR creation, and releases require explicit user authorization.
 
 ## Generated paths and CodeGraph

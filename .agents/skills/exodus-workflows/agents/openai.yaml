@@ -1,0 +1,4 @@
+interface:
+  display_name: "Exodus Workflows"
+  short_description: "Author and verify durable Exodus workflows"
+  default_prompt: "Use $exodus-workflows to prepare a durable workflow using the capabilities of this checkout."

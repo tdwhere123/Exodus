@@ -104,7 +104,7 @@ Exodus 是**单用户、本地优先、人与 AI 共用的个人数字空间**�
 **继承与外围模块、环境观察、自动工作、资源协调与长期架构边界**
 
 - **D24** 对 T3 继承与外围模块按实际产品价值**三分处置**（详见 [backlog §1](../plans/backlog.md#1-继承与外围模块分级登记表)）：
-  1. **有价值保留并演进**：跨设备连接/配对/Relay/移动端基础（`peer`、`cloud` 协议层、`ssh`、`tailscale`、`apps/mobile`）、定时与 Webhook 底层机制、浏览器预览与自动化、设备控制、宿主资源监控、语音、用量、终端、Git/Worktree、PR、Issues、Workflows 持久步骤内核全部保留；一期由 `B12`/`B13` 完成环境观察独立化、Automation 统一收敛、物理资源准入与按需工具披露。原生编程线程的临时遗留路径严格与 Exodus Bot 隔离并登记退出条件，不做永久双轨兼容。
+  1. **有价值保留并演进**：跨设备连接/配对/Relay/移动端基础（`peer`、`cloud` 协议层、`ssh`、`tailscale`、`apps/mobile`）、定时与 Webhook 底层机制、浏览器预览与自动化、设备控制、宿主资源监控、语音、用量、终端、Git/Worktree、PR、Issues、Workflows 持久步骤内核全部保留；一期由 `B12`/`B13` 完成环境观察独立化、Automation 统一收敛、物理资源准入与按需工具披露。原生编程线程临时路径及其服务/tool 退场已由 B17 收口；保留共享能力内核，不恢复双轨入口。仍存在的存储或恢复引用需按真实消费者与当前迁移策略核查，不因旧名称机械删除。
   2. **已移出活仓库、仅作历史参考（`B4R4` 已删除）**：`mcpApps`、`guest`、`AgentSessionScanner/Importer` 已于 `B4R4` 从活仓库彻底移除，历史实现留存于 Git 历史与 `dsh-v1-final`，二期 Alaya 若需历史导入思路再独立设计。
   3. **无价值或纯上游包袱——直接删除**：删除 `apps/marketing`、`triage`、PostHog `telemetry`（保留本地 `observability` 与 `resourceTelemetry`）、`feedback`、企业 MDM `policy`、`LegacyV1ThreadImporter`、`acpRegistry` 及三个上游内部源控驱动（`cursor-origin`、`tanstack-source`、`gitcafe`）。
 - **D25** **无项目会话与个人自动工作彻底摆脱 ADE 默认假设**：无项目会话与无项目个人 Automation 是一等公民，零隐式仓库探测、分支/Worktree 管理或 PR 轮询（用户显式配置的独立环境订阅除外），可按需调用受控工具或随时切入项目使用完整编程能力。`managed scratch` 仅作过渡期内部实现细节，不作为永久架构约束。

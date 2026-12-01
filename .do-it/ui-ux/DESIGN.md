@@ -9,7 +9,7 @@
 
 **一句话气质**：**日常是温暖克制的个人书房，进入项目按需平滑切入精密工具**——浅色默认 **`Ember`（暖纸书房）**，可选 **`Grove`（林间书房）** 与 **`Ocean`（海雾书房）**；暗黑模式统一采用**纯黑中性暗黑（`#000000` 侧栏 / `#090909` 画布 / `#0f0f0f` 抬升面 + 温润松绿 Sage 主强调，彻底告别 T3 电光蓝 `#346bf1` 与旧紫调墨色）**；彻底脱离 T3 品牌语言，同时继承 T3 Code 经验证的液态毛玻璃浮岛与悬浮微卡光学工艺。
 
-1. **脱离 T3 品牌语言、语义 Token 独立治理**：Exodus 新外壳在 `apps/web/src/ui/tokens.css`（挂载于 `[data-exodus-shell]`，并附轻量 `:root` 兜底映射以保证 `F0R2` 拆出的共享引擎在旧 `_chat*` 路由渲染不缺变量）定义唯一语义 Token 权威，不背负旧 90 KB `index.css` 历史包袱；`F1i` 移除旧 Web 主题接线与 OpenVSX 导入，而 `packages/shared/src/appearance/themePalettes.ts` 保留至二期移动端主题重塑（避免破坏 `apps/mobile/src/lib/mobileTheme.ts` 与 `generate-uniwind-themes.mts`）。
+1. **脱离 T3 品牌语言、语义 Token 独立治理**：Exodus 新外壳在 `apps/web/src/ui/tokens.css`（挂载于 `[data-exodus-shell]`；历史 `:root` 兜底不构成恢复旧路由的理由）定义唯一语义 Token 权威，不背负旧 90 KB `index.css` 历史包袱；`F1i` 已移除旧 Web 主题接线与 OpenVSX 导入，而 `packages/shared/src/appearance/themePalettes.ts` 保留至二期移动端主题重塑（避免破坏 `apps/mobile/src/lib/mobileTheme.ts` 与 `generate-uniwind-themes.mts`）。
 2. **阅读面纯净、浮岛与浮卡清透毛玻璃**：
    - 正文文档流、代码块、Diff、表格与终端始终保持**干净不透明的纯色表面**（零泥泞噪点、零背景花纹透字、零高饱和霓虹外发光）；
    - **悬浮交互层**（底部浮岛 Composer、悬浮伴侣小卡、智能轨道预览浮卡、弹出菜单与对话框）继承 T3 Code 成熟的**清透液态毛玻璃光学**（通过 `ui/tokens.css` 独立工具类 `ex-surface-glass` / `ex-dropdown-glass` 实现 `backdrop-filter: blur(12–16px) saturate(1.14)`、半透明抬升底、细微 `1px` 轮廓与暗黑顶缘 `inset 0 1px` 柔高光），让长对话正文从浮岛下方自然滑过并柔和渐隐（`ex-scroll-fade`）。
@@ -19,12 +19,12 @@
 6. **去重影、靠表面微差与 `1px` 细线**：静态卡片与面板默认 `box-shadow: none` + `1px solid var(--ex-border)`；仅浮岛 Composer、悬浮毛玻璃伴侣卡与浮层带轻弥散影；禁止 `border-2`。
 7. **顶部极致清空，静息极简**：壳层顶栏左上角依次排布**左栏折叠开关按钮（`SidebarSimple`）**、**拉丁体小写手写钢笔 SVG 字标 `exodus`（已锁定 `L2 · Cursiva`）**（`compact` 17px，`--ex-text` 暖墨，与空间下拉保持 `10px` 留白无线分隔）+ 紧凑空间下拉；右上角收束为单一**右侧浮层与面板控制簇**：**`[收件匣]` `[伴侣卡开关]` `[工作台开关（仅项目/有打开资源时显示）]`** + 细微 `1px` 分隔 + **桌面窗口控制槽（`— □ ×`）**（将收件匣置于控制簇最左端，悬停向左滑入空白标题栏不推移任何相邻按钮；伴侣卡与收件匣在活动区右侧悬浮毛玻璃卡槽位互斥切换）。会话顶栏保持极简无多余图标；左栏导航槽最底角**仅保留唯一「设置」入口**。
 8. **中文排版一等**：本地离线打包中文字体、零运行时 CDN、正文行高宽裕、中文不用斜体、数字一律 `tabular-nums`。
-9. **原语收口与新旧隔离**：新外壳统一消费 `apps/web/src/ui/` 语义原语与 Token；业务视图禁止硬编码原始色值或用 ad-hoc `className` 覆写原语外观；旧 `components/ui/` 在 `F1i` 前保持原样不破坏旧测试，在 `F1i` 整包删除。
+9. **原语收口与新旧隔离**：新外壳统一消费 `apps/web/src/ui/` 语义原语与 Token；业务视图禁止硬编码原始色值或用 ad-hoc `className` 覆写原语外观；旧 `components/ui/` 已在 `F1i` 退役，不作为后续依赖或实现参考入口。
 10. **主题精简与实时调色**：一期官方预设仅保留 **3 款书房浅色（`Ember` 暖纸默认 / `Grove` 林间 / `Ocean` 海雾）+ 1 款纯黑暗黑（松绿强调）**（退役 `t3-chat`、`iris`、OpenVSX / VS Code 主题导入），并在设置「外观」中提供**改造复用自 T3 Code 的实时主题编辑器**（以 4 款预设为基底，支持简明「背景 + 强调色」自动推导与高级色板微调，实时写回 `--ex-*` 变量并守住对比度底线，零旧依赖耦合）。
 11. **深组件自包含、动效解耦与全 Portal 浮层铁律**：
     - 可复用动效与交互原语统一沉淀至 `apps/web/src/ui/motion/`（`motionTokens`、`RevealDisclosure`、`ExpandableSearch`、`HoverScatterStack`、`PortraitStage`），内置 `prefers-reduced-motion` 兜底，不散落在业务视图里重复手写；
     - 全站一切下拉菜单、视图池 `+`、空间切换器与右键菜单一律走 `apps/web/src/ui/overlays/` Base UI Portal，**严禁在容器内手写 `position: absolute` 菜单导致穿模或被 `overflow: hidden` 裁切**；
-    - 可复用模块（面包屑、头像舞台、主题编辑器、模型折叠目录、视图商店等）自包含自有 `[data-slot]` CSS 与五态，场景页只做薄装配。
+    - 可复用模块（面包屑、头像舞台、主题编辑器、模型折叠目录、视图商店等）自包含自有 `[data-slot]` CSS 与契约支持的真实状态，场景页只做薄装配。
 
 ---
 

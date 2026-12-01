@@ -1,4 +1,4 @@
 interface:
-  display_name: "Test T3 Mobile"
-  short_description: "Test iOS and Android in T3's Device panel"
-  default_prompt: "Use $test-exodus-mobile to verify the affected native mobile flow through T3's Device panel and AgentDevice."
+  display_name: "Exodus Mobile Testing"
+  short_description: "Verify isolated Exodus native mobile flows"
+  default_prompt: "Use $test-exodus-mobile to verify the affected native flow with the available device tools."

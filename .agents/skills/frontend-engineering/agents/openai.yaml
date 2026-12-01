@@ -1,0 +1,4 @@
+interface:
+  display_name: "Exodus Frontend Engineering"
+  short_description: "Refactor and measure Exodus frontend behavior"
+  default_prompt: "Use $frontend-engineering to improve this Exodus frontend boundary while preserving approved behavior."

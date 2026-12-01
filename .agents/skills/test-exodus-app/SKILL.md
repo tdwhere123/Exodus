@@ -1,59 +1,72 @@
 ---
 name: test-exodus-app
-description: Test Exodus's web and desktop UI through its built-in Browser panel against isolated development state. Use for browser verification, browser pairing recovery, and test fixtures. Use test-exodus-mobile for native mobile verification.
+description: Verify Exodus web or desktop flows against isolated development state, including gallery rendering, browser interactions, and real client/server boundaries. Use for app testing or frontend change verification; do not use as proof of native mobile behavior or as permission to implement a diagnosis-only request.
 ---
 
-# Test Exodus web and desktop
+# Test Exodus App
 
-Use Exodus's built-in Browser panel for verification. Follow the recovery steps
-below before declaring it unavailable. Do not install or switch to another
-automation system. For native mobile testing, use
-[test-exodus-mobile](../test-exodus-mobile/SKILL.md).
+Read the task's acceptance criteria and [repository gates](../../../docs/handbook/README.md).
+Use `frontend-review` for visual and interaction judgment; this skill owns the
+test environment and evidence. Do not repeat the full repository suite for
+every small change.
 
-## Start the app
+## Select the actual verification surface
 
-Reuse this task's healthy dev server. Otherwise run `vp run dev` from the
-repository root and retain its terminal session. Use the worktree's ignored
-`.exodus` state and read the actual ports and pairing URL from the dev-runner output.
-Never run against `~/.t3/userdata` or set `VITE_HTTP_URL` or `VITE_WS_URL`.
+1. Inspect available browser/desktop capabilities and existing test commands.
+   If the host provides Exodus `preview_status` / `preview_open`, follow their
+   current returned documentation. Otherwise use the available supported
+   browser tooling or the repository's existing Vitest Browser tests.
+2. For isolated component states, use the existing development `/_gallery`.
+   For integration, use the actual application connected to the task's backend.
+   A fixture rendering does not establish RPC, persistence, or authorization.
+3. If an essential browser or desktop surface is unavailable, complete the
+   meaningful static/unit checks and mark the remaining seam `NOT_VERIFIED`.
+   Do not invent tool names, emulate a pass, or add a new automation framework.
 
-Test with meaningful project and thread data. Read
-[references/sqlite-fixtures.md](references/sqlite-fixtures.md) only when
-inspecting or seeding SQLite. Stop the test server before direct fixture writes.
+## Start or reuse isolated state
 
-## Drive agent turns for free
+- From the checkout root, reuse this task's healthy `vp run dev` process or
+  start it and retain its PID/session. Read actual ports and base directory
+  from output; do not assume default ports or set `VITE_HTTP_URL` / `VITE_WS_URL`.
+- Use only the worktree's disposable `.exodus` state. Do not read/copy live
+  `~/.exodus`, `~/.t3`, `~/.pi`, `~/.codex`, `~/.claude`, or user `.env` data.
+- Tests use the existing local programmable Pi/model harness. No paid model
+  calls. A historical replay script or `window.t3dev` example is not a promise
+  that the current runtime exposes that interface: inspect its owner first.
+- When SQLite inspection or fixtures are necessary, read
+  [sqlite-fixtures.md](references/sqlite-fixtures.md). Prefer real application
+  commands for behavior that the test claims to verify.
+- The current source CLI entry is
+  `apps/server/src/composition/startup/bin.ts`. Check its help and the relevant
+  command owner before using flags; `apps/server/src/bin.ts` is retired.
 
-Do not spend a paid model to see a turn render. `vp run dev` registers the
-`Replay (dev)` provider, which replays recorded turns with simulated streaming
-through the real adapter and orchestration. Its models are scenarios:
-`showcase` covers thinking, a plan, tool calls, an approval, and markdown.
-Press `Ctrl+Alt+Shift+R` for a picker (GNOME takes that key for screen
-recording), call `window.t3dev.replay("showcase")`
-with `preview_evaluate`, or run
-`node apps/server/src/bin.ts thread start --base-dir .exodus --provider devReplay --model showcase <project> "go"`.
-When the test needs real provider behavior, use that provider's cheapest
-model, such as Haiku for Claude or Luna for Codex.
+## Exercise the changed behavior
 
-## Use the Browser panel
+Choose a small reproducible scenario covering the change and its nearest
+failure or interruption. Use realistic Chinese/English content and actual
+states. Relevant frontend cases include IME composition, focus return, nested
+Portal dismissal, stream/scroll anchoring, rapid target changes, retry after
+unknown outcome, or disabled-view subscriptions. Select cases by the touched
+boundary, not a fixed cross-product checklist.
 
-Call `preview_status`. If no tab can be automated, call `preview_open`, including
-when status reports `available: false` or `tabId: null`. Status can report
-unavailable simply because no tab exists yet; opening a tab needs no user action.
-Stop verification and explain the blocker only if the tools are absent or
-`preview_open` reports unavailable or fails.
+The current web runner is Vitest with unit and browser projects; browser tests
+live under `apps/web/test/**/*.browser.test.{ts,tsx}` and use its Playwright
+provider. In `apps/web`, use `vp test run --project browser <test-file>` for
+an existing targeted test, or `--project unit` for a pure unit test. Confirm
+current scripts/configuration before use. Do not import `@playwright/test`
+assertions into Vitest by assumption.
 
-Navigate to the complete startup pairing URL once with
-`preview_navigate`, then use `preview_snapshot` and Exodus's interaction tools.
-If the token was consumed or expired, run `node apps/server/src/bin.ts pair`
-for a fresh one. Keep using the same tab.
+Permission, runtime, SQLite/outbox, and recovery changes need a real-boundary
+success plus denial/revocation/recovery case as applicable. A mocked response
+cannot establish these properties. A local full gate shares one heavy process
+slot with other worktrees on the constrained development host.
 
-## Verify and retain
+## Report and teardown
 
-Exercise the affected flow and capture the state that proves it works. Keep
-the server, state, and panel available while the user inspects or iterates.
-An assistant turn ending is not teardown. Stop only processes you started,
-using retained terminal sessions or captured PIDs.
+Record tested SHA, disposable fixture, browser/platform, commands, observations,
+and remaining `NOT_VERIFIED` seams. Keep screenshots and logs task-local unless
+delivery is requested; never publish tokens, pairing URLs, or personal data.
 
-When sharing is requested, start with `vp run dev --share` and give the user
-a fresh complete pairing URL that you have not consumed. Keep other credentials
-out of screenshots, commits, and replies.
+Stop only processes you spawned or positively identified as belonging to this
+checkout. Do not use `pkill -f`. Retain the environment while iterating, then
+remove disposable connections and close only this task's sessions.

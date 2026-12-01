@@ -7,7 +7,7 @@ usage() {
   exit 2
 }
 
-[[ $# -ge 5 ]] || usage
+[[ $# -ge 4 ]] || usage
 
 server_port="$1"
 base_dir="$2"
@@ -19,7 +19,7 @@ repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
 if ! pairing_output="$({
-  EXODUS_PORT="$server_port" node apps/server/src/bin.ts auth pairing create \
+  EXODUS_PORT="$server_port" node apps/server/src/composition/startup/bin.ts auth pairing create \
     --base-dir "$base_dir" \
     --base-url "$mobile_origin" \
     --ttl 15m \

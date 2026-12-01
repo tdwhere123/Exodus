@@ -1,0 +1,4 @@
+interface:
+  display_name: "Exodus Frontend Review"
+  short_description: "Review frontend code, visuals and interaction"
+  default_prompt: "Use $frontend-review to assess this Exodus change and distinguish observed results from unverified claims."

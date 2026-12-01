@@ -27,26 +27,24 @@
 
 ## 2. 前端工程准则（强制基线）
 
-T3 存量前端的痛点集中在 **6 个巨石粘合层**（`ChatView.tsx` 179 KB、`ChatComposer.tsx` 169 KB、`composerDraftStore.ts` 198 KB、`Sidebar.tsx` 156 KB、`RightPanelTabs.tsx` + `rightPanelStore.ts` 123 KB、`index.css` 90 KB；`components/chat/` 约 390 个文件），而其中大量单个 UI 组件与底层引擎本身很扎实。因此本阶段遵循 **“先全面拆积木并物理隔离新旧壳，保旧页随时可拉起，再由审美主笔在干净积木箱上定风格，最后 `F1i` 整包删巨石”**：
+一期已完成旧巨石拆分、积木复用与 F1i 旧壳退役。后续在当前 `ui/shell/space/domains/gallery` 基线上继续优化；以下是现行准则，历史拆迁步骤不再作为待办。
 
 1. **组件优先、空间组合**：组件与视图具备独立、显式的输入与事件契约，不依赖路由或外层页面即可挂载、预览、测试；Space 与路由只负责组合与接线。
 2. **职责与状态分离**：展示、局部交互、领域投影订阅（`packages/client-runtime` 为唯一客户端业务状态源，禁建第二套业务状态库）、宿主命令（统一经 `createEnvironmentRpcCommand`，裸 RPC 限定在 `rpc/` 内）严格分开；同一业务状态全站唯一权威。
 3. **容器与能力解耦**：容器只是挂载形态，不是能力边界；关闭任意或全部视图不终止后台观察或工作，重开从同一投影恢复。资源按引用跨容器一致承载。
-4. **共享资源的协作表达（分阶段）**：一期如实呈现活跃写执行、停止入口、`worktree` 独立副本 Diff 与外部文件变更冲突提示，不伪造 OS 文件锁；多 Bot 共编受管资源按 [backlog §4](../plans/backlog.md#4-共享灵活工作空间与单写者人机协作后续设计方向) 后续扩展。
-5. **新旧 UI 物理隔离、统一设计体系**：新外壳全部样式与基础原语归口 `apps/web/src/ui/` + `ui/tokens.css`（挂载 `[data-exodus-shell]`），彻底脱离 T3 品牌语言与 90 KB 旧 `index.css`；`components/ui/` 与旧 `index.css` 在 `F1i` 前保持原样以保障旧 T3 页面随时可拉起、旧测试不破，`F1i` 切流后整包删除。禁止业务视图硬编码色值或覆写原语。
-6. **拆积木复用 + 替代式重构**：
-   - **能拆洗复用的好积木**（`F0R2` 拆入 `apps/web/src/{ui,shell,space,domains,gallery}/` 四大积木箱）：T3 液态毛玻璃 `ComposerSurface`/`ComposerBanner`、`ThreadDetailsCard` 悬浮小卡、`ThreadFindBar`、Base UI 原语骨架、Markdown 全套/图库/Mermaid、过程行/审批卡、`HtmlRenderFrame`、`TimelineMinimap` 几何、Tiptap/附件/模型选择/语音、`@pierre/diffs` + `ChangedFilesTree`、Office/PDF/图片预览、Ghostty 终端、`preview/`/`device/` 与 D24 业务模块——拆洗剪断巨石耦合、转为纯 props 后供新旧共享或新壳独立消费；
-   - **6 大烂巨石不修不包**：`ChatView`、`ChatComposer`、`composerDraftStore`、`Sidebar`、`RightPanelTabs`/`rightPanelStore`、旧 `index.css` 绝不迁就修补，`F1i` 一刀切删除。
-7. **局部可理解性**：杜绝巨型组件、巨型 Store、Hook 金字塔、隐式 Context/URL 状态穿透、深层 prop drilling、循环引用与透传微文件（遵守 `<500 / 800` 行文件与 `10–12` 同级模块审查线）。
+4. **共享资源的协作表达（分阶段）**：一期如实呈现活跃写执行、停止入口、`worktree` 独立副本 Diff 与外部文件变更冲突提示，不伪造 OS 文件锁；多 Bot 共编受管资源按 [后置计划](../plans/backlog.md) 后续扩展。
+5. **统一设计体系**：样式与基础原语归口 `apps/web/src/ui/` + `ui/tokens.css`（挂载 `[data-exodus-shell]`）；F1i 已退役旧 `components/ui/` 与旧 `index.css`。禁止恢复旧壳、业务硬编码色值或覆写原语外观。
+6. **复用与替代式重构**：优先复用现有 Composer、Base UI 浮层、富内容、编辑器、Diff、文件预览、终端和设备等能力积木。按真实责任边界整理，更新消费者并删除被取代逻辑；不创建第二套组件库、业务 store 或空泛插件框架。
+7. **局部可理解性**：分离职责、状态、权限与副作用；避免隐式 Context/URL 穿透、深层 prop drilling、循环引用和透传微文件。文件大小用于定位问题，不作为机械拆分配额。
 8. **按能力域组织、一处登记**：组件按能力域组织（[space-architecture §3](space-architecture.md#3-目录与能力域)）；新增视图只改本域模块与一处清单登记；由真实消费者驱动，不预建无消费者的插件框架。
-9. **性能基线与五态画廊看图验收**：保留增量投影订阅、`@legendapp/list` 虚拟列表、长历史分页、React 19 + React Compiler 全覆盖（禁止手写 `useMemo` / `useCallback` 与无 hook 的 `use*` 函数，仅在虚拟列表与大子树边界按需显式稳定回调）；视图懒加载；所有核心积木与视图接入 `F0R1` 开发期五态画廊（支持 `Ember / Grove / Ocean` + 纯黑松绿、中/英文、宽/窄视口切换），经 `F0R3` 用户实机拍板高保真样板后，后续每张 `F1` 卡评审均基于真实浏览器渲染截图做看图审美验收。
+9. **性能与真实渲染**：保留增量订阅、LegendList、历史分页、React Compiler、懒加载与 Space 保活。先测真实输入、滚动与长期订阅再优化。复用 `/_gallery` 的主题/语言/宽度/状态控制，只覆盖组件确实支持的状态；按变更影响选择验证范围，基础 Token/原语改动扩大回归，不让每次微调遍历全部组合。截图、交互、集成、性能证据分别记录，源码或 gallery 不能证明生产链路闭环。
 10. **动效分层**：组件内、组件间、空间三层各自负责，共享语义 Token（`motion/react` + CSS `@starting-style`），统一包裹 `<MotionConfig reducedMotion="user">`（[space-architecture §10](space-architecture.md#10-动效分层)）。
 
 ## 3. 默认空间与核心交互（已全部确认，含议题 B–E 结论）
 
 - **壳层（顶部极致清空，兼容桌面窗口控制）**：
   - 顶栏采用桌面标题栏拖拽区语义（`-webkit-app-region: drag`，所有交互件 `no-drag`），左上角在 macOS 系统交通灯预留位之后依次排布**左侧导航槽显式折叠按钮**（`SidebarSimple`）、**已锁定 `L2 · Cursiva` 拉丁体小写手写钢笔 `exodus` SVG 字标** + `10px` 留白 + 紧凑空间切换下拉（初始仅「默认空间」，新建空间靠自由拖拽液体吸附编排并直接持久化）；
-  - 顶栏右上角统一聚拢右侧浮层与资源区控制簇：**`[伴侣卡开关]` `[收件匣]` `[工作台开关（仅项目或已开资源时出现）]`**，与右侧平台窗口控制槽（`--desktop-window-controls-trailing-inset` / `— □ ×`）以细微 `1px` 分隔隔开互不碰撞。其中伴侣卡开关与收件匣在活动区右侧悬浮毛玻璃卡槽位互斥切换（收件匣无事低对比静息，仅后台运行显微灰环，有待处理亮暖点，悬停向左轻展开短文案）；
+  - 顶栏右上角统一聚拢右侧浮层与资源区控制簇：**`[收件匣]` `[伴侣卡开关]` `[工作台开关（仅项目或已开资源时出现）]`**，与右侧平台窗口控制槽（`--desktop-window-controls-trailing-inset` / `— □ ×`）以细微 `1px` 分隔隔开互不碰撞。其中伴侣卡开关与收件匣在活动区右侧悬浮毛玻璃卡槽位互斥切换（收件匣无事低对比静息，仅后台运行显微灰环，有待处理亮暖点，悬停向左轻展开短文案）；
   - 命令面板走全局快捷键；左栏导航槽最底角**仅留唯一「设置」入口**，设置覆盖层盖住活动区与资源区，导航槽保持可见（真界面实时即预览）。
 - **导航槽（分组通讯录，类 Grok Bot 归类与三层注意力层级）**：
   - 拆为两个可折叠轻分组：**「邻居 / Bot」**（主 Bot 置顶，其余持久 Bot 紧随，组尾配安静 `+` 打开新建 Bot 轻浮窗）与 **「聊天室 / Room」**（多 Bot 群聊，叠放头像 + Coordinator 标识，组尾 `+` 打开新建 Room 轻浮窗）；Worker、Fork、执行段不进入列表；支持经顶栏左上按钮一键折叠为 `52–54px` 极窄图标轨（两组之间以极轻横线分隔）；
@@ -81,18 +79,23 @@ T3 存量前端的痛点集中在 **6 个巨石粘合层**（`ChatView.tsx` 179 
 - **主题配色**：脱离 T3 品牌语言，在 `apps/web/src/ui/tokens.css` 统一治理——浅色默认 **`Ember`（暖纸书房）**，可选 **`Grove`（林间书房）**、**`Ocean`（海雾书房）**；暗黑模式统一采用 **纯黑暗黑 + 林雾松绿（Sage）主强调**（淘汰 `#346bf1` 电光蓝、紫调墨色、其余内置旧主题与 OpenVSX / VS Code 主题导入）。详值见 [DESIGN.md](DESIGN.md)。
 - **图标体系**：全站新外壳统一采用 **`@phosphor-icons/react`（MIT，6 字重：`regular / duotone / fill / light`）**，通过 `ui/icons.tsx` 统一封装；代码文件图标沿用 `WorkspaceEntryIcon` / `@pierre/trees`；零 Emoji。
 - **Bot 头像、空态与用户头像**：
-  - `F0R1` 将 `.do-it/tmp/asset-inbox/` 的 **12 位暖水粉邻居（`headshot` + `half-body`）** 经 PNG + 内缩 `silhouette` 轮廓去边编译为透明 WebP 落盘至 `apps/web/src/assets/avatars/`（全套 `< 500 KB`），支持自定义上传；浅色裸透明、纯黑启用径向微亮后置柔盘；
+  - `F0R1` 已将 `.do-it/tmp/asset-inbox/` 的 **12 位暖水粉邻居（`headshot` + `half-body`）** 经 PNG + 内缩 `silhouette` 轮廓去边编译为透明 WebP 落盘至 `apps/web/src/assets/avatars/`（全套 `< 500 KB`），支持自定义上传；浅色裸透明、纯黑启用径向微亮后置柔盘；
   - **空态 / 欢迎页摆位已定案为方案 C**：居中精巧留白（`148–160px` `half-body` 立绘居上、问候与副标居中居下、底部悬浮毛玻璃 Composer）；Worker 全站统一采用中性几何徽标头像（`ui/brand/WorkerAvatar`，右下可附 12px 责任 Bot 角标）；
   - 用户在消息流中不贴头像；设置「关于我」默认类 Google 账号的姓名首字圆形字标，支持上传与同步。
-- **字体**：一期本地打包中文字体——`Inter Variable` + `Noto Sans SC` 可变字体 8105 字子集（`cn-font-split` 切片）+ `JetBrains Mono Variable`；引用与长文懒加载 `LXGW WenKai Lite`；零 CDN；Windows 低分屏在 `F0R1` 实机校准。
+- **字体**：一期本地打包中文字体——`Inter Variable` + `Noto Sans SC` 可变字体 8105 字子集（`cn-font-split` 切片）+ `JetBrains Mono Variable`；引用与长文懒加载 `LXGW WenKai Lite`；零 CDN；Windows 低分屏效果须以对应平台的真实证据为准，未实测时保留 `NOT_VERIFIED`。
 - **核心依赖决策**：
   - **保留顶配**：`@base-ui/react`、Tailwind v4、`@pierre/{diffs,trees,words}`、`@legendapp/list`、`@tiptap/*`、Ghostty WASM、Effect atoms、`gt-react`（仅中/英）；
-  - **新增高杠杆依赖**：**`motion`（`motion/react`）**（凹弧连接页签 `layoutId`、进化版分支轨道、伴侣小卡与弹簧抽屉）、**`@phosphor-icons/react`**、布局引擎（`react-resizable-panels` 或 `dockview`，`F0R1` Spike 二选一）；
+  - **新增高杠杆依赖**：**`motion`（`motion/react`）**（凹弧连接页签 `layoutId`、进化版分支轨道、伴侣小卡与弹簧抽屉）、**`@phosphor-icons/react`**、已选定的 `react-resizable-panels` 布局引擎（选型和适配器约束见 [space-architecture §6](space-architecture.md#6-布局液体吸附临时层与持久化)）；
   - **明确不引入**：`radix-ui`、`jotai`、`gsap`、Module Federation、`xterm`、Bun 构建链。
 
-## 5. 仅剩实现期验证项
+## 5. 一期验证状态与后续复验
 
-| 项                 | 内容                                                                                                                              | 落点          |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| 布局引擎 Spike     | `F0R1` Wave 0 半天真 DOM 实测 Dockview vs `react-resizable-panels`，结论回填 `space-architecture.md` §6                           | `F0R1` Wave 0 |
-| 实机高保真风格拍板 | `F0R3` 在真实 Vite 隔离路由 `/_gallery/specimen` 验货四大招牌件与 4 主题（`Ember` 默认 + `纯黑松绿`），用户确认后再放开 `F1a–F1h` | `F0R3`        |
+布局选型已在 F0R1a 收口为 `react-resizable-panels`，结论见 [space-architecture §6](space-architecture.md#6-布局液体吸附临时层与持久化)。F0R3 高保真样板及后续 F1/F2 已完成；历史证据见 [acceptance](../plans/acceptance.md)，不再要求重新执行旧 Spike 或等待旧卡放行。
+
+当前真实运行覆盖以具体提交和平台为准。后续 FE-01 负责体验性能基线；组件与页面按 FE-05/06 选择受影响的真实渲染、交互与平台复验，缺少证据的范围仍标 `NOT_VERIFIED`。
+
+## 后续设计与工程的工作边界
+
+先完成行为与视觉基线保持不变的工程质量任务，再按后续计划补齐产品链路、打磨组件和整页。工程重构不隐含重设主题、排版或交互。精修直接沿用本规范；用户授权探索时，在现有 gallery 中用相同内容与状态比较少量实质不同的候选，选择后再更新唯一的 DESIGN.md 并收敛实现。局部反馈只记录其实际适用范围，不自动升级为全站规则。
+
+视觉细节以 DESIGN.md 为权威，空间与生命周期以 space-architecture.md 为权威，产品行为以 specs 为权威。入口摘要漂移应修正文档；无法从这些权威消解的新设计冲突再交用户选择。后续任务见 [计划总表](../plans/README.md)。
