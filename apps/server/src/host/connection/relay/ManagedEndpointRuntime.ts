@@ -182,9 +182,8 @@ export const make = Effect.gen(function* () {
   const prunedRef = yield* Ref.make(false);
   const retryLoopRunningRef = yield* Ref.make(false);
   const notReadyChecksBeforeRestartRef = yield* Ref.make(CONNECTOR_NOT_READY_CHECKS_BEFORE_RESTART);
-  // The relay client shares the server's process group, so it can exit on these
-  // signals before later JS listeners or the Effect finalizer run. Prepend so
-  // the flag is set before other handlers observe the child exit.
+  // Prepend among JS listeners only. Does not close native waitpid-before-parent-SIGTERM:
+  // a same-process-group child can be reaped before any JS listener runs.
   let shutdownSignalReceived = false;
   const onShutdownSignal = () => {
     shutdownSignalReceived = true;

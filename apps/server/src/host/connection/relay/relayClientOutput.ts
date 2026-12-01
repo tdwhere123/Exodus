@@ -1,3 +1,5 @@
+/** Classify untrusted cloudflared stdout; this is not connector lifecycle. */
+
 export const RELAY_CLIENT_METRICS_LINE =
   /\bStarting metrics server on (127\.0\.0\.1:\d+)\/metrics\b/u;
 export const RELAY_CLIENT_PROTOCOL = /\bprotocol=(\w+)/u;
@@ -20,7 +22,7 @@ export function classifyRelayClientOutput(
   if (/\b(?:ERR|WRN|FTL|PNC)\b/u.test(line)) {
     return "warning";
   }
-  return /\bINF\b.*\bUnregistered tunnel connection\b/iu.test(line) ? "unregistered" : "debug";
+  return /\bINF\b.*\bUnregistered tunnel connection\b/u.test(line) ? "unregistered" : "debug";
 }
 
 /** Edge rejection wording varies; any Unauthorized registration error counts. */
