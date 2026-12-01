@@ -154,6 +154,13 @@ export const createConversationSchema = Effect.gen(function* () {
     ) STRICT
   `;
 
+  yield* createConversationExpansionSchema;
+});
+
+/** Tables absorbed into 003 after the EngineBaseline snapshot; skipped when those tables already exist. */
+export const createConversationExpansionSchema = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
   yield* sql`
     CREATE TABLE exodus_chapter_anchors (
       anchor_id TEXT PRIMARY KEY CHECK (length(trim(anchor_id)) > 0),

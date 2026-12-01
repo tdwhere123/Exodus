@@ -19,6 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import {
   BUILD_MIGRATION_HEAD,
   hasPendingMigrations,
+  migrationHistoryConflicts,
   migrationManifest,
   runMigrations,
 } from "../../../../src/composition/startup/migrations/Migrations.ts";
@@ -376,6 +377,26 @@ const readFreshSchema = Effect.gen(function* () {
   yield* runMigrations();
   return yield* readSchema;
 }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })));
+
+describe("migrationHistoryConflicts", () => {
+  it("accepts EngineBaseline as the recorded name of id 1", () => {
+    assert.deepStrictEqual(
+      migrationHistoryConflicts([
+        { id: 1, name: "EngineBaseline" },
+        { id: 2, name: "WorkflowsBaseline" },
+        { id: 3, name: "ExodusBaseline" },
+      ]),
+      [],
+    );
+  });
+
+  it("still rejects a different recorded name at id 1", () => {
+    assert.include(
+      migrationHistoryConflicts([{ id: 1, name: "OrchestrationEvents" }]).join("\n"),
+      "1_EngineBaselineV2 (recorded: OrchestrationEvents)",
+    );
+  });
+});
 
 describe("runMigrations", () => {
   it.effect("resumes the baselines after an interrupted migration sequence", () =>
@@ -1360,20 +1381,63 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(sqlite)),
   );
 
-  it.effect("rejects the retired engine baseline before applying pending migrations", () =>
+  it.effect("treats EngineBaseline as the recorded name of 1_EngineBaselineV2", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runMigrations({ toMigrationInclusive: 1 });
       yield* sql`UPDATE effect_sql_migrations SET name = 'EngineBaseline' WHERE migration_id = 1`;
-      yield* sql`PRAGMA query_only = ON`;
-      const error = yield* Effect.flip(runMigrations());
-      assert.include(error.message, "1_EngineBaselineV2 (recorded: EngineBaseline)");
-      assert.deepStrictEqual(yield* readHistory, [[1, "EngineBaseline"]]);
-      assert.deepStrictEqual(
-        yield* sql`SELECT name FROM sqlite_master WHERE name = 'workflow_runs'`,
-        [],
-      );
+      assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(1));
+      assert.deepStrictEqual(yield* readHistory, [
+        [1, "EngineBaseline"],
+        ...migrationManifest.slice(1),
+      ]);
     }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("migrates the desktop launch seed that recorded EngineBaseline", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "desktop-launch-seed-" });
+      const dbPath = path.join(dir, "statev2.sqlite");
+      yield* fs.copyFile(
+        path.join(
+          import.meta.dirname,
+          "../../../../../../scripts/fixtures/desktop-launch/statev2.sqlite",
+        ),
+        dbPath,
+      );
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA foreign_keys = ON`;
+        assert.isTrue(yield* hasPendingMigrations);
+        assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(3));
+        assert.deepStrictEqual(yield* readHistory, [
+          [1, "EngineBaseline"],
+          ...migrationManifest.slice(1),
+        ]);
+        assert.deepStrictEqual(
+          yield* sql<{ name: string }>`
+            SELECT name FROM sqlite_master WHERE name = 'orchestration_v2_command_receipts'
+          `,
+          [{ name: "orchestration_v2_command_receipts" }],
+        );
+        assert.deepStrictEqual(
+          yield* sql<{ name: string }>`
+            SELECT name FROM sqlite_master WHERE name = 'exodus_observation_subscriptions'
+          `,
+          [{ name: "exodus_observation_subscriptions" }],
+        );
+        assert.deepStrictEqual(
+          yield* sql<{ name: string }>`
+            SELECT name FROM sqlite_master WHERE name = 'exodus_rooms'
+          `,
+          [{ name: "exodus_rooms" }],
+        );
+        assert.isFalse(yield* hasPendingMigrations);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("rejects retired migration IDs and names in a complete baseline ledger", () =>

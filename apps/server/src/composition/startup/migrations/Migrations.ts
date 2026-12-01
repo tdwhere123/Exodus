@@ -15,7 +15,7 @@ import {
 
 import EngineBaselineV2 from "./001_EngineBaselineV2.ts";
 import WorkflowsBaseline from "./002_WorkflowsBaseline.ts";
-import ExodusBaseline from "./003_ExodusBaseline.ts";
+import ExodusBaseline, { ensureExpandedExodusBaselineSchema } from "./003_ExodusBaseline.ts";
 import ObservationTruthLedger from "./015_ObservationTruthLedger.ts";
 import ObservationLedgerHardening from "./016_ObservationLedgerHardening.ts";
 import ObservationLedgerGenerationRepair from "./017_ObservationLedgerGenerationRepair.ts";
@@ -62,7 +62,7 @@ export function migrationHistoryConflicts(
   // Effect's migrator resumes from the highest id, so a missing or renamed entry would be skipped.
   const conflicts = migrationManifest.flatMap(([id, name]) => {
     const actual = names.get(id);
-    return id <= latest && actual !== name
+    return id <= latest && !recordedMigrationNameMatches(id, name, actual)
       ? [`${id}_${name} (recorded: ${actual ?? "nothing"})`]
       : [];
   });
@@ -73,6 +73,20 @@ export function migrationHistoryConflicts(
   }
   return conflicts;
 }
+
+/** Id 1 was recorded as EngineBaseline before the source file was renamed to 001_EngineBaselineV2. */
+function recordedMigrationNameMatches(
+  id: number,
+  expected: string,
+  actual: string | undefined,
+): boolean {
+  if (actual === expected) return true;
+  return id === 1 && expected === "EngineBaselineV2" && actual === "EngineBaseline";
+}
+
+const recordedEngineBaseline = (
+  recorded: ReadonlyArray<{ readonly id: number; readonly name: string }>,
+): boolean => recorded.some(({ id, name }) => id === 1 && name === "EngineBaseline");
 
 const readCompatibleMigrationHistory = Effect.fn("readCompatibleMigrationHistory")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -114,6 +128,11 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: { readonly toMigrationInclusive?: number | undefined } = {}) {
   const recorded = yield* readCompatibleMigrationHistory();
+  // Old 003 did not include rooms/observation/work. Create those objects without re-running 001.
+  if (recordedEngineBaseline(recorded) && recorded.some(({ id }) => id === 3)) {
+    yield* ensureExpandedExodusBaselineSchema();
+    yield* verifyForeignKeys;
+  }
 
   const latest = recorded.at(-1)?.id ?? 0;
   const pending = migrationEntries.filter(

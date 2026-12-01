@@ -184,6 +184,10 @@ const rebuildWorkItems = Effect.gen(function* () {
 
 const rebuildSourceRefs = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const columns = yield* sql<{ name: string }>`PRAGMA table_info(exodus_source_refs)`;
+  if (!columns.some(({ name }) => name === "metadata_json")) {
+    yield* sql`ALTER TABLE exodus_source_refs ADD COLUMN metadata_json TEXT`;
+  }
 
   yield* sql`
     CREATE TEMP TABLE exodus_source_refs_backup AS
