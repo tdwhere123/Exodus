@@ -26,7 +26,6 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -1768,23 +1767,28 @@ const runForkWithFailingNativeSource = (forkFailures: number) => {
       createdBy: "user",
       creationSource: "web",
     });
-    const becameRunning = yield* orchestrator.streamDomainEvents.pipe(
-      Stream.filter(
-        (event) =>
-          event.type === "run.updated" &&
-          event.threadId === targetThreadId &&
-          event.payload.status === "running",
-      ),
-      Stream.take(1),
-      Stream.runDrain,
-      Effect.forkScoped,
-    );
+    const afterSequence = yield* orchestrator.getThreadEventSequence(targetThreadId);
     // Run every start attempt so the last one runs with willRetry false.
     for (let attempt = 0; attempt < 5; attempt++) {
       yield* worker.drain();
       yield* TestClock.adjust("1 second");
     }
-    yield* Fiber.join(becameRunning);
+    yield* orchestrator
+      .streamStoredEventsFrom({
+        threadId: targetThreadId,
+        afterSequence,
+        eventType: "run.updated",
+      })
+      .pipe(
+        Stream.filter(
+          ({ event }) =>
+            event.type === "run.updated" &&
+            event.threadId === targetThreadId &&
+            event.payload.status === "running",
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+      );
 
     const turn = yield* Deferred.await(started);
     const projection = yield* orchestrator.getThreadProjection(targetThreadId);
@@ -1795,7 +1799,6 @@ const runForkWithFailingNativeSource = (forkFailures: number) => {
     assert.equal(projection.runs[0]?.status, "running");
     return { projection, turn, forkCalls };
   }).pipe(
-    Effect.scoped,
     Effect.provide(
       ProviderReplayHarness.layerWithRegistry(
         { name: "fork-missing-native-source" },
