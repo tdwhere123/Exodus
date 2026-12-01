@@ -36,11 +36,13 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 Template for later cards: **file**, **reason**, **call boundary**,
 **regression tests**.
 
-### BE-04 — Idle compaction monotonic wait budget
+### BE-04 — Idle compaction monotonic wait budget (unclosed)
 
-In-process idle compaction consumes a process-local remaining wait on the
-monotonic clock (`idleCompactionNowMs`). Civil `promptCacheExpiresAt` stays
-the persisted expiry and the restart-reconciliation timestamp.
+Service-layer in-process wait consumes a process-local remaining budget on
+the monotonic clock (`idleCompactionNowMs`). Civil `promptCacheExpiresAt`
+stays the persisted expiry and the restart-reconciliation timestamp. Not
+end-to-end closed: `IdleCompactionSession.compact` still expires against
+wall `DateTime.now`.
 
 | File                                                                  | Reason                                               | Call boundary                                 | Regression tests                                                  |
 | --------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------- |

@@ -36,7 +36,7 @@
 
 ## 2. 后端卡片（`BE-01`–`BE-07`）
 
-`BE-07` 为解决当前图形界面无法登录配置模型的最高优可用性切片；`BE-01`–`BE-06` 均为独立的「核查证实 → 按需最小修复/测量/研究」单切片（`BE-04` 已验收删卡）。
+`BE-07` 为解决当前图形界面无法登录配置模型的最高优可用性切片；`BE-01`–`BE-06` 均为独立的「核查证实 → 按需最小修复/测量/研究」单切片。
 
 | 卡                                                    | 独立交付目标                                                      | 依赖 | 主要写入范围                                                                                            |
 | ----------------------------------------------------- | ----------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------- |
@@ -44,6 +44,7 @@
 | [BE-01](backend/01-eventsink-backpressure.md)         | `EventSink` 慢消费者核查与背压/断连重同步策略收敛                 | —    | `apps/server/src/execution/engine/commit/EventSink.ts` 及真实订阅方                                     |
 | [BE-02](backend/02-retired-schedule-cleanup.md)       | 退役 Native Schedule（`scheduled_tasks`）残余核查与清理           | —    | `apps/server/src/automation/delivery/observationRecovery.ts`、必要迁移（单写者）                        |
 | [BE-03](backend/03-host-exit-lifecycle.md)            | 宿主 Relay `SIGINT/SIGTERM` 退出职责与子进程排空竞态核查          | —    | `apps/server/src/host/connection/relay/ManagedEndpointRuntime.ts`                                       |
+| [BE-04](backend/04-idle-compaction-clock.md)          | `IdleCompactionService` 系统时钟跃迁核查与单调等待预算收敛        | —    | `apps/server/src/execution/engine/{reactions,policy}/IdleCompaction*`                                   |
 | [BE-05](backend/05-resource-admission-measurement.md) | 宿主物理资源准入真实压力测量与单点瓶颈优化                        | —    | `apps/server/test/host/admission/`、证实瓶颈时 `apps/server/src/host/admission/`                        |
 | [BE-06](backend/06-room-communication-study.md)       | 多 Bot `Room` 数据流精简分析与 `herdrdev/herdr` 固定 SHA 对照研究 | —    | 研究报告与规范/后续独立实施卡建议（本卡零生产协议改动）                                                 |
 
