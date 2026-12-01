@@ -385,3 +385,42 @@ export const replayAndBufferProjectedLiveEvents = <
       );
     }),
   );
+
+/**
+ * Bound the per-subscriber live tail the same way RPC does, then resume from
+ * the last delivered durable sequence instead of failing the logical
+ * subscription. Publish stays on unbounded PubSub: overflow never waits on
+ * this consumer and never drops committed events.
+ */
+export const replayAndResyncProjectedLiveEvents = <
+  A extends { readonly sequence: number },
+  B extends { readonly sequence: number },
+  E,
+  R,
+>(
+  subscribeFrom: (
+    afterSequence: number,
+  ) => ReplayLiveInput<A, E, R> & { readonly project: (event: A) => B },
+  limits?: LiveStreamLimits,
+  afterSequence = 0,
+) =>
+  Stream.suspend(() => {
+    let cursor = afterSequence;
+    const loop = (): Stream.Stream<B, E | LiveStreamBufferError, R> =>
+      replayAndBufferProjectedLiveEvents(subscribeFrom(cursor), limits).pipe(
+        Stream.tap((event) =>
+          Effect.sync(() => {
+            cursor = event.sequence;
+          }),
+        ),
+        Stream.catchTag("LiveStreamBufferError", () =>
+          Stream.unwrap(
+            Effect.logWarning(
+              "orchestration live event buffer overflow; resyncing from durable sequence",
+              { afterSequence: cursor },
+            ).pipe(Effect.as(Stream.suspend(loop))),
+          ),
+        ),
+      );
+    return loop();
+  });

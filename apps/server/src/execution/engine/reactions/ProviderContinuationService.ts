@@ -171,6 +171,7 @@ export const layer = Layer.effectDiscard(
             threadId: request.threadId,
             afterSequence: dispatched.sequence,
             eventType: "run.updated",
+            bounded: false,
           })
           .pipe(
             Stream.filter(
