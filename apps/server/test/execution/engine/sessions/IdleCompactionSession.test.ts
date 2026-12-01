@@ -17,7 +17,10 @@ import type {
 } from "@exodus/provider-core/server/ProviderAdapter";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
@@ -121,7 +124,7 @@ const compactThroughSession = Effect.fnUntraced(function* (input: {
     providerThread,
     settledRunId: runId,
     cacheExpiresAtMs: input.cacheExpiresAtMs,
-    nowMs: input.nowMs,
+    readNowMs: Effect.succeed(input.nowMs),
   });
   return { outcome, piCalls, wallMs: DateTime.toEpochMillis(yield* DateTime.now) };
 });
@@ -160,5 +163,106 @@ describe("IdleCompactionSession.compact", () => {
         });
         expect(result.piCalls).toEqual([]);
       }),
+  );
+
+  it.effect("skips Pi when the session lock is held across expiry", () =>
+    Effect.gen(function* () {
+      const cacheExpiresAtMs = NOW_MS + 1_000;
+      const nowMs = yield* Ref.make(cacheExpiresAtMs - 1_000);
+      const lockHeld = yield* Deferred.make<void>();
+      const releaseLock = yield* Deferred.make<void>();
+      const allocated = yield* Deferred.make<void>();
+      const proceedToLock = yield* Deferred.make<void>();
+      const compactEnteringLock = yield* Deferred.make<void>();
+      const piCalls: Array<string> = [];
+      const innerLock = yield* KeyedLock.make<ProviderSessionId>();
+      let lockCalls = 0;
+      const sessionOpen: typeof innerLock = {
+        withLock: (key, effect) => {
+          lockCalls += 1;
+          const signal =
+            lockCalls === 2 ? Deferred.succeed(compactEnteringLock, undefined) : Effect.void;
+          return signal.pipe(Effect.andThen(innerLock.withLock(key, effect)));
+        },
+        activeKeys: innerLock.activeKeys,
+      };
+      const compact = yield* makeIdleCompactionSession({
+        registry: {
+          get: () => Effect.die("IdleCompactionSession live path must not resume"),
+        } as never,
+        mcpSessionRegistry: {
+          issue: () => Effect.die("IdleCompactionSession live path must not issue MCP"),
+          armMaintenance: () => Effect.succeed(true),
+          revokeMaintenance: () => Effect.void,
+        },
+        mcpSessions: {} as never,
+        clearMcpSession: () => Effect.void,
+        idAllocator: {
+          allocate: {
+            event: () =>
+              Effect.gen(function* () {
+                yield* Deferred.succeed(allocated, undefined);
+                yield* Deferred.await(proceedToLock);
+                return EventId.make("idle-session-op");
+              }),
+          },
+        } as never,
+        installationGate: {} as never,
+        sessionOpen,
+        configureMcp: false,
+        liveSessions: Effect.succeed(
+          new Map([
+            [
+              sessionKey(providerSessionId),
+              {
+                runtime: {
+                  compactIdle: () =>
+                    Effect.sync(() => {
+                      piCalls.push("compactIdle");
+                      return completed;
+                    }),
+                } as ProviderAdapterV2SessionRuntime,
+                execution: {
+                  runId,
+                  bindingId: BindingId.make("idle-session-binding"),
+                  bindingGeneration: 1,
+                },
+                mcpCredentialIdByThread: new Map([[threadId, "idle-session-credential"]]),
+                busyTurns: { size: 0 },
+              },
+            ],
+          ]),
+        ),
+        touch: () => Effect.void,
+      });
+      const holder = yield* sessionOpen
+        .withLock(
+          providerSessionId,
+          Effect.gen(function* () {
+            yield* Deferred.succeed(lockHeld, undefined);
+            yield* Deferred.await(releaseLock);
+          }),
+        )
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(lockHeld);
+      const compactFiber = yield* compact({
+        providerThread,
+        settledRunId: runId,
+        cacheExpiresAtMs,
+        readNowMs: Ref.get(nowMs),
+      }).pipe(Effect.forkScoped);
+      yield* Deferred.await(allocated);
+      yield* Deferred.succeed(proceedToLock, undefined);
+      yield* Deferred.await(compactEnteringLock);
+      yield* Ref.set(nowMs, cacheExpiresAtMs + 1_000);
+      yield* Deferred.succeed(releaseLock, undefined);
+      const outcome = yield* Fiber.join(compactFiber);
+      yield* Fiber.join(holder);
+      expect(outcome).toEqual({
+        status: "skipped",
+        reason: "This settled Run has no unclaimed cache window.",
+      });
+      expect(piCalls).toEqual([]);
+    }),
   );
 });

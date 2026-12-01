@@ -48,6 +48,21 @@ describe("LiveStreamBudget", () => {
       expect(yield* budget.usage).toEqual({ retainedItems: 0, retainedSerializedBytes: 0 });
     }),
   );
+
+  it.effect("delivers one already-committed item that exceeds the byte cap", () =>
+    Effect.gen(function* () {
+      const budget = yield* makeLiveStreamBudget({ maxSerializedBytes: 100 });
+      const oversized = { sequence: 1, text: "x".repeat(200) };
+      const next = { sequence: 2, text: "ok" };
+      expect(Buffer.byteLength(JSON.stringify(oversized))).toBeGreaterThan(100);
+      expect(Buffer.byteLength(JSON.stringify(next))).toBeLessThan(100);
+      const first = yield* budget.retain(oversized);
+      expect(first.value).toEqual(oversized);
+      budget.release([first]);
+      const second = yield* budget.retain(next);
+      expect(second.value).toEqual(next);
+    }),
+  );
 });
 
 type Event = { readonly sequence: number; readonly text: string; readonly threadId?: string };
@@ -285,6 +300,47 @@ describe("replayAndResyncProjectedLiveEvents", () => {
       expect(new Set(received.map((event) => event.sequence)).size).toBe(events.length);
       expect(yield* PubSub.size(pubsub)).toBe(0);
     }),
+  );
+
+  it.effect(
+    "delivers a single over-budget durable item then the next item without retrying the same cursor",
+    () =>
+      Effect.gen(function* () {
+        const oversized = { sequence: 1, text: "x".repeat(200) };
+        const next = { sequence: 2, text: "ok" };
+        expect(Buffer.byteLength(JSON.stringify(oversized))).toBeGreaterThan(100);
+        expect(Buffer.byteLength(JSON.stringify(next))).toBeLessThan(100);
+        const durable = [oversized, next];
+        let replayStarts = 0;
+        const pull = yield* Stream.toPull(
+          replayAndResyncProjectedLiveEvents(
+            (afterSequence) => ({
+              project: (event: Event) => event,
+              subscribe: PubSub.unbounded<Event>().pipe(Effect.flatMap(PubSub.subscribe)),
+              latestSequence: Effect.succeed(2),
+              afterSequence,
+              replay: (throughSequence) => {
+                replayStarts += 1;
+                if (replayStarts > 3) {
+                  return Stream.fail(
+                    new Error("durable replay retried from the same cursor"),
+                  ) as Stream.Stream<Event>;
+                }
+                return Stream.fromIterable(
+                  durable.filter(
+                    (event) => event.sequence > afterSequence && event.sequence <= throughSequence,
+                  ),
+                );
+              },
+            }),
+            { maxSerializedBytes: 100 },
+            0,
+          ),
+        );
+        expect([...(yield* pull)]).toEqual([oversized]);
+        expect([...(yield* pull)]).toEqual([next]);
+        expect(replayStarts).toBe(1);
+      }),
   );
 
   it.effect("releases the live subscription when the resyncing consumer unsubscribes", () =>

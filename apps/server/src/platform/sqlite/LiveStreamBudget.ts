@@ -91,7 +91,15 @@ export const makeLiveStreamBudget = Effect.fn("makeLiveStreamBudget")(function* 
       const serializedBytes = serializedSize(payload);
       const nextItems = retained.size + 1;
       const nextSerializedBytes = retainedSerializedBytes + serializedBytes;
-      if (nextItems > maxItems || nextSerializedBytes > maxSerializedBytes) {
+      // Live-tail overflow is accumulated pressure (many unacked items). A
+      // single already-committed durable record may exceed the byte cap even
+      // with an empty buffer; refusing it would livelock replay at one cursor.
+      const oversizedSingleton =
+        retained.size === 0 && nextItems === 1 && serializedBytes > maxSerializedBytes;
+      if (
+        !oversizedSingleton &&
+        (nextItems > maxItems || nextSerializedBytes > maxSerializedBytes)
+      ) {
         return overflow(nextItems, nextSerializedBytes);
       }
       const item = { value, serializedBytes };

@@ -185,7 +185,9 @@ export const makeWithSink = Effect.fn("IdleCompactionService.make")(function* (
               providerThread,
               settledRunId: runId,
               cacheExpiresAtMs: window.endMs,
-              nowMs: current.nowMs,
+              readNowMs: sampleIdleCompactionClock().pipe(
+                Effect.map((sample) => idleCompactionNowMs(sample, origin)),
+              ),
             }) ?? Effect.undefined
           );
           if (outcome?.status !== "completed") {

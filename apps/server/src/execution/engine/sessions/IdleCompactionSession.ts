@@ -39,8 +39,12 @@ export const cancelIdleFiber = (fiber: Fiber.Fiber<void, never> | null) =>
 
 export type CompactIdleThread = (
   input: Omit<MaintenanceCompactionInput, "operationId"> & {
-    /** Process-local now from the idle-compaction wait origin; not civil DateTime.now. */
-    readonly nowMs: number;
+    /**
+     * Process-local now from the idle-compaction wait origin. Read this at the
+     * locked decision; a sample taken before allocate/`sessionOpen.withLock` is
+     * stale if the lock is held across expiry.
+     */
+    readonly readNowMs: Effect.Effect<number>;
   },
 ) => Effect.Effect<MaintenanceCompactionOutcome, ProviderAdapterV2Error>;
 
@@ -168,7 +172,7 @@ export const makeIdleCompactionSession = Effect.fn("IdleCompactionSession.make")
   const claimedRuns = new Map<ThreadId, RunId>();
   const compact: CompactIdleThread = Effect.fn("IdleCompactionSession.compact")(
     function* (candidate): Effect.fn.Return<MaintenanceCompactionOutcome, ProviderAdapterV2Error> {
-      const { nowMs, ...rest } = candidate;
+      const { readNowMs, ...rest } = candidate;
       const { providerThread, settledRunId } = rest;
       const threadId = providerThread.appThreadId;
       if (threadId === null || providerThread.driver !== "pi") {
@@ -186,6 +190,7 @@ export const makeIdleCompactionSession = Effect.fn("IdleCompactionSession.make")
       return yield* deps.sessionOpen.withLock(
         providerSessionId,
         Effect.gen(function* () {
+          const nowMs = yield* readNowMs;
           if (claimedRuns.get(threadId) === settledRunId || nowMs >= input.cacheExpiresAtMs) {
             return {
               status: "skipped",
