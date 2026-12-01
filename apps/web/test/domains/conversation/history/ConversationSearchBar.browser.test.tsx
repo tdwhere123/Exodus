@@ -65,12 +65,42 @@ it("queries full committed Room history with the selected dates and jumps by Roo
       conversationId: roomConversationId,
       query: "Milestone",
       from: new Date("2026-11-26T00:00:00").toISOString(),
-      to: new Date("2026-11-28T23:59:59.999").toISOString(),
+      to: new Date(new Date("2026-11-29T00:00:00").getTime() - 1).toISOString(),
     });
   await userEvent.click(screen.getByRole("button", { name: /Milestone review notes/ }));
   expect(jumpToRoom).toHaveBeenCalledExactlyOnceWith(JSON.stringify([roomId, 18]));
   expect(jumpToNative).not.toHaveBeenCalled();
   expect(screen.container.querySelector("time")?.dateTime).toBe(historicalHit.createdAt);
+  await screen.rerender(
+    <ConversationSearchBar
+      conversationId={roomConversationId}
+      roomId={roomId}
+      roomMessages={[]}
+      loadedItems={[]}
+      searchTransport={null}
+      defaultOpen
+    />,
+  );
+  await expect
+    .element(screen.getByRole("status").filter({ hasText: "Full history search is unavailable." }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /Milestone review notes/ }))
+    .not.toBeInTheDocument();
+});
+
+it("shows an invalid date range as an alert inside the search results dropdown", async () => {
+  await using screen = await render(
+    <ConversationSearchBar conversationId={roomConversationId} loadedItems={[]} defaultOpen />,
+  );
+  await userEvent.click(screen.getByText("Date range", { exact: true }));
+  await userEvent.fill(screen.getByLabelText("Start date", { exact: true }), "2026-11-28");
+  await userEvent.fill(screen.getByLabelText("End date", { exact: true }), "2026-11-27");
+  const results = screen.getByRole("region", { name: "Search results" });
+  await expect.element(results).toHaveAttribute("data-ex-glass", "dropdown");
+  const alert = results.getByRole("alert");
+  await expect.element(alert).toHaveAttribute("data-tone", "error");
+  await expect.element(alert).toHaveTextContent("Choose an end date on or after the start date.");
 });
 
 it("applies date bounds to locally loaded results and clears them on request", async () => {

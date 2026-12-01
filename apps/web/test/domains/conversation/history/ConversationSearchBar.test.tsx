@@ -43,6 +43,7 @@ import {
   searchLoadedRoomMessages,
   searchLoadedTimelineItems,
 } from "~/domains/conversation/history/ConversationSearchBar";
+import { conversationSearchTimeBounds } from "~/domains/conversation/history/conversationSearchLogic";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
@@ -62,6 +63,19 @@ const PROJECT_ID = ProjectId.make("proj-search");
 const ISO_OLD = "2026-11-28T08:00:00.000Z";
 const ISO_NEW = "2026-11-30T10:30:00.000Z";
 const DT = DateTime.makeUnsafe(ISO_NEW);
+
+it("uses the last millisecond before the next local midnight on a fall-back day", () => {
+  vi.stubEnv("TZ", "America/Santiago");
+  try {
+    const nextMidnight = new Date(2025, 3, 6).getTime();
+    expect(nextMidnight).toBe(Date.parse("2025-04-06T04:00:00.000Z"));
+    const bounds = conversationSearchTimeBounds("2025-04-05", "2025-04-05");
+    expect(bounds.to && Date.parse(bounds.to)).toBe(nextMidnight - 1);
+    expect(bounds.from).toBe("2025-04-05T03:00:00.000Z");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 
 function makeLoadedMessage(input: {
   readonly displayOrder: number;
@@ -397,7 +411,7 @@ describe("ConversationSearchBar rendering", () => {
     expect(loadingRemoteHtml).toContain("Searching conversation history");
   });
 
-  it("searches loaded Room messages by text and sender name without degraded warning and emits roomMessageKey hits", () => {
+  it("searches committed Room messages by text and sender, disclosing unavailable full history", () => {
     const roomId = RoomId.make("room-search");
     const miraId = BotId.make("bot-mira");
     const roomMessages: readonly RoomMessage[] = [
@@ -416,21 +430,21 @@ describe("ConversationSearchBar rendering", () => {
         createdAt: ISO_OLD,
         updatedAt: ISO_OLD,
       },
-      {
-        messageId: decodeRoomMessageId("rm-2"),
+      ...(["deleted", "publishing", "interrupted"] as const).map((publicationStatus, index) => ({
+        messageId: decodeRoomMessageId(`rm-${publicationStatus}`),
         roomId,
-        seq: PositiveInt.make(2),
-        author: { kind: "user" },
-        sourceId: SourceId.make("room-msg:2"),
+        seq: PositiveInt.make(index + 2),
+        author: { kind: "bot" as const, botId: miraId },
+        sourceId: SourceId.make(`room-msg:${publicationStatus}`),
         revision: Revision.make(1),
-        publicationStatus: "deleted",
+        publicationStatus,
         replyToMessageId: null,
         mentions: [],
-        bodyText: "Deleted migration note.",
+        bodyText: `${publicationStatus} migration note.`,
         nativeSource: null,
         createdAt: ISO_NEW,
         updatedAt: ISO_NEW,
-      },
+      })),
     ];
 
     const byBody = searchLoadedRoomMessages({
@@ -464,6 +478,6 @@ describe("ConversationSearchBar rendering", () => {
     );
     expect(html).toContain('data-search-status="ready"');
     expect(html).toContain("Mira: Let&#x27;s finalize the migration checklist.");
-    expect(html).not.toContain("Full history search is unavailable.");
+    expect(html).toContain("Showing loaded matches only. Full history search is unavailable.");
   });
 });

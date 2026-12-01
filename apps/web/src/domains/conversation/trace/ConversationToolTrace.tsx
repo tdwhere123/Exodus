@@ -73,7 +73,7 @@ function TraceStep({
   const Icon = stepIcons[step.kind];
   const request = environmentId ? step.historyDetailRequest : undefined;
   const hasSeparateDetails = Boolean(
-    request || step.historyCitations?.length || step.monoOutput !== undefined,
+    request || step.historyCitations !== undefined || step.monoOutput !== undefined,
   );
   const expandable = hasSeparateDetails || Boolean(step.detail);
   const showInlineDetail =

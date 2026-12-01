@@ -12,6 +12,7 @@ export {
 } from "./ConversationTimelineContent";
 export {
   consumePendingHistoryJump,
+  discardPendingHistoryJumpOutsideConversation,
   enqueuePendingHistoryJump,
   readPendingHistoryJump,
   resolveHistoryJumpPlan,

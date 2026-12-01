@@ -187,7 +187,7 @@ export function mapDynamicToolStep(
       ...(history && options.onOpenHistoryLink
         ? { onOpenHistoryLink: options.onOpenHistoryLink }
         : {}),
-      ...(history && history.citations.length > 0 ? { historyCitations: history.citations } : {}),
+      ...(history?.citations != null ? { historyCitations: history.citations } : {}),
       status,
     },
   };

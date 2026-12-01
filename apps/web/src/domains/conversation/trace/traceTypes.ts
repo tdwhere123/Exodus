@@ -20,7 +20,8 @@ export interface ToolTraceStep {
   readonly label: string;
   readonly detail?: string;
   readonly monoOutput?: string;
-  readonly historyCitations?: readonly HistoryTraceCitation[];
+  /** An empty array is a decoded result with no history entries. */
+  readonly historyCitations?: readonly HistoryTraceCitation[] | undefined;
   readonly historyDetailRequest?: OrchestrationV2GetTurnItemInput;
   readonly onOpenHistoryLink?: ((target: HistoryLinkTarget) => void) | undefined;
   readonly status?: ToolTraceStatus;

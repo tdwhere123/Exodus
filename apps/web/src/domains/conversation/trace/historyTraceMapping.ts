@@ -46,7 +46,7 @@ function outputCandidates(output: unknown): readonly unknown[] {
 function historyEntries(
   toolId: string,
   output: unknown,
-): readonly (BotHistoryEntry | BotHistorySearchHit)[] {
+): readonly (BotHistoryEntry | BotHistorySearchHit)[] | null {
   for (const value of outputCandidates(output)) {
     if (toolId === HistorySearchToolName) {
       const result = decodeSearchResult(value);
@@ -59,12 +59,15 @@ function historyEntries(
       if (Option.isSome(result)) return [result.value.target, ...result.value.entries];
     }
   }
-  return [];
+  return null;
 }
 
-function historyCitations(toolId: string, output: unknown): readonly HistoryTraceCitation[] {
+function historyCitations(toolId: string, output: unknown): readonly HistoryTraceCitation[] | null {
+  const entries = historyEntries(toolId, output);
+  if (entries === null) return null;
+
   const citations = new Map<string, HistoryTraceCitation>();
-  for (const entry of historyEntries(toolId, output)) {
+  for (const entry of entries) {
     if (citations.has(entry.link)) continue;
     const link = parseHistoryLinkHref(entry.link);
     if (!link) continue;
@@ -77,7 +80,7 @@ function historyCitations(toolId: string, output: unknown): readonly HistoryTrac
       createdAt: entry.createdAt,
     });
   }
-  return [...citations.values()];
+  return entries.length > 0 && citations.size === 0 ? null : [...citations.values()];
 }
 
 function historyInputDetail(input: unknown, resolve: MessageResolver): string {

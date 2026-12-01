@@ -21,17 +21,17 @@ export function resolveHistoryJumpPlan({
   readonly target: HistoryLinkTarget;
   readonly domainState: DomainProjectionState;
 }): HistoryJumpPlan {
-  const { conversationId } = target;
+  const { conversationId, roomSeq, messageId, bindingId, turnItemId, sourceId } = target;
   const conversation = domainState.conversations[conversationId];
   if (!conversation) return { kind: "unavailable" };
   if (conversation.kind === "room") {
     const seq =
-      target.roomSeq ??
-      (target.messageId === undefined
+      roomSeq ??
+      (messageId === undefined
         ? undefined
         : selectRoomTimelineMessages(domainState, conversation.roomId).find(
             (message) =>
-              message.messageId === target.messageId && message.publicationStatus !== "deleted",
+              message.messageId === messageId && message.publicationStatus === "committed",
           )?.seq);
     if (seq !== undefined) {
       return {
@@ -41,17 +41,20 @@ export function resolveHistoryJumpPlan({
       };
     }
   } else if (conversation.kind === "main" || conversation.kind === "fork") {
-    if (target.bindingId && target.turnItemId) {
+    if (bindingId && turnItemId) {
       return {
         kind: "anchor",
         conversationId,
-        anchor: { bindingId: target.bindingId, turnItemId: target.turnItemId },
+        anchor: { bindingId, turnItemId },
       };
     }
   } else {
     return { kind: "unavailable" };
   }
-  return { kind: "open_conversation_only", conversationId };
+  const hasLocator = [roomSeq, messageId, bindingId, turnItemId, sourceId].some(
+    (value) => value !== undefined,
+  );
+  return hasLocator ? { kind: "unavailable" } : { kind: "open_conversation_only", conversationId };
 }
 
 interface PendingHistoryJump {
@@ -82,6 +85,14 @@ export function consumePendingHistoryJump(jump: PendingHistoryJump): boolean {
   if (pendingJump !== jump) return false;
   enqueuePendingHistoryJump(null);
   return true;
+}
+
+export function discardPendingHistoryJumpOutsideConversation(
+  conversationId: ConversationId | null,
+) {
+  if (pendingJump && pendingJump.conversationId !== conversationId) {
+    enqueuePendingHistoryJump(null);
+  }
 }
 
 export function subscribePendingHistoryJump(listener: () => void) {

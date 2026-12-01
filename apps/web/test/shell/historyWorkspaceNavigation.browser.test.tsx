@@ -1,4 +1,4 @@
-import type { ConversationId } from "@exodus/contracts/protocol/identity";
+import { BindingId, type ConversationId } from "@exodus/contracts/protocol/identity";
 import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { formatHistoryLinkHref } from "@exodus/shared/historyLinks";
 import { expect, it, vi } from "vite-plus/test";
@@ -9,11 +9,13 @@ import {
   type TimelineSlotControls,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
 import { timelineReadAnchor } from "~/domains/conversation/timeline/timelineState";
+import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import {
   useOpenWorkspaceHistory,
   usePendingWorkspaceHistoryJump,
 } from "~/shell/workspace/historyWorkspaceNavigation";
 import { focusWorkspaceConversation } from "~/shell/workspace/useExodusWorkspaceActions";
+import { toastManager } from "~/ui/layout/toast";
 
 import {
   environmentId,
@@ -34,12 +36,21 @@ import {
 } from "../domains/conversation/timeline/timeline.test-fixtures";
 import { render } from "../render";
 
-vi.mock("~/shell/workspace/useExodusWorkspaceActions", () => ({
-  focusWorkspaceConversation: vi.fn(),
-}));
+vi.mock(import("~/shell/workspace/useExodusWorkspaceActions"), { spy: true });
+
+function focusMainForTest() {
+  const previous = defaultInteractionTargetStore.getActiveTarget();
+  defaultInteractionTargetStore.setExplicitTarget({ conversationId: mainId }, "user-select");
+  vi.mocked(focusWorkspaceConversation).mockClear();
+  return {
+    [Symbol.dispose]() {
+      defaultInteractionTargetStore.setExplicitTarget(previous, "user-select");
+    },
+  };
+}
 
 it("anchors a Markdown citation to an earlier Main Segment without focusing or dispatching", async () => {
-  vi.mocked(focusWorkspaceConversation).mockClear();
+  using _focus = focusMainForTest();
   const earlier = { ...timelineItem("Earlier decision", 1, firstBinding), conversationId: mainId };
   const { bindingId, turnItemId } = earlier;
   const href = formatHistoryLinkHref({ conversationId: mainId, bindingId, turnItemId });
@@ -136,7 +147,7 @@ it.each([
 ])(
   "delivers a citation to a destination timeline only when it is visible ($target.conversationId)",
   async ({ target, expectedText }) => {
-    vi.mocked(focusWorkspaceConversation).mockClear();
+    using _focus = focusMainForTest();
     const dispatch = vi.fn();
     const openAnchor = vi.fn();
     const conversationId = target.conversationId;
@@ -196,3 +207,53 @@ it.each([
     expect(dispatch).not.toHaveBeenCalled();
   },
 );
+
+it("cancels a pending citation when the user navigates away before the destination mounts", async () => {
+  using _focus = focusMainForTest();
+  const target = { conversationId: roomConversationId, roomSeq: roomHistoryMessage().seq };
+  const openAnchor = vi.fn();
+  await using screen = await render(<Citation target={target} />);
+  await screen.getByRole("button", { name: "Open citation from Main" }).click();
+  expect(readPendingHistoryJump(environmentId, roomConversationId)).not.toBeNull();
+
+  focusWorkspaceConversation(forkId);
+  expect(readPendingHistoryJump(environmentId, roomConversationId)).toBeNull();
+
+  focusWorkspaceConversation(roomConversationId);
+  await screen.rerender(
+    <div style={{ height: 400, width: 600 }}>
+      <ConversationTimelineContent
+        conversationId={roomConversationId}
+        environmentId={environmentId}
+        visible
+        source={{ kind: "room", roomId, messages: [roomHistoryMessage()] }}
+        readState={null}
+        dispatch={vi.fn()}
+        requestId={() => "request"}
+        onOpenAnchor={openAnchor}
+        renderHeader={(controls) => (
+          <Destination conversationId={roomConversationId} visible controls={controls} />
+        )}
+      />
+    </div>,
+  );
+  await expect.element(screen.getByText("Room milestone check", { exact: true })).toBeVisible();
+  expect(openAnchor).not.toHaveBeenCalled();
+});
+
+it.each([
+  { conversationId: roomConversationId, messageId: "missing-message" },
+  { conversationId: forkId, bindingId: BindingId.make("segment-without-item") },
+])("reports an unresolved citation without focusing $conversationId", async (target) => {
+  using _focus = focusMainForTest();
+  using toast = vi.spyOn(toastManager, "add").mockImplementation(() => "history-toast");
+  await using screen = await render(<Citation target={target} />);
+  await screen.getByRole("button", { name: "Open citation from Main" }).click();
+  expect(toast).toHaveBeenCalledExactlyOnceWith({
+    type: "error",
+    title: "Unable to open referenced history.",
+  });
+  expect(focusWorkspaceConversation).not.toHaveBeenCalled();
+  expect(defaultInteractionTargetStore.getActiveTarget()?.conversationId).toBe(mainId);
+  expect(readPendingHistoryJump(environmentId, target.conversationId)).toBeNull();
+});

@@ -47,7 +47,8 @@ interface SearchTimeBounds {
 
 export function conversationSearchTimeBounds(fromDay: string, toDay: string): SearchTimeBounds {
   const from = new Date(`${fromDay}T00:00:00`);
-  const to = new Date(`${toDay}T23:59:59.999`);
+  const nextMidnight = new Date(`${toDay}T24:00:00`);
+  const to = new Date(nextMidnight.getTime() - 1);
   return {
     from: Number.isFinite(from.getTime()) ? from.toISOString() : undefined,
     to: Number.isFinite(to.getTime()) ? to.toISOString() : undefined,
@@ -190,7 +191,7 @@ export function searchLoadedRoomMessages(input: {
   const hits: ConversationSearchHit[] = [];
 
   for (const message of input.messages) {
-    if (message.publicationStatus === "deleted") continue;
+    if (message.publicationStatus !== "committed") continue;
     const senderLabel =
       message.author.kind === "bot"
         ? (input.resolveBotName?.(message.author.botId) ?? message.author.botId)

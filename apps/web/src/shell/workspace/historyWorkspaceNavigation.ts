@@ -6,15 +6,25 @@ import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
 import {
   consumePendingHistoryJump,
+  discardPendingHistoryJumpOutsideConversation,
   enqueuePendingHistoryJump,
   readPendingHistoryJump,
   resolveHistoryJumpPlan,
   subscribePendingHistoryJump,
   type TimelineSlotControls,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
+import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { toastManager } from "~/ui/layout/toast";
 
 import { focusWorkspaceConversation } from "./useExodusWorkspaceActions";
+
+let focusedConversation = defaultInteractionTargetStore.getActiveTarget()?.conversationId ?? null;
+defaultInteractionTargetStore.subscribe(() => {
+  const next = defaultInteractionTargetStore.getActiveTarget()?.conversationId ?? null;
+  if (next === focusedConversation) return;
+  focusedConversation = next;
+  discardPendingHistoryJumpOutsideConversation(next);
+});
 
 export function useOpenWorkspaceHistory() {
   const gt = useGT();

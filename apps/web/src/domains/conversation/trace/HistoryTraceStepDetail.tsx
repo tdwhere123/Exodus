@@ -65,12 +65,20 @@ function HistoryCitations({
 }
 
 export function TraceStepDetail({ step }: { readonly step: ToolTraceStep }) {
+  const { historyCitations } = step;
   return (
     <>
       {step.detail && <p data-slot="tool-trace-detail-text">{step.detail}</p>}
-      {step.status === "done" && step.historyCitations?.length ? (
-        <HistoryCitations citations={step.historyCitations} onOpen={step.onOpenHistoryLink} />
-      ) : step.monoOutput !== undefined ? (
+      {step.status === "done" && historyCitations !== undefined ? (
+        historyCitations.length > 0 ? (
+          <HistoryCitations citations={historyCitations} onOpen={step.onOpenHistoryLink} />
+        ) : (
+          <p data-slot="tool-trace-detail-text">
+            <T>No matching history entries.</T>
+          </p>
+        )
+      ) : (step.status === "error" || historyCitations === undefined) &&
+        step.monoOutput !== undefined ? (
         <pre data-slot="tool-trace-detail-output">
           <code>{step.monoOutput}</code>
         </pre>
@@ -101,7 +109,7 @@ export function HistoryTraceStepDetail({
         step={{
           ...step,
           ...(history?.detail ? { detail: history.detail } : {}),
-          ...(history?.citations.length ? { historyCitations: history.citations } : {}),
+          historyCitations: history?.citations ?? undefined,
           ...(output === null ? {} : { monoOutput: output }),
         }}
       />

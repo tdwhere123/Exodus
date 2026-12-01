@@ -145,13 +145,13 @@ function useConversationSearchResults(
           order,
           resolveBotName: resolveRoomBotName,
         });
-  const remoteUnavailable = roomMessages === undefined && searchTransport === null;
+  const remoteUnavailable = searchTransport === null;
   const remoteSettled = remoteState.queryKey === queryKey;
   const remoteLoading = enabled && searchTransport !== null && !remoteSettled;
   const remoteError = enabled && searchTransport !== null && remoteSettled && remoteState.error;
   const mergedHits = mergeConversationSearchHits(
     filterConversationSearchHits(localHits, { from, to }),
-    enabled && remoteSettled ? remoteState.response : null,
+    enabled && !remoteUnavailable && remoteSettled ? remoteState.response : null,
     order,
     roomId,
   );
@@ -428,9 +428,16 @@ export function ConversationSearchBar(props: ConversationSearchBarProps) {
         }}
       />
       {invalidRange ? (
-        <p data-slot="conversation-search-status" role="status">
-          <T>Choose an end date on or after the start date.</T>
-        </p>
+        <div
+          data-slot="conversation-search-results"
+          data-ex-glass="dropdown"
+          role="region"
+          aria-label={gt("Search results")}
+        >
+          <p data-slot="conversation-search-status" data-tone="error" role="alert">
+            <T>Choose an end date on or after the start date.</T>
+          </p>
+        </div>
       ) : trimmedQuery.length > 0 ? (
         <ConversationSearchResults
           {...results}

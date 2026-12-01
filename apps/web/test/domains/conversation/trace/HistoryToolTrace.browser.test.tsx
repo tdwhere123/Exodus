@@ -189,14 +189,43 @@ it("loads withheld output only after the user expands the history step", async (
   expect(onOpenHistoryLink).toHaveBeenCalledExactlyOnceWith(target);
 });
 
-it("keeps raw diagnostics available if a history step fails", async () => {
-  const item = toolItem(
-    HistorySearchToolName,
-    { query: "release checklist" },
-    "History access denied.",
+it.each([
+  { toolId: HistorySearchToolName, withheld: false },
+  { toolId: HistorySearchToolName, withheld: true },
+  { toolId: HistoryReadToolName, withheld: false },
+  { toolId: HistoryReadToolName, withheld: true },
+])("displays an empty notice for $toolId (withheld: $withheld)", async ({ toolId, withheld }) => {
+  const input =
+    toolId === HistorySearchToolName ? { query: "missing" } : { conversationId: forkId };
+  const output =
+    toolId === HistorySearchToolName
+      ? { ...searchResult, query: "missing", totalHits: 0, hits: [] }
+      : { ...readResult, entries: [] };
+  const item = toolItem(toolId, input, { structuredContent: output });
+  detailReads.mockReset().mockReturnValue({ item });
+  await using screen = await render(
+    <TurnToolTraceGroup
+      environmentId={environmentId}
+      items={[withheld ? { ...item, output: undefined, outputOmitted: true } : item]}
+    />,
   );
-  await using screen = await render(<TurnToolTraceGroup items={[{ ...item, status: "failed" }]} />);
+  await screen.getByRole("button").click();
+  expect(detailReads).not.toHaveBeenCalled();
+  await screen.getByRole("button").nth(1).click();
+  await expect.element(screen.getByText("No matching history entries.")).toBeVisible();
+  expect(screen.container.querySelectorAll("pre")).toHaveLength(0);
+  if (withheld) expect(detailReads).toHaveBeenCalled();
+});
+
+it.each([
+  { status: "failed", output: "History access denied." },
+  { status: "completed", output: "Unrecognized search response." },
+] as const)("keeps raw diagnostics for a $status history step", async ({ status, output }) => {
+  const item = toolItem(HistorySearchToolName, { query: "release checklist" }, output);
+  await using screen = await render(<TurnToolTraceGroup items={[{ ...item, status }]} />);
   await screen.getByRole("button").click();
   await screen.getByRole("button").nth(1).click();
-  await expect.element(screen.getByText("History access denied.")).toBeVisible();
+  await expect.element(screen.getByText(output)).toBeVisible();
+  expect(screen.container.querySelector("pre")?.textContent).toBe(output);
+  await expect.element(screen.getByText("No matching history entries.")).not.toBeInTheDocument();
 });
