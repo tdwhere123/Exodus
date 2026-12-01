@@ -79,7 +79,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
         instanceId,
         operation,
         detail: instance
-          ? "This provider does not support sign-in in T3 Code."
+          ? "This provider does not support sign-in in Exodus."
           : "This provider instance is no longer available.",
       });
     }
@@ -169,7 +169,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
 
   const checkSharedBinding = Effect.fnUntraced(function* (
     instanceId: ProviderInstanceId,
-    operation: "start" | "logout" | "removeMethod",
+    operation: "start" | "respond" | "complete" | "logout" | "removeMethod",
     auth: ProviderAuthController,
   ) {
     const binding = auth.credentialBinding;
@@ -193,6 +193,25 @@ export const makeProviderAuthService = Effect.gen(function* () {
     }
   });
 
+  const refreshSharedPeers = Effect.fn("ProviderAuthService.refreshSharedPeers")(function* (
+    instanceId: ProviderInstanceId,
+    binding: ProviderAuthController["credentialBinding"],
+  ) {
+    if (!binding) return;
+    const peers = (yield* registry.listInstances).filter(
+      (instance) =>
+        instance.instanceId !== instanceId &&
+        instance.auth?.credentialBinding?.key === binding.key &&
+        instance.auth.credentialBinding.owner === binding.owner &&
+        instance.auth.refreshMethods !== undefined,
+    );
+    yield* Effect.forEach(
+      peers,
+      (peer) => (peer.auth?.refreshMethods ?? Effect.void).pipe(Effect.ignore),
+      { discard: true, concurrency: "unbounded" },
+    );
+  });
+
   return ProviderAuthService.of({
     start: Effect.fn("ProviderAuthService.start")(function* (input, ownerSessionId) {
       return yield* credentialChanges.withPermit(
@@ -205,12 +224,14 @@ export const makeProviderAuthService = Effect.gen(function* () {
             input.methodId,
             input.returnUrl,
             input.callbackMode,
+            refreshSharedPeers(input.instanceId, auth.credentialBinding),
           );
         }),
       );
     }),
     respond: Effect.fn("ProviderAuthService.respond")(function* (input, ownerSessionId) {
       const auth = yield* getController(input.instanceId, "respond");
+      yield* checkSharedBinding(input.instanceId, "respond", auth);
       if (!auth.respond) {
         return yield* new ProviderSetupError({
           instanceId: input.instanceId,
@@ -218,11 +239,20 @@ export const makeProviderAuthService = Effect.gen(function* () {
           detail: "This provider does not accept this sign-in interaction.",
         });
       }
-      return yield* auth.respond(ownerSessionId, input);
+      const nextState = yield* auth.respond(ownerSessionId, input);
+      if (nextState.phase === "succeeded") {
+        yield* refreshSharedPeers(input.instanceId, auth.credentialBinding);
+      }
+      return nextState;
     }),
     complete: Effect.fn("ProviderAuthService.complete")(function* (input, ownerSessionId) {
       const auth = yield* getController(input.instanceId, "complete");
-      return yield* auth.complete(ownerSessionId, input);
+      yield* checkSharedBinding(input.instanceId, "complete", auth);
+      const nextState = yield* auth.complete(ownerSessionId, input);
+      if (nextState.phase === "succeeded") {
+        yield* refreshSharedPeers(input.instanceId, auth.credentialBinding);
+      }
+      return nextState;
     }),
     cancel: Effect.fn("ProviderAuthService.cancel")(function* (input, ownerSessionId) {
       const auth = yield* getController(input.instanceId, "cancel");
@@ -239,7 +269,12 @@ export const makeProviderAuthService = Effect.gen(function* () {
               operation: "removeMethod",
               detail: "This provider does not support removing saved sign-in methods.",
             });
-          return yield* auth.removeMethod(input.methodId);
+          const nextState = yield* auth.removeMethod(
+            input.methodId,
+            stopSessions(input.instanceId, auth.credentialBinding),
+          );
+          yield* refreshSharedPeers(input.instanceId, auth.credentialBinding);
+          return nextState;
         }),
       );
     }),
@@ -248,7 +283,9 @@ export const makeProviderAuthService = Effect.gen(function* () {
         Effect.gen(function* () {
           const auth = yield* getController(input.instanceId, "logout");
           yield* checkSharedBinding(input.instanceId, "logout", auth);
-          return yield* auth.logout(stopSessions(input.instanceId, auth.credentialBinding));
+          const nextState = yield* auth.logout(stopSessions(input.instanceId, auth.credentialBinding));
+          yield* refreshSharedPeers(input.instanceId, auth.credentialBinding);
+          return nextState;
         }),
       );
     }),
@@ -287,6 +324,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
             if (!auth.isLogoutPrompt?.(input.text, input.hasAttachments)) return false;
             yield* checkSharedBinding(input.instanceId, "logout", auth);
             yield* auth.logout(stopSessions(input.instanceId, auth.credentialBinding));
+            yield* refreshSharedPeers(input.instanceId, auth.credentialBinding);
             return true;
           }),
         );

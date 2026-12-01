@@ -434,43 +434,79 @@ const describeUnavailablePiModel = Effect.fn("PiProviderStatus.describeUnavailab
     );
     const platform = yield* HostProcess.Platform;
     return missingCredentials
-      ? `${label} has no credentials configured for ${model.provider}. Choose another model, run \`${piLoginCommand(agentDir, platform)}\` in a terminal and use /login, or configure its API key.`
+      ? `${label} has no credentials configured for ${model.provider}. Choose another model, run \`${piLoginCommand(agentDir, platform)}\` in a terminal and use /login, or sign in from Provider Settings.`
       : unavailable;
   },
 );
+
+function buildPiSubProvidersFromDiscovery(
+  models: ReadonlyArray<ServerProviderModel>,
+  unavailableActiveModel: PiDiscovery["unavailableActiveModel"],
+): ServerProvider["subProviders"] {
+  const seen = new Set<string>();
+  const subProviders: Array<{ readonly name: string; readonly unavailableReason?: string }> = [];
+  for (const model of models) {
+    if (!model.subProvider || seen.has(model.subProvider)) continue;
+    seen.add(model.subProvider);
+    subProviders.push({ name: model.subProvider });
+  }
+  if (unavailableActiveModel !== undefined && !seen.has(unavailableActiveModel.provider)) {
+    subProviders.push({
+      name: unavailableActiveModel.provider,
+      unavailableReason: "Not signed in.",
+    });
+  }
+  return subProviders.length > 0 ? subProviders : undefined;
+}
+
+function makePiStatusDraft(input: {
+  readonly enabled: boolean;
+  readonly checkedAt: string;
+  readonly probe: Parameters<typeof buildServerProvider>[0]["probe"];
+  readonly models: ReadonlyArray<ServerProviderModel>;
+  readonly slashCommands?: Parameters<typeof buildServerProvider>[0]["slashCommands"];
+  readonly skills?: Parameters<typeof buildServerProvider>[0]["skills"];
+  readonly subProviders?: ServerProvider["subProviders"];
+}): ServerProviderDraft {
+  return {
+    ...buildServerProvider({
+      presentation: PI_PRESENTATION,
+      enabled: input.enabled,
+      checkedAt: input.checkedAt,
+      probe: input.probe,
+      models: input.models,
+      ...(input.slashCommands === undefined ? {} : { slashCommands: input.slashCommands }),
+      ...(input.skills === undefined ? {} : { skills: input.skills }),
+    }),
+    setup: { canAuthenticate: true, canInstall: false },
+    ...(input.subProviders === undefined ? {} : { subProviders: input.subProviders }),
+  };
+}
 
 export const buildInitialPiProviderSnapshot = Effect.fn(
   "PiProviderStatus.buildInitialPiProviderSnapshot",
 )(function* (piSettings: PiSettings): Effect.fn.Return<ServerProviderDraft> {
   const checkedAt = yield* Effect.map(DateTime.now, DateTime.formatIso);
   const models = piModelsFromSettings(piSettings.customModels);
-  if (!piSettings.enabled) {
-    return buildServerProvider({
-      presentation: PI_PRESENTATION,
-      enabled: false,
-      checkedAt,
-      models,
-      probe: {
-        installed: false,
-        version: null,
-        status: "warning",
-        auth: { status: "unknown" },
-        message: "Pi is disabled in Exodus settings.",
-      },
-    });
-  }
-  return buildServerProvider({
-    presentation: PI_PRESENTATION,
-    enabled: true,
+  return makePiStatusDraft({
+    enabled: piSettings.enabled,
     checkedAt,
     models,
-    probe: {
-      installed: true,
-      version: null,
-      status: "warning",
-      auth: { status: "unknown" },
-      message: "Checking Pi CLI availability...",
-    },
+    probe: piSettings.enabled
+      ? {
+          installed: true,
+          version: null,
+          status: "warning",
+          auth: { status: "unknown" },
+          message: "Checking Pi CLI availability...",
+        }
+      : {
+          installed: false,
+          version: null,
+          status: "warning",
+          auth: { status: "unknown" },
+          message: "Pi is disabled in Exodus settings.",
+        },
   });
 });
 
@@ -482,20 +518,11 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
 ): Effect.fn.Return<ServerProviderDraft, never, ChildProcessSpawner.ChildProcessSpawner> {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const fallbackModels = piModelsFromSettings(piSettings.customModels);
-  type ProviderInput = Parameters<typeof buildServerProvider>[0];
+  type PiResultDetails = Omit<Parameters<typeof makePiStatusDraft>[0], "enabled" | "checkedAt" | "probe">;
   const makePiProviderResult = (
-    probe: ProviderInput["probe"],
-    details: Pick<ProviderInput, "models" | "slashCommands" | "skills"> = {
-      models: fallbackModels,
-    },
-  ) =>
-    buildServerProvider({
-      presentation: PI_PRESENTATION,
-      enabled: piSettings.enabled,
-      checkedAt,
-      probe,
-      ...details,
-    });
+    probe: Parameters<typeof buildServerProvider>[0]["probe"],
+    details: PiResultDetails = { models: fallbackModels },
+  ) => makePiStatusDraft({ enabled: piSettings.enabled, checkedAt, probe, ...details });
 
   if (!piSettings.enabled) {
     return makePiProviderResult({
@@ -627,7 +654,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
   });
   const platform = yield* HostProcess.Platform;
   const message = !discovery.authenticated
-    ? `Pi has no usable models. Run \`${piLoginCommand(agentDir, platform)}\` in a terminal and use /login, or configure an API key in ${agentDir}.`
+    ? `Pi has no usable models. Sign in or configure an API key in Provider Settings (${agentDir}), or run \`${piLoginCommand(agentDir, platform)}\` in a terminal and use /login.`
     : discovery.unavailableActiveModel === undefined
       ? undefined
       : yield* describeUnavailablePiModel(
@@ -637,16 +664,16 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
           discovery.unavailableActiveModel,
           agentDir,
         );
+  const subProviders = buildPiSubProvidersFromDiscovery(discovery.models, discovery.unavailableActiveModel);
+  const auth = {
+    status: discovery.authenticated ? ("authenticated" as const) : ("unauthenticated" as const),
+    type: "pi",
+    ...(discovery.authenticated ? { canLogout: true } : {}),
+  };
   return {
     ...makePiProviderResult(
-      {
-        installed: true,
-        version,
-        status: discovery.authenticated ? "ready" : "warning",
-        auth: { status: discovery.authenticated ? "authenticated" : "unauthenticated", type: "pi" },
-        ...(message === undefined ? {} : { message }),
-      },
-      { models, slashCommands: discovery.slashCommands, skills: discovery.skills },
+      { installed: true, version, status: discovery.authenticated ? "ready" : "warning", auth, ...(message === undefined ? {} : { message }) },
+      { models, slashCommands: discovery.slashCommands, skills: discovery.skills, ...(subProviders === undefined ? {} : { subProviders }) },
     ),
     ...(discovery.textGenerationUnavailable ? { supportsTextGeneration: false } : {}),
   };

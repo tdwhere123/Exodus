@@ -61,7 +61,9 @@ function makeInstance(input: {
   auth?: ProviderAuthService.ProviderAuthController;
 }): ProviderInstance {
   return {
-    ...input,
+    instanceId: input.instanceId,
+    enabled: input.enabled,
+    ...(input.auth === undefined ? {} : { auth: input.auth }),
     driverKind,
     displayName: undefined,
     continuationIdentity: { driverKind, continuationKey: input.instanceId },
@@ -133,6 +135,7 @@ const makeHarness = Effect.fn("ProviderAuthService.test.makeHarness")(function* 
     sharedBusy?: boolean;
     sharedBusyEffect?: Effect.Effect<boolean>;
     responds?: boolean;
+    removesMethod?: boolean;
     beforeLogout?: Effect.Effect<void>;
     beforeStop?: Effect.Effect<void>;
     beforeListSessions?: Effect.Effect<void>;
@@ -176,6 +179,17 @@ const makeHarness = Effect.fn("ProviderAuthService.test.makeHarness")(function* 
             yield* checkOwner(ownerSessionId, request.flowId, "respond");
             actions.push(`respond:${request.response.type}`);
             return state;
+          }),
+        }
+      : {}),
+    ...(input.removesMethod
+      ? {
+          removeMethod: Effect.fn(function* (methodId, stopSessions) {
+            gateClosed = true;
+            actions.push("close-gate");
+            yield* stopSessions ?? Effect.void;
+            actions.push(`remove-method:${methodId}`);
+            return idle;
           }),
         }
       : {}),
@@ -577,7 +591,7 @@ describe("ProviderAuthService", () => {
 
   it.effect.each([
     { id: ProviderInstanceId.make("missing"), detail: "no longer available" },
-    { id: unsupportedInstanceId, detail: "does not support sign-in" },
+    { id: unsupportedInstanceId, detail: "does not support sign-in in Exodus." },
   ])("rejects setup for unavailable or unsupported instance $id", ({ id, detail }) =>
     Effect.gen(function* () {
       const { service, actions } = yield* makeHarness();
@@ -588,6 +602,7 @@ describe("ProviderAuthService", () => {
         service.start({ instanceId: id }, owner),
         service.complete({ instanceId: id, flowId, callbackUrl }, owner),
         service.cancel({ instanceId: id, flowId }, owner),
+        service.removeMethod({ instanceId: id, methodId: "api-key:openai" }),
         service.logout({ instanceId: id }),
         Stream.runCollect(service.subscribe({ instanceId: id }, owner)),
       ];
@@ -896,4 +911,116 @@ it.effect.each(["selection", "drain"] as const)(
       assert.isFalse(harness.sessions.has(ThreadId.make("target-draining")));
       assert.include(harness.actions, "native-logout");
     }),
+);
+
+it.effect("stops live sessions before removeMethod and checks shared credentials", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness({
+      removesMethod: true,
+      sharedCredentials: true,
+      ...sessionThreads([
+        makeSession("target-session"),
+        makeSession("shared-peer", "ready", otherInstanceId),
+      ]),
+    });
+    const next = yield* harness.service.removeMethod({
+      instanceId,
+      methodId: "api-key:openai",
+    });
+    assert.strictEqual(next.phase, "idle");
+    assert.deepStrictEqual(harness.actions, [
+      "close-gate",
+      "list-threads",
+      "sessions:target-session",
+      "stop:target-session",
+      "sessions:shared-peer",
+      "stop:shared-peer",
+      "invalidate-shared",
+      "remove-method:api-key:openai",
+    ]);
+  }),
+);
+
+it.effect("rejects removeMethod when provider controller does not support it", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness({ removesMethod: false });
+    const error = yield* Effect.flip(
+      harness.service.removeMethod({ instanceId, methodId: "api-key:openai" }),
+    );
+    assert.instanceOf(error, ProviderSetupError);
+    assert.strictEqual(error.operation, "removeMethod");
+    assert.include(error.detail, "does not support removing saved sign-in methods");
+  }),
+);
+
+it.effect("rejects respond and complete while a shared-binding peer is changing credentials", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness({
+      sharedCredentials: true,
+      sharedBusy: true,
+      responds: true,
+    });
+    const respondError = yield* Effect.flip(
+      harness.service.respond(
+        {
+          instanceId,
+          flowId,
+          interactionId: "prompt-1",
+          response: { type: "browser", action: "accept" },
+        },
+        owner,
+      ),
+    );
+    assert.strictEqual(respondError.operation, "respond");
+    assert.include(respondError.detail, "shared sign-in");
+
+    const completeError = yield* Effect.flip(
+      harness.service.complete({ instanceId, flowId, callbackUrl }, owner),
+    );
+    assert.strictEqual(completeError.operation, "complete");
+    assert.include(completeError.detail, "shared sign-in");
+    assert.deepStrictEqual(harness.actions, []);
+  }),
+);
+
+it.effect("refreshes shared-binding peers defining refreshMethods after credential mutations", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness({
+      removesMethod: true,
+      responds: true,
+      sharedCredentials: true,
+    });
+    const peerId = ProviderInstanceId.make("shared-refresh-peer");
+    harness.addInstance(
+      makeInstance({
+        instanceId: peerId,
+        enabled: true,
+        auth: {
+          ...harness.auth,
+          credentialBinding: { owner: "provider", key: "shared" },
+          refreshMethods: Effect.sync(() => {
+            harness.actions.push("peer-refresh-methods");
+          }),
+        },
+      }),
+    );
+
+    yield* harness.service.removeMethod({ instanceId, methodId: "api-key:openai" });
+    assert.isBelow(
+      harness.actions.indexOf("remove-method:api-key:openai"),
+      harness.actions.indexOf("peer-refresh-methods"),
+    );
+
+    harness.actions.length = 0;
+    yield* harness.service.start({ instanceId }, owner);
+    yield* harness.service.complete({ instanceId, flowId, callbackUrl }, owner);
+    assert.include(harness.actions, "peer-refresh-methods");
+
+    harness.actions.length = 0;
+    yield* harness.service.logout({ instanceId });
+    assert.isBelow(
+      harness.actions.indexOf("native-logout"),
+      harness.actions.indexOf("peer-refresh-methods"),
+    );
+  }),
 );

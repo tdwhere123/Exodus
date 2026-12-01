@@ -10,7 +10,10 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
-import { piUsageReader, resolvePiInstanceEnvironment } from "./execution/usage.ts";
+import { piUsageReader, resolvePiAgentDirectories, resolvePiInstanceEnvironment } from "./execution/usage.ts";
+import { buildPiSubProviders, sanitizeEndpointOrigin } from "./auth/authCatalog.ts";
+import { readPiAuthMetadata, readPiModelsSummary } from "./auth/authStorage.ts";
+import { makePiAuthController } from "./auth/piAuthController.ts";
 import { makePiTextGeneration } from "./session/textGeneration.ts";
 import { usesPinnedPiRuntime } from "./protocol/transportGuard.ts";
 import { PiAdapterV2Driver, type PiAdapterV2DriverEnv } from "./adapter.ts";
@@ -99,6 +102,106 @@ const makePiMaintenanceResolver = (
         ),
       );
 
+function formatConfiguredAuthLabel(labels: ReadonlyArray<string>): string | undefined {
+  let result = "";
+  for (const label of labels) {
+    const next = result.length === 0 ? label : `${result}, ${label}`;
+    if (next.length > 64) {
+      return result.length > 0 ? result : label.slice(0, 64);
+    }
+    result = next;
+  }
+  return result.length > 0 ? result : undefined;
+}
+
+const enrichPiSnapshotWithAuthFiles = Effect.fn("PiDriver.enrichSnapshotAuth")(function* (
+  snapshot: ServerProvider,
+  agentDir: string,
+) {
+  if (!snapshot.enabled) return snapshot;
+  const [storedCredentials, customProviders] = yield* Effect.all([
+    readPiAuthMetadata(agentDir),
+    readPiModelsSummary(agentDir),
+  ]);
+  const unavailableActive = snapshot.subProviders?.find((entry) => entry.unavailableReason !== undefined)?.name;
+  const subProviders = buildPiSubProviders({
+    discoveredModels: snapshot.auth.status === "authenticated" ? snapshot.models : [],
+    storedCredentials,
+    customProviders,
+    ...(unavailableActive === undefined ? {} : { unavailableActiveProvider: unavailableActive }),
+  });
+  const endpoint =
+    customProviders.length === 1 ? sanitizeEndpointOrigin(customProviders[0]?.baseUrl) : undefined;
+  const configuredLabels = Array.from(
+    new Set([
+      ...storedCredentials.map((entry) => entry.providerId),
+      ...customProviders.map((entry) => entry.providerId),
+    ]),
+  );
+  const label = formatConfiguredAuthLabel(configuredLabels);
+  return {
+    ...snapshot,
+    auth: {
+      ...snapshot.auth,
+      ...(storedCredentials.length > 0 ? { canLogout: true } : {}),
+      ...(endpoint === undefined ? {} : { endpoint }),
+      ...(label === undefined || snapshot.auth.label !== undefined ? {} : { label }),
+    },
+    ...(subProviders === undefined ? {} : { subProviders }),
+  } satisfies ServerProvider;
+});
+
+const makePiCheckProvider = (input: {
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly pathService: Path.Path;
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
+  readonly probeCwd: string;
+  readonly agentDir: string;
+  readonly config: PiSettings;
+  readonly processEnv: NodeJS.ProcessEnv;
+  readonly compatibility: ProviderHost.ProviderHost["Service"]["compatibility"];
+  readonly stampIdentity: (snapshot: ServerProviderDraft) => ServerProvider;
+}) =>
+  input.fileSystem.makeDirectory(input.probeCwd, { recursive: true }).pipe(
+    Effect.ignore,
+    Effect.andThen(
+      checkPiProviderStatus(input.config, input.processEnv, input.probeCwd, input.compatibility),
+    ),
+    Effect.map(input.stampIdentity),
+    Effect.flatMap((snapshot) => enrichPiSnapshotWithAuthFiles(snapshot, input.agentDir)),
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner),
+    Effect.provideService(FileSystem.FileSystem, input.fileSystem),
+    Effect.provideService(Path.Path, input.pathService),
+  );
+
+const makePiSnapshotEnricher =
+  (input: {
+    readonly resolveMaintenance: Effect.Success<ReturnType<typeof makePiMaintenanceResolver>>;
+    readonly httpClient: HttpClient.HttpClient;
+    readonly latestVersions: ProviderLatestVersions.ProviderLatestVersions["Service"];
+  }) =>
+  ({
+    settings,
+    snapshot,
+    publishSnapshot,
+  }: {
+    readonly settings: ProviderSnapshotSettings<PiSettings>;
+    readonly snapshot: ServerProvider;
+    readonly publishSnapshot: (snapshot: ServerProvider) => Effect.Effect<void>;
+  }) =>
+    input.resolveMaintenance().pipe(
+      Effect.flatMap((maintenanceCapabilities) =>
+        enrichPiSnapshot({
+          snapshot,
+          maintenanceCapabilities,
+          enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
+          publishSnapshot,
+        }),
+      ),
+      Effect.provideService(HttpClient.HttpClient, input.httpClient),
+      Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, input.latestVersions),
+    );
+
 export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
   driverKind: DRIVER_KIND,
   metadata: {
@@ -129,6 +232,7 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
       host.paths.baseDir,
       pathService,
     );
+    const { agentDir } = resolvePiAgentDirectories(processEnv, host.paths.baseDir, pathService);
     const continuationIdentity = defaultProviderContinuationIdentity({
       driverKind: DRIVER_KIND,
       instanceId,
@@ -172,16 +276,17 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
       host.compatibility,
     );
 
-    const checkProvider = fileSystem
-      .makeDirectory(probeCwd, { recursive: true })
-      .pipe(
-        Effect.ignore,
-        Effect.andThen(
-          checkPiProviderStatus(effectiveConfig, processEnv, probeCwd, host.compatibility),
-        ),
-        Effect.map(stampIdentity),
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      );
+    const checkProvider = makePiCheckProvider({
+      fileSystem,
+      pathService,
+      spawner,
+      probeCwd,
+      agentDir,
+      config: effectiveConfig,
+      processEnv,
+      compatibility: host.compatibility,
+      stampIdentity,
+    });
 
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
     const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<PiSettings>>({
@@ -192,19 +297,7 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
       initialSnapshot: (settings) =>
         buildInitialPiProviderSnapshot(settings.provider).pipe(Effect.map(stampIdentity)),
       checkProvider,
-      enrichSnapshot: ({ settings, snapshot: currentSnapshot, publishSnapshot }) =>
-        resolveMaintenance().pipe(
-          Effect.flatMap((maintenanceCapabilities) =>
-            enrichPiSnapshot({
-              snapshot: currentSnapshot,
-              maintenanceCapabilities,
-              enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
-              publishSnapshot,
-            }),
-          ),
-          Effect.provideService(HttpClient.HttpClient, httpClient),
-          Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, latestVersions),
-        ),
+      enrichSnapshot: makePiSnapshotEnricher({ resolveMaintenance, httpClient, latestVersions }),
     }).pipe(
       Effect.mapError(
         (cause) =>
@@ -216,6 +309,12 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
           }),
       ),
     );
+    const auth = yield* makePiAuthController({
+      instanceId,
+      agentDir,
+      probeCwd,
+      snapshot,
+    });
 
     return {
       instanceId,
@@ -251,6 +350,7 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
             ),
       orchestrationAdapter,
       textGeneration,
+      auth,
     } satisfies ProviderInstance;
   }),
 };

@@ -18,6 +18,7 @@ export interface ProviderAuthController {
   readonly refreshMethods?: Effect.Effect<void>;
   readonly removeMethod?: (
     methodId: string,
+    stopSessions?: Effect.Effect<void, ProviderSetupError>,
   ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
   readonly withAccess?: <A, E, R>(
     task: Effect.Effect<A, E, R>,
@@ -28,6 +29,7 @@ export interface ProviderAuthController {
     methodId?: string,
     returnUrl?: string,
     callbackMode?: "server" | "client",
+    onCredentialsChanged?: Effect.Effect<void>,
   ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
   readonly complete: (
     ownerSessionId: string,
