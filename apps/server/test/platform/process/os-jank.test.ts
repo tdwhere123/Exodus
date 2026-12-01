@@ -45,7 +45,7 @@ it("preserves an explicitly configured HOME", () => {
   assert.equal(env.HOME, "/custom/home");
 });
 
-const loginShellCapture = (lines: ReadonlyArray<string>): LoginShellExecFileReader =>
+const loginShellCapture = (lines: ReadonlyArray<string>) =>
   vi.fn<LoginShellExecFileReader>(() => lines.join("\n"));
 
 const posixFixPath = (
