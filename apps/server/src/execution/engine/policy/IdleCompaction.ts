@@ -31,6 +31,22 @@ export interface IdleCompactionWindowOptions {
   readonly promptCacheTtlMs?: number | null | undefined;
 }
 
+/** Wall (civil) plus process-local monotonic sample of one idle-compaction observation. */
+export interface IdleCompactionClockSample {
+  readonly wallMs: number;
+  readonly monotonicMs: number;
+}
+
+/** Civil wall on first observation/restart; with `origin`, elapsed monotonic now. */
+export function idleCompactionNowMs(
+  sample: IdleCompactionClockSample,
+  origin?: IdleCompactionClockSample,
+): number {
+  return origin === undefined
+    ? sample.wallMs
+    : origin.wallMs + (sample.monotonicMs - origin.monotonicMs);
+}
+
 /**
  * When an idle Pi thread should compact, or null when it should not. The window
  * starts shortly before the prompt cache expires so compaction reuses the warm

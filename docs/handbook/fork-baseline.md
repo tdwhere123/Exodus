@@ -36,6 +36,21 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 Template for later cards: **file**, **reason**, **call boundary**,
 **regression tests**.
 
+### BE-04 — Idle compaction monotonic wait budget
+
+In-process idle compaction consumes a process-local remaining wait on the
+monotonic clock (`idleCompactionNowMs`). Civil `promptCacheExpiresAt` stays
+the persisted expiry and the restart-reconciliation timestamp.
+
+| File                                                                  | Reason                                               | Call boundary                                 | Regression tests                                                  |
+| --------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------- |
+| `apps/server/src/execution/engine/policy/IdleCompaction.ts`           | Split civil window from process-local now            | `idleCompactionWindow`, `idleCompactionNowMs` | `apps/server/test/execution/engine/policy/IdleCompaction.test.ts` |
+| `apps/server/src/execution/engine/reactions/IdleCompactionService.ts` | Pin first-observation origin; sleep remaining budget | `compactWhenDue`                              | same                                                              |
+
+`IdleCompactionSession.compact` still compares `DateTime.now` to
+`cacheExpiresAtMs` (residual: a forward wall jump after a monotonic wait can
+still skip at the session layer). Out of this card's write scope.
+
 ### Pi 1.7.0 runtime upgrade
 
 Updated the workspace dependency and pinned transport guard inputs for Pi 1.7.0.
