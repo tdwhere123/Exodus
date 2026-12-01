@@ -15,8 +15,14 @@ import {
 
 import EngineBaselineV2 from "./001_EngineBaselineV2.ts";
 import WorkflowsBaseline from "./002_WorkflowsBaseline.ts";
-import ExodusBaseline, { ensureExpandedExodusBaselineSchema } from "./003_ExodusBaseline.ts";
-import { ensureReceiptProofAndOutboxOutcome } from "./engine/receiptProofAndOutboxOutcome.ts";
+import ExodusBaseline, {
+  ensureExpandedExodusBaselineSchema,
+  hasMissingExpandedExodusBaselineSchema,
+} from "./003_ExodusBaseline.ts";
+import {
+  ensureReceiptProofAndOutboxOutcome,
+  readLegacyEngineSchemaRepair,
+} from "./engine/receiptProofAndOutboxOutcome.ts";
 import ObservationTruthLedger from "./015_ObservationTruthLedger.ts";
 import ObservationLedgerHardening from "./016_ObservationLedgerHardening.ts";
 import ObservationLedgerGenerationRepair from "./017_ObservationLedgerGenerationRepair.ts";
@@ -109,7 +115,16 @@ const readCompatibleMigrationHistory = Effect.fn("readCompatibleMigrationHistory
 });
 
 export const hasPendingMigrations = readCompatibleMigrationHistory().pipe(
-  Effect.map((recorded) => (recorded.at(-1)?.id ?? 0) < migrationHead),
+  Effect.flatMap(
+    Effect.fnUntraced(function* (recorded) {
+      if ((recorded.at(-1)?.id ?? 0) < migrationHead) return true;
+      if (!recordedEngineBaseline(recorded)) return false;
+      // The CLI must acquire ownership for repairs even after all numbered migrations ran.
+      const { missingReceiptProof, rebuildOutbox } = yield* readLegacyEngineSchemaRepair();
+      if (missingReceiptProof || rebuildOutbox) return true;
+      return yield* hasMissingExpandedExodusBaselineSchema;
+    }),
+  ),
 );
 
 const migrate = Migrator.make({});

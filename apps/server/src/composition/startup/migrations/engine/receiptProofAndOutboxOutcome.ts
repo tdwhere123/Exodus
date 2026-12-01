@@ -41,12 +41,24 @@ export const createOrchestrationEffectOutboxTable = Effect.gen(function* () {
   `;
 });
 
+export const readLegacyEngineSchemaRepair = Effect.fn("readLegacyEngineSchemaRepair")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const receipts = yield* sql<{ name: string }>`PRAGMA table_info(orchestration_command_receipts)`;
+  const [outbox] = yield* sql<{ sql: string | null }>`
+    SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ${outboxTable}
+  `;
+  return {
+    missingReceiptProof: !receipts.some(({ name }) => name === "result_proof_json"),
+    rebuildOutbox: outbox !== undefined && outbox.sql?.includes(pairingCheckMarker) !== true,
+  };
+});
+
 /** Fold retired 14 into recorded EngineBaseline DBs without re-running 001. */
 export const ensureReceiptProofAndOutboxOutcome = Effect.fn("ensureReceiptProofAndOutboxOutcome")(
   function* () {
     const sql = yield* SqlClient.SqlClient;
-    const receipts = yield* sql<{ name: string }>`PRAGMA table_info(orchestration_command_receipts)`;
-    if (!receipts.some(({ name }) => name === "result_proof_json")) {
+    const { missingReceiptProof, rebuildOutbox } = yield* readLegacyEngineSchemaRepair();
+    if (missingReceiptProof) {
       yield* sql`
         ALTER TABLE orchestration_command_receipts ADD COLUMN result_proof_json TEXT CHECK (
           result_proof_json IS NULL OR (
@@ -63,11 +75,7 @@ export const ensureReceiptProofAndOutboxOutcome = Effect.fn("ensureReceiptProofA
       `;
     }
 
-    const [table] = yield* sql<{ sql: string | null }>`
-      SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ${outboxTable}
-    `;
-    if (table === undefined) return;
-    if (table.sql?.includes(pairingCheckMarker) === true) return;
+    if (!rebuildOutbox) return;
 
     const columns = yield* sql<{ name: string }>`PRAGMA table_info(orchestration_v2_effect_outbox)`;
     const hasOutcome = columns.some(({ name }) => name === "outcome_code");
