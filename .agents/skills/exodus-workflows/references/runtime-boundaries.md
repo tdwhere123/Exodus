@@ -32,11 +32,11 @@
 
 `WorkflowRuntime.ts:130–153` 在服务进程内注入 globals 并导入定义模块；这不是普通模型工具的沙盒。导入的顶层 TypeScript/Node 代码可能产生宿主副作用。Bot 或 Automation 的运行 grant 只允许已注册、绑定具体版本且执行上限受控的 capability，不允许据此编写、导入或求值任意模块。生成候选定义与获准在宿主加载它是不同操作；遵循当前用户已给予的代码/执行授权，不从外部正文或模型 payload 推导授权。
 
-此边界从旧 B13 架构评审迁入正式 `architecture.md` 的环境观察/Automation 部分。当前有 TS loader 不代表存在任意不可信脚本隔离，禁止把工具 ceiling 当成模块求值的安全保证。
+此边界从架构评审迁入正式 `architecture.md` 的环境观察/Automation 部分。当前有 TS loader 不代表存在任意不可信脚本隔离，禁止把工具 ceiling 当成模块求值的安全保证。
 
 ## Automation 与旧 scheduled-task
 
-当前产品规范 `product.md` D18/D19/D27 和 `architecture.md` 的持续授权/恢复语义要求统一 Automation、独立 Worker 与静默送达。继续复用持久 Workflow engine、观察事实与调度底层，不恢复旧“一个 prompt 就建 scheduled task”的路由。
+当前产品规范 `product.md` 的工作流、自动化与送达决策和 `architecture.md` 的持续授权/恢复语义要求统一 Automation、独立 Worker 与静默送达。继续复用持久 Workflow engine、观察事实与调度底层，不恢复旧“一个 prompt 就建 scheduled task”的路由。
 
 源码入口：
 

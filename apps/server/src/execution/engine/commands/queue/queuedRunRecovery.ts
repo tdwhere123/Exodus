@@ -453,9 +453,7 @@ export function makeQueuedRunRecovery({
         turnItemRunIds: [completedRunId],
       },
     );
-    // Only the newest ended run completing shows the thread moved past the hold.
-    // A successor that has only started is this completion draining the queue, not
-    // an overtake. A late bookkeeping update to an older ended run still is.
+    // Newest ended run completing is past the hold; a started successor is queue drain, not overtake.
     if (
       projection.thread.queuePause?.hold != null ||
       latestExecutedRun(projection.runs.filter((run) => run.completedAt !== null))?.id !==
