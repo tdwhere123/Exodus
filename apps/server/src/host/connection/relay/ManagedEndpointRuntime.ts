@@ -27,6 +27,10 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ServerSecretStore from "../../../platform/secrets/ServerSecretStoreTag.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as RelayClientLedger from "./RelayClientLedger.ts";
+import {
+  classifyRelayClientOutput,
+  isRejectedRelayClientTunnelOutput,
+} from "./relayClientOutput.ts";
 
 export type CloudManagedEndpointRuntimeStatus =
   | {
@@ -157,37 +161,6 @@ function needsPinnedRelayClient(executable: RelayClient.RelayClientStatus): bool
     (executable.status === "available" &&
       executable.source === "managed" &&
       !RelayClient.isPinnedManagedRelayClient(executable))
-  );
-}
-
-export function classifyRelayClientOutput(
-  line: string,
-): "connected" | "unregistered" | "warning" | "debug" {
-  if (/\bRegistered tunnel connection\b/iu.test(line)) {
-    return "connected";
-  }
-  // cloudflared logs a browser closing its request mid-stream as ERR; the tunnel itself is fine.
-  if (
-    /\bERR\s+(?:Request failed\s+)?error="Incoming request ended abruptly: context canceled"(?:\s|$)/u.test(
-      line,
-    )
-  ) {
-    return "debug";
-  }
-  // cloudflared uses zerolog FTL/PNC for fatal/panic; classify them above debug too.
-  if (/\b(?:ERR|WRN|FTL|PNC)\b/u.test(line)) {
-    return "warning";
-  }
-  return /\bINF\b.*\bUnregistered tunnel connection\b/u.test(line) ? "unregistered" : "debug";
-}
-
-/** Edge rejection wording varies; any Unauthorized registration error counts. */
-export function isRejectedRelayClientTunnelOutput(line: string): boolean {
-  return (
-    /\bRegister tunnel error from server side\b/iu.test(line) &&
-    /error="(?:Unauthorized:[^"]*|Failed to get tunnel|Tunnel not found|Record for tunnel not found|Invalid tunnel secret)"/iu.test(
-      line,
-    )
   );
 }
 
