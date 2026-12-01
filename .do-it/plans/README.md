@@ -34,9 +34,9 @@
 | [FE-17](frontend/17-workbench-and-resources.md)                         | Stage 4 | 专业工作台（凹弧页签、Git 工作副本、Diff、文件/写作帷幕、终端/预览/PR）收口 | `FE-05`、`FE-08`、`FE-12`                                      | `space/{connected-panel,dock,layout}/`、`domains/{git,files,editing,environment}/`                                                     |
 | [FE-18](frontend/18-settings-and-bot-config.md)                         | Stage 4 | 设置覆盖层、个人中心与专属 `BotConfigModal` 旅程收口                        | `FE-02`、`FE-05`、`FE-08`、`FE-09`                             | `domains/settings/**`、`domains/relations/bot-config/`                                                                                 |
 
-## 2. 后端卡片（`BE-01`–`BE-07`）
+## 2. 后端卡片（`BE-01`–`BE-05`、`BE-07`）
 
-`BE-07` 为解决当前图形界面无法登录配置模型的最高优可用性切片；`BE-01`–`BE-06` 均为独立的「核查证实 → 按需最小修复/测量/研究」单切片。
+`BE-07` 为解决当前图形界面无法登录配置模型的最高优可用性切片；`BE-01`–`BE-05` 均为独立的「核查证实 → 按需最小修复/测量/研究」单切片。`BE-06` 多 Bot Room 对照研究已收口（保留现状，无后续实施卡），结论见 [research.md §6](../research.md#6-be-06-room-通信研究收口)。
 
 | 卡                                                    | 独立交付目标                                                      | 依赖 | 主要写入范围                                                                                            |
 | ----------------------------------------------------- | ----------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------- |
@@ -46,7 +46,6 @@
 | [BE-03](backend/03-host-exit-lifecycle.md)            | 宿主 Relay `SIGINT/SIGTERM` 退出职责与子进程排空竞态核查          | —    | `apps/server/src/host/connection/relay/ManagedEndpointRuntime.ts`                                       |
 | [BE-04](backend/04-idle-compaction-clock.md)          | `IdleCompactionService` 系统时钟跃迁核查与单调等待预算收敛        | —    | `apps/server/src/execution/engine/{reactions,policy}/IdleCompaction*`                                   |
 | [BE-05](backend/05-resource-admission-measurement.md) | 宿主物理资源准入真实压力测量与单点瓶颈优化                        | —    | `apps/server/test/host/admission/`、证实瓶颈时 `apps/server/src/host/admission/`                        |
-| [BE-06](backend/06-room-communication-study.md)       | 多 Bot `Room` 数据流精简分析与 `herdrdev/herdr` 固定 SHA 对照研究 | —    | 研究报告与规范/后续独立实施卡建议（本卡零生产协议改动）                                                 |
 
 ## 3. 编排、共享文件与资源纪律
 
