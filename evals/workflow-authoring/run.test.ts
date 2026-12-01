@@ -35,3 +35,12 @@ it("an answer to another task fails with the reason", async () => {
     await grade(fixture("webhook-filter-and-dedupe"), entry("replay-keeps-what-it-read")),
   ).toEqual(["restart while waiting: No workflow named stamp is defined."]);
 });
+
+it("a webhook agent without a Bot assignment fails the deliveries case", async () => {
+  expect(
+    await grade(fixture("webhook-filter-without-bot"), entry("webhook-filter-and-dedupe")),
+  ).toEqual([
+    "deliveries: A failed deploy's run did not complete: investigate: A triggered workflow agent requires an explicitly assigned Bot.",
+    "deliveries: It started no agent for a failed deploy.",
+  ]);
+});

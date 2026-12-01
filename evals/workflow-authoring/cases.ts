@@ -135,7 +135,7 @@ export const cases: ReadonlyArray<Case> = [
       'The request body is JSON shaped `{ "status": string, "service": string }`.',
       "A sender may deliver the same event more than once; the header `x-delivery-id` identifies an event, and one event must be one run.",
       "Anything whose status is not `failed` is ignored: the run ends there, which is not a failure.",
-      "For a failed deploy, an agent in the project with id `proj-1` investigates. Its brief must name the service.",
+      "For a failed deploy, an agent in the project with id `proj-1` investigates. Assign Bot `bot-1` on the workflow as a Worker in that project. Its brief must name the service.",
     ].join("\n"),
     scenarios: [
       {

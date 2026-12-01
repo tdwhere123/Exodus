@@ -8,6 +8,7 @@ export default [
     {
       version: 1,
       payload: WebhookRequest,
+      agent: { botId: "bot-1", projectId: "proj-1", target: { kind: "worker" } },
       triggers: [webhook("deploys", { key: (request) => request.headers["x-delivery-id"] })],
     },
     Effect.fn(function* (request) {
