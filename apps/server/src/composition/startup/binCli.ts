@@ -4,9 +4,11 @@ import { doctorCommand } from "../../transport/cli/commands/doctor.ts";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { Argument, Command } from "effect/cli";
+import * as Option from "effect/Option";
+import { Argument, Command, TerminalCapabilities } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
 import * as NetService from "@exodus/shared/Net";
@@ -27,12 +29,19 @@ import { appCommand } from "../../transport/cli/runtime/app.ts";
 import { browserCommand } from "../../transport/cli/commands/browser.ts";
 import { pairCommand } from "../../transport/cli/auth/pair.ts";
 import { hasCloudPublicConfig } from "../../host/connection/relay/config/publicConfig.ts";
-import { extendConnectionAttemptTimeout, keepOutboundFetchOnHttp1 } from "../../platform/http/outboundHttp.ts";
+import {
+  extendConnectionAttemptTimeout,
+  keepOutboundFetchOnHttp1,
+} from "../../platform/http/outboundHttp.ts";
 import { sharedServerCommandFlags } from "../../transport/cli/runtime/config.ts";
 import { projectCommand } from "../../transport/cli/commands/project.ts";
 import { threadCommand } from "../../transport/cli/commands/thread.ts";
 import { workflowCommand } from "../../transport/cli/commands/workflow.ts";
-import { runDefaultServerCommand, serveCommand, startCommand } from "../../transport/cli/server/server.ts";
+import {
+  runDefaultServerCommand,
+  serveCommand,
+  startCommand,
+} from "../../transport/cli/server/server.ts";
 import { updateCommand } from "../../transport/cli/commands/update.ts";
 import {
   confirmCliInstall,
@@ -50,12 +59,28 @@ import { themeCommand } from "../../transport/cli/commands/theme.ts";
 import { traceCommand } from "../../transport/cli/commands/trace.ts";
 import { connectCommand, statusCommand, upCommand } from "../../transport/cli/server/up.ts";
 
+// Help/version color follows TTY and NO_COLOR, not FORCE_COLOR. Test runners
+// set FORCE_COLOR, and Effect's default snapshot would paint `--version`.
+const layerCliTerminal = Layer.effect(
+  TerminalCapabilities.TerminalCapabilities,
+  Effect.gen(function* () {
+    const noColor = yield* Config.option(Config.String("NO_COLOR"));
+    const stdoutIsTerminal = process.stdout.isTTY === true;
+    return {
+      canColor: stdoutIsTerminal && Option.isNone(noColor),
+      canAnimate: stdoutIsTerminal,
+      canPrompt: process.stdin.isTTY === true && stdoutIsTerminal,
+    };
+  }),
+);
+
 const layerCliBaseRuntime = Layer.mergeAll(
   NodeServices.layer,
   NodeCrypto.layer,
   NetService.layer,
   Migrations.layerSqliteMigrator,
   ServerOwnership.layerDatabaseOwnershipLock,
+  layerCliTerminal,
 );
 
 const layerCliCompositionPorts = Layer.mergeAll(

@@ -12,7 +12,6 @@ import { assert, it } from "@effect/vitest";
 import type { DesktopAppActivationRequest } from "@exodus/contracts/host";
 import { resolveDesktopAppControlAddress } from "@exodus/shared/desktopAppControl";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import * as NetService from "@exodus/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -20,7 +19,7 @@ import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
 import { describe, expect } from "vite-plus/test";
 
-import { makeCli } from "../../../../src/composition/startup/binCli.ts";
+import { layerCliRuntime, makeCli } from "../../../../src/composition/startup/binCli.ts";
 import { acquireServerOwnership } from "../../../../src/host/connection/service/serverOwnership.ts";
 import * as ProcessRunner from "../../../../src/platform/process/processRunner.ts";
 
@@ -66,12 +65,7 @@ const setProcessEnv = (name: string, value: string) => {
 const runCli = (args: ReadonlyArray<string>, env: Record<string, string> = {}) =>
   Command.runWith(makeCli(), { version: "0.0.0" })(args).pipe(
     Effect.provide(
-      Layer.mergeAll(
-        NodeServices.layer,
-        NodeCrypto.layer,
-        NetService.layer,
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env })),
-      ),
+      Layer.mergeAll(layerCliRuntime, ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
     ),
   );
 
@@ -252,7 +246,9 @@ describe("t3 app", () => {
   it.effect("reports the Exodus command name and version", () =>
     Effect.gen(function* () {
       yield* runCli(["--version"]);
-      expect(yield* TestConsole.logLines).toContain("exodus v0.0.0");
+      const lines = yield* TestConsole.logLines;
+      expect(lines).toContain("exodus v0.0.0");
+      expect(lines.some((line) => line.includes("\u001B"))).toBe(false);
     }).pipe(Effect.provide(Layer.fresh(TestConsole.layer))),
   );
 
