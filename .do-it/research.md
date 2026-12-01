@@ -1,8 +1,8 @@
 # 本轮研究依据与边界
 
-日期：2026-12-01。Exodus 固定源码：[`f222ee157e34681ba16c87c51320aac2b3f4c09d`](https://github.com/tdwhere123/Exodus/tree/f222ee157e34681ba16c87c51320aac2b3f4c09d)。所有下述行号指该提交；本地安装时须与收尾后的实际 HEAD 对照。do-it 对照基线为 `412d6a49f78cb35ab0e4f6320da633487c736e6e`（0.19.2），继续负责通用工作流程；前端 skill 只补 Exodus 的前端工程、组件设计和页面执行约束。
+日期：2026-12-01。Exodus 代码基线：[`f222ee157e34681ba16c87c51320aac2b3f4c09d`](https://github.com/tdwhere123/Exodus/tree/f222ee157e34681ba16c87c51320aac2b3f4c09d)（当前 `main` 生产源码与之完全一致）。do-it 对照基线为 `412d6a49f78cb35ab0e4f6320da633487c736e6e`（0.19.2），继续负责通用工作流程；前端 skill 只补 Exodus 的前端工程、组件设计和页面执行约束。
 
-本轮读取了文档、源码树、若干核心实现与测试意图，覆盖范围足以确定计划起点。没有安装项目依赖、执行应用测试/构建、运行 Pi、打开真实页面或进行性能采样。`源码确认`、`待验证候选`、`历史实测` 分开标注，安装包本身不是新的运行验收。
+本文件汇总静态源码核查事实、外部参考与未验证边界。规划期尚未执行应用测试/构建、运行 Pi、打开真实页面或进行性能采样；`源码确认`、`待验证候选`、`历史实测` 严格分开标注，静态研究结论不替代各切片执行时的运行验收。
 
 ## 1. 已完成的工作
 
@@ -14,13 +14,18 @@
 
 ## 2. 前端检查结果
 
-| 发现                             | 证据（固定 SHA）                                                                                                                                                                                                                                                               | 结论与去向                                                                                                          |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| Web Secret/Link 缺少操作入口     | `packages/contracts/src/execution/engine/v2/v2TurnItems.ts:136–201,399–405` 有两类；`apps/web/src/domains/conversation/timeline/TimelineRow.tsx:336–362`、`TimelineRuntimeRequestCard.tsx:413–437` 仅 approval/user_input 专门操作；现有 client-runtime 有独立 secret/link API | 源码确认的接线缺口，FE-02。不是新的统一 runtime-request 协议；敏感输入不入普通 draft                                |
-| secondary 视图未形成完整产品闭环 | `space/exodusViewManifests.ts:185–235` 默认关闭；`domains/environment/secondary/{PullRequestResourceView,IssueResourceView,WorkflowResourceView}.tsx` 主要是 metadata/引用；`DeviceResourceView.tsx:13–61` 是空控制 callback 与 metadata adapter                               | PR 先做 FE-03；Issue/Workflow/Device 保留具体后置条件。默认关闭不等于已启用功能全面故障，Gallery 样例不等于生产接线 |
-| Conversation shell 混合能力行为  | `shell/ConnectedConversationWorkspace.tsx:192–331,394–462,512–639` 同时承担 Fork、请求、Room recipient、chapter 操作                                                                                                                                                           | FE-01 按能力边界提取；保留已有焦点与幂等保护，不按行数拆文件                                                        |
-| 长会话与多保活视图成本           | `ConnectedConversationTimeline.tsx:70–84`、`useTimelineWindow.ts:40–55` 按全部 binding 派生 detail；`KeepAliveViewHost.tsx:214–229` 扫描后代收集滚动位置                                                                                                                       | 待验证性能候选，FE-01 明确承担冷启动、可输入、1000+历史、流式+多视图测量；没有数据不宣称卡顿/泄漏                   |
-| reduced-motion 的命令式滚动      | `ConversationTimelineContent.tsx:323–329` 使用 animated:true；Gallery MotionConfig 不能证明该滚动自动服从偏好                                                                                                                                                                  | FE-06 真实浏览器确认，有复现才修                                                                                    |
+| 发现                                       | 证据（当前源码基线）                                                                                                                                                                                                                                                           | 结论与去向                                                                                                                       |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Web 状态层仍残留 `legacy-ade` 与双轨投影   | `state/orchestration.ts:1`、`state/threads.ts:13–14` 仍导入 `@exodus/client-runtime/legacy-ade/{thread-shell,thread-controls}`（`no-target-imports-legacy` 漏加 `apps/web/src/**`），`state/` 共 36 个混合文件被 14 处视图消费                                                 | 源码确认的底层架构债，由 FE-01 优先清零并锁入结构守卫棘轮                                                                        |
+| 启动外观三管并跑与顶层 `components/` 残留  | `appInit.tsx:6–58` 同时跑旧 `startClientAppearance`、`useTheme` 并反向从 `domains/settings` 导入外观恢复；顶层 `components/` 仍有 32 文件 / 4,876 行挂在 `__root.tsx` 与认证路由                                                                                               | 源码确认的底层边界混乱，由 FE-02 收口单一外观权威并归拢宿主/连接/认证边界                                                        |
+| 顶层分裂内核、`git/core` 重影与杂物桶目录  | `markdown`（2,395 行）、`terminal`（4,951 行）、`speech`（745 行）、`browser`（552 行）与 `domains/*` 分裂；`domains/git/core`（18 文件）与 `diff-surface` 重叠；`lib/`（3,369 行 / 63 引用）与 `hooks/`（2,287 行 / 27 引用）充当兜底杂物间                                   | 源码确认的架构碎片化，由 FE-03 合并同域内核、清理冗余分支并收紧目录守卫                                                          |
+| Shell 混写业务与 `Connected*` 三明治双层壳 | `shell/ConnectedConversationWorkspace.tsx:94–97,192–331,394–462,512–639` 混写多项领域动作；`domains/{room,fork,automation,worker,settings}/connected/*-connected.css`（约 940 行）在纯组件外二次套顶栏/状态条/边框                                                             | FE-04 抽薄 `shell/` 与 `Connected*` 接线层，消除双层壳并确立请求/资源槽位                                                        |
+| 长会话与多保活视图成本                     | `ConnectedConversationTimeline.tsx:70–84`、`useTimelineWindow.ts:40–55` 按全部 binding 派生 detail；`KeepAliveViewHost.tsx:214–229` 扫描后代收集滚动位置                                                                                                                       | FE-05 在底层重构完成后实测冷启动、可输入、1000+历史、流式+多视图性能基线并收敛实证热点                                           |
+| 北极星样板自身精致度不足且与真组件脱节     | `gallery/specimen/*`（47 文件 / 10,736 行）既存在审美/留白/比例仍待拔高的问题，又包含 `SpecimenComposer`、`SpecimenFilesExplorer` 等私造 mock 控件与重复 CSS，导致样板与生产双轨漂移                                                                                           | Stage 2 先做 FE-06 北极星诊断与高标准重塑拍板、FE-07 升级 `ui/` 底座，再由 FE-08 完成北极星「真组件同源化」定标                  |
+| 模型配置无法登录且 UI 简陋失真             | `PiDriver.create`（`packages/providers/pi/src/server/driver.ts:220–254`）未实现 `auth` 控制器，`ProviderAuthService.ts:82` 抛遗留 `"does not support sign-in in T3 Code"`；Web 端 `ProviderModelsAccordion.tsx` 将整个 Pi 压成单行，弹窗仅剩无用 `Enable provider` 开关        | 实锤阻塞级缺口：后端由 BE-07 接入 Pi 1.7.0 `pi auth` 与受管 `models.json`，前端由 FE-06/08 重塑 UX 并由 FE-09 完成登录与配置闭环 |
+| Web Secret/Link 缺少操作入口               | `packages/contracts/src/execution/engine/v2/v2TurnItems.ts:136–201,399–405` 有两类；`apps/web/src/domains/conversation/timeline/TimelineRow.tsx:336–362`、`TimelineRuntimeRequestCard.tsx:413–437` 仅 approval/user_input 专门操作；现有 client-runtime 有独立 secret/link API | 源码确认的接线缺口，在架构与 `ui/` 升级后由 FE-10（Secret）与 FE-11（Link）一次性闭环                                            |
+| secondary 视图未形成完整产品闭环           | `space/exodusViewManifests.ts:185–235` 默认关闭；`domains/environment/secondary/{PullRequestResourceView,IssueResourceView,WorkflowResourceView}.tsx` 主要是 metadata/引用；`DeviceResourceView.tsx:13–61` 是空控制 callback 与 metadata adapter                               | PR 只读闭环由 FE-12 落地；Issue/Workflow/Device 保留具体后置条件。默认关闭不等于已启用功能故障，Gallery 样例不等于生产接线       |
+| reduced-motion 的命令式滚动                | `ConversationTimelineContent.tsx:323–329` 使用 animated:true；Gallery MotionConfig 不能证明该滚动自动服从偏好                                                                                                                                                                  | FE-15 在真实浏览器下验证 Room 搜索滚动，有复现即修                                                                               |
 
 已存在的保护不能删：Compiler（`vite.config.ts:390`）、Base UI portal（menu/popover/dialog）、KeepAlive 的 DOM 身份/scroll/inert/禁用不加载（`KeepAliveViewHost.tsx:238–384`）、LegendList（`ConversationTimelineContent.tsx:523–599`）、流式文本 selector（`client-runtime/.../threadDetail.ts:320–343,393–416`）、visible refresh gate（`useTimelineWindow.ts:203–227`）、共享 runtime stream（`protocol/projection/subscriptions.ts:144–154`）、发送快照与 unknown/same-requestId 恢复（`composerSubmission.ts:173–320`）。
 
@@ -33,11 +38,11 @@
 | 发现                                 | 当前证据                                                                                                                                                                         | 去向与限制                                                                                                    |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | EventSink 仍使用 unbounded           | `apps/server/src/execution/engine/commit/EventSink.ts:301,1071`；1076–1092 bounded 是显式选项；1016–1048 已有持久 replay；323–336 保护提交/发表顺序                              | BE-01 核查消费者与慢消费者压力。存在 unbounded 不是已证实泄漏；直接改阻塞队列也可能损害发布链                 |
-| native schedule 退场仍有源码残余     | `automation/delivery/observationRecovery.ts:416–435` 查 scheduled_tasks；`composition/startup/migrations/001_EngineBaselineV2.ts:516–598` 建相关表/索引；B17 已退役原生服务/tool | BE-01 查可达性、存量数据和现行消费者后再定删留；不能仅凭旧名认定死代码                                        |
-| 宿主信号由 relay runtime 注册        | `host/connection/relay/ManagedEndpointRuntime.ts:246–261` 自行监听 SIGINT/SIGTERM，且有同进程组解释                                                                              | BE-01 核查 owner/退出竞态，不能只因监听器存在判错；PSM 已是小组合服务，旧拆分目标过时                         |
-| IdleCompaction 窗口仍读取 civil time | `execution/engine/reactions/IdleCompactionService.ts:147–153`；旧 B13 记录 WSL 时间跃迁影响短 TTL                                                                                | BE-01 沿 policy 复现前后跳/重启，先分外部时间和相对预算再决定改动                                             |
-| Room 路由与可靠性分层已存在          | `conversation/room/routing/roomRouting.ts:13–32` 很薄；admission:169–228/360–448 冻结与原子接纳；reconciler:71–146/156–186 区分 accepted/rejected/absent/unknown                 | BE-02 在相同语义下比较；用户已确认候选为 `https://github.com/herdrdev/herdr`（尚未核查 SHA/源码），不预设替换 |
-| 资源准入已有完整机制                 | `host/admission/resourceAdmission.ts:300–333,375–403,472–508,554–598,685–691` 有 guard、预约、cleanup_unknown、样本/epoch、限时刷新、队列与循环                                  | BE-03 测现有机制，不重新实现；GPU/磁盘/API 是独立后置需求                                                     |
+| native schedule 退场仍有源码残余     | `automation/delivery/observationRecovery.ts:416–435` 查 scheduled_tasks；`composition/startup/migrations/001_EngineBaselineV2.ts:516–598` 建相关表/索引；B17 已退役原生服务/tool | BE-02 查可达性、存量数据和现行消费者后再定删留；不能仅凭旧名认定死代码                                        |
+| 宿主信号由 relay runtime 注册        | `host/connection/relay/ManagedEndpointRuntime.ts:246–261` 自行监听 SIGINT/SIGTERM，且有同进程组解释                                                                              | BE-03 核查 owner/退出竞态，不能只因监听器存在判错；PSM 已是小组合服务，旧拆分目标过时                         |
+| IdleCompaction 窗口仍读取 civil time | `execution/engine/reactions/IdleCompactionService.ts:147–153`；旧 B13 记录 WSL 时间跃迁影响短 TTL                                                                                | BE-04 沿 policy 复现前后跳/重启，先分外部时间和相对预算再决定改动                                             |
+| 资源准入已有完整机制                 | `host/admission/resourceAdmission.ts:300–333,375–403,472–508,554–598,685–691` 有 guard、预约、cleanup_unknown、样本/epoch、限时刷新、队列与循环                                  | BE-05 测现有机制，不重新实现；GPU/磁盘/API 是独立后置需求                                                     |
+| Room 路由与可靠性分层已存在          | `conversation/room/routing/roomRouting.ts:13–32` 很薄；admission:169–228/360–448 冻结与原子接纳；reconciler:71–146/156–186 区分 accepted/rejected/absent/unknown                 | BE-06 在相同语义下比较；用户已确认候选为 `https://github.com/herdrdev/herdr`（尚未核查 SHA/源码），不预设替换 |
 
 Pi 当前 `packages/providers/pi/src/server/session/runtime/sessionEventPump.ts:418–450,518–584` 已处理自动重试、压缩、settlement、stale connection 与串行 permit；`turnSettlement.ts:160–186` 区分中断/失败/完成。后端质量优化不能再叠一层重试，也不能因为本地适配收尾而让远端同时重写这条链路。
 
@@ -58,7 +63,7 @@ Workflow 文档检查发现：通用 DSL 接受的能力不等于 Exodus 正式 
 
 真实产品参考用于观察局部机制：[Linear](https://linear.app/)、[Things](https://culturedcode.com/things/)、[Raycast](https://www.raycast.com/)、[Rauno](https://rauno.me/)。比较重点是信息层级、密度、键盘/焦点、快捷操作和动效反馈，不要求 Exodus 长成这些产品，也不由观感推断其源码架构。
 
-UI SDK、Open Vetta、Paseo、Theia、Dockview 等仍是按具体问题再研究的候选；本轮没有证明需要迁移现有组件体系。多 Bot 通信候选已由用户确认为 `https://github.com/herdrdev/herdr`，待 BE-02 固定提交 SHA 与源码实读后再给结论，不预设替换。
+UI SDK、Open Vetta、Paseo、Theia、Dockview 等仍是按具体问题再研究的候选；本轮没有证明需要迁移现有组件体系。多 Bot 通信候选已由用户确认为 `https://github.com/herdrdev/herdr`，待 BE-06 固定提交 SHA 与源码实读后再给结论，不预设替换。
 
 ## 5. 旧 reviews 的承接
 
@@ -66,7 +71,7 @@ UI SDK、Open Vetta、Paseo、Theia、Dockview 等仍是按具体问题再研究
 
 旧架构评审执行边界矩阵中的 Workflow 特例也已显式迁入 architecture 与 workflow skill/doc：TS 模块在宿主服务进程中求值，Bot grant 仅覆盖注册且版本绑定的受限 capability，不能授权任意模块写入/导入/求值。它与正式 Worker 接纳是不同层的边界，不能因保留 loader 就默认有任意脚本沙盒。
 
-原 `B13-deep-audit.md` 的 W0–W8、Q-R01–17 与历史 review 修复已完成，留 acceptance 与 Git。旧 C/L/H 轨道只把当前核查仍有依据的项带进 BE-01，其余保留 backlog 待按真实需求核查，不重新标为欠债。
+原 `B13-deep-audit.md` 的 W0–W8、Q-R01–17 与历史 review 修复已完成，留 acceptance 与 Git。旧 C/L/H 轨道只把当前核查仍有依据的项带进 BE-01–BE-04，其余保留 backlog 待按真实需求核查，不重新标为欠债。
 
 W4 DDL 是历史关闭决定。当前 `composition/startup/migrations/Migrations.ts:16–35` 注册 baseline 001–003 与 015–020；57–93 的历史冲突守卫、102–110 的外键检查仍是有效约束。不能依据旧“3 份基线”文字再次 squash 当前库。native schedules/PR babysitting 的完整退场已由 F1i/B17 完成，残余调查与重开整个退场是两回事。
 

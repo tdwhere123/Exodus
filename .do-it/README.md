@@ -1,14 +1,14 @@
 # Exodus 工作入口
 
-一期前后端 38 张计划、后续人格/认知种子调整、Pi 1.7.0 与 Bot 历史查阅已经完成。现在围绕现有产品继续改善工程质量、补齐真实交互，再打磨组件和页面。本包依据 `f222ee157e34681ba16c87c51320aac2b3f4c09d` 整理；本地收尾完成后，以实际 HEAD 核对差异再开工。
+一期前后端 38 张计划（`B0–B17`、`F0–F2`）、人格与认知种子调整、Pi 1.7.0 升级及 Bot 主动历史查阅（`S01–S37`）均已合入当前 `main`。当前阶段采用 **一卡一独立可验收切片（1 Card = 1 独立交付任务/PR）** 推进：前端遵循「**先修好底层架构与状态边界 → 再重塑升级北极星样板与 `ui/` 底座（真组件同源） → 随后补齐缺失交互/资源闭环 → 最后对标新北极星收口全站旅程**」四步路线；后端按独立核查/测量/研究切片并行推进。
 
 | 需要什么                           | 入口                                                                                     |
 | ---------------------------------- | ---------------------------------------------------------------------------------------- |
-| 当前做哪些事、依赖关系             | [plans/README.md](plans/README.md)                                                       |
-| 后端计划                           | [plans/backend/](plans/backend/)                                                         |
-| 前端计划                           | [plans/frontend/](plans/frontend/)                                                       |
+| 当前计划总表、四阶段顺序与编排规则 | [plans/README.md](plans/README.md)                                                       |
+| 后端切片卡（`BE-01`–`BE-07`）      | [plans/backend/](plans/backend/)                                                         |
+| 前端切片卡（`FE-01`–`FE-18`）      | [plans/frontend/](plans/frontend/)                                                       |
 | 完整后置方向与进入条件             | [plans/backlog.md](plans/backlog.md)                                                     |
-| 本轮源码发现、外部参考与未验证范围 | [research.md](research.md)                                                               |
+| 当前源码核查事实、外部参考与边界   | [research.md](research.md)                                                               |
 | 产品决定 D01–D33                   | [specs/product.md](specs/product.md)                                                     |
 | 权威、事务、权限、运行与恢复       | [specs/architecture.md](specs/architecture.md)                                           |
 | 会话、Worker、Room、Fork 行为      | [specs/conversations.md](specs/conversations.md)                                         |
@@ -17,10 +17,9 @@
 | 已确认视觉与素材规则               | [ui-ux/DESIGN.md](ui-ux/DESIGN.md)                                                       |
 | 历史验收与证据                     | [plans/acceptance.md](plans/acceptance.md)                                               |
 
-`specs/` 和 `ui-ux/` 保存长期决定；计划只保存尚未完成的工作。通用调研、实现、验证和 review 使用已安装的 do-it，不另建后端流程或重复的通用 skill。仓库前端 skill 补充前端工程、设计与页面验证约束。
+## 协作与归档纪律
 
-计划和 Issue 不指定 bot、模型或运行地点。可以由云端提出 Issue，后续执行者按 Issue 实现，再经云端 review 与用户本地最终 review。提 Issue、提交代码、合并与发布仍分别遵循当前会话授权；本包本身没有创建远程 Issue 或修改生产源码。
-
-完成后先把长期决定更新到规范，将提交、验证环境、实际结果和 `NOT_VERIFIED` 留在 PR/必要验收记录，再删除已通过的计划并从总表移除。旧卡与旧 reviews 由 Git 历史保留，不另建归档目录。
-
-读取时先看当前任务卡和所引章节；超过 30KB 的文件先定位标题再分段读取。设计目标、源码事实、真实运行结果和未验证项必须分开写。
+- **权威分工**：`specs/` 和 `ui-ux/` 保存长期产品与设计决定；`plans/` 只保存尚未完成的活动卡片。通用调研、实现、验证和评审流程复用 `do-it` 与仓库 [AGENTS.md](../AGENTS.md)，前端工作叠加 `.agents/skills/` 中的 `frontend-engineering`、`frontend-design`、`frontend-review`、`test-exodus-app`、`test-exodus-mobile`。
+- **中立卡片与授权边界**：卡片只定义目标、`in scope`、互斥写范围、源码事实和验收门禁，不预绑特定模型或执行环境。代码提交、合并、远程推送与 PR 创建严格遵循当前会话的用户授权。
+- **收口删卡**：每张卡经独立评审与用户本地验收通过后，先将新增长期规则回写至 `specs/` 或 `ui-ux/`、把必要验收记录与 `NOT_VERIFIED` 边界留证，再删除已完成卡片文件并从 [plans/README.md](plans/README.md) 移除。历史卡片与评审由 Git 历史保留，不另建归档目录。
+- **按需分段读取**：先读当前任务卡及所引章节；超过 30 KB 的文档先用 `rg -n '^#{1,4} '` 定位标题再分段读取。设计目标、源码事实、真实运行结果和 `NOT_VERIFIED` 必须严格区分。
