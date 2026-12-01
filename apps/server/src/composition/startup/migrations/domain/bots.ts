@@ -5,7 +5,7 @@ export const createBotSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`
-    CREATE TABLE exodus_bots (
+    CREATE TABLE IF NOT EXISTS exodus_bots (
       bot_id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       avatar TEXT,
@@ -27,7 +27,7 @@ export const createBotSchema = Effect.gen(function* () {
   `;
   yield* sql`CREATE UNIQUE INDEX exodus_bots_main_idx ON exodus_bots(is_main) WHERE is_main = 1`;
   yield* sql`
-    CREATE TRIGGER exodus_bots_preserve_deletion_barrier
+    CREATE TRIGGER IF NOT EXISTS exodus_bots_preserve_deletion_barrier
     BEFORE UPDATE OF deletion_barrier_at, lifecycle ON exodus_bots
     WHEN OLD.deletion_barrier_at IS NOT NULL AND (
       NEW.deletion_barrier_at IS NOT OLD.deletion_barrier_at OR
@@ -40,7 +40,7 @@ export const createBotSchema = Effect.gen(function* () {
 
   // Project IDs are T3 identities. Its rebuildable projection cannot own an Exodus grant.
   yield* sql`
-    CREATE TABLE exodus_bot_project_grants (
+    CREATE TABLE IF NOT EXISTS exodus_bot_project_grants (
       bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id),
       project_id TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('active', 'revoked')),
@@ -51,12 +51,12 @@ export const createBotSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE INDEX exodus_bot_project_grants_project_idx
+    CREATE INDEX IF NOT EXISTS exodus_bot_project_grants_project_idx
     ON exodus_bot_project_grants (project_id, bot_id) WHERE status = 'active'
   `;
 
   yield* sql`
-    CREATE TABLE exodus_persona_versions (
+    CREATE TABLE IF NOT EXISTS exodus_persona_versions (
       owner_kind TEXT NOT NULL CHECK (owner_kind IN ('product', 'user', 'bot')),
       owner_id TEXT NOT NULL,
       document_kind TEXT NOT NULL CHECK (
@@ -95,15 +95,15 @@ export const createBotSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE INDEX exodus_persona_versions_digest_idx
+    CREATE INDEX IF NOT EXISTS exodus_persona_versions_digest_idx
     ON exodus_persona_versions (owner_kind, owner_id, document_kind, digest)
   `;
   yield* sql`
-    CREATE INDEX exodus_persona_versions_path_idx
+    CREATE INDEX IF NOT EXISTS exodus_persona_versions_path_idx
     ON exodus_persona_versions (relative_path)
   `;
   yield* sql`
-    CREATE TRIGGER exodus_persona_versions_immutable
+    CREATE TRIGGER IF NOT EXISTS exodus_persona_versions_immutable
     BEFORE UPDATE ON exodus_persona_versions
     BEGIN
       SELECT RAISE(ABORT, 'Persona versions are immutable');
@@ -111,7 +111,7 @@ export const createBotSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TABLE exodus_persona_pointers (
+    CREATE TABLE IF NOT EXISTS exodus_persona_pointers (
       owner_kind TEXT NOT NULL,
       owner_id TEXT NOT NULL,
       document_kind TEXT NOT NULL,
@@ -131,7 +131,7 @@ export const createBotExpansionSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`
-    CREATE TABLE exodus_bot_skill_configs (
+    CREATE TABLE IF NOT EXISTS exodus_bot_skill_configs (
       bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id),
       skill_id TEXT NOT NULL CHECK (length(trim(skill_id)) > 0),
       enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
@@ -142,7 +142,7 @@ export const createBotExpansionSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TABLE exodus_bot_batches (
+    CREATE TABLE IF NOT EXISTS exodus_bot_batches (
       batch_request_id TEXT PRIMARY KEY CHECK (length(trim(batch_request_id)) > 0),
       initiator_kind TEXT NOT NULL CHECK (initiator_kind IN ('user', 'bot')),
       initiator_bot_id TEXT REFERENCES exodus_bots(bot_id),
@@ -161,7 +161,7 @@ export const createBotExpansionSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TRIGGER exodus_bot_batches_preserve_provenance
+    CREATE TRIGGER IF NOT EXISTS exodus_bot_batches_preserve_provenance
     BEFORE UPDATE OF batch_request_id, initiator_kind, initiator_bot_id, initiator_binding_id, source_ref
       ON exodus_bot_batches
     WHEN NEW.batch_request_id <> OLD.batch_request_id
@@ -175,7 +175,7 @@ export const createBotExpansionSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TABLE exodus_bot_batch_items (
+    CREATE TABLE IF NOT EXISTS exodus_bot_batch_items (
       batch_request_id TEXT NOT NULL REFERENCES exodus_bot_batches(batch_request_id),
       item_key TEXT NOT NULL CHECK (length(trim(item_key)) > 0),
       item_index INTEGER NOT NULL CHECK (item_index >= 0),
@@ -194,12 +194,12 @@ export const createBotExpansionSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE INDEX exodus_bot_batch_items_order_idx
+    CREATE INDEX IF NOT EXISTS exodus_bot_batch_items_order_idx
     ON exodus_bot_batch_items (batch_request_id, item_index, item_key)
   `;
 
   yield* sql`
-    CREATE TRIGGER exodus_bot_batch_items_preserve_succeeded
+    CREATE TRIGGER IF NOT EXISTS exodus_bot_batch_items_preserve_succeeded
     BEFORE UPDATE ON exodus_bot_batch_items
     WHEN OLD.status = 'succeeded' AND (
       NEW.status <> 'succeeded'
@@ -211,7 +211,7 @@ export const createBotExpansionSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TABLE exodus_bot_deletion_jobs (
+    CREATE TABLE IF NOT EXISTS exodus_bot_deletion_jobs (
       job_id TEXT PRIMARY KEY CHECK (length(trim(job_id)) > 0),
       bot_id TEXT NOT NULL UNIQUE REFERENCES exodus_bots(bot_id),
       barrier_at TEXT NOT NULL CHECK (length(trim(barrier_at)) > 0),
@@ -228,12 +228,12 @@ export const createBotExpansionSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE INDEX idx_exodus_bot_deletion_jobs_status
+    CREATE INDEX IF NOT EXISTS idx_exodus_bot_deletion_jobs_status
     ON exodus_bot_deletion_jobs (status, started_at, job_id)
   `;
 
   yield* sql`
-    CREATE TABLE exodus_bot_deletion_steps (
+    CREATE TABLE IF NOT EXISTS exodus_bot_deletion_steps (
       job_id TEXT NOT NULL REFERENCES exodus_bot_deletion_jobs(job_id),
       step_kind TEXT NOT NULL CHECK (
         step_kind IN (

@@ -86,11 +86,7 @@ const applyExpandedSchemaGroup = Effect.fn("applyExpandedSchemaGroup")(function*
   `;
   const have = new Set(present.map(({ name }) => name));
   if (tables.every((table) => have.has(table))) return;
-  // One table is not the group. Drop whatever landed, then create every object in this group.
-  for (const table of tables.toReversed()) {
-    if (!have.has(table)) continue;
-    yield* sql.unsafe(`DROP TABLE IF EXISTS "${table}"`);
-  }
+  // Keep existing tables and their rows. CREATE IF NOT EXISTS fills only the missing objects.
   yield* create;
 });
 

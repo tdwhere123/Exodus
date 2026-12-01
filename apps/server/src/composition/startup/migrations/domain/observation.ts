@@ -5,7 +5,7 @@ export const createObservationSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`
-    CREATE TABLE exodus_observation_subscriptions (
+    CREATE TABLE IF NOT EXISTS exodus_observation_subscriptions (
       subscription_id TEXT PRIMARY KEY,
       source_kind TEXT NOT NULL CHECK (source_kind IN ('schedule', 'webhook', 'pull_request', 'issue', 'workflow')),
       target_key TEXT NOT NULL,
@@ -26,21 +26,21 @@ export const createObservationSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE INDEX exodus_observation_subscriptions_due_idx
+    CREATE INDEX IF NOT EXISTS exodus_observation_subscriptions_due_idx
     ON exodus_observation_subscriptions (next_due_at, subscription_id)
     WHERE status = 'active' AND next_due_at IS NOT NULL
   `;
   yield* sql`
-    CREATE INDEX exodus_observation_subscriptions_shared_idx
+    CREATE INDEX IF NOT EXISTS exodus_observation_subscriptions_shared_idx
     ON exodus_observation_subscriptions (source_kind, target_key, credential_scope_key, filter_digest)
     WHERE status = 'active'
   `;
   yield* sql`
-    CREATE INDEX exodus_observation_subscriptions_bot_idx
+    CREATE INDEX IF NOT EXISTS exodus_observation_subscriptions_bot_idx
     ON exodus_observation_subscriptions (exclusive_bot_id, status) WHERE exclusive_bot_id IS NOT NULL
   `;
   yield* sql`
-    CREATE TABLE exodus_observation_cursors (
+    CREATE TABLE IF NOT EXISTS exodus_observation_cursors (
       subscription_id TEXT PRIMARY KEY REFERENCES exodus_observation_subscriptions(subscription_id),
       cursor_value TEXT,
       coverage_mode TEXT NOT NULL CHECK (coverage_mode IN ('full_catchup', 'latest_snapshot', 'history_gap')),
@@ -57,7 +57,7 @@ export const createObservationSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE TABLE exodus_observation_events (
+    CREATE TABLE IF NOT EXISTS exodus_observation_events (
       event_id TEXT PRIMARY KEY,
       subscription_id TEXT NOT NULL REFERENCES exodus_observation_subscriptions(subscription_id),
       dedupe_key TEXT NOT NULL,
@@ -73,11 +73,11 @@ export const createObservationSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE INDEX exodus_observation_events_occurred_idx
+    CREATE INDEX IF NOT EXISTS exodus_observation_events_occurred_idx
     ON exodus_observation_events (subscription_id, occurred_at DESC, event_id DESC)
   `;
   yield* sql`
-    CREATE TABLE exodus_observation_correlations (
+    CREATE TABLE IF NOT EXISTS exodus_observation_correlations (
       correlation_id TEXT PRIMARY KEY,
       event_id TEXT NOT NULL REFERENCES exodus_observation_events(event_id),
       target_kind TEXT NOT NULL CHECK (target_kind IN ('conversation', 'room', 'work_item', 'project', 'pull_request', 'issue')),
@@ -89,7 +89,7 @@ export const createObservationSchema = Effect.gen(function* () {
 
   // Missing JSON keys evaluate to NULL, which SQLite CHECK accepts without an explicit truth test.
   yield* sql`
-    CREATE TABLE exodus_automation_grants (
+    CREATE TABLE IF NOT EXISTS exodus_automation_grants (
       grant_id TEXT PRIMARY KEY CHECK (length(trim(grant_id)) > 0),
       bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id),
       project_id TEXT CHECK (project_id IS NULL OR length(trim(project_id)) > 0),
@@ -130,12 +130,12 @@ export const createObservationSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE INDEX exodus_automation_grants_bot_scope_idx
+    CREATE INDEX IF NOT EXISTS exodus_automation_grants_bot_scope_idx
     ON exodus_automation_grants (bot_id, project_id)
     WHERE revoked_at IS NULL
   `;
   yield* sql`
-    CREATE TRIGGER exodus_automation_grants_preserve_invariants
+    CREATE TRIGGER IF NOT EXISTS exodus_automation_grants_preserve_invariants
     BEFORE UPDATE ON exodus_automation_grants
     WHEN NEW.grant_id <> OLD.grant_id
       OR NEW.bot_id <> OLD.bot_id
@@ -151,7 +151,7 @@ export const createObservationSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TABLE "exodus_observation_rules" (
+    CREATE TABLE IF NOT EXISTS "exodus_observation_rules" (
       rule_id TEXT PRIMARY KEY CHECK (length(trim(rule_id)) > 0),
       subscription_id TEXT NOT NULL REFERENCES exodus_observation_subscriptions(subscription_id),
       executor_kind TEXT NOT NULL CHECK (executor_kind IN ('bot_worker', 'deterministic_workflow')),
@@ -219,16 +219,16 @@ export const createObservationSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE INDEX exodus_observation_rules_bot_idx
+    CREATE INDEX IF NOT EXISTS exodus_observation_rules_bot_idx
     ON exodus_observation_rules (responsible_bot_id, status)
     WHERE responsible_bot_id IS NOT NULL
   `;
   yield* sql`
-    CREATE INDEX exodus_observation_rules_subscription_idx
+    CREATE INDEX IF NOT EXISTS exodus_observation_rules_subscription_idx
     ON exodus_observation_rules (subscription_id, status)
   `;
   yield* sql`
-    CREATE TRIGGER exodus_observation_rules_preserve_invariants
+    CREATE TRIGGER IF NOT EXISTS exodus_observation_rules_preserve_invariants
     BEFORE UPDATE ON exodus_observation_rules
     WHEN NEW.rule_id <> OLD.rule_id
       OR NEW.subscription_id <> OLD.subscription_id
@@ -243,7 +243,7 @@ export const createObservationSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TABLE exodus_source_disclosure_grants (
+    CREATE TABLE IF NOT EXISTS exodus_source_disclosure_grants (
       disclosure_id TEXT PRIMARY KEY CHECK (length(trim(disclosure_id)) > 0),
       target_bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id),
       rule_id TEXT REFERENCES exodus_observation_rules(rule_id),
@@ -265,17 +265,17 @@ export const createObservationSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE INDEX exodus_disclosure_source_idx
+    CREATE INDEX IF NOT EXISTS exodus_disclosure_source_idx
     ON exodus_source_disclosure_grants (target_bot_id, source_id, source_revision)
     WHERE revoked_at IS NULL AND source_id IS NOT NULL
   `;
   yield* sql`
-    CREATE INDEX exodus_disclosure_subscription_idx
+    CREATE INDEX IF NOT EXISTS exodus_disclosure_subscription_idx
     ON exodus_source_disclosure_grants (target_bot_id, subscription_id)
     WHERE revoked_at IS NULL AND subscription_id IS NOT NULL
   `;
   yield* sql`
-    CREATE TRIGGER exodus_source_disclosure_grants_preserve_invariants
+    CREATE TRIGGER IF NOT EXISTS exodus_source_disclosure_grants_preserve_invariants
     BEFORE UPDATE ON exodus_source_disclosure_grants
     WHEN NEW.disclosure_id <> OLD.disclosure_id
       OR NEW.target_bot_id <> OLD.target_bot_id
@@ -292,7 +292,7 @@ export const createObservationSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TABLE "exodus_observation_deliveries" (
+    CREATE TABLE IF NOT EXISTS "exodus_observation_deliveries" (
       delivery_id TEXT PRIMARY KEY CHECK (length(trim(delivery_id)) > 0),
       subscription_id TEXT NOT NULL REFERENCES exodus_observation_subscriptions(subscription_id),
       rule_id TEXT REFERENCES exodus_observation_rules(rule_id),
@@ -372,12 +372,12 @@ export const createObservationSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE INDEX exodus_delivery_grant_claim_idx
+    CREATE INDEX IF NOT EXISTS exodus_delivery_grant_claim_idx
     ON exodus_observation_deliveries (grant_id, claim_generation, claimed_mono_ms)
     WHERE grant_id IS NOT NULL AND claimed_mono_ms IS NOT NULL
   `;
   yield* sql`
-    CREATE TRIGGER exodus_observation_deliveries_preserve_invariants
+    CREATE TRIGGER IF NOT EXISTS exodus_observation_deliveries_preserve_invariants
     BEFORE UPDATE ON exodus_observation_deliveries
     WHEN NEW.delivery_id <> OLD.delivery_id
       OR NEW.subscription_id <> OLD.subscription_id
@@ -398,7 +398,7 @@ export const createObservationSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TABLE exodus_observation_coverage_intervals (
+    CREATE TABLE IF NOT EXISTS exodus_observation_coverage_intervals (
       subscription_id TEXT NOT NULL REFERENCES exodus_observation_subscriptions(subscription_id),
       cursor_version INTEGER NOT NULL CHECK (cursor_version >= 1),
       interval_ordinal INTEGER NOT NULL CHECK (interval_ordinal >= 0),
@@ -427,14 +427,14 @@ export const createObservationSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TRIGGER exodus_observation_coverage_intervals_immutable_update
+    CREATE TRIGGER IF NOT EXISTS exodus_observation_coverage_intervals_immutable_update
     BEFORE UPDATE ON exodus_observation_coverage_intervals
     BEGIN
       SELECT RAISE(ABORT, 'Observation coverage intervals are append-only');
     END
   `;
   yield* sql`
-    CREATE TRIGGER exodus_observation_coverage_intervals_immutable_delete
+    CREATE TRIGGER IF NOT EXISTS exodus_observation_coverage_intervals_immutable_delete
     BEFORE DELETE ON exodus_observation_coverage_intervals
     BEGIN
       SELECT RAISE(ABORT, 'Observation coverage intervals cannot be deleted');

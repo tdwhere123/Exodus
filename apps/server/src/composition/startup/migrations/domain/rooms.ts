@@ -5,7 +5,7 @@ export const createRoomSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`
-    CREATE TABLE exodus_rooms (
+    CREATE TABLE IF NOT EXISTS exodus_rooms (
       room_id TEXT PRIMARY KEY CHECK (length(trim(room_id)) > 0),
       conversation_id TEXT NOT NULL UNIQUE REFERENCES exodus_conversations(conversation_id),
       name TEXT NOT NULL CHECK (length(trim(name)) > 0),
@@ -21,7 +21,7 @@ export const createRoomSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE TRIGGER exodus_rooms_verify_conversation
+    CREATE TRIGGER IF NOT EXISTS exodus_rooms_verify_conversation
     BEFORE INSERT ON exodus_rooms
     WHEN NOT EXISTS (
       SELECT 1 FROM exodus_conversations
@@ -34,7 +34,7 @@ export const createRoomSchema = Effect.gen(function* () {
     END
   `;
   yield* sql`
-    CREATE TRIGGER exodus_rooms_preserve_invariants
+    CREATE TRIGGER IF NOT EXISTS exodus_rooms_preserve_invariants
     BEFORE UPDATE ON exodus_rooms
     WHEN NEW.room_id <> OLD.room_id
       OR NEW.conversation_id <> OLD.conversation_id
@@ -53,7 +53,7 @@ export const createRoomSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TABLE exodus_room_members (
+    CREATE TABLE IF NOT EXISTS exodus_room_members (
       room_id TEXT NOT NULL REFERENCES exodus_rooms(room_id),
       bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id),
       status TEXT NOT NULL CHECK (status IN ('active', 'removed')),
@@ -66,11 +66,11 @@ export const createRoomSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE INDEX exodus_room_members_bot_idx
+    CREATE INDEX IF NOT EXISTS exodus_room_members_bot_idx
     ON exodus_room_members (bot_id, status, room_id)
   `;
   yield* sql`
-    CREATE TRIGGER exodus_room_members_preserve_invariants
+    CREATE TRIGGER IF NOT EXISTS exodus_room_members_preserve_invariants
     BEFORE UPDATE ON exodus_room_members
     WHEN NEW.room_id <> OLD.room_id
       OR NEW.bot_id <> OLD.bot_id
@@ -86,7 +86,7 @@ export const createRoomSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TABLE exodus_room_messages (
+    CREATE TABLE IF NOT EXISTS exodus_room_messages (
       message_id TEXT PRIMARY KEY CHECK (length(trim(message_id)) > 0),
       room_id TEXT NOT NULL REFERENCES exodus_rooms(room_id),
       seq INTEGER NOT NULL CHECK (seq >= 1),
@@ -116,7 +116,7 @@ export const createRoomSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE TRIGGER exodus_room_messages_verify_source
+    CREATE TRIGGER IF NOT EXISTS exodus_room_messages_verify_source
     BEFORE INSERT ON exodus_room_messages
     WHEN NOT EXISTS (
       SELECT 1 FROM exodus_source_refs
@@ -132,7 +132,7 @@ export const createRoomSchema = Effect.gen(function* () {
     END
   `;
   yield* sql`
-    CREATE TRIGGER exodus_room_messages_preserve_invariants
+    CREATE TRIGGER IF NOT EXISTS exodus_room_messages_preserve_invariants
     BEFORE UPDATE ON exodus_room_messages
     WHEN NEW.message_id <> OLD.message_id
       OR NEW.room_id <> OLD.room_id
@@ -150,7 +150,7 @@ export const createRoomSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TABLE exodus_recipient_deliveries (
+    CREATE TABLE IF NOT EXISTS exodus_recipient_deliveries (
       delivery_id TEXT PRIMARY KEY CHECK (length(trim(delivery_id)) > 0),
       room_id TEXT NOT NULL REFERENCES exodus_rooms(room_id),
       message_id TEXT NOT NULL REFERENCES exodus_room_messages(message_id),
@@ -181,15 +181,15 @@ export const createRoomSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE INDEX exodus_recipient_deliveries_room_message_idx
+    CREATE INDEX IF NOT EXISTS exodus_recipient_deliveries_room_message_idx
     ON exodus_recipient_deliveries (room_id, message_id)
   `;
   yield* sql`
-    CREATE INDEX exodus_recipient_deliveries_binding_status_idx
+    CREATE INDEX IF NOT EXISTS exodus_recipient_deliveries_binding_status_idx
     ON exodus_recipient_deliveries (binding_id, status)
   `;
   yield* sql`
-    CREATE TRIGGER exodus_recipient_deliveries_preserve_invariants
+    CREATE TRIGGER IF NOT EXISTS exodus_recipient_deliveries_preserve_invariants
     BEFORE UPDATE ON exodus_recipient_deliveries
     WHEN NEW.delivery_id <> OLD.delivery_id
       OR NEW.room_id <> OLD.room_id

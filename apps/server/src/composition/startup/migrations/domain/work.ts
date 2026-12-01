@@ -5,7 +5,7 @@ export const createWorkSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`
-    CREATE TABLE "exodus_work_items" (
+    CREATE TABLE IF NOT EXISTS "exodus_work_items" (
       work_item_id TEXT PRIMARY KEY CHECK (length(trim(work_item_id)) > 0),
       title TEXT CHECK (title IS NULL OR length(trim(title)) > 0),
       goal TEXT NOT NULL CHECK (length(trim(goal)) > 0),
@@ -81,15 +81,15 @@ export const createWorkSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE INDEX exodus_work_items_origin_idx
+    CREATE INDEX IF NOT EXISTS exodus_work_items_origin_idx
     ON exodus_work_items (origin_conversation_id, created_at, work_item_id)
   `;
   yield* sql`
-    CREATE INDEX exodus_work_items_responsible_bot_idx
+    CREATE INDEX IF NOT EXISTS exodus_work_items_responsible_bot_idx
     ON exodus_work_items (responsible_bot_id, status, updated_at)
   `;
   yield* sql`
-    CREATE INDEX exodus_work_items_current_attempt_idx
+    CREATE INDEX IF NOT EXISTS exodus_work_items_current_attempt_idx
     ON exodus_work_items (current_attempt_id) WHERE current_attempt_id IS NOT NULL
   `;
   yield* sql`
@@ -102,7 +102,7 @@ export const createWorkSchema = Effect.gen(function* () {
     WHERE workflow_run_id IS NOT NULL AND workflow_step_name IS NOT NULL
   `;
   yield* sql`
-    CREATE TRIGGER exodus_work_items_preserve_invariants
+    CREATE TRIGGER IF NOT EXISTS exodus_work_items_preserve_invariants
     BEFORE UPDATE ON exodus_work_items
     WHEN NEW.work_item_id <> OLD.work_item_id
       OR NEW.origin_conversation_id IS NOT OLD.origin_conversation_id
@@ -123,7 +123,7 @@ export const createWorkSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TABLE exodus_work_attempts (
+    CREATE TABLE IF NOT EXISTS exodus_work_attempts (
       attempt_id TEXT PRIMARY KEY CHECK (length(trim(attempt_id)) > 0),
       work_item_id TEXT NOT NULL REFERENCES exodus_work_items(work_item_id),
       attempt_ordinal INTEGER NOT NULL CHECK (attempt_ordinal >= 1),
@@ -179,7 +179,7 @@ export const createWorkSchema = Effect.gen(function* () {
     ON exodus_work_attempts (run_id) WHERE run_id IS NOT NULL
   `;
   yield* sql`
-    CREATE TRIGGER exodus_work_attempts_preserve_invariants
+    CREATE TRIGGER IF NOT EXISTS exodus_work_attempts_preserve_invariants
     BEFORE UPDATE ON exodus_work_attempts
     WHEN NEW.attempt_id <> OLD.attempt_id
       OR NEW.work_item_id <> OLD.work_item_id
@@ -206,7 +206,7 @@ export const createWorkSchema = Effect.gen(function* () {
 
   // Publication to the frozen origin, UI delivery, user view, and parent Run observation stay separate.
   yield* sql`
-    CREATE TABLE "exodus_work_deliveries" (
+    CREATE TABLE IF NOT EXISTS "exodus_work_deliveries" (
       delivery_id TEXT PRIMARY KEY CHECK (length(trim(delivery_id)) > 0),
       work_item_id TEXT NOT NULL REFERENCES exodus_work_items(work_item_id),
       attempt_id TEXT NOT NULL REFERENCES exodus_work_attempts(attempt_id),
@@ -239,16 +239,16 @@ export const createWorkSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE INDEX exodus_work_deliveries_work_item_idx
+    CREATE INDEX IF NOT EXISTS exodus_work_deliveries_work_item_idx
     ON exodus_work_deliveries (work_item_id, published_at, delivery_id)
   `;
   yield* sql`
-    CREATE INDEX exodus_work_deliveries_target_idx
+    CREATE INDEX IF NOT EXISTS exodus_work_deliveries_target_idx
     ON exodus_work_deliveries (target_conversation_id, published_at, delivery_id)
   `;
   // SQLite skips composite FK verification whenever any target column is NULL.
   yield* sql`
-    CREATE TRIGGER exodus_work_deliveries_verify_target
+    CREATE TRIGGER IF NOT EXISTS exodus_work_deliveries_verify_target
     BEFORE INSERT ON exodus_work_deliveries
     WHEN NOT EXISTS (
       SELECT 1 FROM exodus_work_items AS wi
@@ -273,7 +273,7 @@ export const createWorkSchema = Effect.gen(function* () {
     END
   `;
   yield* sql`
-    CREATE TRIGGER exodus_work_deliveries_preserve_invariants
+    CREATE TRIGGER IF NOT EXISTS exodus_work_deliveries_preserve_invariants
     BEFORE UPDATE ON exodus_work_deliveries
     WHEN NEW.delivery_id <> OLD.delivery_id
       OR NEW.work_item_id <> OLD.work_item_id

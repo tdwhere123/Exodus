@@ -1513,6 +1513,70 @@ describe("runMigrations", () => {
   );
 
   it.effect(
+    "keeps rows in a leftover skill-config table while filling the rest of the bot expansion",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "desktop-launch-skill-row-" });
+        const dbPath = path.join(dir, "statev2.sqlite");
+        yield* fs.copyFile(
+          path.join(
+            import.meta.dirname,
+            "../../../../../../scripts/fixtures/desktop-launch/statev2.sqlite",
+          ),
+          dbPath,
+        );
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`PRAGMA foreign_keys = ON`;
+          yield* sql`
+            CREATE TABLE exodus_bot_skill_configs (
+              bot_id TEXT NOT NULL,
+              skill_id TEXT NOT NULL,
+              enabled INTEGER NOT NULL,
+              version INTEGER NOT NULL,
+              updated_at TEXT NOT NULL,
+              PRIMARY KEY (bot_id, skill_id)
+            )
+          `;
+          yield* sql`
+            INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, version, updated_at)
+            VALUES ('bot-keep', 'skill-keep', 1, 1, '2026-01-01T00:00:00.000Z')
+          `;
+
+          assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(3));
+          assert.deepStrictEqual(
+            yield* sql<{ bot_id: string; skill_id: string; enabled: number }>`
+              SELECT bot_id, skill_id, enabled FROM exodus_bot_skill_configs
+            `,
+            [{ bot_id: "bot-keep", skill_id: "skill-keep", enabled: 1 }],
+          );
+          assert.deepStrictEqual(
+            yield* sql<{ name: string }>`
+              SELECT name FROM sqlite_master
+              WHERE type = 'table' AND name IN (
+                'exodus_bot_batches',
+                'exodus_bot_batch_items',
+                'exodus_bot_deletion_jobs',
+                'exodus_bot_deletion_steps'
+              )
+              ORDER BY name
+            `,
+            [
+              { name: "exodus_bot_batch_items" },
+              { name: "exodus_bot_batches" },
+              { name: "exodus_bot_deletion_jobs" },
+              { name: "exodus_bot_deletion_steps" },
+            ],
+          );
+          assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
     "rolls back expanded 003 objects when the foreign key check fails and completes them on retry",
     () =>
       Effect.gen(function* () {
