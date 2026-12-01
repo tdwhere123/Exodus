@@ -74,16 +74,6 @@ export function ConnectedConversationTimeline({
   const responder = useTimelineRuntimeRequestResponder(environmentId);
   const projects = useProjects();
   const bindings = selectSegmentBindingsForConversation(projection.state, conversationId);
-  const liveItems = useAtomValue(
-    liveItemsAtom(
-      JSON.stringify(
-        bindings.map(({ bindingId, threadId }) => [
-          bindingId,
-          threadKey({ environmentId, threadId }),
-        ]),
-      ),
-    ),
-  );
   const conversation = projection.state.conversations[conversationId];
   const fork =
     conversation?.kind === "fork" ? selectForkById(projection.state, conversationId) : null;
@@ -94,9 +84,21 @@ export function ConnectedConversationTimeline({
         ? (projection.state.bindings[fork.bindingId] ?? null)
         : null;
   const activeBinding = rawActiveBinding?.status === "valid" ? rawActiveBinding : null;
+  const liveItems = useAtomValue(
+    liveItemsAtom(
+      JSON.stringify({
+        activeBindingId: activeBinding?.bindingId ?? null,
+        bindings: bindings.map(({ bindingId, threadId }) => [
+          bindingId,
+          threadKey({ environmentId, threadId }),
+        ]),
+      }),
+    ),
+  );
   const activeThreadState = useEnvironmentThread(
     activeBinding ? environmentId : null,
     activeBinding ? activeBinding.threadId : null,
+    { quiet: true },
   );
   const nativeThreadState = toTimelineNativeThreadState(activeBinding !== null, activeThreadState);
   const runtimeRequestStatusById:

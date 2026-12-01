@@ -33,15 +33,26 @@ export function projectRoomRecipientMembership(state: DomainProjectionState, roo
   };
 }
 
-export function resolveEffectiveRoomRecipients(input: RoomRecipientInput, text: string) {
+export function resolveEffectiveRoomRecipients(
+  input: RoomRecipientInput & { readonly mentionedBotIds?: readonly BotId[] | undefined },
+  text: string,
+) {
   const mentionRanges: { readonly botId: BotId; readonly start: number; readonly end: number }[] =
     [];
-  const extracted = extractStructuredMentions(text, "room", (botId, start, end) =>
-    mentionRanges.push({ botId, start, end }),
-  );
-  const explicitBotIds = [
-    ...new Set([...extracted.mentionedBotIds, ...input.explicitRecipientBotIds]),
-  ];
+  const extracted =
+    input.mentionedBotIds !== undefined && text === ""
+      ? {
+          plainText: "",
+          mentionedBotIds: input.mentionedBotIds,
+          filePaths: [],
+          roomMentions: [],
+          messageContext: undefined,
+        }
+      : extractStructuredMentions(text, "room", (botId, start, end) =>
+          mentionRanges.push({ botId, start, end }),
+        );
+  const mentionedIds = input.mentionedBotIds ?? extracted.mentionedBotIds;
+  const explicitBotIds = [...new Set([...mentionedIds, ...input.explicitRecipientBotIds])];
   const active = new Set(input.activeMemberBotIds);
   const unavailableBotIds = explicitBotIds.filter((id) => !active.has(id));
   const coordinator = input.coordinatorBotId;

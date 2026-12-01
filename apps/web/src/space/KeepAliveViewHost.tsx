@@ -201,9 +201,31 @@ interface SavedScrollPosition {
 
 interface PortalRecord {
   readonly portalElement: HTMLDivElement;
+  readonly liveScrolls: Map<HTMLElement, { top: number; left: number }>;
+  readonly detachScrollListener: () => void;
   savedScrolls: SavedScrollPosition[];
   restoreCleanup: (() => void) | null;
+  hasActiveScrollBaseline: boolean;
 }
+
+const NON_SCROLLABLE_TAGS = new Set([
+  "SPAN",
+  "A",
+  "EM",
+  "STRONG",
+  "B",
+  "I",
+  "SMALL",
+  "TIME",
+  "BR",
+  "HR",
+  "IMG",
+  "PICTURE",
+  "SOURCE",
+  "BUTTON",
+  "LABEL",
+  "WBR",
+]);
 
 function isElementMeasurable(element: HTMLElement | null): boolean {
   if (!element || !element.isConnected) return false;
@@ -211,26 +233,37 @@ function isElementMeasurable(element: HTMLElement | null): boolean {
   return rect.width > 0 && rect.height > 0;
 }
 
+// Moving a portal subtree resets descendant scroll offsets to (0, 0), so only non-zero
+// scroll offsets require capture/restoration; skip SVG subtrees and inline leaf tags.
 function collectScrollPositions(portalElement: HTMLDivElement): SavedScrollPosition[] {
   const positions: SavedScrollPosition[] = [];
-  const inspect = (node: HTMLElement) => {
-    const canScrollY = node.scrollHeight > node.clientHeight || node.scrollTop !== 0;
-    const canScrollX = node.scrollWidth > node.clientWidth || node.scrollLeft !== 0;
-    if (canScrollY || canScrollX) {
-      positions.push({ element: node, top: node.scrollTop, left: node.scrollLeft });
+  if (portalElement.scrollTop !== 0 || portalElement.scrollLeft !== 0) {
+    positions.push({
+      element: portalElement,
+      top: portalElement.scrollTop,
+      left: portalElement.scrollLeft,
+    });
+  }
+  const walker = document.createTreeWalker(portalElement, NodeFilter.SHOW_ELEMENT, (node) =>
+    node instanceof SVGElement ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  );
+  let current = walker.nextNode();
+  while (current !== null) {
+    if (current instanceof HTMLElement && !NON_SCROLLABLE_TAGS.has(current.tagName)) {
+      const top = current.scrollTop;
+      const left = current.scrollLeft;
+      if (top !== 0 || left !== 0) {
+        positions.push({ element: current, top, left });
+      }
     }
-  };
-  inspect(portalElement);
-  for (const child of portalElement.querySelectorAll("*")) {
-    if (child instanceof HTMLElement) {
-      inspect(child);
-    }
+    current = walker.nextNode();
   }
   return positions;
 }
 
 function applyScrollPositions(positions: readonly SavedScrollPosition[]) {
   for (const item of positions) {
+    if (!item.element.isConnected) continue;
     item.element.scrollTop = item.top;
     item.element.scrollLeft = item.left;
   }
@@ -240,12 +273,52 @@ export function createKeepAliveController(): KeepAliveController {
   let parkingHost: HTMLDivElement | null = null;
   const records = new Map<string, PortalRecord>();
 
+  const pruneDetachedLiveScrolls = (record: PortalRecord) => {
+    for (const element of record.liveScrolls.keys()) {
+      if (!record.portalElement.contains(element)) {
+        record.liveScrolls.delete(element);
+      }
+    }
+  };
+
   const captureFromVisible = (record: PortalRecord) => {
     const parent = record.portalElement.parentElement;
-    if (!parent || parent === parkingHost || !isElementMeasurable(parent)) {
+    if (!parent || parent === parkingHost) {
       return;
     }
-    record.savedScrolls = collectScrollPositions(record.portalElement);
+    if (!isElementMeasurable(parent)) {
+      pruneDetachedLiveScrolls(record);
+      if (record.hasActiveScrollBaseline) {
+        record.savedScrolls = [...record.liveScrolls.entries()].map(([element, offset]) => ({
+          element,
+          top: offset.top,
+          left: offset.left,
+        }));
+        record.hasActiveScrollBaseline = false;
+      }
+      return;
+    }
+    const collected = collectScrollPositions(record.portalElement);
+    record.savedScrolls = collected;
+    record.liveScrolls.clear();
+    for (const item of collected) {
+      record.liveScrolls.set(item.element, { top: item.top, left: item.left });
+    }
+    record.hasActiveScrollBaseline = false;
+  };
+
+  const finalizeMeasurableOutletRestore = (record: PortalRecord) => {
+    if (record.savedScrolls.length > 0) {
+      applyScrollPositions(record.savedScrolls);
+      record.liveScrolls.clear();
+      for (const item of record.savedScrolls) {
+        if (record.portalElement.contains(item.element)) {
+          record.liveScrolls.set(item.element, { top: item.top, left: item.left });
+        }
+      }
+      record.savedScrolls = [];
+    }
+    record.hasActiveScrollBaseline = true;
   };
 
   const restoreWhenMeasurable = (record: PortalRecord, outlet: HTMLElement) => {
@@ -253,16 +326,16 @@ export function createKeepAliveController(): KeepAliveController {
       record.restoreCleanup();
       record.restoreCleanup = null;
     }
-    if (record.savedScrolls.length === 0) return;
 
     if (isElementMeasurable(outlet)) {
-      applyScrollPositions(record.savedScrolls);
+      finalizeMeasurableOutletRestore(record);
       return;
     }
 
+    record.hasActiveScrollBaseline = false;
     const unobserve = observeResize(outlet, () => {
       if (!isElementMeasurable(outlet)) return;
-      applyScrollPositions(record.savedScrolls);
+      finalizeMeasurableOutletRestore(record);
       unobserve();
       record.restoreCleanup = null;
     });
@@ -292,16 +365,45 @@ export function createKeepAliveController(): KeepAliveController {
     },
     registerPortal: (identityKey, portalEl) => {
       if (!records.has(identityKey)) {
-        records.set(identityKey, {
+        const liveScrolls = new Map<HTMLElement, { top: number; left: number }>();
+        let recordRef: PortalRecord | null = null;
+        const onScroll = (event: Event) => {
+          const parent = portalEl.parentElement;
+          if (!parent || parent === parkingHost) return;
+          const target = event.target;
+          if (!(target instanceof HTMLElement)) return;
+          const top = target.scrollTop;
+          const left = target.scrollLeft;
+          if (top === 0 && left === 0) {
+            if (!liveScrolls.has(target)) return;
+            if (!isElementMeasurable(parent)) return;
+            liveScrolls.delete(target);
+          } else {
+            if (recordRef) recordRef.hasActiveScrollBaseline = true;
+            if (liveScrolls.size >= 32 && recordRef) {
+              pruneDetachedLiveScrolls(recordRef);
+            }
+            liveScrolls.set(target, { top, left });
+          }
+        };
+        portalEl.addEventListener("scroll", onScroll, { capture: true, passive: true });
+        recordRef = {
           portalElement: portalEl,
+          liveScrolls,
+          detachScrollListener: () =>
+            portalEl.removeEventListener("scroll", onScroll, { capture: true }),
           savedScrolls: [],
           restoreCleanup: null,
-        });
+          hasActiveScrollBaseline: false,
+        };
+        records.set(identityKey, recordRef);
       }
     },
     unregisterPortal: (identityKey) => {
       const record = records.get(identityKey);
       if (!record) return;
+      record.detachScrollListener();
+      record.liveScrolls.clear();
       if (record.restoreCleanup) {
         record.restoreCleanup();
       }

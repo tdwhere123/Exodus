@@ -155,6 +155,61 @@ export function useExodusResourceTelemetry(
   return mapAsyncResultToProjectionStatus<ResourceTelemetrySnapshot | null>(result, null);
 }
 
+function samePhysicalResourceWaitSummary(
+  left: PhysicalResourceWaitSummary,
+  right: PhysicalResourceWaitSummary,
+): boolean {
+  return (
+    left.status === right.status &&
+    left.containment === right.containment &&
+    left.memoryDomain === right.memoryDomain &&
+    left.freshnessStatus === right.freshnessStatus &&
+    left.availableBytes === right.availableBytes &&
+    left.totalBytes === right.totalBytes &&
+    left.limitingHeadroomBytes === right.limitingHeadroomBytes &&
+    left.cpuUtilization === right.cpuUtilization &&
+    left.cpuQuotaPercent === right.cpuQuotaPercent &&
+    left.trackedProcessCount === right.trackedProcessCount
+  );
+}
+
+const IDLE_WAIT_SUMMARY = selectPhysicalResourceWaitSummary(null, null);
+const IDLE_WAIT_SUMMARY_ATOM = Atom.make(IDLE_WAIT_SUMMARY).pipe(
+  Atom.withLabel("web-exodus-wait-summary:idle"),
+);
+
+const physicalResourceWaitSummaryAtomFamily = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): PhysicalResourceWaitSummary => {
+    const admission =
+      mapAsyncResultToProjectionStatus<PhysicalResourceAdmissionProjectionSnapshotSchema | null>(
+        get(exodusStreams.physicalResource({ environmentId, input: EMPTY_INPUT })),
+        null,
+      );
+    const hostResources = mapAsyncResultToProjectionStatus<HostResourcesSnapshot | null>(
+      get(exodusStreams.hostResources({ environmentId, input: EMPTY_INPUT })),
+      null,
+    );
+    const telemetry = mapAsyncResultToProjectionStatus<ResourceTelemetrySnapshot | null>(
+      get(exodusStreams.resourceTelemetry({ environmentId, input: EMPTY_INPUT })),
+      null,
+    );
+    const effectiveHostResources = hostResources.state ?? admission.state?.hostResources ?? null;
+    const next = selectPhysicalResourceWaitSummary(effectiveHostResources, telemetry.state);
+    const previous = Option.getOrNull(get.self<PhysicalResourceWaitSummary>());
+    return previous !== null && samePhysicalResourceWaitSummary(previous, next) ? previous : next;
+  }).pipe(Atom.withLabel(`web-exodus-wait-summary:${environmentId}`)),
+);
+
+export function useExodusPhysicalResourceWaitSummary(
+  environmentId: EnvironmentId | null,
+): PhysicalResourceWaitSummary {
+  return useAtomValue(
+    environmentId !== null
+      ? physicalResourceWaitSummaryAtomFamily(environmentId)
+      : IDLE_WAIT_SUMMARY_ATOM,
+  );
+}
+
 export function useExodusPhysicalResource(
   environmentId: EnvironmentId | null,
 ): ExodusPhysicalResourceState {

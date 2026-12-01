@@ -204,7 +204,12 @@ export function ExodusComposer({
         canSubmit: eligibility.canSubmit,
       }) ||
       (chosenDisposition !== undefined &&
-        (activeDispositionPrompt === null || activeDispositionPrompt.submittedDraft !== liveDraft))
+        (dispositionPrompt === null ||
+          dispositionPrompt.scopeKey !== scopeKey ||
+          dispositionPrompt.submittedDraft !== liveDraft ||
+          sendUncertain ||
+          !queueAuthoritative ||
+          !effectiveQueueState.pausedQueue.isPaused))
     ) {
       return;
     }

@@ -56,6 +56,7 @@ function deriveRoomTargetBinding(input: {
   readonly isScratch?: ((projectId: ProjectId) => boolean) | undefined;
   readonly roomRecipientBotIds?: readonly BotId[] | undefined;
   readonly roomRecipientSelectionInvalid?: true | undefined;
+  readonly mentionedBotIds?: readonly BotId[] | undefined;
   readonly draftText?: string | undefined;
 }): RoomComposerTargetBinding {
   const room = selectRoomById(input.domainState, input.roomId);
@@ -75,7 +76,13 @@ function deriveRoomTargetBinding(input: {
       ? { roomRecipientSelectionInvalid: true as const }
       : {}),
   };
-  const { recipientBotIds } = resolveEffectiveRoomRecipients(recipientInput, input.draftText ?? "");
+  const { recipientBotIds } = resolveEffectiveRoomRecipients(
+    {
+      ...recipientInput,
+      ...(input.mentionedBotIds !== undefined ? { mentionedBotIds: input.mentionedBotIds } : {}),
+    },
+    input.draftText ?? "",
+  );
 
   const recipientBindings = activeMemberBotIds.flatMap((botId) => {
     const pointer =
@@ -110,6 +117,7 @@ export function deriveComposerTargetBinding(input: {
   readonly isInternalScratchProject?: ((projectId: ProjectId) => boolean) | undefined;
   readonly roomRecipientBotIds?: readonly BotId[] | undefined;
   readonly roomRecipientSelectionInvalid?: true | undefined;
+  readonly mentionedBotIds?: readonly BotId[] | undefined;
   readonly draftText?: string | undefined;
 }): ComposerTargetBinding | null {
   if (input.activeTarget === null) return null;
@@ -165,6 +173,7 @@ export function deriveComposerTargetBinding(input: {
       isScratch,
       roomRecipientBotIds: input.roomRecipientBotIds,
       roomRecipientSelectionInvalid: input.roomRecipientSelectionInvalid,
+      mentionedBotIds: input.mentionedBotIds,
       draftText: input.draftText,
     });
   }

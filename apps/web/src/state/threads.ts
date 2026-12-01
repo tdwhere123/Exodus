@@ -15,6 +15,7 @@ import {
 import {
   arrayElementsEqual,
   parseProjectRefCollectionKey,
+  parseThreadKey,
   projectRefCollectionKey,
   threadKey,
 } from "@exodus/client-runtime/protocol/identity";
@@ -88,6 +89,9 @@ function sameApartFromStreaming(
   );
 }
 
+const isRunning = (status: string) =>
+  status === "preparing" || status === "queued" || status === "starting" || status === "running";
+
 /** Projects canonical shell snapshots into EnvironmentThreadShell lists. */
 export function createThreadShellAtoms(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
@@ -100,6 +104,26 @@ export function createThreadShellAtoms(input: {
       (get): ReadonlyArray<OrchestrationV2ThreadShell> =>
         get(input.snapshotAtom(environmentId))?.threads ?? EMPTY_THREADS,
     ).pipe(Atom.withLabel(`web-environment-threads:${environmentId}`)),
+  );
+
+  const activeThreadIdsAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get): ReadonlyArray<ThreadId> => {
+      const previous = Option.getOrElse(
+        get.self<ReadonlyArray<ThreadId>>(),
+        (): ReadonlyArray<ThreadId> => [],
+      );
+      const next: ThreadId[] = [];
+      for (const shell of get(environmentThreadsAtom(environmentId))) {
+        const activityRunning =
+          shell.activityRunStatus !== undefined &&
+          shell.activityRunStatus !== null &&
+          isRunning(shell.activityRunStatus);
+        if (isRunning(shell.status) || activityRunning || shell.activeRunId !== null) {
+          next.push(shell.id);
+        }
+      }
+      return arrayElementsEqual(previous, next) ? previous : next;
+    }).pipe(Atom.withLabel(`web-active-thread-ids:${environmentId}`)),
   );
 
   const threadShellsAtom = Atom.make((get): ReadonlyArray<EnvironmentThreadShell> => {
@@ -164,6 +188,7 @@ export function createThreadShellAtoms(input: {
 
   return {
     environmentThreadsAtom,
+    activeThreadIdsAtom,
     threadShellsAtom,
     quietThreadShellsAtom,
     threadShellsForProjectRefsAtom: (refs: ReadonlyArray<ScopedProjectRef>) =>
@@ -180,28 +205,72 @@ export const { threadShellsAtom, quietThreadShellsAtom, threadShellsForProjectRe
   canonicalThreadShells;
 
 const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
-export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
-  environmentThreads.stateAtom,
-);
+export const environmentThreadDetails = {
+  ...createEnvironmentThreadDetailAtoms(environmentThreads.stateAtom),
+  threadsAtom: canonicalThreadShells.environmentThreadsAtom,
+  activeThreadIdsAtom: canonicalThreadShells.activeThreadIdsAtom,
+};
 
 const EMPTY_THREAD_STATE_ATOM = Atom.make(AsyncResult.success(EMPTY_ENVIRONMENT_THREAD_STATE)).pipe(
   Atom.withLabel("web-environment-thread:empty"),
 );
 
+function sameOptionString(left: Option.Option<string>, right: Option.Option<string>): boolean {
+  return Option.isNone(left)
+    ? Option.isNone(right)
+    : Option.isSome(right) && left.value === right.value;
+}
+
+const quietStructureByResult = new WeakMap<
+  AsyncResult.AsyncResult<EnvironmentThreadState>,
+  unknown
+>();
+
+// Holds previous EnvironmentThreadState while only streamed assistant/reasoning text advances;
+// structural, history, status, and error changes pass through immediately.
+const quietThreadStateAtomFamily = Atom.family((key: string) => {
+  const ref = parseThreadKey(key);
+  return Atom.make((get): AsyncResult.AsyncResult<EnvironmentThreadState> => {
+    const raw = AsyncResult.getOrElse(
+      get(environmentThreads.stateAtom(ref.environmentId, ref.threadId)),
+      () => EMPTY_ENVIRONMENT_THREAD_STATE,
+    );
+    const nextStructure = get(environmentThreadDetails.quietThreadAtom(ref))?.projection ?? null;
+    const previousOption = get.self<AsyncResult.AsyncResult<EnvironmentThreadState>>();
+    if (Option.isSome(previousOption) && AsyncResult.isSuccess(previousOption.value)) {
+      const previousResult = previousOption.value;
+      const previousState = previousResult.value;
+      if (
+        quietStructureByResult.has(previousResult) &&
+        quietStructureByResult.get(previousResult) === nextStructure &&
+        previousState.status === raw.status &&
+        previousState.history === raw.history &&
+        sameOptionString(previousState.error, raw.error) &&
+        Option.isSome(previousState.data) === Option.isSome(raw.data)
+      ) {
+        return previousResult;
+      }
+    }
+    const nextResult = AsyncResult.success(raw);
+    quietStructureByResult.set(nextResult, nextStructure);
+    return nextResult;
+  }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`web-quiet-environment-thread:${key}`));
+});
+
 export function useEnvironmentThread(
   environmentId: EnvironmentId | null,
   threadId: ThreadId | null,
+  options?: { readonly quiet?: boolean },
 ): EnvironmentThreadState {
   const result = useAtomValue(
     environmentId !== null && threadId !== null
-      ? environmentThreads.stateAtom(environmentId, threadId)
+      ? options?.quiet === true
+        ? quietThreadStateAtomFamily(threadKey({ environmentId, threadId }))
+        : environmentThreads.stateAtom(environmentId, threadId)
       : EMPTY_THREAD_STATE_ATOM,
   );
   return AsyncResult.getOrElse(result, () => EMPTY_ENVIRONMENT_THREAD_STATE);
 }
-
-const isRunning = (status: string) =>
-  status === "preparing" || status === "queued" || status === "starting" || status === "running";
 
 type KeptThreads = ReadonlyMap<EnvironmentId, ReadonlySet<ThreadId>>;
 

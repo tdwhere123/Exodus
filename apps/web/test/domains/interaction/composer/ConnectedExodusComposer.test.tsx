@@ -83,6 +83,7 @@ vi.mock("~/state/exodus", async (importOriginal) => {
       telemetry: { status: "ready" as const, state: null, error: null },
       waitSummary: selectPhysicalResourceWaitSummary(null, null),
     }),
+    useExodusPhysicalResourceWaitSummary: () => selectPhysicalResourceWaitSummary(null, null),
     useExodusDispatchCommand: () => mockedConnectedState.dispatch,
   };
 });

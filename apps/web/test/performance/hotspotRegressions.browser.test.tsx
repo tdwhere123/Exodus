@@ -1,0 +1,433 @@
+// Must load before react-dom so the fiber commit hook attaches cleanly.
+import { startCounting, stopCounting } from "../renderCounter";
+
+import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
+import {
+  NonNegativeInt,
+  type EnvironmentId,
+  type ProjectId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import * as DateTime from "effect/DateTime";
+import { GTProvider, initializeGT } from "gt-react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+const mocked = vi.hoisted(() => ({
+  mountedThreadKeys: new Set<string>(),
+  peakMountedThreadKeys: 0,
+  domainSubscribers: 0,
+  telemetrySubscribers: 0,
+  disabledViewLoads: { pr: 0, issue: 0, workflow: 0, device: 0 },
+  metricsLog: {} as Record<string, unknown>,
+  api: null as null | ReturnType<typeof import("./benchmarkHarness").createBenchmarkAtomStore>,
+}));
+
+vi.mock("@exodus/client-runtime/execution", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@exodus/client-runtime/execution")>();
+  return {
+    ...actual,
+    createEnvironmentThreadStateAtoms: () => ({
+      stateAtom: (environmentId: EnvironmentId, threadId: ThreadId) =>
+        mocked.api!.getWritableThreadAtom(environmentId, threadId),
+    }),
+  };
+});
+
+vi.mock("@exodus/client-runtime/protocol/projection", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@exodus/client-runtime/protocol/projection")>();
+  return {
+    ...actual,
+    getExodusEnvironmentStreams: () => ({
+      domainProjection: () => mocked.api!.domainProjectionAtom,
+      observationProjection: () => mocked.api!.idleObservationAtom,
+      physicalResource: () => mocked.api!.physicalResourceAtom,
+      hostResources: () => mocked.api!.hostResourcesAtom,
+      resourceTelemetry: () => mocked.api!.resourceTelemetryAtom,
+      dispatchCommand: {} as never,
+    }),
+  };
+});
+
+vi.mock("~/connection/catalog", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/connection/catalog")>();
+  const { Atom: ReactivityAtom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    environmentCatalog: {
+      ...actual.environmentCatalog,
+      catalogValueAtom: ReactivityAtom.make({
+        environments: [{ environmentId: "env-perf-baseline" as EnvironmentId, enabled: true }],
+      }),
+    },
+  };
+});
+
+vi.mock("~/state/shell", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/shell")>();
+  const { Atom: ReactivityAtom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    environmentSnapshotAtom: () => mocked.api!.shellSnapshotAtom,
+    allEnvironmentProjectSnapshotsReadyAtom: ReactivityAtom.make(true),
+  };
+});
+
+vi.mock("~/state/projects", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/projects")>();
+  const { Atom: ReactivityAtom } = await import("effect/reactivity");
+  const projects = [
+    {
+      environmentId: "env-perf-baseline" as EnvironmentId,
+      id: "proj-exodus-core" as ProjectId,
+      title: "Exodus Core",
+      workspaceRoot: "/work/exodus",
+      isScratch: false,
+    },
+  ];
+  return {
+    ...actual,
+    environmentProjects: {
+      ...actual.environmentProjects,
+      projectsAtom: ReactivityAtom.make(projects),
+      projectAtom: () => ReactivityAtom.make(projects[0]!),
+    },
+  };
+});
+
+vi.mock("~/state/environments", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/environments")>();
+  return {
+    ...actual,
+    usePrimaryEnvironmentId: () => mocked.api!.envId,
+    readPrimaryEnvironmentId: () => mocked.api!.envId,
+    useEnvironmentProviders: () => mocked.api!.providersMap,
+  };
+});
+
+vi.mock("~/state/queries", () => ({
+  useComposerPathSearch: () => ({ entries: [], loading: false }),
+}));
+
+vi.mock("~/state/use-atom-command", () => ({
+  useAtomCommand: () => vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
+}));
+
+vi.mock("~/domains/interaction/voice/useBrowserVoiceControl", () => ({
+  useBrowserVoiceControl: () => undefined,
+}));
+
+vi.mock("~/domains/conversation/timeline/timelineQueries", () => ({
+  useTimelineQueries: (
+    _envId: EnvironmentId,
+    conversationId: NonNullable<typeof mocked.api>["ds"]["primaryConversationId"],
+  ) => mocked.api!.getQueries(conversationId),
+}));
+
+vi.mock("~/domains/conversation/rich-content/registry/RichContentHost", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("~/domains/conversation/rich-content/registry/RichContentHost")
+    >();
+  return {
+    ...actual,
+    useConversationRichViews: () => ({
+      viewsById: new Map(),
+      status: "ready" as const,
+      replayingViewIds: new Set<string>(),
+      failedViewIds: new Set<string>(),
+      requestReplay: () => {},
+    }),
+  };
+});
+
+import { act, render } from "../render";
+import { serializeBotMention } from "~/domains/interaction/editor/doc/botMention";
+import { ConnectedExodusComposer } from "~/domains/interaction/composer/ExodusComposer";
+import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
+import { ConnectedConversationWorkspace } from "~/shell/ConnectedConversationWorkspace";
+import { ExodusShell } from "~/shell/ExodusShell";
+import { createSpaceStore } from "~/space/spaceStore";
+
+import {
+  createBenchmarkAtomStore,
+  createBenchmarkManifests,
+  fullDesktopContainer,
+  nextAnimationFrame,
+  setNativeTextareaValue,
+} from "./benchmarkHarness";
+import {
+  BENCHMARK_BOTS,
+  BENCHMARK_ENV_ID,
+  BENCHMARK_PROJECT_ID,
+  BENCHMARK_ROOM_CONVERSATION_ID,
+} from "./performanceDataset";
+
+const atomStore = createBenchmarkAtomStore(mocked);
+mocked.api = atomStore;
+
+let gtReady = false;
+async function openTestEnv() {
+  if (!gtReady) {
+    await initializeGT({
+      defaultLocale: "en",
+      locales: ["en", "zh"],
+      loadTranslations: async () => ({}),
+    });
+    gtReady = true;
+  }
+  await page.viewport(1440, 900);
+  atomStore.resetMutableAtoms(appAtomRegistry);
+  return {
+    [Symbol.dispose]: () => {
+      atomStore.resetMutableAtoms(appAtomRegistry);
+    },
+  };
+}
+
+describe("Frontend hotspot behavioral regressions", () => {
+  it("updates Room recipient pills, structured @bot mentions, and invalid-recipient recovery under React Compiler while keeping prose typing zero-render on host", async () => {
+    using _env = await openTestEnv();
+    const rawStorage = new Map<string, string>();
+    rawStorage.set(
+      `exodus:interaction-draft:v1:${BENCHMARK_ROOM_CONVERSATION_ID}`,
+      JSON.stringify({
+        version: 1,
+        conversationId: BENCHMARK_ROOM_CONVERSATION_ID,
+        text: "",
+        attachments: [],
+        roomRecipientBotIds: [null, BENCHMARK_BOTS[0]!.botId],
+        updatedAtMs: 1,
+        revision: 1,
+      }),
+    );
+    const storage = {
+      getItem: (key: string) => rawStorage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        rawStorage.set(key, value);
+      },
+      removeItem: (key: string) => {
+        rawStorage.delete(key);
+      },
+    };
+    const store = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
+
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <ConnectedExodusComposer
+            environmentId={BENCHMARK_ENV_ID}
+            conversationId={BENCHMARK_ROOM_CONVERSATION_ID}
+            store={store}
+          />
+        </GTProvider>
+      </AppAtomRegistryProvider>,
+      { container: fullDesktopContainer() },
+    );
+
+    await expect.element(screen.getByText("Remove invalid recipients")).toBeVisible();
+    await act(() => {
+      (screen.getByText("Remove invalid recipients").element() as HTMLButtonElement).click();
+    });
+    expect(screen.container.textContent).not.toContain("Remove invalid recipients");
+
+    const addMiraButton = screen
+      .getByRole("button", { name: "@Mira" })
+      .element() as HTMLButtonElement;
+    await act(() => {
+      addMiraButton.click();
+    });
+    await expect
+      .element(screen.getByRole("button", { name: "Remove Mira from recipients" }))
+      .toBeVisible();
+
+    const sageMention = serializeBotMention({
+      botId: BENCHMARK_BOTS[2]!.botId,
+      label: BENCHMARK_BOTS[2]!.name,
+    });
+    const textarea = screen.container.querySelector<HTMLTextAreaElement>(
+      '[data-slot="composer-input"]',
+    )!;
+    await act(() => {
+      setNativeTextareaValue(textarea, `${sageMention} please review `);
+    });
+    await expect
+      .element(screen.getByRole("button", { name: "Remove Sage from recipients" }))
+      .toBeVisible();
+
+    startCounting();
+    for (const ch of ["a", "b", "c", "d", "e"]) {
+      await act(() => {
+        setNativeTextareaValue(textarea, `${textarea.value}${ch}`);
+      });
+    }
+    const proseReport = stopCounting();
+    expect(proseReport.components.ConnectedExodusComposer ?? 0).toBe(0);
+  });
+
+  it("keeps ConnectedConversationWorkspace composer and header at zero re-renders across streaming chunks and shell snapshot ticks", async () => {
+    using _env = await openTestEnv();
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <GTProvider locale="zh" translations={{ zh: {} }}>
+          <ConnectedConversationWorkspace
+            resource={{
+              kind: "conversation",
+              conversationId: atomStore.ds.primaryConversationId,
+              presentation: "timeline",
+            }}
+            container="activity"
+            visible
+          />
+        </GTProvider>
+      </AppAtomRegistryProvider>,
+      { container: fullDesktopContainer() },
+    );
+
+    await expect
+      .element(screen.getByText("第 16 执行段 · 回合 1200 分析结论", { exact: false }))
+      .toBeVisible();
+
+    const { threadId, turnItemId } = atomStore.ds.activeStreamingTarget;
+    const baseProj = atomStore.ds.threadProjections.get(threadId)!;
+
+    const buildChunkProj = (text: string, tick: number) => {
+      const ts = DateTime.makeUnsafe(
+        new Date(Date.UTC(2026, 11, 1, 11, 0, 0, tick * 25)).toISOString(),
+      );
+      const nextItems = baseProj.turnItems.map((item) =>
+        item.id === turnItemId && item.type === "assistant_message"
+          ? {
+              ...item,
+              status: "running" as const,
+              streaming: true,
+              completedAt: null,
+              text,
+              updatedAt: ts,
+            }
+          : item,
+      );
+      return {
+        ...baseProj,
+        turnItems: nextItems,
+        visibleTurnItems: nextItems.map((item, position) => ({
+          position: NonNegativeInt.make(position),
+          visibility: "local" as const,
+          sourceThreadId: threadId,
+          sourceItemId: item.id,
+          item,
+        })),
+        updatedAt: ts,
+      };
+    };
+
+    await act(() => {
+      atomStore.setThreadState(
+        appAtomRegistry,
+        BENCHMARK_ENV_ID,
+        threadId,
+        atomStore.makeLiveThreadState(buildChunkProj("开始：", 0), 2),
+      );
+    });
+    await nextAnimationFrame();
+
+    startCounting();
+    for (let tick = 1; tick <= 8; tick += 1) {
+      const ts = DateTime.makeUnsafe(
+        new Date(Date.UTC(2026, 11, 1, 11, 0, 0, tick * 25)).toISOString(),
+      );
+      await act(() => {
+        atomStore.setThreadState(
+          appAtomRegistry,
+          BENCHMARK_ENV_ID,
+          threadId,
+          atomStore.makeLiveThreadState(buildChunkProj(`开始：增量#${tick}`, tick), tick + 2),
+        );
+        appAtomRegistry.set(atomStore.shellSnapshotAtom, {
+          ...atomStore.ds.shellSnapshot,
+          snapshotSequence: NonNegativeInt.make(tick + 1),
+          threads: atomStore.ds.shellSnapshot.threads.map((shell) =>
+            shell.id === threadId
+              ? {
+                  ...shell,
+                  updatedAt: ts,
+                  itemCount: NonNegativeInt.make(shell.itemCount + 1),
+                }
+              : shell,
+          ),
+        });
+      });
+    }
+    const report = stopCounting();
+
+    expect(report.components.ConnectedExodusComposer ?? 0).toBe(0);
+    expect(report.components.WorkspaceHeader ?? 0).toBe(0);
+    await expect.element(screen.getByText("增量#8", { exact: false })).toBeVisible();
+  });
+
+  it("clears KeepAliveViewHost saved scroll when user scrolls back to (0, 0) before collapsing the outlet", async () => {
+    using _env = await openTestEnv();
+    const interactionStore = createInteractionTargetStore({ storage: null });
+    const spaceStore = createSpaceStore({
+      storage: null,
+      persistDebounceMs: 0,
+      viewManifests: createBenchmarkManifests(interactionStore, mocked.disabledViewLoads),
+    });
+
+    try {
+      const fileRes = {
+        kind: "file" as const,
+        projectId: BENCHMARK_PROJECT_ID,
+        path: "src/space/KeepAliveViewHost.tsx",
+      };
+      spaceStore.addViewToResources(fileRes);
+      spaceStore.activateView("resources", resourceRefIdentityKey(fileRes));
+
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <GTProvider locale="zh" translations={{ zh: {} }}>
+            <ExodusShell
+              store={spaceStore}
+              activeConversationId={atomStore.ds.primaryConversationId}
+            />
+          </GTProvider>
+        </AppAtomRegistryProvider>,
+        { container: fullDesktopContainer() },
+      );
+
+      const fileViewport = screen
+        .getByTestId("bench-file-src/space/KeepAliveViewHost.tsx")
+        .element() as HTMLElement;
+      fileViewport.scrollTop = 180;
+      fileViewport.dispatchEvent(new Event("scroll", { bubbles: true }));
+
+      await act(() => {
+        spaceStore.setResourcesCollapsed(true);
+      });
+      await nextAnimationFrame();
+      await act(() => {
+        spaceStore.setResourcesCollapsed(false);
+      });
+      await expect.poll(() => fileViewport.scrollTop).toBe(180);
+
+      // Now scroll back to (0, 0) while active, collapse directly, and reopen.
+      fileViewport.scrollTop = 0;
+      fileViewport.dispatchEvent(new Event("scroll", { bubbles: true }));
+      expect(fileViewport.scrollTop).toBe(0);
+
+      await act(() => {
+        spaceStore.setResourcesCollapsed(true);
+      });
+      await nextAnimationFrame();
+      await act(() => {
+        spaceStore.setResourcesCollapsed(false);
+      });
+      await nextAnimationFrame();
+      expect(fileViewport.scrollTop).toBe(0);
+    } finally {
+      spaceStore.dispose();
+    }
+  });
+});

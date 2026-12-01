@@ -1,5 +1,6 @@
 import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
 import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
+import type { BotId } from "@exodus/contracts/protocol/identity";
 import { detectComposerTrigger } from "@exodus/shared/composerTrigger";
 import { T, useGT } from "gt-react";
 import { useSyncExternalStore } from "react";
@@ -13,7 +14,7 @@ import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
-  useExodusPhysicalResource,
+  useExodusPhysicalResourceWaitSummary,
 } from "~/state/exodus";
 import { useComposerPathSearch } from "~/state/queries";
 import { useEnvironmentThread } from "~/state/threads";
@@ -21,6 +22,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { WarningCircle } from "~/ui/icons";
 import { ComposerBanner, type ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
 
+import { extractStructuredMentions } from "../controls/composerMentions";
 import { uploadComposerAttachment } from "../controls/attachments/uploadComposerAttachment";
 import { isOrchestrationQueueCommand } from "../queue/queueController";
 import type { QueueDispatchAction, QueueReceiptOutcome } from "../queue/queueTypes";
@@ -51,6 +53,32 @@ const dispatchQueueOrchestrationCommand = createEnvironmentRpcCommand(connection
   tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
 });
 
+interface ParsedRoomDraftRouting {
+  readonly roomRecipientBotIds: readonly BotId[] | undefined;
+  readonly roomRecipientSelectionInvalid: true | undefined;
+  readonly mentionedBotIds: readonly BotId[];
+}
+
+const EMPTY_ROOM_DRAFT_ROUTING: ParsedRoomDraftRouting = {
+  roomRecipientBotIds: undefined,
+  roomRecipientSelectionInvalid: undefined,
+  mentionedBotIds: [],
+};
+
+function parseRoomDraftRoutingKey(key: string): ParsedRoomDraftRouting {
+  if (key === "") return EMPTY_ROOM_DRAFT_ROUTING;
+  const [explicitIds, invalid, mentionedIds] = JSON.parse(key) as readonly [
+    readonly BotId[] | null,
+    boolean,
+    readonly BotId[],
+  ];
+  return {
+    roomRecipientBotIds: explicitIds ?? undefined,
+    roomRecipientSelectionInvalid: invalid ? true : undefined,
+    mentionedBotIds: mentionedIds,
+  };
+}
+
 export function ConnectedExodusComposer({
   environmentId: environmentIdProp,
   conversationId,
@@ -80,7 +108,7 @@ export function ConnectedExodusComposer({
   const providersByEnvironment = useEnvironmentProviders();
   const domainProjection = useExodusDomainProjection(resolvedEnvironmentId);
   const domainState = domainProjection.state;
-  const resource = useExodusPhysicalResource(resolvedEnvironmentId);
+  const resourceWaitSummary = useExodusPhysicalResourceWaitSummary(resolvedEnvironmentId);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const dispatchOrchestration = useAtomCommand(dispatchQueueOrchestrationCommand, {
     reportFailure: false,
@@ -117,15 +145,43 @@ export function ConnectedExodusComposer({
     targetOverride !== undefined
       ? (targetOverride?.conversationId ?? null)
       : (resolvedActiveTarget?.conversationId ?? null);
-  const readDraft = () =>
-    draftConversationId === null ? undefined : store.getDraft(draftConversationId);
-  const draft = useSyncExternalStore(store.subscribe, readDraft, readDraft);
-  const draftText = draft?.text ?? "";
+  const isRoomConversation =
+    targetOverride !== undefined
+      ? targetOverride?.kind === "room"
+      : draftConversationId !== null &&
+        domainState.conversations[draftConversationId]?.kind === "room";
+  const readPathTriggerQuery = () => {
+    if (draftConversationId === null) return null;
+    const text = store.getDraft(draftConversationId)?.text ?? "";
+    if (text.length === 0) return null;
+    const trigger = detectComposerTrigger(text, text.length);
+    return trigger?.kind === "path" ? trigger.query : null;
+  };
+  const pathTriggerQuery = useSyncExternalStore(
+    store.subscribe,
+    readPathTriggerQuery,
+    readPathTriggerQuery,
+  );
+  const readRoomDraftRoutingKey = () => {
+    if (!isRoomConversation || draftConversationId === null) return "";
+    const current = store.getDraft(draftConversationId);
+    if (!current) return "";
+    const mentionedBotIds = extractStructuredMentions(current.text ?? "", "room").mentionedBotIds;
+    return JSON.stringify([
+      current.roomRecipientBotIds ?? null,
+      current.roomRecipientSelectionInvalid === true,
+      mentionedBotIds,
+    ]);
+  };
+  const roomDraftRoutingKey = useSyncExternalStore(
+    store.subscribe,
+    readRoomDraftRoutingKey,
+    readRoomDraftRoutingKey,
+  );
+  const roomDraftRouting = parseRoomDraftRoutingKey(roomDraftRoutingKey);
   const resolvedRoomRecipientBotIds =
     roomRecipientBotIds ??
-    (draftConversationId !== null && domainState.conversations[draftConversationId]?.kind === "room"
-      ? (draft?.roomRecipientBotIds ?? [])
-      : undefined);
+    (isRoomConversation ? (roomDraftRouting.roomRecipientBotIds ?? []) : undefined);
   const target =
     targetOverride !== undefined
       ? targetOverride
@@ -134,8 +190,8 @@ export function ConnectedExodusComposer({
           activeTarget: resolvedActiveTarget,
           projects: envProjects,
           isInternalScratchProject: (projectId) => scratchIds.has(projectId),
-          draftText,
-          roomRecipientSelectionInvalid: draft?.roomRecipientSelectionInvalid,
+          mentionedBotIds: roomDraftRouting.mentionedBotIds,
+          roomRecipientSelectionInvalid: roomDraftRouting.roomRecipientSelectionInvalid,
           ...(resolvedRoomRecipientBotIds === undefined
             ? {}
             : { roomRecipientBotIds: resolvedRoomRecipientBotIds }),
@@ -147,7 +203,7 @@ export function ConnectedExodusComposer({
       : null;
   const roomRecipientIds =
     roomRecipientBotIds ??
-    draft?.roomRecipientBotIds ??
+    roomDraftRouting.roomRecipientBotIds ??
     (target?.kind === "room" ? target.explicitRecipientBotIds : []);
   const roomRouting =
     roomMembership === null
@@ -156,9 +212,10 @@ export function ConnectedExodusComposer({
           {
             ...roomMembership,
             explicitRecipientBotIds: roomRecipientIds,
-            roomRecipientSelectionInvalid: draft?.roomRecipientSelectionInvalid,
+            mentionedBotIds: roomDraftRouting.mentionedBotIds,
+            roomRecipientSelectionInvalid: roomDraftRouting.roomRecipientSelectionInvalid,
           },
-          draftText,
+          "",
         );
   const resolvedTopSlot =
     topSlot !== undefined ? (
@@ -191,19 +248,15 @@ export function ConnectedExodusComposer({
     ) : undefined;
 
   const targetConversationId = target?.conversationId ?? null;
-  const activeDraftTrigger =
-    draftText.length > 0 ? detectComposerTrigger(draftText, draftText.length) : null;
   const boundProject =
     target?.projectId != null
       ? (envProjects.find((project) => project.id === target.projectId) ?? null)
       : null;
   const pathSearch = useComposerPathSearch({
     environmentId:
-      activeDraftTrigger?.kind === "path" && boundProject?.workspaceRoot
-        ? resolvedEnvironmentId
-        : null,
+      pathTriggerQuery !== null && boundProject?.workspaceRoot ? resolvedEnvironmentId : null,
     cwd: boundProject?.workspaceRoot ?? null,
-    query: activeDraftTrigger?.kind === "path" ? activeDraftTrigger.query : null,
+    query: pathTriggerQuery,
   });
 
   const mergedMentionPaths =
@@ -212,13 +265,13 @@ export function ConnectedExodusComposer({
       : (mentionPaths ?? pathSearch.entries);
 
   const threadId = resolveComposerThreadId(domainState, target);
-  const threadState = useEnvironmentThread(resolvedEnvironmentId, threadId);
+  const threadState = useEnvironmentThread(resolvedEnvironmentId, threadId, { quiet: true });
   const { queueState, openQuestionCount, threadLoadState } = deriveConversationQueueStateFromThread(
     {
       target,
       threadId,
       threadState,
-      resourceWait: resource.waitSummary,
+      resourceWait: resourceWaitSummary,
     },
   );
   const serverProviders =
@@ -314,7 +367,7 @@ export function ConnectedExodusComposer({
       }
       store={store}
       queueState={queueState}
-      resourceWait={resource.waitSummary}
+      resourceWait={resourceWaitSummary}
       {...(modelSummary === undefined ? {} : { modelSummary })}
       effortDisplay={effortDisplay}
       {...(modelPickerSlot === undefined ? {} : { modelPickerSlot })}

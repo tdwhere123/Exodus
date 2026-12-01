@@ -221,6 +221,65 @@ function useSharedTimelineSlotProps(input: {
   };
 }
 
+function TimelineComposerMount({
+  environmentId,
+  conversationId,
+  notifyUserSent,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly conversationId: ConversationId;
+  readonly notifyUserSent: () => void;
+}) {
+  return (
+    <ConnectedExodusComposer
+      environmentId={environmentId}
+      conversationId={conversationId}
+      onSendAccepted={notifyUserSent}
+    />
+  );
+}
+
+function TimelineHeaderMount({
+  environmentId,
+  conversationId,
+  conversation,
+  openSearch,
+  searchOpen,
+  onSearchOpenChange,
+  controls,
+  visible,
+  bodyRef,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly conversationId: ConversationId;
+  readonly conversation: ConversationRecord | null;
+  readonly openSearch: () => void;
+  readonly searchOpen: boolean;
+  readonly onSearchOpenChange: (open: boolean) => void;
+  readonly controls: TimelineSlotControls;
+  readonly visible: boolean;
+  readonly bodyRef: RefObject<HTMLDivElement | null>;
+}) {
+  return (
+    <>
+      <WorkspaceHeader
+        environmentId={environmentId}
+        conversation={conversation}
+        onOpenSearch={openSearch}
+      />
+      <WorkspaceSearchBar
+        conversationId={conversationId}
+        environmentId={environmentId}
+        controls={controls}
+        open={searchOpen}
+        onOpenChange={onSearchOpenChange}
+        visible={visible}
+        bodyRef={bodyRef}
+      />
+    </>
+  );
+}
+
 function ForkWorkspace({
   conversationId,
   environmentId,
@@ -273,10 +332,10 @@ function ForkWorkspace({
           onContinuationCreated={(result) => selectConversation(result.fork.forkConversationId)}
           timelineSlot={timeline}
           composerSlot={
-            <ConnectedExodusComposer
+            <TimelineComposerMount
               environmentId={environmentId}
               conversationId={conversationId}
-              onSendAccepted={controls.notifyUserSent}
+              notifyUserSent={controls.notifyUserSent}
             />
           }
         />
@@ -382,22 +441,17 @@ function TimelineWorkspace({
         : {})}
       onMarkChapterHere={chapterMarks.onMarkChapterHere}
       renderHeader={(controls) => (
-        <>
-          <WorkspaceHeader
-            environmentId={environmentId}
-            conversation={conversation}
-            onOpenSearch={openSearch}
-          />
-          <WorkspaceSearchBar
-            conversationId={conversationId}
-            environmentId={environmentId}
-            controls={controls}
-            open={searchOpen}
-            onOpenChange={setSearchOpen}
-            visible={visible}
-            bodyRef={bodyRef}
-          />
-        </>
+        <TimelineHeaderMount
+          environmentId={environmentId}
+          conversationId={conversationId}
+          conversation={conversation}
+          openSearch={openSearch}
+          searchOpen={searchOpen}
+          onSearchOpenChange={setSearchOpen}
+          controls={controls}
+          visible={visible}
+          bodyRef={bodyRef}
+        />
       )}
       renderBranchRail={
         !isMain
@@ -423,10 +477,10 @@ function TimelineWorkspace({
             )
       }
       renderComposer={(controls) => (
-        <ConnectedExodusComposer
+        <TimelineComposerMount
           environmentId={environmentId}
           conversationId={conversationId}
-          onSendAccepted={controls.notifyUserSent}
+          notifyUserSent={controls.notifyUserSent}
         />
       )}
     />
