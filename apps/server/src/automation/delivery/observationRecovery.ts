@@ -5,6 +5,7 @@ import {
   type ObservationSubscriptionId,
 } from "@exodus/contracts/protocol/identity";
 import { StartWorkerResult } from "@exodus/contracts/work";
+import type { ObservationSubscription } from "@exodus/contracts/observation";
 import type { CommandReceipt } from "@exodus/contracts/protocol/command";
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS as builtins,
@@ -359,6 +360,32 @@ const trySettleWakeReceiptOrUnknown = Effect.fn("ObservationRecovery.settleWakeR
   },
 );
 
+// Native schedule writers are gone. Leftover `["scheduled-task",…]`
+// subscriptions still exist on upgraded DBs; this SELECT of enabled leftover
+// rows denies pending wakes unless a matching `scheduled_tasks` row remains.
+// Do not drop the table: observationStore joins it, storageCleanup SELECTs
+// enabled rows for scratch retention, botLifecycleParticipants DELETEs on
+// bot removal, and webhook FKs still reference it.
+const leftoverScheduledTaskEnabled = Effect.fn("ObservationRecovery.leftoverScheduledTaskEnabled")(
+  function* (subscription: ObservationSubscription | undefined) {
+    if (
+      subscription === undefined ||
+      subscription.credentialScopeKey !== subscription.subscriptionId ||
+      !subscription.subscriptionId.startsWith('["scheduled-task",')
+    ) {
+      return true;
+    }
+    const sql = yield* SqlClient.SqlClient;
+    const [activeTask] = yield* sql`
+      SELECT 1 FROM scheduled_tasks
+      WHERE task_id = ${subscription.targetKey} AND project_id IS ${subscription.projectId}
+        AND json_array('scheduled-task', task_id, created_at) = ${subscription.subscriptionId}
+        AND enabled = 1
+    `;
+    return activeTask !== undefined;
+  },
+);
+
 const evaluateOfflinePendingWake = Effect.fn("ObservationRecovery.evaluateOfflinePendingWake")(
   function* (
     startedAt: string,
@@ -413,26 +440,7 @@ const evaluateOfflinePendingWake = Effect.fn("ObservationRecovery.evaluateOfflin
       return { outcome: "withheld_rule_paused" as const, changed };
     }
 
-    // Native schedule writers are gone (B17). Leftover `["scheduled-task",…]`
-    // subscriptions still exist on upgraded DBs; this gate denies their pending
-    // wakes unless a matching enabled `scheduled_tasks` row remains. Do not drop
-    // the table: observationStore joins it, storageCleanup SELECTs enabled rows
-    // for scratch retention, botLifecycleParticipants DELETEs on bot removal,
-    // and webhook FKs still reference it.
-    let scheduledTaskActive = true;
-    if (
-      subscription !== undefined &&
-      subscription.credentialScopeKey === subscription.subscriptionId &&
-      subscription.subscriptionId.startsWith('["scheduled-task",')
-    ) {
-      const [activeTask] = yield* sql`
-        SELECT 1 FROM scheduled_tasks
-        WHERE task_id = ${subscription.targetKey} AND project_id IS ${subscription.projectId}
-          AND json_array('scheduled-task', task_id, created_at) = ${subscription.subscriptionId}
-          AND enabled = 1
-      `;
-      scheduledTaskActive = activeTask !== undefined;
-    }
+    const scheduledTaskActive = yield* leftoverScheduledTaskEnabled(subscription);
 
     if (
       subscription?.status !== "active" ||

@@ -243,10 +243,8 @@ export const make = Effect.gen(function* () {
   const prunedRef = yield* Ref.make(false);
   const retryLoopRunningRef = yield* Ref.make(false);
   const notReadyChecksBeforeRestartRef = yield* Ref.make(CONNECTOR_NOT_READY_CHECKS_BEFORE_RESTART);
-  // Prepend among JS listeners so this flag is set before later Node handlers
-  // observe the child exit. This does not close the native waitpid-before-parent
-  // SIGTERM window: a same-process-group child can be reaped before any JS
-  // listener runs.
+  // Prepend among JS listeners only. Does not close native waitpid-before-parent-SIGTERM:
+  // a same-process-group child can be reaped before any JS listener runs.
   let shutdownSignalReceived = false;
   const onShutdownSignal = () => {
     shutdownSignalReceived = true;
