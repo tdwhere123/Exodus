@@ -1030,9 +1030,8 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     const t3SetEnv = ["T3", "SET"].join("_");
     const t3PathEnv = ["T3", "PATH"].join("_");
     const bareMcpName = ["'", "t3", "-code", "'"].join("");
-    const t3toolsScope = ["@", "t3tools", "/"].join("");
-    const preservedB1Line = `  - 单元测试（分包串行）：24 个未改包在 \`3345186\` 全绿 + 5 个修复包在 \`0a54447\` 全绿（\`${t3toolsScope}evals\` 496/496、\`${t3toolsScope}client-runtime\` 2424/2424、\`${t3toolsScope}mobile\` 3735/3735、\`${t3toolsScope}web\` unit 5810/5810、\`apps/server\` 479 文件 7167/7167 通过、17 条主机/平台条件跳过）。`;
-    const preservedB14AuditLine = `  - 包名残留检查：\`git grep '${t3toolsScope}'\` 除上述行级历史/审计豁免外为 0 命中；`;
+    const t3codeHomeEnv = ["T3CODE", "HOME"].join("_");
+    const preservedBaselineLine = `\`${t3codeHomeEnv}\`); env \`EXODUS_HOME\` preferred over \`${t3codeHomeEnv}\`; production`;
     const acceptanceFile = ".do-it/plans/acceptance.md";
     const acceptanceRow = NodeFS.readFileSync(
       new URL(`../../${acceptanceFile}`, import.meta.url),
@@ -1049,18 +1048,13 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       "packages/shared/src/host/process/subprocessEnvironment.ts": `export const stripped = ["${t3SshSecret}", "${t3EvalEnv}", "${t3E2eEnv}", "${t3UninstallEnv}", "${t3SetEnv}", "${t3PathEnv}"];\n`,
       "apps/server/src/env-leak.ts": `export const leaked = ["${t3SshSecret}", "${t3EvalEnv}", "${t3E2eEnv}", "${t3UninstallEnv}", "${t3SetEnv}", "${t3PathEnv}"];\n`,
       ".do-it/specs/architecture.md": `Set ${viteT3codeEnv} here.\nCall ${mcpToolName}.\nCard ${cardId} stays in specs.\n`,
-      ".do-it/plans/backend/B5-active.md": `Active plan must not use ${viteT3codeEnv} or ${mcpToolName}.\n`,
-      ".do-it/plans/backend/B1-pi-only-runtime.md": [
-        "# B1",
+      ".do-it/plans/polish/P1-active.md": `Active plan must not use ${viteT3codeEnv} or ${mcpToolName}.\n`,
+      "docs/handbook/fork-baseline.md": [
+        "# Fork Baseline",
         "Active spec line.",
-        "## 完成记录",
-        preservedB1Line,
+        "### B0",
+        preservedBaselineLine,
         `Use ${mcpToolName} here.`,
-      ].join("\n"),
-      ".do-it/plans/backend/B14-exodus-naming-unification.md": [
-        preservedB14AuditLine,
-        `Use ${mcpToolName} in the next step.`,
-        `${preservedB14AuditLine} ${mcpToolName}`,
       ].join("\n"),
       [acceptanceFile]: `${acceptanceRow}\n${acceptanceRow} ${mcpToolName}\n`,
       ".do-it/worklog/notes.md": `Worklog mentions ${mcpToolName}.\n`,
@@ -1128,30 +1122,20 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     ).toBe(false);
     expect(
       namingFindings.some(
-        (f) =>
-          f.file === ".do-it/plans/backend/B5-active.md" && f.ruleId === "legacy-t3-env-prefix",
+        (f) => f.file === ".do-it/plans/polish/P1-active.md" && f.ruleId === "legacy-t3-env-prefix",
       ),
     ).toBe(true);
     expect(
       namingFindings.some(
         (f) =>
-          f.file === ".do-it/plans/backend/B5-active.md" && f.ruleId === "legacy-t3-mcp-tool-name",
+          f.file === ".do-it/plans/polish/P1-active.md" && f.ruleId === "legacy-t3-mcp-tool-name",
       ),
     ).toBe(true);
     expect(
       namingFindings
-        .filter((f) => f.file === ".do-it/plans/backend/B1-pi-only-runtime.md")
+        .filter((f) => f.file === "docs/handbook/fork-baseline.md")
         .map((f) => [f.line, f.ruleId]),
     ).toEqual([[5, "legacy-t3-mcp-tool-name"]]);
-    expect(
-      namingFindings
-        .filter((f) => f.file === ".do-it/plans/backend/B14-exodus-naming-unification.md")
-        .map((f) => [f.line, f.ruleId]),
-    ).toEqual([
-      [3, "legacy-t3tools-scope"],
-      [2, "legacy-t3-mcp-tool-name"],
-      [3, "legacy-t3-mcp-tool-name"],
-    ]);
     expect(
       namingFindings.filter((f) => f.file === acceptanceFile).map((f) => [f.line, f.ruleId]),
     ).toEqual([[2, "legacy-t3-mcp-tool-name"]]);

@@ -130,13 +130,36 @@ const commitMetadata = Effect.fn("PersonaDocuments.commitMetadata")(function* (
   };
 });
 
-export const personaMutations = (
-  files: PersonaFileContext,
+const verifyBaselineVersion = Effect.fn("PersonaDocuments.verifyBaselineVersion")(function* (
+  selector: { readonly kind: "public_baseline" },
+  current: Revision,
+  release: { readonly revision: Revision; readonly content: string },
+) {
+  const row = yield* readVersion(ownerFromSelector(selector), selector.kind, current);
+  if (row === undefined) {
+    return yield* new PersonaIntegrityError({
+      anomaly: "missing",
+      documentKind: selector.kind,
+      revision: current,
+    });
+  }
+  if (
+    current === release.revision &&
+    row.digest !== (yield* preparePersonaBody(release.content)).digest
+  ) {
+    return yield* new PersonaIntegrityError({
+      anomaly: "tampered",
+      documentKind: selector.kind,
+      revision: current,
+    });
+  }
+});
+
+const makeCommit = (
   reads: ReturnType<typeof personaReads>,
-) => {
-  const { materialize, pointerRevision, contentAt } = reads;
-  const { withStagedBlobs, publish } = personaPublication(files);
-  const commit = Effect.fn("PersonaDocuments.commit")(function* (input: CommitInput) {
+  publish: ReturnType<typeof personaPublication>["publish"],
+) =>
+  Effect.fn("PersonaDocuments.commit")(function* (input: CommitInput) {
     const body = yield* preparePersonaBody(input.content);
     const sql = yield* SqlClient.SqlClient;
     const relativePath = blobRelativePath(
@@ -150,6 +173,26 @@ export const personaMutations = (
       : metadata;
   });
 
+const resolveRevertTarget = Effect.fn("PersonaDocuments.resolveRevertTarget")(function* (
+  reads: ReturnType<typeof personaReads>,
+  selector: PersonaDocumentSelector,
+  requestedRevision?: Revision,
+) {
+  const current = yield* reads.materialize(selector);
+  const targetRevision = requestedRevision ?? current.previousRevision;
+  if (targetRevision === null) {
+    return yield* new PersonaRevisionNotFoundError({ selector, revision: null });
+  }
+  return { targetRevision, content: yield* reads.contentAt(selector, targetRevision) };
+});
+
+export const personaMutations = (
+  files: PersonaFileContext,
+  reads: ReturnType<typeof personaReads>,
+) => {
+  const { withStagedBlobs, publish } = personaPublication(files);
+  const commit = makeCommit(reads, publish);
+
   const ensurePublicBaseline = Effect.fn("PersonaDocuments.ensurePublicBaseline")(function* (
     release = {
       revision: Revision.make(PUBLIC_BASELINE_REVISION),
@@ -157,26 +200,9 @@ export const personaMutations = (
     },
   ) {
     const selector = { kind: "public_baseline" } as const;
-    const current = yield* pointerRevision(selector);
+    const current = yield* reads.pointerRevision(selector);
     if (current !== null && current >= release.revision) {
-      const row = yield* readVersion(ownerFromSelector(selector), selector.kind, current);
-      if (row === undefined) {
-        return yield* new PersonaIntegrityError({
-          anomaly: "missing",
-          documentKind: selector.kind,
-          revision: current,
-        });
-      }
-      if (
-        current === release.revision &&
-        row.digest !== (yield* preparePersonaBody(release.content)).digest
-      ) {
-        return yield* new PersonaIntegrityError({
-          anomaly: "tampered",
-          documentKind: selector.kind,
-          revision: current,
-        });
-      }
+      yield* verifyBaselineVersion(selector, current, release);
       return;
     }
     yield* commit({
@@ -208,15 +234,11 @@ export const personaMutations = (
     readonly targetRevision?: Revision;
   }) {
     yield* assertUserWritable(input.selector, "revert");
-    const current = yield* materialize(input.selector);
-    const targetRevision = input.targetRevision ?? current.previousRevision;
-    if (targetRevision === null) {
-      return yield* new PersonaRevisionNotFoundError({
-        selector: input.selector,
-        revision: null,
-      });
-    }
-    const content = yield* contentAt(input.selector, targetRevision);
+    const { targetRevision, content } = yield* resolveRevertTarget(
+      reads,
+      input.selector,
+      input.targetRevision,
+    );
     return yield* commit({
       selector: input.selector,
       expectedRevision: input.expectedRevision,
