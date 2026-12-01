@@ -337,9 +337,7 @@ describe("replayAndResyncProjectedLiveEvents", () => {
               replay: (throughSequence) => {
                 replayStarts += 1;
                 if (replayStarts > 3) {
-                  return Stream.fail(
-                    new Error("durable replay retried from the same cursor"),
-                  ) as Stream.Stream<Event>;
+                  return Stream.die(new Error("durable replay retried from the same cursor"));
                 }
                 return Stream.fromIterable(
                   durable.filter(
@@ -385,9 +383,7 @@ describe("replayAndResyncProjectedLiveEvents", () => {
             replay: (throughSequence) => {
               replayStarts += 1;
               if (replayStarts > 3) {
-                return Stream.fail(
-                  new Error("durable replay retried from the same cursor"),
-                ) as Stream.Stream<Event>;
+                return Stream.die(new Error("durable replay retried from the same cursor"));
               }
               return Stream.fromIterable(
                 durable.filter(
