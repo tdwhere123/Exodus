@@ -329,7 +329,8 @@ light P95 0.022ms; FIFO finish-promote max 0.220ms; light during heavy
 queue P95 0.029ms; sample-driven recovery 1007ms (1s waiter loop, not
 hardcoded); RSS 215.9→257.8MB. Reproduce:
 `vp test run apps/server/test/host/admission/resourceAdmission.measurement.test.ts`
-on this PR SHA. cgroup hard-enforce, Windows/macOS **NOT_VERIFIED**.
+on SHA `37fd703266fbdd2242cd5841ba82c81242a7b5c8`. cgroup hard-enforce,
+Windows/macOS **NOT_VERIFIED**.
 
 | File | Reason | Call boundary | Regression tests |
 | ---- | ------ | ------------- | ---------------- |
