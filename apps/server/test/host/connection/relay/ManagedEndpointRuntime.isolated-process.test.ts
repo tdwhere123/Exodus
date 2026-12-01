@@ -30,9 +30,19 @@ type FixtureMessage =
 
 const fixtureUrl = new URL("./managedEndpointRuntime-exit.fixture.ts", import.meta.url);
 
+const requirePositivePid = (value: number | undefined, label: string): number => {
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+    throw new Error(`${label} is not a positive integer: ${String(value)}`);
+  }
+  return value;
+};
+
 const runIsolated = Effect.fn("ManagedEndpointRuntimeIsolated.run")(function* (
   mode: string,
-  afterReady: (child: NodeChildProcess.ChildProcess) => void,
+  afterReady: (
+    child: NodeChildProcess.ChildProcess,
+    ready: Extract<FixtureMessage, { type: "ready" }>,
+  ) => void,
   options: { readonly detached?: boolean } = {},
 ) {
   const ready = yield* Deferred.make<Extract<FixtureMessage, { type: "ready" }>>();
@@ -77,7 +87,7 @@ const runIsolated = Effect.fn("ManagedEndpointRuntimeIsolated.run")(function* (
       }).pipe(Effect.andThen(Deferred.await(exited))),
   );
   const readyMessage = yield* Deferred.await(ready);
-  afterReady(child);
+  afterReady(child, readyMessage);
   const finalMessage = yield* Deferred.await(final);
   const exit = yield* Deferred.await(exited);
   return { readyMessage, finalMessage, exit };
@@ -132,23 +142,25 @@ it.live("isolated process IPC stop plus connector exit does not respawn before d
 );
 
 it.live.skipIf(process.platform !== "linux")(
-  "isolated process does not respawn a real same-process-group child on group SIGTERM",
+  "isolated process same-group SIGTERM smoke test does not respawn a real child",
   () =>
     Effect.gen(function* () {
       const result = yield* runIsolated(
         "real-group-exit",
-        (child) => {
-          const pid = child.pid;
-          if (pid === undefined) throw new Error("isolated process has no pid");
-          process.kill(-pid, "SIGTERM");
+        (child, ready) => {
+          const fixturePid = requirePositivePid(child.pid, "detached fixture pid");
+          const parentPgid = requirePositivePid(ready.parentPgid, "parent pgid");
+          const childPgid = requirePositivePid(ready.childPgid, "connector pgid");
+          const connectorPid = requirePositivePid(ready.childPid, "connector pid");
+          assert.equal(parentPgid, fixturePid);
+          assert.equal(childPgid, fixturePid);
+          assert.notEqual(connectorPid, fixturePid);
+          process.kill(-fixturePid, "SIGTERM");
         },
         { detached: true },
       );
       assert.equal(result.readyMessage.status, "running");
       assert.equal(result.readyMessage.spawned, 1);
-      assert.isTrue(result.readyMessage.childPid !== undefined);
-      assert.notEqual(result.readyMessage.childPid, result.readyMessage.parentPid);
-      assert.equal(result.readyMessage.childPgid, result.readyMessage.parentPgid);
       assert.equal(result.finalMessage.spawned, 1);
     }),
 );

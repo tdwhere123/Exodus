@@ -325,16 +325,17 @@ Closed on local `main` (**final verified code SHA `d4e219ec`**, linearly landed 
 
 No production change: finish/cancel already admit waiters immediately.
 Live-clock record (linux 6.12.113+, 4 CPU, 16003 MB, Node 26.13.1):
-light P95 0.022ms; FIFO finish-promote max 0.220ms; light during heavy
-queue P95 0.029ms; sample-driven recovery 1007ms (1s waiter loop, not
-hardcoded); RSS 215.9→257.8MB. Reproduce:
-`vp test run apps/server/test/host/admission/resourceAdmission.measurement.test.ts`
-on SHA `37fd703266fbdd2242cd5841ba82c81242a7b5c8`. cgroup hard-enforce,
-Windows/macOS **NOT_VERIFIED**.
+light P95 0.024ms; FIFO finish-promote max 0.181ms; light during heavy
+queue P95 0.027ms; sample-driven recovery 1007ms (1s waiter loop, not
+hardcoded). RSS is start/end of the run (215.6→256.4 MB), plus a
+checkpoint high-water of sampled RSS (not a continuous profiler).
+Reproduce:
+`vp test run apps/server/test/host/admission/resourceAdmission.measurement.test.ts`.
+cgroup hard-enforce, Windows/macOS **NOT_VERIFIED**.
 
 | File | Reason | Call boundary | Regression tests |
 | ---- | ------ | ------------- | ---------------- |
-| `apps/server/test/host/admission/resourceAdmission.measurement.test.ts` | Live-clock wait/RSS/light-path record with reproduce command; no src change | `PhysicalResourceAdmission.handle` | same file + existing scenario tests |
+| `apps/server/test/host/admission/resourceAdmission.measurement.test.ts` | Live-clock wait/start-end RSS/light-path record with reproduce command; no src change | `PhysicalResourceAdmission.handle` | same file + existing scenario tests |
 
 ### BE-03 — Host Relay SIGINT/SIGTERM drain
 
@@ -343,12 +344,15 @@ race: the supervisor could respawn after group SIGTERM. Listeners now
 `prependListener`, and the scope finalizer sets `shutdownSignalReceived`
 before `applyConfig(null)` so IPC `stop` + `Effect.interrupt` also inhibits
 restart. The fake `ChildProcessSpawner` does not cover a real same-process-group
-child exit. `prependListener` does not close the native waitpid-before-parent
-SIGTERM window (**NOT_VERIFIED**).
+child exit. Linux `real-group-exit` is a same-group **smoke test**: it requires
+positive parent/connector PGIDs equal to the detached fixture PID before the
+group signal, then checks no respawn. It is not a deterministic proof of no
+respawn under all callback orderings. `prependListener` does not close the
+native waitpid-before-parent SIGTERM window (**NOT_VERIFIED**).
 
 | File | Reason | Call boundary | Regression tests |
 | ---- | ------ | ------------- | ---------------- |
-| `apps/server/src/host/connection/relay/ManagedEndpointRuntime.ts` | Prepend shutdown flag; set it on scope close | `superviseConnector`, `applyConfig(null)` | `ManagedEndpointRuntime.isolated-process.test.ts` (fake group-exit + Linux real same-process-group SIGTERM), existing unit SIGINT/SIGTERM cases |
+| `apps/server/src/host/connection/relay/ManagedEndpointRuntime.ts` | Prepend shutdown flag; set it on scope close | `superviseConnector`, `applyConfig(null)` | `ManagedEndpointRuntime.isolated-process.test.ts` (fake group-exit + Linux same-group SIGTERM smoke), existing unit SIGINT/SIGTERM cases |
 
 ### BE-02 — Retired native schedule leftover compatibility
 

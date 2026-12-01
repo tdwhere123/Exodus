@@ -35,6 +35,9 @@ const percentile = (samples: ReadonlyArray<number>, p: number) => {
 
 const rssMb = () => Math.round((process.memoryUsage().rss / (1024 * 1024)) * 10) / 10;
 
+const RSS_SAMPLE_SCOPE =
+  "checkpoint samples: idle, after each light/heavy/waiter/finish/recovery step; not a continuous profiler";
+
 function makeControlledCgroupFs(realFs: FileSystem.FileSystem) {
   const createdDirs = new Set<string>();
   const writtenFiles = new Map<string, string>();
@@ -181,7 +184,13 @@ it.live(
   "records Cloud VM admission wait, light-path latency, and RSS without changing production",
   () =>
     Effect.gen(function* () {
-      const idleRss = rssMb();
+      const rssSamples: Array<number> = [];
+      const sampleRss = () => {
+        const value = rssMb();
+        rssSamples.push(value);
+        return value;
+      };
+      const startRssMb = sampleRss();
       const harness = yield* makeHarness();
       const unknownHarness = yield* makeHarness({
         drainScope: () => Effect.succeed({ empty: false, oomKilled: false }),
@@ -217,6 +226,7 @@ it.live(
             }),
           );
           light.push(millis);
+          sampleRss();
         }
 
         const { value: first, millis: firstReserveMs } = yield* timed(
@@ -230,6 +240,7 @@ it.live(
           }),
         );
         expect(first.status).toBe(200);
+        sampleRss();
 
         const waiterLatencies: Array<number> = [];
         const lightDuringHeavy: Array<number> = [];
@@ -256,6 +267,7 @@ it.live(
             }),
           );
           lightDuringHeavy.push(lightMs);
+          sampleRss();
         }
 
         const cancelled = yield* admission.handle({
@@ -286,6 +298,7 @@ it.live(
             }),
           );
           waiterLatencies.push(started.millis);
+          sampleRss();
         }
 
         const unknown = yield* Effect.gen(function* () {
@@ -320,6 +333,7 @@ it.live(
           return { finished, phase: snap.operations[0]?.phase };
         }).pipe(Effect.provide(unknownHarness.serviceLayer));
         expect(unknown.phase).toBe("cleanup_unknown");
+        sampleRss();
 
         const firstOwner = yield* Effect.gen(function* () {
           const admission = yield* PhysicalResourceAdmission;
@@ -345,6 +359,7 @@ it.live(
           });
         }).pipe(Effect.provide(blockedHarness.serviceLayer));
         expect(secondOwner.status).toBe(503);
+        sampleRss();
 
         const sampleRecoveryMs = yield* Effect.gen(function* () {
           const recoveryAdmission = yield* PhysicalResourceAdmission;
@@ -377,6 +392,7 @@ it.live(
             yield* Effect.sleep("50 millis");
           }
         }).pipe(Effect.provide(recoveryHarness.serviceLayer));
+        sampleRss();
 
         return {
           light,
@@ -384,7 +400,10 @@ it.live(
           waiterLatencies,
           lightDuringHeavy,
           sampleRecoveryMs,
-          peakRssMb: rssMb(),
+          startRssMb,
+          endRssMb: sampleRss(),
+          checkpointHighWaterRssMb: Math.max(...rssSamples),
+          rssSampleCount: rssSamples.length,
         };
       }).pipe(Effect.provide(harness.serviceLayer));
 
@@ -397,8 +416,11 @@ it.live(
           totalmemMb: Math.round(NodeOS.totalmem() / (1024 * 1024)),
           freememMb: Math.round(NodeOS.freemem() / (1024 * 1024)),
           node: process.version,
-          idleRssMb: idleRss,
-          peakRssMb: report.peakRssMb,
+          rssSampleScope: RSS_SAMPLE_SCOPE,
+          startRssMb: report.startRssMb,
+          endRssMb: report.endRssMb,
+          checkpointHighWaterRssMb: report.checkpointHighWaterRssMb,
+          rssSampleCount: report.rssSampleCount,
           lightMs: {
             p50: percentile(report.light, 50),
             p95: percentile(report.light, 95),

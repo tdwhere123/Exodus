@@ -160,6 +160,14 @@ NodeRuntime.runMain(
       tunnelId: "tunnel-isolated",
     });
     const childPid = spawned.at(-1);
+    const parentPgid = pgidOf(process.pid);
+    const childPgid = childPid === undefined ? undefined : pgidOf(childPid);
+    if (
+      useRealChild &&
+      (parentPgid === undefined || childPgid === undefined || childPid === undefined)
+    ) {
+      throw new Error("real-group-exit could not read parent/connector process group ids");
+    }
     send({
       type: "ready",
       mode,
@@ -169,8 +177,8 @@ NodeRuntime.runMain(
       sigtermListeners: listenerCount("SIGTERM"),
       parentPid: process.pid,
       childPid,
-      parentPgid: pgidOf(process.pid),
-      childPgid: childPid === undefined ? undefined : pgidOf(childPid),
+      parentPgid,
+      childPgid,
     });
     if (mode === "ipc-stop") {
       yield* Effect.callback<void>((resume) => {
