@@ -124,15 +124,27 @@ vi.mock("~/state/review", () => ({
   },
 }));
 
-vi.mock("~/state/orchestration", () => ({
-  orchestrationEnvironment: {
-    turnDiff: ({
-      input,
-    }: {
-      input: { threadId: string; fromTurnCount: number; toTurnCount: number };
-    }) => `turnDiff:${input.threadId}:${input.fromTurnCount}:${input.toTurnCount}`,
-  },
+vi.mock("~/connection/runtime", () => ({
+  connectionAtomRuntime: {},
 }));
+
+vi.mock("@exodus/client-runtime/transport/rpc", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@exodus/client-runtime/transport/rpc")>();
+  const { ORCHESTRATION_V2_WS_METHODS } = await import("@exodus/contracts/execution");
+  return {
+    ...actual,
+    createEnvironmentRpcQueryAtomFamily: ((runtime: unknown, options: { readonly tag: string }) => {
+      if (options.tag === ORCHESTRATION_V2_WS_METHODS.getTurnDiff) {
+        return ({
+          input,
+        }: {
+          input: { threadId: string; fromTurnCount: number; toTurnCount: number };
+        }) => `turnDiff:${input.threadId}:${input.fromTurnCount}:${input.toTurnCount}`;
+      }
+      return actual.createEnvironmentRpcQueryAtomFamily(runtime as never, options as never);
+    }) as typeof actual.createEnvironmentRpcQueryAtomFamily,
+  };
+});
 
 vi.mock("~/state/query", () => ({
   useEnvironmentQuery: (atomKey: string | null) => {

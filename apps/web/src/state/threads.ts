@@ -1,41 +1,188 @@
 import { useAtomValue } from "@effect/atom-react";
-import { enabledEnvironmentIds } from "@exodus/client-runtime/host/connection";
-import { arrayElementsEqual } from "@exodus/client-runtime/protocol/identity";
 import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadStateAtoms,
   EMPTY_ENVIRONMENT_THREAD_STATE,
+  presentThreadShell,
+  threadRuntimeIsActive,
+  type EnvironmentThreadShell,
   type EnvironmentThreadState,
 } from "@exodus/client-runtime/execution";
 import {
-  createEnvironmentThreadShellAtoms,
-  createThreadFamilyAtoms,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
-import { createThreadEnvironmentAtoms } from "@exodus/client-runtime/legacy-ade/thread-controls";
+  enabledEnvironmentIds,
+  type EnvironmentCatalogState,
+} from "@exodus/client-runtime/host/connection";
+import {
+  arrayElementsEqual,
+  parseProjectRefCollectionKey,
+  projectRefCollectionKey,
+  threadKey,
+} from "@exodus/client-runtime/protocol/identity";
+import {
+  OrchestrationV2ThreadShell,
+  type OrchestrationV2ShellSnapshot,
+} from "@exodus/contracts/execution";
+import type { ScopedProjectRef } from "@exodus/contracts/host";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
+import * as Schema from "effect/Schema";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
-import { serverEnvironment } from "./server";
-import { environmentShell } from "./shell";
+import { environmentSnapshotAtom } from "./shell";
 
-const threadFamilies = createThreadFamilyAtoms(connectionAtomRuntime, environmentShell.stateAtom);
-const threadEnvironment = createThreadEnvironmentAtoms(
-  connectionAtomRuntime,
-  threadFamilies.snapshotAtom,
-);
+const EMPTY_THREADS: ReadonlyArray<OrchestrationV2ThreadShell> = Object.freeze([]);
+const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = Object.freeze([]);
+
+const sameWireThreadShell = Schema.toEquivalence(OrchestrationV2ThreadShell);
+const scopedThreads = new WeakMap<
+  OrchestrationV2ThreadShell,
+  Map<EnvironmentId, EnvironmentThreadShell>
+>();
+
+function scopedThread(
+  environmentId: EnvironmentId,
+  thread: OrchestrationV2ThreadShell,
+): EnvironmentThreadShell {
+  let byEnvironment = scopedThreads.get(thread);
+  if (byEnvironment === undefined) {
+    byEnvironment = new Map();
+    scopedThreads.set(thread, byEnvironment);
+  }
+  let presented = byEnvironment.get(environmentId);
+  if (presented === undefined) {
+    presented = presentThreadShell(environmentId, thread);
+    byEnvironment.set(environmentId, presented);
+  }
+  return presented;
+}
+
+// During active runs, hold streaming tick bumps (timestamps, positive counts, latest message)
+// so coarse shell consumers avoid redundant updates; once idle, all fields count again.
+function sameApartFromStreaming(
+  previous: EnvironmentThreadShell,
+  next: EnvironmentThreadShell,
+): boolean {
+  if (previous === next) {
+    return true;
+  }
+  if (previous.environmentId !== next.environmentId || !threadRuntimeIsActive(next.runtime)) {
+    return false;
+  }
+  const before = previous.source;
+  const after = next.source;
+  return (
+    before.itemCount > 0 === after.itemCount > 0 &&
+    before.visibleItemCount > 0 === after.visibleItemCount > 0 &&
+    sameWireThreadShell(
+      {
+        ...before,
+        updatedAt: after.updatedAt,
+        itemCount: after.itemCount,
+        visibleItemCount: after.visibleItemCount,
+        latestVisibleMessage: after.latestVisibleMessage,
+      },
+      after,
+    )
+  );
+}
+
+/** Projects canonical shell snapshots into EnvironmentThreadShell lists. */
+export function createThreadShellAtoms(input: {
+  readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
+  readonly snapshotAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
+}) {
+  const environmentThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get): ReadonlyArray<OrchestrationV2ThreadShell> =>
+        get(input.snapshotAtom(environmentId))?.threads ?? EMPTY_THREADS,
+    ).pipe(Atom.withLabel(`web-environment-threads:${environmentId}`)),
+  );
+
+  const threadShellsAtom = Atom.make((get): ReadonlyArray<EnvironmentThreadShell> => {
+    const previous = Option.getOrElse(
+      get.self<ReadonlyArray<EnvironmentThreadShell>>(),
+      () => EMPTY_THREAD_SHELLS,
+    );
+    const next: EnvironmentThreadShell[] = [];
+    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      for (const thread of get(environmentThreadsAtom(environmentId))) {
+        next.push(scopedThread(environmentId, thread));
+      }
+    }
+    return arrayElementsEqual(previous, next) ? previous : next;
+  }).pipe(Atom.withLabel("web-thread-shell-list"));
+
+  const quietThreadShellsAtom = Atom.make((get): ReadonlyArray<EnvironmentThreadShell> => {
+    const previous = Option.getOrElse(
+      get.self<ReadonlyArray<EnvironmentThreadShell>>(),
+      () => EMPTY_THREAD_SHELLS,
+    );
+    const previousByKey = new Map(
+      previous.map((thread) => [
+        threadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+        thread,
+      ]),
+    );
+    const next: EnvironmentThreadShell[] = [];
+    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      for (const thread of get(environmentThreadsAtom(environmentId))) {
+        const candidate = scopedThread(environmentId, thread);
+        const prior = previousByKey.get(threadKey({ environmentId, threadId: thread.id }));
+        next.push(
+          prior !== undefined && sameApartFromStreaming(prior, candidate) ? prior : candidate,
+        );
+      }
+    }
+    return arrayElementsEqual(previous, next) ? previous : next;
+  }).pipe(Atom.withLabel("web-quiet-thread-shell-list"));
+
+  const threadShellsForProjectRefsAtomFamily = Atom.family((key: string) => {
+    const projectRefs = parseProjectRefCollectionKey(key);
+    return Atom.make((get): ReadonlyArray<EnvironmentThreadShell> => {
+      const previous = Option.getOrElse(
+        get.self<ReadonlyArray<EnvironmentThreadShell>>(),
+        () => EMPTY_THREAD_SHELLS,
+      );
+      const next: EnvironmentThreadShell[] = [];
+      const seen = new Set<string>();
+      for (const projectRef of projectRefs) {
+        for (const thread of get(environmentThreadsAtom(projectRef.environmentId))) {
+          if (thread.projectId !== projectRef.projectId) continue;
+          const id = threadKey({ environmentId: projectRef.environmentId, threadId: thread.id });
+          if (seen.has(id)) continue;
+          seen.add(id);
+          next.push(scopedThread(projectRef.environmentId, thread));
+        }
+      }
+      return arrayElementsEqual(previous, next) ? previous : next;
+    }).pipe(Atom.withLabel(`web-thread-shells-for-projects:${key}`));
+  });
+
+  return {
+    environmentThreadsAtom,
+    threadShellsAtom,
+    quietThreadShellsAtom,
+    threadShellsForProjectRefsAtom: (refs: ReadonlyArray<ScopedProjectRef>) =>
+      threadShellsForProjectRefsAtomFamily(projectRefCollectionKey(refs)),
+  };
+}
+
+const canonicalThreadShells = createThreadShellAtoms({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  snapshotAtom: environmentSnapshotAtom,
+});
+
+export const { threadShellsAtom, quietThreadShellsAtom, threadShellsForProjectRefsAtom } =
+  canonicalThreadShells;
+
 const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
   environmentThreads.stateAtom,
 );
-export const environmentThreadShells = createEnvironmentThreadShellAtoms({
-  catalogValueAtom: environmentCatalog.catalogValueAtom,
-  snapshotAtom: threadEnvironment.snapshotAtom,
-  hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
-});
 
 const EMPTY_THREAD_STATE_ATOM = Atom.make(AsyncResult.success(EMPTY_ENVIRONMENT_THREAD_STATE)).pipe(
   Atom.withLabel("web-environment-thread:empty"),
@@ -50,8 +197,7 @@ export function useEnvironmentThread(
       ? environmentThreads.stateAtom(environmentId, threadId)
       : EMPTY_THREAD_STATE_ATOM,
   );
-  const state = AsyncResult.getOrElse(result, () => EMPTY_ENVIRONMENT_THREAD_STATE);
-  return state;
+  return AsyncResult.getOrElse(result, () => EMPTY_ENVIRONMENT_THREAD_STATE);
 }
 
 const isRunning = (status: string) =>
@@ -80,17 +226,18 @@ export function createRunningThreadKeepAliveAtom<E>(input: {
     threadId: ThreadId,
   ) => Atom.Atom<AsyncResult.AsyncResult<EnvironmentThreadState, E>>;
 }) {
-  const runningThreadIdsAtom = Atom.family((environmentId: EnvironmentId) => {
-    let previous: ReadonlyArray<ThreadId> = [];
-    return Atom.make((get) => {
+  const runningThreadIdsAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const previous = Option.getOrElse(
+        get.self<ReadonlyArray<ThreadId>>(),
+        (): ReadonlyArray<ThreadId> => [],
+      );
       const running = get(input.threadsAtom(environmentId)).flatMap((thread) =>
         isRunning(thread.status) ? [thread.id] : [],
       );
-      if (arrayElementsEqual(previous, running)) return previous;
-      previous = running;
-      return running;
-    }).pipe(Atom.withLabel(`web-running-thread-ids:${environmentId}`));
-  });
+      return arrayElementsEqual(previous, running) ? previous : running;
+    }).pipe(Atom.withLabel(`web-running-thread-ids:${environmentId}`)),
+  );
 
   return Atom.make((get): KeptThreads => {
     const previous = Option.getOrUndefined(get.self<KeptThreads>());
@@ -118,6 +265,6 @@ export const runningThreadKeepAliveAtom = createRunningThreadKeepAliveAtom({
   environmentIdsAtom: Atom.map(environmentCatalog.catalogValueAtom, (catalog) => [
     ...enabledEnvironmentIds(catalog),
   ]),
-  threadsAtom: environmentThreadShells.environmentThreadsAtom,
+  threadsAtom: canonicalThreadShells.environmentThreadsAtom,
   stateAtom: environmentThreads.stateAtom,
 });

@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type EnvironmentPresentation,
   createEnvironmentPresentationAtoms,
-  createEnvironmentSummaryAtoms,
 } from "@exodus/client-runtime/host/connection";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
@@ -14,11 +13,6 @@ export const environmentPresentations = createEnvironmentPresentationAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   stateAtom: environmentCatalog.stateAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
-});
-
-export const environmentSummaries = createEnvironmentSummaryAtoms({
-  catalogValueAtom: environmentCatalog.catalogValueAtom,
-  presentationAtom: environmentPresentations.presentationAtom,
 });
 
 const EMPTY_ENVIRONMENT_PRESENTATION_ATOM = Atom.make<EnvironmentPresentation | null>(null).pipe(

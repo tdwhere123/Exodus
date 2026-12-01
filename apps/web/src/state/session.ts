@@ -79,28 +79,8 @@ export function usePreparedConnection(environmentId: EnvironmentId | null) {
   );
 }
 
-/** Each environment's prepared connection, in the order of the ids. */
-export const preparedConnectionsAtom = environmentAtomList(
-  "web-prepared-connections",
-  environmentSession.preparedConnectionValueAtom,
-);
-
 export function readPreparedConnection(environmentId: EnvironmentId) {
   return Option.getOrNull(
     appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
   );
-}
-
-/** data survives SWR revalidation; isPending applies only before first resolve. */
-export function useEnvironmentSessionState(environmentId: EnvironmentId | null) {
-  const result = useAtomValue(
-    environmentId === null
-      ? EMPTY_SESSION_STATE_ATOM
-      : environmentSession.sessionStateAtom(environmentId),
-  );
-  return {
-    data: AsyncResult.getOrElse(result, () => null),
-    hasError: result._tag === "Failure",
-    isPending: result.waiting,
-  };
 }

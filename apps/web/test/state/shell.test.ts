@@ -1,5 +1,4 @@
 import {
-  AVAILABLE_CONNECTION_STATE,
   BearerConnectionTarget,
   PrimaryConnectionTarget,
   type EnvironmentCatalogState,
@@ -7,16 +6,13 @@ import {
 import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "@exodus/client-runtime/execution";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   createAllEnvironmentProjectSnapshotsReadyAtom,
   expectsPrimaryEnvironment,
-  environmentShell,
 } from "~/state/shell";
-import { environmentCatalog } from "~/connection/catalog";
-import { defaultProjectFallbackReadyAtom } from "~/state/projects";
 
 const LOCAL = EnvironmentId.make("local");
 const REMOTE = EnvironmentId.make("remote");
@@ -155,29 +151,3 @@ it("expects a primary environment only on desktops with the local environment en
   expect(desktop(true)).toBe(true);
   expect(desktop(false)).toBe(false);
 });
-
-it.each([undefined, "", "Server update required"])(
-  "settles fallback for an unsupported remembered environment: %s",
-  (unsupportedReason) => {
-    const catalog = catalogState([LOCAL, REMOTE]);
-    const entries = new Map(catalog.entries);
-    entries.set(REMOTE, {
-      ...entries.get(REMOTE)!,
-      ...(unsupportedReason === undefined ? {} : { unsupportedReason }),
-    });
-    const registry = AtomRegistry.make({
-      initialValues: [
-        [environmentCatalog.catalogValueAtom, { ...catalog, entries }],
-        [environmentShell.statusAtom(REMOTE), "empty"],
-        [environmentCatalog.stateAtom(REMOTE), AsyncResult.success(AVAILABLE_CONNECTION_STATE)],
-      ],
-    });
-    try {
-      expect(registry.get(defaultProjectFallbackReadyAtom("remote:project"))).toBe(
-        unsupportedReason !== undefined,
-      );
-    } finally {
-      registry.dispose();
-    }
-  },
-);

@@ -1,6 +1,4 @@
 import {
-  AVAILABLE_CONNECTION_STATE,
-  connectionProjectionPhase,
   type EnvironmentCatalogState,
   enabledEnvironmentIds,
 } from "@exodus/client-runtime/host/connection";
@@ -9,7 +7,6 @@ import {
   createEnvironmentSnapshotAtom,
   createShellEnvironmentAtoms,
   type EnvironmentShellState,
-  type EnvironmentShellStatus,
 } from "@exodus/client-runtime/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useAtomValue } from "@effect/atom-react";
@@ -25,20 +22,9 @@ export const shellEnvironment = createShellEnvironmentAtoms(connectionAtomRuntim
 export const environmentShell = createEnvironmentShellAtoms(connectionAtomRuntime);
 export const environmentSnapshotAtom = createEnvironmentSnapshotAtom(environmentShell.stateAtom);
 
-const NO_SHELL_STATUS_ATOM = Atom.make<EnvironmentShellStatus | null>(null).pipe(
-  Atom.withLabel("web-environment-shell-status:none"),
-);
 const NO_SHELL_SNAPSHOT_ATOM = Atom.make(false).pipe(
   Atom.withLabel("web-environment-shell-has-snapshot:none"),
 );
-
-export function useEnvironmentShellStatus(
-  environmentId: EnvironmentId | null,
-): EnvironmentShellStatus | null {
-  return useAtomValue(
-    environmentId === null ? NO_SHELL_STATUS_ATOM : environmentShell.statusAtom(environmentId),
-  );
-}
 
 export function useEnvironmentShellHasSnapshot(environmentId: EnvironmentId | null): boolean {
   return useAtomValue(
@@ -47,46 +33,6 @@ export function useEnvironmentShellHasSnapshot(environmentId: EnvironmentId | nu
       : environmentShell.hasSnapshotAtom(environmentId),
   );
 }
-
-let previousLiveEnvironmentIds: ReadonlySet<EnvironmentId> = new Set();
-/** Environments whose threads reflect the server now, not a cache or a resync in flight. */
-export const liveShellEnvironmentIdsAtom = Atom.make((get) => {
-  const next = new Set<EnvironmentId>();
-  for (const environmentId of enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))) {
-    if (get(environmentShell.statusAtom(environmentId)) === "live") next.add(environmentId);
-  }
-  if (
-    next.size === previousLiveEnvironmentIds.size &&
-    [...next].every((environmentId) => previousLiveEnvironmentIds.has(environmentId))
-  ) {
-    return previousLiveEnvironmentIds;
-  }
-  previousLiveEnvironmentIds = next;
-  return next;
-}).pipe(Atom.withLabel("web-live-shell-environment-ids"));
-
-export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) => {
-  const catalog = AsyncResult.value(get(environmentCatalog.catalogAtom));
-  if (Option.isNone(catalog)) {
-    return false;
-  }
-  for (const environmentId of enabledEnvironmentIds(catalog.value)) {
-    if (Option.isSome(get(environmentShell.stateValueAtom(environmentId)).snapshot)) {
-      continue;
-    }
-    const connection = AsyncResult.getOrElse(
-      get(environmentCatalog.stateAtom(environmentId)),
-      () => AVAILABLE_CONNECTION_STATE,
-    );
-    if (connectionProjectionPhase(connection) !== "disconnected") {
-      return false;
-    }
-    if (connection.phase === "backoff" && connection.desired && connection.attempt <= 2) {
-      return false;
-    }
-  }
-  return true;
-}).pipe(Atom.withLabel("web-all-environment-shells-bootstrapped"));
 
 // Catalog can precede primary discovery; an empty or incomplete catalog cannot prove absence.
 function catalogIsComplete(

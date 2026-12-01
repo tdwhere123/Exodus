@@ -1,4 +1,3 @@
-import { threadChipCopyTarget } from "@exodus/client-runtime/legacy-ade/thread-ui";
 import type { ComposerContextClipboardFragment } from "@exodus/contracts/content";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
@@ -6,6 +5,7 @@ import {
   encodeComposerContextFragment,
 } from "@exodus/shared/composerContextClipboard";
 import { threadContextRecord } from "@exodus/shared/composerContextReferences";
+import { formatThreadLink, hostedThreadLink } from "@exodus/shared/threadLinks";
 import { describe, expect, it } from "vite-plus/test";
 
 import { importPastedComposerText } from "~/domains/interaction/editor/composerInlineTokenPaste";
@@ -14,6 +14,17 @@ const thread = {
   environmentId: EnvironmentId.make("env-1"),
   threadId: ThreadId.make("thread-1"),
 };
+function threadCopyPayload(title: string, hostedOrigin: string) {
+  const record = threadContextRecord(thread, title);
+  return {
+    value: hostedOrigin === "" ? formatThreadLink(thread) : hostedThreadLink(thread, hostedOrigin),
+    fragment: {
+      version: 1,
+      source: { environmentId: thread.environmentId },
+      records: [record],
+    } satisfies ComposerContextClipboardFragment,
+  };
+}
 const clipboard = (data: Record<string, string>) => ({
   getData: (type: string) => data[type] ?? "",
 });
@@ -33,18 +44,18 @@ describe("importPastedComposerText", () => {
     ["https://app.t3.codes", "https://app.t3.codes/threads/env-1/thread-1"],
     ["", "<t3-thread://v2/env-1/thread-1>"],
   ])("pastes a copied thread link back as its chip with hosted origin %j", (origin, href) => {
-    const target = threadChipCopyTarget(thread, "Fix the login flow", origin);
+    const target = threadCopyPayload("Fix the login flow", origin);
     expect(target.value).toBe(href);
     const imported: Array<ComposerContextClipboardFragment> = [];
     const text = importPastedComposerText(
       clipboard({
         "text/plain": `See ${target.value}`,
-        [COMPOSER_CONTEXT_CLIPBOARD_MIME]: encodeComposerContextFragment(target.fragment!)!,
+        [COMPOSER_CONTEXT_CLIPBOARD_MIME]: encodeComposerContextFragment(target.fragment)!,
       }),
       importAll(imported),
     );
     expect(text).toBe(`See ${chip("Fix the login flow")}`);
-    expect(imported.map((fragment) => fragment.records)).toEqual([target.fragment!.records]);
+    expect(imported.map((fragment) => fragment.records)).toEqual([target.fragment.records]);
   });
 
   it("makes a chip of a v2 link pasted without T3's clipboard format", () => {

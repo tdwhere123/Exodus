@@ -662,12 +662,13 @@
     },
     {
       "id": "no-target-imports-legacy",
-      "description": "Target contracts, shared, client-runtime, and server modules must not import legacy-ade modules (only explicit ScheduledTask contract wire bridges are ratcheted)",
+      "description": "Target contracts, shared, client-runtime, server, and web modules must not import legacy-ade modules (only explicit ScheduledTask contract wire bridges are ratcheted)",
       "from": [
         "packages/contracts/src/**",
         "packages/shared/src/**",
         "packages/client-runtime/src/**",
-        "apps/server/src/**"
+        "apps/server/src/**",
+        "apps/web/src/**"
       ],
       "excludeFrom": ["**/legacy-ade/**", "apps/server/src/composition/legacy/**"],
       "includeTests": false,
@@ -1198,7 +1199,7 @@
       "apps/mobile/src/widgets": 14,
       "apps/web/src/cloud": 15,
       "apps/web/src/lib": 28,
-      "apps/web/src/state": 36,
+      "apps/web/src/state": 33,
       "scripts/lib": 20
     }
   },

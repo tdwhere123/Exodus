@@ -6,19 +6,13 @@ import {
   Discovery,
 } from "@exodus/client-runtime/host/connection";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import * as Option from "effect/Option";
 import { useState } from "react";
 
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import {
-  environmentPresentations,
-  environmentSummaries,
-  useEnvironmentPresentation,
-} from "./presentation";
+import { environmentPresentations, useEnvironmentPresentation } from "./presentation";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { relayEnvironmentDiscovery } from "./relay";
-import { usePreparedConnection } from "./session";
 
 export interface EnvironmentPresentation extends BaseEnvironmentPresentation {
   readonly environmentId: EnvironmentId;
@@ -62,26 +56,12 @@ export function useEnvironmentProviders() {
   return useAtomValue(environmentPresentations.providersByEnvironmentAtom);
 }
 
-export function readEnvironmentProviders(environmentId: EnvironmentId) {
-  return appAtomRegistry
-    .get(environmentPresentations.providersByEnvironmentAtom)
-    .get(environmentId);
-}
-
 export function usePrimaryEnvironmentId(): EnvironmentId | null {
   return useAtomValue(primaryEnvironmentIdAtom);
 }
 
 export function readPrimaryEnvironmentId(): EnvironmentId | null {
   return appAtomRegistry.get(primaryEnvironmentIdAtom);
-}
-
-/** The environment's state now, for handlers that should not re-render on every change. */
-export function readEnvironment(environmentId: EnvironmentId): EnvironmentPresentation | null {
-  const presentation = appAtomRegistry
-    .get(environmentPresentations.presentationsAtom)
-    .get(environmentId);
-  return presentation ? projectEnvironmentPresentation(environmentId, presentation) : null;
 }
 
 export function useEnvironment(
@@ -95,11 +75,6 @@ export function useEnvironment(
 
 export function usePrimaryEnvironment(): EnvironmentPresentation | null {
   return useEnvironment(usePrimaryEnvironmentId());
-}
-
-export function useEnvironmentHttpBaseUrl(environmentId: EnvironmentId | null): string | null {
-  const prepared = usePreparedConnection(environmentId);
-  return Option.isSome(prepared) ? prepared.value.httpBaseUrl : null;
 }
 
 export function useRelayEnvironmentDiscovery(): Discovery.RelayEnvironmentDiscoveryState {
@@ -116,24 +91,4 @@ export function useRetainedRelayEnvironments() {
   const emptied = discovery.refreshing && discovery.environments.size === 0;
   if (!emptied && seen !== discovery.environments) setSeen(discovery.environments);
   return emptied ? seen : discovery.environments;
-}
-
-export function useEnvironmentIdentities() {
-  return useAtomValue(environmentSummaries.identitiesAtom);
-}
-
-export function usePullRequestsSupported() {
-  return useAtomValue(environmentSummaries.pullRequestsSupportedAtom);
-}
-
-export function useIssuesSupported() {
-  return useAtomValue(environmentSummaries.issuesSupportedAtom);
-}
-
-export function useEnvironmentMachines() {
-  return useAtomValue(environmentSummaries.machineByIdAtom);
-}
-
-export function useConnectedEnvironmentIds() {
-  return useAtomValue(environmentSummaries.connectedEnvironmentIdsAtom);
 }

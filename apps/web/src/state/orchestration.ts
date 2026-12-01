@@ -1,8 +1,0 @@
-import { createOrchestrationEnvironmentAtoms } from "@exodus/client-runtime/legacy-ade/thread-controls";
-
-import { connectionAtomRuntime } from "../connection/runtime";
-import { environmentShell } from "./shell";
-
-export const orchestrationEnvironment = createOrchestrationEnvironmentAtoms(connectionAtomRuntime, {
-  shellState: environmentShell.stateValueAtom,
-});

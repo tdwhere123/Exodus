@@ -7,206 +7,35 @@ import type {
 } from "@exodus/client-runtime/transport/rpc";
 import {
   VcsActionUnavailableError,
-  type VcsActionOperation,
   type RunVcsStackedActionInput,
 } from "@exodus/client-runtime/workspace/source-control";
 import {
-  AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
 } from "@exodus/contracts/access";
-import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type {
-  SourceControlCloneProtocol,
-  SourceControlProviderKind,
-  SourceControlRepositoryVisibility,
-} from "@exodus/contracts/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 
-import { appAtomRegistry } from "../rpc/atomRegistry";
 import { m } from "../i18n/messages";
-import { gitEnvironment } from "./git";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentQuery } from "./query";
 import { readEnvironmentScope, useEnvironmentScope } from "./session";
-import { sourceControlEnvironment } from "./sourceControl";
 import { useAtomCommand } from "./use-atom-command";
 import { vcsActionManager, vcsEnvironment } from "./vcs";
 
-export type SourceControlActionKind =
-  | "init"
-  | "pull"
-  | "publishRepository"
-  | "runStackedAction"
-  | "preparePullRequestThread";
-
-export interface SourceControlActionScope {
+interface SourceControlActionScope {
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
 }
 
-interface SourceControlActionState<
-  TArgs extends ReadonlyArray<unknown>,
-  R extends AtomCommandResult<unknown, unknown>,
-> {
-  readonly isPending: boolean;
-  readonly isAllowed: boolean;
-  readonly error: unknown;
-  readonly run: (
-    ...args: TArgs
-  ) => Promise<
-    AtomCommandResult<
-      AtomCommandSuccess<R>,
-      AtomCommandFailure<R> | VcsActionUnavailableError | EnvironmentAuthorizationError
-    >
-  >;
-  readonly resetError: () => void;
-}
-
-const ACTION_OPERATION = {
-  init: "init",
-  pull: "pull",
-  publishRepository: "publish_repository",
-  runStackedAction: "run_change_request",
-  preparePullRequestThread: "prepare_pull_request_thread",
-} as const satisfies Record<SourceControlActionKind, VcsActionOperation>;
-
-function useAction<
-  TArgs extends ReadonlyArray<unknown>,
-  R extends AtomCommandResult<unknown, unknown>,
->(input: {
-  readonly kind: SourceControlActionKind;
-  readonly label: string;
-  readonly scope: SourceControlActionScope;
-  readonly action: (...args: TArgs) => Promise<R>;
-  readonly onSuccess?: () => void;
-  readonly managedExternally?: boolean;
-}): SourceControlActionState<TArgs, R> {
-  const isAllowed = useEnvironmentScope(input.scope.environmentId, AuthSourceControlWriteScope);
-  const operation = ACTION_OPERATION[input.kind];
-  const state = useAtomValue(vcsActionManager.stateAtom(input.scope));
-  const ownsState = state.operation === operation;
-
-  const resetError = () => {
-    vcsActionManager.resetError(appAtomRegistry, input.scope, operation);
-  };
-
-  const run = async (...args: TArgs) => {
-    if (
-      input.scope.environmentId === null ||
-      !readEnvironmentScope(input.scope.environmentId, AuthSourceControlWriteScope)
-    ) {
-      return AsyncResult.failure<never, EnvironmentAuthorizationError>(
-        Cause.fail(
-          new EnvironmentAuthorizationError({
-            requiredScope: AuthSourceControlWriteScope,
-            message: m(msg("This connection cannot change source control.")),
-          }),
-        ),
-      );
-    }
-    const execute = async (): Promise<
-      AtomCommandResult<AtomCommandSuccess<R>, AtomCommandFailure<R>>
-    > => {
-      const result = await input.action(...args);
-      if (AsyncResult.isSuccess(result)) {
-        input.onSuccess?.();
-      }
-      return result as AtomCommandResult<AtomCommandSuccess<R>, AtomCommandFailure<R>>;
-    };
-    return input.managedExternally === true
-      ? execute()
-      : vcsActionManager.track(
-          appAtomRegistry,
-          input.scope,
-          {
-            operation,
-            label: m(input.label),
-          },
-          execute,
-        );
-  };
-
-  return {
-    isAllowed,
-    error: ownsState ? state.error : null,
-    isPending: ownsState && state.isRunning,
-    resetError,
-    run,
-  };
-}
-
-function resolveScope(scope: SourceControlActionScope) {
-  if (scope.environmentId === null || scope.cwd === null) {
-    return null;
-  }
-  return {
-    environmentId: scope.environmentId,
-    cwd: scope.cwd,
-  };
-}
-
-export function useVcsInitAction(scope: SourceControlActionScope) {
-  const init = useAtomCommand(vcsEnvironment.init, { reportFailure: false });
-  const action = async () => {
-    const target = resolveScope(scope);
-    if (target === null) {
-      return AsyncResult.failure<never, VcsActionUnavailableError>(
-        Cause.fail(
-          new VcsActionUnavailableError({
-            operation: "init",
-            environmentId: scope.environmentId,
-            cwd: scope.cwd,
-          }),
-        ),
-      );
-    }
-    return init({
-      environmentId: target.environmentId,
-      input: { cwd: target.cwd },
-    });
-  };
-  return useAction({ kind: "init", label: msg("Initializing repository"), scope, action });
-}
-
-export function useVcsPullAction(scope: SourceControlActionScope) {
-  const pull = useAtomCommand(vcsEnvironment.pull, { reportFailure: false });
-  const status = useEnvironmentQuery(
-    scope.environmentId !== null && scope.cwd !== null
-      ? vcsEnvironment.status({
-          environmentId: scope.environmentId,
-          input: { cwd: scope.cwd },
-        })
-      : null,
-  );
-  const action = async () => {
-    const target = resolveScope(scope);
-    if (target === null) {
-      return AsyncResult.failure<never, VcsActionUnavailableError>(
-        Cause.fail(
-          new VcsActionUnavailableError({
-            operation: "pull",
-            environmentId: scope.environmentId,
-            cwd: scope.cwd,
-          }),
-        ),
-      );
-    }
-    return pull({
-      environmentId: target.environmentId,
-      input: { cwd: target.cwd },
-    });
-  };
-  return useAction({
-    kind: "pull",
-    label: msg("Pulling latest changes..."),
-    scope,
-    action,
-    onSuccess: status.refresh,
-  });
-}
+const STACKED_ACTION_OPERATION = "run_change_request" as const;
 
 export function useGitStackedAction(scope: SourceControlActionScope) {
+  const isAllowed = useEnvironmentScope(scope.environmentId, AuthSourceControlWriteScope);
+  const state = useAtomValue(vcsActionManager.stateAtom(scope));
+  const ownsState = state.operation === STACKED_ACTION_OPERATION;
+
   const runStackedAction = useAtomCommand(vcsActionManager.runStackedAction(scope), {
     reportFailure: false,
   });
@@ -219,135 +48,56 @@ export function useGitStackedAction(scope: SourceControlActionScope) {
       : null,
   );
 
-  const action = async (input: RunVcsStackedActionInput) => {
-    if (resolveScope(scope) === null) {
-      return AsyncResult.failure<never, VcsActionUnavailableError>(
-        Cause.fail(
-          new VcsActionUnavailableError({
-            operation: "run_change_request",
-            environmentId: scope.environmentId,
-            cwd: scope.cwd,
-          }),
-        ),
-      );
-    }
-    return runStackedAction(input);
+  const resetError = () => {
+    vcsActionManager.resetError(appAtomRegistry, scope, STACKED_ACTION_OPERATION);
   };
 
-  return useAction({
-    kind: "runStackedAction",
-    label: msg("Running source control action"),
-    scope,
-    action,
-    onSuccess: status.refresh,
-    managedExternally: true,
-  });
-}
+  type ActionResult = Awaited<ReturnType<typeof runStackedAction>>;
 
-export function useSourceControlPublishRepositoryAction(scope: SourceControlActionScope) {
-  const publishRepository = useAtomCommand(sourceControlEnvironment.publishRepository, {
-    reportFailure: false,
-  });
-  const status = useEnvironmentQuery(
-    scope.environmentId !== null && scope.cwd !== null
-      ? vcsEnvironment.status({
-          environmentId: scope.environmentId,
-          input: { cwd: scope.cwd },
-        })
-      : null,
-  );
-  const action = async (input: {
-    provider: SourceControlProviderKind;
-    repository: string;
-    visibility: SourceControlRepositoryVisibility;
-    remoteName: string;
-    protocol: SourceControlCloneProtocol;
-  }) => {
-    const target = resolveScope(scope);
-    if (target === null) {
-      return AsyncResult.failure<never, VcsActionUnavailableError>(
-        Cause.fail(
-          new VcsActionUnavailableError({
-            operation: "publish_repository",
-            environmentId: scope.environmentId,
-            cwd: scope.cwd,
-          }),
-        ),
-      );
-    }
-    const result = await publishRepository({
-      environmentId: target.environmentId,
-      input: {
-        cwd: target.cwd,
-        ...input,
-      },
-    });
-    return result;
-  };
-  return useAction({
-    kind: "publishRepository",
-    label: msg("Publishing repository"),
-    scope,
-    action,
-    onSuccess: status.refresh,
-  });
-}
-
-export function usePreparePullRequestThreadAction(scope: SourceControlActionScope) {
-  const preparePullRequestThread = useAtomCommand(gitEnvironment.preparePullRequestThread, {
-    reportFailure: false,
-  });
-  const action = async (input: {
-    reference: string;
-    mode: "local" | "worktree";
-    threadId?: ThreadId;
-  }) => {
-    const target = resolveScope(scope);
-    if (target === null) {
-      return AsyncResult.failure<never, VcsActionUnavailableError>(
-        Cause.fail(
-          new VcsActionUnavailableError({
-            operation: "prepare_pull_request_thread",
-            environmentId: scope.environmentId,
-            cwd: scope.cwd,
-          }),
-        ),
-      );
-    }
+  const run = async (
+    input: RunVcsStackedActionInput,
+  ): Promise<
+    AtomCommandResult<
+      AtomCommandSuccess<ActionResult>,
+      AtomCommandFailure<ActionResult> | VcsActionUnavailableError | EnvironmentAuthorizationError
+    >
+  > => {
     if (
-      input.mode === "worktree" &&
-      input.threadId !== undefined &&
-      !readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope)
+      scope.environmentId === null ||
+      !readEnvironmentScope(scope.environmentId, AuthSourceControlWriteScope)
     ) {
       return AsyncResult.failure<never, EnvironmentAuthorizationError>(
         Cause.fail(
           new EnvironmentAuthorizationError({
-            requiredScope: AuthOrchestrationOperateScope,
-            message: m(msg("This connection cannot change threads.")),
+            requiredScope: AuthSourceControlWriteScope,
+            message: m(msg("This connection cannot change source control.")),
           }),
         ),
       );
     }
-    return preparePullRequestThread({
-      environmentId: target.environmentId,
-      input: {
-        cwd: target.cwd,
-        reference: input.reference,
-        mode: input.mode,
-        ...(input.threadId ? { threadId: input.threadId } : {}),
-      },
-    });
+    if (scope.cwd === null) {
+      return AsyncResult.failure<never, VcsActionUnavailableError>(
+        Cause.fail(
+          new VcsActionUnavailableError({
+            operation: STACKED_ACTION_OPERATION,
+            environmentId: scope.environmentId,
+            cwd: scope.cwd,
+          }),
+        ),
+      );
+    }
+    const result = await runStackedAction(input);
+    if (AsyncResult.isSuccess(result)) {
+      status.refresh();
+    }
+    return result;
   };
-  return useAction({
-    kind: "preparePullRequestThread",
-    label: msg("Preparing pull request thread"),
-    scope,
-    action,
-  });
-}
 
-export interface PullRequestResolutionTarget {
-  readonly environmentId: EnvironmentId | null;
-  readonly cwd: string | null;
-  readonly reference: string | null;
+  return {
+    isAllowed,
+    error: ownsState ? state.error : null,
+    isPending: ownsState && state.isRunning,
+    resetError,
+    run,
+  };
 }

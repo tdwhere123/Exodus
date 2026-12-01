@@ -1,8 +1,11 @@
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
+import { createEnvironmentRpcQueryAtomFamily } from "@exodus/client-runtime/transport/rpc";
+import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { DiffScope } from "@exodus/contracts/protocol/resource-ref";
 
+import { connectionAtomRuntime } from "~/connection/runtime";
 import {
   defaultInteractionTargetStore,
   type InteractionTargetStore,
@@ -12,7 +15,6 @@ import type { ViewProps } from "~/space/viewRegistry";
 import { useAllEnvironmentProjectSnapshotsReady, useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useExodusDomainProjection } from "~/state/exodus";
-import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
 import { reviewEnvironment } from "~/state/review";
 import { vcsEnvironment } from "~/state/vcs";
@@ -34,6 +36,11 @@ import {
 import { mapReviewSourceToDiffFiles, mapTurnDiffToDiffFiles } from "./gitDiffMapping";
 
 const NARROW_NAVIGATION_BREAKPOINT_PX = 620;
+
+const turnDiffQueryAtom = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:execution:turn-diff",
+  tag: ORCHESTRATION_V2_WS_METHODS.getTurnDiff,
+});
 
 export interface ConnectedDiffViewProps extends ViewProps<"diff"> {
   readonly environmentId?: EnvironmentId | null | undefined;
@@ -190,7 +197,7 @@ export function ConnectedDiffView(props: ConnectedDiffViewProps) {
       isTurnRangeScope &&
       turnThreadResolution?.status === "ready" &&
       scope.kind === "turn_range"
-      ? orchestrationEnvironment.turnDiff({
+      ? turnDiffQueryAtom({
           environmentId: readyEnvId,
           input: {
             threadId: turnThreadResolution.threadId,

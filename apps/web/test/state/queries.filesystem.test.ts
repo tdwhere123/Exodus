@@ -10,13 +10,6 @@ const state = vi.hoisted(() => ({
   sessionAtom: {},
   searchAtom: {},
   searchRequests: vi.fn(),
-  contentAtom: {},
-  contentRequests: vi.fn(),
-  contentError: null as string | null,
-  contentData: {
-    matches: [{ path: "src/index.ts", lineNumber: 3, lineContent: "a match", matchRanges: [] }],
-    truncated: false,
-  },
 }));
 
 vi.mock("react", async (importOriginal) => ({
@@ -42,15 +35,8 @@ vi.mock("~/state/projects", () => ({
       return state.searchAtom;
     },
   },
-  projectContentSearch: (target: unknown) => {
-    state.contentRequests(target);
-    return state.contentAtom;
-  },
 }));
 vi.mock("~/rpc/atomRegistry", () => ({ appAtomRegistry: {} }));
-vi.mock("~/state/orchestration", () => ({ orchestrationEnvironment: {} }));
-vi.mock("~/state/threads", () => ({ useEnvironmentThread: vi.fn() }));
-vi.mock("~/state/vcs", () => ({ vcsEnvironment: {} }));
 vi.mock("~/state/query", () => ({
   useEnvironmentQuery: (atom: unknown) => ({
     data:
@@ -58,15 +44,8 @@ vi.mock("~/state/query", () => ({
         ? state.session
         : atom === state.searchAtom
           ? { entries: [{ path: "src/index.ts", kind: "file" }] }
-          : atom === state.contentAtom
-            ? state.contentData
-            : null,
-    error:
-      atom === state.sessionAtom
-        ? state.sessionError
-        : atom === state.contentAtom
-          ? state.contentError
           : null,
+    error: atom === state.sessionAtom ? state.sessionError : null,
     isPending:
       atom === state.sessionAtom &&
       (state.sessionWaiting || (state.session === null && state.sessionError === null)),
@@ -74,7 +53,7 @@ vi.mock("~/state/query", () => ({
   }),
 }));
 
-import { useComposerPathSearch, useProjectContentSearch } from "~/state/queries";
+import { useComposerPathSearch } from "~/state/queries";
 
 const target = {
   environmentId: EnvironmentId.make("test-environment"),
@@ -88,17 +67,7 @@ beforeEach(() => {
   state.sessionWaiting = false;
   state.phase = "connected";
   state.searchRequests.mockClear();
-  state.contentRequests.mockClear();
-  state.contentError = null;
 });
-
-const contentTarget = {
-  ...target,
-  query: " a match ",
-  caseSensitive: true,
-  wholeWord: true,
-  useRegex: false,
-};
 
 it.each([
   { query: "", expected: "" },
@@ -126,64 +95,48 @@ it.each([
   },
 );
 
-it("explains an overlong content query instead of sending it", () => {
-  state.session = { authenticated: true, scopes: [AuthFilesystemReadScope] };
-  const result = useProjectContentSearch({ ...contentTarget, query: "a".repeat(257) });
-
-  expect(state.contentRequests).not.toHaveBeenCalled();
-  expect(result.matches).toEqual([]);
-  expect(result.isPending).toBe(false);
-  expect(result.error).toMatch(/256/);
-});
-
-it("shows content-search denial before typing and never issues an unauthorized request", () => {
+it("shows path-search denial before typing and never issues an unauthorized request", () => {
   state.session = { authenticated: true, scopes: [] };
-  for (const query of ["", contentTarget.query]) {
-    const result = useProjectContentSearch({ ...contentTarget, query });
-    expect(state.contentRequests).not.toHaveBeenCalled();
+  for (const query of ["", target.query]) {
+    const result = useComposerPathSearch({ ...target, query });
+    expect(state.searchRequests).not.toHaveBeenCalled();
     expect(result).toMatchObject({
-      canReadFiles: false,
-      isCheckingAccess: false,
-      matches: [],
+      entries: [],
       error: "This connection cannot search host files.",
       isPending: false,
     });
   }
-  expect(state.contentRequests).not.toHaveBeenCalled();
+  expect(state.searchRequests).not.toHaveBeenCalled();
 });
 
-it("keeps confirmed content access during revalidation and drops results when it is revoked", () => {
+it("keeps confirmed path-search access during revalidation and drops results when revoked", () => {
   state.session = { authenticated: true, scopes: [AuthFilesystemReadScope] };
   state.sessionWaiting = true;
-  expect(useProjectContentSearch(contentTarget)).toMatchObject({
-    matches: state.contentData.matches,
+  expect(useComposerPathSearch(target)).toMatchObject({
+    entries: [{ path: "src/index.ts", kind: "file" }],
     isPending: false,
   });
 
-  state.contentRequests.mockClear();
+  state.searchRequests.mockClear();
   state.sessionWaiting = false;
   state.session = { authenticated: true, scopes: [] };
-  const result = useProjectContentSearch(contentTarget);
-  expect(state.contentRequests).not.toHaveBeenCalled();
+  const result = useComposerPathSearch(target);
+  expect(state.searchRequests).not.toHaveBeenCalled();
   expect(result).toMatchObject({
-    canReadFiles: false,
-    matches: [],
+    entries: [],
     error: "This connection cannot search host files.",
     isPending: false,
   });
-  expect(state.contentRequests).not.toHaveBeenCalled();
 });
 
-it("fails closed after a session check fails, even with a cached grant and matches", () => {
+it("fails closed on path search after a session check fails, even with a cached grant", () => {
   state.session = { authenticated: true, scopes: [AuthFilesystemReadScope] };
   state.sessionError = "The session has expired.";
-  const result = useProjectContentSearch(contentTarget);
-  expect(state.contentRequests).not.toHaveBeenCalled();
+  const result = useComposerPathSearch(target);
+  expect(state.searchRequests).not.toHaveBeenCalled();
   expect(result).toMatchObject({
-    canReadFiles: false,
-    matches: [],
+    entries: [],
     error: state.sessionError,
     isPending: false,
   });
-  expect(state.contentRequests).not.toHaveBeenCalled();
 });

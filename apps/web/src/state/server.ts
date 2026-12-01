@@ -1,9 +1,6 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  type EnvironmentTheme,
   type ServerConfig,
-  type ServerConfigStreamEvent,
-  type ServerLifecycleWelcomePayload,
   type ServerProvider,
   type ServerSettings,
 } from "@exodus/contracts/host";
@@ -12,20 +9,16 @@ import {
   AVAILABLE_CONNECTION_STATE,
   presentConnectionState,
   type EnvironmentPresentation,
-  createOutdatedServerUpdateCommand,
 } from "@exodus/client-runtime/host/connection";
 import { createServerEnvironmentAtoms } from "@exodus/client-runtime/host";
 import { createEnvironmentServerConfigsAtom } from "@exodus/client-runtime/execution";
 import { mergeWithDefaultKeybindings } from "@exodus/shared/keybindings";
-import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
-import { environmentAtomList } from "./environmentAtomList";
-import { primaryEnvironmentIdAtom, localEnvironmentIdAtom } from "./primaryEnvironment";
+import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { environmentSession } from "./session";
-import { reuseProvidersIgnoringCheckedAt } from "./serverProviders.logic";
 
 // Subscribe to every environment's themes; primary can change without reconnecting or updating the subscription.
 export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRuntime, {
@@ -33,69 +26,22 @@ export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRunt
   environmentThemes: true,
   usageLimitsCommand: true,
 });
-export const environmentUpdateStatesAtom = environmentAtomList(
-  "web-environment-update-states",
-  serverEnvironment.updateStateAtom,
-);
-export const updateOutdatedServer = createOutdatedServerUpdateCommand(connectionAtomRuntime);
+
 export const environmentServerConfigsAtom = createEnvironmentServerConfigsAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
 });
 
-interface PrimaryServerState {
-  readonly config: ServerConfig | null;
-  readonly latestEvent: ServerConfigStreamEvent | null;
-  readonly welcome: ServerLifecycleWelcomePayload | null;
-}
-
 export const EMPTY_SERVER_PROVIDERS: ReadonlyArray<ServerProvider> = [];
-const EMPTY_PRIMARY_SERVER_STATE: PrimaryServerState = {
-  config: null,
-  latestEvent: null,
-  welcome: null,
-};
 
-const primaryServerStateAtom = Atom.make((get): PrimaryServerState => {
+export const primaryServerConfigAtom = Atom.make((get): ServerConfig | null => {
   const environmentId = get(primaryEnvironmentIdAtom);
-  if (environmentId === null) {
-    return EMPTY_PRIMARY_SERVER_STATE;
-  }
-
-  const target = { environmentId, input: {} };
-  const configProjection = AsyncResult.getOrElse(
-    get(serverEnvironment.configProjection(target)),
-    () => null,
-  );
-  const welcome = AsyncResult.getOrElse(get(serverEnvironment.welcome(target)), () => null);
-
-  return {
-    config: get(serverEnvironment.configValueAtom(environmentId)),
-    latestEvent: configProjection?.latestEvent ?? null,
-    welcome,
-  };
-}).pipe(Atom.withLabel("web-primary-server-state"));
-
-export const primaryServerConfigAtom = Atom.make(
-  (get): ServerConfig | null => get(primaryServerStateAtom).config,
-).pipe(Atom.withLabel("web-primary-server-config"));
-
-export const primaryServerConfigEventAtom = Atom.make(
-  (get): ServerConfigStreamEvent | null => get(primaryServerStateAtom).latestEvent,
-).pipe(Atom.withLabel("web-primary-server-config-event"));
-
-export const primaryServerWelcomeAtom = Atom.make(
-  (get): ServerLifecycleWelcomePayload | null => get(primaryServerStateAtom).welcome,
-).pipe(Atom.withLabel("web-primary-server-welcome"));
+  return environmentId === null ? null : get(serverEnvironment.configValueAtom(environmentId));
+}).pipe(Atom.withLabel("web-primary-server-config"));
 
 export const primaryServerSettingsAtom = Atom.make(
   (get): ServerSettings => get(primaryServerConfigAtom)?.settings ?? DEFAULT_SERVER_SETTINGS,
 ).pipe(Atom.withLabel("web-primary-server-settings"));
-
-export const primaryServerProvidersAtom = Atom.make(
-  (get): ReadonlyArray<ServerProvider> =>
-    get(primaryServerConfigAtom)?.providers ?? EMPTY_SERVER_PROVIDERS,
-).pipe(Atom.withLabel("web-primary-server-providers"));
 
 function isConnectedWithConfig<
   T extends Pick<EnvironmentPresentation, "connection" | "serverConfig">,
@@ -153,39 +99,3 @@ export const primaryServerKeybindingsAtom = createShortcutKeybindingsAtom({
   primaryConfigAtom: primaryServerConfigAtom,
   environmentsAtom: environmentConnectionsAtom,
 }).pipe(Atom.withLabel("web-primary-server-keybindings"));
-
-const EMPTY_ENVIRONMENT_THEMES: ReadonlyArray<EnvironmentTheme> = [];
-
-const themeServerConfigAtom = Atom.make((get): ServerConfig | null => {
-  const environmentId = get(localEnvironmentIdAtom);
-  return environmentId === null ? null : get(serverEnvironment.configValueAtom(environmentId));
-}).pipe(Atom.withLabel("web-theme-server-config"));
-
-/**
- * Null until the theme environment says what it publishes. Cached configs and
- * snapshots never carry themes, so a capable server has none until its theme
- * event lands.
- */
-export const themeServerEnvironmentThemesAtom = Atom.make(
-  (get): ReadonlyArray<EnvironmentTheme> | null => {
-    const config = get(themeServerConfigAtom);
-    if (config === null) return null;
-    if (config.environmentThemes !== undefined) return config.environmentThemes;
-    return config.environment.capabilities.environmentThemes === true
-      ? null
-      : EMPTY_ENVIRONMENT_THEMES;
-  },
-).pipe(Atom.withLabel("web-theme-server-environment-themes"));
-
-export const themeServerSettingsAtom = Atom.make(
-  (get): ServerSettings => get(themeServerConfigAtom)?.settings ?? DEFAULT_SERVER_SETTINGS,
-).pipe(Atom.withLabel("web-theme-server-settings"));
-
-export const providersIgnoringCheckedAtAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get): ReadonlyArray<ServerProvider> =>
-    reuseProvidersIgnoringCheckedAt(
-      Option.getOrNull(get.self<ReadonlyArray<ServerProvider>>()),
-      get(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS,
-    ),
-  ).pipe(Atom.withLabel(`web-providers-ignoring-checked-at:${environmentId}`)),
-);

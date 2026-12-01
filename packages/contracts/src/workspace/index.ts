@@ -263,7 +263,6 @@ export type {
 export { OrchestrationProjectShell } from "./project/orchestrationProject.ts";
 
 export {
-  PROJECT_SEARCH_CONTENTS_QUERY_MAX_LENGTH,
   PROJECT_TRACKED_FOLDERS_MAX,
   Project,
   ProjectAddedFolders,

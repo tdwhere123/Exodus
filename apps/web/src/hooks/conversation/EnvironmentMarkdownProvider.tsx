@@ -45,7 +45,7 @@ import { readPrimaryEnvironmentId } from "~/state/environments";
 import { exodusStreams } from "~/state/exodus";
 import { environmentProjects } from "~/state/projects";
 import { primaryServerKeybindingsAtom } from "~/state/server";
-import { environmentThreadShells } from "~/state/threads";
+import { environmentSnapshotAtom } from "~/state/shell";
 import { Spinner } from "~/ui/layout/spinner";
 import { toastManager } from "~/ui/layout/toast";
 import { TooltipProvider } from "~/ui/overlays/tooltip";
@@ -65,10 +65,13 @@ function normalizeProjectRelativePath(rawPath: string, workspaceRoot: string | u
 }
 
 function openMediaFileInSpace(path: string, threadRef: ScopedThreadRef): void {
-  const thread = appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(threadRef));
+  const thread =
+    appAtomRegistry
+      .get(environmentSnapshotAtom(threadRef.environmentId))
+      ?.threads.find((entry) => entry.id === threadRef.threadId) ?? null;
   if (thread === null) return;
   const project = appAtomRegistry.get(
-    environmentProjects.projectAtom(scopeProjectRef(thread.environmentId, thread.projectId)),
+    environmentProjects.projectAtom(scopeProjectRef(threadRef.environmentId, thread.projectId)),
   );
   const candidatePath = normalizeProjectRelativePath(path, project?.workspaceRoot);
   const decoded = decodeFileResourceRef({
