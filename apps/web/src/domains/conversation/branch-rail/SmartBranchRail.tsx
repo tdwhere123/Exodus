@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react";
 
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 
 import { markdownPlainText } from "../rail-core/timelineMinimapItems";
 import { forwardWheelToTimeline } from "../rail-core/timelineMinimapWheel";

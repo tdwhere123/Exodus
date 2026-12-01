@@ -4,10 +4,10 @@ import { ConversationId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
-import * as imageCompression from "~/lib/imageCompression";
+import * as imageCompression from "~/assets/imageCompression";
 import { deliverSnapShot } from "~/routes/-coordinators/SnapShotCoordinator";
 
-vi.mock(import("~/lib/imageCompression"), { spy: true });
+vi.mock(import("~/assets/imageCompression"), { spy: true });
 
 const capture = {
   id: "12345678-1234-1234-1234-123456789abc",

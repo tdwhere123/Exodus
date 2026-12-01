@@ -12,7 +12,7 @@ import { useState } from "react";
 
 import type { HtmlRenderHostValue } from "~/domains/conversation/html-frame/BrowserDocumentFrame";
 import { HtmlRenderFrame } from "~/domains/conversation/html-frame/HtmlRenderFrame";
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 import { GenericResourceCard } from "~/space/GenericResourceCard";
 import type { ViewManifest } from "~/space/viewRegistry";
 import { Lock, WarningCircle } from "~/ui/icons";

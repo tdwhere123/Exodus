@@ -6,8 +6,8 @@ import type { PreviewEvent, PreviewViewportSetting } from "@exodus/contracts/wor
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { useContext, useRef, useState, useSyncExternalStore } from "react";
-import { resolveExternalServerUrl } from "~/browser/browserTargetResolver";
-import { previewRuntimeTabId } from "~/browser/previewRuntimeTabId";
+import { resolveExternalServerUrl } from "./browserTargetResolver";
+import { previewRuntimeTabId } from "./previewRuntimeTabId";
 import { PreviewContainerView, type PreviewViewAdapter } from "./PreviewContainerView";
 import { PreviewStreamSurface } from "./PreviewStreamSurface";
 import {

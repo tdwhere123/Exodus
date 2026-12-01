@@ -2,8 +2,8 @@ import { Fragment, type ReactNode, useLayoutEffect, useRef, useState } from "rea
 
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { WorkspaceEntryIcon } from "~/domains/files/preview-core/WorkspaceEntryIcon";
-import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { observeResize } from "~/lib/observeResize";
+import { namedClipboardTarget, useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
+import { observeResize } from "~/ui/dom/observeResize";
 import { CaretRight, ChatCircle, Check, Copy, SidebarSimple } from "~/ui/icons";
 import { DocumentBreadcrumb } from "~/ui/navigation/DocumentBreadcrumb";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";

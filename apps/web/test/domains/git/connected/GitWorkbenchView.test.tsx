@@ -80,7 +80,7 @@ const mockRemoveWorktreeCmd = vi.fn(async () => AsyncResult.success(undefined));
 const mockCreateRefCmd = vi.fn(async () => AsyncResult.success({ refName: "feature/test" }));
 const mockSwitchRefCmd = vi.fn(async () => AsyncResult.success(undefined));
 
-vi.mock("~/domains/git/core/diff/StyledDiffCodeView", () => ({
+vi.mock("~/domains/git/diff-surface/StyledDiffCodeView", () => ({
   StyledDiffCodeView: () => null,
 }));
 

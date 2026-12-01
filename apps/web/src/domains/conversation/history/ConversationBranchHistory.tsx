@@ -13,9 +13,9 @@ import type { BindingId, ConversationId, TurnItemId } from "@exodus/contracts/pr
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 
-import { observeResize } from "~/lib/observeResize";
-import { randomUUID } from "~/lib/utils";
+import { randomUUID } from "~/host/identity/clientIds";
 import { cn } from "~/ui/cn";
+import { observeResize } from "~/ui/dom/observeResize";
 import { ArrowDown, Check, MagnifyingGlass, PencilSimple, Plus, Tag, Trash, X } from "~/ui/icons";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/ui/overlays/popover";
 import { Button } from "~/ui/primitives/button";

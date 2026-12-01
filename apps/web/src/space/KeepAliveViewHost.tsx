@@ -9,7 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 import { CircleNotch, WarningCircle } from "~/ui/icons";
 import { GenericResourceCard } from "./GenericResourceCard";
 import {

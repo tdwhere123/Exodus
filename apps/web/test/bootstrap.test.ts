@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({ showBootError: vi.fn().mockName("showBootError") }));
 
-vi.mock("~/lib/bootError", () => ({ showBootError: mocks.showBootError }));
+vi.mock("~/host/boot/bootError", () => ({ showBootError: mocks.showBootError }));
 
 // Mirrors Vite's build preload helper when main's CSS or JS chunk fails to load.
 vi.mock("~/main", () => {

@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 import { X } from "~/ui/icons";
 import {
   computeHorizontalOverflowState,

@@ -9,7 +9,7 @@ import {
   readBrowserClientSettings,
   subscribeBrowserClientSettingsWrites,
 } from "~/host/clientPersistenceStorage";
-import type { GhosttyColor, GhosttyTheme } from "~/terminal/ghostty/core";
+import type { GhosttyColor, GhosttyTheme } from "./ghostty/core";
 
 const ANSI_VAR_NAMES = [
   "--terminal-ansi-0",

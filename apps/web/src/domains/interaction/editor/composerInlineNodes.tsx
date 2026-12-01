@@ -15,7 +15,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import type { AssistantCitationSourceAnchor } from "~/domains/conversation/markdown/pipeline/markdownFindContext";
 import { basenameOfPath } from "~/ui/file-tree/pierre-icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import type { SkillMeta } from "./doc/composer-rich-text-doc";

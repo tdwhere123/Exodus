@@ -55,7 +55,7 @@ import * as Option from "effect/Option";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { m } from "../../i18n/messages";
-import { randomUUID } from "../../lib/utils";
+import { randomUUID } from "~/host/identity/clientIds";
 import type {
   DebugCommandReceiptSummary,
   DebugEvidenceCandidate,

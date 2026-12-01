@@ -1,5 +1,13 @@
 import { createContext } from "react";
 
+export { markdownMathRanges } from "../syntax/wordsHast";
+
+export type AssistantCitationSourceAnchor = {
+  source: HTMLElement;
+  range: Range;
+  viewport: HTMLElement;
+};
+
 // Keep folded text mounted for find; reveal only the selected match.
 export const MarkdownFindContext = createContext(false);
 

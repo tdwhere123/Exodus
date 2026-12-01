@@ -8,7 +8,7 @@ import {
 import { T, useGT, Var } from "gt-react";
 import { use, useEffect, useState } from "react";
 
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 import { ArrowsOutSimple } from "~/ui/icons";
 import { toastManager } from "~/ui/layout/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";

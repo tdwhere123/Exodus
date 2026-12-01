@@ -25,7 +25,10 @@ import { HttpApiTest } from "effect/http-api";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import { PrimaryEnvironmentHttpClient } from "../src/environments/primary/httpClient";
-import { __setPrimaryHttpRunnerForTests, type PrimaryHttpEffectRunner } from "../src/lib/runtime";
+import {
+  __setPrimaryHttpRunnerForTests,
+  type PrimaryHttpEffectRunner,
+} from "../src/connection/effectRuntime";
 
 type BrowserSessionHandler = (
   payload: AuthBrowserSessionRequest,

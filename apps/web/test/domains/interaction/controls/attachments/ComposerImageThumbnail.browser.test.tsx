@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../../render";
-import { createComposerImageThumbnail } from "~/lib/imageCompression";
+import { createComposerImageThumbnail } from "~/assets/imageCompression";
 import { ComposerImageThumbnail } from "~/domains/interaction/controls/attachments/ComposerImageThumbnail";
 
 it("keeps a native preview available after thumbnail generation has failed", async () => {

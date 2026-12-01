@@ -5,15 +5,15 @@ import StarterKit from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { ComposerCodeBlockExtension } from "~/domains/interaction/editor/doc/blocks/composerBlockExtensions";
-import type { DiffThemeName } from "~/lib/diffRendering";
-import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
+import type { DiffThemeName } from "~/ui/code/diffRendering";
+import { getSyntaxHighlighterPromise } from "~/ui/code/syntaxHighlighting";
 
 import {
   composerCodeBlockHighlight,
   tokenizeBlock,
 } from "~/domains/interaction/editor/code/composerCodeBlockHighlight";
 
-vi.mock(import("~/lib/syntaxHighlighting"), async (original) => ({
+vi.mock(import("~/ui/code/syntaxHighlighting"), async (original) => ({
   ...(await original()),
   getSyntaxHighlighterPromise: vi.fn(),
 }));

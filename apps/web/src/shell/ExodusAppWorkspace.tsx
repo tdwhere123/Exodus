@@ -33,7 +33,7 @@ import { registerAutomationReportL1Card } from "~/domains/work/automation/connec
 import { ConnectedAutomationEditorModal } from "~/domains/work/automation/connected/ConnectedAutomationEditorModal";
 import { ConnectedInboxHost } from "~/domains/work/inbox/ConnectedInboxHost";
 import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
-import { useTheme } from "~/hooks/useTheme";
+import { useTheme } from "~/appearance/useTheme";
 import { m } from "~/i18n/messages";
 import { registerExodusViewManifests } from "~/space/exodusViewManifests";
 import { defaultSpaceStore } from "~/space/spaceStore";

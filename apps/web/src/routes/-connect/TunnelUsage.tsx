@@ -1,7 +1,7 @@
 import { T, useGT } from "gt-react";
 import type { ReactNode } from "react";
 
-import { cn } from "~/lib/utils";
+import { cn } from "~/ui/cn";
 import { Warning } from "~/ui/icons";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/ui/layout/alert";
 import { Button } from "~/ui/primitives/button";

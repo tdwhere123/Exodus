@@ -2,7 +2,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { useGT } from "gt-react";
 import type * as React from "react";
 
-import { observeVisibleAnimation } from "../../lib/visibleAnimation";
+import { observeVisibleAnimation } from "../dom/visibleAnimation";
 import { cn } from "../cn";
 import { CircleNotch } from "../icons";
 

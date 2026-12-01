@@ -44,7 +44,7 @@ import {
 } from "~/appearance/themeRuntime";
 import { getI18nSnapshot, persistGTLocale, subscribeI18n } from "~/i18n/runtime";
 import { m, setActiveLocale } from "~/i18n/messages";
-import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
+import { updateClientSettings, useClientSettings } from "~/state/settings/clientSettings";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import { authEnvironment } from "~/state/auth";
 import { useProjects } from "~/state/entities";

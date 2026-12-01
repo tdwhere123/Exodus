@@ -37,7 +37,7 @@ import * as Cause from "effect/Cause";
 import { msg } from "gt-react";
 
 import { m } from "~/i18n/messages";
-import { randomUUID } from "~/lib/utils";
+import { randomUUID } from "~/host/identity/clientIds";
 
 export type AutomationCommandPlan<E extends CommandEnvelope = CommandEnvelope> =
   | { readonly kind: "ready"; readonly envelope: E }

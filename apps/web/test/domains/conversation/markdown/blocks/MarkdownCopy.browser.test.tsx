@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   chatMarkdownClipboardPayload,
   serializeRenderedMarkdownFragment,
-} from "~/markdown/markdown-clipboard";
-import type { MarkdownExtensions } from "~/markdown/wordsHast";
+} from "~/domains/conversation/markdown/syntax/markdown-clipboard";
+import type { MarkdownExtensions } from "~/domains/conversation/markdown/syntax/wordsHast";
 
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { MarkdownCodeBlock } from "~/domains/conversation/markdown/blocks/MarkdownCodeBlock";

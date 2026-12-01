@@ -3,7 +3,7 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextClipboardHtml,
 } from "@exodus/shared/composerContextClipboard";
-import { collectInlineContextIds } from "~/lib/composerContextReferences";
+import { collectInlineContextIds } from "./composerContextReferences";
 import { serializeSelection } from "../doc/composerDocSerialization";
 
 import type { JSONContent, TiptapEditorHTMLElement } from "@tiptap/core";

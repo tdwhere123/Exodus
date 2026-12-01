@@ -3,7 +3,7 @@ import { type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { splitPromptIntoComposerSegments } from "./composer-editor-mentions";
 import { parseInlineMarkdown, type RichTextMark } from "./composer-rich-text";
 import { composerMathRanges } from "@exodus/shared/composerInlineTokens";
-import { markdownMathRanges } from "~/markdown/wordsHast";
+import { markdownMathRanges } from "~/domains/conversation/markdown/pipeline/markdownFindContext";
 import { MARK_NESTING_ORDER } from "./composer-rich-text";
 import { parseOpeningFence } from "./blocks/composerBlockSyntax";
 import { isClosingFence } from "./blocks/composerBlockSyntax";

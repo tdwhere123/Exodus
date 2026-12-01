@@ -2,11 +2,8 @@ import type { TerminalResourceRef } from "@exodus/contracts/protocol/resource-re
 import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import type { GhosttyTheme } from "~/terminal/ghostty/core";
-import {
-  GhosttyTerminalSurface,
-  type GhosttyTerminalSurfaceOptions,
-} from "~/terminal/ghostty/surface";
+import type { GhosttyTheme } from "./ghostty/core";
+import { GhosttyTerminalSurface, type GhosttyTerminalSurfaceOptions } from "./ghostty/surface";
 
 export interface TerminalSurfaceConnection {
   readonly options: Omit<GhosttyTerminalSurfaceOptions, "theme" | "font" | "visible">;

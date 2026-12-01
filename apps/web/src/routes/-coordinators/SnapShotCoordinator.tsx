@@ -17,10 +17,13 @@ import {
   type DraftAttachmentRef,
   type InteractionTargetStore,
 } from "~/domains/interaction/target/interactionTargetStore";
-import { getClientSettings, useClientSettings } from "~/hooks/useSettings";
+import {
+  dispatchSnapShotComposerFocus,
+  getDesktopSnapShotBridge,
+} from "~/host/desktop/desktopSnapShot";
+import { playSnapShotSound } from "~/host/desktop/snapShotSound";
 import { m } from "~/i18n/messages";
-import { dispatchSnapShotComposerFocus, getDesktopSnapShotBridge } from "~/lib/desktopSnapShot";
-import { playSnapShotSound } from "~/lib/snapShotSound";
+import { getClientSettings, useClientSettings } from "~/state/settings/clientSettings";
 import { toastManager } from "~/ui/layout/toast";
 
 const CHAT_ATTACHMENT_ID_MAX_CHARS = 128;
@@ -60,7 +63,7 @@ export async function deliverSnapShot(
   store: InteractionTargetStore = defaultInteractionTargetStore,
 ): Promise<SnapShotDeliveryResult> {
   const capture = await bridge.readSnapShot(item.id);
-  const { compressImageToByteLimit, dataUrlToFile } = await import("~/lib/imageCompression");
+  const { compressImageToByteLimit, dataUrlToFile } = await import("~/assets/imageCompression");
   const original = dataUrlToFile(capture.dataUrl, capture.name, capture.mimeType);
   const compressed = await compressImageToByteLimit(original, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES);
   if (!compressed.ok) {

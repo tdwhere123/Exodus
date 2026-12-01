@@ -12,14 +12,14 @@ import {
 import { decodeMarkdownLinkEscapes } from "@exodus/shared/markdownPipeline";
 import { parseThreadLinkHref } from "@exodus/shared/threadLinks";
 
-import { renderCodexInlineDirectivesAsMarkdown } from "~/markdown/markdownText";
+import { renderCodexInlineDirectivesAsMarkdown } from "~/domains/conversation/markdown/syntax/markdownText";
 import {
   isLocalEditorFileHref,
   resolveInlineCodeFileLinkMeta,
   resolveMarkdownFileLinkMeta,
   rewriteMarkdownFileUriHref,
   type MarkdownFileLinkMeta,
-} from "~/markdown/markdown-links";
+} from "~/domains/conversation/markdown/syntax/markdown-links";
 
 const WINDOWS_DRIVE_PATH_REGEX = /^[A-Za-z]:[\\/]/;
 const SAFE_PROTOCOL = /^(?:https?|ircs?|mailto|xmpp)$/i;

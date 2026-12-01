@@ -21,7 +21,7 @@ import {
 } from "~/ui/icons";
 import { FrameCorners as ScanIcon } from "@phosphor-icons/react";
 import { Input } from "~/ui/primitives/input";
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 import {
   FileSurfaceAction,
   FileSurfaceFailure,

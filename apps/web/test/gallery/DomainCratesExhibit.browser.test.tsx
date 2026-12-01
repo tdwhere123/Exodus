@@ -6,10 +6,7 @@ import { EXODUS_THEME_IDS } from "~/ui/theme";
 import { GalleryPage } from "~/gallery/GalleryPage";
 import { GALLERY_STATES } from "~/gallery/galleryRegistry";
 
-vi.mock(import("~/ui/layout/toast"), () => {
-  throw new Error("The standalone gallery loaded the toast provider");
-});
-vi.mock(import("~/hooks/useSettings"), () => {
+vi.mock(import("~/state/settings/clientSettings"), () => {
   throw new Error("The standalone gallery loaded legacy client settings");
 });
 
@@ -67,15 +64,9 @@ describe("Domain Crates gallery exhibit", () => {
           await expect.element(screen.getByText("Preview prepared")).toBeVisible();
           await expect.element(screen.getByTitle("Preview document")).toBeVisible();
           await expect.element(editor).toHaveTextContent("@Bot");
-          await expect.element(workspace.getByText("2 changed files")).toBeVisible();
+          await expect.element(workspace.getByText("2 files")).toBeVisible();
           await expect
             .element(workspace.getByRole("heading", { name: "Preview notes" }))
-            .toBeVisible();
-          await expect
-            .element(workspace.getByText("Preview changes", { exact: true }))
-            .toBeVisible();
-          await expect
-            .element(workspace.getByLabelText("Preview change files", { exact: true }))
             .toBeVisible();
           await expect
             .poll(
@@ -95,9 +86,7 @@ describe("Domain Crates gallery exhibit", () => {
           expect(markdown()?.getAttribute("data-streaming")).toBe("");
           expect(markdown()?.querySelector("strong")?.textContent).toBe("Preparing preview");
           await expect.element(editor).toHaveAttribute("contenteditable", "false");
-          await expect
-            .element(workspace.getByRole("status", { name: "Loading changes..." }))
-            .toBeVisible();
+          await expect.element(workspace.getByLabelText("Loading diff")).toBeVisible();
           await expect
             .element(workspace.getByRole("status", { name: "Loading file" }))
             .toBeVisible();

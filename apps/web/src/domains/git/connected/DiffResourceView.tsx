@@ -19,7 +19,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { reviewEnvironment } from "~/state/review";
 import { vcsEnvironment } from "~/state/vcs";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 
 import { DiffSurface } from "../diff-surface/DiffSurface";
 import type {

@@ -3,7 +3,7 @@ import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@exodus/co
 import { useGT } from "gt-react";
 import { useState, type PointerEvent } from "react";
 
-import type { MicrophoneEntry } from "~/speech/microphoneOrder";
+import type { MicrophoneEntry } from "~/domains/interaction/voice/microphoneOrder";
 import { Check, Microphone, X } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";

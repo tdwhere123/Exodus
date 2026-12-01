@@ -10,7 +10,7 @@ import {
   type ComposerContextReference,
   formatInlineContextReference,
   inlineContextReferenceReplacement,
-} from "~/lib/composerContextReferences";
+} from "~/domains/interaction/editor/input/composerContextReferences";
 import { markAsClipboardEdit } from "~/domains/interaction/editor/doc/composer-undo-grouping";
 
 const INSERTION_ORDER_META = "composerAttachmentInsertionOrder";

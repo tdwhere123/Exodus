@@ -1,7 +1,7 @@
 import { toHtml } from "hast-util-to-html";
 import { describe, expect, it } from "vite-plus/test";
 
-import { wordsHast } from "~/markdown/wordsHast";
+import { wordsHast } from "~/domains/conversation/markdown/syntax/wordsHast";
 import { splitMarkdownBlocks } from "~/domains/conversation/markdown/pipeline/markdownStreamBlocks";
 
 // Whitespace between top-level blocks collapses in the rendered message.

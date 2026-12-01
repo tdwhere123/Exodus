@@ -7,7 +7,7 @@ import { AttachmentFilePreview } from "~/domains/files/preview-core/AttachmentFi
 vi.mock(import("~/ui/layout/toast"), () => {
   throw new Error("The attachment preview loaded the toast provider");
 });
-vi.mock(import("~/hooks/useSettings"), () => {
+vi.mock(import("~/state/settings/clientSettings"), () => {
   throw new Error("The attachment preview loaded legacy client settings");
 });
 

@@ -1,6 +1,6 @@
 import { ClientSettingsSchema, type ClientSettings } from "@exodus/contracts/host";
 
-import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
+import { getLocalStorageItem, setLocalStorageItem } from "./storage/localStorage";
 
 const CLIENT_SETTINGS_STORAGE_KEY = "exodus:client-settings:v1";
 

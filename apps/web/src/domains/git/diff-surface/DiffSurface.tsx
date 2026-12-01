@@ -2,12 +2,12 @@ import type { CodeViewDiffItem } from "@pierre/diffs";
 import { T, useGT } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 
-import { buildFileDiffContentVersion, resolveDiffThemeName } from "~/lib/diffRendering";
+import { buildFileDiffContentVersion, resolveDiffThemeName } from "~/ui/code/diffRendering";
 import { cn } from "~/ui/cn";
 import { File, GitDiff, SidebarSimple, WarningCircle } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
-import { StyledDiffCodeView } from "../core/diff/StyledDiffCodeView";
+import { StyledDiffCodeView } from "./StyledDiffCodeView";
 import { CURSOR_MINIMAL_DIFF_UNSAFE_CSS } from "./diffSurfaceCss";
 import { DiffFileHeader, type DiffFileHeaderProps } from "./DiffFileHeader";
 import { DiffFileNavRail, DiffFileSwitcher } from "./DiffFileNavRail";

@@ -4,7 +4,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { expect, it, vi } from "vite-plus/test";
 
 import { serializeEditorDoc } from "~/domains/interaction/editor/doc/composerDocSerialization";
-import { formatInlineContextReference } from "~/lib/composerContextReferences";
+import { formatInlineContextReference } from "~/domains/interaction/editor/input/composerContextReferences";
 import { captureComposerAttachmentInsertion } from "~/domains/interaction/editor/doc/composerAttachmentInsertion";
 import { ComposerMarkdownSourceExtension } from "~/domains/interaction/editor/doc/composer-markdown-source";
 

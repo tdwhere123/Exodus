@@ -14,7 +14,7 @@ import {
   type SetStateAction,
 } from "react";
 
-import { observeResize } from "../../lib/observeResize";
+import { observeResize } from "../dom/observeResize";
 import { cn } from "../cn";
 import { CaretDown, CaretUp } from "../icons";
 import { ScrollArea } from "../layout/scroll-area";

@@ -4,7 +4,7 @@ import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@exodus/shared/pr
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, useId, useState } from "react";
 
-import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import {
   buildCollapsedProposedPlanPreviewMarkdown,
   buildProposedPlanMarkdownFilename,

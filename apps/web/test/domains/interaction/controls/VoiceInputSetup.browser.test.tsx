@@ -2,7 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { act, render } from "../../../render";
-import { listBrowserMicrophones } from "~/speech/browserMicrophones";
+import { listBrowserMicrophones } from "~/domains/interaction/voice/capture/browserMicrophones";
 import { VoiceInputSetup } from "~/domains/interaction/controls/VoiceInputSetup";
 
 function wizard(open: boolean) {

@@ -13,7 +13,7 @@ import { RequestId, type BotId, type EntityVersion } from "@exodus/contracts/pro
 import { T, useGT, Var } from "gt-react";
 import { useId, useState } from "react";
 
-import { randomUUID } from "~/lib/utils";
+import { randomUUID } from "~/host/identity/clientIds";
 
 import { ArrowClockwise, Check, Warning, WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";

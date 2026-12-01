@@ -454,9 +454,7 @@
       ],
       "includeTests": false,
       "checkTypeEdges": true,
-      "forbidTargetPaths": [
-        "apps/web/src/{domains,shell,space,gallery,routes,components}/**"
-      ],
+      "forbidTargetPaths": ["apps/web/src/{domains,shell,space,gallery,routes,components}/**"],
       "allowedEdges": []
     },
     {
@@ -896,27 +894,6 @@
         "apps/web/src/domains/files/writer-status/FileWriterBanner.tsx",
         "apps/web/src/domains/git/connected/DiffResourceView.tsx",
         "apps/web/src/domains/git/connected/GitWorkbenchView.tsx",
-        "apps/web/src/domains/git/core/DiffPanel.tsx",
-        "apps/web/src/domains/git/core/actions/BranchCombobox.tsx",
-        "apps/web/src/domains/git/core/actions/BranchPicker.tsx",
-        "apps/web/src/domains/git/core/actions/GitActionsControl.logic.ts",
-        "apps/web/src/domains/git/core/actions/OpenInPicker.logic.ts",
-        "apps/web/src/domains/git/core/actions/OpenInPicker.tsx",
-        "apps/web/src/domains/git/core/actions/changeRequestTerm.ts",
-        "apps/web/src/domains/git/core/diff/ChangedFilesTree.tsx",
-        "apps/web/src/domains/git/core/diff/DiffCodeView.tsx",
-        "apps/web/src/domains/git/core/diff/DiffFileLoadingBoundary.tsx",
-        "apps/web/src/domains/git/core/diff/DiffPanelLoadingState.tsx",
-        "apps/web/src/domains/git/core/diff/DiffStatLabel.tsx",
-        "apps/web/src/domains/git/core/diff/StyledDiffCodeView.tsx",
-        "apps/web/src/domains/git/core/diff/navigation/DiffFileTree.tsx",
-        "apps/web/src/domains/git/core/diff/navigation/diffFileTree.logic.ts",
-        "apps/web/src/domains/git/core/diff/navigation/useCodeViewFileReveal.ts",
-        "apps/web/src/domains/git/core/diff/navigation/useDiffFileNavigation.ts",
-        "apps/web/src/domains/git/core/diff/navigation/useHideTestFiles.ts",
-        "apps/web/src/domains/git/core/diff/panel/DiffFileHeaderActions.tsx",
-        "apps/web/src/domains/git/core/diff/useReviewFilePatches.ts",
-        "apps/web/src/domains/git/core/diffPanelProps.ts",
         "apps/web/src/domains/git/diff-surface/DiffSurface.tsx",
         "apps/web/src/domains/git/diff-surface/diffSurfaceTypes.ts",
         "apps/web/src/domains/git/workbench/GitWorkbench.tsx",
@@ -1038,7 +1015,14 @@
     "packages/client-runtime/src/operations",
     "apps/web/src/exodus",
     "apps/web/src/components",
-    "apps/web/src/domains/settings/theme-editor/theme-editor.css"
+    "apps/web/src/domains/settings/theme-editor/theme-editor.css",
+    "apps/web/src/markdown",
+    "apps/web/src/terminal",
+    "apps/web/src/speech",
+    "apps/web/src/browser",
+    "apps/web/src/lib",
+    "apps/web/src/hooks",
+    "apps/web/src/domains/git/core"
   ],
   "sizeBudgets": {
     "roots": [
@@ -1149,9 +1133,9 @@
       "apps/server/src/workspace/terminal/Manager.ts": 3916,
       "apps/web/src/connection/platform.ts": 887,
       "apps/web/src/connection/storage.ts": 1153,
-      "apps/web/src/markdown/wordsHast.ts": 1298,
-      "apps/web/src/terminal/ghostty/core.ts": 1422,
-      "apps/web/src/terminal/ghostty/surface.ts": 2313,
+      "apps/web/src/domains/conversation/markdown/syntax/wordsHast.ts": 1298,
+      "apps/web/src/domains/environment/terminal/ghostty/core.ts": 1422,
+      "apps/web/src/domains/environment/terminal/ghostty/surface.ts": 2313,
       "packages/client-runtime/src/content/media/voice/controller.ts": 803,
       "packages/client-runtime/src/execution/engine/work-log/commandLabel.ts": 1455,
       "packages/client-runtime/src/execution/engine/work-log/presentation.ts": 851,
@@ -1234,7 +1218,6 @@
       "apps/mobile/src/native": 54,
       "apps/mobile/src/state": 100,
       "apps/mobile/src/widgets": 14,
-      "apps/web/src/lib": 28,
       "apps/web/src/state": 33,
       "scripts/lib": 20
     }

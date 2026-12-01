@@ -21,7 +21,7 @@ import { ProjectCloneToastCoordinator } from "./-coordinators/ProjectCloneToastC
 import { RelayClientInstallDialog } from "./-coordinators/RelayClientInstallDialog";
 import { RunningThreadKeepAlive } from "./-coordinators/RunningThreadKeepAlive";
 import { SnapShotCoordinator } from "./-coordinators/SnapShotCoordinator";
-import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { Check, Copy } from "~/ui/icons";
 import { StandalonePage, StandalonePageHeader } from "~/ui/layout/standalone-page";
 import { AnchoredToastProvider, ToastProvider } from "~/ui/layout/toast";
@@ -31,9 +31,9 @@ import { configureClientTracing } from "../observability/clientTracing";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../host/hostedPairing";
 import { isLocalEnvironmentDisabled } from "../host/localEnvironment";
-import { isChunkLoadError } from "../lib/chunkReloadGuard";
+import { isChunkLoadError } from "~/host/boot/chunkReloadGuard";
 import { isGalleryPathname } from "../gallery/galleryGate";
-import { EnvironmentMarkdownProvider } from "../hooks/conversation/EnvironmentMarkdownProvider";
+import { EnvironmentMarkdownProvider } from "~/shell/markdown/EnvironmentMarkdownProvider";
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {

@@ -1,6 +1,5 @@
 import { T, Var, msg, useGT, useLocale } from "gt-react";
 import { m } from "~/i18n/messages";
-import { useStableCallback } from "~/hooks/useStableCallback";
 import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@exodus/contracts/content";
 import {
   WarningCircle as CircleAlertIcon,
@@ -14,7 +13,8 @@ import {
   type MicrophoneEntry,
   preferMicrophone,
   preferredMicrophoneId,
-} from "~/speech/microphoneOrder";
+} from "~/domains/interaction/voice/microphoneOrder";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { Button } from "~/ui/primitives/button";
 import {
   Dialog,

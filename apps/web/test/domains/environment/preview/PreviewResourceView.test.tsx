@@ -191,7 +191,7 @@ describe("ConnectedPreviewWorkspace and PreviewResourceView", () => {
       expect(source).not.toMatch(/~\/components\//);
       expect(source).not.toMatch(/~\/index\.css/);
       expect(source).not.toMatch(/~\/previewStateStore/);
-      expect(source).not.toMatch(/~\/hooks\/useSettings/);
+      expect(source).not.toMatch(/~\/state\/settings\/clientSettings/);
       expect(source).not.toMatch(/~\/browser\/ServerBrowserSurface/);
       expect(source).not.toMatch(/\buseMemo\b|\buseCallback\b/);
       expect(source).not.toMatch(/\stitle=/);

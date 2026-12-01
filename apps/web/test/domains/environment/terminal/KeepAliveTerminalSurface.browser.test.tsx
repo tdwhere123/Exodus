@@ -6,7 +6,7 @@ import { act, render } from "../../../render";
 import { ExodusShell } from "~/shell/ExodusShell";
 import { createSpaceStore } from "~/space/spaceStore";
 import { defineViewManifest, type ViewProps } from "~/space/viewRegistry";
-import type { GhosttyTerminalSurface } from "~/terminal/ghostty/surface";
+import type { GhosttyTerminalSurface } from "~/domains/environment/terminal/ghostty/surface";
 import { TerminalWindow } from "~/ui/icons";
 import { KeepAliveTerminalSurface } from "~/domains/environment/terminal/KeepAliveTerminalSurface";
 

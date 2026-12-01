@@ -1,7 +1,7 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
 
-import { observeVisibleAnimation } from "../../lib/visibleAnimation";
+import { observeVisibleAnimation } from "../dom/visibleAnimation";
 import { cn } from "../cn";
 import { ArrowClockwise } from "../icons";
 

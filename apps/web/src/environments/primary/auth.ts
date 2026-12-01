@@ -23,7 +23,7 @@ import {
 } from "@exodus/shared/remote";
 
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
-import { runPrimaryHttp } from "../../lib/runtime";
+import { runPrimaryHttp } from "../../connection/effectRuntime";
 import { msg } from "gt-react";
 import { m } from "../../i18n/messages";
 

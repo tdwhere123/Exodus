@@ -1,9 +1,8 @@
 import { Children, isValidElement, type ReactNode } from "react";
 import type { Element } from "hast";
 
-import type { DiffThemeName } from "~/lib/diffRendering";
-
-import { highlighterLanguageOf } from "~/lib/syntaxHighlighting";
+import type { DiffThemeName } from "~/ui/code/diffRendering";
+import { highlighterLanguageOf } from "~/ui/code/syntaxHighlighting";
 
 const CODE_FENCE_LANGUAGE_REGEX = /(?:^|\s)language-([^\s]+)/;
 

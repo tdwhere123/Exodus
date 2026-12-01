@@ -12,7 +12,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 import { registerExodusViewManifests } from "./exodusViewManifests";
 import type { ConnectedAddableView } from "./connected-panel/ConnectedTabBar";
 import { ActivityTabsBar, buildResourcePaneChrome } from "./connected-panel/ResourcePaneStrip";

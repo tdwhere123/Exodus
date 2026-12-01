@@ -8,7 +8,7 @@ import { Fragment, type ReactNode, useState } from "react";
 
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { WorkspaceEntryIcon } from "~/domains/files/preview-core/WorkspaceEntryIcon";
-import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { namedClipboardTarget, useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { ChatCircle, Check, Code, Copy, DotsThree, Eye } from "~/ui/icons";
 import { DocumentBreadcrumb } from "~/ui/navigation/DocumentBreadcrumb";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";

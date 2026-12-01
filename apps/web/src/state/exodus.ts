@@ -27,7 +27,7 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import { randomUUID } from "../lib/utils";
+import { randomUUID } from "~/host/identity/clientIds";
 import { useAtomCommand } from "./use-atom-command";
 
 export const exodusStreams = getExodusEnvironmentStreams(connectionAtomRuntime);

@@ -21,8 +21,8 @@ import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import { RequestId, type EntityVersion } from "@exodus/contracts/protocol/identity";
 import { msg } from "gt-react";
 
+import { randomUUID } from "~/host/identity/clientIds";
 import { m, type MessageResolver } from "~/i18n/messages";
-import { randomUUID } from "~/lib/utils";
 
 import { classifyRichActionError, type ClassifiedRichActionError } from "./richActionErrors";
 

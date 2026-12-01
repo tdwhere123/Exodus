@@ -10,7 +10,7 @@ import { useGT } from "gt-react";
 import {
   shouldOpenMarkdownFileLinkInEditor,
   type MarkdownFileLinkMeta,
-} from "~/markdown/markdown-links";
+} from "~/domains/conversation/markdown/syntax/markdown-links";
 import { cn } from "~/ui/cn";
 import { FileText, Folder } from "~/ui/icons";
 import { stackedThreadToast, toastManager } from "~/ui/layout/toast";

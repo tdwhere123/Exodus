@@ -1,7 +1,7 @@
 import type { DesktopAppActivationRequest } from "@exodus/contracts/host";
 import { useEffect, useEffectEvent, useRef } from "react";
 
-import { useOpenLocalWorkspace } from "~/hooks/useOpenLocalWorkspace";
+import { useOpenLocalWorkspace } from "./useOpenLocalWorkspace";
 
 export function DesktopAppActivationCoordinator() {
   const openLocalWorkspace = useOpenLocalWorkspace();

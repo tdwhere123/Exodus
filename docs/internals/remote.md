@@ -201,7 +201,7 @@ undo by accident:
   server config, the clients, which then stream. The partition keeps its tunnel proxy anyway, so a
   desktop tab left open fails instead of loading the reviewer's own localhost.
 - **System browser links** have no tunnel. They keep the private-network rewrite in
-  [`browserTargetResolver.ts`](../../apps/web/src/browser/browserTargetResolver.ts).
+  [`browserTargetResolver.ts`](../../apps/web/src/domains/environment/preview/browserTargetResolver.ts).
 
 ## Access and process ownership are different
 

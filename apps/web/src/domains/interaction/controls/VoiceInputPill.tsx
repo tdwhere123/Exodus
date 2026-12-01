@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, type ReactNode } from "react";
-import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/ui/cn";
+import { useMediaQuery } from "~/ui/hooks/useMediaQuery";
 
 const WAVEFORM_BAR_COUNT = 24;
 const WAVEFORM_BAR_IDS = Array.from({ length: WAVEFORM_BAR_COUNT }, (_, index) => String(index));

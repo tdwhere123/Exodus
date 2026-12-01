@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { observeResize } from "../../lib/observeResize";
+import { observeResize } from "../dom/observeResize";
 import { cn } from "../cn";
 import { X } from "../icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../overlays/tooltip";

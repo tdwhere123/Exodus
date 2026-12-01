@@ -4,7 +4,7 @@ import { useGT } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Minus as MinusIcon, Plus as PlusIcon } from "~/ui/icons";
 import { ArrowsOut as MaximizeIcon, FrameCorners as ScanIcon } from "@phosphor-icons/react";
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 import {
   FileSurfaceAction,
   FileSurfaceFailure,

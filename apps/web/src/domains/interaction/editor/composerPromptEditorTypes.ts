@@ -5,7 +5,7 @@ import type {
 import type { ScopedThreadRef, ServerProviderSkill } from "@exodus/contracts/host";
 import type { JSONContent } from "@tiptap/core";
 import type { ReactNode } from "react";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import type { AssistantCitationSourceAnchor } from "~/domains/conversation/markdown/pipeline/markdownFindContext";
 import type { BotMention } from "./doc/botMention";
 import type { ComposerAttachmentInsertion } from "./doc/composerAttachmentInsertion";
 import type { IsKnownModel } from "./doc/composer-rich-text-doc";

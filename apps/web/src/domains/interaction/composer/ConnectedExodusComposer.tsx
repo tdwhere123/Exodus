@@ -5,7 +5,7 @@ import { T, useGT } from "gt-react";
 import { useSyncExternalStore } from "react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
-import { useClientSettings } from "~/hooks/useSettings";
+import { useClientSettings } from "~/state/settings/clientSettings";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
 import {

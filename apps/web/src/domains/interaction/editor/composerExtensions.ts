@@ -5,7 +5,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { type EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { NodeType } from "@tiptap/pm/model";
-import { resolveDiffThemeName } from "~/lib/diffRendering";
+import { resolveDiffThemeName } from "~/ui/code/diffRendering";
 import { ComposerTextDirectionExtension } from "./doc/composer-text-direction";
 import { ComposerMarkdownSourceExtension } from "./doc/composer-markdown-source";
 import {

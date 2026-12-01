@@ -1,25 +1,17 @@
-import { BotId, ConversationId, EnvironmentId, RunId } from "@exodus/contracts/protocol/identity";
+import { BotId, ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { JSONContent } from "@tiptap/core";
 import { T, useGT } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { HtmlRenderFrame } from "~/domains/conversation/html-frame/HtmlRenderFrame";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
+import { TurnChangeCapsule } from "~/domains/conversation/handoff/TurnChangeCapsule";
 import { ProposedPlanCard } from "~/domains/conversation/rows/ProposedPlanCard";
 import { WorkLogBlock, WorkLogRow } from "~/domains/conversation/rows/WorkLog";
 import { AttachmentFilePreview } from "~/domains/files/preview-core/AttachmentFilePreview";
-import { DiffPanel } from "~/domains/git/core/DiffPanel";
-import type { DiffPanelContent } from "~/domains/git/core/diffPanelProps";
-import { DiffStatLabel } from "~/domains/git/core/diff/DiffStatLabel";
-import { diffFileTreeEntries } from "~/domains/git/core/diff/navigation/diffFileTree.logic";
-import {
-  buildFileDiffEntries,
-  getRenderablePatch,
-  resolveDiffThemeName,
-  resolveFileDiffPath,
-} from "~/lib/diffRendering";
 import { WorkspaceEntryIcon } from "~/domains/files/preview-core/WorkspaceEntryIcon";
-import { ChangedFilesCard } from "~/domains/git/core/diff/ChangedFilesTree";
+import { DiffSurface } from "~/domains/git/diff-surface/DiffSurface";
+import type { DiffSurfaceFile } from "~/domains/git/diff-surface/diffSurfaceTypes";
 import { FileTagChipContent } from "~/domains/interaction/controls/FileTagChip";
 import { VoiceInputPill, VoiceWaveform } from "~/domains/interaction/controls/VoiceInputPill";
 import {
@@ -40,11 +32,10 @@ import type { ExhibitRenderContext } from "./galleryRegistry";
 const BOT_ID = BotId.make("gallery-bot");
 const REVIEWER_ID = BotId.make("gallery-reviewer");
 const ENVIRONMENT_ID = EnvironmentId.make("gallery-environment");
-const RUN_ID = RunId.make("gallery-run");
 const SAMPLE_PATH = "src/preview.ts";
 const CHANGED_FILES = [
-  { path: SAMPLE_PATH, kind: "modified", additions: 12, deletions: 3 },
-  { path: "docs/preview.md", kind: "added", additions: 4, deletions: 0 },
+  { path: SAMPLE_PATH, additions: 12, deletions: 3 },
+  { path: "docs/preview.md", additions: 4, deletions: 0 },
 ];
 const FILE_TOTALS = { count: 2, additions: 16, deletions: 3 };
 
@@ -59,10 +50,16 @@ const PREVIEW_PATCH = `diff --git a/src/preview.ts b/src/preview.ts
 -export const preview = false;
 +${PREVIEW_TEXT}
 `;
-const parsedPatch = getRenderablePatch(PREVIEW_PATCH, "gallery-preview");
-const patchFiles = parsedPatch?.kind === "files" ? parsedPatch.files : [];
-const previewTree = diffFileTreeEntries(patchFiles);
-const previewFiles = buildFileDiffEntries(patchFiles);
+const PREVIEW_DIFF_FILES: ReadonlyArray<DiffSurfaceFile> = [
+  {
+    id: SAMPLE_PATH,
+    path: SAMPLE_PATH,
+    status: "modified",
+    additions: 1,
+    deletions: 1,
+    patch: PREVIEW_PATCH,
+  },
+];
 const previewFile = new Blob(["## Preview notes\n\nReady for review."], { type: "text/markdown" });
 const emptyPreviewFile = new Blob([], { type: "text/markdown" });
 const pendingPreview = () => new Promise<null>(() => {});
@@ -281,60 +278,22 @@ function WorkspaceSample({
   readonly state: ExhibitState;
 }) {
   const gt = useGT();
-  const [expanded, setExpanded] = useState(state === "interactive");
   const [selected, setSelected] = useState<string | undefined>();
-  const [collapsed, setCollapsed] = useState(false);
   const ready = state === "normal" || state === "interactive";
-  const content: DiffPanelContent = ready
-    ? {
-        kind: "diff",
-        codeView: {
-          codeViewKey: "preview-diff",
-          sectionId: "preview",
-          sectionTitle: gt("Preview changes"),
-          className: "h-full min-h-0 overflow-auto",
-          files: previewFiles.map((file) => ({
-            ...file,
-            filePath: resolveFileDiffPath(file.fileDiff),
-            collapsed,
-          })),
-          pendingFiles: [],
-          options: {
-            diffStyle: "unified",
-            theme: resolveDiffThemeName(appearance),
-            themeType: appearance,
-          },
-          renderHeaderFilenameSuffix: () => null,
-          renderHeaderPrefix: () => null,
-          onFileCollapsedChange: (_key, value) => setCollapsed(value),
-        },
-        fileTree: {
-          resolvedTheme: appearance,
-          entries: previewTree,
-          selectedPath: selected ?? null,
-          ariaLabel: gt("Preview change files"),
-          onSelectFile: setSelected,
-        },
-        onOpenFile: setSelected,
-        onToggleFile: () => setCollapsed(!collapsed),
-      }
-    : {
-        kind: state,
-        message:
-          state === "loading"
-            ? gt("Loading changes...")
-            : state === "error"
-              ? gt("Preview changes could not be loaded.")
-              : gt("No net changes in this selection."),
-      };
   const load = state === "loading" ? pendingPreview : state === "error" ? unavailablePreview : null;
   return (
     <>
       <div data-ex-domain-surface="">
-        <DiffPanel
-          scope={<span>{gt("Preview changes")}</span>}
-          displayControls={ready && <DiffStatLabel additions={1} deletions={1} />}
-          content={content}
+        <DiffSurface
+          navigation="rail"
+          appearance={appearance}
+          files={ready ? PREVIEW_DIFF_FILES : []}
+          loading={state === "loading"}
+          error={state === "error" ? gt("Preview changes could not be loaded.") : null}
+          emptyDescription={gt("No net changes in this selection.")}
+          selectedFileId={selected}
+          onSelectFile={setSelected}
+          onOpenFile={(file) => setSelected(file.path)}
         />
       </div>
       <div data-ex-domain-surface="">
@@ -352,14 +311,14 @@ function WorkspaceSample({
           renderMermaid={() => null}
         />
       </div>
-      <ChangedFilesCard
-        runId={RUN_ID}
+      <TurnChangeCapsule
+        fileCount={ready ? FILE_TOTALS.count : 0}
+        additions={FILE_TOTALS.additions}
+        deletions={FILE_TOTALS.deletions}
         files={ready ? CHANGED_FILES : []}
-        totals={ready ? FILE_TOTALS : { count: 0, additions: 0, deletions: 0 }}
-        allDirectoriesExpanded={expanded}
-        resolvedTheme={appearance}
-        onToggleAllDirectories={() => setExpanded(!expanded)}
-        onOpenTurnDiff={(_run, path) => setSelected(path)}
+        onOpenDiff={(path) => {
+          if (path) setSelected(path);
+        }}
       />
       <div data-ex-domain-file="">
         <WorkspaceEntryIcon path={selected ?? SAMPLE_PATH} theme={appearance} />

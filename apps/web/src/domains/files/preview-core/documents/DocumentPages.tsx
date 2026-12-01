@@ -8,7 +8,7 @@ import { FileSurfaceAction } from "~/domains/files/preview-core/fileSurfaceChrom
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 
 function sanitizeDocumentHtml(source: string): string {
   const fragment = DOMPurify.sanitize(source, {

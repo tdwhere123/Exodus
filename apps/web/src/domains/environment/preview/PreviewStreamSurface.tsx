@@ -15,7 +15,7 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { PreviewStreamHostSetup } from "@exodus/contracts/workspace";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/previewStream";
 import { ArrowClockwise, WarningCircle } from "~/ui/icons";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/ui/layout/empty";

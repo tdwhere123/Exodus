@@ -31,8 +31,8 @@ import { useSyncExternalStore } from "react";
 import type { TerminalSurfaceConnection } from "~/domains/environment/terminal/KeepAliveTerminalSurface";
 import { synchronizeTerminalSession } from "~/domains/environment/terminal/terminalOutput";
 import { attachedTerminalSessionAtom } from "~/state/terminalSessions";
-import type { GhosttyTheme } from "~/terminal/ghostty/core";
-import { GhosttyTerminalSurface } from "~/terminal/ghostty/surface";
+import type { GhosttyTheme } from "./ghostty/core";
+import { GhosttyTerminalSurface } from "./ghostty/surface";
 
 export type TerminalWorkspaceResolution =
   | {

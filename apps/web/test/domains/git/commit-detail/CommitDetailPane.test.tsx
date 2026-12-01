@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { CommitDetailPane } from "~/domains/git/commit-detail/CommitDetailPane";
 
-vi.mock("~/domains/git/core/diff/StyledDiffCodeView", () => ({ StyledDiffCodeView: () => null }));
+vi.mock("~/domains/git/diff-surface/StyledDiffCodeView", () => ({
+  StyledDiffCodeView: () => null,
+}));
 
 initializeGT({ defaultLocale: "en", locales: ["en", "zh"], loadTranslations: async () => ({}) });
 

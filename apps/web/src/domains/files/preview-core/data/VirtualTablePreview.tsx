@@ -2,7 +2,7 @@ import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 import { RowPage, type VirtualTablePreviewProps } from "./VirtualTableRowPage";
 /* oxlint-disable react/no-array-index-key -- Positions identify source rows and columns. */
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { PREVIEW_PAGE_ROWS } from "~/domains/files/preview-core/source/largeTextProtocol";
 

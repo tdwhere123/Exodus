@@ -11,7 +11,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { useEffect, useRef } from "react";
 
-import { useRemoveClonedProject } from "~/hooks/useRemoveClonedProject";
+import { useRemoveClonedProject } from "./useRemoveClonedProject";
 import { m } from "~/i18n/messages";
 import { useEnvironments } from "~/state/environments";
 import { isProjectCloneToastSilenced, useEnvironmentProjectClones } from "~/state/projectClones";

@@ -17,7 +17,7 @@ import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { connectPairing } from "~/connection/onboarding";
-import { useClientSettings } from "~/hooks/useSettings";
+import { useClientSettings } from "~/state/settings/clientSettings";
 import { requestConfirmDialog } from "~/host/confirmDialog";
 import { isLocalEnvironmentDisabled } from "~/host/localEnvironment";
 import { m } from "~/i18n/messages";

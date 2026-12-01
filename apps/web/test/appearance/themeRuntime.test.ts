@@ -21,7 +21,7 @@ import {
   syncBrowserChromeTheme,
   useRenderedAppearance,
   useTheme,
-} from "~/hooks/useTheme";
+} from "~/appearance/useTheme";
 
 function createMemoryStorage(): Storage {
   const map = new Map<string, string>();

@@ -1,12 +1,12 @@
 import { T, useGT } from "gt-react";
 import { useRef, type ComponentProps } from "react";
 
-import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { serializeTableElementToMarkdown } from "~/markdown/markdown-clipboard";
+import { serializeTableElementToMarkdown } from "~/domains/conversation/markdown/syntax/markdown-clipboard";
 import {
   serializeTableElementToCsv,
   serializeTableElementToHtml,
-} from "~/markdown/markdown-clipboard-table";
+} from "~/domains/conversation/markdown/syntax/markdown-clipboard-table";
+import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { Check, Copy } from "~/ui/icons";
 import { ScrollArea } from "~/ui/layout/scroll-area";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/ui/overlays/menu";

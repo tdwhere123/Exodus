@@ -1,6 +1,6 @@
 /* oxlint-disable react/no-array-index-key -- A page keeps its ordinal throughout incremental layout. */
 import { useGT } from "gt-react";
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 import {
   useEffect,
   useImperativeHandle,

@@ -1,7 +1,7 @@
 import { BOT_MENTION_NODE_NAME, serializeBotMention, type BotMention } from "./botMention";
 import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { RICH_TEXT_DELIMITERS, type RichTextMark } from "./composer-rich-text";
-import { collectInlineContextIds } from "~/lib/composerContextReferences";
+import { collectInlineContextIds } from "~/domains/interaction/editor/input/composerContextReferences";
 import { MARK_NESTING_ORDER } from "./composer-rich-text";
 import { isClosingFence } from "./blocks/composerBlockSyntax";
 import { LIST_NODE_NAMES } from "./blocks/composerBlockSyntax";

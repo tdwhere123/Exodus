@@ -5,7 +5,7 @@ import { Spinner } from "~/ui/layout/spinner";
 import { Button } from "~/ui/primitives/button";
 import { Toggle } from "~/ui/primitives/toggle";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
-import { DIFF_SURFACE_THEME_UNSAFE_CSS } from "~/lib/diffRendering";
+import { DIFF_SURFACE_THEME_UNSAFE_CSS } from "~/ui/code/diffRendering";
 import { cn } from "~/ui/cn";
 
 export const FILE_SURFACE_SUBHEADER_CLASS =

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { KeybindingCommand } from "@exodus/contracts/content";
 import { compileResolvedKeybindingsConfig } from "@exodus/shared/keybindings";
 import { resolveShortcutCommand } from "~/shortcuts/keybindings";
-import * as editableFocus from "~/lib/editableFocus";
+import * as editableFocus from "~/shortcuts/editableFocus";
 
 function setupFocus() {
   const editor = new EventTarget();

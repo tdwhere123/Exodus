@@ -7,7 +7,7 @@ import {
   RightDockCardHost,
   RIGHT_DOCK_DEFAULT_WIDTH,
 } from "~/domains/work/inbox/RightDockCardHost";
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 import {
   Dialog,
   DialogDescription,

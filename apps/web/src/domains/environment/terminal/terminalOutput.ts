@@ -4,7 +4,7 @@ import {
   type TerminalOutputUpdate,
   type TerminalSessionState,
 } from "@exodus/client-runtime/workspace";
-import type { GhosttyTerminalSurface } from "~/terminal/ghostty/surface";
+import type { GhosttyTerminalSurface } from "./ghostty/surface";
 
 function writeSystemMessage(
   terminal: Pick<GhosttyTerminalSurface, "write">,

@@ -1,7 +1,7 @@
 import { T } from "gt-react";
 import type { ReactNode } from "react";
 
-import { cn } from "~/lib/utils";
+import { cn } from "~/ui/cn";
 import { Button } from "~/ui/primitives/button";
 import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
 

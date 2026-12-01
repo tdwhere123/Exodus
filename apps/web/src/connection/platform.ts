@@ -51,7 +51,7 @@ import {
 } from "../environments/primary/target";
 import { isHostedStaticApp } from "../host/hostedPairing";
 import { isLocalEnvironmentDisabled } from "../host/localEnvironment";
-import { randomUUID } from "../lib/utils";
+import { randomUUID } from "../host/identity/clientIds";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { acknowledgeRpcRequest, trackRpcRequestSent } from "../rpc/requestLatencyState";
 import {

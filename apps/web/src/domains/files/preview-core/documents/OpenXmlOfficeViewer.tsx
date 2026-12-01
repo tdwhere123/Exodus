@@ -1,4 +1,4 @@
-import { useStableCallback } from "~/hooks/useStableCallback";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import type { OfficePreviewKind } from "@exodus/shared/filePreview";
 import { msg, T, useGT } from "gt-react";
 import { lazy, Suspense, useEffect, useState } from "react";

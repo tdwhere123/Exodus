@@ -3,7 +3,7 @@ import { Pause as PauseIcon, Play as PlayIcon } from "@phosphor-icons/react";
 import { useGT } from "gt-react";
 import { createContext, useContext, useRef, useState } from "react";
 
-import { useStableCallback } from "~/hooks/useStableCallback";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { cn } from "~/ui/cn";
 import { middleTruncateAttachmentName } from "~/ui/file-tree/attachmentName";
 import { Spinner } from "~/ui/layout/spinner";

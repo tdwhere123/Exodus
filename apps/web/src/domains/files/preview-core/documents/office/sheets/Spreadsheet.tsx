@@ -1,6 +1,6 @@
 import { resolveDocumentCanvasColors } from "~/ui/documentCanvasColors";
 import * as Schema from "effect/Schema";
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 import { msg, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { m } from "~/i18n/messages";

@@ -17,8 +17,8 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { PrimaryEnvironmentHttpClient } from "~/environments/primary/httpClient";
 import { m } from "~/i18n/messages";
-import { runPrimaryHttp } from "~/lib/runtime";
-import { cn } from "~/lib/utils";
+import { runPrimaryHttp } from "~/connection/effectRuntime";
+import { cn } from "~/ui/cn";
 import { Eye, type Icon, Lock, LockOpen, PencilSimple, ShieldCheck } from "~/ui/icons";
 import { Alert, AlertDescription } from "~/ui/layout/alert";
 import { Spinner } from "~/ui/layout/spinner";

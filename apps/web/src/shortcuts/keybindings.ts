@@ -16,8 +16,8 @@ import {
   type ShortcutModifierStateLike,
 } from "@exodus/shared/keybindings";
 import { isElectron } from "../env";
-import { isEditableFocused } from "../lib/editableFocus";
-import { projectScriptIdFromCommand } from "../lib/projectScripts";
+import { isEditableFocused } from "./editableFocus";
+import { projectScriptIdFromCommand } from "./projectScripts";
 
 export type { ShortcutModifierStateLike } from "@exodus/shared/keybindings";
 

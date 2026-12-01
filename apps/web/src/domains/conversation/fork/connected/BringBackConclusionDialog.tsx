@@ -6,7 +6,7 @@ import type { SourceRevisionRef } from "@exodus/contracts/source";
 import { T, Var, useGT } from "gt-react";
 import { useId, useState } from "react";
 
-import { randomUUID } from "~/lib/utils";
+import { randomUUID } from "~/host/identity/clientIds";
 import { ArrowUDownLeft, Check, Info, WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import {

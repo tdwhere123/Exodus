@@ -511,7 +511,7 @@ export default defineConfig({
         // Raw ResizeObserver state commits miss the paint; observeResize flushes derived layout together.
         files: ["apps/web/src/**"],
         excludeFiles: [
-          "apps/web/src/lib/observeResize.ts",
+          "apps/web/src/ui/dom/observeResize.ts",
           "**/*.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
         ],
         rules: { "exodus/no-raw-resize-observer": "error" },

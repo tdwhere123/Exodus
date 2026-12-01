@@ -12,7 +12,7 @@ vi.mock("@clerk/react", () => ({
   useClerk: vi.fn(),
 }));
 
-vi.mock("~/lib/runtime", () => ({
+vi.mock("~/connection/effectRuntime", () => ({
   runtime: {
     runPromiseExit: vi.fn(),
   },

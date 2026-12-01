@@ -29,12 +29,12 @@ import {
   collapseExpandedComposerCursor,
   expandCollapsedComposerCursor,
 } from "~/domains/interaction/editor/composer-logic";
-import { useStableCallback } from "~/hooks/useStableCallback";
+import { collectInlineContextIds } from "~/domains/interaction/editor/input/composerContextReferences";
+import { cn } from "~/ui/cn";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { collapseShownMarkdownSource } from "./doc/composer-markdown-source";
 import { buildDocJson, skillChipReplacements } from "./doc/composer-rich-text-doc";
 import { flatToMarkdown, pmToFlat, serializeEditorDoc } from "./doc/composerDocSerialization";
-import { collectInlineContextIds } from "~/lib/composerContextReferences";
-import { cn } from "~/ui/cn";
 import { resolveAssistantCitationCommentDismissal } from "./assistantCitationCommentDismissal";
 import { didComposerSelectionChangeVisibly } from "./doc/composerSelection";
 import { captureComposerAttachmentInsertion } from "./doc/composerAttachmentInsertion";

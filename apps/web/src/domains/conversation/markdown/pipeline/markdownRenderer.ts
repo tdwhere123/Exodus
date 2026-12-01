@@ -4,7 +4,11 @@ import { urlAttributes } from "html-url-attributes";
 import type { ReactElement } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 
-import { wordsHast, type MarkdownExtensions, type WordsHastOptions } from "~/markdown/wordsHast";
+import {
+  wordsHast,
+  type MarkdownExtensions,
+  type WordsHastOptions,
+} from "~/domains/conversation/markdown/syntax/wordsHast";
 
 export type MarkdownUrlTransform = (url: string, key: string, node: Element) => string;
 

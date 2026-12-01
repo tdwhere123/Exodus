@@ -9,7 +9,7 @@ import { msg } from "gt-react";
 
 import { APP_DISPLAY_NAME, APP_VERSION } from "~/host/branding";
 import { m, type MessageResolver } from "~/i18n/messages";
-import { formatBytes } from "~/lib/formatBytes";
+import { formatBytes } from "~/ui/formatBytes";
 import type { ExodusPhysicalResourceState } from "~/state/exodus";
 import {
   UNKNOWN_METRIC,

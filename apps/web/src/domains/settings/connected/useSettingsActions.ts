@@ -20,10 +20,10 @@ import * as Cause from "effect/Cause";
 import { msg, useGT } from "gt-react";
 import { useState, type ChangeEvent } from "react";
 
-import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
+import { newProjectId } from "~/host/identity/clientIds";
 import { ensureLocalApi } from "~/host/localApi";
 import { m } from "~/i18n/messages";
-import { newProjectId } from "~/lib/utils";
+import { useUpdateEnvironmentSettings } from "~/state/settings/clientSettings";
 import { authEnvironment } from "~/state/auth";
 import { newExodusRequestId } from "~/state/exodus";
 import { projectEnvironment } from "~/state/projects";

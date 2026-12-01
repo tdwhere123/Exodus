@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-vi.mock("~/domains/git/core/diff/StyledDiffCodeView", () => ({
+vi.mock("~/domains/git/diff-surface/StyledDiffCodeView", () => ({
   StyledDiffCodeView: (props: {
     readonly items: ReadonlyArray<{
       readonly id: string;
@@ -34,7 +34,7 @@ vi.mock("~/domains/git/core/diff/StyledDiffCodeView", () => ({
   ),
 }));
 
-import { DIFF_SURFACE_THEME_UNSAFE_CSS } from "~/lib/diffRendering";
+import { DIFF_SURFACE_THEME_UNSAFE_CSS } from "~/ui/code/diffRendering";
 import { GitWorkbench } from "~/domains/git/workbench/GitWorkbench";
 import { CURSOR_MINIMAL_DIFF_UNSAFE_CSS } from "~/domains/git/diff-surface/diffSurfaceCss";
 import { DiffFileHeader } from "~/domains/git/diff-surface/DiffFileHeader";

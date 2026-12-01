@@ -8,7 +8,7 @@ import {
 import { useGT } from "gt-react";
 import { useRef, useState } from "react";
 
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 import { Minus, Plus, X } from "~/ui/icons";
 import { Dialog, DialogPopup, DialogTitle } from "~/ui/overlays/dialog";
 import { Button } from "~/ui/primitives/button";
@@ -84,7 +84,6 @@ export function HtmlRenderDialog(props: {
             </div>
           </div>
           <div className="mt-2 flex min-w-0 items-center justify-center">
-            {/* oxlint-disable-next-line shadcn/no-unknown-classes -- ex-surface-glass utility is defined in apps/web/src/ui/crate.css */}
             <div className="ex-surface-glass flex max-w-full min-w-0 items-center gap-3 rounded-(--ex-radius-pill) border border-(--ex-border) bg-(--ex-surface) px-3 py-1 text-xs text-(color:--ex-text-muted)">
               <span className="truncate">{title}</span>
               <div className="flex shrink-0 items-center gap-1">

@@ -1,6 +1,6 @@
 import { type ComponentProps, useLayoutEffect, useRef } from "react";
 
-import { observeResize } from "../../lib/observeResize";
+import { observeResize } from "../dom/observeResize";
 import { cn } from "../cn";
 
 export function MiddleTruncate({

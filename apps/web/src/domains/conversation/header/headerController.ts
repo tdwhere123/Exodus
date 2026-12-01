@@ -35,11 +35,12 @@ import {
   type ProjectId,
 } from "@exodus/contracts/protocol/identity";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
+import { isMacPlatform } from "@exodus/shared/keybindings";
 import * as Cause from "effect/Cause";
 import { msg } from "gt-react";
 
+import { randomUUID } from "~/host/identity/clientIds";
 import { m } from "~/i18n/messages";
-import { isMacPlatform, randomUUID } from "~/lib/utils";
 
 import type {
   ConversationHeaderProjection,

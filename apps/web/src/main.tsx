@@ -9,7 +9,7 @@ import { isElectron } from "./env";
 import { startAppServices } from "./appInit";
 import { AppRoot } from "./AppRoot";
 import { whenLocaleReady } from "./i18n/runtime";
-import { chunkLoadState } from "./lib/chunkReloadGuard";
+import { chunkLoadState } from "./host/boot/chunkReloadGuard";
 
 const router = startAppServices();
 

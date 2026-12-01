@@ -29,16 +29,15 @@ import React, {
   type ComponentProps,
   type ReactNode,
 } from "react";
-
-import { resolveDiffThemeName } from "~/lib/diffRendering";
-import { chatMarkdownClipboardPayload } from "~/markdown/markdown-clipboard";
+import { chatMarkdownClipboardPayload } from "../syntax/markdown-clipboard";
 import {
   resolveInlineCodeFileLinkMeta,
   resolveMarkdownFileLinkMeta,
   type MarkdownFileLinkMeta,
-} from "~/markdown/markdown-links";
-import type { MarkdownExtensions, WordsHastOptions } from "~/markdown/wordsHast";
+} from "../syntax/markdown-links";
+import type { MarkdownExtensions, WordsHastOptions } from "../syntax/wordsHast";
 import { cn } from "~/ui/cn";
+import { resolveDiffThemeName } from "~/ui/code/diffRendering";
 import { stackedThreadToast, toastManager } from "~/ui/layout/toast";
 
 import "../markdown.css";

@@ -21,7 +21,7 @@ import { T, useGT } from "gt-react";
 import { use, useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/markdownHostContext";
-import { useLegendListRef } from "~/hooks/useLegendListRef";
+import { useLegendListRef } from "~/ui/hooks/useLegendListRef";
 import { ArrowDown, WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import { InlineButton } from "~/ui/primitives/button";

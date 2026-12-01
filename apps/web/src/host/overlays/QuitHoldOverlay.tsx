@@ -1,7 +1,7 @@
 import { useGT } from "gt-react";
 import { useSyncExternalStore } from "react";
 
-import { isMacPlatform } from "~/lib/utils";
+import { isMacPlatform } from "@exodus/shared/keybindings";
 
 const HOLD_HINT_LINGER_MS = 1200;
 

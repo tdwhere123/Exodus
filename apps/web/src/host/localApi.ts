@@ -6,7 +6,7 @@ import type {
 } from "@exodus/contracts/host";
 import { msg } from "gt-react";
 
-import { isWebUrl } from "../browser/webUrl";
+import { isWebUrl } from "./desktop/webUrl";
 import { requestConfirmDialog } from "./confirmDialog";
 import { dismissContextMenu, showContextMenuFallback } from "./contextMenuFallback";
 import { readBrowserClientSettings, writeBrowserClientSettings } from "./clientPersistenceStorage";

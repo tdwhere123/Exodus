@@ -17,10 +17,10 @@ import {
   EMPTY_CONNECT_ONBOARDING_OPT_OUT_STATE,
 } from "~/cloud/connectOnboarding";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
-import { useLocalStorage } from "~/hooks/useLocalStorage";
-import { useUpdatePrimarySettings } from "~/hooks/useSettings";
 import { isHostedStaticApp } from "~/host/hostedPairing";
-import { cn } from "~/lib/utils";
+import { useLocalStorage } from "~/host/storage/localStorage";
+import { useUpdatePrimarySettings } from "~/state/settings/clientSettings";
+import { cn } from "~/ui/cn";
 import {
   useEnvironments,
   usePrimaryEnvironment,

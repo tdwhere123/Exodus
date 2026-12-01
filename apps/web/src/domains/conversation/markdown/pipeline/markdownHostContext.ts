@@ -17,8 +17,8 @@ import {
   type ReactNode,
 } from "react";
 
-import type { DiffThemeName } from "~/lib/diffRendering";
-import type { MarkdownFileLinkMeta } from "~/markdown/markdown-links";
+import type { MarkdownFileLinkMeta } from "~/domains/conversation/markdown/syntax/markdown-links";
+import type { DiffThemeName } from "~/ui/code/diffRendering";
 
 import type {
   ConversationImagePreview,

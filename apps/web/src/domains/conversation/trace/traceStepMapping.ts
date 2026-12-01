@@ -12,7 +12,7 @@ import type {
 import { commandItemOutput } from "@exodus/shared/commandOutput";
 import { msg } from "gt-react";
 
-import { formatWorkspaceRelativePath } from "~/lib/filePathDisplay";
+import { formatWorkspaceRelativePath } from "~/domains/conversation/markdown/syntax/filePathDisplay";
 import type { MessageResolver } from "~/i18n/messages";
 
 import type { ToolTraceStatus } from "./ConversationToolTrace";

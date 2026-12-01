@@ -15,14 +15,14 @@ import React, {
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 
-import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import type { DiffThemeName } from "~/lib/diffRendering";
+import type { DiffThemeName } from "~/ui/code/diffRendering";
 import {
   createIncrementalHighlightedDocument,
   highlightCodeToHast,
-} from "~/lib/incrementalHighlighting";
-import { LRUCache } from "~/lib/lruCache";
-import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
+} from "~/ui/code/incrementalHighlighting";
+import { LRUCache } from "~/ui/code/lruCache";
+import { getSyntaxHighlighterPromise } from "~/ui/code/syntaxHighlighting";
+import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import {
   hasSpecificPierreIconForFileName,
   syntheticFileNameForLanguageId,

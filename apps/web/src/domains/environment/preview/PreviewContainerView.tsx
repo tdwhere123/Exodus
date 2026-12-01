@@ -1,6 +1,6 @@
 import type { PreviewResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { ReactNode } from "react";
-import { BrowserSurfaceSlot } from "~/browser/BrowserSurfaceSlot";
+import { BrowserSurfaceSlot } from "./BrowserSurfaceSlot";
 
 export type PreviewViewAdapter =
   | {

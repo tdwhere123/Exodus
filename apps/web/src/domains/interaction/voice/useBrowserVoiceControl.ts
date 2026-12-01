@@ -9,11 +9,11 @@ import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { useClientSettings } from "~/hooks/useSettings";
-import { listBrowserMicrophones } from "~/speech/browserMicrophones";
-import { createBrowserVoiceInputPlatform } from "~/speech/browserVoiceInput";
-import { preferredMicrophoneId } from "~/speech/microphoneOrder";
+import { listBrowserMicrophones } from "~/domains/interaction/voice/capture/browserMicrophones";
+import { createBrowserVoiceInputPlatform } from "~/domains/interaction/voice/capture/browserVoiceInput";
+import { preferredMicrophoneId } from "~/domains/interaction/voice/microphoneOrder";
 import { usePreparedConnection } from "~/state/session";
+import { useClientSettings } from "~/state/settings/clientSettings";
 
 import type { InteractionTargetStore } from "../target/interactionTargetStore";
 import type { VoiceDictationControlProps, VoiceDictationStatus } from "./VoiceDictationControl";

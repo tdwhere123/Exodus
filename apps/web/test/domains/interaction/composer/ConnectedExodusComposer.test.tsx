@@ -93,7 +93,7 @@ vi.mock("~/domains/interaction/target/useInteractionTarget", async (importOrigin
     store.getActiveTarget(),
 }));
 
-vi.mock("~/hooks/useSettings", () => ({
+vi.mock("~/state/settings/clientSettings", () => ({
   useClientSettings: (
     selector?: (settings: { readonly effortDisplay: "label" | "bars" }) => unknown,
   ) => {

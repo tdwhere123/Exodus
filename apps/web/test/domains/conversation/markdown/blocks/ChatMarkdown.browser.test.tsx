@@ -8,9 +8,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   chatMarkdownClipboardPayload,
   serializeRenderedMarkdownFragment,
-} from "~/markdown/markdown-clipboard";
+} from "~/domains/conversation/markdown/syntax/markdown-clipboard";
 import { setMarkdownTaskChecked } from "@exodus/shared/markdownTaskEdits";
-import type { MarkdownExtensions } from "~/markdown/wordsHast";
+import type { MarkdownExtensions } from "~/domains/conversation/markdown/syntax/wordsHast";
 
 import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/markdownHostContext";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
@@ -19,7 +19,7 @@ import { ChatMarkdownImage } from "~/domains/conversation/markdown/blocks/ChatMa
 const USER_MESSAGE: MarkdownExtensions = { userMessage: true };
 
 const parsedSources = vi.hoisted(() => [] as string[]);
-vi.mock(import("~/markdown/wordsHast"), async (original) => {
+vi.mock(import("~/domains/conversation/markdown/syntax/wordsHast"), async (original) => {
   const actual = await original();
   return {
     ...actual,

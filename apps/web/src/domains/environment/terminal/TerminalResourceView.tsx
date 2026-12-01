@@ -19,7 +19,7 @@ import {
   useTerminalFontPreferences,
 } from "~/domains/environment/terminal/terminalTheme";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
-import { useStableCallback } from "~/hooks/useStableCallback";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import type { ViewProps } from "~/space/viewRegistry";
 import { useProjects, useQuietThreadShells } from "~/state/entities";
@@ -28,8 +28,8 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { terminalEnvironment } from "~/state/terminal";
 import { useKnownTerminalSessions } from "~/state/terminalSessions";
 import { useAtomCommand } from "~/state/use-atom-command";
-import type { GhosttyTheme } from "~/terminal/ghostty/core";
-import type { GhosttyTerminalSurface } from "~/terminal/ghostty/surface";
+import type { GhosttyTheme } from "./ghostty/core";
+import type { GhosttyTerminalSurface } from "./ghostty/surface";
 import { ArrowClockwise, Square, TerminalWindow, Trash, WarningCircle } from "~/ui/icons";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/ui/layout/empty";
 import { Spinner } from "~/ui/layout/spinner";

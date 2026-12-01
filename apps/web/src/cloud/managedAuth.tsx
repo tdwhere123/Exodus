@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import { useEffect, type ReactNode } from "react";
 
 import { environmentCatalog } from "../connection/catalog";
-import { runtime } from "../lib/runtime";
+import { runtime } from "../connection/effectRuntime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { resolveRelayClerkTokenOptions } from "./publicConfig";
 

@@ -6,8 +6,8 @@ import * as Cause from "effect/Cause";
 import { msg, T, useGT, Var } from "gt-react";
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 
-import { useDeadlinePassed } from "~/hooks/useDeadline";
-import { useNowSecond } from "~/hooks/useNowSecond";
+import { useDeadlinePassed } from "./useDeadline";
+import { useNowSecond } from "./useNowSecond";
 import { m } from "~/i18n/messages";
 import {
   Dialog,

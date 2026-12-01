@@ -15,7 +15,7 @@ import { T, Var, useGT } from "gt-react";
 import { useState, type ReactNode, type Ref } from "react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
-import { randomUUID } from "~/lib/utils";
+import { randomUUID } from "~/host/identity/clientIds";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
 import {

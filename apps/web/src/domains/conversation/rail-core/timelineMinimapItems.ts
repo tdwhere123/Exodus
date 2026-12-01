@@ -6,7 +6,7 @@ import {
 } from "@exodus/shared/composerContextReferences";
 import type { Nodes } from "hast";
 
-import { markdownTree } from "~/markdown/wordsHast";
+import { markdownTree } from "~/domains/conversation/markdown/syntax/wordsHast";
 
 export type TimelineMinimapMessageRow = {
   readonly kind: "message";

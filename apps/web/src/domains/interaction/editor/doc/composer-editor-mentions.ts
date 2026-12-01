@@ -8,7 +8,7 @@ import {
   composerMathRanges,
   type ComposerInlineToken,
 } from "@exodus/shared/composerInlineTokens";
-import { markdownMathRanges } from "~/markdown/wordsHast";
+import { markdownMathRanges } from "~/domains/conversation/markdown/pipeline/markdownFindContext";
 
 export type ComposerPromptSegment =
   | (BotMention & { type: "bot-mention"; source: string })

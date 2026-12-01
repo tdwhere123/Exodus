@@ -3,8 +3,8 @@ import { type ClipboardEvent, useEffect, useRef, useState } from "react";
 
 import { DiffWorkerPoolProvider } from "~/ui/code/DiffWorkerPoolProvider";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
-import { resolveDiffThemeName } from "~/lib/diffRendering";
-import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
+import { resolveDiffThemeName } from "~/ui/code/diffRendering";
+import { PREFERRED_HIGHLIGHTER } from "~/ui/code/syntaxHighlighting";
 
 import { FILE_LINK_REVEAL_UNSAFE_CSS } from "~/domains/files/preview-core/fileSurfaceChrome";
 import { SourceSelection } from "./sourceSelection";

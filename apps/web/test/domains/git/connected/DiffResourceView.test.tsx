@@ -64,7 +64,7 @@ let mockQueries = new Map<string, MockQueryState<unknown>>();
 let mockAppearance: "light" | "dark" = "light";
 let capturedDiffSurfaceProps: DiffSurfaceProps | null = null;
 
-vi.mock("~/domains/git/core/diff/StyledDiffCodeView", () => ({
+vi.mock("~/domains/git/diff-surface/StyledDiffCodeView", () => ({
   StyledDiffCodeView: () => null,
 }));
 

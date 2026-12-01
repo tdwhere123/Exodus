@@ -1,4 +1,6 @@
-import { LETTER, RTL_LETTER, textDirection } from "~/markdown/textDirection";
+import { LETTER, RTL_LETTER, textDirection } from "../syntax/textDirection";
+
+export { textDirection, type TextDirection } from "../syntax/textDirection";
 
 type HastNode = {
   type?: string;

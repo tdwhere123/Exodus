@@ -15,11 +15,11 @@
   "menuColor": "default",
   "menuAccent": "bold",
   "aliases": {
-    "components": "~/components",
-    "utils": "~/lib/utils",
+    "components": "~/ui",
+    "utils": "~/ui/cn",
     "ui": "~/ui",
-    "lib": "~/lib",
-    "hooks": "~/hooks"
+    "lib": "~/ui",
+    "hooks": "~/ui/hooks"
   },
   "registries": {
     "@coss": "https://coss.com/ui/r/{name}.json",

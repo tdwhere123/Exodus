@@ -1,7 +1,7 @@
 import { ChatAttachmentId, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@exodus/contracts/content";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 
-import { isHeicImageFile, prepareImageForAttachment } from "~/lib/imageCompression";
+import { isHeicImageFile, prepareImageForAttachment } from "~/assets/imageCompression";
 
 import type { InteractionTargetStore } from "../../target/interactionTargetStore";
 import type {

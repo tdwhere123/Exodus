@@ -11,7 +11,7 @@ import { HttpClientError, HttpClientRequest } from "effect/http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { installEnvironmentHttpTest } from "./environmentHttpTest";
-import { __setPrimaryHttpRunnerForTests } from "~/lib/runtime";
+import { __setPrimaryHttpRunnerForTests } from "~/connection/effectRuntime";
 
 type TestWindow = {
   location: URL;

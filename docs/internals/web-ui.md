@@ -64,7 +64,7 @@ checks coverage. Keep the existing check working; do not suppress a bailout to
 make a refactor pass.
 
 Keep callbacks and async continuations bound to the correct target and request
-identity. [`useStableCallback`](../../apps/web/src/hooks/useStableCallback.ts)
+identity. [`useStableCallback`](../../apps/web/src/ui/hooks/useStableCallback.ts)
 is an existing boundary tool, not a reason to wrap every handler. Evaluate
 closure retention with a profile before attributing a memory leak to it.
 

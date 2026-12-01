@@ -2,8 +2,8 @@ import "../../conversation.test.css";
 import { render } from "../../../../render";
 import { userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
-import { resolveDiffThemeName } from "~/lib/diffRendering";
-import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
+import { resolveDiffThemeName } from "~/ui/code/diffRendering";
+import { getSyntaxHighlighterPromise } from "~/ui/code/syntaxHighlighting";
 
 import {
   MarkdownCodeBlock,

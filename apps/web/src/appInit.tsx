@@ -6,28 +6,28 @@ import {
   TYPOGRAPHY_ADVANCED_STORAGE_KEY,
 } from "./appearance/appearanceFonts";
 import { startAppearanceRuntime, syncBrowserChromeTheme } from "./appearance/themeRuntime";
-import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./host/branding";
 import { resolveServerBackedAppDisplayName } from "./host/branding.logic";
-import { startSshPasswordPromptQueue } from "./host/overlays/SshPasswordPromptDialog";
-import { isElectron } from "./env";
-import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
-import {
-  getClientSettings,
-  startModelPreferencesMigration,
-  subscribeClientSettings,
-} from "./hooks/useSettings";
-import { startI18n, subscribeI18n } from "./i18n/runtime";
-import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
-import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
+import { installDesktopPasteAsText } from "./host/desktop/desktopPasteAsText";
+import { guardDomAgainstPageTranslation } from "./host/desktop/pageTranslationGuard";
 import {
   syncDocumentElectronPlatformClasses,
   syncDocumentWindowControlsOverlayClass,
-} from "./lib/windowControlsOverlay";
+} from "./host/desktop/windowControlsOverlay";
+import { startSshPasswordPromptQueue } from "./host/overlays/SshPasswordPromptDialog";
+import { readLocalStorageValue, subscribeLocalStorageKey } from "./host/storage/localStorage";
+import { isElectron } from "./env";
+import { startI18n, subscribeI18n } from "./i18n/runtime";
 import { getRouter, type AppRouter } from "./router";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import { primaryServerConfigAtom } from "./state/server";
+import { startBrowserProfileReporting } from "./state/settings/browserProfileReporter";
+import {
+  getClientSettings,
+  startModelPreferencesMigration,
+  subscribeClientSettings,
+} from "./state/settings/clientSettings";
 
 function startDocumentTitle(): void {
   const write = () => {

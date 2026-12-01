@@ -5,7 +5,7 @@ import { Group, Panel, Separator } from "react-resizable-panels";
 
 import { DiffSurface } from "~/domains/git/diff-surface/DiffSurface";
 import { GitWorkbench } from "~/domains/git/workbench/GitWorkbench";
-import { observeResize } from "~/lib/observeResize";
+import { observeResize } from "~/ui/dom/observeResize";
 import { GenericResourceCard } from "~/space/GenericResourceCard";
 import { ConnectedRightPanel } from "~/space/connected-panel/ConnectedRightPanel";
 import {

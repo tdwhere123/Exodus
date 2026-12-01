@@ -7,7 +7,7 @@ disappears or changes. The [shared format](../../packages/shared/src/orchestrati
 stable environment IDs without a browser origin, so moving between local, remote,
 and tunnel connections does not change a citation's identity.
 
-Source navigation is best effort. [Text selectors](../../apps/web/src/lib/assistantTextSelection.ts)
+Source navigation is best effort. [Text selectors](../../apps/web/src/domains/conversation/markdown/syntax/assistantTextSelection.ts)
 refer to rendered text after whitespace normalization, measured in UTF-16 units.
 They cannot be applied to raw Markdown. The original excerpt keeps its whitespace;
 normalization is only for locating it. Repeated text needs an unambiguous context

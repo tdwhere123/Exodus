@@ -1,13 +1,12 @@
 import { memo, useLayoutEffect, useState, type ReactNode } from "react";
 
-import { cn } from "~/ui/cn";
-
 import {
   createComposerImageThumbnail,
   isHeicImageFile,
   MAX_COMPRESSIBLE_SOURCE_BYTES,
   readComposerImageThumbnail,
-} from "~/lib/imageCompression";
+} from "~/assets/imageCompression";
+import { cn } from "~/ui/cn";
 
 export const ComposerImageThumbnail = memo(function ComposerImageThumbnail({
   file,

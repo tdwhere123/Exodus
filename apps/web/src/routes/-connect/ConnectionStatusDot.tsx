@@ -1,4 +1,4 @@
-import { cn } from "~/lib/utils";
+import { cn } from "~/ui/cn";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 
 type ConnectionStatusDotProps = {

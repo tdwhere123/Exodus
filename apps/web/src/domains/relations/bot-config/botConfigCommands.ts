@@ -43,7 +43,7 @@ import {
 import * as Cause from "effect/Cause";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import { randomUUID } from "~/lib/utils";
+import { randomUUID } from "~/host/identity/clientIds";
 import type { PersonaDocumentKind } from "./botConfigTypes";
 
 export type EnvelopeBuildResult<T extends CommandEnvelope = CommandEnvelope> =

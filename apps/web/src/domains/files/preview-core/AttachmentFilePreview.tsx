@@ -37,7 +37,7 @@ import { m, type MessageResolver } from "~/i18n/messages";
 import { maskMarkdownFrontmatter } from "@exodus/shared/markdownFrontmatter";
 import { ScrollArea } from "~/ui/layout/scroll-area";
 import { toastManager } from "~/ui/layout/toast";
-import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { namedClipboardTarget, useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { cn } from "~/ui/cn";
 
 import { BinaryFilePreview } from "~/domains/files/preview-core/data/BinaryFilePreview";
