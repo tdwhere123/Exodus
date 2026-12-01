@@ -42,11 +42,21 @@ describe("resolveExodusMcpToolPresentation", () => {
     ).toBeNull();
   });
 
-  it("resolves exodus_ui tool identifiers across bare and MCP-prefixed forms", () => {
+  it("resolves exodus_ui and history inspection tool identifiers across bare and MCP-prefixed forms", () => {
     expect(resolveExodusMcpToolId("exodus_ui")).toBe("exodus_ui");
     expect(resolveExodusMcpToolId("mcp__exodus__exodus_ui")).toBe("exodus_ui");
     expect(resolveExodusMcpToolId("exodus.exodus_ui")).toBe("exodus_ui");
     expect(resolveExodusMcpToolId("mcp__another-server__exodus_ui")).toBeNull();
+
+    expect(
+      resolveExodusMcpToolPresentation("mcp__exodus__exodus_history_search")?.displayName,
+    ).toBe("Search conversation history");
+    expect(resolveExodusMcpToolPresentation("mcp__exodus__exodus_history_read")?.displayName).toBe(
+      "Read conversation history",
+    );
+    expect(
+      resolveExodusMcpToolPresentation("mcp__exodus__exodus_history_context")?.displayName,
+    ).toBe("Read history context");
   });
 });
 

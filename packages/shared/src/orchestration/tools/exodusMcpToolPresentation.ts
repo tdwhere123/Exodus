@@ -370,6 +370,12 @@ const EXODUS_MCP_TOOLS: Readonly<Record<string, ExodusMcpToolDefinition>> = {
     ["Search", "Searching", "Searched", "thread content"],
     "thread-search",
   ),
+  exodus_history_search: tool(
+    ["Search", "Searching", "Searched", "conversation history"],
+    "thread-search",
+  ),
+  exodus_history_read: tool(["Read", "Reading", "Read", "conversation history"], "thread-read"),
+  exodus_history_context: tool(["Read", "Reading", "Read", "history context"], "thread-read"),
   exodus_thread_transfers: tool(
     ["Read", "Reading", "Read", "thread transfers"],
     "thread-transfers",

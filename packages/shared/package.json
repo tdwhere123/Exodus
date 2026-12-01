@@ -315,6 +315,10 @@
       "types": "./src/orchestration/threads/threadLinks.ts",
       "import": "./src/orchestration/threads/threadLinks.ts"
     },
+    "./historyLinks": {
+      "types": "./src/orchestration/historyLinks.ts",
+      "import": "./src/orchestration/historyLinks.ts"
+    },
     "./composerContextReferences": {
       "types": "./src/orchestration/composer/composerContextReferences.ts",
       "import": "./src/orchestration/composer/composerContextReferences.ts"

@@ -26,7 +26,11 @@ import {
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
 } from "@exodus/contracts/bot";
-import type { MainSendCommand, MainSendPayload } from "@exodus/contracts/conversation";
+import {
+  BotHistoryToolNames,
+  type MainSendCommand,
+  type MainSendPayload,
+} from "@exodus/contracts/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -130,6 +134,7 @@ export function resolveMainAllowedToolIds(
     ToolId.make("mcp__exodus__tool_search"),
     ToolId.make(personaSelfWriteCeilingId(UpdateSelfAgreementToolName)),
     ToolId.make(personaSelfWriteCeilingId(UpdateSelfHabitsToolName)),
+    ...BotHistoryToolNames.map((name) => ToolId.make(name)),
     ToolId.make(StartWorkerToolName),
     ...(isMainBot ? [ToolId.make(CreateBotsToolName)] : []),
   ];

@@ -49,6 +49,7 @@ import * as RoomRecoveryService from "../../conversation/room/recovery/roomRecov
 import * as RoomEventObserver from "../../conversation/room/runtime/roomEventObserver.ts";
 import * as ConversationReadCursorObserver from "../../conversation/read-cursor/readCursorObserver.ts";
 import * as CompactionSink from "../../conversation/segment/compactionSink.ts";
+import * as BotHistoryService from "../../conversation/history/BotHistoryService.ts";
 import * as TimelineQuery from "../../conversation/timeline/timelineQuery.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as UsageLimitRecoveryWorker from "../../execution/engine/reactions/UsageLimitRecoveryWorker.ts";
@@ -745,6 +746,7 @@ export const layerProduction = Layer.merge(
     ConversationReadCursorObserver.layer,
     ChapterService.layer,
     TimelineQuery.layer,
+    BotHistoryService.layer,
     CompactionSink.layer.pipe(Layer.provide(ChapterService.layer)),
     layerWorkService,
     layerWorkerReconciler,

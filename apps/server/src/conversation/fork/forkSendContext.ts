@@ -20,7 +20,7 @@ import {
   UpdateSelfHabitsToolName,
   personaSelfWriteCeilingId,
 } from "@exodus/contracts/bot";
-import type { ForkProjection } from "@exodus/contracts/conversation";
+import { BotHistoryToolNames, type ForkProjection } from "@exodus/contracts/conversation";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -78,6 +78,7 @@ function resolveForkAllowedToolIds(projectId: ProjectId | null): ReadonlyArray<T
     ToolId.make("mcp__exodus__tool_search"),
     ToolId.make(personaSelfWriteCeilingId(UpdateSelfAgreementToolName)),
     ToolId.make(personaSelfWriteCeilingId(UpdateSelfHabitsToolName)),
+    ...BotHistoryToolNames.map((name) => ToolId.make(name)),
     ToolId.make(StartWorkerToolName),
   ];
   const candidate = projectId === null ? base : [...PROJECT_DEFAULT_TOOL_IDS, ...base];

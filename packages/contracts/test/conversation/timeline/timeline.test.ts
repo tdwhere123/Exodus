@@ -251,6 +251,9 @@ describe("Exodus timeline and chapter contracts", () => {
     expectRoundTrip(TimelineSearchRequest, {
       conversationId: "conv-main",
       query: "migration",
+      from: "2026-11-01T00:00:00.000Z",
+      to: timestamp,
+      bindingId: "bind-1",
       limit: 25,
       order: "chronological",
     });
@@ -269,6 +272,8 @@ describe("Exodus timeline and chapter contracts", () => {
           turnItemId: "item-2",
           runId: "run-2",
           messageId: "msg-2",
+          roomSeq: 2,
+          sourceRef: { sourceId: "main-message:msg-2", revision: 1 },
           itemType: "user_message",
           snippet: "...early migration discussion...",
           matchCount: 1,

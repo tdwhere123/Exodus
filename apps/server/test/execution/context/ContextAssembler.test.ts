@@ -64,6 +64,8 @@ it.effect(
       assert.include(second.currentRequest, "request:second at 2026-11-24T02:00:00Z");
       assert.equal(second.dynamicContext, "");
       assert.include(first.stablePrefix, "without needing to stay consistent");
+      assert.include(first.stablePrefix, "exodus_history_search");
+      assert.include(first.stablePrefix, "read-only History");
       assert.notInclude(first.stablePrefix, "Stay in character");
     }).pipe(Effect.provide(layerWithPersona(load)));
   },
@@ -133,6 +135,7 @@ it.effect("uses only Worker framing and never loads the parent persona", () =>
       "## capabilities",
     ]);
     assert.notInclude(result.stablePrefix, input.caller.botId);
+    assert.notInclude(result.stablePrefix, "exodus_history_search");
     assert.include(result.currentRequest, "## worker_brief");
     assert.include(result.currentRequest, "worker-only task");
     assert.deepEqual(result.evidence.personaVersionRefs, {

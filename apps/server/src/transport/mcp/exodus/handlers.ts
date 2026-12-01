@@ -11,6 +11,11 @@ import {
   type SourceId,
 } from "@exodus/contracts/protocol/identity";
 import { RichViewCreateError } from "@exodus/contracts/content";
+import {
+  HistoryContextToolName,
+  HistoryReadToolName,
+  HistorySearchToolName,
+} from "@exodus/contracts/conversation";
 import { StartWorkerCommandResult } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -30,6 +35,11 @@ import {
   type ToolExecutionCredential,
 } from "../../../source/reader/personaAccess.ts";
 import { ExodusToolkit, StartWorkerToolName } from "./tools.ts";
+import { BotHistoryService } from "../../../conversation/history/BotHistoryService.ts";
+import type {
+  BotHistoryError,
+  BotHistoryPrincipal,
+} from "../../../conversation/history/historyScope.ts";
 import { WorkService } from "../../../work/item/workService.ts";
 
 const isMcpFailure = Schema.is(OrchestratorMcpFailure);
@@ -157,7 +167,51 @@ const createUiView = Effect.fn("ExodusMcp.createUiView")(function* (input: {
   };
 });
 
+const historyDenied = new OrchestratorMcpFailure({
+  code: "capability_denied",
+  message: "History inspection requires a live authorized Bot Run.",
+});
+
+const mapHistoryFailure = (error: BotHistoryError | OrchestratorMcpFailure) => {
+  if (isMcpFailure(error)) return error;
+  switch (error._tag) {
+    case "capability_denied":
+      return new OrchestratorMcpFailure({ code: "capability_denied", message: error.reason });
+    case "invalid_request":
+    case "not_found":
+      return new OrchestratorMcpFailure({ code: "invalid_request", message: error.reason });
+    default:
+      return failWrite("History inspection failed.");
+  }
+};
+
+const runHistoryTool = Effect.fn("ExodusMcp.runHistoryTool")(function* <A>(
+  toolName: string,
+  invoke: (
+    service: BotHistoryService["Service"],
+    principal: BotHistoryPrincipal,
+  ) => Effect.Effect<A, BotHistoryError>,
+) {
+  const credential = yield* requireExecutionCredential(toolName, historyDenied);
+  const service = yield* Effect.serviceOption(BotHistoryService);
+  if (Option.isNone(service)) return yield* failWrite("History inspection is unavailable.");
+  return yield* invoke(service.value, { kind: "credential", credential, toolName }).pipe(
+    Effect.mapError(mapHistoryFailure),
+  );
+});
+
 export const layer = McpToolAccess.toLayer(ExodusToolkit, {
+  [HistorySearchToolName]: McpToolAccess.actsAsCaller((input) =>
+    runHistoryTool(HistorySearchToolName, (service, principal) => service.search(principal, input)),
+  ),
+  [HistoryReadToolName]: McpToolAccess.actsAsCaller((input) =>
+    runHistoryTool(HistoryReadToolName, (service, principal) => service.read(principal, input)),
+  ),
+  [HistoryContextToolName]: McpToolAccess.actsAsCaller((input) =>
+    runHistoryTool(HistoryContextToolName, (service, principal) =>
+      service.context(principal, input),
+    ),
+  ),
   [StartWorkerToolName]: McpToolAccess.actsAsCaller(({ requestId, ...input }) =>
     Effect.gen(function* () {
       const unauthorized = new OrchestratorMcpFailure({
@@ -237,11 +291,16 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
     ),
   ),
   update_self_agreement: McpToolAccess.actsAsCaller((input) =>
-    inPersonaTransaction("self_agreement", input.change, writeAgreement(input), input.sourceRef).pipe(
-      Effect.catch(toWriteFailure),
-    ),
+    inPersonaTransaction(
+      "self_agreement",
+      input.change,
+      writeAgreement(input),
+      input.sourceRef,
+    ).pipe(Effect.catch(toWriteFailure)),
   ),
   update_self_habits: McpToolAccess.actsAsCaller((input) =>
-    inPersonaTransaction("self_habits", input.change, writeHabits(input)).pipe(Effect.catch(toWriteFailure)),
+    inPersonaTransaction("self_habits", input.change, writeHabits(input)).pipe(
+      Effect.catch(toWriteFailure),
+    ),
   ),
 });

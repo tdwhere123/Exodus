@@ -5,6 +5,7 @@ import type {
   BindingId,
   ConversationId,
   EntityVersion,
+  IsoDateTime,
 } from "@exodus/contracts/protocol/identity";
 import {
   ChapterCreateMarkCommand,
@@ -122,12 +123,18 @@ export const makeTimelineWindowPageRequest = (input: {
 export const makeTimelineSearchRequest = (input: {
   readonly conversationId: ConversationId;
   readonly query: string;
+  readonly from?: IsoDateTime;
+  readonly to?: IsoDateTime;
+  readonly bindingId?: BindingId;
   readonly limit?: number;
   readonly cursor?: TimelineWindowCursor | null;
   readonly order?: "chronological" | "newest_first";
 }): TimelineSearchRequest => ({
   conversationId: input.conversationId,
   query: input.query,
+  ...(input.from === undefined ? {} : { from: input.from }),
+  ...(input.to === undefined ? {} : { to: input.to }),
+  ...(input.bindingId === undefined ? {} : { bindingId: input.bindingId }),
   ...(input.limit === undefined ? {} : { limit: input.limit }),
   ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
   ...(input.order === undefined ? {} : { order: input.order }),

@@ -116,6 +116,18 @@ describe("toolExposurePolicy", () => {
 
     expect(getCatalogToolCategory(PRODUCTION_CATALOG, TOOL_SEARCH_NAME)).toBe("discovery");
     expect(getCatalogToolCategory(PRODUCTION_CATALOG, "send_to_user")).toBe("conversation_core");
+    expect(getCatalogToolCategory(PRODUCTION_CATALOG, "exodus_history_search")).toBe(
+      "conversation_history",
+    );
+    expect(getCatalogToolCategory(PRODUCTION_CATALOG, "exodus_history_read")).toBe(
+      "conversation_history",
+    );
+    expect(getCatalogToolCategory(PRODUCTION_CATALOG, "exodus_history_context")).toBe(
+      "conversation_history",
+    );
+    expect(PRODUCTION_CATALOG.byName.get("exodus_history_search")?.allowEphemeralWorker).toBe(
+      false,
+    );
     expect(getCatalogToolCategory(PRODUCTION_CATALOG, "update_self_agreement")).toBe(
       "persona_self_write",
     );
@@ -295,6 +307,9 @@ describe("toolExposurePolicy", () => {
         "update_self_agreement",
         "update_self_habits",
         "exodus_create_bots",
+        "exodus_history_search",
+        "exodus_history_read",
+        "exodus_history_context",
         "send_to_user",
         "request_secret",
         "exodus_pending_request",
@@ -422,6 +437,9 @@ describe("toolExposurePolicy", () => {
       "update_self_habits",
       "exodus_create_bots",
       "exodus_start_worker",
+      "exodus_history_search",
+      "exodus_history_read",
+      "exodus_history_context",
       "send_to_user",
     ]) {
       expect(resolveToolExposureTier(PRODUCTION_CATALOG, worker, forbidden)).toBe("forbidden");
@@ -472,6 +490,9 @@ describe("toolExposurePolicy", () => {
           "update_self_agreement",
           "update_self_habits",
           "exodus_create_bots",
+          "exodus_history_search",
+          "exodus_history_read",
+          "exodus_history_context",
           "send_to_user",
           "request_secret",
           "exodus_pending_request",
@@ -490,6 +511,9 @@ describe("toolExposurePolicy", () => {
         "update_self_agreement",
         "update_self_habits",
         "exodus_create_bots",
+        "exodus_history_search",
+        "exodus_history_read",
+        "exodus_history_context",
         "send_to_user",
         "request_secret",
         "exodus_pending_request",

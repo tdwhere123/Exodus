@@ -28,6 +28,7 @@ import {
   WorkItemId,
 } from "../../protocol/identity/ids.ts";
 import { CompactionId, HandoffId } from "../segment/segments.ts";
+import { SourceRevisionRef } from "../../source/catalog/sources.ts";
 import { WorkItemStatus, WorkWaitingReason } from "../../work/item/work.ts";
 
 export const ChapterCreateMarkCommand = "chapter.createMark";
@@ -260,6 +261,9 @@ export type TimelineWindowAroundResponse = typeof TimelineWindowAroundResponse.T
 export const TimelineSearchRequest = Schema.Struct({
   conversationId: ConversationId,
   query: TrimmedNonEmptyString,
+  from: Schema.optionalKey(IsoDateTime),
+  to: Schema.optionalKey(IsoDateTime),
+  bindingId: Schema.optionalKey(BindingId),
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
   cursor: Schema.optionalKey(Schema.NullOr(TimelineWindowCursor)),
   order: Schema.optionalKey(Schema.Literals(["chronological", "newest_first"])),
@@ -304,6 +308,8 @@ export const TimelineSearchHit = Schema.Struct({
   turnItemId: TurnItemId,
   runId: Schema.NullOr(RunId),
   messageId: Schema.NullOr(NativeMessageId),
+  roomSeq: Schema.optionalKey(PositiveInt),
+  sourceRef: Schema.optionalKey(Schema.NullOr(SourceRevisionRef)),
   itemType: TimelineTurnItemType,
   snippet: Schema.String,
   matchCount: PositiveInt,

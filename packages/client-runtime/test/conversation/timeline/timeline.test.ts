@@ -1,11 +1,32 @@
 import { describe, expect, it } from "@effect/vitest";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  PositiveInt, ProjectId, ThreadId, TurnItemId, AnchorId, BindingId, ConversationId, EntityVersion, } from "@exodus/contracts/protocol/identity";
+  IsoDateTime,
+  PositiveInt,
+  ProjectId,
+  ThreadId,
+  TurnItemId,
+  AnchorId,
+  BindingId,
+  ConversationId,
+  EntityVersion,
+} from "@exodus/contracts/protocol/identity";
 import {
-  ChapterAnchor, ChapterCreateMarkCommand, ChapterDeleteMarkCommand, ChapterRenameMarkCommand, CompactionId, ForkAnchorL1, TimelineWindowCursor, WorkerDispatchAnchorL1, type TimelineRulerResponse, type TimelineWindowAroundResponse, } from "@exodus/contracts/conversation";
+  ChapterAnchor,
+  ChapterCreateMarkCommand,
+  ChapterDeleteMarkCommand,
+  ChapterRenameMarkCommand,
+  CompactionId,
+  ForkAnchorL1,
+  TimelineWindowCursor,
+  WorkerDispatchAnchorL1,
+  type TimelineRulerResponse,
+  type TimelineWindowAroundResponse,
+} from "@exodus/contracts/conversation";
 import {
-  DomainProjectionStreamItem, ProjectionCursor, } from "@exodus/contracts/protocol/projection";
+  DomainProjectionStreamItem,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
 import { EXODUS_TIMELINE_QUERY_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,11 +34,31 @@ import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
 import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
+import { createExodusDispatchCommand } from "../../../src/protocol/command/command.ts";
 import {
-  createExodusDispatchCommand } from "../../../src/protocol/command/command.ts";
-import { createTimelineQueryInvoker, makeChapterCreateMarkEnvelope, makeChapterDeleteMarkEnvelope, makeChapterRenameMarkEnvelope, makeTimelineRulerRequest, makeTimelineSearchRequest, makeTimelineWindowAroundAnchorRequest, makeTimelineWindowAroundTurnItemRequest, makeTimelineWindowPageRequest, type TimelineQueryRpcFailure } from "../../../src/conversation/timeline/envelopes.ts";
+  createTimelineQueryInvoker,
+  makeChapterCreateMarkEnvelope,
+  makeChapterDeleteMarkEnvelope,
+  makeChapterRenameMarkEnvelope,
+  makeTimelineRulerRequest,
+  makeTimelineSearchRequest,
+  makeTimelineWindowAroundAnchorRequest,
+  makeTimelineWindowAroundTurnItemRequest,
+  makeTimelineWindowPageRequest,
+  type TimelineQueryRpcFailure,
+} from "../../../src/conversation/timeline/envelopes.ts";
 import { foldDomainProjectionStream } from "../../../src/protocol/projection/projectionReducer.ts";
-import { isChapterAnchorDeletable, isChapterAnchorRenamable, selectActiveChapterAnchorForDisplayOrder, selectAnchorsForWindow, selectChapterAnchorsForConversation, selectChapterHeadingsOnly, selectForkCutPointAnchors, selectRulerBucketAtOffset, selectWorkerDispatchAnchors } from "../../../src/conversation/timeline/selectors.ts";
+import {
+  isChapterAnchorDeletable,
+  isChapterAnchorRenamable,
+  selectActiveChapterAnchorForDisplayOrder,
+  selectAnchorsForWindow,
+  selectChapterAnchorsForConversation,
+  selectChapterHeadingsOnly,
+  selectForkCutPointAnchors,
+  selectRulerBucketAtOffset,
+  selectWorkerDispatchAnchors,
+} from "../../../src/conversation/timeline/selectors.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
@@ -105,9 +146,21 @@ describe("Exodus client-runtime timeline", () => {
         makeTimelineSearchRequest({
           conversationId: CONV_1,
           query: "obsidian",
+          from: IsoDateTime.make("2026-11-01T00:00:00.000Z"),
+          to: IsoDateTime.make(timestamp),
+          bindingId: BIND_1,
           order: "chronological",
         }),
       );
+
+      expect(recordedCalls.at(-1)?.payload).toEqual({
+        conversationId: CONV_1,
+        query: "obsidian",
+        from: "2026-11-01T00:00:00.000Z",
+        to: timestamp,
+        bindingId: BIND_1,
+        order: "chronological",
+      });
 
       expect(recordedCalls.map((call) => call.method)).toEqual([
         EXODUS_TIMELINE_QUERY_METHODS.ruler,

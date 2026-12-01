@@ -21,6 +21,7 @@ export const EXODUS_TOOL_CATEGORIES = [
   "bot_management",
   "worker_dispatch",
   "conversation_core",
+  "conversation_history",
   "conversation_rich",
   "conversation_attachment",
   "appearance_and_environment",
@@ -262,6 +263,9 @@ export function resolveToolExposureTier(
   }
 
   if (entry.category === "persona_self_write") {
+    return PERSONA_BEARING_KINDS.has(session.kind) ? "direct" : "forbidden";
+  }
+  if (entry.category === "conversation_history") {
     return PERSONA_BEARING_KINDS.has(session.kind) ? "direct" : "forbidden";
   }
   if (entry.category === "bot_management") {

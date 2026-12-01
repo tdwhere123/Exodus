@@ -17,6 +17,7 @@ import {
   BotUserCommands,
   CreateBotsToolName,
 } from "@exodus/contracts/bot";
+import { BotHistoryToolNames } from "@exodus/contracts/conversation";
 import type { ExplicitPiModelSelection } from "@exodus/contracts/execution";
 import { type McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
 import * as Deferred from "effect/Deferred";
@@ -32,7 +33,10 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { McpInvocationContext, type McpInvocationScope } from "../../../src/protocol/command/McpInvocationContext.ts";
+import {
+  McpInvocationContext,
+  type McpInvocationScope,
+} from "../../../src/protocol/command/McpInvocationContext.ts";
 import { McpSessionRegistry } from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import { HandlersLayer } from "../../../src/transport/mcp/access/McpToolAccess.ts";
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
@@ -56,7 +60,11 @@ import { discoverExecutionSkills } from "../../../src/execution/binding/skillRes
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { initializeMcp, mcpRequest, seedExecutionRun } from "./executionHttpTestkit.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
+import {
+  makePiTestHarness,
+  piTestServices,
+  requirePinnedPiExecutable,
+} from "../pi/piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -255,7 +263,12 @@ it.live(
         const primaryMcp = yield* issueMcp(pi.instanceId, send, active!.id);
         const { config, session } = primaryMcp;
         expect((yield* listTools(config, session)).sort()).toEqual(
-          [CreateBotsToolName, "update_self_agreement", "update_self_habits"].sort(),
+          [
+            CreateBotsToolName,
+            ...BotHistoryToolNames,
+            "update_self_agreement",
+            "update_self_habits",
+          ].sort(),
         );
         expect(yield* searchForBatchTool(config, session)).toMatchObject({
           tools: [{ name: CreateBotsToolName }],

@@ -1,0 +1,403 @@
+import {
+  BotHistoryCursor,
+  type BotHistoryEntry,
+  type BotHistoryOrder,
+  type BotHistorySearchHit,
+} from "@exodus/contracts/conversation";
+import {
+  BotId,
+  IsoDateTime,
+  PositiveInt,
+  Revision,
+  SourceId,
+  TrimmedNonEmptyString,
+  type BindingId,
+  type ConversationId,
+} from "@exodus/contracts/protocol/identity";
+import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { SourceAuthor } from "@exodus/contracts/source";
+import { formatHistoryLinkHref } from "@exodus/shared/historyLinks";
+import { findThreadSearchOccurrences } from "@exodus/shared/threadSearch";
+import * as Effect from "effect/Effect";
+import type * as SqlClient from "effect/sql/SqlClient";
+
+import { decodeTurnItemPayload, encodeIdList } from "../../execution/engine/projection/codecs.ts";
+import { readConversationTimelineEntriesInTx } from "../chapter/chapterStore.ts";
+import {
+  buildSearchSnippet,
+  extractTurnItemSearchSegments,
+  matchesIsoTimeBounds,
+  readThreadMessageSourceRefsInTx,
+} from "../timeline/earlyHistorySearch.ts";
+import {
+  invalidRequest,
+  type AuthorizedHistoryConversation,
+  type BotHistoryError,
+} from "./historyScope.ts";
+
+const HISTORY_TURN_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>([
+  "user_message",
+  "assistant_message",
+  "proposed_plan",
+  "system_notice",
+  "compaction",
+  "handoff",
+  "notification",
+]);
+
+interface TurnPayloadRow {
+  readonly turn_item_id: string;
+  readonly payload_json: string;
+}
+
+interface CommittedRoomMessageRow {
+  readonly message_id: string;
+  readonly seq: number;
+  readonly author_kind: "user" | "bot" | "system";
+  readonly author_bot_id: string | null;
+  readonly body_text: string;
+  readonly source_id: string;
+  readonly source_revision: number;
+  readonly created_at: string;
+}
+
+export interface MaterializedHistoryRecord {
+  readonly entry: BotHistoryEntry;
+  readonly sortTimeMs: number;
+  readonly positionKey: string;
+  readonly searchText: string;
+}
+
+export interface BotHistorySearchCursorPayload {
+  readonly v: 1;
+  readonly kind: "search";
+  readonly sortTimeMs: number;
+  readonly conversationId: string;
+  readonly positionKey: string;
+}
+
+export interface BotHistoryReadCursorPayload {
+  readonly v: 1;
+  readonly kind: "read";
+  readonly conversationId: string;
+  readonly positionKey: string;
+  readonly index: number;
+}
+
+const MAX_CURSOR_LENGTH = 4_096;
+
+export function encodeBotHistoryCursor(
+  payload: BotHistorySearchCursorPayload | BotHistoryReadCursorPayload,
+): BotHistoryCursor {
+  return BotHistoryCursor.make(Buffer.from(JSON.stringify(payload), "utf8").toString("base64url"));
+}
+
+export function decodeBotHistoryCursor(
+  raw: string,
+): BotHistorySearchCursorPayload | BotHistoryReadCursorPayload | null {
+  if (raw.length === 0 || raw.length > MAX_CURSOR_LENGTH) return null;
+  if (!/^[A-Za-z0-9_-]+$/.test(raw)) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as unknown;
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || !("v" in parsed) || parsed.v !== 1) {
+    return null;
+  }
+  const record = parsed as Record<string, unknown>;
+  if (
+    record.kind === "search" &&
+    typeof record.sortTimeMs === "number" &&
+    Number.isFinite(record.sortTimeMs) &&
+    typeof record.conversationId === "string" &&
+    typeof record.positionKey === "string"
+  ) {
+    return {
+      v: 1,
+      kind: "search",
+      sortTimeMs: record.sortTimeMs,
+      conversationId: record.conversationId,
+      positionKey: record.positionKey,
+    };
+  }
+  if (
+    record.kind === "read" &&
+    typeof record.conversationId === "string" &&
+    typeof record.positionKey === "string" &&
+    typeof record.index === "number" &&
+    Number.isInteger(record.index) &&
+    record.index >= 0
+  ) {
+    return {
+      v: 1,
+      kind: "read",
+      conversationId: record.conversationId,
+      positionKey: record.positionKey,
+      index: record.index,
+    };
+  }
+  return null;
+}
+
+export function validateTimeBounds(
+  from: IsoDateTime | undefined,
+  to: IsoDateTime | undefined,
+): Effect.Effect<void, BotHistoryError> {
+  if (from === undefined || to === undefined) return Effect.void;
+  const fromMs = Date.parse(from);
+  const toMs = Date.parse(to);
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs > toMs) {
+    return Effect.fail(invalidRequest("Invalid time range: 'from' must be on or before 'to'."));
+  }
+  return Effect.void;
+}
+
+function resolveTurnItemAuthor(item: OrchestrationV2TurnItem, botId: BotId | null): SourceAuthor {
+  if (item.type === "user_message") return { kind: "user" };
+  if ((item.type === "assistant_message" || item.type === "proposed_plan") && botId !== null) {
+    return { kind: "bot", botId };
+  }
+  return { kind: "system" };
+}
+
+function resolveTurnItemText(item: OrchestrationV2TurnItem): string {
+  switch (item.type) {
+    case "user_message":
+    case "assistant_message":
+      return item.text;
+    case "proposed_plan":
+      return item.markdown;
+    case "system_notice":
+      return item.message;
+    case "compaction":
+    case "handoff":
+      return item.summary ?? "";
+    case "notification":
+      return item.detail ? `${item.summary}\n${item.detail}` : item.summary;
+    default:
+      return extractTurnItemSearchSegments(item).join("\n");
+  }
+}
+
+const loadTimelineHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadTimeline")(function* (
+  sql: SqlClient.SqlClient,
+  conversation: AuthorizedHistoryConversation,
+  options: {
+    readonly bindingId?: BindingId;
+    readonly from?: IsoDateTime;
+    readonly to?: IsoDateTime;
+  } = {},
+) {
+  const timeline = yield* readConversationTimelineEntriesInTx(sql, conversation.conversationId);
+  if (timeline === undefined) return [] as ReadonlyArray<MaterializedHistoryRecord>;
+
+  const eligible = timeline.entries.filter(
+    (entry) =>
+      HISTORY_TURN_ITEM_TYPES.has(entry.itemType) &&
+      (options.bindingId === undefined || entry.bindingId === options.bindingId) &&
+      matchesIsoTimeBounds(entry.createdAt, options.from, options.to),
+  );
+  if (eligible.length === 0) return [] as ReadonlyArray<MaterializedHistoryRecord>;
+
+  const encodedItemIds = encodeIdList(eligible.map((entry) => entry.turnItemId));
+  const payloadRows = yield* sql<TurnPayloadRow>`
+    SELECT turn_item_id, payload_json
+    FROM orchestration_v2_projection_turn_items
+    WHERE turn_item_id IN (SELECT value FROM json_each(${encodedItemIds}))
+  `;
+  const payloadById = new Map(payloadRows.map((row) => [row.turn_item_id, row.payload_json]));
+  const messageIds = eligible
+    .map((entry) => entry.messageId)
+    .filter((id): id is NonNullable<typeof id> => id !== null);
+  const sourceRefs = yield* readThreadMessageSourceRefsInTx(sql, messageIds);
+
+  const records: Array<MaterializedHistoryRecord> = [];
+  for (const entry of eligible) {
+    const rawPayload = payloadById.get(entry.turnItemId);
+    if (rawPayload === undefined) continue;
+    const decoded = yield* decodeTurnItemPayload(rawPayload);
+    const text = resolveTurnItemText(decoded);
+    const searchText = extractTurnItemSearchSegments(decoded).join("\n") || text;
+    const sourceRef =
+      entry.messageId === null
+        ? null
+        : (sourceRefs.get(`${entry.threadId}:${entry.messageId}`) ?? null);
+    const link = TrimmedNonEmptyString.make(
+      formatHistoryLinkHref({
+        conversationId: conversation.conversationId,
+        bindingId: entry.bindingId,
+        turnItemId: entry.turnItemId,
+        ...(entry.messageId === null ? {} : { messageId: entry.messageId }),
+        ...(sourceRef === null
+          ? {}
+          : { sourceId: sourceRef.sourceId, revision: sourceRef.revision }),
+      }),
+    );
+    records.push({
+      entry: {
+        conversationId: conversation.conversationId,
+        conversationKind: conversation.kind,
+        conversationTitle: conversation.title,
+        bindingId: entry.bindingId,
+        projectId: entry.projectId,
+        turnItemId: entry.turnItemId,
+        messageId: entry.messageId === null ? null : TrimmedNonEmptyString.make(entry.messageId),
+        roomSeq: null,
+        author: resolveTurnItemAuthor(decoded, conversation.botId),
+        createdAt: entry.createdAt,
+        text,
+        sourceRef,
+        link,
+      },
+      sortTimeMs: entry.effectiveTimeMs,
+      positionKey: `${String(entry.displayOrder).padStart(12, "0")}:${entry.bindingId}:${entry.turnItemId}`,
+      searchText,
+    });
+  }
+  return records;
+});
+
+const loadRoomHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadRoom")(function* (
+  sql: SqlClient.SqlClient,
+  conversation: AuthorizedHistoryConversation,
+  options: {
+    readonly bindingId?: BindingId;
+    readonly from?: IsoDateTime;
+    readonly to?: IsoDateTime;
+  } = {},
+) {
+  if (conversation.roomId === null || options.bindingId !== undefined) {
+    return [] as ReadonlyArray<MaterializedHistoryRecord>;
+  }
+  const rows = yield* sql<CommittedRoomMessageRow>`
+    SELECT
+      m.message_id,
+      m.seq,
+      m.author_kind,
+      m.author_bot_id,
+      m.body_text,
+      m.source_id,
+      s.revision AS source_revision,
+      m.created_at
+    FROM exodus_room_messages AS m
+    JOIN exodus_source_refs AS s
+      ON s.source_id = m.source_id
+     AND s.owner_kind = 'room'
+     AND s.owner_id = m.room_id
+     AND s.native_kind = 'room_message'
+     AND s.native_scope_id = m.room_id
+     AND s.native_id = m.message_id
+    WHERE m.room_id = ${conversation.roomId}
+      AND m.publication_status = 'committed'
+      AND s.publication_status = 'committed'
+      AND s.deleted_at IS NULL
+    ORDER BY m.seq ASC, m.message_id ASC
+  `;
+
+  const records: Array<MaterializedHistoryRecord> = [];
+  for (const row of rows) {
+    if (!matchesIsoTimeBounds(row.created_at, options.from, options.to)) continue;
+    const roomSeq = PositiveInt.make(row.seq);
+    const sourceRef = {
+      sourceId: SourceId.make(row.source_id),
+      revision: Revision.make(row.source_revision),
+    };
+    const author: SourceAuthor =
+      row.author_kind === "bot" && row.author_bot_id !== null
+        ? { kind: "bot", botId: BotId.make(row.author_bot_id) }
+        : { kind: row.author_kind === "user" ? "user" : "system" };
+    const link = TrimmedNonEmptyString.make(
+      formatHistoryLinkHref({
+        conversationId: conversation.conversationId,
+        roomSeq,
+        messageId: row.message_id,
+        sourceId: sourceRef.sourceId,
+        revision: sourceRef.revision,
+      }),
+    );
+    const parsedTime = Date.parse(row.created_at);
+    records.push({
+      entry: {
+        conversationId: conversation.conversationId,
+        conversationKind: "room",
+        conversationTitle: conversation.title,
+        bindingId: null,
+        projectId: conversation.projectId,
+        turnItemId: null,
+        messageId: TrimmedNonEmptyString.make(row.message_id),
+        roomSeq,
+        author,
+        createdAt: IsoDateTime.make(row.created_at),
+        text: row.body_text,
+        sourceRef,
+        link,
+      },
+      sortTimeMs: Number.isFinite(parsedTime) ? parsedTime : row.seq,
+      positionKey: `room:${String(row.seq).padStart(12, "0")}:${row.message_id}`,
+      searchText: row.body_text,
+    });
+  }
+  return records;
+});
+
+export const loadConversationHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadConversation")(
+  function* (
+    sql: SqlClient.SqlClient,
+    conversation: AuthorizedHistoryConversation,
+    options: {
+      readonly bindingId?: BindingId;
+      readonly from?: IsoDateTime;
+      readonly to?: IsoDateTime;
+    } = {},
+  ) {
+    return conversation.kind === "room"
+      ? yield* loadRoomHistoryRecordsInTx(sql, conversation, options)
+      : yield* loadTimelineHistoryRecordsInTx(sql, conversation, options);
+  },
+);
+
+export interface SearchHitRecord {
+  readonly hit: BotHistorySearchHit;
+  readonly sortTimeMs: number;
+  readonly conversationId: ConversationId;
+  readonly positionKey: string;
+}
+
+export function matchHistoryRecords(
+  records: ReadonlyArray<MaterializedHistoryRecord>,
+  query: string,
+): ReadonlyArray<SearchHitRecord> {
+  const matched: Array<SearchHitRecord> = [];
+  for (const record of records) {
+    if (record.searchText.length === 0) continue;
+    const offsets = findThreadSearchOccurrences(record.searchText, query);
+    if (offsets.length === 0) continue;
+    const { text: _text, ...base } = record.entry;
+    matched.push({
+      hit: {
+        ...base,
+        snippet: buildSearchSnippet(record.searchText, offsets[0]!, query.length),
+        matchCount: PositiveInt.make(offsets.length),
+      },
+      sortTimeMs: record.sortTimeMs,
+      conversationId: record.entry.conversationId,
+      positionKey: record.positionKey,
+    });
+  }
+  return matched;
+}
+
+export function compareSearchHitRecords(
+  left: Pick<SearchHitRecord, "sortTimeMs" | "conversationId" | "positionKey">,
+  right: Pick<SearchHitRecord, "sortTimeMs" | "conversationId" | "positionKey">,
+  order: BotHistoryOrder,
+): number {
+  const dir = order === "newest_first" ? -1 : 1;
+  const timeCmp = (left.sortTimeMs - right.sortTimeMs) * dir;
+  if (timeCmp !== 0) return timeCmp;
+  const convCmp = left.conversationId.localeCompare(right.conversationId) * dir;
+  if (convCmp !== 0) return convCmp;
+  return left.positionKey.localeCompare(right.positionKey) * dir;
+}

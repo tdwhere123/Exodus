@@ -383,6 +383,24 @@ describe("Exodus cross-binding timeline queries", () => {
         minuteOffset: 5,
       });
       yield* sql`
+        INSERT INTO exodus_source_refs (
+          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+          author_kind, author_bot_id, revision, digest, publication_status, created_at
+        ) VALUES (
+          'room-msg:shared-archive-1', 'room', ${room.roomId}, 'room_message', ${room.roomId},
+          'msg-shared-archive-1', 'user', NULL, 1, 'digest-shared', 'committed', ${isoAt(5)}
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_room_messages (
+          message_id, room_id, seq, author_kind, author_bot_id, source_id, revision,
+          publication_status, reply_to_message_id, mentions_json, body_text, created_at, updated_at
+        ) VALUES (
+          'msg-shared-archive-1', ${room.roomId}, 1, 'user', NULL, 'room-msg:shared-archive-1', 1,
+          'committed', NULL, '[]', 'Shared timeline archive marker', ${isoAt(5)}, ${isoAt(5)}
+        )
+      `;
+      yield* sql`
         UPDATE exodus_bots SET lifecycle = 'archived', is_main = 0 WHERE bot_id = ${BOT_ID}
       `;
 
@@ -451,6 +469,11 @@ describe("Exodus cross-binding timeline queries", () => {
       expect(roomRuler.totalVisibleTurns).toBe(1);
       expect(roomWindow.items[0]?.turnItemId).toBe("item-shared-timeline");
       expect(roomSearch.hits).toHaveLength(1);
+      expect(roomSearch.hits[0]?.roomSeq).toBe(1);
+      expect(roomSearch.hits[0]?.sourceRef).toEqual({
+        sourceId: SourceId.make("room-msg:shared-archive-1"),
+        revision: Revision.make(1),
+      });
     }).pipe(Effect.provide(Layer.fresh(baseLayers))),
   );
 
@@ -609,6 +632,27 @@ describe("Exodus cross-binding timeline queries", () => {
         expect(page2.hits.some((hit) => hit.turnItemId === "item-s3-5")).toBe(true);
         expect(page2.hits.some((hit) => hit.turnItemId === "item-s1-rolled-back")).toBe(false);
         expect(page2.hits.some((hit) => hit.turnItemId === "item-worker-1")).toBe(false);
+
+        // Segment bindingId and from/to time bounds filter hits deterministically.
+        const seg1Filtered = yield* query.searchHistory({
+          conversationId: CONV_MAIN,
+          query: "obsidian monolith",
+          bindingId: BIND_1,
+          from: isoAt(0) as never,
+          to: isoAt(5) as never,
+        });
+        expect(seg1Filtered.totalHits).toBe(1);
+        expect(seg1Filtered.hits[0]?.turnItemId).toBe("item-s1-2");
+        expect(seg1Filtered.hits[0]?.sourceRef).toBeNull();
+
+        const seg3WindowFiltered = yield* query.searchHistory({
+          conversationId: CONV_MAIN,
+          query: "obsidian monolith",
+          from: isoAt(20) as never,
+          to: isoAt(30) as never,
+        });
+        expect(seg3WindowFiltered.totalHits).toBe(1);
+        expect(seg3WindowFiltered.hits[0]?.turnItemId).toBe("item-s3-5");
 
         // Cross-conversation anchor rejection.
         const crossAnchorErr = yield* Effect.flip(

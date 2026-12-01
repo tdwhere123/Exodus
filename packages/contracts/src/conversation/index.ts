@@ -192,6 +192,25 @@ export {
 export { MessageId } from "../protocol/identity/ids.ts";
 
 export {
+  BotHistoryContextInput,
+  BotHistoryContextResult,
+  BotHistoryCursor,
+  BotHistoryEntry,
+  BotHistoryOrder,
+  BotHistoryReadDirection,
+  BotHistoryReadInput,
+  BotHistoryReadResult,
+  BotHistoryScope,
+  BotHistorySearchHit,
+  BotHistorySearchInput,
+  BotHistorySearchResult,
+  BotHistoryToolNames,
+  HistoryContextToolName,
+  HistoryReadToolName,
+  HistorySearchToolName,
+} from "./history/history.ts";
+
+export {
   ConversationKind,
   ConversationMarkAllReadCommand,
   ConversationMarkAllReadPayload,

@@ -32,6 +32,7 @@ import { decodeTurnItemPayload, encodeIdList } from "../../execution/engine/proj
 import {
   readChapterAnchorByIdInTx,
   readConversationAnchorsInTx,
+  readConversationMetaInTx,
   readConversationTimelineEntriesInTx,
   type ConversationTimelineEntry,
 } from "../chapter/chapterStore.ts";
@@ -39,7 +40,11 @@ import {
   readForkAnchorsForConversationInTx,
   readWorkerDispatchAnchorsForConversationInTx,
 } from "../fork/forkStore.ts";
-import { searchConversationHistoryInTx, summarizeTurnItemPreview } from "./earlyHistorySearch.ts";
+import {
+  searchConversationHistoryInTx,
+  searchRoomHistoryInTx,
+  summarizeTurnItemPreview,
+} from "./earlyHistorySearch.ts";
 import { computeRulerBuckets } from "./rulerBuckets.ts";
 import { decodeTimelineWindowCursor, encodeTimelineWindowCursor } from "./timelineCursor.ts";
 
@@ -586,6 +591,25 @@ const make = Effect.gen(function* () {
                 conversationId: request.conversationId,
               } as const);
             }
+            const conversation = yield* readConversationMetaInTx(sql, request.conversationId);
+            if (conversation === undefined) {
+              return yield* Effect.fail({
+                _tag: "conversation_not_found",
+                conversationId: request.conversationId,
+              } as const);
+            }
+            if (conversation.kind === "room") {
+              return yield* searchRoomHistoryInTx(sql, {
+                conversationId: request.conversationId,
+                query: request.query,
+                ...(request.from === undefined ? {} : { from: request.from }),
+                ...(request.to === undefined ? {} : { to: request.to }),
+                ...(request.bindingId === undefined ? {} : { bindingId: request.bindingId }),
+                limit: request.limit ?? DEFAULT_SEARCH_LIMIT,
+                order: request.order ?? "chronological",
+                cursor: cursorPayload,
+              });
+            }
             const { timeline, resolvedChapterAnchors, snapshotVersion } =
               yield* loadTimelineReadContextInTx(sql, request.conversationId);
             return yield* searchConversationHistoryInTx(sql, {
@@ -594,6 +618,9 @@ const make = Effect.gen(function* () {
               entries: timeline.entries,
               anchors: resolvedChapterAnchors,
               query: request.query,
+              ...(request.from === undefined ? {} : { from: request.from }),
+              ...(request.to === undefined ? {} : { to: request.to }),
+              ...(request.bindingId === undefined ? {} : { bindingId: request.bindingId }),
               limit: request.limit ?? DEFAULT_SEARCH_LIMIT,
               order: request.order ?? "chronological",
               cursor: cursorPayload,

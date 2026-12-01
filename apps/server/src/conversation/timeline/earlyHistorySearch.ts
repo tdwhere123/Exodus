@@ -1,14 +1,28 @@
-import { PositiveInt, type ConversationId } from "@exodus/contracts/protocol/identity";
+import {
+  BindingId,
+  IsoDateTime,
+  MessageId as NativeMessageId,
+  PositiveInt,
+  ProjectId,
+  Revision,
+  RunId,
+  SourceId,
+  ThreadId,
+  TurnItemId,
+  type ConversationId,
+} from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import type {
   ChapterAnchor,
   TimelineSearchHit,
   TimelineSearchResponse,
 } from "@exodus/contracts/conversation";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 import { searchableMessageSegments, searchablePlanSegments } from "@exodus/shared/threadFindText";
 import { findThreadSearchOccurrences } from "@exodus/shared/threadSearch";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import { decodeTurnItemPayload, encodeIdList } from "../../execution/engine/projection/codecs.ts";
 import type { ConversationTimelineEntry } from "../chapter/chapterStore.ts";
@@ -21,11 +35,57 @@ interface TurnPayloadRow {
   readonly payload_json: string;
 }
 
+interface ThreadMessageSourceRow {
+  readonly thread_id: string;
+  readonly message_id: string;
+  readonly source_id: string;
+  readonly revision: number;
+}
+
+interface RoomMetaRow {
+  readonly room_id: string;
+  readonly project_id: string | null;
+  readonly revision: number;
+}
+
+interface RoomSearchRow {
+  readonly message_id: string;
+  readonly seq: number;
+  readonly author_kind: "user" | "bot" | "system";
+  readonly body_text: string;
+  readonly source_id: string;
+  readonly source_revision: number;
+  readonly native_thread_id: string | null;
+  readonly native_run_id: string | null;
+  readonly created_at: string;
+}
+
 function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
 
-function extractTurnItemSearchSegments(item: OrchestrationV2TurnItem): ReadonlyArray<string> {
+export function matchesIsoTimeBounds(
+  timestamp: string,
+  from: string | undefined,
+  to: string | undefined,
+): boolean {
+  if (from === undefined && to === undefined) return true;
+  const valueMs = Date.parse(timestamp);
+  if (!Number.isFinite(valueMs)) return false;
+  if (from !== undefined) {
+    const fromMs = Date.parse(from);
+    if (Number.isFinite(fromMs) && valueMs < fromMs) return false;
+  }
+  if (to !== undefined) {
+    const toMs = Date.parse(to);
+    if (Number.isFinite(toMs) && valueMs > toMs) return false;
+  }
+  return true;
+}
+
+export function extractTurnItemSearchSegments(
+  item: OrchestrationV2TurnItem,
+): ReadonlyArray<string> {
   switch (item.type) {
     case "user_message":
       return (
@@ -79,7 +139,7 @@ export function summarizeTurnItemPreview(item: OrchestrationV2TurnItem, maxChars
   return `${joined.slice(0, maxChars - 1).trimEnd()}…`;
 }
 
-function buildSearchSnippet(text: string, offset: number, queryLength: number): string {
+export function buildSearchSnippet(text: string, offset: number, queryLength: number): string {
   const start = Math.max(0, offset - SNIPPET_HALF_WINDOW);
   const end = Math.min(text.length, offset + Math.max(1, queryLength) + SNIPPET_HALF_WINDOW);
   const slice = normalizeWhitespace(text.slice(start, end));
@@ -88,11 +148,39 @@ function buildSearchSnippet(text: string, offset: number, queryLength: number): 
   return `${prefix}${slice}${suffix}`;
 }
 
+export const readThreadMessageSourceRefsInTx = Effect.fn("ExodusTimelineSearch.readMessageSources")(
+  function* (
+    sql: SqlClient.SqlClient,
+    messageIds: ReadonlyArray<string>,
+  ): Effect.fn.Return<ReadonlyMap<string, SourceRevisionRef>, SqlError> {
+    const uniqueIds = [...new Set(messageIds)];
+    const map = new Map<string, SourceRevisionRef>();
+    if (uniqueIds.length === 0) return map;
+    const encoded = encodeIdList(uniqueIds);
+    const rows = yield* sql<ThreadMessageSourceRow>`
+      SELECT native_scope_id AS thread_id, native_id AS message_id, source_id, revision
+      FROM exodus_source_refs
+      WHERE native_kind = 'thread_message'
+        AND publication_status = 'committed'
+        AND deleted_at IS NULL
+        AND native_id IN (SELECT value FROM json_each(${encoded}))
+    `;
+    for (const row of rows) {
+      map.set(`${row.thread_id}:${row.message_id}`, {
+        sourceId: SourceId.make(row.source_id),
+        revision: Revision.make(row.revision),
+      });
+    }
+    return map;
+  },
+);
+
 const collectMatchingHits = Effect.fn("ExodusTimelineSearch.collectMatchingHits")(
   function* (input: {
     readonly entries: ReadonlyArray<ConversationTimelineEntry>;
     readonly payloadById: ReadonlyMap<string, string>;
     readonly anchorByBindingAndItem: ReadonlyMap<string, ChapterAnchor>;
+    readonly sourceRefByThreadAndMessage: ReadonlyMap<string, SourceRevisionRef>;
     readonly query: string;
   }) {
     const matches: Array<TimelineSearchHit> = [];
@@ -108,6 +196,10 @@ const collectMatchingHits = Effect.fn("ExodusTimelineSearch.collectMatchingHits"
       const matchedAnchor = input.anchorByBindingAndItem.get(
         `${entry.bindingId}:${entry.turnItemId}`,
       );
+      const sourceRef =
+        entry.messageId === null
+          ? null
+          : (input.sourceRefByThreadAndMessage.get(`${entry.threadId}:${entry.messageId}`) ?? null);
       matches.push({
         displayOrder: entry.displayOrder,
         conversationId: entry.conversationId,
@@ -117,6 +209,7 @@ const collectMatchingHits = Effect.fn("ExodusTimelineSearch.collectMatchingHits"
         turnItemId: entry.turnItemId,
         runId: entry.runId,
         messageId: entry.messageId,
+        sourceRef,
         itemType: entry.itemType,
         snippet: buildSearchSnippet(joined, offsets[0]!, input.query.length),
         matchCount: PositiveInt.make(offsets.length),
@@ -128,6 +221,29 @@ const collectMatchingHits = Effect.fn("ExodusTimelineSearch.collectMatchingHits"
   },
 );
 
+function paginateHits(input: {
+  readonly allMatches: ReadonlyArray<TimelineSearchHit>;
+  readonly order: "chronological" | "newest_first";
+  readonly cursor: TimelineWindowCursorPayload | null;
+  readonly limit: number;
+}): { readonly hits: ReadonlyArray<TimelineSearchHit>; readonly hasMore: boolean } {
+  const ordered =
+    input.order === "newest_first" ? [...input.allMatches].reverse() : input.allMatches;
+  const cursorFilter = input.cursor;
+  const filtered =
+    cursorFilter === null
+      ? ordered
+      : ordered.filter((hit) =>
+          input.order === "newest_first"
+            ? hit.displayOrder < cursorFilter.displayOrder
+            : hit.displayOrder > cursorFilter.displayOrder,
+        );
+  return {
+    hits: filtered.slice(0, input.limit),
+    hasMore: filtered.length > input.limit,
+  };
+}
+
 export const searchConversationHistoryInTx = Effect.fn("ExodusTimelineSearch.searchHistoryInTx")(
   function* (
     sql: SqlClient.SqlClient,
@@ -137,12 +253,20 @@ export const searchConversationHistoryInTx = Effect.fn("ExodusTimelineSearch.sea
       readonly entries: ReadonlyArray<ConversationTimelineEntry>;
       readonly anchors: ReadonlyArray<ChapterAnchor>;
       readonly query: string;
+      readonly from?: IsoDateTime;
+      readonly to?: IsoDateTime;
+      readonly bindingId?: BindingId;
       readonly limit: number;
       readonly order: "chronological" | "newest_first";
       readonly cursor: TimelineWindowCursorPayload | null;
     },
   ) {
-    if (input.entries.length === 0) {
+    const scopedEntries = input.entries.filter(
+      (entry) =>
+        (input.bindingId === undefined || entry.bindingId === input.bindingId) &&
+        matchesIsoTimeBounds(entry.createdAt, input.from, input.to),
+    );
+    if (scopedEntries.length === 0) {
       return {
         conversationId: input.conversationId,
         snapshotVersion: input.snapshotVersion,
@@ -153,12 +277,12 @@ export const searchConversationHistoryInTx = Effect.fn("ExodusTimelineSearch.sea
       } satisfies TimelineSearchResponse;
     }
 
-    const encodedItemIds = encodeIdList(input.entries.map((entry) => entry.turnItemId));
+    const encodedItemIds = encodeIdList(scopedEntries.map((entry) => entry.turnItemId));
     const payloadRows = yield* sql<TurnPayloadRow>`
-    SELECT turn_item_id, payload_json
-    FROM orchestration_v2_projection_turn_items
-    WHERE turn_item_id IN (SELECT value FROM json_each(${encodedItemIds}))
-  `;
+      SELECT turn_item_id, payload_json
+      FROM orchestration_v2_projection_turn_items
+      WHERE turn_item_id IN (SELECT value FROM json_each(${encodedItemIds}))
+    `;
     const payloadById = new Map<string, string>(
       payloadRows.map((row) => [row.turn_item_id, row.payload_json]),
     );
@@ -168,30 +292,152 @@ export const searchConversationHistoryInTx = Effect.fn("ExodusTimelineSearch.sea
       const key = `${anchor.bindingId}:${anchor.turnItemId}`;
       if (!anchorByBindingAndItem.has(key)) anchorByBindingAndItem.set(key, anchor);
     }
+    const messageIds = scopedEntries
+      .map((entry) => entry.messageId)
+      .filter((id): id is NonNullable<typeof id> => id !== null);
+    const sourceRefByThreadAndMessage = yield* readThreadMessageSourceRefsInTx(sql, messageIds);
 
     const allMatches = yield* collectMatchingHits({
-      entries: input.entries,
+      entries: scopedEntries,
       payloadById,
       anchorByBindingAndItem,
+      sourceRefByThreadAndMessage,
       query: input.query,
     });
-    const ordered = input.order === "newest_first" ? [...allMatches].reverse() : allMatches;
-    const cursorFilter = input.cursor;
-    const filtered =
-      cursorFilter === null
-        ? ordered
-        : ordered.filter((hit) =>
-            input.order === "newest_first"
-              ? hit.displayOrder < cursorFilter.displayOrder
-              : hit.displayOrder > cursorFilter.displayOrder,
-          );
+    const page = paginateHits({
+      allMatches,
+      order: input.order,
+      cursor: input.cursor,
+      limit: input.limit,
+    });
     return {
       conversationId: input.conversationId,
       snapshotVersion: input.snapshotVersion,
       query: input.query,
       totalHits: allMatches.length,
-      hits: filtered.slice(0, input.limit),
-      hasMore: filtered.length > input.limit,
+      hits: page.hits,
+      hasMore: page.hasMore,
+    } satisfies TimelineSearchResponse;
+  },
+);
+
+export const searchRoomHistoryInTx = Effect.fn("ExodusTimelineSearch.searchRoomHistoryInTx")(
+  function* (
+    sql: SqlClient.SqlClient,
+    input: {
+      readonly conversationId: ConversationId;
+      readonly query: string;
+      readonly from?: IsoDateTime;
+      readonly to?: IsoDateTime;
+      readonly bindingId?: BindingId;
+      readonly limit: number;
+      readonly order: "chronological" | "newest_first";
+      readonly cursor: TimelineWindowCursorPayload | null;
+    },
+  ) {
+    const [room] = yield* sql<RoomMetaRow>`
+      SELECT room_id, project_id, revision
+      FROM exodus_rooms
+      WHERE conversation_id = ${input.conversationId}
+      LIMIT 1
+    `;
+    if (room === undefined) {
+      return {
+        conversationId: input.conversationId,
+        snapshotVersion: 0,
+        query: input.query,
+        totalHits: 0,
+        hits: [],
+        hasMore: false,
+      } satisfies TimelineSearchResponse;
+    }
+    const roomBindingId = BindingId.make(room.room_id);
+    if (input.bindingId !== undefined && input.bindingId !== roomBindingId) {
+      return {
+        conversationId: input.conversationId,
+        snapshotVersion: room.revision,
+        query: input.query,
+        totalHits: 0,
+        hits: [],
+        hasMore: false,
+      } satisfies TimelineSearchResponse;
+    }
+
+    const rows = yield* sql<RoomSearchRow>`
+      SELECT
+        m.message_id,
+        m.seq,
+        m.author_kind,
+        m.body_text,
+        m.source_id,
+        s.revision AS source_revision,
+        m.native_thread_id,
+        m.native_run_id,
+        m.created_at
+      FROM exodus_room_messages AS m
+      JOIN exodus_source_refs AS s
+        ON s.source_id = m.source_id
+       AND s.owner_kind = 'room'
+       AND s.owner_id = m.room_id
+       AND s.native_kind = 'room_message'
+       AND s.native_scope_id = m.room_id
+       AND s.native_id = m.message_id
+      WHERE m.room_id = ${room.room_id}
+        AND m.publication_status = 'committed'
+        AND s.publication_status = 'committed'
+        AND s.deleted_at IS NULL
+      ORDER BY m.seq ASC, m.message_id ASC
+    `;
+
+    const allMatches: Array<TimelineSearchHit> = [];
+    const roomProjectId = room.project_id === null ? null : ProjectId.make(room.project_id);
+    for (const row of rows) {
+      if (!matchesIsoTimeBounds(row.created_at, input.from, input.to)) continue;
+      const offsets = findThreadSearchOccurrences(row.body_text, input.query);
+      if (offsets.length === 0) continue;
+      const itemType =
+        row.author_kind === "user"
+          ? "user_message"
+          : row.author_kind === "bot"
+            ? "assistant_message"
+            : "system_notice";
+      allMatches.push({
+        displayOrder: row.seq,
+        conversationId: input.conversationId,
+        bindingId: roomBindingId,
+        threadId:
+          row.native_thread_id === null
+            ? ThreadId.make(room.room_id)
+            : ThreadId.make(row.native_thread_id),
+        projectId: roomProjectId,
+        turnItemId: TurnItemId.make(row.message_id),
+        runId: row.native_run_id === null ? null : RunId.make(row.native_run_id),
+        messageId: NativeMessageId.make(row.message_id),
+        roomSeq: PositiveInt.make(row.seq),
+        sourceRef: {
+          sourceId: SourceId.make(row.source_id),
+          revision: Revision.make(row.source_revision),
+        },
+        itemType,
+        snippet: buildSearchSnippet(row.body_text, offsets[0]!, input.query.length),
+        matchCount: PositiveInt.make(offsets.length),
+        anchorId: null,
+        createdAt: IsoDateTime.make(row.created_at),
+      });
+    }
+    const page = paginateHits({
+      allMatches,
+      order: input.order,
+      cursor: input.cursor,
+      limit: input.limit,
+    });
+    return {
+      conversationId: input.conversationId,
+      snapshotVersion: room.revision + rows.length,
+      query: input.query,
+      totalHits: allMatches.length,
+      hits: page.hits,
+      hasMore: page.hasMore,
     } satisfies TimelineSearchResponse;
   },
 );
