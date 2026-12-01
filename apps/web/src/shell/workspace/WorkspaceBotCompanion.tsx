@@ -15,6 +15,13 @@ const BotCompanionView = lazy(() =>
 type BotCompanionProps = ComponentProps<typeof BotCompanionView>;
 type ThreadProjection = NonNullable<ReturnType<typeof useQuietThreadProjection>>["projection"];
 
+function firstSummaryLine(content: string | undefined): string | undefined {
+  return content
+    ?.split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0 && !line.startsWith("#"));
+}
+
 export function WorkspaceBotCompanion({
   botId,
   environmentId,
@@ -30,23 +37,21 @@ export function WorkspaceBotCompanion({
   const loadPersona = useEffectEvent((signal: AbortSignal) =>
     environmentId === null
       ? undefined
-      : readPersona(
-          { environmentId, input: { selector: { kind: "self_agreement", botId } } },
-          { signal },
-        ),
+      : readPersona({ environmentId, input: { botId } }, { signal }),
   );
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- reads the Bot's current self-agreement persona once per companion mount
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- reads the Bot's current persona summary once per companion mount
   useEffect(() => {
     const controller = new AbortController();
     void loadPersona(controller.signal)?.then((result) => {
-      if (controller.signal.aborted || result._tag !== "Success" || !("content" in result.value)) {
+      if (controller.signal.aborted || result._tag !== "Success") {
         return;
       }
-      const summary = result.value.content
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .find((line) => line.length > 0 && !line.startsWith("#"));
+      const summary =
+        "selfHabits" in result.value
+          ? (firstSummaryLine(result.value.selfHabits.content) ??
+            firstSummaryLine(result.value.selfAgreement.content))
+          : firstSummaryLine(result.value.content);
       if (summary) setPersonaSummary({ summary });
     });
     return () => controller.abort();

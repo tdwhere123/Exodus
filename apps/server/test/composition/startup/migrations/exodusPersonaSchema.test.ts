@@ -88,16 +88,26 @@ it.effect("accepts product baseline and bot documents with matching trigger sour
       ownerKind: "bot",
       ownerId: "bot-1",
       documentKind: "self_agreement",
-      triggerSource: "seed",
+      triggerSource: "bot_self_agreement",
       relativePath: "bot/bot-1/self_agreement/" + digest,
     });
     yield* insertVersion(sql, {
       ownerKind: "bot",
       ownerId: "bot-1",
       documentKind: "self_habits",
-      triggerSource: "bot_self_habits",
+      triggerSource: "seed",
       relativePath: "bot/bot-1/self_habits/" + digest,
     });
+    yield* Effect.flip(
+      insertVersion(sql, {
+        ownerKind: "bot",
+        ownerId: "bot-1",
+        documentKind: "self_agreement",
+        triggerSource: "seed",
+        revision: 2,
+        relativePath: "bot/bot-1/self_agreement/" + digest,
+      }),
+    );
     yield* Effect.flip(
       insertVersion(sql, {
         ownerKind: "product",
@@ -113,8 +123,8 @@ it.effect("accepts product baseline and bot documents with matching trigger sour
     `;
     expect(rows).toEqual([
       { documentKind: "public_baseline", triggerSource: "product_release" },
-      { documentKind: "self_agreement", triggerSource: "seed" },
-      { documentKind: "self_habits", triggerSource: "bot_self_habits" },
+      { documentKind: "self_agreement", triggerSource: "bot_self_agreement" },
+      { documentKind: "self_habits", triggerSource: "seed" },
     ]);
   }).pipe(Effect.provide(sqlite)),
 );

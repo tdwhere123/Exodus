@@ -12,7 +12,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/ui/primitives/select";
-import { Textarea } from "~/ui/primitives/textarea";
 import type {
   ConfigOption,
   CreateBotModalProps,
@@ -34,7 +33,6 @@ export function RelationDialog({
         bottomStickOnMobile={false}
         data-relation="relation-dialog"
         data-ex-glass="dropdown"
-        className="rounded-2xl"
         data-wide={wide}
       >
         <DialogHeader>
@@ -182,9 +180,7 @@ function CreateBotForm({
   const [name, setName] = useState("");
   const [portrait, setPortrait] = useState<DraftPortrait>({ kind: "neighbor", id: "xi" });
   const [modelId, setModelId] = useState<string | null>(null);
-  const [seed, setSeed] = useState("");
   const nameId = useId();
-  const seedId = useId();
   const currentModel = models.some((model) => model.id === modelId) ? modelId : null;
   return (
     <form
@@ -196,7 +192,6 @@ function CreateBotForm({
             name: name.trim(),
             portrait,
             modelId: currentModel,
-            personaSeed: seed.trim(),
           });
       }}
     >
@@ -227,12 +222,6 @@ function CreateBotForm({
             <T>You can save this Bot now. Choose a model before chatting.</T>
           </p>
         )}
-        <div data-relation="relation-field">
-          <label htmlFor={seedId}>
-            <T>Initial persona (optional)</T>
-          </label>
-          <Textarea id={seedId} rows={2} value={seed} onChange={(e) => setSeed(e.target.value)} />
-        </div>
       </div>
       <CreationActions onCancel={onCancel} disabled={!name.trim()} label={<T>Create Bot</T>} />
     </form>

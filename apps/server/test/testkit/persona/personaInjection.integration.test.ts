@@ -24,7 +24,10 @@ import {
   seedWorker,
   workerCaller,
 } from "../../access/session/Authorization.testkit.ts";
-import { PERSONA_DIRECTORY, blobRelativePath } from "../../../src/bot/persona/storage/PersonaFiles.ts";
+import {
+  PERSONA_DIRECTORY,
+  blobRelativePath,
+} from "../../../src/bot/persona/storage/PersonaFiles.ts";
 import { PersonaDocuments } from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { fixture, launch } from "../pi/piGuardedSession.testkit.ts";
 import { piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
@@ -197,12 +200,12 @@ it.live("omits present empty persona revisions from real Pi turns for multiple B
     ]);
     const documents = yield* PersonaDocuments;
     yield* documents.editAboutMe({ expectedRevision: null, content: aboutMe });
-    yield* documents.seedInitialAgreement(botId, "Agreement before reset.", null);
-    yield* documents.updateSelfHabits({
+    yield* documents.updateSelfAgreement({
       botId,
       expectedRevision: null,
-      change: "Habit before reset.",
+      change: "Agreement before reset.",
     });
+    yield* documents.seedInitialSelfHabits(botId, "A window opens both ways.", null);
     for (const selector of [
       { kind: "about_me" },
       { kind: "self_agreement", botId },

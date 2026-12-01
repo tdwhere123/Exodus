@@ -90,8 +90,8 @@ const partialFailureCard: BotBatchCreateResultCard = {
       name: "Beta",
       status: "failed",
       error: {
-        code: "persona_seed_too_large",
-        message: "Persona seed exceeds maximum 32768 bytes.",
+        code: "invalid_input",
+        message: "Bot name must not be empty.",
       },
     },
     {
@@ -141,7 +141,7 @@ describe("BotBatchCreateCard", () => {
     expect(html).toContain("Existing");
     expect(html).toContain(">Open</button>");
     expect(html).toContain("Beta");
-    expect(html).toContain("Persona seed exceeds maximum 32768 bytes.");
+    expect(html).toContain("Bot name must not be empty.");
     expect(html).toContain("Retry failed items");
     expect(html).not.toContain(" title=");
   });
@@ -194,14 +194,14 @@ describe("BotBatchCreateCard", () => {
       "req-retry-filtered",
       [
         { itemKey: "alpha", name: "Alpha", identityColor: "sage" },
-        { itemKey: "beta", name: "Beta", identityColor: "blue", personaSeed: "Short seed." },
+        { itemKey: "beta", name: "Beta", identityColor: "blue" },
         { itemKey: "gamma", name: "Gamma", identityColor: "slate" },
       ],
     );
     expect(filteredOverridesEnvelope.command).toBe(RetryFailedBotBatchCommand);
     expect(filteredOverridesEnvelope.payload).toEqual({
       batchRequestId: BATCH_ID,
-      items: [{ itemKey: "beta", name: "Beta", identityColor: "blue", personaSeed: "Short seed." }],
+      items: [{ itemKey: "beta", name: "Beta", identityColor: "blue" }],
     });
 
     const succeededOnlyOverridesEnvelope = buildRetryFailedBatchEnvelope(

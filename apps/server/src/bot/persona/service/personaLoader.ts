@@ -18,6 +18,8 @@ const materialFromPinned = (
   aboutMe: loaded.aboutMe.revision === null ? null : loaded.aboutMe.content,
   selfAgreement: loaded.selfAgreement.revision === null ? null : loaded.selfAgreement.content,
   selfHabits: loaded.selfHabits.revision === null ? null : loaded.selfHabits.content,
+  selfHabitsTriggerSource:
+    loaded.selfHabits.revision === null ? null : loaded.selfHabits.triggerSource,
 });
 
 export const layer = Layer.effect(

@@ -59,6 +59,7 @@ import { ProjectService } from "../../../src/workspace/project/store/ProjectServ
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
+import { PersonaDocuments } from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import {
   insertCompactionRecordInTx,
   readHandoffEvidenceByBinding,
@@ -66,12 +67,19 @@ import {
 import { ForkService } from "../../../src/conversation/fork/forkService.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
 import { makeProjectionSubscription } from "../../../src/transport/ws/exodus/ProjectionStream.ts";
-import { mainMessageDigest, mainMessageSourceId } from "../../../src/source/reader/mainMessageSources.ts";
+import {
+  mainMessageDigest,
+  mainMessageSourceId,
+} from "../../../src/source/reader/mainMessageSources.ts";
 import { TimelineQuery } from "../../../src/conversation/timeline/timelineQuery.ts";
 import { initializeMcp, mcpRequest } from "../access/executionHttpTestkit.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import { type ModelReply } from "../model/localModelEndpoint.ts";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
+import {
+  makePiTestHarness,
+  piTestServices,
+  requirePinnedPiExecutable,
+} from "../pi/piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -227,8 +235,14 @@ it.live(
       });
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const projADir = yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "fork-e2e-proj-a-" });
-      const projBDir = yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "fork-e2e-proj-b-" });
+      const projADir = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "fork-e2e-proj-a-",
+      });
+      const projBDir = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "fork-e2e-proj-b-",
+      });
       const globalSkillsDir = path.join(pi.agentDir, "skills");
       const globalEnabledPath = yield* writeSkillFile(globalSkillsDir, "fork-global-enabled");
       const globalDisabledPath = yield* writeSkillFile(globalSkillsDir, "fork-global-disabled");
@@ -276,7 +290,12 @@ it.live(
             model: "local-contract/baseline",
             effort: "off",
           },
-          personaSeed: "EXODUS_FORK_SELF_AGREEMENT_MARKER",
+        });
+        const personaDocs = yield* PersonaDocuments;
+        yield* personaDocs.updateSelfAgreement({
+          botId: bot.botId,
+          expectedRevision: null,
+          change: "EXODUS_FORK_SELF_AGREEMENT_MARKER",
         });
         const aboutReceipt = yield* dispatch({
           requestId: RequestId.make("req-edit-about-me"),
@@ -682,7 +701,10 @@ it.live(
         ],
       });
       const fs = yield* FileSystem.FileSystem;
-      const projDir = yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "fork-fail-proj-" });
+      const projDir = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "fork-fail-proj-",
+      });
 
       yield* Effect.gen(function* () {
         yield* EffectWorker.runDaemonWithOptions({ concurrency: 2 }).pipe(Effect.forkScoped);
@@ -853,9 +875,18 @@ it.live(
           },
         } satisfies CommandEnvelope;
         const planFailed = yield* main.dispatch(invalidCut);
-        expect(planFailed.outcome).toEqual({
-          kind: "error",
-          error: { _tag: "target_invalidated" },
+        expect(planFailed.outcome.kind).toBe("success");
+        expect(
+          decodeCreateResult(
+            (planFailed.outcome as { readonly kind: "success"; readonly value: unknown }).value,
+          ),
+        ).toEqual({
+          kind: "native_fork_unavailable",
+          originConversationId: switched.conversationId,
+          originBindingId: switched.binding.bindingId,
+          originProjectId: projA,
+          suggestedCommand: ForkCreateSummaryContinuationCommand,
+          message: expect.any(String),
         });
         expect(yield* main.dispatch(invalidCut)).toEqual(planFailed);
         expect(yield* sql`SELECT fork_conversation_id FROM exodus_forks`).toEqual([]);
@@ -1027,8 +1058,14 @@ it.live(
       });
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const projADir = yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "fork-cont-a-" });
-      const projBDir = yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "fork-cont-b-" });
+      const projADir = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "fork-cont-a-",
+      });
+      const projBDir = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "fork-cont-b-",
+      });
       const specPath = path.join(projBDir, "design-notes.md");
       const removedPath = path.join(projBDir, "removed-notes.md");
       const specBody = "PROJECT_B_FILE_BODY_AUTHORIZED";

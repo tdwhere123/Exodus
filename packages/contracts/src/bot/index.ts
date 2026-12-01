@@ -65,13 +65,16 @@ export {
   LifecycleUserCommands,
 } from "./lifecycle/lifecycle.ts";
 
+export { BOT_COGNITIVE_SEEDS, selectCognitiveSeedByIndex } from "./persona/cognitiveSeeds.ts";
+
 export {
   EditAboutMeCommand,
   EditAboutMePayload,
   PERSONA_DOCUMENT_MAX_BYTES,
-  PERSONA_SELF_WRITE_TOOL_DESCRIPTION,
   PUBLIC_BASELINE_CONTENT,
   PUBLIC_BASELINE_REVISION,
+  SELF_AGREEMENT_WRITE_TOOL_DESCRIPTION,
+  SELF_HABITS_WRITE_TOOL_DESCRIPTION,
   PersonaBotDocuments,
   PersonaCommand,
   PersonaCurrentQueryRequest,
@@ -110,7 +113,4 @@ export {
   personaVersionRefsFromDocuments,
 } from "./persona/persona.ts";
 
-export type {
-  PersonaBearingBindingKind,
-  PersonaSelfWriteToolName,
-} from "./persona/persona.ts";
+export type { PersonaBearingBindingKind, PersonaSelfWriteToolName } from "./persona/persona.ts";

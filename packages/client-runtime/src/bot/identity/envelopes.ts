@@ -23,7 +23,6 @@ export const makeCreateBotEnvelope = (input: {
   readonly avatar?: string | null;
   readonly identityColor: string;
   readonly defaultModel?: PiModelSelection | null;
-  readonly personaSeed?: string | null;
 }): CommandEnvelope<typeof CreateBotCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
@@ -33,7 +32,6 @@ export const makeCreateBotEnvelope = (input: {
       ...(input.avatar === undefined ? {} : { avatar: input.avatar }),
       identityColor: input.identityColor,
       ...(input.defaultModel === undefined ? {} : { defaultModel: input.defaultModel }),
-      ...(input.personaSeed === undefined ? {} : { personaSeed: input.personaSeed }),
     },
   });
 

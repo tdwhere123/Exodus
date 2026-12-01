@@ -40,7 +40,10 @@ import type { ToolExecutionCredential } from "../../source/reader/personaAccess.
 import { PersonaDocuments } from "../persona/storage/PersonaDocuments.ts";
 import { executeBatchCreateInTx, readRetryItems, retryFailedBatchInTx } from "./botBatch.ts";
 import { authorizeBatchCreateCaller, requireBatchExecutionCaller } from "./botBatchAuth.ts";
-import { evaluateBotModelReadiness, evaluateBotsModelReadiness } from "../readiness/botModelReadiness.ts";
+import {
+  evaluateBotModelReadiness,
+  evaluateBotsModelReadiness,
+} from "../readiness/botModelReadiness.ts";
 import {
   readBotSkillConfigs,
   resolveBotSkills,
@@ -67,7 +70,6 @@ export class BotService extends Context.Service<
       readonly avatar?: string | null;
       readonly identityColor: string;
       readonly defaultModel?: PiModelSelection | null;
-      readonly personaSeed?: string | null;
       readonly requestId?: RequestId | null;
     }) => Effect.Effect<CreateBotResult, CommandError>;
     readonly renameBot: (input: {
@@ -194,7 +196,9 @@ function makeCommitWrite(sql: SqlClient.SqlClient, events: OrchestrationEventSto
     if (seeds === undefined) return commit;
     return withBotSeeds(seeds.documents, seeds.items, commit).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.catchTags({ PersonaStorageError: () => Effect.fail({ _tag: "internal_fault" } as const) }),
+      Effect.catchTags({
+        PersonaStorageError: () => Effect.fail({ _tag: "internal_fault" } as const),
+      }),
     );
   };
 }
@@ -287,7 +291,7 @@ function makeCrudOps(
         createBotInTx(input, documents).pipe(
           Effect.map(({ result, changes }) => ({ value: result, changes })),
         ),
-        { documents, items: [input] },
+        { documents, items: [{}] },
       ),
     ),
     renameBot: Effect.fn("BotService.renameBot")((input) =>
@@ -372,7 +376,8 @@ function makeBatchOps(
     }),
     retryFailedBatch: Effect.fn("BotService.retryFailedBatch")(function* (input) {
       const { failedItems } = yield* readRetryItems(input).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(mapSqlError),
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(mapSqlError),
       );
       return yield* commitWrite(
         input.batchRequestId,

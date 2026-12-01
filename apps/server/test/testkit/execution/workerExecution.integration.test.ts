@@ -67,6 +67,7 @@ import {
 } from "../../access/session/Authorization.testkit.ts";
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
+import { PersonaDocuments } from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
 import { StartWorkerToolName } from "../../../src/transport/mcp/exodus/tools.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
@@ -80,7 +81,11 @@ import {
 } from "../../../src/work/item/workStore.ts";
 import { productionPiLayer } from "./executionRuntime.testkit.ts";
 import { initializeMcp, mcpRequest } from "../access/executionHttpTestkit.ts";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
+import {
+  makePiTestHarness,
+  piTestServices,
+  requirePinnedPiExecutable,
+} from "../pi/piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -194,7 +199,12 @@ it.live("runs protected Workers in a granted target project from active and idle
         name: "Fixture Bot",
         identityColor: "sage",
         defaultModel: model,
-        personaSeed: "PERSONA_ONLY_FOR_MAIN",
+      });
+      const personaDocs = yield* PersonaDocuments;
+      yield* personaDocs.updateSelfAgreement({
+        botId: bot.botId,
+        expectedRevision: null,
+        change: "PERSONA_ONLY_FOR_MAIN",
       });
       yield* grantProject("origin-grant", { botId: bot.botId, projectId: originProjectId });
       yield* bots.setSkillEnabled({
@@ -256,7 +266,11 @@ it.live("runs protected Workers in a granted target project from active and idle
               bindingId: null,
               conversationId: null,
               messageId: null,
-              initiator: { kind: "workflow_step", runId: "wf-cancel-prelaunch", stepName: "prelaunch" },
+              initiator: {
+                kind: "workflow_step",
+                runId: "wf-cancel-prelaunch",
+                stepName: "prelaunch",
+              },
               audience: { kind: "bot_private", botId: bot.botId },
             },
             responsibleBotId: bot.botId,
@@ -434,7 +448,11 @@ it.live("runs protected Workers in a granted target project from active and idle
       expect(blocked).toMatchObject({
         kind: "project_grant_pending",
         request: { status: "pending", botId: bot.botId, projectId, targetKind: "worker_dispatch" },
-        workItem: { status: "waiting", waitingReason: "project_grant_approval", currentAttemptId: null },
+        workItem: {
+          status: "waiting",
+          waitingReason: "project_grant_approval",
+          currentAttemptId: null,
+        },
       });
       expect(
         yield* sql`SELECT thread_id FROM orchestration_v2_projection_threads WHERE project_id = ${projectId}`,
@@ -452,12 +470,18 @@ it.live("runs protected Workers in a granted target project from active and idle
         kind: "success",
         value: {
           request: { status: "rejected" },
-          rejectedWorkItem: { workItemId: blocked.workItem.workItemId, status: "rejected", currentAttemptId: null },
+          rejectedWorkItem: {
+            workItemId: blocked.workItem.workItemId,
+            status: "rejected",
+            currentAttemptId: null,
+          },
         },
       });
-      expect(yield* sql`
+      expect(
+        yield* sql`
         SELECT bot_id FROM exodus_bot_project_grants WHERE bot_id = ${bot.botId} AND project_id = ${projectId}
-      `).toEqual([]);
+      `,
+      ).toEqual([]);
       expect(pi.endpoint.requests).toHaveLength(1);
       yield* grantProject("target-grant", { botId: bot.botId, projectId });
 
@@ -612,15 +636,18 @@ it.live("runs protected Workers in a granted target project from active and idle
       const completion = yield* orchestration
         .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "message.updated" })
         .pipe(
-          Stream.filter(({ event }) =>
-            event.type === "message.updated" &&
-            event.payload.delegatedCompletion?.taskIds.includes(terminal!.delegatedTaskId!) === true,
+          Stream.filter(
+            ({ event }) =>
+              event.type === "message.updated" &&
+              event.payload.delegatedCompletion?.taskIds.includes(terminal!.delegatedTaskId!) ===
+                true,
           ),
           Stream.runHead,
           Effect.timeout("15 seconds"),
           Effect.map(Option.getOrThrow),
         );
-      if (completion.event.type !== "message.updated") return yield* Effect.die("Expected a Worker wake.");
+      if (completion.event.type !== "message.updated")
+        return yield* Effect.die("Expected a Worker wake.");
       const completionMessageId = completion.event.payload.id;
       const pendingWake = (yield* orchestration.getThreadProjection(threadId)).runs.find(
         ({ userMessageId }) => userMessageId === completionMessageId,

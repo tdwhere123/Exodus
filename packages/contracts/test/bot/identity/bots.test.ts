@@ -67,12 +67,18 @@ describe("Bot and Skills contracts", () => {
       avatar: "orchid.png",
       identityColor: "sage",
       defaultModel: { instanceId: "pi", model: "local/fixture", effort: "high" },
-      personaSeed: "Prefer concise summaries.",
     });
     expectRoundTrip(CreateBotPayload, {
       name: "Cedar",
       identityColor: "blue",
     });
+    expect(() =>
+      decodeCreateBotPayload({
+        name: "Preset",
+        identityColor: "sage",
+        personaSeed: "Should be rejected",
+      } as unknown as typeof CreateBotPayload.Encoded),
+    ).toThrow();
     expect(() => decodeCreateBotPayload({ name: "  ", identityColor: "blue" })).toThrow();
 
     const bot = {

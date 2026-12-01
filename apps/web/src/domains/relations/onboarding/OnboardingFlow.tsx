@@ -419,12 +419,10 @@ export function OnboardingFlow({
 }: OnboardingFlowProps) {
   const gt = useGT();
   const nameInputId = useId();
-  const seedInputId = useId();
   const [internalStep, setInternalStep] = useState<OnboardingStep>(defaultStep);
   const [modelChoice, setModelChoice] = useState<ModelChoice>({ kind: "auto" });
   const [portrait, setPortrait] = useState<OnboardingPortraitDraft>(DEFAULT_PORTRAIT);
   const [name, setName] = useState("");
-  const [personaSeed, setPersonaSeed] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const inFlightRef = useRef(false);
@@ -524,7 +522,6 @@ export function OnboardingFlow({
       name: trimmedName,
       portrait,
       defaultModel: selectedModel?.selection ?? null,
-      personaSeed,
     });
 
     const outcome = await executeOnboardingCreateBot(onCreateBot, envelope, gt);
@@ -570,7 +567,7 @@ export function OnboardingFlow({
             {currentStep === "model" ? (
               <T>Choose a default Pi model, or create your neighbor first and connect one later.</T>
             ) : (
-              <T>Give your neighbor a name, portrait, and an optional starting note.</T>
+              <T>Give your neighbor a name and portrait.</T>
             )}
           </p>
         </div>
@@ -640,19 +637,6 @@ export function OnboardingFlow({
                 </span>
               </div>
             ) : null}
-
-            <div data-slot="onboarding-field">
-              <label htmlFor={seedInputId}>
-                <T>Persona seed (optional)</T>
-              </label>
-              <Input
-                id={seedInputId}
-                value={personaSeed}
-                disabled={isSubmitting}
-                placeholder={gt("One line describing how this neighbor works with you")}
-                onChange={(event) => setPersonaSeed(event.target.value)}
-              />
-            </div>
 
             {submissionError !== null ? (
               <div role="alert" data-slot="onboarding-error">

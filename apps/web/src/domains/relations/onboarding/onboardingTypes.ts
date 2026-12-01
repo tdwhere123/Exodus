@@ -285,16 +285,13 @@ export function buildOnboardingCreateBotEnvelope(input: {
   readonly portrait: OnboardingPortraitDraft;
   readonly identityColor?: string | undefined;
   readonly defaultModel: PiModelSelection | null;
-  readonly personaSeed?: string | null | undefined;
 }): CommandEnvelope<typeof CreateBotCommand> {
-  const trimmedSeed = input.personaSeed?.trim() ?? "";
   return makeCreateBotEnvelope({
     requestId: input.requestId,
     name: input.name.trim(),
     avatar: resolveOnboardingAvatarValue(input.portrait),
     identityColor: input.identityColor ?? resolveOnboardingIdentityColor(input.portrait),
     defaultModel: input.defaultModel,
-    personaSeed: trimmedSeed.length > 0 ? trimmedSeed : null,
   });
 }
 

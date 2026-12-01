@@ -50,11 +50,7 @@ const commitMetadata = Effect.fn("PersonaDocuments.commitMetadata")(function* (
   const documentKind = documentKindFromSelector(input.selector);
   const actual = yield* pointerRevision(input.selector);
   const expected = input.releaseRevision === undefined ? input.expectedRevision : actual;
-  if (
-    input.releaseRevision !== undefined &&
-    actual !== null &&
-    actual >= input.releaseRevision
-  ) {
+  if (input.releaseRevision !== undefined && actual !== null && actual >= input.releaseRevision) {
     const document = yield* materialize(input.selector);
     if (actual === input.releaseRevision && document.digest !== body.digest) {
       return yield* new PersonaIntegrityError({
@@ -83,16 +79,28 @@ const commitMetadata = Effect.fn("PersonaDocuments.commitMetadata")(function* (
   if (input.reuseRevision !== undefined) {
     const prior = yield* readVersion(owner, documentKind, input.reuseRevision);
     if (prior?.digest !== body.digest || prior.relativePath !== relativePath) {
-      return yield* new PersonaIntegrityError({ anomaly: "tampered", documentKind, revision: input.reuseRevision });
+      return yield* new PersonaIntegrityError({
+        anomaly: "tampered",
+        documentKind,
+        revision: input.reuseRevision,
+      });
     }
   }
   const createdAt = DateTime.formatIso(yield* DateTime.now);
   if (!existing) {
     const inserted = yield* insertVersion({
-      owner, documentKind, revision, ...body, relativePath, createdAt,
-      triggerSource: input.triggerSource, sourceRef: input.sourceRef, previousRevision: expected,
+      owner,
+      documentKind,
+      revision,
+      ...body,
+      relativePath,
+      createdAt,
+      triggerSource: input.triggerSource,
+      sourceRef: input.sourceRef,
+      previousRevision: expected,
     });
-    if (!inserted) return yield* new PersonaIntegrityError({ anomaly: "tampered", documentKind, revision });
+    if (!inserted)
+      return yield* new PersonaIntegrityError({ anomaly: "tampered", documentKind, revision });
   }
   const switched = yield* casPointer({
     owner,
@@ -107,23 +115,39 @@ const commitMetadata = Effect.fn("PersonaDocuments.commitMetadata")(function* (
   return {
     kind: "committed" as const,
     document: {
-      selector: input.selector, revision, digest: body.digest, content: body.content,
-      byteLength: body.byteLength, charLength: body.charLength, updatedAt: createdAt,
-      triggerSource: input.triggerSource, sourceRef: input.sourceRef, previousRevision: expected,
+      selector: input.selector,
+      revision,
+      digest: body.digest,
+      content: body.content,
+      byteLength: body.byteLength,
+      charLength: body.charLength,
+      updatedAt: createdAt,
+      triggerSource: input.triggerSource,
+      sourceRef: input.sourceRef,
+      previousRevision: expected,
       integrity: "ok" as const,
     },
   };
 });
 
-export const personaMutations = (files: PersonaFileContext, reads: ReturnType<typeof personaReads>) => {
+export const personaMutations = (
+  files: PersonaFileContext,
+  reads: ReturnType<typeof personaReads>,
+) => {
   const { materialize, pointerRevision, contentAt } = reads;
   const { withStagedBlobs, publish } = personaPublication(files);
   const commit = Effect.fn("PersonaDocuments.commit")(function* (input: CommitInput) {
     const body = yield* preparePersonaBody(input.content);
     const sql = yield* SqlClient.SqlClient;
-    const relativePath = blobRelativePath(ownerFromSelector(input.selector), input.selector.kind, body.digest);
+    const relativePath = blobRelativePath(
+      ownerFromSelector(input.selector),
+      input.selector.kind,
+      body.digest,
+    );
     const metadata = sql.withTransaction(commitMetadata(reads, input, body, relativePath));
-    return yield* input.reuseRevision === undefined ? publish(input, relativePath, metadata) : metadata;
+    return yield* input.reuseRevision === undefined
+      ? publish(input, relativePath, metadata)
+      : metadata;
   });
 
   const ensurePublicBaseline = Effect.fn("PersonaDocuments.ensurePublicBaseline")(function* (
@@ -137,10 +161,21 @@ export const personaMutations = (files: PersonaFileContext, reads: ReturnType<ty
     if (current !== null && current >= release.revision) {
       const row = yield* readVersion(ownerFromSelector(selector), selector.kind, current);
       if (row === undefined) {
-        return yield* new PersonaIntegrityError({ anomaly: "missing", documentKind: selector.kind, revision: current });
+        return yield* new PersonaIntegrityError({
+          anomaly: "missing",
+          documentKind: selector.kind,
+          revision: current,
+        });
       }
-      if (current === release.revision && row.digest !== (yield* preparePersonaBody(release.content)).digest) {
-        return yield* new PersonaIntegrityError({ anomaly: "tampered", documentKind: selector.kind, revision: current });
+      if (
+        current === release.revision &&
+        row.digest !== (yield* preparePersonaBody(release.content)).digest
+      ) {
+        return yield* new PersonaIntegrityError({
+          anomaly: "tampered",
+          documentKind: selector.kind,
+          revision: current,
+        });
       }
       return;
     }
@@ -235,19 +270,19 @@ export const personaMutations = (files: PersonaFileContext, reads: ReturnType<ty
     });
   });
 
-  const seedInitialAgreement = Effect.fn("PersonaDocuments.seedInitialAgreement")(function* (
+  const seedInitialSelfHabits = Effect.fn("PersonaDocuments.seedInitialSelfHabits")(function* (
     botId: BotId,
     content: string,
     expectedRevision: null,
   ) {
     if (expectedRevision !== null) {
       return yield* new PersonaKindNotWritableError({
-        documentKind: "self_agreement",
+        documentKind: "self_habits",
         operation: "seed",
       });
     }
     return yield* commit({
-      selector: { kind: "self_agreement", botId },
+      selector: { kind: "self_habits", botId },
       expectedRevision,
       content,
       triggerSource: "seed",
@@ -263,6 +298,6 @@ export const personaMutations = (files: PersonaFileContext, reads: ReturnType<ty
     reset,
     updateSelfAgreement,
     updateSelfHabits,
-    seedInitialAgreement,
+    seedInitialSelfHabits,
   };
 };

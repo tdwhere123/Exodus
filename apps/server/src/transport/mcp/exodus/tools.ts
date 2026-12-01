@@ -10,8 +10,9 @@ import {
   BatchCreateBotsPayload,
   BotBatchCreateResultCard,
   CreateBotsToolName,
-  PERSONA_SELF_WRITE_TOOL_DESCRIPTION,
   PersonaDocumentWriteResult,
+  SELF_AGREEMENT_WRITE_TOOL_DESCRIPTION,
+  SELF_HABITS_WRITE_TOOL_DESCRIPTION,
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
 } from "@exodus/contracts/bot";
@@ -62,7 +63,7 @@ const personaWriteDependencies = [
 ] as const;
 
 const UpdateSelfAgreementTool = Tool.make(UpdateSelfAgreementToolName, {
-  description: `Update this Bot's long-term collaboration agreements. ${PERSONA_SELF_WRITE_TOOL_DESCRIPTION} Requires expectedRevision for optimistic concurrency and the human message's source.sourceId as sourceRef.`,
+  description: `Update this Bot's explicit long-term agreements with the user. ${SELF_AGREEMENT_WRITE_TOOL_DESCRIPTION} Requires expectedRevision for optimistic concurrency and the human message's source.sourceId as sourceRef.`,
   parameters: Schema.Struct({
     expectedRevision: Schema.NullOr(Revision),
     change: Schema.String,
@@ -80,7 +81,7 @@ const UpdateSelfAgreementTool = Tool.make(UpdateSelfAgreementToolName, {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const UpdateSelfHabitsTool = Tool.make(UpdateSelfHabitsToolName, {
-  description: `Update this Bot's long-term behavior habits. ${PERSONA_SELF_WRITE_TOOL_DESCRIPTION} Requires expectedRevision for optimistic concurrency.`,
+  description: `Update this Bot's autonomous self-identity and habits. ${SELF_HABITS_WRITE_TOOL_DESCRIPTION} Requires expectedRevision for optimistic concurrency.`,
   parameters: Schema.Struct({
     expectedRevision: Schema.NullOr(Revision),
     change: Schema.String,
@@ -90,7 +91,7 @@ const UpdateSelfHabitsTool = Tool.make(UpdateSelfHabitsToolName, {
   failureMode: "return" as const,
   dependencies: [...personaWriteDependencies],
 })
-  .annotate(Tool.Title, "Update self-habits")
+  .annotate(Tool.Title, "Update self-identity and habits")
   .annotate(Tool.Strict, true)
   .annotate(Tool.Destructive, true)
   .annotate(ExodusToolCategoryTag, "persona_self_write")
@@ -98,7 +99,7 @@ const UpdateSelfHabitsTool = Tool.make(UpdateSelfHabitsToolName, {
 
 const CreateBotsTool = Tool.make(CreateBotsToolName, {
   description:
-    "Create persistent Bots only when a human explicitly requests it. Pass the message's source.sourceId as sourceRef. Use a stable batchRequestId and item keys. To retry, reuse sourceRef and batchRequestId, set retryFailedOnly, and send corrected failed items with their original keys.",
+    "Create persistent Bots only when a human explicitly requests it. Pass the message's source.sourceId as sourceRef. Use a stable batchRequestId and item keys. New Bots receive a random open-ended cognitive seed on creation rather than preset persona prompts. To retry, reuse sourceRef and batchRequestId, set retryFailedOnly, and send corrected failed items with their original keys.",
   parameters: Schema.Struct({ ...BatchCreateBotsPayload.fields, sourceRef: SourceId }),
   success: BotBatchCreateResultCard,
   failure: OrchestratorMcpFailure,

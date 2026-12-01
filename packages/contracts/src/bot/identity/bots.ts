@@ -42,7 +42,6 @@ export const CreateBotPayload = strictCommandStruct({
   avatar: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   identityColor: TrimmedNonEmptyString,
   defaultModel: Schema.optionalKey(Schema.NullOr(PiModelSelection)),
-  personaSeed: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type CreateBotPayload = typeof CreateBotPayload.Type;
 
@@ -112,7 +111,6 @@ export const BotBatchCreateItem = Schema.Struct({
   avatar: Schema.optionalKey(Schema.NullOr(Schema.String)),
   identityColor: Schema.String,
   defaultModel: Schema.optionalKey(Schema.NullOr(PiModelSelection)),
-  personaSeed: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type BotBatchCreateItem = typeof BotBatchCreateItem.Type;
 
@@ -131,7 +129,6 @@ export type RetryFailedBotBatchPayload = typeof RetryFailedBotBatchPayload.Type;
 
 export const BotBatchCreateItemErrorCode = Schema.Literals([
   "invalid_input",
-  "persona_seed_too_large",
   "persona_integrity_error",
   "conflict",
   "internal_error",

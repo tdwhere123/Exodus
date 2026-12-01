@@ -4,7 +4,6 @@ import {
   BotBatchCreateItem,
   BotBatchCreateItemError,
   BotBatchCreateResultCard,
-  PERSONA_DOCUMENT_MAX_BYTES,
   type BotBatchCreateItemErrorCode,
   type BotBatchCreateResultItem,
 } from "@exodus/contracts/bot";
@@ -60,7 +59,6 @@ function itemDigestOf(item: BotBatchCreateItem): string {
     avatar: item.avatar ?? null,
     identityColor: item.identityColor.trim(),
     defaultModel: item.defaultModel ?? null,
-    personaSeed: item.personaSeed ?? null,
   });
   return NodeCrypto.createHash("sha256").update(canonical).digest("hex");
 }
@@ -71,12 +69,6 @@ function mapItemFailure(error: unknown): {
 } {
   if (typeof error === "object" && error !== null && "_tag" in error) {
     const tag = (error as { readonly _tag: unknown })._tag;
-    if (tag === "PersonaDocumentTooLargeError") {
-      return {
-        code: "persona_seed_too_large",
-        message: `Persona seed exceeds maximum ${PERSONA_DOCUMENT_MAX_BYTES} bytes.`,
-      };
-    }
     if (tag === "PersonaIntegrityError") {
       return {
         code: "persona_integrity_error",
@@ -212,7 +204,6 @@ const runBatchItemCreation = Effect.fn("ExodusBotBatch.runItem")(function* (
             avatar: trimmedAvatar,
             identityColor: trimmedColor,
             defaultModel: item.defaultModel ?? null,
-            personaSeed: item.personaSeed ?? null,
           },
           documents,
           item.itemKey,
@@ -407,9 +398,10 @@ export const executeBatchCreateInTx = Effect.fn("ExodusBotBatch.execute")(functi
   return { card, changes: changes as ReadonlyArray<DomainProjectionChange> };
 });
 
-export const readRetryItems = Effect.fn("ExodusBotBatch.readRetryItems")(function* (
-  input: { readonly batchRequestId: RequestId; readonly items?: ReadonlyArray<BotBatchCreateItem> },
-) {
+export const readRetryItems = Effect.fn("ExodusBotBatch.readRetryItems")(function* (input: {
+  readonly batchRequestId: RequestId;
+  readonly items?: ReadonlyArray<BotBatchCreateItem>;
+}) {
   const priorRows = yield* readBatchItems(input.batchRequestId);
   const overrides = new Map((input.items ?? []).map((item) => [item.itemKey, item]));
   const failedItems: Array<BotBatchCreateItem> = [];

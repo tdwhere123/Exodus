@@ -8,6 +8,7 @@ import {
 import {
   PERSONA_DOCUMENT_MAX_BYTES,
   PUBLIC_BASELINE_CONTENT,
+  PUBLIC_BASELINE_REVISION,
   type PersonaDocumentWriteResult,
 } from "@exodus/contracts/bot";
 import { ExecutionSnapshot } from "@exodus/contracts/execution";
@@ -21,10 +22,18 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
-import { freezeExecutionSnapshot, readExecutionSnapshot } from "../../../../src/execution/binding/executionSnapshots.ts";
+import {
+  SnapshotPersonaVersions,
+  freezeExecutionSnapshot,
+  readExecutionSnapshot,
+} from "../../../../src/execution/binding/executionSnapshots.ts";
 import { personaMutations } from "../../../../src/bot/persona/service/PersonaMutations.ts";
 import { personaReads } from "../../../../src/bot/persona/storage/PersonaReads.ts";
-import { PERSONA_DIRECTORY, PERSONA_TEMP_PREFIX, blobRelativePath } from "../../../../src/bot/persona/storage/PersonaFiles.ts";
+import {
+  PERSONA_DIRECTORY,
+  PERSONA_TEMP_PREFIX,
+  blobRelativePath,
+} from "../../../../src/bot/persona/storage/PersonaFiles.ts";
 import { layer } from "./Persona.testkit.ts";
 import * as PersonaDocuments from "../../../../src/bot/persona/storage/PersonaDocuments.ts";
 
@@ -33,6 +42,8 @@ const botB = BotId.make("bot-cedar");
 const revision1 = Revision.make(1);
 const revision2 = Revision.make(2);
 const revision3 = Revision.make(3);
+const baselineRevision = Revision.make(PUBLIC_BASELINE_REVISION);
+const nextBaselineRevision = Revision.make(PUBLIC_BASELINE_REVISION + 1);
 const decodeSnapshot = Schema.decodeUnknownEffect(ExecutionSnapshot);
 const now = "2026-03-04T00:00:00.000Z";
 
@@ -77,6 +88,7 @@ const insertSnapshot = Effect.fn("PersonaDocumentsTest.insertSnapshot")(function
   readonly agreement: Revision | null;
   readonly habits: Revision | null;
 }) {
+  const documents = yield* PersonaDocuments.PersonaDocuments;
   const binding = yield* insertBinding(input.botId);
   const snapshot = yield* decodeSnapshot({
     snapshotId: `snapshot:${input.botId}`,
@@ -103,10 +115,14 @@ const insertSnapshot = Effect.fn("PersonaDocumentsTest.insertSnapshot")(function
     },
     createdAt: now,
   }).pipe(Effect.orDie);
-  expect(yield* freezeExecutionSnapshot(snapshot)).toBe(true);
+  expect(
+    yield* freezeExecutionSnapshot(snapshot).pipe(
+      Effect.provideService(SnapshotPersonaVersions, documents),
+    ),
+  ).toBe(true);
   expect(yield* readExecutionSnapshot({ snapshotId: snapshot.snapshotId })).toMatchObject({
     personaVersionRefs: {
-      publicBaselineVersion: 1,
+      publicBaselineVersion: baselineRevision,
       aboutMeVersion: null,
       selfAgreementVersion: input.agreement,
       selfHabitsVersion: input.habits,
@@ -116,36 +132,41 @@ const insertSnapshot = Effect.fn("PersonaDocumentsTest.insertSnapshot")(function
 
 describe("persona documents", () => {
   it.effect(
-    "seeds an agreement, shares about_me across bots, and keeps the baseline read-only",
+    "seeds self_habits with a cognitive spark, keeps self_agreement empty, shares about_me across bots, and keeps the baseline read-only",
     () =>
       Effect.gen(function* () {
         const documents = yield* PersonaDocuments.PersonaDocuments;
         const baseline = yield* documents.readDocument({ kind: "public_baseline" });
         expect(baseline.content).toBe(PUBLIC_BASELINE_CONTENT);
-        expect(baseline.revision).toBe(1);
+        expect(baseline.revision).toBe(baselineRevision);
         expect(baseline.integrity).toBe("ok");
         expect(
           (yield* Effect.flip(
             documents.revert({
               selector: { kind: "public_baseline" },
-              expectedRevision: revision1,
+              expectedRevision: baselineRevision,
             }),
           ))._tag,
         ).toBe("PersonaKindNotWritableError");
         expect(
           (yield* Effect.flip(
-            documents.reset({ selector: { kind: "public_baseline" }, expectedRevision: revision1 }),
+            documents.reset({
+              selector: { kind: "public_baseline" },
+              expectedRevision: baselineRevision,
+            }),
           ))._tag,
         ).toBe("PersonaKindNotWritableError");
 
         const seeded = committed(
-          yield* documents.seedInitialAgreement(botA, "You are Orchid.", null),
+          yield* documents.seedInitialSelfHabits(botA, "A window opens both ways.", null),
         );
-        expect(seeded.content).toBe("You are Orchid.");
+        expect(seeded.content).toBe("A window opens both ways.");
         expect(seeded.triggerSource).toBe("seed");
-        const conflict = yield* documents.seedInitialAgreement(botA, "Other", null);
+        const conflict = yield* documents.seedInitialSelfHabits(botA, "Other", null);
         expect(conflict.kind).toBe("conflict");
-        if (conflict.kind === "conflict") expect(conflict.latest.content).toBe("You are Orchid.");
+        if (conflict.kind === "conflict") {
+          expect(conflict.latest.content).toBe("A window opens both ways.");
+        }
 
         const aboutMe = committed(
           yield* documents.editAboutMe({
@@ -157,7 +178,8 @@ describe("persona documents", () => {
         const second = yield* documents.readBotDocuments(botB);
         expect(first.aboutMe.content).toBe(aboutMe.content);
         expect(second.aboutMe.content).toBe(aboutMe.content);
-        expect(first.selfAgreement.content).toBe("You are Orchid.");
+        expect(first.selfAgreement.content).toBe("");
+        expect(first.selfHabits.content).toBe("A window opens both ways.");
         expect(second.selfAgreement.content).toBe("");
         expect(second.selfHabits.content).toBe("");
       }).pipe(Effect.provide(layer)),
@@ -294,30 +316,32 @@ describe("persona documents", () => {
       const documents = yield* PersonaDocuments.PersonaDocuments;
       const sql = yield* SqlClient.SqlClient;
       yield* insertBot(botA);
-      expect((yield* documents.readDocument({ kind: "public_baseline" })).revision).toBe(1);
-      committed(yield* documents.seedInitialAgreement(botA, "Stay curious.", null));
-      yield* insertSnapshot({ botId: botA, agreement: revision1, habits: null });
+      expect((yield* documents.readDocument({ kind: "public_baseline" })).revision).toBe(
+        baselineRevision,
+      );
+      committed(yield* documents.seedInitialSelfHabits(botA, "A window opens both ways.", null));
+      yield* insertSnapshot({ botId: botA, agreement: null, habits: revision1 });
       committed(
-        yield* documents.updateSelfAgreement({
+        yield* documents.updateSelfHabits({
           botId: botA,
           expectedRevision: revision1,
-          change: "Stay curious and brief.",
+          change: "I tend to explore edge cases first.",
         }),
       );
       const retained = yield* documents.deleteBotPersona(botA);
       expect(retained.kind).toBe("retained");
-      expect(retained.retainedAgreementRevisions).toEqual([revision1]);
+      expect(retained.retainedHabitsRevisions).toEqual([revision1]);
       const pinned = yield* documents.readPinned(botA, {
-        publicBaselineVersion: revision1,
+        publicBaselineVersion: baselineRevision,
         aboutMeVersion: null,
-        selfAgreementVersion: revision1,
-        selfHabitsVersion: null,
+        selfAgreementVersion: null,
+        selfHabitsVersion: revision1,
       });
-      expect(pinned.selfAgreement.content).toBe("Stay curious.");
+      expect(pinned.selfHabits.content).toBe("A window opens both ways.");
       yield* sql`DELETE FROM exodus_execution_snapshots`;
       const deleted = yield* documents.deleteBotPersona(botA);
       expect(deleted.kind).toBe("deleted");
-      expect((yield* documents.readDocument({ kind: "self_agreement", botId: botA })).content).toBe(
+      expect((yield* documents.readDocument({ kind: "self_habits", botId: botA })).content).toBe(
         "",
       );
     }).pipe(Effect.provide(layer)),
@@ -348,21 +372,21 @@ it.effect(
       const files = { fs, path, root: path.join(stateDir, PERSONA_DIRECTORY) };
       const selector = { kind: "public_baseline" } as const;
       expect(yield* documents.readDocument(selector)).toMatchObject({
-        revision: revision1,
+        revision: baselineRevision,
         content: PUBLIC_BASELINE_CONTENT,
       });
       yield* personaMutations(files, personaReads(files)).ensurePublicBaseline({
-        revision: revision2,
+        revision: nextBaselineRevision,
         content: "The next product baseline",
       });
       expect(yield* documents.readDocument(selector)).toMatchObject({
-        revision: revision2,
+        revision: nextBaselineRevision,
         content: "The next product baseline",
-        previousRevision: revision1,
+        previousRevision: baselineRevision,
       });
       expect(
         (yield* documents.readHistory(selector)).entries.map(({ revision }) => revision),
-      ).toEqual([revision2, revision1]);
+      ).toEqual([nextBaselineRevision, baselineRevision]);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -412,18 +436,22 @@ it.effect(
       const release = yield* Deferred.make<void>();
       yield* insertBot(botA);
       yield* insertBot(botB);
-      yield* documents.seedInitialAgreement(botB, "Delete this Bot's agreement", null);
-      const content = "Keep this agreement";
-      const write = yield* documents.withStagedBlobs(
-        [{ selector: { kind: "self_agreement", botId: botA }, content }],
-        Effect.gen(function* () {
-          yield* Deferred.succeed(published, undefined);
-          yield* Deferred.await(release);
-          return yield* sql.withTransaction(documents.seedInitialAgreement(botA, content, null));
-        }),
-      ).pipe(Effect.forkScoped);
+      yield* documents.seedInitialSelfHabits(botB, "Delete this Bot's seed", null);
+      const content = "Keep this seed";
+      const write = yield* documents
+        .withStagedBlobs(
+          [{ selector: { kind: "self_habits", botId: botA }, content }],
+          Effect.gen(function* () {
+            yield* Deferred.succeed(published, undefined);
+            yield* Deferred.await(release);
+            return yield* sql.withTransaction(documents.seedInitialSelfHabits(botA, content, null));
+          }),
+        )
+        .pipe(Effect.forkScoped);
       yield* Deferred.await(published);
-      expect((yield* documents.readDocument({ kind: "self_agreement", botId: botA })).revision).toBeNull();
+      expect(
+        (yield* documents.readDocument({ kind: "self_habits", botId: botA })).revision,
+      ).toBeNull();
       yield* sql`UPDATE exodus_bots SET name = 'Renamed' WHERE bot_id = ${botB}`;
       const gc = yield* Effect.forkScoped(documents.gcUnreferencedFiles());
       const deletion = yield* Effect.forkScoped(documents.deleteBotPersona(botB));
@@ -431,9 +459,9 @@ it.effect(
       expect((yield* Fiber.join(write)).kind).toBe("committed");
       yield* Fiber.join(gc);
       expect((yield* Fiber.join(deletion)).kind).toBe("deleted");
-      expect(yield* documents.readDocument({ kind: "self_agreement", botId: botA })).toMatchObject({
+      expect(yield* documents.readDocument({ kind: "self_habits", botId: botA })).toMatchObject({
         revision: revision1,
-        content: "Keep this agreement",
+        content: "Keep this seed",
       });
     }).pipe(Effect.provide(layer)),
 );
@@ -446,14 +474,25 @@ it.effect("pages metadata without loading blobs and reads a requested revision s
     const { stateDir } = yield* ServerConfig.ServerConfig;
     const selector = { kind: "about_me" } as const;
     yield* docs.editAboutMe({ expectedRevision: null, content: "first" });
-    const latest = committed(yield* docs.editAboutMe({ expectedRevision: revision1, content: "second" }));
-    yield* fs.remove(path.join(stateDir, PERSONA_DIRECTORY, blobRelativePath({ kind: "user" }, selector.kind, latest.digest!)));
+    const latest = committed(
+      yield* docs.editAboutMe({ expectedRevision: revision1, content: "second" }),
+    );
+    yield* fs.remove(
+      path.join(
+        stateDir,
+        PERSONA_DIRECTORY,
+        blobRelativePath({ kind: "user" }, selector.kind, latest.digest!),
+      ),
+    );
     const page = yield* docs.readHistory(selector, { limit: 1, includeContent: false });
     expect(page.hasMore).toBe(true);
     expect(page.nextBeforeRevision).toBe(revision2);
     expect(page.entries[0]).not.toHaveProperty("content");
     const next = yield* docs.readHistory(selector, { limit: 1, beforeRevision: revision2 });
-    expect(next).toMatchObject({ hasMore: false, entries: [{ revision: revision1, content: "first" }] });
+    expect(next).toMatchObject({
+      hasMore: false,
+      entries: [{ revision: revision1, content: "first" }],
+    });
     expect(yield* docs.readRevision(selector, revision1)).toBe("first");
   }).pipe(Effect.provide(layer)),
 );
@@ -466,8 +505,9 @@ it.effect("rejects a malformed persisted digest before reading history content",
     yield* sql`PRAGMA ignore_check_constraints = ON`;
     yield* sql`DROP TRIGGER exodus_persona_versions_immutable`;
     yield* sql`UPDATE exodus_persona_versions SET digest = 'malformed' WHERE document_kind = 'about_me'`;
-    expect(yield* Effect.flip(docs.readHistory({ kind: "about_me" }, { includeContent: false })))
-      .toMatchObject({ _tag: "PersonaIntegrityError", anomaly: "tampered" });
+    expect(
+      yield* Effect.flip(docs.readHistory({ kind: "about_me" }, { includeContent: false })),
+    ).toMatchObject({ _tag: "PersonaIntegrityError", anomaly: "tampered" });
   }).pipe(Effect.provide(layer)),
 );
 
@@ -477,9 +517,16 @@ it.effect("unlinks an unreferenced blob after its outer transaction rolls back",
     const docs = yield* PersonaDocuments.PersonaDocuments;
     const selector = { kind: "about_me" } as const;
     const content = "will roll back";
-    yield* Effect.flip(docs.withStagedBlobs([{ selector, content }], sql.withTransaction(
-      docs.editAboutMe({ expectedRevision: null, content }).pipe(Effect.andThen(Effect.fail("rollback"))),
-    )));
+    yield* Effect.flip(
+      docs.withStagedBlobs(
+        [{ selector, content }],
+        sql.withTransaction(
+          docs
+            .editAboutMe({ expectedRevision: null, content })
+            .pipe(Effect.andThen(Effect.fail("rollback"))),
+        ),
+      ),
+    );
     expect((yield* docs.readDocument(selector)).revision).toBeNull();
     expect((yield* docs.gcUnreferencedFiles()).removed).toBe(0);
   }).pipe(Effect.provide(layer)),

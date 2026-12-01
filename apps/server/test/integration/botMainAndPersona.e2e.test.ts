@@ -11,9 +11,9 @@ import {
   Revision,
 } from "@exodus/contracts/protocol/identity";
 import {
+  BOT_COGNITIVE_SEEDS,
   CreateBotsToolName,
   EditAboutMeCommand,
-  PERSONA_DOCUMENT_MAX_BYTES,
   ResetPersonaDocumentCommand,
   RevertPersonaDocumentCommand,
   deriveBotSkillId,
@@ -37,7 +37,10 @@ import { mainMessageSourceId } from "../../src/source/reader/mainMessageSources.
 import { MainService } from "../../src/conversation/main/MainService.ts";
 import * as PersonaDocuments from "../../src/bot/persona/storage/PersonaDocuments.ts";
 import { blobRelativePath, PERSONA_DIRECTORY } from "../../src/bot/persona/storage/PersonaFiles.ts";
-import { freezeExecutionSnapshot, readExecutionSnapshot } from "../../src/execution/binding/executionSnapshots.ts";
+import {
+  freezeExecutionSnapshot,
+  readExecutionSnapshot,
+} from "../../src/execution/binding/executionSnapshots.ts";
 import { seedExecutionRun } from "../testkit/access/executionHttpTestkit.ts";
 import {
   DEFAULT_MODEL_A,
@@ -60,7 +63,9 @@ import {
 const rev1 = Revision.make(1);
 const rev2 = Revision.make(2);
 const pos1 = PositiveInt.make(1);
-const encodeMsgJson = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2ConversationMessageJson));
+const encodeMsgJson = Schema.encodeEffect(
+  Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
+);
 
 it.effect(
   "creates bots and retries batch creation with external persona staging, strict model readiness, and scoped skill freshness",
@@ -83,17 +88,22 @@ it.effect(
         name: "Primary Sage",
         identityColor: "sage",
         defaultModel: DEFAULT_MODEL_A,
-        personaSeed: "Prefer direct technical reasoning and concise status notes.",
         requestId: RequestId.make("journey:create-primary"),
       });
       expect(created.bot.isMain).toBe(true);
       expect(created.personaSeedRevision).toBe(rev1);
       const seededDoc = yield* docs.readDocument({
+        kind: "self_habits",
+        botId: created.bot.botId,
+      });
+      expect(BOT_COGNITIVE_SEEDS).toContain(seededDoc.content);
+      expect(seededDoc.triggerSource).toBe("seed");
+      const emptyAgreement = yield* docs.readDocument({
         kind: "self_agreement",
         botId: created.bot.botId,
       });
-      expect(seededDoc.content).toBe("Prefer direct technical reasoning and concise status notes.");
-      expect(seededDoc.triggerSource).toBe("seed");
+      expect(emptyAgreement.revision).toBeNull();
+      expect(emptyAgreement.content).toBe("");
 
       // Establish a real Main thread + Run with a human source message so batch creation is authorized.
       const initialSend = yield* main.send({
@@ -150,7 +160,11 @@ it.effect(
         runId: batchRunId,
         ordinal: 1,
         cwd: harness.paths.projectRootA,
-        modelSelection: { instanceId: DEFAULT_PI_INSTANCE, model: DEFAULT_MODEL_A.model, effort: "medium" },
+        modelSelection: {
+          instanceId: DEFAULT_PI_INSTANCE,
+          model: DEFAULT_MODEL_A.model,
+          effort: "medium",
+        },
         allowedToolIds: [CreateBotsToolName],
       });
       const resolvedCaller = yield* auth.readLiveCallerByThread(initialSend.result.threadId);
@@ -175,13 +189,11 @@ it.effect(
             name: "Cedar Helper",
             identityColor: "blue",
             defaultModel: { instanceId: DEFAULT_PI_INSTANCE, model: "default", effort: "off" },
-            personaSeed: "Focus on review.",
           },
           {
-            itemKey: "helper-too-big",
-            name: "Oversized Helper",
+            itemKey: "helper-bad-name",
+            name: "   ",
             identityColor: "amber",
-            personaSeed: "x".repeat(PERSONA_DOCUMENT_MAX_BYTES + 16),
           },
         ],
       });
@@ -189,9 +201,9 @@ it.effect(
       expect(batchResult.canRetryFailed).toBe(true);
       expect(batchResult.items[0]?.status).toBe("succeeded");
       expect(batchResult.items[1]).toMatchObject({
-        itemKey: "helper-too-big",
+        itemKey: "helper-bad-name",
         status: "failed",
-        error: { code: "persona_seed_too_large" },
+        error: { code: "invalid_input" },
       });
 
       const retried = yield* bots.retryFailedBatch({
@@ -201,14 +213,16 @@ it.effect(
             itemKey: "helper-ok",
             name: "Cedar Helper",
             identityColor: "blue",
-            personaSeed: "Focus on review.",
           },
           {
-            itemKey: "helper-too-big",
+            itemKey: "helper-bad-name",
             name: "Birch Fixed",
             identityColor: "amber",
-            defaultModel: { instanceId: DEFAULT_PI_INSTANCE, model: "custom/unannotated", effort: "high" },
-            personaSeed: "Fixed compact seed.",
+            defaultModel: {
+              instanceId: DEFAULT_PI_INSTANCE,
+              model: "custom/unannotated",
+              effort: "high",
+            },
           },
         ],
       });
@@ -220,11 +234,18 @@ it.effect(
       expect(cedarItem?.status).toBe("succeeded");
       if (cedarItem?.status !== "succeeded") return;
       const placeholderReadiness = yield* bots.getModelReadiness(cedarItem.botId);
-      expect(placeholderReadiness).toMatchObject({ status: "unready", reason: "model_unavailable" });
+      expect(placeholderReadiness).toMatchObject({
+        status: "unready",
+        reason: "model_unavailable",
+      });
 
       yield* bots.updateDefaultModel({
         botId: cedarItem.botId,
-        defaultModel: { instanceId: DEFAULT_PI_INSTANCE, model: "local/no-thinking", effort: "high" },
+        defaultModel: {
+          instanceId: DEFAULT_PI_INSTANCE,
+          model: "local/no-thinking",
+          effort: "high",
+        },
       });
       expect(yield* bots.getModelReadiness(cedarItem.botId)).toMatchObject({
         status: "unready",
@@ -255,8 +276,18 @@ it.effect(
           catalogDigest: "cat-1",
           loadedCatalogDigest: "cat-1",
           skills: [
-            { name: "global-plan", scope: "global", path: "/skills/global/plan/SKILL.md", enabled: true },
-            { name: "proj-lint", scope: "project", path: "/repo/.agents/skills/lint/SKILL.md", enabled: true },
+            {
+              name: "global-plan",
+              scope: "global",
+              path: "/skills/global/plan/SKILL.md",
+              enabled: true,
+            },
+            {
+              name: "proj-lint",
+              scope: "project",
+              path: "/repo/.agents/skills/lint/SKILL.md",
+              enabled: true,
+            },
           ],
           workspaceSnapshots: [
             {
@@ -265,8 +296,18 @@ it.effect(
               slashCommandsPending: true,
               models: makeReadyProvider().models,
               skills: [
-                { name: "global-plan", scope: "user", path: "/skills/global/plan/SKILL.md", enabled: true },
-                { name: "proj-lint", scope: "project", path: "/repo/.agents/skills/lint/SKILL.md", enabled: true },
+                {
+                  name: "global-plan",
+                  scope: "user",
+                  path: "/skills/global/plan/SKILL.md",
+                  enabled: true,
+                },
+                {
+                  name: "proj-lint",
+                  scope: "project",
+                  path: "/repo/.agents/skills/lint/SKILL.md",
+                  enabled: true,
+                },
               ],
               checkedAt: DateTime.formatIso(DateTime.subtract(checked, { minutes: 10 })),
             },
@@ -415,11 +456,19 @@ it.effect(
             projectId: PROJECT_ALPHA,
             worktreePath: harness.paths.projectRootA,
             runtimeMode: "full-access",
-            queuePause: held ? { hold: { kind: "user_stop", reason: "Stop pressed" }, version: pauseVersion } : null,
+            queuePause: held
+              ? { hold: { kind: "user_stop", reason: "Stop pressed" }, version: pauseVersion }
+              : null,
           },
           runs: [
             { id: activeRunId, status: "running", ordinal: 2, activeAttemptId, queueRevision: 0 },
-            { id: queuedRunId, status: queuedStatus, ordinal: 3, activeAttemptId: null, queueRevision: queuedRevision },
+            {
+              id: queuedRunId,
+              status: queuedStatus,
+              ordinal: 3,
+              activeAttemptId: null,
+              queueRevision: queuedRevision,
+            },
           ],
           attempts: [{ id: activeAttemptId, runId: activeRunId, attemptOrdinal: 1 }],
         });
@@ -560,7 +609,6 @@ it.effect(
         name: "Persona Keeper",
         identityColor: "teal",
         defaultModel: DEFAULT_MODEL_A,
-        personaSeed: "Initial agreement text.",
       });
 
       const edit1 = yield* dispatchAsHuman({
@@ -583,7 +631,14 @@ it.effect(
         value: { kind: "committed", revision: rev2 },
       });
 
-      // Self-agreement write by Bot + pin into an ExecutionSnapshot so GC preserves pinned blobs.
+      // Self-agreement starts empty; write rev1 then rev2 and pin rev2 into an ExecutionSnapshot so GC preserves pinned blobs.
+      const selfWrite0 = yield* docs.updateSelfAgreement({
+        botId: bot.botId,
+        expectedRevision: null,
+        change: "Initial user agreement",
+      });
+      expect(selfWrite0.kind).toBe("committed");
+
       const selfWrite1 = yield* docs.updateSelfAgreement({
         botId: bot.botId,
         expectedRevision: rev1,
@@ -616,7 +671,11 @@ it.effect(
           trackedRoots: [],
           extraRoots: [],
         },
-        modelSelection: { instanceId: DEFAULT_PI_INSTANCE, model: DEFAULT_MODEL_A.model, effort: "medium" },
+        modelSelection: {
+          instanceId: DEFAULT_PI_INSTANCE,
+          model: DEFAULT_MODEL_A.model,
+          effort: "medium",
+        },
         allowedToolIds: [],
         toolPolicyRevision: rev1,
         allowedSkillIds: [],
@@ -632,17 +691,13 @@ it.effect(
       });
       expect(selfWrite2.kind).toBe("committed");
 
-      // Revert & Reset on self_habits / about_me preserve monotonic versions.
-      yield* docs.updateSelfHabits({
-        botId: bot.botId,
-        expectedRevision: null,
-        change: "Habit v1",
-      });
-      yield* docs.updateSelfHabits({
+      // Revert & Reset on self_habits (which starts at rev1 cognitive seed) / about_me preserve monotonic versions.
+      const habitEvolution = yield* docs.updateSelfHabits({
         botId: bot.botId,
         expectedRevision: rev1,
-        change: "Habit v2",
+        change: "Evolved self-identity and habit v2",
       });
+      expect(habitEvolution.kind).toBe("committed");
       const revertAbout = yield* dispatchAsHuman({
         requestId: makeRequestId("about-revert"),
         command: RevertPersonaDocumentCommand,
@@ -683,7 +738,10 @@ it.effect(
       expect(yield* fs.exists(orphanBlob)).toBe(false);
 
       // Paged metadata-only history omits content blobs and supports separate single-revision reads.
-      const page1 = yield* docs.readHistory({ kind: "about_me" }, { limit: 2, includeContent: false });
+      const page1 = yield* docs.readHistory(
+        { kind: "about_me" },
+        { limit: 2, includeContent: false },
+      );
       expect(page1.hasMore).toBe(true);
       expect(page1.entries).toHaveLength(2);
       expect(page1.entries[0]).not.toHaveProperty("content");

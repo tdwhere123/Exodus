@@ -2,10 +2,22 @@
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
 import { SetBotSkillsConfigCommand } from "@exodus/contracts/bot";
-import { ExecutionSnapshotId, ToolId, type OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import {
-  BindingId, CommandId, MessageId, ObservationDeliveryId, PositiveInt, ProjectId, RequestId,
-  Revision, ThreadId, type BotId,
+  ExecutionSnapshotId,
+  ToolId,
+  type OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
+import {
+  BindingId,
+  CommandId,
+  MessageId,
+  ObservationDeliveryId,
+  PositiveInt,
+  ProjectId,
+  RequestId,
+  Revision,
+  ThreadId,
+  type BotId,
 } from "@exodus/contracts/protocol/identity";
 import { StartWorkerResult } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
@@ -30,7 +42,11 @@ import { ProjectService } from "../../../src/workspace/project/store/ProjectServ
 import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
 import { grantProject, insertBinding } from "../../access/session/Authorization.testkit.ts";
 import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../../testkit/pi/piTestHarness.ts";
+import {
+  makePiTestHarness,
+  piTestServices,
+  requirePinnedPiExecutable,
+} from "../../testkit/pi/piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -42,21 +58,20 @@ const decodeWorker = Schema.decodeUnknownEffect(StartWorkerResult);
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 type PiHarness = Effect.Success<ReturnType<typeof makePiTestHarness>>;
 
-const waitForParent = Effect.fn("WorkerCompletionTest.waitForParent")(
-  function* (until: (state: OrchestrationV2ThreadProjection) => boolean) {
-    const orchestration = yield* OrchestratorV2;
-    const read = orchestration.getThreadProjection(threadId);
-    const current = yield* read;
-    if (until(current)) return current;
-    return yield* orchestration.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
-      Stream.mapEffect(() => read),
-      Stream.filter(until),
-      Stream.runHead,
-      Effect.map(Option.getOrThrow),
-    );
-  },
-  Effect.timeout("15 seconds"),
-);
+const waitForParent = Effect.fn("WorkerCompletionTest.waitForParent")(function* (
+  until: (state: OrchestrationV2ThreadProjection) => boolean,
+) {
+  const orchestration = yield* OrchestratorV2;
+  const read = orchestration.getThreadProjection(threadId);
+  const current = yield* read;
+  if (until(current)) return current;
+  return yield* orchestration.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
+    Stream.mapEffect(() => read),
+    Stream.filter(until),
+    Stream.runHead,
+    Effect.map(Option.getOrThrow),
+  );
+}, Effect.timeout("15 seconds"));
 
 const waitForWork = Effect.fn("WorkerCompletionTest.waitForWork")(
   function* (childThreadId: ThreadId) {
@@ -83,13 +98,21 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
   const fs = yield* FileSystem.FileSystem;
   const sql = yield* SqlClient.SqlClient;
   const managed = yield* ManagedProjectFolders;
-  const model = { instanceId: pi.instanceId, model: "local-contract/baseline", effort: "off" } as const;
+  const model = {
+    instanceId: pi.instanceId,
+    model: "local-contract/baseline",
+    effort: "off",
+  } as const;
   yield* projects.create({
-    projectId, workspaceRoot: pi.cwd, title: "Completion project",
+    projectId,
+    workspaceRoot: pi.cwd,
+    title: "Completion project",
     commandId: CommandId.make("create-completion-project"),
   });
   const { bot, mainConversation } = yield* bots.createBot({
-    name: "Completion Bot", identityColor: "sage", defaultModel: model, personaSeed: "Review Worker results.",
+    name: "Completion Bot",
+    identityColor: "sage",
+    defaultModel: model,
   });
   const conversationId = mainConversation.conversationId;
   yield* grantProject("completion-grant", { botId: bot.botId, projectId });
@@ -97,10 +120,18 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
   const originProjectId = projectless ? null : projectId;
   const nativeProjectId = projectless ? (yield* managed.ensureScratchProject).projectId : projectId;
   yield* orchestration.dispatch({
-    type: "thread.create", commandId: CommandId.make("create-completion-thread"),
-    threadId, projectId: nativeProjectId, title: "Completion Main", modelSelection: model,
-    runtimeMode: "full-access", interactionMode: "default", branch: null, worktreePath: null,
-    createdBy: "user", creationSource: "web",
+    type: "thread.create",
+    commandId: CommandId.make("create-completion-thread"),
+    threadId,
+    projectId: nativeProjectId,
+    title: "Completion Main",
+    modelSelection: model,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
   });
   const rawCwd = projectless
     ? (yield* projectStore.get(nativeProjectId).pipe(Effect.map(Option.getOrThrow))).workspaceRoot
@@ -124,39 +155,66 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
     VALUES (${bindingId}, ${conversationId}, ${bot.botId}, 'bot_main', NULL, 1, ${now})
   `;
   const admission = yield* CommandAdmission;
-  const receipt = yield* admission.admit({
-    command: SetBotSkillsConfigCommand,
-    requestId: RequestId.make("completion-parent"), expectedVersion: null,
-    payload: { botId: bot.botId, skills: [] },
-  }, Effect.succeed({
-    value: [], changes: [],
-    effects: [{
-      threadId,
-      snapshot: {
-        snapshotId, bindingId, bindingGeneration: PositiveInt.make(1), conversationId,
-        projectId: originProjectId, t3ThreadId: threadId, modelSelection: model, workspaceIdentity,
-        allowedToolIds: [], allowedSkillIds: [], toolPolicyRevision: Revision.make(1), createdAt: now,
-      },
-      request: {
-        type: "exodus.native.dispatch", create: null,
-        message: {
-          type: "message.dispatch", messageId: MessageId.make("completion-parent"), text: "Parent turn",
-          attachments: [], dispatchMode: { type: "start_immediately" },
-          createdBy: "user", creationSource: "web",
+  const receipt = yield* admission.admit(
+    {
+      command: SetBotSkillsConfigCommand,
+      requestId: RequestId.make("completion-parent"),
+      expectedVersion: null,
+      payload: { botId: bot.botId, skills: [] },
+    },
+    Effect.succeed({
+      value: [],
+      changes: [],
+      effects: [
+        {
+          threadId,
+          snapshot: {
+            snapshotId,
+            bindingId,
+            bindingGeneration: PositiveInt.make(1),
+            conversationId,
+            projectId: originProjectId,
+            t3ThreadId: threadId,
+            modelSelection: model,
+            workspaceIdentity,
+            allowedToolIds: [],
+            allowedSkillIds: [],
+            toolPolicyRevision: Revision.make(1),
+            createdAt: now,
+          },
+          request: {
+            type: "exodus.native.dispatch",
+            create: null,
+            message: {
+              type: "message.dispatch",
+              messageId: MessageId.make("completion-parent"),
+              text: "Parent turn",
+              attachments: [],
+              dispatchMode: { type: "start_immediately" },
+              createdBy: "user",
+              creationSource: "web",
+            },
+          },
         },
-      },
-    }],
-  }));
+      ],
+    }),
+  );
   expect(receipt.outcome.kind).toBe("success");
   return bot;
 });
 
-const admitAutomationWorker = Effect.fn("WorkerCompletionTest.admitAutomation")(function* (botId: BotId) {
+const admitAutomationWorker = Effect.fn("WorkerCompletionTest.admitAutomation")(function* (
+  botId: BotId,
+) {
   const sql = yield* SqlClient.SqlClient;
   const deliveryId = ObservationDeliveryId.make("completion-automation-delivery");
   const action = yield* encodeJson({
-    schemaVersion: 1, executorKind: "bot_worker", subject: "Automated work",
-    params: {}, toolIds: [], audience: { kind: "bot_private", botId },
+    schemaVersion: 1,
+    executorKind: "bot_worker",
+    subject: "Automated work",
+    params: {},
+    toolIds: [],
+    audience: { kind: "bot_private", botId },
   });
   yield* sql`
     INSERT INTO exodus_observation_subscriptions (
@@ -181,21 +239,41 @@ const admitAutomationWorker = Effect.fn("WorkerCompletionTest.admitAutomation")(
   `;
   const work = yield* WorkService;
   const initiator = { kind: "automation", deliveryId } as const;
-  const receipt = yield* work.startWorker({
-    requestId: RequestId.make("automation-worker"),
-    payload: {
-      origin: { bindingId: null, conversationId: null, messageId: null, initiator, audience: { kind: "bot_private", botId } },
-      responsibleBotId: botId, projectId, goal: "Automated work", completionCondition: "Provide a result",
-      prompt: "Report the automated result",
+  const receipt = yield* work.startWorker(
+    {
+      requestId: RequestId.make("automation-worker"),
+      payload: {
+        origin: {
+          bindingId: null,
+          conversationId: null,
+          messageId: null,
+          initiator,
+          audience: { kind: "bot_private", botId },
+        },
+        responsibleBotId: botId,
+        projectId,
+        goal: "Automated work",
+        completionCondition: "Provide a result",
+        prompt: "Report the automated result",
+      },
     },
-  }, { ...initiator, authorize: () => Effect.succeed({}) });
+    { ...initiator, authorize: () => Effect.succeed({}) },
+  );
   if (receipt.outcome.kind !== "success") return yield* Effect.die(receipt.outcome);
   return yield* decodeWorker(receipt.outcome.value);
 });
 
 const wakeScenarios = [
-  "single", "coalesced", "clear", "resume", "archived bot", "archived conversation", "automation",
-  "switched Main segment", "projectless origin", "revoked cross-project grant",
+  "single",
+  "coalesced",
+  "clear",
+  "resume",
+  "archived bot",
+  "archived conversation",
+  "automation",
+  "switched Main segment",
+  "projectless origin",
+  "revoked cross-project grant",
 ] as const;
 
 const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* (
@@ -206,7 +284,8 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   releaseParent: () => void,
   releaseWorkers: () => void,
 ) {
-  const projectless = scenario === "projectless origin" || scenario === "revoked cross-project grant";
+  const projectless =
+    scenario === "projectless origin" || scenario === "revoked cross-project grant";
   const bot = yield* startParent(pi, projectless);
   yield* runDaemonWithOptions({ concurrency: 8 }).pipe(Effect.forkScoped);
   yield* Effect.promise(() => parentEntered).pipe(Effect.timeout("15 seconds"));
@@ -223,24 +302,37 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     children.push((yield* admitAutomationWorker(bot.botId)).childThreadId);
   } else {
     for (const index of scenario === "coalesced" ? [1, 2] : [1]) {
-      const receipt = yield* work.startWorker({
-        requestId: RequestId.make(`wake-worker-${index}`),
-        payload: {
-          origin: {
-            bindingId, conversationId: caller.conversationId, messageId: null,
-            initiator: { kind: "bot", botId: bot.botId }, audience: { kind: "bot_private", botId: bot.botId },
+      const receipt = yield* work.startWorker(
+        {
+          requestId: RequestId.make(`wake-worker-${index}`),
+          payload: {
+            origin: {
+              bindingId,
+              conversationId: caller.conversationId,
+              messageId: null,
+              initiator: { kind: "bot", botId: bot.botId },
+              audience: { kind: "bot_private", botId: bot.botId },
+            },
+            responsibleBotId: bot.botId,
+            projectId,
+            goal: `Worker ${index}`,
+            completionCondition: "Provide a result",
+            prompt: `Report Worker result ${index}`,
           },
-          responsibleBotId: bot.botId, projectId, goal: `Worker ${index}`, completionCondition: "Provide a result",
-          prompt: `Report Worker result ${index}`,
         },
-      }, { kind: "bot", caller, runId: parent.id });
+        { kind: "bot", caller, runId: parent.id },
+      );
       if (receipt.outcome.kind !== "success") return yield* Effect.die(receipt.outcome);
       children.push((yield* decodeWorker(receipt.outcome.value)).childThreadId);
     }
   }
   yield* Effect.promise(() => workersEntered).pipe(Effect.timeout("15 seconds"));
   if (scenario === "clear" || scenario === "resume") {
-    yield* orchestration.dispatch({ type: "thread.stop", commandId: CommandId.make("pause-completion-parent"), threadId });
+    yield* orchestration.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("pause-completion-parent"),
+      threadId,
+    });
   }
   const archived = scenario === "archived bot" || scenario === "archived conversation";
   if (scenario === "archived bot") {
@@ -256,8 +348,13 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   if (scenario === "switched Main segment") {
     const nextBindingId = BindingId.make("next-completion-binding");
     yield* insertBinding({
-      bindingId: nextBindingId, conversationId: caller.conversationId, botId: bot.botId,
-      kind: "bot_main", generation: 2, projectId, threadId: ThreadId.make("next-main-segment"),
+      bindingId: nextBindingId,
+      conversationId: caller.conversationId,
+      botId: bot.botId,
+      kind: "bot_main",
+      generation: 2,
+      projectId,
+      threadId: ThreadId.make("next-main-segment"),
     });
     yield* sql`
       UPDATE exodus_current_bindings SET binding_id = ${nextBindingId}, version = version + 1
@@ -279,7 +376,9 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   const disposed = archived || scenario === "revoked cross-project grant";
   if (disposed || scenario === "automation") {
     const terminal = disposed
-      ? yield* waitForParent((state) => state.subagents[0]?.completionDelivery?.state === "disposed")
+      ? yield* waitForParent(
+          (state) => state.subagents[0]?.completionDelivery?.state === "disposed",
+        )
       : yield* readParent;
     expect(wakes(terminal)).toHaveLength(0);
     expect(terminal.runs.map((run) => run.id)).toEqual([parent.id]);
@@ -289,8 +388,9 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     return;
   }
 
-  const queued = yield* waitForParent((state) =>
-    wakes(state)[0]?.delegatedCompletion?.taskIds.length === children.length);
+  const queued = yield* waitForParent(
+    (state) => wakes(state)[0]?.delegatedCompletion?.taskIds.length === children.length,
+  );
   expect(wakes(queued)).toHaveLength(1);
   expect(queued.subagents.map((task) => task.completionWake)).toEqual(children.map(() => "always"));
   const wakeId = wakes(queued)[0]!.id;
@@ -306,7 +406,9 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     expect(pause.hold).not.toBeNull();
     yield* orchestration.dispatch({
       type: scenario === "clear" ? "queue.clear" : "queue.resume",
-      commandId: CommandId.make("release-completion-parent"), threadId, expectedPauseVersion: pause.version,
+      commandId: CommandId.make("release-completion-parent"),
+      threadId,
+      expectedPauseVersion: pause.version,
     });
     if (scenario === "clear") {
       yield* orchestration.resumeQueuedRuns;
@@ -318,7 +420,8 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     }
   }
   const finished = yield* waitForParent((state) =>
-    state.runs.some((run) => run.userMessageId === wakeId && run.status === "completed"));
+    state.runs.some((run) => run.userMessageId === wakeId && run.status === "completed"),
+  );
   expect(wakes(finished)).toHaveLength(1);
   const wake = finished.runs.find((run) => run.userMessageId === wakeId)!;
   const snapshot = yield* readExecutionSnapshot({ runId: wake.id });
@@ -330,9 +433,8 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   expect(pi.endpoint.requests).toHaveLength(children.length + 2);
 });
 
-it.live.each(wakeScenarios)(
-  "delivers Worker completion through native Pi for %s",
-  (scenario) => Effect.gen(function* () {
+it.live.each(wakeScenarios)("delivers Worker completion through native Pi for %s", (scenario) =>
+  Effect.gen(function* () {
     const parentEntered = Promise.withResolvers<void>();
     const workersEntered = Promise.withResolvers<void>();
     const parent = Promise.withResolvers<void>();
@@ -346,13 +448,32 @@ it.live.each(wakeScenarios)(
         return workers.promise;
       },
     };
-    const pi = yield* makePiTestHarness({ replies: [
-      { chunks: [{ text: "Parent finished." }], beforeReply: () => { parentEntered.resolve(); return parent.promise; } },
-      ...Array.from({ length: workerCount }, () => workerReply),
-      { chunks: [{ text: "Completion report." }] },
-    ] });
-    yield* Effect.addFinalizer(() => Effect.sync(() => { parent.resolve(); workers.resolve(); }));
-    yield* runWakeScenario(scenario, pi, parentEntered.promise, workersEntered.promise, parent.resolve, workers.resolve)
-      .pipe(Effect.provide(productionPiLayer(pi)));
+    const pi = yield* makePiTestHarness({
+      replies: [
+        {
+          chunks: [{ text: "Parent finished." }],
+          beforeReply: () => {
+            parentEntered.resolve();
+            return parent.promise;
+          },
+        },
+        ...Array.from({ length: workerCount }, () => workerReply),
+        { chunks: [{ text: "Completion report." }] },
+      ],
+    });
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        parent.resolve();
+        workers.resolve();
+      }),
+    );
+    yield* runWakeScenario(
+      scenario,
+      pi,
+      parentEntered.promise,
+      workersEntered.promise,
+      parent.resolve,
+      workers.resolve,
+    ).pipe(Effect.provide(productionPiLayer(pi)));
   }).pipe(Effect.provide(piTestServices)),
 );

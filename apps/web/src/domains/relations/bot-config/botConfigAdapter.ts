@@ -120,10 +120,10 @@ const FALLBACK_EFFORTS: readonly ConfigOption[] = [
 ];
 
 const TRIGGER_LABELS: Record<PersonaTriggerSource, string> = {
-  seed: msg("Initial seed"),
+  seed: msg("Cognitive seed"),
   user_edit: msg("User edit"),
   bot_self_agreement: msg("Agreed with you"),
-  bot_self_habits: msg("Habit update"),
+  bot_self_habits: msg("Self update"),
   user_revert: msg("Reverted"),
   user_reset: msg("Reset"),
   product_release: msg("Product baseline"),

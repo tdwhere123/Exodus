@@ -63,8 +63,60 @@ it.effect(
       }
       assert.include(second.currentRequest, "request:second at 2026-11-24T02:00:00Z");
       assert.equal(second.dynamicContext, "");
+      assert.include(first.stablePrefix, "without needing to stay consistent");
+      assert.notInclude(first.stablePrefix, "Stay in character");
     }).pipe(Effect.provide(layerWithPersona(load)));
   },
+);
+
+it.effect(
+  "frames an initial cognitive seed in self_habits as open-ended and non-binding, distinct from autonomous updates",
+  () =>
+    Effect.gen(function* () {
+      const seeded = yield* Effect.gen(function* () {
+        const { assemble } = yield* ContextAssembler;
+        return yield* assemble({
+          ...input,
+          personaVersionRefs: { ...persona.personaVersionRefs, selfAgreementVersion: null },
+        });
+      }).pipe(
+        Effect.provide(
+          layerWithPersona(() =>
+            Effect.succeed({
+              ...persona,
+              personaVersionRefs: { ...persona.personaVersionRefs, selfAgreementVersion: null },
+              selfAgreement: null,
+              selfHabits: "A window opens both ways.",
+              selfHabitsTriggerSource: "seed" as const,
+            }),
+          ),
+        ),
+      );
+      assert(seeded.kind === "prepared");
+      assert.notInclude(seeded.stablePrefix, "## self_agreement");
+      assert.include(seeded.stablePrefix, "Initial cognitive seed");
+      assert.include(seeded.stablePrefix, "not a roleplay prompt");
+      assert.include(seeded.stablePrefix, "A window opens both ways.");
+
+      const evolved = yield* Effect.gen(function* () {
+        const { assemble } = yield* ContextAssembler;
+        return yield* assemble(input);
+      }).pipe(
+        Effect.provide(
+          layerWithPersona(() =>
+            Effect.succeed({
+              ...persona,
+              selfHabits: "I prefer thinking aloud before settling on a view.",
+              selfHabitsTriggerSource: "bot_self_habits" as const,
+            }),
+          ),
+        ),
+      );
+      assert(evolved.kind === "prepared");
+      assert.include(evolved.stablePrefix, "Self-identity and habits you maintain autonomously");
+      assert.notInclude(evolved.stablePrefix, "Initial cognitive seed");
+      assert.include(evolved.stablePrefix, "I prefer thinking aloud before settling on a view.");
+    }),
 );
 
 it.effect("uses only Worker framing and never loads the parent persona", () =>

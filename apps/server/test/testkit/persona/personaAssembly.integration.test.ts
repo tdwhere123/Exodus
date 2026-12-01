@@ -9,7 +9,10 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { persistProjectSource, projectSource } from "../../execution/context/ContextAssembler.testkit.ts";
+import {
+  persistProjectSource,
+  projectSource,
+} from "../../execution/context/ContextAssembler.testkit.ts";
 import { assembleExodusTurn } from "../../../src/execution/context/turnContext.ts";
 import {
   botId,
@@ -130,6 +133,10 @@ it.live("sends stable persona sections in order and unchanged across two Pi turn
         "capabilities",
       ]);
       expect(text).toContain(PUBLIC_BASELINE_CONTENT);
+      expect(text).not.toContain("Stay in character");
+      expect(text).not.toContain("coding agent harness");
+      expect(text).not.toContain("Ordinary coding tasks");
+      expect(text).not.toContain("pull_request_linking");
       expect(text).toContain(aboutMe);
       expect(text).toContain(agreement);
       expect(text).toContain(habits);

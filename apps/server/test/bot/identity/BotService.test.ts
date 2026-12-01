@@ -23,10 +23,10 @@ import {
   SkillId,
 } from "@exodus/contracts/execution";
 import {
+  BOT_COGNITIVE_SEEDS,
   BotUserCommands,
   CreateBotCommand,
   CreateBotsToolName,
-  PERSONA_DOCUMENT_MAX_BYTES,
   RenameBotCommand,
   RetryFailedBotBatchCommand,
   SetBotSkillEnabledCommand,
@@ -302,7 +302,6 @@ it.effect(
         env("req:create-1", CreateBotCommand, {
           name: "Orchid",
           identityColor: "sage",
-          personaSeed: "Be direct and concise.",
         }),
       );
       assert.equal(firstReceipt.outcome.kind, "success");
@@ -315,12 +314,18 @@ it.effect(
       }
       assert.equal(first.personaSeedRevision, 1);
 
-      const seededDoc = yield* documents.readDocument({
+      const seededHabits = yield* documents.readDocument({
+        kind: "self_habits",
+        botId: first.bot.botId,
+      });
+      expect(BOT_COGNITIVE_SEEDS).toContain(seededHabits.content);
+      assert.equal(seededHabits.triggerSource, "seed");
+      const initialAgreement = yield* documents.readDocument({
         kind: "self_agreement",
         botId: first.bot.botId,
       });
-      assert.equal(seededDoc.content, "Be direct and concise.");
-      assert.equal(seededDoc.triggerSource, "seed");
+      assert.isNull(initialAgreement.revision);
+      assert.equal(initialAgreement.content, "");
 
       // Binding is not eagerly created during Bot creation.
       assert.deepEqual(yield* sql`SELECT COUNT(*) AS count FROM exodus_execution_bindings`, [
@@ -338,7 +343,13 @@ it.effect(
       assert.equal(secondReceipt.outcome.kind, "success");
       const second = (secondReceipt.outcome as { kind: "success"; value: CreateBotResult }).value;
       assert.isFalse(second.bot.isMain);
-      assert.isNull(second.personaSeedRevision);
+      assert.equal(second.personaSeedRevision, 1);
+      const secondSeed = yield* documents.readDocument({
+        kind: "self_habits",
+        botId: second.bot.botId,
+      });
+      expect(BOT_COGNITIVE_SEEDS).toContain(secondSeed.content);
+      assert.equal(secondSeed.triggerSource, "seed");
 
       const renamed = yield* dispatch(
         env("req:rename-2", RenameBotCommand, { botId: second.bot.botId, name: "Cedar Pro" }, 1),
@@ -609,20 +620,15 @@ it.effect(
         assert.deepEqual(err, { _tag: "permission_denied" });
       }
 
-      // Partial batch success: item 1 & 3 succeed, item 2 fails (oversized seed).
+      // Partial batch success: item 1 & 3 succeed, item 2 fails (empty name).
       const batchId = RequestId.make("batch:mixed");
       const firstCard = yield* bots.batchCreateBots({
         batchRequestId: batchId,
         credential: mainCredential,
         sourceRef: validUserSource,
         items: [
-          { itemKey: "alpha", name: "Alpha", identityColor: "emerald", personaSeed: "Be brief." },
-          {
-            itemKey: "beta",
-            name: "Beta",
-            identityColor: "blue",
-            personaSeed: "x".repeat(PERSONA_DOCUMENT_MAX_BYTES + 1),
-          },
+          { itemKey: "alpha", name: "Alpha", identityColor: "emerald" },
+          { itemKey: "beta", name: "   ", identityColor: "blue" },
           { itemKey: "gamma", name: "Gamma", identityColor: "violet" },
         ],
       });
@@ -637,7 +643,7 @@ it.effect(
       assert.equal(betaItem.status, "failed");
       assert.equal(gammaItem.status, "succeeded");
       if (betaItem.status === "failed") {
-        assert.equal(betaItem.error.code, "persona_seed_too_large");
+        assert.equal(betaItem.error.code, "invalid_input");
       }
 
       const [countAfterPartial] = yield* sql<{ readonly count: number }>`
@@ -663,9 +669,7 @@ it.effect(
       const retriedReceipt = yield* dispatch(
         env("req:retry-user", RetryFailedBotBatchCommand, {
           batchRequestId: batchId,
-          items: [
-            { itemKey: "beta", name: "Beta", identityColor: "blue", personaSeed: "Short seed." },
-          ],
+          items: [{ itemKey: "beta", name: "Beta", identityColor: "blue" }],
         }),
       );
       assert.equal(retriedReceipt.outcome.kind, "success");

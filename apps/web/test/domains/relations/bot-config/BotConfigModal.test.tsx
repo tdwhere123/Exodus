@@ -216,8 +216,9 @@ describe("BotConfigModal", () => {
 
   it("keeps Persona revision history collapsed by default and supports paginated lazy-loaded history", () => {
     const collapsedHtml = renderModal({ initialSection: "persona" });
-    expect(collapsedHtml).toContain("Long-Term Agreement");
-    expect(collapsedHtml).toContain("Behavioral Habits");
+    expect(collapsedHtml).toContain("Managed autonomously by this Bot through conversation.");
+    expect(collapsedHtml).toContain("Long-Term Agreements");
+    expect(collapsedHtml).toContain("Self-Identity &amp; Habits");
     expect(collapsedHtml).toContain("Keep code concise.");
     expect(collapsedHtml).toContain("Revision r3");
     expect(collapsedHtml).toContain("Revision history");
@@ -376,14 +377,15 @@ describe("BotConfigModal", () => {
 });
 
 describe("Creation dialogs", () => {
-  it("offers no-model Bot creation and an optional initial persona", () => {
+  it("offers no-model Bot creation without initial persona or template inputs", () => {
     const html = renderTree(
       <CreateBotModal open onOpenChange={vi.fn()} onCreate={vi.fn()} models={[]} />,
     );
     expect(html).toContain("No default model");
     expect(html).toContain("Choose a model before chatting.");
     expect(html).toContain("Upload portrait");
-    expect(html).toContain("Initial persona (optional)");
+    expect(html).not.toContain("Initial persona");
+    expect(html).not.toContain("<textarea");
     expect(html).toMatch(/<button[^>]*(?=[^>]*type="submit")(?=[^>]*disabled)/);
   });
 

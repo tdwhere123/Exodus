@@ -2,13 +2,31 @@ import { describe, expect, it } from "@effect/vitest";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import {
-  ProjectId, ProviderInstanceId, Bot, BotId, RequestId, } from "@exodus/contracts/protocol/identity";
+  ProjectId,
+  ProviderInstanceId,
+  Bot,
+  BotId,
+  RequestId,
+} from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
-  BotBatchCreateResultCard, BotSkillConfig, CreateBotCommand, RenameBotCommand, RetryFailedBotBatchCommand, SetBotSkillEnabledCommand, SetBotSkillsConfigCommand, SetMainBotCommand, UpdateBotAvatarCommand, UpdateBotDefaultModelCommand, deriveBotSkillId, } from "@exodus/contracts/bot";
+  BotBatchCreateResultCard,
+  BotSkillConfig,
+  CreateBotCommand,
+  RenameBotCommand,
+  RetryFailedBotBatchCommand,
+  SetBotSkillEnabledCommand,
+  SetBotSkillsConfigCommand,
+  SetMainBotCommand,
+  UpdateBotAvatarCommand,
+  UpdateBotDefaultModelCommand,
+  deriveBotSkillId,
+} from "@exodus/contracts/bot";
 import { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
-  DomainProjectionStreamItem, ProjectionCursor, } from "@exodus/contracts/protocol/projection";
+  DomainProjectionStreamItem,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -16,10 +34,37 @@ import { Atom } from "effect/reactivity";
 
 import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
 import { createExodusDispatchCommand } from "../../../src/protocol/command/command.ts";
-import { applyDomainProjectionStreamItem, emptyDomainProjectionState } from "../../../src/protocol/projection/projectionReducer.ts";
-import { makeCreateBotEnvelope, makeRenameBotEnvelope, makeRetryFailedBatchFromCardEnvelope, makeRetryFailedBotBatchEnvelope, makeSetBotSkillEnabledEnvelope, makeSetBotSkillsConfigEnvelope, makeSetMainBotEnvelope, makeUpdateBotAvatarEnvelope, makeUpdateBotDefaultModelEnvelope } from "../../../src/bot/identity/envelopes.ts";
-import { makeGrantBotProjectEnvelope, makeRevokeBotProjectEnvelope } from "../../../src/access/project-grants/envelopes.ts";
-import { selectActiveBots, selectAllBots, selectAllBotsModelReadiness, selectAvailableSkillsForBot, selectBotBatchCreateCardView, selectBotById, selectBotModelReadiness, selectBotSkillConfigs, selectBotSkillEnabledMap, selectMainBot } from "../../../src/bot/identity/selectors.ts";
+import {
+  applyDomainProjectionStreamItem,
+  emptyDomainProjectionState,
+} from "../../../src/protocol/projection/projectionReducer.ts";
+import {
+  makeCreateBotEnvelope,
+  makeRenameBotEnvelope,
+  makeRetryFailedBatchFromCardEnvelope,
+  makeRetryFailedBotBatchEnvelope,
+  makeSetBotSkillEnabledEnvelope,
+  makeSetBotSkillsConfigEnvelope,
+  makeSetMainBotEnvelope,
+  makeUpdateBotAvatarEnvelope,
+  makeUpdateBotDefaultModelEnvelope,
+} from "../../../src/bot/identity/envelopes.ts";
+import {
+  makeGrantBotProjectEnvelope,
+  makeRevokeBotProjectEnvelope,
+} from "../../../src/access/project-grants/envelopes.ts";
+import {
+  selectActiveBots,
+  selectAllBots,
+  selectAllBotsModelReadiness,
+  selectAvailableSkillsForBot,
+  selectBotBatchCreateCardView,
+  selectBotById,
+  selectBotModelReadiness,
+  selectBotSkillConfigs,
+  selectBotSkillEnabledMap,
+  selectMainBot,
+} from "../../../src/bot/identity/selectors.ts";
 
 const timestamp = "2026-11-25T00:00:00.000Z";
 const piInstance = ProviderInstanceId.make("pi");
@@ -56,14 +101,26 @@ const readyProvider = (
 
 it("builds grant and revoke envelopes with their distinct revision preconditions", () => {
   const requestId = "project-grant";
-  const payload = { botId: BotId.make("bot-1"), projectId: ProjectId.make("project-1"), reason: "Work" };
+  const payload = {
+    botId: BotId.make("bot-1"),
+    projectId: ProjectId.make("project-1"),
+    reason: "Work",
+  };
   expect(makeGrantBotProjectEnvelope({ requestId, ...payload, expectedVersion: null })).toEqual({
-    requestId, command: "bot.project.grant", expectedVersion: null, payload,
+    requestId,
+    command: "bot.project.grant",
+    expectedVersion: null,
+    payload,
   });
   expect(makeRevokeBotProjectEnvelope({ requestId, ...payload, expectedVersion: 3 })).toEqual({
-    requestId, command: "bot.project.revoke", expectedVersion: 3, payload,
+    requestId,
+    command: "bot.project.revoke",
+    expectedVersion: 3,
+    payload,
   });
-  expect(() => makeRevokeBotProjectEnvelope({ requestId, ...payload, expectedVersion: 0 })).toThrow();
+  expect(() =>
+    makeRevokeBotProjectEnvelope({ requestId, ...payload, expectedVersion: 0 }),
+  ).toThrow();
 });
 
 describe("Bot client-runtime helpers", () => {
@@ -81,7 +138,6 @@ describe("Bot client-runtime helpers", () => {
         requestId: "req-1",
         name: "Orchid",
         identityColor: "sage",
-        personaSeed: "Stay concise.",
       }),
       makeRenameBotEnvelope({
         requestId: "req-2",

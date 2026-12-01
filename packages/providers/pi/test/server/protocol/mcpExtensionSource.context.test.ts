@@ -36,7 +36,11 @@ type CommandHandler = (args: string) => Promise<void>;
 type AgentStartHook = (
   event: {
     systemPrompt: string;
-    systemPromptOptions?: { sections?: Record<string, string> | null };
+    systemPromptOptions?: {
+      customPrompt?: string;
+      forceSystemPrompt?: string;
+      sections?: Record<string, string> | null;
+    };
   },
   ctx: {
     isProjectTrusted?: () => boolean;
@@ -182,18 +186,22 @@ describe("protected Pi filesystem paths", () => {
         await NodeFSP.writeFile(protectedEntry, "decoy");
         await NodeFSP.writeFile(envPath, "decoy");
 
-        const { handlers, nativeTools } = await loadExtension({
-          HOME: home,
-          [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
-          [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required",
-        }, { home, cwd, mcp: true, context: () => new Response(null, { status: 204 }) });
+        const { handlers, nativeTools } = await loadExtension(
+          {
+            HOME: home,
+            [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+            [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required",
+          },
+          { home, cwd, mcp: true, context: () => new Response(null, { status: 204 }) },
+        );
         const hook = handlers.get("tool_call") as ToolCallHook;
         const write = nativeTools.get("write")!;
         const read = nativeTools.get("read")!;
         const edit = nativeTools.get("edit")!;
         await write("safe-write", { path: "docs/note", content: "original" });
         await edit("safe-edit", {
-          path: "docs/note", edits: [{ oldText: "original", newText: "edited" }],
+          path: "docs/note",
+          edits: [{ oldText: "original", newText: "edited" }],
         });
         expect(await read("safe-read", { path: "docs/note" })).toMatchObject({
           content: [{ type: "text", text: "edited" }],
@@ -207,20 +215,30 @@ describe("protected Pi filesystem paths", () => {
           await NodeFSP.symlink(safe, alias);
           const input = { path, content: "overwritten" };
           let confirmed = false;
-          expect(await hook({ toolName: "write", input }, {
-            ui: { confirm: async () => {
-              confirmed = true;
-              await NodeFSP.unlink(alias);
-              await NodeFSP.symlink(protectedPath, alias);
-              return true;
-            } },
-          })).toMatchObject({ block: true, reason: expect.stringContaining("Protected host paths") });
+          expect(
+            await hook(
+              { toolName: "write", input },
+              {
+                ui: {
+                  confirm: async () => {
+                    confirmed = true;
+                    await NodeFSP.unlink(alias);
+                    await NodeFSP.symlink(protectedPath, alias);
+                    return true;
+                  },
+                },
+              },
+            ),
+          ).toMatchObject({ block: true, reason: expect.stringContaining("Protected host paths") });
           expect(confirmed).toBe(true);
           await expect(read("blocked-read", { path })).rejects.toThrow("Protected host paths");
           await expect(write("blocked-write", input)).rejects.toThrow("Protected host paths");
-          await expect(edit("blocked-edit", {
-            path, edits: [{ oldText: "decoy", newText: "overwritten" }],
-          })).rejects.toThrow("Protected host paths");
+          await expect(
+            edit("blocked-edit", {
+              path,
+              edits: [{ oldText: "decoy", newText: "overwritten" }],
+            }),
+          ).rejects.toThrow("Protected host paths");
           await NodeFSP.unlink(alias);
         }
         expect(await NodeFSP.readFile(protectedEntry, "utf8")).toBe("decoy");
@@ -298,7 +316,9 @@ describe("protected Pi filesystem paths", () => {
           }
         }
         const hostEnvUrl = NodeURL.pathToFileURL(NodePath.join(home, ".env")).href;
-        expect(await hook({ toolName: "read", input: { file_path: hostEnvUrl } }, ctx)).toMatchObject({
+        expect(
+          await hook({ toolName: "read", input: { file_path: hostEnvUrl } }, ctx),
+        ).toMatchObject({
           block: true,
         });
         for (const path of ["state-0/nested/new", "unresolved/new"]) {
@@ -306,7 +326,9 @@ describe("protected Pi filesystem paths", () => {
             block: true,
           });
         }
-        expect(await hook({ toolName: "write", input: { path: "new/normal" } }, ctx)).toBeUndefined();
+        expect(
+          await hook({ toolName: "write", input: { path: "new/normal" } }, ctx),
+        ).toBeUndefined();
         expect(await hook({ toolName: "read", input: { path: ".env" } }, ctx)).toBeUndefined();
         expect(await hook({ toolName: "grep", input: {} }, ctx)).toBeUndefined();
 
@@ -322,7 +344,11 @@ describe("protected Pi filesystem paths", () => {
         ) as string[];
         expect(maskArgs).toEqual([
           ...dirs.flatMap((name) => ["--perms", "0000", "--tmpfs", NodePath.join(home, name)]),
-          ...[NodePath.join(home, ".env"), envTarget].flatMap((path) => ["--ro-bind", "/dev/null", path]),
+          ...[NodePath.join(home, ".env"), envTarget].flatMap((path) => [
+            "--ro-bind",
+            "/dev/null",
+            path,
+          ]),
         ]);
         expect(await NodeFSP.readFile(NodePath.join(home, ".env"), "utf8")).toBe("fixture");
         expect(await NodeFSP.readFile(NodePath.join(cwd, ".env"), "utf8")).toBe("workspace");
@@ -366,8 +392,12 @@ describe("Pi Run context", () => {
     );
     expect(calls).toEqual(["reserve", "finish"]);
   });
-  it("acknowledges after assembling authenticated context into the system prompt", async () => {
+  it("replaces Pi default coding preamble with authenticated Exodus context and acknowledges after assembly", async () => {
     const sections: Record<string, string> = {};
+    const systemPromptOptions: {
+      customPrompt?: string;
+      sections: Record<string, string>;
+    } = { sections };
     const calls: string[] = [];
     const { handlers, commands } = await loadExtension(
       { [EXODUS_PI_REQUIRE_GUARD_ENV]: "1" },
@@ -378,7 +408,8 @@ describe("Pi Run context", () => {
           if (route === "/mcp/execution-context") {
             return Response.json({ stablePrefix: "persona prefix", deliveryId: "delivery-id" });
           }
-          assert.include(sections.exodus_orchestration, "persona prefix");
+          assert.equal(systemPromptOptions.customPrompt, "persona prefix");
+          assert.isUndefined(sections.exodus_orchestration);
           assert.deepEqual(JSON.parse(body!), { deliveryId: "delivery-id" });
           return new Response(null, { status: 204 });
         },
@@ -388,14 +419,33 @@ describe("Pi Run context", () => {
     const userBash = handlers.get("user_bash") as () => { result: { exitCode: number } };
     assert.equal(userBash().result.exitCode, 1);
     const hook = handlers.get("before_agent_start") as AgentStartHook;
-    await hook(
-      { systemPrompt: "base", systemPromptOptions: { sections } },
+    const result = await hook(
+      { systemPrompt: "base", systemPromptOptions },
       {
         isProjectTrusted: () => true,
         ui: { notify: assert.fail },
       },
     );
+    assert.isUndefined(result);
+    assert.equal(systemPromptOptions.customPrompt, "persona prefix");
+    assert.notInclude(systemPromptOptions.customPrompt ?? "", "orchestrator_capabilities");
+    assert.notInclude(systemPromptOptions.customPrompt ?? "", "pull_request_linking");
     assert.deepEqual(calls, ["/mcp/execution-context", "/mcp/execution-context/ack"]);
+
+    // When an explicit customPrompt is already set, preserve it and attach Exodus context separately.
+    const explicitOptions: { customPrompt?: string; sections: Record<string, string> } = {
+      customPrompt: "user custom prompt",
+      sections: {},
+    };
+    await hook(
+      { systemPrompt: "base", systemPromptOptions: explicitOptions },
+      {
+        isProjectTrusted: () => true,
+        ui: { notify: assert.fail },
+      },
+    );
+    assert.equal(explicitOptions.customPrompt, "user custom prompt");
+    assert.equal(explicitOptions.sections.exodus_context, "persona prefix");
   });
 
   it("throws on an unsuccessful fetch without acknowledging it", async () => {
@@ -411,10 +461,12 @@ describe("Pi Run context", () => {
       },
     );
     const hook = handlers.get("before_agent_start") as AgentStartHook;
-    const sections = {};
+    const systemPromptOptions: { customPrompt?: string; sections: Record<string, string> } = {
+      sections: {},
+    };
     await expect(
       hook(
-        { systemPrompt: "base", systemPromptOptions: { sections } },
+        { systemPrompt: "base", systemPromptOptions },
         {
           isProjectTrusted: () => true,
           ui: { notify: assert.fail },
@@ -422,7 +474,8 @@ describe("Pi Run context", () => {
       ),
     ).rejects.toThrow("Run context delivery failed");
     assert.deepEqual(calls, ["/mcp/execution-context"]);
-    assert.deepEqual(sections, {});
+    assert.isUndefined(systemPromptOptions.customPrompt);
+    assert.deepEqual(systemPromptOptions.sections, {});
   });
 });
 

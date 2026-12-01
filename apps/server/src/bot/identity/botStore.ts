@@ -1,3 +1,4 @@
+import { BOT_COGNITIVE_SEEDS, selectCognitiveSeedByIndex } from "@exodus/contracts/bot";
 import {
   Bot,
   BotId,
@@ -77,18 +78,27 @@ export const listAllBots = Effect.fn("ExodusBotStore.listAllBots")(function* () 
   return yield* Effect.forEach(rows, toBot);
 });
 
-const seedInitialPersonaIfPresent = Effect.fn("ExodusBotStore.seedPersona")(function* (
+function pickRandomCognitiveSeed(): string {
+  const count = BOT_COGNITIVE_SEEDS.length;
+  const limit = Math.floor(0x1_0000_0000 / count) * count;
+  const buf = new Uint32Array(1);
+  let sample = limit;
+  while (sample >= limit) {
+    globalThis.crypto.getRandomValues(buf);
+    sample = buf[0]!;
+  }
+  return selectCognitiveSeedByIndex(sample);
+}
+
+const seedInitialCognitiveSpark = Effect.fn("ExodusBotStore.seedCognitiveSpark")(function* (
   botId: BotId,
-  personaSeed: string | null | undefined,
+  cognitiveSeed: string,
   documents: PersonaDocuments["Service"] | undefined,
 ) {
-  if (personaSeed === undefined || personaSeed === null || personaSeed.trim().length === 0) {
+  if (documents === undefined) {
     return null as Revision | null;
   }
-  if (documents === undefined) {
-    return yield* Effect.fail({ _tag: "configuration_unavailable" as const });
-  }
-  const result = yield* documents.seedInitialAgreement(botId, personaSeed, null).pipe(
+  const result = yield* documents.seedInitialSelfHabits(botId, cognitiveSeed, null).pipe(
     Effect.catchTags({
       PersonaStorageError: () => Effect.fail({ _tag: "internal_fault" as const }),
       PersonaKindNotWritableError: () => Effect.fail({ _tag: "permission_denied" as const }),
@@ -101,24 +111,33 @@ const seedInitialPersonaIfPresent = Effect.fn("ExodusBotStore.seedPersona")(func
   return result.document.revision;
 });
 
-class SeedBotIds extends Context.Reference<ReadonlyMap<string, BotId>>(
-  "@exodus/server/bot/identity/botStore/SeedBotIds", { defaultValue: () => new Map() },
+interface SeedBotAssignment {
+  readonly botId: BotId;
+  readonly cognitiveSeed: string;
+}
+
+class SeedBotAssignments extends Context.Reference<ReadonlyMap<string, SeedBotAssignment>>(
+  "@exodus/server/bot/identity/botStore/SeedBotAssignments",
+  { defaultValue: () => new Map() },
 ) {}
 
 export const withBotSeeds = Effect.fn("ExodusBotStore.withSeeds")(function* <A, E, R>(
   documents: PersonaDocuments["Service"] | undefined,
-  items: ReadonlyArray<{ readonly itemKey?: string; readonly personaSeed?: string | null }>,
+  items: ReadonlyArray<{ readonly itemKey?: string }>,
   use: Effect.Effect<A, E, R>,
 ) {
   if (documents === undefined) return yield* use;
-  const ids = new Map<string, BotId>();
-  const blobs = items.flatMap(({ itemKey, personaSeed }) => {
-    if (!personaSeed?.trim()) return [];
+  const assignments = new Map<string, SeedBotAssignment>();
+  const blobs = items.map(({ itemKey }) => {
     const botId = BotId.make(uuidV4Unsafe());
-    ids.set(itemKey ?? "", botId);
-    return [{ selector: { kind: "self_agreement" as const, botId }, content: personaSeed }];
+    const cognitiveSeed = pickRandomCognitiveSeed();
+    assignments.set(itemKey ?? "", { botId, cognitiveSeed });
+    return { selector: { kind: "self_habits" as const, botId }, content: cognitiveSeed };
   });
-  return yield* documents.withStagedBlobs(blobs, Effect.provideService(use, SeedBotIds, ids));
+  return yield* documents.withStagedBlobs(
+    blobs,
+    Effect.provideService(use, SeedBotAssignments, assignments),
+  );
 });
 
 export const createBotInTx = Effect.fn("ExodusBotStore.createBot")(function* (
@@ -127,14 +146,15 @@ export const createBotInTx = Effect.fn("ExodusBotStore.createBot")(function* (
     readonly avatar?: string | null;
     readonly identityColor: string;
     readonly defaultModel?: PiModelSelection | null;
-    readonly personaSeed?: string | null;
   },
   documents: PersonaDocuments["Service"] | undefined,
   itemKey = "",
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.formatIso(yield* DateTime.now);
-  const botId = (yield* SeedBotIds).get(itemKey) ?? BotId.make(uuidV4Unsafe());
+  const assigned = (yield* SeedBotAssignments).get(itemKey);
+  const botId = assigned?.botId ?? BotId.make(uuidV4Unsafe());
+  const cognitiveSeed = assigned?.cognitiveSeed ?? pickRandomCognitiveSeed();
   const conversationId = ConversationId.make(uuidV4Unsafe());
   const existingMain = yield* sql<{ readonly botId: string }>`
     SELECT bot_id AS botId FROM exodus_bots WHERE is_main = 1
@@ -164,11 +184,7 @@ export const createBotInTx = Effect.fn("ExodusBotStore.createBot")(function* (
 
   const bot = yield* toBot(botRow!);
   const mainConversation = yield* decodeConversation(conversationRow).pipe(Effect.orDie);
-  const personaSeedRevision = yield* seedInitialPersonaIfPresent(
-    bot.botId,
-    input.personaSeed,
-    documents,
-  );
+  const personaSeedRevision = yield* seedInitialCognitiveSpark(bot.botId, cognitiveSeed, documents);
   return {
     result: { bot, mainConversation, personaSeedRevision },
     changes: [

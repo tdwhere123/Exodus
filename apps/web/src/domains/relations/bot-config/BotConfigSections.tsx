@@ -48,7 +48,9 @@ export function PersonaSection({
         });
   return (
     <FormSection
-      title={kind === "self_agreement" ? <T>Long-Term Agreement</T> : <T>Behavioral Habits</T>}
+      title={
+        kind === "self_agreement" ? <T>Long-Term Agreements</T> : <T>Self-Identity &amp; Habits</T>
+      }
       description={description}
     >
       <div data-relation="persona-body">{document.body || <T>Empty</T>}</div>

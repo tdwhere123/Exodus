@@ -7,6 +7,7 @@ import {
   MessageId as NativeMessageId,
   NodeId,
   ProjectId,
+  type ProviderInstanceId,
   ProviderSessionId,
   RunId,
   RuntimeRequestId,
@@ -27,10 +28,7 @@ import {
 } from "@exodus/contracts/bot";
 import { GrantBotProjectCommand, type ExecutionCallerContext } from "@exodus/contracts/access";
 import { MessageId } from "@exodus/contracts/conversation";
-import {
-  StartWorkerResult,
-  WorkCancelCommand,
-} from "@exodus/contracts/work";
+import { StartWorkerResult, WorkCancelCommand } from "@exodus/contracts/work";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
 import * as DateTime from "effect/DateTime";
@@ -60,7 +58,10 @@ import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthor
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { listAllBots, readBotById } from "../../../src/bot/identity/botStore.ts";
 import * as Lifecycle from "../../../src/bot/lifecycle/lifecycleService.ts";
-import { listDeletionStepsForJobInTx, readDeletionJobInTx } from "../../../src/bot/lifecycle/lifecycleStore.ts";
+import {
+  listDeletionStepsForJobInTx,
+  readDeletionJobInTx,
+} from "../../../src/bot/lifecycle/lifecycleStore.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
 import {
   makeObservationExecution,
@@ -84,7 +85,11 @@ import { createFormalSource } from "../../../src/source/reader/sourceStore.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
 import { readWorkItemInTx, recordAttemptTerminalInTx } from "../../../src/work/item/workStore.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
+import {
+  makePiTestHarness,
+  piTestServices,
+  requirePinnedPiExecutable,
+} from "../pi/piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 const decodeWorkerStart = Schema.decodeUnknownEffect(StartWorkerResult);
@@ -161,8 +166,8 @@ const observation = Effect.fn("LifecycleRecoveryFixture.observation")(function* 
     maxWakesPerWindow: 1,
     quotaWindowMs: 60_000,
     status: "active",
-    createdAt: now,
-    updatedAt: now,
+    createdAt: options?.subscription?.createdAt ?? now,
+    updatedAt: options?.subscription?.updatedAt ?? now,
   });
   return sub;
 });
@@ -300,13 +305,11 @@ it.live(
             name: "Private Bot",
             identityColor: "sage",
             defaultModel: model,
-            personaSeed: "Private persona.",
           })).bot;
           const sibling = (yield* bots.createBot({
             name: "Sibling",
             identityColor: "blue",
             defaultModel: model,
-            personaSeed: "Sibling persona.",
           })).bot;
           const daemon = yield* runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
           const first = (yield* main.send({
@@ -703,18 +706,37 @@ const seedRuntimeRequests = Effect.fn("LifecycleRecoveryFixture.seedRuntimeReque
 
 const seedInterruptedWork = Effect.fn("LifecycleRecoveryFixture.seedInterruptedWork")(function* (
   caller: Awaited<Effect.Success<ReturnType<typeof provisionObservationMain>>>,
+  providerInstanceId: ProviderInstanceId,
 ) {
   const main = yield* MainService;
   const work = yield* WorkService;
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.formatIso(yield* DateTime.now);
   const seedRunId = RunId.make("run:seed-interrupted-work");
+  const makeSeedRunPayload = (status: "running" | "completed") =>
+    JSON.stringify({
+      id: seedRunId,
+      threadId: caller.threadId,
+      ordinal: 1,
+      providerInstanceId,
+      modelSelection: { instanceId: providerInstanceId, model: "local-contract/baseline" },
+      providerThreadId: null,
+      userMessageId: "msg:seed-interrupted-work",
+      rootNodeId: "node-seed-work",
+      activeAttemptId: null,
+      status,
+      requestedAt: now,
+      startedAt: now,
+      completedAt: status === "completed" ? now : null,
+      checkpointId: null,
+      contextHandoffId: null,
+    });
   yield* sql`
     INSERT INTO orchestration_v2_projection_runs (
       run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
     ) VALUES (
       ${seedRunId}, ${caller.threadId}, 1, 'pi', 'running', ${now},
-      '{"rootNodeId":"node-seed-work"}', 'pi-main'
+      ${makeSeedRunPayload("running")}, ${providerInstanceId}
     )
   `;
   const start = Effect.fn("LifecycleRecoveryFixture.startWorker")(function* (label: string) {
@@ -745,7 +767,7 @@ const seedInterruptedWork = Effect.fn("LifecycleRecoveryFixture.seedInterruptedW
   const failed = yield* start("Interrupted after native rejection");
   yield* sql`
     UPDATE orchestration_v2_projection_runs
-    SET status = 'completed', completed_at = ${now}
+    SET status = 'completed', completed_at = ${now}, payload_json = ${makeSeedRunPayload("completed")}
     WHERE run_id = ${seedRunId}
   `;
   expect(
@@ -805,7 +827,7 @@ it.live(
         const orchestrator = yield* OrchestratorV2;
         const caller = yield* provisionObservationMain(pi);
         const lostRequests = yield* seedRuntimeRequests(caller.threadId);
-        const work = yield* seedInterruptedWork(caller);
+        const work = yield* seedInterruptedWork(caller, pi.instanceId);
         expect(
           (yield* dispatch(
             command("archive-with-active-work", BotArchiveCommand, {
@@ -926,9 +948,11 @@ it.live(
         expect(report.barriers.archivedBotIds.has(archived.botId)).toBe(true);
         expect(report.barriers.cancelledEffects).toBeGreaterThan(0);
         expect(report.unknownEffectsHeld).toBe(1);
-        expect(yield* sql`
+        expect(
+          yield* sql`
           SELECT status, outcome_code FROM orchestration_v2_effect_outbox WHERE effect_id = 'native-unproven'
-        `).toEqual([{ status: "cancelled", outcome_code: "unknown_native_effect" }]);
+        `,
+        ).toEqual([{ status: "cancelled", outcome_code: "unknown_native_effect" }]);
         expect(report.observationRecovery.cursorCounts).toEqual([
           { coverageMode: "full_catchup", count: 1 },
           { coverageMode: "history_gap", count: 1 },
@@ -988,7 +1012,9 @@ it.live(
         WHERE subscription_id = ${shared.subscriptionId} AND channel = 'worker_execution'
         ORDER BY status`,
         ).toEqual([{ status: "admitted" }, { status: "suppressed_offline" }]);
-        expect((yield* orchestrator.getThreadProjection(caller.threadId)).runs).toEqual(recovered.runs);
+        expect((yield* orchestrator.getThreadProjection(caller.threadId)).runs).toEqual(
+          recovered.runs,
+        );
       }).pipe(
         Effect.provide(
           Layer.merge(EffectOutbox.layer, Barriers.layer).pipe(

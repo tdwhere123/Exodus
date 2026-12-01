@@ -108,6 +108,12 @@ function BotSettings(props: BotModalSettingsProps) {
         )}
         {section === "persona" && (
           <>
+            <p data-relation="relation-note">
+              <T>
+                Managed autonomously by this Bot through conversation. View history, revert, or
+                reset here.
+              </T>
+            </p>
             {props.personaLoading && <LoadingNote label={<T>Loading persona…</T>} />}
             {props.personaError && (
               <Alert variant="error">

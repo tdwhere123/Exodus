@@ -221,7 +221,6 @@ describe("OnboardingFlow model & envelope helpers", () => {
       name: "  Mira  ",
       portrait: { kind: "neighbor", id: "mira" },
       defaultModel: null,
-      personaSeed: "  Keep notes concise.  ",
     });
 
     expect(unreadyEnvelope.command).toBe(CreateBotCommand);
@@ -230,8 +229,8 @@ describe("OnboardingFlow model & envelope helpers", () => {
       avatar: "mira",
       identityColor: "sage",
       defaultModel: null,
-      personaSeed: "Keep notes concise.",
     });
+    expect("personaSeed" in unreadyEnvelope.payload).toBe(false);
 
     const readyEnvelope = buildOnboardingCreateBotEnvelope({
       requestId: "req-ready",
@@ -242,7 +241,6 @@ describe("OnboardingFlow model & envelope helpers", () => {
         model: "anthropic/claude-sonnet",
         effort: "medium",
       },
-      personaSeed: "   ",
     });
 
     expect(readyEnvelope.payload).toEqual({
@@ -254,7 +252,6 @@ describe("OnboardingFlow model & envelope helpers", () => {
         model: "anthropic/claude-sonnet",
         effort: "medium",
       },
-      personaSeed: null,
     });
   });
 
@@ -351,7 +348,7 @@ describe("OnboardingFlow rendering", () => {
     expect(html).not.toContain("Create Bot without model (configure later)");
   });
 
-  it("renders Step 2 with NeighborAvatar half-body, 12 headshot pickers, upload, unready notice, and one-line persona seed", () => {
+  it("renders Step 2 with NeighborAvatar half-body, 12 headshot pickers, upload, unready notice, and no preset persona input", () => {
     const noModelHtml = render(<OnboardingFlow defaultStep="create" models={[]} />);
 
     expect(noModelHtml).toContain('data-step="create"');
@@ -361,7 +358,8 @@ describe("OnboardingFlow rendering", () => {
     expect(noModelHtml).toContain("Upload portrait");
     expect(noModelHtml).toContain("No default model (unready)");
     expect(noModelHtml).toContain("This Bot will be created as unready until you connect a model.");
-    expect(noModelHtml).toContain("Persona seed (optional)");
+    expect(noModelHtml).not.toContain("Persona seed");
+    expect(noModelHtml).not.toContain("Initial persona");
     expect(noModelHtml).not.toContain("<textarea");
     expect(noModelHtml).toMatch(/<button[^>]*type="submit"[^>]*disabled=""/);
 

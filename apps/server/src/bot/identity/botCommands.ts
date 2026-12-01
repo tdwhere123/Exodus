@@ -195,8 +195,10 @@ const prepareBotCommandImpl = (documents: PersonaDocuments["Service"]) =>
     if (envelope.command === CreateBotCommand) {
       const payload = decodeCreateBotPayloadOption(envelope.payload);
       if (Option.isSome(payload)) {
-        return yield* withBotSeeds(documents, [payload.value], commit).pipe(
-          Effect.catchTags({ PersonaStorageError: () => Effect.fail({ _tag: "internal_fault" } as const) }),
+        return yield* withBotSeeds(documents, [{}], commit).pipe(
+          Effect.catchTags({
+            PersonaStorageError: () => Effect.fail({ _tag: "internal_fault" } as const),
+          }),
         );
       }
     }
@@ -204,10 +206,12 @@ const prepareBotCommandImpl = (documents: PersonaDocuments["Service"]) =>
       const payload = decodeRetryFailedBotBatchPayloadOption(envelope.payload);
       if (Option.isSome(payload)) {
         const { failedItems } = yield* readRetryItems(payload.value).pipe(
-          Effect.mapError(() => ({ _tag: "internal_fault" } as const)),
+          Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
         );
         return yield* withBotSeeds(documents, failedItems, commit).pipe(
-          Effect.catchTags({ PersonaStorageError: () => Effect.fail({ _tag: "internal_fault" } as const) }),
+          Effect.catchTags({
+            PersonaStorageError: () => Effect.fail({ _tag: "internal_fault" } as const),
+          }),
         );
       }
     }

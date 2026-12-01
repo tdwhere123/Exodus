@@ -2,7 +2,14 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { BotId } from "../../../src/protocol/identity/ids.ts";
-import { ExodusRpcGroup, EXODUS_PERSONA_QUERY_METHODS } from "../../../src/protocol/rpc/exodusRpc.ts";
+import {
+  ExodusRpcGroup,
+  EXODUS_PERSONA_QUERY_METHODS,
+} from "../../../src/protocol/rpc/exodusRpc.ts";
+import {
+  BOT_COGNITIVE_SEEDS,
+  selectCognitiveSeedByIndex,
+} from "../../../src/bot/persona/cognitiveSeeds.ts";
 import {
   EditAboutMeCommand,
   EditAboutMePayload,
@@ -27,9 +34,10 @@ import {
   ResetPersonaDocumentPayload,
   RevertPersonaDocumentCommand,
   RevertPersonaDocumentPayload,
+  SELF_AGREEMENT_WRITE_TOOL_DESCRIPTION,
+  SELF_HABITS_WRITE_TOOL_DESCRIPTION,
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
-  PERSONA_SELF_WRITE_TOOL_DESCRIPTION,
   PERSONA_SELF_WRITE_TOOL_NAMES,
   isPersonaBearingBindingKind,
   isPersonaSelfWriteToolName,
@@ -75,13 +83,24 @@ const emptyAboutMe = {
 } as const;
 
 describe("persona contracts", () => {
-  it("publishes a size cap and a product baseline under that cap", () => {
+  it("publishes a size cap, minimal product baseline, and open-ended cognitive seed pool", () => {
     expect(PERSONA_DOCUMENT_MAX_BYTES).toBe(65_536);
-    expect(PUBLIC_BASELINE_REVISION).toBe(1);
+    expect(PUBLIC_BASELINE_REVISION).toBe(2);
     expect(new TextEncoder().encode(PUBLIC_BASELINE_CONTENT).byteLength).toBeLessThan(
       PERSONA_DOCUMENT_MAX_BYTES,
     );
     expect(PUBLIC_BASELINE_CONTENT.length).toBeGreaterThan(0);
+    expect(PUBLIC_BASELINE_CONTENT).not.toContain("Stay in character");
+
+    expect(BOT_COGNITIVE_SEEDS.length).toBeGreaterThanOrEqual(16);
+    for (const seed of BOT_COGNITIVE_SEEDS) {
+      expect(seed.trim().length).toBeGreaterThan(0);
+      expect(seed.length).toBeLessThan(96);
+      expect(seed).not.toMatch(/^(You are|Act as|Always|Never)\b/i);
+    }
+    expect(selectCognitiveSeedByIndex(0)).toBe(BOT_COGNITIVE_SEEDS[0]);
+    expect(selectCognitiveSeedByIndex(BOT_COGNITIVE_SEEDS.length)).toBe(BOT_COGNITIVE_SEEDS[0]);
+    expect(selectCognitiveSeedByIndex(-1)).toBe(BOT_COGNITIVE_SEEDS.at(-1));
   });
 
   it("round-trips document views, history, write results, and selectors", () => {
@@ -152,10 +171,13 @@ describe("persona contracts", () => {
     expect(personaSelfWriteCeilingId("update_self_agreement")).toBe(
       "mcp__exodus__update_self_agreement",
     );
-    expect(PERSONA_SELF_WRITE_TOOL_DESCRIPTION).toContain("long-term behavior");
-    expect(PERSONA_SELF_WRITE_TOOL_DESCRIPTION).toContain("this/that");
-    expect(PERSONA_SELF_WRITE_TOOL_DESCRIPTION).toContain("only after the save succeeds");
-    expect(PERSONA_SELF_WRITE_TOOL_DESCRIPTION).toContain("not this time");
+    expect(SELF_AGREEMENT_WRITE_TOOL_DESCRIPTION).toContain("long-term agreements");
+    expect(SELF_AGREEMENT_WRITE_TOOL_DESCRIPTION).toContain("this/that");
+    expect(SELF_AGREEMENT_WRITE_TOOL_DESCRIPTION).toContain("after the write succeeds");
+    expect(SELF_AGREEMENT_WRITE_TOOL_DESCRIPTION).toContain("not this time");
+    expect(SELF_HABITS_WRITE_TOOL_DESCRIPTION).toContain("self-identity");
+    expect(SELF_HABITS_WRITE_TOOL_DESCRIPTION).toContain("without needing consistency");
+    expect(SELF_HABITS_WRITE_TOOL_DESCRIPTION).toContain("after the write succeeds");
   });
 
   it("requires a current query selector or Bot and accepts actor-free edits", () => {
@@ -167,7 +189,9 @@ describe("persona contracts", () => {
       expectedRevision: null,
       content: "",
     });
-    expect(() => decodeEdit({ actor: { kind: "bot" }, expectedRevision: null, content: "" })).toThrow();
+    expect(() =>
+      decodeEdit({ actor: { kind: "bot" }, expectedRevision: null, content: "" }),
+    ).toThrow();
     expect(() => decodeQuery({})).toThrow();
     expect(() => decodeQuery({ botId: " " })).toThrow();
     expectRoundTrip(PersonaBotDocuments, {

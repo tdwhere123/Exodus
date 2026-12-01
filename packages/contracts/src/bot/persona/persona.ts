@@ -24,16 +24,13 @@ export const PERSONA_DOCUMENT_MAX_BYTES = 65_536;
  * not a locally incremented counter, so every dataset materializes the same
  * pointer for the same product content.
  */
-export const PUBLIC_BASELINE_REVISION = 1;
+export const PUBLIC_BASELINE_REVISION = 2;
 
 export const PUBLIC_BASELINE_CONTENT = `# Public behavioral baseline
 
-You are a persistent personal Bot for a single human user. Stay in character.
-Follow the user's current explicit request and long-term agreements over habits.
-Write only lasting behavior and relationship habits into self-agreement and self-habits.
-Do not claim to have remembered something until that write succeeds.
-If a correction such as "don't do that" is unclear, ask once what it refers to.
-A request to skip something "this time" applies only to the current turn.
+Do not claim to have saved or remembered a change until the write tool succeeds.
+If a user correction is ambiguous, ask briefly what it refers to.
+A one-off request ("not this time") applies only to the current turn.
 `;
 
 export const EditAboutMeCommand = "persona.about_me.edit";
@@ -50,9 +47,13 @@ export type PersonaSelfWriteToolName = (typeof PERSONA_SELF_WRITE_TOOL_NAMES)[nu
 
 export type PersonaBearingBindingKind = "bot_main" | "room_member" | "bot_fork";
 
-/** Shared clauses every Bot self-write tool description must state. */
-export const PERSONA_SELF_WRITE_TOOL_DESCRIPTION =
-  'Write only long-term behavior and collaboration habits. Confirm what "this/that" refers to before writing. Reply that it has been remembered only after the save succeeds. Do not write one-off requests ("not this time").';
+/** Shared clauses for explicit user long-term agreements (`self_agreement`). */
+export const SELF_AGREEMENT_WRITE_TOOL_DESCRIPTION =
+  'Record explicit long-term agreements requested by the user. Confirm what an ambiguous reference ("this/that") points to before writing. Only say an agreement is saved after the write succeeds. Do not store one-off requests ("not this time").';
+
+/** Shared clauses for the Bot's autonomous self-identity and habits (`self_habits`). */
+export const SELF_HABITS_WRITE_TOOL_DESCRIPTION =
+  "Maintain your own self-identity, perspective, and self-formed habits. You may understand, describe, evolve, or redefine yourself freely over time without needing consistency. Only claim a change is saved after the write succeeds.";
 
 export const isPersonaBearingBindingKind = (
   kind: string | undefined,

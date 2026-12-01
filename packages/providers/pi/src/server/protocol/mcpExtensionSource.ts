@@ -1,8 +1,4 @@
-import {
-  EXECUTION_CONTEXT_PATH,
-  EXECUTION_CONTEXT_ACK_PATH,
-  MCP_TOOL_EXPOSURE_HEADER,
-} from "@exodus/provider-core/server/mcpSession";
+import { MCP_TOOL_EXPOSURE_HEADER } from "@exodus/provider-core/server/mcpSession";
 // No Exodus imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { EXODUS_ORCHESTRATION_INSTRUCTIONS } from "@exodus/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@exodus/provider-core/server/runtimeInstructions";
@@ -11,6 +7,7 @@ import { allowsPiSkillCommand } from "../session/skillFilter.ts";
 import { MANAGED_BASH_EXTENSION_SOURCE } from "./managedBashExtensionSource.ts";
 import { MANAGED_FILESYSTEM_EXTENSION_SOURCE } from "./managedFilesystemExtensionSource.ts";
 import { PROTECTED_HOME_EXTENSION_SOURCE } from "./protectedHomeExtensionSource.ts";
+import { SYSTEM_PROMPT_EXTENSION_SOURCE } from "./systemPromptExtensionSource.ts";
 
 export const PI_EXODUS_MCP_EXTENSION_FILENAME = "pi-exodus-mcp-extension.ts";
 
@@ -762,37 +759,6 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     reconcileDiscovery(ctx);
   });
 
-  const contextRequest = (path: string, deliveryId?: string) => fetch(new URL(path, endpoint), {
-    method: "POST",
-    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
-    ...(deliveryId === undefined ? {} : { body: JSON.stringify({ deliveryId }) }),
-    signal: AbortSignal.timeout(5_000),
-  });
-
-  // Keep guidance in the system prompt so leading slash commands still expand.
-  pi.on("before_agent_start", async (event, ctx) => {
-    reconcileDiscovery(ctx);
-    let extra = ORCHESTRATION_INSTRUCTIONS + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS;
-    let deliveryId: string | undefined;
-    if (requiresGuard) {
-      const response = await contextRequest(${JSON.stringify(EXECUTION_CONTEXT_PATH)});
-      if (response.status !== 200) throw new Error("Exodus Run context delivery failed.");
-      const context = await response.json();
-      if (typeof context?.stablePrefix !== "string" || typeof context.deliveryId !== "string") {
-        throw new Error("Exodus Run context is invalid.");
-      }
-      extra += "\\n\\n" + context.stablePrefix;
-      deliveryId = context.deliveryId;
-    }
-    const sections = event.systemPromptOptions?.sections;
-    const useSections = sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined;
-    const assembled = useSections ? undefined : { systemPrompt: event.systemPrompt + "\\n\\n" + extra };
-    if (useSections) sections.exodus_orchestration = extra;
-    if (deliveryId !== undefined) {
-      const response = await contextRequest(${JSON.stringify(EXECUTION_CONTEXT_ACK_PATH)}, deliveryId);
-      if (response.status !== 204) throw new Error("Exodus Run context acknowledgement failed.");
-    }
-    return assembled;
-  });
+${SYSTEM_PROMPT_EXTENSION_SOURCE}
 }
 `;

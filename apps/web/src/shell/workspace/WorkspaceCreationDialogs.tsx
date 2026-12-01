@@ -88,7 +88,6 @@ async function submitCreateBotDraft(input: {
       name: input.draft.name,
       portrait,
       defaultModel,
-      personaSeed: input.draft.personaSeed,
     });
     const result = await input.dispatchCommand(input.environmentId, envelope);
     if (result._tag === "Failure") {

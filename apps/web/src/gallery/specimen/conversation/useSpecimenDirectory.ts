@@ -48,7 +48,7 @@ function profile(
   avatarId: NeighborAvatarId | null,
   portraitSrc: string,
   opticalCenter: ContactOpticalCenter | null = null,
-  seed?: string,
+  fresh = false,
 ): BotProfile {
   return {
     name,
@@ -61,19 +61,24 @@ function profile(
     grants: {},
     skills: { reading: true, review: true },
     documents: {
-      self_agreement: [
-        { id: "1", body: { zh: "先弄清问题。", en: "Clarify the question first." } },
-        {
-          id: "2",
-          body: seed
-            ? { zh: seed, en: seed }
-            : {
+      self_agreement: fresh
+        ? []
+        : [
+            { id: "1", body: { zh: "先弄清问题。", en: "Clarify the question first." } },
+            {
+              id: "2",
+              body: {
                 zh: "先弄清问题，再给出依据。",
                 en: "Clarify the question, then show the evidence.",
               },
+            },
+          ],
+      self_habits: [
+        {
+          id: "1",
+          body: { zh: "一扇窗向两边敞开。", en: "A window opens both ways." },
         },
       ],
-      self_habits: [{ id: "1", body: { zh: "保留来源。", en: "Keep source notes." } }],
     },
   };
 }
@@ -163,7 +168,7 @@ export function useSpecimenDirectory(locale: SpecimenLocale) {
           draft.portrait.kind === "neighbor" ? draft.portrait.id : null,
           portraitSrc,
           avatar?.headshot.opticalCenter ?? null,
-          draft.personaSeed,
+          true,
         ),
         modelId: draft.modelId,
       },

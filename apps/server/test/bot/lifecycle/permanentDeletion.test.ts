@@ -1,4 +1,7 @@
-import { layerRichContentSources, layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimePorts.ts";
+import {
+  layerRichContentSources,
+  layerSnapshotPersonaVersions,
+} from "../../../src/composition/runtime/runtimePorts.ts";
 import { assert, it } from "@effect/vitest";
 import {
   AutomationReportId,
@@ -436,8 +439,8 @@ it.effect(
 
       yield* persona.ensurePublicBaseline();
       yield* persona.editAboutMe({ expectedRevision: null, content: "Shared profile" });
-      yield* persona.seedInitialAgreement(botA, "Private persona", null);
-      yield* persona.seedInitialAgreement(botB, "Sibling persona", null);
+      yield* persona.seedInitialSelfHabits(botA, "Private persona", null);
+      yield* persona.seedInitialSelfHabits(botB, "Sibling persona", null);
       const personaFiles = yield* sql<{ ownerId: string; relativePath: string }>`
       SELECT owner_id AS ownerId, relative_path AS relativePath FROM exodus_persona_versions
     `;
@@ -503,8 +506,8 @@ it.effect(
           personaVersionRefs: {
             publicBaselineVersion: null,
             aboutMeVersion: null,
-            selfAgreementVersion: 1,
-            selfHabitsVersion: null,
+            selfAgreementVersion: null,
+            selfHabitsVersion: 1,
           },
         })}, ${runId}
       )
@@ -538,10 +541,10 @@ it.effect(
       });
       assert.deepStrictEqual(
         yield* sql`
-        SELECT json_extract(snapshot_json, '$.personaVersionRefs.selfAgreementVersion') AS agreement
+        SELECT json_extract(snapshot_json, '$.personaVersionRefs.selfHabitsVersion') AS habits
         FROM exodus_execution_snapshots WHERE snapshot_id = ${snapshotId}
       `,
-        [{ agreement: 1 }],
+        [{ habits: 1 }],
       );
       yield* sql`
       INSERT INTO exodus_execution_adoptions (run_id, adoption_json)
@@ -848,15 +851,17 @@ it.effect(
           JOIN exodus_handoff_evidence AS h ON h.handoff_id = f.handoff_id
           JOIN exodus_compaction_records AS c ON c.compaction_id = h.compaction_id
         `,
-        [{
-          status: "archived",
-          forkId: forkConversation,
-          handoffId: "private-handoff",
-          compactionId: "private-compaction",
-          bindingId: main.bindingId,
-          summaryText: "",
-          sessionFile: null,
-        }],
+        [
+          {
+            status: "archived",
+            forkId: forkConversation,
+            handoffId: "private-handoff",
+            compactionId: "private-compaction",
+            bindingId: main.bindingId,
+            summaryText: "",
+            sessionFile: null,
+          },
+        ],
       );
       assert.deepStrictEqual(yield* sql`SELECT binding_id AS id FROM exodus_current_bindings`, [
         { id: sibling.bindingId },
@@ -900,44 +905,70 @@ it.effect("clears the sole Main Bot and returns the same durable job on repeat d
   }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect("removes private Automation reports from SQLite and connected clients while retaining Room reports", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const eventStore = yield* EventStore.OrchestrationEventStore;
-    const lifecycle = yield* LifecycleService;
-    const { result: owner } = yield* createBotInTx({ name: "Reporter", identityColor: "blue" }, undefined);
-    const { result: successor } = yield* createBotInTx({ name: "Coordinator", identityColor: "green" }, undefined);
-    const botId = owner.bot.botId;
-    const mainId = owner.mainConversation.conversationId;
-    const { result: { room } } = yield* createRoomInTx({
-      name: "Shared reports", coordinatorBotId: successor.bot.botId, memberBotIds: [botId],
-    });
-    const caller = yield* seedBinding({ botId, conversationId: mainId, kind: "bot_main", name: "reporter", cwd: "/fixture" });
-    const subscriptionId = yield* seedObservation("report-subscription", caller, false);
-    const ruleId = ObservationRuleId.make("report-rule");
-    yield* seedRule(ruleId, subscriptionId, caller);
-    yield* sql`
+it.effect(
+  "removes private Automation reports from SQLite and connected clients while retaining Room reports",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const eventStore = yield* EventStore.OrchestrationEventStore;
+      const lifecycle = yield* LifecycleService;
+      const { result: owner } = yield* createBotInTx(
+        { name: "Reporter", identityColor: "blue" },
+        undefined,
+      );
+      const { result: successor } = yield* createBotInTx(
+        { name: "Coordinator", identityColor: "green" },
+        undefined,
+      );
+      const botId = owner.bot.botId;
+      const mainId = owner.mainConversation.conversationId;
+      const {
+        result: { room },
+      } = yield* createRoomInTx({
+        name: "Shared reports",
+        coordinatorBotId: successor.bot.botId,
+        memberBotIds: [botId],
+      });
+      const caller = yield* seedBinding({
+        botId,
+        conversationId: mainId,
+        kind: "bot_main",
+        name: "reporter",
+        cwd: "/fixture",
+      });
+      const subscriptionId = yield* seedObservation("report-subscription", caller, false);
+      const ruleId = ObservationRuleId.make("report-rule");
+      yield* seedRule(ruleId, subscriptionId, caller);
+      yield* sql`
       UPDATE exodus_observation_rules SET report_target_conversation_id = ${mainId}
       WHERE rule_id = ${ruleId}
     `;
-    const privateReportId = AutomationReportId.make("private-report");
-    const roomReportId = AutomationReportId.make("shared-room-report");
-    for (const { reportId, conversationId, owner } of [
-      { reportId: privateReportId, conversationId: mainId, owner: { kind: "bot_private", botId } },
-      { reportId: roomReportId, conversationId: room.conversationId, owner: { kind: "room", roomId: room.roomId } },
-    ] as const) {
-      const sourceId = SourceId.make(`automation-report:${reportId}`);
-      yield* createFormalSource({
-        sourceId,
-        revision: Revision.make(1),
-        owner,
-        locator: { kind: "automation_report", ruleId, reportId },
-        digest: reportId,
-        author: { kind: "system" },
-        publicationStatus: "committed",
-        createdAt: timestamp,
-      });
-      yield* sql`
+      const privateReportId = AutomationReportId.make("private-report");
+      const roomReportId = AutomationReportId.make("shared-room-report");
+      for (const { reportId, conversationId, owner } of [
+        {
+          reportId: privateReportId,
+          conversationId: mainId,
+          owner: { kind: "bot_private", botId },
+        },
+        {
+          reportId: roomReportId,
+          conversationId: room.conversationId,
+          owner: { kind: "room", roomId: room.roomId },
+        },
+      ] as const) {
+        const sourceId = SourceId.make(`automation-report:${reportId}`);
+        yield* createFormalSource({
+          sourceId,
+          revision: Revision.make(1),
+          owner,
+          locator: { kind: "automation_report", ruleId, reportId },
+          digest: reportId,
+          author: { kind: "system" },
+          publicationStatus: "committed",
+          createdAt: timestamp,
+        });
+        yield* sql`
         INSERT INTO exodus_observation_deliveries (
           delivery_id, subscription_id, rule_id, rule_version, channel, coalesce_key,
           event_ids_json, source_refs_json, status, created_at, updated_at
@@ -946,7 +977,7 @@ it.effect("removes private Automation reports from SQLite and connected clients 
           '[]', '[]', 'admitted', ${timestamp}, ${timestamp}
         )
       `;
-      yield* sql`
+        yield* sql`
         INSERT INTO exodus_automation_reports (
           report_id, rule_id, delivery_id, target_conversation_id, responsible_bot_id,
           author_label, source_id, source_revision, delivery_status, title, summary,
@@ -958,118 +989,160 @@ it.effect("removes private Automation reports from SQLite and connected clients 
           1, ${timestamp}, ${timestamp}
         )
       `;
-    }
+      }
 
-    const subscribe = yield* makeProjectionSubscription();
-    const initial = yield* subscribe({ after: null }).pipe(
-      Stream.takeUntil((item) => item.kind === "synchronized"),
-      Stream.runCollect,
-    );
-    const reports = Array.from(initial).flatMap((item) =>
-      item.kind === "snapshot" ? (item.snapshot.automationReports ?? []) : [],
-    );
-    assert.deepEqual(reports.map(({ reportId }) => reportId), [privateReportId, roomReportId]);
-    const synchronized = initial[initial.length - 1];
-    if (synchronized?.kind !== "synchronized") return yield* Effect.die("Projection did not synchronize");
-    const cursor = synchronized.cursor;
-    yield* eventStore.appendExodusEvents(reports.map((value) => ({
-      eventId: EventId.make(`publish:${value.reportId}`),
-      occurredAt: timestamp,
-      requestId: null,
-      change: { kind: "upsert", entity: { entity: "automation_report", value } },
-    })));
-    const reportJournal = sql<{ event_id: string; sequence: number; stream_version: number }>`
+      const subscribe = yield* makeProjectionSubscription();
+      const initial = yield* subscribe({ after: null }).pipe(
+        Stream.takeUntil((item) => item.kind === "synchronized"),
+        Stream.runCollect,
+      );
+      const reports = Array.from(initial).flatMap((item) =>
+        item.kind === "snapshot" ? (item.snapshot.automationReports ?? []) : [],
+      );
+      assert.deepEqual(
+        reports.map(({ reportId }) => reportId),
+        [privateReportId, roomReportId],
+      );
+      const synchronized = initial[initial.length - 1];
+      if (synchronized?.kind !== "synchronized")
+        return yield* Effect.die("Projection did not synchronize");
+      const cursor = synchronized.cursor;
+      yield* eventStore.appendExodusEvents(
+        reports.map((value) => ({
+          eventId: EventId.make(`publish:${value.reportId}`),
+          occurredAt: timestamp,
+          requestId: null,
+          change: { kind: "upsert", entity: { entity: "automation_report", value } },
+        })),
+      );
+      const reportJournal = sql<{ event_id: string; sequence: number; stream_version: number }>`
       SELECT * FROM orchestration_events
       WHERE event_id IN (${`publish:${privateReportId}`}, ${`publish:${roomReportId}`})
       ORDER BY sequence
     `;
-    const [privateBefore, roomBefore] = yield* reportJournal;
-    assert.isDefined(privateBefore);
-    assert.isDefined(roomBefore);
+      const [privateBefore, roomBefore] = yield* reportJournal;
+      assert.isDefined(privateBefore);
+      assert.isDefined(roomBefore);
 
-    const connected = yield* Deferred.make<void>();
-    const removal = yield* subscribe({ after: cursor }).pipe(
-      Stream.tap((item) => item.kind === "synchronized" ? Deferred.succeed(connected, undefined) : Effect.void),
-      Stream.filter((item) =>
-        item.kind === "delta" && item.delta.event.change.kind === "remove" &&
-        item.delta.event.change.key.entity === "automation_report",
-      ),
-      Stream.take(1),
-      Stream.runCollect,
-      Effect.forkScoped,
-    );
-    yield* Deferred.await(connected);
-    yield* establishDeletionBarrierInTx({ botId, successorMainBotId: successor.bot.botId });
-    const readReportPages = Effect.fn("PermanentDeletionTest.readAutomationReportPages")(function* () {
-      const reports: Array<unknown> = [];
-      yield* readAutomationReportSnapshotPages(sql, 1, (page) =>
-        Effect.sync(() => { reports.push(...(page.automationReports ?? [])); }),
+      const connected = yield* Deferred.make<void>();
+      const removal = yield* subscribe({ after: cursor }).pipe(
+        Stream.tap((item) =>
+          item.kind === "synchronized" ? Deferred.succeed(connected, undefined) : Effect.void,
+        ),
+        Stream.filter(
+          (item) =>
+            item.kind === "delta" &&
+            item.delta.event.change.kind === "remove" &&
+            item.delta.event.change.key.entity === "automation_report",
+        ),
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.forkScoped,
       );
-      return reports;
-    });
-    assert.deepEqual(yield* readReportPages(), [reports[1]]);
-    assert.lengthOf(yield* sql`SELECT report_id FROM exodus_automation_reports`, 2);
+      yield* Deferred.await(connected);
+      yield* establishDeletionBarrierInTx({ botId, successorMainBotId: successor.bot.botId });
+      const readReportPages = Effect.fn("PermanentDeletionTest.readAutomationReportPages")(
+        function* () {
+          const reports: Array<unknown> = [];
+          yield* readAutomationReportSnapshotPages(sql, 1, (page) =>
+            Effect.sync(() => {
+              reports.push(...(page.automationReports ?? []));
+            }),
+          );
+          return reports;
+        },
+      );
+      assert.deepEqual(yield* readReportPages(), [reports[1]]);
+      assert.lengthOf(yield* sql`SELECT report_id FROM exodus_automation_reports`, 2);
 
-    const [job] = yield* lifecycle.resumeIncompleteDeletionJobs();
-    assert.equal(job?.job.status, "completed", job?.job.lastError ?? undefined);
-    const [removed] = yield* Fiber.join(removal);
-    assert.deepEqual(removed?.kind === "delta" && removed.delta.event.change, {
-      kind: "remove", key: { entity: "automation_report", reportId: privateReportId }, version: 2,
-    });
-    assert.deepEqual(yield* sql`
+      const [job] = yield* lifecycle.resumeIncompleteDeletionJobs();
+      assert.equal(job?.job.status, "completed", job?.job.lastError ?? undefined);
+      const [removed] = yield* Fiber.join(removal);
+      assert.deepEqual(removed?.kind === "delta" && removed.delta.event.change, {
+        kind: "remove",
+        key: { entity: "automation_report", reportId: privateReportId },
+        version: 2,
+      });
+      assert.deepEqual(
+        yield* sql`
       SELECT sequence FROM orchestration_events
       WHERE instr(payload_json, ${`Title of ${privateReportId}`}) > 0
          OR instr(payload_json, ${`Summary of ${privateReportId}`}) > 0
          OR instr(payload_json, ${`Author of ${privateReportId}`}) > 0
          OR instr(payload_json, ${`Body of ${privateReportId}`}) > 0
-    `, []);
-    const [privateAfter, roomAfter] = yield* reportJournal;
-    assert.deepEqual(roomAfter, roomBefore);
-    assert.equal(privateAfter?.event_id, privateBefore?.event_id);
-    assert.equal(privateAfter?.sequence, privateBefore?.sequence);
-    assert.equal(privateAfter?.stream_version, privateBefore?.stream_version);
-    const replayed = yield* readDomainEventPage(sql, {
-      afterSequence: privateBefore!.sequence - 1,
-      throughSequence: roomBefore!.sequence,
-      limit: 2,
-    });
-    const roomReport = reports[1];
-    if (roomReport === undefined) return yield* Effect.die("expected room report");
-    assert.deepEqual(replayed.map(({ event }) => event.change), [
-      { kind: "remove", key: { entity: "automation_report", reportId: privateReportId }, version: 2 },
-      { kind: "upsert", entity: { entity: "automation_report", value: roomReport } },
-    ]);
-    assert.deepEqual(yield* readReportPages(), [roomReport]);
-    const durableReports = yield* sql`
+    `,
+        [],
+      );
+      const [privateAfter, roomAfter] = yield* reportJournal;
+      assert.deepEqual(roomAfter, roomBefore);
+      assert.equal(privateAfter?.event_id, privateBefore?.event_id);
+      assert.equal(privateAfter?.sequence, privateBefore?.sequence);
+      assert.equal(privateAfter?.stream_version, privateBefore?.stream_version);
+      const replayed = yield* readDomainEventPage(sql, {
+        afterSequence: privateBefore!.sequence - 1,
+        throughSequence: roomBefore!.sequence,
+        limit: 2,
+      });
+      const roomReport = reports[1];
+      if (roomReport === undefined) return yield* Effect.die("expected room report");
+      assert.deepEqual(
+        replayed.map(({ event }) => event.change),
+        [
+          {
+            kind: "remove",
+            key: { entity: "automation_report", reportId: privateReportId },
+            version: 2,
+          },
+          { kind: "upsert", entity: { entity: "automation_report", value: roomReport } },
+        ],
+      );
+      assert.deepEqual(yield* readReportPages(), [roomReport]);
+      const durableReports = yield* sql`
       SELECT r.report_id AS reportId, r.target_conversation_id AS target,
              r.body_markdown AS body, sr.owner_kind AS owner, sr.deleted_at AS deletedAt
       FROM exodus_automation_reports AS r JOIN exodus_source_refs AS sr ON sr.source_id = r.source_id
     `;
-    assert.deepEqual(durableReports, [{
-      reportId: roomReportId, target: room.conversationId, body: `Body of ${roomReportId}`,
-      owner: "room", deletedAt: null,
-    }]);
-    const [privateSource] = yield* sql<{ deletedAt: string | null }>`
+      assert.deepEqual(durableReports, [
+        {
+          reportId: roomReportId,
+          target: room.conversationId,
+          body: `Body of ${roomReportId}`,
+          owner: "room",
+          deletedAt: null,
+        },
+      ]);
+      const [privateSource] = yield* sql<{ deletedAt: string | null }>`
       SELECT deleted_at AS deletedAt FROM exodus_source_refs WHERE native_id = ${privateReportId}
     `;
-    assert.isString(privateSource?.deletedAt);
-    const replay = yield* subscribe({ after: cursor }).pipe(
-      Stream.takeUntil((item) => item.kind === "synchronized"),
-      Stream.runCollect,
-    );
-    const replayedReports = Array.from(replay).flatMap((item) => {
-      const change = item.kind === "delta" ? item.delta.event.change : undefined;
-      return change?.kind === "upsert" && change.entity.entity === "automation_report"
-        ? [change.entity.value.reportId]
-        : [];
-    });
-    assert.deepEqual(replayedReports, [roomReportId]);
-    assert.deepEqual(yield* sql.withTransaction(deliverAutomationReportInTx({
-      deliveryId: ObservationDeliveryId.make(privateReportId), ruleId, workItemId: null,
-      responsibleBotId: botId, title: "Retry", summary: "Retry", bodyMarkdown: "Retry",
-      evidenceRefs: [], now: timestamp,
-    })), []);
-  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+      assert.isString(privateSource?.deletedAt);
+      const replay = yield* subscribe({ after: cursor }).pipe(
+        Stream.takeUntil((item) => item.kind === "synchronized"),
+        Stream.runCollect,
+      );
+      const replayedReports = Array.from(replay).flatMap((item) => {
+        const change = item.kind === "delta" ? item.delta.event.change : undefined;
+        return change?.kind === "upsert" && change.entity.entity === "automation_report"
+          ? [change.entity.value.reportId]
+          : [];
+      });
+      assert.deepEqual(replayedReports, [roomReportId]);
+      assert.deepEqual(
+        yield* sql.withTransaction(
+          deliverAutomationReportInTx({
+            deliveryId: ObservationDeliveryId.make(privateReportId),
+            ruleId,
+            workItemId: null,
+            responsibleBotId: botId,
+            title: "Retry",
+            summary: "Retry",
+            bodyMarkdown: "Retry",
+            evidenceRefs: [],
+            now: timestamp,
+          }),
+        ),
+        [],
+      );
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
 it.effect(
@@ -1128,7 +1201,9 @@ it.effect(
       const sql = yield* SqlClient.SqlClient;
       const lifecycle = yield* LifecycleService;
       const obsQuery = yield* ObservationQuery.ObservationQuery;
-      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-26T00:02:00.000Z")));
+      yield* TestClock.setTime(
+        DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-26T00:02:00.000Z")),
+      );
 
       const { result } = yield* createBotInTx(
         { name: "PrivateSchedDeleteBot", identityColor: "cobalt" },
@@ -1211,12 +1286,10 @@ it.effect(
       const deletingBot = yield* readBotById(targetBotId);
       assert.equal(deletingBot?.lifecycle, "deleting");
       assert.isFalse(
-        (
-          yield* listDueSubscriptionsInTx("2026-11-26T00:05:00.000Z", {
-            limit: 10,
-            botlessScheduleOnly: true,
-          })
-        ).some((entry) => entry.subscriptionId === subId),
+        (yield* listDueSubscriptionsInTx("2026-11-26T00:05:00.000Z", {
+          limit: 10,
+          botlessScheduleOnly: true,
+        })).some((entry) => entry.subscriptionId === subId),
       );
       assert.isNull(yield* nextBotlessScheduleDueAt());
       yield* makeScheduledObservation().runDueWork();
@@ -1242,12 +1315,10 @@ it.effect(
       assert.isNull(deletedSub?.exclusiveBotId);
       assert.isNull(deletedSub?.nextDueAt);
       assert.isFalse(
-        (
-          yield* listDueSubscriptionsInTx("2026-11-26T00:05:00.000Z", {
-            limit: 10,
-            botlessScheduleOnly: true,
-          })
-        ).some((entry) => entry.subscriptionId === subId),
+        (yield* listDueSubscriptionsInTx("2026-11-26T00:05:00.000Z", {
+          limit: 10,
+          botlessScheduleOnly: true,
+        })).some((entry) => entry.subscriptionId === subId),
       );
       assert.isNull(yield* nextBotlessScheduleDueAt());
       yield* makeScheduledObservation().runDueWork();
@@ -1256,5 +1327,8 @@ it.effect(
         [],
       );
       assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
-    }).pipe(Effect.scoped, Effect.provide(ObservationQuery.layer.pipe(Layer.provideMerge(testLayer)))),
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(ObservationQuery.layer.pipe(Layer.provideMerge(testLayer))),
+    ),
 );

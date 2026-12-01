@@ -1,5 +1,6 @@
 import type { BindingId, BotId } from "@exodus/contracts/protocol/identity";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import type { PersonaTriggerSource } from "@exodus/contracts/bot";
 import type { HandoffId } from "@exodus/contracts/conversation";
 import type { InternalFault } from "@exodus/contracts/protocol/command";
 import type { PersonaVersionRefs, ToolId } from "@exodus/contracts/execution";
@@ -12,6 +13,7 @@ export interface PersonaContextMaterial {
   readonly aboutMe: string | null;
   readonly selfAgreement: string | null;
   readonly selfHabits: string | null;
+  readonly selfHabitsTriggerSource?: PersonaTriggerSource | null;
 }
 
 export type LoadPersonaContext = (

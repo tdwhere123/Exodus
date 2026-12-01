@@ -51,7 +51,11 @@ import { lookupFormalSource, openSourceReader } from "../../../src/source/reader
 import { readWorkItemInTx } from "../../../src/work/item/workStore.ts";
 import { initializeMcp, mcpRequest } from "../access/executionHttpTestkit.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
+import {
+  makePiTestHarness,
+  piTestServices,
+  requirePinnedPiExecutable,
+} from "../pi/piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -158,25 +162,21 @@ const setupBotsAndRoom = Effect.fn("RoomE2E.setupBotsAndRoom")(function* (input:
     name: "Orchid",
     identityColor: "sage",
     defaultModel: input.model as never,
-    personaSeed: "COORDINATOR_ORCHID_SEED",
   });
   const cedar = yield* bots.createBot({
     name: "Cedar",
     identityColor: "blue",
     defaultModel: input.model as never,
-    personaSeed: "MEMBER_CEDAR_SEED",
   });
   const birch = yield* bots.createBot({
     name: "Birch",
     identityColor: "amber",
     defaultModel: input.model as never,
-    personaSeed: "MEMBER_BIRCH_SEED",
   });
   const willow = yield* bots.createBot({
     name: "Willow",
     identityColor: "teal",
     defaultModel: input.model as never,
-    personaSeed: "MEMBER_WILLOW_SEED",
   });
   const created = yield* rooms.createRoom({
     name: "Core Design Room",
@@ -480,7 +480,10 @@ it.live(
       const globalSkillsDir = path.join(pi.agentDir, "skills");
       const globalEnabledPath = yield* writeSkillFile(globalSkillsDir, "room-global-enabled");
       const globalDisabledPath = yield* writeSkillFile(globalSkillsDir, "room-global-disabled");
-      const projDir = yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "room-e2e-proj-" });
+      const projDir = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "room-e2e-proj-",
+      });
       const projSkillPath = yield* writeSkillFile(
         path.join(projDir, ".pi", "skills"),
         "room-project-only",
@@ -1117,7 +1120,7 @@ it.live(
           "tools/call",
           {
             name: UpdateSelfHabitsToolName,
-            arguments: { expectedRevision: null, change: "HABIT_SHARED_FROM_ROOM_TO_MAIN" },
+            arguments: { expectedRevision: 1, change: "HABIT_SHARED_FROM_ROOM_TO_MAIN" },
           },
           mcpSession,
         );
