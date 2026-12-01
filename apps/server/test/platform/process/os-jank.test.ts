@@ -5,14 +5,17 @@ import { CommandAvailability, WindowsShellEnvironment } from "@exodus/shared/she
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Observe the existing synchronous shell probe without launching the user's login shell.
-import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
 import { assert, expect, it, vi } from "vite-plus/test";
 
-import { fixPath, hydratePosixHome, refreshWindowsPath, resolveBaseDir } from "../../../src/platform/process/os-jank.ts";
-
-vi.mock("node:child_process", { spy: true });
+import {
+  fixPath,
+  hydratePosixHome,
+  LoginShellExecFile,
+  refreshWindowsPath,
+  resolveBaseDir,
+  type LoginShellExecFileReader,
+} from "../../../src/platform/process/os-jank.ts";
 
 it("hydrates HOME independently of a blank process HOME", () => {
   const originalHome = process.env.HOME;
@@ -42,161 +45,120 @@ it("preserves an explicitly configured HOME", () => {
   assert.equal(env.HOME, "/custom/home");
 });
 
+const loginShellCapture = (lines: ReadonlyArray<string>): LoginShellExecFileReader =>
+  vi.fn<LoginShellExecFileReader>(() => lines.join("\n"));
+
+const posixFixPath = (
+  env: NodeJS.ProcessEnv,
+  execFile: LoginShellExecFileReader,
+  platform: "linux" | "darwin" = "linux",
+) =>
+  fixPath().pipe(
+    Effect.provideService(HostProcess.Platform, platform),
+    Effect.provideService(HostProcess.Environment, env),
+    Effect.provideService(LoginShellExecFile, execFile),
+    Effect.provide(NodeServices.layer),
+  );
+
 effectIt.effect("hydrates PATH when the desktop handoff is absent", () =>
-  Effect.acquireUseRelease(
-    Effect.sync(() =>
-      vi
-        .spyOn(NodeChildProcess, "execFileSync")
-        .mockReturnValue("__EXODUS_ENV_PATH_START__\n/opt/tools/bin\n__EXODUS_ENV_PATH_END__\n"),
-    ),
-    (probe) =>
-      Effect.gen(function* () {
-        const env: NodeJS.ProcessEnv = { SHELL: "/bin/bash", PATH: "/usr/bin" };
+  Effect.gen(function* () {
+    const probe = loginShellCapture([
+      "__EXODUS_ENV_PATH_START__",
+      "/opt/tools/bin",
+      "__EXODUS_ENV_PATH_END__",
+    ]);
+    const env: NodeJS.ProcessEnv = { SHELL: "/bin/bash", PATH: "/usr/bin" };
 
-        yield* fixPath().pipe(
-          Effect.provideService(HostProcess.Platform, "linux"),
-          Effect.provideService(HostProcess.Environment, env),
-          Effect.provide(NodeServices.layer),
-        );
+    yield* posixFixPath(env, probe);
 
-        assert.equal(probe.mock.calls.length, 1);
-        assert.equal(env.PATH, "/opt/tools/bin:/usr/bin");
-      }),
-    (probe) => Effect.sync(() => probe.mockRestore()),
-  ),
+    assert.equal(probe.mock.calls.length, 1);
+    assert.equal(env.PATH, "/opt/tools/bin:/usr/bin");
+  }),
 );
 
 const timedOut = (file: string) =>
   Object.assign(new Error(`spawnSync ${file} ETIMEDOUT`), { code: "ETIMEDOUT" });
 
 effectIt.effect("waits longer for a login shell that times out at startup", () =>
-  Effect.acquireUseRelease(
-    Effect.sync(() =>
-      vi.spyOn(NodeChildProcess, "execFileSync").mockImplementation((file, _args, options) => {
-        // This profile takes 8 seconds while the machine is under load.
-        if ((options?.timeout ?? 0) < 8_000) throw timedOut(String(file));
-        return "__EXODUS_ENV_PATH_START__\n/opt/tools/bin\n__EXODUS_ENV_PATH_END__\n";
-      }),
-    ),
-    () =>
-      Effect.gen(function* () {
-        const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
+  Effect.gen(function* () {
+    const probe = vi.fn<LoginShellExecFileReader>((file, _args, options) => {
+      // This profile takes 8 seconds while the machine is under load.
+      if ((options?.timeout ?? 0) < 8_000) throw timedOut(String(file));
+      return "__EXODUS_ENV_PATH_START__\n/opt/tools/bin\n__EXODUS_ENV_PATH_END__\n";
+    });
+    const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
 
-        yield* fixPath().pipe(
-          Effect.provideService(HostProcess.Platform, "linux"),
-          Effect.provideService(HostProcess.Environment, env),
-          Effect.provide(NodeServices.layer),
-        );
+    yield* posixFixPath(env, probe);
 
-        assert.equal(env.PATH, "/opt/tools/bin:/usr/bin");
-      }),
-    (probe) => Effect.sync(() => probe.mockRestore()),
-  ),
+    assert.equal(env.PATH, "/opt/tools/bin:/usr/bin");
+  }),
 );
 
 effectIt.effect("waits longer for only one hung login shell", () =>
-  Effect.acquireUseRelease(
-    Effect.sync(() =>
-      vi.spyOn(NodeChildProcess, "execFileSync").mockImplementation((file) => {
-        throw timedOut(String(file));
-      }),
-    ),
-    (probe) =>
-      Effect.gen(function* () {
-        const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
+  Effect.gen(function* () {
+    const probe = vi.fn<LoginShellExecFileReader>((file) => {
+      throw timedOut(String(file));
+    });
+    const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
 
-        yield* fixPath().pipe(
-          Effect.provideService(HostProcess.Platform, "linux"),
-          Effect.provideService(HostProcess.Environment, env),
-          Effect.provide(NodeServices.layer),
-        );
+    yield* posixFixPath(env, probe);
 
-        const timeouts = probe.mock.calls.map(([, , options]) => options?.timeout);
-        assert.equal(timeouts.filter((timeout) => (timeout ?? 0) > 5_000).length, 1);
-        assert.equal(env.PATH, "/usr/bin");
-      }),
-    (probe) => Effect.sync(() => probe.mockRestore()),
-  ),
+    const timeouts = probe.mock.calls.map(([, , options]) => options?.timeout);
+    assert.equal(timeouts.filter((timeout) => (timeout ?? 0) > 5_000).length, 1);
+    assert.equal(env.PATH, "/usr/bin");
+  }),
 );
 
 effectIt.effect("keeps mise's PATH record with the login shell PATH", () =>
-  Effect.acquireUseRelease(
-    Effect.sync(() =>
-      vi
-        .spyOn(NodeChildProcess, "execFileSync")
-        .mockReturnValue(
-          [
-            "__EXODUS_ENV_PATH_START__",
-            "/home/me/.local/bin:/mise/installs/claude/latest:/mise/shims",
-            "__EXODUS_ENV_PATH_END__",
-            "__EXODUS_ENV___MISE_DIFF_START__",
-            "mise-diff",
-            "__EXODUS_ENV___MISE_DIFF_END__",
-          ].join("\n"),
-        ),
-    ),
-    () =>
-      Effect.gen(function* () {
-        const env: NodeJS.ProcessEnv = { SHELL: "/bin/bash", PATH: "/usr/bin" };
+  Effect.gen(function* () {
+    const probe = loginShellCapture([
+      "__EXODUS_ENV_PATH_START__",
+      "/home/me/.local/bin:/mise/installs/claude/latest:/mise/shims",
+      "__EXODUS_ENV_PATH_END__",
+      "__EXODUS_ENV___MISE_DIFF_START__",
+      "mise-diff",
+      "__EXODUS_ENV___MISE_DIFF_END__",
+    ]);
+    const env: NodeJS.ProcessEnv = { SHELL: "/bin/bash", PATH: "/usr/bin" };
 
-        yield* fixPath().pipe(
-          Effect.provideService(HostProcess.Platform, "linux"),
-          Effect.provideService(HostProcess.Environment, env),
-          Effect.provide(NodeServices.layer),
-        );
+    yield* posixFixPath(env, probe);
 
-        assert.equal(env.__MISE_DIFF, "mise-diff");
-      }),
-    (probe) => Effect.sync(() => probe.mockRestore()),
-  ),
+    assert.equal(env.__MISE_DIFF, "mise-diff");
+  }),
 );
 
 effectIt.effect(
   "hydrates missing JAVA_HOME and feature flags from the login shell and keeps explicit ones",
   () =>
-    Effect.acquireUseRelease(
-      Effect.sync(() =>
-        vi
-          .spyOn(NodeChildProcess, "execFileSync")
-          .mockReturnValue(
-            [
-              "__EXODUS_ENV_PATH_START__",
-              "/opt/homebrew/bin",
-              "__EXODUS_ENV_PATH_END__",
-              "__EXODUS_ENV_JAVA_HOME_START__",
-              "/opt/homebrew/opt/openjdk@17",
-              "__EXODUS_ENV_JAVA_HOME_END__",
-              "__EXODUS_ENV_EXODUS_FEATURE_FLAGS_START__",
-              "tanstack_source",
-              "__EXODUS_ENV_EXODUS_FEATURE_FLAGS_END__",
-            ].join("\n"),
-          ),
-      ),
-      () =>
-        Effect.gen(function* () {
-          const missing: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
-          const explicit: NodeJS.ProcessEnv = {
-            SHELL: "/bin/zsh",
-            PATH: "/usr/bin",
-            JAVA_HOME: "/custom/jdk",
-            EXODUS_FEATURE_FLAGS: "",
-          };
+    Effect.gen(function* () {
+      const probe = loginShellCapture([
+        "__EXODUS_ENV_PATH_START__",
+        "/opt/homebrew/bin",
+        "__EXODUS_ENV_PATH_END__",
+        "__EXODUS_ENV_JAVA_HOME_START__",
+        "/opt/homebrew/opt/openjdk@17",
+        "__EXODUS_ENV_JAVA_HOME_END__",
+        "__EXODUS_ENV_EXODUS_FEATURE_FLAGS_START__",
+        "tanstack_source",
+        "__EXODUS_ENV_EXODUS_FEATURE_FLAGS_END__",
+      ]);
+      const missing: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
+      const explicit: NodeJS.ProcessEnv = {
+        SHELL: "/bin/zsh",
+        PATH: "/usr/bin",
+        JAVA_HOME: "/custom/jdk",
+        EXODUS_FEATURE_FLAGS: "",
+      };
 
-          for (const env of [missing, explicit]) {
-            yield* fixPath().pipe(
-              Effect.provideService(HostProcess.Platform, "darwin"),
-              Effect.provideService(HostProcess.Environment, env),
-              Effect.provide(NodeServices.layer),
-            );
-          }
+      for (const env of [missing, explicit]) {
+        yield* posixFixPath(env, probe, "darwin");
+      }
 
-          assert.equal(missing.JAVA_HOME, "/opt/homebrew/opt/openjdk@17");
-          assert.equal(explicit.JAVA_HOME, "/custom/jdk");
-          assert.equal(missing.EXODUS_FEATURE_FLAGS, "tanstack_source");
-          assert.equal(explicit.EXODUS_FEATURE_FLAGS, "");
-        }),
-      (probe) => Effect.sync(() => probe.mockRestore()),
-    ),
+      assert.equal(missing.JAVA_HOME, "/opt/homebrew/opt/openjdk@17");
+      assert.equal(explicit.JAVA_HOME, "/custom/jdk");
+      assert.equal(missing.EXODUS_FEATURE_FLAGS, "tanstack_source");
+      assert.equal(explicit.EXODUS_FEATURE_FLAGS, "");
+    }),
 );
 
 effectIt.effect("replaces a Path-spelled Windows PATH instead of adding a second key", () =>
