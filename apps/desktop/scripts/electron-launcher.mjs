@@ -18,14 +18,19 @@ const APP_BUNDLE_ID = isDevelopment
   ? `com.exodus.exodus.dev.${devBundleIdSuffix || "local"}`
   : "com.exodus.exodus";
 const APP_PROTOCOL_SCHEMES = isDevelopment ? ["exodus-dev"] : ["exodus"];
-const LAUNCHER_VERSION = 20;
+const LAUNCHER_VERSION = 21;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
   "assets",
   "dev",
-  "blueprint-macos-1024.png",
+  "exodus-dev-macos-1024.png",
 );
-const productionMacIconPngPath = NodePath.join(repoRoot, "assets", "prod", "black-macos-1024.png");
+const productionMacIconPngPath = NodePath.join(
+  repoRoot,
+  "assets",
+  "prod",
+  "exodus-prod-macos-1024.png",
+);
 // oxlint-disable-next-line exodus/no-global-process-runtime -- Standalone launcher script has no Effect runtime.
 const hostPlatform = NodeOS.platform();
 

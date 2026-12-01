@@ -1,50 +1,41 @@
 export const BRAND_ASSET_PATHS = {
   developmentIconComposerProject: "assets/dev/app-icon.icon",
-  developmentIosIconPng: "assets/dev/blueprint-ios-1024.png",
-  developmentUniversalIconPng: "assets/dev/blueprint-universal-1024.png",
+  developmentIconSvg: "assets/dev/exodus-dev-icon.svg",
+  developmentIosIconPng: "assets/dev/exodus-dev-ios-1024.png",
+  developmentDesktopIconPng: "assets/dev/exodus-dev-macos-1024.png",
+  developmentUniversalIconPng: "assets/dev/exodus-dev-universal-1024.png",
+  developmentWindowsIconIco: "assets/dev/exodus-dev-windows.ico",
+  developmentWebFaviconSvg: "assets/dev/exodus-dev-web-favicon.svg",
+  developmentWebFaviconIco: "assets/dev/exodus-dev-web-favicon.ico",
+  developmentWebFavicon16Png: "assets/dev/exodus-dev-web-favicon-16x16.png",
+  developmentWebFavicon32Png: "assets/dev/exodus-dev-web-favicon-32x32.png",
+  developmentWebAppleTouchIconPng: "assets/dev/exodus-dev-web-apple-touch-180.png",
+  developmentWebIcon192Png: "assets/dev/exodus-dev-web-icon-192x192.png",
+  developmentWebIcon512Png: "assets/dev/exodus-dev-web-icon-512x512.png",
 
   productionIconComposerProject: "assets/prod/app-icon.icon",
-  productionIosIconPng: "assets/prod/black-ios-1024.png",
-  productionMacIconPng: "assets/prod/black-macos-1024.png",
-  productionLinuxIconPng: "assets/prod/black-universal-1024.png",
-  productionWindowsIconIco: "assets/prod/t3-black-windows.ico",
-  productionWebFaviconIco: "assets/prod/t3-black-web-favicon.ico",
-  productionWebFavicon16Png: "assets/prod/t3-black-web-favicon-16x16.png",
-  productionWebFavicon32Png: "assets/prod/t3-black-web-favicon-32x32.png",
-  productionWebAppleTouchIconPng: "assets/prod/t3-black-web-apple-touch-180.png",
-  productionWebIcon192Png: "assets/prod/t3-black-web-icon-192x192.png",
-  productionWebIcon512Png: "assets/prod/t3-black-web-icon-512x512.png",
-
-  nightlyIconComposerProject: "assets/nightly/app-icon.icon",
-  nightlyIosIconPng: "assets/nightly/nightly-ios-1024.png",
-  nightlyMacIconPng: "assets/nightly/nightly-macos-1024.png",
-  nightlyLinuxIconPng: "assets/nightly/nightly-universal-1024.png",
-  nightlyWindowsIconIco: "assets/nightly/nightly-windows.ico",
-  nightlyWebFaviconIco: "assets/nightly/nightly-web-favicon.ico",
-  nightlyWebFavicon16Png: "assets/nightly/nightly-web-favicon-16x16.png",
-  nightlyWebFavicon32Png: "assets/nightly/nightly-web-favicon-32x32.png",
-  nightlyWebAppleTouchIconPng: "assets/nightly/nightly-web-apple-touch-180.png",
-  nightlyWebIcon192Png: "assets/nightly/nightly-web-icon-192x192.png",
-  nightlyWebIcon512Png: "assets/nightly/nightly-web-icon-512x512.png",
-
-  developmentDesktopIconPng: "assets/dev/blueprint-macos-1024.png",
-  developmentWindowsIconIco: "assets/dev/blueprint-windows.ico",
-  developmentWebFaviconIco: "assets/dev/blueprint-web-favicon.ico",
-  developmentWebFavicon16Png: "assets/dev/blueprint-web-favicon-16x16.png",
-  developmentWebFavicon32Png: "assets/dev/blueprint-web-favicon-32x32.png",
-  developmentWebAppleTouchIconPng: "assets/dev/blueprint-web-apple-touch-180.png",
-  developmentWebIcon192Png: "assets/dev/blueprint-web-icon-192x192.png",
-  developmentWebIcon512Png: "assets/dev/blueprint-web-icon-512x512.png",
+  productionIconSvg: "assets/prod/exodus-prod-icon.svg",
+  productionIosIconPng: "assets/prod/exodus-prod-ios-1024.png",
+  productionMacIconPng: "assets/prod/exodus-prod-macos-1024.png",
+  productionLinuxIconPng: "assets/prod/exodus-prod-universal-1024.png",
+  productionWindowsIconIco: "assets/prod/exodus-prod-windows.ico",
+  productionWebFaviconSvg: "assets/prod/exodus-prod-web-favicon.svg",
+  productionWebFaviconIco: "assets/prod/exodus-prod-web-favicon.ico",
+  productionWebFavicon16Png: "assets/prod/exodus-prod-web-favicon-16x16.png",
+  productionWebFavicon32Png: "assets/prod/exodus-prod-web-favicon-32x32.png",
+  productionWebAppleTouchIconPng: "assets/prod/exodus-prod-web-apple-touch-180.png",
+  productionWebIcon192Png: "assets/prod/exodus-prod-web-icon-192x192.png",
+  productionWebIcon512Png: "assets/prod/exodus-prod-web-icon-512x512.png",
 } as const;
 
-export type WebAssetBrand = "development" | "nightly" | "production";
+export type WebAssetBrand = "development" | "production";
 
 export const WEB_ASSET_CHANNELS = ["latest", "nightly"] as const;
 
 export type WebAssetChannel = (typeof WEB_ASSET_CHANNELS)[number];
 
-export function resolveWebAssetBrandForChannel(channel: WebAssetChannel): WebAssetBrand {
-  return channel === "nightly" ? "nightly" : "production";
+export function resolveWebAssetBrandForChannel(_channel: WebAssetChannel): WebAssetBrand {
+  return "production";
 }
 
 export interface IconOverride {
@@ -53,6 +44,7 @@ export interface IconOverride {
 }
 
 const WEB_ICON_TARGET_FILENAMES = {
+  faviconSvg: "favicon.svg",
   faviconIco: "favicon.ico",
   favicon16Png: "favicon-16x16.png",
   favicon32Png: "favicon-32x32.png",
@@ -63,6 +55,7 @@ const WEB_ICON_TARGET_FILENAMES = {
 
 const WEB_ICON_SOURCE_PATHS_BY_BRAND = {
   development: {
+    faviconSvg: BRAND_ASSET_PATHS.developmentWebFaviconSvg,
     faviconIco: BRAND_ASSET_PATHS.developmentWebFaviconIco,
     favicon16Png: BRAND_ASSET_PATHS.developmentWebFavicon16Png,
     favicon32Png: BRAND_ASSET_PATHS.developmentWebFavicon32Png,
@@ -70,15 +63,8 @@ const WEB_ICON_SOURCE_PATHS_BY_BRAND = {
     icon192Png: BRAND_ASSET_PATHS.developmentWebIcon192Png,
     icon512Png: BRAND_ASSET_PATHS.developmentWebIcon512Png,
   },
-  nightly: {
-    faviconIco: BRAND_ASSET_PATHS.nightlyWebFaviconIco,
-    favicon16Png: BRAND_ASSET_PATHS.nightlyWebFavicon16Png,
-    favicon32Png: BRAND_ASSET_PATHS.nightlyWebFavicon32Png,
-    appleTouchIconPng: BRAND_ASSET_PATHS.nightlyWebAppleTouchIconPng,
-    icon192Png: BRAND_ASSET_PATHS.nightlyWebIcon192Png,
-    icon512Png: BRAND_ASSET_PATHS.nightlyWebIcon512Png,
-  },
   production: {
+    faviconSvg: BRAND_ASSET_PATHS.productionWebFaviconSvg,
     faviconIco: BRAND_ASSET_PATHS.productionWebFaviconIco,
     favicon16Png: BRAND_ASSET_PATHS.productionWebFavicon16Png,
     favicon32Png: BRAND_ASSET_PATHS.productionWebFavicon32Png,
@@ -94,6 +80,10 @@ export function resolveWebIconOverrides(
 ): ReadonlyArray<IconOverride> {
   const sourcePaths = WEB_ICON_SOURCE_PATHS_BY_BRAND[brand];
   return [
+    {
+      sourceRelativePath: sourcePaths.faviconSvg,
+      targetRelativePath: `${targetDirectory}/${WEB_ICON_TARGET_FILENAMES.faviconSvg}`,
+    },
     {
       sourceRelativePath: sourcePaths.faviconIco,
       targetRelativePath: `${targetDirectory}/${WEB_ICON_TARGET_FILENAMES.faviconIco}`,

@@ -11,6 +11,7 @@ const WEB_ICON_FILENAMES = [
   "favicon-16x16.png",
   "favicon-32x32.png",
   "favicon.ico",
+  "favicon.svg",
   "icon-192x192.png",
   "icon-512x512.png",
 ];

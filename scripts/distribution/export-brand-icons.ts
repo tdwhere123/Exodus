@@ -2,48 +2,30 @@
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import { Command, Flag } from "effect/cli";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import sharp from "sharp";
 
 import { BRAND_ASSET_PATHS, DEVELOPMENT_PUBLIC_ICON_OVERRIDES } from "../lib/brand-assets.ts";
-import { encodePngIco, readPngDimensions, WINDOWS_ICON_SIZES } from "../lib/icon-export.ts";
-
-const DESIGN_GENERATION = 26;
-const ICON_COMPOSER_EXECUTABLE_PARTS = [
-  "Contents",
-  "Applications",
-  "Icon Composer.app",
-  "Contents",
-  "Executables",
-  "ictool",
-] as const;
-const STANDALONE_ICON_COMPOSER_EXECUTABLE_PARTS = [
-  "Icon Composer.app",
-  "Contents",
-  "Executables",
-  "ictool",
-] as const;
-const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-
-const IconComposerVersion = Schema.Struct({
-  "bundle-version": Schema.NonEmptyString,
-  "short-bundle-version": Schema.NonEmptyString,
-});
-const decodeIconComposerVersion = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(IconComposerVersion),
-);
-
-type IconPlatform = "iOS";
+import {
+  buildExodusFaviconSvg,
+  buildExodusIconComposerDevBackgroundSvg,
+  buildExodusIconComposerWordmarkSvg,
+  buildExodusIconSvg,
+  encodePngIco,
+  readPngDimensions,
+  WINDOWS_ICON_SIZES,
+  type ExodusIconBrand,
+  type ExodusIconMark,
+} from "../lib/icon-export.ts";
 
 interface VariantOutputs {
+  readonly iconSvg: string;
+  readonly webFaviconSvg: string;
   readonly ios: string;
   readonly macos: string;
   readonly universal: string;
@@ -57,22 +39,9 @@ interface VariantOutputs {
 }
 
 interface IconVariant {
-  readonly label: string;
-  readonly source: string;
+  readonly brand: ExodusIconBrand;
+  readonly composerDirectory: string;
   readonly outputs: VariantOutputs;
-}
-
-interface IconComposerTool {
-  readonly path: string;
-  readonly version: string;
-  readonly bundleVersion: string;
-  readonly supportsDesignGeneration: boolean;
-}
-
-interface CommandResult {
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly exitCode: number;
 }
 
 export class IconExportFileSystemError extends Schema.TaggedError<IconExportFileSystemError>()(
@@ -81,10 +50,8 @@ export class IconExportFileSystemError extends Schema.TaggedError<IconExportFile
     operation: Schema.Literals([
       "resolve-repository-root",
       "check-path",
-      "read-directory",
       "read-file",
       "make-directory",
-      "make-temp-directory",
       "make-temp-file",
       "write-file",
       "rename-file",
@@ -98,98 +65,28 @@ export class IconExportFileSystemError extends Schema.TaggedError<IconExportFile
   }
 }
 
-export class IconExportProcessError extends Schema.TaggedError<IconExportProcessError>()(
-  "IconExportProcessError",
+export class IconExportRenditionError extends Schema.TaggedError<IconExportRenditionError>()(
+  "IconExportRenditionError",
   {
-    operation: Schema.Literals(["spawn", "collect-stdout", "collect-stderr", "wait-for-exit"]),
-    command: Schema.String,
-    argumentCount: NonNegativeInt,
+    brand: Schema.String,
+    expectedSize: Schema.Int,
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return `Icon export process operation '${this.operation}' failed for ${this.command}.`;
-  }
-}
-
-export class IconExportCommandFailedError extends Schema.TaggedError<IconExportCommandFailedError>()(
-  "IconExportCommandFailedError",
-  {
-    command: Schema.String,
-    argumentCount: NonNegativeInt,
-    exitCode: Schema.Int,
-    sourcePath: Schema.String,
-    size: Schema.Int,
-    stdout: Schema.optional(Schema.String),
-    stderr: Schema.optional(Schema.String),
-  },
-) {
-  override get message(): string {
-    return `Icon Composer failed to export ${this.sourcePath} at ${this.size}x${this.size}.`;
-  }
-}
-
-export class IconExportToolResolutionError extends Schema.TaggedError<IconExportToolResolutionError>()(
-  "IconExportToolResolutionError",
-  {
-    reason: Schema.Literals(["configured-invalid", "configured-outdated", "not-found"]),
-    designGeneration: Schema.Int,
-    toolPath: Schema.optional(Schema.String),
-    version: Schema.optional(Schema.String),
-  },
-) {
-  override get message(): string {
-    switch (this.reason) {
-      case "configured-invalid":
-        return `ICON_COMPOSER_TOOL does not point to Icon Composer's export-capable ictool: ${this.toolPath}`;
-      case "configured-outdated":
-        return `ICON_COMPOSER_TOOL points to Icon Composer ${this.version}, but version 2 or newer is required for design generation ${this.designGeneration}.`;
-      case "not-found":
-        return `Could not find an Icon Composer 2.x exporter compatible with design generation ${this.designGeneration}. Install a compatible Icon Composer/Xcode or set ICON_COMPOSER_TOOL to Icon Composer.app/Contents/Executables/ictool.`;
-    }
-  }
-}
-
-export class IconExportSourceMissingError extends Schema.TaggedError<IconExportSourceMissingError>()(
-  "IconExportSourceMissingError",
-  {
-    sourcePath: Schema.String,
-  },
-) {
-  override get message(): string {
-    return `Missing Icon Composer source project: ${this.sourcePath}`;
-  }
-}
-
-export class IconExportRenditionError extends Schema.TaggedError<IconExportRenditionError>()(
-  "IconExportRenditionError",
-  {
-    sourcePath: Schema.String,
-    outputPath: Schema.String,
-    expectedSize: Schema.Int,
-    actualWidth: Schema.optional(Schema.Int),
-    actualHeight: Schema.optional(Schema.Int),
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    const actual =
-      this.actualWidth === undefined || this.actualHeight === undefined
-        ? "an invalid PNG"
-        : `${this.actualWidth}x${this.actualHeight}`;
-    return `Icon Composer produced ${actual}; expected ${this.expectedSize}x${this.expectedSize} for ${this.sourcePath}.`;
+    return `Failed to rasterize ${this.brand} icon at ${this.expectedSize}x${this.expectedSize}.`;
   }
 }
 
 export class IconExportEncodingError extends Schema.TaggedError<IconExportEncodingError>()(
   "IconExportEncodingError",
   {
-    variant: Schema.String,
+    brand: Schema.String,
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return `Failed to encode ICO renditions for the ${this.variant} icon.`;
+    return `Failed to encode ICO renditions for the ${this.brand} icon.`;
   }
 }
 
@@ -206,9 +103,11 @@ export class IconExportAssetsStaleError extends Schema.TaggedError<IconExportAss
 
 const ICON_VARIANTS = [
   {
-    label: "development",
-    source: BRAND_ASSET_PATHS.developmentIconComposerProject,
+    brand: "development",
+    composerDirectory: BRAND_ASSET_PATHS.developmentIconComposerProject,
     outputs: {
+      iconSvg: BRAND_ASSET_PATHS.developmentIconSvg,
+      webFaviconSvg: BRAND_ASSET_PATHS.developmentWebFaviconSvg,
       ios: BRAND_ASSET_PATHS.developmentIosIconPng,
       macos: BRAND_ASSET_PATHS.developmentDesktopIconPng,
       universal: BRAND_ASSET_PATHS.developmentUniversalIconPng,
@@ -222,25 +121,11 @@ const ICON_VARIANTS = [
     },
   },
   {
-    label: "preview",
-    source: BRAND_ASSET_PATHS.nightlyIconComposerProject,
+    brand: "production",
+    composerDirectory: BRAND_ASSET_PATHS.productionIconComposerProject,
     outputs: {
-      ios: BRAND_ASSET_PATHS.nightlyIosIconPng,
-      macos: BRAND_ASSET_PATHS.nightlyMacIconPng,
-      universal: BRAND_ASSET_PATHS.nightlyLinuxIconPng,
-      appleTouch: BRAND_ASSET_PATHS.nightlyWebAppleTouchIconPng,
-      webIcon192: BRAND_ASSET_PATHS.nightlyWebIcon192Png,
-      webIcon512: BRAND_ASSET_PATHS.nightlyWebIcon512Png,
-      favicon16: BRAND_ASSET_PATHS.nightlyWebFavicon16Png,
-      favicon32: BRAND_ASSET_PATHS.nightlyWebFavicon32Png,
-      faviconIco: BRAND_ASSET_PATHS.nightlyWebFaviconIco,
-      windowsIco: BRAND_ASSET_PATHS.nightlyWindowsIconIco,
-    },
-  },
-  {
-    label: "production",
-    source: BRAND_ASSET_PATHS.productionIconComposerProject,
-    outputs: {
+      iconSvg: BRAND_ASSET_PATHS.productionIconSvg,
+      webFaviconSvg: BRAND_ASSET_PATHS.productionWebFaviconSvg,
       ios: BRAND_ASSET_PATHS.productionIosIconPng,
       macos: BRAND_ASSET_PATHS.productionMacIconPng,
       universal: BRAND_ASSET_PATHS.productionLinuxIconPng,
@@ -255,6 +140,83 @@ const ICON_VARIANTS = [
   },
 ] as const satisfies ReadonlyArray<IconVariant>;
 
+const PROD_ICON_COMPOSER_JSON = `{
+  "fill": {
+    "solid": "display-p3:0.03500,0.03500,0.03200,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "wordmark.svg",
+          "name": "Wordmark",
+          "position": {
+            "scale": 8,
+            "translation-in-points": [0, 0]
+          }
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.55
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.45
+      }
+    }
+  ],
+  "supported-platforms": {
+    "circles": ["watchOS"],
+    "squares": "shared"
+  }
+}
+`;
+
+const DEV_ICON_COMPOSER_JSON = `{
+  "fill": {
+    "solid": "display-p3:0.96500,0.94500,0.90200,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "wordmark.svg",
+          "name": "Wordmark",
+          "position": {
+            "scale": 8,
+            "translation-in-points": [0, 0]
+          }
+        },
+        {
+          "glass": true,
+          "image-name": "background.svg",
+          "name": "Background",
+          "position": {
+            "scale": 8.1,
+            "translation-in-points": [0, 0]
+          }
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.25
+      }
+    }
+  ],
+  "supported-platforms": {
+    "circles": ["watchOS"],
+    "squares": "shared"
+  }
+}
+`;
+
 const RepositoryRoot = Effect.service(Path.Path).pipe(
   Effect.flatMap((path) => path.fromFileUrl(new URL("../..", import.meta.url))),
   Effect.mapError(
@@ -267,346 +229,112 @@ const RepositoryRoot = Effect.service(Path.Path).pipe(
   ),
 );
 
-const collectStreamAsString = <E>(stream: Stream.Stream<Uint8Array, E>) =>
-  stream.pipe(
-    Stream.decodeText(),
-    Stream.runFold(
-      () => "",
-      (acc, chunk) => acc + chunk,
-    ),
-  );
-
-const runCommand = Effect.fn("iconExport.runCommand")(function* (
-  command: string,
-  args: ReadonlyArray<string>,
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const child = yield* spawner.spawn(ChildProcess.make(command, args)).pipe(
-    Effect.mapError(
-      (cause) =>
-        new IconExportProcessError({
-          operation: "spawn",
-          command,
-          argumentCount: args.length,
-          cause,
-        }),
-    ),
-  );
-  const [stdout, stderr, exitCode] = yield* Effect.all(
-    [
-      collectStreamAsString(child.stdout).pipe(
-        Effect.mapError(
-          (cause) =>
-            new IconExportProcessError({
-              operation: "collect-stdout",
-              command,
-              argumentCount: args.length,
-              cause,
-            }),
-        ),
-      ),
-      collectStreamAsString(child.stderr).pipe(
-        Effect.mapError(
-          (cause) =>
-            new IconExportProcessError({
-              operation: "collect-stderr",
-              command,
-              argumentCount: args.length,
-              cause,
-            }),
-        ),
-      ),
-      child.exitCode.pipe(
-        Effect.map(Number),
-        Effect.mapError(
-          (cause) =>
-            new IconExportProcessError({
-              operation: "wait-for-exit",
-              command,
-              argumentCount: args.length,
-              cause,
-            }),
-        ),
-      ),
-    ],
-    { concurrency: "unbounded" },
-  );
-
-  return { stdout, stderr, exitCode } satisfies CommandResult;
-});
-
-const iconComposerToolFromDeveloperDirectory = (developerDirectory: string, path: Path.Path) =>
-  path.resolve(developerDirectory, "..", ...ICON_COMPOSER_EXECUTABLE_PARTS.slice(1));
-
-const readSelectedDeveloperDirectory = Effect.fn("iconExport.readSelectedDeveloperDirectory")(
-  function* () {
-    const result = yield* runCommand("xcode-select", ["-p"]).pipe(Effect.option);
-    return Option.flatMap(result, (output) => {
-      const developerDirectory = output.stdout.trim();
-      return output.exitCode === 0 && developerDirectory.length > 0
-        ? Option.some(developerDirectory)
-        : Option.none();
-    });
-  },
-);
-
-const findXcodeAppCandidates = Effect.fn("iconExport.findXcodeAppCandidates")(function* (
-  directory: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const entries = yield* fs.readDirectory(directory).pipe(
-    Effect.mapError(
-      (cause) =>
-        new IconExportFileSystemError({
-          operation: "read-directory",
-          path: directory,
-          cause,
-        }),
-    ),
-    Effect.orElseSucceed(() => []),
-  );
-  return entries
-    .filter((entry) => /^Xcode.*\.app$/.test(entry))
-    .map((entry) => path.join(directory, entry, ...ICON_COMPOSER_EXECUTABLE_PARTS));
-});
-
-const probeIconComposerTool = Effect.fn("iconExport.probeIconComposerTool")(function* (
-  candidate: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const exists = yield* fs.exists(candidate).pipe(
-    Effect.mapError(
-      (cause) =>
-        new IconExportFileSystemError({
-          operation: "check-path",
-          path: candidate,
-          cause,
-        }),
-    ),
-    Effect.orElseSucceed(() => false),
-  );
-  if (!exists) return Option.none<IconComposerTool>();
-
-  const result = yield* runCommand(candidate, ["--version"]).pipe(Effect.option);
-  if (Option.isNone(result) || result.value.exitCode !== 0) {
-    return Option.none<IconComposerTool>();
-  }
-
-  const version = yield* decodeIconComposerVersion(result.value.stdout).pipe(Effect.option);
-  if (Option.isNone(version)) return Option.none<IconComposerTool>();
-
-  const bundleVersion = version.value["bundle-version"];
-  const shortVersion = version.value["short-bundle-version"];
-  return Option.some({
-    path: candidate,
-    version: `${shortVersion} (${bundleVersion})`,
-    bundleVersion,
-    supportsDesignGeneration: Number.parseInt(shortVersion, 10) >= 2,
-  });
-});
-
-const resolveIconComposerTool = Effect.fn("iconExport.resolveIconComposerTool")(function* () {
-  const path = yield* Path.Path;
-  const environment = yield* HostProcess.Environment;
-  const configuredTool = environment.ICON_COMPOSER_TOOL?.trim();
-  if (configuredTool) {
-    const tool = yield* probeIconComposerTool(configuredTool);
-    if (Option.isNone(tool)) {
-      return yield* new IconExportToolResolutionError({
-        reason: "configured-invalid",
-        designGeneration: DESIGN_GENERATION,
-        toolPath: configuredTool,
-      });
-    }
-    if (!tool.value.supportsDesignGeneration) {
-      return yield* new IconExportToolResolutionError({
-        reason: "configured-outdated",
-        designGeneration: DESIGN_GENERATION,
-        toolPath: configuredTool,
-        version: tool.value.version,
-      });
-    }
-    return tool.value;
-  }
-
-  const selectedDeveloperDirectory = yield* readSelectedDeveloperDirectory();
-  const configuredDeveloperDirectory = environment.DEVELOPER_DIR?.trim();
-  const homeDirectory = environment.HOME?.trim();
-  const searchDirectories = [
-    "/Applications",
-    ...(homeDirectory ? [path.join(homeDirectory, "Downloads")] : []),
-  ];
-  const xcodeCandidates = yield* Effect.forEach(searchDirectories, findXcodeAppCandidates, {
-    concurrency: "unbounded",
-  });
-  const candidates = new Set<string>([
-    ...(configuredDeveloperDirectory
-      ? [iconComposerToolFromDeveloperDirectory(configuredDeveloperDirectory, path)]
-      : []),
-    ...Option.match(selectedDeveloperDirectory, {
-      onNone: () => [],
-      onSome: (developerDirectory) => [
-        iconComposerToolFromDeveloperDirectory(developerDirectory, path),
-      ],
-    }),
-    path.join("/Applications", ...STANDALONE_ICON_COMPOSER_EXECUTABLE_PARTS),
-    ...(homeDirectory
-      ? [path.join(homeDirectory, "Applications", ...STANDALONE_ICON_COMPOSER_EXECUTABLE_PARTS)]
-      : []),
-    ...xcodeCandidates.flat(),
-  ]);
-  const probed = yield* Effect.forEach([...candidates], probeIconComposerTool, {
-    concurrency: "unbounded",
-  });
-  const compatibleTools = probed
-    .filter(Option.isSome)
-    .map((tool) => tool.value)
-    .filter((tool) => tool.supportsDesignGeneration)
-    .sort((left, right) =>
-      right.bundleVersion.localeCompare(left.bundleVersion, undefined, { numeric: true }),
-    );
-  const newestTool = compatibleTools[0];
-  if (newestTool) return newestTool;
-
-  return yield* new IconExportToolResolutionError({
-    reason: "not-found",
-    designGeneration: DESIGN_GENERATION,
-  });
-});
-
-const renderIcon = Effect.fn("iconExport.renderIcon")(function* (
-  toolPath: string,
-  sourcePath: string,
-  outputPath: string,
-  platform: IconPlatform,
+const rasterizeIconPng = Effect.fn("iconExport.rasterizeIconPng")(function* (
+  brand: ExodusIconBrand,
+  svg: string,
   size: number,
 ) {
-  const fs = yield* FileSystem.FileSystem;
-  const args = [
-    sourcePath,
-    "--export-image",
-    "--output-file",
-    outputPath,
-    "--platform",
-    platform,
-    "--rendition",
-    "Default",
-    "--width",
-    String(size),
-    "--height",
-    String(size),
-    "--scale",
-    "1",
-    "--design-generation",
-    String(DESIGN_GENERATION),
-  ];
-  const result = yield* runCommand(toolPath, args);
-  if (result.exitCode !== 0) {
-    return yield* new IconExportCommandFailedError({
-      command: toolPath,
-      argumentCount: args.length,
-      exitCode: result.exitCode,
-      sourcePath,
-      size,
-      ...(result.stdout.trim() ? { stdout: result.stdout.trim() } : {}),
-      ...(result.stderr.trim() ? { stderr: result.stderr.trim() } : {}),
-    });
-  }
+  const buffer = yield* Effect.tryPromise({
+    try: () =>
+      sharp(Buffer.from(svg))
+        .resize(size, size, { kernel: sharp.kernel.lanczos3 })
+        .png({ compressionLevel: 9, adaptiveFiltering: true })
+        .toBuffer(),
+    catch: (cause) => new IconExportRenditionError({ brand, expectedSize: size, cause }),
+  });
 
-  const contents = yield* fs.readFile(outputPath).pipe(
-    Effect.mapError(
-      (cause) =>
-        new IconExportFileSystemError({
-          operation: "read-file",
-          path: outputPath,
-          cause,
-        }),
-    ),
-  );
-  const buffer = Buffer.from(contents);
   const dimensions = yield* Effect.try({
     try: () => readPngDimensions(buffer),
-    catch: (cause) =>
-      new IconExportRenditionError({
-        sourcePath,
-        outputPath,
-        expectedSize: size,
-        cause,
-      }),
+    catch: (cause) => new IconExportRenditionError({ brand, expectedSize: size, cause }),
   });
   if (dimensions.width !== size || dimensions.height !== size) {
     return yield* new IconExportRenditionError({
-      sourcePath,
-      outputPath,
+      brand,
       expectedSize: size,
-      actualWidth: dimensions.width,
-      actualHeight: dimensions.height,
+      cause: new Error(`Unexpected PNG dimensions ${dimensions.width}x${dimensions.height}`),
     });
   }
   return buffer;
 });
 
-const renderVariant = Effect.fn("iconExport.renderVariant")(function* (
-  toolPath: string,
-  repositoryRoot: string,
-  temporaryDirectory: string,
-  variant: IconVariant,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const sourcePath = path.join(repositoryRoot, variant.source);
-  const sourceExists = yield* fs.exists(sourcePath).pipe(
-    Effect.mapError(
-      (cause) =>
-        new IconExportFileSystemError({
-          operation: "check-path",
-          path: sourcePath,
-          cause,
-        }),
-    ),
-  );
-  if (!sourceExists) {
-    return yield* new IconExportSourceMissingError({ sourcePath: variant.source });
-  }
+const renderVariant = Effect.fn("iconExport.renderVariant")(function* (variant: IconVariant) {
+  const fullSvg = buildExodusIconSvg({ brand: variant.brand, mark: "full", macosInset: false });
+  const exSvg = buildExodusIconSvg({ brand: variant.brand, mark: "ex", macosInset: false });
+  const macosSvg = buildExodusIconSvg({ brand: variant.brand, mark: "full", macosInset: true });
+  const faviconSvg = buildExodusFaviconSvg(variant.brand);
 
   const renditionCache = new Map<string, Buffer>();
   const render = Effect.fn("iconExport.renderVariant.rendition")(function* (
-    platform: IconPlatform,
+    mark: ExodusIconMark,
     size: number,
   ) {
-    const cacheKey = `${platform}-${size}`;
-    const cached = renditionCache.get(cacheKey);
+    const key = `${mark}-${size}`;
+    const cached = renditionCache.get(key);
     if (cached) return cached;
-
-    const outputPath = path.join(temporaryDirectory, `${variant.label}-${platform}-${size}.png`);
-    const contents = yield* renderIcon(toolPath, sourcePath, outputPath, platform, size);
-    renditionCache.set(cacheKey, contents);
-    return contents;
+    const png = yield* rasterizeIconPng(variant.brand, mark === "full" ? fullSvg : exSvg, size);
+    renditionCache.set(key, png);
+    return png;
   });
 
-  const ios = yield* render("iOS", 1024);
-  const icoRenditions = yield* Effect.forEach(
+  const ios1024 = yield* render("full", 1024);
+  const macos1024 = yield* rasterizeIconPng(variant.brand, macosSvg, 1024);
+
+  const windowsIcoRenditions = yield* Effect.forEach(
     WINDOWS_ICON_SIZES,
-    (size) => render("iOS", size).pipe(Effect.map((contents) => ({ size, contents }))),
+    (size) =>
+      render(size <= 24 ? "ex" : "full", size).pipe(Effect.map((contents) => ({ size, contents }))),
     { concurrency: 1 },
   );
-  const ico = yield* Effect.try({
-    try: () => encodePngIco(icoRenditions),
-    catch: (cause) => new IconExportEncodingError({ variant: variant.label, cause }),
+  const webFaviconIcoRenditions = yield* Effect.forEach(
+    WINDOWS_ICON_SIZES,
+    (size) =>
+      render(size <= 32 ? "ex" : "full", size).pipe(Effect.map((contents) => ({ size, contents }))),
+    { concurrency: 1 },
+  );
+
+  const windowsIco = yield* Effect.try({
+    try: () => encodePngIco(windowsIcoRenditions),
+    catch: (cause) => new IconExportEncodingError({ brand: variant.brand, cause }),
+  });
+  const faviconIco = yield* Effect.try({
+    try: () => encodePngIco(webFaviconIcoRenditions),
+    catch: (cause) => new IconExportEncodingError({ brand: variant.brand, cause }),
   });
 
-  return new Map<string, Buffer>([
-    [variant.outputs.ios, ios],
-    [variant.outputs.universal, ios],
-    [variant.outputs.appleTouch, yield* render("iOS", 180)],
-    [variant.outputs.webIcon192, yield* render("iOS", 192)],
-    [variant.outputs.webIcon512, yield* render("iOS", 512)],
-    [variant.outputs.favicon16, yield* render("iOS", 16)],
-    [variant.outputs.favicon32, yield* render("iOS", 32)],
-    [variant.outputs.faviconIco, ico],
-    [variant.outputs.windowsIco, ico],
+  const entries = new Map<string, Buffer>([
+    [variant.outputs.iconSvg, Buffer.from(fullSvg, "utf8")],
+    [variant.outputs.webFaviconSvg, Buffer.from(faviconSvg, "utf8")],
+    [variant.outputs.ios, ios1024],
+    [variant.outputs.universal, ios1024],
+    [variant.outputs.macos, macos1024],
+    [variant.outputs.appleTouch, yield* render("full", 180)],
+    [variant.outputs.webIcon192, yield* render("full", 192)],
+    [variant.outputs.webIcon512, yield* render("full", 512)],
+    [variant.outputs.favicon16, yield* render("ex", 16)],
+    [variant.outputs.favicon32, yield* render("ex", 32)],
+    [variant.outputs.faviconIco, faviconIco],
+    [variant.outputs.windowsIco, windowsIco],
   ]);
+
+  if (variant.brand === "production") {
+    entries.set(`${variant.composerDirectory}/icon.json`, Buffer.from(PROD_ICON_COMPOSER_JSON));
+    entries.set(
+      `${variant.composerDirectory}/Assets/wordmark.svg`,
+      Buffer.from(buildExodusIconComposerWordmarkSvg("#F7F4EC")),
+    );
+  } else {
+    entries.set(`${variant.composerDirectory}/icon.json`, Buffer.from(DEV_ICON_COMPOSER_JSON));
+    entries.set(
+      `${variant.composerDirectory}/Assets/wordmark.svg`,
+      Buffer.from(buildExodusIconComposerWordmarkSvg("#221E19")),
+    );
+    entries.set(
+      `${variant.composerDirectory}/Assets/background.svg`,
+      Buffer.from(buildExodusIconComposerDevBackgroundSvg()),
+    );
+  }
+
+  return entries;
 });
 
 const writeAtomically = Effect.fn("iconExport.writeAtomically")(function* (
@@ -631,7 +359,7 @@ const writeAtomically = Effect.fn("iconExport.writeAtomically")(function* (
   const temporaryPath = yield* fs
     .makeTempFileScoped({
       directory: targetDirectory,
-      prefix: ".t3-icon-export-",
+      prefix: ".exodus-icon-export-",
       suffix: ".tmp",
     })
     .pipe(
@@ -700,36 +428,12 @@ const isCurrent = Effect.fn("iconExport.isCurrent")(function* (
 });
 
 export const exportBrandIcons = Effect.fn("exportBrandIcons")(function* (checkOnly: boolean) {
-  const fs = yield* FileSystem.FileSystem;
   const repositoryRoot = yield* RepositoryRoot;
-  const tool = yield* resolveIconComposerTool();
-  const temporaryDirectory = yield* fs
-    .makeTempDirectoryScoped({
-      prefix: "t3-icon-export-",
-    })
-    .pipe(
-      Effect.mapError(
-        (cause) =>
-          new IconExportFileSystemError({
-            operation: "make-temp-directory",
-            path: "system temporary directory",
-            cause,
-          }),
-      ),
-    );
-  yield* Console.log(
-    `Exporting icons with Icon Composer ${tool.version}, design generation ${DESIGN_GENERATION}.`,
-  );
-
   const generated = new Map<string, Buffer>();
+
   for (const variant of ICON_VARIANTS) {
-    yield* Console.log(`Rendering ${variant.label} from ${variant.source}...`);
-    const variantAssets = yield* renderVariant(
-      tool.path,
-      repositoryRoot,
-      temporaryDirectory,
-      variant,
-    );
+    yield* Console.log(`Rendering ${variant.brand} Exodus brand icons...`);
+    const variantAssets = yield* renderVariant(variant);
     for (const [relativePath, contents] of variantAssets) {
       generated.set(relativePath, contents);
     }
@@ -757,7 +461,7 @@ export const exportBrandIcons = Effect.fn("exportBrandIcons")(function* (checkOn
         paths: stale.map(([relativePath]) => relativePath),
       });
     }
-    yield* Console.log(`All ${generated.size} generated icon assets are current.`);
+    yield* Console.log(`All ${generated.size} generated Exodus icon assets are current.`);
     return;
   }
 
@@ -766,7 +470,7 @@ export const exportBrandIcons = Effect.fn("exportBrandIcons")(function* (checkOn
     ([relativePath, contents]) => writeAtomically(repositoryRoot, relativePath, contents),
     { concurrency: 1, discard: true },
   );
-  yield* Console.log(`Updated ${generated.size} generated icon assets.`);
+  yield* Console.log(`Updated ${generated.size} generated Exodus icon assets.`);
 });
 
 export const exportBrandIconsCommand = Command.make(
@@ -780,7 +484,7 @@ export const exportBrandIconsCommand = Command.make(
   ({ check }) => exportBrandIcons(check).pipe(Effect.scoped),
 ).pipe(
   Command.withDescription(
-    "Export development, preview, and production assets from Icon Composer projects.",
+    "Export development and production Exodus icon assets across macOS, iOS, Linux, Windows, and web.",
   ),
 );
 

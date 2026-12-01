@@ -1,6 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { encodePngIco } from "./icon-export.ts";
+import {
+  buildExodusFaviconSvg,
+  buildExodusIconSvg,
+  encodePngIco,
+  EXODUS_WORDMARK_EX_PATH,
+  EXODUS_WORDMARK_FULL_PATH,
+} from "./icon-export.ts";
 
 const pngHeader = (width: number, height: number) => {
   const contents = Buffer.alloc(24);
@@ -28,5 +34,15 @@ describe("icon export", () => {
     assert.equal(ico.readUInt32LE(34), 38 + small.length);
     assert.deepEqual(ico.subarray(38, 38 + small.length), small);
     assert.deepEqual(ico.subarray(38 + small.length), large);
+  });
+
+  it("renders horizontal Exodus full wordmark for main icons and ex ligature for small favicons", () => {
+    const prodFull = buildExodusIconSvg({ brand: "production", mark: "full" });
+    const devEx = buildExodusFaviconSvg("development");
+
+    assert.include(prodFull, EXODUS_WORDMARK_FULL_PATH);
+    assert.notInclude(prodFull, "rotate(");
+    assert.include(devEx, EXODUS_WORDMARK_EX_PATH);
+    assert.notInclude(devEx, "M46.4 13.8");
   });
 });
