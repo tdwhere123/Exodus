@@ -2,7 +2,7 @@
 
 一期已完成工作见 Git `9a9eb764` 与 [acceptance.md](acceptance.md)（`S01–S37`）；不重开已封板的 `B0–B17`、`F0–F2`、Pi 1.7.0 或 Bot History。未排入本轮的方向与启动条件见 [backlog.md](backlog.md)。
 
-本表采用 **一卡一独立可验收切片（1 Card = 1 独立交付任务/PR）**：每张卡只承载单一内聚目标、明确 `in scope`、互斥写入范围与独立门禁，禁止把多项不相关改造混塞进同一张卡。后端与前端两条轨道可独立推进（其中 `BE-07` 为 `FE-09` 模型登录提供服务端认证支撑）。
+本表采用 **一卡一独立可验收切片（1 Card = 1 独立交付任务/PR）**：每张卡只承载单一内聚目标、明确 `in scope`、互斥写入范围与独立门禁，禁止把多项不相关改造混塞进同一张卡。后端与前端两条轨道可独立推进（其中 `BE-07` 为 `FE-09` 模型登录提供服务端认证支撑；`BE-01`–`BE-06` 暂不纳入本轮并行编排与调度范围）。
 
 ## 1. 前端卡片（`FE-01`–`FE-18`）
 
@@ -36,7 +36,7 @@
 
 ## 2. 后端卡片（`BE-01`–`BE-07`）
 
-`BE-07` 为解决当前图形界面无法登录配置模型的最高优可用性切片；`BE-01`–`BE-06` 均为独立的「核查证实 → 按需最小修复/测量/研究」单切片。
+`BE-07` 为解决当前图形界面无法登录配置模型的最高优可用性切片，纳入本轮并行编排（直接支撑 `FE-09`）；**`BE-01`–`BE-06`** 均为独立的「核查证实 → 按需最小修复/测量/研究」单切片，**暂不纳入本轮并行编排与调度范围**（仅保留清单，不在本轮并发波次中排期）。
 
 | 卡                                                    | 独立交付目标                                                      | 依赖 | 主要写入范围                                                                                            |
 | ----------------------------------------------------- | ----------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------- |
@@ -50,9 +50,26 @@
 
 ## 3. 编排、共享文件与资源纪律
 
+- **本轮并行编排范围与排除项**：本轮多子 worker 并行波次仅覆盖 **`FE-*`（`FE-01`–`FE-18`）** 与阻塞 `FE-09` 模型登录的 **`BE-07`**；**`BE-01`–`BE-06` 明确排除在本轮并行编排与调度范围之外**，不得在本轮并发调度。
+- **独立 Worktree 隔离、保守并发上限与生命周期纪律**：
+  - **独立 git worktree 隔离**：每个并行子 worker 必须在**独立 git worktree** 中隔离运行（例如通过 T3 `delegate_task` 的 `isolation: "worktree"` 从 `main` `HEAD` 自动派生独立工作树与临时分支）；当主工作区已有先发在途任务（如 `FE-01`）时，新启动的并行子 worker 严禁复用或写入共享主工作区。
+  - **保守并发上限（2–3 个）**：受本机 WSL2（~11 GB RAM）与单一串行重检查槽约束，同时运行的并行子 worker 严格控制在 **2–3 个**上限内；同波次任务的写入范围必须互斥，并对跨卡单写者共享文件严格错峰。
+  - **工作树用完合入 `main` 后立即删除**：任一子 worker 所在独立 git worktree 在完成实现、通过独立评审并合入 `main` 后，**必须立即删除该 worktree 及对应临时分支**（`git worktree remove` + `git branch -d/-D`），禁止遗留历史或冗余工作树。
+- **执行与评审模型配对策略**：调度层面沿用 **`gemini-4-hydrogen`（`xhigh`）负责落地实现、`gemini-4-neon`（`xhigh`）负责独立审查与推进**的配对策略；单个卡片文件本身仍保持模型中立（见 [../README.md](../README.md)「中立卡片与授权边界」）。
 - **独立自绿铁律**：每张卡在自身分支/worktree 内必须独立通过受影响包的 `vp run typecheck`、局部 lint、定向测试与 `pnpm check:changed`；纯搬迁/目录归拢提交与语义修改分开保持可审阅性，严禁出现依赖未合并兄弟分支才能编译通过的半成品提交。
-- **跨卡单写者共享文件**：同一时刻只能由一张活动卡写入（或合流时顺序修改）以下共享入口：
+- **跨卡单写者共享文件（严格串行写入与合流）**：同一时刻只能由一张活动卡写入（或在合入 `main` 时由单写者顺序修改）以下共享入口：
   - 后端/跨层：SQLite `Migrations.ts`、`packages/contracts` 域子路径导出与联合体、`apps/server/src/composition/runtime/`、`transport/ws/` 路由总表、`scripts/ci/repository-structure-policy.json`、`docs/handbook/fork-baseline.md`；
-  - 前端：`apps/web/src/ui/tokens.css`、`apps/web/src/ui/crate.css`、`apps/web/src/space/exodusViewManifests.ts`、`apps/web/src/routes/routeTree.gen.ts`、各包 `package.json` / `pnpm-lock.yaml`。
-- **WSL2（~11 GB RAM）执行槽纪律**：不同 worktree 的编码与轻量单文件检查可并行，但全量重型 `build` / `typecheck` / `test` / `knip` 共享**唯一串行执行槽**。全过程严格遵守本机隔离（本地可编程模型端点、零付费模型调用、零触碰 `~/.t3` / `~/.pi` / `~/.codex` / `~/.claude`、禁止 `pkill -f`）。
-- **证据与收口**：静态检查、视觉截图、真实交互、运行时/性能数据分开留证；旧提交的历史 `PASS` 不代表当前 `HEAD` 结果，未实测平台或边界必须如实标注 `NOT_VERIFIED`。卡片验收通过并回写长期规范后，删除该卡与本表对应行。
+  - 前端：`apps/web/src/ui/tokens.css`、`apps/web/src/ui/crate.css`、`apps/web/src/ui/icons.tsx`、`apps/web/src/space/exodusViewManifests.ts`、`apps/web/src/routes/routeTree.gen.ts`、`apps/web/src/shell/ConnectedConversationWorkspace.tsx`、`apps/web/src/domains/conversation/timeline/TimelineRow.tsx`、`apps/web/src/domains/conversation/timeline/ConversationTimelineContent.tsx`、`.do-it/ui-ux/{DESIGN,space-architecture}.md`、各包 `package.json` / `pnpm-lock.yaml`。
+- **WSL2（~11 GB RAM）唯一串行重检查槽与隔离铁律**：不同 worktree 的编码与轻量单文件检查可并行，但全量/跨包重型检查（`build` / `typecheck` / `test` / `knip`，口径见 [../../docs/handbook/README.md](../../docs/handbook/README.md)）共享**唯一串行重检查槽**。全过程严格遵守本机隔离（本地可编程模型端点、零付费模型调用、零触碰 `~/.t3` / `~/.pi` / `~/.codex` / `~/.claude` 与 `.env`、禁止 `pkill -f`）。
+- **当前并行准入与后续解锁波次**：
+  - **当前立即准入**：`BE-07` 与主工作区在途 `FE-01` 写入范围完全互斥（`packages/providers/pi/src/**`、`ProviderAuthService.ts` vs `apps/web/**`、`scripts/ci/repository-structure-policy.json`、`packages/contracts/src/workspace/`），因此 **`BE-07` 可立即在独立 git worktree 与 `FE-01` 并行启动**；若 `BE-07` 后续确认需扩展 `packages/contracts/src/{execution,host}/` 导出，则该共享导出写入须等待 `FE-01` 释放 `packages/contracts` 单写者锁后再顺序合入。
+  - **`FE-02` 解锁前提**：`FE-02` 须待 `FE-01` 完成实现、通过独立评审并合入 `main` 后再解锁（二者均需单写者修改 `scripts/ci/repository-structure-policy.json`，且 `FE-01` 涉及 `state/**` / `hooks/` / `components/` 消费点）。
+  - **后续解锁波次**（受 2–3 并发上限与共享文件单写者约束）：
+    1. `FE-01` 合入 `main` → 解锁 **`FE-02`**（若 `BE-07` 仍在途可与之并行）；
+    2. `FE-02` 合入 `main` → 解锁 **`FE-03`**（若 `BE-07` 仍在途可继续并行）；
+    3. `FE-03` 合入 `main` → 解锁 **`FE-04`**；
+    4. `FE-04` 合入 `main` → 并行解锁 **`FE-05`** + **`FE-06`**（写范围互斥，可与 `BE-07` 组成 2–3 并发）；
+    5. `FE-02` + `FE-05` + `FE-06` 合入 `main` → 解锁 **`FE-07`**；
+    6. `FE-04` + `FE-06` + `FE-07` 合入 `main` → 解锁 **`FE-08`**；`FE-07` 合入同时解锁 Stage 3 **`FE-10`**、**`FE-11`**（二者在 `TimelineRow.tsx` 上严格串行接入）及 **`FE-12`**（与 `FE-08` 同波次时注意 `apps/web/src/gallery/` 写入错峰）；
+    7. `BE-07` + `FE-08`（及 `FE-02`、`FE-04`、`FE-07`）合入 `main` → 最高优解锁 **`FE-09`**，并与 `FE-05` + `FE-08` 共同解锁 Stage 4（**`FE-13`–`FE-18`** 按每波 2–3 张写范围互斥卡并行推进，其中 **`FE-14` 与 `FE-15` 在 `ConversationTimelineContent.tsx` 上保持串行合入**）。
+- **证据与收口**：静态检查、视觉截图、真实交互、运行时/性能数据分开留证；旧提交的历史 `PASS` 不代表当前 `HEAD` 结果，未实测平台或边界必须如实标注 `NOT_VERIFIED`。卡片验收通过并回写长期规范后，删除该卡与本表对应行，并立即清理对应独立 worktree 与临时分支。

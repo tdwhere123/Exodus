@@ -20,6 +20,6 @@
 ## 协作与归档纪律
 
 - **权威分工**：`specs/` 和 `ui-ux/` 保存长期产品与设计决定；`plans/` 只保存尚未完成的活动卡片。通用调研、实现、验证和评审流程复用 `do-it` 与仓库 [AGENTS.md](../AGENTS.md)，前端工作叠加 `.agents/skills/` 中的 `frontend-engineering`、`frontend-design`、`frontend-review`、`test-exodus-app`、`test-exodus-mobile`。
-- **中立卡片与授权边界**：卡片只定义目标、`in scope`、互斥写范围、源码事实和验收门禁，不预绑特定模型或执行环境。代码提交、合并、远程推送与 PR 创建严格遵循当前会话的用户授权。
-- **收口删卡**：每张卡经独立评审与用户本地验收通过后，先将新增长期规则回写至 `specs/` 或 `ui-ux/`、把必要验收记录与 `NOT_VERIFIED` 边界留证，再删除已完成卡片文件并从 [plans/README.md](plans/README.md) 移除。历史卡片与评审由 Git 历史保留，不另建归档目录。
+- **中立卡片与授权边界**：单个卡片只定义目标、`in scope`、互斥写范围、源码事实和验收门禁，不预绑特定模型或执行环境；调度层面的并行波次、工作树生命周期与实现/审查模型配对统一遵循 [plans/README.md](plans/README.md) `§3`。代码提交、合并、远程推送与 PR 创建严格遵循当前会话的用户授权。
+- **收口删卡与工作树清理**：每张卡经独立评审与用户本地验收通过后，先将新增长期规则回写至 `specs/` 或 `ui-ux/`、把必要验收记录与 `NOT_VERIFIED` 边界留证，再删除已完成卡片文件并从 [plans/README.md](plans/README.md) 移除；并行子 worker 使用的独立 git worktree 及对应临时分支在合入 `main` 后立即删除（`git worktree remove` + `git branch -d/-D`）。历史卡片与评审由 Git 历史保留，不另建归档目录。
 - **按需分段读取**：先读当前任务卡及所引章节；超过 30 KB 的文档先用 `rg -n '^#{1,4} '` 定位标题再分段读取。设计目标、源码事实、真实运行结果和 `NOT_VERIFIED` 必须严格区分。
