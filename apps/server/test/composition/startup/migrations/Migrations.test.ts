@@ -1440,6 +1440,142 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect(
+    "completes bot expansion after an interrupted first table instead of treating it as the whole group",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "desktop-launch-partial-" });
+        const dbPath = path.join(dir, "statev2.sqlite");
+        yield* fs.copyFile(
+          path.join(
+            import.meta.dirname,
+            "../../../../../../scripts/fixtures/desktop-launch/statev2.sqlite",
+          ),
+          dbPath,
+        );
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`PRAGMA foreign_keys = ON`;
+          yield* sql`
+            CREATE TABLE exodus_bot_skill_configs (
+              bot_id TEXT NOT NULL,
+              skill_id TEXT NOT NULL,
+              enabled INTEGER NOT NULL,
+              version INTEGER NOT NULL,
+              updated_at TEXT NOT NULL,
+              PRIMARY KEY (bot_id, skill_id)
+            )
+          `;
+          assert.deepStrictEqual(
+            yield* sql<{ name: string }>`
+              SELECT name FROM sqlite_master
+              WHERE type = 'table' AND name IN (
+                'exodus_bot_skill_configs',
+                'exodus_bot_batches',
+                'exodus_bot_batch_items',
+                'exodus_bot_deletion_jobs',
+                'exodus_bot_deletion_steps'
+              )
+              ORDER BY name
+            `,
+            [{ name: "exodus_bot_skill_configs" }],
+          );
+
+          assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(3));
+          assert.deepStrictEqual(
+            yield* sql<{ name: string }>`
+              SELECT name FROM sqlite_master
+              WHERE type = 'table' AND name IN (
+                'exodus_bot_skill_configs',
+                'exodus_bot_batches',
+                'exodus_bot_batch_items',
+                'exodus_bot_deletion_jobs',
+                'exodus_bot_deletion_steps',
+                'exodus_rooms'
+              )
+              ORDER BY name
+            `,
+            [
+              { name: "exodus_bot_batch_items" },
+              { name: "exodus_bot_batches" },
+              { name: "exodus_bot_deletion_jobs" },
+              { name: "exodus_bot_deletion_steps" },
+              { name: "exodus_bot_skill_configs" },
+              { name: "exodus_rooms" },
+            ],
+          );
+          assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "rolls back expanded 003 objects when the foreign key check fails and completes them on retry",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "desktop-launch-fk-" });
+        const dbPath = path.join(dir, "statev2.sqlite");
+        yield* fs.copyFile(
+          path.join(
+            import.meta.dirname,
+            "../../../../../../scripts/fixtures/desktop-launch/statev2.sqlite",
+          ),
+          dbPath,
+        );
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`PRAGMA foreign_keys = OFF`;
+          yield* sql`
+            INSERT INTO scheduled_task_webhook_replay_keys (task_id, replay_key, delivery_id, expires_at)
+            VALUES ('missing-task', 'replay-key', 'delivery', 1000)
+          `;
+          yield* sql`PRAGMA foreign_keys = ON`;
+
+          const error = yield* Effect.flip(runMigrations());
+          if (error._tag !== "MigrationError") return yield* Effect.die(error);
+          assert.equal(error.kind, "BadState");
+          assert.include(error.message, "foreign key violation");
+          assert.deepStrictEqual(yield* readHistory, [
+            [1, "EngineBaseline"],
+            [2, "WorkflowsBaseline"],
+            [3, "ExodusBaseline"],
+          ]);
+          assert.deepStrictEqual(
+            yield* sql<{ name: string }>`
+              SELECT name FROM sqlite_master WHERE name IN (
+                'exodus_bot_skill_configs', 'exodus_rooms', 'exodus_observation_subscriptions'
+              )
+            `,
+            [],
+          );
+
+          yield* sql`DELETE FROM scheduled_task_webhook_replay_keys WHERE task_id = 'missing-task'`;
+          assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(3));
+          assert.deepStrictEqual(
+            yield* sql<{ name: string }>`
+              SELECT name FROM sqlite_master
+              WHERE name IN (
+                'exodus_bot_skill_configs', 'exodus_bot_batches', 'exodus_rooms'
+              )
+              ORDER BY name
+            `,
+            [
+              { name: "exodus_bot_batches" },
+              { name: "exodus_bot_skill_configs" },
+              { name: "exodus_rooms" },
+            ],
+          );
+          assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("rejects retired migration IDs and names in a complete baseline ledger", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

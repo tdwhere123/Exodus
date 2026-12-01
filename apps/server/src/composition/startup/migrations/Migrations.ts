@@ -129,9 +129,15 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
 }: { readonly toMigrationInclusive?: number | undefined } = {}) {
   const recorded = yield* readCompatibleMigrationHistory();
   // Old 003 did not include rooms/observation/work. Create those objects without re-running 001.
+  // Sentinel reads, group DDL, and FK check share one transaction so a crash cannot keep a partial group.
   if (recordedEngineBaseline(recorded) && recorded.some(({ id }) => id === 3)) {
-    yield* ensureExpandedExodusBaselineSchema();
-    yield* verifyForeignKeys;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* ensureExpandedExodusBaselineSchema();
+        yield* verifyForeignKeys;
+      }),
+    );
   }
 
   const latest = recorded.at(-1)?.id ?? 0;

@@ -24,20 +24,81 @@ export default Effect.gen(function* () {
   yield* createRichContentSchema;
 });
 
+const expandedSchemaGroups = [
+  {
+    create: createBotExpansionSchema,
+    tables: [
+      "exodus_bot_skill_configs",
+      "exodus_bot_batches",
+      "exodus_bot_batch_items",
+      "exodus_bot_deletion_jobs",
+      "exodus_bot_deletion_steps",
+    ],
+  },
+  {
+    create: createConversationExpansionSchema,
+    tables: ["exodus_chapter_anchors", "exodus_compaction_records", "exodus_handoff_evidence"],
+  },
+  {
+    create: createRoomSchema,
+    tables: [
+      "exodus_rooms",
+      "exodus_room_members",
+      "exodus_room_messages",
+      "exodus_recipient_deliveries",
+    ],
+  },
+  {
+    create: createForkSchema,
+    tables: ["exodus_forks", "exodus_fork_bring_backs"],
+  },
+  {
+    create: createObservationSchema,
+    tables: [
+      "exodus_observation_subscriptions",
+      "exodus_observation_cursors",
+      "exodus_observation_events",
+      "exodus_observation_correlations",
+      "exodus_automation_grants",
+      "exodus_observation_rules",
+      "exodus_source_disclosure_grants",
+      "exodus_observation_deliveries",
+      "exodus_observation_coverage_intervals",
+    ],
+  },
+  {
+    create: createWorkSchema,
+    tables: ["exodus_work_items", "exodus_work_attempts", "exodus_work_deliveries"],
+  },
+  {
+    create: createRichContentSchema,
+    tables: ["exodus_ui_views", "exodus_ui_action_receipts"],
+  },
+];
+
+const applyExpandedSchemaGroup = Effect.fn("applyExpandedSchemaGroup")(function* ({
+  create,
+  tables,
+}: (typeof expandedSchemaGroups)[number]) {
+  const sql = yield* SqlClient.SqlClient;
+  const present = yield* sql<{ name: string }>`
+    SELECT name FROM sqlite_master WHERE type = 'table'
+  `;
+  const have = new Set(present.map(({ name }) => name));
+  if (tables.every((table) => have.has(table))) return;
+  // One table is not the group. Drop whatever landed, then create every object in this group.
+  for (const table of tables.toReversed()) {
+    if (!have.has(table)) continue;
+    yield* sql.unsafe(`DROP TABLE IF EXISTS "${table}"`);
+  }
+  yield* create;
+});
+
 /** Create 003 objects that the EngineBaseline-era 003 did not record, without re-running 001. */
 export const ensureExpandedExodusBaselineSchema = Effect.fn("ensureExpandedExodusBaselineSchema")(
   function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const tables = yield* sql<{ name: string }>`
-      SELECT name FROM sqlite_master WHERE type = 'table'
-    `;
-    const have = new Set(tables.map(({ name }) => name));
-    if (!have.has("exodus_bot_skill_configs")) yield* createBotExpansionSchema;
-    if (!have.has("exodus_chapter_anchors")) yield* createConversationExpansionSchema;
-    if (!have.has("exodus_rooms")) yield* createRoomSchema;
-    if (!have.has("exodus_forks")) yield* createForkSchema;
-    if (!have.has("exodus_observation_subscriptions")) yield* createObservationSchema;
-    if (!have.has("exodus_work_items")) yield* createWorkSchema;
-    if (!have.has("exodus_ui_views")) yield* createRichContentSchema;
+    for (const group of expandedSchemaGroups) {
+      yield* applyExpandedSchemaGroup(group);
+    }
   },
 );
