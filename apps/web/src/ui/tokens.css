@@ -66,10 +66,10 @@
   --ex-document-scrollbar: #d9d9d9;
 
   --ex-font-sans:
-    "Inter Variable", "Inter", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
-    system-ui, sans-serif;
+    "Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC",
+    sans-serif;
   --ex-font-mono:
-    "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    "JetBrains Mono Variable", "Noto Sans SC", ui-monospace, SFMono-Regular, Menlo, monospace;
   --ex-font-reading: "LXGW WenKai Lite", "Noto Sans SC", "PingFang SC", serif;
 }
 
@@ -416,7 +416,10 @@
   }
 }
 
-[data-exodus-shell][data-text-scale="compact"] {
+:root[data-ex-text-scale="compact"],
+:root[data-ex-text-scale="compact"] [data-exodus-shell]:not([data-text-scale]),
+[data-exodus-shell][data-text-scale="compact"],
+[data-exodus-shell][data-ex-text-scale="compact"] {
   --ex-text-display: 19px;
   --ex-text-title: 15px;
   --ex-text-body: 13.5px;
@@ -425,7 +428,10 @@
   --ex-text-micro: 10.5px;
 }
 
-[data-exodus-shell][data-text-scale="comfortable"] {
+:root[data-ex-text-scale="comfortable"],
+:root[data-ex-text-scale="comfortable"] [data-exodus-shell]:not([data-text-scale]),
+[data-exodus-shell][data-text-scale="comfortable"],
+[data-exodus-shell][data-ex-text-scale="comfortable"] {
   --ex-text-display: 26px;
   --ex-text-title: 19px;
   --ex-text-body: 16.5px;
@@ -441,6 +447,22 @@
     --ex-duration-panel: 0ms;
     --ex-press-scale: 1;
   }
+}
+
+:root[data-ex-reduced-motion="true"],
+:root[data-ex-reduced-motion="true"] [data-exodus-shell],
+[data-exodus-shell][data-ex-reduced-motion="true"] {
+  --ex-duration-micro: 0ms;
+  --ex-duration-card: 0ms;
+  --ex-duration-panel: 0ms;
+  --ex-press-scale: 1;
+}
+
+:root[data-ex-reduced-motion="true"] *,
+:root[data-ex-reduced-motion="true"] *::before,
+:root[data-ex-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
 }
 
 [data-exodus-shell] ::selection {

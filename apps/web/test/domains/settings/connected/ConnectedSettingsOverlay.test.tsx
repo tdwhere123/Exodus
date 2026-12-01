@@ -34,11 +34,21 @@ const DEFAULT_APPEARANCE_SETTINGS: AppearanceSettingsData = {
   typographyScale: "default",
   reducedMotion: false,
 };
-import { EXODUS_BASE_PRESETS } from "~/domains/settings/theme-editor/exodusThemeEngine";
+import { EXODUS_BASE_PRESETS } from "~/appearance/themeEngine";
+import {
+  applyCustomExodusTheme,
+  applyExodusPresetTheme,
+  applyReducedMotionPreference,
+  applyTypographyScalePreference,
+  clearCustomExodusTheme,
+  loadPersistedExodusThemeState,
+  persistCustomExodusTheme,
+  removePersistedCustomExodusTheme,
+  restorePersistedExodusAppearance,
+} from "~/appearance/themeRuntime";
 import {
   ConnectedSettingsOverlay,
   ConnectedSettingsOverlayView,
-  restorePersistedExodusAppearance,
   saveAboutMeProfile,
   type ConnectedSettingsOverlayViewProps,
 } from "~/domains/settings/connected/ConnectedSettingsOverlay";
@@ -49,16 +59,6 @@ import {
   type ProfileSaveOutcome,
 } from "~/domains/settings/connected/profileAutosave";
 import { revokeProjectFolderAccess } from "~/domains/settings/connected/useSettingsActions";
-import {
-  applyCustomExodusTheme,
-  applyExodusPresetTheme,
-  applyReducedMotionPreference,
-  applyTypographyScalePreference,
-  clearCustomExodusTheme,
-  loadPersistedExodusThemeState,
-  persistCustomExodusTheme,
-  removePersistedCustomExodusTheme,
-} from "~/domains/settings/connected/themePersistence";
 
 initializeGT({
   defaultLocale: "en",

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import "~/index.css";
-import { applyAppearanceFontVariables } from "~/appearance/appearanceFonts";
+import {
+  appearanceFontStack,
+  applyAppearanceFontVariables,
+  DEFAULT_CODE_FONT_STACK,
+  DEFAULT_SANS_FONT_STACK,
+} from "~/appearance/appearanceFonts";
 
 function renderedFontSize(style: (probe: HTMLElement) => void): string {
   const probe = document.createElement("div");
@@ -26,6 +31,16 @@ const touchComposerFontSize = () =>
   });
 
 describe("applyAppearanceFontVariables", () => {
+  it("leads offline default stacks with Inter Variable and JetBrains Mono Variable", () => {
+    expect(DEFAULT_SANS_FONT_STACK.startsWith('"Inter Variable"')).toBe(true);
+    expect(DEFAULT_SANS_FONT_STACK.indexOf("system-ui")).toBe(-1);
+    expect(DEFAULT_CODE_FONT_STACK.startsWith('"JetBrains Mono Variable"')).toBe(true);
+    expect(appearanceFontStack("", DEFAULT_SANS_FONT_STACK)).toBe(DEFAULT_SANS_FONT_STACK);
+    expect(appearanceFontStack("Fira Code", DEFAULT_CODE_FONT_STACK)).toBe(
+      `"Fira Code", ${DEFAULT_CODE_FONT_STACK}`,
+    );
+  });
+
   it("sizes the composer from the interface size until fonts are set separately", () => {
     const root = document.documentElement;
     const style = root.getAttribute("style");

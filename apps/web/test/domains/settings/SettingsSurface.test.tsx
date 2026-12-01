@@ -393,7 +393,6 @@ describe("SettingsSurface sections and states", () => {
     for (const relPath of [
       "settings.css",
       "personalCenter.css",
-      "theme-editor/theme-editor.css",
       "providers/providers.css",
     ]) {
       const cssSource = NodeFS.readFileSync(

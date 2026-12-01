@@ -4,7 +4,7 @@ import {
   type SourceControlDefinition,
 } from "@exodus/client-runtime/workspace/source-control";
 import { GitPullRequest } from "~/ui/icons";
-import { SourceControlIconArtwork } from "../components/SourceControlIconArtwork";
+import { SourceControlIconArtwork } from "../ui/SourceControlIconArtwork";
 
 export type { ChangeRequestTerminology } from "@exodus/client-runtime/workspace/source-control";
 

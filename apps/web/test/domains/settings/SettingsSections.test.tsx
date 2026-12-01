@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
+import { EXODUS_BASE_PRESETS } from "~/appearance/themeEngine";
 import { AppearanceSection } from "~/domains/settings/AppearanceSection";
 import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
-import { EXODUS_BASE_PRESETS } from "~/domains/settings/theme-editor/exodusThemeEngine";
 import { ThemeEditorDrawer } from "~/domains/settings/theme-editor/ThemeEditorDrawer";
 import { ViewPluginCatalog } from "~/domains/settings/ViewPluginCatalog";
 import { ProjectsSettingsSection } from "~/domains/settings/WorkspaceSections";

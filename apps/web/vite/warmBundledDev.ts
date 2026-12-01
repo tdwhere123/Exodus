@@ -3,7 +3,7 @@ import type { Plugin, ViteDevServer } from "vite-plus";
 // What the first page load pulls in: the app, the managed-auth shell, and the root workspace route.
 const STARTUP_LAZY_ENTRIES = [
   "src/main.tsx",
-  "src/components/clerk/BrowserManagedAuthShell.tsx",
+  "src/cloud/clerk/BrowserManagedAuthShell.tsx",
   "src/routes/index.tsx",
 ];
 

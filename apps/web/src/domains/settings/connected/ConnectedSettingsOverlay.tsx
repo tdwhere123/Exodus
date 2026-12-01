@@ -28,6 +28,20 @@ import {
   type ReactNode,
 } from "react";
 
+import type { CustomExodusTheme } from "~/appearance/themeEngine";
+import {
+  applyCustomExodusTheme,
+  applyExodusPresetTheme,
+  applyReducedMotionPreference,
+  applyTypographyScalePreference,
+  clearCustomExodusTheme,
+  getAppearanceRuntimeServerSnapshot,
+  getAppearanceRuntimeSnapshot,
+  loadPersistedExodusThemeState,
+  persistCustomExodusTheme,
+  removePersistedCustomExodusTheme,
+  subscribeAppearanceRuntime,
+} from "~/appearance/themeRuntime";
 import { getI18nSnapshot, persistGTLocale, subscribeI18n } from "~/i18n/runtime";
 import { m, setActiveLocale } from "~/i18n/messages";
 import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
@@ -58,7 +72,6 @@ import type {
   TypographyScale,
   UserProfilePatch,
 } from "../settingsTypes";
-import type { CustomExodusTheme } from "../theme-editor/exodusThemeEngine";
 import { AddProjectFolderDialog, ProviderConfigDialog } from "./SettingsActionDialogs";
 import {
   defaultProfileAutosaveRegistry,
@@ -79,21 +92,10 @@ import {
   serializeAboutMePersonaDocument,
 } from "./settingsProjection";
 import { createSpacesController, type SpacesController } from "./spacesController";
-import {
-  applyCustomExodusTheme,
-  applyExodusPresetTheme,
-  applyReducedMotionPreference,
-  applyTypographyScalePreference,
-  clearCustomExodusTheme,
-  loadPersistedExodusThemeState,
-  persistCustomExodusTheme,
-  removePersistedCustomExodusTheme,
-} from "./themePersistence";
 import { buildLocalAboutMeDoc, useSettingsActions } from "./useSettingsActions";
 import "./connected-settings.css";
 
 export { saveAboutMeProfile } from "./profileAutosave";
-export { restorePersistedExodusAppearance } from "./themePersistence";
 
 const isResourceRefKind = Schema.is(ResourceRefKind);
 const EMPTY_HIDDEN_PROVIDERS: ReadonlySet<UsageProviderKind> = new Set();
@@ -119,7 +121,7 @@ export function ConnectedSettingsOverlayView(props: ConnectedSettingsOverlayView
   const gt = useGT();
   const surfaceProps = props;
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && !event.defaultPrevented) {
       event.stopPropagation();
       props.onClose();
     }
@@ -293,7 +295,11 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     reportFailure: false,
   });
 
-  const [themeState, setThemeState] = useState(() => loadPersistedExodusThemeState());
+  const themeState = useSyncExternalStore(
+    subscribeAppearanceRuntime,
+    getAppearanceRuntimeSnapshot,
+    getAppearanceRuntimeServerSnapshot,
+  );
 
   const aboutMeDoc = resolvedEnvId
     ? aboutMeEntry !== null && aboutMeEntry.environmentId === resolvedEnvId
@@ -393,11 +399,6 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     });
   };
 
-  const updateThemeState = (patch: Partial<typeof themeState>) => {
-    setThemeState((prev) => ({ ...prev, ...patch }));
-    markSaved();
-  };
-
   const updateClientPref = (patch: Parameters<typeof updateClientSettings>[0]) => {
     void updateClientSettings(patch);
     markSaved();
@@ -406,37 +407,31 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const handleChangeTheme = (themeId: ExodusThemeId) => {
     if (!isExodusThemeId(themeId)) return;
     applyExodusPresetTheme(themeId);
-    updateThemeState({ presetThemeId: themeId, activeCustomThemeId: null });
+    markSaved();
   };
 
   const handleSelectCustomTheme = (themeId: string | null) => {
     if (themeId === null) {
       clearCustomExodusTheme(themeState.presetThemeId);
-      updateThemeState({ activeCustomThemeId: null });
+      markSaved();
       return;
     }
-    const found = themeState.customThemes.find((item) => item.id === themeId);
+    const found =
+      themeState.customThemes.find((item) => item.id === themeId) ??
+      loadPersistedExodusThemeState().customThemes.find((item) => item.id === themeId);
     if (!found) return;
     applyCustomExodusTheme(found);
-    updateThemeState({ presetThemeId: found.basePreset, activeCustomThemeId: found.id });
+    markSaved();
   };
 
   const handleSaveCustomTheme = (theme: CustomExodusTheme) => {
-    const nextThemes = persistCustomExodusTheme(theme, { activate: true });
-    updateThemeState({
-      customThemes: nextThemes,
-      presetThemeId: theme.basePreset,
-      activeCustomThemeId: theme.id,
-    });
+    persistCustomExodusTheme(theme, { activate: true });
+    markSaved();
   };
 
   const handleDeleteCustomTheme = (themeId: string) => {
-    const nextThemes = removePersistedCustomExodusTheme(themeId, themeState.presetThemeId);
-    updateThemeState({
-      customThemes: nextThemes,
-      activeCustomThemeId:
-        themeState.activeCustomThemeId === themeId ? null : themeState.activeCustomThemeId,
-    });
+    removePersistedCustomExodusTheme(themeId, themeState.presetThemeId);
+    markSaved();
   };
 
   const handleToggleModelVisibility = (modelId: string, visible: boolean) => {
@@ -596,11 +591,11 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         onDeleteCustomTheme={handleDeleteCustomTheme}
         onChangeTypographyScale={(scale: TypographyScale) => {
           applyTypographyScalePreference(scale);
-          updateThemeState({ typographyScale: scale });
+          markSaved();
         }}
         onToggleReducedMotion={(reduced: boolean) => {
           applyReducedMotionPreference(reduced);
-          updateThemeState({ reducedMotion: reduced });
+          markSaved();
         }}
         locale={i18nSnapshot.locale.startsWith("zh") ? "zh" : "en"}
         onLocaleChange={(nextLocale) => {

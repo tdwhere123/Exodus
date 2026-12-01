@@ -30,6 +30,3 @@ export function cloudChangeReplacesLink(
       isManagedTunnelActive(linkState, relayProviderKind) !== desired.managedTunnel)
   );
 }
-
-/** Where T3 Connect can be turned on for an environment: from here, or on its host. */
-export type T3ConnectTurnOn = { readonly kind: "here" } | { readonly kind: "on-host" };

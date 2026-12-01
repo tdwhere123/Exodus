@@ -218,23 +218,6 @@
 .electron-windows {
   --desktop-window-right-resize-inset: 6px;
 }
-.drag-region {
-  -webkit-app-region: drag;
-}
-.drag-region button,
-.drag-region input,
-.drag-region textarea,
-.drag-region select,
-.drag-region a {
-  -webkit-app-region: no-drag;
-}
-.no-transitions,
-.no-transitions *,
-.no-transitions *::before,
-.no-transitions *::after {
-  transition-duration: 0s !important;
-  animation-duration: 0s !important;
-}
 
 @layer base {
   * {
@@ -244,9 +227,6 @@
   ::before,
   ::after {
     outline-offset: -2px;
-  }
-  .drag-region > * {
-    -webkit-app-region: initial;
   }
   html,
   body,
@@ -307,14 +287,4 @@
   --diffs-search-panel-modified: var(--primary);
   --diffs-header-font-fallback: var(--font-sans);
   --diffs-search-panel-inset-top: 40px;
-}
-[data-workspace-area]:focus-visible {
-  outline: none;
-}
-[data-workspace-keyboard-focus]:focus,
-[data-workspace-area="conversation"]:has(
-  .messages-timeline-scroll[data-workspace-keyboard-focus]:focus
-) {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
 }

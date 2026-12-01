@@ -1,11 +1,11 @@
 import { useGT } from "gt-react";
 import type { CSSProperties } from "react";
 
+import { deriveExodusThemeTokens, type CustomExodusTheme } from "~/appearance/themeEngine";
 import { Check, PencilSimple, Trash } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { resolveExodusThemeAttributes, type ExodusThemeId } from "~/ui/theme";
-import { deriveExodusThemeTokens, type CustomExodusTheme } from "./exodusThemeEngine";
-import "./theme-editor.css";
+import "../settings.css";
 
 export interface ThemeWireframePreviewProps {
   readonly presetId?: ExodusThemeId | undefined;

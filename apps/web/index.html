@@ -17,30 +17,69 @@
           ember: { background: "#f9f7f2", foreground: "#221e19", themeColor: "#f9f7f2" },
           grove: { background: "#f6f8f5", foreground: "#1c2420", themeColor: "#f6f8f5" },
           ocean: { background: "#f6f8fa", foreground: "#1b222a", themeColor: "#f6f8fa" },
-          dark: { background: "#090909", foreground: "#eceae4", themeColor: "#000000" },
+          dark: { background: "#090909", foreground: "#eceae4", themeColor: "#090909" },
         };
-        const applyBootTheme = (theme) => {
+        const applyBootTheme = (theme, bootBackground) => {
           const palette = THEME_PALETTES[theme] ?? THEME_PALETTES.ember;
+          const background = bootBackground || palette.background;
+          const themeColor = bootBackground || palette.themeColor;
           const root = document.documentElement;
           root.setAttribute("data-exodus-shell", "");
           root.setAttribute("data-exodus-theme", theme);
           root.classList.toggle("dark", theme === "dark");
-          root.style.backgroundColor = palette.background;
-          root.style.setProperty("--boot-background", palette.background);
+          root.style.backgroundColor = background;
+          root.style.setProperty("--boot-background", background);
           root.style.setProperty("--boot-foreground", palette.foreground);
           for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
-            meta.setAttribute("content", palette.themeColor);
+            meta.setAttribute("content", themeColor);
           }
         };
         try {
           const stored = window.localStorage.getItem("exodus:settings:theme-id:v1");
-          const theme =
+          let theme =
             stored && Object.prototype.hasOwnProperty.call(THEME_PALETTES, stored)
               ? stored
               : "ember";
-          applyBootTheme(theme);
+          let bootBackground = null;
+          const activeCustomId = window.localStorage.getItem(
+            "exodus:settings:active-custom-theme-id:v1",
+          );
+          const rawCustomThemes = activeCustomId
+            ? window.localStorage.getItem("exodus:settings:custom-themes:v1")
+            : null;
+          if (activeCustomId && rawCustomThemes) {
+            const parsed = JSON.parse(rawCustomThemes);
+            const custom = Array.isArray(parsed)
+              ? parsed.find((entry) => entry && entry.id === activeCustomId)
+              : null;
+            if (
+              custom &&
+              typeof custom.basePreset === "string" &&
+              Object.prototype.hasOwnProperty.call(THEME_PALETTES, custom.basePreset)
+            ) {
+              theme = custom.basePreset;
+              if (typeof custom.canvas === "string" && /^#[0-9a-f]{6}$/i.test(custom.canvas)) {
+                bootBackground = custom.canvas;
+              }
+            }
+          }
+          applyBootTheme(theme, bootBackground);
+
+          const scale = window.localStorage.getItem("exodus:settings:typography-scale:v1");
+          const resolvedScale =
+            scale === "compact" || scale === "default" || scale === "comfortable"
+              ? scale
+              : "default";
+          document.documentElement.setAttribute("data-ex-text-scale", resolvedScale);
+          document.documentElement.setAttribute("data-text-scale", resolvedScale);
+
+          const reduced =
+            window.localStorage.getItem("exodus:settings:reduced-motion:v1") === "true"
+              ? "true"
+              : "false";
+          document.documentElement.setAttribute("data-ex-reduced-motion", reduced);
         } catch {
-          applyBootTheme("ember");
+          applyBootTheme("ember", null);
         }
       })();
     </script>
@@ -57,7 +96,8 @@
         background: var(--boot-background, #f9f7f2);
         color: var(--boot-foreground, #221e19);
         font-family:
-          -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+          "Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC",
+          sans-serif;
       }
 
       #boot-shell {
@@ -123,7 +163,9 @@
 
       #boot-error code,
       #boot-error pre {
-        font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        font-family:
+          "JetBrains Mono Variable", "Noto Sans SC", ui-monospace, SFMono-Regular, Menlo, Consolas,
+          monospace;
         font-size: 12px;
         overflow-wrap: anywhere;
       }

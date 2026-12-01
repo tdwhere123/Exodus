@@ -1,6 +1,12 @@
 import { T, useGT, useLocale } from "gt-react";
 import { useId, useState } from "react";
 
+import {
+  applyCustomThemeTokens,
+  createCustomThemeDraft,
+  deriveExodusThemeTokens,
+} from "~/appearance/themeEngine";
+import { previewCustomExodusThemeDom } from "~/appearance/themeRuntime";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
@@ -15,11 +21,6 @@ import {
   type CustomExodusTheme,
   type TypographyScale,
 } from "./settingsTypes";
-import {
-  applyCustomThemeTokens,
-  createCustomThemeDraft,
-  deriveExodusThemeTokens,
-} from "./theme-editor/exodusThemeEngine";
 import { ThemeEditorDrawer } from "./theme-editor/ThemeEditorDrawer";
 import { ThemeWireframeCard } from "./theme-editor/ThemeWireframeCard";
 import "./settings.css";
@@ -85,29 +86,32 @@ export function AppearanceSection({
   const restoreActiveThemePreview = (
     nextActiveCustom: CustomExodusTheme | null = activeCustomTheme,
   ) => {
-    if (nextActiveCustom) {
-      applyCustomThemeTokens(deriveExodusThemeTokens(nextActiveCustom), nextActiveCustom.customCss);
-      return;
-    }
-    applyCustomThemeTokens(null);
+    previewCustomExodusThemeDom(nextActiveCustom, appearance.theme);
   };
 
   const handleSelectPreset = (preset: ExodusThemeId) => {
-    applyCustomThemeTokens(null);
     if (controlledActiveCustomThemeId === undefined) {
+      applyCustomThemeTokens(null);
       setLocalActiveCustomId(null);
     }
+    if (onChangeTheme) {
+      onChangeTheme(preset);
+      return;
+    }
+    applyCustomThemeTokens(null);
     onSelectCustomTheme?.(null);
-    onChangeTheme?.(preset);
   };
 
   const handleSelectCustom = (theme: CustomExodusTheme) => {
-    onChangeTheme?.(theme.basePreset);
-    applyCustomThemeTokens(deriveExodusThemeTokens(theme), theme.customCss);
     if (controlledActiveCustomThemeId === undefined) {
       setLocalActiveCustomId(theme.id);
     }
-    onSelectCustomTheme?.(theme.id);
+    if (onSelectCustomTheme) {
+      onSelectCustomTheme(theme.id);
+      return;
+    }
+    onChangeTheme?.(theme.basePreset);
+    applyCustomThemeTokens(deriveExodusThemeTokens(theme), theme.customCss);
   };
 
   const handleOpenCreateEditor = () => {
@@ -141,13 +145,16 @@ export function AppearanceSection({
           : [...current, savedTheme];
       });
     }
-    onSaveCustomTheme?.(savedTheme);
-    onChangeTheme?.(savedTheme.basePreset);
-    applyCustomThemeTokens(deriveExodusThemeTokens(savedTheme), savedTheme.customCss);
     if (controlledActiveCustomThemeId === undefined) {
       setLocalActiveCustomId(savedTheme.id);
     }
-    onSelectCustomTheme?.(savedTheme.id);
+    if (onSaveCustomTheme) {
+      onSaveCustomTheme(savedTheme);
+    } else {
+      onChangeTheme?.(savedTheme.basePreset);
+      applyCustomThemeTokens(deriveExodusThemeTokens(savedTheme), savedTheme.customCss);
+      onSelectCustomTheme?.(savedTheme.id);
+    }
     setEditorState(null);
   };
 
@@ -155,7 +162,10 @@ export function AppearanceSection({
     if (controlledCustomThemes === undefined) {
       setLocalCustomThemes((current) => current.filter((item) => item.id !== theme.id));
     }
-    onDeleteCustomTheme?.(theme.id);
+    if (onDeleteCustomTheme) {
+      onDeleteCustomTheme(theme.id);
+      return;
+    }
     if (activeCustomThemeId === theme.id) {
       applyCustomThemeTokens(null);
       if (controlledActiveCustomThemeId === undefined) {
@@ -294,6 +304,7 @@ export function AppearanceSection({
           open
           initialTheme={editorState.draft}
           isEditingExisting={editorState.isEditingExisting}
+          onRestorePreview={() => restoreActiveThemePreview()}
           onCancel={handleCancelEditor}
           onSave={handleSaveEditor}
         />

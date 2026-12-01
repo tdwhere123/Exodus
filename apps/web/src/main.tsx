@@ -21,8 +21,8 @@ const app = <AppRoot router={router} />;
 const managedAuthShellModule =
   clerkPublishableKey && hasCloudPublicConfig()
     ? isElectron
-      ? import("./components/clerk/ElectronManagedAuthShell")
-      : import("./components/clerk/BrowserManagedAuthShell")
+      ? import("./cloud/clerk/ElectronManagedAuthShell")
+      : import("./cloud/clerk/BrowserManagedAuthShell")
     : null;
 
 export const startup = Promise.all([

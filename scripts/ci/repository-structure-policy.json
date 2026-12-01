@@ -440,9 +440,44 @@
     {
       "id": "ui-primitives-no-domain-stores",
       "description": "Base UI primitives must not import domain stores or application state",
-      "from": ["apps/web/src/components/ui/**"],
+      "from": ["apps/web/src/components/ui/**", "apps/web/src/ui/**"],
       "includeTests": false,
       "forbidTargetPaths": ["apps/web/src/state/**", "apps/web/src/*Store.ts"],
+      "allowedEdges": []
+    },
+    {
+      "id": "web-platform-no-upward-imports",
+      "description": "Web bootstrap and platform layers must not import domain, shell, space, gallery, route, or retired component modules",
+      "from": [
+        "apps/web/src/appInit.tsx",
+        "apps/web/src/{appearance,connection,environments,host,cloud,rpc}/**"
+      ],
+      "includeTests": false,
+      "checkTypeEdges": true,
+      "forbidTargetPaths": [
+        "apps/web/src/{domains,shell,space,gallery,routes,components}/**"
+      ],
+      "allowedEdges": []
+    },
+    {
+      "id": "web-platform-no-state-imports",
+      "description": "Web platform, connection, cloud, appearance, and RPC foundations must stay independent of application state",
+      "from": ["apps/web/src/{appearance,connection,environments,host,cloud,rpc}/**"],
+      "includeTests": false,
+      "checkTypeEdges": true,
+      "forbidTargetPaths": ["apps/web/src/state/**", "apps/web/src/*Store.ts"],
+      "allowedEdges": []
+    },
+    {
+      "id": "web-appearance-pure-boundary",
+      "description": "Web appearance runtime and typography helpers must stay independent of application hooks and stores",
+      "from": ["apps/web/src/appearance/**"],
+      "includeTests": false,
+      "checkTypeEdges": true,
+      "forbidTargetPaths": [
+        "apps/web/src/{hooks,lib,state,domains,shell,space,gallery,routes,components}/**",
+        "apps/web/src/*Store.ts"
+      ],
       "allowedEdges": []
     },
     {
@@ -1001,7 +1036,9 @@
     "packages/client-runtime/src/exodus",
     "packages/client-runtime/src/state",
     "packages/client-runtime/src/operations",
-    "apps/web/src/exodus"
+    "apps/web/src/exodus",
+    "apps/web/src/components",
+    "apps/web/src/domains/settings/theme-editor/theme-editor.css"
   ],
   "sizeBudgets": {
     "roots": [
@@ -1197,7 +1234,6 @@
       "apps/mobile/src/native": 54,
       "apps/mobile/src/state": 100,
       "apps/mobile/src/widgets": 14,
-      "apps/web/src/cloud": 15,
       "apps/web/src/lib": 28,
       "apps/web/src/state": 33,
       "scripts/lib": 20
@@ -1630,15 +1666,8 @@
       "directory": "apps/web/src/components",
       "includeTests": true,
       "freeze": true,
-      "allowedFiles": [
-        "ConfirmDialogHost.tsx",
-        "ConnectDeviceApprovalCoordinator.tsx",
-        "ConnectionStatusDot.tsx",
-        "EnvironmentMachineIcon.tsx",
-        "ProjectCloneToastCoordinator.tsx",
-        "QuitHoldOverlay.tsx",
-        "SourceControlIconArtwork.tsx"
-      ]
+      "allowedFiles": [],
+      "allowedPrefixes": []
     },
     {
       "id": "web-legacy-chat",

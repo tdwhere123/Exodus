@@ -8,14 +8,14 @@ import {
   MIN_CODE_FONT_SIZE,
   MIN_INTERFACE_FONT_SIZE,
   MIN_PROMPT_FONT_SIZE,
+  type ClientSettings,
 } from "@exodus/contracts/host";
 
-const DEFAULT_SANS_FONT_STACK =
-  '-apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif';
+export const DEFAULT_SANS_FONT_STACK =
+  '"Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif';
 
-// Some engines map `ui-monospace` to a proportional font, so prefer concrete names.
-const DEFAULT_CODE_FONT_STACK =
-  '"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace';
+export const DEFAULT_CODE_FONT_STACK =
+  '"JetBrains Mono Variable", "Noto Sans SC", ui-monospace, monospace';
 
 export const TYPOGRAPHY_ADVANCED_STORAGE_KEY = "exodus:typography-advanced";
 
@@ -114,6 +114,64 @@ export function applyAppearanceFontVariables(
   }
 }
 
+export interface AppearanceFontSyncInput {
+  readonly getSettings: () => ClientSettings;
+  readonly subscribeSettings: (listener: () => void) => () => void;
+  readonly readAdvancedToggle: () => boolean;
+  readonly subscribeAdvancedToggle: (listener: () => void) => () => void;
+  readonly root?: HTMLElement | undefined;
+}
+
+/** Synchronizes client typography settings and advanced font toggle onto the document root. */
+export function startAppearanceFontSync(input: AppearanceFontSyncInput): () => void {
+  const root =
+    input.root ?? (typeof document !== "undefined" ? document.documentElement : null);
+  if (!root) return () => {};
+
+  let applied: ClientSettings | null = null;
+  let appliedSeparateFonts: boolean | null = null;
+
+  const apply = () => {
+    const settings = input.getSettings();
+    const previous = applied;
+    applied = settings;
+    const separateFonts = input.readAdvancedToggle();
+    const previousSeparateFonts = appliedSeparateFonts;
+    appliedSeparateFonts = separateFonts;
+
+    if (
+      previous?.fontFamilySans !== settings.fontFamilySans ||
+      previous.fontFamilyCode !== settings.fontFamilyCode ||
+      previous.fontFamilyComposer !== settings.fontFamilyComposer ||
+      previous.fontSizeInterface !== settings.fontSizeInterface ||
+      previous.fontSizePrompt !== settings.fontSizePrompt ||
+      previous.fontSizeCode !== settings.fontSizeCode ||
+      previous.fontSmoothing !== settings.fontSmoothing ||
+      previousSeparateFonts !== separateFonts
+    ) {
+      applyAppearanceFontVariables(root, {
+        sans: settings.fontFamilySans,
+        code: settings.fontFamilyCode,
+        composer: settings.fontFamilyComposer,
+        sizeInterface: settings.fontSizeInterface,
+        sizePrompt: settings.fontSizePrompt,
+        sizeCode: settings.fontSizeCode,
+        smoothing: settings.fontSmoothing,
+        separate: separateFonts,
+      });
+    }
+  };
+
+  const unsubscribeSettings = input.subscribeSettings(apply);
+  const unsubscribeLocalStorage = input.subscribeAdvancedToggle(apply);
+  apply();
+
+  return () => {
+    unsubscribeSettings();
+    unsubscribeLocalStorage();
+  };
+}
+
 function clampFontSize(value: number, minimum: number, maximum: number, fallback: number): number {
   if (!Number.isFinite(value)) return fallback;
   return Math.min(maximum, Math.max(minimum, Math.round(value)));
@@ -144,7 +202,8 @@ let fontProbeContext: CanvasRenderingContext2D | null | undefined;
 
 function probeWidth(fontList: string, text = FONT_PROBE_TEXT): number | null {
   if (fontProbeContext === undefined) {
-    fontProbeContext = document.createElement("canvas").getContext("2d");
+    fontProbeContext =
+      typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
   }
   if (fontProbeContext === null) return null;
   fontProbeContext.font = `${PROBE_FONT_SIZE}px ${fontList}`;
@@ -172,7 +231,8 @@ export function isMonospaceFamily(family: string): boolean {
   if (families === null) return true;
   try {
     if (fontProbeContext === undefined) {
-      fontProbeContext = document.createElement("canvas").getContext("2d");
+      fontProbeContext =
+        typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
     }
     if (fontProbeContext === null) return true;
     const context = fontProbeContext;

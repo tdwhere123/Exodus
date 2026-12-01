@@ -1,6 +1,12 @@
 import { HTML_RENDER_DEFAULT_FONTS, type HtmlRenderTheme } from "@exodus/shared/htmlRender";
+import { useSyncExternalStore } from "react";
 
 import { appearanceFontStack } from "../appearance/appearanceFonts";
+import {
+  getAppearanceRuntimeServerSnapshot,
+  getAppearanceRuntimeSnapshot,
+  subscribeAppearanceRuntime,
+} from "../appearance/themeRuntime";
 import { useClientSettings } from "./useSettings";
 import { useTheme } from "./useTheme";
 
@@ -65,10 +71,17 @@ function readExodusCssVariables(): Record<string, string> {
 
 export function useHtmlRenderTheme(): HtmlRenderTheme {
   const { theme, resolvedTheme } = useTheme();
+  const { activeCustomThemeId, customThemes } = useSyncExternalStore(
+    subscribeAppearanceRuntime,
+    getAppearanceRuntimeSnapshot,
+    getAppearanceRuntimeServerSnapshot,
+  );
   const sans = useClientSettings((settings) => settings.fontFamilySans);
   const mono = useClientSettings((settings) => settings.fontFamilyCode);
-  // Subscribe to theme id so preset changes within the same appearance recompute tokens.
+  // Subscribe to theme id and custom theme state so token changes recompute CSS variables.
   void theme;
+  void activeCustomThemeId;
+  void customThemes;
   return {
     appearance: resolvedTheme,
     variables: {

@@ -1,16 +1,15 @@
-import type { ClientSettings } from "@exodus/contracts/host/settings";
 import { createBrowserHistory, createHashHistory } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 
-import { applyAppearanceContrast } from "./appearance/appearanceContrast";
 import {
-  applyAppearanceFontVariables,
+  startAppearanceFontSync,
   TYPOGRAPHY_ADVANCED_STORAGE_KEY,
 } from "./appearance/appearanceFonts";
+import { startAppearanceRuntime, syncBrowserChromeTheme } from "./appearance/themeRuntime";
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./host/branding";
 import { resolveServerBackedAppDisplayName } from "./host/branding.logic";
-import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
+import { startSshPasswordPromptQueue } from "./host/overlays/SshPasswordPromptDialog";
 import { isElectron } from "./env";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
 import {
@@ -18,9 +17,7 @@ import {
   startModelPreferencesMigration,
   subscribeClientSettings,
 } from "./hooks/useSettings";
-import { startExodusTheme, syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startI18n, subscribeI18n } from "./i18n/runtime";
-import { restorePersistedExodusAppearance } from "./domains/settings/connected/ConnectedSettingsOverlay";
 import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
 import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
 import {
@@ -31,66 +28,6 @@ import { getRouter, type AppRouter } from "./router";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import { primaryServerConfigAtom } from "./state/server";
-
-/** Writes appearance settings onto the document, touching only the groups that changed. */
-function startClientAppearance(): void {
-  const root = document.documentElement;
-  let applied: ClientSettings | null = null;
-  let appliedSeparateFonts: boolean | null = null;
-  const apply = () => {
-    const settings = getClientSettings();
-    const previous = applied;
-    applied = settings;
-    const separateFonts = readLocalStorageValue(
-      TYPOGRAPHY_ADVANCED_STORAGE_KEY,
-      false,
-      Schema.Boolean,
-    );
-    const previousSeparateFonts = appliedSeparateFonts;
-    appliedSeparateFonts = separateFonts;
-    if (previous?.diffColorScheme !== settings.diffColorScheme) {
-      root.dataset.diffColorScheme = settings.diffColorScheme;
-    }
-    if (previous?.chatWidth !== settings.chatWidth) {
-      root.dataset.chatWidth = settings.chatWidth;
-    }
-    if (previous?.appearanceContrast !== settings.appearanceContrast) {
-      applyAppearanceContrast(root, settings.appearanceContrast);
-    }
-    if (previous?.glassOpacity !== settings.glassOpacity) {
-      root.style.setProperty("--glass-opacity", `${settings.glassOpacity}%`);
-      if (settings.glassOpacity === 100) {
-        root.style.setProperty("--glass-blur", "0px");
-      } else {
-        root.style.removeProperty("--glass-blur");
-      }
-    }
-    if (
-      previous?.fontFamilySans !== settings.fontFamilySans ||
-      previous.fontFamilyCode !== settings.fontFamilyCode ||
-      previous.fontFamilyComposer !== settings.fontFamilyComposer ||
-      previous.fontSizeInterface !== settings.fontSizeInterface ||
-      previous.fontSizePrompt !== settings.fontSizePrompt ||
-      previous.fontSizeCode !== settings.fontSizeCode ||
-      previous.fontSmoothing !== settings.fontSmoothing ||
-      previousSeparateFonts !== separateFonts
-    ) {
-      applyAppearanceFontVariables(root, {
-        sans: settings.fontFamilySans,
-        code: settings.fontFamilyCode,
-        composer: settings.fontFamilyComposer,
-        sizeInterface: settings.fontSizeInterface,
-        sizePrompt: settings.fontSizePrompt,
-        sizeCode: settings.fontSizeCode,
-        smoothing: settings.fontSmoothing,
-        separate: separateFonts,
-      });
-    }
-  };
-  subscribeClientSettings(apply);
-  subscribeLocalStorageKey(TYPOGRAPHY_ADVANCED_STORAGE_KEY, apply);
-  apply();
-}
 
 function startDocumentTitle(): void {
   const write = () => {
@@ -135,9 +72,15 @@ export function startAppServices(): AppRouter {
   installDesktopPasteAsText(window.desktopBridge, window);
   guardDomAgainstPageTranslation();
 
-  startExodusTheme();
-  restorePersistedExodusAppearance();
-  startClientAppearance();
+  startAppearanceRuntime();
+  startAppearanceFontSync({
+    getSettings: getClientSettings,
+    subscribeSettings: subscribeClientSettings,
+    readAdvancedToggle: () =>
+      readLocalStorageValue(TYPOGRAPHY_ADVANCED_STORAGE_KEY, false, Schema.Boolean),
+    subscribeAdvancedToggle: (listener) =>
+      subscribeLocalStorageKey(TYPOGRAPHY_ADVANCED_STORAGE_KEY, listener),
+  });
   startI18n();
   startDocumentTitle();
   startHostEnvironmentLookup();

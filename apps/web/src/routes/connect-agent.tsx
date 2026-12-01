@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { ConnectAgentSurface } from "../components/auth/ConnectAgentSurface";
+import { ConnectAgentSurface } from "./-auth/ConnectAgentSurface";
 
 export const Route = createFileRoute("/connect-agent")({
   component: ConnectAgentSurface,

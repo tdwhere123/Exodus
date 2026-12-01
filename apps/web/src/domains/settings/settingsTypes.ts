@@ -1,14 +1,10 @@
 import type { ReactNode } from "react";
 
+import type { CustomExodusTheme, CustomExodusThemeOverrides, ExodusThemePalette } from "~/appearance/themeEngine";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
-import { EXODUS_THEME_IDS, type ExodusThemeId } from "~/ui/theme";
-import type {
-  CustomExodusTheme,
-  CustomExodusThemeOverrides,
-  ExodusThemePalette,
-} from "./theme-editor/exodusThemeEngine";
+import { EXODUS_THEME_IDS, type ExodusThemeId, type TypographyScale } from "~/ui/theme";
 
-export type { CustomExodusTheme, CustomExodusThemeOverrides, ExodusThemePalette };
+export type { CustomExodusTheme, CustomExodusThemeOverrides, ExodusThemePalette, TypographyScale };
 
 export const SETTINGS_SECTION_IDS = [
   "profile",
@@ -24,8 +20,6 @@ export const SETTINGS_SECTION_IDS = [
 export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
 
 export type SettingsSurfaceStatus = "ready" | "loading" | "empty" | "error";
-
-export type TypographyScale = "compact" | "default" | "comfortable";
 
 export type ReasoningEffortLevel = "low" | "medium" | "high" | "xhigh";
 

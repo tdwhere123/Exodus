@@ -1,6 +1,13 @@
 import { T, useGT } from "gt-react";
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 
+import {
+  deriveThemePreviewPalette,
+  EXODUS_BASE_PRESETS,
+  type CustomExodusTheme,
+  type CustomExodusThemeOverrides,
+} from "~/appearance/themeEngine";
+import { previewCustomExodusThemeDom } from "~/appearance/themeRuntime";
 import { ColorPicker } from "~/ui/color-picker/ColorPicker";
 import { ArrowCounterClockwise, CaretDown, DotsSixVertical, Palette, X } from "~/ui/icons";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
@@ -9,16 +16,8 @@ import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { Textarea } from "~/ui/primitives/textarea";
 import type { ExodusThemeId } from "~/ui/theme";
-import {
-  applyCustomThemeTokens,
-  deriveExodusThemeTokens,
-  deriveThemePreviewPalette,
-  EXODUS_BASE_PRESETS,
-  type CustomExodusTheme,
-  type CustomExodusThemeOverrides,
-} from "./exodusThemeEngine";
 import { ThemeWireframePreview } from "./ThemeWireframeCard";
-import "./theme-editor.css";
+import "../settings.css";
 
 type BaseMode = "light" | "dark";
 type OverrideKey = keyof CustomExodusThemeOverrides;
@@ -27,6 +26,7 @@ export interface ThemeEditorDrawerProps {
   readonly open: boolean;
   readonly initialTheme: CustomExodusTheme;
   readonly isEditingExisting?: boolean;
+  readonly onRestorePreview?: () => void;
   readonly onCancel: () => void;
   readonly onSave: (theme: CustomExodusTheme) => void;
 }
@@ -52,14 +52,14 @@ function ColorRoleField({
       <div data-slot="theme-editor-color-label-group">
         <span data-slot="theme-editor-color-label">{label}</span>
         {isOverridden && onClear ? (
-          <button
-            type="button"
-            data-slot="theme-editor-clear-override"
+          <Button
+            size="icon-micro"
+            variant="ghost-muted"
             aria-label={gt("Reset {label}", { label })}
             onClick={onClear}
           >
             <ArrowCounterClockwise size={11} weight="regular" aria-hidden="true" />
-          </button>
+          </Button>
         ) : null}
       </div>
       <div data-slot="theme-editor-color-control">
@@ -74,6 +74,7 @@ export function ThemeEditorDrawer({
   open,
   initialTheme,
   isEditingExisting = false,
+  onRestorePreview,
   onCancel,
   onSave,
 }: ThemeEditorDrawerProps) {
@@ -100,6 +101,9 @@ export function ThemeEditorDrawer({
     readonly originY: number;
   } | null>(null);
 
+  const committedRef = useRef(false);
+  const restorePreviewRef = useRef(onRestorePreview);
+
   if (open && (!wasOpen || syncedId !== initialTheme.id)) {
     setWasOpen(true);
     setSyncedId(initialTheme.id);
@@ -115,23 +119,68 @@ export function ThemeEditorDrawer({
     setWasOpen(false);
   }
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- syncs live-preview CSS custom properties to documentElement while drawer is open
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps unmount restoration callback fresh without re-triggering live preview
+  useEffect(() => {
+    restorePreviewRef.current = onRestorePreview;
+  }, [onRestorePreview]);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- resets commit flag on open and restores the active theme only when the drawer closes or unmounts without saving
   useEffect(() => {
     if (!open) return;
-    applyCustomThemeTokens(deriveExodusThemeTokens(draft), draft.customCss);
-  }, [open, draft]);
+    committedRef.current = false;
+    return () => {
+      if (!committedRef.current) {
+        restorePreviewRef.current?.();
+      }
+    };
+  }, [open]);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- registers a window Escape key listener while the floating theme editor is open
+  const {
+    id: draftId,
+    basePreset: draftBasePreset,
+    canvas: draftCanvas,
+    accent: draftAccent,
+    overrides: draftOverrides,
+    customCss: draftCustomCss,
+  } = draft;
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- syncs live-preview CSS custom properties and base preset to documentElement when visual draft fields change
+  useEffect(() => {
+    if (!open) return;
+    previewCustomExodusThemeDom(
+      {
+        id: draftId,
+        name: "",
+        basePreset: draftBasePreset,
+        canvas: draftCanvas,
+        accent: draftAccent,
+        overrides: draftOverrides,
+        customCss: draftCustomCss,
+      },
+      draftBasePreset,
+    );
+  }, [
+    open,
+    draftId,
+    draftBasePreset,
+    draftCanvas,
+    draftAccent,
+    draftOverrides,
+    draftCustomCss,
+  ]);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- registers a capture-phase Escape listener so the drawer dismisses before the parent Settings overlay closes
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (document.querySelector('[data-slot="popover-popup"]')) return;
       event.preventDefault();
+      event.stopImmediatePropagation();
       onCancel();
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [open, onCancel]);
 
   if (!open) return null;
@@ -140,11 +189,7 @@ export function ThemeEditorDrawer({
   const baseMode: BaseMode = draft.basePreset === "dark" ? "dark" : "light";
 
   const updateDraft = (updater: (current: CustomExodusTheme) => CustomExodusTheme) => {
-    setDraft((current) => {
-      const next = updater(current);
-      applyCustomThemeTokens(deriveExodusThemeTokens(next), next.customCss);
-      return next;
-    });
+    setDraft(updater);
   };
 
   const handleModeChange = (nextMode: BaseMode) => {
@@ -192,6 +237,7 @@ export function ThemeEditorDrawer({
   };
 
   const handleSave = () => {
+    committedRef.current = true;
     const resolvedName = draft.name.trim() || gt("Custom theme");
     onSave({
       ...draft,
