@@ -4,10 +4,8 @@ import { doctorCommand } from "../../transport/cli/commands/doctor.ts";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import { Argument, Command, TerminalCapabilities } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
@@ -59,28 +57,14 @@ import { themeCommand } from "../../transport/cli/commands/theme.ts";
 import { traceCommand } from "../../transport/cli/commands/trace.ts";
 import { connectCommand, statusCommand, upCommand } from "../../transport/cli/server/up.ts";
 
-// Help/version color follows TTY and NO_COLOR, not FORCE_COLOR. Test runners
-// set FORCE_COLOR, and Effect's default snapshot would paint `--version`.
-const layerCliTerminal = Layer.effect(
-  TerminalCapabilities.TerminalCapabilities,
-  Effect.gen(function* () {
-    const noColor = yield* Config.option(Config.String("NO_COLOR"));
-    const stdoutIsTerminal = process.stdout.isTTY === true;
-    return {
-      canColor: stdoutIsTerminal && Option.isNone(noColor),
-      canAnimate: stdoutIsTerminal,
-      canPrompt: process.stdin.isTTY === true && stdoutIsTerminal,
-    };
-  }),
-);
-
 const layerCliBaseRuntime = Layer.mergeAll(
   NodeServices.layer,
   NodeCrypto.layer,
   NetService.layer,
   Migrations.layerSqliteMigrator,
   ServerOwnership.layerDatabaseOwnershipLock,
-  layerCliTerminal,
+  // Effect detect(): TERM=dumb clears color, animation, and fallback prompts.
+  TerminalCapabilities.layer.pipe(Layer.provide(NodeServices.layer)),
 );
 
 const layerCliCompositionPorts = Layer.mergeAll(
