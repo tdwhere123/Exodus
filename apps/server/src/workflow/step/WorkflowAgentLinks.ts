@@ -201,7 +201,8 @@ export const make = Effect.gen(function* () {
     const scoped = input.botId !== undefined || input.allowedProjectIds !== undefined;
     if (
       scoped &&
-      (input.thread !== undefined || input.project === undefined || isProjectPath(input.project))
+      input.thread === undefined &&
+      (input.project === undefined || isProjectPath(input.project))
     ) {
       return yield* new WorkflowAgentError({
         reason: "A scoped remote workflow must launch in an explicitly authorized project ID.",
@@ -232,13 +233,19 @@ export const make = Effect.gen(function* () {
     const outputSchema =
       input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema };
     if (input.thread !== undefined) {
-      const sent = yield* call(environment, "exodus_thread_send", OrchestratorMcpThreadSendResult, {
-        threadId: input.thread,
-        message: input.prompt,
-        mode: "queue",
-        ...outputSchema,
-        clientRequestId: requestId,
-      });
+      const sent = yield* call(
+        environment,
+        "exodus_thread_send",
+        OrchestratorMcpThreadSendResult,
+        {
+          threadId: input.thread,
+          message: input.prompt,
+          mode: "queue",
+          ...outputSchema,
+          clientRequestId: requestId,
+        },
+        authorize,
+      );
       return { threadId: sent.threadId, turnId: sent.runId, environment };
     }
     if (input.project === undefined) {

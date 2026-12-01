@@ -263,12 +263,22 @@ const make = Effect.gen(function* () {
       }
       if (input.thread !== undefined) {
         const { runId, step: stepName } = input.origin;
-        const [owned] = yield* sql<{ thread_id: string }>`
-          SELECT thread_id FROM workflow_steps
+        const [owned] = yield* sql<{ thread_id: string; environment_id: string | null }>`
+          SELECT thread_id, environment_id FROM workflow_steps
           WHERE run_id = ${runId} AND thread_id = ${input.thread}
         `.pipe(Effect.mapError(failed("Could not authorize the Worker thread")));
         if (owned === undefined) return yield* rejectContinuedThread(runId, stepName);
         if (input.launch !== undefined) return yield* launchOnContinue;
+        const recorded = elsewhere(owned.environment_id ?? undefined);
+        const requested = elsewhere(input.environment);
+        if (recorded !== requested) {
+          return yield* new WorkflowAgentError({
+            reason:
+              recorded === undefined
+                ? "The Worker thread lives in this environment."
+                : `The Worker thread lives in ${owned.environment_id}.`,
+          });
+        }
       }
 
       const id = yield* idOf(input.key);

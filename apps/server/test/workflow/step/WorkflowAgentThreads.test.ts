@@ -226,7 +226,124 @@ it.effect(
           (yield* agents.start({ ...input, botId, thread: threadId }).pipe(Effect.flip)).reason,
           /Migration required for workflow workflow@2, step step/,
         );
+        assert.match(
+          (yield* agents.start({ ...input, botId, environment: "env-b" }).pipe(Effect.flip)).reason,
+          /lives in this environment/,
+        );
         assert.lengthOf(sent, 1);
+      }).pipe(Effect.provide(layer.pipe(Layer.provide(services))));
+    }).pipe(Effect.provide(authorization)),
+);
+
+it.effect(
+  "continues a Worker thread recorded on a linked environment through exodus_thread_send",
+  () =>
+    Effect.gen(function* () {
+      const unexpected = (call: string) => Effect.die(new Error(call));
+      const calls: Array<{ readonly tool: string; readonly threadId: unknown }> = [];
+      const workerThread = "thread:linked-worker";
+      const services = Layer.mergeAll(
+        Layer.mock(ServerEnvironment)({
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("here")),
+        }),
+        Layer.mock(ProjectService)({
+          getById: (id) => Effect.succeedSome({ id, deletedAt: null } as never),
+        }),
+        Layer.mock(MainService)({ send: () => unexpected("main.send") }),
+        Layer.mock(WorkService)({ startWorker: () => unexpected("WorkService.startWorker") }),
+        Layer.mock(ThreadManagementService)({
+          sendToThread: () => unexpected("native.send"),
+        }),
+        Layer.mock(ThreadLaunchService)({ launch: () => unexpected("native.launch") }),
+        Layer.mock(ThreadIssueService)({}),
+        Layer.mock(ProviderRegistry)({}),
+        Layer.mock(ServerSettingsService)({}),
+        Layer.mock(PeerLinks)({
+          enabled: Effect.succeed(true),
+          get: (environmentId) =>
+            Effect.succeed(
+              Option.some({
+                environmentId,
+                label: "Peer",
+                urls: ["https://example.test"],
+                access: "full-access",
+                linkedAt: DateTime.makeUnsafe(0),
+                expiresAt: DateTime.makeUnsafe("2100-01-01T00:00:00.000Z"),
+                lastReachedAt: null,
+                lastError: null,
+              }),
+            ),
+        }),
+        Layer.succeed(
+          PeerMcpClient,
+          PeerMcpClient.of({
+            call: (input) =>
+              Effect.sync(() => {
+                calls.push({ tool: input.tool, threadId: input.arguments.threadId });
+                return {
+                  threadId: workerThread,
+                  messageId: "msg-1",
+                  runId: "turn:remote",
+                  status: "queued",
+                  delivery: "queued",
+                } as never;
+              }),
+          }),
+        ),
+        Layer.succeed(WorkflowForge, unavailable),
+        NodeCrypto.layer,
+      );
+      yield* seedMainBot();
+      assert.equal((yield* grantProject("linked-continue-grant")).outcome.kind, "success");
+      yield* Effect.gen(function* () {
+        const agents = yield* WorkflowAgents;
+        const input = {
+          key: "workflow-run/linked-step",
+          origin: { runId: "workflow-run", workflow: "workflow", step: "step" },
+          title: "Handle a task",
+          prompt: "Continue the remote Worker.",
+          outputSchema: undefined,
+          model: undefined,
+          project: projectA,
+          environment: "env-b",
+          thread: workerThread,
+        };
+        const store = yield* WorkflowStore.make;
+        yield* store.runStarted({
+          runId: input.origin.runId,
+          workflow: "workflow",
+          version: 2,
+          engineTag: "workflow@2",
+          idempotencyKey: "linked-worker-continue",
+          input: {},
+        });
+        yield* store.stepStarted(input.origin.runId, input.origin.step, "agent");
+        yield* store.stepThread(
+          input.origin.runId,
+          input.origin.step,
+          workerThread,
+          "env-b",
+          "turn:0",
+        );
+        const turn = yield* agents.start({ ...input, botId, allowedProjectIds: [projectA] });
+        assert.equal(turn.threadId, workerThread);
+        assert.equal(turn.turnId, "turn:remote");
+        assert.equal(turn.environment, "env-b");
+        assert.deepStrictEqual(calls, [{ tool: "exodus_thread_send", threadId: workerThread }]);
+        assert.match(
+          (yield* agents.start({ ...input, botId, environment: undefined }).pipe(Effect.flip))
+            .reason,
+          /lives in env-b/,
+        );
+        assert.match(
+          (yield* agents.start({ ...input, botId, environment: "env-c" }).pipe(Effect.flip)).reason,
+          /lives in env-b/,
+        );
+        assert.match(
+          (yield* agents.start({ ...input, botId, thread: threadId }).pipe(Effect.flip)).reason,
+          /Migration required for workflow workflow@2, step step/,
+        );
+        assert.lengthOf(calls, 1);
       }).pipe(Effect.provide(layer.pipe(Layer.provide(services))));
     }).pipe(Effect.provide(authorization)),
 );
