@@ -1483,7 +1483,8 @@ describe("runMigrations", () => {
           SELECT sql FROM sqlite_master
           WHERE type = 'table' AND name = 'orchestration_v2_effect_outbox'
         `;
-        assert.include(table.sql, "status = 'succeeded' AND outcome_code = 'succeeded'");
+        assert.isDefined(table);
+        assert.include(table?.sql ?? "", "status = 'succeeded' AND outcome_code = 'succeeded'");
         yield* Effect.flip(sql`
           UPDATE orchestration_v2_effect_outbox
           SET status = 'succeeded' WHERE effect_id = 'eff-pending'
