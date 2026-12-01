@@ -18,12 +18,26 @@ import {
   roomId,
 } from "../conversationWorkspace.test-fixtures";
 
-it("resolves a projected Room message ID to its committed sequence", () => {
+it("resolves a projected Room citation when roomSeq and messageId match a committed row", () => {
   const message = roomHistoryMessage();
   const domainState = {
     ...makeWorkspaceDomainState(),
     roomMessages: { [message.messageId]: message },
   };
+  expect(
+    resolveHistoryJumpPlan({
+      domainState,
+      target: {
+        conversationId: roomConversationId,
+        roomSeq: message.seq,
+        messageId: message.messageId,
+      },
+    }),
+  ).toEqual({
+    kind: "anchor",
+    conversationId: roomConversationId,
+    anchor: { roomMessageKey: JSON.stringify([roomId, message.seq]) },
+  });
   expect(
     resolveHistoryJumpPlan({
       domainState,
@@ -36,8 +50,28 @@ it("resolves a projected Room message ID to its committed sequence", () => {
   });
 });
 
+it("rejects a Room citation whose roomSeq mismatches messageId or targets a missing sequence", () => {
+  const message = roomHistoryMessage();
+  const domainState = {
+    ...makeWorkspaceDomainState(),
+    roomMessages: { [message.messageId]: message },
+  };
+  expect(
+    resolveHistoryJumpPlan({
+      domainState,
+      target: { conversationId: roomConversationId, roomSeq: message.seq, messageId: "other-msg" },
+    }),
+  ).toEqual({ kind: "unavailable" });
+  expect(
+    resolveHistoryJumpPlan({
+      domainState,
+      target: { conversationId: roomConversationId, roomSeq: PositiveInt.make(99) },
+    }),
+  ).toEqual({ kind: "unavailable" });
+});
+
 it.each(["publishing", "interrupted", "deleted"] as const)(
-  "does not resolve a Room message ID with %s publication status",
+  "does not resolve a Room citation with %s publication status by roomSeq or messageId",
   (publicationStatus) => {
     const message = { ...roomHistoryMessage(), publicationStatus };
     const domainState = {
@@ -48,6 +82,22 @@ it.each(["publishing", "interrupted", "deleted"] as const)(
       resolveHistoryJumpPlan({
         domainState,
         target: { conversationId: roomConversationId, messageId: message.messageId },
+      }),
+    ).toEqual({ kind: "unavailable" });
+    expect(
+      resolveHistoryJumpPlan({
+        domainState,
+        target: {
+          conversationId: roomConversationId,
+          roomSeq: message.seq,
+          messageId: message.messageId,
+        },
+      }),
+    ).toEqual({ kind: "unavailable" });
+    expect(
+      resolveHistoryJumpPlan({
+        domainState,
+        target: { conversationId: roomConversationId, roomSeq: message.seq },
       }),
     ).toEqual({ kind: "unavailable" });
   },

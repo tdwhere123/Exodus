@@ -1098,11 +1098,16 @@ describe("BotHistoryService", () => {
           ),
         ).toMatchObject({ _tag: "capability_denied" });
 
-        // 5. Strict timestamp validation rejects invalid single bounds and reversed ranges on both search and read.
+        // 5. Strict timestamp validation rejects invalid single bounds, sub-millisecond bounds, and reversed ranges on both search and read.
         for (const badBounds of [
           { from: IsoDateTime.make("not-a-date") },
           { to: IsoDateTime.make("2026-02-30T10:00:00.000Z") },
           { from: IsoDateTime.make("12345") },
+          { from: IsoDateTime.make("2026-01-01T00:00:00.0009Z") },
+          {
+            from: IsoDateTime.make("2026-01-01T00:00:00.0009Z"),
+            to: IsoDateTime.make("2026-01-01T00:00:00.0001Z"),
+          },
           { from: isoAt(20), to: isoAt(10) },
         ]) {
           expect(

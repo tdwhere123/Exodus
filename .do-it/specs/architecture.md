@@ -161,7 +161,8 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 - **工具上限与渐进披露**：单一 canonical allowlist 驱动 CLI 标志、MCP 声明/`tool_search` 与调用前拦截；Full access 仅免人工审批，绝不突破 `allowedToolIds`。能力发现仅缓存已证实的存在或缺失，查询故障保持可见且副作用 fail-closed。
 - **资源 / 操作 / 展示与对话解耦（D26）**：见 [rich-content.md](rich-content.md)。
 - **发送屏障（硬保证）**：所有发往模型提供方的请求均经 Run 级实时许可校验（固定 Pi 制品摘要校验 + Node preload 回环 `/mcp/execution-permit`），覆盖主回合、工具续步、重试、压缩、摘要与缓存保温；真实拒绝（`403`）与授权存储/事务内部故障（`5xx`）均阻断发送且明确区分，绝不把内部错伪装成权限拒绝。
-- **MCP 身份绑定 Run**：凭据与会话绑定 `(runId, bindingId, generation)`，迟到旧 Run 请求一律拒绝；`ephemeral_worker` 默认不暴露也不允许调用持久 Automation 管理工具。
+- **MCP 身份绑定 Run**：凭据与会话绑定 `(runId, bindingId, generation)`，迟到旧 Run 请求一律拒绝；`ephemeral_worker` 默认不暴露也不允许调用持久 Automation 管理工具及历史查阅工具（`conversation_history`）。
+- **Bot 主动历史查阅与旧接口收敛**：Bot 历史查阅使用独立类别 `conversation_history`（`exodus_history_search`、`exodus_history_read`、`exodus_history_context`），对有人格 Bot（`bot_main`、`room_member`、`bot_fork`）在无项目与项目会话下均默认直出，对 `ephemeral_worker` 与外部客户端严格禁止。服务端 `BotHistoryService` 全程走 `NodeSqliteClient.readOnly`，经 `SourceAuthorization` 与 `SourceReader` 强验活体身份、跨 Bot 隔离与 `room_member` 不读 `bot_private` 隐私边界，绝不复用带 `threadId` 主语义及委派交付写副作用的旧 `exodus_thread_list` / `exodus_thread_read` / `exodus_thread_search`（旧接口继续收口于 `project_orchestration`）。
 
 ## 10. 持续执行授权、项目准入与 `user_private` 三权分立
 
@@ -190,7 +191,7 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 
 ## 12. Alaya 二期合同
 
-- 人格管“当下的自我认同、自主形成的习惯与用户长期约定”（且允许随交互自由演化而不强求性格一致），Alaya 管“发生过什么、有哪些正式来源、当前情境下值得想起什么”；二者通过稳定的 `botId` 与连续经历自然衔接。Alaya 只读提供经历与环境片段，不赋权、不改成员、不控工具、不直接写人格，也不通过强制反思循环或人格评分驱动人格改写。
+- 人格（Persona）管“当下的自我认同、自主形成的习惯与用户长期约定”（且允许随交互自由演化而不强求性格一致），运行时上下文（Context）管“当前回合执行所需材料”，历史（History）管“已经发生、可验证的原始历史事实（纯只读检索/翻页/展开与 `SourceRef` 跳转，接入 Alaya 后永久保留、不被替代）”，Alaya 管“经验关联、记忆形成与当前情境下值得想起什么”；四层通过稳定的 `botId` 与连续经历自然衔接。Alaya 只读提供经历与环境片段，不赋权、不改成员、不控工具、不直接写人格，也不通过强制反思循环或人格评分驱动人格改写；一期历史查阅直接复用既有 SQLite 投影、`TimelineQuery`、`SourceReader` 与 `SourceAuthorization`，严禁预建向量索引、自动摘要或后台召回唤醒。
 - 一期必须就位：独立于模型与 Runtime 的稳定领域 ID；正式来源（含会话消息、项目文件、工作产物与带明确受众及最小披露闭环的 `environment_event`）的真实作者/出处（绝不把观察触发伪装成用户消息）、修订、状态、删除墓碑与有界媒体/资源元数据；按 `sourceRef + revision` 分页读取；统一 `SourceAuthorization` 入口；`ContextAssembler` 动态材料槽位；返回 `{ kind: "disabled" }` 的 `DisabledExperiencePort`。
 - 二期衔接边界：环境事件既可作为召回触发输入，也可按 `sourceId + revision` 被回补与召回（Alaya 捕获水位与环境采集游标、可裁剪投影日志严格分离，删除墓碑同步传播；关联边进入上下文前重验受众权限）；高频宿主遥测与运维通知不入 Alaya。
 - 关闭状态下：零探测、零运行依赖、零假工具、零空面板、零同步积压，不把 `disabled` 混同于“召回零条”。

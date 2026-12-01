@@ -403,6 +403,11 @@ describe("ConnectedConversationWorkspace", () => {
   ])(
     "focuses the citation destination and queues its anchor without dispatching commands ($conversationId)",
     (target) => {
+      const committedRoomMessage = { ...roomHistoryMessage(), seq: PositiveInt.make(12) };
+      mocked.state = {
+        ...(mocked.state as DomainProjectionState),
+        roomMessages: { [committedRoomMessage.messageId]: committedRoomMessage },
+      };
       render(mainId);
       const openAnchor = mocked.lastControls!.openAnchor;
       lastTimelineProps().onOpenHistoryLink?.(target, openAnchor);

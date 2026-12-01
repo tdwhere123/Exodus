@@ -25,19 +25,24 @@ export function resolveHistoryJumpPlan({
   const conversation = domainState.conversations[conversationId];
   if (!conversation) return { kind: "unavailable" };
   if (conversation.kind === "room") {
-    const seq =
-      roomSeq ??
-      (messageId === undefined
-        ? undefined
-        : selectRoomTimelineMessages(domainState, conversation.roomId).find(
+    const committedMessages = selectRoomTimelineMessages(domainState, conversation.roomId).filter(
+      (message) => message.publicationStatus === "committed",
+    );
+    const matched =
+      roomSeq !== undefined
+        ? committedMessages.find(
             (message) =>
-              message.messageId === messageId && message.publicationStatus === "committed",
-          )?.seq);
-    if (seq !== undefined) {
+              message.seq === roomSeq &&
+              (messageId === undefined || message.messageId === messageId),
+          )
+        : messageId !== undefined
+          ? committedMessages.find((message) => message.messageId === messageId)
+          : undefined;
+    if (matched !== undefined) {
       return {
         kind: "anchor",
         conversationId,
-        anchor: { roomMessageKey: roomTimelineMessageKey(conversation.roomId, seq) },
+        anchor: { roomMessageKey: roomTimelineMessageKey(conversation.roomId, matched.seq) },
       };
     }
   } else if (conversation.kind === "main" || conversation.kind === "fork") {

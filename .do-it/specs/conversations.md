@@ -72,7 +72,10 @@
 | 分叉与派发点 | Fork 切点（子 conversation 与原切点引用）、Worker 派发点（WorkItem 引用）。                                                              |
 
 - 段内历史复用原生分页；跨段概览、章节定位与锚点跳读由 Exodus 投影提供。验收场景：只加载了最近十轮，仍能直接定位到半年前的某一轮；看完回来，新消息仍发往当前段。
-- 会话内搜索：已加载部分在前端搜索，更早历史由后端检索后返回锚点。
+- 会话内搜索与 Bot 主动历史查阅（复用既有投影与 Timeline，不另建记忆引擎或独立历史工作台）：
+  - **用户侧检索与定位**：`ConversationSearchBar` 覆盖 Main（跨全部历史 Segment）、Fork 与 Room（服务端 `TimelineQuery.searchHistory` 统一支持 `from`/`to` 时间范围、`bindingId` 段过滤及 Room 已提交消息 `exodus_room_messages` 检索，返回可定位锚点与 `roomSeq` / `sourceRef`）。
+  - **Bot 侧主动查阅**：通过只读工具 `exodus_history_search`、`exodus_history_read`、`exodus_history_context` 以 Bot、Conversation、Segment（`bindingId`）、Room（`roomSeq`）、Fork 与可验证 `SourceRef` / `exodus://history?...` 链接为对外语义（绝不以旧 T3 `threadId` 作为 Bot 历史主语义）。`bot_main` 与 `bot_fork` 默认可查本人全部历史段 Main、本人全部 Fork 及当前活跃成员 Room 的已提交历史（`publication_status = 'committed'`）；`room_member` 仅可查本 Room 已提交历史、严禁越界读 `bot_private` Main/Fork；跨 Bot 严格隔离；`ephemeral_worker` 严禁继承发起 Bot 的历史查阅权。查阅全程 `NodeSqliteClient.readOnly`，绝不改写阅读游标、WorkItem/Delivery 状态、outbox 或唤醒任何 Bot。
+  - **前端轻接线**：Bot 调用历史工具复用现有默认折叠的 `WorkLog`（`ConversationToolTrace`）卡片展示查询参数与可点击历史引用（展开时按需经既有 turn-item 读取 RPC 加载隐藏输出）；工具卡片与 Markdown 回复中的 `exodus://history?...` 引用均支持直跳目标 Conversation / Segment / Message（同会话或跨会话），严格只读锚定浏览，绝不打断当前执行，也不切换或恢复活动 Segment；`BotConfigModal` 仅在通用区如实展示默认启用的只读历史查阅能力说明（不做复杂开关页）。
 
 ## 6. 发送、队列、插话、停止与资源等待
 
@@ -109,7 +112,7 @@
   - 无父 Run（Automation / Workflow 派发）：通过 `ThreadLaunchService` 创建独立工作线程，Attempt 保存子线程 ID 并订阅原生终态，不伪造父回合。
 - **完成回报（Bot 派发）**：Worker 到达终态时，若父 Run 仍在等待，按原生 delegation 汇合回父 Run；若父 Run 已结束，在原会话该 Bot 的 binding 中排入一次完成回报，由该 Bot 审阅结果并在原会话汇报。同一 binding 上同时到达终态的多个 Worker 合并为一次回报；回报是该 binding 原生 FIFO 中的系统起源项，服从停止与队列暂停（D22），暂停期间只入队不启动，用户“清空”时一并清除；回报继承原因果根，受递归、fan-out 与预算守卫约束；原会话已归档或负责 Bot 不可用时不回报，只保留结果与受限查看。
 - **完成不唤醒（Automation / Workflow 派发，`completionWake: never`）**：覆盖完成规划、cohort、队列领取、follow-up、政策修改、siblings 再排队、wait 超时/中断、提问通知、远程委派、重启恢复与后台提示；不得用 `acknowledge({observedByRunId: null})` 冒充界面已读。用户明确要求被告知的 Automation，结果按 D27 以报告送达，不唤醒任何 Bot。
-- **执行内容与隔离**：Worker 不加载 Bot 人格，不继承完整父历史，不注册人格写入与持久 Automation 管理工具；只接收 brief、已三点校验的授权来源与适用项目说明。Skills 为责任 Bot 启用集合与目标项目可用 Skills 交集（可显式收窄），Skill 不增加权限。
+- **执行内容与隔离**：Worker 不加载 Bot 人格，不继承完整父历史，不注册也不允许调用人格写入、持久 Automation 管理与历史查阅（`exodus_history_*`）工具；只接收 brief、已三点校验的授权来源与适用项目说明。Skills 为责任 Bot 启用集合与目标项目可用 Skills 交集（可显式收窄），Skill 不增加权限。
 - **提问与审批（D19）**：保持为子线程真实 runtime request，投影到原任务锚点，按请求通道区分：
   - **权限与安全审批**（含项目准入）：**只有用户主体能回答**，进入用户待处理；任何 Bot 经任意入口代批均被拒；同步等待不向任何 Bot 返回可代批的审批内容。
   - **任务细节提问**：Bot 派发的先路由给派发 Bot，由其在原会话上下文中回答，或声明无法回答后升级到用户待处理；Bot 的回答以 Bot 署名记录、在 Worker 视图可见可追溯，永不冒充用户，也永不构成执行许可。Automation / Workflow 派发的提问直接进入用户待处理。

@@ -65,7 +65,7 @@ function normalizeWhitespace(value: string): string {
 }
 
 const STRICT_ISO_DATETIME_PATTERN =
-  /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/;
+  /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/;
 
 export type IsoTimeBoundsValidation =
   | { readonly ok: true; readonly fromMs: number | null; readonly toMs: number | null }

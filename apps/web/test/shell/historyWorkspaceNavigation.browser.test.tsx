@@ -100,6 +100,14 @@ it("anchors a Markdown citation to an earlier Main Segment without focusing or d
   expect(dispatch).not.toHaveBeenCalled();
 });
 
+function makeWorkspaceDomainStateWithRoomMessage() {
+  const message = roomHistoryMessage();
+  return {
+    ...makeWorkspaceDomainState(),
+    roomMessages: { [message.messageId]: message },
+  };
+}
+
 function Citation({ target }: { readonly target: HistoryLinkTarget }) {
   const open = useOpenWorkspaceHistory();
   return (
@@ -109,7 +117,7 @@ function Citation({ target }: { readonly target: HistoryLinkTarget }) {
         open({
           target,
           environmentId,
-          domainState: makeWorkspaceDomainState(),
+          domainState: makeWorkspaceDomainStateWithRoomMessage(),
         })
       }
     >
@@ -243,6 +251,11 @@ it("cancels a pending citation when the user navigates away before the destinati
 
 it.each([
   { conversationId: roomConversationId, messageId: "missing-message" },
+  {
+    conversationId: roomConversationId,
+    roomSeq: roomHistoryMessage().seq,
+    messageId: "mismatched-message",
+  },
   { conversationId: forkId, bindingId: BindingId.make("segment-without-item") },
 ])("reports an unresolved citation without focusing $conversationId", async (target) => {
   using _focus = focusMainForTest();
