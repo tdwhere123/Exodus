@@ -13,7 +13,7 @@ import * as SchemaAST from "effect/SchemaAST";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Activity, DurableClock, DurableDeferred, Workflow, WorkflowEngine } from "effect/workflow";
 
-import { checkOptions, durationOf } from "./options.ts";
+import { assignedAgent, checkOptions, durationOf, type AgentAssignment } from "./options.ts";
 import {
   EngineLink,
   forStep,
@@ -728,7 +728,7 @@ export const workflow = <P, PI, A = void, AI = void, EndError = never>(
     /** What starts a run by itself. Each must give what `payload` takes. */
     readonly triggers?: ReadonlyArray<Trigger<P>>;
     /** The Bot and target authorized by the locally installed definition. */
-    readonly agent?: WorkflowAgentAssignment;
+    readonly agent?: AgentAssignment;
     /** Releases resources by run ID even if the body never acquired them. */
     readonly onEnd?: (payload: P, end: RunEnd) => Effect.Effect<unknown, EndError, InStep>;
   },
@@ -766,7 +766,7 @@ const definitionOf = <P, PI, A, AI, EndError>(
   returns: (options.returns ?? ANY_JSON) as Schema.Codec<unknown, unknown>,
   resumeAfter: options.resumeAfter ?? DEFAULT_RESUME_AFTER,
   triggers: options.triggers ?? [],
-  agent: options.agent,
+  agent: assignedAgent(options.agent),
   onEnd:
     options.onEnd === undefined
       ? undefined
