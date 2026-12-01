@@ -41,6 +41,17 @@ it.effect("reports repairs as pending on a legacy database at the current migrat
         { name: "exodus_compaction_records_immutable", type: "trigger" },
       ],
     );
+
+    yield* sql`DROP INDEX exodus_work_items_workflow_step_idx`;
+    assert.isTrue(yield* hasPendingMigrations);
+    assert.deepStrictEqual(yield* runMigrations(), []);
+    assert.isFalse(yield* hasPendingMigrations);
+    assert.deepStrictEqual(
+      yield* sql<{ name: string }>`
+        SELECT name FROM sqlite_master WHERE name = 'exodus_work_items_workflow_step_idx'
+      `,
+      [{ name: "exodus_work_items_workflow_step_idx" }],
+    );
     assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
