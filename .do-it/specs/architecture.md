@@ -139,6 +139,7 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 - 领域投影、Observation 投影与宿主物理资源等待/运维投影均复用统一连接监管、快照、游标、增量移除（含作用域退出与撤权）与重快照协议（基于 `orchestration_events` 各自独立 stream/cursor，彻底淘汰 250ms 全表轮询与无分页快照）；`client-runtime` 按环境/作用域共享唯一 follower 与命令组合，最后一个读者卸载时释放订阅而不影响服务端采集。
 - 客户端 reducer 负责 schema、不可变 ID、单调版本、墓碑与游标校验，**不运行与服务端竞争的独立业务状态机**（如 Room `native_accepted` 后 Run 失败须与服务端及完整快照保持一致）；遇不可变冲突或协议异常触发 resync，绝不静默丢弃实体同时推进游标。
 - 物理资源投影暴露 `operationId`、阶段、等待原因、请求/可用/已预约字节、队列位置、epoch/revision、实证控制级别与受权执行引用。跨段 Main 每行保留 `conversationId / bindingId / threadId / runId / messageId`。
+- `EventSink` 共享扇出保持 `PubSub.unbounded`，`publishAll` 与 SQLite 提交路径不得因慢消费者阻塞，也不得把事务内原子写入拆成提交后异步监听。每条订阅的 live 尾有界（`LIVE_STREAM_MAX_ITEMS` / 序列化字节上限）。RPC `stream({ bounded: true })`（`streamStoredEventsFrom`）溢出时失败，由客户端按最后序号重连；内部 `stream` / `streamDomainEvents` / reactions 溢出后按已投递持久序号分页追平并无缝接上 live 尾，禁止静默丢事件、乱序或对已投递序号重复投递。退订必须释放该订阅的 PubSub 与 buffer。
 
 ## 7. Pi-only 与执行适配
 
