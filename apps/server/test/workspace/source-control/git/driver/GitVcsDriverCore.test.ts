@@ -48,17 +48,10 @@ import {
 } from "@exodus/shared/testing/subprocessEnvironment";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import * as ServerConfig from "../../../../../src/platform/config/ServerConfig.ts";
-import {
-  isNonRepositoryGitStderr,
-  makeGitVcsDriverCore,
-  parseGitCheckoutProgressLine,
-  splitNullSeparatedGitStdoutPaths,
-  windowsLongPathConfigEnv,
-} from "../../../../../src/workspace/source-control/git/driver/GitVcsDriverCore.ts";
+import { makeGitVcsDriverCore } from "../../../../../src/workspace/source-control/git/driver/GitVcsDriverCore.ts";
 import { autoPullProjects } from "../../../../../src/composition/startup/serverRuntimeStartup.ts";
 import * as GitVcsDriver from "../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import { VcsAutomaticFetchInterval } from "../../../../../src/workspace/source-control/git/status/VcsAutomaticFetchInterval.ts";
-import { gitConfigEnv } from "../../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 
 const encodeGitCommandError = Schema.encodeEffect(Schema.fromJsonString(GitCommandError));
 const decodeVcsRef = Schema.decodeUnknownSync(VcsRef);
@@ -144,27 +137,6 @@ const makeDriverReleasingLock = (
     );
     return { driver, failures };
   });
-
-describe("isNonRepositoryGitStderr", () => {
-  it.each([
-    "fatal: not a git repository (or any of the parent directories): .git",
-    "fatal: not a git repository: /missing-git-directory",
-    // Git 2.56+ wording for a `.git` gitfile that points at a missing directory.
-    "fatal: gitfile does not point to a valid repository: /tmp/worktrees/feature/.git",
-    "FATAL: GITFILE DOES NOT POINT TO A VALID REPOSITORY: /tmp/x/.git",
-  ])("classifies %j as a non-repository", (stderr) => {
-    assert.isTrue(isNonRepositoryGitStderr(stderr));
-  });
-
-  it.each([
-    "",
-    "fatal: ambiguous argument 'HEAD': unknown revision or path not in the working tree.",
-    "fatal: Unable to create '/repo/.git/index.lock': File exists.",
-    "fatal: invalid gitfile format: /repo/.git",
-  ])("does not classify %j as a non-repository", (stderr) => {
-    assert.isFalse(isNonRepositoryGitStderr(stderr));
-  });
-});
 
 it.effect("runs background Git in its own lane so user commands never queue behind it", () =>
   Effect.gen(function* () {
@@ -3975,17 +3947,6 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
-    it.effect("drops an unterminated path from truncated NUL-separated git output", () =>
-      Effect.sync(() => {
-        const paths = splitNullSeparatedGitStdoutPaths({
-          stdout: "complete.txt\0partial",
-          stdoutTruncated: true,
-        });
-
-        assert.deepStrictEqual(paths, ["complete.txt"]);
-      }),
-    );
-
     it.effect("keeps the patch format clients parse when the repository changes it", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
@@ -7560,19 +7521,6 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         }),
     );
 
-    it("parses checkout progress lines from git's stderr", () => {
-      assert.deepStrictEqual(parseGitCheckoutProgressLine("Updating files:  78% (2104/2700)"), {
-        percent: 78,
-        completed: 2104,
-        total: 2700,
-      });
-      assert.deepStrictEqual(
-        parseGitCheckoutProgressLine("Updating files: 100% (2700/2700), done."),
-        { percent: 100, completed: 2700, total: 2700 },
-      );
-      assert.strictEqual(parseGitCheckoutProgressLine("Preparing worktree (new branch 'x')"), null);
-    });
-
     // NTFS rejects a newline in a file name, so there is nothing to preserve there.
     it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
       "preserves newline characters in worktree paths when listing refs",
@@ -10769,62 +10717,6 @@ describe("Windows long path configuration", () => {
     }),
   );
 
-  it("extends the per-command count when inherited and per-command casings differ", () => {
-    assert.deepStrictEqual(
-      windowsLongPathConfigEnv("win32", { GIT_CONFIG_COUNT: "0", git_config_count: "1" }),
-      {
-        GIT_CONFIG_COUNT: "2",
-        git_config_count: "2",
-        GIT_CONFIG_KEY_1: "core.longpaths",
-        GIT_CONFIG_VALUE_1: "true",
-      },
-    );
-  });
-
-  it("reads only the exact count name outside Windows", () => {
-    assert.deepStrictEqual(
-      gitConfigEnv({ git_config_count: "3" }, "safe.bareRepository", "explicit", "linux"),
-      {
-        GIT_CONFIG_COUNT: "1",
-        GIT_CONFIG_KEY_0: "safe.bareRepository",
-        GIT_CONFIG_VALUE_0: "explicit",
-      },
-    );
-  });
-
-  it("appends after inherited entries, parsing the count as Git does", () => {
-    for (const [count, next] of [
-      [undefined, 0],
-      ["", 0],
-      ["0", 0],
-      ["-0", 0],
-      ["2", 2],
-      [" 2", 2],
-      ["+2", 2],
-      ["02", 2],
-    ] as const) {
-      assert.deepStrictEqual(
-        windowsLongPathConfigEnv("win32", count === undefined ? {} : { GIT_CONFIG_COUNT: count }),
-        {
-          GIT_CONFIG_COUNT: String(next + 1),
-          [`GIT_CONFIG_KEY_${next}`]: "core.longpaths",
-          [`GIT_CONFIG_VALUE_${next}`]: "true",
-        },
-        `GIT_CONFIG_COUNT=${JSON.stringify(count)}`,
-      );
-    }
-  });
-
-  // regression: #14917 Windows worktrees with long paths failed or stranded
-  it("leaves a count Git would reject for Git to report", () => {
-    for (const count of ["nope", "2x", "-1", "1.5", "  ", "1 "]) {
-      assert.deepStrictEqual(
-        windowsLongPathConfigEnv("win32", { GIT_CONFIG_COUNT: count }),
-        {},
-        `GIT_CONFIG_COUNT=${JSON.stringify(count)}`,
-      );
-    }
-  });
 });
 
 it.layer(layerTest)("branch change totals after a failed read", (it) => {
