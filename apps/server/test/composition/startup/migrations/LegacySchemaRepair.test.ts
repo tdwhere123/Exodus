@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 
+import { createWorkSchema } from "../../../../src/composition/startup/migrations/domain/work.ts";
 import {
   hasPendingMigrations,
   runMigrations,
@@ -121,6 +122,102 @@ it.effect("replaces a same-named weak WorkItem trigger after 019 is recorded", (
     `;
     assert.include(guard?.sql ?? "", "NEW.causal_depth <> OLD.causal_depth");
     assert.include(guard?.sql ?? "", "OLD.status IN ('cancelled', 'rejected')");
+    assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("rebuilds a populated stale work_items table after 019 is recorded", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`PRAGMA foreign_keys = ON`;
+    yield* runMigrations();
+    yield* sql`UPDATE effect_sql_migrations SET name = 'EngineBaseline' WHERE migration_id = 1`;
+    const now = "2026-12-02T00:00:00.000Z";
+    yield* sql`
+      INSERT INTO exodus_bots (
+        bot_id, name, identity_color, lifecycle, deletion_barrier_at, version, created_at, updated_at
+      ) VALUES ('bot-stale', 'Stale Bot', 'green', 'active', NULL, 1, ${now}, ${now})
+    `;
+    yield* sql`
+      INSERT INTO exodus_conversations (
+        conversation_id, kind, bot_id, room_id, version, created_at, updated_at
+      ) VALUES ('conv-stale', 'main', 'bot-stale', NULL, 1, ${now}, ${now})
+    `;
+    yield* sql`
+      INSERT INTO exodus_execution_bindings (
+        binding_id, conversation_id, bot_id, kind, generation, project_id, cwd,
+        thread_id, status, version, created_at, updated_at
+      ) VALUES (
+        'bind-stale', 'conv-stale', 'bot-stale', 'bot_main', 1, NULL, '/workspace',
+        'th-stale-1', 'valid', 1, ${now}, ${now}
+      )
+    `;
+    yield* sql`
+      INSERT INTO exodus_work_items (
+        work_item_id, goal, completion_condition, origin_conversation_id, origin_binding_id,
+        origin_initiator_kind, origin_initiator_bot_id, origin_audience_json, responsible_bot_id,
+        status, waiting_reason, version, created_at, updated_at
+      ) VALUES (
+        'work-stale', 'Keep this item', 'Done', 'conv-stale', 'bind-stale',
+        'bot', 'bot-stale', '{"kind":"bot_private","botId":"bot-stale"}', 'bot-stale',
+        'open', NULL, 1, ${now}, ${now}
+      )
+    `;
+    yield* sql`
+      INSERT INTO exodus_work_attempts (
+        attempt_id, work_item_id, attempt_ordinal, binding_id, child_thread_id,
+        launch_mode, phase, terminal_outcome, version, created_at, updated_at
+      ) VALUES (
+        'attempt-stale', 'work-stale', 1, 'bind-stale', 'child-stale',
+        'idle_standalone', 'accepted', NULL, 1, ${now}, ${now}
+      )
+    `;
+    yield* sql`UPDATE exodus_work_items SET current_attempt_id = 'attempt-stale' WHERE work_item_id = 'work-stale'`;
+
+    yield* sql`PRAGMA foreign_keys = OFF`;
+    yield* sql`DROP TABLE exodus_work_items`;
+    yield* createWorkSchema;
+    yield* sql`
+      INSERT INTO exodus_work_items (
+        work_item_id, goal, completion_condition, origin_conversation_id, origin_binding_id,
+        origin_initiator_kind, origin_initiator_bot_id, origin_audience_json, responsible_bot_id,
+        status, waiting_reason, current_attempt_id, version, created_at, updated_at
+      ) VALUES (
+        'work-stale', 'Keep this item', 'Done', 'conv-stale', 'bind-stale',
+        'bot', 'bot-stale', '{"kind":"bot_private","botId":"bot-stale"}', 'bot-stale',
+        'open', NULL, 'attempt-stale', 1, ${now}, ${now}
+      )
+    `;
+    yield* sql`PRAGMA foreign_keys = ON`;
+    const [stale] = yield* sql<{ sql: string }>`
+      SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'exodus_work_items'
+    `;
+    assert.notInclude(stale?.sql ?? "", "causal_depth");
+
+    assert.isTrue(yield* hasPendingMigrations);
+    assert.deepStrictEqual(yield* runMigrations(), []);
+    assert.isFalse(yield* hasPendingMigrations);
+    assert.deepEqual(
+      yield* sql`
+        SELECT work_item_id, goal, origin_initiator_kind, causal_depth, current_attempt_id
+        FROM exodus_work_items WHERE work_item_id = 'work-stale'
+      `,
+      [
+        {
+          work_item_id: "work-stale",
+          goal: "Keep this item",
+          origin_initiator_kind: "bot",
+          causal_depth: 0,
+          current_attempt_id: "attempt-stale",
+        },
+      ],
+    );
+    assert.deepEqual(
+      yield* sql`
+        SELECT attempt_id, work_item_id, phase FROM exodus_work_attempts WHERE attempt_id = 'attempt-stale'
+      `,
+      [{ attempt_id: "attempt-stale", work_item_id: "work-stale", phase: "accepted" }],
+    );
     assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

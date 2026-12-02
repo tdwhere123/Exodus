@@ -435,6 +435,8 @@ export const createCausalWorkItemsTable = Effect.gen(function* () {
 
 export const rebuildWorkItemsToCausalSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  // DROP TABLE fails under live FKs from exodus_work_attempts unless this transaction defers them.
+  yield* sql`PRAGMA defer_foreign_keys = ON`;
 
   yield* sql`
     CREATE TEMP TABLE exodus_work_items_backup AS
