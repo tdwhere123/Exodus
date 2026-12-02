@@ -9,11 +9,12 @@ import {
   type RunId,
   type BotId,
 } from "@exodus/contracts/protocol/identity";
-import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import { StartWorkerResult } from "@exodus/contracts/work";
 import { subagentResultForRun } from "@exodus/provider-core/server/subagentProjection";
 import * as Digest from "effect/crypto/Digest";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
@@ -23,6 +24,9 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { WorkService } from "../../work/item/workService.ts";
+import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
+import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
+import { authorizeWorkflowWorkerContinuationInTx } from "../../execution/binding/workflowWorkerContinuation.ts";
 import * as ThreadManagement from "../../execution/engine/threads/ThreadManagementService.ts";
 import * as ProjectService from "../../workspace/project/store/ProjectService.ts";
 import * as ServerEnvironment from "../../host/connection/endpoints/ServerEnvironment.ts";
@@ -41,6 +45,7 @@ import { mainTargetMigrationMessage } from "../signal/workflowTargetValidation.t
 // A turn can run for hours. Each look is bounded so a wait that lost its event is asked again.
 const WAIT_SLICE = Duration.minutes(10);
 const decodeWorker = Schema.decodeUnknownEffect(StartWorkerResult);
+const encodeContinuationResult = Schema.encodeEffect(Schema.Null);
 type StartInput = Parameters<WorkflowAgents["Service"]["start"]>[0];
 
 const failed = (reason: string) => (cause: unknown) =>
@@ -55,6 +60,7 @@ const make = Effect.gen(function* () {
   const linked = yield* WorkflowAgentLinks.make;
   const sql = yield* SqlClient.SqlClient;
   const work = yield* WorkService;
+  const admission = yield* CommandAdmission;
   // What the agent opened or linked while it worked is part of what its step touched.
   const noteLinked = (threadId: ThreadId, sinceMillis: number | undefined) =>
     threads.getThreadShell(threadId).pipe(
@@ -222,24 +228,104 @@ const make = Effect.gen(function* () {
   const continueWorker = Effect.fn("WorkflowAgentThreads.continueWorker")(function* (
     input: StartInput,
     id: string,
-    projectId: ProjectId,
+    botId: BotId,
+    projectId: ProjectId | null,
     threadId: ThreadId,
   ) {
-    const sent = yield* threads
-      .sendToThread({
-        projectId,
-        commandId: CommandId.make(id),
+    const { runId, step: stepName } = input.origin;
+    const origin = { kind: "workflow_step", runId, stepName } as const;
+    const scope = { botId, ancestorBotIds: input.ancestorBotIds ?? [] };
+    const snapshotId = ExecutionSnapshotId.make(`workflow-continuation:${id}`);
+    const write = Effect.gen(function* () {
+      const target = yield* authorizeWorkflowWorkerContinuationInTx({
+        ...scope,
+        runId,
+        stepName,
         threadId,
-        messageId: MessageId.make(id),
-        text: input.prompt,
-        attachments: [],
-        mode: "queue",
-        createdBy: "system",
-        creationSource: "server",
-        ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
-      })
-      .pipe(Effect.mapError(failed("Could not continue the Worker thread")));
-    return { threadId: sent.run.threadId, turnId: sent.run.id };
+      });
+      if (
+        (input.assignedProjectId !== undefined && target.projectId !== input.assignedProjectId) ||
+        (input.project !== undefined && target.projectId !== projectId) ||
+        (input.allowedProjectIds !== undefined &&
+          (target.projectId === null || !input.allowedProjectIds.includes(target.projectId)))
+      ) {
+        return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      }
+
+      const frozen = yield* readExecutionSnapshot({ snapshotId: target.originalSnapshotId }).pipe(
+        Effect.mapError((error) =>
+          error._tag === "SqlError" ? error : ({ _tag: "internal_fault" } as const),
+        ),
+      );
+      if (
+        frozen === undefined ||
+        frozen.bindingId !== target.bindingId ||
+        frozen.t3ThreadId !== threadId ||
+        frozen.projectId !== target.projectId
+      ) {
+        return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+      }
+      return {
+        value: null,
+        changes: [],
+        effects: [
+          {
+            threadId,
+            snapshot: {
+              ...frozen,
+              snapshotId,
+              origin,
+              workflowContinuation: scope,
+              createdAt: DateTime.formatIso(yield* DateTime.now),
+            },
+            request: {
+              type: "exodus.native.dispatch" as const,
+              create: null,
+              message: {
+                type: "message.dispatch" as const,
+                messageId: MessageId.make(id),
+                text: input.prompt,
+                attachments: [],
+                dispatchMode: { type: "queue_after_active" as const },
+                createdBy: "system" as const,
+                creationSource: "server" as const,
+                ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
+              },
+            },
+          },
+        ],
+      };
+    });
+    const receipt = yield* admission
+      .admitInternal(
+        {
+          requestId: RequestId.make(id),
+          command: "workflow.worker.continue",
+          payload: {
+            origin,
+            scope,
+            assignedProjectId: input.assignedProjectId,
+            requestedProjectId: input.project === undefined ? undefined : projectId,
+            allowedProjectIds: input.allowedProjectIds ?? null,
+            threadId,
+            prompt: input.prompt,
+            outputSchema: input.outputSchema ?? null,
+          },
+          encodeValue: encodeContinuationResult,
+        },
+        write,
+      )
+      .pipe(
+        Effect.mapError((error) =>
+          new WorkflowAgentError({ reason: `Worker continuation admission failed: ${error._tag}.` }),
+        ),
+      );
+    if (receipt.outcome.kind === "error") {
+      return yield* new WorkflowAgentError({
+        reason: `Worker continuation admission failed: ${receipt.outcome.error._tag}.`,
+      });
+    }
+    return yield* awaitTurn(sql, threadId, snapshotId);
   });
 
   const rejectContinuedThread = Effect.fn("WorkflowAgentThreads.rejectContinuedThread")(
@@ -285,21 +371,10 @@ const make = Effect.gen(function* () {
       const environment = elsewhere(input.environment);
       if (environment !== undefined) return yield* linked.start(input, environment, id, here);
       const target = input.project === undefined ? null : yield* projectIdOf(input.project);
-      yield* checkProject(input, target);
       if (input.thread !== undefined) {
-        const threadId = ThreadId.make(input.thread);
-        if (target !== null) return yield* continueWorker(input, id, target, threadId);
-        const shell = yield* threads
-          .getThreadShell(threadId)
-          .pipe(Effect.mapError(failed("Could not read the thread")));
-        if (shell === null) {
-          return yield* new WorkflowAgentError({
-            reason: `Thread ${input.thread} no longer exists.`,
-          });
-        }
-        yield* checkProject(input, shell.projectId);
-        return yield* continueWorker(input, id, shell.projectId, threadId);
+        return yield* continueWorker(input, id, input.botId, target, ThreadId.make(input.thread));
       }
+      yield* checkProject(input, target);
       return yield* startWorker(input, id, input.botId, target);
     }),
     result: Effect.fn("WorkflowAgentThreads.result")(function* (turn, options) {

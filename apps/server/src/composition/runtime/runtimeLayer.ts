@@ -632,7 +632,7 @@ const layerExodusMain = MainService.layer.pipe(
 
 const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
   Layer.provide(
-    Layer.mergeAll(layerThreadManagementProvided, layerWorkService).pipe(
+    Layer.mergeAll(layerThreadManagementProvided, layerWorkService, layerCommandAdmission).pipe(
       Layer.provideMerge(layerProjectService),
     ),
   ),
