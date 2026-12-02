@@ -15,25 +15,27 @@ import {
 } from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriverCore.ts";
 import { gitConfigEnv } from "../../../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 import * as ServerConfig from "../../../../../../src/platform/config/ServerConfig.ts";
+import * as GitVcsDriver from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as TestClock from "effect/testing/TestClock";
+import { ChildProcess } from "effect/process";
+import {
+  foreignGitEnvironment,
+  git,
+  initRepoWithCommit,
+  layerTest,
+  makeNonRepositoryHandle,
+  makeSuccessfulHandle,
+  makeTmpDir,
+} from "../GitVcsDriverCoreHarness.ts";
 
 const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
   prefix: "t3-git-vcs-exec-test-",
 });
-
-const makeSuccessfulHandle = (stdout: string) =>
-  ChildProcessSpawner.makeHandle({
-    pid: ChildProcessSpawner.ProcessId(1),
-    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
-    isRunning: Effect.succeed(false),
-    kill: () => Effect.void,
-    unref: Effect.succeed(Effect.void),
-    stdin: Sink.drain,
-    stdout: Stream.encodeText(Stream.make(stdout)),
-    stderr: Stream.empty,
-    all: Stream.empty,
-    getInputFd: () => Sink.drain,
-    getOutputFd: () => Stream.empty,
-  });
 
 describe("isNonRepositoryGitStderr", () => {
   it.each([
@@ -209,3 +211,164 @@ describe("Git output collection", () => {
     ),
   );
 });
+
+it.effect("keeps host credentials out of Git subprocesses", () =>
+  Effect.gen(function* () {
+    const spawned: Array<{
+      readonly env: { readonly [key: string]: unknown } | undefined;
+      readonly extendEnv: boolean | undefined;
+    }> = [];
+    const spawner = ChildProcessSpawner.make((command) =>
+      Effect.gen(function* () {
+        if (!ChildProcess.isStandardCommand(command))
+          return yield* Effect.die("expected Git command");
+        if (command.args[0] === "fetch") {
+          spawned.push({ env: command.options.env, extendEnv: command.options.extendEnv });
+          return makeSuccessfulHandle("");
+        }
+        return makeNonRepositoryHandle();
+      }),
+    );
+    const hostEnv = yield* HostProcess.Environment;
+    const driver = yield* makeGitVcsDriverCore().pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+    const cwd = yield* makeTmpDir();
+    yield* driver.fetchRemote({ cwd, remoteName: "origin" }).pipe(
+      Effect.provideService(HostProcess.Environment, {
+        ...hostEnv,
+        ...foreignGitEnvironment,
+      }),
+    );
+    assert.isNotEmpty(spawned);
+    for (const spawn of spawned) {
+      assert.equal(spawn.extendEnv, false);
+      assert.equal(spawn.env?.LANGUAGE, "C");
+      assert.equal(spawn.env?.GIT_TERMINAL_PROMPT, "0");
+      for (const key of Object.keys(foreignGitEnvironment)) {
+        assert.equal(spawn.env?.[key], undefined);
+      }
+    }
+  }).pipe(
+    Effect.provide(
+      layerServerConfig.pipe(
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
+);
+
+it.effect("keeps host credentials out of Git subprocesses and their shell commands", () =>
+  Effect.gen(function* () {
+    const hostEnv = yield* HostProcess.Environment;
+    const driver = yield* makeGitVcsDriverCore();
+    const cwd = yield* makeTmpDir();
+    const result = yield* driver
+      .execute({
+        operation: "test.printGitEnvironmentKeys",
+        cwd,
+        args: ["-c", "alias.exodus-test-env=!env | cut -d= -f1", "exodus-test-env"],
+      })
+      .pipe(
+        Effect.provideService(HostProcess.Environment, {
+          ...hostEnv,
+          ...foreignGitEnvironment,
+          EXODUS_GIT_ENV_SENTINEL: "app-fixture",
+          GIT_ENV_SENTINEL: "git-fixture",
+        }),
+      );
+    const keys = result.stdout.trim().split(/\r?\n/);
+    assert.include(keys, "GIT_ENV_SENTINEL");
+    for (const key of [...Object.keys(foreignGitEnvironment), "EXODUS_GIT_ENV_SENTINEL"]) {
+      assert.notInclude(keys, key);
+    }
+  }).pipe(
+    Effect.provide(
+      layerServerConfig.pipe(
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
+);
+
+
+it.layer(layerTest)("GitVcsDriver exec integration", (it) => {
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "kills a timed-out git command that ignores SIGTERM",
+    () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        const pathService = yield* Path.Path;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const markerPath = pathService.join(yield* makeTmpDir(), "outlived-timeout");
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const trapped = yield* Deferred.make<void>();
+
+        const command = yield* driver
+          .execute({
+            operation: "GitVcsDriver.test.ignoresSigterm",
+            cwd,
+            args: [
+              "-c",
+              `alias.hang=!trap '' TERM; echo trapped; sleep 3; touch '${markerPath}'`,
+              "hang",
+            ],
+            progress: {
+              onStdoutLine: (line) =>
+                line === "trapped" ? Deferred.succeed(trapped, undefined) : Effect.void,
+            },
+          })
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(trapped);
+        // The driver's timeout ends a command the same way: by interrupting it.
+        yield* Fiber.interrupt(command);
+
+        assert.isFalse(
+          yield* fileSystem.exists(markerPath),
+          "the timed-out git command kept running until it finished on its own",
+        );
+      }),
+  );
+});
+
+describe("Windows long path configuration", () => {
+  const readGitConfig = Effect.fn("readGitConfig")(function* (
+    platform: NodeJS.Platform,
+    key: string,
+  ) {
+    const layer = GitVcsDriver.layer.pipe(
+      Layer.provide(layerServerConfig),
+      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      Layer.provide(Layer.succeed(HostProcess.Platform, platform)),
+    );
+    return yield* Effect.gen(function* () {
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const cwd = yield* makeTmpDir("git-longpath-test-");
+      const result = yield* driver.execute({
+        operation: "GitVcsDriverTest.readGitConfig",
+        cwd,
+        args: ["config", "--get", key],
+        env: {
+          GIT_CONFIG_COUNT: "2",
+          GIT_CONFIG_KEY_0: "user.name",
+          GIT_CONFIG_VALUE_0: "inherited-name",
+          GIT_CONFIG_KEY_1: "core.longpaths",
+          GIT_CONFIG_VALUE_1: "false",
+          GIT_CONFIG_KEY_2: "user.name",
+          GIT_CONFIG_VALUE_2: "outside-count",
+        },
+      });
+      return result.stdout.trim();
+    }).pipe(Effect.provide(layer), Effect.scoped);
+  });
+
+  it.effect("enables long paths for every Git command on Windows", () =>
+    Effect.gen(function* () {
+      assert.equal(yield* readGitConfig("win32", "core.longpaths"), "true");
+      assert.equal(yield* readGitConfig("win32", "user.name"), "inherited-name");
+    }),
+  );
+
+});
+
