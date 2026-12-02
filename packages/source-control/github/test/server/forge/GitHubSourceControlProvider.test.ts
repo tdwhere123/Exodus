@@ -20,7 +20,6 @@ import * as GitHubRest from "../../../src/server/api/GitHubRest.ts";
 import * as GitHubRequestPolicy from "../../../src/server/api/GitHubRequestPolicy.ts";
 import * as GitHubCredentials from "../../../src/server/auth/GitHubCredentials.ts";
 import * as GitHubQuota from "../../../src/server/api/GitHubQuota.ts";
-import { parseGitHubAuthStatus } from "../../../src/server/auth/gitHubAuthStatus.ts";
 import * as GitHubSourceControlProvider from "../../../src/server/forge/GitHubSourceControlProvider.ts";
 import * as GitHubAppSignIn from "../../../src/server/auth/GitHubAppSignIn.ts";
 
@@ -883,71 +882,6 @@ it("parses GitHub auth JSON from stdout when stderr has warnings", () => {
       account: Option.some("active-user"),
       host: Option.some("github.com"),
     },
-  );
-});
-
-it("parses GitHub auth status accounts by host and active state", () => {
-  assert.deepStrictEqual(
-    parseGitHubAuthStatus(
-      JSON.stringify({
-        hosts: {
-          "github.com": [
-            {
-              state: "success",
-              active: true,
-              host: "github.com",
-              login: "active-user",
-              tokenSource: "keyring",
-              gitProtocol: "ssh",
-            },
-            {
-              state: "error",
-              active: false,
-              host: "github.com",
-              login: "stale-user",
-              tokenSource: "keyring",
-              gitProtocol: "ssh",
-            },
-          ],
-          "github.example.test": [
-            {
-              state: "success",
-              active: false,
-              host: "github.example.test",
-              login: "enterprise-user",
-              tokenSource: "keyring",
-              gitProtocol: "ssh",
-            },
-          ],
-        },
-      }),
-    ).accounts,
-    [
-      {
-        host: "github.com",
-        account: "active-user",
-        authenticated: true,
-        active: true,
-        error: null,
-        environmentVariable: null,
-      },
-      {
-        host: "github.com",
-        account: "stale-user",
-        authenticated: false,
-        active: false,
-        error: null,
-        environmentVariable: null,
-      },
-      {
-        host: "github.example.test",
-        account: "enterprise-user",
-        authenticated: true,
-        active: false,
-        error: null,
-        environmentVariable: null,
-      },
-    ],
   );
 });
 

@@ -27,8 +27,10 @@ import { ProviderInstanceRegistry } from "../../../src/execution/provider/regist
 import { listExecutionAdoptions, recordProviderExecutionAdoption } from "../../../src/execution/binding/executionAdoption.ts";
 import { associateExecutionRun, freezeExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import {
+  catalogSkillsFromDiscovered,
   discoverExecutionSkills,
   ExecutionSkillDiscoveryError,
+  mergeDiscoveredWithCatalog,
   resolveExecutionSkills,
   resolveFrozenExecutionSkills,
 } from "../../../src/execution/binding/skillResolution.ts";
@@ -297,3 +299,44 @@ it.effect(
       }).pipe(Effect.provide(sqlite));
     }),
 );
+
+it("converts discovered skills preserving Pi collision order and custom catalog entries", () => {
+  const projectA = ProjectId.make("proj-a");
+  const discovered = [
+    {
+      name: "deploy",
+      scope: "pi_global" as const,
+      projectId: null,
+      path: "/skills/global/deploy.md",
+    },
+    {
+      name: "deploy",
+      scope: "project" as const,
+      projectId: projectA,
+      path: "/skills/proj/deploy.md",
+    },
+    {
+      name: "lint",
+      scope: "pi_global" as const,
+      projectId: null,
+      path: "/skills/global/lint.md",
+    },
+  ];
+  const catalog = catalogSkillsFromDiscovered(discovered, projectA);
+  expect(catalog.map((s) => ({ name: s.name, path: s.path }))).toEqual([
+    { name: "deploy", path: "/skills/proj/deploy.md" },
+    { name: "lint", path: "/skills/global/lint.md" },
+  ]);
+  const extraCatalog = [
+    ...catalog,
+    {
+      id: SkillId.make("catalog-only"),
+      name: "audit",
+      path: "/skills/global/audit.md",
+      projectId: null,
+      enabled: true,
+    },
+  ];
+  const merged = mergeDiscoveredWithCatalog(discovered, extraCatalog);
+  expect(merged.map((entry) => entry.name)).toEqual(["deploy", "deploy", "lint", "audit"]);
+});
