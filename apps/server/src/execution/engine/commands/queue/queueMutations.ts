@@ -222,7 +222,8 @@ interface QueueMutationCommandDeps {
   readonly emitQueuedRunCancellation: (input: {
     readonly command: OrchestrationV2ServerCommand;
     readonly events: CommandDispatchContext["events"];
-    readonly projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts">;
+    readonly projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts"> &
+      Partial<Pick<OrchestrationV2ThreadProjection, "contextTransfers" | "contextHandoffs">>;
     readonly run: OrchestrationV2Run;
     readonly now: DateTime.Utc;
   }) => Effect.Effect<void, OrchestratorDispatchError>;
@@ -270,7 +271,8 @@ const clearQueuedDeliveries = Effect.fn("Orchestrator.clearQueuedDeliveries")(fu
   projection: Pick<
     OrchestrationV2ThreadProjection,
     "runs" | "messages" | "nodes" | "attempts" | "subagents"
-  >,
+  > &
+    Partial<Pick<OrchestrationV2ThreadProjection, "contextTransfers" | "contextHandoffs">>,
   now: DateTime.Utc,
   disposeDelegatedCompletionCohort: QueueMutationCommandDeps["disposeDelegatedCompletionCohort"],
   emitQueuedRunCancellation: QueueMutationCommandDeps["emitQueuedRunCancellation"],
@@ -514,7 +516,8 @@ export function makeQueueMutationCommands({
     projection: Pick<
       OrchestrationV2ThreadProjection,
       "thread" | "runs" | "messages" | "nodes" | "attempts" | "subagents"
-    >,
+    > &
+      Partial<Pick<OrchestrationV2ThreadProjection, "contextTransfers" | "contextHandoffs">>,
     clear: boolean,
   ) {
     const pause = yield* requireResolvableUserStopPause(command, projection.thread.queuePause);
@@ -606,7 +609,7 @@ export function makeQueueMutationCommands({
     const projection = yield* loadCommandProjection(
       projectionStore,
       command,
-      ["runs", "turnItems", "providerSessions", "messages", "nodes", "attempts", "subagents"],
+      ["runs", "turnItems", "providerSessions", "messages", "nodes", "attempts", "subagents", "contextTransfers", "contextHandoffs"],
       { turnItemTypes: ["error"], messageRoles: ["user"], omitSettledLeafNodes: true },
     );
     if (projection.thread.archivedAt !== null || projection.thread.deletedAt !== null) {

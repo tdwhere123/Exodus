@@ -40,6 +40,7 @@ import {
 import { emitCommandEvent } from "../router/context.ts";
 import {
   dispatchProviderThread,
+  mergeBackReleaseEvents,
   pendingForkTransferForThread,
   providerThreadPredatesBoundary,
   rootProviderThreadsForProvider,
@@ -74,6 +75,41 @@ function matchesQueuedRunTarget(runId: RunId, targets: QueuedRunTargets = {}): b
     (targets.queuedRunId === undefined || runId === targets.queuedRunId) &&
     (targets.allowedRunIds?.has(runId) ?? true)
   );
+}
+
+const MERGE_BACK_RECORD_FIELDS = ["contextTransfers", "contextHandoffs"] as const;
+
+function withMergeBackRecords<P extends object>(
+  projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
+  threadId: ThreadId,
+  projection: P,
+) {
+  return projectionStore
+    .getThreadRecords(threadId, MERGE_BACK_RECORD_FIELDS)
+    .pipe(Effect.map((records) => ({ ...projection, ...records })));
+}
+
+function makeEmitQueuedRunCancellation(
+  idAllocator: IdAllocatorV2["Service"],
+  projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
+) {
+  return Effect.fn("Orchestrator.emitQueuedRunCancellation")(function* (input: {
+    readonly command: OrchestrationV2ServerCommand;
+    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts">;
+    readonly run: OrchestrationV2Run;
+    readonly now: DateTime.Utc;
+  }) {
+    const emitEvent = emitCommandEvent(idAllocator, input.events, input.command);
+    const projection = yield* withMergeBackRecords(
+      projectionStore,
+      input.run.threadId,
+      input.projection,
+    ).pipe(mapDispatchError(input.command));
+    for (const event of queuedRunCancellationEvents(projection, input.run, input.now)) {
+      yield* emitEvent(event);
+    }
+  });
 }
 
 function queueHoldEvents(
@@ -179,20 +215,7 @@ export function makeQueuedRunStart({
   readonly writeSystemEvents: WriteQueueEvents;
   readonly claimQueuedRun: ReturnType<typeof makeQueuedRunRecovery>["claimQueuedRun"];
 }) {
-  const emitQueuedRunCancellation = Effect.fn("Orchestrator.emitQueuedRunCancellation")(
-    function* (input: {
-      readonly command: OrchestrationV2ServerCommand;
-      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-      readonly projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts">;
-      readonly run: OrchestrationV2Run;
-      readonly now: DateTime.Utc;
-    }) {
-      const emitEvent = emitCommandEvent(idAllocator, input.events, input.command);
-      for (const event of queuedRunCancellationEvents(input.projection, input.run, input.now)) {
-        yield* emitEvent(event);
-      }
-    },
-  );
+  const emitQueuedRunCancellation = makeEmitQueuedRunCancellation(idAllocator, projectionStore);
 
   const failQueuedRunStart = Effect.fn("Orchestrator.failQueuedRunStart")(function* (
     threadId: ThreadId,
@@ -201,7 +224,7 @@ export function makeQueuedRunStart({
   ) {
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
-      ["runs", "nodes", "attempts", "providerThreads", "turnItems", "messages", "providerSessions"],
+      ["runs", "nodes", "attempts", "providerThreads", "turnItems", "messages", "providerSessions", "contextTransfers", "contextHandoffs"],
       { turnItemTypes: ["user_message"], messageRoles: ["user"] },
     );
     const queuedRun = projection.runs.find((run) => run.id === runId && run.status === "queued");
@@ -289,7 +312,7 @@ export function makeQueuedRunStart({
         });
       }
     }
-    events.push({
+    events.push(...mergeBackReleaseEvents(projection, queuedRun, now), {
       ...scope,
       type: "run.updated",
       payload: { ...queuedRun, status: "failed", queuePosition: null, completedAt: now },
@@ -336,8 +359,13 @@ export function makeQueuedRunStart({
     now: DateTime.Utc,
   ) {
     if (staleWakes.size === 0) return;
+    const mergeBack = yield* withMergeBackRecords(
+      projectionStore,
+      projection.thread.id,
+      projection,
+    ).pipe(mapProjectionError(projection.thread.id));
     const events = projection.runs.flatMap((run) =>
-      staleWakes.has(run.id) ? queuedRunCancellationEvents(projection, run, now) : [],
+      staleWakes.has(run.id) ? queuedRunCancellationEvents(mergeBack, run, now) : [],
     );
     yield* writeSystemEvents(events);
   });
