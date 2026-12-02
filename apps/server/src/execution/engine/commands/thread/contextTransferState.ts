@@ -266,7 +266,7 @@ export function forkTransferSupersededEvent(
   };
 }
 
-const mergeBackReservationHeld = (status: OrchestrationV2Run["status"]) =>
+export const mergeBackReservationHeld = (status: OrchestrationV2Run["status"]) =>
   status === "queued" || status === "starting" || status === "preparing";
 
 export function pendingMergeBackTransfersForThread(

@@ -2094,6 +2094,104 @@ it.effect("queued-start failure releases a reserved merge-back so a later turn d
   }).pipe(Effect.provide(layer));
 });
 
+it.effect(
+  "a later same-fork merge-back rebinds the queued reservation so the turn receives the new delta",
+  () => {
+    const { started, layer } = queuedMergeBackCapture("queued-merge-back-supersede");
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const { parentId, parentBusyRunId, forkId } = yield* seedQueuedMergeBack(
+        "queued-merge-back-supersede",
+      );
+      const { queuedRun } = yield* queueParentMergeBackMessage(
+        parentId,
+        "queued-merge-back-supersede-queue",
+      );
+      const reservedHandoffId = queuedRun.contextHandoffId;
+      assert.isNotNull(reservedHandoffId);
+
+      const newerForkRunId = RunId.make("queued-merge-back-supersede-fork-newer");
+      yield* writeParentRun({
+        threadId: forkId,
+        runId: newerForkRunId,
+        ordinal: 2,
+        status: "completed",
+        text: "MERGE_BACK_NEWER_MARKER",
+        stable: true,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.merge_back",
+        commandId: CommandId.make("queued-merge-back-supersede-newer"),
+        sourceThreadId: forkId,
+        targetThreadId: parentId,
+        sourcePoint: { type: "run", runId: newerForkRunId },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const rebound = yield* orchestrator.getThreadProjection(parentId);
+      const reboundRun = rebound.runs.find((run) => run.id === queuedRun.id);
+      assert.equal(
+        rebound.contextHandoffs.find((handoff) => handoff.id === reservedHandoffId)?.status,
+        "superseded",
+      );
+      assert.notEqual(reboundRun?.contextHandoffId, reservedHandoffId);
+      assert.equal(
+        rebound.contextHandoffs.find((handoff) => handoff.id === reboundRun?.contextHandoffId)
+          ?.status,
+        "ready",
+      );
+      const pending = rebound.contextTransfers.filter(
+        (transfer) => transfer.type === "merge_back" && transfer.status === "pending",
+      );
+      assert.lengthOf(pending, 1);
+      assert.equal(pending[0]?.targetRunId, queuedRun.id);
+      assert.include(
+        rebound.contextHandoffs.find((handoff) => handoff.id === reboundRun?.contextHandoffId)
+          ?.summaryText ?? "",
+        "MERGE_BACK_NEWER_MARKER",
+      );
+
+      yield* completeBusyRun(parentId, parentBusyRunId);
+      const afterSequence = yield* orchestrator.getThreadEventSequence(parentId);
+      yield* orchestrator.dispatch({
+        type: "queued-run.start",
+        commandId: CommandId.make("queued-merge-back-supersede-start"),
+        threadId: parentId,
+        runId: queuedRun.id,
+      });
+      for (let attempt = 0; attempt < 5; attempt++) {
+        yield* worker.drain();
+        yield* TestClock.adjust("1 second");
+      }
+      yield* orchestrator
+        .streamStoredEventsFrom({
+          threadId: parentId,
+          afterSequence,
+          eventType: "run.updated",
+        })
+        .pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.threadId === parentId &&
+              event.payload.status === "running",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+        );
+      const turn = yield* Deferred.await(started);
+      const startedProjection = yield* orchestrator.getThreadProjection(parentId);
+      assert.equal(
+        startedProjection.contextHandoffs.find((handoff) => handoff.id === reservedHandoffId)
+          ?.status,
+        "superseded",
+      );
+      assert.include(JSON.stringify(turn), "MERGE_BACK_NEWER_MARKER");
+    }).pipe(Effect.provide(layer));
+  },
+);
+
 const runForkWithFailingNativeSource = (forkFailures: number) => {
   const driver = ProviderDriverKind.make("claudeAgent");
   const instanceId = ProviderInstanceId.make("claudeAgent");

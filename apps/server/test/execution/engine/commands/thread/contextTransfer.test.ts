@@ -160,6 +160,7 @@ describe("commands/contextTransfer & recordCommands", () => {
               providerTurns: [],
               attempts: [],
               contextTransfers: [priorMergeBack],
+              contextHandoffs: [],
               subagents: [],
               providerSessions: [],
               runtimeRequests: [],
@@ -177,6 +178,8 @@ describe("commands/contextTransfer & recordCommands", () => {
             providerTurns: [],
             attempts: [],
             contextTransfers: [forkTransfer],
+            contextHandoffs: [],
+            turnItems: [],
           });
         },
       } as never;
@@ -193,6 +196,9 @@ describe("commands/contextTransfer & recordCommands", () => {
         projectionStore,
         idAllocator: makeIdAllocator(),
         threadForkService,
+        contextHandoffService: {
+          prepareForkDelta: () => Effect.die("unused"),
+        },
         acceptDelegatedCompletionDelivery: () => Effect.undefined,
       });
 

@@ -402,7 +402,7 @@ export function makeCommandRouter({
     makeContextTransferCommands({
       projectionStore,
       idAllocator,
-      threadForkService,
+      threadForkService, contextHandoffService,
       acceptDelegatedCompletionDelivery,
     });
   const {
