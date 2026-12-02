@@ -75,12 +75,6 @@ const CONFIG = {
   environment: { capabilities: { environmentThemes: true } },
 } as unknown as ServerConfig;
 
-const snapshotEvent = (config: ServerConfig): ServerConfigStreamEvent => ({
-  version: 1,
-  type: "snapshot",
-  config,
-});
-
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
   label: "Test environment",

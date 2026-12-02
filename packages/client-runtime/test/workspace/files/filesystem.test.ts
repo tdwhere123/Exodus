@@ -223,15 +223,12 @@ import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
 import {
   AVAILABLE_CONNECTION_STATE,
-  ConnectionBlockedError,
-  ConnectionTransientError,
   PrimaryConnectionTarget,
   type PreparedConnection,
   type SupervisorConnectionState,
@@ -252,23 +249,7 @@ const QUERY_ENVIRONMENT = new PrimaryConnectionTarget({
   wsBaseUrl: "wss://query.example.test",
 });
 
-const decodeNumber = Schema.decodeUnknownEffect(Schema.Number);
-
 const QUERY_RPC_SESSION = {} as RpcSession.RpcSession;
-
-class TestQueryError extends Schema.TaggedError<TestQueryError>()("TestQueryError", {
-  message: Schema.String,
-}) {}
-
-const OFFLINE_QUERY_FAILURE = new ConnectionTransientError({
-  reason: "transport",
-  detail: "Relay is unavailable.",
-});
-
-const BLOCKED_QUERY_FAILURE = new ConnectionBlockedError({
-  reason: "permission",
-  detail: "Access denied.",
-});
 
 function queryConnectionState(
   overrides: Partial<SupervisorConnectionState> = {},
@@ -369,20 +350,6 @@ const readEnvironmentQuery = <A, E>(
   AtomRegistry.getResult(registry, atom, { suspendOnWaiting: true }).pipe(
     Effect.tap(() => Effect.yieldNow),
   );
-
-const mountEnvironmentQuery = Effect.fn("TestEnvironmentQuery.mount")(function* <A>(
-  atom: Atom.Atom<A>,
-) {
-  const registry = AtomRegistry.make();
-  const unmount = registry.mount(atom);
-  yield* Effect.addFinalizer(() =>
-    Effect.sync(() => {
-      unmount();
-      registry.dispose();
-    }),
-  );
-  return registry;
-});
 
 effectIt.effect("filesystem browse lists the directory afresh when a picker reopens it", () =>
   Effect.gen(function* () {

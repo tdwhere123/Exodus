@@ -5,35 +5,27 @@ import {
   type OrchestrationV2ArchivedShellSnapshot,
 } from "@exodus/contracts/execution";
 import type { HttpClient } from "effect/http";
-import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
-import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import {
   AVAILABLE_CONNECTION_STATE,
-  ConnectionBlockedError,
-  ConnectionTransientError,
   PrimaryConnectionTarget,
   type PreparedConnection,
   type SupervisorConnectionState,
 } from "../../../src/host/connection/model/model.ts";
 import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
 import * as EnvironmentSupervisor from "../../../src/host/connection/supervisor/supervisor.ts";
-import type { WsRpcProtocolClient } from "../../../src/transport/rpc/protocol.ts";
 import type * as RpcSession from "../../../src/transport/rpc/session.ts";
 import type { QueryPersistence } from "../../../src/transport/rpc/queryPersistence.ts";
 import {
   createEnvironmentQueryAtomFamily,
-  selectEnvironmentQueryData,
   type QueryAnswerHandler,
 } from "../../../src/transport/rpc/runtime.ts";
 
@@ -48,23 +40,7 @@ const QUERY_ENVIRONMENT = new PrimaryConnectionTarget({
   wsBaseUrl: "wss://query.example.test",
 });
 
-const decodeNumber = Schema.decodeUnknownEffect(Schema.Number);
-
 const QUERY_RPC_SESSION = {} as RpcSession.RpcSession;
-
-class TestQueryError extends Schema.TaggedError<TestQueryError>()("TestQueryError", {
-  message: Schema.String,
-}) {}
-
-const OFFLINE_QUERY_FAILURE = new ConnectionTransientError({
-  reason: "transport",
-  detail: "Relay is unavailable.",
-});
-
-const BLOCKED_QUERY_FAILURE = new ConnectionBlockedError({
-  reason: "permission",
-  detail: "Access denied.",
-});
 
 function queryConnectionState(
   overrides: Partial<SupervisorConnectionState> = {},
