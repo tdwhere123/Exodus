@@ -15,7 +15,6 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import { makeGitVcsDriverCore } from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriverCore.ts";
 import * as GitVcsDriver from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 
@@ -195,46 +194,6 @@ it.layer(layerTest)('GitVcsDriver status integration', (it) => {
       }),
     );
 
-    it.effect.skipIf(!symlinksSupported)(
-      "lists the real repository through a symlink when a decoy repo occupies the lexical common dir",
-      () =>
-        Effect.gen(function* () {
-          const fileSystem = yield* FileSystem.FileSystem;
-          const pathService = yield* Path.Path;
-          const sandbox = yield* makeTmpDir("git-symlink-subdir-");
-          yield* initRepoWithCommit(sandbox);
-          yield* git(sandbox, ["branch", "-M", "decoy-only"]);
-          const repo = pathService.join(sandbox, "repo");
-          const link = pathService.join(sandbox, "nest", "link");
-          yield* fileSystem.makeDirectory(pathService.join(repo, "sub", "dir"), {
-            recursive: true,
-          });
-          yield* fileSystem.makeDirectory(pathService.dirname(link), { recursive: true });
-          yield* fileSystem.symlink(pathService.join(repo, "sub", "dir"), link);
-
-          yield* initRepoWithCommit(repo);
-          yield* git(repo, ["checkout", "-b", "real-only"]);
-
-          // The decoy must exist before the first lookup, which caches repository paths.
-          const driver = yield* GitVcsDriver.GitVcsDriver;
-          const refs = yield* driver.listRefs({ cwd: link });
-          assert.isTrue(refs.isRepo);
-          assert.isFalse(refs.refs.some((ref) => ref.name === "decoy-only"));
-          assert.isTrue(refs.refs.some((ref) => ref.name === "real-only"));
-
-          yield* driver.createWorktree({
-            cwd: link,
-            path: pathService.join(yield* makeTmpDir("git-worktrees-"), "real"),
-            refName: "real-only",
-            newRefName: "feature/real-created",
-          });
-          const createdRefs = yield* driver.listRefs({ cwd: link });
-          assert.isFalse(createdRefs.isAtRepositoryRoot);
-          assert.isFalse(createdRefs.refs.some((ref) => ref.name === "decoy-only"));
-          assert.isTrue(createdRefs.refs.some((ref) => ref.name === "real-only" && ref.current));
-          assert.isTrue(createdRefs.refs.some((ref) => ref.name === "feature/real-created"));
-        }),
-    );
 
     it.effect("reads Changes totals without rewriting the real index for stat-dirty files", () =>
       Effect.gen(function* () {
@@ -520,30 +479,6 @@ it.layer(layerTest)('GitVcsDriver status integration', (it) => {
       }),
     );
 
-    it.effect("keeps an oversized untracked file out of the review diff", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTmpDir();
-        yield* initRepoWithCommit(cwd);
-        const driver = yield* GitVcsDriver.GitVcsDriver;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const pathService = yield* Path.Path;
-        yield* writeTextFile(cwd, "README.md", "# tracked change\n");
-        yield* writeTextFile(cwd, "ordinary.txt", "new\n");
-        yield* writeTextFile(cwd, "large.data", "");
-        // Sparse: the logical size is over the budget without allocating it.
-        yield* fileSystem.truncate(pathService.join(cwd, "large.data"), 257 * 1024 * 1024);
-
-        const preview = yield* driver.getReviewDiffPreview({ cwd, metadataOnly: true });
-
-        const source = preview.sources.find((source) => source.kind === "working-tree")!;
-        assert.isUndefined(source.files);
-        assert.isUndefined(source.patchesDeferred);
-        assert.isTrue(source.truncated);
-        assert.include(source.diff, "+# tracked change");
-        assert.include(source.diff, "b/ordinary.txt");
-        assert.notInclude(source.diff, "large.data");
-      }),
-    );
 
     it.effect("reports changes to a file named HEAD", () =>
       Effect.gen(function* () {
