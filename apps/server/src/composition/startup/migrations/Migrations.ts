@@ -23,6 +23,10 @@ import {
   ensureReceiptProofAndOutboxOutcome,
   readLegacyEngineSchemaRepair,
 } from "./engine/receiptProofAndOutboxOutcome.ts";
+import {
+  ensureEngineUniqueIndexes,
+  hasMissingEngineUniqueIndexes,
+} from "./engine/uniqueIndexes.ts";
 import ObservationTruthLedger from "./015_ObservationTruthLedger.ts";
 import ObservationLedgerHardening from "./016_ObservationLedgerHardening.ts";
 import ObservationLedgerGenerationRepair from "./017_ObservationLedgerGenerationRepair.ts";
@@ -122,6 +126,7 @@ export const hasPendingMigrations = readCompatibleMigrationHistory().pipe(
       // The CLI must acquire ownership for repairs even after all numbered migrations ran.
       const { missingReceiptProof, rebuildOutbox } = yield* readLegacyEngineSchemaRepair();
       if (missingReceiptProof || rebuildOutbox) return true;
+      if (yield* hasMissingEngineUniqueIndexes) return true;
       return yield* hasMissingExpandedExodusBaselineSchema;
     }),
   ),
@@ -151,6 +156,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
     yield* sql.withTransaction(
       Effect.gen(function* () {
         yield* ensureReceiptProofAndOutboxOutcome();
+        yield* ensureEngineUniqueIndexes();
         if (recorded.some(({ id }) => id === 3)) {
           yield* ensureExpandedExodusBaselineSchema();
         }
