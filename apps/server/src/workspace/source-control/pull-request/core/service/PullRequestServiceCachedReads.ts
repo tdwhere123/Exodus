@@ -35,6 +35,7 @@ import * as PullRequestReadCache from "../PullRequestReadCache.ts";
 import * as PullRequestProviderRegistry from "../PullRequestProviderRegistry.ts";
 import type * as ViewedFiles from "../../review/pullRequestViewedFiles.ts";
 import { DETAIL_CACHE_CAPACITY, previewFields } from "./PullRequestServiceShared.ts";
+import type { ResolvedViewer } from "./PullRequestViewer.ts";
 import {
   type CredentialRef,
   type PullRequestError,
@@ -91,167 +92,175 @@ export const pullRequestCachedReadsInput = Context.Reference<CachedReadsInput>(
 );
 
 export const makePullRequestCachedReads = Effect.gen(function* () {
-    const input = yield* pullRequestCachedReadsInput;
-    const list: (listInput: PullRequestListInput) => Effect.Effect<PullRequestListResult, PullRequestError> =
-      (listInput) => {
-        const key = JSON.stringify([
-          input.getListingsEpoch(),
-          listInput.state,
-          listInput.involvement ?? null,
-          listInput.filters === undefined
-            ? null
-            : [
-                listInput.filters.draft ?? null,
-                listInput.filters.review ?? null,
-                listInput.filters.checks ?? null,
-                listInput.filters.author ?? null,
-                listInput.filters.labels ?? null,
-                listInput.filters.excludedLabels ?? null,
-              ],
-          listInput.projectId ?? null,
-          listInput.projectIds === undefined ? null : [...listInput.projectIds].sort(),
-          listInput.host ?? null,
-          listInput.limit ?? null,
-          listInput.query ?? null,
-          listInput.cursors === undefined
-            ? null
-            : Object.entries(listInput.cursors).toSorted(([left], [right]) =>
-                left.localeCompare(right),
-              ),
-        ]);
-        return Cache.get(input.listCache, key).pipe(
-          Effect.catchCauseIf(
-            (cause) => Cause.hasInterruptsOnly(cause),
-            (_cause) => Cache.get(input.listCache, key),
+  const input = yield* pullRequestCachedReadsInput;
+  const list: (
+    listInput: PullRequestListInput,
+  ) => Effect.Effect<PullRequestListResult, PullRequestError> = (listInput) => {
+    const key = JSON.stringify([
+      input.getListingsEpoch(),
+      listInput.state,
+      listInput.involvement ?? null,
+      listInput.filters === undefined
+        ? null
+        : [
+            listInput.filters.draft ?? null,
+            listInput.filters.review ?? null,
+            listInput.filters.checks ?? null,
+            listInput.filters.author ?? null,
+            listInput.filters.labels ?? null,
+            listInput.filters.excludedLabels ?? null,
+          ],
+      listInput.projectId ?? null,
+      listInput.projectIds === undefined ? null : [...listInput.projectIds].sort(),
+      listInput.host ?? null,
+      listInput.limit ?? null,
+      listInput.query ?? null,
+      listInput.cursors === undefined
+        ? null
+        : Object.entries(listInput.cursors).toSorted(([left], [right]) =>
+            left.localeCompare(right),
+          ),
+    ]);
+    return Cache.get(input.listCache, key).pipe(
+      Effect.catchCauseIf(
+        (cause) => Cause.hasInterruptsOnly(cause),
+        (_cause) => Cache.get(input.listCache, key),
+      ),
+    );
+  };
+
+  const summaryCodec = Schema.fromJsonString(PullRequestSummary);
+  const stackCodec = Schema.fromJsonString(Schema.NullOr(PullRequestStack));
+  const shouldReplaceHeldSummary = (key: string, next: PullRequestSummary) =>
+    supersedesReading(input.lastGoodSummary.peek(key), next);
+
+  const summary = (
+    ref: PullRequestRef,
+    options?: { readonly recoverTransientFailure?: boolean; readonly bypassCache?: boolean },
+  ) => {
+    const key = input.refCacheKey(ref);
+    const read =
+      options?.bypassCache === true
+        ? input.summaryUncached(ref)
+        : input.persistedRead(ref, "summary", summaryCodec, input.summaryUncached(ref));
+    const held = input.lastGoodSummary.peek(key);
+    return options?.bypassCache !== true &&
+      held !== undefined &&
+      ref.allowStale !== false &&
+      (options?.recoverTransientFailure !== false || held.state === "merged")
+      ? Effect.succeed(held)
+      : read.pipe(
+          Effect.tap((value) =>
+            shouldReplaceHeldSummary(key, value)
+              ? input.lastGoodSummary.record(key, value)
+              : Effect.void,
           ),
         );
-      };
+  };
 
-    const summaryCodec = Schema.fromJsonString(PullRequestSummary);
-    const stackCodec = Schema.fromJsonString(Schema.NullOr(PullRequestStack));
-    const shouldReplaceHeldSummary = (key: string, next: PullRequestSummary) =>
-      supersedesReading(input.lastGoodSummary.peek(key), next);
+  const stack = (
+    ref: PullRequestRef,
+    options?: { readonly includeDetails?: boolean; readonly bypassCache?: boolean },
+  ) =>
+    options?.bypassCache === true
+      ? input.stackUncached(ref, options)
+      : input.persistedRead(
+          ref,
+          `stack:${options?.includeDetails !== false}`,
+          stackCodec,
+          input.stackUncached(ref, options),
+        );
 
-    const summary = (
-      ref: PullRequestRef,
-      options?: { readonly recoverTransientFailure?: boolean; readonly bypassCache?: boolean },
-    ) => {
-      const key = input.refCacheKey(ref);
-      const read =
-        options?.bypassCache === true
-          ? input.summaryUncached(ref)
-          : input.persistedRead(ref, "summary", summaryCodec, input.summaryUncached(ref));
-      const held = input.lastGoodSummary.peek(key);
-      return options?.bypassCache !== true &&
-        held !== undefined &&
-        ref.allowStale !== false &&
-        (options?.recoverTransientFailure !== false || held.state === "merged")
-        ? Effect.succeed(held)
-        : read.pipe(
-            Effect.tap((value) =>
-              shouldReplaceHeldSummary(key, value)
-                ? input.lastGoodSummary.record(key, value)
-                : Effect.void,
-            ),
-          );
-    };
+  const detailStates = new Map<string, Reading>();
+  const noteDetailReading = noteDetailState(input, detailStates);
+  const reportedStates = new Map<
+    string,
+    {
+      readonly state: PullRequestState;
+      readonly isDraft: boolean | undefined;
+      readonly atMs: number;
+    }
+  >();
 
-    const stack = (
-      ref: PullRequestRef,
-      options?: { readonly includeDetails?: boolean; readonly bypassCache?: boolean },
-    ) =>
-      options?.bypassCache === true
-        ? input.stackUncached(ref, options)
-        : input.persistedRead(
-            ref,
-            `stack:${options?.includeDetails !== false}`,
-            stackCodec,
-            input.stackUncached(ref, options),
-          );
+  const detail = (ref: PullRequestRef) => {
+    const key = input.refCacheKey(ref);
+    const read = Cache.get(input.detailCache, key).pipe(
+      Effect.tap((value) => {
+        if (value.state === "merged") input.noteMerged(ref);
+        const next = summaryFromDetail(value, input.lastGoodSummary.peek(key));
+        return noteDetailReading(ref, next).pipe(
+          Effect.andThen(
+            shouldReplaceHeldSummary(key, next)
+              ? input.lastGoodSummary.record(key, next)
+              : Effect.void,
+          ),
+        );
+      }),
+    );
+    return ref.allowStale === false
+      ? read.pipe(Effect.tap((value) => input.lastGoodDetail.record(key, value)))
+      : input.lastGoodDetail.serveHeld(key, read);
+  };
 
-    const detailStates = new Map<string, Reading>();
-    const noteDetailReading = noteDetailState(input, detailStates);
-    const reportedStates = new Map<
-      string,
-      { readonly state: PullRequestState; readonly isDraft: boolean | undefined; readonly atMs: number }
-    >();
-
-    const detail = (ref: PullRequestRef) => {
-      const key = input.refCacheKey(ref);
-      const read = Cache.get(input.detailCache, key).pipe(
-        Effect.tap((value) => {
-          if (value.state === "merged") input.noteMerged(ref);
-          const next = summaryFromDetail(value, input.lastGoodSummary.peek(key));
-          return noteDetailReading(ref, next).pipe(
-            Effect.andThen(
-              shouldReplaceHeldSummary(key, next)
-                ? input.lastGoodSummary.record(key, next)
-                : Effect.void,
-            ),
-          );
+  const preview = (ref: PullRequestRef) => {
+    const key = input.refCacheKey(ref);
+    return Cache.getSuccess(input.detailCache, key).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Cache.get(input.previewCache, key),
+          onSome: (held) => Effect.succeed(previewFields(held)),
         }),
-      );
-      return ref.allowStale === false
-        ? read.pipe(Effect.tap((value) => input.lastGoodDetail.record(key, value)))
-        : input.lastGoodDetail.serveHeld(key, read);
-    };
-
-    const preview = (ref: PullRequestRef) => {
-      const key = input.refCacheKey(ref);
-      return Cache.getSuccess(input.detailCache, key).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Cache.get(input.previewCache, key),
-            onSome: (held) => Effect.succeed(previewFields(held)),
-          }),
-        ),
-      );
-    };
-
-    const recentStats = new Map<string, { readonly at: number; readonly value: PullRequestDiffStat }>();
-    const recordStats = (key: string, value: PullRequestDiffStat, at: number) => {
-      recentStats.delete(key);
-      recentStats.set(key, { at, value });
-      if (recentStats.size > REF_EPOCH_CAPACITY) {
-        const oldest = recentStats.keys().next().value;
-        if (oldest !== undefined) recentStats.delete(oldest);
-      }
-    };
-
-    return {
-      list,
-      summary,
-      stack,
-      detail,
-      preview,
-      activity: (ref: PullRequestRef) => Cache.get(input.activityCache, input.refCacheKey(ref)),
-      checks: (ref: PullRequestRef) => Cache.get(input.checksCache, input.refCacheKey(ref)),
-      watchFingerprint: (ref: PullRequestRef) =>
-        Cache.get(input.watchFingerprintCache, input.refCacheKey(ref)),
-      changeBreakdown: (ref: PullRequestRef) =>
-        Cache.get(input.changeBreakdownCache, input.refCacheKey(ref)),
-      batchesReads: Effect.fn("PullRequestService.batchesReads")(
-        function* (ref: PullRequestRef) {
-          const project = yield* input.requireProject(ref);
-          return project.api.batchesReads === true;
-        },
-        Effect.orElseSucceed(() => false),
       ),
-      filesViewed: makeFilesViewed(input),
-      setFilesViewed: makeSetFilesViewed(input),
-      listStats: makeListStats(input, recentStats, recordStats),
-      reportState: makeReportState(input, reportedStates),
-      invalidate: makeInvalidate(input),
-      refreshAfterTurn: makeRefreshAfterTurn(input),
-      notifyLinkedThreadsChanged: SubscriptionRef.update(
-        input.linkedThreadRefreshes,
-        (revision) => revision + 1,
-      ),
-      seedListPreviews: makeSeedListPreviews(input),
-      invalidatedByMutation: makeInvalidatedByMutation(input),
-      forgetProviderReads: makeForgetProviderReads(input.registry),
-    };
-  });
+    );
+  };
+
+  const recentStats = new Map<
+    string,
+    { readonly at: number; readonly value: PullRequestDiffStat }
+  >();
+  const recordStats = (key: string, value: PullRequestDiffStat, at: number) => {
+    recentStats.delete(key);
+    recentStats.set(key, { at, value });
+    if (recentStats.size > REF_EPOCH_CAPACITY) {
+      const oldest = recentStats.keys().next().value;
+      if (oldest !== undefined) recentStats.delete(oldest);
+    }
+  };
+
+  return {
+    list,
+    summary,
+    stack,
+    detail,
+    preview,
+    activity: (ref: PullRequestRef) => Cache.get(input.activityCache, input.refCacheKey(ref)),
+    checks: (ref: PullRequestRef) => Cache.get(input.checksCache, input.refCacheKey(ref)),
+    watchFingerprint: (ref: PullRequestRef) =>
+      Cache.get(input.watchFingerprintCache, input.refCacheKey(ref)),
+    changeBreakdown: (ref: PullRequestRef) =>
+      Cache.get(input.changeBreakdownCache, input.refCacheKey(ref)),
+    batchesReads: Effect.fn("PullRequestService.batchesReads")(
+      function* (ref: PullRequestRef) {
+        const project = yield* input.requireProject(ref);
+        return project.api.batchesReads === true;
+      },
+      Effect.orElseSucceed(() => false),
+    ),
+    filesViewed: makeFilesViewed(input),
+    setFilesViewed: makeSetFilesViewed(input),
+    listStats: makeListStats(input, recentStats, recordStats),
+    reportState: makeReportState(input, reportedStates),
+    invalidate: makeInvalidate(input),
+    refreshAfterTurn: makeRefreshAfterTurn(input),
+    notifyLinkedThreadsChanged: SubscriptionRef.update(
+      input.linkedThreadRefreshes,
+      (revision) => revision + 1,
+    ),
+    seedListPreviews: makeSeedListPreviews(input),
+    invalidatedByMutation: makeInvalidatedByMutation(input),
+    forgetProviderReads: makeForgetProviderReads(input.registry),
+  };
+});
 
 type CachedReadsInput = {
   readonly listCache: Cache.Cache<string, PullRequestListResult, PullRequestError>;
@@ -267,7 +276,11 @@ type CachedReadsInput = {
   >;
   readonly detailCache: Cache.Cache<string, PullRequestDetail, PullRequestError>;
   readonly activityCache: Cache.Cache<string, PullRequestActivity, PullRequestError>;
-  readonly changeBreakdownCache: Cache.Cache<string, PullRequestChangeBreakdown | null, PullRequestError>;
+  readonly changeBreakdownCache: Cache.Cache<
+    string,
+    PullRequestChangeBreakdown | null,
+    PullRequestError
+  >;
   readonly previewCache: Cache.Cache<string, PullRequestPreview, PullRequestError>;
   readonly filesViewedCache: Cache.Cache<string, PullRequestFilesViewedResult, PullRequestError>;
   readonly listStatsCache: Cache.Cache<
@@ -290,7 +303,9 @@ type CachedReadsInput = {
       effect: Effect.Effect<PullRequestDetail, PullRequestError>,
     ) => Effect.Effect<PullRequestDetail, PullRequestError>;
   };
-  readonly summaryUncached: (ref: PullRequestRef) => Effect.Effect<PullRequestSummary, PullRequestError>;
+  readonly summaryUncached: (
+    ref: PullRequestRef,
+  ) => Effect.Effect<PullRequestSummary, PullRequestError>;
   readonly stackUncached: (
     ref: PullRequestRef,
     options?: { readonly includeDetails?: boolean; readonly bypassCache?: boolean },
@@ -301,7 +316,9 @@ type CachedReadsInput = {
     codec: Schema.Codec<A, string>,
     read: Effect.Effect<A, PullRequestError>,
   ) => Effect.Effect<A, PullRequestError>;
-  readonly requireProject: (ref: PullRequestRef) => Effect.Effect<SupportedProject, PullRequestError>;
+  readonly requireProject: (
+    ref: PullRequestRef,
+  ) => Effect.Effect<SupportedProject, PullRequestError>;
   readonly canonicalRef: <I extends PullRequestRef>(input: I) => Effect.Effect<I, PullRequestError>;
   readonly viewedFiles: ReturnType<typeof ViewedFiles.make>;
   readonly refCacheKey: (ref: CredentialRef) => string;
@@ -314,8 +331,8 @@ type CachedReadsInput = {
   readonly fileRevisionEpochs: Map<string, number>;
   readonly filesViewedEpochs: Map<string, number>;
   readonly projectEpochs: Map<ProjectId, number>;
-  readonly viewersByHost: Map<string, unknown>;
-  readonly viewerFlights: Cache.Cache<string, unknown>;
+  readonly viewersByHost: Map<string, { readonly at: number; readonly result: ResolvedViewer }>;
+  readonly viewerFlights: Cache.Cache<string, ResolvedViewer>;
   readonly pullRequestRefreshes: SubscriptionRef.SubscriptionRef<number>;
   readonly linkedThreadRefreshes: SubscriptionRef.SubscriptionRef<number>;
   readonly stateChanges: PubSub.PubSub<ThreadPullRequestKey>;
@@ -362,33 +379,41 @@ const noteDetailState =
     });
 
 const makeFilesViewed = (input: CachedReadsInput) => (ref: PullRequestRef) =>
-  input.canonicalRef(ref).pipe(
-    Effect.flatMap((canonical) =>
-      Cache.get(
-        input.filesViewedCache,
-        JSON.stringify([
-          input.refCacheKey(canonical),
-          input.filesViewedEpochs.get(input.refScope(canonical)) ?? 0,
-        ]),
-      ),
-    ),
-  );
-
-const makeSetFilesViewed = (input: CachedReadsInput) => (setInput: PullRequestSetFilesViewedInput) =>
-  input.canonicalRef(setInput).pipe(
-    Effect.flatMap((ref) =>
-      input.viewedFiles.setFilesViewed(setInput).pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            input.bumpFilesViewedEpoch(ref);
-            if (setInput.files.some((file) => file.viewed && file.revision !== undefined)) {
-              input.bumpEpoch(input.fileRevisionEpochs, ref);
-            }
-          }),
+  input
+    .canonicalRef(ref)
+    .pipe(
+      Effect.flatMap((canonical) =>
+        Cache.get(
+          input.filesViewedCache,
+          JSON.stringify([
+            input.refCacheKey(canonical),
+            input.filesViewedEpochs.get(input.refScope(canonical)) ?? 0,
+          ]),
         ),
       ),
-    ),
-  );
+    );
+
+const makeSetFilesViewed =
+  (input: CachedReadsInput) => (setInput: PullRequestSetFilesViewedInput) =>
+    input.canonicalRef(setInput).pipe(
+      Effect.flatMap((ref) =>
+        input.viewedFiles.setFilesViewed(setInput).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              input.bumpFilesViewedEpoch(ref);
+              if (setInput.files.some((file) => file.viewed && file.revision !== undefined)) {
+                input.bumpEpoch(input.fileRevisionEpochs, ref);
+              }
+            }),
+          ),
+        ),
+      ),
+    );
+
+const listStatsCacheKey = (
+  epoch: number,
+  refs: string | ReadonlyArray<readonly [ProjectId, string, number, number]>,
+) => JSON.stringify([epoch, refs]);
 
 const makeListStats = (
   input: CachedReadsInput,
@@ -401,7 +426,7 @@ const makeListStats = (
     const held: PullRequestDiffStat[] = [];
     const missing = new Map<string, PullRequestRef>();
     for (const ref of statsInput.refs) {
-      const key = JSON.stringify([input.getListingsEpoch(), input.refCacheKey(ref)]);
+      const key = listStatsCacheKey(input.getListingsEpoch(), input.refCacheKey(ref));
       const cached = recentStats.get(key);
       if (cached !== undefined && now - cached.at < Duration.toMillis(LIST_STATS_CACHE_TTL)) {
         held.push(cached.value);
@@ -410,14 +435,14 @@ const makeListStats = (
       }
     }
     if (missing.size === 0) return { stats: held };
-    const batchKey = JSON.stringify([
+    const batchKey = listStatsCacheKey(
       input.getListingsEpoch(),
       [...missing.values()]
         .map((ref) => [ref.projectId, ref.repository, ref.number, input.refEpoch(ref)] as const)
         .toSorted((left, right) =>
           `${left[0]} ${left[1]} ${left[2]}`.localeCompare(`${right[0]} ${right[1]} ${right[2]}`),
         ),
-    ]);
+    );
     const { result, at } = yield* Cache.get(input.listStatsCache, batchKey).pipe(
       Effect.catchCauseIf(
         (cause) => Cause.hasInterruptsOnly(cause),
@@ -436,13 +461,18 @@ const makeListStats = (
     return { stats: [...held, ...result.stats] };
   });
 
-const makeReportState = (
-  input: CachedReadsInput,
-  reportedStates: Map<
-    string,
-    { readonly state: PullRequestState; readonly isDraft: boolean | undefined; readonly atMs: number }
-  >,
-) =>
+const makeReportState =
+  (
+    input: CachedReadsInput,
+    reportedStates: Map<
+      string,
+      {
+        readonly state: PullRequestState;
+        readonly isDraft: boolean | undefined;
+        readonly atMs: number;
+      }
+    >,
+  ) =>
   ({ reference, state, isDraft }: PullRequestReportStateInput) =>
     Effect.all([input.canonicalRef(reference), Clock.currentTimeMillis]).pipe(
       Effect.flatMap(([ref, nowMs]) =>
@@ -541,7 +571,8 @@ const makeRefreshAfterTurn = (input: CachedReadsInput) =>
     yield* SubscriptionRef.set(input.pullRequestRefreshes, epoch);
   });
 
-const makeSeedListPreviews = (input: CachedReadsInput) =>
+const makeSeedListPreviews =
+  (input: CachedReadsInput) =>
   (entries: ReadonlyArray<import("@exodus/contracts/workspace").PullRequestListEntry>) =>
     Effect.gen(function* () {
       const seeds = entries
@@ -549,7 +580,8 @@ const makeSeedListPreviews = (input: CachedReadsInput) =>
         .map((entry) => [input.refCacheKey(entry), previewFields(entry)] as const)
         .toReversed();
       for (const [key, value] of seeds) {
-        if (!(yield* Cache.has(input.previewCache, key))) yield* Cache.set(input.previewCache, key, value);
+        if (!(yield* Cache.has(input.previewCache, key)))
+          yield* Cache.set(input.previewCache, key, value);
       }
     });
 

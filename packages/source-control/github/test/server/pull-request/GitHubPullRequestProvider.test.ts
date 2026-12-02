@@ -25,7 +25,11 @@ import type {
   GitHubPullRequestCore,
   GitHubPullRequestSearchItem,
 } from "../../../src/server/pull-request/gitHubPullRequestJson.ts";
-import { gitHubViewerPermissions, loginAvatarUrl, make } from "../../../src/server/pull-request/GitHubPullRequestProvider.ts";
+import {
+  gitHubViewerPermissions,
+  loginAvatarUrl,
+  make,
+} from "../../../src/server/pull-request/GitHubPullRequestProvider.ts";
 import type { GitHubReviewThreadComments } from "../../../src/server/pull-request/gitHubPullRequestJson.ts";
 
 const coreFields = {
@@ -1085,7 +1089,6 @@ describe("listChangeRequestsAcross", () => {
   );
 });
 
-
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const coreResponse = (pullRequest: Readonly<Record<string, unknown>> = {}) => ({
@@ -1286,7 +1289,6 @@ afterEach(() => {
   mockedAppToken.mockReset();
   mockedCredential.mockImplementation(defaultCredential);
 });
-
 
 it.effect("preserves the actual source fork name in provider detail", () =>
   Effect.gen(function* () {

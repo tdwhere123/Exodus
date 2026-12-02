@@ -12,11 +12,12 @@ import { orchestrationV2WorktreePending } from "@exodus/shared/orchestrationV2Th
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import {
   type ContextHandoffServiceV2,
-  visibleConversationItems,
+  readOwnHistoryItems,
   visibleDeltaRunOrdinals,
 } from "../../continuity/ContextHandoffService.ts";
 import { forkProviderTurns, type ThreadForkServiceV2 } from "../../continuity/ThreadForkService.ts";
@@ -59,10 +60,18 @@ export interface ContextTransferCommandDeps {
   }) => Effect.Effect<RunId | undefined, OrchestratorV2Error>;
 }
 
+const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
+
 type MergeBackCommand = Extract<OrchestrationV2Command, { readonly type: "thread.merge_back" }>;
 type MergeBackSource = Pick<
   OrchestrationV2ThreadProjection,
-  "thread" | "runs" | "attempts" | "providerThreads" | "contextTransfers" | "turnItems"
+  | "thread"
+  | "runs"
+  | "checkpoints"
+  | "attempts"
+  | "providerThreads"
+  | "providerTurns"
+  | "contextTransfers"
 >;
 type MergeBackTarget = Pick<
   OrchestrationV2ThreadProjection,
@@ -143,59 +152,56 @@ function refuseMergeBack(
   return { sourceRun, forkTransfer };
 }
 
-function prepareReboundMergeBackHandoff(
-  contextHandoffService: Pick<ContextHandoffServiceV2["Service"], "prepareForkDelta">,
-  command: MergeBackCommand,
-  sourceProjection: MergeBackSource,
-  sourceRun: MergeBackSource["runs"][number],
-  reserved: NonNullable<ReturnType<typeof reservedQueuedRun>>,
-  transferId: OrchestrationV2ContextTransfer["id"],
-  now: DateTime.Utc,
-) {
-  const sourceProviderThread = providerThreadForRun(sourceProjection, sourceRun);
-  if (sourceProviderThread === undefined || reserved.run.providerThreadId === null) {
-    return Effect.fail(
-      new OrchestratorDispatchError({
+const prepareReboundMergeBackHandoff = Effect.fn("Orchestrator.prepareReboundMergeBackHandoff")(
+  function* (
+    projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
+    contextHandoffService: Pick<ContextHandoffServiceV2["Service"], "prepareForkDelta">,
+    command: MergeBackCommand,
+    sourceProjection: MergeBackSource,
+    sourceRun: MergeBackSource["runs"][number],
+    reserved: NonNullable<ReturnType<typeof reservedQueuedRun>>,
+    transferId: OrchestrationV2ContextTransfer["id"],
+    now: DateTime.Utc,
+  ) {
+    const sourceProviderThread = providerThreadForRun(sourceProjection, sourceRun);
+    if (sourceProviderThread === undefined || reserved.run.providerThreadId === null) {
+      return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
         cause:
           sourceProviderThread === undefined
             ? `Cannot rebind queued merge-back: source run ${sourceRun.id} has no resolvable provider thread.`
             : `Cannot rebind queued merge-back: queued run ${reserved.run.id} has no provider thread.`,
-      }),
-    );
-  }
-  const mergeBackDeltaItems = visibleConversationItems(
-    sourceProjection,
-    sourceProjection.turnItems.filter(
-      (item) =>
-        item.runId !== null &&
-        sourceProjection.runs.some(
-          (run) => run.id === item.runId && run.ordinal <= sourceRun.ordinal,
-        ),
-    ),
-  );
-  return contextHandoffService
-    .prepareForkDelta({
-      sourceThreadId: command.sourceThreadId,
-      targetThreadId: command.targetThreadId,
-      targetRunId: reserved.run.id,
-      transferId,
-      fromProviderThreadIds: [sourceProviderThread.id],
-      toProviderThreadId: reserved.run.providerThreadId,
-      fromProviderInstanceId: sourceRun.providerInstanceId,
-      toProviderInstanceId: reserved.run.modelSelection.instanceId,
-      coveredRunOrdinals: visibleDeltaRunOrdinals(sourceProjection, mergeBackDeltaItems),
-      deltaItems: mergeBackDeltaItems,
-      createdAt: now,
-    })
-    .pipe(mapDispatchError(command));
-}
+      });
+    }
+    const mergeBackDeltaItems = yield* readOwnHistoryItems(
+      projectionStore,
+      sourceProjection,
+      sourceRun,
+    ).pipe(mapProjectionError(command.sourceThreadId));
+    return yield* contextHandoffService
+      .prepareForkDelta({
+        sourceThreadId: command.sourceThreadId,
+        targetThreadId: command.targetThreadId,
+        targetRunId: reserved.run.id,
+        transferId,
+        fromProviderThreadIds: [sourceProviderThread.id],
+        toProviderThreadId: reserved.run.providerThreadId,
+        fromProviderInstanceId: sourceRun.providerInstanceId,
+        toProviderInstanceId: reserved.run.modelSelection.instanceId,
+        coveredRunOrdinals: visibleDeltaRunOrdinals(sourceProjection, mergeBackDeltaItems),
+        deltaItems: mergeBackDeltaItems,
+        createdAt: now,
+      })
+      .pipe(mapDispatchError(command));
+  },
+);
 
 const emitPlannedMergeBack = Effect.fnUntraced(function* (input: {
   readonly command: MergeBackCommand;
   readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
+  readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">;
   readonly contextHandoffService: Pick<ContextHandoffServiceV2["Service"], "prepareForkDelta">;
   readonly sourceProjection: MergeBackSource;
   readonly targetProjection: MergeBackTarget;
@@ -207,6 +213,7 @@ const emitPlannedMergeBack = Effect.fnUntraced(function* (input: {
     command,
     events,
     idAllocator,
+    projectionStore,
     contextHandoffService,
     sourceProjection,
     targetProjection,
@@ -256,6 +263,7 @@ const emitPlannedMergeBack = Effect.fnUntraced(function* (input: {
     reserved === undefined
       ? null
       : yield* prepareReboundMergeBackHandoff(
+          projectionStore,
           contextHandoffService,
           command,
           sourceProjection,
@@ -312,7 +320,7 @@ const emitReboundMergeBackReservation = Effect.fnUntraced(function* (input: {
   readonly targetProjection: MergeBackTarget;
   readonly reserved: NonNullable<ReturnType<typeof reservedQueuedRun>>;
   readonly reboundHandoff: NonNullable<
-    Effect.Effect.Success<ReturnType<typeof prepareReboundMergeBackHandoff>>
+    Effect.Success<ReturnType<typeof prepareReboundMergeBackHandoff>>
   >;
   readonly now: DateTime.Utc;
 }) {
@@ -496,7 +504,6 @@ export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
         "providerTurns",
         "attempts",
         "contextTransfers",
-        "turnItems",
       ])
       .pipe(mapProjectionError(command.sourceThreadId));
     yield* refuseAboveDispatchModeLimit(command, command.sourceThreadId, sourceProjection.thread);
@@ -509,11 +516,12 @@ export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
       ])
       .pipe(mapProjectionError(command.targetThreadId));
     const admitted = refuseMergeBack(command, sourceProjection, targetProjection);
-    if (admitted instanceof OrchestratorDispatchError) return yield* admitted;
+    if (isOrchestratorDispatchError(admitted)) return yield* admitted;
     yield* emitPlannedMergeBack({
       command,
       events,
       idAllocator,
+      projectionStore,
       contextHandoffService: deps.contextHandoffService,
       sourceProjection,
       targetProjection,

@@ -23,15 +23,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
-import {
-  BoundedTerminalHistory,
-  neutralizeInheritedHistory,
-} from "../TerminalHistory.ts";
+import { BoundedTerminalHistory, neutralizeInheritedHistory } from "../TerminalHistory.ts";
 import type { TerminalHistoryStore } from "../TerminalHistoryStore.ts";
-import {
-  CLOSE_IDLE_QUERY_TIMEOUT,
-  type SubprocessInspectorSource,
-} from "../TerminalProcess.ts";
+import { CLOSE_IDLE_QUERY_TIMEOUT, type SubprocessInspectorSource } from "../TerminalProcess.ts";
 import { normalizedRuntimeEnv } from "../TerminalEnv.ts";
 import {
   DEFAULT_OPEN_COLS,
@@ -320,7 +314,11 @@ export function makeTerminalSessionLifecycle(input: {
       liveSession.pendingProcessEvents = [];
       liveSession.pendingProcessEventIndex = 0;
       liveSession.processEventDrainRunning = false;
-      yield* historyStore.persistHistory(liveSession.threadId, liveSession.terminalId, liveSession.history);
+      yield* historyStore.persistHistory(
+        liveSession.threadId,
+        liveSession.terminalId,
+        liveSession.history,
+      );
     } else if (liveSession.status === "exited" || liveSession.status === "error") {
       liveSession.runtimeEnv = nextRuntimeEnv;
       liveSession.worktreePath = nextWorktreePath;
@@ -329,7 +327,11 @@ export function makeTerminalSessionLifecycle(input: {
       liveSession.pendingProcessEvents = [];
       liveSession.pendingProcessEventIndex = 0;
       liveSession.processEventDrainRunning = false;
-      yield* historyStore.persistHistory(liveSession.threadId, liveSession.terminalId, liveSession.history);
+      yield* historyStore.persistHistory(
+        liveSession.threadId,
+        liveSession.terminalId,
+        liveSession.history,
+      );
     }
 
     if (!liveSession.process) {
@@ -382,7 +384,10 @@ export function makeTerminalSessionLifecycle(input: {
     const existing = yield* getSession(attachInput.threadId, terminalId);
 
     if (Option.isNone(existing)) {
-      if (attachInput.resume && closedSessionKeys.has(toSessionKey(attachInput.threadId, terminalId))) {
+      if (
+        attachInput.resume &&
+        closedSessionKeys.has(toSessionKey(attachInput.threadId, terminalId))
+      ) {
         return null;
       }
       if (!attachInput.cwd) {
@@ -404,7 +409,12 @@ export function makeTerminalSessionLifecycle(input: {
     const targetCols = attachInput.cols ?? session.cols;
     const targetRows = attachInput.rows ?? session.rows;
 
-    if (!attachInput.resume && !session.process && attachInput.cwd && attachInput.restartIfNotRunning === true) {
+    if (
+      !attachInput.resume &&
+      !session.process &&
+      attachInput.cwd &&
+      attachInput.restartIfNotRunning === true
+    ) {
       const resolvedInput = yield* resolveLaunchInputEnvironment({
         ...attachInput,
         terminalId,
@@ -429,7 +439,11 @@ export function makeTerminalSessionLifecycle(input: {
       closeInput.threadId,
       Effect.gen(function* () {
         if (closeInput.terminalId) {
-          yield* closeSession(closeInput.threadId, closeInput.terminalId, closeInput.deleteHistory === true);
+          yield* closeSession(
+            closeInput.threadId,
+            closeInput.terminalId,
+            closeInput.deleteHistory === true,
+          );
           return;
         }
 

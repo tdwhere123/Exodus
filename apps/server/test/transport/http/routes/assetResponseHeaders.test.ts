@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { assetResponseHeaders, downloadContentDisposition } from "../../../../src/transport/http/routes/assetResponseHeaders.ts";
+import {
+  assetResponseHeaders,
+  downloadContentDisposition,
+} from "../../../../src/transport/http/routes/assetResponseHeaders.ts";
 
 describe("assetResponseHeaders", () => {
   it("sandboxes SVG assets", () => {

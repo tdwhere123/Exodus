@@ -67,7 +67,10 @@ import {
 } from "../../../../src/workspace/files/leases/workspaceLease.ts";
 import * as GitWorkflow from "../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
-import { layerNoTaskFolders, layerRealGit } from "../../../testkit/execution/ProviderTurnStartService.testkit.ts";
+import {
+  layerNoTaskFolders,
+  layerRealGit,
+} from "../../../testkit/execution/ProviderTurnStartService.testkit.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as ProviderAuthService from "../../../../src/execution/provider/credentials/ProviderAuthService.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
@@ -316,7 +319,6 @@ it.each([
   await harness.start;
   expect(harness.createWorktree).toHaveBeenCalledTimes(input.recreated ? 1 : 0);
 });
-
 
 function makeLocalCommandHarness(input: {
   readonly text: string;

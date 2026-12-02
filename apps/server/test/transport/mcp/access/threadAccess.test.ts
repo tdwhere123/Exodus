@@ -1,5 +1,10 @@
 import { expect, it } from "@effect/vitest";
-import { CommandId, EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
+import {
+  CommandId,
+  EnvironmentId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,7 +18,11 @@ import {
   OrchestratorProjectionError,
   OrchestratorProviderSelectionBusyError,
 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
-import { assertTargetWithinLimits, dispatchFailure, readThread } from "../../../../src/transport/mcp/access/threadAccess.ts";
+import {
+  assertTargetWithinLimits,
+  dispatchFailure,
+  readThread,
+} from "../../../../src/transport/mcp/access/threadAccess.ts";
 
 const bareId = ThreadId.make("5d0b4a3e-8c1f-4a52-9d37-2f6c7e1b9a04");
 const claudeCode: McpInvocationContext.McpClientCaller = {
@@ -175,7 +184,9 @@ it("bounds public command rejections and redacts internal dispatch causes", () =
     });
   }
   expect(
-    dispatchFailure(new OrchestratorProjectionError({ threadId: bareId, cause: "private-storage-path" })),
+    dispatchFailure(
+      new OrchestratorProjectionError({ threadId: bareId, cause: "private-storage-path" }),
+    ),
   ).toMatchObject({
     code: "orchestration_error",
     message: "The operation could not be completed.",

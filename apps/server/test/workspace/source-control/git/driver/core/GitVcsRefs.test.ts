@@ -21,7 +21,18 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { makeGitVcsDriverCore } from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriverCore.ts";
 import * as GitVcsDriver from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 
-import { decodeVcsListRefsResult, decodeVcsRef, git, initRepoWithCommit, layerServerConfig, layerTest, makeNonRepositoryHandle, makeSuccessfulHandle, makeTmpDir, writeTextFile } from "../GitVcsDriverCoreHarness.ts";
+import {
+  decodeVcsListRefsResult,
+  decodeVcsRef,
+  git,
+  initRepoWithCommit,
+  layerServerConfig,
+  layerTest,
+  makeNonRepositoryHandle,
+  makeSuccessfulHandle,
+  makeTmpDir,
+  writeTextFile,
+} from "../GitVcsDriverCoreHarness.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 
@@ -434,7 +445,6 @@ it.effect("reads worktrees from git that rejects worktree list -z", () =>
   ),
 );
 
-
 it.effect("does not report a separate git dir as the worktree of its branch", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -458,351 +468,343 @@ it.effect("does not report a separate git dir as the worktree of its branch", ()
 );
 
 it.layer(layerTest)("GitVcsDriver refs integration", (it) => {
-    it.effect("a ref snapshot detects which branches are checked out in other worktrees", () =>
+  it.effect("a ref snapshot detects which branches are checked out in other worktrees", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTmpDir();
+      const worktree = (yield* Path.Path).join(cwd, "linked checkout");
+      yield* initRepoWithCommit(cwd);
+      yield* git(cwd, ["branch", "feature"]);
+      yield* git(cwd, ["branch", "same-commit"]);
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const snapshot = driver.readRefSnapshot(cwd);
+      const initial = yield* snapshot;
+      assert.isNotNull(initial);
+
+      yield* git(cwd, ["worktree", "add", "--detach", worktree]);
+      assert.equal(yield* snapshot, initial);
+      yield* git(worktree, ["checkout", "feature"]);
+      const attached = yield* snapshot;
+      assert.isNotNull(attached);
+      assert.notEqual(attached, initial);
+      assert.equal(yield* snapshot, attached);
+      yield* git(worktree, ["checkout", "same-commit"]);
+      const switched = yield* snapshot;
+      assert.isNotNull(switched);
+      assert.notEqual(switched, attached);
+      assert.notEqual(switched, initial);
+      yield* git(cwd, ["worktree", "remove", worktree]);
+      assert.equal(yield* snapshot, initial);
+    }),
+  );
+
+  it.effect("a ref snapshot detects branch identity, ref and ancestry changes", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTmpDir();
+      const remote = yield* makeTmpDir("git-vcs-driver-remote-");
+      const updater = yield* makeTmpDir("git-vcs-driver-updater-");
+      const { initialBranch } = yield* initRepoWithCommit(cwd);
+      yield* git(remote, ["init", "--bare"]);
+      yield* git(cwd, ["remote", "add", "origin", remote]);
+      yield* git(cwd, ["push", "-u", "origin", initialBranch]);
+      yield* git(updater, ["clone", remote, "."]);
+      yield* git(updater, ["config", "user.email", "test@test.com"]);
+      yield* git(updater, ["config", "user.name", "Test"]);
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const snapshot = driver.readRefSnapshot(cwd);
+
+      // Newer Git can create origin/HEAD on the first fetch.
+      yield* git(cwd, ["fetch", "origin"]);
+      const initial = yield* snapshot;
+      assert.isNotNull(initial);
+      yield* git(cwd, ["fetch", "origin"]);
+      assert.equal(yield* snapshot, initial);
+
+      yield* git(cwd, ["branch", "same-commit"]);
+      const beforeCheckout = yield* snapshot;
+      const refsBeforeCheckout = yield* git(cwd, ["show-ref", "--head"]);
+      yield* git(cwd, ["checkout", "same-commit"]);
+      assert.equal(yield* git(cwd, ["show-ref", "--head"]), refsBeforeCheckout);
+      const afterCheckout = yield* snapshot;
+      assert.isNotNull(afterCheckout);
+      assert.notEqual(afterCheckout, beforeCheckout);
+      yield* git(cwd, ["checkout", "--detach"]);
+      assert.equal(yield* git(cwd, ["show-ref", "--head"]), refsBeforeCheckout);
+      const detached = yield* snapshot;
+      assert.isNotNull(detached);
+      assert.notEqual(detached, beforeCheckout);
+      assert.notEqual(detached, afterCheckout);
+      assert.equal(yield* snapshot, detached);
+      yield* git(cwd, ["checkout", initialBranch]);
+      assert.equal(yield* snapshot, beforeCheckout);
+      yield* git(cwd, ["branch", "-d", "same-commit"]);
+
+      yield* writeTextFile(updater, "remote.txt", "remote\n");
+      yield* git(updater, ["add", "remote.txt"]);
+      yield* git(updater, ["commit", "-m", "remote commit"]);
+      yield* git(updater, ["push", "origin", initialBranch]);
+      assert.equal(yield* snapshot, initial);
+      yield* git(cwd, ["fetch", "origin"]);
+      const fetched = yield* snapshot;
+      assert.notEqual(fetched, initial);
+
+      const shallow = yield* makeTmpDir("git-vcs-driver-shallow-");
+      yield* git(shallow, ["clone", "--depth=1", NodeURL.pathToFileURL(remote).href, "."]);
+      const shallowRefs = yield* git(shallow, ["show-ref", "--head"]);
+      const shallowSnapshot = yield* driver.readRefSnapshot(shallow);
+      assert.isNotNull(shallowSnapshot);
+      const shallowWorktree = yield* makeTmpDir("git-vcs-driver-shallow-worktree-");
+      yield* git(shallow, ["worktree", "add", "--detach", shallowWorktree]);
+      const worktreeSnapshot = yield* driver.readRefSnapshot(shallowWorktree);
+      assert.isNotNull(worktreeSnapshot);
+      yield* git(shallow, ["fetch", "--unshallow", "origin"]);
+      assert.equal(yield* git(shallow, ["show-ref", "--head"]), shallowRefs);
+      const unshallowSnapshot = yield* driver.readRefSnapshot(shallow);
+      const unshallowWorktreeSnapshot = yield* driver.readRefSnapshot(shallowWorktree);
+      assert.isNotNull(unshallowSnapshot);
+      assert.isNotNull(unshallowWorktreeSnapshot);
+      assert.notEqual(unshallowSnapshot, shallowSnapshot);
+      assert.notEqual(unshallowWorktreeSnapshot, worktreeSnapshot);
+
+      yield* git(cwd, ["checkout", "--detach"]);
+      yield* git(cwd, ["commit", "--allow-empty", "-m", "detached"]);
+      assert.notEqual(yield* snapshot, fetched);
+
+      const head = yield* git(cwd, ["rev-parse", "HEAD"]);
+      yield* driver.execute({
+        operation: "GitVcsDriver.test.git",
+        cwd,
+        args: ["update-ref", "--stdin"],
+        stdin: Array.from(
+          { length: 16_000 },
+          (_, index) => `create refs/heads/snapshot-${String(index).padStart(5, "0")} ${head}\n`,
+        ).join(""),
+      });
+      yield* git(cwd, ["pack-refs", "--all"]);
+      const large = yield* snapshot;
+      assert.isNotNull(large);
+      assert.isAbove(Buffer.byteLength(large ?? "", "utf8"), 1_000_000);
+      assert.equal(yield* snapshot, large);
+      yield* git(cwd, ["update-ref", "refs/heads/snapshot-00000", "HEAD~1"]);
+      assert.notEqual(yield* snapshot, large);
+
+      assert.isNull(yield* driver.readRefSnapshot(yield* makeTmpDir()));
+    }),
+  );
+
+  it.effect("lists root and upstream metadata and optionally includes matching remote refs", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTmpDir();
+      const remote = yield* makeTmpDir("git-vcs-driver-remote-");
+      const { initialBranch } = yield* initRepoWithCommit(cwd);
+      yield* git(remote, ["init", "--bare"]);
+      yield* git(cwd, ["remote", "add", "origin", remote]);
+      yield* git(cwd, ["push", "-u", "origin", initialBranch]);
+      yield* git(cwd, ["remote", "add", "team/upstream", remote]);
+      yield* git(cwd, ["push", "team/upstream", "HEAD:refs/heads/feature/a"]);
+      yield* git(cwd, ["branch", "--track", "feature/a", "team/upstream/feature/a"]);
+      yield* git(cwd, ["branch", "--no-track", "local-only"]);
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+
+      const deduplicated = yield* driver.listRefs({ cwd });
+      assert.equal(
+        deduplicated.refs.some((ref) => ref.name === `origin/${initialBranch}`),
+        false,
+      );
+
+      const worktreePath = yield* makeTmpDir("git-vcs-driver-worktree-");
+      yield* git(cwd, ["worktree", "add", worktreePath, "feature/a"]);
+      yield* writeTextFile(worktreePath, "packages/app/file.txt", "nested project\n");
+      const pathService = yield* Path.Path;
+      const nestedCwd = pathService.join(worktreePath, "packages", "app");
+      const complete = yield* driver.listRefs({
+        cwd: nestedCwd,
+        includeMatchingRemoteRefs: true,
+      });
+      const untracked = complete.refs.find((ref) => ref.name === "local-only");
+      assert.ok(untracked);
+      assert.equal("upstreamRef" in untracked, false);
+      assert.deepEqual(decodeVcsRef(untracked), untracked);
+      assert.equal(
+        complete.refs.some((ref) => ref.name === initialBranch),
+        true,
+      );
+      assert.equal(
+        complete.refs.some((ref) => ref.name === `origin/${initialBranch}`),
+        true,
+      );
+
+      const remoteOnly = yield* driver.listRefs({
+        cwd,
+        includeMatchingRemoteRefs: true,
+        refKind: "remote",
+        limit: 1,
+      });
+      assert.equal(remoteOnly.refs.length, 1);
+      assert.equal(remoteOnly.refs[0]?.name, `origin/${initialBranch}`);
+      assert.equal(remoteOnly.refs[0]?.isRemote, true);
+
+      const tracked = complete.refs.find((ref) => ref.name === "feature/a");
+      assert.ok(tracked);
+      assert.deepEqual(decodeVcsRef(tracked), {
+        ...tracked,
+        upstreamRef: "refs/remotes/team/upstream/feature/a",
+      });
+      const aliasCwd = pathService.join(cwd, "worktree-alias");
+      NodeFS.symlinkSync(worktreePath, aliasCwd, "junction");
+      const aliased = yield* driver.listRefs({ cwd: aliasCwd });
+      const expected = [
+        { ...complete, isAtRepositoryRoot: false },
+        { ...aliased, isAtRepositoryRoot: true },
+      ];
+      assert.deepEqual([complete, aliased], expected);
+      assert.deepEqual(
+        [decodeVcsListRefsResult(complete), decodeVcsListRefsResult(aliased)],
+        expected,
+      );
+    }),
+  );
+
+  it.effect("marks the origin default ref as default when no local copy exists", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTmpDir();
+      const remote = yield* makeTmpDir("git-vcs-driver-remote-");
+      const { initialBranch } = yield* initRepoWithCommit(cwd);
+      yield* git(remote, ["init", "--bare"]);
+      yield* git(cwd, ["remote", "add", "origin", remote]);
+      yield* git(cwd, ["push", "-u", "origin", initialBranch]);
+      yield* git(cwd, ["remote", "set-head", "origin", initialBranch]);
+      yield* git(cwd, ["checkout", "-b", "feature/only-local"]);
+      yield* git(cwd, ["branch", "-D", initialBranch]);
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+
+      const refs = yield* driver.listRefs({ cwd });
+      const remoteDefault = refs.refs.find((ref) => ref.name === `origin/${initialBranch}`);
+      assert.equal(remoteDefault?.isRemote, true);
+      assert.equal(remoteDefault?.isDefault, true);
+    }),
+  );
+
+  it.effect.each(["rename", "createWorktree"] as const)(
+    "preserves a concurrent creator's branch when %s loses the atomic ref operation",
+    (operation) =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
-        const worktree = (yield* Path.Path).join(cwd, "linked checkout");
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const expected = yield* git(cwd, ["commit-tree", "HEAD^{tree}", "-m", "concurrent winner"]);
+        const original = yield* GitVcsDriver.GitVcsDriver;
+        const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+        let claimed = false;
+        const spawner = ChildProcessSpawner.make((command) =>
+          Effect.gen(function* () {
+            if (
+              !claimed &&
+              ChildProcess.isStandardCommand(command) &&
+              command.args[0] === "branch" &&
+              command.args.includes(operation === "rename" ? "-m" : "--no-track")
+            ) {
+              claimed = true;
+              yield* original
+                .execute({
+                  cwd,
+                  operation: "test.concurrentCreator",
+                  args: ["update-ref", "refs/heads/topic", expected, ""],
+                })
+                .pipe(Effect.orDie);
+            }
+            return yield* delegate.spawn(command);
+          }),
+        );
+        const driver = yield* makeGitVcsDriverCore().pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provide(layerServerConfig),
+        );
+        const result = yield* (
+          operation === "rename"
+            ? driver
+                .renameBranch({ cwd, oldBranch: initialBranch, newBranch: "topic" })
+                .pipe(Effect.asVoid)
+            : driver
+                .createWorktree({
+                  cwd,
+                  refName: initialBranch,
+                  newRefName: "topic",
+                  path: NodePath.join(cwd, "checkout"),
+                })
+                .pipe(Effect.asVoid)
+        ).pipe(Effect.result);
+        assert.isTrue(claimed);
+        assert.isTrue(Result.isFailure(result));
+        assert.equal(yield* git(cwd, ["rev-parse", "refs/heads/topic"]), expected);
+        assert.equal(yield* git(cwd, ["branch", "--show-current"]), initialBranch);
+      }),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "preserves newline characters in worktree paths when listing refs",
+    () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
         yield* initRepoWithCommit(cwd);
-        yield* git(cwd, ["branch", "feature"]);
-        yield* git(cwd, ["branch", "same-commit"]);
-        const driver = yield* GitVcsDriver.GitVcsDriver;
-        const snapshot = driver.readRefSnapshot(cwd);
-        const initial = yield* snapshot;
-        assert.isNotNull(initial);
-
-        yield* git(cwd, ["worktree", "add", "--detach", worktree]);
-        assert.equal(yield* snapshot, initial);
-        yield* git(worktree, ["checkout", "feature"]);
-        const attached = yield* snapshot;
-        assert.isNotNull(attached);
-        assert.notEqual(attached, initial);
-        assert.equal(yield* snapshot, attached);
-        yield* git(worktree, ["checkout", "same-commit"]);
-        const switched = yield* snapshot;
-        assert.isNotNull(switched);
-        assert.notEqual(switched, attached);
-        assert.notEqual(switched, initial);
-        yield* git(cwd, ["worktree", "remove", worktree]);
-        assert.equal(yield* snapshot, initial);
-      }),
-    );
-
-    it.effect("a ref snapshot detects branch identity, ref and ancestry changes", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTmpDir();
-        const remote = yield* makeTmpDir("git-vcs-driver-remote-");
-        const updater = yield* makeTmpDir("git-vcs-driver-updater-");
-        const { initialBranch } = yield* initRepoWithCommit(cwd);
-        yield* git(remote, ["init", "--bare"]);
-        yield* git(cwd, ["remote", "add", "origin", remote]);
-        yield* git(cwd, ["push", "-u", "origin", initialBranch]);
-        yield* git(updater, ["clone", remote, "."]);
-        yield* git(updater, ["config", "user.email", "test@test.com"]);
-        yield* git(updater, ["config", "user.name", "Test"]);
-        const driver = yield* GitVcsDriver.GitVcsDriver;
-        const snapshot = driver.readRefSnapshot(cwd);
-
-        // Newer Git can create origin/HEAD on the first fetch.
-        yield* git(cwd, ["fetch", "origin"]);
-        const initial = yield* snapshot;
-        assert.isNotNull(initial);
-        yield* git(cwd, ["fetch", "origin"]);
-        assert.equal(yield* snapshot, initial);
-
-        yield* git(cwd, ["branch", "same-commit"]);
-        const beforeCheckout = yield* snapshot;
-        const refsBeforeCheckout = yield* git(cwd, ["show-ref", "--head"]);
-        yield* git(cwd, ["checkout", "same-commit"]);
-        assert.equal(yield* git(cwd, ["show-ref", "--head"]), refsBeforeCheckout);
-        const afterCheckout = yield* snapshot;
-        assert.isNotNull(afterCheckout);
-        assert.notEqual(afterCheckout, beforeCheckout);
-        yield* git(cwd, ["checkout", "--detach"]);
-        assert.equal(yield* git(cwd, ["show-ref", "--head"]), refsBeforeCheckout);
-        const detached = yield* snapshot;
-        assert.isNotNull(detached);
-        assert.notEqual(detached, beforeCheckout);
-        assert.notEqual(detached, afterCheckout);
-        assert.equal(yield* snapshot, detached);
-        yield* git(cwd, ["checkout", initialBranch]);
-        assert.equal(yield* snapshot, beforeCheckout);
-        yield* git(cwd, ["branch", "-d", "same-commit"]);
-
-        yield* writeTextFile(updater, "remote.txt", "remote\n");
-        yield* git(updater, ["add", "remote.txt"]);
-        yield* git(updater, ["commit", "-m", "remote commit"]);
-        yield* git(updater, ["push", "origin", initialBranch]);
-        assert.equal(yield* snapshot, initial);
-        yield* git(cwd, ["fetch", "origin"]);
-        const fetched = yield* snapshot;
-        assert.notEqual(fetched, initial);
-
-        const shallow = yield* makeTmpDir("git-vcs-driver-shallow-");
-        yield* git(shallow, ["clone", "--depth=1", NodeURL.pathToFileURL(remote).href, "."]);
-        const shallowRefs = yield* git(shallow, ["show-ref", "--head"]);
-        const shallowSnapshot = yield* driver.readRefSnapshot(shallow);
-        assert.isNotNull(shallowSnapshot);
-        const shallowWorktree = yield* makeTmpDir("git-vcs-driver-shallow-worktree-");
-        yield* git(shallow, ["worktree", "add", "--detach", shallowWorktree]);
-        const worktreeSnapshot = yield* driver.readRefSnapshot(shallowWorktree);
-        assert.isNotNull(worktreeSnapshot);
-        yield* git(shallow, ["fetch", "--unshallow", "origin"]);
-        assert.equal(yield* git(shallow, ["show-ref", "--head"]), shallowRefs);
-        const unshallowSnapshot = yield* driver.readRefSnapshot(shallow);
-        const unshallowWorktreeSnapshot = yield* driver.readRefSnapshot(shallowWorktree);
-        assert.isNotNull(unshallowSnapshot);
-        assert.isNotNull(unshallowWorktreeSnapshot);
-        assert.notEqual(unshallowSnapshot, shallowSnapshot);
-        assert.notEqual(unshallowWorktreeSnapshot, worktreeSnapshot);
-
-        yield* git(cwd, ["checkout", "--detach"]);
-        yield* git(cwd, ["commit", "--allow-empty", "-m", "detached"]);
-        assert.notEqual(yield* snapshot, fetched);
-
-        const head = yield* git(cwd, ["rev-parse", "HEAD"]);
-        yield* driver.execute({
-          operation: "GitVcsDriver.test.git",
-          cwd,
-          args: ["update-ref", "--stdin"],
-          stdin: Array.from(
-            { length: 16_000 },
-            (_, index) => `create refs/heads/snapshot-${String(index).padStart(5, "0")} ${head}\n`,
-          ).join(""),
-        });
-        yield* git(cwd, ["pack-refs", "--all"]);
-        const large = yield* snapshot;
-        assert.isNotNull(large);
-        assert.isAbove(Buffer.byteLength(large ?? "", "utf8"), 1_000_000);
-        assert.equal(yield* snapshot, large);
-        yield* git(cwd, ["update-ref", "refs/heads/snapshot-00000", "HEAD~1"]);
-        assert.notEqual(yield* snapshot, large);
-
-        assert.isNull(yield* driver.readRefSnapshot(yield* makeTmpDir()));
-      }),
-    );
-
-
-    it.effect("lists root and upstream metadata and optionally includes matching remote refs", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTmpDir();
-        const remote = yield* makeTmpDir("git-vcs-driver-remote-");
-        const { initialBranch } = yield* initRepoWithCommit(cwd);
-        yield* git(remote, ["init", "--bare"]);
-        yield* git(cwd, ["remote", "add", "origin", remote]);
-        yield* git(cwd, ["push", "-u", "origin", initialBranch]);
-        yield* git(cwd, ["remote", "add", "team/upstream", remote]);
-        yield* git(cwd, ["push", "team/upstream", "HEAD:refs/heads/feature/a"]);
-        yield* git(cwd, ["branch", "--track", "feature/a", "team/upstream/feature/a"]);
-        yield* git(cwd, ["branch", "--no-track", "local-only"]);
-        const driver = yield* GitVcsDriver.GitVcsDriver;
-
-        const deduplicated = yield* driver.listRefs({ cwd });
-        assert.equal(
-          deduplicated.refs.some((ref) => ref.name === `origin/${initialBranch}`),
-          false,
-        );
-
-        const worktreePath = yield* makeTmpDir("git-vcs-driver-worktree-");
-        yield* git(cwd, ["worktree", "add", worktreePath, "feature/a"]);
-        yield* writeTextFile(worktreePath, "packages/app/file.txt", "nested project\n");
+        const worktreesRoot = yield* makeTmpDir("git-vcs-driver-worktrees-");
         const pathService = yield* Path.Path;
-        const nestedCwd = pathService.join(worktreePath, "packages", "app");
-        const complete = yield* driver.listRefs({
-          cwd: nestedCwd,
-          includeMatchingRemoteRefs: true,
-        });
-        const untracked = complete.refs.find((ref) => ref.name === "local-only");
-        assert.ok(untracked);
-        assert.equal("upstreamRef" in untracked, false);
-        assert.deepEqual(decodeVcsRef(untracked), untracked);
-        assert.equal(
-          complete.refs.some((ref) => ref.name === initialBranch),
-          true,
-        );
-        assert.equal(
-          complete.refs.some((ref) => ref.name === `origin/${initialBranch}`),
-          true,
-        );
-
-        const remoteOnly = yield* driver.listRefs({
-          cwd,
-          includeMatchingRemoteRefs: true,
-          refKind: "remote",
-          limit: 1,
-        });
-        assert.equal(remoteOnly.refs.length, 1);
-        assert.equal(remoteOnly.refs[0]?.name, `origin/${initialBranch}`);
-        assert.equal(remoteOnly.refs[0]?.isRemote, true);
-
-        const tracked = complete.refs.find((ref) => ref.name === "feature/a");
-        assert.ok(tracked);
-        assert.deepEqual(decodeVcsRef(tracked), {
-          ...tracked,
-          upstreamRef: "refs/remotes/team/upstream/feature/a",
-        });
-        const aliasCwd = pathService.join(cwd, "worktree-alias");
-        NodeFS.symlinkSync(worktreePath, aliasCwd, "junction");
-        const aliased = yield* driver.listRefs({ cwd: aliasCwd });
-        const expected = [
-          { ...complete, isAtRepositoryRoot: false },
-          { ...aliased, isAtRepositoryRoot: true },
-        ];
-        assert.deepEqual([complete, aliased], expected);
-        assert.deepEqual(
-          [decodeVcsListRefsResult(complete), decodeVcsListRefsResult(aliased)],
-          expected,
-        );
-      }),
-    );
-
-    it.effect("marks the origin default ref as default when no local copy exists", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTmpDir();
-        const remote = yield* makeTmpDir("git-vcs-driver-remote-");
-        const { initialBranch } = yield* initRepoWithCommit(cwd);
-        yield* git(remote, ["init", "--bare"]);
-        yield* git(cwd, ["remote", "add", "origin", remote]);
-        yield* git(cwd, ["push", "-u", "origin", initialBranch]);
-        yield* git(cwd, ["remote", "set-head", "origin", initialBranch]);
-        yield* git(cwd, ["checkout", "-b", "feature/only-local"]);
-        yield* git(cwd, ["branch", "-D", initialBranch]);
+        const worktreePath = pathService.join(worktreesRoot, "linked\nworktree");
         const driver = yield* GitVcsDriver.GitVcsDriver;
 
-        const refs = yield* driver.listRefs({ cwd });
-        const remoteDefault = refs.refs.find((ref) => ref.name === `origin/${initialBranch}`);
-        assert.equal(remoteDefault?.isRemote, true);
-        assert.equal(remoteDefault?.isDefault, true);
+        yield* git(cwd, ["worktree", "add", "-b", "feature/newline-path", worktreePath]);
+
+        const refs = yield* driver.listRefs({ cwd, refresh: true });
+        const listedPath = refs.refs.find(
+          (ref) => ref.name === "feature/newline-path",
+        )?.worktreePath;
+
+        if (typeof listedPath !== "string") {
+          return assert.fail("expected the linked branch to include its worktree path");
+        }
+        assert.equal(
+          NodeFS.realpathSync.native(listedPath),
+          NodeFS.realpathSync.native(worktreePath),
+        );
       }),
-    );
+  );
 
+  it.effect.skipIf(!symlinksSupported)(
+    "lists the real repository through a symlink when a decoy repo occupies the lexical common dir",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const pathService = yield* Path.Path;
+        const sandbox = yield* makeTmpDir("git-symlink-subdir-");
+        yield* initRepoWithCommit(sandbox);
+        yield* git(sandbox, ["branch", "-M", "decoy-only"]);
+        const repo = pathService.join(sandbox, "repo");
+        const link = pathService.join(sandbox, "nest", "link");
+        yield* fileSystem.makeDirectory(pathService.join(repo, "sub", "dir"), {
+          recursive: true,
+        });
+        yield* fileSystem.makeDirectory(pathService.dirname(link), { recursive: true });
+        yield* fileSystem.symlink(pathService.join(repo, "sub", "dir"), link);
 
-    it.effect.each(["rename", "createWorktree"] as const)(
-      "preserves a concurrent creator's branch when %s loses the atomic ref operation",
-      (operation) =>
-        Effect.gen(function* () {
-          const cwd = yield* makeTmpDir();
-          const { initialBranch } = yield* initRepoWithCommit(cwd);
-          const expected = yield* git(cwd, [
-            "commit-tree",
-            "HEAD^{tree}",
-            "-m",
-            "concurrent winner",
-          ]);
-          const original = yield* GitVcsDriver.GitVcsDriver;
-          const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
-          let claimed = false;
-          const spawner = ChildProcessSpawner.make((command) =>
-            Effect.gen(function* () {
-              if (
-                !claimed &&
-                ChildProcess.isStandardCommand(command) &&
-                command.args[0] === "branch" &&
-                command.args.includes(operation === "rename" ? "-m" : "--no-track")
-              ) {
-                claimed = true;
-                yield* original
-                  .execute({
-                    cwd,
-                    operation: "test.concurrentCreator",
-                    args: ["update-ref", "refs/heads/topic", expected, ""],
-                  })
-                  .pipe(Effect.orDie);
-              }
-              return yield* delegate.spawn(command);
-            }),
-          );
-          const driver = yield* makeGitVcsDriverCore().pipe(
-            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-            Effect.provide(layerServerConfig),
-          );
-          const result = yield* (
-            operation === "rename"
-              ? driver
-                  .renameBranch({ cwd, oldBranch: initialBranch, newBranch: "topic" })
-                  .pipe(Effect.asVoid)
-              : driver
-                  .createWorktree({
-                    cwd,
-                    refName: initialBranch,
-                    newRefName: "topic",
-                    path: NodePath.join(cwd, "checkout"),
-                  })
-                  .pipe(Effect.asVoid)
-          ).pipe(Effect.result);
-          assert.isTrue(claimed);
-          assert.isTrue(Result.isFailure(result));
-          assert.equal(yield* git(cwd, ["rev-parse", "refs/heads/topic"]), expected);
-          assert.equal(yield* git(cwd, ["branch", "--show-current"]), initialBranch);
-        }),
-    );
+        yield* initRepoWithCommit(repo);
+        yield* git(repo, ["checkout", "-b", "real-only"]);
 
-    it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-      "preserves newline characters in worktree paths when listing refs",
-      () =>
-        Effect.gen(function* () {
-          const cwd = yield* makeTmpDir();
-          yield* initRepoWithCommit(cwd);
-          const worktreesRoot = yield* makeTmpDir("git-vcs-driver-worktrees-");
-          const pathService = yield* Path.Path;
-          const worktreePath = pathService.join(worktreesRoot, "linked\nworktree");
-          const driver = yield* GitVcsDriver.GitVcsDriver;
+        // The decoy must exist before the first lookup, which caches repository paths.
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const refs = yield* driver.listRefs({ cwd: link });
+        assert.isTrue(refs.isRepo);
+        assert.isFalse(refs.refs.some((ref) => ref.name === "decoy-only"));
+        assert.isTrue(refs.refs.some((ref) => ref.name === "real-only"));
 
-          yield* git(cwd, ["worktree", "add", "-b", "feature/newline-path", worktreePath]);
-
-          const refs = yield* driver.listRefs({ cwd, refresh: true });
-          const listedPath = refs.refs.find(
-            (ref) => ref.name === "feature/newline-path",
-          )?.worktreePath;
-
-          if (typeof listedPath !== "string") {
-            return assert.fail("expected the linked branch to include its worktree path");
-          }
-          assert.equal(
-            NodeFS.realpathSync.native(listedPath),
-            NodeFS.realpathSync.native(worktreePath),
-          );
-        }),
-    );
-
-    it.effect.skipIf(!symlinksSupported)(
-      "lists the real repository through a symlink when a decoy repo occupies the lexical common dir",
-      () =>
-        Effect.gen(function* () {
-          const fileSystem = yield* FileSystem.FileSystem;
-          const pathService = yield* Path.Path;
-          const sandbox = yield* makeTmpDir("git-symlink-subdir-");
-          yield* initRepoWithCommit(sandbox);
-          yield* git(sandbox, ["branch", "-M", "decoy-only"]);
-          const repo = pathService.join(sandbox, "repo");
-          const link = pathService.join(sandbox, "nest", "link");
-          yield* fileSystem.makeDirectory(pathService.join(repo, "sub", "dir"), {
-            recursive: true,
-          });
-          yield* fileSystem.makeDirectory(pathService.dirname(link), { recursive: true });
-          yield* fileSystem.symlink(pathService.join(repo, "sub", "dir"), link);
-
-          yield* initRepoWithCommit(repo);
-          yield* git(repo, ["checkout", "-b", "real-only"]);
-
-          // The decoy must exist before the first lookup, which caches repository paths.
-          const driver = yield* GitVcsDriver.GitVcsDriver;
-          const refs = yield* driver.listRefs({ cwd: link });
-          assert.isTrue(refs.isRepo);
-          assert.isFalse(refs.refs.some((ref) => ref.name === "decoy-only"));
-          assert.isTrue(refs.refs.some((ref) => ref.name === "real-only"));
-
-          yield* driver.createWorktree({
-            cwd: link,
-            path: pathService.join(yield* makeTmpDir("git-worktrees-"), "real"),
-            refName: "real-only",
-            newRefName: "feature/real-created",
-          });
-          const createdRefs = yield* driver.listRefs({ cwd: link });
-          assert.isFalse(createdRefs.isAtRepositoryRoot);
-          assert.isFalse(createdRefs.refs.some((ref) => ref.name === "decoy-only"));
-          assert.isTrue(createdRefs.refs.some((ref) => ref.name === "real-only" && ref.current));
-          assert.isTrue(createdRefs.refs.some((ref) => ref.name === "feature/real-created"));
-        }),
-    );
-
+        yield* driver.createWorktree({
+          cwd: link,
+          path: pathService.join(yield* makeTmpDir("git-worktrees-"), "real"),
+          refName: "real-only",
+          newRefName: "feature/real-created",
+        });
+        const createdRefs = yield* driver.listRefs({ cwd: link });
+        assert.isFalse(createdRefs.isAtRepositoryRoot);
+        assert.isFalse(createdRefs.refs.some((ref) => ref.name === "decoy-only"));
+        assert.isTrue(createdRefs.refs.some((ref) => ref.name === "real-only" && ref.current));
+        assert.isTrue(createdRefs.refs.some((ref) => ref.name === "feature/real-created"));
+      }),
+  );
 });

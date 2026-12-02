@@ -22,7 +22,10 @@ import * as TestClock from "effect/testing/TestClock";
 import { ChildProcessSpawner } from "effect/process";
 
 import { VcsProcessExitError, VcsProcessSpawnError } from "@exodus/contracts/workspace";
-import { gitCommandDuration, gitCommandsTotal } from "../../../../../src/platform/observability/Metrics.ts";
+import {
+  gitCommandDuration,
+  gitCommandsTotal,
+} from "../../../../../src/platform/observability/Metrics.ts";
 import * as ProcessRunner from "../../../../../src/platform/process/processRunner.ts";
 import * as VcsProcess from "../../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 
@@ -660,9 +663,7 @@ describe("VcsProcess.run", () => {
       args: ["-C", input.cwd, ...input.args],
       cwd: input.cwd,
       spawnCwd: globalThis.process.cwd(),
-      ...(input.allowNonZeroExit !== undefined
-        ? { allowNonZeroExit: input.allowNonZeroExit }
-        : {}),
+      ...(input.allowNonZeroExit !== undefined ? { allowNonZeroExit: input.allowNonZeroExit } : {}),
     });
 
   // Keep VcsProcess's exit classification; replace only the subprocess and its clock.

@@ -67,7 +67,10 @@ import {
   ExecutionSkillCatalog,
 } from "../../../src/execution/binding/skillResolution.ts";
 import { makeMainControlHandlers } from "../../../src/conversation/main/mainControl.ts";
-import { layer as mainServiceLayer, MainService } from "../../../src/conversation/main/MainService.ts";
+import {
+  layer as mainServiceLayer,
+  MainService,
+} from "../../../src/conversation/main/MainService.ts";
 import { readCurrentMainBindingInTx } from "../../../src/conversation/main/mainStore.ts";
 
 const piInstance = ProviderInstanceId.make("pi-unit");
@@ -192,9 +195,10 @@ const makeUnitLayer = (options: {
   );
   const adapterLayer = runtimeAdapterLayer.pipe(Layer.provideMerge(shared));
   const dispatcherLayer = layerCommandDispatcher.pipe(Layer.provide(adapterLayer));
-  return Layer.mergeAll(BotService.layer, mainServiceLayer.pipe(Layer.provide(dispatcherLayer))).pipe(
-    Layer.provideMerge(adapterLayer),
-  );
+  return Layer.mergeAll(
+    BotService.layer,
+    mainServiceLayer.pipe(Layer.provide(dispatcherLayer)),
+  ).pipe(Layer.provideMerge(adapterLayer));
 };
 
 describe("main runtime unit and control contracts", () => {
@@ -893,9 +897,13 @@ describe("main runtime unit and control contracts", () => {
               admitWithNativeControl: (envelope, prepare, execute) =>
                 baseAdmission.admitWithNativeControl!(envelope, prepare, (intent) =>
                   execute(intent).pipe(
-                    Effect.tap(() => crashBeforeMainReceipt
-                      ? Effect.die(new Error("Simulated crash before settling the reserved Main receipt"))
-                      : Effect.void),
+                    Effect.tap(() =>
+                      crashBeforeMainReceipt
+                        ? Effect.die(
+                            new Error("Simulated crash before settling the reserved Main receipt"),
+                          )
+                        : Effect.void,
+                    ),
                   ),
                 ),
             },

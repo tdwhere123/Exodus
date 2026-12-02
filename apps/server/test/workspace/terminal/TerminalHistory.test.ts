@@ -57,11 +57,7 @@ it("preserves line and byte limits across arbitrary chunks, Unicode, ANSI sequen
     for (const maxLines of [0, 1, 3, 5, 5_000]) {
       let full = "before\ninitial\n";
       let expected = retainedHistory(full, maxLines, maxBytes);
-      const history = new BoundedTerminalHistory(
-        maxLines,
-        "before\ninitial\n",
-        maxBytes,
-      );
+      const history = new BoundedTerminalHistory(maxLines, "before\ninitial\n", maxBytes);
       expect(history.value()).toBe(expected);
 
       for (let step = 0; step < 300; step += 1) {
@@ -88,9 +84,7 @@ it("does not retain the tail of a control sequence whose introducer was trimmed"
     // libghostty leaves every string but OSC at the emoji's second byte, so HELLO was visible.
     ["prefix\u001bP🙂HELLO\u001b\\OK", 9, "HELLO\u001b\\OK"],
   ] as const) {
-    expect(new BoundedTerminalHistory(5_000, text, maxBytes).value()).toBe(
-      retained,
-    );
+    expect(new BoundedTerminalHistory(5_000, text, maxBytes).value()).toBe(retained);
   }
 });
 

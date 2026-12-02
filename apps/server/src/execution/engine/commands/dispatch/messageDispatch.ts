@@ -36,7 +36,11 @@ import {
   pendingMergeBackTransfersForThread,
   rootProviderThreadsForProvider,
 } from "../thread/contextTransferState.ts";
-import { type MessageDispatchCommand, planMessageQueue } from "./messageDispatchPlanning.ts";
+import {
+  isManualContinuationCurrent,
+  type MessageDispatchCommand,
+  planMessageQueue,
+} from "./messageDispatchPlanning.ts";
 import { makeMessageAdmission, type AdmittedMessage } from "./messageAdmission.ts";
 import { makeMessageRunStart } from "../queue/messageRunStart.ts";
 import {
@@ -104,9 +108,7 @@ const prepareHeldQueueDispatch = Effect.fn("Orchestrator.prepareHeldQueueDispatc
       runs: projection.runs.map((run) =>
         released.cancelledRuns.has(run.id) ? { ...run, status: "cancelled" } : run,
       ),
-      turnItems: projection.turnItems.filter(
-        (item) => !released.reconciledSteerIds.has(item.id),
-      ),
+      turnItems: projection.turnItems.filter((item) => !released.reconciledSteerIds.has(item.id)),
     };
     command = {
       ...command,
@@ -476,13 +478,11 @@ export function makeMessageDispatchCommands(
     const queuedAdapter = yield* providerAdapters
       .get(modelSelection.instanceId)
       .pipe(mapDispatchError(command));
+    const selectedSessionId = targetProviderThread?.providerSessionId;
     const selectedProviderSession =
-      targetProviderThread?.providerSessionId === null ||
-      targetProviderThread?.providerSessionId === undefined
+      selectedSessionId == null
         ? undefined
-        : projection.providerSessions.find(
-            (candidate) => candidate.id === targetProviderThread.providerSessionId,
-          );
+        : projection.providerSessions.find((candidate) => candidate.id === selectedSessionId);
     const queuedCapabilities =
       selectedProviderSession?.capabilities ??
       (yield* queuedAdapter.getCapabilities().pipe(mapDispatchError(command)));
@@ -525,9 +525,10 @@ export function makeMessageDispatchCommands(
         toProviderThreadId: reservedProviderThread.id,
         capabilities: queuedCapabilities,
       });
+    const handoffId = mergeBackHandoff?.id ?? null;
     const queuedProviderThread: OrchestrationV2ProviderThread = {
       ...reservedProviderThread,
-      handoffIds: appendContextHandoffId(reservedProviderThread.handoffIds, mergeBackHandoff?.id ?? null),
+      handoffIds: appendContextHandoffId(reservedProviderThread.handoffIds, handoffId),
     };
     const attemptId = idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 });
     const rootNodeId = idAllocator.derive.rootNode({ runId });
@@ -587,7 +588,7 @@ export function makeMessageDispatchCommands(
       startedAt: null,
       completedAt: null,
       checkpointId: null,
-      contextHandoffId: mergeBackHandoff?.id ?? null,
+      contextHandoffId: handoffId,
       ...(command.sourcePlanRef === undefined ? {} : { sourcePlanRef: command.sourcePlanRef }),
       ...(command.restartContinuationOfRunId === undefined
         ? {}
@@ -708,27 +709,21 @@ export function makeMessageDispatchCommands(
     ) {
       return;
     }
-    const preparedQueue = yield* prepareHeldQueueDispatch(command, events, loadedProjection, releaseUserStopPause);
+    const preparedQueue = yield* prepareHeldQueueDispatch(
+      command,
+      events,
+      loadedProjection,
+      releaseUserStopPause,
+    );
     command = preparedQueue.command;
     loadedProjection = preparedQueue.projection;
-    if (command.manualContinuationOfRunId !== undefined) {
-      const source = loadedProjection.runs.find(
-        (run) => run.id === command.manualContinuationOfRunId,
-      );
-      const latestAttempt = loadedProjection.attempts
-        .filter((attempt) => attempt.runId === source?.id)
-        .reduce<OrchestrationV2RunAttempt | undefined>(
-          (latest, attempt) =>
-            latest === undefined || attempt.attemptOrdinal > latest.attemptOrdinal ? attempt : latest,
-          undefined,
-        );
-      if (latestAttempt === undefined || latestAttempt.id !== source?.activeAttemptId) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "The source run no longer has its latest execution attempt.",
-        });
-      }
+    const sourceRunId = command.manualContinuationOfRunId;
+    if (sourceRunId !== undefined && !isManualContinuationCurrent(loadedProjection, sourceRunId)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The source run no longer has its latest execution attempt.",
+      });
     }
     const { projection, continuedTaskId } = yield* prepareDispatchThread(
       command,

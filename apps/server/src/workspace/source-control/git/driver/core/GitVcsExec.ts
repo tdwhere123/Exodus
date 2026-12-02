@@ -10,7 +10,11 @@ import { ChildProcessSpawner } from "effect/process";
 import { GitCommandError } from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { scrubNonModelSubprocessEnvironment } from "@exodus/shared/host/env";
-import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../../../../../platform/observability/Metrics.ts";
+import {
+  gitCommandDuration,
+  gitCommandsTotal,
+  withMetrics,
+} from "../../../../../platform/observability/Metrics.ts";
 import { PhysicalResourceAdmission } from "../../../../../host/admission/resourceAdmission.ts";
 import {
   gitCommandContext,
@@ -20,14 +24,10 @@ import {
   type ManagedLaunch,
 } from "../../admission/gitResourceAdmission.ts";
 import * as GitVcsDriver from "../GitVcsDriverContract.ts";
-import {
-  explicitBareRepositoryEnv,
-  unsetInheritedRepositoryEnv,
-} from "../VcsProcess.ts";
+import { explicitBareRepositoryEnv, unsetInheritedRepositoryEnv } from "../VcsProcess.ts";
 import { classifyGitFailure, gitFailureDetail } from "./GitVcsExecFailure.ts";
 import { createTrace2Monitor } from "./exec/GitVcsTrace2.ts";
 import { windowsLongPathConfigEnv } from "./exec/GitVcsExecParse.ts";
-
 
 export {
   splitNullSeparatedPaths,
@@ -219,130 +219,137 @@ export interface GitVcsExecDeps {
 }
 
 export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
-  const { fileSystem, path, commandSpawner, hostPlatform, configuredAdmission, resolveRepositoryPaths } =
-    deps;
+  const {
+    fileSystem,
+    path,
+    commandSpawner,
+    hostPlatform,
+    configuredAdmission,
+    resolveRepositoryPaths,
+  } = deps;
 
-  const executeRaw = Effect.fnUntraced(
-    function* (input: GitVcsDriver.ExecuteGitInput, managed?: ManagedLaunch) {
-      const commandInput = {
-        ...input,
-        args: [...input.args],
-      } as const;
-      const timeoutMs = input.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : input.timeoutMs;
-      const maxOutputBytes = input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
-      const appendTruncationMarker = input.appendTruncationMarker ?? false;
+  const executeRaw = Effect.fnUntraced(function* (
+    input: GitVcsDriver.ExecuteGitInput,
+    managed?: ManagedLaunch,
+  ) {
+    const commandInput = {
+      ...input,
+      args: [...input.args],
+    } as const;
+    const timeoutMs = input.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : input.timeoutMs;
+    const maxOutputBytes = input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
+    const appendTruncationMarker = input.appendTruncationMarker ?? false;
 
-      const runGitCommand = Effect.fn("runGitCommand")(function* () {
-        const trace2Monitor = yield* createTrace2Monitor(commandInput, input.progress).pipe(
-          Effect.provideService(Path.Path, path),
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.mapError(
-            (cause) =>
-              new GitCommandError({
-                ...gitCommandContext(commandInput),
-                detail: "Failed to create Git trace monitor.",
-                cause,
-              }),
-          ),
-        );
-        const hostEnv = yield* HostProcess.Environment;
-        const baseEnv = {
-          ...scrubNonModelSubprocessEnvironment(hostEnv),
-          ...unsetInheritedRepositoryEnv(hostEnv, hostPlatform),
-          GIT_OPTIONAL_LOCKS: "0",
-          ...input.env,
-          ...trace2Monitor.env,
-        };
-        const env = { ...baseEnv, ...explicitBareRepositoryEnv(baseEnv, hostPlatform) };
-        const spawnEnv = { ...env, ...windowsLongPathConfigEnv(hostPlatform, env) };
-        const child = yield* spawnGit(commandSpawner, commandInput, hostPlatform, spawnEnv, managed);
-
-        const [stdout, stderr, exitCode] = yield* Effect.all(
-          [
-            collectOutput(
-              commandInput,
-              child.stdout,
-              maxOutputBytes,
-              appendTruncationMarker,
-              input.progress?.onStdoutLine,
-              input.keepLineCallbacksAfterTruncation,
-            ),
-            collectOutput(
-              commandInput,
-              child.stderr,
-              maxOutputBytes,
-              appendTruncationMarker,
-              input.progress?.onStderrLine,
-              input.keepLineCallbacksAfterTruncation,
-            ),
-            child.exitCode.pipe(
-              Effect.mapError(
-                (cause) =>
-                  new GitCommandError({
-                    ...gitCommandContext(commandInput),
-                    detail: "Failed to read Git process exit code.",
-                    cause,
-                  }),
-              ),
-            ),
-            input.stdin === undefined
-              ? Effect.void
-              : Stream.run(Stream.encodeText(Stream.make(input.stdin)), child.stdin).pipe(
-                  Effect.mapError(
-                    (cause) =>
-                      new GitCommandError({
-                        ...gitCommandContext(commandInput),
-                        detail: "Failed to write Git process input.",
-                        cause,
-                      }),
-                  ),
-                ),
-          ],
-          { concurrency: "unbounded" },
-        ).pipe(Effect.map(([stdout, stderr, exitCode]) => [stdout, stderr, exitCode] as const));
-        yield* trace2Monitor.flush;
-
-        if (!input.allowNonZeroExit && exitCode !== 0) {
-          const reason = classifyGitFailure(stderr.text);
-          return yield* new GitCommandError({
-            ...gitCommandContext(commandInput),
-            ...(reason === null ? {} : { reason }),
-            detail: gitFailureDetail(reason),
-            exitCode,
-            stdoutLength: stdout.text.length,
-            stderrLength: stderr.text.length,
-          });
-        }
-
-        return {
-          exitCode,
-          stdout: stdout.text,
-          stderr: stderr.text,
-          stdoutTruncated: stdout.truncated,
-          stderrTruncated: stderr.truncated,
-        } satisfies GitVcsDriver.ExecuteGitResult;
-      });
-
-      const execution = runGitCommand().pipe(Effect.scoped);
-      if (timeoutMs === null) {
-        return yield* execution;
-      }
-
-      return yield* execution.pipe(
-        Effect.timeoutOption(timeoutMs),
-        Effect.flatMap((result) =>
-          Effect.fromOption(
-            result,
-            () =>
-              new GitCommandError({
-                ...gitCommandContext(commandInput),
-                detail: "Git command timed out.",
-              }),
-          ),
+    const runGitCommand = Effect.fn("runGitCommand")(function* () {
+      const trace2Monitor = yield* createTrace2Monitor(commandInput, input.progress).pipe(
+        Effect.provideService(Path.Path, path),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.mapError(
+          (cause) =>
+            new GitCommandError({
+              ...gitCommandContext(commandInput),
+              detail: "Failed to create Git trace monitor.",
+              cause,
+            }),
         ),
       );
-    },
-  );
+      const hostEnv = yield* HostProcess.Environment;
+      const baseEnv = {
+        ...scrubNonModelSubprocessEnvironment(hostEnv),
+        ...unsetInheritedRepositoryEnv(hostEnv, hostPlatform),
+        GIT_OPTIONAL_LOCKS: "0",
+        ...input.env,
+        ...trace2Monitor.env,
+      };
+      const env = { ...baseEnv, ...explicitBareRepositoryEnv(baseEnv, hostPlatform) };
+      const spawnEnv = { ...env, ...windowsLongPathConfigEnv(hostPlatform, env) };
+      const child = yield* spawnGit(commandSpawner, commandInput, hostPlatform, spawnEnv, managed);
+
+      const [stdout, stderr, exitCode] = yield* Effect.all(
+        [
+          collectOutput(
+            commandInput,
+            child.stdout,
+            maxOutputBytes,
+            appendTruncationMarker,
+            input.progress?.onStdoutLine,
+            input.keepLineCallbacksAfterTruncation,
+          ),
+          collectOutput(
+            commandInput,
+            child.stderr,
+            maxOutputBytes,
+            appendTruncationMarker,
+            input.progress?.onStderrLine,
+            input.keepLineCallbacksAfterTruncation,
+          ),
+          child.exitCode.pipe(
+            Effect.mapError(
+              (cause) =>
+                new GitCommandError({
+                  ...gitCommandContext(commandInput),
+                  detail: "Failed to read Git process exit code.",
+                  cause,
+                }),
+            ),
+          ),
+          input.stdin === undefined
+            ? Effect.void
+            : Stream.run(Stream.encodeText(Stream.make(input.stdin)), child.stdin).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new GitCommandError({
+                      ...gitCommandContext(commandInput),
+                      detail: "Failed to write Git process input.",
+                      cause,
+                    }),
+                ),
+              ),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(Effect.map(([stdout, stderr, exitCode]) => [stdout, stderr, exitCode] as const));
+      yield* trace2Monitor.flush;
+
+      if (!input.allowNonZeroExit && exitCode !== 0) {
+        const reason = classifyGitFailure(stderr.text);
+        return yield* new GitCommandError({
+          ...gitCommandContext(commandInput),
+          ...(reason === null ? {} : { reason }),
+          detail: gitFailureDetail(reason),
+          exitCode,
+          stdoutLength: stdout.text.length,
+          stderrLength: stderr.text.length,
+        });
+      }
+
+      return {
+        exitCode,
+        stdout: stdout.text,
+        stderr: stderr.text,
+        stdoutTruncated: stdout.truncated,
+        stderrTruncated: stderr.truncated,
+      } satisfies GitVcsDriver.ExecuteGitResult;
+    });
+
+    const execution = runGitCommand().pipe(Effect.scoped);
+    if (timeoutMs === null) {
+      return yield* execution;
+    }
+
+    return yield* execution.pipe(
+      Effect.timeoutOption(timeoutMs),
+      Effect.flatMap((result) =>
+        Effect.fromOption(
+          result,
+          () =>
+            new GitCommandError({
+              ...gitCommandContext(commandInput),
+              detail: "Git command timed out.",
+            }),
+        ),
+      ),
+    );
+  });
 
   const sharedConfigLocks = new Map<string, Semaphore.Semaphore>();
   const withSharedConfigLock = <A, E = never, R = never>(
@@ -388,15 +395,26 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
         Effect.scoped,
         Effect.catchTags({
           ManagedLaunchError: (cause) =>
-            Effect.fail(new GitCommandError({ ...gitCommandContext(input), detail: cause.message, cause })),
+            Effect.fail(
+              new GitCommandError({ ...gitCommandContext(input), detail: cause.message, cause }),
+            ),
         }),
-        withMetrics({ counter: gitCommandsTotal, timer: gitCommandDuration, attributes: { operation: input.operation } }),
+        withMetrics({
+          counter: gitCommandsTotal,
+          timer: gitCommandDuration,
+          attributes: { operation: input.operation },
+        }),
         Effect.withSpan(input.operation, {
           kind: "client",
-          attributes: { "git.operation": input.operation, "git.cwd": input.cwd, "git.args_count": input.args.length },
+          attributes: {
+            "git.operation": input.operation,
+            "git.cwd": input.cwd,
+            "git.args_count": input.args.length,
+          },
         }),
         // Outside the process permit: resolving the repository may itself need one.
-        (execution) => (input.writesSharedConfig ? withSharedConfigLock(input.cwd, execution) : execution),
+        (execution) =>
+          input.writesSharedConfig ? withSharedConfigLock(input.cwd, execution) : execution,
       ),
   );
   const executeGit = (

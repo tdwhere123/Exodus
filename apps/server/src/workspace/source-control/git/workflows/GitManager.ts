@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
-import { GitCommandError, GitManagerError } from "@exodus/contracts/workspace";
+import { GitManagerError } from "@exodus/contracts/workspace";
 import { type OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
@@ -350,12 +350,12 @@ export const make = Effect.gen(function* () {
     status,
     remote,
   });
-  const invalidateStatus: GitManager["Service"]["invalidateStatus"] = Effect.fn(
-    "invalidateStatus",
-  )(function* (cwd) {
-    yield* status.invalidateStatus(cwd);
-    yield* statusLookup.forgetPrLookupGitState(cwd);
-  });
+  const invalidateStatus: GitManager["Service"]["invalidateStatus"] = Effect.fn("invalidateStatus")(
+    function* (cwd) {
+      yield* status.invalidateStatus(cwd);
+      yield* statusLookup.forgetPrLookupGitState(cwd);
+    },
+  );
   const prBranch = makeGitManagerPullRequestBranch({
     gitCore,
     sourceControlProvider,

@@ -3,7 +3,6 @@ import {
   PullRequestStack,
   type PullRequestActivity,
   type PullRequestDetail,
-  type PullRequestPreview,
   type PullRequestRef,
   type PullRequestSummary,
   type PullRequestThreadCommentsInput,
@@ -46,16 +45,12 @@ export const toSummary = (
   ...(changeRequest.author === undefined ? {} : { author: changeRequest.author }),
   ...(changeRequest.additions === undefined ? {} : { additions: changeRequest.additions }),
   ...(changeRequest.deletions === undefined ? {} : { deletions: changeRequest.deletions }),
-  ...(changeRequest.changedFiles === undefined
-    ? {}
-    : { changedFiles: changeRequest.changedFiles }),
+  ...(changeRequest.changedFiles === undefined ? {} : { changedFiles: changeRequest.changedFiles }),
   ...(changeRequest.reviewDecision === undefined
     ? {}
     : { reviewDecision: changeRequest.reviewDecision }),
   ...(changeRequest.checksState === undefined ? {} : { checksState: changeRequest.checksState }),
-  ...(changeRequest.mergeability === undefined
-    ? {}
-    : { mergeability: changeRequest.mergeability }),
+  ...(changeRequest.mergeability === undefined ? {} : { mergeability: changeRequest.mergeability }),
   ...(changeRequest.rebaseRequired === undefined
     ? {}
     : { rebaseRequired: changeRequest.rebaseRequired }),
@@ -70,7 +65,9 @@ export const toSummary = (
 });
 
 export type PullRequestReadsInput = {
-  readonly requireProject: (ref: PullRequestRef) => Effect.Effect<SupportedProject, PullRequestError>;
+  readonly requireProject: (
+    ref: PullRequestRef,
+  ) => Effect.Effect<SupportedProject, PullRequestError>;
   readonly viewerOf: (project: SupportedProject) => Effect.Effect<string | null>;
   readonly toPullRequestError: (
     operation: string,
@@ -87,7 +84,7 @@ export const pullRequestReadsInput = Context.Reference<PullRequestReadsInput>(
 );
 
 export const makeUncachedReads = Effect.gen(function* () {
-    const { requireProject, viewerOf, toPullRequestError } = yield* pullRequestReadsInput;
+  const { requireProject, viewerOf, toPullRequestError } = yield* pullRequestReadsInput;
   const summaryUncached = (ref: PullRequestRef) =>
     requireProject(ref).pipe(
       Effect.flatMap((project) => {
@@ -97,7 +94,10 @@ export const makeUncachedReads = Effect.gen(function* () {
           host: project.host,
           number: ref.number,
         };
-        const read =
+        const read: Effect.Effect<
+          ProviderChangeRequestSummary | ProviderChangeRequestDetail,
+          PullRequestProviderError
+        > =
           project.api.getChangeRequestSummary === undefined
             ? project.api.getChangeRequest(providerInput)
             : project.api.getChangeRequestSummary(providerInput);
@@ -109,10 +109,7 @@ export const makeUncachedReads = Effect.gen(function* () {
       }),
     );
 
-  const stackUncached = (
-    ref: PullRequestRef,
-    options?: { readonly includeDetails?: boolean },
-  ) =>
+  const stackUncached = (ref: PullRequestRef, options?: { readonly includeDetails?: boolean }) =>
     requireProject(ref).pipe(
       Effect.flatMap((project) => {
         const read = project.api.getChangeRequestStack;
@@ -161,7 +158,11 @@ export const makeUncachedReads = Effect.gen(function* () {
             viewerOf(project),
           ],
           { concurrency: 2 },
-        ).pipe(Effect.map(([{ value, observedAt }, viewer]) => toDetail(project, value, observedAt, viewer))),
+        ).pipe(
+          Effect.map(([{ value, observedAt }, viewer]) =>
+            toDetail(project, value, observedAt, viewer),
+          ),
+        ),
       ),
     );
 
@@ -220,25 +221,27 @@ export const makeUncachedReads = Effect.gen(function* () {
 
   const threadComments = (input: PullRequestThreadCommentsInput) =>
     requireProject(input).pipe(
-      Effect.flatMap((project): Effect.Effect<PullRequestThreadCommentsResult, PullRequestError> => {
-        const read = project.api.getReviewThreadComments;
-        if (read === undefined) {
-          return Effect.fail(
-            new PullRequestOperationError({
-              operation: "threadComments",
-              detail: "This host does not page review thread comments.",
-            }),
-          );
-        }
-        return read({
-          cwd: project.project.workspaceRoot,
-          repository: project.repository,
-          host: project.host,
-          number: input.number,
-          threadId: input.threadId,
-          cursor: input.cursor,
-        }).pipe(Effect.mapError(toPullRequestError("threadComments")));
-      }),
+      Effect.flatMap(
+        (project): Effect.Effect<PullRequestThreadCommentsResult, PullRequestError> => {
+          const read = project.api.getReviewThreadComments;
+          if (read === undefined) {
+            return Effect.fail(
+              new PullRequestOperationError({
+                operation: "threadComments",
+                detail: "This host does not page review thread comments.",
+              }),
+            );
+          }
+          return read({
+            cwd: project.project.workspaceRoot,
+            repository: project.repository,
+            host: project.host,
+            number: input.number,
+            threadId: input.threadId,
+            cursor: input.cursor,
+          }).pipe(Effect.mapError(toPullRequestError("threadComments")));
+        },
+      ),
     );
 
   return {
@@ -250,7 +253,7 @@ export const makeUncachedReads = Effect.gen(function* () {
     threadComments,
     toSummary,
   };
-  });
+});
 
 const toDetail = (
   project: SupportedProject,

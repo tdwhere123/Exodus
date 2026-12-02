@@ -9,9 +9,7 @@ import {
 } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import {
-  type ProviderFilterOptionPage,
-} from "@exodus/source-control-core/server/PullRequestProvider";
+import { type ProviderFilterOptionPage } from "@exodus/source-control-core/server/PullRequestProvider";
 import {
   DEFAULT_REPOSITORY_LIST_LIMIT,
   REPOSITORY_CONCURRENCY,
@@ -82,7 +80,7 @@ export const rankFilterOptions = <A>(
 
 export type PullRequestListFilterInput = {
   readonly listWorkspaceProjects: (
-    filter: PullRequestListInput,
+    filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
   ) => Effect.Effect<WorkspaceProjects, PullRequestError>;
   readonly resolveViewers: (
     projects: ReadonlyArray<SupportedProject>,
@@ -106,151 +104,153 @@ export const pullRequestListFilterInput = Context.Reference<PullRequestListFilte
 );
 
 export const makePullRequestListFilter = Effect.gen(function* () {
+  const {
+    listWorkspaceProjects,
+    resolveViewers,
+    requirementOf,
+    toPullRequestError,
+    getEpoch,
+    seedListPreviews,
+  } = yield* pullRequestListFilterInput;
+
+  const listUncached = Effect.fn("PullRequestService.listUncached")(function* (
+    listInput: PullRequestListInput,
+  ) {
+    const epochAtStart = getEpoch();
+    const continuation = yield* decodeCursors(listInput.cursors);
     const {
-      listWorkspaceProjects,
-      resolveViewers,
+      supported: projects,
+      unimplemented,
+      viewerRoots,
+      refinedProjectIdsByHost,
+    } = yield* listWorkspaceProjects(listInput);
+    const projectCounts = new Map<string, number>();
+    for (const { host } of projects) {
+      projectCounts.set(host, (projectCounts.get(host) ?? 0) + 1);
+    }
+    const viewerResults = yield* resolveViewers(projects, viewerRoots);
+    const viewers: Record<string, string> = {};
+    for (const result of viewerResults) {
+      if (result.viewer !== null) viewers[result.host] = result.viewer;
+    }
+    const providers = assembleListProviders(
+      viewerResults,
+      projects,
+      unimplemented,
+      refinedProjectIdsByHost,
+      projectCounts,
       requirementOf,
-      toPullRequestError,
-      getEpoch,
-      seedListPreviews,
-    } = yield* pullRequestListFilterInput;
-
-    const listUncached = Effect.fn("PullRequestService.listUncached")(function* (
-      listInput: PullRequestListInput,
-    ) {
-      const epochAtStart = getEpoch();
-      const continuation = yield* decodeCursors(listInput.cursors);
-      const {
-        supported: projects,
-        unimplemented,
-        viewerRoots,
-        refinedProjectIdsByHost,
-      } = yield* listWorkspaceProjects(listInput);
-      const projectCounts = new Map<string, number>();
-      for (const { host } of projects) {
-        projectCounts.set(host, (projectCounts.get(host) ?? 0) + 1);
-      }
-      const viewerResults = yield* resolveViewers(projects, viewerRoots);
-      const viewers: Record<string, string> = {};
-      for (const result of viewerResults) {
-        if (result.viewer !== null) viewers[result.host] = result.viewer;
-      }
-      const providers = assembleListProviders(
-        viewerResults,
-        projects,
-        unimplemented,
-        refinedProjectIdsByHost,
-        projectCounts,
-        requirementOf,
-      );
-      const selected =
-        continuation === null
-          ? projects
-          : projects.filter(({ cursorKey }) => continuation.has(cursorKey));
-      const readable = selected.filter(({ host }) => viewers[host] !== undefined);
-      const unreadable = selected
-        .filter(({ host }) => viewers[host] === undefined)
-        .map(({ project, repository }) => ({
-          projectId: project.id,
-          projectTitle: project.title,
-          message: `${repository} could not be read.`,
-        }));
-      if (readable.length === 0) {
-        return yield* emptyListResult(
-          viewers,
-          providers,
-          unreadable,
-          viewerResults,
-          selected,
-          toPullRequestError,
-        );
-      }
-      const ctx: ListReadContext = {
-        input: listInput,
+    );
+    const selected =
+      continuation === null
+        ? projects
+        : projects.filter(({ cursorKey }) => continuation.has(cursorKey));
+    const readable = selected.filter(({ host }) => viewers[host] !== undefined);
+    const unreadable = selected
+      .filter(({ host }) => viewers[host] === undefined)
+      .map(({ project, repository }) => ({
+        projectId: project.id,
+        projectTitle: project.title,
+        message: `${repository} could not be read.`,
+      }));
+    if (readable.length === 0) {
+      return yield* emptyListResult(
         viewers,
-        limit: listInput.limit ?? DEFAULT_REPOSITORY_LIST_LIMIT,
-        continuation,
-      };
-      const batches = yield* dispatchListReads(ctx, readable);
-      const result = finishListResult(ctx, batches, unreadable, providers);
-      if ((yield* routingCredential) === null && getEpoch() === epochAtStart) {
-        yield* seedListPreviews(result.entries);
-      }
-      return result;
-    });
+        providers,
+        unreadable,
+        viewerResults,
+        selected,
+        toPullRequestError,
+      );
+    }
+    const ctx: ListReadContext = {
+      input: listInput,
+      viewers,
+      limit: listInput.limit ?? DEFAULT_REPOSITORY_LIST_LIMIT,
+      continuation,
+    };
+    const batches = yield* dispatchListReads(ctx, readable);
+    const result = finishListResult(ctx, batches, unreadable, providers);
+    if ((yield* routingCredential) === null && getEpoch() === epochAtStart) {
+      yield* seedListPreviews(result.entries);
+    }
+    return result;
+  });
 
-    const filterOptions = Effect.fn("PullRequestService.filterOptions")(function* (
-      filterInput: PullRequestFilterOptionsInput,
-    ) {
-      const { supported } = yield* listWorkspaceProjects(filterInput);
-      const repositories = [
-        ...new Map(supported.map((project) => [project.cursorKey, project])).values(),
-      ];
-      const refOf = (project: SupportedProject) => ({
-        cwd: project.project.workspaceRoot,
-        repository: project.repository,
-        host: project.host,
-        query: filterInput.query,
-      });
-      const gather = <A>(
-        read: (
-          project: SupportedProject,
-        ) => Effect.Effect<ProviderFilterOptionPage<A>, Parameters<typeof isProviderUnusable>[0]> | undefined,
+  const filterOptions = Effect.fn("PullRequestService.filterOptions")(function* (
+    filterInput: PullRequestFilterOptionsInput,
+  ) {
+    const { supported } = yield* listWorkspaceProjects(filterInput);
+    const repositories = [
+      ...new Map(supported.map((project) => [project.cursorKey, project])).values(),
+    ];
+    const refOf = (project: SupportedProject) => ({
+      cwd: project.project.workspaceRoot,
+      repository: project.repository,
+      host: project.host,
+      query: filterInput.query,
+    });
+    const gather = <A>(
+      read: (
+        project: SupportedProject,
       ) =>
-        Effect.forEach(
-          repositories,
-          (project): Effect.Effect<ReadonlyArray<ProviderFilterOptionPage<A>>> => {
-            const page = read(project);
-            return page === undefined
-              ? Effect.succeed([])
-              : page.pipe(
-                  Effect.map((answered) => [answered]),
-                  Effect.orElseSucceed(() => []),
-                );
-          },
-          { concurrency: REPOSITORY_CONCURRENCY },
-        ).pipe(Effect.map((pages) => pages.flat()));
-      if (filterInput.kind === "labels") {
-        const pages = yield* gather<PullRequestLabel>((project) =>
-          project.api.listRepositoryLabels?.(refOf(project)),
-        );
-        const { items, truncated } = rankFilterOptions(pages, {
-          query: filterInput.query,
-          keyOf: (label) => label.name,
-          textsOf: (label) => [label.name],
-        });
-        return { labels: items, authors: [], references: [], truncated };
-      }
-      if (filterInput.kind === "references") {
-        const pages = yield* gather<PullRequestReferenceCandidate>((project) =>
-          project.api.searchRepositoryReferences?.({ ...refOf(project), sigil: filterInput.sigil }),
-        );
-        const { items, truncated } = rankFilterOptions(pages, {
-          query: filterInput.query,
-          keyOf: (candidate) => candidate.reference,
-          textsOf: (candidate) => [String(candidate.number), candidate.title],
-          hostOrder: true,
-        });
-        return { labels: [], authors: [], references: items, truncated };
-      }
-      const pages = yield* gather<PullRequestActor>((project) =>
-        project.api.searchRepositoryAuthors?.(refOf(project)),
+        | Effect.Effect<ProviderFilterOptionPage<A>, Parameters<typeof isProviderUnusable>[0]>
+        | undefined,
+    ) =>
+      Effect.forEach(
+        repositories,
+        (project): Effect.Effect<ReadonlyArray<ProviderFilterOptionPage<A>>> => {
+          const page = read(project);
+          return page === undefined
+            ? Effect.succeed([])
+            : page.pipe(
+                Effect.map((answered) => [answered]),
+                Effect.orElseSucceed(() => []),
+              );
+        },
+        { concurrency: REPOSITORY_CONCURRENCY },
+      ).pipe(Effect.map((pages) => pages.flat()));
+    if (filterInput.kind === "labels") {
+      const pages = yield* gather<PullRequestLabel>((project) =>
+        project.api.listRepositoryLabels?.(refOf(project)),
       );
       const { items, truncated } = rankFilterOptions(pages, {
         query: filterInput.query,
-        keyOf: (author) => author.login,
-        textsOf: (author) => [author.login, author.name],
+        keyOf: (label) => label.name,
+        textsOf: (label) => [label.name],
       });
-      return { labels: [], authors: items, references: [], truncated };
+      return { labels: items, authors: [], references: [], truncated };
+    }
+    if (filterInput.kind === "references") {
+      const pages = yield* gather<PullRequestReferenceCandidate>((project) =>
+        project.api.searchRepositoryReferences?.({ ...refOf(project), sigil: filterInput.sigil }),
+      );
+      const { items, truncated } = rankFilterOptions(pages, {
+        query: filterInput.query,
+        keyOf: (candidate) => candidate.reference,
+        textsOf: (candidate) => [String(candidate.number), candidate.title],
+        hostOrder: true,
+      });
+      return { labels: [], authors: [], references: items, truncated };
+    }
+    const pages = yield* gather<PullRequestActor>((project) =>
+      project.api.searchRepositoryAuthors?.(refOf(project)),
+    );
+    const { items, truncated } = rankFilterOptions(pages, {
+      query: filterInput.query,
+      keyOf: (author) => author.login,
+      textsOf: (author) => [author.login, author.name],
     });
-
-    const listStatsUncached = Effect.fn("PullRequestService.listStatsUncached")(function* (
-      statsInput: PullRequestListStatsInput,
-    ) {
-      if (statsInput.refs.length === 0) return { stats: [] };
-      const { supported } = yield* listWorkspaceProjects({} as PullRequestListInput);
-      return { stats: yield* readListStats(supported, statsInput) };
-    });
-
-    return { listUncached, filterOptions, listStatsUncached };
+    return { labels: [], authors: items, references: [], truncated };
   });
+
+  const listStatsUncached = Effect.fn("PullRequestService.listStatsUncached")(function* (
+    statsInput: PullRequestListStatsInput,
+  ) {
+    if (statsInput.refs.length === 0) return { stats: [] };
+    const { supported } = yield* listWorkspaceProjects({});
+    return { stats: yield* readListStats(supported, statsInput) };
+  });
+
+  return { listUncached, filterOptions, listStatsUncached };
+});

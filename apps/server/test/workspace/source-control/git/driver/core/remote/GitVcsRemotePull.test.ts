@@ -21,7 +21,14 @@ import { makeGitVcsDriverCore } from "../../../../../../../src/workspace/source-
 import { autoPullProjects } from "../../../../../../../src/composition/startup/serverRuntimeStartup.ts";
 import * as GitVcsDriver from "../../../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 
-import { git, initRepoWithCommit, layerServerConfig, layerTest, makeTmpDir, writeTextFile } from "../../GitVcsDriverCoreHarness.ts";
+import {
+  git,
+  initRepoWithCommit,
+  layerServerConfig,
+  layerTest,
+  makeTmpDir,
+  writeTextFile,
+} from "../../GitVcsDriverCoreHarness.ts";
 
 describe("pullCurrentBranch", () => {
   // A fast-forward that prints over 1 MB takes thousands of files, so the real pull's output is

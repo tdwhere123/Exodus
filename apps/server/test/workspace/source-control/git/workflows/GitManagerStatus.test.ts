@@ -21,9 +21,21 @@ import * as VcsProjectConfig from "../../../../../src/workspace/source-control/g
 import * as GitWorkflowService from "../../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
 
-import { configureVisibleRemoteUrlWithLocalRewrite, createBareRemote, initRepo, layerGitManagerTest, listed, makeDirectory, makeManager, makeTempDir, removePath, runGit, type FakeChangeRequest } from "./GitManagerHarness.ts";
+import {
+  configureVisibleRemoteUrlWithLocalRewrite,
+  createBareRemote,
+  initRepo,
+  layerGitManagerTest,
+  makeDirectory,
+  makeManager,
+  makeTempDir,
+  removePath,
+  runGit,
+  type FakeChangeRequest,
+  type FakeProviderScenario,
+} from "./GitManagerHarness.ts";
 
-it.layer(layerGitManagerTest)('GitManager status', (it) => {
+it.layer(layerGitManagerTest)("GitManager status", (it) => {
   it.effect(
     "publishes local Git changes during a held PR lookup without caching its old branch",
     () =>
@@ -517,5 +529,4 @@ it.layer(layerGitManagerTest)('GitManager status', (it) => {
         expect(second.pr).toBeNull();
       }),
   );
-
 });

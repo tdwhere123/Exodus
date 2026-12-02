@@ -110,9 +110,7 @@ it.effect("reserves a Worker answer key and commits a single native outbox effec
         ${runtimeRequestId}, ${attempt.childThreadId}, 'question', 'user_input', 'pending', ${time}, '{}'
       )
     `;
-    const answer = (
-      choice: string,
-    ): CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand> => ({
+    const answer = (choice: string): CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand> => ({
       command: WorkAnswerRuntimeRequestCommand,
       requestId,
       payload: {
@@ -603,7 +601,11 @@ it.effect(
                 conversationId: null,
                 bindingId: null,
                 messageId: null,
-                initiator: { kind: "workflow_step", runId: "wf-child-run", stepName: "worker-step" },
+                initiator: {
+                  kind: "workflow_step",
+                  runId: "wf-child-run",
+                  stepName: "worker-step",
+                },
                 audience: { kind: "bot_private", botId: otherBotId },
               },
               responsibleBotId: otherBotId,
@@ -627,13 +629,20 @@ it.effect(
         FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch'
       `;
       if (queued === undefined) return yield* Effect.die("Expected a durable dispatch request");
-      const decodeDispatchRequest = Schema.decodeUnknownEffect(Schema.fromJsonString(ExodusDispatchEffect));
+      const decodeDispatchRequest = Schema.decodeUnknownEffect(
+        Schema.fromJsonString(ExodusDispatchEffect),
+      );
       const request = yield* decodeDispatchRequest(queued.payloadJson);
       expect(request.message.worker?.ancestorBotIds).toEqual([mainCaller.botId]);
       expect(yield* sql`SELECT work_item_id FROM exodus_work_items`).toHaveLength(1);
 
       // The child retains its grant while the ancestor loses dispatch authority.
-      expect((yield* revokeProject("revoke-wf-ancestor-a", { botId: mainCaller.botId, projectId: projectA })).outcome.kind).toBe("success");
+      expect(
+        (yield* revokeProject("revoke-wf-ancestor-a", {
+          botId: mainCaller.botId,
+          projectId: projectA,
+        })).outcome.kind,
+      ).toBe("success");
       yield* Effect.gen(function* () {
         const reconciler = yield* WorkReconciler;
         yield* reconciler.dispatch({ id: queued.id, threadId: childThreadId, request }, false);
@@ -656,10 +665,18 @@ it.effect(
         kind: "error",
         error: { _tag: "permission_denied" },
       });
-      expect(yield* sql`SELECT request_id FROM exodus_project_grant_requests WHERE status = 'pending'`).toEqual([]);
+      expect(
+        yield* sql`SELECT request_id FROM exodus_project_grant_requests WHERE status = 'pending'`,
+      ).toEqual([]);
 
       // Restore ancestor grant, then archive and set deletion barrier -> both fail with target_invalidated.
-      expect((yield* grantProject("regrant-wf-ancestor-a", { botId: mainCaller.botId, projectId: projectA, expectedVersion: 2 })).outcome.kind).toBe("success");
+      expect(
+        (yield* grantProject("regrant-wf-ancestor-a", {
+          botId: mainCaller.botId,
+          projectId: projectA,
+          expectedVersion: 2,
+        })).outcome.kind,
+      ).toBe("success");
       yield* sql`UPDATE exodus_bots SET lifecycle = 'archived' WHERE bot_id = ${mainCaller.botId}`;
       const archivedErr = yield* startChildWorker("req-wf-ancestor-archived", projectA);
       expect(archivedErr.outcome).toEqual({
@@ -698,7 +715,9 @@ it.effect(
               status: "ready",
               auth: { status: "authenticated", type: "pi" },
               checkedAt,
-              models: [{ slug: "openai/gpt-5", name: "GPT-5", isCustom: false, capabilities: null }],
+              models: [
+                { slug: "openai/gpt-5", name: "GPT-5", isCustom: false, capabilities: null },
+              ],
               slashCommands: [],
               skills: [],
             } as unknown as ServerProvider;
@@ -732,7 +751,10 @@ it.effect(
                   } as never),
               }),
               Layer.mock(ProjectStoreV2)({
-                get: (id) => Effect.succeed(id === projectA || id === projectB ? projectRow(id) : Option.none()),
+                get: (id) =>
+                  Effect.succeed(
+                    id === projectA || id === projectB ? projectRow(id) : Option.none(),
+                  ),
               }),
               Layer.mock(ProviderInstanceRegistry)({
                 getInstance: (id) =>

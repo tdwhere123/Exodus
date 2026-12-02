@@ -8,7 +8,10 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { expect } from "vite-plus/test";
 
-import { canonicalJsonDigest, encodeReceiptOutcome } from "../../../src/protocol/command/CommandReceipts.ts";
+import {
+  canonicalJsonDigest,
+  encodeReceiptOutcome,
+} from "../../../src/protocol/command/CommandReceipts.ts";
 
 it.effect.each([{ secret: "x" }, 123] as const)(
   "encodeOutcome keeps SchemaError for untyped attempt IDs in the result payload (%j)",

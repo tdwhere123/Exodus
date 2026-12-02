@@ -187,7 +187,7 @@ export const makeTerminalHistoryStore = Effect.fn("terminal.makeHistoryStore")(f
     const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
     let sequenceState = TERMINAL_SEQUENCE_GROUND;
     const skipped = new Uint8Array(Math.min(Number(offset), 64 * 1024));
-    for (let remaining = Number(offset); remaining > 0; ) {
+    for (let remaining = Number(offset); remaining > 0;) {
       const read = Number(yield* file.read(skipped.subarray(0, remaining)));
       if (read === 0) break;
       remaining -= read;

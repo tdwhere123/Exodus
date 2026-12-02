@@ -1,9 +1,13 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off - Playwright download mocks perform real file operations outside the Effect runtime.
 import * as NodeVM from "node:vm";
+// @effect-diagnostics-next-line nodeBuiltinImport:off - Playwright download mocks perform real file operations outside the Effect runtime.
 import * as NodeFSP from "node:fs/promises";
 
 import { it } from "@effect/vitest";
-import { PreviewTabId, type PreviewAutomationSnapshot, type PreviewAutomationStatus } from "@exodus/contracts/workspace";
+import {
+  PreviewTabId,
+  type PreviewAutomationSnapshot,
+  type PreviewAutomationStatus,
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -16,8 +20,9 @@ import { beforeEach, expect, vi } from "vite-plus/test";
 import * as Broker from "../../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
 import * as ServerBrowser from "../../../../src/workspace/preview/browser/ServerBrowser.ts";
 
-vi.mock("../../../../src/workspace/preview/browser/ServerBrowserContexts.ts", () =>
-  import("./ServerBrowserHarness.ts"),
+vi.mock(
+  "../../../../src/workspace/preview/browser/ServerBrowserContexts.ts",
+  () => import("./ServerBrowserHarness.ts"),
 );
 
 import {
@@ -191,4 +196,3 @@ it.effect("a first still that never returns does not stall the tab's later captu
     }),
   ).pipe(Effect.provide(layer)),
 );
-

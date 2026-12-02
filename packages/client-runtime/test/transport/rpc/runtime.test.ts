@@ -184,9 +184,6 @@ const mountEnvironmentQuery = Effect.fn("TestEnvironmentQuery.mount")(function* 
   return registry;
 });
 
-
-
-
 describe("finite environment subscription lifecycle", () => {
   it.effect(
     "exposes early values and settles on the terminal value without waiting for a reconnect",
@@ -409,7 +406,6 @@ describe("finite environment subscription lifecycle", () => {
 });
 
 describe("environment query lifecycle", () => {
-
   it.effect(
     "hides a session replacement, reports the relay backoff, and recovers on reconnect",
     () =>
@@ -836,7 +832,6 @@ describe("environment query lifecycle", () => {
     }),
   );
 
-
   it.effect("refreshes on its trigger while read, and once on its next read when idle", () =>
     Effect.gen(function* () {
       let executions = 0;
@@ -945,7 +940,6 @@ describe("environment query lifecycle", () => {
       expect(fetches).toBe(1);
     }),
   );
-
 });
 
 describe("executeAtomQuery", () => {

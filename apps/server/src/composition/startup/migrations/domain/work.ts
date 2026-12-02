@@ -320,7 +320,7 @@ const replaceWorkItemGuard = Effect.gen(function* () {
   const [causalColumn] = yield* sql`
     SELECT 1 FROM pragma_table_info('exodus_work_items') WHERE name = 'causal_depth'
   `;
-  yield* (causalColumn === undefined ? createLegacyWorkItemGuard : createCausalWorkItemGuard);
+  yield* causalColumn === undefined ? createLegacyWorkItemGuard : createCausalWorkItemGuard;
 });
 
 export const createCausalWorkItemGuard = Effect.gen(function* () {
@@ -532,4 +532,3 @@ export const ensureWorkExpansionSchema = Effect.gen(function* () {
   }
   yield* createWorkSchema;
 });
-

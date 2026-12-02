@@ -23,7 +23,6 @@ import * as Path from "effect/Path";
 import { ChildProcess } from "effect/process";
 import {
   foreignGitEnvironment,
-  git,
   initRepoWithCommit,
   layerTest,
   makeNonRepositoryHandle,
@@ -289,7 +288,6 @@ it.effect("keeps host credentials out of Git subprocesses and their shell comman
   ),
 );
 
-
 it.layer(layerTest)("GitVcsDriver exec integration", (it) => {
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     "kills a timed-out git command that ignores SIGTERM",
@@ -367,6 +365,4 @@ describe("Windows long path configuration", () => {
       assert.equal(yield* readGitConfig("win32", "user.name"), "inherited-name");
     }),
   );
-
 });
-

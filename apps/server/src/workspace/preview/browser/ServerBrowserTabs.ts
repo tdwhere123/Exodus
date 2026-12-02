@@ -46,14 +46,22 @@ export const installTabs = (rt: ServerBrowserRuntime) => {
   const desktopChannel = rt.desktopChannel;
   const runFork = rt.runFork;
   const runPromise = rt.runPromise;
-  const createTab = ((...args: Parameters<ServerBrowserRuntime["createTab"]>) => rt.createTab(...args)) as ServerBrowserRuntime["createTab"];
-  const report = ((...args: Parameters<ServerBrowserRuntime["report"]>) => rt.report(...args)) as ServerBrowserRuntime["report"];
-  const reportLoaded = ((...args: Parameters<ServerBrowserRuntime["reportLoaded"]>) => rt.reportLoaded(...args)) as ServerBrowserRuntime["reportLoaded"];
-  const reportLiveTabs = ((...args: Parameters<ServerBrowserRuntime["reportLiveTabs"]>) => rt.reportLiveTabs(...args)) as ServerBrowserRuntime["reportLiveTabs"];
-  const applySetting = ((...args: Parameters<ServerBrowserRuntime["applySetting"]>) => rt.applySetting(...args)) as ServerBrowserRuntime["applySetting"];
-  const applyRendering = ((...args: Parameters<ServerBrowserRuntime["applyRendering"]>) => rt.applyRendering(...args)) as ServerBrowserRuntime["applyRendering"];
-  const leaveBusyPage = ((...args: Parameters<ServerBrowserRuntime["leaveBusyPage"]>) => rt.leaveBusyPage(...args)) as ServerBrowserRuntime["leaveBusyPage"];
-  const downloadDir = ((...args: Parameters<ServerBrowserRuntime["downloadDir"]>) => rt.downloadDir(...args)) as ServerBrowserRuntime["downloadDir"];
+  const createTab = ((...args: Parameters<ServerBrowserRuntime["createTab"]>) =>
+    rt.createTab(...args)) as ServerBrowserRuntime["createTab"];
+  const report = ((...args: Parameters<ServerBrowserRuntime["report"]>) =>
+    rt.report(...args)) as ServerBrowserRuntime["report"];
+  const reportLoaded = ((...args: Parameters<ServerBrowserRuntime["reportLoaded"]>) =>
+    rt.reportLoaded(...args)) as ServerBrowserRuntime["reportLoaded"];
+  const reportLiveTabs = ((...args: Parameters<ServerBrowserRuntime["reportLiveTabs"]>) =>
+    rt.reportLiveTabs(...args)) as ServerBrowserRuntime["reportLiveTabs"];
+  const applySetting = ((...args: Parameters<ServerBrowserRuntime["applySetting"]>) =>
+    rt.applySetting(...args)) as ServerBrowserRuntime["applySetting"];
+  const applyRendering = ((...args: Parameters<ServerBrowserRuntime["applyRendering"]>) =>
+    rt.applyRendering(...args)) as ServerBrowserRuntime["applyRendering"];
+  const leaveBusyPage = ((...args: Parameters<ServerBrowserRuntime["leaveBusyPage"]>) =>
+    rt.leaveBusyPage(...args)) as ServerBrowserRuntime["leaveBusyPage"];
+  const downloadDir = ((...args: Parameters<ServerBrowserRuntime["downloadDir"]>) =>
+    rt.downloadDir(...args)) as ServerBrowserRuntime["downloadDir"];
 
   const dialogStatus = (tab: ServerTab) =>
     tab.dialog
@@ -206,8 +214,7 @@ export const installTabs = (rt: ServerBrowserRuntime) => {
     if (existing) return existing;
     const { sessions } = yield* manager.list({ threadId: ThreadId.make(threadId) });
     const snapshot = sessions.find(
-      (session: PreviewSessionSnapshot) =>
-        session.tabId === tabId && session.runtime === "server",
+      (session: PreviewSessionSnapshot) => session.tabId === tabId && session.runtime === "server",
     );
     if (!snapshot) return yield* new ServerBrowserTabNotFoundError({ threadId, tabId });
     return yield* Effect.tryPromise({

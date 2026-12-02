@@ -3,7 +3,11 @@ import * as PlatformError from "effect/PlatformError";
 
 import { GitCommandError, type GitCommandFailureReason } from "@exodus/contracts/workspace";
 
-export const refuseOptionLikeRefName = (operation: string, cwd: string, refName: string | undefined) =>
+export const refuseOptionLikeRefName = (
+  operation: string,
+  cwd: string,
+  refName: string | undefined,
+) =>
   refName !== undefined && refName !== "-" && refName.startsWith("-")
     ? Effect.fail(
         new GitCommandError({
@@ -106,7 +110,10 @@ export function branchNameFromHeadRef(value: string): string | null {
     : null;
 }
 
-export function parseDefaultBranchFromRemoteHeadRef(value: string, remoteName: string): string | null {
+export function parseDefaultBranchFromRemoteHeadRef(
+  value: string,
+  remoteName: string,
+): string | null {
   const trimmed = value.trim();
   const prefix = `refs/remotes/${remoteName}/`;
   if (!trimmed.startsWith(prefix)) {
@@ -146,10 +153,6 @@ const NON_REPOSITORY_STDERR_PHRASES = [
 export function isNonRepositoryGitStderr(stderr: string): boolean {
   const normalized = stderr.toLowerCase();
   return NON_REPOSITORY_STDERR_PHRASES.some((phrase) => normalized.includes(phrase));
-}
-const UNTRACKED_FILES_SHOWN_CONFIG_VALUES = new Set(["normal", "all", "true", "yes", "on", "1"]);
-function untrackedFilesHiddenByConfig(value: string | null): boolean {
-  return value !== null && !UNTRACKED_FILES_SHOWN_CONFIG_VALUES.has(value.toLowerCase());
 }
 export function isUnbornHeadStderr(stderr: string): boolean {
   const normalized = stderr.toLowerCase();

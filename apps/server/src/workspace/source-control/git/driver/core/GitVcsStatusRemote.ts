@@ -28,7 +28,11 @@ export const branchBaseConfigKey = (branch: string) => `branch.${branch}.t3-merg
  */
 export const legacyBranchBaseConfigKey = (branch: string) => `branch.${branch}.gh-merge-base`;
 // Differently named upstreams are bases, not publish targets; pushing HEAD there would write features to shared branches.
-export const isAliasOfUpstreamHead = (branch: string, upstreamBranch: string, upstreamRef: string) =>
+export const isAliasOfUpstreamHead = (
+  branch: string,
+  upstreamBranch: string,
+  upstreamRef: string,
+) =>
   branch === upstreamBranch ||
   (branch.endsWith(`/${upstreamBranch}`) && upstreamRef.endsWith(`/${branch}`));
 const BASE_BRANCH_CACHE_TTL = Duration.minutes(5);
@@ -98,30 +102,24 @@ export interface GitVcsStatusRemoteDeps {
     cwd: string,
     refresh?: boolean,
   ) => Effect.Effect<GitVcsRepositoryPaths | null, GitCommandError, never>;
-  readonly readWorktreeRoot: (cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
-  readonly readCurrentBranch: (
-    operation: string,
+  readonly readConfigValue: GitVcsDriver.GitVcsDriver["Service"]["readConfigValue"];
+  readonly hasAnyRemote: (cwd: string) => Effect.Effect<boolean, GitCommandError, never>;
+  readonly findPrimaryRemoteName: (
     cwd: string,
   ) => Effect.Effect<string | null, GitCommandError, never>;
-  readonly readGitCommonDir: (cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
-  readonly readConfigValue: GitVcsDriver.GitVcsDriver["Service"]["readConfigValue"];
-  readonly listRemoteNames: (
-    cwd: string,
-    gitDirArgs?: ReadonlyArray<string>,
-  ) => Effect.Effect<ReadonlyArray<string>, GitCommandError, never>;
-  readonly hasAnyRemote: (cwd: string) => Effect.Effect<boolean, GitCommandError, never>;
-  readonly findPrimaryRemoteName: (cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
   readonly resolvePrimaryDefaultBranchName: (
     cwd: string,
     gitDirArgs?: ReadonlyArray<string>,
   ) => Effect.Effect<string | null, GitCommandError, never>;
-  readonly originRemoteExists: (cwd: string) => Effect.Effect<boolean, GitCommandError, never>;
   readonly refreshStatusRemote: (
     gitCommonDir: string,
     remoteName: string,
   ) => Effect.Effect<void, GitCommandError, never>;
   readonly readBranchBase: GitVcsDriver.GitVcsDriver["Service"]["readBranchBase"];
-  readonly branchExists: (cwd: string, refName: string) => Effect.Effect<boolean, GitCommandError, never>;
+  readonly branchExists: (
+    cwd: string,
+    refName: string,
+  ) => Effect.Effect<boolean, GitCommandError, never>;
   readonly resolveDefaultBranchName: (
     cwd: string,
     remoteName: string,
@@ -141,15 +139,10 @@ export const makeGitVcsStatusRemote = Effect.fn("makeGitVcsStatusRemote")(functi
     automaticFetchInterval,
     resolveGitCommonDir,
     resolveRepositoryPaths,
-    readWorktreeRoot,
-    readCurrentBranch,
-    readGitCommonDir,
     readConfigValue,
-    listRemoteNames,
     hasAnyRemote,
     findPrimaryRemoteName,
     resolvePrimaryDefaultBranchName,
-    originRemoteExists,
     refreshStatusRemote,
     readBranchBase,
     branchExists,
@@ -158,7 +151,7 @@ export const makeGitVcsStatusRemote = Effect.fn("makeGitVcsStatusRemote")(functi
     normalizeRepositoryPathsCacheKey,
   } = deps;
   const digest = yield* Digest.Digest;
-  const { executeGit, executeGitWithStableDiagnostics, runGit, runGitStdout } = exec;
+  const { executeGit, executeGitWithStableDiagnostics, runGitStdout } = exec;
 
   const readCurrentUpstreamRef = Effect.fn("readCurrentUpstreamRef")(function* (cwd: string) {
     const upstreamRef = yield* runGitStdout(
@@ -499,24 +492,25 @@ export const makeGitVcsStatusRemote = Effect.fn("makeGitVcsStatusRemote")(functi
     refName: string,
   ) => Effect.Effect<number, GitCommandError, never> = Effect.fn("computeAheadCountAgainstBase")(
     function* (cwd: string, refName: string) {
-    const base = yield* resolveBaseBranchForNoUpstream(cwd, refName);
-    if (!base) {
-      return 0;
-    }
+      const base = yield* resolveBaseBranchForNoUpstream(cwd, refName);
+      if (!base) {
+        return 0;
+      }
 
-    const result = yield* executeGit(
-      "GitVcsDriver.computeAheadCountAgainstBase",
-      cwd,
-      ["rev-list", "--count", "--end-of-options", `${base.comparisonRef}..HEAD`],
-      { allowNonZeroExit: true },
-    );
-    if (result.exitCode !== 0) {
-      return 0;
-    }
+      const result = yield* executeGit(
+        "GitVcsDriver.computeAheadCountAgainstBase",
+        cwd,
+        ["rev-list", "--count", "--end-of-options", `${base.comparisonRef}..HEAD`],
+        { allowNonZeroExit: true },
+      );
+      if (result.exitCode !== 0) {
+        return 0;
+      }
 
-    const parsed = Number.parseInt(result.stdout.trim(), 10);
-    return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
-  });
+      const parsed = Number.parseInt(result.stdout.trim(), 10);
+      return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+    },
+  );
 
   const readStatusDetailsRemote = Effect.fn("readStatusDetailsRemote")(function* (
     cwd: string,
@@ -641,7 +635,6 @@ export const makeGitVcsStatusRemote = Effect.fn("makeGitVcsStatusRemote")(functi
       aheadOfDefaultCount,
     };
   });
-
 
   return {
     readCurrentUpstreamRef,

@@ -72,7 +72,9 @@ export interface GitVcsStatusDeps {
   readonly path: Path.Path;
   readonly readConfigValue: GitVcsDriver.GitVcsDriver["Service"]["readConfigValue"];
   readonly currentListRefsGeneration: (gitCommonDir: string) => number;
-  readonly parseReviewNumstat: (stdout: string) => import("@exodus/contracts/workspace").ReviewDiffFileStat[];
+  readonly parseReviewNumstat: (
+    stdout: string,
+  ) => import("@exodus/contracts/workspace").ReviewDiffFileStat[];
   readonly readEmptyTreeHash: (cwd: string) => Effect.Effect<string, GitCommandError, never>;
   readonly listRemoteNames: (
     cwd: string,
@@ -741,6 +743,7 @@ export const makeGitVcsStatus = Effect.fn("makeGitVcsStatus")(function* (deps: G
     statusDetails,
     statusDetailsRemote,
     status,
-    primaryRemoteExistsCached: (gitCommonDir: string) => Cache.get(primaryRemoteExistsCache, gitCommonDir),
+    primaryRemoteExistsCached: (gitCommonDir: string) =>
+      Cache.get(primaryRemoteExistsCache, gitCommonDir),
   };
 });

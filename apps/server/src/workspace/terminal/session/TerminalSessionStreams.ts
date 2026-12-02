@@ -40,7 +40,7 @@ export function makeTerminalSessionStreams(input: {
   readonly lifecycle: TerminalSessionLifecycle;
   readonly historyStore: TerminalHistoryStore;
   readonly publishEvent: (event: TerminalEvent) => Effect.Effect<void>;
-  readonly runFork: <A, E, R = never>(effect: Effect.Effect<A, E, R>) => unknown;
+  readonly runFork: <A, E>(effect: Effect.Effect<A, E>) => unknown;
   readonly terminalEventListeners: Set<(event: TerminalEvent) => Effect.Effect<void>>;
 }) {
   const {
@@ -406,7 +406,10 @@ export function makeTerminalSessionStreams(input: {
         terminalId,
       });
     }
-    if (writeInput.reply && !acceptsQueryReply(toSessionKey(writeInput.threadId, terminalId), viewerId)) {
+    if (
+      writeInput.reply &&
+      !acceptsQueryReply(toSessionKey(writeInput.threadId, terminalId), viewerId)
+    ) {
       return;
     }
     session.inputCount += 1;

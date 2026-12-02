@@ -62,161 +62,158 @@ export const pullRequestListWorkspaceInput = Context.Reference<PullRequestListWo
 );
 
 export const makePullRequestListWorkspace = Effect.gen(function* () {
-    const { registry, projects, repositoryIdentities, sourceControlProviders, rateLimits } =
-      yield* pullRequestListWorkspaceInput;
+  const { registry, projects, repositoryIdentities, sourceControlProviders, rateLimits } =
+    yield* pullRequestListWorkspaceInput;
 
-    const resolveRemoteHosts = Effect.fn("PullRequestService.resolveRemoteHosts")(function* (
-      listed: ReadonlyArray<OrchestrationProjectShell>,
-      filter: Pick<PullRequestListInput, "projectId" | "host">,
-    ) {
-      type Candidate = {
-        readonly project: OrchestrationProjectShell;
-        readonly context: SourceControlProviderContext;
-      };
-      const candidatesByKey = new Map<string, Candidate[]>();
-      for (const project of listed) {
-        if (filter.projectId !== undefined && project.id !== filter.projectId) continue;
-        const identity = project.repositoryIdentity;
-        if (
-          !identity ||
-          identity.provider === undefined ||
-          sourceControlDefinitions.repositorySelector(identity) === null
-        )
-          continue;
-        if (identity.provider !== "unknown") {
-          const provider = yield* sourceControlProviders
-            .get(identity.provider)
-            .pipe(Effect.orElseSucceed(() => null));
-          if (provider?.resolveRemoteWebHost === undefined) continue;
-        }
-        const host = sourceControlDefinitions.changeRequestHost(identity, "unknown");
-        if (
-          filter.host !== undefined &&
-          host !== "unknown" &&
-          host !== filter.host.toLowerCase() &&
-          httpRemoteHost(identity.locator.remoteUrl) !== filter.host.toLowerCase() &&
-          !isSshRemoteUrl(identity.locator.remoteUrl)
-        ) {
-          continue;
-        }
-        const { remoteName, remoteUrl } = identity.locator;
-        const recognized = sourceControlDefinitions.recognizeRemote(remoteUrl);
-        if (recognized === null) continue;
-        const candidate = {
-          project,
-          context: {
-            provider:
-              identity.provider === "unknown"
-                ? recognized
-                : { ...recognized, kind: identity.provider },
-            remoteName,
-            remoteUrl,
-            ...(filter.host !== undefined && isSshRemoteUrl(remoteUrl)
-              ? { requestedHost: filter.host }
-              : {}),
-          },
-        };
-        const key = remoteHostKey(recognized, remoteUrl);
-        const candidates = candidatesByKey.get(key);
-        if (candidates === undefined) candidatesByKey.set(key, [candidate]);
-        else candidates.push(candidate);
+  const resolveRemoteHosts = Effect.fn("PullRequestService.resolveRemoteHosts")(function* (
+    listed: ReadonlyArray<OrchestrationProjectShell>,
+    filter: Pick<PullRequestListInput, "projectId" | "host">,
+  ) {
+    type Candidate = {
+      readonly project: OrchestrationProjectShell;
+      readonly context: SourceControlProviderContext;
+    };
+    const candidatesByKey = new Map<string, Candidate[]>();
+    for (const project of listed) {
+      if (filter.projectId !== undefined && project.id !== filter.projectId) continue;
+      const identity = project.repositoryIdentity;
+      if (
+        !identity ||
+        identity.provider === undefined ||
+        sourceControlDefinitions.repositorySelector(identity) === null
+      )
+        continue;
+      if (identity.provider !== "unknown") {
+        const provider = yield* sourceControlProviders
+          .get(identity.provider)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (provider?.resolveRemoteWebHost === undefined) continue;
       }
-      return yield* resolveRemoteHostCandidates(
-        candidatesByKey,
-        sourceControlProviders,
-      );
-    });
-
-    const readWorkspaceProjects = makeReadWorkspaceProjects({
-      projects,
-      repositoryIdentities,
-      registry,
-      rateLimits,
-      resolveRemoteHosts,
-    });
-
-    const listWorkspaceProjects = (
-      filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
-    ): Effect.Effect<WorkspaceProjects, PullRequestError> =>
-      Effect.flatMap(sharedProjectReads, (shared) => {
-        if (shared === null || !shared.open) return readWorkspaceProjects(filter);
-        const key = JSON.stringify([filter.projectId, filter.projectIds, filter.host]);
-        const existing = shared.reads.get(key);
-        if (existing !== undefined) return existing;
-        return Effect.cached(readWorkspaceProjects(filter)).pipe(
-          Effect.tap((read) => Effect.sync(() => shared.reads.set(key, read))),
-          Effect.flatten,
-        );
-      });
-
-    const withSharedProjectReads = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      Effect.suspend(() => {
-        const shared = { open: true, reads: new Map() };
-        return effect.pipe(
-          Effect.provideService(sharedProjectReads, shared),
-          Effect.ensuring(
-            Effect.sync(() => {
-              shared.open = false;
-              shared.reads.clear();
-            }),
-          ),
-        );
-      });
-
-    const requireProject = makeRequireProject({
-      listWorkspaceProjects,
-      projects,
-      registry,
-      rateLimits,
-    });
-
-    const canonicalRef = Effect.fn("PullRequestService.canonicalRef")(function* <
-      I extends PullRequestRef,
-    >(ref: I) {
-      const project = yield* requireProject(ref);
-      return {
-        ...ref,
-        projectId: project.project.id,
-        host: project.host,
-        repository: project.repository,
+      const host = sourceControlDefinitions.changeRequestHost(identity, "unknown");
+      if (
+        filter.host !== undefined &&
+        host !== "unknown" &&
+        host !== filter.host.toLowerCase() &&
+        httpRemoteHost(identity.locator.remoteUrl) !== filter.host.toLowerCase() &&
+        !isSshRemoteUrl(identity.locator.remoteUrl)
+      ) {
+        continue;
+      }
+      const { remoteName, remoteUrl } = identity.locator;
+      const recognized = sourceControlDefinitions.recognizeRemote(remoteUrl);
+      if (recognized === null) continue;
+      const candidate = {
+        project,
+        context: {
+          provider:
+            identity.provider === "unknown"
+              ? recognized
+              : { ...recognized, kind: identity.provider },
+          remoteName,
+          remoteUrl,
+          ...(filter.host !== undefined && isSshRemoteUrl(remoteUrl)
+            ? { requestedHost: filter.host }
+            : {}),
+        },
       };
+      const key = remoteHostKey(recognized, remoteUrl);
+      const candidates = candidatesByKey.get(key);
+      if (candidates === undefined) candidatesByKey.set(key, [candidate]);
+      else candidates.push(candidate);
+    }
+    return yield* resolveRemoteHostCandidates(candidatesByKey, sourceControlProviders);
+  });
+
+  const readWorkspaceProjects = makeReadWorkspaceProjects({
+    projects,
+    repositoryIdentities,
+    registry,
+    rateLimits,
+    resolveRemoteHosts,
+  });
+
+  const listWorkspaceProjects = (
+    filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
+  ): Effect.Effect<WorkspaceProjects, PullRequestError> =>
+    Effect.flatMap(sharedProjectReads, (shared) => {
+      if (shared === null || !shared.open) return readWorkspaceProjects(filter);
+      const key = JSON.stringify([filter.projectId, filter.projectIds, filter.host]);
+      const existing = shared.reads.get(key);
+      if (existing !== undefined) return existing;
+      return Effect.cached(readWorkspaceProjects(filter)).pipe(
+        Effect.tap((read) => Effect.sync(() => shared.reads.set(key, read))),
+        Effect.flatten,
+      );
     });
 
-    const servesProject = (projectId: ProjectId) =>
-      listWorkspaceProjects({ projectId }).pipe(
-        Effect.map(({ supported }) => supported.length > 0),
-        Effect.orElseSucceed(() => true),
-      );
-
-    const changes = (ref: PullRequestRef) =>
-      Stream.unwrap(
-        requireProject(ref).pipe(
-          Effect.map((project) =>
-            project.api.changeRequestEvents === undefined
-              ? Stream.empty
-              : project.api.changeRequestEvents({
-                  cwd: project.project.workspaceRoot,
-                  repository: project.repository,
-                  host: project.host,
-                  number: ref.number,
-                }),
-          ),
-          Effect.orElseSucceed(() => Stream.empty),
+  const withSharedProjectReads = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => {
+      const shared = { open: true, reads: new Map() };
+      return effect.pipe(
+        Effect.provideService(sharedProjectReads, shared),
+        Effect.ensuring(
+          Effect.sync(() => {
+            shared.open = false;
+            shared.reads.clear();
+          }),
         ),
       );
+    });
 
+  const requireProject = makeRequireProject({
+    listWorkspaceProjects,
+    projects,
+    registry,
+    rateLimits,
+  });
+
+  const canonicalRef = Effect.fn("PullRequestService.canonicalRef")(function* <
+    I extends PullRequestRef,
+  >(ref: I) {
+    const project = yield* requireProject(ref);
     return {
-      resolveRemoteHosts,
-      listWorkspaceProjects,
-      withSharedProjectReads,
-      requireProject,
-      canonicalRef,
-      servesProject,
-      changes,
+      ...ref,
+      projectId: project.project.id,
+      host: project.host,
+      repository: project.repository,
     };
   });
 
-const resolveRemoteHostCandidates = (
+  const servesProject = (projectId: ProjectId) =>
+    listWorkspaceProjects({ projectId }).pipe(
+      Effect.map(({ supported }) => supported.length > 0),
+      Effect.orElseSucceed(() => true),
+    );
+
+  const changes = (ref: PullRequestRef) =>
+    Stream.unwrap(
+      requireProject(ref).pipe(
+        Effect.map((project) =>
+          project.api.changeRequestEvents === undefined
+            ? Stream.empty
+            : project.api.changeRequestEvents({
+                cwd: project.project.workspaceRoot,
+                repository: project.repository,
+                host: project.host,
+                number: ref.number,
+              }),
+        ),
+        Effect.orElseSucceed(() => Stream.empty),
+      ),
+    );
+
+  return {
+    resolveRemoteHosts,
+    listWorkspaceProjects,
+    withSharedProjectReads,
+    requireProject,
+    canonicalRef,
+    servesProject,
+    changes,
+  };
+});
+
+const resolveRemoteHostCandidates = Effect.fn("PullRequestService.resolveRemoteHostCandidates")((
   candidatesByKey: Map<
     string,
     Array<{
@@ -287,7 +284,7 @@ const resolveRemoteHostCandidates = (
       resolveKey(candidates).pipe(Effect.map((resolved) => [key, resolved] as const)),
     { concurrency: REPOSITORY_CONCURRENCY },
   ).pipe(Effect.map((resolved) => new Map(resolved)));
-};
+});
 
 const makeReadWorkspaceProjects = (input: {
   readonly projects: ProjectService.ProjectService["Service"];

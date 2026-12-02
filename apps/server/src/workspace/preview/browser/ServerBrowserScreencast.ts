@@ -45,14 +45,22 @@ export const installScreencast = (rt: ServerBrowserRuntime) => {
   const config = rt.config;
   const runFork = rt.runFork;
   const runSyncExit = rt.runSyncExit;
-  const findTab = ((...args: Parameters<ServerBrowserRuntime["findTab"]>) => rt.findTab(...args)) as ServerBrowserRuntime["findTab"];
-  const broadcastControl = ((...args: Parameters<ServerBrowserRuntime["broadcastControl"]>) => rt.broadcastControl(...args)) as ServerBrowserRuntime["broadcastControl"];
-  const pushFileChooser = ((...args: Parameters<ServerBrowserRuntime["pushFileChooser"]>) => rt.pushFileChooser(...args)) as ServerBrowserRuntime["pushFileChooser"];
-  const broadcastViewport = ((...args: Parameters<ServerBrowserRuntime["broadcastViewport"]>) => rt.broadcastViewport(...args)) as ServerBrowserRuntime["broadcastViewport"];
-  const releaseViewerInput = ((...args: Parameters<ServerBrowserRuntime["releaseViewerInput"]>) => rt.releaseViewerInput(...args)) as ServerBrowserRuntime["releaseViewerInput"];
-  const dispatchViewerInput = ((...args: Parameters<ServerBrowserRuntime["dispatchViewerInput"]>) => rt.dispatchViewerInput(...args)) as ServerBrowserRuntime["dispatchViewerInput"];
-  const resolveDialog = ((...args: Parameters<ServerBrowserRuntime["resolveDialog"]>) => rt.resolveDialog(...args)) as ServerBrowserRuntime["resolveDialog"];
-  const reportLiveTabs = ((...args: Parameters<ServerBrowserRuntime["reportLiveTabs"]>) => rt.reportLiveTabs(...args)) as ServerBrowserRuntime["reportLiveTabs"];
+  const findTab = ((...args: Parameters<ServerBrowserRuntime["findTab"]>) =>
+    rt.findTab(...args)) as ServerBrowserRuntime["findTab"];
+  const broadcastControl = ((...args: Parameters<ServerBrowserRuntime["broadcastControl"]>) =>
+    rt.broadcastControl(...args)) as ServerBrowserRuntime["broadcastControl"];
+  const pushFileChooser = ((...args: Parameters<ServerBrowserRuntime["pushFileChooser"]>) =>
+    rt.pushFileChooser(...args)) as ServerBrowserRuntime["pushFileChooser"];
+  const broadcastViewport = ((...args: Parameters<ServerBrowserRuntime["broadcastViewport"]>) =>
+    rt.broadcastViewport(...args)) as ServerBrowserRuntime["broadcastViewport"];
+  const releaseViewerInput = ((...args: Parameters<ServerBrowserRuntime["releaseViewerInput"]>) =>
+    rt.releaseViewerInput(...args)) as ServerBrowserRuntime["releaseViewerInput"];
+  const dispatchViewerInput = ((...args: Parameters<ServerBrowserRuntime["dispatchViewerInput"]>) =>
+    rt.dispatchViewerInput(...args)) as ServerBrowserRuntime["dispatchViewerInput"];
+  const resolveDialog = ((...args: Parameters<ServerBrowserRuntime["resolveDialog"]>) =>
+    rt.resolveDialog(...args)) as ServerBrowserRuntime["resolveDialog"];
+  const reportLiveTabs = ((...args: Parameters<ServerBrowserRuntime["reportLiveTabs"]>) =>
+    rt.reportLiveTabs(...args)) as ServerBrowserRuntime["reportLiveTabs"];
 
   const withCaptureLock = <A>(tab: ServerTab, operation: () => Promise<A>): Promise<A> => {
     const run = tab.captureLock.then(() => {

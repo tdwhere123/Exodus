@@ -13,10 +13,16 @@ import type {
   PreviewViewportSetting,
 } from "@exodus/contracts/workspace";
 import type { AgentScopeShape } from "@exodus/shared/AgentScope";
-import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
-import type { BrowserContext, CDPSession, Download, FileChooser, Frame, Page } from "playwright-core";
+import type {
+  BrowserContext,
+  CDPSession,
+  Download,
+  FileChooser,
+  Frame,
+  Page,
+} from "playwright-core";
 
 import type * as ServerConfig from "../../../../platform/config/ServerConfig.ts";
 import type * as ServerEnvironment from "../../../../host/connection/endpoints/ServerEnvironment.ts";
@@ -106,7 +112,9 @@ export class ServerBrowserRuntime {
   declare broadcastViewport: (tab: ServerTab) => Promise<void>;
   declare applySetting: (tab: ServerTab, setting: PreviewViewportSetting) => Promise<void>;
   declare applyRendering: (tab: ServerTab, snapshot: PreviewSessionSnapshot) => Promise<void>;
-  declare loadErrorOf: (tab: ServerTab) => import("@exodus/contracts/workspace").PreviewAutomationLoadError | undefined;
+  declare loadErrorOf: (
+    tab: ServerTab,
+  ) => import("@exodus/contracts/workspace").PreviewAutomationLoadError | undefined;
   declare assertNavigationSucceeded: (tab: ServerTab) => void;
   declare statusWithTitle: (
     tab: ServerTab | undefined,
@@ -128,7 +136,11 @@ export class ServerBrowserRuntime {
   declare prepareContext: (context: BrowserContext) => Promise<void>;
   declare recordCopies: (cdp: CDPSession) => Promise<void>;
   declare recordFrameCopies: (tab: ServerTab, frame: Frame) => Promise<void>;
-  declare takeCopiedText: (tab: ServerTab, since: number, until: number) => Promise<string | undefined>;
+  declare takeCopiedText: (
+    tab: ServerTab,
+    since: number,
+    until: number,
+  ) => Promise<string | undefined>;
 
   declare dropTab: (tab: ServerTab, closeSession: boolean, reopening?: boolean) => void;
   declare sessionOpen: (tab: ServerTab) => boolean;
@@ -136,11 +148,7 @@ export class ServerBrowserRuntime {
   declare findTab: (
     threadId: string,
     tabId: string,
-  ) => Effect.Effect<
-    ServerTab,
-    ServerBrowserTabNotFoundError | ServerBrowserLaunchError,
-    never
-  >;
+  ) => Effect.Effect<ServerTab, ServerBrowserTabNotFoundError | ServerBrowserLaunchError, never>;
   declare openTab: (
     input: Parameters<ServerBrowserManager["open"]>[0],
     options?: { readonly reclaimIdleSlot?: boolean },
@@ -235,7 +243,5 @@ export class ServerBrowserRuntime {
   declare profileStatus: () => Pick<PreviewAutomationStatus, "profiles" | "defaultProfileId"> &
     Record<string, unknown>;
   declare resolveOpenProfile: (requested: string | undefined) => string | undefined;
-  declare clearProfile: (
-    profileId: string,
-  ) => Effect.Effect<void, PreviewClearProfileError, never>;
+  declare clearProfile: (profileId: string) => Effect.Effect<void, PreviewClearProfileError, never>;
 }

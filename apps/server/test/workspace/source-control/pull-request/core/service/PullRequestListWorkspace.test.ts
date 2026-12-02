@@ -1,11 +1,18 @@
-import { SourceControlProviderKind, PullRequestOperationError } from "@exodus/contracts/workspace";
+import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import type { ProjectId } from "@exodus/contracts/protocol/identity";
 
 import { fakePullRequestProvider } from "@exodus/source-control-testing/fakeSourceControlDriver";
 
-import { changeRequest, keyedByCanonicalKey, makeService, project, requestFailed, unusable } from "./PullRequestServiceHarness.ts";
+import {
+  changeRequest,
+  keyedByCanonicalKey,
+  makeService,
+  project,
+  requestFailed,
+  unusable,
+} from "./PullRequestServiceHarness.ts";
 
 it.effect("says where each repository carries on, and from nothing it has run out of", () =>
   Effect.gen(function* () {
@@ -385,7 +392,6 @@ it.effect("keeps healthy repositories when one of them cannot be read", () =>
     );
   }),
 );
-
 
 it.effect("refuses a repository that does not belong to the requested project", () =>
   Effect.gen(function* () {

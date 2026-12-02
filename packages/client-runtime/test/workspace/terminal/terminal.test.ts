@@ -19,7 +19,10 @@ import {
   type TerminalSessionMode,
 } from "../../../src/workspace/terminal/terminal.ts";
 import { runAtomCommand } from "../../../src/transport/rpc/runtime.ts";
-import { EMPTY_TERMINAL_BUFFER_STATE, type TerminalBufferState } from "../../../src/workspace/terminal/terminalSession.ts";
+import {
+  EMPTY_TERMINAL_BUFFER_STATE,
+  type TerminalBufferState,
+} from "../../../src/workspace/terminal/terminalSession.ts";
 
 function run(events: ReadonlyArray<TerminalLifecycleEvent>) {
   let state = INITIAL_TERMINAL_LIFECYCLE;

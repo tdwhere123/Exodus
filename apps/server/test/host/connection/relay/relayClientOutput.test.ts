@@ -7,9 +7,7 @@ import {
 
 it("classifies Cloudflare connection and warning output", () => {
   expect(
-    classifyRelayClientOutput(
-      "2026-06-17T02:00:00Z INF Registered tunnel connection connIndex=0",
-    ),
+    classifyRelayClientOutput("2026-06-17T02:00:00Z INF Registered tunnel connection connIndex=0"),
   ).toBe("connected");
   expect(
     classifyRelayClientOutput("2026-06-17T02:00:00Z ERR Failed to serve tunnel connection"),

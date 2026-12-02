@@ -136,7 +136,6 @@ function patchedPaths(patch: string): ReadonlyArray<string> {
   );
 }
 
-
 const mockedExecute = vi.fn<AzureDevOpsCli.AzureDevOpsCli["Service"]["execute"]>();
 
 const providerViaCli = it.layer(
@@ -707,7 +706,7 @@ describe("what one diff slice spends", () => {
 });
 
 providerViaCli("AzureDevOpsPullRequestProvider.make", (it) => {
-it.effect("reports the latest pushed source commit even while the trial merge is stale", () =>
+  it.effect("reports the latest pushed source commit even while the trial merge is stale", () =>
     Effect.gen(function* () {
       const previousHead = "a".repeat(40);
       const latestHead = "c".repeat(40);
@@ -753,7 +752,7 @@ it.effect("reports the latest pushed source commit even while the trial merge is
       expect(mockedExecute).toHaveBeenCalledTimes(5);
     }),
   );
-it.effect("names the head's blob as what a cleared file was cleared at", () =>
+  it.effect("names the head's blob as what a cleared file was cleared at", () =>
     Effect.gen(function* () {
       mockedExecute
         .mockReturnValueOnce(
@@ -820,7 +819,7 @@ it.effect("names the head's blob as what a cleared file was cleared at", () =>
       expect([...answer.revisions]).toEqual([["README.md", "8f80"]]);
     }),
   );
-it.effect(
+  it.effect(
     "answers for a marked file the pull request no longer changes as the empty version",
     () =>
       Effect.gen(function* () {
@@ -871,7 +870,7 @@ it.effect(
         expect([...answer.revisions]).toEqual([["GONE.md", ""]]);
       }),
   );
-it.effect("says nothing about the files past the end of a change it gave up following", () =>
+  it.effect("says nothing about the files past the end of a change it gave up following", () =>
     Effect.gen(function* () {
       const entries = (from: number, count: number) =>
         Array.from({ length: count }, (_, index) => ({
@@ -934,7 +933,7 @@ it.effect("says nothing about the files past the end of a change it gave up foll
       ]);
     }),
   );
-it.effect("stops following pages by what Azure counts, not by what survives decoding", () =>
+  it.effect("stops following pages by what Azure counts, not by what survives decoding", () =>
     Effect.gen(function* () {
       mockedExecute
         .mockReturnValueOnce(
@@ -995,7 +994,7 @@ it.effect("stops following pages by what Azure counts, not by what survives deco
       assert.strictEqual(answer.revisions.size, 0);
     }),
   );
-it.effect("leaves one file the host would not hand over listed without its hunks", () =>
+  it.effect("leaves one file the host would not hand over listed without its hunks", () =>
     Effect.gen(function* () {
       mockedExecute
         .mockReturnValueOnce(Effect.succeed(output(json(pullRequestRow))))
@@ -1038,7 +1037,7 @@ it.effect("leaves one file the host would not hand over listed without its hunks
       expect(slice.patch).toContain("+hello");
     }),
   );
-it.effect("fails the whole read when it is the connection that would not answer", () =>
+  it.effect("fails the whole read when it is the connection that would not answer", () =>
     Effect.gen(function* () {
       mockedExecute
         .mockReturnValueOnce(Effect.succeed(output(json(pullRequestRow))))
@@ -1074,7 +1073,7 @@ it.effect("fails the whole read when it is the connection that would not answer"
       assert.strictEqual(error.reason, "rate-limited");
     }),
   );
-it.effect("takes Azure's own word on a file it will not spell out", () =>
+  it.effect("takes Azure's own word on a file it will not spell out", () =>
     Effect.gen(function* () {
       mockedExecute
         .mockReturnValueOnce(
@@ -1138,7 +1137,7 @@ it.effect("takes Azure's own word on a file it will not spell out", () =>
       assert.isTrue(slice.truncated);
     }),
   );
-it.effect("stops following pages when one of them does not move the cursor on", () =>
+  it.effect("stops following pages when one of them does not move the cursor on", () =>
     Effect.gen(function* () {
       mockedExecute
         .mockReturnValueOnce(

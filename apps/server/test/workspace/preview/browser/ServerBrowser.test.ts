@@ -1,7 +1,12 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Playwright download mocks perform real file operations outside the Effect runtime.
 
 import { it } from "@effect/vitest";
-import { PreviewTabId, type BrowserRecordingFrameRate, type PreviewAutomationSnapshot, type PreviewAutomationStatus } from "@exodus/contracts/workspace";
+import {
+  PreviewTabId,
+  type BrowserRecordingFrameRate,
+  type PreviewAutomationSnapshot,
+  type PreviewAutomationStatus,
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -11,8 +16,9 @@ import * as Broker from "../../../../src/workspace/preview/session/PreviewAutoma
 import * as Manager from "../../../../src/workspace/preview/session/Manager.ts";
 import * as ServerBrowser from "../../../../src/workspace/preview/browser/ServerBrowser.ts";
 
-vi.mock("../../../../src/workspace/preview/browser/ServerBrowserContexts.ts", () =>
-  import("./ServerBrowserHarness.ts"),
+vi.mock(
+  "../../../../src/workspace/preview/browser/ServerBrowserContexts.ts",
+  () => import("./ServerBrowserHarness.ts"),
 );
 
 import {
@@ -348,4 +354,3 @@ it.effect("reports why a page failed to load while the tab shows the error page"
     }),
   ).pipe(Effect.provide(layer)),
 );
-

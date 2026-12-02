@@ -24,7 +24,10 @@ import { GitCommandError, VcsProcessExitError } from "@exodus/contracts/workspac
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import * as ServerConfig from "../../../../../src/platform/config/ServerConfig.ts";
-import { gitCommandDuration, gitCommandsTotal } from "../../../../../src/platform/observability/Metrics.ts";
+import {
+  gitCommandDuration,
+  gitCommandsTotal,
+} from "../../../../../src/platform/observability/Metrics.ts";
 import * as CheckpointStore from "../../../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
 import * as ProcessRunner from "../../../../../src/platform/process/processRunner.ts";
 import * as GitVcsDriver from "../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";

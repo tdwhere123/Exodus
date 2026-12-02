@@ -8,7 +8,10 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { applyServerConfigProjection, reuseUnchanged } from "../../../../src/host/settings/server/serverConfigProjection.ts";
+import {
+  applyServerConfigProjection,
+  reuseUnchanged,
+} from "../../../../src/host/settings/server/serverConfigProjection.ts";
 
 const encodeSettings = Schema.encodeSync(ServerSettings);
 const decodeSettings = Schema.decodeSync(ServerSettings);

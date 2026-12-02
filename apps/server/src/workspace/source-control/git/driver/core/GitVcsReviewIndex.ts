@@ -29,7 +29,6 @@ export interface GitVcsReviewIndexDeps {
   readonly exec: GitVcsExec;
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
-  readonly isServerInternalPath: (candidate: string) => boolean;
   readonly resolveRepositoryPaths: (
     cwd: string,
     refresh?: boolean,
@@ -38,17 +37,23 @@ export interface GitVcsReviewIndexDeps {
     operation: string,
     cwd: string,
   ) => Effect.Effect<string | null, GitCommandError, never>;
-  readonly branchExists: (cwd: string, refName: string) => Effect.Effect<boolean, GitCommandError, never>;
+  readonly branchExists: (
+    cwd: string,
+    refName: string,
+  ) => Effect.Effect<boolean, GitCommandError, never>;
   readonly resolveBaseBranchForNoUpstream: (
     cwd: string,
     branch: string,
     options?: { allowRemoteOfCurrent?: boolean },
-  ) => Effect.Effect<{ baseRef: string | null; comparisonRef?: string } | null, GitCommandError, never>;
+  ) => Effect.Effect<
+    { baseRef: string | null; comparisonRef?: string } | null,
+    GitCommandError,
+    never
+  >;
   readonly resolveComparisonBaseRef: (
     cwd: string,
     baseRef: string,
   ) => Effect.Effect<{ baseRef: string; comparisonRef: string } | null, GitCommandError, never>;
-  readonly supportsPathspecFromFile: (cwd: string) => Effect.Effect<boolean, GitCommandError, never>;
 }
 
 export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
@@ -56,13 +61,11 @@ export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
     exec,
     fileSystem,
     path,
-    isServerInternalPath,
     resolveRepositoryPaths,
     readCurrentBranch,
     branchExists,
     resolveBaseBranchForNoUpstream,
     resolveComparisonBaseRef,
-    supportsPathspecFromFile,
   } = deps;
   const { executeGit, runGitStdout, runGitStdoutWithOptions } = exec;
   const untrackedTotalsFailures = new Map<
@@ -652,7 +655,6 @@ export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
       truncated: result.stdoutTruncated || commits.length > REVIEW_BRANCH_COMMIT_LIMIT,
     };
   });
-
 
   return {
     prepareReviewIndex,

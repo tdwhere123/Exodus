@@ -421,6 +421,7 @@ describe("runMigrations", () => {
         [19, "WorkerDispatchAndReports"],
         [20, "PersonaSelfHabitsSeed"],
         [21, "PersonaSelfHabitsBackfill"],
+        [22, "PersonaSelfHabitsSeedBlobs"],
       ]);
       assert.isFalse(yield* hasPendingMigrations);
     }).pipe(Effect.provide(sqlite)),
@@ -1815,7 +1816,10 @@ describe("runMigrations", () => {
             )
           `;
 
-          assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(3));
+          assert.deepStrictEqual(
+            yield* runMigrations({ personaSeedStateDir: dir }),
+            migrationManifest.slice(3),
+          );
           assert.deepStrictEqual(
             yield* sql<{ work_item_id: string; goal: string }>`
               SELECT work_item_id, goal FROM exodus_work_items
@@ -2340,7 +2344,7 @@ describe("migration 019 worker dispatch and automation reports", () => {
     "upgrades pre-019 work items and enforces work, grant-request, and report constraints",
     () =>
       Effect.gen(function* () {
-        assert.strictEqual(BUILD_MIGRATION_HEAD, 21);
+        assert.strictEqual(BUILD_MIGRATION_HEAD, 22);
         assert.deepStrictEqual(migrationManifest.find(([id]) => id === 19)?.slice(0, 2), [
           19,
           "WorkerDispatchAndReports",
@@ -2611,14 +2615,19 @@ describe("migration 019 worker dispatch and automation reports", () => {
 });
 
 describe("migration 020 persona self-habits cognitive seed", () => {
+  const personaSqlite = Layer.mergeAll(
+    sqlite,
+    ServerConfig.layerTest(process.cwd(), { prefix: "persona-self-habits-seed-" }),
+  ).pipe(Layer.provideMerge(NodeServices.layer));
+
   it.effect(
     "reclassifies legacy self_agreement seeds and moves seed trigger constraint exclusively to self_habits",
     () =>
       Effect.gen(function* () {
-        assert.deepStrictEqual(migrationManifest.at(-1)?.slice(0, 2), [
-          21,
-          "PersonaSelfHabitsBackfill",
-        ]);
+        assert.deepStrictEqual(
+          migrationManifest.find(([id]) => id === 21),
+          [21, "PersonaSelfHabitsBackfill"],
+        );
 
         const sql = yield* SqlClient.SqlClient;
         yield* sql`PRAGMA foreign_keys = ON`;
@@ -2762,10 +2771,8 @@ describe("migration 020 persona self-habits cognitive seed", () => {
          AND p.document_kind = v.document_kind
         WHERE v.owner_id = 'bot-existing' AND v.document_kind = 'self_habits'
       `;
-      assert.deepStrictEqual(seeded, [
-        { triggerSource: "seed", revision: 1, currentRevision: 1 },
-      ]);
-    }).pipe(Effect.provide(sqlite)),
+      assert.deepStrictEqual(seeded, [{ triggerSource: "seed", revision: 1, currentRevision: 1 }]);
+    }).pipe(Effect.provide(personaSqlite)),
   );
 
   it.effect("does not overwrite an existing self_habits version or seed a deleted bot", () =>
@@ -2828,15 +2835,10 @@ describe("migration 020 persona self-habits cognitive seed", () => {
         WHERE owner_id = 'bot-blob' AND document_kind = 'self_habits'
       `;
       assert.lengthOf(seeded, 1);
-      assert.isTrue(yield* fs.exists(path.join(config.stateDir, PERSONA_DIRECTORY, seeded[0]!.relativePath)));
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          sqlite,
-          ServerConfig.layerTest(process.cwd(), { prefix: "persona-self-habits-seed-" }),
-        ).pipe(Layer.provideMerge(NodeServices.layer)),
-      ),
-    ),
+      assert.isTrue(
+        yield* fs.exists(path.join(config.stateDir, PERSONA_DIRECTORY, seeded[0]!.relativePath)),
+      );
+    }).pipe(Effect.provide(personaSqlite)),
   );
 
   it.effect("lets a 003-only database accept a self_habits seed insert", () =>
@@ -2907,7 +2909,10 @@ describe("migration 020 persona self-habits cognitive seed", () => {
         `;
         assert.strictEqual(beforeUpgrade[0]?.count, 0);
 
-        assert.deepStrictEqual(yield* runMigrations(), [[21, "PersonaSelfHabitsBackfill"]]);
+        assert.deepStrictEqual(yield* runMigrations(), [
+          [21, "PersonaSelfHabitsBackfill"],
+          [22, "PersonaSelfHabitsSeedBlobs"],
+        ]);
 
         const seeded = yield* sql<{
           triggerSource: string;
@@ -2932,6 +2937,6 @@ describe("migration 020 persona self-habits cognitive seed", () => {
           WHERE owner_id = 'bot-kept-020' AND document_kind = 'self_habits'
         `;
         assert.deepStrictEqual(kept, [{ triggerSource: "bot_self_habits", digest: keptDigest }]);
-      }).pipe(Effect.provide(sqlite)),
+      }).pipe(Effect.provide(personaSqlite)),
   );
 });

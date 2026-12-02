@@ -89,7 +89,9 @@ const refuseUnsupportedAction = (
     input.updateMethod !== undefined &&
     !(project.api.capabilities.updateMethods ?? []).includes(input.updateMethod)
   ) {
-    return Effect.fail(runActionError(`This host cannot update a branch by ${input.updateMethod}.`));
+    return Effect.fail(
+      runActionError(`This host cannot update a branch by ${input.updateMethod}.`),
+    );
   }
   return Effect.void;
 };
@@ -123,7 +125,9 @@ const pinExpectedHead = (
 };
 
 export type MergeDeps = {
-  readonly requireProject: (ref: PullRequestRef) => Effect.Effect<SupportedProject, PullRequestError>;
+  readonly requireProject: (
+    ref: PullRequestRef,
+  ) => Effect.Effect<SupportedProject, PullRequestError>;
   readonly viewerPermissionsOf: (
     project: SupportedProject,
     ref: PullRequestRef,
@@ -151,7 +155,9 @@ export type MergeDeps = {
   readonly bumpListingsEpoch: () => number;
   readonly pullRequestRefreshes: SubscriptionRef.SubscriptionRef<number>;
   readonly mergedPullRequests: PubSub.PubSub<PullRequestMergeEvent>;
-  readonly summaryUncached: (input: PullRequestRef) => Effect.Effect<PullRequestSummary, PullRequestError>;
+  readonly summaryUncached: (
+    input: PullRequestRef,
+  ) => Effect.Effect<PullRequestSummary, PullRequestError>;
 };
 
 const executeProviderAction = (
@@ -184,8 +190,7 @@ const executeProviderAction = (
       Effect.mapError(deps.toPullRequestError("runAction")),
       observeRead,
       Effect.map(({ value, observedAt }) => ({
-        repository:
-          project.repositoryKey !== null ? input.repository.trim() : project.repository,
+        repository: project.repositoryKey !== null ? input.repository.trim() : project.repository,
         summary:
           value === undefined || input.stackNumber !== undefined
             ? undefined
@@ -254,19 +259,28 @@ const runActionOnProject = (
           },
           () => operation.pipe(Effect.result),
         )
-        .pipe(Effect.mapError(deps.toPullRequestError("runAction")), Effect.flatMap(Effect.fromResult))
+        .pipe(
+          Effect.mapError(deps.toPullRequestError("runAction")),
+          Effect.flatMap(Effect.fromResult),
+        )
     : operation;
 };
 
 export const pullRequestMergeInput = Context.Reference<MergeDeps>(
   "@exodus/server/workspace/source-control/pull-request/core/service/PullRequestMerge/input",
-  { defaultValue: () => { throw new Error("PullRequestMerge input missing"); } },
+  {
+    defaultValue: () => {
+      throw new Error("PullRequestMerge input missing");
+    },
+  },
 );
 
 export const makePullRequestMerge = Effect.gen(function* () {
-    const deps = yield* pullRequestMergeInput;
-    const runAction = (input: PullRequestActionInput) =>
-      deps.requireProject(input).pipe(
+  const deps = yield* pullRequestMergeInput;
+  const runAction = (input: PullRequestActionInput) =>
+    deps
+      .requireProject(input)
+      .pipe(
         Effect.flatMap((project) =>
           refuseUnsupportedAction(project, input).pipe(
             Effect.andThen(runActionOnProject(deps, project, input)),
@@ -274,27 +288,27 @@ export const makePullRequestMerge = Effect.gen(function* () {
         ),
       );
 
-    const runActionAndInvalidate = Effect.fn("PullRequestService.runActionAndInvalidate")(
-      function* (input: PullRequestActionInput) {
-        const ref = yield* deps.canonicalRef(input);
-        yield* deps.readCache.invalidate(deps.refScope(ref));
-        const { repository, summary } = yield* runAction(input).pipe(
-          Effect.ensuring(deps.readCache.invalidate(deps.refScope(ref))),
-        );
-        deps.bumpRefEpoch({ ...ref, repository });
-        const listingsEpoch = deps.bumpListingsEpoch();
-        yield* SubscriptionRef.set(deps.pullRequestRefreshes, listingsEpoch);
-        if (input.action === "merge") {
-          yield* confirmMerge(deps, input, repository, summary);
-        }
-        return input.replyWithSummary === true ? summary : undefined;
-      },
+  const runActionAndInvalidate = Effect.fn("PullRequestService.runActionAndInvalidate")(function* (
+    input: PullRequestActionInput,
+  ) {
+    const ref = yield* deps.canonicalRef(input);
+    yield* deps.readCache.invalidate(deps.refScope(ref));
+    const { repository, summary } = yield* runAction(input).pipe(
+      Effect.ensuring(deps.readCache.invalidate(deps.refScope(ref))),
     );
-
-    return {
-      runAction: runActionAndInvalidate,
-    };
+    deps.bumpRefEpoch({ ...ref, repository });
+    const listingsEpoch = deps.bumpListingsEpoch();
+    yield* SubscriptionRef.set(deps.pullRequestRefreshes, listingsEpoch);
+    if (input.action === "merge") {
+      yield* confirmMerge(deps, input, repository, summary);
+    }
+    return input.replyWithSummary === true ? summary : undefined;
   });
+
+  return {
+    runAction: runActionAndInvalidate,
+  };
+});
 
 const confirmMerge = Effect.fn("PullRequestService.confirmMerge")(function* (
   deps: MergeDeps,
@@ -323,4 +337,3 @@ const confirmMerge = Effect.fn("PullRequestService.confirmMerge")(function* (
     });
   }
 });
-

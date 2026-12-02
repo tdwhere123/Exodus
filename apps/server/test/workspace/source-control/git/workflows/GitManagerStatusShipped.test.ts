@@ -6,11 +6,18 @@ import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { expect } from "vite-plus/test";
 
-import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
+import {
+  createBareRemote,
+  initRepo,
+  layerGitManagerTest,
+  listed,
+  makeManager,
+  makeTempDir,
+  runGit,
+  type FakeChangeRequest,
+} from "./GitManagerHarness.ts";
 
-import { createBareRemote, initRepo, layerGitManagerTest, listed, makeManager, makeTempDir, runGit, type FakeChangeRequest } from "./GitManagerHarness.ts";
-
-it.layer(layerGitManagerTest)('GitManager status shipped', (it) => {
+it.layer(layerGitManagerTest)("GitManager status shipped", (it) => {
   it.effect("status finds a merged PR after its remote branch was deleted", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");

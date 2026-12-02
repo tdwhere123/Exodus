@@ -14,14 +14,20 @@ export interface GitVcsRemotePushDeps {
     branch: string,
     options?: { allowRemoteOfCurrent?: boolean },
   ) => Effect.Effect<{ baseRef: string | null } | null, GitCommandError, never>;
-  readonly readCurrentUpstreamRef: (cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
+  readonly readCurrentUpstreamRef: (
+    cwd: string,
+  ) => Effect.Effect<string | null, GitCommandError, never>;
   readonly resolveCurrentUpstream: (
     cwd: string,
-    upstreamRef: string,
-  ) => Effect.Effect<{ remoteName: string; branchName: string; upstreamRef: string } | null, GitCommandError, never>;
+    upstreamRef?: string,
+  ) => Effect.Effect<
+    { remoteName: string; branchName: string; upstreamRef: string } | null,
+    GitCommandError,
+    never
+  >;
   readonly resolvePrimaryRemoteName: (cwd: string) => Effect.Effect<string, GitCommandError, never>;
   readonly resolvePublishBranchName: (branchName: string, remoteName: string) => string;
-  readonly refreshStatusUpstream: (cwd: string) => Effect.Effect<string | undefined, GitCommandError, never>;
+  readonly refreshStatusUpstream: (cwd: string) => Effect.Effect<void>;
   readonly readStatusDetailsRemote: (
     cwd: string,
     refreshUpstream: boolean,

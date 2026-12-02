@@ -78,6 +78,16 @@ function matchesQueuedRunTarget(runId: RunId, targets: QueuedRunTargets = {}): b
 }
 
 const MERGE_BACK_RECORD_FIELDS = ["contextTransfers", "contextHandoffs"] as const;
+const FAILED_START_RECORD_FIELDS = [
+  "runs",
+  "nodes",
+  "attempts",
+  "providerThreads",
+  "turnItems",
+  "messages",
+  "providerSessions",
+  ...MERGE_BACK_RECORD_FIELDS,
+] as const;
 
 function withMergeBackRecords<P extends object>(
   projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
@@ -224,7 +234,7 @@ export function makeQueuedRunStart({
   ) {
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
-      ["runs", "nodes", "attempts", "providerThreads", "turnItems", "messages", "providerSessions", "contextTransfers", "contextHandoffs"],
+      FAILED_START_RECORD_FIELDS,
       { turnItemTypes: ["user_message"], messageRoles: ["user"] },
     );
     const queuedRun = projection.runs.find((run) => run.id === runId && run.status === "queued");

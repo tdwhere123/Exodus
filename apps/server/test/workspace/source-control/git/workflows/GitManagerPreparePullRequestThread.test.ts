@@ -20,9 +20,20 @@ import * as GitWorkflowService from "../../../../../src/workspace/source-control
 import * as ProjectSetupScriptRunner from "../../../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
 import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
 
-import { asThreadId, configureVisibleRemoteUrlWithLocalRewrite, createBareRemote, initRepo, layerGitManagerTest, makeDirectory, makeManager, makeTempDir, preparePullRequestThread, runGit } from "./GitManagerHarness.ts";
+import {
+  asThreadId,
+  configureVisibleRemoteUrlWithLocalRewrite,
+  createBareRemote,
+  initRepo,
+  layerGitManagerTest,
+  makeDirectory,
+  makeManager,
+  makeTempDir,
+  preparePullRequestThread,
+  runGit,
+} from "./GitManagerHarness.ts";
 
-it.layer(layerGitManagerTest)('GitManager pull-request worktrees', (it) => {
+it.layer(layerGitManagerTest)("GitManager pull-request worktrees", (it) => {
   it.effect.each([
     { mode: "local", repositoryType: "same repo" },
     { mode: "local", repositoryType: "fork" },
@@ -1700,5 +1711,4 @@ it.layer(layerGitManagerTest)('GitManager pull-request worktrees', (it) => {
       expect(errorMessage).toContain("already checked out in the main repo");
     }),
   );
-
 });

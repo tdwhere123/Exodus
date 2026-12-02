@@ -60,7 +60,6 @@ export function makeTerminalProcessControl(input: {
   readonly historyStore: TerminalHistoryStore;
   readonly inspectorSource: SubprocessInspectorSource;
   readonly publishEvent: (event: TerminalEvent) => Effect.Effect<void>;
-  readonly runFork: <A, E, R = never>(effect: Effect.Effect<A, E, R>) => unknown;
   readonly registerTerminalProcesses: (input: {
     readonly threadId: string;
     readonly terminalId: string;
@@ -80,7 +79,6 @@ export function makeTerminalProcessControl(input: {
     historyStore,
     inspectorSource,
     publishEvent,
-    runFork,
     registerTerminalProcesses,
     unregisterTerminal,
   } = input;

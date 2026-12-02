@@ -176,7 +176,9 @@ const wrapProviderWrites = (
   ...(api.getFilesViewed === undefined
     ? {}
     : { getFilesViewed: wrap("getFilesViewed", api.getFilesViewed) }),
-  ...(api.getFileStats === undefined ? {} : { getFileStats: wrap("getFileStats", api.getFileStats) }),
+  ...(api.getFileStats === undefined
+    ? {}
+    : { getFileStats: wrap("getFileStats", api.getFileStats) }),
   ...(api.setFilesViewed === undefined
     ? {}
     : { setFilesViewed: interactive("setFilesViewed", api.setFilesViewed) }),
@@ -268,10 +270,13 @@ export type ResolvedViewer = {
 export type PullRequestViewerInput = {
   readonly registry: PullRequestProviderRegistry.PullRequestProviderRegistry["Service"];
   readonly rateLimits: SourceControlRateLimit.SourceControlRateLimit["Service"];
-  readonly listWorkspaceProjects: (
-    filter: { readonly projectId?: ProjectId; readonly host?: string },
-  ) => Effect.Effect<WorkspaceProjects, PullRequestError>;
-  readonly requireProject: (ref: PullRequestRef) => Effect.Effect<SupportedProject, PullRequestError>;
+  readonly listWorkspaceProjects: (filter: {
+    readonly projectId?: ProjectId;
+    readonly host?: string;
+  }) => Effect.Effect<WorkspaceProjects, PullRequestError>;
+  readonly requireProject: (
+    ref: PullRequestRef,
+  ) => Effect.Effect<SupportedProject, PullRequestError>;
 };
 
 export const pullRequestViewerInput = Context.Reference<PullRequestViewerInput>(
@@ -284,222 +289,222 @@ export const pullRequestViewerInput = Context.Reference<PullRequestViewerInput>(
 );
 
 export const makePullRequestViewer = Effect.gen(function* () {
-    const { registry, rateLimits, listWorkspaceProjects, requireProject } =
-      yield* pullRequestViewerInput;
-    const requirementOf: UnavailableRequirementOf = (kind) =>
-      registry.get(kind)?.unavailableRequirement;
-    const toPullRequestError = toPullRequestErrorWith(requirementOf);
-    const viewersByHost = new Map<string, { readonly at: number; readonly result: ResolvedViewer }>();
-    const viewerFlights = yield* Cache.makeWith(
-      (key: string): Effect.Effect<ResolvedViewer> => {
-        const [host, kind, roots] = JSON.parse(key) as [
-          string,
-          SourceControlProviderKind,
-          ReadonlyArray<string>,
-        ];
-        const registered = registry.get(kind);
-        if (registered === null) {
-          return Effect.die(new Error(`Missing pull request provider: ${kind}`));
-        }
-        const api = withRateLimitBackoff(registered, host, rateLimits, { viewerAllowsPause: true });
-        return Effect.firstSuccessOf(roots.map((cwd) => api.getViewer({ cwd, host }))).pipe(
-          Effect.map((viewer) => ({
+  const { registry, rateLimits, listWorkspaceProjects, requireProject } =
+    yield* pullRequestViewerInput;
+  const requirementOf: UnavailableRequirementOf = (kind) =>
+    registry.get(kind)?.unavailableRequirement;
+  const toPullRequestError = toPullRequestErrorWith(requirementOf);
+  const viewersByHost = new Map<string, { readonly at: number; readonly result: ResolvedViewer }>();
+  const viewerFlights = yield* Cache.makeWith(
+    (key: string): Effect.Effect<ResolvedViewer> => {
+      const [host, kind, roots] = JSON.parse(key) as [
+        string,
+        SourceControlProviderKind,
+        ReadonlyArray<string>,
+      ];
+      const registered = registry.get(kind);
+      if (registered === null) {
+        return Effect.die(new Error(`Missing pull request provider: ${kind}`));
+      }
+      const api = withRateLimitBackoff(registered, host, rateLimits, { viewerAllowsPause: true });
+      return Effect.firstSuccessOf(roots.map((cwd) => api.getViewer({ cwd, host }))).pipe(
+        Effect.map((viewer) => ({
+          host,
+          kind,
+          viewer: viewer as string | null,
+          error: null as PullRequestProviderError | null,
+        })),
+        Effect.tap((result) =>
+          Effect.map(Clock.currentTimeMillis, (at) => viewersByHost.set(host, { at, result })),
+        ),
+        Effect.catch((error) =>
+          Effect.succeed({
             host,
             kind,
-            viewer: viewer as string | null,
-            error: null as PullRequestProviderError | null,
-          })),
-          Effect.tap((result) =>
-            Effect.map(Clock.currentTimeMillis, (at) => viewersByHost.set(host, { at, result })),
-          ),
-          Effect.catch((error) =>
-            Effect.succeed({
-              host,
-              kind,
-              viewer: null,
-              error,
-            }),
-          ),
-        );
-      },
-      {
-        capacity: VIEWER_CACHE_CAPACITY,
-        timeToLive: (exit) =>
-          Exit.isSuccess(exit) && exit.value.error === null ? Duration.seconds(1) : Duration.zero,
-      },
-    );
-
-    const resolveViewers = (
-      projects: ReadonlyArray<SupportedProject>,
-      viewerRoots: WorkspaceProjects["viewerRoots"],
-      options?: { readonly allowPaused: boolean },
-    ) =>
-      Effect.forEach(
-        [...new Set(projects.map(({ host }) => host))],
-        (host) =>
-          Effect.flatMap(Clock.currentTimeMillis, (now): Effect.Effect<ResolvedViewer> => {
-            const held = viewersByHost.get(host);
-            if (held !== undefined && now - held.at <= Duration.toMillis(VIEWER_CACHE_TTL)) {
-              return Effect.succeed(held.result);
-            }
-            const forHost = projects.filter((project) => project.host === host);
-            const api = forHost[0]!.api;
-            const roots =
-              viewerRoots.get(host) ?? forHost.map(({ project }) => project.workspaceRoot);
-            const key = JSON.stringify([host, api.kind, [...new Set(roots)].sort()]);
-            if (options?.allowPaused === true) return Cache.get(viewerFlights, key);
-            return rateLimits.check({ provider: api.kind, host }).pipe(
-              Effect.flatMap(() => Cache.get(viewerFlights, key)),
-              Effect.catch((error) =>
-                Effect.succeed<ResolvedViewer>({
-                  host,
-                  kind: api.kind,
-                  viewer: null,
-                  error: new PullRequestProviderError({
-                    provider: api.kind,
-                    operation: "getViewer",
-                    reason: "rate-limited",
-                    detail: error.detail,
-                    retryAt: error.retryAt,
-                    cause: error,
-                  }),
-                }),
-              ),
-            );
+            viewer: null,
+            error,
           }),
-        { concurrency: REPOSITORY_CONCURRENCY },
-      );
-
-    const viewerOf = (project: SupportedProject): Effect.Effect<string | null> =>
-      routingCredential.pipe(
-        Effect.flatMap((credential) =>
-          credential !== null
-            ? Effect.succeed(credential.viewer)
-            : resolveViewers([project], new Map()).pipe(
-                Effect.map(([resolved]) => resolved?.viewer ?? null),
-              ),
         ),
       );
+    },
+    {
+      capacity: VIEWER_CACHE_CAPACITY,
+      timeToLive: (exit) =>
+        Exit.isSuccess(exit) && exit.value.error === null ? Duration.seconds(1) : Duration.zero,
+    },
+  );
 
-    const requiredViewerOf = (
-      project: SupportedProject,
-      operation: string,
-    ): Effect.Effect<string | null, PullRequestError> =>
-      resolveViewers([project], new Map(), { allowPaused: true }).pipe(
-        Effect.flatMap(([resolved]) => {
-          const error = resolved?.error ?? null;
-          return error === null
-            ? Effect.succeed(resolved?.viewer ?? null)
-            : Effect.fail(toPullRequestError(operation)(error));
+  const resolveViewers = (
+    projects: ReadonlyArray<SupportedProject>,
+    viewerRoots: WorkspaceProjects["viewerRoots"],
+    options?: { readonly allowPaused: boolean },
+  ) =>
+    Effect.forEach(
+      [...new Set(projects.map(({ host }) => host))],
+      (host) =>
+        Effect.flatMap(Clock.currentTimeMillis, (now): Effect.Effect<ResolvedViewer> => {
+          const held = viewersByHost.get(host);
+          if (held !== undefined && now - held.at <= Duration.toMillis(VIEWER_CACHE_TTL)) {
+            return Effect.succeed(held.result);
+          }
+          const forHost = projects.filter((project) => project.host === host);
+          const api = forHost[0]!.api;
+          const roots =
+            viewerRoots.get(host) ?? forHost.map(({ project }) => project.workspaceRoot);
+          const key = JSON.stringify([host, api.kind, [...new Set(roots)].sort()]);
+          if (options?.allowPaused === true) return Cache.get(viewerFlights, key);
+          return rateLimits.check({ provider: api.kind, host }).pipe(
+            Effect.flatMap(() => Cache.get(viewerFlights, key)),
+            Effect.catch((error) =>
+              Effect.succeed<ResolvedViewer>({
+                host,
+                kind: api.kind,
+                viewer: null,
+                error: new PullRequestProviderError({
+                  provider: api.kind,
+                  operation: "getViewer",
+                  reason: "rate-limited",
+                  detail: error.detail,
+                  retryAt: error.retryAt,
+                  cause: error,
+                }),
+              }),
+            ),
+          );
         }),
-      );
+      { concurrency: REPOSITORY_CONCURRENCY },
+    );
 
-    const viewerPermissionsOf = (
-      project: SupportedProject,
-      ref: PullRequestRef,
-      operation: string,
-      includeUpdateBranch = false,
-    ) =>
-      project.api
-        .getViewerPermissions({
-          cwd: project.project.workspaceRoot,
-          repository: project.repository,
-          host: project.host,
-          number: ref.number,
-          includeUpdateBranch,
-        })
-        .pipe(Effect.mapError(toPullRequestError(operation)));
+  const viewerOf = (project: SupportedProject): Effect.Effect<string | null> =>
+    routingCredential.pipe(
+      Effect.flatMap((credential) =>
+        credential !== null
+          ? Effect.succeed(credential.viewer)
+          : resolveViewers([project], new Map()).pipe(
+              Effect.map(([resolved]) => resolved?.viewer ?? null),
+            ),
+      ),
+    );
 
-    const routingIdentity = Effect.fn("PullRequestService.routingIdentity")(function* (
-      input: PullRequestRoutingIdentityInput,
-    ) {
-      const host = input.host.toLowerCase();
-      const { supported } = yield* listWorkspaceProjects({ host });
-      const project = supported.find(
-        (candidate) => registry.get(candidate.api.kind)?.getRoutingIdentity !== undefined,
-      );
-      const api = project === undefined ? null : registry.get(project.api.kind);
-      if (project === undefined || api?.getRoutingIdentity === undefined) {
-        return yield* new PullRequestUnavailableError({ reason: "provider-unsupported" });
-      }
-      const identity = yield* api
-        .getRoutingIdentity({
-          cwd: project.project.workspaceRoot,
-          host,
-        })
-        .pipe(Effect.mapError(toPullRequestError("routeIdentity")));
-      return { ...identity, host, provider: api.kind };
-    });
+  const requiredViewerOf = (
+    project: SupportedProject,
+    operation: string,
+  ): Effect.Effect<string | null, PullRequestError> =>
+    resolveViewers([project], new Map(), { allowPaused: true }).pipe(
+      Effect.flatMap(([resolved]) => {
+        const error = resolved?.error ?? null;
+        return error === null
+          ? Effect.succeed(resolved?.viewer ?? null)
+          : Effect.fail(toPullRequestError(operation)(error));
+      }),
+    );
 
-    const withRoutingCredential = Effect.fn("PullRequestService.withRoutingCredential")(function* <
-      A,
-      E,
-      R,
-    >(input: PullRequestRef, operation: Effect.Effect<A, E, R>) {
-      if (input.expectedAccountId === undefined) return yield* operation;
-      const rejected = () =>
-        new PullRequestOperationError({
-          operation: "routeIdentity",
-          detail: "The signed-in account could not be verified before starting the operation.",
-        });
-      const project = yield* requireProject(input).pipe(Effect.mapError(rejected));
-      const api = registry.get(project.api.kind);
-      if (
-        api?.withVerifiedCredential === undefined ||
-        input.host?.toLowerCase() !== project.host.toLowerCase()
-      ) {
-        return yield* rejected();
-      }
-      const result = yield* api
-        .withVerifiedCredential(
-          { cwd: project.project.workspaceRoot, host: project.host, repository: project.repository },
-          (identity) =>
-            identity.accountId === input.expectedAccountId
-              ? operation.pipe(Effect.provideService(routingCredential, identity), Effect.result)
-              : Effect.fail(rejected()),
-        )
-        .pipe(Effect.catchTags({ PullRequestProviderError: () => Effect.fail(rejected()) }));
-      return yield* Effect.fromResult(result);
-    });
-
-    const routing = Effect.fn("PullRequestService.routing")(function* (input: PullRequestRef) {
-      const project = yield* requireProject(input);
-      const api = registry.get(project.api.kind);
-      if (api?.getRoutingIdentity === undefined) {
-        return yield* new PullRequestUnavailableError({ reason: "provider-unsupported" });
-      }
-      const identity = yield* api
-        .getRoutingIdentity({
-          cwd: project.project.workspaceRoot,
-          host: project.host,
-        })
-        .pipe(Effect.mapError(toPullRequestError("routeIdentity")));
-      if (!identity.viewer.trim() || !identity.accountId.trim()) {
-        return yield* new PullRequestOperationError({
-          operation: "routeIdentity",
-          detail: "The signed-in account could not be verified.",
-        });
-      }
-      return {
+  const viewerPermissionsOf = (
+    project: SupportedProject,
+    ref: PullRequestRef,
+    operation: string,
+    includeUpdateBranch = false,
+  ) =>
+    project.api
+      .getViewerPermissions({
+        cwd: project.project.workspaceRoot,
+        repository: project.repository,
         host: project.host,
-        provider: project.api.kind,
-        ...identity,
-        projectTitle: project.project.title,
-        workspaceRoot: project.project.workspaceRoot,
-      } satisfies PullRequestRoutingResult;
-    });
+        number: ref.number,
+        includeUpdateBranch,
+      })
+      .pipe(Effect.mapError(toPullRequestError(operation)));
 
-    return {
-      viewersByHost,
-      viewerFlights,
-      resolveViewers,
-      viewerOf,
-      requiredViewerOf,
-      viewerPermissionsOf,
-      routingIdentity,
-      withRoutingCredential,
-      routing,
-      toPullRequestError,
-      requirementOf,
-    };
+  const routingIdentity = Effect.fn("PullRequestService.routingIdentity")(function* (
+    input: PullRequestRoutingIdentityInput,
+  ) {
+    const host = input.host.toLowerCase();
+    const { supported } = yield* listWorkspaceProjects({ host });
+    const project = supported.find(
+      (candidate) => registry.get(candidate.api.kind)?.getRoutingIdentity !== undefined,
+    );
+    const api = project === undefined ? null : registry.get(project.api.kind);
+    if (project === undefined || api?.getRoutingIdentity === undefined) {
+      return yield* new PullRequestUnavailableError({ reason: "provider-unsupported" });
+    }
+    const identity = yield* api
+      .getRoutingIdentity({
+        cwd: project.project.workspaceRoot,
+        host,
+      })
+      .pipe(Effect.mapError(toPullRequestError("routeIdentity")));
+    return { ...identity, host, provider: api.kind };
   });
+
+  const withRoutingCredential = Effect.fn("PullRequestService.withRoutingCredential")(function* <
+    A,
+    E,
+    R,
+  >(input: PullRequestRef, operation: Effect.Effect<A, E, R>) {
+    if (input.expectedAccountId === undefined) return yield* operation;
+    const rejected = () =>
+      new PullRequestOperationError({
+        operation: "routeIdentity",
+        detail: "The signed-in account could not be verified before starting the operation.",
+      });
+    const project = yield* requireProject(input).pipe(Effect.mapError(rejected));
+    const api = registry.get(project.api.kind);
+    if (
+      api?.withVerifiedCredential === undefined ||
+      input.host?.toLowerCase() !== project.host.toLowerCase()
+    ) {
+      return yield* rejected();
+    }
+    const result = yield* api
+      .withVerifiedCredential(
+        { cwd: project.project.workspaceRoot, host: project.host, repository: project.repository },
+        (identity) =>
+          identity.accountId === input.expectedAccountId
+            ? operation.pipe(Effect.provideService(routingCredential, identity), Effect.result)
+            : Effect.fail(rejected()),
+      )
+      .pipe(Effect.catchTags({ PullRequestProviderError: () => Effect.fail(rejected()) }));
+    return yield* Effect.fromResult(result);
+  });
+
+  const routing = Effect.fn("PullRequestService.routing")(function* (input: PullRequestRef) {
+    const project = yield* requireProject(input);
+    const api = registry.get(project.api.kind);
+    if (api?.getRoutingIdentity === undefined) {
+      return yield* new PullRequestUnavailableError({ reason: "provider-unsupported" });
+    }
+    const identity = yield* api
+      .getRoutingIdentity({
+        cwd: project.project.workspaceRoot,
+        host: project.host,
+      })
+      .pipe(Effect.mapError(toPullRequestError("routeIdentity")));
+    if (!identity.viewer.trim() || !identity.accountId.trim()) {
+      return yield* new PullRequestOperationError({
+        operation: "routeIdentity",
+        detail: "The signed-in account could not be verified.",
+      });
+    }
+    return {
+      host: project.host,
+      provider: project.api.kind,
+      ...identity,
+      projectTitle: project.project.title,
+      workspaceRoot: project.project.workspaceRoot,
+    } satisfies PullRequestRoutingResult;
+  });
+
+  return {
+    viewersByHost,
+    viewerFlights,
+    resolveViewers,
+    viewerOf,
+    requiredViewerOf,
+    viewerPermissionsOf,
+    routingIdentity,
+    withRoutingCredential,
+    routing,
+    toPullRequestError,
+    requirementOf,
+  };
+});

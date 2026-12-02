@@ -24,8 +24,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ProviderDriverError } from "@exodus/provider-core/server/errors";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
-import { listExecutionAdoptions, recordProviderExecutionAdoption } from "../../../src/execution/binding/executionAdoption.ts";
-import { associateExecutionRun, freezeExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
+import {
+  listExecutionAdoptions,
+  recordProviderExecutionAdoption,
+} from "../../../src/execution/binding/executionAdoption.ts";
+import {
+  associateExecutionRun,
+  freezeExecutionSnapshot,
+} from "../../../src/execution/binding/executionSnapshots.ts";
 import {
   catalogSkillsFromDiscovered,
   discoverExecutionSkills,

@@ -109,7 +109,10 @@ export function hostedChangeRequest(body: string, additions = 1) {
   };
 }
 
-export function unusable(provider: SourceControlProviderKind, reason: "missing-tool" | "unauthenticated") {
+export function unusable(
+  provider: SourceControlProviderKind,
+  reason: "missing-tool" | "unauthenticated",
+) {
   return new PullRequestProviderError({
     provider,
     operation: "getViewer",
@@ -132,7 +135,10 @@ export const FULL_REVIEW: PullRequestReviewCapabilities = {
   verdicts: ["comment", "approve", "request-changes"],
 };
 
-export const FULL_REVIEWERS: PullRequestReviewerCapabilities = { request: true, listCandidates: true };
+export const FULL_REVIEWERS: PullRequestReviewerCapabilities = {
+  request: true,
+  listCandidates: true,
+};
 
 // Like Azure DevOps, whose repository names repeat across organizations and projects.
 export const keyedByCanonicalKey = {

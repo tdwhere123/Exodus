@@ -24,13 +24,6 @@ const layer = Layer.merge(
   ServerConfig.layerTest(process.cwd(), { prefix: "t3-answer-paths-" }),
   DocumentText.layer,
 ).pipe(Layer.provideMerge(NodeServices.layer));
-const attachment = {
-  type: "file" as const,
-  id: "thread-1-00000000-0000-4000-8000-0000000000aa-txt",
-  name: 'spec "final".txt',
-  mimeType: "text/plain",
-  sizeBytes: 4,
-};
 describe("question answer paths", () => {
   it.effect.each([false, true])(
     "keeps unrelated files available during extraction (failure: %s)",
@@ -416,7 +409,6 @@ describe("question answer paths", () => {
       (probe) => Effect.sync(() => probe.mockRestore()),
     ),
   );
-
 
   it.effect("preserves office structure and EPUB reading order with bounded archives", () =>
     Effect.gen(function* () {

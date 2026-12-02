@@ -17,85 +17,91 @@ import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { type WorktreeSubmodules } from "@exodus/contracts/host";
-import { GitCommandError } from "@exodus/contracts/workspace";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import { makeGitVcsDriverCore } from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriverCore.ts";
 import * as GitVcsDriver from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 
-import { git, initRepoWithCommit, layerServerConfig, layerTest, makeFailedHandle, makeSuccessfulHandle, makeTmpDir, withGitFileProtocol, writeTextFile } from "../GitVcsDriverCoreHarness.ts";
+import {
+  git,
+  initRepoWithCommit,
+  layerServerConfig,
+  layerTest,
+  makeFailedHandle,
+  makeSuccessfulHandle,
+  makeTmpDir,
+  withGitFileProtocol,
+  writeTextFile,
+} from "../GitVcsDriverCoreHarness.ts";
 
-it.layer(layerTest)('GitVcsDriver worktree integration', (it) => {
-    it.effect("treats ref names that look like options as ref names", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTmpDir();
-        const { initialBranch } = yield* initRepoWithCommit(cwd);
-        const driver = yield* GitVcsDriver.GitVcsDriver;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const pathService = yield* Path.Path;
-        const remote = yield* makeTmpDir("git-remote-");
-        yield* git(remote, ["init", "--bare"]);
-        yield* git(cwd, ["remote", "add", "origin", remote]);
-        yield* git(cwd, ["push", "origin", "HEAD:refs/heads/feature", "HEAD:refs/heads/-M"]);
-        // Git refuses such branch names, but update-ref writes them, here tracking origin/feature.
-        yield* git(cwd, ["update-ref", "refs/heads/-f", "HEAD"]);
-        yield* git(cwd, ["config", "branch.-f.remote", "origin"]);
-        yield* git(cwd, ["config", "branch.-f.merge", "refs/heads/feature"]);
-        yield* git(cwd, ["branch", "keep"]);
-        yield* writeTextFile(cwd, "README.md", "uncommitted work\n");
-        const branches = yield* driver.listLocalBranchNames(cwd);
-        const worktrees = yield* makeTmpDir("git-worktrees-");
+it.layer(layerTest)("GitVcsDriver worktree integration", (it) => {
+  it.effect("treats ref names that look like options as ref names", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTmpDir();
+      const { initialBranch } = yield* initRepoWithCommit(cwd);
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const pathService = yield* Path.Path;
+      const remote = yield* makeTmpDir("git-remote-");
+      yield* git(remote, ["init", "--bare"]);
+      yield* git(cwd, ["remote", "add", "origin", remote]);
+      yield* git(cwd, ["push", "origin", "HEAD:refs/heads/feature", "HEAD:refs/heads/-M"]);
+      // Git refuses such branch names, but update-ref writes them, here tracking origin/feature.
+      yield* git(cwd, ["update-ref", "refs/heads/-f", "HEAD"]);
+      yield* git(cwd, ["config", "branch.-f.remote", "origin"]);
+      yield* git(cwd, ["config", "branch.-f.merge", "refs/heads/feature"]);
+      yield* git(cwd, ["branch", "keep"]);
+      yield* writeTextFile(cwd, "README.md", "uncommitted work\n");
+      const branches = yield* driver.listLocalBranchNames(cwd);
+      const worktrees = yield* makeTmpDir("git-worktrees-");
 
-        for (const [refName, newRefName] of [
-          ["--detach", undefined],
-          ["-M", undefined],
-          ["-M", "renamed"],
-          ["-D", "keep"],
-          ["keep", "-M"],
-          ["keep", "-D"],
-        ] as const) {
-          yield* driver
-            .createWorktree({
-              cwd,
-              path: pathService.join(worktrees, "wt"),
-              refName,
-              ...(newRefName ? { newRefName } : {}),
-            })
-            .pipe(Effect.flip);
-        }
+      for (const [refName, newRefName] of [
+        ["--detach", undefined],
+        ["-M", undefined],
+        ["-M", "renamed"],
+        ["-D", "keep"],
+        ["keep", "-M"],
+        ["keep", "-D"],
+      ] as const) {
+        yield* driver
+          .createWorktree({
+            cwd,
+            path: pathService.join(worktrees, "wt"),
+            refName,
+            ...(newRefName ? { newRefName } : {}),
+          })
+          .pipe(Effect.flip);
+      }
 
-        assert.equal(
-          yield* fileSystem.readFileString(pathService.join(cwd, "README.md")),
-          "uncommitted work\n",
-        );
-        assert.equal(yield* git(cwd, ["branch", "--show-current"]), initialBranch);
-        assert.deepEqual(yield* driver.listLocalBranchNames(cwd), branches);
-        assert.isFalse(yield* fileSystem.exists(pathService.join(worktrees, "wt")));
+      assert.equal(
+        yield* fileSystem.readFileString(pathService.join(cwd, "README.md")),
+        "uncommitted work\n",
+      );
+      assert.equal(yield* git(cwd, ["branch", "--show-current"]), initialBranch);
+      assert.deepEqual(yield* driver.listLocalBranchNames(cwd), branches);
+      assert.isFalse(yield* fileSystem.exists(pathService.join(worktrees, "wt")));
 
-        yield* git(cwd, ["checkout", "-q", "keep"]);
-        yield* git(cwd, ["checkout", "-q", initialBranch]);
-        // Match the HEAD/previous-ref pair switchRef("-") leaves: current keep, previous main.
-        yield* git(cwd, ["checkout", "-q", "keep"]);
-        const previous = yield* driver.createWorktree({
-          cwd,
-          path: pathService.join(worktrees, "previous"),
-          refName: "-",
-        });
-        assert.equal(
-          yield* git(previous.worktree.path, ["branch", "--show-current"]),
-          initialBranch,
-        );
-        const fromPrevious = yield* driver.createWorktree({
-          cwd,
-          path: pathService.join(worktrees, "from-previous"),
-          refName: "-",
-          newRefName: "from-previous",
-        });
-        assert.equal(
-          yield* git(fromPrevious.worktree.path, ["rev-parse", "HEAD"]),
-          yield* git(cwd, ["rev-parse", initialBranch]),
-        );
-      }),
-    );
+      yield* git(cwd, ["checkout", "-q", "keep"]);
+      yield* git(cwd, ["checkout", "-q", initialBranch]);
+      // Match the HEAD/previous-ref pair switchRef("-") leaves: current keep, previous main.
+      yield* git(cwd, ["checkout", "-q", "keep"]);
+      const previous = yield* driver.createWorktree({
+        cwd,
+        path: pathService.join(worktrees, "previous"),
+        refName: "-",
+      });
+      assert.equal(yield* git(previous.worktree.path, ["branch", "--show-current"]), initialBranch);
+      const fromPrevious = yield* driver.createWorktree({
+        cwd,
+        path: pathService.join(worktrees, "from-previous"),
+        refName: "-",
+        newRefName: "from-previous",
+      });
+      assert.equal(
+        yield* git(fromPrevious.worktree.path, ["rev-parse", "HEAD"]),
+        yield* git(cwd, ["rev-parse", initialBranch]),
+      );
+    }),
+  );
 
   describe("worktree operations", () => {
     it.effect.each(["current", "legacy"] as const)(
@@ -642,7 +648,6 @@ it.layer(layerTest)('GitVcsDriver worktree integration', (it) => {
         }
       }),
     );
-
 
     it.effect.each(["release/v2", "refs/heads/release/v2", "deadbeef"])(
       "records the branch name when creating a worktree from %s",
@@ -1250,7 +1255,6 @@ it.layer(layerTest)('GitVcsDriver worktree integration', (it) => {
         assert.equal(yield* fileSystem.exists(pathService.join(cwd, ".git/config.lock")), true);
       }),
     );
-
 
     it.effect.each([false, true])(
       "cleans up links left by successful worktree removal, preserving ordinary files: %s",

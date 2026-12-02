@@ -238,10 +238,9 @@ const make = Effect.gen(function* () {
               rt.hostConnectionId = event.connectionId;
               return Effect.sync(rt.reportLiveTabs);
             }
-            return rt.handleRequest(event.connectionId, event.request).pipe(
-              Effect.forkScoped,
-              Effect.asVoid,
-            );
+            return rt
+              .handleRequest(event.connectionId, event.request)
+              .pipe(Effect.forkScoped, Effect.asVoid);
           }),
         ),
       ),

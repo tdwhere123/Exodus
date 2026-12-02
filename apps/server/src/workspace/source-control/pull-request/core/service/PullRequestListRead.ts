@@ -12,6 +12,7 @@ import {
 } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import {
+  type ProviderBatchedChangeRequestPage,
   type ProviderChangeRequest,
   type ProviderListCursor,
 } from "@exodus/source-control-core/server/PullRequestProvider";
@@ -327,11 +328,7 @@ export const readListTogether = (
 export const fileAcrossRows = (
   ctx: ListReadContext,
   chunk: ReadonlyArray<SupportedProject>,
-  page: {
-    readonly items: ReadonlyArray<ProviderChangeRequest>;
-    readonly truncated: boolean;
-    readonly unresolved?: ReadonlyArray<string>;
-  },
+  page: ProviderBatchedChangeRequestPage,
   observedAt: number,
   viewer: string,
 ): Effect.Effect<ReadonlyArray<RepositoryBatch>> => {
@@ -342,7 +339,9 @@ export const fileAcrossRows = (
     if (held === undefined) rows.set(key, [item]);
     else held.push(item);
   }
-  const unresolved = new Set((page.unresolved ?? []).map((repository) => repository.trim().toLowerCase()));
+  const unresolved = new Set(
+    (page.unresolved ?? []).map((repository) => repository.trim().toLowerCase()),
+  );
   const boundary = page.items.reduce<string | null>(
     (oldest, item) => (oldest === null || item.updatedAt < oldest ? item.updatedAt : oldest),
     null,
@@ -418,7 +417,9 @@ export const emptyListResult = (
   unreadable: PullRequestListResult["errors"],
   viewerResults: ReadonlyArray<ResolvedViewer>,
   selected: ReadonlyArray<SupportedProject>,
-  toPullRequestError: (operation: string) => (error: Parameters<typeof isProviderUnusable>[0]) => PullRequestError,
+  toPullRequestError: (
+    operation: string,
+  ) => (error: Parameters<typeof isProviderUnusable>[0]) => PullRequestError,
 ): Effect.Effect<PullRequestListResult, PullRequestError> => {
   const listResult: PullRequestListResult = {
     viewers: viewers as PullRequestListResult["viewers"],

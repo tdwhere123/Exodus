@@ -6,13 +6,16 @@ import * as Hex from "effect/encoding/Hex";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import type * as Scope from "effect/Scope";
 
 import {
   GitCommandError,
   type ReviewDiffFileContentsInput,
   type ReviewDiffFileStat,
   type ReviewDiffPreviewInput,
+  type ReviewDiffPreviewSource,
 } from "@exodus/contracts/workspace";
+import type * as GitVcsDriver from "../GitVcsDriverContract.ts";
 import { isMissingGitCwdError, isUnbornHeadStderr } from "./GitVcsExecFailure.ts";
 import { REVIEW_METADATA_MAX_OUTPUT_BYTES, type GitVcsExec } from "./GitVcsExec.ts";
 import {
@@ -30,16 +33,24 @@ export interface GitVcsReviewDeps {
   readonly exec: GitVcsExec;
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
-  readonly isServerInternalPath: (candidate: string) => boolean;
+  readonly isServerInternalPath: (candidate: string) => Effect.Effect<boolean>;
   readonly resolveReviewRepository: (
     cwd: string,
     needsCurrentBranch: boolean,
-  ) => Effect.Effect<{ worktreeRoot: string; currentBranch: string | null } | null, GitCommandError, never>;
+  ) => Effect.Effect<
+    { worktreeRoot: string; currentBranch: string | null } | null,
+    GitCommandError,
+    never
+  >;
   readonly prepareUntrackedReviewIndex: (
     cwd: string,
     pathArgs: ReadonlyArray<string>,
     onlyPath?: string,
-  ) => Effect.Effect<{ env?: NodeJS.ProcessEnv; omitted: boolean } | null, GitCommandError, never>;
+  ) => Effect.Effect<
+    { env?: NodeJS.ProcessEnv | undefined; omitted: boolean } | null,
+    GitCommandError,
+    Scope.Scope
+  >;
   readonly resolveReviewMergeBase: (
     cwd: string,
     branch: string | null,
@@ -544,56 +555,55 @@ export const makeGitVcsReview = Effect.fn("makeGitVcsReview")(function* (deps: G
 
   const getReviewDiffFileContents: GitVcsDriver.GitVcsDriver["Service"]["getReviewDiffFileContents"] =
     Effect.fn("getReviewDiffFileContents")(function* (input: ReviewDiffFileContentsInput) {
-    const repositoryRoot = yield* runGitStdout(
-      "GitVcsDriver.getReviewDiffFileContents.repositoryRoot",
-      input.cwd,
-      ["rev-parse", "--show-toplevel"],
-    ).pipe(Effect.map((value) => value.trim()));
-    if (repositoryRoot.length === 0) {
-      return yield* reviewDiffFileError(input, "Could not resolve the Git repository root.");
-    }
-    if (input.sourceKind === "commit") {
-      if (!input.headRef) {
-        return yield* reviewDiffFileError(input, "Selected commit is no longer available.");
+      const repositoryRoot = yield* runGitStdout(
+        "GitVcsDriver.getReviewDiffFileContents.repositoryRoot",
+        input.cwd,
+        ["rev-parse", "--show-toplevel"],
+      ).pipe(Effect.map((value) => value.trim()));
+      if (repositoryRoot.length === 0) {
+        return yield* reviewDiffFileError(input, "Could not resolve the Git repository root.");
       }
-      const commit = yield* resolveReviewCommit(input.cwd, input.headRef);
-      if (input.baseRef !== commit.parent) {
-        return yield* reviewDiffFileError(
-          input,
-          "Selected commit changed. Refresh the comparison.",
+      if (input.sourceKind === "commit") {
+        if (!input.headRef) {
+          return yield* reviewDiffFileError(input, "Selected commit is no longer available.");
+        }
+        const commit = yield* resolveReviewCommit(input.cwd, input.headRef);
+        if (input.baseRef !== commit.parent) {
+          return yield* reviewDiffFileError(
+            input,
+            "Selected commit changed. Refresh the comparison.",
+          );
+        }
+        const [oldContents, newContents] = yield* Effect.all(
+          [
+            input.changeType === "new"
+              ? Effect.succeed("")
+              : readReviewFileAtRevision(input, commit.parent, input.oldPath),
+            input.changeType === "deleted"
+              ? Effect.succeed("")
+              : readReviewFileAtRevision(input, commit.sha, input.newPath),
+          ],
+          { concurrency: 2 },
         );
+        return { oldContents, newContents };
       }
+      const oldRevision =
+        input.sourceKind === "working-tree"
+          ? (input.baseRef ?? "HEAD")
+          : (yield* resolveReviewMergeBase(input.cwd, null, input.baseRef ?? undefined)).mergeBase;
       const [oldContents, newContents] = yield* Effect.all(
         [
           input.changeType === "new"
             ? Effect.succeed("")
-            : readReviewFileAtRevision(input, commit.parent, input.oldPath),
+            : readReviewFileAtRevision(input, oldRevision, input.oldPath),
           input.changeType === "deleted"
             ? Effect.succeed("")
-            : readReviewFileAtRevision(input, commit.sha, input.newPath),
+            : readWorkingTreeReviewFile(input, repositoryRoot),
         ],
         { concurrency: 2 },
       );
       return { oldContents, newContents };
-    }
-    const oldRevision =
-      input.sourceKind === "working-tree"
-        ? (input.baseRef ?? "HEAD")
-        : (yield* resolveReviewMergeBase(input.cwd, null, input.baseRef ?? undefined)).mergeBase;
-    const [oldContents, newContents] = yield* Effect.all(
-      [
-        input.changeType === "new"
-          ? Effect.succeed("")
-          : readReviewFileAtRevision(input, oldRevision, input.oldPath),
-        input.changeType === "deleted"
-          ? Effect.succeed("")
-          : readWorkingTreeReviewFile(input, repositoryRoot),
-      ],
-      { concurrency: 2 },
-    );
-    return { oldContents, newContents };
-  });
-
+    });
 
   return {
     getReviewDiffPreview,

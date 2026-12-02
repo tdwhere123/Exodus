@@ -1,9 +1,31 @@
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  PositiveInt, ProjectId, RunAttemptId, RunId, BindingId, BotId, DeliveryId, EntityVersion, Revision, RoomId, } from "@exodus/contracts/protocol/identity";
+  PositiveInt,
+  ProjectId,
+  RunAttemptId,
+  RunId,
+  BindingId,
+  BotId,
+  DeliveryId,
+  EntityVersion,
+  Revision,
+  RoomId,
+} from "@exodus/contracts/protocol/identity";
 import { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
-  MessageId, RoomAddMemberCommand, RoomCancelDeliveryCommand, RoomChangeCoordinatorCommand, RoomCommand, RoomCreateCommand, RoomRemoveMemberCommand, RoomRenameCommand, RoomRetryDeliveryCommand, RoomSendMessageCommand, RoomSetProjectCommand, RoomStopMemberRunCommand, } from "@exodus/contracts/conversation";
+  MessageId,
+  RoomAddMemberCommand,
+  RoomCancelDeliveryCommand,
+  RoomChangeCoordinatorCommand,
+  RoomCommand,
+  RoomCreateCommand,
+  RoomRemoveMemberCommand,
+  RoomRenameCommand,
+  RoomRetryDeliveryCommand,
+  RoomSendMessageCommand,
+  RoomSetProjectCommand,
+  RoomStopMemberRunCommand,
+} from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -12,7 +34,20 @@ import { describe, expect, it } from "vite-plus/test";
 
 import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
 import { createExodusDispatchCommand } from "../../../src/protocol/command/command.ts";
-import { makeAddRoomMemberEnvelope, makeCancelRoomDeliveryEnvelope, makeChangeRoomCoordinatorEnvelope, makeCreateRoomEnvelope, makeRemoveRoomMemberEnvelope, makeRenameRoomEnvelope, makeRetryRoomDeliveryEnvelope, makeRoomClearMemberQueueEnvelope, makeRoomResumeMemberQueueEnvelope, makeSendRoomMessageEnvelope, makeSetRoomProjectEnvelope, makeStopRoomMemberRunEnvelope } from "../../../src/conversation/room/envelopes.ts";
+import {
+  makeAddRoomMemberEnvelope,
+  makeCancelRoomDeliveryEnvelope,
+  makeChangeRoomCoordinatorEnvelope,
+  makeCreateRoomEnvelope,
+  makeRemoveRoomMemberEnvelope,
+  makeRenameRoomEnvelope,
+  makeRetryRoomDeliveryEnvelope,
+  makeRoomClearMemberQueueEnvelope,
+  makeRoomResumeMemberQueueEnvelope,
+  makeSendRoomMessageEnvelope,
+  makeSetRoomProjectEnvelope,
+  makeStopRoomMemberRunEnvelope,
+} from "../../../src/conversation/room/envelopes.ts";
 
 const decodeEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
 const decodeRoomCommand = Schema.decodeUnknownSync(RoomCommand);
@@ -30,12 +65,18 @@ it("builds queue commands for one Room member", () => {
   const requestId = "room-control";
   const payload = { roomId: RoomId.make("room-1"), botId: botMain, expectedPauseVersion: 2 };
   expect(makeRoomResumeMemberQueueEnvelope({ requestId, ...payload })).toEqual({
-    requestId, command: "room.resumeMemberQueue", payload,
+    requestId,
+    command: "room.resumeMemberQueue",
+    payload,
   });
   expect(makeRoomClearMemberQueueEnvelope({ requestId, ...payload })).toEqual({
-    requestId, command: "room.clearMemberQueue", payload,
+    requestId,
+    command: "room.clearMemberQueue",
+    payload,
   });
-  expect(() => makeRoomClearMemberQueueEnvelope({ requestId, ...payload, expectedPauseVersion: 0 })).toThrow();
+  expect(() =>
+    makeRoomClearMemberQueueEnvelope({ requestId, ...payload, expectedPauseVersion: 0 }),
+  ).toThrow();
 });
 
 describe("Exodus Room client-runtime envelopes and selectors", () => {

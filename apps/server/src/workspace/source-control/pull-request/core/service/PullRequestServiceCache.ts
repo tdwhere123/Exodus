@@ -1,6 +1,6 @@
 import {
   PullRequestOperationError,
-  PullRequestSummary,
+  type PullRequestSummary,
   type PullRequestDetail,
   type PullRequestListFilters,
   type PullRequestListInput,
@@ -44,22 +44,12 @@ const LIST_STATS_CACHE_CAPACITY = 32;
 const FILES_VIEWED_CACHE_CAPACITY = 128;
 const FILES_VIEWED_CACHE_TTL = Duration.seconds(15);
 const LIST_STATS_CACHE_TTL = Duration.seconds(60);
-const REPORTED_STATE_DEDUPE_MS = 5 * 60 * 1_000;
 const REF_EPOCH_CAPACITY = 2_048;
 
-type PullRequestReading = Pick<
-  PullRequestSummary,
-  "state" | "isDraft" | "updatedAt" | "observedAt"
->;
-
-const supersedesReading = (current: PullRequestReading | undefined, next: PullRequestReading) => {
-  if (current === undefined) return true;
-  if (current.state === "merged" && next.state !== "merged") return false;
-  if (next.updatedAt !== current.updatedAt) return next.updatedAt > current.updatedAt;
-  return (next.observedAt ?? -Infinity) >= (current.observedAt ?? -Infinity);
-};
-
-const makeLastGoodRead = <A>(capacity: number, runFork: (effect: Effect.Effect<void>) => unknown) => {
+const makeLastGoodRead = <A>(
+  capacity: number,
+  runFork: (effect: Effect.Effect<void>) => unknown,
+) => {
   const held = new Map<string, { readonly at: number; readonly value: A }>();
   const record = (key: string, value: A) =>
     Effect.map(Clock.currentTimeMillis, (at) => {
@@ -128,7 +118,9 @@ const filtersOfKey = (
 };
 
 export type PullRequestServiceCacheInput = {
-  readonly requireProject: (ref: PullRequestRef) => Effect.Effect<SupportedProject, PullRequestError>;
+  readonly requireProject: (
+    ref: PullRequestRef,
+  ) => Effect.Effect<SupportedProject, PullRequestError>;
   readonly canonicalRef: <I extends PullRequestRef>(input: I) => Effect.Effect<I, PullRequestError>;
   readonly toPullRequestError: (
     operation: string,
@@ -146,8 +138,12 @@ export type PullRequestServiceCacheInput = {
     import("@exodus/contracts/workspace").PullRequestListStatsResult,
     PullRequestError
   >;
-  readonly detailUncached: (input: PullRequestRef) => Effect.Effect<PullRequestDetail, PullRequestError>;
-  readonly previewUncached: (input: PullRequestRef) => Effect.Effect<PullRequestPreview, PullRequestError>;
+  readonly detailUncached: (
+    input: PullRequestRef,
+  ) => Effect.Effect<PullRequestDetail, PullRequestError>;
+  readonly previewUncached: (
+    input: PullRequestRef,
+  ) => Effect.Effect<PullRequestPreview, PullRequestError>;
   readonly activityUncached: (
     input: PullRequestRef,
   ) => Effect.Effect<import("@exodus/contracts/workspace").PullRequestActivity, PullRequestError>;
@@ -167,154 +163,154 @@ export const pullRequestServiceCacheInput = Context.Reference<PullRequestService
 );
 
 export const makePullRequestServiceCache = Effect.gen(function* () {
-    const {
-      requireProject,
-      canonicalRef,
-      toPullRequestError,
-      requiredViewerOf,
+  const {
+    requireProject,
+    canonicalRef,
+    toPullRequestError,
+    requiredViewerOf,
+    listUncached,
+    listStatsUncached,
+    detailUncached,
+    previewUncached,
+    activityUncached,
+    filesViewedStore,
+    readCache,
+    clock,
+    runFork,
+  } = yield* pullRequestServiceCacheInput;
+  const lastGoodSummary = makeLastGoodRead<PullRequestSummary>(DETAIL_CACHE_CAPACITY, runFork);
+  const lastGoodDetail = makeLastGoodRead<PullRequestDetail>(DETAIL_CACHE_CAPACITY, runFork);
+  let epochCounter = 0;
+  let listingsEpoch = 0;
+  const refEpochs = new Map<string, number>();
+  const projectEpochs = new Map<ProjectId, number>();
+  let projectEpochFloor = 0;
+  const mergedEpochs = new Map<string, number>();
+  const filesViewedEpochs = new Map<string, number>();
+  const fileRevisionEpochs = new Map<string, number>();
+  let everyFileRevisionEpoch = 0;
+  const epochs = {
+    getEpoch: () => epochCounter,
+    refScope: (ref: PullRequestRef) =>
+      JSON.stringify([
+        ref.projectId,
+        ref.host?.toLowerCase() ?? "",
+        ref.repository.toLowerCase(),
+        ref.number,
+      ]),
+    bumpListingsEpoch: () => {
+      listingsEpoch = ++epochCounter;
+      return listingsEpoch;
+    },
+  };
+  const refEpoch = (ref: PullRequestRef) => {
+    const scope = epochs.refScope(ref);
+    return Math.max(
+      mergedEpochs.get(scope) ?? projectEpochs.get(ref.projectId) ?? projectEpochFloor,
+      refEpochs.get(scope) ?? 0,
+    );
+  };
+  const bumpEpoch = (held: Map<string, number>, ref: PullRequestRef) => {
+    const scope = epochs.refScope(ref);
+    if (!held.has(scope) && held.size >= REF_EPOCH_CAPACITY) {
+      const oldest = held.keys().next().value;
+      if (oldest !== undefined) held.delete(oldest);
+    }
+    held.set(scope, ++epochCounter);
+  };
+  const bumpRefEpoch = (ref: PullRequestRef) => bumpEpoch(refEpochs, ref);
+  const bumpFilesViewedEpoch = (ref: PullRequestRef) => bumpEpoch(filesViewedEpochs, ref);
+  const noteMerged = (ref: PullRequestRef) => {
+    const scope = epochs.refScope(ref);
+    if (mergedEpochs.has(scope)) return;
+    if (mergedEpochs.size >= REF_EPOCH_CAPACITY) {
+      const oldest = mergedEpochs.keys().next().value;
+      if (oldest !== undefined) mergedEpochs.delete(oldest);
+    }
+    mergedEpochs.set(scope, projectEpochs.get(ref.projectId) ?? projectEpochFloor);
+  };
+  const refCacheKey = (ref: CredentialRef) =>
+    JSON.stringify([
+      refEpoch(ref),
+      ref.projectId,
+      ref.host?.toLowerCase() ?? null,
+      ref.repository.toLowerCase(),
+      ref.number,
+      ref.expectedAccountId ?? null,
+      ref[credentialNamespace] ?? null,
+    ]);
+  const refOfCacheKey = (key: string): PullRequestRef => {
+    const [, projectId, host, repository, number, expectedAccountId, fingerprint] = JSON.parse(
+      key,
+    ) as [number, string, string | null, string, number, string | null, string | null];
+    return {
+      projectId,
+      ...(host === null ? {} : { host }),
+      ...(expectedAccountId === null ? {} : { expectedAccountId }),
+      ...(fingerprint === null ? {} : { [credentialNamespace]: fingerprint }),
+      repository,
+      number,
+    } as PullRequestRef;
+  };
+  const viewedFiles = ViewedFiles.make({
+    filesViewedStore,
+    requireProject,
+    requiredViewerOf,
+    toPullRequestError,
+    runFork,
+    refEpoch,
+    fileRevisionsEpoch: (ref) =>
+      `${everyFileRevisionEpoch}:${fileRevisionEpochs.get(epochs.refScope(ref)) ?? 0}`,
+  });
+  const caches = yield* makeReadCaches.pipe(
+    Effect.provideService(pullRequestReadCachesInput, {
       listUncached,
       listStatsUncached,
       detailUncached,
       previewUncached,
       activityUncached,
-      filesViewedStore,
-      readCache,
-      clock,
-      runFork,
-    } = yield* pullRequestServiceCacheInput;
-    const lastGoodSummary = makeLastGoodRead<PullRequestSummary>(DETAIL_CACHE_CAPACITY, runFork);
-    const lastGoodDetail = makeLastGoodRead<PullRequestDetail>(DETAIL_CACHE_CAPACITY, runFork);
-    let epochCounter = 0;
-    let listingsEpoch = 0;
-    const refEpochs = new Map<string, number>();
-    const projectEpochs = new Map<ProjectId, number>();
-    let projectEpochFloor = 0;
-    const mergedEpochs = new Map<string, number>();
-    const filesViewedEpochs = new Map<string, number>();
-    const fileRevisionEpochs = new Map<string, number>();
-    let everyFileRevisionEpoch = 0;
-    const epochs = {
-      getEpoch: () => epochCounter,
-      refScope: (ref: PullRequestRef) =>
-        JSON.stringify([
-          ref.projectId,
-          ref.host?.toLowerCase() ?? "",
-          ref.repository.toLowerCase(),
-          ref.number,
-        ]),
-      bumpListingsEpoch: () => {
-        listingsEpoch = ++epochCounter;
-        return listingsEpoch;
-      },
-    };
-    const refEpoch = (ref: PullRequestRef) => {
-      const scope = epochs.refScope(ref);
-      return Math.max(
-        mergedEpochs.get(scope) ?? projectEpochs.get(ref.projectId) ?? projectEpochFloor,
-        refEpochs.get(scope) ?? 0,
-      );
-    };
-    const bumpEpoch = (held: Map<string, number>, ref: PullRequestRef) => {
-      const scope = epochs.refScope(ref);
-      if (!held.has(scope) && held.size >= REF_EPOCH_CAPACITY) {
-        const oldest = held.keys().next().value;
-        if (oldest !== undefined) held.delete(oldest);
-      }
-      held.set(scope, ++epochCounter);
-    };
-    const bumpRefEpoch = (ref: PullRequestRef) => bumpEpoch(refEpochs, ref);
-    const bumpFilesViewedEpoch = (ref: PullRequestRef) => bumpEpoch(filesViewedEpochs, ref);
-    const noteMerged = (ref: PullRequestRef) => {
-      const scope = epochs.refScope(ref);
-      if (mergedEpochs.has(scope)) return;
-      if (mergedEpochs.size >= REF_EPOCH_CAPACITY) {
-        const oldest = mergedEpochs.keys().next().value;
-        if (oldest !== undefined) mergedEpochs.delete(oldest);
-      }
-      mergedEpochs.set(scope, projectEpochs.get(ref.projectId) ?? projectEpochFloor);
-    };
-    const refCacheKey = (ref: CredentialRef) =>
-      JSON.stringify([
-        refEpoch(ref),
-        ref.projectId,
-        ref.host?.toLowerCase() ?? null,
-        ref.repository.toLowerCase(),
-        ref.number,
-        ref.expectedAccountId ?? null,
-        ref[credentialNamespace] ?? null,
-      ]);
-    const refOfCacheKey = (key: string): PullRequestRef => {
-      const [, projectId, host, repository, number, expectedAccountId, fingerprint] = JSON.parse(
-        key,
-      ) as [number, string, string | null, string, number, string | null, string | null];
-      return {
-        projectId,
-        ...(host === null ? {} : { host }),
-        ...(expectedAccountId === null ? {} : { expectedAccountId }),
-        ...(fingerprint === null ? {} : { [credentialNamespace]: fingerprint }),
-        repository,
-        number,
-      } as PullRequestRef;
-    };
-    const viewedFiles = ViewedFiles.make({
-      filesViewedStore,
       requireProject,
-      requiredViewerOf,
       toPullRequestError,
-      runFork,
-      refEpoch,
-      fileRevisionsEpoch: (ref) =>
-        `${everyFileRevisionEpoch}:${fileRevisionEpochs.get(epochs.refScope(ref)) ?? 0}`,
-    });
-    const caches = yield* makeReadCaches.pipe(
-      Effect.provideService(pullRequestReadCachesInput, {
-        listUncached,
-        listStatsUncached,
-        detailUncached,
-        previewUncached,
-        activityUncached,
-        requireProject,
-        toPullRequestError,
-        refOfCacheKey,
-        refCacheKey,
-        lastGoodSummary,
-        clock,
-        getListingsEpoch: () => listingsEpoch,
-      }),
-    );
-    return {
-      ...caches,
-      ...epochs,
-      lastGoodSummary,
-      lastGoodDetail,
-      viewedFiles,
-      refCacheKey,
       refOfCacheKey,
-      refEpoch,
-      bumpRefEpoch,
-      bumpFilesViewedEpoch,
-      bumpEpoch,
-      noteMerged,
-      fileRevisionEpochs,
-      filesViewedEpochs,
-      projectEpochs,
+      refCacheKey,
+      lastGoodSummary,
+      clock,
       getListingsEpoch: () => listingsEpoch,
-      setListingsEpoch: (value: number) => {
-        listingsEpoch = value;
-      },
-      getEpochCounter: () => epochCounter,
-      bumpEpochCounter: () => ++epochCounter,
-      setEveryFileRevisionEpoch: (value: number) => {
-        everyFileRevisionEpoch = value;
-      },
-      getProjectEpochFloor: () => projectEpochFloor,
-      setProjectEpochFloor: (value: number) => {
-        projectEpochFloor = value;
-      },
-      persistedRead: makePersistedRead(requireProject, readCache, epochs.refScope),
-      credentialCached: makeCredentialCached(canonicalRef),
-    };
-  });
+    }),
+  );
+  return {
+    ...caches,
+    ...epochs,
+    lastGoodSummary,
+    lastGoodDetail,
+    viewedFiles,
+    refCacheKey,
+    refOfCacheKey,
+    refEpoch,
+    bumpRefEpoch,
+    bumpFilesViewedEpoch,
+    bumpEpoch,
+    noteMerged,
+    fileRevisionEpochs,
+    filesViewedEpochs,
+    projectEpochs,
+    getListingsEpoch: () => listingsEpoch,
+    setListingsEpoch: (value: number) => {
+      listingsEpoch = value;
+    },
+    getEpochCounter: () => epochCounter,
+    bumpEpochCounter: () => ++epochCounter,
+    setEveryFileRevisionEpoch: (value: number) => {
+      everyFileRevisionEpoch = value;
+    },
+    getProjectEpochFloor: () => projectEpochFloor,
+    setProjectEpochFloor: (value: number) => {
+      projectEpochFloor = value;
+    },
+    persistedRead: makePersistedRead(requireProject, readCache, epochs.refScope),
+    credentialCached: makeCredentialCached(canonicalRef),
+  };
+});
 
 type PullRequestReadCachesInput = {
   readonly listUncached: PullRequestServiceCacheInput["listUncached"];
@@ -519,13 +515,10 @@ const makeReadCaches = Effect.gen(function* () {
         Exit.isSuccess(exit) ? detailTimeToLive(exit.value.state) : Duration.zero,
     },
   );
-  const filesViewedCache = yield* Cache.makeWith(
-    (_key: string) => Effect.die("bound later"),
-    {
-      capacity: FILES_VIEWED_CACHE_CAPACITY,
-      timeToLive: (exit) => (Exit.isSuccess(exit) ? FILES_VIEWED_CACHE_TTL : Duration.zero),
-    },
-  );
+  const filesViewedCache = yield* Cache.makeWith((_key: string) => Effect.die("bound later"), {
+    capacity: FILES_VIEWED_CACHE_CAPACITY,
+    timeToLive: (exit) => (Exit.isSuccess(exit) ? FILES_VIEWED_CACHE_TTL : Duration.zero),
+  });
   const listStatsCache = yield* Cache.makeWith(
     (key: string) => {
       const [, refs] = JSON.parse(key) as [number, ReadonlyArray<[string, string, number, number]>];
@@ -533,7 +526,11 @@ const makeReadCaches = Effect.gen(function* () {
         .listStatsUncached({
           refs: refs.map(([projectId, repository, number]) => ({ projectId, repository, number })),
         } as unknown as PullRequestListStatsInput)
-        .pipe(Effect.flatMap((result) => Clock.currentTimeMillis.pipe(Effect.map((at) => ({ result, at })))));
+        .pipe(
+          Effect.flatMap((result) =>
+            Clock.currentTimeMillis.pipe(Effect.map((at) => ({ result, at }))),
+          ),
+        );
     },
     {
       capacity: LIST_STATS_CACHE_CAPACITY,

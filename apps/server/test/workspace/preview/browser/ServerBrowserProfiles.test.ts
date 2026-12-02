@@ -18,8 +18,9 @@ import * as Broker from "../../../../src/workspace/preview/session/PreviewAutoma
 import * as Manager from "../../../../src/workspace/preview/session/Manager.ts";
 import * as ServerBrowser from "../../../../src/workspace/preview/browser/ServerBrowser.ts";
 
-vi.mock("../../../../src/workspace/preview/browser/ServerBrowserContexts.ts", () =>
-  import("./ServerBrowserHarness.ts"),
+vi.mock(
+  "../../../../src/workspace/preview/browser/ServerBrowserContexts.ts",
+  () => import("./ServerBrowserHarness.ts"),
 );
 
 import {
@@ -341,4 +342,3 @@ it.effect("profiles reported by one client survive another client's report", () 
     }),
   ).pipe(Effect.provide(layer)),
 );
-

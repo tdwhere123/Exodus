@@ -16,9 +16,14 @@ import type { GitVcsStatusFetchEntry } from "../GitVcsFetch.ts";
 
 export interface GitVcsRemotePullDeps {
   readonly exec: GitVcsExec;
-  readonly readCurrentBranch: (operation: string, cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
+  readonly readCurrentBranch: (
+    operation: string,
+    cwd: string,
+  ) => Effect.Effect<string | null, GitCommandError, never>;
   readonly readConfigValue: GitVcsDriver.GitVcsDriver["Service"]["readConfigValue"];
-  readonly readCurrentUpstreamRef: (cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
+  readonly readCurrentUpstreamRef: (
+    cwd: string,
+  ) => Effect.Effect<string | null, GitCommandError, never>;
   readonly resolveGitCommonDir: (cwd: string) => Effect.Effect<string, GitCommandError, never>;
   readonly statusFetches: Map<string, GitVcsStatusFetchEntry>;
 }

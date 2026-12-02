@@ -43,7 +43,6 @@ import {
   isHandoffSourceRun,
   isStrictForkDispatch,
   lastDeliveredRunForProviderThread,
-  providerThreadForRun,
   rootProviderThreadsForProvider,
 } from "../thread/contextTransferState.ts";
 import { emitMergeBackConsumption, makePrepareMergeBackHandoff } from "./messageMergeBack.ts";

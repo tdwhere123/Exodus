@@ -61,7 +61,10 @@ import {
   waitForDesktopUpdateTarget,
   runDesktopCommitWithReconnectObserver,
 } from "../../../../src/host/settings/server/server.ts";
-import { errorDisplayMessage, errorI18nMessage } from "../../../../src/host/diagnostics/translatable.ts";
+import {
+  errorDisplayMessage,
+  errorI18nMessage,
+} from "../../../../src/host/diagnostics/translatable.ts";
 import { runAtomCommand } from "../../../../src/transport/rpc/runtime.ts";
 
 const CONFIG = {
@@ -410,9 +413,7 @@ describe("accepted server update recovery", () => {
   );
 });
 
-
 describe("server state projection", () => {
-
   it("only treats a legacy transport interruption as an unacknowledged handoff", () => {
     expect(isLegacyUpdateHandoffLoss(Cause.interrupt(1))).toBe(true);
     expect(
@@ -599,9 +600,6 @@ describe("server state projection", () => {
       ),
     ).toBe(true);
   });
-
-
-
 
   it.effect("shows a reported stall but never caches it", () =>
     Effect.gen(function* () {

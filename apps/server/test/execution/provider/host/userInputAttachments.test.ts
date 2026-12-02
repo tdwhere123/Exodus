@@ -140,7 +140,6 @@ describe("question answer paths", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-
   it.effect("keeps selected values intact and appends an actual readable server path", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

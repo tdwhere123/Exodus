@@ -1,10 +1,5 @@
-import {
-  EnvironmentId,
-} from "@exodus/contracts/protocol/identity";
-import {
-  type ServerConfig,
-  type ServerLifecycleWelcomePayload,
-} from "@exodus/contracts/host";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { type ServerConfig, type ServerLifecycleWelcomePayload } from "@exodus/contracts/host";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -257,9 +252,7 @@ it.effect("clears a welcome until the reconnected session sends its own", () =>
             Effect.map(Option.getOrThrow),
           );
 
-        const first = yield* nextResolved((value) => value === firstWelcome).pipe(
-          Effect.forkChild,
-        );
+        const first = yield* nextResolved((value) => value === firstWelcome).pipe(Effect.forkChild);
         yield* Queue.offer(firstEvents, { type: "welcome", payload: firstWelcome });
         expect(yield* Fiber.join(first)).toBe(firstWelcome);
 

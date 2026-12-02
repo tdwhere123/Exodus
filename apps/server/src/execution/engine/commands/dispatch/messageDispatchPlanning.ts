@@ -6,6 +6,7 @@ import {
   latestProviderTurnForAttempt,
   type OrchestrationV2Command,
   type OrchestrationV2ConversationMessage,
+  type OrchestrationV2RunAttempt,
   type OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import type { RunId } from "@exodus/contracts/protocol/identity";
@@ -28,6 +29,21 @@ export type MessageDispatchCommand = Extract<
   OrchestrationV2Command,
   { readonly type: "message.dispatch" }
 >;
+
+export function isManualContinuationCurrent(
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "attempts">,
+  sourceRunId: RunId,
+): boolean {
+  const source = projection.runs.find((run) => run.id === sourceRunId);
+  const latestAttempt = projection.attempts
+    .filter((attempt) => attempt.runId === source?.id)
+    .reduce<OrchestrationV2RunAttempt | undefined>(
+      (latest, attempt) =>
+        latest === undefined || attempt.attemptOrdinal > latest.attemptOrdinal ? attempt : latest,
+      undefined,
+    );
+  return latestAttempt !== undefined && latestAttempt.id === source?.activeAttemptId;
+}
 
 export function resolveInitialMessageDispatchMode(
   projection: OrchestrationV2ThreadProjection,

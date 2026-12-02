@@ -4,7 +4,6 @@ import type {
   OrchestrationV2ContextTransfer,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
-  OrchestrationV2Run,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
@@ -254,7 +253,11 @@ export const emitMergeBackConsumption = Effect.fnUntraced(function* ({
     occurredAt: now,
   };
   if (mergeBackHandoff !== null) {
-    yield* emitEvent({ type: "context-handoff.updated", ...transferEvent, payload: mergeBackHandoff });
+    yield* emitEvent({
+      type: "context-handoff.updated",
+      ...transferEvent,
+      payload: mergeBackHandoff,
+    });
   }
   for (const supersededTransfer of supersededMergeBackTransfers) {
     yield* emitEvent({

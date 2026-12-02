@@ -1,58 +1,28 @@
-import { WorkspaceThreadRecords } from "../../../src/workspace/project/store/workspaceThreadPorts.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { it } from "@effect/vitest";
 import {
   DEFAULT_TERMINAL_ID,
-  TerminalCwdNotFoundError,
   retainedTerminalHistory,
   TerminalProviderInstanceNotFoundError,
   type TerminalAttachStreamEvent,
-  type TerminalEvent,
-  type TerminalOpenInput,
 } from "@exodus/contracts/workspace";
-import { ProjectId, ThreadId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
-import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { SpawnExecutableResolution } from "@exodus/shared/shell";
-import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
-import * as NodePtyAdapter from "../../../src/workspace/terminal/NodePtyAdapter.ts";
-import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Base64Url from "effect/encoding/Base64Url";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as PlatformError from "effect/PlatformError";
-import * as Path from "effect/Path";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Ref from "effect/Ref";
-import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as TestClock from "effect/testing/TestClock";
 import { expect, vi } from "vite-plus/test";
 
-import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as ProcessRunner from "../../../src/platform/process/processRunner.ts";
-import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
-import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
-import * as ProjectSetupScriptRunner from "../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
-import { terminalProviderEnvironment } from "../../../src/composition/drivers/providerTerminalEnvironment.ts";
-import * as TerminalManager from "../../../src/workspace/terminal/Manager.ts";
-import { resolveProviderInstanceTerminalEnvironment } from "../../../src/workspace/terminal/providerInstanceEnvironment.ts";
-import * as GitWorkflowService from "../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
-import { makePrepareTerminalLaunch } from "../../../src/workspace/files/leases/restoreMissingWorktree.ts";
-import { layerNoTaskFolders } from "../../testkit/execution/ProviderTurnStartService.testkit.ts";
-import { withWorkspaceLease } from "../../../src/workspace/files/leases/workspaceLease.ts";
 import { terminalOutputStream } from "../../../src/workspace/terminal/OutputProtocol.ts";
-import * as PtyAdapter from "@exodus/shared/PtyAdapter";
-import packageJson from "../../../package.json" with { type: "json" };
 
 vi.mock("effect/SynchronizedRef", async (importOriginal) => {
   const original = await importOriginal<typeof SynchronizedRef>();
@@ -62,18 +32,12 @@ vi.mock("effect/SynchronizedRef", async (importOriginal) => {
 // The server omits DOM types, which include TypeScript's WebAssembly declarations.
 
 import {
-  FakePtyAdapter,
-  FakePtyProcess,
   GatedPtyAdapter,
   POWERSHELL_ARGS,
   createManager,
-  historyLogPath,
   layerWithHostPlatform,
   openInput,
-  pathExists,
   publishPastOutputBudget,
-  readFileString,
-  writeFileString,
 } from "./TerminalManagerHarness.ts";
 
 it.layer(

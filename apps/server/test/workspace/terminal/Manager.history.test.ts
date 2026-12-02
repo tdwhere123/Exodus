@@ -1,10 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  DEFAULT_TERMINAL_ID,
-  type TerminalAttachStreamEvent,
-} from "@exodus/contracts/workspace";
+import { DEFAULT_TERMINAL_ID, type TerminalAttachStreamEvent } from "@exodus/contracts/workspace";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -838,5 +835,4 @@ it.layer(
       expect(yield* pathExists(legacyPath)).toBe(false);
     }),
   );
-
 });

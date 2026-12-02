@@ -32,8 +32,9 @@ import ObservationLedgerHardening from "./016_ObservationLedgerHardening.ts";
 import ObservationLedgerGenerationRepair from "./017_ObservationLedgerGenerationRepair.ts";
 import ConversationReadCursors from "./018_ConversationReadCursors.ts";
 import WorkerDispatchAndReports from "./019_WorkerDispatchAndReports.ts";
-import PersonaSelfHabitsSeed from "./020_PersonaSelfHabitsSeed.ts";
+import PersonaSelfHabitsSeed, { PersonaSeedStateDirectory } from "./020_PersonaSelfHabitsSeed.ts";
 import PersonaSelfHabitsBackfill from "./021_PersonaSelfHabitsBackfill.ts";
+import PersonaSelfHabitsSeedBlobs from "./022_PersonaSelfHabitsSeedBlobs.ts";
 
 const migrationEntries = [
   [1, "EngineBaselineV2", EngineBaselineV2],
@@ -46,6 +47,7 @@ const migrationEntries = [
   [19, "WorkerDispatchAndReports", WorkerDispatchAndReports],
   [20, "PersonaSelfHabitsSeed", PersonaSelfHabitsSeed],
   [21, "PersonaSelfHabitsBackfill", PersonaSelfHabitsBackfill],
+  [22, "PersonaSelfHabitsSeedBlobs", PersonaSelfHabitsSeedBlobs],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -149,7 +151,11 @@ const verifyForeignKeys = Effect.gen(function* () {
 
 export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
-}: { readonly toMigrationInclusive?: number | undefined } = {}) {
+  personaSeedStateDir,
+}: {
+  readonly toMigrationInclusive?: number | undefined;
+  readonly personaSeedStateDir?: string | undefined;
+} = {}) {
   const recorded = yield* readCompatibleMigrationHistory();
   // 001 already ran on EngineBaseline DBs. Fill objects later folded into 001/003 without replaying them.
   // Sentinel reads, group DDL, and FK check share one transaction so a crash cannot keep a partial group.
@@ -199,7 +205,9 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
         [`${id}_${name}`]: migration.pipe(Effect.andThen(verifyForeignKeys)),
       }),
     });
-    executed.push(...(yield* apply));
+    executed.push(
+      ...(yield* apply.pipe(Effect.provideService(PersonaSeedStateDirectory, personaSeedStateDir))),
+    );
   }
   yield* Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(
     Effect.annotateLogs({ migrations: executed.map(([id, name]) => `${id}_${name}`) }),

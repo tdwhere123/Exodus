@@ -23,7 +23,16 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { makeGitVcsDriverCore } from "../../../../../src/workspace/source-control/git/driver/GitVcsDriverCore.ts";
 import * as GitVcsDriver from "../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 
-import { git, initRepoWithCommit, layerServerConfig, layerTest, makeNonRepositoryHandle, makeSuccessfulHandle, makeTmpDir, writeTextFile } from "./GitVcsDriverCoreHarness.ts";
+import {
+  git,
+  initRepoWithCommit,
+  layerServerConfig,
+  layerTest,
+  makeNonRepositoryHandle,
+  makeSuccessfulHandle,
+  makeTmpDir,
+  writeTextFile,
+} from "./GitVcsDriverCoreHarness.ts";
 
 it.effect("runs background Git in its own lane so user commands never queue behind it", () =>
   Effect.gen(function* () {

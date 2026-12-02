@@ -1,7 +1,12 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Playwright download mocks perform real file operations outside the Effect runtime.
 
 import { it } from "@effect/vitest";
-import { PreviewTabId, type PreviewAutomationResizeResult, type PreviewAutomationSnapshot, type PreviewAutomationStatus } from "@exodus/contracts/workspace";
+import {
+  PreviewTabId,
+  type PreviewAutomationResizeResult,
+  type PreviewAutomationSnapshot,
+  type PreviewAutomationStatus,
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -9,7 +14,7 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as TestClock from "effect/testing/TestClock";
-import { chromium, type Page } from "playwright-core";
+import { chromium } from "playwright-core";
 import { beforeEach, expect, vi } from "vite-plus/test";
 
 import * as Broker from "../../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
@@ -18,8 +23,9 @@ import * as Manager from "../../../../src/workspace/preview/session/Manager.ts";
 import * as PreviewAgentActivity from "../../../../src/workspace/preview/session/PreviewAgentActivity.ts";
 import * as ServerBrowser from "../../../../src/workspace/preview/browser/ServerBrowser.ts";
 
-vi.mock("../../../../src/workspace/preview/browser/ServerBrowserContexts.ts", () =>
-  import("./ServerBrowserHarness.ts"),
+vi.mock(
+  "../../../../src/workspace/preview/browser/ServerBrowserContexts.ts",
+  () => import("./ServerBrowserHarness.ts"),
 );
 
 import {

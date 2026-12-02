@@ -1,7 +1,11 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Playwright download mocks perform real file operations outside the Effect runtime.
 
 import { it } from "@effect/vitest";
-import { PreviewTabId, type PreviewAutomationSnapshot, type PreviewAutomationStatus } from "@exodus/contracts/workspace";
+import {
+  PreviewTabId,
+  type PreviewAutomationSnapshot,
+  type PreviewAutomationStatus,
+} from "@exodus/contracts/workspace";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -9,15 +13,15 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import { type Page } from "playwright-core";
 import { beforeEach, expect, vi } from "vite-plus/test";
 
 import * as Broker from "../../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
 import * as Manager from "../../../../src/workspace/preview/session/Manager.ts";
 import * as ServerBrowser from "../../../../src/workspace/preview/browser/ServerBrowser.ts";
 
-vi.mock("../../../../src/workspace/preview/browser/ServerBrowserContexts.ts", () =>
-  import("./ServerBrowserHarness.ts"),
+vi.mock(
+  "../../../../src/workspace/preview/browser/ServerBrowserContexts.ts",
+  () => import("./ServerBrowserHarness.ts"),
 );
 
 import {
@@ -503,7 +507,9 @@ it.effect("failed session and browser launches release capacity, as does closing
       // A failed launch must not leave a session a viewer can relaunch past the budget.
       expect((yield* manager.list({ threadId: scope.thread.threadId })).sessions).toHaveLength(7);
       browserTestState.contextFailure = null;
-      browserTestState.pageSetupFailure = new Error("Target page, context or browser has been closed");
+      browserTestState.pageSetupFailure = new Error(
+        "Target page, context or browser has been closed",
+      );
       expect(yield* open.pipe(Effect.result)).toMatchObject({ _tag: "Failure" });
       browserTestState.pageSetupFailure = null;
       // Setup that fails after the page exists must not leave the page or its context open.

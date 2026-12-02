@@ -1,7 +1,11 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Playwright download mocks perform real file operations outside the Effect runtime.
 
 import { it } from "@effect/vitest";
-import { PreviewTabId, type PreviewAutomationSnapshot, type PreviewAutomationStatus } from "@exodus/contracts/workspace";
+import {
+  PreviewTabId,
+  type PreviewAutomationSnapshot,
+  type PreviewAutomationStatus,
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -12,8 +16,9 @@ import { beforeEach, expect, vi } from "vite-plus/test";
 import * as Broker from "../../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
 import * as ServerBrowser from "../../../../src/workspace/preview/browser/ServerBrowser.ts";
 
-vi.mock("../../../../src/workspace/preview/browser/ServerBrowserContexts.ts", () =>
-  import("./ServerBrowserHarness.ts"),
+vi.mock(
+  "../../../../src/workspace/preview/browser/ServerBrowserContexts.ts",
+  () => import("./ServerBrowserHarness.ts"),
 );
 
 import {
@@ -394,4 +399,3 @@ it.effect("a busy embedded frame does not hold a copy key back from the page", (
     }),
   ).pipe(Effect.provide(layer)),
 );
-

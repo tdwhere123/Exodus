@@ -9,7 +9,6 @@ import {
 import type { OrchestrationV2ContextTransfer } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 
 import {
   refuseMultipleMergeBackSources,
@@ -74,11 +73,8 @@ describe("queued merge-back selection", () => {
     Effect.gen(function* () {
       const first = transfer("transfer:a", firstFork, now);
       const second = transfer("transfer:b", secondFork, DateTime.add(now, { seconds: 1 }));
-      const exit = yield* Effect.exit(refuseMultipleMergeBackSources(command, [first, second]));
-      assert.isTrue(Exit.isFailure(exit));
-      if (Exit.isFailure(exit) && exit.cause._tag === "Fail") {
-        assert.include(String(exit.cause.error.cause), "multiple forks");
-      }
+      const error = yield* Effect.flip(refuseMultipleMergeBackSources(command, [first, second]));
+      assert.include(String(error.cause), "multiple forks");
     }),
   );
 });

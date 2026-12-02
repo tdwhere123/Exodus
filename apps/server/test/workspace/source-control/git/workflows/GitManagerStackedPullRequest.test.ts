@@ -1,4 +1,8 @@
-import { SourceControlProviderError as SourceControlProviderFailure, type PullRequestActionInput, type GitActionProgressEvent } from "@exodus/contracts/workspace";
+import {
+  SourceControlProviderError as SourceControlProviderFailure,
+  type PullRequestActionInput,
+  type GitActionProgressEvent,
+} from "@exodus/contracts/workspace";
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -8,7 +12,15 @@ import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
 
-import { EventId, MessageId, ProjectId, ProviderInstanceId, RunId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
+import {
+  EventId,
+  MessageId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as TextGeneration from "../../../../../src/execution/provider/text-generation/TextGeneration.ts";
 import { fromRunner, decodeJsonReply } from "@exodus/provider-core/server/textGenerationOperations";
@@ -16,10 +28,20 @@ import * as GitVcsDriver from "../../../../../src/workspace/source-control/git/d
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
 
-import { configureVisibleRemoteUrlWithLocalRewrite, createBareRemote, createFakeSourceControlProvider, created, initRepo, layerGitManagerTest, makeManager, makeTempDir, runGit, runStackedAction } from "./GitManagerHarness.ts";
+import {
+  configureVisibleRemoteUrlWithLocalRewrite,
+  createBareRemote,
+  createFakeSourceControlProvider,
+  created,
+  initRepo,
+  layerGitManagerTest,
+  makeManager,
+  makeTempDir,
+  runGit,
+  runStackedAction,
+} from "./GitManagerHarness.ts";
 
-it.layer(layerGitManagerTest)('GitManager stacked pull requests', (it) => {
-
+it.layer(layerGitManagerTest)("GitManager stacked pull requests", (it) => {
   it.effect("create_pr preserves dirty work on an already pushed branch", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");

@@ -10,8 +10,6 @@ import {
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
-  ProviderTurnId,
-  RunAttemptId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -115,9 +113,6 @@ const createRun = Effect.fn(function* (
   });
   return runId;
 });
-
-
-
 
 it.effect("selects unfinished recovery work without reading settled thread histories", () =>
   Effect.gen(function* () {
@@ -999,9 +994,6 @@ it.effect("reads the run that owns a background roster, not a queued or resumed 
   }).pipe(Effect.provide(layerTest)),
 );
 
-
-
-
 it.effect("marks fork descendants unreadable when their source is missing or corrupt", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -1030,4 +1022,3 @@ it.effect("marks fork descendants unreadable when their source is missing or cor
     );
   }).pipe(Effect.provide(layerTest)),
 );
-

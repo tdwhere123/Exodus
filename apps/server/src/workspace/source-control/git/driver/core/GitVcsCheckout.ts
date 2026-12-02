@@ -54,7 +54,6 @@ function deriveLocalBranchNameFromRemoteRef(branchName: string): string | null {
   return localBranch.length > 0 ? localBranch : null;
 }
 
-
 export interface GitVcsCheckoutDeps {
   readonly exec: GitVcsExec;
   readonly retryWhileConfigLocked: <A>(
@@ -65,9 +64,12 @@ export interface GitVcsCheckoutDeps {
 
 export const makeGitVcsCheckout = (deps: GitVcsCheckoutDeps) => {
   const { exec, retryWhileConfigLocked, resolveCommit } = deps;
-  const { executeGit, executeGitWithStableDiagnostics, runGit, runGitStdout, withSharedConfigLock } = exec;
+  const { executeGit, executeGitWithStableDiagnostics, runGitStdout, withSharedConfigLock } = exec;
 
-  const branchExists = (cwd: string, refName: string): Effect.Effect<boolean, GitCommandError, never> =>
+  const branchExists = (
+    cwd: string,
+    refName: string,
+  ): Effect.Effect<boolean, GitCommandError, never> =>
     executeGit(
       "GitVcsDriver.branchExists",
       cwd,
@@ -443,7 +445,6 @@ export const makeGitVcsCheckout = (deps: GitVcsCheckoutDeps) => {
 
   return {
     branchExists,
-    resolveAvailableBranchName,
     createBranchAt,
     createBranch,
     refreshCheckedOutBranch,

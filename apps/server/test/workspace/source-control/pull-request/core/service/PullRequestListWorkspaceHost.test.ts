@@ -1,11 +1,20 @@
-import { SourceControlProviderKind, type OrchestrationProjectShell } from "@exodus/contracts/workspace";
+import {
+  SourceControlProviderKind,
+  type OrchestrationProjectShell,
+} from "@exodus/contracts/workspace";
 import { assert, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import type { ProjectId } from "@exodus/contracts/protocol/identity";
 
 import { fakePullRequestProvider } from "@exodus/source-control-testing/fakeSourceControlDriver";
 
-import { changeRequest, hostedChangeRequest, keyedByCanonicalKey, makeService, project } from "./PullRequestServiceHarness.ts";
+import {
+  changeRequest,
+  hostedChangeRequest,
+  keyedByCanonicalKey,
+  makeService,
+  project,
+} from "./PullRequestServiceHarness.ts";
 
 it.effect("lists GitHub Enterprise PRs for a stored unknown repository after host discovery", () =>
   Effect.gen(function* () {

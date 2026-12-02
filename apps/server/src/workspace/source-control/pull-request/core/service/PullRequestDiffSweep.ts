@@ -2,7 +2,6 @@ import { parseDiffFilePaths } from "@exodus/source-control-core/server/diffFileR
 import {
   PullRequestOperationError,
   type PullRequestDiffFileContentsInput,
-  type PullRequestDiffFileContentsResult,
   type PullRequestDiffInput,
   type PullRequestDiffResult,
   type PullRequestRef,
@@ -36,9 +35,7 @@ const DIFF_CACHE_PATCH_BUDGET_BYTES = 32 * 1024 * 1024;
 const canCacheDiff = (value: PullRequestDiffResult) =>
   value.patch.length * 2 <= DIFF_CACHE_PATCH_BUDGET_BYTES;
 
-export const diffCacheEvictions = (
-  entries: Iterable<readonly [string, PullRequestDiffResult]>,
-) => {
+export const diffCacheEvictions = (entries: Iterable<readonly [string, PullRequestDiffResult]>) => {
   let bytes = 0;
   const evictions: string[] = [];
   for (const [key, value] of Array.from(entries).toReversed()) {
@@ -71,7 +68,10 @@ const makeStaleDiff = (armDiffSweep: () => void) => {
       }
       armDiffSweep();
     });
-  const revalidate = <E>(read: Effect.Effect<PullRequestDiffResult, E>, runFork: (effect: Effect.Effect<void>) => unknown) =>
+  const revalidate = <E>(
+    read: Effect.Effect<PullRequestDiffResult, E>,
+    runFork: (effect: Effect.Effect<void>) => unknown,
+  ) =>
     Effect.context<never>().pipe(
       Effect.flatMap((caller) =>
         Effect.sync(() => runFork(Effect.ignore(read).pipe(Effect.provideContext(caller)))),
@@ -99,7 +99,9 @@ const makeStaleDiff = (armDiffSweep: () => void) => {
 };
 
 export type PullRequestDiffSweepInput = {
-  readonly requireProject: (ref: PullRequestRef) => Effect.Effect<SupportedProject, PullRequestError>;
+  readonly requireProject: (
+    ref: PullRequestRef,
+  ) => Effect.Effect<SupportedProject, PullRequestError>;
   readonly toPullRequestError: (
     operation: string,
   ) => (error: PullRequestProviderError) => PullRequestError;
@@ -124,213 +126,218 @@ export const pullRequestDiffSweepInput = Context.Reference<PullRequestDiffSweepI
 );
 
 export const makePullRequestDiffSweep = Effect.gen(function* () {
-    const input = yield* pullRequestDiffSweepInput;
-    const diffUncached = (diffInput: PullRequestDiffInput) =>
-      input.requireProject(diffInput).pipe(
-        Effect.flatMap((project) =>
-          diffInput.path !== undefined && project.api.capabilities.withheldFileDiff !== true
-            ? Effect.fail(
+  const input = yield* pullRequestDiffSweepInput;
+  const diffUncached = (diffInput: PullRequestDiffInput) =>
+    input.requireProject(diffInput).pipe(
+      Effect.flatMap((project) =>
+        diffInput.path !== undefined && project.api.capabilities.withheldFileDiff !== true
+          ? Effect.fail(
+              new PullRequestOperationError({
+                operation: "diff",
+                detail: "This host cannot read one file of a change request's diff.",
+              }),
+            )
+          : project.api.capabilities.diff
+            ? project.api
+                .getDiff({
+                  cwd: project.project.workspaceRoot,
+                  repository: project.repository,
+                  host: project.host,
+                  number: diffInput.number,
+                  ...(diffInput.path === undefined ? {} : { path: diffInput.path }),
+                  ...(diffInput.cursor === undefined ? {} : { cursor: diffInput.cursor }),
+                  ...(diffInput.commit === undefined ? {} : { commit: diffInput.commit }),
+                })
+                .pipe(Effect.mapError(input.toPullRequestError("diff")))
+            : Effect.fail(
                 new PullRequestOperationError({
                   operation: "diff",
-                  detail: "This host cannot read one file of a change request's diff.",
-                }),
-              )
-            : project.api.capabilities.diff
-              ? project.api
-                  .getDiff({
-                    cwd: project.project.workspaceRoot,
-                    repository: project.repository,
-                    host: project.host,
-                    number: diffInput.number,
-                    ...(diffInput.path === undefined ? {} : { path: diffInput.path }),
-                    ...(diffInput.cursor === undefined ? {} : { cursor: diffInput.cursor }),
-                    ...(diffInput.commit === undefined ? {} : { commit: diffInput.commit }),
-                  })
-                  .pipe(Effect.mapError(input.toPullRequestError("diff")))
-              : Effect.fail(
-                  new PullRequestOperationError({
-                    operation: "diff",
-                    detail: "This host cannot provide a diff for a change request.",
-                  }),
-                ),
-        ),
-      );
-
-    const readDiffFileContents = (contentsInput: PullRequestDiffFileContentsInput) =>
-      input.requireProject(contentsInput).pipe(
-        Effect.flatMap((project) => {
-          const read = project.api.getDiffFileContents;
-          return project.api.capabilities.diff && read
-            ? read({
-                cwd: project.project.workspaceRoot,
-                repository: project.repository,
-                host: project.host,
-                number: contentsInput.number,
-                ...(contentsInput.commit === undefined ? {} : { commit: contentsInput.commit }),
-                changeType: contentsInput.changeType,
-                oldPath: contentsInput.oldPath,
-                newPath: contentsInput.newPath,
-              }).pipe(Effect.mapError(input.toPullRequestError("diffFileContents")))
-            : Effect.fail(
-                new PullRequestOperationError({
-                  operation: "diffFileContents",
-                  detail: "This host cannot expand unchanged pull request lines.",
-                }),
-              );
-        }),
-      );
-
-    const diffFiles = makeDiffFiles(input, () => readDiff);
-    let readDiff: (diffInput: PullRequestDiffInput) => {
-      readonly key: string;
-      readonly read: Effect.Effect<
-        { readonly value: PullRequestDiffResult; readonly observedAt: number },
-        PullRequestError
-      >;
-    };
-    let armDiffSweep = () => {};
-    const staleDiff = makeStaleDiff(() => armDiffSweep());
-    const diffCache = yield* Cache.makeWith(
-      (key: string) => {
-        const [reference, cursor, commit, , path] = JSON.parse(key) as [
-          string,
-          string | null,
-          string | null,
-          string | null,
-          string | null,
-        ];
-        return diffUncached({
-          ...input.refOfCacheKey(reference),
-          ...(path === null ? {} : { path }),
-          ...(cursor === null ? {} : { cursor }),
-          ...(commit === null ? {} : { commit }),
-        } as PullRequestDiffInput).pipe(
-          observeRead,
-          Effect.tap(({ value, observedAt }) => {
-            if (path === null) {
-              diffFiles.record(JSON.stringify([reference, cursor, commit]), value, observedAt);
-            }
-            return Effect.void;
-          }),
-        );
-      },
-      {
-        capacity: DIFF_CACHE_CAPACITY,
-        timeToLive: (exit, key) => {
-          if (!Exit.isSuccess(exit)) return Duration.zero;
-          const commit = (JSON.parse(key) as ReadonlyArray<unknown>)[2];
-          const ttl = Duration.toMillis(commit === null ? DIFF_CACHE_TTL : COMMIT_DIFF_CACHE_TTL);
-          return Duration.millis(
-            Math.max(0, exit.value.observedAt + ttl - input.clock.currentTimeMillisUnsafe()),
-          );
-        },
-      },
-    );
-    let diffSweepPending = false;
-    const sweepDiffs: Effect.Effect<void> = Effect.sleep(DIFF_SWEEP_INTERVAL).pipe(
-      Effect.andThen(
-        Effect.suspend(() => {
-          diffSweepPending = false;
-          return staleDiff.dropExpired;
-        }),
-      ),
-      Effect.flatMap((stale) =>
-        Effect.map(Cache.keys(diffCache), (keys) => stale + Array.from(keys).length),
-      ),
-      Effect.map((held) => {
-        if (held > 0) armDiffSweep();
-      }),
-    );
-    armDiffSweep = () => {
-      if (diffSweepPending) return;
-      diffSweepPending = true;
-      input.runFork(Effect.forkIn(sweepDiffs, input.scope));
-    };
-    readDiff = (diffInput: PullRequestDiffInput) => {
-      const key = JSON.stringify([
-        input.refCacheKey(diffInput),
-        diffInput.cursor ?? null,
-        diffInput.commit ?? null,
-        diffInput.commit === undefined
-          ? (input.lastGoodSummaryPeek(input.refCacheKey(diffInput))?.updatedAt ?? null)
-          : null,
-        diffInput.path ?? null,
-      ]);
-      const evictDiffs = Cache.entries(diffCache).pipe(
-        Effect.flatMap((entries) =>
-          Effect.forEach(
-            diffCacheEvictions(Array.from(entries, ([heldKey, read]) => [heldKey, read.value] as const)),
-            (evicted) => Cache.invalidate(diffCache, evicted),
-          ),
-        ),
-        Effect.uninterruptible,
-      );
-      const read = Cache.get(diffCache, key).pipe(
-        Effect.ensuring(evictDiffs),
-        Effect.ensuring(Effect.sync(armDiffSweep)),
-      );
-      return { key, read };
-    };
-
-    const diff = (diffInput: PullRequestDiffInput) => {
-      const { key, read } = readDiff(diffInput);
-      return staleDiff.serve(
-        key,
-        read.pipe(Effect.map((held) => held.value)),
-        input.runFork,
-      );
-    };
-
-    const changesFile = (contentsInput: PullRequestDiffFileContentsInput) => {
-      const wanted = diffFiles.fileKey(contentsInput.oldPath, contentsInput.newPath);
-      const walk = (cursor: string | undefined): Effect.Effect<boolean, PullRequestError> =>
-        diffFiles
-          .read({
-            ...contentsInput,
-            ...(cursor === undefined ? {} : { cursor }),
-            ...(contentsInput.commit === undefined ? {} : { commit: contentsInput.commit }),
-          })
-          .pipe(
-            Effect.flatMap((slice) =>
-              slice.files.has(wanted)
-                ? Effect.succeed(true)
-                : slice.nextCursor === null
-                  ? Effect.succeed(false)
-                  : walk(slice.nextCursor),
-            ),
-          );
-      return walk(undefined);
-    };
-
-    const diffFileContents = (contentsInput: PullRequestDiffFileContentsInput) =>
-      changesFile(contentsInput).pipe(
-        Effect.flatMap((changed) =>
-          changed
-            ? readDiffFileContents(contentsInput)
-            : Effect.fail(
-                new PullRequestOperationError({
-                  operation: "diffFileContents",
-                  detail: "This file is not part of the change request.",
-                  reason: "not-found",
+                  detail: "This host cannot provide a diff for a change request.",
                 }),
               ),
-        ),
-      );
+      ),
+    );
 
-    return {
-      diff: input.credentialCached(diff),
-      diffFileContents,
-    };
-  });
+  const readDiffFileContents = (contentsInput: PullRequestDiffFileContentsInput) =>
+    input.requireProject(contentsInput).pipe(
+      Effect.flatMap((project) => {
+        const read = project.api.getDiffFileContents;
+        return project.api.capabilities.diff && read
+          ? read({
+              cwd: project.project.workspaceRoot,
+              repository: project.repository,
+              host: project.host,
+              number: contentsInput.number,
+              ...(contentsInput.commit === undefined ? {} : { commit: contentsInput.commit }),
+              changeType: contentsInput.changeType,
+              oldPath: contentsInput.oldPath,
+              newPath: contentsInput.newPath,
+            }).pipe(Effect.mapError(input.toPullRequestError("diffFileContents")))
+          : Effect.fail(
+              new PullRequestOperationError({
+                operation: "diffFileContents",
+                detail: "This host cannot expand unchanged pull request lines.",
+              }),
+            );
+      }),
+    );
+
+  const diffFiles = makeDiffFiles(input, () => readDiff);
+  let readDiff: (diffInput: PullRequestDiffInput) => {
+    readonly key: string;
+    readonly read: Effect.Effect<
+      { readonly value: PullRequestDiffResult; readonly observedAt: number },
+      PullRequestError
+    >;
+  };
+  let armDiffSweep = () => {};
+  const staleDiff = makeStaleDiff(() => armDiffSweep());
+  const diffCache = yield* Cache.makeWith(
+    (key: string) => {
+      const [reference, cursor, commit, , path] = JSON.parse(key) as [
+        string,
+        string | null,
+        string | null,
+        string | null,
+        string | null,
+      ];
+      return diffUncached({
+        ...input.refOfCacheKey(reference),
+        ...(path === null ? {} : { path }),
+        ...(cursor === null ? {} : { cursor }),
+        ...(commit === null ? {} : { commit }),
+      } as PullRequestDiffInput).pipe(
+        observeRead,
+        Effect.tap(({ value, observedAt }) => {
+          if (path === null) {
+            diffFiles.record(JSON.stringify([reference, cursor, commit]), value, observedAt);
+          }
+          return Effect.void;
+        }),
+      );
+    },
+    {
+      capacity: DIFF_CACHE_CAPACITY,
+      timeToLive: (exit, key) => {
+        if (!Exit.isSuccess(exit)) return Duration.zero;
+        const commit = (JSON.parse(key) as ReadonlyArray<unknown>)[2];
+        const ttl = Duration.toMillis(commit === null ? DIFF_CACHE_TTL : COMMIT_DIFF_CACHE_TTL);
+        return Duration.millis(
+          Math.max(0, exit.value.observedAt + ttl - input.clock.currentTimeMillisUnsafe()),
+        );
+      },
+    },
+  );
+  let diffSweepPending = false;
+  const sweepDiffs: Effect.Effect<void> = Effect.sleep(DIFF_SWEEP_INTERVAL).pipe(
+    Effect.andThen(
+      Effect.suspend(() => {
+        diffSweepPending = false;
+        return staleDiff.dropExpired;
+      }),
+    ),
+    Effect.flatMap((stale) =>
+      Effect.map(Cache.keys(diffCache), (keys) => stale + Array.from(keys).length),
+    ),
+    Effect.map((held) => {
+      if (held > 0) armDiffSweep();
+    }),
+  );
+  armDiffSweep = () => {
+    if (diffSweepPending) return;
+    diffSweepPending = true;
+    input.runFork(Effect.forkIn(sweepDiffs, input.scope));
+  };
+  readDiff = (diffInput: PullRequestDiffInput) => {
+    const key = JSON.stringify([
+      input.refCacheKey(diffInput),
+      diffInput.cursor ?? null,
+      diffInput.commit ?? null,
+      diffInput.commit === undefined
+        ? (input.lastGoodSummaryPeek(input.refCacheKey(diffInput))?.updatedAt ?? null)
+        : null,
+      diffInput.path ?? null,
+    ]);
+    const evictDiffs = Cache.entries(diffCache).pipe(
+      Effect.flatMap((entries) =>
+        Effect.forEach(
+          diffCacheEvictions(
+            Array.from(entries, ([heldKey, read]) => [heldKey, read.value] as const),
+          ),
+          (evicted) => Cache.invalidate(diffCache, evicted),
+        ),
+      ),
+      Effect.uninterruptible,
+    );
+    const read = Cache.get(diffCache, key).pipe(
+      Effect.ensuring(evictDiffs),
+      Effect.ensuring(Effect.sync(armDiffSweep)),
+    );
+    return { key, read };
+  };
+
+  const diff = (diffInput: PullRequestDiffInput) => {
+    const { key, read } = readDiff(diffInput);
+    return staleDiff.serve(key, read.pipe(Effect.map((held) => held.value)), input.runFork);
+  };
+
+  const changesFile = (contentsInput: PullRequestDiffFileContentsInput) => {
+    const wanted = diffFiles.fileKey(contentsInput.oldPath, contentsInput.newPath);
+    const walk = (cursor: string | undefined): Effect.Effect<boolean, PullRequestError> =>
+      diffFiles
+        .read({
+          ...contentsInput,
+          ...(cursor === undefined ? {} : { cursor }),
+          ...(contentsInput.commit === undefined ? {} : { commit: contentsInput.commit }),
+        })
+        .pipe(
+          Effect.flatMap((slice) =>
+            slice.files.has(wanted)
+              ? Effect.succeed(true)
+              : slice.nextCursor === null
+                ? Effect.succeed(false)
+                : walk(slice.nextCursor),
+          ),
+        );
+    return walk(undefined);
+  };
+
+  const diffFileContents = (contentsInput: PullRequestDiffFileContentsInput) =>
+    changesFile(contentsInput).pipe(
+      Effect.flatMap((changed) =>
+        changed
+          ? readDiffFileContents(contentsInput)
+          : Effect.fail(
+              new PullRequestOperationError({
+                operation: "diffFileContents",
+                detail: "This file is not part of the change request.",
+                reason: "not-found",
+              }),
+            ),
+      ),
+    );
+
+  return {
+    diff: input.credentialCached(diff),
+    diffFileContents,
+  };
+});
 
 const makeDiffFiles = (
   input: {
-    readonly requireProject: (ref: PullRequestRef) => Effect.Effect<SupportedProject, PullRequestError>;
+    readonly requireProject: (
+      ref: PullRequestRef,
+    ) => Effect.Effect<SupportedProject, PullRequestError>;
     readonly toPullRequestError: (
       operation: string,
     ) => (error: PullRequestProviderError) => PullRequestError;
     readonly refCacheKey: (ref: CredentialRef) => string;
-    readonly credentialCached: <I extends PullRequestRef, Args extends ReadonlyArray<unknown>, A, E>(
+    readonly credentialCached: <
+      I extends PullRequestRef,
+      Args extends ReadonlyArray<unknown>,
+      A,
+      E,
+    >(
       read: (value: I, ...args: Args) => Effect.Effect<A, E>,
     ) => (value: I, ...args: Args) => Effect.Effect<A, E | PullRequestError>;
   },
@@ -352,7 +359,11 @@ const makeDiffFiles = (
   const ttlMs = Duration.toMillis(DIFF_CACHE_TTL);
   const fileKey = (oldPath: string, newPath: string) => JSON.stringify([oldPath, newPath]);
   const sliceKey = (diffInput: PullRequestDiffInput) =>
-    JSON.stringify([input.refCacheKey(diffInput), diffInput.cursor ?? null, diffInput.commit ?? null]);
+    JSON.stringify([
+      input.refCacheKey(diffInput),
+      diffInput.cursor ?? null,
+      diffInput.commit ?? null,
+    ]);
   const recordPaths = (key: string, slice: ProviderDiffFilePaths, at: number) => {
     const entry = {
       at,

@@ -583,215 +583,220 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 
-  it.effect.each([true, false])("preserves consumed and unread steering across turn completion (%s)", (consumed) =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
-      const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
-      const threadId = ThreadId.make("runtime-delivery-intent");
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("runtime-delivery-intent-create"),
-        threadId,
-        projectId: ProjectId.make("runtime-delivery-intent-project"),
-        title: "Delivery intent",
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: process.cwd(),
-      });
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("runtime-delivery-intent-first"),
-        threadId,
-        messageId: MessageId.make("runtime-delivery-intent-first"),
-        text: "Start work.",
-        attachments: [],
-        dispatchMode: { type: "start_immediately" },
-      });
-      const initial = yield* orchestrator.getThreadProjection(threadId);
-      const run = initial.runs[0]!;
-      const providerThread = initial.providerThreads[0]!;
-      const now = yield* DateTime.now;
-      const providerSession = {
-        id: providerThread.providerSessionId!,
-        driver,
-        providerInstanceId: modelSelection.instanceId,
-        status: "running" as const,
-        cwd: process.cwd(),
-        model: modelSelection.model,
-        capabilities: PiProviderCapabilitiesV2,
-        createdAt: now,
-        updatedAt: now,
-        lastError: null,
-      };
-      const providerTurn = {
-        id: ProviderTurnId.make("runtime-delivery-intent-turn"),
-        providerThreadId: providerThread.id,
-        nodeId: run.rootNodeId!,
-        runAttemptId: run.activeAttemptId,
-        nativeTurnRef: null,
-        ordinal: 1,
-        status: "running" as const,
-        startedAt: now,
-        completedAt: null,
-      };
-      yield* eventSink.write({
-        commandId: CommandId.make("runtime-delivery-intent-running"),
-        events: [
-          {
-            id: EventId.make("runtime-delivery-intent-run-event"),
-            type: "run.updated",
-            threadId,
-            runId: run.id,
-            occurredAt: now,
-            payload: { ...run, status: "running", startedAt: now },
-          },
-          {
-            id: EventId.make("runtime-delivery-intent-session-event"),
-            type: "provider-session.attached",
-            threadId,
-            occurredAt: now,
-            payload: providerSession,
-          },
-          {
-            id: EventId.make("runtime-delivery-intent-turn-event"),
-            type: "provider-turn.updated",
-            threadId,
-            runId: run.id,
-            occurredAt: now,
-            payload: providerTurn,
-          },
-        ],
-      });
-      const sessionSpy = vi.spyOn(sessions, "get").mockReturnValue(
-        Effect.succeedSome({
-          providerSession,
-        } as ProviderAdapter.ProviderAdapterV2SessionRuntime),
-      );
-      yield* Effect.addFinalizer(() => Effect.sync(() => sessionSpy.mockRestore()));
-
-      const steerCommandId = CommandId.make("runtime-delivery-intent-auto");
-      const steerMessageId = MessageId.make("runtime-delivery-intent-auto");
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: steerCommandId,
-        threadId,
-        messageId: steerMessageId,
-        text: "Include this in the active work.",
-        attachments: [],
-        dispatchMode: { type: "start_immediately" },
-        deliveryIntent: "auto",
-      });
-      const steered = yield* orchestrator.getThreadProjection(threadId);
-      assert.lengthOf(steered.runs, 1);
-      assert.equal(
-        steered.messages.find((message) => message.id === steerMessageId)?.runId,
-        run.id,
-      );
-      assert.deepEqual(
-        (yield* outbox.listByCommandId(steerCommandId)).map((effect) => effect.request),
-        [
-          {
-            type: "provider-turn.steer",
-            providerSessionId: providerSession.id,
-            providerThreadId: providerThread.id,
-            providerTurnId: providerTurn.id,
-            messageId: steerMessageId,
-          },
-        ],
-      );
-      if (consumed) {
-        const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
-        yield* ingestor.ingestNormalized({
-          threadId,
-          providerSessionId: providerSession.id,
-          providerInstanceId: modelSelection.instanceId,
-          event: {
-            type: "steer.updated",
-            driver,
-            threadId,
-            runId: run.id,
-            messageId: steerMessageId,
-            status: "completed",
-          },
-        });
-      }
-
-      yield* eventSink.write({
-        commandId: CommandId.make("runtime-delivery-intent-completed"),
-        events: [
-          {
-            id: EventId.make("runtime-delivery-intent-run-completed"),
-            type: "run.updated",
-            threadId,
-            runId: run.id,
-            occurredAt: now,
-            payload: { ...run, status: "completed", startedAt: now, completedAt: now },
-          },
-          {
-            id: EventId.make("runtime-delivery-intent-turn-completed"),
-            type: "provider-turn.updated",
-            threadId,
-            runId: run.id,
-            occurredAt: now,
-            payload: { ...providerTurn, status: "completed", completedAt: now },
-          },
-        ],
-      });
-      const nextCommandId = CommandId.make("runtime-delivery-intent-next");
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: nextCommandId,
-        threadId,
-        messageId: MessageId.make("runtime-delivery-intent-next"),
-        text: "The previous run finished before this arrived.",
-        attachments: [],
-        dispatchMode: { type: "start_immediately" },
-        deliveryIntent: "restart",
-      });
-      const restarted = yield* orchestrator.getThreadProjection(threadId);
-      assert.deepEqual(
-        restarted.runs.map((candidate) => candidate.status),
-        consumed ? ["completed", "starting"] : ["completed", "starting", "queued"],
-      );
-      assert.equal(
-        restarted.messages.find((message) => message.id === steerMessageId)?.runId,
-        consumed ? run.id : restarted.runs[1]?.id,
-      );
-      assert.deepEqual(
-        (yield* outbox.listByCommandId(nextCommandId)).map((effect) => effect.request.type),
-        consumed ? ["provider-turn.start"] : [],
-      );
-      if (consumed) {
-        const commandId = CommandId.make("restart-before-provider-turn");
+  it.effect.each([true, false])(
+    "preserves consumed and unread steering across turn completion (%s)",
+    (consumed) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const threadId = ThreadId.make("runtime-delivery-intent");
         yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId,
-          threadId,
-          messageId: MessageId.make("restart-before-provider-turn"),
-          text: "Wait for the starting run.",
-          attachments: [],
+          type: "thread.create",
           createdBy: "user",
           creationSource: "web",
+          commandId: CommandId.make("runtime-delivery-intent-create"),
+          threadId,
+          projectId: ProjectId.make("runtime-delivery-intent-project"),
+          title: "Delivery intent",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: process.cwd(),
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("runtime-delivery-intent-first"),
+          threadId,
+          messageId: MessageId.make("runtime-delivery-intent-first"),
+          text: "Start work.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        const initial = yield* orchestrator.getThreadProjection(threadId);
+        const run = initial.runs[0]!;
+        const providerThread = initial.providerThreads[0]!;
+        const now = yield* DateTime.now;
+        const providerSession = {
+          id: providerThread.providerSessionId!,
+          driver,
+          providerInstanceId: modelSelection.instanceId,
+          status: "running" as const,
+          cwd: process.cwd(),
+          model: modelSelection.model,
+          capabilities: PiProviderCapabilitiesV2,
+          createdAt: now,
+          updatedAt: now,
+          lastError: null,
+        };
+        const providerTurn = {
+          id: ProviderTurnId.make("runtime-delivery-intent-turn"),
+          providerThreadId: providerThread.id,
+          nodeId: run.rootNodeId!,
+          runAttemptId: run.activeAttemptId,
+          nativeTurnRef: null,
+          ordinal: 1,
+          status: "running" as const,
+          startedAt: now,
+          completedAt: null,
+        };
+        yield* eventSink.write({
+          commandId: CommandId.make("runtime-delivery-intent-running"),
+          events: [
+            {
+              id: EventId.make("runtime-delivery-intent-run-event"),
+              type: "run.updated",
+              threadId,
+              runId: run.id,
+              occurredAt: now,
+              payload: { ...run, status: "running", startedAt: now },
+            },
+            {
+              id: EventId.make("runtime-delivery-intent-session-event"),
+              type: "provider-session.attached",
+              threadId,
+              occurredAt: now,
+              payload: providerSession,
+            },
+            {
+              id: EventId.make("runtime-delivery-intent-turn-event"),
+              type: "provider-turn.updated",
+              threadId,
+              runId: run.id,
+              occurredAt: now,
+              payload: providerTurn,
+            },
+          ],
+        });
+        const sessionSpy = vi.spyOn(sessions, "get").mockReturnValue(
+          Effect.succeedSome({
+            providerSession,
+          } as ProviderAdapter.ProviderAdapterV2SessionRuntime),
+        );
+        yield* Effect.addFinalizer(() => Effect.sync(() => sessionSpy.mockRestore()));
+
+        const steerCommandId = CommandId.make("runtime-delivery-intent-auto");
+        const steerMessageId = MessageId.make("runtime-delivery-intent-auto");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: steerCommandId,
+          threadId,
+          messageId: steerMessageId,
+          text: "Include this in the active work.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          deliveryIntent: "auto",
+        });
+        const steered = yield* orchestrator.getThreadProjection(threadId);
+        assert.lengthOf(steered.runs, 1);
+        assert.equal(
+          steered.messages.find((message) => message.id === steerMessageId)?.runId,
+          run.id,
+        );
+        assert.deepEqual(
+          (yield* outbox.listByCommandId(steerCommandId)).map((effect) => effect.request),
+          [
+            {
+              type: "provider-turn.steer",
+              providerSessionId: providerSession.id,
+              providerThreadId: providerThread.id,
+              providerTurnId: providerTurn.id,
+              messageId: steerMessageId,
+            },
+          ],
+        );
+        if (consumed) {
+          const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+          yield* ingestor.ingestNormalized({
+            threadId,
+            providerSessionId: providerSession.id,
+            providerInstanceId: modelSelection.instanceId,
+            event: {
+              type: "steer.updated",
+              driver,
+              threadId,
+              runId: run.id,
+              messageId: steerMessageId,
+              status: "completed",
+            },
+          });
+        }
+
+        yield* eventSink.write({
+          commandId: CommandId.make("runtime-delivery-intent-completed"),
+          events: [
+            {
+              id: EventId.make("runtime-delivery-intent-run-completed"),
+              type: "run.updated",
+              threadId,
+              runId: run.id,
+              occurredAt: now,
+              payload: { ...run, status: "completed", startedAt: now, completedAt: now },
+            },
+            {
+              id: EventId.make("runtime-delivery-intent-turn-completed"),
+              type: "provider-turn.updated",
+              threadId,
+              runId: run.id,
+              occurredAt: now,
+              payload: { ...providerTurn, status: "completed", completedAt: now },
+            },
+          ],
+        });
+        const nextCommandId = CommandId.make("runtime-delivery-intent-next");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: nextCommandId,
+          threadId,
+          messageId: MessageId.make("runtime-delivery-intent-next"),
+          text: "The previous run finished before this arrived.",
+          attachments: [],
           dispatchMode: { type: "start_immediately" },
           deliveryIntent: "restart",
         });
-        const { runs } = yield* orchestrator.getThreadProjection(threadId);
-        assert.deepEqual(runs.map(({ status }) => status), ["completed", "starting", "queued"]);
-        assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
-      }
-    }).pipe(Effect.provide(Layer.fresh(layerTest))),
+        const restarted = yield* orchestrator.getThreadProjection(threadId);
+        assert.deepEqual(
+          restarted.runs.map((candidate) => candidate.status),
+          consumed ? ["completed", "starting"] : ["completed", "starting", "queued"],
+        );
+        assert.equal(
+          restarted.messages.find((message) => message.id === steerMessageId)?.runId,
+          consumed ? run.id : restarted.runs[1]?.id,
+        );
+        assert.deepEqual(
+          (yield* outbox.listByCommandId(nextCommandId)).map((effect) => effect.request.type),
+          consumed ? ["provider-turn.start"] : [],
+        );
+        if (consumed) {
+          const commandId = CommandId.make("restart-before-provider-turn");
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId,
+            threadId,
+            messageId: MessageId.make("restart-before-provider-turn"),
+            text: "Wait for the starting run.",
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+            dispatchMode: { type: "start_immediately" },
+            deliveryIntent: "restart",
+          });
+          const { runs } = yield* orchestrator.getThreadProjection(threadId);
+          assert.deepEqual(
+            runs.map(({ status }) => status),
+            ["completed", "starting", "queued"],
+          );
+          assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
+        }
+      }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 
   it.effect("rejects stale project sends and receipt replays without changing queued work", () =>
@@ -1575,11 +1580,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         commandId: CommandId.make("runtime-async-question-duplicate"),
       });
       assert.isEmpty(sameAnswer.storedEvents);
-      const conflict = yield* orchestrator.dispatch({
-        ...command,
-        commandId: CommandId.make("runtime-async-question-conflict"),
-        answers: { ...command.answers, color: "Red" },
-      }).pipe(Effect.result);
+      const conflict = yield* orchestrator
+        .dispatch({
+          ...command,
+          commandId: CommandId.make("runtime-async-question-conflict"),
+          answers: { ...command.answers, color: "Red" },
+        })
+        .pipe(Effect.result);
       assert.equal(conflict._tag, "Failure");
       assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), answered);
     }),
@@ -2083,7 +2090,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       assert.isDefined(
         queuedTarget.contextHandoffs.find((handoff) => handoff.id === queuedRun.contextHandoffId),
       );
-      assert.isNull(queuedTarget.runs.find((run) => run.id === targetRun.id)?.contextHandoffId ?? null);
+      assert.isNull(
+        queuedTarget.runs.find((run) => run.id === targetRun.id)?.contextHandoffId ?? null,
+      );
     }),
   );
 });

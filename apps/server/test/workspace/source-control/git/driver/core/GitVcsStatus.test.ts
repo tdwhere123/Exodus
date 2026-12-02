@@ -18,9 +18,17 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { makeGitVcsDriverCore } from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriverCore.ts";
 import * as GitVcsDriver from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 
-import { git, initRepoWithCommit, layerServerConfig, layerTest, makeSuccessfulHandle, makeTmpDir, writeTextFile } from "../GitVcsDriverCoreHarness.ts";
+import {
+  git,
+  initRepoWithCommit,
+  layerServerConfig,
+  layerTest,
+  makeSuccessfulHandle,
+  makeTmpDir,
+  writeTextFile,
+} from "../GitVcsDriverCoreHarness.ts";
 
-it.layer(layerTest)('GitVcsDriver status integration', (it) => {
+it.layer(layerTest)("GitVcsDriver status integration", (it) => {
   it.effect("keeps large change sets available for status and commit preparation", () =>
     Effect.gen(function* () {
       const cwd = yield* makeTmpDir();
@@ -193,7 +201,6 @@ it.layer(layerTest)('GitVcsDriver status integration', (it) => {
         }
       }),
     );
-
 
     it.effect("reads Changes totals without rewriting the real index for stat-dirty files", () =>
       Effect.gen(function* () {
@@ -478,7 +485,6 @@ it.layer(layerTest)('GitVcsDriver status integration', (it) => {
         );
       }),
     );
-
 
     it.effect("reports changes to a file named HEAD", () =>
       Effect.gen(function* () {

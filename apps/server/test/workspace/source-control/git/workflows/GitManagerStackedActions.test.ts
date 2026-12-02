@@ -13,18 +13,32 @@ import { expect } from "vite-plus/test";
 import type { ModelSelection } from "@exodus/contracts/execution";
 
 import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
-import { EventId, ProjectId, ProviderDriverKind, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
+import {
+  EventId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as TextGeneration from "../../../../../src/execution/provider/text-generation/TextGeneration.ts";
 import * as GitVcsDriver from "../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../../../src/workspace/project/store/ProjectStore.ts";
-import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
 
-import { createBareRemote, createFakeSourceControlProvider, created, initRepo, layerGitManagerTest, makeManager, makeTempDir, runGit, runStackedAction } from "./GitManagerHarness.ts";
+import {
+  createBareRemote,
+  createFakeSourceControlProvider,
+  created,
+  initRepo,
+  layerGitManagerTest,
+  makeManager,
+  makeTempDir,
+  runGit,
+  runStackedAction,
+} from "./GitManagerHarness.ts";
 
-it.layer(layerGitManagerTest)('GitManager stacked actions', (it) => {
-
+it.layer(layerGitManagerTest)("GitManager stacked actions", (it) => {
   it.effect("rejects push/pr actions from detached HEAD", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
@@ -735,5 +749,4 @@ it.layer(layerGitManagerTest)('GitManager stacked actions', (it) => {
       expect(recorded).toEqual([{ branch: "feature/retried-push", baseBranch: "main" }]);
     }),
   );
-
 });

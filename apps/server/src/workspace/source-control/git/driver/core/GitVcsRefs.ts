@@ -11,14 +11,8 @@ import * as Schedule from "effect/Schedule";
 import { GitCommandError, type VcsRef } from "@exodus/contracts/workspace";
 import { dedupeRemoteBranchesWithLocalMatches } from "@exodus/shared/git";
 import { parseRemoteNames, parseRemoteRefWithRemoteNames } from "../../status/remoteRefs.ts";
-import { gitCommandContext } from "../../admission/gitResourceAdmission.ts";
 import * as GitVcsDriver from "../GitVcsDriverContract.ts";
-import {
-  classifyGitFailure,
-  isMissingGitCwdError,
-  parseDefaultBranchFromRemoteHeadRef,
-  refuseOptionLikeRefName,
-} from "./GitVcsExecFailure.ts";
+import { isMissingGitCwdError, parseDefaultBranchFromRemoteHeadRef } from "./GitVcsExecFailure.ts";
 import { branchBaseConfigKey, legacyBranchBaseConfigKey } from "./GitVcsStatusRemote.ts";
 import {
   REF_SNAPSHOT_MAX_OUTPUT_BYTES,
@@ -121,19 +115,20 @@ export interface GitVcsRefsDeps {
     refresh?: boolean,
   ) => Effect.Effect<GitVcsRepositoryPaths | null, GitCommandError, never>;
   readonly resolveGitCommonDir: (cwd: string) => Effect.Effect<string, GitCommandError, never>;
-  readonly readGitCommonDir: (cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
   readonly readCurrentBranch: (
     operation: string,
     cwd: string,
   ) => Effect.Effect<string | null, GitCommandError, never>;
   readonly resolvePrimaryRemoteName: (cwd: string) => Effect.Effect<string, GitCommandError, never>;
   readonly remoteBranchExists: GitVcsDriver.GitVcsDriver["Service"]["remoteBranchExists"];
-  readonly branchExists: (cwd: string, refName: string) => Effect.Effect<boolean, GitCommandError, never>;
+  readonly branchExists: (
+    cwd: string,
+    refName: string,
+  ) => Effect.Effect<boolean, GitCommandError, never>;
   readonly listRemoteNames: (
     cwd: string,
     gitDirArgs?: ReadonlyArray<string>,
   ) => Effect.Effect<ReadonlyArray<string>, GitCommandError, never>;
-  readonly switchRef: GitVcsDriver.GitVcsDriver["Service"]["switchRef"];
   readonly normalizeRepositoryPathsCacheKey: (cwd: string) => string;
   readonly getRepositoryPathsCache: () => Cache.Cache<
     string,
@@ -154,22 +149,18 @@ export const makeGitVcsRefs = Effect.fn("makeGitVcsRefs")(function* (deps: GitVc
     path,
     resolveRepositoryPaths,
     resolveGitCommonDir,
-    readGitCommonDir,
     readCurrentBranch,
     resolvePrimaryRemoteName,
     remoteBranchExists,
     branchExists,
     listRemoteNames,
-    switchRef,
     normalizeRepositoryPathsCacheKey,
     getRepositoryPathsCache,
     getRepositoryPathsRefreshCache,
   } = deps;
   const {
-    execute,
     executeGit,
     executeGitWithStableDiagnostics,
-    runGit,
     runGitStdout,
     executeWorktreeList,
     withSharedConfigLock,

@@ -65,13 +65,19 @@ export type CredentialRef = PullRequestRef & { readonly [credentialNamespace]?: 
 export const routingCredential = Context.Reference<{
   readonly credentialFingerprint: string;
   readonly viewer: string;
-} | null>("@exodus/server/workspace/source-control/pull-request/core/PullRequestService/routingCredential", {
-  defaultValue: () => null,
-});
+} | null>(
+  "@exodus/server/workspace/source-control/pull-request/core/PullRequestService/routingCredential",
+  {
+    defaultValue: () => null,
+  },
+);
 
 export const sharedProjectReads = Context.Reference<{
   open: boolean;
   readonly reads: Map<string, Effect.Effect<WorkspaceProjects, PullRequestError>>;
-} | null>("@exodus/server/workspace/source-control/pull-request/core/PullRequestService/sharedProjectReads", {
-  defaultValue: () => null,
-});
+} | null>(
+  "@exodus/server/workspace/source-control/pull-request/core/PullRequestService/sharedProjectReads",
+  {
+    defaultValue: () => null,
+  },
+);

@@ -1,34 +1,15 @@
 import * as NodeEvents from "node:events";
 import * as NodeVM from "node:vm";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Playwright download mocks perform real file operations outside the Effect runtime.
-import * as NodeFSP from "node:fs/promises";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as HostProcess from "@exodus/shared/HostProcess";
-import {
-  PreviewTabId,
-  type BrowserRecordingFrameRate,
-  type PreviewAutomationLoadError,
-  type PreviewAutomationResizeResult,
-  type PreviewAutomationSnapshot,
-  type PreviewAutomationStatus,
-} from "@exodus/contracts/workspace";
+import { type PreviewAutomationLoadError } from "@exodus/contracts/workspace";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Scope from "effect/Scope";
-import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import * as TestClock from "effect/testing/TestClock";
 import { type BrowserContext, type Page } from "playwright-core";
 import { vi } from "vite-plus/test";
 
@@ -42,40 +23,40 @@ import * as PreviewBrowser from "../../../../src/workspace/preview/browser/Previ
 
 export async function presentAsChrome() {}
 export class ServerBrowserContexts {
-    private readonly onClose: ((context: BrowserContext) => void) | undefined;
-    constructor(options: { onContextClose?: (context: BrowserContext) => void }) {
-      this.onClose = options.onContextClose;
+  private readonly onClose: ((context: BrowserContext) => void) | undefined;
+  constructor(options: { onContextClose?: (context: BrowserContext) => void }) {
+    this.onClose = options.onContextClose;
+  }
+  async contextFor(profileId: string, isolationKey?: string) {
+    if (browserTestState.realContextOverride) return browserTestState.realContextOverride;
+    contextRequests.push({ profileId, isolated: isolationKey !== undefined });
+    if (browserTestState.contextFailure) throw browserTestState.contextFailure;
+    await browserTestState.contextGate?.promise;
+    const context = makeContext(this.onClose);
+    const setupFailure = browserTestState.pageSetupFailure;
+    if (setupFailure) {
+      context.newCDPSession = async () => {
+        throw setupFailure;
+      };
     }
-    async contextFor(profileId: string, isolationKey?: string) {
-      if (browserTestState.realContextOverride) return browserTestState.realContextOverride;
-      contextRequests.push({ profileId, isolated: isolationKey !== undefined });
-      if (browserTestState.contextFailure) throw browserTestState.contextFailure;
-      await browserTestState.contextGate?.promise;
-      const context = makeContext(this.onClose);
-      const setupFailure = browserTestState.pageSetupFailure;
-      if (setupFailure) {
-        context.newCDPSession = async () => {
-          throw setupFailure;
-        };
-      }
-      contexts.push(context);
-      return context as unknown as BrowserContext;
-    }
-    async scratchPage() {
-      return browserTestState.encoderPageOverride ?? (makeEncoderPage() as unknown as Page);
-    }
-    async connectDesktopPage(endpoint: string) {
-      const context = makeContext(undefined, browserTestState.desktopPageUrl);
-      context.page.viewportSize.mockReturnValue(null);
-      const browser = { close: vi.fn(async () => {}) };
-      desktopConnections.push({ endpoint, context, browser });
-      browserTestState.desktopConnectionStarted?.resolve();
-      await browserTestState.desktopConnectionGate?.promise;
-      return { browser, page: context.page as unknown as Page };
-    }
-    async close() {
-      for (const context of contexts) await context.close();
-    }
+    contexts.push(context);
+    return context as unknown as BrowserContext;
+  }
+  async scratchPage() {
+    return browserTestState.encoderPageOverride ?? (makeEncoderPage() as unknown as Page);
+  }
+  async connectDesktopPage(endpoint: string) {
+    const context = makeContext(undefined, browserTestState.desktopPageUrl);
+    context.page.viewportSize.mockReturnValue(null);
+    const browser = { close: vi.fn(async () => {}) };
+    desktopConnections.push({ endpoint, context, browser });
+    browserTestState.desktopConnectionStarted?.resolve();
+    await browserTestState.desktopConnectionGate?.promise;
+    return { browser, page: context.page as unknown as Page };
+  }
+  async close() {
+    for (const context of contexts) await context.close();
+  }
 }
 
 export function makeFrame() {
@@ -111,7 +92,8 @@ export function makeSession(
       if (method === "Page.getNavigationHistory") return { currentIndex: 0, entries: [{}] };
       if (method === "Page.getLayoutMetrics") return { cssVisualViewport: { pageX: 0, pageY: 0 } };
       if (method === "Page.captureScreenshot") {
-        if ((input as { format: string }).format === "jpeg" && browserTestState.heldStill) await browserTestState.heldStill();
+        if ((input as { format: string }).format === "jpeg" && browserTestState.heldStill)
+          await browserTestState.heldStill();
         // A snapshot sizes its screenshot from the PNG header; viewers get JPEG frames as-is.
         return { data: (input as { format: string }).format === "png" ? PNG_HEADER : "ZnJhbWU=" };
       }
@@ -140,7 +122,8 @@ export function makeSession(
         method === "Input.dispatchKeyEvent" &&
         ["copy", "cut"].includes((input as { commands?: Array<string> }).commands?.[0] ?? "")
       ) {
-        if (browserTestState.focusedFrame) browserTestState.focusedFrame.copy = browserTestState.keyCopy;
+        if (browserTestState.focusedFrame)
+          browserTestState.focusedFrame.copy = browserTestState.keyCopy;
         else browserTestState.pageCopy = browserTestState.keyCopy;
       }
       if (method === "Runtime.evaluate" && (input as { contextId?: number }).contextId === 7) {
@@ -168,7 +151,10 @@ export function fileChooserElement(accept: string) {
   };
 }
 
-export function makeContext(onClose?: (context: BrowserContext) => void, initialUrl = "about:blank") {
+export function makeContext(
+  onClose?: (context: BrowserContext) => void,
+  initialUrl = "about:blank",
+) {
   const events = new NodeEvents.EventEmitter();
   const nativeFileChooser = vi.fn();
   const setChooserFiles = vi.fn(async (_files: unknown) => {});
@@ -600,4 +586,4 @@ export const resetServerBrowserFixture = () => {
   browserTestState.desktopReleased = Promise.withResolvers<void>();
   releasedDesktopTabs.length = 0;
   desktopConnections.length = 0;
-}
+};

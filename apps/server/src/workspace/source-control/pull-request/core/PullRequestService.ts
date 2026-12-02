@@ -56,10 +56,7 @@ import type {
 } from "@exodus/source-control-core/server/PullRequestProvider";
 import * as PullRequestReadCache from "./PullRequestReadCache.ts";
 import * as PullRequestProviderRegistry from "./PullRequestProviderRegistry.ts";
-import {
-  type PullRequestError,
-  type PullRequestMergeEvent,
-} from "./pullRequestTypes.ts";
+import { type PullRequestError, type PullRequestMergeEvent } from "./pullRequestTypes.ts";
 import { isHeadSha, toPullRequestErrorWith } from "./service/PullRequestServiceShared.ts";
 import {
   makePullRequestListWorkspace,
@@ -93,7 +90,10 @@ export { isHeadSha };
 export class PullRequestService extends Context.Service<
   PullRequestService,
   {
-    readonly list: PullRequestServiceMethod<PullRequestListInput, import("@exodus/contracts/workspace").PullRequestListResult>;
+    readonly list: PullRequestServiceMethod<
+      PullRequestListInput,
+      import("@exodus/contracts/workspace").PullRequestListResult
+    >;
     readonly listStats: PullRequestServiceMethod<
       PullRequestListStatsInput,
       import("@exodus/contracts/workspace").PullRequestListStatsResult
@@ -122,14 +122,23 @@ export class PullRequestService extends Context.Service<
     readonly stack: (
       input: PullRequestRef,
       options?: { readonly includeDetails?: boolean; readonly bypassCache?: boolean },
-    ) => Effect.Effect<import("@exodus/contracts/workspace").PullRequestStack | null, PullRequestError>;
-    readonly subscribeMerges: Effect.Effect<Stream.Stream<PullRequestMergeEvent>, never, Scope.Scope>;
+    ) => Effect.Effect<
+      import("@exodus/contracts/workspace").PullRequestStack | null,
+      PullRequestError
+    >;
+    readonly subscribeMerges: Effect.Effect<
+      Stream.Stream<PullRequestMergeEvent>,
+      never,
+      Scope.Scope
+    >;
     readonly subscribeStateChanges: Effect.Effect<
       Stream.Stream<ThreadPullRequestKey>,
       never,
       Scope.Scope
     >;
-    readonly reportState: (input: PullRequestReportStateInput) => Effect.Effect<void, PullRequestError>;
+    readonly reportState: (
+      input: PullRequestReportStateInput,
+    ) => Effect.Effect<void, PullRequestError>;
     readonly subscribeRefreshes: Stream.Stream<number>;
     readonly subscribeLinkedThreadRefreshes: Stream.Stream<number>;
     readonly notifyLinkedThreadsChanged: Effect.Effect<void>;
@@ -141,19 +150,27 @@ export class PullRequestService extends Context.Service<
       effect: Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E, R>;
     readonly detail: (input: PullRequestRef) => Effect.Effect<PullRequestDetail, PullRequestError>;
-    readonly preview: (input: PullRequestRef) => Effect.Effect<PullRequestPreview, PullRequestError>;
-    readonly checks: (input: PullRequestRef) => Effect.Effect<PullRequestChecks | null, PullRequestError>;
+    readonly preview: (
+      input: PullRequestRef,
+    ) => Effect.Effect<PullRequestPreview, PullRequestError>;
+    readonly checks: (
+      input: PullRequestRef,
+    ) => Effect.Effect<PullRequestChecks | null, PullRequestError>;
     readonly watchFingerprint: (
       input: PullRequestRef,
     ) => Effect.Effect<ProviderChangeRequestWatchFingerprint | null, PullRequestError>;
-    readonly activity: (input: PullRequestRef) => Effect.Effect<PullRequestActivity, PullRequestError>;
+    readonly activity: (
+      input: PullRequestRef,
+    ) => Effect.Effect<PullRequestActivity, PullRequestError>;
     readonly changes: (input: PullRequestRef) => Stream.Stream<void>;
     readonly servesProject: (projectId: ProjectId) => Effect.Effect<boolean>;
     readonly threadComments: PullRequestServiceMethod<
       PullRequestThreadCommentsInput,
       import("@exodus/contracts/workspace").PullRequestThreadCommentsResult
     >;
-    readonly diff: (input: PullRequestDiffInput) => Effect.Effect<PullRequestDiffResult, PullRequestError>;
+    readonly diff: (
+      input: PullRequestDiffInput,
+    ) => Effect.Effect<PullRequestDiffResult, PullRequestError>;
     readonly diffFileContents: (
       input: PullRequestDiffFileContentsInput,
     ) => Effect.Effect<PullRequestDiffFileContentsResult, PullRequestError>;
@@ -168,7 +185,10 @@ export class PullRequestService extends Context.Service<
     ) => Effect.Effect<PullRequestChangeBreakdown | null, PullRequestError>;
     readonly runAction: (
       input: PullRequestActionInput,
-    ) => Effect.Effect<import("@exodus/contracts/workspace").PullRequestSummary | undefined, PullRequestError>;
+    ) => Effect.Effect<
+      import("@exodus/contracts/workspace").PullRequestSummary | undefined,
+      PullRequestError
+    >;
     readonly checkLogs: (
       input: PullRequestRef & { readonly check?: string; readonly tailLines: number },
     ) => Effect.Effect<ReadonlyArray<ProviderCheckLog>, PullRequestError>;
@@ -177,13 +197,21 @@ export class PullRequestService extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<ProviderCheckRerun>, PullRequestError>;
     readonly update: (input: PullRequestUpdateInput) => Effect.Effect<void, PullRequestError>;
     readonly comment: (input: PullRequestCommentInput) => Effect.Effect<void, PullRequestError>;
-    readonly updateComment: (input: PullRequestCommentUpdateInput) => Effect.Effect<void, PullRequestError>;
-    readonly submitReview: (input: PullRequestSubmitReviewInput) => Effect.Effect<void, PullRequestError>;
-    readonly replyToThread: (input: PullRequestThreadReplyInput) => Effect.Effect<void, PullRequestError>;
+    readonly updateComment: (
+      input: PullRequestCommentUpdateInput,
+    ) => Effect.Effect<void, PullRequestError>;
+    readonly submitReview: (
+      input: PullRequestSubmitReviewInput,
+    ) => Effect.Effect<void, PullRequestError>;
+    readonly replyToThread: (
+      input: PullRequestThreadReplyInput,
+    ) => Effect.Effect<void, PullRequestError>;
     readonly setThreadResolution: (
       input: PullRequestThreadResolutionInput,
     ) => Effect.Effect<void, PullRequestError>;
-    readonly setReaction: (input: PullRequestReactionInput) => Effect.Effect<void, PullRequestError>;
+    readonly setReaction: (
+      input: PullRequestReactionInput,
+    ) => Effect.Effect<void, PullRequestError>;
     readonly reviewerCandidates: PullRequestServiceMethod<
       PullRequestReviewerCandidatesInput,
       import("@exodus/contracts/workspace").PullRequestReviewerCandidateList
@@ -195,7 +223,9 @@ export class PullRequestService extends Context.Service<
       PullRequestRef,
       import("@exodus/contracts/workspace").PullRequestLabelCandidateList
     >;
-    readonly setLabels: (input: PullRequestLabelChangeInput) => Effect.Effect<void, PullRequestError>;
+    readonly setLabels: (
+      input: PullRequestLabelChangeInput,
+    ) => Effect.Effect<void, PullRequestError>;
     readonly invalidate: (
       input: PullRequestInvalidateInput,
       options?: { readonly notifyReaders?: boolean },
@@ -287,8 +317,7 @@ export const make = Effect.gen(function* () {
     },
     {
       capacity: 128,
-      timeToLive: (exit) =>
-        exit._tag === "Success" ? Duration.seconds(15) : Duration.zero,
+      timeToLive: (exit) => (exit._tag === "Success" ? Duration.seconds(15) : Duration.zero),
     },
   );
   const cached = yield* makePullRequestCachedReads.pipe(
@@ -387,7 +416,9 @@ export const make = Effect.gen(function* () {
     notifyLinkedThreadsChanged: cached.notifyLinkedThreadsChanged,
     refreshAfterTurn: cached.refreshAfterTurn,
     detail: cache.credentialCached(cached.detail),
-    checks: cache.credentialCached((input) => Cache.get(cache.checksCache, cache.refCacheKey(input))),
+    checks: cache.credentialCached((input) =>
+      Cache.get(cache.checksCache, cache.refCacheKey(input)),
+    ),
     watchFingerprint: cache.credentialCached((input) =>
       Cache.get(cache.watchFingerprintCache, cache.refCacheKey(input)),
     ),
@@ -455,10 +486,9 @@ const selectChecks = Effect.fn("PullRequestService.selectChecks")(function* (
 });
 
 const makeCheckLogs = (
-  requireProject: (ref: PullRequestRef) => Effect.Effect<
-    import("./pullRequestTypes.ts").SupportedProject,
-    PullRequestError
-  >,
+  requireProject: (
+    ref: PullRequestRef,
+  ) => Effect.Effect<import("./pullRequestTypes.ts").SupportedProject, PullRequestError>,
   toPullRequestError: ToPullRequestError,
 ) =>
   Effect.fn("PullRequestService.checkLogs")(function* (
@@ -495,10 +525,9 @@ const makeCheckLogs = (
   });
 
 const makeRerunChecks = (input: {
-  readonly requireProject: (ref: PullRequestRef) => Effect.Effect<
-    import("./pullRequestTypes.ts").SupportedProject,
-    PullRequestError
-  >;
+  readonly requireProject: (
+    ref: PullRequestRef,
+  ) => Effect.Effect<import("./pullRequestTypes.ts").SupportedProject, PullRequestError>;
   readonly canonicalRef: <I extends PullRequestRef>(value: I) => Effect.Effect<I, PullRequestError>;
   readonly toPullRequestError: ToPullRequestError;
   readonly readCache: PullRequestReadCache.PullRequestReadCache["Service"];
@@ -518,7 +547,12 @@ const makeRerunChecks = (input: {
         detail: "This host cannot re-run checks.",
       });
     }
-    const checks = yield* selectChecks(project, rerunInput, "rerunChecks", input.toPullRequestError);
+    const checks = yield* selectChecks(
+      project,
+      rerunInput,
+      "rerunChecks",
+      input.toPullRequestError,
+    );
     if (checks.length === 0) return [];
     const ref = yield* input.canonicalRef(rerunInput);
     return yield* rerun({

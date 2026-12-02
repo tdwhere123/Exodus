@@ -6,12 +6,19 @@ import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { expect } from "vite-plus/test";
 
-import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
+import {
+  configureRemote,
+  configureVisibleRemoteUrlWithLocalRewrite,
+  createBareRemote,
+  initRepo,
+  layerGitManagerTest,
+  listedSelectors,
+  makeManager,
+  makeTempDir,
+  runGit,
+} from "./GitManagerHarness.ts";
 
-import { configureRemote, configureVisibleRemoteUrlWithLocalRewrite, createBareRemote, initRepo, layerGitManagerTest, listedSelectors, makeManager, makeTempDir, runGit } from "./GitManagerHarness.ts";
-
-it.layer(layerGitManagerTest)('GitManager remote', (it) => {
-
+it.layer(layerGitManagerTest)("GitManager remote", (it) => {
   it.effect(
     "status ignores unrelated fork PRs when the current branch tracks the same repository",
     () =>

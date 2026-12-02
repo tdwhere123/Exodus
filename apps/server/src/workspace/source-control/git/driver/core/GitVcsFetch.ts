@@ -71,7 +71,10 @@ export interface GitVcsFetchDeps {
     cwd: string,
     gitDirArgs?: ReadonlyArray<string>,
   ) => Effect.Effect<ReadonlyArray<string>, GitCommandError, never>;
-  readonly branchExists: (cwd: string, refName: string) => Effect.Effect<boolean, GitCommandError, never>;
+  readonly branchExists: (
+    cwd: string,
+    refName: string,
+  ) => Effect.Effect<boolean, GitCommandError, never>;
   readonly createBranchAt: (
     operation: string,
     input: GitVcsDriver.GitCreateBranchInput,

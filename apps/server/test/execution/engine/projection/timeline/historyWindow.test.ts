@@ -37,7 +37,10 @@ import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../../../src/workspace/project/store/ProjectStore.ts";
 import * as EventStore from "../../../../../src/execution/engine/journal/EventStore.ts";
-import { encodeThreadPayload, encodeTurnItemPayload } from "../../../../../src/execution/engine/projection/codecs.ts";
+import {
+  encodeThreadPayload,
+  encodeTurnItemPayload,
+} from "../../../../../src/execution/engine/projection/codecs.ts";
 import { ProjectionStoreReadError } from "../../../../../src/execution/engine/projection/errors.ts";
 import { makeHistoryWindow } from "../../../../../src/execution/engine/projection/timeline/historyWindow.ts";
 import { makeLocalTimeline } from "../../../../../src/execution/engine/projection/timeline/localTimeline.ts";

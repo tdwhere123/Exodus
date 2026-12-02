@@ -384,7 +384,6 @@ export function makeCommandRouter({
     stopReachedRun,
     planDelegatedCompletionDelivery,
   });
-
   const { dispatchThreadLinkMutation } = makeThreadLinkCommands({
     projects,
     eventSink,
@@ -402,7 +401,8 @@ export function makeCommandRouter({
     makeContextTransferCommands({
       projectionStore,
       idAllocator,
-      threadForkService, contextHandoffService,
+      threadForkService,
+      contextHandoffService,
       acceptDelegatedCompletionDelivery,
     });
   const {

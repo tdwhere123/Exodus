@@ -55,31 +55,64 @@ export const installAutomation = (rt: ServerBrowserRuntime) => {
   const broker = rt.broker;
   const desktopChannel = rt.desktopChannel;
   const runPromise = rt.runPromise;
-  const statusWithTitle = ((...args: Parameters<ServerBrowserRuntime["statusWithTitle"]>) => rt.statusWithTitle(...args)) as ServerBrowserRuntime["statusWithTitle"];
-  const latestThreadTab = ((...args: Parameters<ServerBrowserRuntime["latestThreadTab"]>) => rt.latestThreadTab(...args)) as ServerBrowserRuntime["latestThreadTab"];
-  const findTab = ((...args: Parameters<ServerBrowserRuntime["findTab"]>) => rt.findTab(...args)) as ServerBrowserRuntime["findTab"];
-  const resolveOpenProfile = ((...args: Parameters<ServerBrowserRuntime["resolveOpenProfile"]>) => rt.resolveOpenProfile(...args)) as ServerBrowserRuntime["resolveOpenProfile"];
-  const closeIdleAgentTabs = ((...args: Parameters<ServerBrowserRuntime["closeIdleAgentTabs"]>) => rt.closeIdleAgentTabs(...args)) as ServerBrowserRuntime["closeIdleAgentTabs"];
-  const openTab = ((...args: Parameters<ServerBrowserRuntime["openTab"]>) => rt.openTab(...args)) as ServerBrowserRuntime["openTab"];
-  const navigate = ((...args: Parameters<ServerBrowserRuntime["navigate"]>) => rt.navigate(...args)) as ServerBrowserRuntime["navigate"];
-  const assertNavigationSucceeded = ((...args: Parameters<ServerBrowserRuntime["assertNavigationSucceeded"]>) => rt.assertNavigationSucceeded(...args)) as ServerBrowserRuntime["assertNavigationSucceeded"];
-  const dropTab = ((...args: Parameters<ServerBrowserRuntime["dropTab"]>) => rt.dropTab(...args)) as ServerBrowserRuntime["dropTab"];
-  const isVisible = ((...args: Parameters<ServerBrowserRuntime["isVisible"]>) => rt.isVisible(...args)) as ServerBrowserRuntime["isVisible"];
-  const requireTab = ((...args: Parameters<ServerBrowserRuntime["requireTab"]>) => rt.requireTab(...args)) as ServerBrowserRuntime["requireTab"];
-  const resolveDialog = ((...args: Parameters<ServerBrowserRuntime["resolveDialog"]>) => rt.resolveDialog(...args)) as ServerBrowserRuntime["resolveDialog"];
-  const updateFileChooserInterception = ((...args: Parameters<ServerBrowserRuntime["updateFileChooserInterception"]>) => rt.updateFileChooserInterception(...args)) as ServerBrowserRuntime["updateFileChooserInterception"];
-  const markUsed = ((...args: Parameters<ServerBrowserRuntime["markUsed"]>) => rt.markUsed(...args)) as ServerBrowserRuntime["markUsed"];
-  const stopRecording = ((...args: Parameters<ServerBrowserRuntime["stopRecording"]>) => rt.stopRecording(...args)) as ServerBrowserRuntime["stopRecording"];
-  const startRecording = ((...args: Parameters<ServerBrowserRuntime["startRecording"]>) => rt.startRecording(...args)) as ServerBrowserRuntime["startRecording"];
-  const recordAction = ((...args: Parameters<ServerBrowserRuntime["recordAction"]>) => rt.recordAction(...args)) as ServerBrowserRuntime["recordAction"];
-  const pointerFor = ((...args: Parameters<ServerBrowserRuntime["pointerFor"]>) => rt.pointerFor(...args)) as ServerBrowserRuntime["pointerFor"];
-  const withScreencastsPaused = ((...args: Parameters<ServerBrowserRuntime["withScreencastsPaused"]>) => rt.withScreencastsPaused(...args)) as ServerBrowserRuntime["withScreencastsPaused"];
-  const applySetting = ((...args: Parameters<ServerBrowserRuntime["applySetting"]>) => rt.applySetting(...args)) as ServerBrowserRuntime["applySetting"];
-  const applyRendering = ((...args: Parameters<ServerBrowserRuntime["applyRendering"]>) => rt.applyRendering(...args)) as ServerBrowserRuntime["applyRendering"];
-  const measureDesktopViewport = ((...args: Parameters<ServerBrowserRuntime["measureDesktopViewport"]>) => rt.measureDesktopViewport(...args)) as ServerBrowserRuntime["measureDesktopViewport"];
-  const uploadFiles = ((...args: Parameters<ServerBrowserRuntime["uploadFiles"]>) => rt.uploadFiles(...args)) as ServerBrowserRuntime["uploadFiles"];
-  const loadErrorOf = ((...args: Parameters<ServerBrowserRuntime["loadErrorOf"]>) => rt.loadErrorOf(...args)) as ServerBrowserRuntime["loadErrorOf"];
-  const resolveNavigationUrl = ((...args: Parameters<ServerBrowserRuntime["resolveNavigationUrl"]>) => rt.resolveNavigationUrl(...args)) as ServerBrowserRuntime["resolveNavigationUrl"];
+  const statusWithTitle = ((...args: Parameters<ServerBrowserRuntime["statusWithTitle"]>) =>
+    rt.statusWithTitle(...args)) as ServerBrowserRuntime["statusWithTitle"];
+  const latestThreadTab = ((...args: Parameters<ServerBrowserRuntime["latestThreadTab"]>) =>
+    rt.latestThreadTab(...args)) as ServerBrowserRuntime["latestThreadTab"];
+  const findTab = ((...args: Parameters<ServerBrowserRuntime["findTab"]>) =>
+    rt.findTab(...args)) as ServerBrowserRuntime["findTab"];
+  const resolveOpenProfile = ((...args: Parameters<ServerBrowserRuntime["resolveOpenProfile"]>) =>
+    rt.resolveOpenProfile(...args)) as ServerBrowserRuntime["resolveOpenProfile"];
+  const closeIdleAgentTabs = ((...args: Parameters<ServerBrowserRuntime["closeIdleAgentTabs"]>) =>
+    rt.closeIdleAgentTabs(...args)) as ServerBrowserRuntime["closeIdleAgentTabs"];
+  const openTab = ((...args: Parameters<ServerBrowserRuntime["openTab"]>) =>
+    rt.openTab(...args)) as ServerBrowserRuntime["openTab"];
+  const navigate = ((...args: Parameters<ServerBrowserRuntime["navigate"]>) =>
+    rt.navigate(...args)) as ServerBrowserRuntime["navigate"];
+  const assertNavigationSucceeded = ((
+    ...args: Parameters<ServerBrowserRuntime["assertNavigationSucceeded"]>
+  ) => rt.assertNavigationSucceeded(...args)) as ServerBrowserRuntime["assertNavigationSucceeded"];
+  const dropTab = ((...args: Parameters<ServerBrowserRuntime["dropTab"]>) =>
+    rt.dropTab(...args)) as ServerBrowserRuntime["dropTab"];
+  const isVisible = ((...args: Parameters<ServerBrowserRuntime["isVisible"]>) =>
+    rt.isVisible(...args)) as ServerBrowserRuntime["isVisible"];
+  const requireTab = ((...args: Parameters<ServerBrowserRuntime["requireTab"]>) =>
+    rt.requireTab(...args)) as ServerBrowserRuntime["requireTab"];
+  const resolveDialog = ((...args: Parameters<ServerBrowserRuntime["resolveDialog"]>) =>
+    rt.resolveDialog(...args)) as ServerBrowserRuntime["resolveDialog"];
+  const updateFileChooserInterception = ((
+    ...args: Parameters<ServerBrowserRuntime["updateFileChooserInterception"]>
+  ) =>
+    rt.updateFileChooserInterception(
+      ...args,
+    )) as ServerBrowserRuntime["updateFileChooserInterception"];
+  const markUsed = ((...args: Parameters<ServerBrowserRuntime["markUsed"]>) =>
+    rt.markUsed(...args)) as ServerBrowserRuntime["markUsed"];
+  const stopRecording = ((...args: Parameters<ServerBrowserRuntime["stopRecording"]>) =>
+    rt.stopRecording(...args)) as ServerBrowserRuntime["stopRecording"];
+  const startRecording = ((...args: Parameters<ServerBrowserRuntime["startRecording"]>) =>
+    rt.startRecording(...args)) as ServerBrowserRuntime["startRecording"];
+  const recordAction = ((...args: Parameters<ServerBrowserRuntime["recordAction"]>) =>
+    rt.recordAction(...args)) as ServerBrowserRuntime["recordAction"];
+  const pointerFor = ((...args: Parameters<ServerBrowserRuntime["pointerFor"]>) =>
+    rt.pointerFor(...args)) as ServerBrowserRuntime["pointerFor"];
+  const withScreencastsPaused = ((
+    ...args: Parameters<ServerBrowserRuntime["withScreencastsPaused"]>
+  ) => rt.withScreencastsPaused(...args)) as ServerBrowserRuntime["withScreencastsPaused"];
+  const applySetting = ((...args: Parameters<ServerBrowserRuntime["applySetting"]>) =>
+    rt.applySetting(...args)) as ServerBrowserRuntime["applySetting"];
+  const applyRendering = ((...args: Parameters<ServerBrowserRuntime["applyRendering"]>) =>
+    rt.applyRendering(...args)) as ServerBrowserRuntime["applyRendering"];
+  const measureDesktopViewport = ((
+    ...args: Parameters<ServerBrowserRuntime["measureDesktopViewport"]>
+  ) => rt.measureDesktopViewport(...args)) as ServerBrowserRuntime["measureDesktopViewport"];
+  const uploadFiles = ((...args: Parameters<ServerBrowserRuntime["uploadFiles"]>) =>
+    rt.uploadFiles(...args)) as ServerBrowserRuntime["uploadFiles"];
+  const loadErrorOf = ((...args: Parameters<ServerBrowserRuntime["loadErrorOf"]>) =>
+    rt.loadErrorOf(...args)) as ServerBrowserRuntime["loadErrorOf"];
+  const resolveNavigationUrl = ((
+    ...args: Parameters<ServerBrowserRuntime["resolveNavigationUrl"]>
+  ) => rt.resolveNavigationUrl(...args)) as ServerBrowserRuntime["resolveNavigationUrl"];
 
   const runOperation = async (
     request: PreviewAutomationRequest,

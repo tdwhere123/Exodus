@@ -11,7 +11,6 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
-import { chromium } from "playwright-core";
 import { beforeEach, expect, vi } from "vite-plus/test";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
@@ -19,8 +18,9 @@ import * as Broker from "../../../../src/workspace/preview/session/PreviewAutoma
 import * as Manager from "../../../../src/workspace/preview/session/Manager.ts";
 import * as ServerBrowser from "../../../../src/workspace/preview/browser/ServerBrowser.ts";
 
-vi.mock("../../../../src/workspace/preview/browser/ServerBrowserContexts.ts", () =>
-  import("./ServerBrowserHarness.ts"),
+vi.mock(
+  "../../../../src/workspace/preview/browser/ServerBrowserContexts.ts",
+  () => import("./ServerBrowserHarness.ts"),
 );
 
 import {
@@ -727,4 +727,3 @@ it.effect("only the current controller can answer a file picker", () =>
     }),
   ).pipe(Effect.provide(layer)),
 );
-

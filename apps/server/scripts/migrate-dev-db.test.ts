@@ -7,9 +7,13 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { migrationManifest, runMigrations } from "../src/composition/startup/migrations/Migrations.ts";
+import {
+  migrationManifest,
+  runMigrations,
+} from "../src/composition/startup/migrations/Migrations.ts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import { runMigrateDevDb } from "./migrate-dev-db.ts";
+import { personaRootFromStateDir, sha256Hex } from "../src/bot/persona/storage/PersonaFiles.ts";
 
 const withDatabase = <A, E, R>(
   databasePath: string,
@@ -327,6 +331,53 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
         result.executedMigrations,
         migrationManifest.slice(1).map(([id, name]) => `${id}_${name}`),
       );
+    }),
+  );
+
+  it.effect("writes upgraded persona seeds to the snapshot destination", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sourceDir = yield* fs.makeTempDirectoryScoped();
+      const destDir = yield* fs.makeTempDirectoryScoped();
+      const source = yield* createFixtureSource(sourceDir, 19);
+      yield* withDatabase(
+        source,
+        SqlClient.SqlClient.use(
+          (sql) => sql`
+        INSERT INTO exodus_bots (
+          bot_id, name, identity_color, lifecycle, version, created_at, updated_at
+        ) VALUES ('bot-snapshot-seed', 'Fixture', 'sage', 'active', 1, '2026-12-02', '2026-12-02')
+      `,
+        ),
+      );
+
+      const result = yield* runMigrateDevDb(
+        { baseDir: destDir, source, projects: 5, threadsPerProject: 2 },
+        { sharedHome: sourceDir },
+      );
+      const [seed] = yield* withDatabase(
+        result.databasePath,
+        SqlClient.SqlClient.use(
+          (sql) => sql<{
+            digest: string;
+            relativePath: string;
+          }>`
+        SELECT v.digest, v.relative_path AS relativePath
+        FROM exodus_persona_versions v
+        JOIN exodus_persona_pointers p USING (owner_kind, owner_id, document_kind)
+        WHERE v.owner_kind = 'bot' AND v.owner_id = 'bot-snapshot-seed'
+          AND v.document_kind = 'self_habits' AND v.revision = p.current_revision
+      `,
+        ),
+      );
+      assert.isDefined(seed);
+      const destinationPersona = personaRootFromStateDir(path, path.dirname(result.databasePath));
+      assert.equal(
+        sha256Hex(yield* fs.readFile(path.join(destinationPersona, seed.relativePath))),
+        seed.digest,
+      );
+      assert.isFalse(yield* fs.exists(personaRootFromStateDir(path, path.dirname(source))));
     }),
   );
 

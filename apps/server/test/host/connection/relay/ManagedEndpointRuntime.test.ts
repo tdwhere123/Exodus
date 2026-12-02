@@ -154,7 +154,6 @@ describe("CloudManagedEndpointRuntime", () => {
     }),
   );
 
-
   it.effect("keeps recovery requests sent before the server starts consuming them", () =>
     Effect.gen(function* () {
       const runtime = yield* buildCloudManagedEndpointRuntime(

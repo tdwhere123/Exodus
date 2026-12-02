@@ -22,7 +22,6 @@ import {
   num,
   pushBounded,
   sleepUntil,
-  tabKey,
   type ServerTab,
   type ViewerState,
 } from "./host/ServerBrowserTab.ts";
@@ -120,13 +119,21 @@ export const installInput = (rt: ServerBrowserRuntime) => {
   const tabs = rt.tabs;
   const manager = rt.manager;
   const runPromise = rt.runPromise;
-  const applyZoom = ((...args: Parameters<ServerBrowserRuntime["applyZoom"]>) => rt.applyZoom(...args)) as ServerBrowserRuntime["applyZoom"];
-  const broadcastViewport = ((...args: Parameters<ServerBrowserRuntime["broadcastViewport"]>) => rt.broadcastViewport(...args)) as ServerBrowserRuntime["broadcastViewport"];
-  const applySetting = ((...args: Parameters<ServerBrowserRuntime["applySetting"]>) => rt.applySetting(...args)) as ServerBrowserRuntime["applySetting"];
-  const leaveBusyPage = ((...args: Parameters<ServerBrowserRuntime["leaveBusyPage"]>) => rt.leaveBusyPage(...args)) as ServerBrowserRuntime["leaveBusyPage"];
-  const settleStoppedNavigation = ((...args: Parameters<ServerBrowserRuntime["settleStoppedNavigation"]>) => rt.settleStoppedNavigation(...args)) as ServerBrowserRuntime["settleStoppedNavigation"];
-  const findTab = ((...args: Parameters<ServerBrowserRuntime["findTab"]>) => rt.findTab(...args)) as ServerBrowserRuntime["findTab"];
-  const latestThreadTab = ((...args: Parameters<ServerBrowserRuntime["latestThreadTab"]>) => rt.latestThreadTab(...args)) as ServerBrowserRuntime["latestThreadTab"];
+  const applyZoom = ((...args: Parameters<ServerBrowserRuntime["applyZoom"]>) =>
+    rt.applyZoom(...args)) as ServerBrowserRuntime["applyZoom"];
+  const broadcastViewport = ((...args: Parameters<ServerBrowserRuntime["broadcastViewport"]>) =>
+    rt.broadcastViewport(...args)) as ServerBrowserRuntime["broadcastViewport"];
+  const applySetting = ((...args: Parameters<ServerBrowserRuntime["applySetting"]>) =>
+    rt.applySetting(...args)) as ServerBrowserRuntime["applySetting"];
+  const leaveBusyPage = ((...args: Parameters<ServerBrowserRuntime["leaveBusyPage"]>) =>
+    rt.leaveBusyPage(...args)) as ServerBrowserRuntime["leaveBusyPage"];
+  const settleStoppedNavigation = ((
+    ...args: Parameters<ServerBrowserRuntime["settleStoppedNavigation"]>
+  ) => rt.settleStoppedNavigation(...args)) as ServerBrowserRuntime["settleStoppedNavigation"];
+  const findTab = ((...args: Parameters<ServerBrowserRuntime["findTab"]>) =>
+    rt.findTab(...args)) as ServerBrowserRuntime["findTab"];
+  const latestThreadTab = ((...args: Parameters<ServerBrowserRuntime["latestThreadTab"]>) =>
+    rt.latestThreadTab(...args)) as ServerBrowserRuntime["latestThreadTab"];
 
   const recordCopies = async (cdp: CDPSession) => {
     // Scripts for new documents run only while this session's Page domain is on.

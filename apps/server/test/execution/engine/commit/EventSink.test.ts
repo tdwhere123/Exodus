@@ -64,7 +64,6 @@ function makeThread(sourceId: ThreadId, now: DateTime.Utc): OrchestrationV2AppTh
   };
 }
 
-
 const providerInstanceId = ProviderInstanceId.make("codex");
 const modelSelection = {
   instanceId: providerInstanceId,
@@ -147,52 +146,69 @@ it.effect("rejects a planned fork whose source was deleted before it committed",
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("rolls back participants, projections, and publication with their SQLite transaction", () => {
-  const participants = Layer.succeed(EventSinkTransactionParticipants, {
-    onEventApplied: (sql, event) =>
-      sql`INSERT INTO participant_writes VALUES (${event.id})`.pipe(Effect.asVoid),
-    onCommandExecutionAssociate: (sql, execution) =>
-      sql`INSERT INTO participant_writes VALUES (${execution.snapshotId})`.pipe(Effect.as(true)),
-    onProjectPromoted: (sql, _thread, commandId) =>
-      sql`INSERT INTO participant_writes VALUES (${commandId})`.pipe(
-        Effect.andThen(commandId === "reject-promotion" ? Effect.fail("veto") : Effect.succeed([])),
-      ),
-  });
-  return Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`CREATE TABLE participant_writes (id TEXT PRIMARY KEY)`;
-    const sink = yield* EventSink.EventSinkV2;
-    const now = yield* DateTime.now;
-    const threadId = ThreadId.make("scratch");
-    const command = (key: string) => ({
-      commandId: CommandId.make(key),
-      threadId,
-      commandType: "thread.project.adopt-folder",
-      acceptedAt: now,
-      execution: { threadId, snapshotId: ExecutionSnapshotId.make("snapshot"), runId: RunId.make("run") },
-      events: [{
-        id: EventId.make("apply-promotion"),
-        threadId,
-        type: "thread.created" as const,
-        occurredAt: now,
-        payload: makeThread(threadId, now),
-      }],
-      effects: [],
+it.effect(
+  "rolls back participants, projections, and publication with their SQLite transaction",
+  () => {
+    const participants = Layer.succeed(EventSinkTransactionParticipants, {
+      onEventApplied: (sql, event) =>
+        sql`INSERT INTO participant_writes VALUES (${event.id})`.pipe(Effect.asVoid),
+      onCommandExecutionAssociate: (sql, execution) =>
+        sql`INSERT INTO participant_writes VALUES (${execution.snapshotId})`.pipe(Effect.as(true)),
+      onProjectPromoted: (sql, _thread, commandId) =>
+        sql`INSERT INTO participant_writes VALUES (${commandId})`.pipe(
+          Effect.andThen(
+            commandId === "reject-promotion" ? Effect.fail("veto") : Effect.succeed([]),
+          ),
+        ),
     });
-    yield* sink.commitCommand(command("reject-promotion")).pipe(Effect.flip);
-    assert.deepEqual(yield* sql`SELECT id FROM participant_writes`, []);
-    assert.equal(yield* sink.latestSequence(), 0);
-    const result = yield* sink.commitCommand(command("accept-promotion"));
-    assert.isTrue(result.committed);
-    assert.deepEqual(yield* sql`SELECT id FROM participant_writes ORDER BY id`, [
-      { id: "accept-promotion" }, { id: "apply-promotion" }, { id: "snapshot" },
-    ]);
-  }).pipe(Effect.provide(EventSink.layer.pipe(
-    Layer.provide(participants),
-    Layer.provide(Layer.merge(EventStore.layer, ProjectionStore.layer)),
-    Layer.provideMerge(Sqlite.layerMemory),
-  )));
-});
+    return Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE participant_writes (id TEXT PRIMARY KEY)`;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("scratch");
+      const command = (key: string) => ({
+        commandId: CommandId.make(key),
+        threadId,
+        commandType: "thread.project.adopt-folder",
+        acceptedAt: now,
+        execution: {
+          threadId,
+          snapshotId: ExecutionSnapshotId.make("snapshot"),
+          runId: RunId.make("run"),
+        },
+        events: [
+          {
+            id: EventId.make("apply-promotion"),
+            threadId,
+            type: "thread.created" as const,
+            occurredAt: now,
+            payload: makeThread(threadId, now),
+          },
+        ],
+        effects: [],
+      });
+      yield* sink.commitCommand(command("reject-promotion")).pipe(Effect.flip);
+      assert.deepEqual(yield* sql`SELECT id FROM participant_writes`, []);
+      assert.equal(yield* sink.latestSequence(), 0);
+      const result = yield* sink.commitCommand(command("accept-promotion"));
+      assert.isTrue(result.committed);
+      assert.deepEqual(yield* sql`SELECT id FROM participant_writes ORDER BY id`, [
+        { id: "accept-promotion" },
+        { id: "apply-promotion" },
+        { id: "snapshot" },
+      ]);
+    }).pipe(
+      Effect.provide(
+        EventSink.layer.pipe(
+          Layer.provide(participants),
+          Layer.provide(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+          Layer.provideMerge(Sqlite.layerMemory),
+        ),
+      ),
+    );
+  },
+);
 
 it.effect("publishes later commits in sequence after an interrupted batch rolls back", () =>
   Effect.gen(function* () {
@@ -208,15 +224,17 @@ it.effect("publishes later commits in sequence after an interrupted batch rolls 
         payload: makeThread(threadId, now),
       };
     };
-    const stream = yield* sink.stream().pipe(Stream.take(2), Stream.runCollect,
-      Effect.forkScoped({ startImmediately: true }));
+    const stream = yield* sink
+      .stream()
+      .pipe(Stream.take(2), Stream.runCollect, Effect.forkScoped({ startImmediately: true }));
     const staged = yield* Deferred.make<void>();
-    const rollback = yield* sink.withProviderBatch(
-      sink.write({ events: [event("rolled-back")] }).pipe(
-        Effect.andThen(Deferred.succeed(staged, undefined)),
-        Effect.andThen(Effect.never),
-      ),
-    ).pipe(Effect.forkScoped({ startImmediately: true }));
+    const rollback = yield* sink
+      .withProviderBatch(
+        sink
+          .write({ events: [event("rolled-back")] })
+          .pipe(Effect.andThen(Deferred.succeed(staged, undefined)), Effect.andThen(Effect.never)),
+      )
+      .pipe(Effect.forkScoped({ startImmediately: true }));
     yield* Deferred.await(staged);
     const attempted = yield* Deferred.make<void>();
     const next = yield* Deferred.succeed(attempted, undefined).pipe(
@@ -224,14 +242,15 @@ it.effect("publishes later commits in sequence after an interrupted batch rolls 
       Effect.forkScoped({ startImmediately: true }),
     );
     yield* Deferred.await(attempted);
-    const later = yield* sink.write({ events: [event("second")] }).pipe(
-      Effect.forkScoped({ startImmediately: true }),
-    );
+    const later = yield* sink
+      .write({ events: [event("second")] })
+      .pipe(Effect.forkScoped({ startImmediately: true }));
     assert.isUndefined(next.pollUnsafe());
     assert.isUndefined(later.pollUnsafe());
     yield* Fiber.interrupt(rollback);
-    const committed = [...(yield* Fiber.join(next)), ...(yield* Fiber.join(later))]
-      .sort((left, right) => left.sequence - right.sequence);
+    const committed = [...(yield* Fiber.join(next)), ...(yield* Fiber.join(later))].sort(
+      (left, right) => left.sequence - right.sequence,
+    );
     const live = yield* Fiber.join(stream);
     assert.deepEqual(live, committed);
   }).pipe(Effect.provide(layer)),

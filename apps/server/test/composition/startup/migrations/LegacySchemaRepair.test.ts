@@ -241,7 +241,10 @@ it.effect("rebuilds a missing work_items table with 019 causal DDL after 019 is 
     const [table] = yield* sql<{ sql: string }>`
       SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'exodus_work_items'
     `;
-    assert.include(table?.sql ?? "", "origin_initiator_kind IN ('bot', 'automation', 'workflow_step')");
+    assert.include(
+      table?.sql ?? "",
+      "origin_initiator_kind IN ('bot', 'automation', 'workflow_step')",
+    );
     assert.include(table?.sql ?? "", "'rejected'");
     const [guard] = yield* sql<{ sql: string }>`
       SELECT sql FROM sqlite_master WHERE name = 'exodus_work_items_preserve_invariants'

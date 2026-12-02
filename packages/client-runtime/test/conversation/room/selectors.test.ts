@@ -1,22 +1,54 @@
 import {
-  ProjectId, ProviderInstanceId, RunId, ThreadId, BindingId, Bot, BotId, Conversation, ConversationId, DeliveryId, ExecutionBindingProjection, RoomId, SourceId, } from "@exodus/contracts/protocol/identity";
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  BindingId,
+  Bot,
+  BotId,
+  Conversation,
+  ConversationId,
+  DeliveryId,
+  ExecutionBindingProjection,
+  RoomId,
+  SourceId,
+} from "@exodus/contracts/protocol/identity";
 import {
-  DomainProjectionStreamItem, ProjectionCursor, } from "@exodus/contracts/protocol/projection";
+  DomainProjectionStreamItem,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
 import {
-  MessageId, RecipientDelivery, Room, RoomMember, RoomMessage, } from "@exodus/contracts/conversation";
+  MessageId,
+  RecipientDelivery,
+  Room,
+  RoomMember,
+  RoomMessage,
+} from "@exodus/contracts/conversation";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { canCancelDelivery, canRetryDelivery, selectActiveRoomMembers, selectDeliveriesForMessage, selectRoomById, selectRoomCoordinator, selectRoomDeliveriesByMember, selectRoomTimelineMessages, selectRooms } from "../../../src/conversation/room/selectors.ts";
-import { applyDomainProjectionStreamItem, emptyDomainProjectionState, foldDomainProjectionStream } from "../../../src/protocol/projection/projectionReducer.ts";
+import {
+  canCancelDelivery,
+  canRetryDelivery,
+  selectActiveRoomMembers,
+  selectDeliveriesForMessage,
+  selectRoomById,
+  selectRoomCoordinator,
+  selectRoomDeliveriesByMember,
+  selectRoomTimelineMessages,
+  selectRooms,
+} from "../../../src/conversation/room/selectors.ts";
+import {
+  applyDomainProjectionStreamItem,
+  emptyDomainProjectionState,
+  foldDomainProjectionStream,
+} from "../../../src/protocol/projection/projectionReducer.ts";
 
 const t1 = "2026-11-26T00:00:00.000Z";
 
 const t2 = "2026-11-26T00:01:00.000Z";
 
 const t3 = "2026-11-26T00:02:00.000Z";
-
-
 
 const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
 
@@ -35,8 +67,6 @@ const decodeRoomMember = Schema.decodeUnknownSync(RoomMember);
 const decodeRoomMessage = Schema.decodeUnknownSync(RoomMessage);
 
 const decodeDelivery = Schema.decodeUnknownSync(RecipientDelivery);
-
-
 
 const room1 = RoomId.make("room-1");
 
@@ -74,20 +104,14 @@ const del5 = DeliveryId.make("del-5");
 
 const del6 = DeliveryId.make("del-6");
 
-
-
 const makeBotFixture = (
-
   botId: BotId,
 
   lifecycle: "active" | "archived" = "active",
 
   isMain = false,
-
 ) =>
-
   decodeBot({
-
     botId,
 
     name: `Bot ${botId}`,
@@ -97,13 +121,11 @@ const makeBotFixture = (
     identityColor: "sage",
 
     defaultModel: {
-
       instanceId: ProviderInstanceId.make("pi"),
 
       model: "anthropic/claude-sonnet",
 
       effort: "medium",
-
     },
 
     lifecycle,
@@ -117,13 +139,9 @@ const makeBotFixture = (
     createdAt: t1,
 
     updatedAt: t1,
-
   });
 
-
-
 const makeDeliveryFixture = (input: {
-
   readonly deliveryId: DeliveryId;
 
   readonly roomId?: RoomId;
@@ -141,11 +159,8 @@ const makeDeliveryFixture = (input: {
   readonly retryCount?: number;
 
   readonly createdAt?: string;
-
 }) =>
-
   decodeDelivery({
-
     deliveryId: input.deliveryId,
 
     ...(input.roomId === undefined ? {} : { roomId: input.roomId }),
@@ -159,21 +174,17 @@ const makeDeliveryFixture = (input: {
     bindingId: input.bindingId,
 
     frozenInput: {
-
       bindingGeneration: 1,
 
       modelSelection: {
-
         instanceId: ProviderInstanceId.make("pi"),
 
         model: "anthropic/claude-sonnet",
 
         effort: "medium",
-
       },
 
       sources: [{ sourceId: SourceId.make(`src-${input.messageId}`), revision: 1 }],
-
     },
 
     commandId: `cmd-${input.deliveryId}`,
@@ -181,11 +192,8 @@ const makeDeliveryFixture = (input: {
     status: input.status,
 
     nativeAcceptance:
-
       input.status === "native_accepted" || input.status === "cancelled"
-
         ? { threadId: ThreadId.make("thread-room-1"), runId: RunId.make("run-1") }
-
         : null,
 
     errorCode: input.status === "rejected" ? "model_unready" : null,
@@ -197,14 +205,9 @@ const makeDeliveryFixture = (input: {
     ...(input.version === undefined ? {} : { version: input.version }),
 
     ...(input.createdAt === undefined
-
       ? {}
-
       : { createdAt: input.createdAt, updatedAt: input.createdAt }),
-
   });
-
-
 
 describe("Exodus Room client-runtime selectors", () => {
   it("selects ordered Rooms, active members, and coordinator validity", () => {

@@ -245,7 +245,10 @@ export const pushBounded = <A>(
   if (buffer.length > limit) buffer.splice(0, buffer.length - limit);
 };
 
-export const viewportSettingsEqual = (left: PreviewViewportSetting, right: PreviewViewportSetting) =>
+export const viewportSettingsEqual = (
+  left: PreviewViewportSetting,
+  right: PreviewViewportSetting,
+) =>
   left._tag === right._tag &&
   (left._tag === "fill" ||
     (right._tag !== "fill" && left.width === right.width && left.height === right.height));

@@ -22,7 +22,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
-import { restartContinuationRun, continueRestartedRun } from "../../../../src/execution/engine/reactions/RestartContinuation.ts";
+import {
+  restartContinuationRun,
+  continueRestartedRun,
+} from "../../../../src/execution/engine/reactions/RestartContinuation.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProviderRuntimeRecovery from "../../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -279,9 +282,6 @@ it.effect.each(["completed", "waiting", "cancelled"] as const)(
     }),
 );
 
-
-
-
 it.effect("does not duplicate delivery and yields to newer user work or opt-out", () =>
   Effect.gen(function* () {
     let projection = makeProjection();
@@ -343,7 +343,6 @@ it.effect("does not duplicate delivery and yields to newer user work or opt-out"
   }),
 );
 
-
 const backgroundSubagent = {
   turnItem: {
     id: "turn-item:background-subagent",
@@ -362,29 +361,6 @@ const backgroundSubagent = {
     id: "turn-item:background-subagent",
   },
 };
-const devServer = {
-  turnItem: {
-    id: "turn-item:dev-server",
-    runId,
-    nodeId: null,
-    providerThreadId,
-    providerInstanceId: instanceId,
-    type: "command_execution",
-    input: "vp run dev",
-    status: "running",
-  },
-  work: { kind: "shell" as const, label: "vp run dev", id: "turn-item:dev-server" },
-};
-
-const unacceptedFollowUp = {
-  id: RunId.make("run:follow-up"),
-  ordinal: 2,
-  activeAttemptId: RunAttemptId.make("attempt:follow-up"),
-  userMessageId: MessageId.make("message:follow-up"),
-  status: "running",
-  startedAt: now,
-};
-
 
 it("does not wake a settled run for work left by a session that already stopped", () => {
   const base = makeProjection();
@@ -724,7 +700,6 @@ it.effect("continues a resumed queued run that ran after an earlier continuation
   }),
 );
 
-
 it.effect("continues again after a continuation fails before its prompt", () =>
   Effect.gen(function* () {
     const cut = cutMidTurn();
@@ -857,7 +832,6 @@ it.effect(
       assert.notInclude(texts[0]!, "Continue where");
     }),
 );
-
 
 it.effect.each([
   ["user_input", "pending", "live", false],

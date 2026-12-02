@@ -10,11 +10,23 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
 
-import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
+import {
+  configureRemote,
+  configureVisibleRemoteUrlWithLocalRewrite,
+  createBareRemote,
+  createFakeSourceControlProvider,
+  initRepo,
+  layerGitManagerTest,
+  listed,
+  listedSelectors,
+  makeManager,
+  makeTempDir,
+  runGit,
+  type FakeChangeRequest,
+  type FakeProviderScenario,
+} from "./GitManagerHarness.ts";
 
-import { configureRemote, configureVisibleRemoteUrlWithLocalRewrite, createBareRemote, createFakeSourceControlProvider, initRepo, layerGitManagerTest, listed, listedSelectors, makeManager, makeTempDir, runGit, type FakeChangeRequest } from "./GitManagerHarness.ts";
-
-it.layer(layerGitManagerTest)('GitManager status lookup', (it) => {
+it.layer(layerGitManagerTest)("GitManager status lookup", (it) => {
   it.effect("branch PR lookup notifies linked threads when draft status changes", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
@@ -1286,7 +1298,6 @@ it.layer(layerGitManagerTest)('GitManager status lookup', (it) => {
       }),
   );
 
-
   it.effect("branch PR lookup in a fork checkout follows the branch's own published ref", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
@@ -1482,6 +1493,4 @@ it.layer(layerGitManagerTest)('GitManager status lookup', (it) => {
       expect(branchPullRequest).toBeNull();
     }),
   );
-
-
 });

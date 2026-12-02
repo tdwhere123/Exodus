@@ -23,7 +23,11 @@ import {
 } from "./core/GitVcsExec.ts";
 import { isNonRepositoryGitStderr } from "./core/GitVcsExecFailure.ts";
 import { makeGitVcsFetch } from "./core/GitVcsFetch.ts";
-import { makeGitVcsPatch, PATCH_RENDER_PREFIX_ARGS, parseReviewNumstat } from "./core/GitVcsPatch.ts";
+import {
+  makeGitVcsPatch,
+  PATCH_RENDER_PREFIX_ARGS,
+  parseReviewNumstat,
+} from "./core/GitVcsPatch.ts";
 import { makeGitVcsRefs } from "./core/GitVcsRefs.ts";
 import { makeGitVcsRemote } from "./core/GitVcsRemote.ts";
 import { makeGitVcsReview } from "./core/GitVcsReview.ts";
@@ -59,7 +63,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     refresh?: boolean,
   ) => GitError<GitVcsRepositoryPaths | null>;
   let readGitCommonDir!: (cwd: string) => GitError<string | null>;
-  let readWorktreeRoot!: (cwd: string) => GitError<string | null>;
   let readCurrentBranch!: (operation: string, cwd: string) => GitError<string | null>;
   let resolveGitCommonDir!: (cwd: string) => GitError<string>;
   let normalizeRepositoryPathsCacheKey!: (cwd: string) => string;
@@ -78,16 +81,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   let writeConfigValue!: GitVcsDriver.GitVcsDriver["Service"]["writeConfigValue"];
   let retryWhileConfigLocked!: <A>(effect: GitError<A>) => GitError<A>;
   let currentListRefsGeneration!: (gitCommonDir: string) => number;
-  let invalidateListRefsSnapshot!: (
-    cwd: string,
-    gitCommonDir?: string | null,
-  ) => GitError<void>;
+  let invalidateListRefsSnapshot!: (cwd: string, gitCommonDir?: string | null) => GitError<void>;
   let listRemoteNames!: (
     cwd: string,
     gitDirArgs?: ReadonlyArray<string>,
   ) => GitError<ReadonlyArray<string>>;
   let findPrimaryRemoteName!: (cwd: string) => GitError<string | null>;
-  let originRemoteExists!: (cwd: string) => GitError<boolean>;
   let hasAnyRemote!: (cwd: string) => GitError<boolean>;
   let resolvePrimaryDefaultBranchName!: (
     cwd: string,
@@ -99,7 +98,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     cwd: string,
     knownHeadRef?: string,
   ) => GitError<string | undefined>;
-  let refreshStatusUpstream!: (cwd: string) => GitError<string | undefined>;
+  let refreshStatusUpstream!: (cwd: string) => Effect.Effect<void>;
   let readStatusDetailsRemote!: (
     cwd: string,
     refreshUpstream: boolean,
@@ -108,7 +107,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   let readCurrentUpstreamRef!: (cwd: string) => GitError<string | null>;
   let resolveCurrentUpstream!: (
     cwd: string,
-    upstreamRef: string,
+    upstreamRef?: string,
   ) => GitError<{ remoteName: string; branchName: string; upstreamRef: string } | null>;
   let resolveBaseBranchForNoUpstream!: (
     cwd: string,
@@ -138,23 +137,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     fallbackErrorDetail: string,
   ) => GitError<void>;
   let deleteLocalBranch!: GitVcsDriver.GitVcsDriver["Service"]["deleteLocalBranch"];
-  let switchRef!: GitVcsDriver.GitVcsDriver["Service"]["switchRef"];
-  let resolveAvailableBranchName!: (cwd: string, requested: string) => GitError<string>;
-  let supportsPathspecFromFile!: (cwd: string) => GitError<boolean>;
-  let prepareUntrackedReviewIndex!: (
-    cwd: string,
-    pathArgs: ReadonlyArray<string>,
-    onlyPath?: string,
-  ) => GitError<{ env?: NodeJS.ProcessEnv; omitted: boolean } | null>;
   let resolveReviewMergeBase!: (
     cwd: string,
     branch: string | null,
     explicitBaseRef?: string,
   ) => GitError<{ baseRef: string | null; mergeBase: string }>;
-  let resolveReviewCommit!: (
-    cwd: string,
-    sha: string,
-  ) => GitError<{ sha: string; parent: string }>;
+  let resolveReviewCommit!: (cwd: string, sha: string) => GitError<{ sha: string; parent: string }>;
 
   const exec = makeGitVcsExec({
     fileSystem,
@@ -173,8 +161,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   branchExists = checkout.branchExists;
   createBranchAt = checkout.createBranchAt;
   deleteLocalBranch = checkout.deleteLocalBranch;
-  switchRef = checkout.switchRef;
-  resolveAvailableBranchName = checkout.resolveAvailableBranchName;
 
   const fetch = yield* makeGitVcsFetch({
     exec,
@@ -214,7 +200,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   });
   listRemoteNames = remote.listRemoteNames;
   findPrimaryRemoteName = remote.findPrimaryRemoteName;
-  originRemoteExists = remote.originRemoteExists;
   hasAnyRemote = remote.hasAnyRemote;
   resolvePrimaryDefaultBranchName = remote.resolvePrimaryDefaultBranchName;
   resolvePrimaryRemoteName = remote.resolvePrimaryRemoteName;
@@ -225,13 +210,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     path,
     resolveRepositoryPaths: (cwd, refresh) => resolveRepositoryPaths(cwd, refresh),
     resolveGitCommonDir: (cwd) => resolveGitCommonDir(cwd),
-    readGitCommonDir: (cwd) => readGitCommonDir(cwd),
     readCurrentBranch: (operation, cwd) => readCurrentBranch(operation, cwd),
     resolvePrimaryRemoteName: (cwd) => resolvePrimaryRemoteName(cwd),
     remoteBranchExists: (input) => remote.remoteBranchExists(input),
     branchExists: (cwd, refName) => branchExists(cwd, refName),
     listRemoteNames: (cwd, gitDirArgs) => listRemoteNames(cwd, gitDirArgs),
-    switchRef: (input) => switchRef(input),
     normalizeRepositoryPathsCacheKey: (cwd) => normalizeRepositoryPathsCacheKey(cwd),
     getRepositoryPathsCache: () => repositoryPathsCache,
     getRepositoryPathsRefreshCache: () => repositoryPathsRefreshCache,
@@ -249,10 +232,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     fileSystem,
     path,
     hostPlatform,
-    readConfigValue: (cwd, key) => readConfigValue(cwd, key),
     readEmptyTreeHash: (cwd) => readEmptyTreeHash(cwd),
   });
-  supportsPathspecFromFile = patch.supportsPathspecFromFile;
 
   const statusRemote = yield* makeGitVcsStatusRemote({
     exec,
@@ -261,16 +242,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     automaticFetchInterval,
     resolveGitCommonDir: (cwd) => resolveGitCommonDir(cwd),
     resolveRepositoryPaths: (cwd, refresh) => resolveRepositoryPaths(cwd, refresh),
-    readWorktreeRoot: (cwd) => readWorktreeRoot(cwd),
-    readCurrentBranch: (operation, cwd) => readCurrentBranch(operation, cwd),
-    readGitCommonDir: (cwd) => readGitCommonDir(cwd),
     readConfigValue: (cwd, key) => readConfigValue(cwd, key),
-    listRemoteNames: (cwd, gitDirArgs) => listRemoteNames(cwd, gitDirArgs),
     hasAnyRemote: (cwd) => hasAnyRemote(cwd),
     findPrimaryRemoteName: (cwd) => findPrimaryRemoteName(cwd),
     resolvePrimaryDefaultBranchName: (cwd, gitDirArgs) =>
       resolvePrimaryDefaultBranchName(cwd, gitDirArgs),
-    originRemoteExists: (cwd) => originRemoteExists(cwd),
     refreshStatusRemote: (gitCommonDir, remoteName) =>
       fetch.refreshStatusRemote(gitCommonDir, remoteName),
     readBranchBase: (cwd, branch) => readBranchBase(cwd, branch),
@@ -299,8 +275,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     resolvePrimaryDefaultBranchName: (cwd, gitDirArgs) =>
       resolvePrimaryDefaultBranchName(cwd, gitDirArgs),
     computeAheadCountAgainstBase: (cwd, refName) => computeAheadCountAgainstBase(cwd, refName),
-    readBranchChangeTotals: (cwd, branch, options) =>
-      readBranchChangeTotals(cwd, branch, options),
+    readBranchChangeTotals: (cwd, branch, options) => readBranchChangeTotals(cwd, branch, options),
     refreshStatusUpstreamIfStale: (cwd, knownHeadRef) =>
       refreshStatusUpstreamIfStale(cwd, knownHeadRef),
     readStatusDetailsRemote: (cwd, refreshUpstream, includeAheadOfDefault) =>
@@ -308,7 +283,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   });
   resolveRepositoryPaths = status.resolveRepositoryPaths;
   readGitCommonDir = status.readGitCommonDir;
-  readWorktreeRoot = status.readWorktreeRoot;
   readCurrentBranch = status.readCurrentBranch;
   resolveGitCommonDir = status.resolveGitCommonDir;
   normalizeRepositoryPathsCacheKey = status.normalizeRepositoryPathsCacheKey;
@@ -340,19 +314,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     exec,
     fileSystem,
     path,
-    isServerInternalPath,
     resolveRepositoryPaths: (cwd, refresh) => resolveRepositoryPaths(cwd, refresh),
     readCurrentBranch: (operation, cwd) => readCurrentBranch(operation, cwd),
     branchExists: (cwd, refName) => branchExists(cwd, refName),
     resolveBaseBranchForNoUpstream: (cwd, branch, options) =>
       resolveBaseBranchForNoUpstream(cwd, branch, options),
-    resolveComparisonBaseRef: (cwd, baseRef) =>
-      statusRemote.resolveComparisonBaseRef(cwd, baseRef),
-    supportsPathspecFromFile: (cwd) => supportsPathspecFromFile(cwd),
+    resolveComparisonBaseRef: (cwd, baseRef) => statusRemote.resolveComparisonBaseRef(cwd, baseRef),
   });
   readEmptyTreeHash = reviewIndex.readEmptyTreeHash;
   readBranchChangeTotals = reviewIndex.readBranchChangeTotals;
-  prepareUntrackedReviewIndex = reviewIndex.prepareUntrackedReviewIndex;
   resolveReviewMergeBase = reviewIndex.resolveReviewMergeBase;
   resolveReviewCommit = reviewIndex.resolveReviewCommit;
 
@@ -362,8 +332,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     path,
     isServerInternalPath,
     resolveReviewRepository,
-    prepareUntrackedReviewIndex: (cwd, pathArgs, onlyPath) =>
-      prepareUntrackedReviewIndex(cwd, pathArgs, onlyPath),
+    prepareUntrackedReviewIndex: reviewIndex.prepareUntrackedReviewIndex,
     resolveReviewMergeBase: (cwd, branch, explicitBaseRef) =>
       resolveReviewMergeBase(cwd, branch, explicitBaseRef),
     resolveReviewCommit: (cwd, sha) => resolveReviewCommit(cwd, sha),
@@ -449,7 +418,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }),
     resolvePushTarget: remote.resolvePushTarget,
     pushCurrentBranch: Effect.fnUntraced(function* (cwd, fallbackBranch, options) {
-      return yield* withListRefsInvalidation(cwd, remote.pushCurrentBranch(cwd, fallbackBranch, options));
+      return yield* withListRefsInvalidation(
+        cwd,
+        remote.pushCurrentBranch(cwd, fallbackBranch, options),
+      );
     }),
     pullCurrentBranch: Effect.fnUntraced(function* (cwd) {
       return yield* withListRefsInvalidation(cwd, remote.pullCurrentBranch(cwd));
@@ -463,9 +435,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     resolveBranchName: refs.resolveBranchName,
     listRefs: refs.listRefs,
     createWorktree: Effect.fnUntraced(function* (input, options) {
-      return yield* worktree.createWorktree(input, options).pipe(
-        Effect.ensuring(invalidateWorktreeCreationCaches(input.cwd)),
-      );
+      return yield* worktree
+        .createWorktree(input, options)
+        .pipe(Effect.ensuring(invalidateWorktreeCreationCaches(input.cwd)));
     }),
     clearWorktreeCheckoutCache: worktree.clearWorktreeCheckoutCache,
     fetchRefIntoBranch: Effect.fnUntraced(function* (input) {
@@ -484,13 +456,17 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     fetchRemote: Effect.fnUntraced(function* (input) {
       return yield* withListRefsInvalidation(
         input.cwd,
-        fetch.fetchRemote(input).pipe(
-          Effect.flatMap((fetched) =>
-            fetched
-              ? Effect.void
-              : fetch.fetchRemote({ cwd: input.cwd, remoteName: input.remoteName }).pipe(Effect.asVoid),
+        fetch
+          .fetchRemote(input)
+          .pipe(
+            Effect.flatMap((fetched) =>
+              fetched
+                ? Effect.void
+                : fetch
+                    .fetchRemote({ cwd: input.cwd, remoteName: input.remoteName })
+                    .pipe(Effect.asVoid),
+            ),
           ),
-        ),
       );
     }),
     remoteExists: remote.remoteExists,

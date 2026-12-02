@@ -26,7 +26,11 @@ import { unknownNativeEffectReason } from "../../../../src/execution/recovery/na
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
-import { EffectOutboxV2, EFFECT_RECOVERY_CLASS, layer } from "../../../../src/execution/engine/journal/EffectOutbox.ts";
+import {
+  EffectOutboxV2,
+  EFFECT_RECOVERY_CLASS,
+  layer,
+} from "../../../../src/execution/engine/journal/EffectOutbox.ts";
 
 const oldCompletedAt = "2020-01-01T00:00:00.000Z";
 
@@ -164,7 +168,10 @@ it.effect(
       const pruned = yield* outbox.pruneSettled;
       assert.equal(pruned, 1);
       assert.isTrue(Option.isNone(yield* outbox.get("effect:prune-normal")));
-      assert.equal(Option.getOrUndefined(yield* outbox.get("effect:keep-unknown"))?.outcomeCode, "unknown_native_effect");
+      assert.equal(
+        Option.getOrUndefined(yield* outbox.get("effect:keep-unknown"))?.outcomeCode,
+        "unknown_native_effect",
+      );
     }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
 );
 
@@ -1456,5 +1463,4 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
         }
       }),
   );
-
 });

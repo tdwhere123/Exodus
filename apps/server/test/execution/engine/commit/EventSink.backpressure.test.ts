@@ -79,7 +79,6 @@ function makeThread(threadId: ThreadId, now: DateTime.Utc): OrchestrationV2AppTh
   };
 }
 
-
 const providerInstanceId = ProviderInstanceId.make("codex");
 const modelSelection = {
   instanceId: providerInstanceId,
@@ -664,7 +663,7 @@ it.layer(layerWithSql)("EventSink live and catch-up streams", (it) => {
           runEvent("event:filtered-worker:live:2", { ...run, status: "failed" }),
         ],
       });
-      const received = [...(yield* pull).map((stored) => stored.sequence)];
+      const received = (yield* pull).map((stored) => stored.sequence);
       while (received.length < live.length) {
         received.push(...(yield* pull).map((stored) => stored.sequence));
       }
@@ -748,5 +747,4 @@ it.layer(layerWithSql)("EventSink live and catch-up streams", (it) => {
       }
     }),
   );
-
 });

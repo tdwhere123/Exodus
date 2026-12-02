@@ -69,10 +69,14 @@ export const installView = (rt: ServerBrowserRuntime) => {
   const desktopChannel = rt.desktopChannel;
   const runFork = rt.runFork;
   const runPromise = rt.runPromise;
-  const dialogStatus = ((...args: Parameters<ServerBrowserRuntime["dialogStatus"]>) => rt.dialogStatus(...args)) as ServerBrowserRuntime["dialogStatus"];
-  const tabOwner = ((...args: Parameters<ServerBrowserRuntime["tabOwner"]>) => rt.tabOwner(...args)) as ServerBrowserRuntime["tabOwner"];
-  const isVisible = ((...args: Parameters<ServerBrowserRuntime["isVisible"]>) => rt.isVisible(...args)) as ServerBrowserRuntime["isVisible"];
-  const profileStatus = ((...args: Parameters<ServerBrowserRuntime["profileStatus"]>) => rt.profileStatus(...args)) as ServerBrowserRuntime["profileStatus"];
+  const dialogStatus = ((...args: Parameters<ServerBrowserRuntime["dialogStatus"]>) =>
+    rt.dialogStatus(...args)) as ServerBrowserRuntime["dialogStatus"];
+  const tabOwner = ((...args: Parameters<ServerBrowserRuntime["tabOwner"]>) =>
+    rt.tabOwner(...args)) as ServerBrowserRuntime["tabOwner"];
+  const isVisible = ((...args: Parameters<ServerBrowserRuntime["isVisible"]>) =>
+    rt.isVisible(...args)) as ServerBrowserRuntime["isVisible"];
+  const profileStatus = ((...args: Parameters<ServerBrowserRuntime["profileStatus"]>) =>
+    rt.profileStatus(...args)) as ServerBrowserRuntime["profileStatus"];
 
   const report = (tab: ServerTab, navStatus: PreviewNavStatus) => {
     const generation = tab.navigationGeneration;

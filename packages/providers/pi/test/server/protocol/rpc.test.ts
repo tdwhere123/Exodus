@@ -44,7 +44,9 @@ it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
         cwd: undefined,
         env: {},
       });
-      const request = yield* connection.request({ type: "prompt" }).pipe(Effect.result, Effect.forkChild);
+      const request = yield* connection
+        .request({ type: "prompt" })
+        .pipe(Effect.result, Effect.forkChild);
       expect(yield* Queue.take(connection.events)).toEqual({ type: "buffered" });
       expect(yield* connection.exited).toBe(0);
 

@@ -540,8 +540,11 @@ it.effect("fails closed when committing trigger coverage without an observation 
       )
       .pipe(Effect.flip);
     assert.equal(error._tag, "WorkflowInputError");
+    if (error._tag !== "WorkflowInputError") return assert.fail("Expected a workflow input error.");
     assert.include(error.problem, "Observation fact sink is not available.");
-  }).pipe(Effect.provide(WorkflowStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)))),
+  }).pipe(
+    Effect.provide(WorkflowStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory))),
+  ),
 );
 
 it.effect("admits an active webhook directly through the fact sink without a scheduled task", () =>

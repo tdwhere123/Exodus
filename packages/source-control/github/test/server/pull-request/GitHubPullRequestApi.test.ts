@@ -2585,7 +2585,6 @@ layer("GitHubPullRequestApi.layer", (it) => {
       }),
   );
 
-
   const branchToDelete = (pullRequest: Readonly<Record<string, unknown>> = {}) => ({
     data: {
       repository: {

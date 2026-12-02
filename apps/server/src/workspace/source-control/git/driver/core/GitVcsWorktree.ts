@@ -16,16 +16,15 @@ import { parseExodusProjectFile } from "@exodus/shared/exodusProjectFile";
 import { resolveProjectFileBackedSetting } from "@exodus/shared/projectSettings";
 import { gitCommandContext } from "../../admission/gitResourceAdmission.ts";
 import { resolveWorktreesDirectory } from "../../../../files/leases/worktreesDirectory.ts";
-import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "../../worktrees/removeEmptyDirectory.ts";
+import {
+  removeEmptyDirectory,
+  type RemoveEmptyDirectoryError,
+} from "../../worktrees/removeEmptyDirectory.ts";
 import { makeWorktreeCheckoutCache } from "../../worktrees/worktreeCheckoutCache.ts";
 import { removeLinkedWorktree } from "../../worktrees/worktreeRemoval.ts";
 import * as GitVcsDriver from "../GitVcsDriverContract.ts";
 import { isMissingWorktreeStderr, refuseOptionLikeRefName } from "./GitVcsExecFailure.ts";
-import {
-  splitNullSeparatedPaths,
-  type ExecuteGitOptions,
-  type GitVcsExec,
-} from "./GitVcsExec.ts";
+import { splitNullSeparatedPaths, type ExecuteGitOptions, type GitVcsExec } from "./GitVcsExec.ts";
 import { parseGitCheckoutProgressLine } from "./GitVcsCheckout.ts";
 import { branchBaseConfigKey } from "./GitVcsStatusRemote.ts";
 
@@ -55,7 +54,9 @@ export interface GitVcsWorktreeDeps {
   readonly deleteLocalBranch: GitVcsDriver.GitVcsDriver["Service"]["deleteLocalBranch"];
 }
 
-export const makeGitVcsWorktree = Effect.fn("makeGitVcsWorktree")(function* (deps: GitVcsWorktreeDeps) {
+export const makeGitVcsWorktree = Effect.fn("makeGitVcsWorktree")(function* (
+  deps: GitVcsWorktreeDeps,
+) {
   const {
     exec,
     fileSystem,
@@ -71,7 +72,14 @@ export const makeGitVcsWorktree = Effect.fn("makeGitVcsWorktree")(function* (dep
     createBranchAt,
     deleteLocalBranch,
   } = deps;
-  const { execute, executeGit, executeGitWithStableDiagnostics, runGit, runGitStdout, executeWorktreeList } = exec;
+  const {
+    execute,
+    executeGit,
+    executeGitWithStableDiagnostics,
+    runGit,
+    runGitStdout,
+    executeWorktreeList,
+  } = exec;
   const checkoutCache = yield* makeWorktreeCheckoutCache({
     cacheDir: worktreeCheckoutCacheDir,
     execute,

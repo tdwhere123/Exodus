@@ -498,4 +498,3 @@ export function createTerminalViewers(
 }
 
 export type TerminalViewers = ReturnType<typeof createTerminalViewers>;
-

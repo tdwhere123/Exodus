@@ -263,7 +263,11 @@ const INHERITED_INPUT_RESET =
   "\u001b[?1;9;66;67;1000;1002;1003;1004;1005;1006;1015;2004l" +
   "\u001b[?25;1035;1036h\u001b[<100u\u001b[=0;1u\u001b[>4m";
 
-export function neutralizeInheritedHistory(history: string, maxLines: number, maxBytes: number): string {
+export function neutralizeInheritedHistory(
+  history: string,
+  maxLines: number,
+  maxBytes: number,
+): string {
   // Scan exactly the cold replay window, reserving the entire longest reset so
   // neither the server nor the client can trim away the entry after we choose its exit.
   const resetBytes = history.includes("\u001b")

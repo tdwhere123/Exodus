@@ -33,7 +33,10 @@ export interface TerminalSessionSpawn {
     session: TerminalSessionState,
     index?: number,
     lastError?: PtyAdapter.PtySpawnError | null,
-  ) => Effect.Effect<{ process: PtyAdapter.PtyProcess; shell: string; shellLabel: string }, PtyAdapter.PtySpawnError>;
+  ) => Effect.Effect<
+    { process: PtyAdapter.PtyProcess; shell: string; shellLabel: string },
+    PtyAdapter.PtySpawnError
+  >;
   readonly startSession: (
     session: TerminalSessionState,
     input: TerminalStartInput,
@@ -53,7 +56,7 @@ export function makeTerminalSessionSpawn(input: {
   readonly access: TerminalSessionAccess;
   readonly processControl: TerminalProcessControl;
   readonly publishEvent: (event: TerminalEvent) => Effect.Effect<void>;
-  readonly runFork: <A, E, R = never>(effect: Effect.Effect<A, E, R>) => unknown;
+  readonly runFork: <A, E>(effect: Effect.Effect<A, E>) => unknown;
   readonly unregisterTerminal: (input: {
     readonly threadId: string;
     readonly terminalId: string;
@@ -243,13 +246,15 @@ export function makeTerminalSessionSpawn(input: {
                 if (!enqueueProcessEvent(session, processPid, { type: "output", data })) {
                   return;
                 }
-                if (eventsActivated) runFork(processControl.drainProcessEvents(session, processPid));
+                if (eventsActivated)
+                  runFork(processControl.drainProcessEvents(session, processPid));
               });
               session.unsubscribeExit = spawnResult.process.onExit((event) => {
                 if (!enqueueProcessEvent(session, processPid, { type: "exit", event })) {
                   return;
                 }
-                if (eventsActivated) runFork(processControl.drainProcessEvents(session, processPid));
+                if (eventsActivated)
+                  runFork(processControl.drainProcessEvents(session, processPid));
               });
               eventStamp = advanceEventSequence(session);
               return [undefined, state] as const;

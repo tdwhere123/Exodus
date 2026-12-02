@@ -8,9 +8,7 @@ import {
   type ReviewDiffChangeType,
   type ReviewDiffFileStat,
 } from "@exodus/contracts/workspace";
-import { gitCommandContext } from "../../admission/gitResourceAdmission.ts";
 import * as GitVcsDriver from "../GitVcsDriverContract.ts";
-import { classifyGitFailure, gitFailureDetail } from "./GitVcsExecFailure.ts";
 import {
   privateObjectDirectoryEnv,
   REVIEW_METADATA_MAX_OUTPUT_BYTES,
@@ -92,14 +90,12 @@ export interface GitVcsPatchDeps {
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
   readonly hostPlatform: NodeJS.Platform;
-  readonly readConfigValue: GitVcsDriver.GitVcsDriver["Service"]["readConfigValue"];
   readonly readEmptyTreeHash: (cwd: string) => Effect.Effect<string, GitCommandError, never>;
 }
 
 export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
-  const { exec, fileSystem, path, hostPlatform, readConfigValue, readEmptyTreeHash } = deps;
-  const { executeGit, executeGitWithStableDiagnostics, runGit, runGitStdout, runGitStdoutWithOptions } =
-    exec;
+  const { exec, fileSystem, path, hostPlatform, readEmptyTreeHash } = deps;
+  const { executeGit, runGit, runGitStdout, runGitStdoutWithOptions } = exec;
   let pathspecFromFileSupported: boolean | undefined;
 
   const supportsPathspecFromFile = Effect.fn("GitVcsDriver.supportsPathspecFromFile")(function* (
@@ -658,9 +654,7 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
     };
   });
 
-
   return {
-    supportsPathspecFromFile,
     stageCommitChanges,
     prepareCommitContext,
     commit,

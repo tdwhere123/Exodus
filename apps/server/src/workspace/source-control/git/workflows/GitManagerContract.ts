@@ -128,4 +128,4 @@ export class GitManager extends Context.Service<
       Scope.Scope
     >;
   }
->()("@exodus/server/workspace/source-control/git/workflows/GitManager") {}
+>()("@exodus/server/workspace/source-control/git/workflows/GitManagerContract/GitManager") {}

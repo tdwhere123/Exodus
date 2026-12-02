@@ -1,6 +1,9 @@
 import * as Effect from "effect/Effect";
 import { GitCommandError } from "@exodus/contracts/workspace";
-import { parseRemoteNamesInGitOrder, parseRemoteRefWithRemoteNames } from "../../status/remoteRefs.ts";
+import {
+  parseRemoteNamesInGitOrder,
+  parseRemoteRefWithRemoteNames,
+} from "../../status/remoteRefs.ts";
 import { gitCommandContext } from "../../admission/gitResourceAdmission.ts";
 import { sourceControlDefinitions } from "../../../forge/sourceControlDefinitions.ts";
 import * as GitVcsDriver from "../GitVcsDriverContract.ts";
@@ -16,7 +19,10 @@ import { makeGitVcsRemotePush } from "./remote/GitVcsRemotePush.ts";
 
 export interface GitVcsRemoteDeps {
   readonly exec: GitVcsExec;
-  readonly readCurrentBranch: (operation: string, cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
+  readonly readCurrentBranch: (
+    operation: string,
+    cwd: string,
+  ) => Effect.Effect<string | null, GitCommandError, never>;
   readonly readConfigValue: GitVcsDriver.GitVcsDriver["Service"]["readConfigValue"];
   readonly writeConfigValue: GitVcsDriver.GitVcsDriver["Service"]["writeConfigValue"];
   readonly resolveDefaultBranchName: (
@@ -29,21 +35,29 @@ export interface GitVcsRemoteDeps {
     branch: string,
     options?: { allowRemoteOfCurrent?: boolean },
   ) => Effect.Effect<{ baseRef: string | null } | null, GitCommandError, never>;
-  readonly readCurrentUpstreamRef: (cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
+  readonly readCurrentUpstreamRef: (
+    cwd: string,
+  ) => Effect.Effect<string | null, GitCommandError, never>;
   readonly resolveCurrentUpstream: (
     cwd: string,
-    upstreamRef: string,
-  ) => Effect.Effect<{ remoteName: string; branchName: string; upstreamRef: string } | null, GitCommandError, never>;
+    upstreamRef?: string,
+  ) => Effect.Effect<
+    { remoteName: string; branchName: string; upstreamRef: string } | null,
+    GitCommandError,
+    never
+  >;
   readonly resolveGitCommonDir: (cwd: string) => Effect.Effect<string, GitCommandError, never>;
   readonly resolveRepositoryPaths: (
     cwd: string,
     refresh?: boolean,
   ) => Effect.Effect<GitVcsRepositoryPaths | null, GitCommandError, never>;
-  readonly primaryRemoteExistsCached: (gitCommonDir: string) => Effect.Effect<boolean, GitCommandError, never>;
+  readonly primaryRemoteExistsCached: (
+    gitCommonDir: string,
+  ) => Effect.Effect<boolean, GitCommandError, never>;
   readonly retryWhileConfigLocked: <A>(
     effect: Effect.Effect<A, GitCommandError, never>,
   ) => Effect.Effect<A, GitCommandError, never>;
-  readonly refreshStatusUpstream: (cwd: string) => Effect.Effect<string | undefined, GitCommandError, never>;
+  readonly refreshStatusUpstream: (cwd: string) => Effect.Effect<void>;
   readonly readStatusDetailsRemote: (
     cwd: string,
     refreshUpstream: boolean,

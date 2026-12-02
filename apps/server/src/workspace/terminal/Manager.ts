@@ -51,10 +51,7 @@ import {
   resolveProviderInstanceTerminalEnvironment,
   type TerminalProviderEnvironmentConfig,
 } from "./providerInstanceEnvironment.ts";
-import {
-  DEFAULT_HISTORY_BYTE_LIMIT,
-  DEFAULT_HISTORY_LINE_LIMIT,
-} from "./TerminalHistory.ts";
+import { DEFAULT_HISTORY_BYTE_LIMIT, DEFAULT_HISTORY_LINE_LIMIT } from "./TerminalHistory.ts";
 import { makeTerminalHistoryStore } from "./TerminalHistoryStore.ts";
 import {
   DEFAULT_SUBPROCESS_POLL_INTERVAL_MS,
@@ -294,10 +291,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const publishEvent =
     /* Provider events include streaming deltas; avoid a span for each update. */
     Effect.fnUntraced(function* (event: TerminalEvent) {
-    for (const listener of terminalEventListeners) {
-      yield* listener(event).pipe(Effect.ignoreCause({ log: true }));
-    }
-  });
+      for (const listener of terminalEventListeners) {
+        yield* listener(event).pipe(Effect.ignoreCause({ log: true }));
+      }
+    });
 
   const access = createTerminalSessionAccess(
     managerStateRef,
@@ -326,7 +323,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       ? {}
       : { foregroundProcessGroup: options.foregroundProcessGroup }),
   });
-  const forkBackground = <A, E, R = never>(effect: Effect.Effect<A, E, R>) => {
+  const forkBackground = <A, E>(effect: Effect.Effect<A, E>) => {
     runFork(effect);
   };
   const processControl = makeTerminalProcessControl({
@@ -338,7 +335,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     historyStore,
     inspectorSource,
     publishEvent,
-    runFork: forkBackground,
     registerTerminalProcesses,
     unregisterTerminal,
   });

@@ -12,11 +12,12 @@ import {
 } from "@exodus/contracts/workspace";
 import { ModelSelection } from "@exodus/contracts/execution";
 import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { SourceControlWritingStyleSettings } from "@exodus/contracts/host";
-import {
-  resolveAutoFeatureBranchName,
-  sanitizeFeatureBranchName,
-} from "@exodus/shared/git";
+import type {
+  ServerSettings as ServerSettingsSnapshot,
+  ServerSettingsError,
+  SourceControlWritingStyleSettings,
+} from "@exodus/contracts/host";
+import { resolveAutoFeatureBranchName, sanitizeFeatureBranchName } from "@exodus/shared/git";
 import type { ChangeRequestTerminology } from "@exodus/source-control-core/shared/definition";
 import type { TextGenerationPolicy } from "@exodus/provider-core/server/textGenerationPolicy";
 import { WorkspaceTextGeneration } from "../../../forge/workspaceTextGeneration.ts";
@@ -42,7 +43,9 @@ const TOAST_DESCRIPTION_MAX = 72;
 
 type StripProgressContext<T> = T extends any ? Omit<T, "actionId" | "cwd" | "action"> : never;
 type GitActionProgressPayload = StripProgressContext<GitActionProgressEvent>;
-export type GitActionProgressEmitter = (event: GitActionProgressPayload) => Effect.Effect<void, never>;
+export type GitActionProgressEmitter = (
+  event: GitActionProgressPayload,
+) => Effect.Effect<void, never>;
 
 export function limitContext(value: string, maxChars: number): string {
   if (value.length <= maxChars) return value;
@@ -190,14 +193,11 @@ export interface GitManagerStackedActionsDeps {
     readonly cwd: string;
     readonly threadId?: ThreadId | undefined;
     readonly projectId?: ProjectId | undefined;
-  }) => Effect.Effect<{
-    settings: {
-      sourceControlWriterModelSelection: ModelSelection | null;
-      textGenerationModelSelection: ModelSelection;
-      sourceControlWritingStyle: SourceControlWritingStyleSettings;
-    };
-    projectId: ProjectId | null;
-  }, never, never>;
+  }) => Effect.Effect<
+    { settings: ServerSettingsSnapshot; projectId: ProjectId | null },
+    ServerSettingsError,
+    never
+  >;
   readonly randomUUIDv4: (cwd: string) => Effect.Effect<string, GitManagerError, never>;
   readonly pushCurrentBranch: (
     cwd: string,
@@ -211,9 +211,7 @@ export interface GitManagerStackedActionsDeps {
       readonly aheadCount: number;
     },
   ) => Effect.Effect<boolean, GitManagerServiceError>;
-  readonly changeRequestTermsFor: (
-    cwd: string,
-  ) => Effect.Effect<ChangeRequestTerminology, never>;
+  readonly changeRequestTermsFor: (cwd: string) => Effect.Effect<ChangeRequestTerminology, never>;
   readonly invalidateStatus: GitManager["Service"]["invalidateStatus"];
   readonly stackedPullRequest: {
     readonly runPrStep: (
@@ -232,7 +230,10 @@ export interface GitManagerStackedActionsDeps {
     readonly buildCompletionToast: (
       cwd: string,
       result: Pick<GitRunStackedActionResult, "action" | "branch" | "commit" | "push" | "pr">,
-    ) => Effect.Effect<unknown, GitManagerServiceError | GitCommandError, never>;
+    ) => Effect.Effect<
+      GitRunStackedActionResult["toast"],
+      GitManagerServiceError | GitCommandError
+    >;
   };
   readonly resolveStylePolicy: (
     cwd: string,
@@ -256,468 +257,468 @@ export const makeGitManagerStackedActions = (deps: GitManagerStackedActionsDeps)
   const { runPrStep, ensurePrHeadIsNotBase, buildCompletionToast } = stackedPullRequest;
   const asUserAction = Effect.provideService(SourceControlRateLimit.Interactive, true);
 
-    const createProgressEmitter = (
-      input: { cwd: string; action: GitStackedAction },
-      options?: GitRunStackedActionOptions,
-    ) =>
-      (options?.actionId === undefined
-        ? randomUUIDv4(input.cwd)
-        : Effect.succeed(options.actionId)
-      ).pipe(
-        Effect.map((actionId) => {
-          const reporter = options?.progressReporter;
-          const emit = (event: GitActionProgressPayload) =>
-            reporter
-              ? reporter.publish({
-                  actionId,
-                  cwd: input.cwd,
-                  action: input.action,
-                  ...event,
-                } as GitActionProgressEvent)
-              : Effect.void;
-
-          return {
-            actionId,
-            emit,
-          };
-        }),
-      );
-    const resolveCommitAndBranchSuggestion = Effect.fn("resolveCommitAndBranchSuggestion")(
-      function* (input: {
-        cwd: string;
-        branch: string | null;
-        commitMessage?: string;
-        includeBranch?: boolean;
-        filePaths?: readonly string[];
-        settings: SourceControlTextGenerationSettings;
-      }) {
-        const customCommit = parseCustomCommitMessage(input.commitMessage ?? "");
-        const context = yield* gitCore.prepareCommitContext(input.cwd, input.filePaths, {
-          includePatch: customCommit === null,
-        });
-        if (!context) {
-          return null;
-        }
-
-        if (customCommit) {
-          return {
-            subject: customCommit.subject,
-            body: customCommit.body,
-            ...(input.includeBranch
-              ? { branch: sanitizeFeatureBranchName(customCommit.subject) }
-              : {}),
-            commitMessage: formatCommitMessage(customCommit.subject, customCommit.body),
-          };
-        }
-
-        const policy = yield* resolveStylePolicy(input.cwd, input.settings);
-
-        const generated = yield* textGeneration
-          .generateCommitMessage({
-            cwd: input.cwd,
-            branch: input.branch,
-            stagedSummary: limitContext(context.stagedSummary, 8_000),
-            stagedPatch: limitContext(context.stagedPatch, 50_000),
-            ...(input.includeBranch ? { includeBranch: true } : {}),
-            ...(policy ? { policy } : {}),
-            modelSelection: input.settings.modelSelection,
-            projectId: input.settings.projectId,
-          })
-          .pipe(
-            Effect.map((result) =>
-              sanitizeCommitMessage(result, policy?.kind === "conventional_commits"),
-            ),
-          );
+  const createProgressEmitter = (
+    input: { cwd: string; action: GitStackedAction },
+    options?: GitRunStackedActionOptions,
+  ) =>
+    (options?.actionId === undefined
+      ? randomUUIDv4(input.cwd)
+      : Effect.succeed(options.actionId)
+    ).pipe(
+      Effect.map((actionId) => {
+        const reporter = options?.progressReporter;
+        const emit = (event: GitActionProgressPayload) =>
+          reporter
+            ? reporter.publish({
+                actionId,
+                cwd: input.cwd,
+                action: input.action,
+                ...event,
+              } as GitActionProgressEvent)
+            : Effect.void;
 
         return {
-          subject: generated.subject,
-          body: generated.body,
-          ...(generated.branch !== undefined ? { branch: generated.branch } : {}),
-          commitMessage: formatCommitMessage(generated.subject, generated.body),
+          actionId,
+          emit,
         };
-      },
+      }),
     );
-
-    const runCommitStep = Effect.fn("runCommitStep")(function* (
-      settings: SourceControlTextGenerationSettings,
-      cwd: string,
-      action: "commit" | "commit_push" | "commit_push_pr",
-      branch: string | null,
-      commitMessage?: string,
-      preResolvedSuggestion?: CommitAndBranchSuggestion,
-      filePaths?: readonly string[],
-      progressReporter?: GitActionProgressReporter,
-      actionId?: string,
-    ) {
-      const emit = (event: GitActionProgressPayload) =>
-        progressReporter && actionId
-          ? progressReporter.publish({
-              actionId,
-              cwd,
-              action,
-              ...event,
-            } as GitActionProgressEvent)
-          : Effect.void;
-
-      const customCommit = parseCustomCommitMessage(commitMessage ?? "");
-      let suggestion: CommitAndBranchSuggestion | null | undefined =
-        preResolvedSuggestion ??
-        (customCommit && {
-          ...customCommit,
-          commitMessage: formatCommitMessage(customCommit.subject, customCommit.body),
-        });
-      if (!suggestion) {
-        const needsGeneration = !commitMessage?.trim();
-        if (needsGeneration) {
-          yield* emit({
-            kind: "phase_started",
-            phase: "commit",
-            label: "Generating commit message...",
-          });
-        }
-        suggestion = yield* resolveCommitAndBranchSuggestion({
-          cwd,
-          branch,
-          ...(commitMessage ? { commitMessage } : {}),
-          ...(filePaths ? { filePaths } : {}),
-          settings,
-        });
-      }
-      if (!suggestion) {
-        return { status: "skipped_no_changes" as const };
-      }
-
-      yield* emit({
-        kind: "phase_started",
-        phase: "commit",
-        label: "Committing...",
+  const resolveCommitAndBranchSuggestion = Effect.fn("resolveCommitAndBranchSuggestion")(
+    function* (input: {
+      cwd: string;
+      branch: string | null;
+      commitMessage?: string;
+      includeBranch?: boolean;
+      filePaths?: readonly string[];
+      settings: SourceControlTextGenerationSettings;
+    }) {
+      const customCommit = parseCustomCommitMessage(input.commitMessage ?? "");
+      const context = yield* gitCore.prepareCommitContext(input.cwd, input.filePaths, {
+        includePatch: customCommit === null,
       });
+      if (!context) {
+        return null;
+      }
 
-      let currentHookName: string | null = null;
-      const commitProgress =
-        progressReporter && actionId
-          ? {
-              onOutputLine: ({ stream, text }: { stream: "stdout" | "stderr"; text: string }) => {
-                const sanitized = sanitizeProgressText(text);
-                if (!sanitized) {
-                  return Effect.void;
-                }
-                return emit({
-                  kind: "hook_output",
-                  hookName: currentHookName,
-                  stream,
-                  text: sanitized,
-                });
-              },
-              onHookStarted: (hookName: string) => {
-                currentHookName = hookName;
-                return emit({
-                  kind: "hook_started",
-                  hookName,
-                });
-              },
-              onHookFinished: ({
-                hookName,
-                exitCode,
-                durationMs,
-              }: {
-                hookName: string;
-                exitCode: number | null;
-                durationMs: number | null;
-              }) => {
-                if (currentHookName === hookName) {
-                  currentHookName = null;
-                }
-                return emit({
-                  kind: "hook_finished",
-                  hookName,
-                  exitCode,
-                  durationMs,
-                });
-              },
-            }
-          : null;
-      const committed = yield* gitCore
-        .commit(cwd, suggestion.subject, suggestion.body, {
-          timeoutMs: COMMIT_TIMEOUT_MS,
-          stage: {
-            ...(filePaths ? { filePaths } : {}),
-            ...(!preResolvedSuggestion && customCommit ? { unverified: true } : {}),
-          },
-          ...(commitProgress ? { progress: commitProgress } : {}),
+      if (customCommit) {
+        return {
+          subject: customCommit.subject,
+          body: customCommit.body,
+          ...(input.includeBranch
+            ? { branch: sanitizeFeatureBranchName(customCommit.subject) }
+            : {}),
+          commitMessage: formatCommitMessage(customCommit.subject, customCommit.body),
+        };
+      }
+
+      const policy = yield* resolveStylePolicy(input.cwd, input.settings);
+
+      const generated = yield* textGeneration
+        .generateCommitMessage({
+          cwd: input.cwd,
+          branch: input.branch,
+          stagedSummary: limitContext(context.stagedSummary, 8_000),
+          stagedPatch: limitContext(context.stagedPatch, 50_000),
+          ...(input.includeBranch ? { includeBranch: true } : {}),
+          ...(policy ? { policy } : {}),
+          modelSelection: input.settings.modelSelection,
+          projectId: input.settings.projectId,
         })
-        .pipe(Effect.catchTags({ GitNothingToCommitError: () => Effect.succeed(null) }));
-      if (!committed) {
-        return { status: "skipped_no_changes" as const };
-      }
-      const { commitSha } = committed;
-      if (currentHookName !== null) {
-        yield* emit({
-          kind: "hook_finished",
-          hookName: currentHookName,
-          exitCode: 0,
-          durationMs: null,
-        });
-        currentHookName = null;
-      }
+        .pipe(
+          Effect.map((result) =>
+            sanitizeCommitMessage(result, policy?.kind === "conventional_commits"),
+          ),
+        );
+
       return {
-        status: "created" as const,
-        commitSha,
-        subject: suggestion.subject,
+        subject: generated.subject,
+        body: generated.body,
+        ...(generated.branch !== undefined ? { branch: generated.branch } : {}),
+        commitMessage: formatCommitMessage(generated.subject, generated.body),
       };
-    });
-    const runFeatureBranchStep = Effect.fn("runFeatureBranchStep")(function* (
-      settings: SourceControlTextGenerationSettings,
-      cwd: string,
-      branch: string | null,
-      commitMessage?: string,
-      filePaths?: readonly string[],
-    ) {
-      const suggestion = yield* resolveCommitAndBranchSuggestion({
+    },
+  );
+
+  const runCommitStep = Effect.fn("runCommitStep")(function* (
+    settings: SourceControlTextGenerationSettings,
+    cwd: string,
+    action: "commit" | "commit_push" | "commit_push_pr",
+    branch: string | null,
+    commitMessage?: string,
+    preResolvedSuggestion?: CommitAndBranchSuggestion,
+    filePaths?: readonly string[],
+    progressReporter?: GitActionProgressReporter,
+    actionId?: string,
+  ) {
+    const emit = (event: GitActionProgressPayload) =>
+      progressReporter && actionId
+        ? progressReporter.publish({
+            actionId,
+            cwd,
+            action,
+            ...event,
+          } as GitActionProgressEvent)
+        : Effect.void;
+
+    const customCommit = parseCustomCommitMessage(commitMessage ?? "");
+    let suggestion: CommitAndBranchSuggestion | null | undefined =
+      preResolvedSuggestion ??
+      (customCommit && {
+        ...customCommit,
+        commitMessage: formatCommitMessage(customCommit.subject, customCommit.body),
+      });
+    if (!suggestion) {
+      const needsGeneration = !commitMessage?.trim();
+      if (needsGeneration) {
+        yield* emit({
+          kind: "phase_started",
+          phase: "commit",
+          label: "Generating commit message...",
+        });
+      }
+      suggestion = yield* resolveCommitAndBranchSuggestion({
         cwd,
         branch,
         ...(commitMessage ? { commitMessage } : {}),
         ...(filePaths ? { filePaths } : {}),
-        includeBranch: true,
         settings,
       });
-      if (!suggestion) {
-        return yield* new GitManagerError({
-          operation: "runFeatureBranchStep",
-          cwd,
-          detail: "Cannot create a feature branch because there are no changes to commit.",
-        });
-      }
+    }
+    if (!suggestion) {
+      return { status: "skipped_no_changes" as const };
+    }
 
-      const preferredBranch = suggestion.branch ?? sanitizeFeatureBranchName(suggestion.subject);
-      const existingBranchNames = yield* gitCore.listLocalBranchNames(cwd);
-      const resolvedBranch = resolveAutoFeatureBranchName(existingBranchNames, preferredBranch);
-
-      yield* gitCore.createRef({ cwd, refName: resolvedBranch });
-      yield* Effect.scoped(gitCore.switchRef({ cwd, refName: resolvedBranch }));
-
-      return {
-        branchStep: { status: "created" as const, name: resolvedBranch },
-        resolvedCommitMessage: suggestion.commitMessage,
-        resolvedCommitSuggestion: suggestion,
-      };
+    yield* emit({
+      kind: "phase_started",
+      phase: "commit",
+      label: "Committing...",
     });
 
-    const runStackedAction: GitManager["Service"]["runStackedAction"] = Effect.fn("runStackedAction")(
-      function* (input, options) {
-        const progress = yield* createProgressEmitter(input, options);
-        const currentPhase = yield* Ref.make<Option.Option<GitActionProgressPhase>>(Option.none());
-
-        const runAction = Effect.fn("runStackedAction.runAction")(function* (): Effect.fn.Return<
-          GitRunStackedActionResult,
-          GitManagerServiceError
-        > {
-          const initialStatus = yield* gitCore.statusDetails(input.cwd);
-          const wantsCommit = isCommitAction(input.action);
-          const wantsPush =
-            input.action === "push" ||
-            input.action === "commit_push" ||
-            input.action === "commit_push_pr" ||
-            (input.action === "create_pr" &&
-              (!initialStatus.hasUpstream || (yield* createPrNeedsPush(input.cwd, initialStatus))));
-          const wantsPr = input.action === "create_pr" || input.action === "commit_push_pr";
-
-          if (input.featureBranch && !wantsCommit) {
-            return yield* new GitManagerError({
-              operation: "runStackedAction",
-              cwd: input.cwd,
-              detail: "Feature-branch checkout is only supported for commit actions.",
-            });
+    let currentHookName: string | null = null;
+    const commitProgress =
+      progressReporter && actionId
+        ? {
+            onOutputLine: ({ stream, text }: { stream: "stdout" | "stderr"; text: string }) => {
+              const sanitized = sanitizeProgressText(text);
+              if (!sanitized) {
+                return Effect.void;
+              }
+              return emit({
+                kind: "hook_output",
+                hookName: currentHookName,
+                stream,
+                text: sanitized,
+              });
+            },
+            onHookStarted: (hookName: string) => {
+              currentHookName = hookName;
+              return emit({
+                kind: "hook_started",
+                hookName,
+              });
+            },
+            onHookFinished: ({
+              hookName,
+              exitCode,
+              durationMs,
+            }: {
+              hookName: string;
+              exitCode: number | null;
+              durationMs: number | null;
+            }) => {
+              if (currentHookName === hookName) {
+                currentHookName = null;
+              }
+              return emit({
+                kind: "hook_finished",
+                hookName,
+                exitCode,
+                durationMs,
+              });
+            },
           }
-          const phases: GitActionProgressPhase[] = [
-            ...(input.featureBranch ? (["branch"] as const) : []),
-            ...(wantsCommit ? (["commit"] as const) : []),
-            ...(wantsPush ? (["push"] as const) : []),
-            ...(wantsPr ? (["pr"] as const) : []),
-          ];
+        : null;
+    const committed = yield* gitCore
+      .commit(cwd, suggestion.subject, suggestion.body, {
+        timeoutMs: COMMIT_TIMEOUT_MS,
+        stage: {
+          ...(filePaths ? { filePaths } : {}),
+          ...(!preResolvedSuggestion && customCommit ? { unverified: true } : {}),
+        },
+        ...(commitProgress ? { progress: commitProgress } : {}),
+      })
+      .pipe(Effect.catchTags({ GitNothingToCommitError: () => Effect.succeed(null) }));
+    if (!committed) {
+      return { status: "skipped_no_changes" as const };
+    }
+    const { commitSha } = committed;
+    if (currentHookName !== null) {
+      yield* emit({
+        kind: "hook_finished",
+        hookName: currentHookName,
+        exitCode: 0,
+        durationMs: null,
+      });
+      currentHookName = null;
+    }
+    return {
+      status: "created" as const,
+      commitSha,
+      subject: suggestion.subject,
+    };
+  });
+  const runFeatureBranchStep = Effect.fn("runFeatureBranchStep")(function* (
+    settings: SourceControlTextGenerationSettings,
+    cwd: string,
+    branch: string | null,
+    commitMessage?: string,
+    filePaths?: readonly string[],
+  ) {
+    const suggestion = yield* resolveCommitAndBranchSuggestion({
+      cwd,
+      branch,
+      ...(commitMessage ? { commitMessage } : {}),
+      ...(filePaths ? { filePaths } : {}),
+      includeBranch: true,
+      settings,
+    });
+    if (!suggestion) {
+      return yield* new GitManagerError({
+        operation: "runFeatureBranchStep",
+        cwd,
+        detail: "Cannot create a feature branch because there are no changes to commit.",
+      });
+    }
 
-          yield* progress.emit({
-            kind: "action_started",
-            phases,
+    const preferredBranch = suggestion.branch ?? sanitizeFeatureBranchName(suggestion.subject);
+    const existingBranchNames = yield* gitCore.listLocalBranchNames(cwd);
+    const resolvedBranch = resolveAutoFeatureBranchName(existingBranchNames, preferredBranch);
+
+    yield* gitCore.createRef({ cwd, refName: resolvedBranch });
+    yield* Effect.scoped(gitCore.switchRef({ cwd, refName: resolvedBranch }));
+
+    return {
+      branchStep: { status: "created" as const, name: resolvedBranch },
+      resolvedCommitMessage: suggestion.commitMessage,
+      resolvedCommitSuggestion: suggestion,
+    };
+  });
+
+  const runStackedAction: GitManager["Service"]["runStackedAction"] = Effect.fn("runStackedAction")(
+    function* (input, options) {
+      const progress = yield* createProgressEmitter(input, options);
+      const currentPhase = yield* Ref.make<Option.Option<GitActionProgressPhase>>(Option.none());
+
+      const runAction = Effect.fn("runStackedAction.runAction")(function* (): Effect.fn.Return<
+        GitRunStackedActionResult,
+        GitManagerServiceError
+      > {
+        const initialStatus = yield* gitCore.statusDetails(input.cwd);
+        const wantsCommit = isCommitAction(input.action);
+        const wantsPush =
+          input.action === "push" ||
+          input.action === "commit_push" ||
+          input.action === "commit_push_pr" ||
+          (input.action === "create_pr" &&
+            (!initialStatus.hasUpstream || (yield* createPrNeedsPush(input.cwd, initialStatus))));
+        const wantsPr = input.action === "create_pr" || input.action === "commit_push_pr";
+
+        if (input.featureBranch && !wantsCommit) {
+          return yield* new GitManagerError({
+            operation: "runStackedAction",
+            cwd: input.cwd,
+            detail: "Feature-branch checkout is only supported for commit actions.",
           });
+        }
+        const phases: GitActionProgressPhase[] = [
+          ...(input.featureBranch ? (["branch"] as const) : []),
+          ...(wantsCommit ? (["commit"] as const) : []),
+          ...(wantsPush ? (["push"] as const) : []),
+          ...(wantsPr ? (["pr"] as const) : []),
+        ];
 
-          if (!input.featureBranch && wantsPush && !initialStatus.branch) {
-            return yield* new GitManagerError({
-              operation: "runStackedAction",
-              cwd: input.cwd,
-              detail: "Cannot push from detached HEAD.",
-            });
-          }
-          if (!input.featureBranch && wantsPr && !initialStatus.branch) {
-            return yield* new GitManagerError({
-              operation: "runStackedAction",
-              cwd: input.cwd,
-              detail: "Cannot create a pull request from detached HEAD.",
-            });
-          }
+        yield* progress.emit({
+          kind: "action_started",
+          phases,
+        });
 
-          let branchStep: { status: "created" | "skipped_not_requested"; name?: string };
-          let commitMessageForStep = input.commitMessage;
-          let preResolvedCommitSuggestion: CommitAndBranchSuggestion | undefined = undefined;
+        if (!input.featureBranch && wantsPush && !initialStatus.branch) {
+          return yield* new GitManagerError({
+            operation: "runStackedAction",
+            cwd: input.cwd,
+            detail: "Cannot push from detached HEAD.",
+          });
+        }
+        if (!input.featureBranch && wantsPr && !initialStatus.branch) {
+          return yield* new GitManagerError({
+            operation: "runStackedAction",
+            cwd: input.cwd,
+            detail: "Cannot create a pull request from detached HEAD.",
+          });
+        }
 
-          const textGenerationSettings = yield* projectSettingsFor(input).pipe(
-            Effect.flatMap(({ settings, projectId }) =>
-              settings.sourceControlWriterModelSelection === null
-                ? Effect.succeed({
-                    modelSelection: settings.textGenerationModelSelection,
+        let branchStep: { status: "created" | "skipped_not_requested"; name?: string };
+        let commitMessageForStep = input.commitMessage;
+        let preResolvedCommitSuggestion: CommitAndBranchSuggestion | undefined = undefined;
+
+        const textGenerationSettings = yield* projectSettingsFor(input).pipe(
+          Effect.flatMap(({ settings, projectId }) =>
+            settings.sourceControlWriterModelSelection === null
+              ? Effect.succeed({
+                  modelSelection: settings.textGenerationModelSelection,
+                  projectId,
+                  style: settings.sourceControlWritingStyle,
+                })
+              : textGeneration.getProviders.pipe(
+                  Effect.map((providers) => ({
+                    modelSelection: ServerSettings.resolveSourceControlWriterModelSelection(
+                      settings,
+                      providers,
+                      projectId,
+                    ),
                     projectId,
                     style: settings.sourceControlWritingStyle,
-                  })
-                : textGeneration.getProviders.pipe(
-                    Effect.map((providers) => ({
-                      modelSelection: ServerSettings.resolveSourceControlWriterModelSelection(
-                        settings,
-                        providers,
-                        projectId,
-                      ),
-                      projectId,
-                      style: settings.sourceControlWritingStyle,
-                    })),
-                  ),
-            ),
-            Effect.mapError(
-              (cause) =>
-                new GitManagerError({
-                  operation: "runStackedAction",
-                  cwd: input.cwd,
-                  detail: "Failed to get server settings.",
-                  cause,
-                }),
-            ),
+                  })),
+                ),
+          ),
+          Effect.mapError(
+            (cause) =>
+              new GitManagerError({
+                operation: "runStackedAction",
+                cwd: input.cwd,
+                detail: "Failed to get server settings.",
+                cause,
+              }),
+          ),
+        );
+
+        if (input.featureBranch) {
+          yield* Ref.set(currentPhase, Option.some("branch"));
+          yield* progress.emit({
+            kind: "phase_started",
+            phase: "branch",
+            label: "Preparing feature branch...",
+          });
+          const result = yield* runFeatureBranchStep(
+            textGenerationSettings,
+            input.cwd,
+            initialStatus.branch,
+            input.commitMessage,
+            input.filePaths,
           );
+          branchStep = result.branchStep;
+          commitMessageForStep = result.resolvedCommitMessage;
+          preResolvedCommitSuggestion = result.resolvedCommitSuggestion;
+        } else {
+          branchStep = { status: "skipped_not_requested" as const };
+        }
 
-          if (input.featureBranch) {
-            yield* Ref.set(currentPhase, Option.some("branch"));
-            yield* progress.emit({
-              kind: "phase_started",
-              phase: "branch",
-              label: "Preparing feature branch...",
-            });
-            const result = yield* runFeatureBranchStep(
-              textGenerationSettings,
-              input.cwd,
-              initialStatus.branch,
-              input.commitMessage,
-              input.filePaths,
-            );
-            branchStep = result.branchStep;
-            commitMessageForStep = result.resolvedCommitMessage;
-            preResolvedCommitSuggestion = result.resolvedCommitSuggestion;
-          } else {
-            branchStep = { status: "skipped_not_requested" as const };
-          }
+        const currentBranch = branchStep.name ?? initialStatus.branch;
+        const commitAction = isCommitAction(input.action) ? input.action : null;
+        const changeRequestTerms = wantsPr ? yield* changeRequestTermsFor(input.cwd) : null;
+        // A stale or missing origin/HEAD hides the default branch from status, so check here
+        // before anything is committed or pushed to it.
+        if (changeRequestTerms && !input.featureBranch && initialStatus.branch) {
+          yield* ensurePrHeadIsNotBase(
+            input.cwd,
+            { ...initialStatus, branch: initialStatus.branch },
+            changeRequestTerms.shortLabelWithArticle,
+          );
+        }
 
-          const currentBranch = branchStep.name ?? initialStatus.branch;
-          const commitAction = isCommitAction(input.action) ? input.action : null;
-          const changeRequestTerms = wantsPr ? yield* changeRequestTermsFor(input.cwd) : null;
-          // A stale or missing origin/HEAD hides the default branch from status, so check here
-          // before anything is committed or pushed to it.
-          if (changeRequestTerms && !input.featureBranch && initialStatus.branch) {
-            yield* ensurePrHeadIsNotBase(
-              input.cwd,
-              { ...initialStatus, branch: initialStatus.branch },
-              changeRequestTerms.shortLabelWithArticle,
-            );
-          }
+        const commit = commitAction
+          ? yield* Ref.set(currentPhase, Option.some("commit")).pipe(
+              Effect.flatMap(() =>
+                runCommitStep(
+                  textGenerationSettings,
+                  input.cwd,
+                  commitAction,
+                  currentBranch,
+                  commitMessageForStep,
+                  preResolvedCommitSuggestion,
+                  input.filePaths,
+                  options?.progressReporter,
+                  progress.actionId,
+                ),
+              ),
+            )
+          : { status: "skipped_not_requested" as const };
 
-          const commit = commitAction
-            ? yield* Ref.set(currentPhase, Option.some("commit")).pipe(
+        const push = wantsPush
+          ? yield* progress
+              .emit({
+                kind: "phase_started",
+                phase: "push",
+                label: "Pushing...",
+              })
+              .pipe(
+                Effect.tap(() => Ref.set(currentPhase, Option.some("push"))),
+                Effect.flatMap(() => pushCurrentBranch(input.cwd, currentBranch)),
+              )
+          : { status: "skipped_not_requested" as const };
+
+        const pr = wantsPr
+          ? yield* progress
+              .emit({
+                kind: "phase_started",
+                phase: "pr",
+                label: `Preparing ${changeRequestTerms?.shortLabel ?? "PR"}...`,
+              })
+              .pipe(
+                Effect.tap(() => Ref.set(currentPhase, Option.some("pr"))),
                 Effect.flatMap(() =>
-                  runCommitStep(
+                  runPrStep(
                     textGenerationSettings,
                     input.cwd,
-                    commitAction,
                     currentBranch,
-                    commitMessageForStep,
-                    preResolvedCommitSuggestion,
-                    input.filePaths,
-                    options?.progressReporter,
-                    progress.actionId,
+                    input.threadId,
+                    progress.emit,
+                    "pushRemote" in push && push.pushRemote && push.upstreamBranch
+                      ? { remoteName: push.pushRemote, upstreamRef: push.upstreamBranch }
+                      : undefined,
                   ),
                 ),
               )
-            : { status: "skipped_not_requested" as const };
+          : { status: "skipped_not_requested" as const };
 
-          const push = wantsPush
-            ? yield* progress
-                .emit({
-                  kind: "phase_started",
-                  phase: "push",
-                  label: "Pushing...",
-                })
-                .pipe(
-                  Effect.tap(() => Ref.set(currentPhase, Option.some("push"))),
-                  Effect.flatMap(() => pushCurrentBranch(input.cwd, currentBranch)),
-                )
-            : { status: "skipped_not_requested" as const };
-
-          const pr = wantsPr
-            ? yield* progress
-                .emit({
-                  kind: "phase_started",
-                  phase: "pr",
-                  label: `Preparing ${changeRequestTerms?.shortLabel ?? "PR"}...`,
-                })
-                .pipe(
-                  Effect.tap(() => Ref.set(currentPhase, Option.some("pr"))),
-                  Effect.flatMap(() =>
-                    runPrStep(
-                      textGenerationSettings,
-                      input.cwd,
-                      currentBranch,
-                      input.threadId,
-                      progress.emit,
-                      "pushRemote" in push && push.pushRemote && push.upstreamBranch
-                        ? { remoteName: push.pushRemote, upstreamRef: push.upstreamBranch }
-                        : undefined,
-                    ),
-                  ),
-                )
-            : { status: "skipped_not_requested" as const };
-
-          const toast = yield* buildCompletionToast(input.cwd, {
-            action: input.action,
-            branch: branchStep,
-            commit,
-            push,
-            pr,
-          });
-
-          const result = {
-            action: input.action,
-            branch: branchStep,
-            commit,
-            push,
-            pr,
-            toast,
-          };
-          yield* progress.emit({
-            kind: "action_finished",
-            result,
-          });
-          return result;
+        const toast = yield* buildCompletionToast(input.cwd, {
+          action: input.action,
+          branch: branchStep,
+          commit,
+          push,
+          pr,
         });
 
-        return yield* runAction().pipe(
-          Effect.ensuring(invalidateStatus(input.cwd)),
-          Effect.tapError((error) =>
-            Effect.flatMap(Ref.get(currentPhase), (phase) =>
-              progress.emit({
-                kind: "action_failed",
-                phase: Option.getOrNull(phase),
-                message: error.message,
-              }),
-            ),
+        const result = {
+          action: input.action,
+          branch: branchStep,
+          commit,
+          push,
+          pr,
+          toast,
+        };
+        yield* progress.emit({
+          kind: "action_finished",
+          result,
+        });
+        return result;
+      });
+
+      return yield* runAction().pipe(
+        Effect.ensuring(invalidateStatus(input.cwd)),
+        Effect.tapError((error) =>
+          Effect.flatMap(Ref.get(currentPhase), (phase) =>
+            progress.emit({
+              kind: "action_failed",
+              phase: Option.getOrNull(phase),
+              message: error.message,
+            }),
           ),
-        );
-      },
-      asUserAction,
-    );
+        ),
+      );
+    },
+    asUserAction,
+  );
 
   return { runStackedAction };
 };

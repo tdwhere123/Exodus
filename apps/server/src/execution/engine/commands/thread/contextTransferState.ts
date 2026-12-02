@@ -358,7 +358,9 @@ export function mergeBackReleaseEvents(
       },
     });
   }
-  const handoff = projection.contextHandoffs.find((candidate) => candidate.id === run.contextHandoffId);
+  const handoff = projection.contextHandoffs.find(
+    (candidate) => candidate.id === run.contextHandoffId,
+  );
   if (handoff !== undefined && handoff.status === "ready") {
     events.push({
       type: "context-handoff.updated",

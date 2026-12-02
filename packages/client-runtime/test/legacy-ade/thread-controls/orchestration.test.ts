@@ -31,7 +31,12 @@ import {
 
 import { createOrchestrationEnvironmentAtoms } from "../../../src/legacy-ade/thread-controls/orchestration.ts";
 import type { EnvironmentShellState } from "../../../src/execution/engine/shell/shell.ts";
-import { v2Now, v2Project, v2ThreadId, v2ThreadShell } from "../../testkit/orchestrationV2TestFixtures.ts";
+import {
+  v2Now,
+  v2Project,
+  v2ThreadId,
+  v2ThreadShell,
+} from "../../testkit/orchestrationV2TestFixtures.ts";
 
 const QUERY_ENVIRONMENT = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("query-environment"),

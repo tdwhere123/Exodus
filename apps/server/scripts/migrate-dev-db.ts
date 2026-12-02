@@ -607,7 +607,7 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
     const executed = yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql.unsafe("PRAGMA foreign_keys = ON").unprepared;
-      return yield* runMigrations();
+      return yield* runMigrations({ personaSeedStateDir: stateDir });
     }).pipe(
       Effect.provide(
         Layer.merge(NodeSqliteClient.layer({ filename: snapshotPath }), layerSqliteMigrator),

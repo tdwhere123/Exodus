@@ -1,10 +1,11 @@
 import { selectCognitiveSeedByIndex } from "@exodus/contracts/bot";
 import { BotId } from "@exodus/contracts/protocol/identity";
-import * as HostProcess from "@exodus/shared/HostProcess";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
@@ -12,6 +13,7 @@ import {
   personaRootFromStateDir,
   preparePersonaBody,
   sha256Hex,
+  type PersonaFileContext,
 } from "../../../bot/persona/storage/PersonaFiles.ts";
 import { writePersonaBlob } from "../../../bot/persona/storage/PersonaBlobs.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
@@ -105,6 +107,32 @@ const rebuildPersonaVersions = Effect.gen(function* () {
   `;
 });
 
+export const PersonaSeedStateDirectory = Context.Reference<string | undefined>(
+  "@exodus/server/composition/startup/migrations/020_PersonaSelfHabitsSeed/PersonaSeedStateDirectory",
+  { defaultValue: () => undefined },
+);
+
+const personaSeedFiles = Effect.gen(function* () {
+  const explicitStateDir = yield* PersonaSeedStateDirectory;
+  const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
+  const path = yield* Effect.serviceOption(Path.Path);
+  const stateDir = explicitStateDir ?? Option.getOrUndefined(config)?.stateDir;
+  if (stateDir === undefined || Option.isNone(path)) {
+    return yield* new Migrator.MigrationError({
+      kind: "BadState",
+      message: "Persona seed migration requires a writable persona state directory.",
+    });
+  }
+  return { path: path.value, root: personaRootFromStateDir(path.value, stateDir) };
+});
+
+const selfHabitsSeed = Effect.fn("PersonaSelfHabitsSeed.body")(function* (botId: string) {
+  const owner = { kind: "bot" as const, botId: BotId.make(botId) };
+  const seedIndex = Number.parseInt(sha256Hex(new TextEncoder().encode(botId)).slice(0, 8), 16);
+  const body = yield* preparePersonaBody(selectCognitiveSeedByIndex(seedIndex));
+  return { ...body, relativePath: blobRelativePath(owner, "self_habits", body.digest) };
+});
+
 export const backfillSelfHabitsSeeds = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const bots = yield* sql<{ botId: string }>`
@@ -120,40 +148,19 @@ export const backfillSelfHabitsSeeds = Effect.gen(function* () {
   `;
   if (bots.length === 0) return;
 
-  const now = yield* DateTime.now;
-  const createdAt = DateTime.formatIso(now);
-  const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
-  const path = yield* Effect.serviceOption(Path.Path);
-  const platform = yield* Effect.serviceOption(HostProcess.Platform);
-  const files =
-    Option.isSome(config) && Option.isSome(path) && Option.isSome(platform)
-      ? {
-          path: path.value,
-          root: personaRootFromStateDir(path.value, config.value.stateDir),
-        }
-      : undefined;
+  const files = yield* personaSeedFiles;
+  const createdAt = DateTime.formatIso(yield* DateTime.now);
 
   for (const { botId } of bots) {
-    const owner = { kind: "bot" as const, botId: BotId.make(botId) };
-    const seedIndex = Number.parseInt(sha256Hex(new TextEncoder().encode(botId)).slice(0, 8), 16);
-    const body = yield* preparePersonaBody(selectCognitiveSeedByIndex(seedIndex));
-    const relativePath = blobRelativePath(owner, "self_habits", body.digest);
-    if (files !== undefined && Option.isSome(platform)) {
-      yield* writePersonaBlob({
-        files,
-        relativePath,
-        content: body.content,
-        digest: body.digest,
-        documentKind: "self_habits",
-      }).pipe(Effect.provideService(HostProcess.Platform, platform.value));
-    }
+    const body = yield* selfHabitsSeed(botId);
+    yield* writePersonaBlob({ ...body, files, documentKind: "self_habits" });
     yield* sql`
       INSERT INTO exodus_persona_versions (
         owner_kind, owner_id, document_kind, revision, digest, byte_length, char_length,
         relative_path, created_at, trigger_source, source_ref, previous_revision
       ) VALUES (
         'bot', ${botId}, 'self_habits', 1, ${body.digest}, ${body.byteLength}, ${body.charLength},
-        ${relativePath}, ${createdAt}, 'seed', NULL, NULL
+        ${body.relativePath}, ${createdAt}, 'seed', NULL, NULL
       )
     `;
     yield* sql`
@@ -164,6 +171,39 @@ export const backfillSelfHabitsSeeds = Effect.gen(function* () {
       SET current_revision = excluded.current_revision, updated_at = excluded.updated_at
       WHERE exodus_persona_pointers.current_revision IS NULL
     `;
+  }
+});
+
+export const repairSelfHabitsSeedBlobs = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    botId: string;
+    digest: string;
+    relativePath: string;
+    byteLength: number;
+    charLength: number;
+  }>`
+    SELECT v.owner_id AS botId, v.digest, v.relative_path AS relativePath,
+           v.byte_length AS byteLength, v.char_length AS charLength
+    FROM exodus_persona_versions v
+    JOIN exodus_bots b ON b.bot_id = v.owner_id
+    WHERE v.owner_kind = 'bot' AND v.document_kind = 'self_habits'
+      AND v.revision = 1 AND v.trigger_source = 'seed'
+      AND v.source_ref IS NULL AND v.previous_revision IS NULL AND b.lifecycle <> 'deleted'
+  `;
+  let files: PersonaFileContext | undefined;
+  for (const row of rows) {
+    const body = yield* selfHabitsSeed(row.botId);
+    // Older builds committed these deterministic seed rows even without the blob store.
+    if (
+      row.digest !== body.digest ||
+      row.relativePath !== body.relativePath ||
+      row.byteLength !== body.byteLength ||
+      row.charLength !== body.charLength
+    )
+      continue;
+    files ??= yield* personaSeedFiles;
+    yield* writePersonaBlob({ ...body, files, documentKind: "self_habits" });
   }
 });
 

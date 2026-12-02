@@ -1,7 +1,4 @@
-import {
-  EnvironmentId,
-  ProviderInstanceId,
-} from "@exodus/contracts/protocol/identity";
+import { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
   EnvironmentThemeId,
   ServerObservability,
@@ -605,9 +602,7 @@ it.effect("starts from cached configuration and persists the live projection", (
           ),
           Stream.runHead,
         );
-        expect(Option.getOrThrow(Option.getOrThrow(projected)).config.providers).toEqual(
-          providers,
-        );
+        expect(Option.getOrThrow(Option.getOrThrow(projected)).config.providers).toEqual(providers);
       }),
     );
 
