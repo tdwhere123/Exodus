@@ -7,6 +7,9 @@ import {
   NonNegativeInt,
   PositiveInt,
   AutomationGrantId,
+  BindingId,
+  BotId,
+  ConversationId,
   EntityVersion,
   ObservationDeliveryId,
   ObservationRuleId,
@@ -14,6 +17,7 @@ import {
   RequestId,
   Revision,
   SourceDisclosureId,
+  ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { ToolId } from "@exodus/contracts/execution";
 import type {
@@ -39,7 +43,8 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
-import { layerAutomationGrants } from "../../../src/automation/grant/automationGrants.ts";
+import { AutomationGrants, layerAutomationGrants } from "../../../src/automation/grant/automationGrants.ts";
+import { evaluateAutomationGrant } from "../../../src/automation/rule/automationRuleActivation.ts";
 import { layerObservationCrud } from "../../../src/automation/rule/observationCrudService.ts";
 import { ScheduleDueHint } from "../../../src/observation/subscription/ScheduleDueHint.ts";
 import { makeObservationExecution } from "../../../src/automation/delivery/observationExecution.ts";
@@ -50,11 +55,29 @@ import {
   createSubscriptionInTx,
   listDueSubscriptionsInTx,
   readObservationDeliveryInTx,
+  readObservationRuleInTx,
   recordDeliveryInTx,
 } from "../../../src/observation/truth/observationStore.ts";
 import { canonicalJsonDigest } from "../../../src/protocol/command/CommandReceipts.ts";
 import * as DueHint from "../../../src/platform/clock/DueHint.ts";
-import { botId, layer as authorizationLayer, seedMainBot } from "../../access/session/Authorization.testkit.ts";
+import {
+  botId,
+  caller,
+  grantProject,
+  insertBinding,
+  insertBot,
+  insertConversation,
+  layer as authorizationLayer,
+  mainCaller,
+  operatorPrincipal,
+  otherBotId,
+  projectA,
+  roomCaller,
+  roomId,
+  seedMainBot,
+  seedOtherBot,
+  seedRoomMember,
+} from "../../access/session/Authorization.testkit.ts";
 import {
   batch,
   ledger,
@@ -841,4 +864,235 @@ it.effect("recognizes configured namespaced sources for creation, inspection, an
     }));
     expect((yield* query.getRule({ ruleId })).rule).toMatchObject({ status: "active", version: resumed.version });
   }).pipe(Effect.provide(services.pipe(Layer.provide(registry)))),
+);
+
+const t1 = "2026-11-28T00:00:00.000Z";
+const otherRoomCaller = caller({
+  bindingId: BindingId.make("binding:room:other"),
+  conversationId: roomCaller.conversationId,
+  botId: otherBotId,
+  kind: "room_member",
+  projectId: projectA,
+  threadId: ThreadId.make("thread:room:other"),
+});
+
+const seedProjectAndRoom = Effect.fn("ReportDeliveryFixture.seedRoom")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+    VALUES (${projectA}, 'Granted Project', '/workspace', '[]', ${t1}, ${t1})
+  `;
+  yield* seedMainBot();
+  yield* seedOtherBot();
+  yield* seedRoomMember();
+  yield* sql`
+    INSERT INTO exodus_rooms (room_id, conversation_id, name, coordinator_bot_id, project_id, next_seq, revision, created_at, updated_at)
+    VALUES (${roomId}, ${roomCaller.conversationId}, 'Ops Room', ${botId}, ${projectA}, 1, 1, ${t1}, ${t1})
+  `;
+  yield* sql`
+    INSERT INTO exodus_room_members (room_id, bot_id, status, revision, joined_at, removed_at, updated_at)
+    VALUES (${roomId}, ${botId}, 'active', 1, ${t1}, NULL, ${t1}), (${roomId}, ${otherBotId}, 'active', 1, ${t1}, NULL, ${t1})
+  `;
+  yield* insertBinding({
+    bindingId: otherRoomCaller.bindingId,
+    conversationId: roomCaller.conversationId,
+    botId: otherBotId,
+    kind: "room_member",
+    projectId: projectA,
+    threadId: otherRoomCaller.threadId,
+  });
+});
+
+function buildGrantCeiling(input: {
+  readonly responsibleBotId?: BotId;
+  readonly ownerKind?: "project" | "user_private";
+  readonly executorKind?: "bot_worker" | "deterministic_workflow";
+  readonly workflowName?: string;
+  readonly allowedReportConversationIds?: ReadonlyArray<ConversationId>;
+}) {
+  const targetBotId = input.responsibleBotId ?? botId;
+  const audience = { kind: "bot_private" as const, botId: targetBotId };
+  const allowedAction =
+    input.executorKind === "deterministic_workflow"
+      ? { schemaVersion: 1 as const, executorKind: "deterministic_workflow" as const, workflowName: input.workflowName ?? "repo-watch", workflowVersion: PositiveInt.make(1), audience }
+      : { schemaVersion: 1 as const, executorKind: "bot_worker" as const, toolIds: [], audience };
+  return {
+    schemaVersion: 1 as const,
+    sourceSelectors: [input.ownerKind === "user_private" ? ({ ownerKind: "user_private" } as const) : ({ ownerKind: "project", projectId: projectA } as const)],
+    triggers: ["webhook" as const],
+    allowedActions: [allowedAction],
+    allowedToolIds: [],
+    allowedAudiences: [audience],
+    ...(input.allowedReportConversationIds === undefined ? {} : { allowedReportConversationIds: input.allowedReportConversationIds }),
+    runtimeCeiling: { maxRuntimeMode: "approval-required" as const },
+    minIntervalMs: 0,
+    quotaWindowMs: 60_000,
+    maxRunsPerWindow: 5,
+    maxCostUnitsPerWindow: null,
+    maxConcurrency: 1,
+    maxDepth: 1,
+    maxFanOut: 5,
+    allowWebhook: true,
+    allowOfflineCatchup: false,
+  };
+}
+
+const putReportGrant = Effect.fn("ReportDeliveryFixture.putGrant")(function* (input: {
+  readonly grantId: AutomationGrantId;
+  readonly responsibleBotId?: BotId;
+  readonly allowedReportConversationIds?: ReadonlyArray<ConversationId>;
+  readonly ownerKind?: "project" | "user_private";
+  readonly executorKind?: "bot_worker" | "deterministic_workflow";
+  readonly workflowName?: string;
+  readonly expectedVersion?: Revision | null;
+}) {
+  const targetBotId = input.responsibleBotId ?? botId;
+  const grants = yield* AutomationGrants;
+  const receipt = yield* grants.dispatchCommand({
+    command: "automation.putGrant",
+    requestId: RequestId.make(`grant:${input.grantId}:${input.expectedVersion ?? 0}`),
+    expectedVersion: input.expectedVersion ?? null,
+    payload: { grantId: input.grantId, botId: targetBotId, projectId: projectA, ceiling: buildGrantCeiling(input) },
+  });
+  expect(receipt.outcome.kind).toBe("success");
+});
+
+it.effect("rejects invalid report targets and fails closed when allowedReportConversationIds omits target", () =>
+  Effect.gen(function* () {
+    yield* seedProjectAndRoom();
+    yield* grantProject("grant:project:gov1", { botId, projectId: projectA });
+    const forkId = ConversationId.make("conversation:fork:invalid");
+    const archivedBotId = BotId.make("bot:archived");
+    const archivedMainId = ConversationId.make("conversation:archived:main");
+    yield* insertBot(archivedBotId, "archived");
+    yield* insertConversation(forkId, "fork", botId, null);
+    yield* insertConversation(archivedMainId, "main", archivedBotId, null);
+
+    const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+    const subId = ObservationSubscriptionId.make("gov-sub-1");
+    expect(
+      (yield* dispatch<"observation.subscription.create">({
+        command: "observation.subscription.create",
+        requestId: RequestId.make("gov:sub:1"),
+        payload: { subscriptionId: subId, sourceKind: "webhook", targetKey: "repo", credentialScopeKey: projectA, filterDigest: "all", ownerKind: "project", ownerId: projectA, projectId: projectA },
+      })).outcome.kind,
+    ).toBe("success");
+
+    const grantId = AutomationGrantId.make("gov-grant-1");
+    yield* putReportGrant({ grantId });
+    const baseAction = { schemaVersion: 1 as const, executorKind: "bot_worker" as const, subject: "Watch builds", params: {}, toolIds: [], audience: { kind: "bot_private" as const, botId } };
+    for (const badTarget of [ConversationId.make("conversation:missing"), forkId, archivedMainId]) {
+      const res = yield* dispatch<"automation.rule.create">({
+        command: "automation.rule.create",
+        requestId: RequestId.make(`gov:bad:${badTarget}`),
+        payload: { ruleId: ObservationRuleId.make(`bad-${badTarget}`), subscriptionId: subId, grantId, executorKind: "bot_worker", responsibleBotId: botId, targetProjectId: projectA, workflowName: null, action: baseAction, reportTargetConversationId: badTarget, maxWakesPerWindow: PositiveInt.make(5) },
+      });
+      expect(res.outcome).toEqual({ kind: "error", error: { _tag: "target_invalidated" } });
+    }
+
+    const ungrantedCreate = yield* dispatch<"automation.rule.create">({
+      command: "automation.rule.create",
+      requestId: RequestId.make("gov:ungranted"),
+      payload: { ruleId: ObservationRuleId.make("gov-ungranted"), subscriptionId: subId, grantId, executorKind: "bot_worker", responsibleBotId: botId, targetProjectId: projectA, workflowName: null, action: baseAction, reportTargetConversationId: mainCaller.conversationId, maxWakesPerWindow: PositiveInt.make(5) },
+    });
+    expect(ungrantedCreate.outcome.kind).toBe("success");
+    if (ungrantedCreate.outcome.kind === "success") expect(ungrantedCreate.outcome.value.approvalRequired).toBe(true);
+
+    const evaluated = evaluateAutomationGrant({
+      subscription: { subscriptionId: subId, sourceKind: "webhook", targetKey: "repo", credentialScopeKey: projectA, filterDigest: "all", ownerKind: "project", ownerId: projectA, projectId: projectA, exclusiveBotId: null, schedule: null, nextDueAt: null, status: "active", version: EntityVersion.make(1), createdAt: t1, updatedAt: t1 },
+      rule: { responsibleBotId: botId, targetProjectId: projectA, action: { ...baseAction, reportTargetConversationId: mainCaller.conversationId }, executorKind: "bot_worker", workflowName: null, reportTargetConversationId: mainCaller.conversationId, offlineCatchupEnabled: false, maxWakesPerWindow: PositiveInt.make(5), quotaWindowMs: PositiveInt.make(60_000) },
+      grant: { grantId, botId, projectId: projectA, ceiling: buildGrantCeiling({}), revision: Revision.make(1), revokedAt: null, commandRequestId: RequestId.make("eval"), createdAt: t1, updatedAt: t1 },
+      liveSourceRead: true,
+      projectGranted: true,
+      effectiveToolIds: [],
+      intervalMs: 60_000,
+    });
+    expect(evaluated.reportTarget).toBe(false);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("treats setting or switching reportTargetConversationId as widening requiring confirmation", () =>
+  Effect.gen(function* () {
+    yield* seedProjectAndRoom();
+    yield* grantProject("grant:project:gov2", { botId, projectId: projectA });
+    const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+    const subId = ObservationSubscriptionId.make("gov-sub-2");
+    expect(
+      (yield* dispatch<"observation.subscription.create">({
+        command: "observation.subscription.create",
+        requestId: RequestId.make("gov:sub:2"),
+        payload: { subscriptionId: subId, sourceKind: "webhook", targetKey: "repo-2", credentialScopeKey: projectA, filterDigest: "all", ownerKind: "project", ownerId: projectA, projectId: projectA },
+      })).outcome.kind,
+    ).toBe("success");
+
+    const grantId = AutomationGrantId.make("gov-grant-2");
+    yield* putReportGrant({ grantId, allowedReportConversationIds: [mainCaller.conversationId, roomCaller.conversationId] });
+    const ruleId = ObservationRuleId.make("gov-rule-widen");
+    const created = yield* dispatch<"automation.rule.create">({
+      command: "automation.rule.create",
+      requestId: RequestId.make("gov:create:2"),
+      payload: { ruleId, subscriptionId: subId, grantId, executorKind: "bot_worker", responsibleBotId: botId, targetProjectId: projectA, workflowName: null, action: { schemaVersion: 1, executorKind: "bot_worker", subject: "Watch builds", params: {}, toolIds: [], audience: { kind: "bot_private", botId } }, maxWakesPerWindow: PositiveInt.make(5) },
+    });
+    expect(created.outcome.kind).toBe("success");
+    if (created.outcome.kind !== "success") return;
+    expect(created.outcome.value.approvalRequired).toBe(false);
+
+    const widenedMain = yield* dispatch<"automation.rule.update">({
+      command: "automation.rule.update",
+      requestId: RequestId.make("gov:widen-main"),
+      expectedVersion: created.outcome.value.rule.version,
+      payload: { subscriptionId: subId, ruleId, reportTargetConversationId: mainCaller.conversationId },
+    });
+    expect(widenedMain.outcome.kind).toBe("success");
+    if (widenedMain.outcome.kind !== "success") return;
+    expect(widenedMain.outcome.value.approvalRequired).toBe(true);
+    const propMain = widenedMain.outcome.value.rule.pendingProposal!;
+    expect(propMain.proposalDigest).toBe(canonicalJsonDigest({ action: propMain.proposedAction, policy: propMain.proposedPolicy }));
+    expect((yield* readObservationRuleInTx(ruleId))?.reportTargetConversationId).toBeUndefined();
+
+    expect(
+      (yield* dispatch<"automation.confirmProposal">({
+        command: "automation.confirmProposal",
+        requestId: RequestId.make("gov:confirm-main"),
+        expectedVersion: widenedMain.outcome.value.rule.version,
+        payload: { subscriptionId: subId, ruleId, grantId, expectedGrantRevision: Revision.make(1), proposalDigest: propMain.proposalDigest, proposalRequestId: propMain.requestId },
+      })).outcome.kind,
+    ).toBe("success");
+    const afterMain = yield* readObservationRuleInTx(ruleId);
+    expect(afterMain?.reportTargetConversationId).toBe(mainCaller.conversationId);
+
+    const switchRoom = yield* dispatch<"automation.rule.update">({
+      command: "automation.rule.update",
+      requestId: RequestId.make("gov:switch-room"),
+      expectedVersion: afterMain!.version,
+      payload: { subscriptionId: subId, ruleId, reportTargetConversationId: roomCaller.conversationId },
+    });
+    expect(switchRoom.outcome.kind).toBe("success");
+    if (switchRoom.outcome.kind !== "success") return;
+    expect(switchRoom.outcome.value.approvalRequired).toBe(true);
+    const propRoom = switchRoom.outcome.value.rule.pendingProposal!;
+    expect(propRoom.proposalDigest).not.toBe(propMain.proposalDigest);
+
+    expect(
+      (yield* dispatch<"automation.confirmProposal">({
+        command: "automation.confirmProposal",
+        requestId: RequestId.make("gov:confirm-room"),
+        expectedVersion: switchRoom.outcome.value.rule.version,
+        payload: { subscriptionId: subId, ruleId, grantId, expectedGrantRevision: Revision.make(1), proposalDigest: propRoom.proposalDigest, proposalRequestId: propRoom.requestId },
+      })).outcome.kind,
+    ).toBe("success");
+    const afterRoom = yield* readObservationRuleInTx(ruleId);
+    expect(afterRoom?.reportTargetConversationId).toBe(roomCaller.conversationId);
+
+    const cleared = yield* dispatch<"automation.rule.update">({
+      command: "automation.rule.update",
+      requestId: RequestId.make("gov:clear"),
+      expectedVersion: afterRoom!.version,
+      payload: { subscriptionId: subId, ruleId, reportTargetConversationId: null },
+    });
+    expect(cleared.outcome.kind).toBe("success");
+    if (cleared.outcome.kind !== "success") return;
+    expect(cleared.outcome.value.approvalRequired).toBe(false);
+    expect((yield* readObservationRuleInTx(ruleId))?.reportTargetConversationId).toBeUndefined();
+  }).pipe(Effect.provide(services)),
 );

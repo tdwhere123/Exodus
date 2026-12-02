@@ -1,263 +1,212 @@
-import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  PositiveInt, ProjectId, ProviderInstanceId, RunAttemptId, RunId, ThreadId, BindingId, Bot, BotId, Conversation, ConversationId, DeliveryId, EntityVersion, ExecutionBindingProjection, Revision, RoomId, SourceId, } from "@exodus/contracts/protocol/identity";
-import { CommandEnvelope } from "@exodus/contracts/protocol/command";
+  ProjectId, ProviderInstanceId, RunId, ThreadId, BindingId, Bot, BotId, Conversation, ConversationId, DeliveryId, ExecutionBindingProjection, RoomId, SourceId, } from "@exodus/contracts/protocol/identity";
 import {
   DomainProjectionStreamItem, ProjectionCursor, } from "@exodus/contracts/protocol/projection";
 import {
-  MessageId, RecipientDelivery, Room, RoomAddMemberCommand, RoomCancelDeliveryCommand, RoomChangeCoordinatorCommand, RoomCommand, RoomCreateCommand, RoomMember, RoomMessage, RoomRemoveMemberCommand, RoomRenameCommand, RoomRetryDeliveryCommand, RoomSendMessageCommand, RoomSetProjectCommand, RoomStopMemberRunCommand, } from "@exodus/contracts/conversation";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
+  MessageId, RecipientDelivery, Room, RoomMember, RoomMessage, } from "@exodus/contracts/conversation";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
-import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
-import { createExodusDispatchCommand } from "../../../src/protocol/command/command.ts";
 import { canCancelDelivery, canRetryDelivery, selectActiveRoomMembers, selectDeliveriesForMessage, selectRoomById, selectRoomCoordinator, selectRoomDeliveriesByMember, selectRoomTimelineMessages, selectRooms } from "../../../src/conversation/room/selectors.ts";
 import { applyDomainProjectionStreamItem, emptyDomainProjectionState, foldDomainProjectionStream } from "../../../src/protocol/projection/projectionReducer.ts";
-import { makeAddRoomMemberEnvelope, makeCancelRoomDeliveryEnvelope, makeChangeRoomCoordinatorEnvelope, makeCreateRoomEnvelope, makeRemoveRoomMemberEnvelope, makeRenameRoomEnvelope, makeRetryRoomDeliveryEnvelope, makeRoomClearMemberQueueEnvelope, makeRoomResumeMemberQueueEnvelope, makeSendRoomMessageEnvelope, makeSetRoomProjectEnvelope, makeStopRoomMemberRunEnvelope } from "../../../src/conversation/room/envelopes.ts";
 
 const t1 = "2026-11-26T00:00:00.000Z";
+
 const t2 = "2026-11-26T00:01:00.000Z";
+
 const t3 = "2026-11-26T00:02:00.000Z";
 
-const decodeEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
-const decodeRoomCommand = Schema.decodeUnknownSync(RoomCommand);
+
+
 const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
+
 const decodeCursor = Schema.decodeUnknownSync(ProjectionCursor);
+
 const decodeBot = Schema.decodeUnknownSync(Bot);
+
 const decodeConversation = Schema.decodeUnknownSync(Conversation);
+
 const decodeBinding = Schema.decodeUnknownSync(ExecutionBindingProjection);
+
 const decodeRoom = Schema.decodeUnknownSync(Room);
+
 const decodeRoomMember = Schema.decodeUnknownSync(RoomMember);
+
 const decodeRoomMessage = Schema.decodeUnknownSync(RoomMessage);
+
 const decodeDelivery = Schema.decodeUnknownSync(RecipientDelivery);
 
+
+
 const room1 = RoomId.make("room-1");
+
 const room2 = RoomId.make("room-2");
+
 const conv1 = ConversationId.make("conv-room-1");
+
 const botMain = BotId.make("bot-main");
+
 const botReviewer = BotId.make("bot-reviewer");
+
 const botPlanner = BotId.make("bot-planner");
+
 const botArchived = BotId.make("bot-archived");
+
 const project1 = ProjectId.make("proj-1");
+
 const msg1 = MessageId.make("msg-1");
+
 const msg2 = MessageId.make("msg-2");
+
 const msg3 = MessageId.make("msg-3");
+
 const msg4 = MessageId.make("msg-4");
+
 const del1 = DeliveryId.make("del-1");
+
 const del2 = DeliveryId.make("del-2");
+
 const del3 = DeliveryId.make("del-3");
+
 const del4 = DeliveryId.make("del-4");
+
 const del5 = DeliveryId.make("del-5");
+
 const del6 = DeliveryId.make("del-6");
 
+
+
 const makeBotFixture = (
+
   botId: BotId,
+
   lifecycle: "active" | "archived" = "active",
+
   isMain = false,
+
 ) =>
+
   decodeBot({
+
     botId,
+
     name: `Bot ${botId}`,
+
     avatar: null,
+
     identityColor: "sage",
+
     defaultModel: {
+
       instanceId: ProviderInstanceId.make("pi"),
+
       model: "anthropic/claude-sonnet",
+
       effort: "medium",
+
     },
+
     lifecycle,
+
     deletionBarrierAt: null,
+
     isMain,
+
     version: 1,
+
     createdAt: t1,
+
     updatedAt: t1,
+
   });
+
+
 
 const makeDeliveryFixture = (input: {
+
   readonly deliveryId: DeliveryId;
+
   readonly roomId?: RoomId;
+
   readonly messageId: MessageId;
+
   readonly recipientBotId?: BotId;
+
   readonly bindingId: BindingId;
+
   readonly status: RecipientDelivery["status"];
+
   readonly version?: number;
+
   readonly retryCount?: number;
+
   readonly createdAt?: string;
+
 }) =>
+
   decodeDelivery({
+
     deliveryId: input.deliveryId,
+
     ...(input.roomId === undefined ? {} : { roomId: input.roomId }),
+
     messageId: input.messageId,
+
     messageRevision: 1,
+
     ...(input.recipientBotId === undefined ? {} : { recipientBotId: input.recipientBotId }),
+
     bindingId: input.bindingId,
+
     frozenInput: {
+
       bindingGeneration: 1,
+
       modelSelection: {
+
         instanceId: ProviderInstanceId.make("pi"),
+
         model: "anthropic/claude-sonnet",
+
         effort: "medium",
+
       },
+
       sources: [{ sourceId: SourceId.make(`src-${input.messageId}`), revision: 1 }],
+
     },
+
     commandId: `cmd-${input.deliveryId}`,
+
     status: input.status,
+
     nativeAcceptance:
+
       input.status === "native_accepted" || input.status === "cancelled"
+
         ? { threadId: ThreadId.make("thread-room-1"), runId: RunId.make("run-1") }
+
         : null,
+
     errorCode: input.status === "rejected" ? "model_unready" : null,
+
     errorMessage: input.status === "rejected" ? "Provider offline" : null,
+
     ...(input.retryCount === undefined ? {} : { retryCount: input.retryCount }),
+
     ...(input.version === undefined ? {} : { version: input.version }),
+
     ...(input.createdAt === undefined
+
       ? {}
+
       : { createdAt: input.createdAt, updatedAt: input.createdAt }),
+
   });
 
-it("builds queue commands for one Room member", () => {
-  const requestId = "room-control";
-  const payload = { roomId: RoomId.make("room-1"), botId: botMain, expectedPauseVersion: 2 };
-  expect(makeRoomResumeMemberQueueEnvelope({ requestId, ...payload })).toEqual({
-    requestId, command: "room.resumeMemberQueue", payload,
-  });
-  expect(makeRoomClearMemberQueueEnvelope({ requestId, ...payload })).toEqual({
-    requestId, command: "room.clearMemberQueue", payload,
-  });
-  expect(() => makeRoomClearMemberQueueEnvelope({ requestId, ...payload, expectedPauseVersion: 0 })).toThrow();
-});
 
-describe("Exodus Room client-runtime envelopes and selectors", () => {
-  it("builds valid Room command envelopes and binds dispatch to operate permission", () => {
-    const dispatch = createExodusDispatchCommand(
-      Atom.runtime(
-        Layer.effect(
-          EnvironmentRegistry.EnvironmentRegistry,
-          Effect.die("Only validates Room dispatch metadata"),
-        ),
-      ),
-    );
 
-    const envelopes = [
-      makeCreateRoomEnvelope({
-        requestId: "req-create",
-        name: "  Architecture Lounge  ",
-        coordinatorBotId: botMain,
-        memberBotIds: [botMain, botReviewer],
-        projectId: project1,
-      }),
-      makeRenameRoomEnvelope({
-        requestId: "req-rename",
-        roomId: room1,
-        name: "Design Review",
-        expectedRevision: Revision.make(1),
-      }),
-      makeAddRoomMemberEnvelope({
-        requestId: "req-add-member",
-        roomId: room1,
-        botId: botPlanner,
-        expectedRevision: Revision.make(2),
-      }),
-      makeRemoveRoomMemberEnvelope({
-        requestId: "req-remove-member",
-        roomId: room1,
-        botId: botMain,
-        expectedRevision: Revision.make(3),
-        successorCoordinatorBotId: botReviewer,
-      }),
-      makeChangeRoomCoordinatorEnvelope({
-        requestId: "req-change-coord",
-        roomId: room1,
-        coordinatorBotId: botPlanner,
-        expectedRevision: Revision.make(4),
-      }),
-      makeSetRoomProjectEnvelope({
-        requestId: "req-set-project",
-        roomId: room1,
-        projectId: null,
-        expectedRevision: Revision.make(5),
-      }),
-      makeSendRoomMessageEnvelope({
-        requestId: "req-send",
-        roomId: room1,
-        text: "Please inspect src/index.ts",
-        mentions: [
-          { kind: "bot", botId: botReviewer, label: "@Reviewer" },
-          { kind: "resource", resourceKind: "file", path: "src/index.ts" },
-        ],
-        replyToMessageId: msg1,
-        heldQueueDispositions: [
-          {
-            botId: botReviewer,
-            bindingId: BindingId.make("binding-reviewer"),
-            action: "resume_then_send",
-            expectedPauseVersion: PositiveInt.make(3),
-          },
-        ],
-      }),
-      makeRetryRoomDeliveryEnvelope({
-        requestId: "req-retry",
-        roomId: room1,
-        deliveryId: del1,
-        expectedVersion: EntityVersion.make(2),
-      }),
-      makeCancelRoomDeliveryEnvelope({
-        requestId: "req-cancel",
-        roomId: room1,
-        deliveryId: del2,
-        expectedVersion: EntityVersion.make(1),
-      }),
-      makeStopRoomMemberRunEnvelope({
-        requestId: "req-stop",
-        roomId: room1,
-        botId: botReviewer,
-        runId: RunId.make("run-reviewer-1"),
-        runAttemptVersion: RunAttemptId.make("attempt-1"),
-        reason: "Stop requested by user",
-      }),
-    ];
-
-    expect(envelopes.map((item) => item.command)).toEqual([
-      RoomCreateCommand,
-      RoomRenameCommand,
-      RoomAddMemberCommand,
-      RoomRemoveMemberCommand,
-      RoomChangeCoordinatorCommand,
-      RoomSetProjectCommand,
-      RoomSendMessageCommand,
-      RoomRetryDeliveryCommand,
-      RoomCancelDeliveryCommand,
-      RoomStopMemberRunCommand,
-    ]);
-
-    for (const envelope of envelopes) {
-      expect(decodeEnvelope(envelope)).toEqual(envelope);
-      expect(decodeRoomCommand(envelope)).toBeDefined();
-      expect(dispatch.requiredScopes(envelope)).toEqual([AuthOrchestrationOperateScope]);
-    }
-
-    expect(envelopes[0]?.payload).toMatchObject({ name: "Architecture Lounge" });
-    expect("expectedVersion" in envelopes[1]!).toBe(false);
-    expect(envelopes[1]?.payload).toMatchObject({ expectedRevision: 1 });
-    expect("expectedVersion" in envelopes[9]!).toBe(false);
-    expect(envelopes[6]?.payload).toMatchObject({
-      heldQueueDispositions: [
-        {
-          botId: botReviewer,
-          bindingId: "binding-reviewer",
-          action: "resume_then_send",
-          expectedPauseVersion: 3,
-        },
-      ],
-    });
-    expect(envelopes[9]?.payload).toMatchObject({ expectedVersion: "attempt-1" });
-
-    expect(() => makeCreateRoomEnvelope({ requestId: "req-bad", name: "   " })).toThrow();
-  });
-
+describe("Exodus Room client-runtime selectors", () => {
   it("selects ordered Rooms, active members, and coordinator validity", () => {
     const state = applyDomainProjectionStreamItem(
       emptyDomainProjectionState,

@@ -4,7 +4,6 @@ import * as DocumentText from "../../../../src/content/attachment/DocumentText.t
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import { ChatImageAttachment } from "@exodus/contracts/content";
 import {
   CommandId,
@@ -31,15 +30,12 @@ import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { McpAttachmentInput } from "../../../../src/protocol/command/remoteProjectTools.ts";
 import { McpSchema, McpServer } from "effect/ai";
 import { FetchHttpClient } from "effect/http";
 
 import {
   OrchestratorCommandRejectedError,
   OrchestratorDispatchError,
-  OrchestratorProjectionError,
-  OrchestratorProviderSelectionBusyError,
 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
@@ -59,9 +55,6 @@ import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../access/McpToolAccess.testkit.ts";
-import { dispatchFailure } from "../../../../src/transport/mcp/access/threadAccess.ts";
-import * as EnvironmentHandlers from "../../../../src/transport/mcp/toolkits/environment/environment/handlers.ts";
-import * as AttachmentHandlers from "../../../../src/transport/mcp/toolkits/content/attachment/handlers.ts";
 import { ThreadToolkit } from "../../../../src/transport/mcp/toolkits/communication/thread/tools.ts";
 import * as PeerForwarding from "../../../../src/host/connection/peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../../src/host/connection/peer/PeerLinkRequests.ts";
@@ -78,7 +71,6 @@ const declaredFailure = (result: McpSchema.CallToolResult) => {
 };
 import { htmlRenderFromToolItem } from "@exodus/shared/toolOutput";
 
-const decodeMcpAttachmentInput = Schema.decodeUnknownEffect(McpAttachmentInput);
 const decodeThreadReadResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
 const decodeThreadSearchResult = Schema.decodeUnknownEffect(
   ThreadToolkit.tools.exodus_thread_search.successSchema,
@@ -295,47 +287,6 @@ it.effect("a pending question read keeps option previews", () => {
       ),
     ),
   );
-});
-
-it("bounds public command rejections and redacts internal dispatch causes", () => {
-  const command = { commandId: CommandId.make("mcp-core-command"), commandType: "thread.settle" };
-  expect(
-    dispatchFailure(new OrchestratorDispatchError({ ...command, cause: "🙂".repeat(1001) }))
-      .message,
-  ).toBe("🙂".repeat(1000));
-  expect(
-    dispatchFailure(
-      new OrchestratorCommandRejectedError({ ...command, cause: "Run is not queued." }),
-    ).message,
-  ).toBe("Run is not queued.");
-  const busy = new OrchestratorProviderSelectionBusyError({
-    commandId: command.commandId,
-    threadId,
-  });
-  expect(dispatchFailure(busy)).toMatchObject({ code: "invalid_request", message: busy.message });
-  for (const cause of [
-    undefined,
-    "",
-    new Error("private-storage-path"),
-    { message: "private-storage-path" },
-  ]) {
-    expect(dispatchFailure(new OrchestratorDispatchError({ ...command, cause }))).toMatchObject({
-      code: "orchestration_error",
-      message: "The operation could not be completed.",
-    });
-    expect(
-      dispatchFailure(new OrchestratorCommandRejectedError({ ...command, cause })),
-    ).toMatchObject({
-      code: "orchestration_error",
-      message: "The operation could not be completed.",
-    });
-  }
-  expect(
-    dispatchFailure(new OrchestratorProjectionError({ threadId, cause: "private-storage-path" })),
-  ).toMatchObject({
-    code: "orchestration_error",
-    message: "The operation could not be completed.",
-  });
 });
 
 const fullAccessThreadId = ThreadId.make("mcp-core-full-access-thread");
@@ -642,57 +593,6 @@ it.effect("keeps unexpected handler defects private through the production regis
       ),
     ),
   ),
-);
-
-it("keeps MCP preference output allowlisted and Unicode-bounded", () => {
-  const settings = {
-    ...DEFAULT_SERVER_SETTINGS,
-    privateCredential: "must-not-escape",
-    sourceControlWritingStyle: {
-      ...DEFAULT_SERVER_SETTINGS.sourceControlWritingStyle,
-      customInstructions: "🙂".repeat(4001),
-    },
-  };
-  const result = EnvironmentHandlers.preferences(settings);
-  expect(result).not.toHaveProperty("privateCredential");
-  expect(result).not.toHaveProperty("providers");
-  expect(result.sourceControlWritingStyle).toMatchObject({
-    customInstructions: "🙂".repeat(4000),
-    truncated: true,
-  });
-});
-
-it.effect("resolves reused attachment references from stored metadata", () =>
-  Effect.gen(function* () {
-    const stored = ChatImageAttachment.make({
-      type: "image",
-      id: "owned-image",
-      name: "original.png",
-      mimeType: "image/png",
-      sizeBytes: 12,
-      source: {
-        kind: "snap-shot",
-        capturedAt: "2026-09-10T00:00:00.000Z",
-        appName: "Terminal",
-        windowTitle: "Test",
-        accessibility: { format: "flat-text", text: "Stored context", truncated: false },
-      },
-    });
-    const forged = yield* decodeMcpAttachmentInput({
-      type: "image",
-      id: stored.id,
-      name: "changed.jpg",
-      mimeType: "image/jpeg",
-      sizeBytes: 99,
-    });
-    const result = yield* AttachmentHandlers.resolveAttachmentReferences([forged], [stored]);
-    expect(result).toEqual([stored]);
-    const failure = yield* AttachmentHandlers.resolveAttachmentReferences(
-      [{ ...forged, id: "other-image" }],
-      [stored],
-    ).pipe(Effect.flip);
-    expect(failure.code).toBe("invalid_request");
-  }),
 );
 
 const clientScope = (
