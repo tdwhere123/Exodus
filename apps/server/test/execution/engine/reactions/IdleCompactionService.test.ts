@@ -11,7 +11,8 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   RunId,
-  ThreadId} from "@exodus/contracts/protocol/identity";
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -30,8 +31,7 @@ import * as ProjectionStore from "../../../../src/execution/engine/projection/Pr
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 
-import {
-  type IdleCompactionRecords} from "../../../../src/execution/engine/policy/IdleCompaction.ts";
+import { type IdleCompactionRecords } from "../../../../src/execution/engine/policy/IdleCompaction.ts";
 
 const NOW_MS = Date.parse("2026-10-19T12:00:00.000Z");
 const MINUTE_MS = 60_000;

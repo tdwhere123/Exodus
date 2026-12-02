@@ -14,11 +14,30 @@ import {
   DomainProjectionStreamItem,
   ProjectionCursor,
 } from "@exodus/contracts/protocol/projection";
-import { WorkAttemptProjection, WorkDeliveryProjection, WorkItemProjection } from "@exodus/contracts/work";
+import {
+  WorkAttemptProjection,
+  WorkDeliveryProjection,
+  WorkItemProjection,
+} from "@exodus/contracts/work";
 import * as Schema from "effect/Schema";
 
-import { applyDomainProjectionStreamItem, emptyDomainProjectionState } from "../../../src/protocol/projection/projectionReducer.ts";
-import { isObservedByParentRun, isUiDelivered, isUserViewed, selectCurrentWorkAttempt, selectLatestWorkDeliveryForItem, selectWorkAttemptsForItem, selectWorkDelegationRowsL1, selectWorkDeliveriesForItem, selectWorkItemById, selectWorkItemsByOriginBinding, selectWorkItemsByOriginConversation } from "../../../src/work/item/selectors.ts";
+import {
+  applyDomainProjectionStreamItem,
+  emptyDomainProjectionState,
+} from "../../../src/protocol/projection/projectionReducer.ts";
+import {
+  isObservedByParentRun,
+  isUiDelivered,
+  isUserViewed,
+  selectCurrentWorkAttempt,
+  selectLatestWorkDeliveryForItem,
+  selectWorkAttemptsForItem,
+  selectWorkDelegationRowsL1,
+  selectWorkDeliveriesForItem,
+  selectWorkItemById,
+  selectWorkItemsByOriginBinding,
+  selectWorkItemsByOriginConversation,
+} from "../../../src/work/item/selectors.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const t2 = "2026-11-26T00:01:00.000Z";

@@ -138,5 +138,4 @@ describe("Exodus client-runtime timeline", () => {
       ]);
     }),
   );
-
 });

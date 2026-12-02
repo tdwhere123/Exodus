@@ -9,15 +9,41 @@ import {
   RoomId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
-import { BotArchiveImpact, BotDeletionJob, BotDeletionJobId, BotDeletionStep, BotDeletionStepKinds } from "@exodus/contracts/bot";
+import {
+  BotArchiveImpact,
+  BotDeletionJob,
+  BotDeletionJobId,
+  BotDeletionStep,
+  BotDeletionStepKinds,
+} from "@exodus/contracts/bot";
 import {
   DomainProjectionStreamItem,
   ProjectionCursor,
 } from "@exodus/contracts/protocol/projection";
 import * as Schema from "effect/Schema";
 
-import { applyBotArchiveImpact, applyBotDeletionProgress, buildBotLifecycleProjectionState, emptyBotLifecycleProjectionState, isBotRestorable, isOnboardingRequired, selectArchivedBots, selectBotArchiveImpact, selectBotArchiveImpactView, selectDeletedBots, selectDeletingBots, selectDeletionJobProgress, selectDeletionJobProgressFromState, selectIncompleteDeletionJobs, selectIsOnboardingRequired, selectRestorableBots } from "../../../src/bot/lifecycle/selectors.ts";
-import { applyDomainProjectionStreamItem, emptyDomainProjectionState } from "../../../src/protocol/projection/projectionReducer.ts";
+import {
+  applyBotArchiveImpact,
+  applyBotDeletionProgress,
+  buildBotLifecycleProjectionState,
+  emptyBotLifecycleProjectionState,
+  isBotRestorable,
+  isOnboardingRequired,
+  selectArchivedBots,
+  selectBotArchiveImpact,
+  selectBotArchiveImpactView,
+  selectDeletedBots,
+  selectDeletingBots,
+  selectDeletionJobProgress,
+  selectDeletionJobProgressFromState,
+  selectIncompleteDeletionJobs,
+  selectIsOnboardingRequired,
+  selectRestorableBots,
+} from "../../../src/bot/lifecycle/selectors.ts";
+import {
+  applyDomainProjectionStreamItem,
+  emptyDomainProjectionState,
+} from "../../../src/protocol/projection/projectionReducer.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const bot1Id = BotId.make("bot-1");
@@ -35,7 +61,6 @@ const decodeJob = Schema.decodeUnknownSync(BotDeletionJob);
 const decodeStep = Schema.decodeUnknownSync(BotDeletionStep);
 
 describe("Bot lifecycle client-runtime projections", () => {
-
   it("derives onboarding-empty state and archived/restorable/deleting/deleted Bot lists", () => {
     expect(isOnboardingRequired([])).toBe(true);
     expect(selectIsOnboardingRequired(emptyDomainProjectionState)).toBe(true);

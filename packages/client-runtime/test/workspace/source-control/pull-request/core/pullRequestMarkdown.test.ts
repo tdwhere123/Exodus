@@ -4,7 +4,10 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { describe, expect, it } from "vite-plus/test";
 
-import { splitPullRequestBody, type PullRequestBodySegment } from "../../../../../src/workspace/source-control/pull-request/core/pullRequestMarkdown.ts";
+import {
+  splitPullRequestBody,
+  type PullRequestBodySegment,
+} from "../../../../../src/workspace/source-control/pull-request/core/pullRequestMarkdown.ts";
 
 const definitionParser = unified().use(remarkParse).use(remarkGfm);
 

@@ -1,14 +1,27 @@
 import {
-  ProjectId, ThreadId, BindingId, BotId, ConversationId, SourceId} from "@exodus/contracts/protocol/identity";
+  ProjectId,
+  ThreadId,
+  BindingId,
+  BotId,
+  ConversationId,
+  SourceId,
+} from "@exodus/contracts/protocol/identity";
+import { CompactionId, RestartSummaryConfirmationCardL1 } from "@exodus/contracts/conversation";
 import {
-  CompactionId, RestartSummaryConfirmationCardL1} from "@exodus/contracts/conversation";
-import {
-  DomainProjectionStreamItem, ProjectionCursor} from "@exodus/contracts/protocol/projection";
+  DomainProjectionStreamItem,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { foldDomainProjectionStream } from "../../../src/protocol/projection/projectionReducer.ts";
-import { formatRestartSummaryConfirmationPreview, selectCurrentSegmentBindingForBot, selectProjectSwitchTargetState, selectRestorableSegmentsForBot, selectSegmentBindingsForConversation } from "../../../src/conversation/segment/selectors.ts";
+import {
+  formatRestartSummaryConfirmationPreview,
+  selectCurrentSegmentBindingForBot,
+  selectProjectSwitchTargetState,
+  selectRestorableSegmentsForBot,
+  selectSegmentBindingsForConversation,
+} from "../../../src/conversation/segment/selectors.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
@@ -25,7 +38,6 @@ const PROJ_1 = ProjectId.make("proj-1");
 const PROJ_UNGRANTED = ProjectId.make("proj-ungranted");
 
 describe("Exodus client-runtime segments", () => {
-
   it("selects ordered segment bindings, active grants, restorable segments, and formats confirmation cards", () => {
     const state = foldDomainProjectionStream([
       decodeStreamItem({

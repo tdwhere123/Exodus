@@ -16,7 +16,11 @@ import {
 import * as Schema from "effect/Schema";
 
 import { foldDomainProjectionStream } from "../../../src/protocol/projection/projectionReducer.ts";
-import { selectForkById, selectForkEffectiveModel, selectForksByOrigin } from "../../../src/conversation/fork/selectors.ts";
+import {
+  selectForkById,
+  selectForkEffectiveModel,
+  selectForksByOrigin,
+} from "../../../src/conversation/fork/selectors.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
@@ -30,9 +34,7 @@ const ORIGIN_BIND = BindingId.make("bind-main-1");
 const FORK_1 = ConversationId.make("conv-fork-1");
 const FORK_2 = ConversationId.make("conv-fork-2");
 
-
 describe("Exodus client-runtime fork", () => {
-
   it("selects forks and effective models", () => {
     const bot = decodeBot({
       botId: BOT_ID,

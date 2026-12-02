@@ -1,10 +1,5 @@
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
-import {
-  ProjectId,
-  BindingId,
-  BotId,
-  EntityVersion,
-} from "@exodus/contracts/protocol/identity";
+import { ProjectId, BindingId, BotId, EntityVersion } from "@exodus/contracts/protocol/identity";
 import {
   CompactionId,
   SegmentConfirmRestartSummaryCommand,
@@ -19,11 +14,14 @@ import { Atom } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
+import { createExodusDispatchCommand } from "../../../src/protocol/command/command.ts";
 import {
-  createExodusDispatchCommand,
-} from "../../../src/protocol/command/command.ts";
-import { makeSegmentConfirmRestartSummaryEnvelope, makeSegmentOpenNewEnvelope, makeSegmentRestartEnvelope, makeSegmentRestoreEnvelope, makeSegmentSwitchProjectEnvelope } from "../../../src/conversation/segment/envelopes.ts";
-
+  makeSegmentConfirmRestartSummaryEnvelope,
+  makeSegmentOpenNewEnvelope,
+  makeSegmentRestartEnvelope,
+  makeSegmentRestoreEnvelope,
+  makeSegmentSwitchProjectEnvelope,
+} from "../../../src/conversation/segment/envelopes.ts";
 
 const BOT_ID = BotId.make("bot-1");
 const BIND_1 = BindingId.make("bind-1");
@@ -82,5 +80,4 @@ describe("Exodus client-runtime segments", () => {
     expect(confirmEnv.command).toBe(SegmentConfirmRestartSummaryCommand);
     expect(confirmEnv.expectedVersion).toBe(2);
   });
-
 });

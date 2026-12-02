@@ -1,7 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  BotId,
-} from "@exodus/contracts/protocol/identity";
+import { BotId } from "@exodus/contracts/protocol/identity";
 import {
   BotArchiveCommand,
   BotDeletionJobId,
@@ -12,7 +10,12 @@ import {
 import { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Schema from "effect/Schema";
 
-import { makeArchiveBotEnvelope, makePermanentDeleteBotEnvelope, makeRestoreBotEnvelope, makeResumeDeletionCleanupEnvelope } from "../../../src/bot/lifecycle/envelopes.ts";
+import {
+  makeArchiveBotEnvelope,
+  makePermanentDeleteBotEnvelope,
+  makeRestoreBotEnvelope,
+  makeResumeDeletionCleanupEnvelope,
+} from "../../../src/bot/lifecycle/envelopes.ts";
 
 const bot1Id = BotId.make("bot-1");
 const bot2Id = BotId.make("bot-2");
@@ -56,6 +59,4 @@ describe("Bot lifecycle client-runtime projections", () => {
       expect(decodeEnvelope(envelope)).toEqual(envelope);
     }
   });
-
-
 });

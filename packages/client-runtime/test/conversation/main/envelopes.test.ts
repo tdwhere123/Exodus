@@ -19,14 +19,30 @@ import { Atom } from "effect/reactivity";
 
 import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
 import { createExodusDispatchCommand } from "../../../src/protocol/command/command.ts";
-import { makeMainCancelQueuedItemEnvelope, makeMainClearQueueEnvelope, makeMainEditQueuedItemEnvelope, makeMainPromoteQueuedItemToSteerEnvelope, makeMainResumeQueueEnvelope, makeMainSendEnvelope, makeMainStopRunEnvelope, makeMainUpdateModelEnvelope } from "../../../src/conversation/main/envelopes.ts";
-
+import {
+  makeMainCancelQueuedItemEnvelope,
+  makeMainClearQueueEnvelope,
+  makeMainEditQueuedItemEnvelope,
+  makeMainPromoteQueuedItemToSteerEnvelope,
+  makeMainResumeQueueEnvelope,
+  makeMainSendEnvelope,
+  makeMainStopRunEnvelope,
+  makeMainUpdateModelEnvelope,
+} from "../../../src/conversation/main/envelopes.ts";
 
 it("builds Main queue commands with an explicit pause version", () => {
   const input = { requestId: "queue-request", botId: BotId.make("bot-1"), expectedPauseVersion: 3 };
   const { requestId, ...payload } = input;
-  expect(makeMainResumeQueueEnvelope(input)).toEqual({ requestId, command: "main.resumeQueue", payload });
-  expect(makeMainClearQueueEnvelope(input)).toEqual({ requestId, command: "main.clearQueue", payload });
+  expect(makeMainResumeQueueEnvelope(input)).toEqual({
+    requestId,
+    command: "main.resumeQueue",
+    payload,
+  });
+  expect(makeMainClearQueueEnvelope(input)).toEqual({
+    requestId,
+    command: "main.clearQueue",
+    payload,
+  });
   expect(() => makeMainClearQueueEnvelope({ ...input, expectedPauseVersion: 0 })).toThrow();
 });
 
@@ -164,7 +180,4 @@ describe("main client-runtime envelopes and selectors", () => {
       },
     });
   });
-
-
 });
-

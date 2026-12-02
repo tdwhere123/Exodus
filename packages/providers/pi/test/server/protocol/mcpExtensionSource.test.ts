@@ -13,7 +13,8 @@ import {
   EXODUS_PI_ALLOWED_SKILLS_ENV,
   PI_EXODUS_SERVICE_TIER_COMMAND,
   EXODUS_PI_RUNTIME_MODE_ENV,
-  EXODUS_PI_TOOL_CEILING_ENV} from "../../../src/server/protocol/mcpExtensionSource.ts";
+  EXODUS_PI_TOOL_CEILING_ENV,
+} from "../../../src/server/protocol/mcpExtensionSource.ts";
 import { loadMcpBridge } from "../mcpBridge.testkit.ts";
 
 type RequestHook = (
@@ -983,5 +984,4 @@ describe("Pi server-driven progressive exposure sync", () => {
       assert.equal(missed.content[0]?.text, "No matching tools found");
     }
   });
-
 });

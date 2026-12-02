@@ -25,10 +25,17 @@ import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
 import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
+import { createExodusDispatchCommand } from "../../../src/protocol/command/command.ts";
 import {
-  createExodusDispatchCommand,
-} from "../../../src/protocol/command/command.ts";
-import { makeBringBackForkConclusionEnvelope, makeCreateNativeForkEnvelope, makeCreateSummaryContinuationEnvelope, makeForkClearQueueEnvelope, makeForkResumeQueueEnvelope, makeForkStopRunEnvelope, makeSendForkMessageEnvelope, makeUpdateForkModelOverrideEnvelope } from "../../../src/conversation/fork/envelopes.ts";
+  makeBringBackForkConclusionEnvelope,
+  makeCreateNativeForkEnvelope,
+  makeCreateSummaryContinuationEnvelope,
+  makeForkClearQueueEnvelope,
+  makeForkResumeQueueEnvelope,
+  makeForkStopRunEnvelope,
+  makeSendForkMessageEnvelope,
+  makeUpdateForkModelOverrideEnvelope,
+} from "../../../src/conversation/fork/envelopes.ts";
 
 const decodeModel = Schema.decodeUnknownSync(PiModelSelection);
 
@@ -46,15 +53,23 @@ it("builds Fork controls scoped to the conversation and expected version", () =>
     expectedVersion: RunAttemptId.make("attempt-1"),
   };
   expect(makeForkStopRunEnvelope({ requestId, ...stop })).toEqual({
-    requestId, command: "fork.stopRun", payload: stop,
+    requestId,
+    command: "fork.stopRun",
+    payload: stop,
   });
   expect(makeForkResumeQueueEnvelope({ requestId, ...queue })).toEqual({
-    requestId, command: "fork.resumeQueue", payload: queue,
+    requestId,
+    command: "fork.resumeQueue",
+    payload: queue,
   });
   expect(makeForkClearQueueEnvelope({ requestId, ...queue })).toEqual({
-    requestId, command: "fork.clearQueue", payload: queue,
+    requestId,
+    command: "fork.clearQueue",
+    payload: queue,
   });
-  expect(() => makeForkResumeQueueEnvelope({ requestId, ...queue, expectedPauseVersion: 0 })).toThrow();
+  expect(() =>
+    makeForkResumeQueueEnvelope({ requestId, ...queue, expectedPauseVersion: 0 }),
+  ).toThrow();
 });
 
 describe("Exodus client-runtime fork", () => {
@@ -116,5 +131,4 @@ describe("Exodus client-runtime fork", () => {
     });
     expect(bringBackEnv.command).toBe(ForkBringBackConclusionCommand);
   });
-
 });

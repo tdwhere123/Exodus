@@ -8,11 +8,20 @@ import {
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { presentThreadShell, resolveThreadWorkingStartedAt } from "../../../../src/execution/engine/projection/models.ts";
+import {
+  presentThreadShell,
+  resolveThreadWorkingStartedAt,
+} from "../../../../src/execution/engine/projection/models.ts";
 import { v2Projection, v2ThreadShell } from "../../../testkit/orchestrationV2TestFixtures.ts";
-import { deriveLatestThreadRun, deriveThreadRuntime } from "../../../../src/execution/engine/runtime/threadExecution.ts";
+import {
+  deriveLatestThreadRun,
+  deriveThreadRuntime,
+} from "../../../../src/execution/engine/runtime/threadExecution.ts";
 import { isThreadWorking } from "../../../../src/legacy-ade/thread-shell/threadInbox.ts";
-import { canSnooze, effectiveSnoozed } from "../../../../src/legacy-ade/thread-shell/threadSettled.ts";
+import {
+  canSnooze,
+  effectiveSnoozed,
+} from "../../../../src/legacy-ade/thread-shell/threadSettled.ts";
 
 const environmentId = EnvironmentId.make("environment-v2");
 

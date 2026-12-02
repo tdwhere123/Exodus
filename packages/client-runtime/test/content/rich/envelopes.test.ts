@@ -1,13 +1,43 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
-  ProjectId, BindingId, BotId, ConversationId, EntityVersion, } from "@exodus/contracts/protocol/identity";
+  ProjectId,
+  BindingId,
+  BotId,
+  ConversationId,
+  EntityVersion,
+} from "@exodus/contracts/protocol/identity";
 import {
-  RichActionId, RichComponentId, RichViewId, type RichViewRecord, } from "@exodus/contracts/content";
+  RichActionId,
+  RichComponentId,
+  RichViewId,
+  type RichViewRecord,
+} from "@exodus/contracts/content";
 import { SourceRevisionRef } from "@exodus/contracts/source";
 import * as Schema from "effect/Schema";
 
-import { INITIAL_RICH_CONTENT_LOCAL_UI_STATE, applyRichViewLocalAction, selectActiveArtifactPreview, selectComponentLocalState, selectRichViewById, selectRichViewsForConversation, selectTableDisplayRows, selectVisibleRichComponents, upsertRichViewInLocalState } from "../../../src/content/rich/selectors.ts";
-import { makeChoiceSubmitEnvelope, makeCollapseComponentEnvelope, makeContinueWithSelectionEnvelope, makeFilterTableEnvelope, makeFormSubmitEnvelope, makeOpenArtifactPreviewEnvelope, makeRichViewCommandEnvelope, makeSortTableEnvelope, makeZoomComponentEnvelope, routeRichViewAction } from "../../../src/content/rich/envelopes.ts";
+import {
+  INITIAL_RICH_CONTENT_LOCAL_UI_STATE,
+  applyRichViewLocalAction,
+  selectActiveArtifactPreview,
+  selectComponentLocalState,
+  selectRichViewById,
+  selectRichViewsForConversation,
+  selectTableDisplayRows,
+  selectVisibleRichComponents,
+  upsertRichViewInLocalState,
+} from "../../../src/content/rich/selectors.ts";
+import {
+  makeChoiceSubmitEnvelope,
+  makeCollapseComponentEnvelope,
+  makeContinueWithSelectionEnvelope,
+  makeFilterTableEnvelope,
+  makeFormSubmitEnvelope,
+  makeOpenArtifactPreviewEnvelope,
+  makeRichViewCommandEnvelope,
+  makeSortTableEnvelope,
+  makeZoomComponentEnvelope,
+  routeRichViewAction,
+} from "../../../src/content/rich/envelopes.ts";
 
 const decodeSourceRef = Schema.decodeSync(SourceRevisionRef);
 

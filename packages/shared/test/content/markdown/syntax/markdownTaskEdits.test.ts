@@ -16,4 +16,3 @@ describe("setMarkdownTaskChecked", () => {
     expect(setMarkdownTaskChecked(markdown, 200, true)).toBe(markdown);
   });
 });
-

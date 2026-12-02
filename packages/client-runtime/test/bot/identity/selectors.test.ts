@@ -1,16 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
-import {
-  ProjectId,
-  ProviderInstanceId,
-  Bot,
-  BotId,
-} from "@exodus/contracts/protocol/identity";
+import { ProjectId, ProviderInstanceId, Bot, BotId } from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";
-import {
-  BotSkillConfig,
-  deriveBotSkillId,
-} from "@exodus/contracts/bot";
+import { BotSkillConfig, deriveBotSkillId } from "@exodus/contracts/bot";
 import {
   DomainProjectionStreamItem,
   ProjectionCursor,
@@ -64,9 +56,7 @@ const readyProvider = (
   ...(workspaceSnapshots === undefined ? {} : { workspaceSnapshots }),
 });
 
-
 describe("Bot client-runtime helpers", () => {
-
   it("selects bots, main bot, and honest model readiness without fabricating ready state", () => {
     const bot1 = decodeBot({
       botId: bot1Id,
@@ -246,5 +236,4 @@ describe("Bot client-runtime helpers", () => {
     expect(projectlessAvailable.entries.map((entry) => entry.name)).toEqual(["deploy", "notes"]);
     expect(projectlessAvailable.entries.every((entry) => entry.scope === "pi_global")).toBe(true);
   });
-
 });

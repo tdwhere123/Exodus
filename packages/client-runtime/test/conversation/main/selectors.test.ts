@@ -19,7 +19,11 @@ import {
 } from "@exodus/contracts/protocol/projection";
 import * as Schema from "effect/Schema";
 
-import { applyDomainProjectionStreamItem, emptyDomainProjectionState, grantKey } from "../../../src/protocol/projection/projectionReducer.ts";
+import {
+  applyDomainProjectionStreamItem,
+  emptyDomainProjectionState,
+  grantKey,
+} from "../../../src/protocol/projection/projectionReducer.ts";
 import {
   findCurrentMainBinding,
   selectMainActiveProjectGrant,
@@ -46,7 +50,6 @@ const decodeGrant = Schema.decodeUnknownSync(BotProjectGrant);
 const decodeReadiness = Schema.decodeUnknownSync(BotModelReadiness);
 const decodeCursor = Schema.decodeUnknownSync(ProjectionCursor);
 
-
 describe("main client-runtime envelopes and selectors", () => {
   const timestamp = "2026-06-21T00:00:00.000Z";
   const botId = BotId.make("bot-main-1");
@@ -55,7 +58,6 @@ describe("main client-runtime envelopes and selectors", () => {
   const threadId = ThreadId.make("thread-main-1");
   const internalScratchProjectId = ProjectId.make("managed-scratch-project");
   const projectA = ProjectId.make("proj-a");
-
 
   it("selects main conversation, masked binding projectId, and eligibility states", () => {
     const baseBot = decodeBot({

@@ -66,7 +66,7 @@ const messages = [
 ];
 
 describe("handoff budget", () => {
-it("carries command outcomes as attributed activity and excludes reasoning", () => {
+  it("carries command outcomes as attributed activity and excludes reasoning", () => {
     const base = {
       id: TurnItemId.make("item:command"),
       threadId,

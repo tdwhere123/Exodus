@@ -17,7 +17,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
 import * as Cause from "effect/Cause";
 import { applyOrchestrationV2ProjectionEvent } from "../../../../src/execution/engine/projection/orchestrationV2Projection.ts";
-import { v2Now, v2Projection, v2ThreadShell } from "../../../testkit/orchestrationV2TestFixtures.ts";
+import {
+  v2Now,
+  v2Projection,
+  v2ThreadShell,
+} from "../../../testkit/orchestrationV2TestFixtures.ts";
 import {
   createQuestionHistoryProjector,
   createChildThreadApprovalsAtom,

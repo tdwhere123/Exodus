@@ -1,11 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
-import {
-  ProviderInstanceId,
-  Bot,
-  BotId,
-  RequestId,
-} from "@exodus/contracts/protocol/identity";
+import { ProviderInstanceId, Bot, BotId, RequestId } from "@exodus/contracts/protocol/identity";
 import {
   BotBatchCreateResultCard,
   CreateBotCommand,
@@ -37,9 +32,7 @@ import {
   makeUpdateBotAvatarEnvelope,
   makeUpdateBotDefaultModelEnvelope,
 } from "../../../src/bot/identity/envelopes.ts";
-import {
-  selectBotBatchCreateCardView,
-} from "../../../src/bot/identity/selectors.ts";
+import { selectBotBatchCreateCardView } from "../../../src/bot/identity/selectors.ts";
 
 const timestamp = "2026-11-25T00:00:00.000Z";
 const piInstance = ProviderInstanceId.make("pi");
@@ -117,8 +110,6 @@ describe("Bot client-runtime helpers", () => {
       expect("actor" in item.payload).toBe(false);
     }
   });
-
-
 
   it("builds retry envelope from batch card", () => {
     const bot = decodeBot({

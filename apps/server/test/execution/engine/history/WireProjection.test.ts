@@ -628,7 +628,7 @@ const handoff: OrchestrationV2ContextHandoff = {
 };
 
 describe("handoff wire projection", () => {
-it("keeps old preview handoffs readable and delivery history off the wire", () => {
+  it("keeps old preview handoffs readable and delivery history off the wire", () => {
     const projected = projectContextHandoffForWire({
       ...handoff,
       summaryText: "private transcript and command output",

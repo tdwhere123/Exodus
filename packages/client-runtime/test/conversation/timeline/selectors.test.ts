@@ -6,17 +6,20 @@ import {
   TurnItemId,
   AnchorId,
   BindingId,
-  ConversationId} from "@exodus/contracts/protocol/identity";
+  ConversationId,
+} from "@exodus/contracts/protocol/identity";
 import {
   ChapterAnchor,
   CompactionId,
   ForkAnchorL1,
   WorkerDispatchAnchorL1,
   type TimelineRulerResponse,
-  type TimelineWindowAroundResponse} from "@exodus/contracts/conversation";
+  type TimelineWindowAroundResponse,
+} from "@exodus/contracts/conversation";
 import {
   DomainProjectionStreamItem,
-  ProjectionCursor} from "@exodus/contracts/protocol/projection";
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
 import * as Schema from "effect/Schema";
 
 import { foldDomainProjectionStream } from "../../../src/protocol/projection/projectionReducer.ts";
@@ -29,7 +32,8 @@ import {
   selectChapterHeadingsOnly,
   selectForkCutPointAnchors,
   selectRulerBucketAtOffset,
-  selectWorkerDispatchAnchors} from "../../../src/conversation/timeline/selectors.ts";
+  selectWorkerDispatchAnchors,
+} from "../../../src/conversation/timeline/selectors.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
@@ -44,7 +48,6 @@ const BIND_1 = BindingId.make("bind-1");
 const THREAD_1 = ThreadId.make("thread-1");
 
 describe("Exodus client-runtime timeline", () => {
-
   it("selects ordered anchors, filters headings vs compaction hints, and resolves ruler offsets", () => {
     const anchorUser = decodeAnchor({
       anchorId: "anchor-user",

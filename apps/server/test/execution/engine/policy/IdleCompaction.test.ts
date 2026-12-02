@@ -10,14 +10,16 @@ import {
   ProviderTurnId,
   RunId,
   ThreadId,
-  TurnItemId} from "@exodus/contracts/protocol/identity";
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 
 import {
   idleCompactionNowMs,
   idleCompactionWindow,
   type IdleCompactionClockSample,
-  type IdleCompactionRecords} from "../../../../src/execution/engine/policy/IdleCompaction.ts";
+  type IdleCompactionRecords,
+} from "../../../../src/execution/engine/policy/IdleCompaction.ts";
 
 const NOW_MS = Date.parse("2026-10-19T12:00:00.000Z");
 const MINUTE_MS = 60_000;

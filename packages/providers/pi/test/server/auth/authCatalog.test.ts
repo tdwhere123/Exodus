@@ -29,7 +29,9 @@ describe("authCatalog", () => {
     assert.isAtMost(methods.length, 32);
     assert.isTrue(methods.some((entry) => entry.id === "custom-endpoint"));
     assert.isTrue(methods.some((entry) => entry.id === "api-key:other"));
-    assert.isTrue(methods.some((entry) => entry.id === "custom-endpoint:custom-0" && entry.canRemove));
+    assert.isTrue(
+      methods.some((entry) => entry.id === "custom-endpoint:custom-0" && entry.canRemove),
+    );
   });
   it("resolves curated and dynamic method IDs safely and sanitizes URLs and secrets", () => {
     assert.deepStrictEqual(resolvePiAuthMethodSpec("oauth:anthropic", "client"), {
@@ -56,10 +58,15 @@ describe("authCatalog", () => {
 
     assert.isUndefined(sanitizeWebUrl("javascript:alert(1)"));
     assert.isUndefined(sanitizeWebUrl("ftp://example.com"));
-    assert.strictEqual(sanitizeEndpointOrigin("https://api.example.com/v1/chat"), "https://api.example.com");
+    assert.strictEqual(
+      sanitizeEndpointOrigin("https://api.example.com/v1/chat"),
+      "https://api.example.com",
+    );
 
     const redacted = sanitizeAuthErrorDetail(
-      new Error("Failed with Bearer abc.def.ghi and https://x.test?code=secret123 sk-testsecret999\ncustom"),
+      new Error(
+        "Failed with Bearer abc.def.ghi and https://x.test?code=secret123 sk-testsecret999\ncustom",
+      ),
       ["my-raw-api-key"],
     );
     assert.notInclude(redacted, "abc.def.ghi");
@@ -122,7 +129,14 @@ describe("authCatalog", () => {
     assert.isUndefined(sanitizeEndpointBaseUrl("http://127.0.0.1:11434/v1#frag"));
     assert.isDefined(sanitizeEndpointBaseUrl("http://127.0.0.1:11434/v1"));
 
-    for (const badId of ["__proto__", "constructor", "prototype", "toString", "valueOf", "a".repeat(65)]) {
+    for (const badId of [
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      "valueOf",
+      "a".repeat(65),
+    ]) {
       assert.isFalse(isValidPiProviderId(badId));
     }
   });
