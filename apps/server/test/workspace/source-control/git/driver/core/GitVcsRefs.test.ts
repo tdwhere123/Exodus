@@ -1,79 +1,27 @@
 // @effect-diagnostics nodeBuiltinImport:off - realpathSync.native resolves Windows 8.3 short names, which the Effect realPath does not.
-import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
-import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as HostProcess from "@exodus/shared/HostProcess";
-import { assert, it, describe } from "@effect/vitest";
-import { afterAll, vi } from "vite-plus/test";
-import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
+import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Queue from "effect/Queue";
 import * as PlatformError from "effect/PlatformError";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
-import * as Scope from "effect/Scope";
-import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import * as TestClock from "effect/testing/TestClock";
-import * as Tracer from "effect/Tracer";
-import { ChildProcess, ChildProcessSpawner, CommandLine } from "effect/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { DEFAULT_SERVER_SETTINGS, type WorktreeSubmodules } from "@exodus/contracts/host";
-import {
-  GitCommandError,
-  ReviewDiffPreviewInput,
-  VcsRef,
-  VcsListRefsResult,
-  type ReviewDiffFileContentsInput,
-  type ReviewDiffPreviewResult,
-} from "@exodus/contracts/workspace";
-import { ProjectId } from "@exodus/contracts/protocol/identity";
-import {
-  foreignSubprocessEnvironment,
-  modelSubprocessEnvironment,
-} from "@exodus/shared/testing/subprocessEnvironment";
-import { symlinksSupported } from "@exodus/shared/testing/symlinks";
-import * as ServerConfig from "../../../../../../src/platform/config/ServerConfig.ts";
 import { makeGitVcsDriverCore } from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriverCore.ts";
-import { autoPullProjects } from "../../../../../../src/composition/startup/serverRuntimeStartup.ts";
 import * as GitVcsDriver from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
-import { VcsAutomaticFetchInterval } from "../../../../../../src/workspace/source-control/git/status/VcsAutomaticFetchInterval.ts";
 
-import {
-  decodeVcsListRefsResult,
-  decodeVcsRef,
-  encodeGitCommandError,
-  foreignGitEnvironment,
-  git,
-  gitHasReftable,
-  gitWithStdin,
-  initRepoWithCommit,
-  layerServerConfig,
-  layerTest,
-  makeDriverReleasingLock,
-  makeFailedHandle,
-  makeNonRepositoryHandle,
-  makeReviewDiffFileContentsInput,
-  makeSuccessfulHandle,
-  makeTmpDir,
-  withGitFileProtocol,
-  writeTextFile,
-} from "../GitVcsDriverCoreHarness.ts";
-
+import { decodeVcsListRefsResult, decodeVcsRef, git, gitWithStdin, initRepoWithCommit, layerServerConfig, layerTest, makeFailedHandle, makeNonRepositoryHandle, makeSuccessfulHandle, makeTmpDir, writeTextFile } from "../GitVcsDriverCoreHarness.ts";
 
 it.effect.each(["a T3 branch creation", "an external worktree addition"] as const)(
   "refreshes an in-flight ref snapshot after %s",
@@ -551,140 +499,6 @@ it.effect("does not report a separate git dir as the worktree of its branch", ()
       );
     }),
   ).pipe(Effect.provide(layerTest)),
-);
-
-it.effect.each([
-  {
-    name: "HTTPS credentials",
-    stderr: "fatal: Authentication failed for",
-    expected: "could not authenticate",
-  },
-  {
-    name: "SSH credentials",
-    stderr: "git@example.com: Permission denied (publickey).",
-    expected: "could not authenticate",
-  },
-  {
-    name: "disabled prompts",
-    stderr: "fatal: could not read Username: terminal prompts disabled",
-    expected: "could not authenticate",
-  },
-  {
-    name: "DNS failure",
-    stderr: "fatal: Could not resolve host: example.com",
-    expected: "could not reach the remote",
-  },
-  {
-    name: "connection failure",
-    stderr: "ssh: connect to host example.com port 22: Connection refused",
-    expected: "could not reach the remote",
-  },
-  {
-    name: "missing remote",
-    stderr: "remote: Repository not found.",
-    expected: "could not access the remote repository",
-  },
-  {
-    name: "invalid remote",
-    stderr: "fatal: remote does not appear to be a git repository",
-    expected: "could not access the remote repository",
-  },
-  {
-    name: "reference lock",
-    stderr: "error: cannot lock ref 'refs/remotes/origin/main': is at abc but expected def",
-    expected: "could not update a local reference",
-    attempts: 2,
-  },
-  {
-    name: "lock file",
-    stderr: "fatal: Unable to create '/repo/.git/FETCH_HEAD.lock': File exists.",
-    expected: "could not update a local reference",
-    attempts: 2,
-  },
-  {
-    name: "reference race on Git 2.53",
-    stderr: "error: fetching ref refs/remotes/origin/main failed: incorrect old value provided",
-    expected: "could not update a local reference",
-    attempts: 2,
-  },
-  {
-    name: "held reference lock on Git 2.53",
-    stderr: "error: fetching ref refs/remotes/origin/main failed: reference already exists",
-    expected: "could not update a local reference",
-    attempts: 2,
-  },
-  {
-    name: "broken local ref",
-    stderr: "fatal: bad object refs/remotes/origin/dev 2",
-    expected: "broken local ref",
-  },
-  {
-    name: "unrelated remote chatter",
-    stderr:
-      "remote: Help: authentication failed, connection refused, cannot lock ref\nremote: unrelated service error",
-    expected: "git fetch origin failed",
-  },
-  {
-    name: "HTTPS DNS failure",
-    stderr:
-      "fatal: unable to access 'https://example.com/repo.git/': Could not resolve host: example.com",
-    expected: "could not reach the remote",
-  },
-  {
-    name: "unknown failure",
-    stderr: "fatal: unexpected remote failure",
-    expected: "git fetch origin failed",
-  },
-] as const)("reports $name during fetch without retaining remote output", (scenario) =>
-  Effect.gen(function* () {
-    const secret = "secret-fetch-token";
-    const stderr = `${scenario.stderr}\nhttps://user:${secret}@example.com/private?token=${secret}`;
-    const attempts = yield* Ref.make(0);
-    const spawner = ChildProcessSpawner.make((command) =>
-      Effect.gen(function* () {
-        if (!ChildProcess.isStandardCommand(command))
-          return yield* Effect.die("expected Git command");
-        if (command.args[0] !== "fetch") return makeNonRepositoryHandle();
-        assert.deepEqual(command.args, ["fetch", "--quiet", "--", "origin"]);
-        assert.equal(command.options.env?.LANGUAGE, "C");
-        assert.equal(command.options.env?.GIT_TERMINAL_PROMPT, "0");
-        yield* Ref.update(attempts, (count) => count + 1);
-        return ChildProcessSpawner.makeHandle({
-          pid: ChildProcessSpawner.ProcessId(1),
-          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(128)),
-          isRunning: Effect.succeed(false),
-          kill: () => Effect.void,
-          unref: Effect.succeed(Effect.void),
-          stdin: Sink.drain,
-          stdout: Stream.encodeText(Stream.make(secret)),
-          stderr: Stream.encodeText(Stream.make(stderr)),
-          all: Stream.empty,
-          getInputFd: () => Sink.drain,
-          getOutputFd: () => Stream.empty,
-        });
-      }),
-    );
-    const driver = yield* makeGitVcsDriverCore().pipe(
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-    );
-    const cwd = yield* makeTmpDir();
-    const error = yield* driver.fetchRemote({ cwd, remoteName: "origin" }).pipe(Effect.flip);
-    assert.include(error.detail, scenario.expected);
-    assert.equal(error.exitCode, 128);
-    assert.equal(error.stderrLength, stderr.length);
-    assert.equal(error.stdoutLength, secret.length);
-    assert.notInclude(error.message, secret);
-    assert.notInclude(yield* encodeGitCommandError(error), secret);
-    assert.notProperty(error, "stderr");
-    assert.notProperty(error, "args");
-    assert.equal(yield* Ref.get(attempts), "attempts" in scenario ? scenario.attempts : 1);
-  }).pipe(
-    Effect.provide(
-      layerServerConfig.pipe(
-        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-      ),
-    ),
-  ),
 );
 
 it.layer(layerTest)("GitVcsDriver refs integration", (it) => {

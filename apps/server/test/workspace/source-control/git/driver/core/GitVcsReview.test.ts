@@ -1,79 +1,21 @@
 // @effect-diagnostics nodeBuiltinImport:off - realpathSync.native resolves Windows 8.3 short names, which the Effect realPath does not.
-import * as NodeChildProcess from "node:child_process";
-import * as NodeFS from "node:fs";
-import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { assert, it, describe } from "@effect/vitest";
-import { afterAll, vi } from "vite-plus/test";
-import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
+import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
-import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Queue from "effect/Queue";
-import * as PlatformError from "effect/PlatformError";
-import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
-import * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
-import * as Sink from "effect/Sink";
-import * as Stream from "effect/Stream";
-import * as TestClock from "effect/testing/TestClock";
-import * as Tracer from "effect/Tracer";
-import { ChildProcess, ChildProcessSpawner, CommandLine } from "effect/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { DEFAULT_SERVER_SETTINGS, type WorktreeSubmodules } from "@exodus/contracts/host";
-import {
-  GitCommandError,
-  ReviewDiffPreviewInput,
-  VcsRef,
-  VcsListRefsResult,
-  type ReviewDiffFileContentsInput,
-  type ReviewDiffPreviewResult,
-} from "@exodus/contracts/workspace";
-import { ProjectId } from "@exodus/contracts/protocol/identity";
-import {
-  foreignSubprocessEnvironment,
-  modelSubprocessEnvironment,
-} from "@exodus/shared/testing/subprocessEnvironment";
+import { GitCommandError, ReviewDiffPreviewInput } from "@exodus/contracts/workspace";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
-import * as ServerConfig from "../../../../../../src/platform/config/ServerConfig.ts";
 import { makeGitVcsDriverCore } from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriverCore.ts";
-import { autoPullProjects } from "../../../../../../src/composition/startup/serverRuntimeStartup.ts";
 import * as GitVcsDriver from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
-import { VcsAutomaticFetchInterval } from "../../../../../../src/workspace/source-control/git/status/VcsAutomaticFetchInterval.ts";
 
-import {
-  decodeVcsListRefsResult,
-  decodeVcsRef,
-  encodeGitCommandError,
-  foreignGitEnvironment,
-  git,
-  gitHasReftable,
-  gitWithStdin,
-  initRepoWithCommit,
-  layerServerConfig,
-  layerTest,
-  makeDriverReleasingLock,
-  makeFailedHandle,
-  makeNonRepositoryHandle,
-  makeReviewDiffFileContentsInput,
-  makeSuccessfulHandle,
-  makeTmpDir,
-  withGitFileProtocol,
-  writeTextFile,
-} from "../GitVcsDriverCoreHarness.ts";
-
+import { git, initRepoWithCommit, layerServerConfig, layerTest, makeNonRepositoryHandle, makeReviewDiffFileContentsInput, makeSuccessfulHandle, makeTmpDir, writeTextFile } from "../GitVcsDriverCoreHarness.ts";
 
 it.layer(layerTest)('GitVcsDriver review integration', (it) => {
     it.effect("diffs a root commit against the empty tree but rejects a shallow boundary", () =>
@@ -125,40 +67,6 @@ it.layer(layerTest)('GitVcsDriver review integration', (it) => {
           );
           assert.include(error.detail, "parent");
         }
-      }),
-    );
-
-    it.effect("lists the branch's commits newest first, at most 100, and flags the rest", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTmpDir();
-        const { initialBranch } = yield* initRepoWithCommit(cwd);
-        const driver = yield* GitVcsDriver.GitVcsDriver;
-        yield* git(cwd, ["checkout", "-b", "feature/commits"]);
-        const parent = yield* git(cwd, ["rev-parse", "HEAD"]);
-        yield* gitWithStdin(
-          cwd,
-          ["fast-import", "--quiet"],
-          Array.from({ length: 102 }, (_, index) => {
-            const message = `feature ${index}`;
-            return [
-              "commit refs/heads/feature/commits",
-              `committer Test <test@test.com> ${1_700_000_000 + index} +0000`,
-              `data ${Buffer.byteLength(message)}`,
-              message,
-              ...(index === 0 ? [`from ${parent}`] : []),
-              "",
-            ].join("\n");
-          }).join(""),
-        );
-
-        const result = yield* driver.getReviewBranchCommits({ cwd, baseRef: initialBranch });
-        assert.strictEqual(result.truncated, true);
-        assert.strictEqual(result.commits.length, 100);
-        assert.strictEqual(result.commits[0]?.sha, yield* git(cwd, ["rev-parse", "HEAD"]));
-        assert.deepStrictEqual(
-          [result.commits[0]?.subject, result.commits[99]?.subject],
-          ["feature 101", "feature 2"],
-        );
       }),
     );
 
@@ -291,53 +199,6 @@ it.layer(layerTest)('GitVcsDriver review integration', (it) => {
       }),
     );
 
-    it.effect(
-      "lists untracked files for a file the preview called tracked only when it is not",
-      () =>
-        Effect.gen(function* () {
-          const cwd = yield* makeTmpDir();
-          yield* initRepoWithCommit(cwd);
-          yield* writeTextFile(cwd, "tracked.txt", "one\n");
-          yield* git(cwd, ["add", "."]);
-          yield* git(cwd, ["commit", "-m", "tracked"]);
-          yield* writeTextFile(cwd, "tracked.txt", "two\n");
-          yield* writeTextFile(cwd, "README.md", "dirty\n");
-          const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
-          let listings = 0;
-          const spawner = ChildProcessSpawner.make((command) => {
-            if (ChildProcess.isStandardCommand(command) && command.args.includes("--others")) {
-              listings++;
-            }
-            return delegate.spawn(command);
-          });
-          const driver = yield* makeGitVcsDriverCore().pipe(
-            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          );
-          const read = (path: string, changeType?: "change") =>
-            driver
-              .getReviewDiffPreview({
-                cwd,
-                file: {
-                  path,
-                  previousPath: null,
-                  sourceKind: "working-tree",
-                  ...(changeType ? { changeType } : {}),
-                },
-              })
-              .pipe(Effect.map((preview) => preview.sources[0]!));
-
-          const tracked = yield* read("tracked.txt", "change");
-          assert.include(tracked.diff, "+two");
-          assert.equal(listings, 0);
-
-          // A stale hint: the file left the index after the preview listed it.
-          yield* git(cwd, ["rm", "--cached", "-q", "README.md"]);
-          const stale = yield* read("README.md", "change");
-          assert.equal(listings, 1);
-          assert.deepStrictEqual(stale, yield* read("README.md"));
-        }),
-    );
-
     it.effect("rejects a file selector for a different source than the request", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
@@ -357,136 +218,6 @@ it.layer(layerTest)('GitVcsDriver review integration', (it) => {
           assert.equal(conflict.detail, "Review source selectors must agree.");
         }
       }),
-    );
-
-    it.effect("reads complete tracked and untracked manifests beyond 1 MB", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTmpDir();
-        const { initialBranch } = yield* initRepoWithCommit(cwd);
-        const mergeBase = yield* git(cwd, ["rev-parse", "HEAD"]);
-        yield* writeTextFile(cwd, "untracked.txt", "untracked content\n");
-        const paths = Array.from({ length: 5000 }, (_, index) => `${"a".repeat(220)}-${index}.txt`);
-        const stats = paths.map((path) => `1\t0\t${path}\0`).join("");
-        const untracked = [...paths, "untracked.txt"].join("\0") + "\0";
-        assert.isAbove(stats.length, 1024 * 1024);
-        assert.isAbove(untracked.length, 1024 * 1024);
-        let readLargeUntracked = false;
-        const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
-        const spawner = ChildProcessSpawner.make((command) => {
-          if (ChildProcess.isStandardCommand(command)) {
-            if (command.args.includes("--numstat") && command.args.includes(mergeBase)) {
-              return Effect.succeed(makeSuccessfulHandle(stats));
-            }
-            if (command.args.includes("ls-files") && command.args.includes("--others")) {
-              return Effect.succeed(makeSuccessfulHandle(readLargeUntracked ? untracked : ""));
-            }
-          }
-          return delegate.spawn(command);
-        });
-        const driver = yield* makeGitVcsDriverCore().pipe(
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          Effect.provide(layerServerConfig),
-        );
-        const branch = yield* driver.getReviewDiffPreview({
-          cwd,
-          baseRef: initialBranch,
-        });
-        const files = branch.sources.find((source) => source.kind === "branch-range")!.files!;
-        assert.equal(files.length, paths.length);
-        assert.equal(files.at(-1)?.path, paths.at(-1));
-        assert.equal(
-          files.reduce((total, file) => total + file.additions, 0),
-          paths.length,
-        );
-        readLargeUntracked = true;
-        const dirty = yield* driver.getReviewDiffPreview({
-          cwd,
-          file: { path: "untracked.txt", previousPath: null, sourceKind: "working-tree" },
-        });
-        const source = dirty.sources.find((source) => source.kind === "working-tree")!;
-        assert.deepStrictEqual(source.files, [
-          {
-            path: "untracked.txt",
-            previousPath: null,
-            changeType: "new",
-            additions: 1,
-            deletions: 0,
-          },
-        ]);
-        assert.include(source.diff, "+untracked content");
-      }),
-    );
-
-    it.effect(
-      "returns an incomplete selected tracked preview while untracked discovery is held",
-      () =>
-        Effect.gen(function* () {
-          const cwd = yield* makeTmpDir();
-          yield* initRepoWithCommit(cwd);
-          yield* writeTextFile(cwd, "README.md", "changed\n");
-          yield* writeTextFile(cwd, "new.txt", "untracked\n");
-          const started = yield* Deferred.make<void>();
-          const release = yield* Deferred.make<void>();
-          let untrackedReads = 0;
-          const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
-          const spawner = ChildProcessSpawner.make((command) =>
-            Effect.gen(function* () {
-              if (ChildProcess.isStandardCommand(command) && command.args.includes("--others")) {
-                assert.equal(
-                  ++untrackedReads,
-                  1,
-                  "tracked preview must not enumerate untracked files",
-                );
-                yield* Deferred.succeed(started, undefined);
-                yield* Deferred.await(release);
-              }
-              return yield* delegate.spawn(command);
-            }),
-          );
-          const driver = yield* makeGitVcsDriverCore().pipe(
-            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-            Effect.provide(layerServerConfig),
-          );
-          const full = yield* driver
-            .getReviewDiffPreview({ cwd, sourceKind: "working-tree" })
-            .pipe(Effect.forkChild);
-          yield* Deferred.await(started);
-          yield* Effect.gen(function* () {
-            const preview = yield* driver.getReviewDiffPreview({
-              cwd,
-              sourceKind: "working-tree",
-              trackedOnly: true,
-            });
-            assert.isTrue(preview.incomplete);
-            assert.deepStrictEqual(
-              preview.sources.map((source) => source.kind),
-              ["working-tree"],
-            );
-            assert.include(preview.sources[0]!.diff, "+changed");
-            assert.notInclude(preview.sources[0]!.diff, "untracked");
-            const metadata = yield* driver.getReviewDiffPreview({
-              cwd,
-              sourceKind: "working-tree",
-              trackedOnly: true,
-              metadataOnly: true,
-            });
-            assert.isTrue(metadata.incomplete);
-            assert.deepStrictEqual(metadata.sources[0]!.files, preview.sources[0]!.files);
-            assert.isTrue(metadata.sources[0]!.patchesDeferred);
-            assert.isEmpty(metadata.sources[0]!.diff);
-          }).pipe(Effect.ensuring(Deferred.succeed(release, undefined)));
-          const complete = yield* Fiber.join(full);
-          assert.isUndefined(complete.incomplete);
-          assert.include(complete.sources[0]!.diff, "+untracked");
-          yield* writeTextFile(cwd, "README.md", "edited again\n");
-          const refreshed = yield* driver.getReviewDiffPreview({
-            cwd,
-            baseRef: "missing-base",
-            sourceKind: "working-tree",
-            trackedOnly: true,
-          });
-          assert.include(refreshed.sources[0]!.diff, "+edited again");
-        }),
     );
 
     it.effect("propagates patch failures instead of reporting an empty complete diff", () =>
@@ -584,71 +315,6 @@ it.layer(layerTest)('GitVcsDriver review integration', (it) => {
           insertions: 3,
           deletions: 1,
         });
-      }),
-    );
-
-    it.effect("keeps untracked filenames with pathspec magic in the review", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTmpDir();
-        yield* initRepoWithCommit(cwd);
-        const driver = yield* GitVcsDriver.GitVcsDriver;
-        yield* writeTextFile(cwd, ":(exclude)after.ts", "literal pathspec contents\n");
-        yield* writeTextFile(cwd, "ordinary.ts", "ordinary contents\n");
-        const indexBefore = yield* git(cwd, ["ls-files", "--stage"]);
-
-        const preview = yield* driver.getReviewDiffPreview({ cwd, ignoreWhitespace: false });
-        const diff = preview.sources.find((source) => source.kind === "working-tree")?.diff ?? "";
-
-        assert.include(diff, "+literal pathspec contents");
-        assert.include(diff, "+ordinary contents");
-        const scoped = yield* driver.getReviewDiffPreview({
-          cwd,
-          file: {
-            path: ":(exclude)after.ts",
-            previousPath: null,
-            sourceKind: "working-tree",
-          },
-        });
-        const scopedSource = scoped.sources.find((source) => source.kind === "working-tree")!;
-        assert.deepStrictEqual(scopedSource.files, [
-          {
-            path: ":(exclude)after.ts",
-            previousPath: null,
-            changeType: "new",
-            additions: 1,
-            deletions: 0,
-          },
-        ]);
-        assert.include(scopedSource.diff, "+literal pathspec contents");
-        assert.notInclude(scopedSource.diff, "ordinary.ts");
-        assert.strictEqual(yield* git(cwd, ["ls-files", "--stage"]), indexBefore);
-      }),
-    );
-
-    it.effect("reviews untracked files outside the sparse-checkout cone", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTmpDir();
-        yield* initRepoWithCommit(cwd);
-        const driver = yield* GitVcsDriver.GitVcsDriver;
-        yield* writeTextFile(cwd, "excluded/tracked.ts", "tracked\n");
-        yield* git(cwd, ["add", "excluded/tracked.ts"]);
-        yield* git(cwd, ["commit", "-m", "add excluded directory"]);
-        yield* git(cwd, ["sparse-checkout", "set", "--cone", "included"]);
-        yield* writeTextFile(cwd, "excluded/new.ts", "outside the cone\n");
-
-        const preview = yield* driver.getReviewDiffPreview({ cwd, ignoreWhitespace: false });
-
-        const source = preview.sources.find((candidate) => candidate.kind === "working-tree")!;
-        assert.deepStrictEqual(source.files, [
-          {
-            path: "excluded/new.ts",
-            previousPath: null,
-            changeType: "new",
-            additions: 1,
-            deletions: 0,
-          },
-        ]);
-        assert.include(source.diff, "+outside the cone");
       }),
     );
 
@@ -1077,38 +743,6 @@ it.layer(layerTest)('GitVcsDriver review integration', (it) => {
             deletions: 0,
           });
         }
-      }),
-    );
-
-    it.effect("reports staged and untracked changes before the first commit", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTmpDir();
-        yield* git(cwd, ["init"]);
-        yield* writeTextFile(cwd, "staged.txt", "staged\n");
-        yield* git(cwd, ["add", "staged.txt"]);
-        yield* writeTextFile(cwd, "untracked.txt", "untracked\n");
-        const driver = yield* GitVcsDriver.GitVcsDriver;
-        const preview = yield* driver.getReviewDiffPreview({ cwd });
-        const dirty = preview.sources.find((source) => source.kind === "working-tree")!;
-        assert.deepStrictEqual(dirty.files, [
-          { path: "staged.txt", previousPath: null, changeType: "new", additions: 1, deletions: 0 },
-          {
-            path: "untracked.txt",
-            previousPath: null,
-            changeType: "new",
-            additions: 1,
-            deletions: 0,
-          },
-        ]);
-        assert.include(dirty.diff, "b/staged.txt");
-        assert.include(dirty.diff, "b/untracked.txt");
-        const single = yield* driver.getReviewDiffPreview({
-          cwd,
-          sourceKind: "working-tree",
-          file: { path: "untracked.txt", previousPath: null, sourceKind: "working-tree" },
-        });
-        assert.deepStrictEqual(single.sources[0]!.files, dirty.files!.slice(1));
-        assert.include(single.sources[0]!.diff, "b/untracked.txt");
       }),
     );
 

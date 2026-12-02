@@ -1,74 +1,37 @@
-import * as NodeEvents from "node:events";
-import * as NodeVM from "node:vm";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Playwright download mocks perform real file operations outside the Effect runtime.
 import * as NodeFSP from "node:fs/promises";
 
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { it } from "@effect/vitest";
-import {
-  PreviewTabId,
-  type BrowserRecordingFrameRate,
-  type PreviewAutomationLoadError,
-  type PreviewAutomationResizeResult,
-  type PreviewAutomationSnapshot,
-  type PreviewAutomationStatus,
-} from "@exodus/contracts/workspace";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
-import * as Deferred from "effect/Deferred";
+import { PreviewTabId, type PreviewAutomationStatus } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Scope from "effect/Scope";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
-import * as Stream from "effect/Stream";
-import * as TestClock from "effect/testing/TestClock";
-import { chromium, type BrowserContext, type Page } from "playwright-core";
+import { chromium } from "playwright-core";
 import { beforeEach, expect, vi } from "vite-plus/test";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
-import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import * as Broker from "../../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
-import * as DesktopChannel from "../../../../src/workspace/preview/browser/DesktopBrowserChannel.ts";
 import * as Manager from "../../../../src/workspace/preview/session/Manager.ts";
-import * as PreviewAgentActivity from "../../../../src/workspace/preview/session/PreviewAgentActivity.ts";
 import * as ServerBrowser from "../../../../src/workspace/preview/browser/ServerBrowser.ts";
-import * as PreviewBrowser from "../../../../src/workspace/preview/browser/PreviewBrowser.ts";
 
 vi.mock("../../../../src/workspace/preview/browser/ServerBrowserContexts.ts", () =>
   import("./ServerBrowserHarness.ts"),
 );
 
 import {
-  asSession,
   browserTestDependencies,
   browserTestState,
   contexts,
-  contextRequests,
-  desktopConnections,
-  desktopDetaches,
-  desktopLoadFailures,
-  desktopRenders,
-  desktopTurns,
-  encoderStreams,
   fileChooserElement,
-  makeContext,
   makeFrame,
-  releasedDesktopTabs,
   resetServerBrowserFixture,
   scope,
-  shownDesktopTabs,
-  stallViewer,
-  testThread,
   viewerInput,
-  viewportSizes,
 } from "./ServerBrowserHarness.ts";
 
 const layer = ServerBrowser.layer.pipe(Layer.provideMerge(browserTestDependencies));

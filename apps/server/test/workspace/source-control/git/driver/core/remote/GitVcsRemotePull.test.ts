@@ -1,79 +1,27 @@
 // @effect-diagnostics nodeBuiltinImport:off - realpathSync.native resolves Windows 8.3 short names, which the Effect realPath does not.
-import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
-import * as NodeNet from "node:net";
-import * as NodePath from "node:path";
-import * as NodeURL from "node:url";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as HostProcess from "@exodus/shared/HostProcess";
 import { assert, it, describe } from "@effect/vitest";
-import { afterAll, vi } from "vite-plus/test";
 import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Queue from "effect/Queue";
-import * as PlatformError from "effect/PlatformError";
-import * as Ref from "effect/Ref";
-import * as Result from "effect/Result";
-import * as Scope from "effect/Scope";
-import * as Schema from "effect/Schema";
-import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
-import { ChildProcess, ChildProcessSpawner, CommandLine } from "effect/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { DEFAULT_SERVER_SETTINGS, type WorktreeSubmodules } from "@exodus/contracts/host";
-import {
-  GitCommandError,
-  ReviewDiffPreviewInput,
-  VcsRef,
-  VcsListRefsResult,
-  type ReviewDiffFileContentsInput,
-  type ReviewDiffPreviewResult,
-} from "@exodus/contracts/workspace";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import { ProjectId } from "@exodus/contracts/protocol/identity";
-import {
-  foreignSubprocessEnvironment,
-  modelSubprocessEnvironment,
-} from "@exodus/shared/testing/subprocessEnvironment";
-import { symlinksSupported } from "@exodus/shared/testing/symlinks";
-import * as ServerConfig from "../../../../../../../src/platform/config/ServerConfig.ts";
 import { makeGitVcsDriverCore } from "../../../../../../../src/workspace/source-control/git/driver/GitVcsDriverCore.ts";
 import { autoPullProjects } from "../../../../../../../src/composition/startup/serverRuntimeStartup.ts";
 import * as GitVcsDriver from "../../../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
-import { VcsAutomaticFetchInterval } from "../../../../../../../src/workspace/source-control/git/status/VcsAutomaticFetchInterval.ts";
 
-import {
-  decodeVcsListRefsResult,
-  decodeVcsRef,
-  encodeGitCommandError,
-  foreignGitEnvironment,
-  git,
-  gitHasReftable,
-  gitWithStdin,
-  initRepoWithCommit,
-  layerServerConfig,
-  layerTest,
-  makeDriverReleasingLock,
-  makeFailedHandle,
-  makeNonRepositoryHandle,
-  makeReviewDiffFileContentsInput,
-  makeSuccessfulHandle,
-  makeTmpDir,
-  withGitFileProtocol,
-  writeTextFile,
-} from "../../GitVcsDriverCoreHarness.ts";
-
+import { git, initRepoWithCommit, layerServerConfig, layerTest, makeTmpDir, writeTextFile } from "../../GitVcsDriverCoreHarness.ts";
 
 describe("pullCurrentBranch", () => {
   // A fast-forward that prints over 1 MB takes thousands of files, so the real pull's output is

@@ -1,24 +1,8 @@
-import { layerWorkspaceThreadRecords } from "../../../../../src/composition/runtime/runtimePorts.ts";
-import { WorkspaceTextGeneration } from "../../../../../src/workspace/source-control/forge/workspaceTextGeneration.ts";
 import * as BackgroundPolicy from "../../../../../src/host/perception/BackgroundPolicy.ts";
 import * as VcsStatusBroadcaster from "../../../../../src/workspace/source-control/git/status/VcsStatusBroadcaster.ts";
-import {
-  SourceControlProviderKind,
-  GitCommandError,
-  SourceControlProviderError as SourceControlProviderFailure,
-  TextGenerationError,
-  type PullRequestActionInput,
-  type ChangeRequest,
-  type GitActionProgressEvent,
-  type GitPreparePullRequestThreadInput,
-} from "@exodus/contracts/workspace";
 // @effect-diagnostics nodeBuiltinImport:off
-import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import * as NodeChildProcess from "node:child_process";
 
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -27,71 +11,17 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as PlatformError from "effect/PlatformError";
-import * as Result from "effect/Result";
-import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import * as HostProcess from "@exodus/shared/HostProcess";
-import { ChildProcessSpawner } from "effect/process";
 import { expect } from "vite-plus/test";
-import type { ModelSelection } from "@exodus/contracts/execution";
 
-import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
-import {
-  EventId,
-  MessageId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  TurnItemId,
-} from "@exodus/contracts/protocol/identity";
-import * as DateTime from "effect/DateTime";
-import * as TextGeneration from "../../../../../src/execution/provider/text-generation/TextGeneration.ts";
-import { fromRunner, decodeJsonReply } from "@exodus/provider-core/server/textGenerationOperations";
-import * as GitVcsDriver from "../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as VcsProcess from "../../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 import * as VcsDriverRegistry from "../../../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
 import * as VcsProjectConfig from "../../../../../src/workspace/source-control/git/driver/VcsProjectConfig.ts";
 import * as GitWorkflowService from "../../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
-import type {
-  SourceControlProvider,
-  SourceControlRefSelector,
-} from "@exodus/source-control-core/server/SourceControlProvider";
-import * as SourceControlProviderRegistry from "../../../../../src/workspace/source-control/forge/SourceControlProviderRegistry.ts";
-import * as ServerConfig from "../../../../../src/platform/config/ServerConfig.ts";
-import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ProjectStore from "../../../../../src/workspace/project/store/ProjectStore.ts";
-import * as PullRequestService from "../../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
-import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
-import * as ProjectSetupScriptRunner from "../../../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
-import * as ServerSettings from "../../../../../src/host/settings/serverSettings.ts";
 import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
 
-import {
-  asThreadId,
-  configureRemote,
-  configureVisibleRemoteUrlWithLocalRewrite,
-  createBareRemote,
-  createFakeSourceControlProvider,
-  createTextGeneration,
-  created,
-  initRepo,
-  layerGitManagerTest,
-  listed,
-  listedSelectors,
-  makeDirectory,
-  makeManager,
-  makeTempDir,
-  preparePullRequestThread,
-  removePath,
-  runGit,
-  runStackedAction,
-  type FakeChangeRequest,
-} from "./GitManagerHarness.ts";
-
+import { configureVisibleRemoteUrlWithLocalRewrite, createBareRemote, initRepo, layerGitManagerTest, listed, makeDirectory, makeManager, makeTempDir, removePath, runGit, type FakeChangeRequest } from "./GitManagerHarness.ts";
 
 it.layer(layerGitManagerTest)('GitManager status', (it) => {
   it.effect(

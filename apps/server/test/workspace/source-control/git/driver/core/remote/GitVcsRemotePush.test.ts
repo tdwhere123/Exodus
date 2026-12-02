@@ -1,79 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off - realpathSync.native resolves Windows 8.3 short names, which the Effect realPath does not.
-import * as NodeChildProcess from "node:child_process";
-import * as NodeFS from "node:fs";
-import * as NodeNet from "node:net";
-import * as NodePath from "node:path";
-import * as NodeURL from "node:url";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as HostProcess from "@exodus/shared/HostProcess";
-import { assert, it, describe } from "@effect/vitest";
-import { afterAll, vi } from "vite-plus/test";
-import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
+import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as FileSystem from "effect/FileSystem";
-import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Queue from "effect/Queue";
-import * as PlatformError from "effect/PlatformError";
-import * as Ref from "effect/Ref";
-import * as Result from "effect/Result";
-import * as Scope from "effect/Scope";
-import * as Schema from "effect/Schema";
-import * as Sink from "effect/Sink";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import * as Tracer from "effect/Tracer";
-import { ChildProcess, ChildProcessSpawner, CommandLine } from "effect/process";
 
-import { DEFAULT_SERVER_SETTINGS, type WorktreeSubmodules } from "@exodus/contracts/host";
-import {
-  GitCommandError,
-  ReviewDiffPreviewInput,
-  VcsRef,
-  VcsListRefsResult,
-  type ReviewDiffFileContentsInput,
-  type ReviewDiffPreviewResult,
-} from "@exodus/contracts/workspace";
-import { ProjectId } from "@exodus/contracts/protocol/identity";
-import {
-  foreignSubprocessEnvironment,
-  modelSubprocessEnvironment,
-} from "@exodus/shared/testing/subprocessEnvironment";
-import { symlinksSupported } from "@exodus/shared/testing/symlinks";
-import * as ServerConfig from "../../../../../../../src/platform/config/ServerConfig.ts";
-import { makeGitVcsDriverCore } from "../../../../../../../src/workspace/source-control/git/driver/GitVcsDriverCore.ts";
-import { autoPullProjects } from "../../../../../../../src/composition/startup/serverRuntimeStartup.ts";
+import { GitCommandError } from "@exodus/contracts/workspace";
 import * as GitVcsDriver from "../../../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
-import { VcsAutomaticFetchInterval } from "../../../../../../../src/workspace/source-control/git/status/VcsAutomaticFetchInterval.ts";
 
-import {
-  decodeVcsListRefsResult,
-  decodeVcsRef,
-  encodeGitCommandError,
-  foreignGitEnvironment,
-  git,
-  gitHasReftable,
-  gitWithStdin,
-  initRepoWithCommit,
-  layerServerConfig,
-  layerTest,
-  makeDriverReleasingLock,
-  makeFailedHandle,
-  makeNonRepositoryHandle,
-  makeReviewDiffFileContentsInput,
-  makeSuccessfulHandle,
-  makeTmpDir,
-  withGitFileProtocol,
-  writeTextFile,
-} from "../../GitVcsDriverCoreHarness.ts";
-
+import { git, initRepoWithCommit, layerTest, makeTmpDir, writeTextFile } from "../../GitVcsDriverCoreHarness.ts";
 
 it.layer(layerTest)('GitVcsDriver push integration', (it) => {
     it.effect("publishes a new branch at the same commit as its local upstream", () =>
@@ -892,5 +825,70 @@ it.layer(layerTest)('GitVcsDriver push integration', (it) => {
         });
         assert.equal(yield* git(forkRemote, ["--git-dir=.", "branch", "--list", "topic"]), "");
       }),
+    );
+});
+
+it.layer(layerTest)('GitVcsDriver worktree push', (it) => {
+    it.effect.each([false, true])(
+      "pushes with upstream setup and skips when already up to date (autoSetupMerge=%s)",
+      (autoSetupMerge) =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTmpDir();
+          const remote = yield* makeTmpDir("git-remote-");
+          const { initialBranch } = yield* initRepoWithCommit(cwd);
+          if (autoSetupMerge) {
+            yield* git(cwd, ["config", "branch.autoSetupMerge", "always"]);
+          }
+          yield* git(remote, ["init", "--bare"]);
+          yield* git(cwd, ["remote", "add", "origin", remote]);
+          yield* (yield* GitVcsDriver.GitVcsDriver).createRef({
+            cwd,
+            refName: "feature/push",
+          });
+          yield* (yield* GitVcsDriver.GitVcsDriver).switchRef({
+            cwd,
+            refName: "feature/push",
+          });
+          yield* writeTextFile(cwd, "feature.txt", "feature\n");
+          yield* git(cwd, ["add", "-A"]);
+          yield* (yield* GitVcsDriver.GitVcsDriver).commit(cwd, "Add feature", "");
+
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+          if (autoSetupMerge) {
+            assert.equal(yield* driver.readConfigValue(cwd, "branch.feature/push.remote"), ".");
+            assert.equal(
+              yield* driver.readConfigValue(cwd, "branch.feature/push.merge"),
+              `refs/heads/${initialBranch}`,
+            );
+          }
+
+          const pushed = yield* (yield* GitVcsDriver.GitVcsDriver).pushCurrentBranch(cwd, null);
+          assert.deepInclude(pushed, {
+            status: "pushed",
+            branch: "feature/push",
+            setUpstream: true,
+          });
+          assert.equal(
+            yield* git(cwd, ["rev-parse", "--abbrev-ref", "@{upstream}"]),
+            "origin/feature/push",
+          );
+
+          if (autoSetupMerge) {
+            assert.equal(
+              yield* driver.readConfigValue(cwd, "branch.feature/push.t3-merge-base"),
+              initialBranch,
+            );
+            assert.equal(
+              yield* driver.readConfigValue(cwd, "branch.feature/push.t3-merge-base-ref"),
+              `refs/heads/${initialBranch}`,
+            );
+          }
+
+          const skipped = yield* (yield* GitVcsDriver.GitVcsDriver).pushCurrentBranch(cwd, null);
+          assert.deepInclude(skipped, {
+            status: "skipped_up_to_date",
+            branch: "feature/push",
+          });
+        }),
     );
 });
