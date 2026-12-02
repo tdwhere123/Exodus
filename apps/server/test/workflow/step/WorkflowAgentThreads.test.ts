@@ -67,6 +67,9 @@ import * as WorkflowEngine from "../../../src/workflow/run/WorkflowEngine.ts";
 import { Workflows } from "../../../src/workflow/run/Workflows.ts";
 import * as WorkflowStore from "../../../src/workflow/run/WorkflowStore.ts";
 
+const decodeExecutionSnapshot = Schema.decodeEffect(ExecutionSnapshot);
+const decodeDispatchEffect = Schema.decodeEffect(Schema.fromJsonString(ExodusDispatchEffect));
+
 it.effect(
   "rejects denied Exodus starts and continuations before formal admission or native dispatch",
   () =>
@@ -109,11 +112,18 @@ it.effect(
           thread: threadId,
         };
         const sql = yield* SqlClient.SqlClient;
-        assert.match((yield* agents.start(input).pipe(Effect.flip)).reason, /explicitly assigned Bot/);
+        assert.match(
+          (yield* agents.start(input).pipe(Effect.flip)).reason,
+          /explicitly assigned Bot/,
+        );
         const store = yield* WorkflowStore.make;
         yield* store.runStarted({
-          runId: input.origin.runId, workflow: "workflow", version: 2,
-          engineTag: "workflow@2", idempotencyKey: "agent-target", input: {},
+          runId: input.origin.runId,
+          workflow: "workflow",
+          version: 2,
+          engineTag: "workflow@2",
+          idempotencyKey: "agent-target",
+          input: {},
         });
         assert.match(
           (yield* agents.start({ ...input, botId }).pipe(Effect.flip)).reason,
@@ -149,7 +159,9 @@ it.effect(
     }).pipe(Effect.provide(authorization)),
 );
 
-const freezeWorkflowWorkerFixture = Effect.fnUntraced(function* (projectId: typeof projectA | null) {
+const freezeWorkflowWorkerFixture = Effect.fnUntraced(function* (
+  projectId: typeof projectA | null,
+) {
   const sql = yield* SqlClient.SqlClient;
   const store = yield* WorkflowStore.make;
   const runId = "workflow-run";
@@ -157,7 +169,7 @@ const freezeWorkflowWorkerFixture = Effect.fnUntraced(function* (projectId: type
   const workerThread = ThreadId.make(`worker-${attemptId}`);
   const initialTurn = RunId.make("turn:initial");
   const now = "2026-12-01T00:00:00.000Z";
-  const snapshot = Schema.decodeUnknownSync(ExecutionSnapshot)({
+  const snapshot = yield* decodeExecutionSnapshot({
     snapshotId: "worker:initial",
     bindingId: workerThread,
     bindingGeneration: 1,
@@ -257,124 +269,137 @@ const freezeWorkflowWorkerFixture = Effect.fnUntraced(function* (projectId: type
   return { runId, snapshot, store, workerThread };
 });
 
-for (const projectId of [projectA, null] as const) {
-  it.effect(
-    `admits a local workflow continuation ${projectId === null ? "without" : "with"} a project`,
-    () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const internalAdmission = yield* CommandAdmission;
-        const sourceAuthorization = yield* SourceAuthorization;
-        yield* seedMainBot();
-        const { runId, snapshot, store, workerThread } = yield* freezeWorkflowWorkerFixture(projectId);
-        const continuedRunId = RunId.make("turn:continued");
-        const ownEffect = Effect.gen(function* () {
-          const [row] = yield* sql<{ effectId: string; json: string }>`
+it.effect.each([
+  { projectId: projectA, mode: "with" },
+  { projectId: null, mode: "without" },
+] as const)("admits a local workflow continuation $mode a project", ({ projectId }) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const internalAdmission = yield* CommandAdmission;
+    const sourceAuthorization = yield* SourceAuthorization;
+    yield* seedMainBot();
+    const { runId, snapshot, store, workerThread } = yield* freezeWorkflowWorkerFixture(projectId);
+    const continuedRunId = RunId.make("turn:continued");
+    const ownEffect = Effect.gen(function* () {
+      const [row] = yield* sql<{ effectId: string; json: string }>`
             SELECT effect_id AS effectId, payload_json AS json
             FROM orchestration_v2_effect_outbox
             WHERE thread_id = ${workerThread} AND effect_type = 'exodus.native.dispatch'
           `;
-          if (row === undefined) return yield* Effect.die(new Error("The Worker outbox effect is missing."));
-          const request = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ExodusDispatchEffect))(row.json);
-          return { id: row.effectId, threadId: workerThread, request };
-        });
-        const execute = (expectAllowed: boolean) =>
-          ownEffect.pipe(
-            Effect.flatMap((effect) =>
-              dispatchNative(
-                (command) =>
-                  Effect.gen(function* () {
-                    if (command.type !== "message.dispatch") {
-                      return yield* Effect.die(new Error("Unexpected Worker launch."));
-                    }
-                    assert.equal(command.text, "Continue after approval.");
-                    assert.equal(command.createdBy, "system");
-                    assert.equal(command.dispatchMode.type, "queue_after_active");
-                    const prepare = prepareExecutionDispatch(command, sql, sourceAuthorization);
-                    if (!expectAllowed) {
-                      assert.match(String(yield* Effect.flip(prepare)), /continuation is no longer authorized/);
-                      return;
-                    }
-                    const prepared = yield* prepare;
-                    const id = prepared.snapshotId;
-                    if (id === undefined) return yield* Effect.die(new Error("The Worker send has no frozen snapshot."));
-                    const stored = yield* readExecutionSnapshot({ snapshotId: id });
-                    assert.deepStrictEqual(stored?.allowedToolIds, snapshot.allowedToolIds);
-                    assert.deepStrictEqual(stored?.allowedSkillIds, snapshot.allowedSkillIds);
-                    assert.deepStrictEqual(stored?.workspaceIdentity, snapshot.workspaceIdentity);
-                    assert.deepStrictEqual(stored?.modelSelection, snapshot.modelSelection);
-                    assert.strictEqual(stored?.projectId, projectId);
-                    assert.isTrue(yield* associateExecutionRun({
-                      snapshotId: id,
-                      threadId: workerThread,
-                      runId: continuedRunId,
-                    }));
+      if (row === undefined)
+        return yield* Effect.die(new Error("The Worker outbox effect is missing."));
+      const request = yield* decodeDispatchEffect(row.json);
+      return { id: row.effectId, threadId: workerThread, request };
+    });
+    const execute = (expectAllowed: boolean) =>
+      ownEffect.pipe(
+        Effect.flatMap((effect) =>
+          dispatchNative(
+            (command) =>
+              Effect.gen(function* () {
+                if (command.type !== "message.dispatch") {
+                  return yield* Effect.die(new Error("Unexpected Worker launch."));
+                }
+                assert.equal(command.text, "Continue after approval.");
+                assert.equal(command.createdBy, "system");
+                assert.equal(command.dispatchMode.type, "queue_after_active");
+                const prepare = prepareExecutionDispatch(command, sql, sourceAuthorization);
+                if (!expectAllowed) {
+                  assert.match(
+                    String(yield* Effect.flip(prepare)),
+                    /continuation is no longer authorized/,
+                  );
+                  return;
+                }
+                const prepared = yield* prepare;
+                const id = prepared.snapshotId;
+                if (id === undefined)
+                  return yield* Effect.die(new Error("The Worker send has no frozen snapshot."));
+                const stored = yield* readExecutionSnapshot({ snapshotId: id });
+                assert.deepStrictEqual(stored?.allowedToolIds, snapshot.allowedToolIds);
+                assert.deepStrictEqual(stored?.allowedSkillIds, snapshot.allowedSkillIds);
+                assert.deepStrictEqual(stored?.workspaceIdentity, snapshot.workspaceIdentity);
+                assert.deepStrictEqual(stored?.modelSelection, snapshot.modelSelection);
+                assert.strictEqual(stored?.projectId, projectId);
+                assert.isTrue(
+                  yield* associateExecutionRun({
+                    snapshotId: id,
+                    threadId: workerThread,
+                    runId: continuedRunId,
                   }),
-                effect,
+                );
+              }),
+            effect,
+          ),
+        ),
+      );
+    const services = Layer.mergeAll(
+      Layer.succeed(CommandAdmission, {
+        ...internalAdmission,
+        admitInternal: (request, write) =>
+          internalAdmission
+            .admitInternal(request, write)
+            .pipe(
+              Effect.tap((receipt) =>
+                receipt.outcome.kind === "success"
+                  ? execute(true).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                      Effect.orDie,
+                    )
+                  : Effect.void,
               ),
             ),
-          );
-        const services = Layer.mergeAll(
-          Layer.succeed(CommandAdmission, {
-            ...internalAdmission,
-            admitInternal: (request, write) =>
-              internalAdmission.admitInternal(request, write).pipe(
-                Effect.tap((receipt) =>
-                  receipt.outcome.kind === "success" ? execute(true).pipe(Effect.orDie) : Effect.void,
-                ),
-              ),
-          }),
-          Layer.mock(ServerEnvironment)({
-            getEnvironmentId: Effect.succeed(EnvironmentId.make("here")),
-          }),
-          Layer.mock(ProjectService)({}),
-          Layer.mock(WorkService)({}),
-          Layer.mock(ThreadManagementService)({}),
-          Layer.mock(PeerLinks)({}),
-          Layer.mock(PeerMcpClient)({}),
-          Layer.succeed(WorkflowForge, unavailable),
-          NodeCrypto.layer,
-        );
-        yield* Effect.gen(function* () {
-          const agents = yield* WorkflowAgents;
-          const input = {
-            key: "workflow-run/fix",
-            origin: { runId, workflow: "workflow", step: "fix" },
-            botId,
-            assignedProjectId: projectId,
-            project: projectId ?? undefined,
-            title: "Fix the tasks",
-            prompt: "Continue after approval.",
-            outputSchema: undefined,
-            model: undefined,
-            environment: undefined,
-            thread: workerThread,
-          };
-          const turn = yield* agents.start(input);
-          assert.deepStrictEqual(turn, { threadId: workerThread, turnId: continuedRunId });
-          assert.deepStrictEqual(yield* agents.start(input), turn);
-          assert.lengthOf(
-            yield* sql`SELECT 1 FROM orchestration_v2_effect_outbox WHERE thread_id = ${workerThread}`,
-            1,
-          );
-          assert.match(
-            (yield* agents.start({ ...input, thread: threadId }).pipe(Effect.flip)).reason,
-            /Migration required for workflow workflow@2, step fix/,
-          );
-          assert.match(
-            (yield* agents.start({ ...input, environment: "env-b" }).pipe(Effect.flip)).reason,
-            /lives in this environment/,
-          );
-          if (projectId === null) {
-            yield* store.stepEnded(runId, "fix", "completed", null);
-          } else {
-            assert.equal((yield* revokeProject("continue-revoke")).outcome.kind, "success");
-          }
-          yield* execute(false);
-        }).pipe(Effect.provide(layer.pipe(Layer.provide(services))));
-      }).pipe(Effect.provide(authorization)),
-  );
-}
+      }),
+      Layer.mock(ServerEnvironment)({
+        getEnvironmentId: Effect.succeed(EnvironmentId.make("here")),
+      }),
+      Layer.mock(ProjectService)({}),
+      Layer.mock(WorkService)({}),
+      Layer.mock(ThreadManagementService)({}),
+      Layer.mock(PeerLinks)({}),
+      Layer.mock(PeerMcpClient)({}),
+      Layer.succeed(WorkflowForge, unavailable),
+      NodeCrypto.layer,
+    );
+    yield* Effect.gen(function* () {
+      const agents = yield* WorkflowAgents;
+      const input = {
+        key: "workflow-run/fix",
+        origin: { runId, workflow: "workflow", step: "fix" },
+        botId,
+        assignedProjectId: projectId,
+        project: projectId ?? undefined,
+        title: "Fix the tasks",
+        prompt: "Continue after approval.",
+        outputSchema: undefined,
+        model: undefined,
+        environment: undefined,
+        thread: workerThread,
+      };
+      const turn = yield* agents.start(input);
+      assert.deepStrictEqual(turn, { threadId: workerThread, turnId: continuedRunId });
+      assert.deepStrictEqual(yield* agents.start(input), turn);
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM orchestration_v2_effect_outbox WHERE thread_id = ${workerThread}`,
+        1,
+      );
+      assert.match(
+        (yield* agents.start({ ...input, thread: threadId }).pipe(Effect.flip)).reason,
+        /Migration required for workflow workflow@2, step fix/,
+      );
+      assert.match(
+        (yield* agents.start({ ...input, environment: "env-b" }).pipe(Effect.flip)).reason,
+        /lives in this environment/,
+      );
+      if (projectId === null) {
+        yield* store.stepEnded(runId, "fix", "completed", null);
+      } else {
+        assert.equal((yield* revokeProject("continue-revoke")).outcome.kind, "success");
+      }
+      yield* execute(false);
+    }).pipe(Effect.provide(layer.pipe(Layer.provide(services))));
+  }).pipe(Effect.provide(authorization)),
+);
 
 it.effect(
   "continues a Worker thread recorded on a linked environment through exodus_thread_send",
@@ -402,18 +427,16 @@ it.effect(
         Layer.mock(PeerLinks)({
           enabled: Effect.succeed(true),
           get: (environmentId) =>
-            Effect.succeed(
-              Option.some({
-                environmentId,
-                label: "Peer",
-                urls: ["https://example.test"],
-                access: "full-access",
-                linkedAt: DateTime.makeUnsafe(0),
-                expiresAt: DateTime.makeUnsafe("2100-01-01T00:00:00.000Z"),
-                lastReachedAt: null,
-                lastError: null,
-              }),
-            ),
+            Effect.succeedSome({
+              environmentId,
+              label: "Peer",
+              urls: ["https://example.test"],
+              access: "full-access",
+              linkedAt: DateTime.makeUnsafe(0),
+              expiresAt: DateTime.makeUnsafe("2100-01-01T00:00:00.000Z"),
+              lastReachedAt: null,
+              lastError: null,
+            }),
         }),
         Layer.succeed(
           PeerMcpClient,
@@ -498,9 +521,13 @@ it.live.each(["before_check", "before_work_tx"] as const)(
         const projectRoot = yield* fs.makeTempDirectoryScoped({ prefix: "wf-project-" });
         yield* seedMainBot();
         yield* seedOtherBot();
-        assert.equal((yield* grantProject("grant-parent-wf", { botId, projectId: projectA })).outcome.kind, "success");
         assert.equal(
-          (yield* grantProject("grant-child-wf", { botId: otherBotId, projectId: projectA })).outcome.kind,
+          (yield* grantProject("grant-parent-wf", { botId, projectId: projectA })).outcome.kind,
+          "success",
+        );
+        assert.equal(
+          (yield* grantProject("grant-child-wf", { botId: otherBotId, projectId: projectA }))
+            .outcome.kind,
           "success",
         );
         const sql = yield* SqlClient.SqlClient;
@@ -533,9 +560,8 @@ it.live.each(["before_check", "before_work_tx"] as const)(
             agent: { botId: otherBotId, projectId: projectA, target: { kind: "worker" } },
           },
           () =>
-            Effect.map(
-              agent.try("worker-step", { brief: "Inspect project" }),
-              (result) => (result.outcome === "done" ? result.value : `failed:${result.reason}`),
+            Effect.map(agent.try("worker-step", { brief: "Inspect project" }), (result) =>
+              result.outcome === "done" ? result.value : `failed:${result.reason}`,
             ),
         );
         const parentWorkflow = workflow(
@@ -556,7 +582,9 @@ it.live.each(["before_check", "before_work_tx"] as const)(
                 );
               }
               const ended = yield* invoke("run-child", childWorkflow, {});
-              return ended.outcome === "completed" ? ended.value : `${ended.outcome}:${ended.reason}`;
+              return ended.outcome === "completed"
+                ? ended.value
+                : `${ended.outcome}:${ended.reason}`;
             }),
         );
 
@@ -575,7 +603,9 @@ it.live.each(["before_check", "before_work_tx"] as const)(
               status: "ready",
               auth: { status: "authenticated", type: "pi" },
               checkedAt,
-              models: [{ slug: "openai/gpt-5", name: "GPT-5", isCustom: false, capabilities: null }],
+              models: [
+                { slug: "openai/gpt-5", name: "GPT-5", isCustom: false, capabilities: null },
+              ],
               slashCommands: [],
               skills: [],
             } as unknown as ServerProvider;

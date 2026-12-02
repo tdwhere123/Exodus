@@ -15,6 +15,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
 import * as TestConsole from "effect/testing/TestConsole";
 import { Command, TerminalCapabilities } from "effect/cli";
@@ -23,6 +24,8 @@ import { describe, expect } from "vite-plus/test";
 import { layerCliRuntime, makeCli } from "../../../../src/composition/startup/binCli.ts";
 import { acquireServerOwnership } from "../../../../src/host/connection/service/serverOwnership.ts";
 import * as ProcessRunner from "../../../../src/platform/process/processRunner.ts";
+
+const decodeLogLines = Schema.decodeUnknownEffect(Schema.Array(Schema.String));
 
 const liveProcess = Effect.acquireRelease(
   Effect.promise(async () => {
@@ -275,7 +278,7 @@ describe("t3 app", () => {
       Effect.gen(function* () {
         yield* Command.runWith(makeCli(), { version: "0.0.0" })(["--version"]);
         expect(yield* TerminalCapabilities.TerminalCapabilities).toEqual(capabilities);
-        const lines = yield* TestConsole.logLines;
+        const lines = yield* decodeLogLines(yield* TestConsole.logLines);
         if (ansi) {
           expect(lines.some((line) => line.includes("\u001B") && line.includes("0.0.0"))).toBe(
             true,
@@ -285,15 +288,21 @@ describe("t3 app", () => {
           expect(lines.some((line) => line.includes("\u001B"))).toBe(false);
         }
       }).pipe(
-        Effect.provide(TerminalCapabilities.layer),
         Effect.provide(
-          Stdio.layerTest({
-            stdinIsTerminal: Effect.succeed(stdinIsTerminal),
-            stdoutIsTerminal: Effect.succeed(stdoutIsTerminal),
-          }),
+          Layer.mergeAll(
+            layerCliRuntime,
+            TerminalCapabilities.layer.pipe(
+              Layer.provideMerge(
+                Stdio.layerTest({
+                  stdinIsTerminal: Effect.succeed(stdinIsTerminal),
+                  stdoutIsTerminal: Effect.succeed(stdoutIsTerminal),
+                }),
+              ),
+            ),
+            Layer.fresh(TestConsole.layer),
+          ),
         ),
         Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
-        Effect.provide(Layer.fresh(TestConsole.layer)),
       ),
   );
 

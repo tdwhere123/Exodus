@@ -1,5 +1,3 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off - Playwright download mocks perform real file operations outside the Effect runtime.
-
 import { it } from "@effect/vitest";
 import { PreviewTabId, type PreviewAutomationStatus } from "@exodus/contracts/workspace";
 import * as Deferred from "effect/Deferred";

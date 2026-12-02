@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { admissionEffectCommandId } from "../../protocol/command/DispatchEffect.ts";
+import { admissionEffectCommandId } from "./DispatchEffect.ts";
 
 const ReceiptEvidence = Schema.Struct({
   requestId: RequestId,

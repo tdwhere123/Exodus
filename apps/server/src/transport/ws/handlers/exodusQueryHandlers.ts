@@ -22,7 +22,7 @@ import * as Stream from "effect/Stream";
 
 import type * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import { verifyHumanReadPrincipal } from "../../../access/session/HumanPrincipal.ts";
-import { makeEvidenceQuery } from "../../../execution/binding/EvidenceQuery.ts";
+import { makeEvidenceQuery } from "../../../protocol/command/EvidenceQuery.ts";
 import { LifecycleService } from "../../../bot/lifecycle/lifecycleService.ts";
 import { MilestoneDeepLink } from "../../../observation/awareness/milestoneDeepLink.ts";
 import { ObservationQuery } from "../../../observation/awareness/observationQuery.ts";
@@ -170,8 +170,10 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
             decodeObservationHistory(page).pipe(Effect.mapError(() => internalFault)),
           ),
         ),
-    [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionGet]: (input) => observationQuery.getSubscription(input),
-    [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList]: (input) => observationQuery.listSubscriptions(input),
+    [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionGet]: (input) =>
+      observationQuery.getSubscription(input),
+    [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList]: (input) =>
+      observationQuery.listSubscriptions(input),
     [EXODUS_OBSERVATION_QUERY_METHODS.ruleGet]: (input) => observationQuery.getRule(input),
     [EXODUS_OBSERVATION_QUERY_METHODS.ruleList]: (input) => observationQuery.listRules(input),
     [EXODUS_USAGE_QUERY_METHODS.query]: (input) => {
