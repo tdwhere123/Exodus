@@ -16,7 +16,6 @@ import type {
   McpProviderSessionConfig,
 } from "@exodus/provider-core/server/mcpSession";
 import type { KeyedLock } from "@exodus/shared/KeyedLock";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import type * as Option from "effect/Option";
@@ -39,7 +38,14 @@ export const cancelIdleFiber = (fiber: Fiber.Fiber<void, never> | null) =>
   fiber === null ? Effect.void : Fiber.interrupt(fiber).pipe(Effect.ignore);
 
 export type CompactIdleThread = (
-  input: Omit<MaintenanceCompactionInput, "operationId">,
+  input: Omit<MaintenanceCompactionInput, "operationId"> & {
+    /**
+     * Process-local now from the idle-compaction wait origin. Read this at the
+     * locked decision; a sample taken before allocate/`sessionOpen.withLock` is
+     * stale if the lock is held across expiry.
+     */
+    readonly readNowMs: Effect.Effect<number>;
+  },
 ) => Effect.Effect<MaintenanceCompactionOutcome, ProviderAdapterV2Error>;
 
 export const observeSessionActivity = <E>(
@@ -56,7 +62,7 @@ export const observeSessionActivity = <E>(
   );
 
 interface LiveMaintenanceSession {
-  readonly runtime: ProviderAdapterV2SessionRuntime;
+  readonly runtime: Pick<ProviderAdapterV2SessionRuntime, "compactIdle">;
   readonly execution?: ExecutionRunIdentity;
   readonly mcpCredentialIdByThread: ReadonlyMap<ThreadId, string>;
   readonly busyTurns: { readonly size: number };
@@ -166,7 +172,8 @@ export const makeIdleCompactionSession = Effect.fn("IdleCompactionSession.make")
   const claimedRuns = new Map<ThreadId, RunId>();
   const compact: CompactIdleThread = Effect.fn("IdleCompactionSession.compact")(
     function* (candidate): Effect.fn.Return<MaintenanceCompactionOutcome, ProviderAdapterV2Error> {
-      const { providerThread, settledRunId } = candidate;
+      const { readNowMs, ...rest } = candidate;
+      const { providerThread, settledRunId } = rest;
       const threadId = providerThread.appThreadId;
       if (threadId === null || providerThread.driver !== "pi") {
         return { status: "skipped", reason: "The Pi session is detached." };
@@ -177,16 +184,14 @@ export const makeIdleCompactionSession = Effect.fn("IdleCompactionSession.make")
       if (operationId === undefined) {
         return { status: "skipped", reason: "The maintenance operation could not be allocated." };
       }
-      const input = { ...candidate, operationId };
+      const input = { ...rest, operationId };
       const providerSessionId =
         providerThread.providerSessionId ?? ProviderSessionId.make(`maintenance:${operationId}`);
       return yield* deps.sessionOpen.withLock(
         providerSessionId,
         Effect.gen(function* () {
-          if (
-            claimedRuns.get(threadId) === settledRunId ||
-            DateTime.toEpochMillis(yield* DateTime.now) >= input.cacheExpiresAtMs
-          ) {
+          const nowMs = yield* readNowMs;
+          if (claimedRuns.get(threadId) === settledRunId || nowMs >= input.cacheExpiresAtMs) {
             return {
               status: "skipped",
               reason: "This settled Run has no unclaimed cache window.",

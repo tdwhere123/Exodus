@@ -236,24 +236,35 @@ it.effect("links a user dispatch to its own run when sending releases the held q
 );
 
 it.effect.each([{ secret: "x" }, 123] as const)(
-  "ignores untyped attempt IDs in receipt outcomes (%j)",
+  "does not persist a receipt when encodeOutcome rejects untyped attempt IDs (%j)",
   (attemptId) =>
     Effect.gen(function* () {
+      const requestId = RequestId.make(
+        typeof attemptId === "number" ? "request:untyped-number" : "request:untyped-object",
+      );
+      const failed = yield* admitFixture(
+        { ...envelope, requestId },
+        { enqueue: false, response: { attemptId } as never },
+      ).pipe(Effect.flip);
+      assert.deepEqual(failed, { _tag: "internal_fault" });
       const query = yield* makeEvidenceQuery();
-      const receipt = yield* admitFixture(envelope, {
-        enqueue: false,
-        response: { attemptId } as never,
-      });
-      const expected = {
-        kind: "found",
-        requestId: receipt.requestId,
-        receiptId: receipt.receiptId,
-        attemptId: null,
-        receiptOutcome: "success",
-        effects: [],
-        native: [],
-      } as const;
-      assert.deepEqual(yield* query({ kind: "request", requestId: receipt.requestId }), expected);
-      assert.deepEqual(yield* query({ kind: "receipt", receiptId: receipt.receiptId }), expected);
+      assert.deepEqual(yield* query({ kind: "request", requestId }), { kind: "not_found" });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect.each([{ secret: "x" }, 123] as const)(
+  "does not persist a receipt when insert rejects untyped attempt IDs (%j)",
+  (attemptId) =>
+    Effect.gen(function* () {
+      const requestId = RequestId.make(
+        typeof attemptId === "number" ? "request:attempt-number" : "request:attempt-object",
+      );
+      const failed = yield* admitFixture(
+        { ...envelope, requestId },
+        { enqueue: false, attemptId: attemptId as never },
+      ).pipe(Effect.flip);
+      assert.deepEqual(failed, { _tag: "internal_fault" });
+      const query = yield* makeEvidenceQuery();
+      assert.deepEqual(yield* query({ kind: "request", requestId }), { kind: "not_found" });
     }).pipe(Effect.provide(testLayer)),
 );

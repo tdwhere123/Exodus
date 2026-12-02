@@ -435,6 +435,7 @@ it.effect(
 const seedWake = Effect.fn("RecoveryFixture.seedWake")(function* (
   id: string,
   offlineCatchupEnabled: boolean,
+  subscriptionOverrides: Partial<ObservationSubscription> = {},
 ) {
   const sql = yield* SqlClient.SqlClient;
   const sub = yield* createSubscriptionInTx(
@@ -445,6 +446,7 @@ const seedWake = Effect.fn("RecoveryFixture.seedWake")(function* (
       projectId: projectA,
       schedule: null,
       nextDueAt: null,
+      ...subscriptionOverrides,
     }),
   );
   const grantId = AutomationGrantId.make(`grant:${id}`);
@@ -542,6 +544,74 @@ const seedWake = Effect.fn("RecoveryFixture.seedWake")(function* (
   }
   return rule;
 });
+
+const seedRetiredNativeScheduleWake = Effect.fn("RecoveryFixture.seedRetiredNativeScheduleWake")(
+  function* (id: string, task: "enabled" | "disabled" | "missing") {
+    const sql = yield* SqlClient.SqlClient;
+    const taskId = `task:${id}`;
+    const subscriptionId = JSON.stringify(["scheduled-task", taskId, at]);
+    if (task !== "missing") {
+      yield* sql`
+        INSERT INTO scheduled_tasks (
+          task_id, title, prompt, enabled, schedule_json, project_id, workspace_strategy_json,
+          model_selection_json, runtime_mode, interaction_mode, created_by, creation_source,
+          created_at, updated_at, last_run_status, run_count
+        ) VALUES (
+          ${taskId}, ${id}, 'Leftover native schedule', ${task === "enabled" ? 1 : 0}, '{}',
+          ${projectA}, '{}', '{}', 'full-access', 'default', 'user', 'web', ${at}, ${at}, 'never', 0
+        )
+      `;
+    }
+    return yield* seedWake(id, true, {
+      subscriptionId: ObservationSubscriptionId.make(subscriptionId),
+      sourceKind: "webhook",
+      targetKey: taskId,
+      credentialScopeKey: subscriptionId,
+      ownerKind: "project",
+      ownerId: projectA,
+      projectId: projectA,
+      schedule: null,
+      nextDueAt: null,
+    });
+  },
+);
+
+it.effect("denies leftover native scheduled-task wakes unless the leftover row stays enabled", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* grantProject("observations-grant");
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      INSERT INTO exodus_current_bindings (
+        binding_id, conversation_id, bot_id, binding_kind, version, updated_at
+      ) VALUES (${mainCaller.bindingId}, ${mainCaller.conversationId}, ${botId}, 'bot_main', 1, ${at})
+    `;
+    const missing = yield* seedRetiredNativeScheduleWake("native-missing", "missing");
+    const disabled = yield* seedRetiredNativeScheduleWake("native-disabled", "disabled");
+    const enabled = yield* seedRetiredNativeScheduleWake("native-enabled", "enabled");
+    const startedAt = "2026-11-26T00:00:05.000Z";
+    yield* TestClock.setTime(Date.parse(startedAt));
+    const report = yield* reconcileObservationSubscriptionsOnStartup(startedAt);
+    assert.isAtLeast(report.deniedAuth, 2);
+    assert.isAtLeast(report.eligibleWakes, 1);
+    const statuses = yield* sql<{ ruleId: string; status: string }>`
+      SELECT rule_id AS ruleId, status FROM exodus_observation_deliveries
+      WHERE rule_id IN ${sql.in([missing.ruleId, disabled.ruleId, enabled.ruleId])}
+      ORDER BY rule_id, status
+    `;
+    assert.deepEqual(
+      statuses.filter(({ ruleId }) => ruleId === missing.ruleId).map(({ status }) => status),
+      ["denied_auth", "denied_auth"],
+    );
+    assert.deepEqual(
+      statuses.filter(({ ruleId }) => ruleId === disabled.ruleId).map(({ status }) => status),
+      ["denied_auth", "denied_auth"],
+    );
+    assert.isFalse(
+      statuses.some(({ ruleId, status }) => ruleId === enabled.ruleId && status === "denied_auth"),
+    );
+  }).pipe(Effect.provide(services)),
+);
 
 it.effect("suppresses offline wakes by default and only admits one authorized opt-in wake", () =>
   Effect.gen(function* () {

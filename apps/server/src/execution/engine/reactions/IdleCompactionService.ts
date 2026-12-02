@@ -4,6 +4,7 @@ import {
 } from "@exodus/contracts/host";
 import type { ProviderThreadId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { MaintenanceCompactionOutcome } from "@exodus/provider-core/server/ProviderAdapter";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -17,7 +18,11 @@ import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
-import { idleCompactionWindow } from "../policy/IdleCompaction.ts";
+import {
+  idleCompactionNowMs,
+  idleCompactionWindow,
+  type IdleCompactionClockSample,
+} from "../policy/IdleCompaction.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 
@@ -38,6 +43,14 @@ export class IdleCompactionSink extends Context.Service<
     readonly persistCompleted: (record: IdleCompactionRecord) => Effect.Effect<void>;
   }
 >()("@exodus/server/execution/engine/reactions/IdleCompactionService/IdleCompactionSink") {}
+
+// Untraced: inner Clock/DateTime read inside readCandidate, not its own boundary.
+const sampleIdleCompactionClock = Effect.fnUntraced(function* () {
+  return {
+    wallMs: DateTime.toEpochMillis(yield* DateTime.now),
+    monotonicMs: Number((yield* Clock.monotonicTimeNanos) / 1_000_000n),
+  } satisfies IdleCompactionClockSample;
+});
 
 const waitForCompaction = Effect.fn("IdleCompactionService.waitForCompaction")(function* <E, R>(
   markPending: ((pending: boolean) => Effect.Effect<void>) | undefined,
@@ -92,75 +105,71 @@ const readCompactionRecord = Effect.fn("IdleCompactionService.readCompactionReco
   } satisfies IdleCompactionRecord;
 });
 
-export const makeWithSink = Effect.fn("IdleCompactionService.make")(function* (
-  onCompleted?: (record: IdleCompactionRecord) => Effect.Effect<void>,
+const readCandidate = Effect.fn("IdleCompactionService.readCandidate")(function* (
+  settings: ServerSettings.ServerSettingsService["Service"],
+  projections: ProjectionStore.ProjectionStoreV2["Service"],
+  threadId: ThreadId,
+  runId: RunId,
+  origin?: IdleCompactionClockSample,
 ) {
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const settings = yield* ServerSettings.ServerSettingsService;
-  const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
-  const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
-  const ambientSink = Option.getOrUndefined(yield* Effect.serviceOption(IdleCompactionSink));
-  const persistCompleted =
-    onCompleted ?? (ambientSink === undefined ? undefined : ambientSink.persistCompleted);
+  const current = yield* settings.getSettings;
+  const thread = yield* projections.getThread(threadId);
+  if (
+    resolveIdleCompaction(current, thread.providerInstanceId) !== "beforeCacheExpires" ||
+    !resolveProjectProviderInstanceEnabled(current, thread.projectId, thread.providerInstanceId) ||
+    thread.activeProviderThreadId === null
+  )
+    return undefined;
 
-  const readCandidate = Effect.fn("IdleCompactionService.readCandidate")(function* (
-    threadId: ThreadId,
-    runId: RunId,
-  ) {
-    const current = yield* settings.getSettings;
-    const thread = yield* projections.getThread(threadId);
-    if (
-      resolveIdleCompaction(current, thread.providerInstanceId) !== "beforeCacheExpires" ||
-      !resolveProjectProviderInstanceEnabled(
-        current,
-        thread.projectId,
-        thread.providerInstanceId,
-      ) ||
-      thread.activeProviderThreadId === null
-    )
-      return undefined;
+  const records = yield* projections.getThreadRecords(
+    threadId,
+    [
+      "runs",
+      "messages",
+      "providerThreads",
+      "providerTurns",
+      "runtimeRequests",
+      "turnItems",
+      "contextTransfers",
+    ],
+    {
+      messageRunIds: [runId],
+      providerThreadIds: [thread.activeProviderThreadId],
+      providerTurnThreadIds: [thread.activeProviderThreadId],
+      latestProviderTurnUsageOnly: true,
+      runStatuses: ["queued", "preparing", "starting", "running", "waiting", "rolled_back"],
+      includeLatestExecutedRun: true,
+      turnItemStatuses: ["pending", "running", "waiting"],
+      runtimeRequestStatuses: ["pending"],
+      contextTransferStatuses: ["pending"],
+    },
+  );
+  const sample = yield* sampleIdleCompactionClock();
+  const nowMs = idleCompactionNowMs(sample, origin);
+  const window = idleCompactionWindow(records, nowMs);
+  const providerThread = records.providerThreads.find(
+    (candidate) => candidate.id === records.thread.activeProviderThreadId,
+  );
+  if (window?.runId !== runId || providerThread === undefined) return undefined;
+  return { providerThread, window, nowMs, sample };
+});
 
-    const records = yield* projections.getThreadRecords(
-      threadId,
-      [
-        "runs",
-        "messages",
-        "providerThreads",
-        "providerTurns",
-        "runtimeRequests",
-        "turnItems",
-        "contextTransfers",
-      ],
-      {
-        messageRunIds: [runId],
-        providerThreadIds: [thread.activeProviderThreadId],
-        providerTurnThreadIds: [thread.activeProviderThreadId],
-        latestProviderTurnUsageOnly: true,
-        runStatuses: ["queued", "preparing", "starting", "running", "waiting", "rolled_back"],
-        includeLatestExecutedRun: true,
-        turnItemStatuses: ["pending", "running", "waiting"],
-        runtimeRequestStatuses: ["pending"],
-        contextTransferStatuses: ["pending"],
-      },
-    );
-    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-    const window = idleCompactionWindow(records, nowMs);
-    const providerThread = records.providerThreads.find(
-      (candidate) => candidate.id === records.thread.activeProviderThreadId,
-    );
-    if (window?.runId !== runId || providerThread === undefined) return undefined;
-    return { providerThread, window, nowMs };
-  });
-
-  const compactWhenDue = Effect.fn("IdleCompactionService.compactWhenDue")(
+const makeCompactWhenDue = (
+  settings: ServerSettings.ServerSettingsService["Service"],
+  projections: ProjectionStore.ProjectionStoreV2["Service"],
+  threadCommands: ThreadCommandExecutor.ThreadCommandExecutor["Service"],
+  sessions: ProviderSessionManager.ProviderSessionManagerV2["Service"],
+  persistCompleted: ((record: IdleCompactionRecord) => Effect.Effect<void>) | undefined,
+) =>
+  Effect.fn("IdleCompactionService.compactWhenDue")(
     function* (threadId: ThreadId, runId: RunId) {
-      const candidate = yield* readCandidate(threadId, runId);
+      const candidate = yield* readCandidate(settings, projections, threadId, runId);
       if (candidate === undefined) return;
+      const origin = candidate.sample;
       const attempt = threadCommands.withLock(
         threadId,
         Effect.gen(function* () {
-          const current = yield* readCandidate(threadId, runId);
+          const current = yield* readCandidate(settings, projections, threadId, runId, origin);
           if (current === undefined) return;
           if (current.nowMs < current.window.startMs) return current.window.startMs - current.nowMs;
           const { providerThread, window } = current;
@@ -169,6 +178,9 @@ export const makeWithSink = Effect.fn("IdleCompactionService.make")(function* (
               providerThread,
               settledRunId: runId,
               cacheExpiresAtMs: window.endMs,
+              readNowMs: sampleIdleCompactionClock().pipe(
+                Effect.map((sample) => idleCompactionNowMs(sample, origin)),
+              ),
             }) ?? Effect.undefined
           );
           if (outcome?.status !== "completed") {
@@ -204,6 +216,24 @@ export const makeWithSink = Effect.fn("IdleCompactionService.make")(function* (
       ),
   );
 
+export const makeWithSink = Effect.fn("IdleCompactionService.make")(function* (
+  onCompleted?: (record: IdleCompactionRecord) => Effect.Effect<void>,
+) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+  const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+  const ambientSink = Option.getOrUndefined(yield* Effect.serviceOption(IdleCompactionSink));
+  const persistCompleted =
+    onCompleted ?? (ambientSink === undefined ? undefined : ambientSink.persistCompleted);
+  const compactWhenDue = makeCompactWhenDue(
+    settings,
+    projections,
+    threadCommands,
+    sessions,
+    persistCompleted,
+  );
   return {
     start: () => startIdleCompactionWorker(orchestrator.streamDomainEvents, compactWhenDue),
     compactWhenDue,

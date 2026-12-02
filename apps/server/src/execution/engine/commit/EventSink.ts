@@ -33,7 +33,7 @@ import {
   EventSinkTransactionParticipants,
   type CommandExecutionAssociation,
 } from "./EventSinkParticipants.ts";
-import { replayAndBufferProjectedLiveEvents } from "../../../platform/sqlite/LiveStreamBudget.ts";
+import * as LiveStreamBudget from "../../../platform/sqlite/LiveStreamBudget.ts";
 import type { UnsequencedProjectEvent } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { projectStoredEventForWire } from "../history/WireProjection.ts";
 import { makeRunOutcomeRecorder, type RunOutcome } from "../live/RunMetrics.ts";
@@ -260,7 +260,7 @@ export interface EventSinkV2Shape {
     readonly threadId?: ThreadId;
     readonly afterSequence?: number;
     readonly eventType?: OrchestrationV2DomainEvent["type"];
-    /** Bound RPC subscribers; internal workers must not drop their subscription under load. */
+    /** RPC overflow fails; workers omit this and resync from last delivered sequence. */
     readonly bounded?: boolean;
   }) => Stream.Stream<OrchestrationV2StoredEvent, EventSinkV2Error>;
   readonly latestSequence: (input?: {
@@ -1053,9 +1053,9 @@ const layerBase: Layer.Layer<
       const matches = (stored: OrchestrationV2StoredEvent) =>
         (input?.threadId === undefined || stored.event.threadId === input.threadId) &&
         (input?.eventType === undefined || stored.event.type === input.eventType);
-      const replay = (throughSequence: number) =>
+      const replay = (fromSequence: number) => (throughSequence: number) =>
         catchUp({
-          afterSequence,
+          afterSequence: fromSequence,
           throughSequence,
           ...(input?.threadId === undefined ? {} : { threadId: input.threadId }),
           ...(input?.eventType === undefined ? {} : { eventType: input.eventType }),
@@ -1073,23 +1073,23 @@ const layerBase: Layer.Layer<
               liveEventsByType.set(input.eventType, pubsub);
             }
           }
-          if (input?.bounded === true) {
-            return replayAndBufferProjectedLiveEvents({
-              subscribe: PubSub.subscribe(pubsub),
-              latestSequence: eventStore.latestSequence(),
-              afterSequence,
-              filter: matches,
-              replay,
-              project: projectStoredEventForWire,
-            });
-          }
-          const subscription = yield* PubSub.subscribe(pubsub);
-          const highWater = yield* eventStore.latestSequence();
-          const live = Stream.fromSubscription(subscription).pipe(
-            Stream.filter((stored) => stored.sequence > Math.max(highWater, afterSequence)),
-            Stream.filter(matches),
-          );
-          return Stream.concat(replay(highWater), live);
+          const live = (fromSequence: number, project: typeof projectStoredEventForWire) => ({
+            subscribe: PubSub.subscribe(pubsub),
+            latestSequence: eventStore.latestSequence(),
+            afterSequence: fromSequence,
+            filter: matches,
+            replay: replay(fromSequence),
+            project,
+          });
+          return input?.bounded === true
+            ? LiveStreamBudget.replayAndBufferProjectedLiveEvents(
+                live(afterSequence, projectStoredEventForWire),
+              )
+            : LiveStreamBudget.replayAndResyncProjectedLiveEvents(
+                (fromSequence) => live(fromSequence, (stored) => stored),
+                undefined,
+                afterSequence,
+              );
         }),
       );
     };

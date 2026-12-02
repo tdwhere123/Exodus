@@ -172,6 +172,11 @@ export interface OrchestratorV2ReadShape {
     readonly threadId?: ThreadId;
     readonly afterSequence?: number;
     readonly eventType?: OrchestrationV2DomainEvent["type"];
+    /**
+     * RPC/WS omit this and keep overflow-fail reconnect. Internal watches pass
+     * `false` so overflow resyncs from the last delivered durable sequence.
+     */
+    readonly bounded?: boolean;
   }) => Stream.Stream<OrchestrationV2StoredEvent, OrchestratorV2Error>;
   readonly streamDomainEvents: Stream.Stream<OrchestrationV2DomainEvent, OrchestratorV2Error>;
 }
@@ -358,7 +363,7 @@ export function makeOrchestratorReadFacade({
       ),
     ),
     streamStoredEventsFrom: (input) =>
-      eventSink.stream({ ...input, bounded: true }).pipe(
+      eventSink.stream({ ...input, bounded: input?.bounded ?? true }).pipe(
         Stream.mapError(
           (cause) =>
             new OrchestratorDomainEventStreamError({

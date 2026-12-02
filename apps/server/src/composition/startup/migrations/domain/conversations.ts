@@ -5,7 +5,7 @@ export const createConversationSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`
-    CREATE TABLE exodus_conversations (
+    CREATE TABLE IF NOT EXISTS exodus_conversations (
       conversation_id TEXT PRIMARY KEY,
       kind TEXT NOT NULL CHECK (kind IN ('main', 'room', 'fork')),
       bot_id TEXT REFERENCES exodus_bots(bot_id),
@@ -20,14 +20,14 @@ export const createConversationSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE UNIQUE INDEX exodus_conversations_main_idx ON exodus_conversations(bot_id)
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_conversations_main_idx ON exodus_conversations(bot_id)
     WHERE kind = 'main'
   `;
-  yield* sql`CREATE INDEX exodus_conversations_bot_idx ON exodus_conversations(bot_id, kind)`;
+  yield* sql`CREATE INDEX IF NOT EXISTS exodus_conversations_bot_idx ON exodus_conversations(bot_id, kind)`;
 
   // The target thread ID exists before the native thread is launched.
   yield* sql`
-    CREATE TABLE "exodus_execution_bindings" (
+    CREATE TABLE IF NOT EXISTS "exodus_execution_bindings" (
       binding_id TEXT PRIMARY KEY,
       conversation_id TEXT REFERENCES exodus_conversations(conversation_id),
       bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id),
@@ -61,21 +61,21 @@ export const createConversationSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE UNIQUE INDEX exodus_execution_bindings_generation_idx
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_execution_bindings_generation_idx
     ON exodus_execution_bindings (conversation_id, bot_id, kind, generation)
     WHERE kind <> 'ephemeral_worker'
   `;
   yield* sql`
-    CREATE INDEX exodus_execution_bindings_bot_project_idx
+    CREATE INDEX IF NOT EXISTS exodus_execution_bindings_bot_project_idx
     ON exodus_execution_bindings (bot_id, project_id, status)
   `;
   yield* sql`
-    CREATE INDEX exodus_execution_bindings_conversation_idx
+    CREATE INDEX IF NOT EXISTS exodus_execution_bindings_conversation_idx
     ON exodus_execution_bindings(conversation_id)
   `;
 
   yield* sql`
-    CREATE TABLE exodus_current_bindings (
+    CREATE TABLE IF NOT EXISTS exodus_current_bindings (
       binding_id TEXT PRIMARY KEY,
       conversation_id TEXT NOT NULL,
       bot_id TEXT NOT NULL,
@@ -91,16 +91,16 @@ export const createConversationSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE UNIQUE INDEX exodus_current_bindings_conversation_idx
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_current_bindings_conversation_idx
     ON exodus_current_bindings (conversation_id) WHERE binding_kind <> 'room_member'
   `;
   yield* sql`
-    CREATE UNIQUE INDEX exodus_current_bindings_room_member_idx
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_current_bindings_room_member_idx
     ON exodus_current_bindings (conversation_id, bot_id, scope_project_key) WHERE binding_kind = 'room_member'
   `;
 
   yield* sql`
-    CREATE TABLE exodus_binding_source_dependencies (
+    CREATE TABLE IF NOT EXISTS exodus_binding_source_dependencies (
       binding_id TEXT NOT NULL REFERENCES exodus_execution_bindings(binding_id),
       project_id TEXT NOT NULL,
       recorded_at TEXT NOT NULL,
@@ -108,7 +108,7 @@ export const createConversationSchema = Effect.gen(function* () {
     ) STRICT, WITHOUT ROWID
   `;
   yield* sql`
-    CREATE TABLE exodus_execution_snapshots (
+    CREATE TABLE IF NOT EXISTS exodus_execution_snapshots (
       snapshot_id TEXT NOT NULL PRIMARY KEY,
       snapshot_json TEXT NOT NULL CHECK (json_valid(snapshot_json)),
       binding_id TEXT GENERATED ALWAYS AS (json_extract(snapshot_json, '$.bindingId'))
@@ -121,16 +121,16 @@ export const createConversationSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE INDEX exodus_execution_snapshots_binding_idx
+    CREATE INDEX IF NOT EXISTS exodus_execution_snapshots_binding_idx
     ON exodus_execution_snapshots (binding_id, binding_generation, snapshot_id)
   `;
   yield* sql`
-    CREATE INDEX exodus_execution_snapshots_thread_idx
+    CREATE INDEX IF NOT EXISTS exodus_execution_snapshots_thread_idx
     ON exodus_execution_snapshots (thread_id, snapshot_id)
   `;
   // A run can report adoption again after a resume. Keep the earlier observations.
   yield* sql`
-    CREATE TABLE exodus_execution_adoptions (
+    CREATE TABLE IF NOT EXISTS exodus_execution_adoptions (
       observation_id INTEGER PRIMARY KEY,
       run_id TEXT NOT NULL REFERENCES exodus_execution_snapshots(run_id),
       adoption_json TEXT NOT NULL CHECK (json_valid(adoption_json)),
@@ -138,12 +138,12 @@ export const createConversationSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE INDEX exodus_execution_adoptions_run_idx
+    CREATE INDEX IF NOT EXISTS exodus_execution_adoptions_run_idx
     ON exodus_execution_adoptions (run_id, observation_id)
   `;
 
   yield* sql`
-    CREATE TABLE exodus_context_evidence (
+    CREATE TABLE IF NOT EXISTS exodus_context_evidence (
       run_id TEXT NOT NULL,
       snapshot_id TEXT NOT NULL,
       assembly_id TEXT NOT NULL,
@@ -154,8 +154,15 @@ export const createConversationSchema = Effect.gen(function* () {
     ) STRICT
   `;
 
+  yield* createConversationExpansionSchema;
+});
+
+/** Tables absorbed into 003 after the EngineBaseline snapshot; skipped when those tables already exist. */
+export const createConversationExpansionSchema = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
   yield* sql`
-    CREATE TABLE exodus_chapter_anchors (
+    CREATE TABLE IF NOT EXISTS exodus_chapter_anchors (
       anchor_id TEXT PRIMARY KEY CHECK (length(trim(anchor_id)) > 0),
       conversation_id TEXT NOT NULL REFERENCES exodus_conversations(conversation_id),
       binding_id TEXT NOT NULL REFERENCES exodus_execution_bindings(binding_id),
@@ -178,15 +185,15 @@ export const createConversationSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE INDEX exodus_chapter_anchors_conversation_order_idx
+    CREATE INDEX IF NOT EXISTS exodus_chapter_anchors_conversation_order_idx
     ON exodus_chapter_anchors (conversation_id, display_order, anchor_id)
   `;
   yield* sql`
-    CREATE INDEX exodus_chapter_anchors_binding_kind_idx
+    CREATE INDEX IF NOT EXISTS exodus_chapter_anchors_binding_kind_idx
     ON exodus_chapter_anchors (conversation_id, binding_id, kind)
   `;
   yield* sql`
-    CREATE TRIGGER exodus_chapter_anchors_preserve_invariants
+    CREATE TRIGGER IF NOT EXISTS exodus_chapter_anchors_preserve_invariants
     BEFORE UPDATE ON exodus_chapter_anchors
     WHEN NEW.anchor_id <> OLD.anchor_id
       OR NEW.conversation_id <> OLD.conversation_id
@@ -203,7 +210,7 @@ export const createConversationSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TABLE exodus_compaction_records (
+    CREATE TABLE IF NOT EXISTS exodus_compaction_records (
       compaction_id TEXT PRIMARY KEY CHECK (length(trim(compaction_id)) > 0),
       conversation_id TEXT NOT NULL REFERENCES exodus_conversations(conversation_id),
       binding_id TEXT NOT NULL REFERENCES exodus_execution_bindings(binding_id),
@@ -233,15 +240,15 @@ export const createConversationSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE UNIQUE INDEX exodus_compaction_records_binding_entry_idx
+    CREATE UNIQUE INDEX IF NOT EXISTS exodus_compaction_records_binding_entry_idx
     ON exodus_compaction_records (binding_id, pi_entry_id)
   `;
   yield* sql`
-    CREATE INDEX exodus_compaction_records_conversation_idx
+    CREATE INDEX IF NOT EXISTS exodus_compaction_records_conversation_idx
     ON exodus_compaction_records (conversation_id, binding_id, created_at DESC)
   `;
   yield* sql`
-    CREATE TRIGGER exodus_compaction_records_immutable
+    CREATE TRIGGER IF NOT EXISTS exodus_compaction_records_immutable
     BEFORE UPDATE ON exodus_compaction_records
     WHEN NEW.compaction_id <> OLD.compaction_id
       OR NEW.conversation_id <> OLD.conversation_id
@@ -255,7 +262,7 @@ export const createConversationSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TABLE exodus_handoff_evidence (
+    CREATE TABLE IF NOT EXISTS exodus_handoff_evidence (
       handoff_id TEXT PRIMARY KEY CHECK (length(trim(handoff_id)) > 0),
       conversation_id TEXT NOT NULL REFERENCES exodus_conversations(conversation_id),
       source_binding_id TEXT REFERENCES exodus_execution_bindings(binding_id),
@@ -285,11 +292,11 @@ export const createConversationSchema = Effect.gen(function* () {
     ) STRICT
   `;
   yield* sql`
-    CREATE INDEX exodus_handoff_evidence_target_binding_idx
+    CREATE INDEX IF NOT EXISTS exodus_handoff_evidence_target_binding_idx
     ON exodus_handoff_evidence (target_binding_id, created_at DESC)
   `;
   yield* sql`
-    CREATE INDEX exodus_handoff_evidence_target_run_idx
+    CREATE INDEX IF NOT EXISTS exodus_handoff_evidence_target_run_idx
     ON exodus_handoff_evidence (target_run_id)
   `;
 });

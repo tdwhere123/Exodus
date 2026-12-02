@@ -5,8 +5,7 @@
 | 需要什么                           | 入口                                                                                     |
 | ---------------------------------- | ---------------------------------------------------------------------------------------- |
 | 当前计划总表、四阶段顺序与编排规则 | [plans/README.md](plans/README.md)                                                       |
-| 后端切片卡（`BE-01`–`BE-07`）      | [plans/backend/](plans/backend/)                                                         |
-| 前端切片卡（`FE-01`–`FE-18`）      | [plans/frontend/](plans/frontend/)                                                       |
+| 前端切片卡（`FE-06`–`FE-18`）      | [plans/frontend/](plans/frontend/)                                                       |
 | 完整后置方向与进入条件             | [plans/backlog.md](plans/backlog.md)                                                     |
 | 当前源码核查事实、外部参考与边界   | [research.md](research.md)                                                               |
 | 产品决定 D01–D33                   | [specs/product.md](specs/product.md)                                                     |

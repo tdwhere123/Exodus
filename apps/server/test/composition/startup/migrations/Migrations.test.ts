@@ -19,6 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import {
   BUILD_MIGRATION_HEAD,
   hasPendingMigrations,
+  migrationHistoryConflicts,
   migrationManifest,
   runMigrations,
 } from "../../../../src/composition/startup/migrations/Migrations.ts";
@@ -376,6 +377,26 @@ const readFreshSchema = Effect.gen(function* () {
   yield* runMigrations();
   return yield* readSchema;
 }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })));
+
+describe("migrationHistoryConflicts", () => {
+  it("accepts EngineBaseline as the recorded name of id 1", () => {
+    assert.deepStrictEqual(
+      migrationHistoryConflicts([
+        { id: 1, name: "EngineBaseline" },
+        { id: 2, name: "WorkflowsBaseline" },
+        { id: 3, name: "ExodusBaseline" },
+      ]),
+      [],
+    );
+  });
+
+  it("still rejects a different recorded name at id 1", () => {
+    assert.include(
+      migrationHistoryConflicts([{ id: 1, name: "OrchestrationEvents" }]).join("\n"),
+      "1_EngineBaselineV2 (recorded: OrchestrationEvents)",
+    );
+  });
+});
 
 describe("runMigrations", () => {
   it.effect("resumes the baselines after an interrupted migration sequence", () =>
@@ -1360,20 +1381,541 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(sqlite)),
   );
 
-  it.effect("rejects the retired engine baseline before applying pending migrations", () =>
+  it.effect("treats EngineBaseline as the recorded name of 1_EngineBaselineV2", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runMigrations({ toMigrationInclusive: 1 });
       yield* sql`UPDATE effect_sql_migrations SET name = 'EngineBaseline' WHERE migration_id = 1`;
-      yield* sql`PRAGMA query_only = ON`;
-      const error = yield* Effect.flip(runMigrations());
-      assert.include(error.message, "1_EngineBaselineV2 (recorded: EngineBaseline)");
-      assert.deepStrictEqual(yield* readHistory, [[1, "EngineBaseline"]]);
-      assert.deepStrictEqual(
-        yield* sql`SELECT name FROM sqlite_master WHERE name = 'workflow_runs'`,
-        [],
-      );
+      assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(1));
+      assert.deepStrictEqual(yield* readHistory, [
+        [1, "EngineBaseline"],
+        ...migrationManifest.slice(1),
+      ]);
     }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("migrates the desktop launch seed that recorded EngineBaseline", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "desktop-launch-seed-" });
+      const dbPath = path.join(dir, "statev2.sqlite");
+      yield* fs.copyFile(
+        path.join(
+          import.meta.dirname,
+          "../../../../../../scripts/fixtures/desktop-launch/statev2.sqlite",
+        ),
+        dbPath,
+      );
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA foreign_keys = ON`;
+        const seededAt = "2026-11-26T00:00:00.000Z";
+        for (const [effectId, status] of [
+          ["eff-pending", "pending"],
+          ["eff-succeeded", "succeeded"],
+          ["eff-failed", "failed"],
+          ["eff-cancelled", "cancelled"],
+        ] as const) {
+          yield* sql`
+            INSERT INTO orchestration_v2_effect_outbox (
+              effect_id, command_id, thread_id, effect_type, payload_json, status,
+              available_at, created_at, updated_at
+            ) VALUES (
+              ${effectId}, 'cmd-seed', 'thread', 'provider-turn.start', '{}', ${status},
+              ${seededAt}, ${seededAt}, ${seededAt}
+            )
+          `;
+        }
+        // Column only, no 001 table CHECK: plant the unpaired writes a weaker upgrade would keep.
+        yield* sql`ALTER TABLE orchestration_v2_effect_outbox ADD COLUMN outcome_code TEXT`;
+        yield* sql`
+          UPDATE orchestration_v2_effect_outbox
+          SET outcome_code = 'succeeded' WHERE effect_id = 'eff-pending'
+        `;
+
+        assert.isTrue(yield* hasPendingMigrations);
+        assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(3));
+        assert.deepStrictEqual(yield* readHistory, [
+          [1, "EngineBaseline"],
+          ...migrationManifest.slice(1),
+        ]);
+        assert.deepStrictEqual(
+          yield* sql<{ name: string }>`
+            SELECT name FROM sqlite_master WHERE name = 'orchestration_v2_command_receipts'
+          `,
+          [{ name: "orchestration_v2_command_receipts" }],
+        );
+        assert.deepStrictEqual(
+          yield* sql<{ name: string }>`
+            SELECT name FROM sqlite_master WHERE name = 'exodus_observation_subscriptions'
+          `,
+          [{ name: "exodus_observation_subscriptions" }],
+        );
+        assert.deepStrictEqual(
+          yield* sql<{ name: string }>`
+            SELECT name FROM sqlite_master WHERE name = 'exodus_rooms'
+          `,
+          [{ name: "exodus_rooms" }],
+        );
+        const outboxColumns = yield* sql<{ name: string }>`
+          PRAGMA table_info(orchestration_v2_effect_outbox)
+        `;
+        assert.isTrue(outboxColumns.some(({ name }) => name === "outcome_code"));
+        const receiptColumns = yield* sql<{ name: string }>`
+          PRAGMA table_info(orchestration_command_receipts)
+        `;
+        assert.isTrue(receiptColumns.some(({ name }) => name === "result_proof_json"));
+        assert.deepStrictEqual(
+          yield* sql<{ effect_id: string; status: string; outcome_code: string | null }>`
+            SELECT effect_id, status, outcome_code FROM orchestration_v2_effect_outbox
+            ORDER BY effect_id
+          `,
+          [
+            { effect_id: "eff-cancelled", status: "cancelled", outcome_code: "cancelled" },
+            { effect_id: "eff-failed", status: "failed", outcome_code: "failed" },
+            { effect_id: "eff-pending", status: "pending", outcome_code: null },
+            { effect_id: "eff-succeeded", status: "succeeded", outcome_code: "succeeded" },
+          ],
+        );
+        const [table] = yield* sql<{ sql: string }>`
+          SELECT sql FROM sqlite_master
+          WHERE type = 'table' AND name = 'orchestration_v2_effect_outbox'
+        `;
+        assert.isDefined(table);
+        assert.include(table?.sql ?? "", "status = 'succeeded' AND outcome_code = 'succeeded'");
+        yield* Effect.flip(sql`
+          UPDATE orchestration_v2_effect_outbox
+          SET status = 'succeeded' WHERE effect_id = 'eff-pending'
+        `);
+        yield* Effect.flip(sql`
+          UPDATE orchestration_v2_effect_outbox
+          SET outcome_code = 'succeeded' WHERE effect_id = 'eff-pending'
+        `);
+        yield* sql`SELECT outcome_code FROM orchestration_v2_effect_outbox`;
+        yield* sql`SELECT result_proof_json FROM orchestration_command_receipts`;
+        assert.deepStrictEqual(yield* runMigrations(), []);
+        assert.isFalse(yield* hasPendingMigrations);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "completes bot expansion after an interrupted first table instead of treating it as the whole group",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "desktop-launch-partial-" });
+        const dbPath = path.join(dir, "statev2.sqlite");
+        yield* fs.copyFile(
+          path.join(
+            import.meta.dirname,
+            "../../../../../../scripts/fixtures/desktop-launch/statev2.sqlite",
+          ),
+          dbPath,
+        );
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`PRAGMA foreign_keys = ON`;
+          yield* sql`
+            CREATE TABLE exodus_bot_skill_configs (
+              bot_id TEXT NOT NULL,
+              skill_id TEXT NOT NULL,
+              enabled INTEGER NOT NULL,
+              version INTEGER NOT NULL,
+              updated_at TEXT NOT NULL,
+              PRIMARY KEY (bot_id, skill_id)
+            )
+          `;
+          assert.deepStrictEqual(
+            yield* sql<{ name: string }>`
+              SELECT name FROM sqlite_master
+              WHERE type = 'table' AND name IN (
+                'exodus_bot_skill_configs',
+                'exodus_bot_batches',
+                'exodus_bot_batch_items',
+                'exodus_bot_deletion_jobs',
+                'exodus_bot_deletion_steps'
+              )
+              ORDER BY name
+            `,
+            [{ name: "exodus_bot_skill_configs" }],
+          );
+
+          assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(3));
+          assert.deepStrictEqual(
+            yield* sql<{ name: string }>`
+              SELECT name FROM sqlite_master
+              WHERE type = 'table' AND name IN (
+                'exodus_bot_skill_configs',
+                'exodus_bot_batches',
+                'exodus_bot_batch_items',
+                'exodus_bot_deletion_jobs',
+                'exodus_bot_deletion_steps',
+                'exodus_rooms'
+              )
+              ORDER BY name
+            `,
+            [
+              { name: "exodus_bot_batch_items" },
+              { name: "exodus_bot_batches" },
+              { name: "exodus_bot_deletion_jobs" },
+              { name: "exodus_bot_deletion_steps" },
+              { name: "exodus_bot_skill_configs" },
+              { name: "exodus_rooms" },
+            ],
+          );
+          assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "keeps rows in a leftover skill-config table while filling the rest of the bot expansion",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "desktop-launch-skill-row-" });
+        const dbPath = path.join(dir, "statev2.sqlite");
+        yield* fs.copyFile(
+          path.join(
+            import.meta.dirname,
+            "../../../../../../scripts/fixtures/desktop-launch/statev2.sqlite",
+          ),
+          dbPath,
+        );
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`PRAGMA foreign_keys = ON`;
+          yield* sql`
+            CREATE TABLE exodus_bot_skill_configs (
+              bot_id TEXT NOT NULL,
+              skill_id TEXT NOT NULL,
+              enabled INTEGER NOT NULL,
+              version INTEGER NOT NULL,
+              updated_at TEXT NOT NULL,
+              PRIMARY KEY (bot_id, skill_id)
+            )
+          `;
+          yield* sql`
+            INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, version, updated_at)
+            VALUES ('bot-keep', 'skill-keep', 1, 1, '2026-01-01T00:00:00.000Z')
+          `;
+
+          assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(3));
+          assert.deepStrictEqual(
+            yield* sql<{ bot_id: string; skill_id: string; enabled: number }>`
+              SELECT bot_id, skill_id, enabled FROM exodus_bot_skill_configs
+            `,
+            [{ bot_id: "bot-keep", skill_id: "skill-keep", enabled: 1 }],
+          );
+          assert.deepStrictEqual(
+            yield* sql<{ name: string }>`
+              SELECT name FROM sqlite_master
+              WHERE type = 'table' AND name IN (
+                'exodus_bot_batches',
+                'exodus_bot_batch_items',
+                'exodus_bot_deletion_jobs',
+                'exodus_bot_deletion_steps'
+              )
+              ORDER BY name
+            `,
+            [
+              { name: "exodus_bot_batch_items" },
+              { name: "exodus_bot_batches" },
+              { name: "exodus_bot_deletion_jobs" },
+              { name: "exodus_bot_deletion_steps" },
+            ],
+          );
+          assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "keeps compaction rows and unique indexes while filling a missing conversation expansion table",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "desktop-launch-compaction-" });
+        const dbPath = path.join(dir, "statev2.sqlite");
+        yield* fs.copyFile(
+          path.join(
+            import.meta.dirname,
+            "../../../../../../scripts/fixtures/desktop-launch/statev2.sqlite",
+          ),
+          dbPath,
+        );
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`PRAGMA foreign_keys = ON`;
+          yield* sql`
+            CREATE TABLE exodus_compaction_records (
+              compaction_id TEXT PRIMARY KEY,
+              conversation_id TEXT NOT NULL,
+              binding_id TEXT NOT NULL,
+              thread_id TEXT NOT NULL,
+              provider_thread_id TEXT NOT NULL,
+              pi_entry_id TEXT NOT NULL,
+              summary_text TEXT NOT NULL,
+              covered_run_ordinal_from INTEGER NOT NULL,
+              covered_run_ordinal_to INTEGER NOT NULL,
+              constituent_sources_json TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            )
+          `;
+          yield* sql`
+            CREATE UNIQUE INDEX exodus_compaction_records_binding_entry_idx
+            ON exodus_compaction_records (binding_id, pi_entry_id)
+          `;
+          yield* sql`
+            INSERT INTO exodus_compaction_records (
+              compaction_id, conversation_id, binding_id, thread_id, provider_thread_id,
+              pi_entry_id, summary_text, covered_run_ordinal_from, covered_run_ordinal_to,
+              constituent_sources_json, created_at
+            ) VALUES (
+              'comp-keep', 'conv-keep', 'bind-keep', 'thread-keep', 'pi-thread',
+              'entry-keep', 'Keep this summary', 1, 2, '[]', '2026-01-01T00:00:00.000Z'
+            )
+          `;
+
+          assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(3));
+          assert.deepStrictEqual(
+            yield* sql<{ compaction_id: string; pi_entry_id: string }>`
+              SELECT compaction_id, pi_entry_id FROM exodus_compaction_records
+            `,
+            [{ compaction_id: "comp-keep", pi_entry_id: "entry-keep" }],
+          );
+          assert.deepStrictEqual(
+            yield* sql<{ name: string }>`
+              SELECT name FROM sqlite_master
+              WHERE type = 'index' AND name = 'exodus_compaction_records_binding_entry_idx'
+            `,
+            [{ name: "exodus_compaction_records_binding_entry_idx" }],
+          );
+          assert.deepStrictEqual(
+            yield* sql<{ name: string }>`
+              SELECT name FROM sqlite_master
+              WHERE type = 'table' AND name IN (
+                'exodus_chapter_anchors',
+                'exodus_compaction_records',
+                'exodus_handoff_evidence'
+              )
+              ORDER BY name
+            `,
+            [
+              { name: "exodus_chapter_anchors" },
+              { name: "exodus_compaction_records" },
+              { name: "exodus_handoff_evidence" },
+            ],
+          );
+          assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "keeps work-item rows and unique indexes while filling missing work expansion tables",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "desktop-launch-work-row-" });
+        const dbPath = path.join(dir, "statev2.sqlite");
+        yield* fs.copyFile(
+          path.join(
+            import.meta.dirname,
+            "../../../../../../scripts/fixtures/desktop-launch/statev2.sqlite",
+          ),
+          dbPath,
+        );
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`PRAGMA foreign_keys = ON`;
+          const timestamp = "2026-01-01T00:00:00.000Z";
+          yield* sql`
+            INSERT INTO exodus_bots (
+              bot_id, name, identity_color, lifecycle, is_main, version, created_at, updated_at
+            ) VALUES ('bot-keep', 'Keep', 'sage', 'active', 1, 1, ${timestamp}, ${timestamp})
+          `;
+          yield* sql`
+            INSERT INTO exodus_conversations (
+              conversation_id, kind, bot_id, room_id, version, created_at, updated_at
+            ) VALUES ('conv-keep', 'main', 'bot-keep', NULL, 1, ${timestamp}, ${timestamp})
+          `;
+          yield* sql`
+            INSERT INTO exodus_execution_bindings (
+              binding_id, conversation_id, bot_id, kind, generation, cwd, thread_id,
+              status, version, created_at, updated_at
+            ) VALUES (
+              'bind-keep', 'conv-keep', 'bot-keep', 'bot_main', 1, '/scratch', 'thread-keep',
+              'valid', 1, ${timestamp}, ${timestamp}
+            )
+          `;
+          yield* sql`
+            CREATE TABLE exodus_work_items (
+              work_item_id TEXT PRIMARY KEY,
+              title TEXT,
+              goal TEXT NOT NULL,
+              completion_condition TEXT NOT NULL,
+              origin_conversation_id TEXT,
+              origin_binding_id TEXT,
+              origin_message_id TEXT,
+              origin_initiator_kind TEXT NOT NULL,
+              origin_initiator_bot_id TEXT,
+              origin_delivery_id TEXT,
+              workflow_run_id TEXT,
+              workflow_step_name TEXT,
+              origin_audience_json TEXT NOT NULL,
+              responsible_bot_id TEXT NOT NULL,
+              project_id TEXT,
+              status TEXT NOT NULL,
+              waiting_reason TEXT,
+              current_attempt_id TEXT,
+              result_source_id TEXT,
+              result_source_revision INTEGER,
+              artifacts_json TEXT NOT NULL DEFAULT '[]',
+              version INTEGER NOT NULL,
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL,
+              UNIQUE (work_item_id, origin_conversation_id, origin_binding_id)
+            )
+          `;
+          yield* sql`
+            CREATE UNIQUE INDEX exodus_work_items_delivery_idx
+            ON exodus_work_items (origin_delivery_id) WHERE origin_delivery_id IS NOT NULL
+          `;
+          yield* sql`
+            CREATE UNIQUE INDEX exodus_work_items_workflow_step_idx
+            ON exodus_work_items (workflow_run_id, workflow_step_name)
+            WHERE workflow_run_id IS NOT NULL AND workflow_step_name IS NOT NULL
+          `;
+          yield* sql`
+            INSERT INTO exodus_work_items (
+              work_item_id, title, goal, completion_condition,
+              origin_conversation_id, origin_binding_id, origin_message_id,
+              origin_initiator_kind, origin_initiator_bot_id, origin_audience_json,
+              responsible_bot_id, status, artifacts_json, version, created_at, updated_at
+            ) VALUES (
+              'work-keep', 'Keep this work', 'Keep this work', 'Done',
+              'conv-keep', 'bind-keep', 'msg-keep',
+              'bot', 'bot-keep', '{"kind":"bot_private","botId":"bot-keep"}',
+              'bot-keep', 'open', '[]', 1, ${timestamp}, ${timestamp}
+            )
+          `;
+
+          assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(3));
+          assert.deepStrictEqual(
+            yield* sql<{ work_item_id: string; goal: string }>`
+              SELECT work_item_id, goal FROM exodus_work_items
+            `,
+            [{ work_item_id: "work-keep", goal: "Keep this work" }],
+          );
+          assert.deepStrictEqual(
+            yield* sql<{ name: string }>`
+              SELECT name FROM sqlite_master
+              WHERE type = 'index' AND name IN (
+                'exodus_work_items_delivery_idx',
+                'exodus_work_items_workflow_step_idx'
+              )
+              ORDER BY name
+            `,
+            [
+              { name: "exodus_work_items_delivery_idx" },
+              { name: "exodus_work_items_workflow_step_idx" },
+            ],
+          );
+          assert.deepStrictEqual(
+            yield* sql<{ name: string }>`
+              SELECT name FROM sqlite_master
+              WHERE type = 'table' AND name IN (
+                'exodus_work_items',
+                'exodus_work_attempts',
+                'exodus_work_deliveries'
+              )
+              ORDER BY name
+            `,
+            [
+              { name: "exodus_work_attempts" },
+              { name: "exodus_work_deliveries" },
+              { name: "exodus_work_items" },
+            ],
+          );
+          assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "rolls back expanded 003 objects when the foreign key check fails and completes them on retry",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "desktop-launch-fk-" });
+        const dbPath = path.join(dir, "statev2.sqlite");
+        yield* fs.copyFile(
+          path.join(
+            import.meta.dirname,
+            "../../../../../../scripts/fixtures/desktop-launch/statev2.sqlite",
+          ),
+          dbPath,
+        );
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`PRAGMA foreign_keys = OFF`;
+          yield* sql`
+            INSERT INTO scheduled_task_webhook_replay_keys (task_id, replay_key, delivery_id, expires_at)
+            VALUES ('missing-task', 'replay-key', 'delivery', 1000)
+          `;
+          yield* sql`PRAGMA foreign_keys = ON`;
+
+          const error = yield* Effect.flip(runMigrations());
+          if (error._tag !== "MigrationError") return yield* Effect.die(error);
+          assert.equal(error.kind, "BadState");
+          assert.include(error.message, "foreign key violation");
+          assert.deepStrictEqual(yield* readHistory, [
+            [1, "EngineBaseline"],
+            [2, "WorkflowsBaseline"],
+            [3, "ExodusBaseline"],
+          ]);
+          assert.deepStrictEqual(
+            yield* sql<{ name: string }>`
+              SELECT name FROM sqlite_master WHERE name IN (
+                'exodus_bot_skill_configs', 'exodus_rooms', 'exodus_observation_subscriptions'
+              )
+            `,
+            [],
+          );
+
+          yield* sql`DELETE FROM scheduled_task_webhook_replay_keys WHERE task_id = 'missing-task'`;
+          assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(3));
+          assert.deepStrictEqual(
+            yield* sql<{ name: string }>`
+              SELECT name FROM sqlite_master
+              WHERE name IN (
+                'exodus_bot_skill_configs', 'exodus_bot_batches', 'exodus_rooms'
+              )
+              ORDER BY name
+            `,
+            [
+              { name: "exodus_bot_batches" },
+              { name: "exodus_bot_skill_configs" },
+              { name: "exodus_rooms" },
+            ],
+          );
+          assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("rejects retired migration IDs and names in a complete baseline ledger", () =>

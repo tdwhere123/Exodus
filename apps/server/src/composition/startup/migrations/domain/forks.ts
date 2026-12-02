@@ -5,7 +5,7 @@ export const createForkSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`
-    CREATE TABLE exodus_forks (
+    CREATE TABLE IF NOT EXISTS exodus_forks (
       fork_conversation_id TEXT PRIMARY KEY REFERENCES exodus_conversations(conversation_id),
       bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id),
       origin_conversation_id TEXT NOT NULL REFERENCES exodus_conversations(conversation_id),
@@ -58,7 +58,7 @@ export const createForkSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TRIGGER exodus_forks_verify_fork_conversation
+    CREATE TRIGGER IF NOT EXISTS exodus_forks_verify_fork_conversation
     BEFORE INSERT ON exodus_forks
     WHEN NOT EXISTS (
       SELECT 1 FROM exodus_conversations
@@ -72,7 +72,7 @@ export const createForkSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TRIGGER exodus_forks_verify_origin_conversation
+    CREATE TRIGGER IF NOT EXISTS exodus_forks_verify_origin_conversation
     BEFORE INSERT ON exodus_forks
     WHEN NOT EXISTS (
       SELECT 1 FROM exodus_conversations
@@ -86,7 +86,7 @@ export const createForkSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TRIGGER exodus_forks_verify_origin_binding
+    CREATE TRIGGER IF NOT EXISTS exodus_forks_verify_origin_binding
     BEFORE INSERT ON exodus_forks
     WHEN NOT EXISTS (
       SELECT 1 FROM exodus_execution_bindings
@@ -102,7 +102,7 @@ export const createForkSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TRIGGER exodus_forks_verify_fork_binding
+    CREATE TRIGGER IF NOT EXISTS exodus_forks_verify_fork_binding
     BEFORE INSERT ON exodus_forks
     WHEN NOT EXISTS (
       SELECT 1 FROM exodus_execution_bindings
@@ -118,7 +118,7 @@ export const createForkSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TRIGGER exodus_forks_verify_handoff
+    CREATE TRIGGER IF NOT EXISTS exodus_forks_verify_handoff
     BEFORE INSERT ON exodus_forks
     WHEN NEW.handoff_id IS NOT NULL
       AND NOT EXISTS (
@@ -133,7 +133,7 @@ export const createForkSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TRIGGER exodus_forks_immutable_lineage
+    CREATE TRIGGER IF NOT EXISTS exodus_forks_immutable_lineage
     BEFORE UPDATE ON exodus_forks
     WHEN NEW.fork_conversation_id <> OLD.fork_conversation_id
       OR NEW.bot_id <> OLD.bot_id
@@ -155,17 +155,17 @@ export const createForkSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE INDEX idx_exodus_forks_origin
+    CREATE INDEX IF NOT EXISTS idx_exodus_forks_origin
     ON exodus_forks(origin_conversation_id, created_at DESC, fork_conversation_id)
   `;
 
   yield* sql`
-    CREATE INDEX idx_exodus_forks_bot
+    CREATE INDEX IF NOT EXISTS idx_exodus_forks_bot
     ON exodus_forks(bot_id, status, updated_at DESC)
   `;
 
   yield* sql`
-    CREATE TABLE exodus_fork_bring_backs (
+    CREATE TABLE IF NOT EXISTS exodus_fork_bring_backs (
       bring_back_id TEXT PRIMARY KEY CHECK (length(trim(bring_back_id)) > 0),
       fork_conversation_id TEXT NOT NULL REFERENCES exodus_forks(fork_conversation_id),
       target_conversation_id TEXT NOT NULL REFERENCES exodus_conversations(conversation_id),
@@ -181,7 +181,7 @@ export const createForkSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TRIGGER exodus_fork_bring_backs_verify_insert
+    CREATE TRIGGER IF NOT EXISTS exodus_fork_bring_backs_verify_insert
     BEFORE INSERT ON exodus_fork_bring_backs
     WHEN NOT EXISTS (
       SELECT 1 FROM exodus_execution_bindings AS b
@@ -196,7 +196,7 @@ export const createForkSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TRIGGER exodus_fork_bring_backs_immutable_update
+    CREATE TRIGGER IF NOT EXISTS exodus_fork_bring_backs_immutable_update
     BEFORE UPDATE ON exodus_fork_bring_backs
     BEGIN
       SELECT RAISE(ABORT, 'exodus_fork_bring_backs rows are immutable');
@@ -204,7 +204,7 @@ export const createForkSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE TRIGGER exodus_fork_bring_backs_immutable_delete
+    CREATE TRIGGER IF NOT EXISTS exodus_fork_bring_backs_immutable_delete
     BEFORE DELETE ON exodus_fork_bring_backs
     BEGIN
       SELECT RAISE(ABORT, 'exodus_fork_bring_backs rows cannot be deleted');
@@ -212,12 +212,12 @@ export const createForkSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE INDEX idx_exodus_fork_bring_backs_target
+    CREATE INDEX IF NOT EXISTS idx_exodus_fork_bring_backs_target
     ON exodus_fork_bring_backs(target_conversation_id, created_at, bring_back_id)
   `;
 
   yield* sql`
-    CREATE INDEX idx_exodus_fork_bring_backs_fork
+    CREATE INDEX IF NOT EXISTS idx_exodus_fork_bring_backs_fork
     ON exodus_fork_bring_backs(fork_conversation_id, created_at, bring_back_id)
   `;
 });

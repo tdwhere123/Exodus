@@ -51,6 +51,32 @@ const unquoteSystemdValue = (raw: string) =>
     : raw
   ).replaceAll("%%", "%");
 
+type BootServiceEnvironmentName =
+  | "PATH"
+  | "EXODUS_HOME"
+  | "EXODUS_INSTALL_BIN_DIR"
+  | "EXODUS_BOOT_SERVICE_UNIT";
+
+/** Environment= splits words; quote the whole NAME=value. `$` is literal; `%` is a specifier. */
+export function renderSystemdEnvironmentAssignment(
+  name: BootServiceEnvironmentName,
+  value: string,
+): string {
+  const assignment = `${name}=${value.replaceAll("%", "%%")}`;
+  return `Environment=${
+    /[\s"'\\=]/.test(value)
+      ? `"${assignment.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`
+      : assignment
+  }`;
+}
+
+export function withoutSystemdEnvironmentAssignment(contents: string, name: "PATH"): string {
+  return contents.replace(
+    new RegExp(`^Environment=(?:"${name}=(?:\\\\.|[^"\\\\])*"|${name}=.*)$`, "m"),
+    `Environment=${name}=`,
+  );
+}
+
 const unescapeXmlText = (value: string) =>
   value.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
 
@@ -79,8 +105,14 @@ export const disabledServiceTask = (taskXml: string): string =>
 
 export function serviceUnitEnvironmentValueOf(
   contents: string,
-  name: "EXODUS_HOME" | "EXODUS_INSTALL_BIN_DIR",
+  name: Exclude<BootServiceEnvironmentName, "EXODUS_BOOT_SERVICE_UNIT">,
 ): string | undefined {
+  const quoted = new RegExp(`^Environment="${name}=((?:\\\\.|[^"\\\\])*)"\\s*$`, "m").exec(
+    contents,
+  )?.[1];
+  if (quoted !== undefined) {
+    return quoted.replaceAll('\\"', '"').replaceAll("\\\\", "\\").replaceAll("%%", "%");
+  }
   const systemd = new RegExp(`^Environment=${name}=(.*)$`, "m").exec(contents)?.[1];
   if (systemd !== undefined) return unquoteSystemdValue(systemd.trim());
   const plist = new RegExp(`<key>${name}</key>\\s*<string>([^<]*)</string>`).exec(contents)?.[1];

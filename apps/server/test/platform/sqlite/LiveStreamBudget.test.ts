@@ -11,6 +11,7 @@ import {
   bufferLatestLiveStream,
   makeLiveStreamBudget,
   replayAndBufferProjectedLiveEvents,
+  replayAndResyncProjectedLiveEvents,
   type RetainedLiveItem,
 } from "../../../src/platform/sqlite/LiveStreamBudget.ts";
 
@@ -46,6 +47,36 @@ describe("LiveStreamBudget", () => {
       );
       expect(yield* budget.usage).toEqual({ retainedItems: 0, retainedSerializedBytes: 0 });
     }),
+  );
+
+  it.effect("keeps a hard per-item cap on live retain", () =>
+    Effect.gen(function* () {
+      const budget = yield* makeLiveStreamBudget({ maxSerializedBytes: 100 });
+      const oversized = { sequence: 1, text: "x".repeat(200) };
+      expect(Buffer.byteLength(JSON.stringify(oversized))).toBeGreaterThan(100);
+      const result = yield* budget.retain(oversized).pipe(Effect.result);
+      expect(result._tag).toBe("Failure");
+      if (result._tag === "Failure") expect(result.failure._tag).toBe("LiveStreamBufferError");
+    }),
+  );
+
+  it.effect(
+    "reserves a replay slot for an over-budget durable item while live already occupies the cap",
+    () =>
+      Effect.gen(function* () {
+        const budget = yield* makeLiveStreamBudget({ maxSerializedBytes: 100 });
+        const live = { sequence: 2, text: "ok" };
+        const oversized = { sequence: 1, text: "x".repeat(200) };
+        expect(Buffer.byteLength(JSON.stringify(live))).toBeLessThan(100);
+        expect(Buffer.byteLength(JSON.stringify(oversized))).toBeGreaterThan(100);
+        const held = yield* budget.retain(live);
+        const replayed = yield* budget.retainReplay(oversized);
+        expect(replayed.value).toEqual(oversized);
+        budget.release([replayed]);
+        const second = yield* budget.retainReplay({ sequence: 3, text: "next" });
+        expect(second.value.sequence).toBe(3);
+        budget.release([held, second]);
+      }),
   );
 });
 
@@ -240,5 +271,163 @@ describe("replayAndBufferProjectedLiveEvents", () => {
         expect(yield* Fiber.join(reader)).toEqual([first, overlap, last]);
         expect(yield* PubSub.size(pubsub)).toBe(0);
       }),
+  );
+});
+
+describe("replayAndResyncProjectedLiveEvents", () => {
+  it.effect("hands off from overflow to durable replay without loss, reorder, or duplicates", () =>
+    Effect.gen(function* () {
+      const pubsub = yield* PubSub.unbounded<Event>();
+      const events = [
+        { sequence: 1, text: "one" },
+        { sequence: 2, text: "two" },
+        { sequence: 3, text: "three" },
+        { sequence: 4, text: "four" },
+      ];
+      const durable = [events[0]!];
+      let highWater = 1;
+      const pull = yield* Stream.toPull(
+        replayAndResyncProjectedLiveEvents(
+          (afterSequence) => ({
+            project: (event: Event) => event,
+            subscribe: PubSub.subscribe(pubsub),
+            latestSequence: Effect.sync(() => highWater),
+            afterSequence,
+            replay: (throughSequence) =>
+              Stream.fromIterable(
+                durable.filter(
+                  (event) => event.sequence > afterSequence && event.sequence <= throughSequence,
+                ),
+              ),
+          }),
+          { maxItems: 1 },
+          0,
+        ),
+      );
+      const received = [...(yield* pull)];
+      durable.push(...events.slice(1));
+      highWater = 4;
+      yield* PubSub.publishAll(pubsub, events.slice(1));
+      while (received.length < events.length) {
+        received.push(...(yield* pull));
+      }
+      expect(received).toEqual(events);
+      expect(new Set(received.map((event) => event.sequence)).size).toBe(events.length);
+      expect(yield* PubSub.size(pubsub)).toBe(0);
+    }),
+  );
+
+  it.effect(
+    "delivers a single over-budget durable item then the next item without retrying the same cursor",
+    () =>
+      Effect.gen(function* () {
+        const oversized = { sequence: 1, text: "x".repeat(200) };
+        const next = { sequence: 2, text: "ok" };
+        expect(Buffer.byteLength(JSON.stringify(oversized))).toBeGreaterThan(100);
+        expect(Buffer.byteLength(JSON.stringify(next))).toBeLessThan(100);
+        const durable = [oversized, next];
+        let replayStarts = 0;
+        const pull = yield* Stream.toPull(
+          replayAndResyncProjectedLiveEvents(
+            (afterSequence) => ({
+              project: (event: Event) => event,
+              subscribe: PubSub.unbounded<Event>().pipe(Effect.flatMap(PubSub.subscribe)),
+              latestSequence: Effect.succeed(2),
+              afterSequence,
+              replay: (throughSequence) => {
+                replayStarts += 1;
+                if (replayStarts > 3) {
+                  return Stream.die(new Error("durable replay retried from the same cursor"));
+                }
+                return Stream.fromIterable(
+                  durable.filter(
+                    (event) => event.sequence > afterSequence && event.sequence <= throughSequence,
+                  ),
+                );
+              },
+            }),
+            { maxSerializedBytes: 100 },
+            0,
+          ),
+        );
+        expect([...(yield* pull)]).toEqual([oversized]);
+        expect([...(yield* pull)]).toEqual([next]);
+        expect(replayStarts).toBe(1);
+      }),
+  );
+
+  it.effect(
+    "replays an over-budget durable item after a live append during the high-water read",
+    () =>
+      Effect.gen(function* () {
+        const oversized = { sequence: 1, text: "x".repeat(200) };
+        const next = { sequence: 2, text: "ok" };
+        expect(Buffer.byteLength(JSON.stringify(oversized))).toBeGreaterThan(100);
+        expect(Buffer.byteLength(JSON.stringify(next))).toBeLessThan(100);
+        const pubsub = yield* PubSub.unbounded<Event>();
+        const subscribed = yield* Deferred.make<PubSub.Subscription<Event>>();
+        const highWaterStarted = yield* Deferred.make<void>();
+        const highWater = yield* Deferred.make<number>();
+        const durable = [oversized, next];
+        let replayStarts = 0;
+        const reader = yield* replayAndResyncProjectedLiveEvents(
+          (afterSequence) => ({
+            project: (event: Event) => event,
+            subscribe: PubSub.subscribe(pubsub).pipe(
+              Effect.tap((subscription) => Deferred.succeed(subscribed, subscription)),
+            ),
+            latestSequence: Deferred.succeed(highWaterStarted, undefined).pipe(
+              Effect.andThen(Deferred.await(highWater)),
+            ),
+            afterSequence,
+            replay: (throughSequence) => {
+              replayStarts += 1;
+              if (replayStarts > 3) {
+                return Stream.die(new Error("durable replay retried from the same cursor"));
+              }
+              return Stream.fromIterable(
+                durable.filter(
+                  (event) => event.sequence > afterSequence && event.sequence <= throughSequence,
+                ),
+              );
+            },
+          }),
+          { maxSerializedBytes: 100 },
+          0,
+        ).pipe(Stream.take(2), Stream.runCollect, Effect.forkScoped);
+        yield* Deferred.await(subscribed);
+        yield* Deferred.await(highWaterStarted);
+        yield* PubSub.publish(pubsub, next);
+        yield* Deferred.succeed(highWater, 2);
+        expect(yield* Fiber.join(reader)).toEqual([oversized, next]);
+        expect(replayStarts).toBe(1);
+      }),
+  );
+
+  it.effect("releases the live subscription when the resyncing consumer unsubscribes", () =>
+    Effect.gen(function* () {
+      const pubsub = yield* PubSub.unbounded<Event>();
+      const subscribed = yield* Deferred.make<PubSub.Subscription<Event>>();
+      const fiber = yield* Stream.runDrain(
+        replayAndResyncProjectedLiveEvents(
+          (afterSequence) => ({
+            project: (event: Event) => event,
+            subscribe: PubSub.subscribe(pubsub).pipe(
+              Effect.tap((subscription) => Deferred.succeed(subscribed, subscription)),
+            ),
+            latestSequence: Effect.succeed(0),
+            afterSequence,
+            replay: () => Stream.empty,
+          }),
+          { maxItems: 2 },
+        ),
+      ).pipe(Effect.forkScoped);
+      const subscription = yield* Deferred.await(subscribed);
+      yield* Fiber.interrupt(fiber);
+      yield* subscription.shutdownHook.await;
+      expect(yield* PubSub.size(pubsub)).toBe(0);
+      yield* PubSub.publish(pubsub, { sequence: 1, text: "after unsubscribe" });
+      expect(yield* PubSub.size(pubsub)).toBe(0);
+    }),
   );
 });

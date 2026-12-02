@@ -89,14 +89,20 @@ it.effect(
       yield* Effect.gen(function* () {
         const workflows = yield* Workflows.Workflows;
         const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
-        const legacyTarget = yield* definitions.save("legacy.ts", `
+        const legacyTarget = yield* definitions.save(
+          "legacy.ts",
+          `
           T3.workflow("legacy", {
             version: 2, payload: Schema.Struct({}),
             agent: { botId: "bot", projectId: null, target: { kind: "main", threadId: "thread:main" } },
           }, () => Effect.void);
-        `);
+        `,
+        );
         assert.isFalse(legacyTarget.changed);
-        assert.match(legacyTarget.problems[0]!.message, /Migration required for workflow legacy@2, step agent assignment/);
+        assert.match(
+          legacyTarget.problems[0]!.message,
+          /Migration required for workflow legacy@2, step agent assignment/,
+        );
         assert.isFalse(yield* fileSystem.exists(at("legacy.ts")));
         const held = yield* workflows.start("hold", {}, { idempotencyKey: "h" });
         yield* workflows.waitFor(held.runId, (run) => run.status === "waiting");
@@ -146,6 +152,13 @@ it.effect(
           'T3.workflow("hooks", { version: 1, payload: T3.WebhookRequest, triggers: [T3.webhook("in"), T3.webhook("in")] }, () => Effect.void);\n',
         );
         assert.include(twoHooks.problems[0]?.message ?? "", 'two hooks named "in"');
+        // Plain ids are accepted; a blank botId fails the file at load, not later at agent start.
+        const blankBot = yield* definitions.save(
+          "blank-bot.ts",
+          'T3.workflow("blank-bot", { version: 1, payload: Schema.Struct({}), agent: { botId: "", projectId: null, target: { kind: "worker" } } }, () => Effect.void);\n',
+        );
+        assert.isFalse(blankBot.changed);
+        assert.include(blankBot.problems[0]?.message ?? "", "non-blank");
         assert.include((yield* definitions.remove("hold.ts")).problems[0]?.message ?? "", "hold@1");
         assert.deepStrictEqual(
           (yield* definitions.read).files.map((file) => file.name),

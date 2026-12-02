@@ -119,7 +119,7 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 **宿主环境感知与物理资源准入（WSL2 ~11 GB 一期基线）**：
 
 - **感知与准入分离**：扩展 `HostResources` 为服务端共享轻量采样权威（发布 epoch、revision、采样时间、新鲜度与测量出处；Linux 下同时观测 guest `MemAvailable` 与目标 cgroup 及其祖先上限，不可读项显式标 `unknown`；空闲 5s / 重型活跃或等待期最高 1s，关闭诊断 UI 释放详细 `ResourceTelemetry` 需求但不停止准入）。详细进程树历史保留在现有 `ResourceTelemetry` 内存环形缓冲。
-- **原子准入与生命周期租约**：单物理域唯一准入所有者；先鉴权后分类，明确有界的轻量操作直通；构建/测试/类型检查/重型脚本与不透明 shell 走重型许可（WSL 基线默认 `1` 个保守重型槽位）。采样在临界区外完成，临界区内原子校验新鲜度、受护能力、空闲槽位及各内存域 `headroom − safetyWatermark − outstandingReservations >= requestedBytes`，预约早于唤醒。生命周期为 `waiting → reserved → launching → running → draining → terminal`（无法证实子进程排空时进入 `cleanup_unknown` 并保守保留占用）。重启时先隔离旧所有者 epoch、对账存活 scope、隔离不确定容量再放行等待队列；绝不因连接中断盲目重放不确定 shell。
+- **原子准入与生命周期租约**：单物理域唯一准入所有者；先鉴权后分类，明确有界的轻量操作直通；构建/测试/类型检查/重型脚本与不透明 shell 走重型许可（WSL 基线默认 `1` 个保守重型槽位）。采样在临界区外完成，临界区内原子校验新鲜度、受护能力、空闲槽位及各内存域 `headroom − safetyWatermark − outstandingReservations >= requestedBytes`，预约早于唤醒。生命周期为 `waiting → reserved → launching → running → draining → terminal`（无法证实子进程排空时进入 `cleanup_unknown` 并保守保留占用）。重启时先隔离旧所有者 epoch、对账存活 scope、隔离不确定容量再放行等待队列；绝不因连接中断盲目重放不确定 shell。`finish`/`cancel` 立即 `updateWaiters`；每秒刷新环只服务样本/压力恢复，不是排队提升路径。
 - **真实控制边界分级（如实标注，绝不宣称监听即防 OOM）**：
   - **硬强制（Hard Enforced）**：仅限已实证落入有效 Linux cgroup/scope 内的受管工作负载（含其子进程与嵌套/后台派生进程）；受保护重型配置在所需容器边界不可验证时 fail-closed。
   - **宿主协作受管（Host-Managed Cooperative）**：受管 Pi `bash` 执行器（授权后预约，不依赖可能中途被拦的早置 hook；封锁或改道受保护运行下的裸 RPC `user_bash`）、结构化 Git/worktree/setup/settle 脚本与本地受管服务，统一在各自真实启动器处纳管。
@@ -129,7 +129,7 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 
 ## 5. 持久化与接纳
 
-- `exodus_` 表与底座共用 SQLite、迁移与 `SqlClient`；当前迁移以 `apps/server/src/composition/startup/migrations/Migrations.ts` 的 manifest 为权威；本次基线包含 001–003 与 015–020（head 20），不为整理文档再次 squash。保留迁移历史冲突守卫与逐迁移外键校验，拒绝静默改写不兼容旧库。
+- `exodus_` 表与底座共用 SQLite、迁移与 `SqlClient`；当前迁移以 `apps/server/src/composition/startup/migrations/Migrations.ts` 的 manifest 为权威；本次基线包含 001–003 与 015–020（head 20），不为整理文档再次 squash。保留迁移历史冲突守卫与逐迁移外键校验，拒绝静默改写不兼容旧库。B17 已退役原生 `scheduled_tasks` 写入器；基线 DDL 与 webhook FK、观察独立日程排除、Bot/存储清理仍保留该表，供升级库存量行兼容。`observationRecovery` 对 `["scheduled-task",…]` 订阅在匹配 `enabled = 1` 行缺失时 `denied_auth`。不得为清名而 squash `001` 或在仍有这些读者/FK 时 DROP 表。
 - 领域命令在单事务内写领域记录、业务回执（规范化摘要幂等：同键同载荷回原结果，异载荷报冲突）、领域事件与 `EffectOutbox` effect。Main 控制类命令（Stop / 队列变更 / 审批确认）统一先通过 `requestReservation` 在短事务占住请求指纹与冻结原生目标，再执行原生动作。
 - 原生 `orchestration_command_receipts` 保存自包含 `result_proof_json`（原目标、结果摘要、队列/暂停版本与受影响 Run），确保 24h 事件日志裁剪后幂等恢复不失效。`orchestration_v2_effect_outbox` 以机器可读 `outcome_code` 驱动恢复、指标与 GC（`last_error` 仅作诊断文本）。
 - 派发类 effect 声明穷尽恢复分类，只等原生接纳即释放槽位；超时或缺失回执保持 `unknown` 原位对账，严禁换新键盲重派。时间语义严格分离：外部时间/日历计划/外部过期用民用 UTC；进程内延迟与配额窗用成对 `(generation, mono_ms)` 单调计时且跨重启保守重建；顺序与代次用单调序列/版本。
@@ -139,6 +139,7 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 - 领域投影、Observation 投影与宿主物理资源等待/运维投影均复用统一连接监管、快照、游标、增量移除（含作用域退出与撤权）与重快照协议（基于 `orchestration_events` 各自独立 stream/cursor，彻底淘汰 250ms 全表轮询与无分页快照）；`client-runtime` 按环境/作用域共享唯一 follower 与命令组合，最后一个读者卸载时释放订阅而不影响服务端采集。
 - 客户端 reducer 负责 schema、不可变 ID、单调版本、墓碑与游标校验，**不运行与服务端竞争的独立业务状态机**（如 Room `native_accepted` 后 Run 失败须与服务端及完整快照保持一致）；遇不可变冲突或协议异常触发 resync，绝不静默丢弃实体同时推进游标。
 - 物理资源投影暴露 `operationId`、阶段、等待原因、请求/可用/已预约字节、队列位置、epoch/revision、实证控制级别与受权执行引用。跨段 Main 每行保留 `conversationId / bindingId / threadId / runId / messageId`。
+- `EventSink` 共享扇出保持 `PubSub.unbounded`，`publishAll` 与 SQLite 提交路径不得因慢消费者阻塞，也不得把事务内原子写入拆成提交后异步监听。每条订阅的 live 尾有界（`LIVE_STREAM_MAX_ITEMS` / 序列化字节上限）。RPC `stream({ bounded: true })`（`streamStoredEventsFrom` 默认，含 WS `threadStreams`）溢出时失败，由客户端按最后序号重连；内部 `stream` / `streamDomainEvents` / reactions 与 `ProviderContinuationService` 的 `run.updated` 监视（`bounded: false`）溢出后按已投递持久序号分页追平并无缝接上 live 尾，禁止静默丢事件、乱序或对已投递序号重复投递。退订必须释放该订阅的 PubSub 与 buffer。
 
 ## 7. Pi-only 与执行适配
 
@@ -186,7 +187,9 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 | 取消 WorkItem / 暂停 Automation | 暂停阻断后续新接纳，取消独立作用于已入队/运行中的 WorkItem；恢复默认不自动补跑旧事件  | 复活旧 Attempt、声称撤销外部副作用或删改环境事实        |
 | 关闭视图或离开页面              | 仅释放前端订阅与视图容器                                                              | 停止环境采集、关闭物理资源准入或唤醒模型                |
 
-**重启恢复顺序**：① 启动 `EffectOutbox`、`Scheduler`、观察同步与延续服务前先装载删除/撤权/取消屏障，并在物理资源域隔离旧所有者 epoch、对账存活 scope 与不确定容量；② 捕获启动前存量观察/Automation 代次，核实 provider session、原生 Run、自包含回执与 outbox `outcome_code`，恢复游标与覆盖区间（离线旧事件默认只补事实不补副作用）；③ 对账 Delivery、WorkAttempt、结果与未完结生命周期操作（不跳过缺回执 `unknown`，不因重启清零配额）；④ 客户端先读快照再续流。
+**宿主 Relay 退出**：`ManagedEndpointRuntime` 用 `prependListener` 接收 `SIGINT`/`SIGTERM`，在同进程组 connector 退出之前钉住 `shutdownSignalReceived`；Scope finalizer 在 `applyConfig(null)` 前同样置位，覆盖 Windows IPC `stop` → `Effect.interrupt` 无信号的路径。监督器不得在关停后再次 spawn。
+
+**重启恢复顺序**：① 启动 `EffectOutbox`、`Scheduler`、观察同步与延续服务前先装载删除/撤权/取消屏障，并在物理资源域隔离旧所有者 epoch、对账存活 scope 与不确定容量；② 捕获启动前存量观察/Automation 代次，核实 provider session、原生 Run、自包含回执与 outbox `outcome_code`，恢复游标与覆盖区间（离线旧事件默认只补事实不补副作用）；③ 对账 Delivery、WorkAttempt、结果与未完结生命周期操作（不跳过缺回执 `unknown`，不因重启清零配额）；④ 客户端先读快照再续流。空闲压缩的进程内单调等待不跨重启恢复（新进程按持久 `promptCacheExpiresAt` 对账墙钟）。`IdleCompactionSession.compact` 使用 service 传入的进程内 `nowMs`，不在 compact 时再读墙钟。
 
 **Bot 生命周期与共享采集分离**：默认归档、永久删除单独确认；归档立屏障并暂停该 Bot 名下 Automation（恢复不自动重开），**共享环境采集与对其他受权消费者可见的事实继续存续**；永久删除断点续清私聊段、Pi session、人格版本、受管资产、执行快照与该 Bot 归属策略/专属凭证，保留 Room 墓碑与必要审计存证，不删用户外部项目文件。
 

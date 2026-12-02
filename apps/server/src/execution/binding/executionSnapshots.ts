@@ -1,4 +1,4 @@
-import type { RunId, ThreadId, BotId } from "@exodus/contracts/protocol/identity";
+import { BotId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";
@@ -36,6 +36,9 @@ export class SnapshotPersonaVersions extends Context.Service<
 const StoredExecutionSnapshot = Schema.Struct({
   ...ExecutionSnapshot.fields,
   explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
+  workflowContinuation: Schema.optionalKey(
+    Schema.Struct({ botId: BotId, ancestorBotIds: Schema.Array(BotId) }),
+  ),
 }).check(Schema.makeFilter(Schema.is(ExecutionSnapshot)));
 const SnapshotJson = Schema.fromJsonString(StoredExecutionSnapshot);
 const encodeSnapshot = Schema.encodeEffect(SnapshotJson);

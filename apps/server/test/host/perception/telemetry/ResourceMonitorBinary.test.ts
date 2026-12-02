@@ -98,7 +98,18 @@ describe("ResourceMonitorBinary", () => {
           prefix: "t3-resource-monitor-binary-",
         });
         const projectDirectory = path.join(baseDir, "repo");
-        const distDirectory = path.join(projectDirectory, "apps", "server", "dist");
+        // Tests run the .ts module, so cargo walks six levels from
+        // apps/server/src/host/perception/telemetry to native/resource-monitor.
+        // Remapping dirname onto dist overshoots to /native and /tmp/native.
+        const sourceLayoutDirectory = path.join(
+          projectDirectory,
+          "apps",
+          "server",
+          "src",
+          "host",
+          "perception",
+          "telemetry",
+        );
         const binaryDirectory = path.join(
           projectDirectory,
           "native",
@@ -107,20 +118,19 @@ describe("ResourceMonitorBinary", () => {
           profile,
         );
         const binaryPath = path.join(binaryDirectory, "t3-resource-monitor.exe");
-        yield* fileSystem.makeDirectory(distDirectory, { recursive: true });
+        yield* fileSystem.makeDirectory(sourceLayoutDirectory, { recursive: true });
         yield* fileSystem.makeDirectory(binaryDirectory, { recursive: true });
         yield* fileSystem.writeFileString(binaryPath, "binary");
         yield* fileSystem.chmod(binaryPath, 0o755);
 
         const sourceDirectory = path.resolve(import.meta.dirname, "../../../../src/host/perception/telemetry");
         const service = yield* ResourceMonitorBinary.make().pipe(
-          // The packaged module resolves the binary relative to dist.
           Effect.provideService(Path.Path, {
             ...path,
             resolve: (...segments) =>
               path.resolve(
                 ...segments.map((segment) =>
-                  segment === sourceDirectory ? distDirectory : segment,
+                  segment === sourceDirectory ? sourceLayoutDirectory : segment,
                 ),
               ),
           }),

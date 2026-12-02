@@ -12,15 +12,15 @@ import { assert, it } from "@effect/vitest";
 import type { DesktopAppActivationRequest } from "@exodus/contracts/host";
 import { resolveDesktopAppControlAddress } from "@exodus/shared/desktopAppControl";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import * as NetService from "@exodus/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stdio from "effect/Stdio";
 import * as TestConsole from "effect/testing/TestConsole";
-import { Command } from "effect/cli";
+import { Command, TerminalCapabilities } from "effect/cli";
 import { describe, expect } from "vite-plus/test";
 
-import { makeCli } from "../../../../src/composition/startup/binCli.ts";
+import { layerCliRuntime, makeCli } from "../../../../src/composition/startup/binCli.ts";
 import { acquireServerOwnership } from "../../../../src/host/connection/service/serverOwnership.ts";
 import * as ProcessRunner from "../../../../src/platform/process/processRunner.ts";
 
@@ -66,12 +66,7 @@ const setProcessEnv = (name: string, value: string) => {
 const runCli = (args: ReadonlyArray<string>, env: Record<string, string> = {}) =>
   Command.runWith(makeCli(), { version: "0.0.0" })(args).pipe(
     Effect.provide(
-      Layer.mergeAll(
-        NodeServices.layer,
-        NodeCrypto.layer,
-        NetService.layer,
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env })),
-      ),
+      Layer.mergeAll(layerCliRuntime, ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
     ),
   );
 
@@ -249,11 +244,57 @@ describe("t3 server command safety", () => {
 });
 
 describe("t3 app", () => {
-  it.effect("reports the Exodus command name and version", () =>
-    Effect.gen(function* () {
-      yield* runCli(["--version"]);
-      expect(yield* TestConsole.logLines).toContain("exodus v0.0.0");
-    }).pipe(Effect.provide(Layer.fresh(TestConsole.layer))),
+  it.effect.each([
+    {
+      name: "non-TTY",
+      env: {},
+      stdinIsTerminal: false,
+      stdoutIsTerminal: false,
+      capabilities: { canColor: false, canAnimate: false, canPrompt: false },
+      ansi: false,
+    },
+    {
+      name: "forced-color",
+      env: { FORCE_COLOR: "1" },
+      stdinIsTerminal: false,
+      stdoutIsTerminal: false,
+      capabilities: { canColor: true, canAnimate: false, canPrompt: false },
+      ansi: true,
+    },
+    {
+      name: "TTY + TERM=dumb",
+      env: { TERM: "dumb" },
+      stdinIsTerminal: true,
+      stdoutIsTerminal: true,
+      capabilities: { canColor: false, canAnimate: false, canPrompt: false },
+      ansi: false,
+    },
+  ] as const)(
+    "reports version for $name",
+    ({ env, stdinIsTerminal, stdoutIsTerminal, capabilities, ansi }) =>
+      Effect.gen(function* () {
+        yield* Command.runWith(makeCli(), { version: "0.0.0" })(["--version"]);
+        expect(yield* TerminalCapabilities.TerminalCapabilities).toEqual(capabilities);
+        const lines = yield* TestConsole.logLines;
+        if (ansi) {
+          expect(lines.some((line) => line.includes("\u001B") && line.includes("0.0.0"))).toBe(
+            true,
+          );
+        } else {
+          expect(lines).toContain("exodus v0.0.0");
+          expect(lines.some((line) => line.includes("\u001B"))).toBe(false);
+        }
+      }).pipe(
+        Effect.provide(TerminalCapabilities.layer),
+        Effect.provide(
+          Stdio.layerTest({
+            stdinIsTerminal: Effect.succeed(stdinIsTerminal),
+            stdoutIsTerminal: Effect.succeed(stdoutIsTerminal),
+          }),
+        ),
+        Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
+        Effect.provide(Layer.fresh(TestConsole.layer)),
+      ),
   );
 
   it.live.each(["permissions", "owner", "symlink", "missing owner"] as const)(

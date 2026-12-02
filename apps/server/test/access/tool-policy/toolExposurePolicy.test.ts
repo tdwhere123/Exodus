@@ -377,6 +377,25 @@ describe("toolExposurePolicy", () => {
     expect(resolveToolExposureTier(PRODUCTION_CATALOG, grantedMain, "exodus_start_worker")).toBe(
       "deferred",
     );
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, grantedMain, "delegate_task")).toBe(
+      "forbidden",
+    );
+    expect(isToolCallableByPolicy(PRODUCTION_CATALOG, grantedMain, "delegate_task")).toBe(false);
+    expect(isToolSearchableByPolicy(PRODUCTION_CATALOG, grantedMain, "delegate_task")).toBe(false);
+    for (const kind of ["room_member", "bot_fork"] as const) {
+      const granted = makeSession({
+        kind,
+        projectId,
+        hasActiveProjectGrant: true,
+        isMainBot: false,
+      });
+      expect(resolveToolExposureTier(PRODUCTION_CATALOG, granted, "delegate_task")).toBe(
+        "forbidden",
+      );
+      expect(resolveToolExposureTier(PRODUCTION_CATALOG, granted, "exodus_start_worker")).toBe(
+        "deferred",
+      );
+    }
     expect(resolveToolExposureTier(PRODUCTION_CATALOG, grantedMain, "exodus_ui")).toBe("deferred");
     expect(resolveToolExposureTier(PRODUCTION_CATALOG, grantedMain, "html_render")).toBe(
       "deferred",
@@ -437,6 +456,7 @@ describe("toolExposurePolicy", () => {
       "update_self_habits",
       "exodus_create_bots",
       "exodus_start_worker",
+      "delegate_task",
       "exodus_history_search",
       "exodus_history_read",
       "exodus_history_context",
@@ -533,6 +553,7 @@ describe("toolExposurePolicy", () => {
     expect(resolveToolExposureTier(PRODUCTION_CATALOG, nativeThread, "delegate_task")).toBe(
       "direct",
     );
+    expect(isToolCallableByPolicy(PRODUCTION_CATALOG, nativeThread, "delegate_task")).toBe(true);
     expect(resolveToolExposureTier(PRODUCTION_CATALOG, nativeThread, "preview_open")).toBe(
       "deferred",
     );

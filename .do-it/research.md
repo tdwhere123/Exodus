@@ -37,12 +37,12 @@
 
 | 发现                                 | 当前证据                                                                                                                                                                         | 去向与限制                                                                                                    |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| EventSink 仍使用 unbounded           | `apps/server/src/execution/engine/commit/EventSink.ts:301,1071`；1076–1092 bounded 是显式选项；1016–1048 已有持久 replay；323–336 保护提交/发表顺序                              | BE-01 核查消费者与慢消费者压力。存在 unbounded 不是已证实泄漏；直接改阻塞队列也可能损害发布链                 |
-| native schedule 退场仍有源码残余     | `automation/delivery/observationRecovery.ts:416–435` 查 scheduled_tasks；`composition/startup/migrations/001_EngineBaselineV2.ts:516–598` 建相关表/索引；B17 已退役原生服务/tool | BE-02 查可达性、存量数据和现行消费者后再定删留；不能仅凭旧名认定死代码                                        |
-| 宿主信号由 relay runtime 注册        | `host/connection/relay/ManagedEndpointRuntime.ts:246–261` 自行监听 SIGINT/SIGTERM，且有同进程组解释                                                                              | BE-03 核查 owner/退出竞态，不能只因监听器存在判错；PSM 已是小组合服务，旧拆分目标过时                         |
-| IdleCompaction 窗口仍读取 civil time | `execution/engine/reactions/IdleCompactionService.ts:147–153`；旧 B13 记录 WSL 时间跃迁影响短 TTL                                                                                | BE-04 沿 policy 复现前后跳/重启，先分外部时间和相对预算再决定改动                                             |
-| 资源准入已有完整机制                 | `host/admission/resourceAdmission.ts:300–333,375–403,472–508,554–598,685–691` 有 guard、预约、cleanup_unknown、样本/epoch、限时刷新、队列与循环                                  | BE-05 测现有机制，不重新实现；GPU/磁盘/API 是独立后置需求                                                     |
-| Room 路由与可靠性分层已存在          | `conversation/room/routing/roomRouting.ts:13–32` 很薄；admission:169–228/360–448 冻结与原子接纳；reconciler:71–146/156–186 区分 accepted/rejected/absent/unknown                 | BE-06 在相同语义下比较；用户已确认候选为 `https://github.com/herdrdev/herdr`（尚未核查 SHA/源码），不预设替换 |
+| EventSink 共享扇出仍 unbounded       | `EventSink.ts` 的 `liveEvents` / `liveEventsByType` 仍是 `PubSub.unbounded`（发布不阻塞提交）。RPC `streamStoredEventsFrom` 默认 `bounded: true` 溢出失败；默认 `stream` / `streamDomainEvents` / reactions 与 `ProviderContinuationService`（`bounded: false`）溢出后按已投递序号 durable resync。实测见 `EventSink.backpressure.test.ts`。 | **BE-01 已收口**：禁止把共享 PubSub 改成阻塞队列；禁止静默丢事件。WS overflow-fail 仍走 `bounded: true`。 |
+| native schedule 退场仍有源码残余     | 生产 `src/` 无 `INSERT INTO scheduled_tasks`。残留读者：`observationRecovery.ts` 存量 `["scheduled-task",…]` 订阅、`observationStore.independentScheduleMatches`、`botLifecycleParticipants` **DELETE**、`storageCleanup` **SELECT** 启用行决定 scratch 保留（不是 DELETE）、webhook FK。基线 DDL 仍在 `001_EngineBaselineV2.ts:516–598`。 | **BE-02 兼容表保留**：不 DROP、不 squash `001`。恢复路径对缺失/禁用 leftover 行 `denied_auth`。**不要把整卡标通过**：真实用户升级库存量行仍 **NOT_VERIFIED**。 |
+| 宿主信号由 relay runtime 注册        | `ManagedEndpointRuntime` `prependListener` SIGINT/SIGTERM 钉 `shutdownSignalReceived`，Scope finalizer 在 `applyConfig(null)` 前同样置位。隔离进程假 spawner 覆盖 JS 监听顺序；Linux `real-group-exit` 是同进程组 smoke（PGID 必须为正整数且等于 detached fixture PID，才发 group SIGTERM）。`prependListener` **不能**关闭 native waitpid-before-parent-SIGTERM 窗口。 | **BE-03 生产修复保留**。native waitpid 窗口仍 **NOT_VERIFIED**。Windows 真 IPC/服务 launcher 仍 **NOT_VERIFIED**。 |
+| IdleCompaction 进程内时钟            | Service 把等待钉在单调时钟（`idleCompactionNowMs`）；`IdleCompactionSession.compact` 用同一 `nowMs` 对照 `cacheExpiresAtMs`，不再读 `DateTime.now`。墙钟只用于首次观察与重启对账。 | **BE-04 已收口**。Pi 压缩算法未改。 |
+| 资源准入已有完整机制                 | 测量记录必须带 SHA 与复现命令。`resourceAdmission.measurement.test.ts` 用 live 时钟量 light/FIFO/排队中 light 与样本恢复墙钟，禁止 `return 1000` 锁死 1003ms。生产准入代码未改。RSS 报 start/end 与 checkpoint high-water（抽点，不是峰值 profiler）。SHA `71e2c34f253069c41f5dc8d3d41f6823e18f120a`：start/end RSS 215.6→256.4 MB，样本恢复 1007ms。 | **BE-05 不改生产**。复现 `vp test run apps/server/test/host/admission/resourceAdmission.measurement.test.ts`。GPU/磁盘/API 仍后置。Windows/macOS/cgroup 硬强制 **NOT_VERIFIED**。 |
+| Room 路由与可靠性分层已存在          | `apps/server/src/conversation/room/routing/roomRouting.ts:13–32` 很薄；`admission/roomAdmission.ts:169–282,360–481` 冻结与原子接纳；`recovery/roomDeliveryReconciler.ts:71–147` 区分 accepted/rejected/absent/unknown | **BE-06 已收口（保留现状）**：见 [§6](#6-be-06-room-通信研究收口)。herdr 不是同语义 Room 协议；不替换、不局部借入、不开实施卡 |
 
 Pi 当前 `packages/providers/pi/src/server/session/runtime/sessionEventPump.ts:418–450,518–584` 已处理自动重试、压缩、settlement、stale connection 与串行 permit；`turnSettlement.ts:160–186` 区分中断/失败/完成。后端质量优化不能再叠一层重试，也不能因为本地适配收尾而让远端同时重写这条链路。
 
@@ -63,7 +63,7 @@ Workflow 文档检查发现：通用 DSL 接受的能力不等于 Exodus 正式 
 
 真实产品参考用于观察局部机制：[Linear](https://linear.app/)、[Things](https://culturedcode.com/things/)、[Raycast](https://www.raycast.com/)、[Rauno](https://rauno.me/)。比较重点是信息层级、密度、键盘/焦点、快捷操作和动效反馈，不要求 Exodus 长成这些产品，也不由观感推断其源码架构。
 
-UI SDK、Open Vetta、Paseo、Theia、Dockview 等仍是按具体问题再研究的候选；本轮没有证明需要迁移现有组件体系。多 Bot 通信候选已由用户确认为 `https://github.com/herdrdev/herdr`，待 BE-06 固定提交 SHA 与源码实读后再给结论，不预设替换。
+UI SDK、Open Vetta、Paseo、Theia、Dockview 等仍是按具体问题再研究的候选；本轮没有证明需要迁移现有组件体系。多 Bot 通信候选 `https://github.com/herdrdev/herdr` 已由 BE-06 固定 SHA 实读并收口：它是终端复用器，不是 Exodus Room 协议；**保留现状，无后续实施卡**（[§6](#6-be-06-room-通信研究收口)）。
 
 ## 5. 旧 reviews 的承接
 
@@ -78,3 +78,94 @@ W4 DDL 是历史关闭决定。当前 `composition/startup/migrations/Migrations
 旧历史的 NOT_VERIFIED 也要去重：B13 的 Rust/cargo 未运行已被 B13R1/R2 后续 20/20 覆盖；旧 F1a/F1b/F1f 不在当时后端验证范围，不能推导到今天仍未完成。Windows/macOS、移动真机、Electron/SEA、strace、live forge OAuth 等无新证据项仍未验证；S37 明列商业付费端点、Copilot 实际缓存保温、MCP stateless、交互终端 resume、强制 bash 临时文件失败未验证。
 
 原材料固定历史：[架构决定](https://github.com/tdwhere123/Exodus/blob/f222ee157e34681ba16c87c51320aac2b3f4c09d/.do-it/reviews/B13-architecture-decisions.md)、[审计与后续候选](https://github.com/tdwhere123/Exodus/blob/f222ee157e34681ba16c87c51320aac2b3f4c09d/.do-it/reviews/B13-deep-audit.md)。删除工作树 reviews 不删除历史证据，也不保留旧计划作为第二份现行规范。
+
+## 6. BE-06 Room 通信研究收口
+
+日期：2026-12-01。对照基线 `f222ee157e34681ba16c87c51320aac2b3f4c09d`，随后 `main` HEAD `224d6599eba3f8a317aadcfae49c1a809b743d5e`。`apps/server/src/conversation/room/`、`packages/contracts/src/conversation/room/`、`packages/client-runtime/src/conversation/room/` 在两提交间 diff 为空；下列行号对两者均成立。产品合同见 [product.md D15–D17、D22、D27](specs/product.md)、[conversations.md §7](specs/conversations.md#7-room)、[architecture.md §§5/10/11](specs/architecture.md)。用户已确认：**保留现状，不新开实施卡**。
+
+本环境未执行 Room 测试、构建或并发负载。下列为源码确认；运行结果另标。
+
+### 6.1 权威数据流与状态消费者
+
+未写目录的 Room 源文件均在 `apps/server/src/conversation/room/`。
+
+```
+用户发送
+  → routing/roomRouting.ts:13–32（纯函数：无 Bot @ → Coordinator；@A @B → 仅被点名成员）
+  → admission/roomAdmission.ts:451–481 admitRoomMessage
+       112–128 同 requestId 回放；载荷哈希不同 → request_conflict
+       138–154 loadRouting；462–470 按收件人准备 binding
+  → CommandAdmission 单事务 commitRoomMessage:416–449
+       307–357 一条 exodus_room_messages + 一条 exodus_source_refs
+       360–414 每收件人一条 RecipientDelivery、冻结快照、一条 native.dispatch effect
+  → 各成员 (roomId, botId, scopeProjectId) 线程 queue_after_active（admission/roomAdmission.ts:258）
+  → recovery/roomDeliveryReconciler.ts:71–147 四态对账；unknown 不换新键盲派
+  → OrchestrationEventStore 投影；timeline/roomHistoryQuery.ts 历史读取；packages/client-runtime/src/conversation/room/ 只跟服务端权威
+```
+
+| 状态 | 所有者 | 真实消费者 | 是否可删 |
+| ---- | ------ | ---------- | -------- |
+| `exodus_room_messages` + `exodus_source_refs` | 接纳事务 | 时间线、上下文装配、披露重验 | 否：单正式消息 |
+| `exodus_recipient_deliveries` | 接纳 / 对账 / 重试 | 派发、Stop/Cancel、投影 | 否：多收件人 |
+| `orchestration_command_receipts` | `CommandAdmission` | 同键幂等、冲突 | 否 |
+| `orchestration_v2_effect_outbox` | 接纳 + reconciler | 原生派发与恢复 | 否；`unknown` 必须先对账 |
+| `exodus_execution_bindings` / `exodus_current_bindings` | `apps/server/src/conversation/room/admission/roomMemberBindings.ts` | 每成员队列、Stop、项目 scope | 否：一人一 binding |
+| `exodus_execution_snapshots` | 接纳冻结 | 派发、权限天花板 | 否 |
+| 流式 delta | 发表路径 | 仅 UI | 已不是其他成员正式上下文 |
+| 未绑定 scratch 目录 | `discardUnboundRoomScratch` | 接纳失败回滚 | 已有清理，不是重复权威 |
+
+路由层已经极薄。接纳与对账的复杂度服务于幂等、撤权与 `unknown` 恢复，不是无消费者间接层。
+
+### 6.2 十个边界场景（源码确认）
+
+| 场景 | 结论 | 证据 |
+| ---- | ---- | ---- |
+| 无 `@` | 只投活跃 Coordinator | `apps/server/src/conversation/room/routing/roomRouting.ts:20–27`；`apps/server/test/conversation/room/routing/roomRouting.test.ts`「unmentioned message only to the coordinator」 |
+| `@A @B` | 只投 A、B，不额外唤醒 Coordinator | `apps/server/src/conversation/room/routing/roomRouting.ts:29–32`；同上测试「distinct mentioned Bots」 |
+| A 忙、B 闲仍可入队并启动 | **规范与结构支持**（每成员独立 thread / effect / `queue_after_active`）；**本环境未做并发实测** | `.do-it/specs/conversations.md` §7「一人忙不锁整个 Room」；`apps/server/src/conversation/room/admission/roomAdmission.ts:258,360–414,436–447`。**NOT_VERIFIED**（见 6.5） |
+| 单接收者失败 | 他人不受牵连 | `apps/server/test/conversation/room/delivery/roomDelivery.test.ts`「acceptance and rejection independently」；`apps/server/test/conversation/room/admission/roomAdmission.test.ts`「retries only the rejected recipient」 |
+| Coordinator 失效 | 无 `@` 失败；点名有效成员照常 | `apps/server/src/conversation/room/routing/roomRouting.ts:20–27,31–32`；`apps/server/test/conversation/room/routing/roomRouting.test.ts`「requires an active coordinator only when there are no Bot mentions」；`apps/server/test/conversation/room/admission/roomAdmission.test.ts`「rejects an inactive coordinator」 |
+| 接纳后移除成员 | 停其活跃 Run、取消未完成 Delivery、标中断、阻断复用 | `apps/server/test/conversation/room/timeline/roomTimeline.test.ts`「interrupts removed member replies…」；`apps/server/src/conversation/room/recovery/roomDeliveryReconciler.ts:97–116` 成员不再活跃 → `cancelled` |
+| 原生回执丢失 | 标 `unknown`，不对账成功不重派 | `apps/server/test/conversation/room/delivery/roomDelivery.test.ts`「without a duplicate dispatch」；`apps/server/test/conversation/room/recovery/roomRecovery.test.ts`「unknown without resubmitting」；`apps/server/src/conversation/room/delivery/roomDeliveryCommands.ts:99–128` `unknown` 先对账 |
+| 重启恢复 | 先对账 Delivery/effect，不把缺回执当可安全重发 | `.do-it/specs/architecture.md` §11；`apps/server/test/conversation/room/recovery/roomCrashRecovery.integration.test.ts`；reconciler `processLost` |
+| 单 binding Stop | 按 `roomId + botId + runId` 中断该成员 Run；点名他人 Run 拒绝 | `apps/server/src/conversation/room/delivery/roomDeliveryCommands.ts:389–424`；`apps/server/test/conversation/room/delivery/roomDelivery.test.ts`「rejects a stop request naming another member's active run」；D22 |
+| 讨论项目 ≠ 执行准入 | 可无 grant 挂载；执行 scope 仅对有活 grant 的成员落入该项目 | D16；`apps/server/src/conversation/room/admission/roomMemberBindings.ts:67–70,109`；`apps/server/test/conversation/room/admission/roomAdmission.test.ts`「uses the Room project only for the recipient with a live grant」；`apps/server/test/conversation/room/crud/roomCrud.test.ts`「mounts … without BotProjectGrants」 |
+
+同键幂等：`apps/server/src/conversation/room/admission/roomAdmission.ts:112–128,451–455` 与 `apps/server/test/conversation/room/admission/roomAdmission.test.ts` 同一 `requestId` 回放原回执、改载荷 `request_conflict`。一条用户消息对应单一 `sourceId`、多名 `RecipientDelivery`（同上测试「one official source, both delivery snapshots」）。
+
+### 6.3 herdr 固定 SHA 对照
+
+| 项 | 记录 |
+| -- | ---- |
+| 仓库 | `https://github.com/herdrdev/herdr` |
+| 固定提交 | [`e8d7d9705a7a2c89cef4dd42079379f05685af87`](https://github.com/herdrdev/herdr/commit/e8d7d9705a7a2c89cef4dd42079379f05685af87)（2026-11-19，`fix: retry interrupted handoff reads; reap pane shells in 500+ pane sessions`） |
+| 许可证 | Apache-2.0（该 SHA 的 `LICENSE`） |
+| 产品定位 | 「Terminal based agent runtime for coding agents」；README / `AGENTS.md`：PTY pane、detach/reattach、布局恢复；进程在机器重启后**不**存活 |
+
+herdr 提供终端复用、pane/PTY、agent 检测与 socket/CLI 驱动 pane（`src/pane.rs`、`src/pty/backend.rs`、`src/server/handoff.rs`）。在 Exodus Room 语义下：
+
+| Exodus 场景 | herdr 该 SHA | 结论 |
+| ----------- | ------------ | ---- |
+| 身份与受众隔离、Coordinator / `@` 路由 | 未提供 | 终端 pane，不是 Bot 成员图 |
+| 单正式消息 + 多 `RecipientDelivery` | 未提供 | 无该领域对象 |
+| SQLite 同键幂等与命令回执 | 未提供 | |
+| `unknown` 对账且禁止盲重派 | 未提供 | |
+| 乱序完成 / 部分失败按收件人 | 未提供 | |
+| 单 binding Stop | 未提供 | pane 生命周期 ≠ D22 |
+| 接纳后移出成员 | 未提供 | |
+| Room 讨论项目 ≠ `BotProjectGrant` | 未提供 | |
+| 成员忙闲与背压 | pane busy/idle 展示，不是每 Bot 原生队列 | 不可替换 D15 执行模型 |
+| 断线后恢复 | 恢复布局/会话；原进程不存活 | 不是 outbox + 回执对账 |
+
+不是同语义多收件人 Room 协议。
+
+### 6.4 决策
+
+**保留现状。** 不整体替换，不把 herdr 机制局部借入 Room 协议，不开「内部瘦身」实施卡。当前分层（薄路由 + 接纳冻结 + 四态对账）已覆盖 D15–D17、D22、D27；可删减项没有独立权威消费者。FE-15 仍只做前端旅程，不改后端 Room 协议。
+
+### 6.5 NOT_VERIFIED
+
+- 本环境未运行 `apps/server/test/conversation/room/**` 或任何 Room 集成/浏览器测试；上表测试路径只证明测试意图与源码分支，不证明本次 HEAD 实测 PASS。
+- 「A 忙时，闲着的 B 仍可入队并启动」**没有并发测试**；仅有每成员独立 binding/effect 的结构证据。
+- 未在本机克隆 herdr 或运行其测试；对照依据该固定 SHA 的 GitHub 源码与许可证。
+- GitHub Actions 自 2026-11-08 常排队/取消；旧绿跑不能当作本 HEAD 证据。

@@ -1,5 +1,5 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - observes the children the launcher spawns with Node built-ins.
-import type * as NodeChildProcess from "node:child_process";
+import * as NodeChildProcess from "node:child_process";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - the free-space probe is a plain Promise callback.
 import * as NodeFS from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - models the service manager reading disk through the launcher's Promise callback.
@@ -53,25 +53,26 @@ const spawnHook = vi.hoisted(() => ({
 
 const failRm = vi.hoisted(() => ({ path: undefined as string | undefined }));
 
-vi.mock("node:fs/promises", async (importOriginal) => {
-  const actual = await importOriginal<typeof NodeFSP>();
-  const rm: typeof actual.rm = (path, options) =>
-    path === failRm.path
-      ? Promise.reject(Object.assign(new Error("EACCES"), { code: "EACCES" }))
-      : actual.rm(path, options);
-  return { ...actual, rm };
-});
+const trackedSpawn = (
+  command: string,
+  args: readonly string[],
+  options: NodeChildProcess.SpawnOptions,
+) => {
+  const child = NodeChildProcess.spawn(command, [...args], options);
+  spawnedChildren.push(child);
+  spawnHook.current?.(child);
+  return child;
+};
 
-vi.mock("node:child_process", async (importOriginal) => {
-  const actual = await importOriginal<typeof NodeChildProcess>();
-  const spawn = (...args: Parameters<typeof actual.spawn>) => {
-    const child = actual.spawn(...args);
-    spawnedChildren.push(child);
-    spawnHook.current?.(child);
-    return child;
-  };
-  return { ...actual, spawn: spawn as typeof actual.spawn };
-});
+const trackedRm = (path: string, options?: { recursive?: boolean; force?: boolean }) =>
+  path === failRm.path
+    ? Promise.reject(Object.assign(new Error("EACCES"), { code: "EACCES" }))
+    : NodeFSP.rm(path, options);
+
+const trackedLauncher = (...args: ConstructorParameters<typeof Launcher>): Launcher => {
+  const [baseDir, state, options = {}] = args;
+  return new Launcher(baseDir, state, { spawn: trackedSpawn, rm: trackedRm, ...options });
+};
 
 const writeSparseFile = (filePath: string, size: number) =>
   Effect.gen(function* () {
@@ -296,28 +297,8 @@ setInterval(() => {}, 1_000);
       const ready = Promise.withResolvers<void>();
       const probing = Promise.withResolvers<void>();
       const capacityResult = Promise.withResolvers<void>();
-      const actualStatfs = NodeFSP.statfs;
-      const stats = yield* Effect.promise(() => actualStatfs(root));
       yield* Effect.acquireRelease(
         Effect.sync(() => {
-          vi.useFakeTimers({
-            toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"],
-          });
-          const capacity = vi.spyOn(NodeFSP, "statfs").mockImplementation(async (directory) => {
-            if (scenario === "stop" && directory === root) {
-              probing.resolve();
-              await capacityResult.promise;
-            }
-            if (
-              (scenario === "home probe error" && directory === root) ||
-              (scenario === "database probe error" && directory === path.dirname(databasePath))
-            ) {
-              throw new Error("statfs unavailable");
-            }
-            if (scenario === "failed trial start" && !recovered && NodeFS.existsSync(backupPath))
-              low = true;
-            return { ...stats, bavail: low ? 0 : 1024 ** 4, bsize: 1 };
-          });
           const log = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
             if (String(chunk).includes("Waiting for free space")) {
               blocked.resolve();
@@ -335,18 +316,34 @@ setInterval(() => {}, 1_000);
                 child.send("exit");
               }
             });
-          return { capacity, log };
+          return { log };
         }),
-        ({ capacity, log }) =>
+        ({ log }) =>
           Effect.sync(() => {
-            capacity.mockRestore();
             log.mockRestore();
             spawnHook.current = undefined;
-            vi.useRealTimers();
           }),
       );
       const beforeSpawns = spawnedChildren.length;
-      const launcher = new Launcher(root, yield* Effect.promise(() => readServiceState(statePath)));
+      const launcher = trackedLauncher(root, yield* Effect.promise(() => readServiceState(statePath)), {
+        diskSpaceRetryMs: 10,
+        readStartFreeBytes: async (directory) => {
+            if (scenario === "stop" && directory === root) {
+              probing.resolve();
+              await capacityResult.promise;
+            }
+            if (
+              !recovered &&
+              ((scenario === "home probe error" && directory === root) ||
+                (scenario === "database probe error" && directory === path.dirname(databasePath)))
+            ) {
+              throw new Error("statfs unavailable");
+            }
+            if (scenario === "failed trial start" && !recovered && NodeFS.existsSync(backupPath))
+              low = true;
+            return low ? 0 : 1024 ** 4;
+        },
+      });
       const running = launcher.run();
       yield* Effect.addFinalizer(() =>
         Effect.promise(async () => {
@@ -361,7 +358,6 @@ setInterval(() => {}, 1_000);
         yield* Effect.promise(() => stopping);
         yield* Effect.promise(() => running);
         assert.equal(spawnedChildren.length, beforeSpawns);
-        assert.equal(vi.getTimerCount(), 0);
         return;
       }
       yield* Effect.promise(() => Promise.race([blocked.promise, ready.promise, running]));
@@ -384,7 +380,6 @@ setInterval(() => {}, 1_000);
       }
       low = false;
       recovered = true;
-      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(30_000));
       yield* Effect.promise(() => Promise.race([ready.promise, running]));
       const state = yield* Effect.promise(() => readServiceState(statePath));
       assert.equal(
@@ -725,7 +720,7 @@ process.exit(0);
       );
       const run = () =>
         Effect.gen(function* () {
-          const launcher = new Launcher(
+          const launcher = trackedLauncher(
             root,
             yield* Effect.promise(() => readServiceState(statePath)),
           );
@@ -778,7 +773,7 @@ process.exit(0);
           unitPlan(root, unitVersion === "1.0.0" ? "1.1.0" : unitVersion),
         );
         const createLauncher = Effect.gen(function* () {
-          return new Launcher(root, yield* Effect.promise(() => readServiceState(statePath)), {
+          return trackedLauncher(root, yield* Effect.promise(() => readServiceState(statePath)), {
             serviceUnit: unit,
           });
         });
@@ -892,7 +887,7 @@ process.exit(0);
           }),
       );
       const spawnsBefore = spawnedChildren.length;
-      const launcher = new Launcher(
+      const launcher = trackedLauncher(
         root,
         yield* Effect.promise(() => readServiceState(statePath)),
         { stateDirOwnerPollMs: 10 },
@@ -983,7 +978,7 @@ process.exit(0);
               spawnHook.current = undefined;
             }),
         );
-        const launcher = new Launcher(
+        const launcher = trackedLauncher(
           root,
           yield* Effect.promise(() => readServiceState(statePath)),
           { stateDirOwnerPollMs: 10 },
@@ -1057,7 +1052,7 @@ process.exit(0);
             failRm.path = undefined;
           }),
       );
-      const launcher = new Launcher(root, yield* Effect.promise(() => readServiceState(statePath)));
+      const launcher = trackedLauncher(root, yield* Effect.promise(() => readServiceState(statePath)));
       const running = launcher.run();
       yield* Effect.promise(() => refused.promise);
       yield* Effect.promise(() => launcher.stop("SIGTERM"));
@@ -1155,7 +1150,7 @@ if (context.update?.status === "pending") {
           2,
         )}\n`,
       );
-      const launcher = new Launcher(
+      const launcher = trackedLauncher(
         root,
         yield* Effect.promise(() => readServiceState(statePath)),
         { serviceUnit: unit },
@@ -1173,7 +1168,7 @@ if (context.update?.status === "pending") {
       assert.equal(yield* fs.readFileString(activatedPath), state.update?.id);
       const recover = () =>
         Effect.gen(function* () {
-          const fresh = new Launcher(
+          const fresh = trackedLauncher(
             root,
             yield* Effect.promise(() => readServiceState(statePath)),
             { serviceUnit: unit },
@@ -1294,7 +1289,7 @@ if (context.update?.status === "pending") {
       );
       const unit = yield* fakeServiceUnit(fs, path, root, "0.9.0");
 
-      const launcher = new Launcher(
+      const launcher = trackedLauncher(
         root,
         yield* Effect.promise(() => readServiceState(statePath)),
         {
@@ -1389,7 +1384,7 @@ if (context.update?.status === "pending") {
           }),
         );
 
-        const launcher = new Launcher(
+        const launcher = trackedLauncher(
           root,
           yield* Effect.promise(() => readServiceState(statePath)),
         );
@@ -1487,7 +1482,7 @@ if (context.update?.status === "pending") {
           }),
         );
 
-        const launcher = new Launcher(
+        const launcher = trackedLauncher(
           root,
           yield* Effect.promise(() => readServiceState(statePath)),
           {
@@ -1580,7 +1575,7 @@ if (context.update?.status === "pending") {
         }),
       );
 
-      const launcher = new Launcher(
+      const launcher = trackedLauncher(
         root,
         yield* Effect.promise(() => readServiceState(statePath)),
         { backupSpaceProbe },
@@ -1671,7 +1666,7 @@ process.send({ type: "request-update", targetVersion: "1.1.0", dbPath: paths.dat
       );
       const lockPath = serviceLauncherLockPath(root);
       const serving = Promise.withResolvers<void>();
-      const launcher = new Launcher(
+      const launcher = trackedLauncher(
         root,
         yield* Effect.promise(() => readServiceState(statePath)),
         {
@@ -1719,7 +1714,7 @@ process.send({ type: "request-update", targetVersion: "1.1.0", dbPath: paths.dat
       } as const;
       yield* Effect.promise(() => writeServiceState(statePath, pending));
       const lockPath = serviceLauncherLockPath(root);
-      const launcher = new Launcher(root, pending, { lockPath });
+      const launcher = trackedLauncher(root, pending, { lockPath });
 
       const running = launcher.run();
       yield* Effect.promise(() => launcher.stop("SIGTERM"));
@@ -1762,7 +1757,7 @@ process.send({ type: "request-update", targetVersion: "1.1.0", dbPath: paths.dat
       } as const;
       yield* Effect.promise(() => writeServiceState(statePath, pending));
       const childCount = spawnedChildren.length;
-      const launcher = new Launcher(root, pending);
+      const launcher = trackedLauncher(root, pending);
 
       // Recovery is already queued, so this stop lands while the backup runs.
       const running = launcher.run();
@@ -1812,7 +1807,7 @@ setInterval(() => {}, 1_000);
           activeVersion: "1.0.0",
         }),
       );
-      const launcher = new Launcher(
+      const launcher = trackedLauncher(
         root,
         yield* Effect.promise(() => readServiceState(statePath)),
         {

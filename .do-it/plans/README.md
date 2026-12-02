@@ -29,18 +29,9 @@
 | [FE-17](frontend/17-workbench-and-resources.md)               | Stage 4 | 专业工作台（凹弧页签、Git 工作副本、Diff、文件/写作帷幕、终端/预览/PR）收口 | `FE-08`、`FE-12`（`FE-05` 已完成）                   | `space/{connected-panel,dock,layout}/`、`domains/{git,files,editing,environment}/`                                                     |
 | [FE-18](frontend/18-settings-and-bot-config.md)               | Stage 4 | 设置覆盖层、个人中心与专属 `BotConfigModal` 旅程收口                        | `FE-08`、`FE-09`（`FE-02`、`FE-05` 已完成）          | `domains/settings/**`、`domains/relations/bot-config/`                                                                                 |
 
-## 2. 后端卡片（`BE-01`–`BE-06`）
+## 2. 后端卡片（`BE-01`–`BE-07` · 已全部完成）
 
-支撑 `FE-09` 模型登录的 **`BE-07` 已完成验收合入 `main`**；其余 **`BE-01`–`BE-06`** 均为独立的「核查证实 → 按需最小修复/测量/研究」单切片，**暂不纳入本轮并行编排与调度范围**（仅保留清单，不在本轮并发波次中排期）。
-
-| 卡                                                    | 独立交付目标                                                      | 依赖 | 主要写入范围                                                                     |
-| ----------------------------------------------------- | ----------------------------------------------------------------- | ---- | -------------------------------------------------------------------------------- |
-| [BE-01](backend/01-eventsink-backpressure.md)         | `EventSink` 慢消费者核查与背压/断连重同步策略收敛                 | —    | `apps/server/src/execution/engine/commit/EventSink.ts` 及真实订阅方              |
-| [BE-02](backend/02-retired-schedule-cleanup.md)       | 退役 Native Schedule（`scheduled_tasks`）残余核查与清理           | —    | `apps/server/src/automation/delivery/observationRecovery.ts`、必要迁移（单写者） |
-| [BE-03](backend/03-host-exit-lifecycle.md)            | 宿主 Relay `SIGINT/SIGTERM` 退出职责与子进程排空竞态核查          | —    | `apps/server/src/host/connection/relay/ManagedEndpointRuntime.ts`                |
-| [BE-04](backend/04-idle-compaction-clock.md)          | `IdleCompactionService` 系统时钟跃迁核查与单调等待预算收敛        | —    | `apps/server/src/execution/engine/{reactions,policy}/IdleCompaction*`            |
-| [BE-05](backend/05-resource-admission-measurement.md) | 宿主物理资源准入真实压力测量与单点瓶颈优化                        | —    | `apps/server/test/host/admission/`、证实瓶颈时 `apps/server/src/host/admission/` |
-| [BE-06](backend/06-room-communication-study.md)       | 多 Bot `Room` 数据流精简分析与 `herdrdev/herdr` 固定 SHA 对照研究 | —    | 研究报告与规范/后续独立实施卡建议（本卡零生产协议改动）                          |
+支撑 `FE-09` 模型登录的 `BE-07`（Pi 模型提供商登录、API Key 与自定义端点认证接入）已完成验收合入 `main`。`BE-01` EventSink 背压、`BE-04` 空闲压缩时钟、`BE-06` 多 Bot Room 对照研究已收口；`BE-02` 保留兼容表与恢复门闩（`storageCleanup` 是 SELECT 不是 DELETE）；`BE-03` 生产 `prependListener` 保留，native waitpid 窗口 **NOT_VERIFIED**；`BE-05` 不改生产，测量须带 SHA 与复现命令。当前无剩余活动后端实施卡，结论见 [research.md §3](../research.md#3-后端检查结果) 与 [§6](../research.md#6-be-06-room-通信研究收口)。
 
 ## 3. 编排、共享文件与资源纪律
 

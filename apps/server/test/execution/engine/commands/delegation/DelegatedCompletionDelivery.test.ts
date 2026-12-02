@@ -67,6 +67,7 @@ import {
   DispatchExecutionSnapshot,
   freezeExecutionSnapshot,
 } from "../../../../../src/execution/binding/executionSnapshots.ts";
+import { DisposeSystemWake } from "../../../../../src/execution/binding/systemWakeSnapshot.ts";
 import { createWorkItemWithInitialAttemptInTx } from "../../../../../src/work/item/workStore.ts";
 
 import * as EventSink from "../../../../../src/execution/engine/commit/EventSink.ts";
@@ -1240,6 +1241,74 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
             observedByRunId: null,
           },
         );
+      }),
+  );
+
+  it.effect(
+    "one reserved-wake dispose settles every task sharing the message and a later call only emits metadata",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread:reserved-wake-multi-task");
+        const runId = RunId.make("run:reserved-wake-multi-task");
+        const firstTaskId = NodeId.make("node:reserved-wake-multi-task-first");
+        const secondTaskId = NodeId.make("node:reserved-wake-multi-task-second");
+        const messageId = MessageId.make(`message:delegated-delivery:${threadId}`);
+        yield* seedParentWithTerminalTask({
+          threadId,
+          projectId: ProjectId.make("project:reserved-wake-multi-task"),
+          runId,
+          rootNodeId: NodeId.make("node:reserved-wake-multi-task-root"),
+          taskId: firstTaskId,
+          deliveryState: "claimed",
+          completionWake: "always",
+          deliveryTaskIds: [firstTaskId, secondTaskId],
+          siblingTasks: [{ id: secondTaskId, deliveryState: "claimed" }],
+          parentRunStatus: "completed",
+          now,
+        });
+        const disposeReserved = (name: string) =>
+          orchestrator
+            .dispatch({
+              type: "delegated_task.completion-delivery.dispose",
+              commandId: CommandId.make(`command:reserved-wake-multi-task:${name}`),
+              parentThreadId: threadId,
+              taskId: firstTaskId,
+            })
+            .pipe(Effect.provideService(DisposeSystemWake, messageId));
+
+        const first = yield* disposeReserved("first");
+        const afterFirst = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(
+          afterFirst.subagents.find((task) => task.id === firstTaskId)?.completionDelivery?.state,
+          "disposed",
+        );
+        assert.equal(
+          afterFirst.subagents.find((task) => task.id === secondTaskId)?.completionDelivery?.state,
+          "disposed",
+        );
+        assert.equal(
+          afterFirst.runs.find((run) => run.id === runId)?.delegatedCompletion?.disposition,
+          "disposed",
+        );
+        assert.isUndefined(afterFirst.messages.find((message) => message.id === messageId));
+        assert.isTrue(
+          first.storedEvents.some(
+            (stored) =>
+              stored.event.type === "subagent.updated" && stored.event.payload.id === secondTaskId,
+          ),
+        );
+        assert.isFalse(
+          first.storedEvents.every((stored) => stored.event.type === "thread.metadata-updated"),
+        );
+
+        const second = yield* disposeReserved("second");
+        assert.deepEqual(
+          second.storedEvents.map((stored) => stored.event.type),
+          ["thread.metadata-updated"],
+        );
+        assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), afterFirst);
       }),
   );
 

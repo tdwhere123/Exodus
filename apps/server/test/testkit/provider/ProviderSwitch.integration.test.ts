@@ -2546,9 +2546,26 @@ describe("orchestration v2 provider switching", () => {
         yield* Fiber.join(toolCallRunning);
 
         // The handoff itself is not a failure: the run completes once the session closes.
-        const runSettled = yield* awaitEvent(
-          (event) => event.type === "run.updated" && event.payload.status === "waiting",
-        );
+        // waiting is the provider-finished state; completed is the later checkpoint write.
+        // Capture the durable cursor before mutating so replay cannot skip either write.
+        const afterSequence = yield* orchestrator.getThreadEventSequence(scenarioThreadId);
+        const awaitRunStatus = (status: "waiting" | "completed") =>
+          orchestrator
+            .streamStoredEventsFrom({
+              threadId: scenarioThreadId,
+              afterSequence,
+              eventType: "run.updated",
+            })
+            .pipe(
+              Stream.filter(
+                ({ event }) =>
+                  event.type === "run.updated" &&
+                  event.threadId === scenarioThreadId &&
+                  event.payload.status === status,
+              ),
+              Stream.take(1),
+              Stream.runDrain,
+            );
         yield* orchestrator.dispatch({
           type: "thread.metadata.update",
           commandId: CommandId.make(`command:${key}:release`),
@@ -2558,8 +2575,9 @@ describe("orchestration v2 provider switching", () => {
           expectedWorktreePath: null,
         });
         yield* worker.drain();
-        yield* Fiber.join(runSettled);
+        yield* awaitRunStatus("waiting");
         yield* worker.drain();
+        yield* awaitRunStatus("completed");
 
         const projection = yield* orchestrator.getThreadProjection(scenarioThreadId);
         assert.equal(projection.runs.at(-1)?.status, "completed");

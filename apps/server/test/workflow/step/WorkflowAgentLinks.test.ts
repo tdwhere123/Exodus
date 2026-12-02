@@ -203,7 +203,18 @@ it.effect.each([
 
 it.effect("checks live Bot grants and scope before any remote dispatch", () =>
   Effect.gen(function* () {
-    const there = peer({ exodus_thread_launch: [{ threadId: "thread-1", runId: "turn-1" }] });
+    const there = peer({
+      exodus_thread_launch: [{ threadId: "thread-1", runId: "turn-1" }],
+      exodus_thread_send: [
+        {
+          threadId: "thread-1",
+          messageId: "msg-1",
+          runId: "turn-2",
+          status: "queued",
+          delivery: "queued",
+        },
+      ],
+    });
     const sql = yield* SqlClient.SqlClient;
     yield* insertBot(botId);
     const archived = BotId.make("archived-bot");
@@ -219,7 +230,6 @@ it.effect("checks live Bot grants and scope before any remote dispatch", () =>
       [{ ...scoped, project: projectB }, /outside.*authorized scope/],
       [{ ...scoped, botId: undefined }, /requires an explicitly assigned Bot/],
       [{ ...scoped, project: "/unproven/path" }, /explicitly authorized project ID/],
-      [{ ...scoped, thread: "thread-1" }, /explicitly authorized project ID/],
       [{ ...scoped, thread: "thread-1", launch: { runtimeMode: "auto" } }, /keeps how it started/],
       [{ ...scoped, botId: archived }, /no longer active/],
       [{ ...scoped, botId: deleted }, /no longer active/],
@@ -230,9 +240,16 @@ it.effect("checks live Bot grants and scope before any remote dispatch", () =>
     assert.deepStrictEqual(there.calls, []);
     assert.equal((yield* start(scoped)).turnId, "turn-1");
     assert.equal(there.calls.length, 1);
+    assert.equal((yield* start({ ...scoped, thread: "thread-1" })).turnId, "turn-2");
+    assert.equal(there.calls.at(-1)?.tool, "exodus_thread_send");
+    assert.equal(there.calls.length, 2);
     assert.equal((yield* revokeProject("revoke-remote")).outcome.kind, "success");
     assert.match((yield* start(scoped).pipe(Effect.flip)).reason, /no active grant/);
-    assert.equal(there.calls.length, 1);
+    assert.match(
+      (yield* start({ ...scoped, thread: "thread-1" }).pipe(Effect.flip)).reason,
+      /no active grant/,
+    );
+    assert.equal(there.calls.length, 2);
     assert.lengthOf(
       yield* sql`SELECT 1 FROM exodus_bot_project_grants WHERE status = 'revoked'`,
       1,

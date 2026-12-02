@@ -121,7 +121,11 @@ export const layer = Layer.effectDiscard(
           fixtureName: "delegated-completion",
           commandName: "dispatch",
         });
-        const dispose = disposeUnavailableWake(request.threadId, delivery.messageId, delivery.taskIds[0]!);
+        const dispose = disposeUnavailableWake(
+          request.threadId,
+          delivery.messageId,
+          delivery.taskIds[0]!,
+        );
         yield* threads.dispatch({
           type: "message.dispatch",
           commandId,
@@ -145,7 +149,12 @@ export const layer = Layer.effectDiscard(
                   reason: error.cause.reason,
                 }).pipe(Effect.andThen(dispose))
               : Effect.fail(error),
-          ThreadManagementProviderInstanceDisabledError: () => dispose,
+          ThreadManagementProviderInstanceDisabledError: () =>
+            dispose.pipe(
+              Effect.andThen(
+                request.clearIfCurrent !== undefined ? request.clearIfCurrent() : Effect.void,
+              ),
+            ),
         }));
         yield* clearRetryAttempt(key);
       },
@@ -171,6 +180,7 @@ export const layer = Layer.effectDiscard(
             threadId: request.threadId,
             afterSequence: dispatched.sequence,
             eventType: "run.updated",
+            bounded: false,
           })
           .pipe(
             Stream.filter(
