@@ -558,10 +558,6 @@ it.layer(layerTest)('GitVcsDriver status integration', (it) => {
           NodeFS.existsSync(path.join(status.workingTree.rootPath!, "nested", "new.txt")),
           true,
         );
-        yield* driver.commit(nestedCwd, "Commit nested selection", "", {
-          stage: { filePaths: ["nested/new.txt", "nested/tracked.txt"] },
-        });
-        assert.equal(yield* git(cwd, ["status", "--porcelain"]), "M README.md");
       }),
     );
 

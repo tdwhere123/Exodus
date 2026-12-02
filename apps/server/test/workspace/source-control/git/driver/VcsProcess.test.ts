@@ -12,6 +12,7 @@ import * as Cause from "effect/Cause";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
@@ -21,6 +22,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { ChildProcessSpawner } from "effect/process";
 
 import { VcsProcessExitError, VcsProcessSpawnError } from "@exodus/contracts/workspace";
+import { gitCommandDuration, gitCommandsTotal } from "../../../../../src/platform/observability/Metrics.ts";
 import * as ProcessRunner from "../../../../../src/platform/process/processRunner.ts";
 import * as VcsProcess from "../../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 
@@ -629,5 +631,208 @@ describe("VcsProcess.run", () => {
         ),
       ),
     ),
+  );
+
+  const gitCommandCount = (operation: string, outcome: string) =>
+    Metric.value(
+      Metric.withAttributes(gitCommandsTotal, [
+        ["operation", operation],
+        ["outcome", outcome],
+      ]),
+    ).pipe(Effect.map((state) => state.count));
+
+  const gitCommandTiming = (operation: string) =>
+    Metric.value(Metric.withAttributes(gitCommandDuration, [["operation", operation]]));
+
+  // GitVcsDriver.gitCommand calls process.run with command "git" and args ["-C", cwd, ...args].
+  const runGitCommand = (
+    process: VcsProcess.VcsProcess["Service"],
+    input: {
+      readonly operation: string;
+      readonly cwd: string;
+      readonly args: ReadonlyArray<string>;
+      readonly allowNonZeroExit?: boolean;
+    },
+  ) =>
+    process.run({
+      operation: input.operation,
+      command: "git",
+      args: ["-C", input.cwd, ...input.args],
+      cwd: input.cwd,
+      spawnCwd: globalThis.process.cwd(),
+      ...(input.allowNonZeroExit !== undefined
+        ? { allowNonZeroExit: input.allowNonZeroExit }
+        : {}),
+    });
+
+  // Keep VcsProcess's exit classification; replace only the subprocess and its clock.
+  const makeMeteredDriver = Effect.fn("test.makeMeteredDriver")(function* (exitCode: number) {
+    return yield* VcsProcess.make.pipe(
+      Effect.provideService(ProcessRunner.ProcessRunner, {
+        run: () =>
+          TestClock.adjust("250 millis").pipe(
+            Effect.as({
+              code: ChildProcessSpawner.ExitCode(exitCode),
+              stdout: "git output",
+              stderr: exitCode === 0 ? "" : "fatal: test failure",
+              timedOut: false,
+              stdoutTruncated: false,
+              stderrTruncated: false,
+              stdoutInvalidUtf8: false,
+              stderrInvalidUtf8: false,
+            }),
+          ),
+      }),
+    );
+  });
+
+  const provideGitMetrics = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provide(NodeServices.layer),
+      Effect.provideService(Metric.MetricRegistry, new Map()),
+    );
+
+  it.effect("GitVcsDriver meters each git command once under its operation", () =>
+    Effect.gen(function* () {
+      const operation = "GitVcsDriver.checkpoints.resolveHeadCommit";
+      const process = yield* makeMeteredDriver(0);
+
+      const result = yield* runGitCommand(process, {
+        operation,
+        cwd: "/repo",
+        args: ["rev-parse", "HEAD"],
+      });
+      yield* runGitCommand(process, {
+        operation,
+        cwd: "/another-repo",
+        args: ["rev-parse", "other-ref"],
+      });
+
+      assert.strictEqual(result.stdout, "git output");
+      assert.strictEqual(yield* gitCommandCount(operation, "success"), 2);
+      assert.strictEqual(yield* gitCommandCount(operation, "failure"), 0);
+      const timing = yield* gitCommandTiming(operation);
+      assert.strictEqual(timing.count, 2);
+      assert.strictEqual(timing.sum, 500);
+    }).pipe(provideGitMetrics),
+  );
+
+  it.effect("GitVcsDriver counts an allowed non-zero exit as a success", () =>
+    Effect.gen(function* () {
+      const operation = "GitVcsDriver.checkpoints.hasHeadCommit";
+      const process = yield* makeMeteredDriver(1);
+
+      const result = yield* runGitCommand(process, {
+        operation,
+        cwd: "/repo",
+        args: ["rev-parse", "--verify", "HEAD"],
+        allowNonZeroExit: true,
+      });
+
+      assert.strictEqual(result.exitCode, 1);
+      assert.strictEqual(yield* gitCommandCount(operation, "success"), 1);
+      assert.strictEqual(yield* gitCommandCount(operation, "failure"), 0);
+      const timing = yield* gitCommandTiming(operation);
+      assert.strictEqual(timing.count, 1);
+      assert.strictEqual(timing.sum, 250);
+    }).pipe(provideGitMetrics),
+  );
+
+  it.effect("GitVcsDriver counts a failed git command as a failure", () =>
+    Effect.gen(function* () {
+      const operation = "GitVcsDriver.checkpoints.resolveHeadCommit";
+      const process = yield* makeMeteredDriver(128);
+
+      const error = yield* runGitCommand(process, {
+        operation,
+        cwd: "/repo",
+        args: ["rev-parse", "HEAD"],
+      }).pipe(Effect.flip);
+
+      assert.strictEqual(error._tag, "VcsProcessExitError");
+      assert.strictEqual(yield* gitCommandCount(operation, "failure"), 1);
+      assert.strictEqual(yield* gitCommandCount(operation, "success"), 0);
+      const timing = yield* gitCommandTiming(operation);
+      assert.strictEqual(timing.count, 1);
+      assert.strictEqual(timing.sum, 250);
+    }).pipe(provideGitMetrics),
+  );
+
+  it.effect("git metrics finalize cancellation without exposing arbitrary operation labels", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const process = yield* VcsProcess.make.pipe(
+        Effect.provideService(ProcessRunner.ProcessRunner, {
+          run: () => Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+        }),
+      );
+      const operation = "arbitrary operation /private/path";
+      const fiber = yield* runGitCommand(process, {
+        operation,
+        cwd: "/repo",
+        args: ["rev-parse", "HEAD"],
+      }).pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+      yield* TestClock.adjust("250 millis");
+      yield* Fiber.interrupt(fiber);
+
+      assert.strictEqual(yield* gitCommandCount("other", "interrupt"), 1);
+      assert.strictEqual(yield* gitCommandCount(operation, "interrupt"), 0);
+      const timing = yield* gitCommandTiming("other");
+      assert.strictEqual(timing.count, 1);
+      assert.strictEqual(timing.sum, 250);
+    }).pipe(provideGitMetrics),
+  );
+
+  it.effect("git metrics count fsync fallback and transient retry subprocesses separately", () =>
+    Effect.gen(function* () {
+      const retryReady = yield* Deferred.make<void>();
+      const operation = VcsProcess.CHECKPOINT_CAPTURE_OPERATION;
+      let attempts = 0;
+      const process = yield* VcsProcess.make.pipe(
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(ProcessRunner.ProcessRunner, {
+          run: (input) =>
+            Effect.gen(function* () {
+              attempts++;
+              yield* TestClock.adjust("250 millis");
+              if (attempts === 2) {
+                assert.include(input.args, "core.fsyncMethod=writeout-only");
+                yield* Deferred.succeed(retryReady, undefined);
+              }
+              return {
+                code: ChildProcessSpawner.ExitCode(attempts < 3 ? 128 : 0),
+                stdout: "",
+                stderr:
+                  attempts === 1
+                    ? "fatal: fsync error on '.git/objects/test': Operation not supported"
+                    : attempts === 2
+                      ? "fatal: Unable to create '/repo/.git/index.lock': File exists."
+                      : "",
+                timedOut: false,
+                stdoutTruncated: false,
+                stderrTruncated: false,
+                stdoutInvalidUtf8: false,
+                stderrInvalidUtf8: false,
+              };
+            }),
+        }),
+      );
+      const fiber = yield* runGitCommand(process, {
+        operation,
+        cwd: "/repo",
+        args: ["-c", "core.fsyncMethod=batch", "add"],
+      }).pipe(Effect.forkChild);
+      yield* Deferred.await(retryReady);
+      yield* TestClock.adjust("75 millis");
+      yield* Fiber.join(fiber);
+
+      assert.strictEqual(attempts, 3);
+      assert.strictEqual(yield* gitCommandCount(operation, "failure"), 2);
+      assert.strictEqual(yield* gitCommandCount(operation, "success"), 1);
+      const timing = yield* gitCommandTiming(operation);
+      assert.strictEqual(timing.count, 3);
+      assert.strictEqual(timing.sum, 750);
+    }).pipe(provideGitMetrics),
   );
 });
