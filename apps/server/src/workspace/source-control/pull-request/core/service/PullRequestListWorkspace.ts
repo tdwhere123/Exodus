@@ -28,9 +28,7 @@ import {
   type SupportedProject,
   type WorkspaceProjects,
 } from "../pullRequestTypes.ts";
-
-const listCursorKey = (host: string, repository: string) =>
-  `${host} ${repository.toLowerCase()}`;
+import { listCursorKey } from "./PullRequestListRead.ts";
 
 const remoteHostKey = (recognized: SourceControlProviderInfo, remoteUrl: string) =>
   `${recognized.baseUrl}\n${isSshRemoteUrl(remoteUrl) ? "ssh" : "web"}`;

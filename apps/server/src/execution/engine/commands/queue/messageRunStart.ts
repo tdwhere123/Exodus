@@ -38,11 +38,14 @@ import { WORKSPACE_PREPARATION_INPUT } from "../thread/threadLifecycle.ts";
 import {
   forkTransferSupersededEvent,
   isHandoffSourceRun,
-  latestContextTransfer,
   pendingForkTransferForThread,
   sessionsReleasedByFreshContext,
   uniqueSessions,
 } from "../thread/contextTransferState.ts";
+import {
+  refuseMultipleMergeBackSources,
+  selectedMergeBackTransfers,
+} from "../dispatch/messageMergeBack.ts";
 import type { MessageDispatchCommand } from "../dispatch/messageDispatchPlanning.ts";
 
 import type { AdmittedMessage } from "../dispatch/messageAdmission.ts";
@@ -231,20 +234,9 @@ export function makeMessageRunStart(
     const pendingForkTransfer = supersedesForkTransfer
       ? undefined
       : pendingForkTransferForThread(projection);
-    const pendingMergeBackSourceThreadIds = new Set(
-      pendingMergeBackTransfers.map((transfer) => transfer.sourceThreadId),
-    );
-    if (pendingMergeBackSourceThreadIds.size > 1) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Thread ${command.threadId} has pending merge-back transfers from multiple forks.`,
-      });
-    }
-    const pendingMergeBackTransfer = latestContextTransfer(pendingMergeBackTransfers);
-    const supersededMergeBackTransfers = pendingMergeBackTransfers.filter(
-      (transfer) => transfer.id !== pendingMergeBackTransfer?.id,
-    );
+    yield* refuseMultipleMergeBackSources(command, pendingMergeBackTransfers);
+    const { pendingMergeBackTransfer, supersededMergeBackTransfers } =
+      selectedMergeBackTransfers(pendingMergeBackTransfers);
     const now = yield* DateTime.now;
     if (
       !modelSelectionsEqual(projection.thread.modelSelection, modelSelection) ||

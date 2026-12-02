@@ -277,6 +277,12 @@ export function pendingMergeBackTransfersForThread(
   );
 }
 
+export function mergeBackSourceThreadIds(
+  transfers: ReadonlyArray<OrchestrationV2ContextTransfer>,
+): ReadonlySet<OrchestrationV2ContextTransfer["sourceThreadId"]> {
+  return new Set(transfers.map((transfer) => transfer.sourceThreadId));
+}
+
 export function latestContextTransfer(
   transfers: ReadonlyArray<OrchestrationV2ContextTransfer>,
 ): OrchestrationV2ContextTransfer | undefined {

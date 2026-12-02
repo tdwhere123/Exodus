@@ -84,6 +84,7 @@ import {
   pullRequestDiffSweepInput,
 } from "./service/PullRequestDiffSweep.ts";
 import { makePullRequestMerge, pullRequestMergeInput } from "./service/PullRequestMerge.ts";
+import { makePullRequestConversation } from "./service/PullRequestConversation.ts";
 
 export type { PullRequestError } from "./pullRequestTypes.ts";
 export type { PullRequestMergeEvent } from "./pullRequestTypes.ts";
@@ -322,24 +323,26 @@ export const make = Effect.gen(function* () {
       scope,
     }),
   );
+  const mergeInput = {
+    requireProject: workspace.requireProject,
+    viewerPermissionsOf: viewer.viewerPermissionsOf,
+    toPullRequestError: viewer.toPullRequestError,
+    toSummary: reads.toSummary,
+    serverSettings,
+    refreshAfterTurn: cached.refreshAfterTurn,
+    canonicalRef: workspace.canonicalRef,
+    readCache,
+    refScope: cache.refScope,
+    bumpRefEpoch: cache.bumpRefEpoch,
+    bumpListingsEpoch: cache.bumpListingsEpoch,
+    pullRequestRefreshes,
+    mergedPullRequests,
+    summaryUncached: reads.summaryUncached,
+  };
   const merge = yield* makePullRequestMerge.pipe(
-    Effect.provideService(pullRequestMergeInput, {
-      requireProject: workspace.requireProject,
-      viewerPermissionsOf: viewer.viewerPermissionsOf,
-      toPullRequestError: viewer.toPullRequestError,
-      toSummary: reads.toSummary,
-      serverSettings,
-      refreshAfterTurn: cached.refreshAfterTurn,
-      canonicalRef: workspace.canonicalRef,
-      readCache,
-      refScope: cache.refScope,
-      bumpRefEpoch: cache.bumpRefEpoch,
-      bumpListingsEpoch: cache.bumpListingsEpoch,
-      pullRequestRefreshes,
-      mergedPullRequests,
-      summaryUncached: reads.summaryUncached,
-    }),
+    Effect.provideService(pullRequestMergeInput, mergeInput),
   );
+  const conversation = makePullRequestConversation(mergeInput);
   const checkLogs = makeCheckLogs(workspace.requireProject, viewer.toPullRequestError);
   const rerunChecks = makeRerunChecks({
     requireProject: workspace.requireProject,
@@ -401,17 +404,17 @@ export const make = Effect.gen(function* () {
     runAction: merge.runAction,
     checkLogs,
     rerunChecks,
-    update: cached.invalidatedByMutation(merge.update),
-    comment: cached.invalidatedByMutation(merge.comment),
-    updateComment: cached.invalidatedByMutation(merge.updateComment),
-    submitReview: cached.invalidatedByMutation(merge.submitReview),
-    replyToThread: cached.invalidatedByMutation(merge.replyToThread),
-    setThreadResolution: cached.invalidatedByMutation(merge.setThreadResolution),
-    setReaction: cached.invalidatedByMutation(merge.setReaction),
-    reviewerCandidates: merge.reviewerCandidates,
-    requestReviewers: cached.invalidatedByMutation(merge.requestReviewers),
-    labelCandidates: merge.labelCandidates,
-    setLabels: cached.invalidatedByMutation(merge.setLabels),
+    update: cached.invalidatedByMutation(conversation.update),
+    comment: cached.invalidatedByMutation(conversation.comment),
+    updateComment: cached.invalidatedByMutation(conversation.updateComment),
+    submitReview: cached.invalidatedByMutation(conversation.submitReview),
+    replyToThread: cached.invalidatedByMutation(conversation.replyToThread),
+    setThreadResolution: cached.invalidatedByMutation(conversation.setThreadResolution),
+    setReaction: cached.invalidatedByMutation(conversation.setReaction),
+    reviewerCandidates: conversation.reviewerCandidates,
+    requestReviewers: cached.invalidatedByMutation(conversation.requestReviewers),
+    labelCandidates: conversation.labelCandidates,
+    setLabels: cached.invalidatedByMutation(conversation.setLabels),
     invalidate: cached.invalidate,
   });
 });

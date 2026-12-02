@@ -13,7 +13,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";
 
-import { isActiveRun } from "../../policy/CommandPolicy.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { forkProviderTurns, type ThreadForkServiceV2 } from "../../continuity/ThreadForkService.ts";
 import {
@@ -214,16 +213,6 @@ export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
         commandId: command.commandId,
         commandType: command.type,
         cause: `Thread ${command.sourceThreadId} is not a fork of ${command.targetThreadId}.`,
-      });
-    }
-    // Queued runs cannot consume merge-back context. Refuse under the target's
-    // command lock before a pending transfer can block its ordinary messages.
-    if (targetProjection.runs.some((run) => isActiveRun(run) || run.status === "queued")) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause:
-          "Finish or stop the target thread's active work and clear its queue before merging back.",
       });
     }
     const otherPendingMergeBack = targetProjection.contextTransfers.some(

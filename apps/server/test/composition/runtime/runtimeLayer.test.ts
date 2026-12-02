@@ -1858,7 +1858,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
-  it.effect("refuses busy merge-back targets without blocking the queue", () =>
+  it.effect("queued parent message consumes merge-back while a run is in flight", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
@@ -2020,40 +2020,46 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       });
       const activeTarget = yield* orchestrator.getThreadProjection(targetThreadId);
       const targetRun = activeTarget.runs[0]!;
-      for (const status of ["preparing", "starting", "waiting", "queued", "running"] as const) {
-        yield* eventSink.write({
-          commandId: CommandId.make(`runtime-layer-merge-target-${status}`),
-          events: [
-            {
-              id: EventId.make(`runtime-layer-merge-target-${status}-event`),
-              type: "run.updated",
-              threadId: targetThreadId,
-              runId: targetRun.id,
-              occurredAt: now,
-              payload: { ...targetRun, status },
-            },
-          ],
-        });
-        const error = yield* orchestrator
-          .dispatch({
-            type: "thread.merge_back",
-            createdBy: "user",
-            creationSource: "mobile",
-            commandId: CommandId.make(`runtime-layer-merge-refused-${status}`),
-            sourceThreadId,
-            targetThreadId,
-            sourcePoint: { type: "run", runId: sourceRunId },
-          })
-          .pipe(Effect.flip);
-        assert.instanceOf(error, Orchestrator.OrchestratorDispatchError);
-        assert.equal(
-          error.cause,
-          "Finish or stop the target thread's active work and clear its queue before merging back.",
-        );
-        const refusedTarget = yield* orchestrator.getThreadProjection(targetThreadId);
-        assert.deepEqual(refusedTarget.contextTransfers, activeTarget.contextTransfers);
-        assert.equal(refusedTarget.runs[0]?.status, status);
-      }
+      yield* eventSink.write({
+        commandId: CommandId.make("runtime-layer-merge-target-running"),
+        events: [
+          {
+            id: EventId.make("runtime-layer-merge-target-running-event"),
+            type: "run.updated",
+            threadId: targetThreadId,
+            runId: targetRun.id,
+            occurredAt: now,
+            payload: { ...targetRun, status: "running" },
+          },
+        ],
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.merge_back",
+        createdBy: "user",
+        creationSource: "mobile",
+        commandId: CommandId.make("runtime-layer-waiting-merge"),
+        sourceThreadId,
+        targetThreadId,
+        sourcePoint: { type: "run", runId: sourceRunId },
+        createdAt: now,
+      });
+      const pendingTarget = yield* orchestrator.getThreadProjection(targetThreadId);
+      const pendingTransfer = pendingTarget.contextTransfers.find(
+        (candidate) => candidate.type === "merge_back",
+      );
+      assert.isDefined(pendingTransfer);
+      assert.equal(pendingTransfer.status, "pending");
+      assert.equal(pendingTransfer.sourceThreadId, sourceThreadId);
+      assert.equal(pendingTransfer.targetThreadId, targetThreadId);
+      assert.equal(pendingTransfer.sourcePoint.runId, sourceRunId);
+      assert.isUndefined(pendingTransfer.sourcePoint.checkpointId);
+      assert.equal(
+        pendingTransfer.sourcePoint.providerThreadRef?.nativeId,
+        "native-waiting-merge-source",
+      );
+      assert.equal(pendingTransfer.basePoint?.runId, baseRunId);
+      assert.isNull(pendingTransfer.error);
+
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         createdBy: "user",
@@ -2068,51 +2074,17 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const queuedTarget = yield* orchestrator.getThreadProjection(targetThreadId);
       const queuedRun = queuedTarget.runs.find((run) => run.status === "queued");
       assert.isDefined(queuedRun);
-      yield* orchestrator.dispatch({
-        type: "queued-run.cancel",
-        expectedRevision: 0,
-        commandId: CommandId.make("runtime-layer-merge-target-cancel-queue"),
-        threadId: targetThreadId,
-        runId: queuedRun.id,
-      });
-      yield* eventSink.write({
-        commandId: CommandId.make("runtime-layer-merge-target-complete"),
-        events: [
-          {
-            id: EventId.make("runtime-layer-merge-target-completed-event"),
-            type: "run.updated",
-            threadId: targetThreadId,
-            runId: targetRun.id,
-            occurredAt: now,
-            payload: { ...targetRun, status: "completed", completedAt: now },
-          },
-        ],
-      });
-
-      yield* orchestrator.dispatch({
-        type: "thread.merge_back",
-        createdBy: "user",
-        creationSource: "mobile",
-        commandId: CommandId.make("runtime-layer-waiting-merge"),
-        sourceThreadId,
-        targetThreadId,
-        sourcePoint: { type: "run", runId: sourceRunId },
-        createdAt: now,
-      });
-
-      const mergedTarget = yield* orchestrator.getThreadProjection(targetThreadId);
-      const transfer = mergedTarget.contextTransfers.find(
+      const consumed = queuedTarget.contextTransfers.find(
         (candidate) => candidate.type === "merge_back",
       );
-      assert.isDefined(transfer);
-      assert.equal(transfer.status, "pending");
-      assert.equal(transfer.sourceThreadId, sourceThreadId);
-      assert.equal(transfer.targetThreadId, targetThreadId);
-      assert.equal(transfer.sourcePoint.runId, sourceRunId);
-      assert.isUndefined(transfer.sourcePoint.checkpointId);
-      assert.equal(transfer.sourcePoint.providerThreadRef?.nativeId, "native-waiting-merge-source");
-      assert.equal(transfer.basePoint?.runId, baseRunId);
-      assert.isNull(transfer.error);
+      assert.equal(consumed?.status, "consumed");
+      assert.equal(consumed?.targetRunId, queuedRun.id);
+      assert.equal(consumed?.resolution?.strategy, "fork_delta_context");
+      assert.equal(queuedRun.contextHandoffId, consumed?.resolution?.contextHandoffId);
+      assert.isDefined(
+        queuedTarget.contextHandoffs.find((handoff) => handoff.id === queuedRun.contextHandoffId),
+      );
+      assert.isNull(queuedTarget.runs.find((run) => run.id === targetRun.id)?.contextHandoffId ?? null);
     }),
   );
 });

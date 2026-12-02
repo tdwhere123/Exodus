@@ -40,6 +40,7 @@ import {
   latestContextTransfer,
   latestStableRun,
   pendingForkTransferForThread,
+  mergeBackSourceThreadIds,
   pendingMergeBackTransfersForThread,
   providerThreadForRun,
   providerThreadPredatesBoundary,
@@ -295,6 +296,7 @@ describe("commands/contextTransferState", () => {
     });
     assert.equal(pendingMergeBacks.length, 2);
     assert.equal(latestContextTransfer(pendingMergeBacks)?.id, mergeNewer.id);
+    assert.deepEqual([...mergeBackSourceThreadIds(pendingMergeBacks)], [sourceThreadId]);
 
     const h1 = ContextHandoffId.make("handoff:1");
     assert.deepEqual(appendContextHandoffId([h1], h1), [h1]);
