@@ -11,6 +11,7 @@ import {
 import type {
   OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
 } from "@exodus/contracts/execution";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -18,8 +19,10 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
@@ -36,6 +39,10 @@ import {
 const layer = EventSink.layer.pipe(
   Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
   Layer.provide(Sqlite.layerMemory),
+);
+const layerWithSql = EventSink.layer.pipe(
+  Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+  Layer.provideMerge(Sqlite.layerMemory),
 );
 
 const isLiveStreamBufferError = Schema.is(LiveStreamBufferError);
@@ -69,6 +76,28 @@ function makeThread(threadId: ThreadId, now: DateTime.Utc): OrchestrationV2AppTh
     snoozedUntil: null,
     snoozedAt: null,
     lastVisitedAt: null,
+  };
+}
+
+
+const providerInstanceId = ProviderInstanceId.make("codex");
+const modelSelection = {
+  instanceId: providerInstanceId,
+  model: "gpt-5.4",
+};
+
+function threadCreatedEvent(input: {
+  readonly id: string;
+  readonly thread: OrchestrationV2AppThread;
+  readonly now: DateTime.Utc;
+}): OrchestrationV2DomainEvent {
+  return {
+    id: EventId.make(input.id),
+    type: "thread.created",
+    threadId: input.thread.id,
+    providerInstanceId,
+    occurredAt: input.now,
+    payload: input.thread,
   };
 }
 
@@ -449,3 +478,275 @@ it.effect(
       );
     }).pipe(Effect.provide(layer)),
 );
+
+it.layer(layerWithSql)("EventSink live and catch-up streams", (it) => {
+  it.effect.each(["high-water", "replay"] as const)(
+    "bounds live events while the V2 %s query is blocked",
+    (phase) =>
+      Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        const thread = makeThread(ThreadId.make(`thread:blocked-${phase}`), now);
+        const [created] = yield* sink.write({
+          events: [threadCreatedEvent({ id: `event:blocked-${phase}:created`, thread, now })],
+        });
+        const readStarted = yield* Deferred.make<void>();
+        const readClosed = yield* Deferred.make<void>();
+        const blockRead: Statement.Transformer = (statement) => {
+          const [query] = statement.compile();
+          if (
+            query.includes("FROM orchestration_events") &&
+            query.includes("MAX(sequence)") === (phase === "high-water")
+          ) {
+            return Deferred.succeed(readStarted, undefined).pipe(
+              Effect.andThen(Effect.never),
+              Effect.ensuring(Deferred.succeed(readClosed, undefined)),
+              Effect.as(statement),
+            );
+          }
+          return Effect.succeed(statement);
+        };
+        const reader = yield* sink
+          .stream({ threadId: thread.id, afterSequence: created!.sequence, bounded: true })
+          .pipe(
+            Stream.provideService(Statement.CurrentTransformer, blockRead),
+            Stream.runDrain,
+            Effect.result,
+            Effect.forkScoped,
+          );
+        yield* Deferred.await(readStarted);
+        yield* sink.write({
+          events: Array.from({ length: LIVE_STREAM_MAX_ITEMS + 1 }, (_, index) => ({
+            id: EventId.make(`event:blocked-${phase}:${index}`),
+            type: "thread.metadata-updated" as const,
+            threadId: thread.id,
+            occurredAt: now,
+            payload: { ...thread, title: `Updated ${index}` },
+          })),
+        });
+        yield* Deferred.await(readClosed);
+        const result = yield* Fiber.join(reader);
+        assert.equal(result._tag, "Failure");
+        if (result._tag === "Failure") {
+          assert.equal(result.failure._tag, "EventSinkStreamError");
+          assert.isTrue(isLiveStreamBufferError(result.failure.cause));
+        }
+      }),
+  );
+
+  it.effect(
+    "keeps internal streams subscribed while replay is blocked beyond the RPC buffer cap",
+    () =>
+      Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        const thread = makeThread(ThreadId.make("thread:internal-stream-burst"), now);
+        const [created] = yield* sink.write({
+          events: [threadCreatedEvent({ id: "event:internal-stream-burst:created", thread, now })],
+        });
+        const readStarted = yield* Deferred.make<void>();
+        const releaseRead = yield* Deferred.make<void>();
+        const blockHighWater: Statement.Transformer = (statement) => {
+          const [query] = statement.compile();
+          return query.includes("MAX(sequence)") && query.includes("FROM orchestration_events")
+            ? Deferred.succeed(readStarted, undefined).pipe(
+                Effect.andThen(Deferred.await(releaseRead)),
+                Effect.as(statement),
+              )
+            : Effect.succeed(statement);
+        };
+        const eventCount = LIVE_STREAM_MAX_ITEMS + 1;
+        const reader = yield* sink
+          .stream({ threadId: thread.id, afterSequence: created!.sequence })
+          .pipe(
+            Stream.provideService(Statement.CurrentTransformer, blockHighWater),
+            Stream.take(eventCount),
+            Stream.runCollect,
+            Effect.forkScoped,
+          );
+        yield* Deferred.await(readStarted);
+        const written = yield* sink.write({
+          events: Array.from({ length: eventCount }, (_, index) => ({
+            id: EventId.make(`event:internal-stream-burst:${index}`),
+            type: "thread.metadata-updated" as const,
+            threadId: thread.id,
+            occurredAt: now,
+            payload: { ...thread, title: `Updated ${index}` },
+          })),
+        });
+        yield* Deferred.succeed(releaseRead, undefined);
+        assert.deepEqual(
+          (yield* Fiber.join(reader)).map((event) => event.sequence),
+          written.map((event) => event.sequence),
+        );
+      }),
+  );
+
+  it.effect("filters worker replay and live queues without losing matching events", () =>
+    Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      const sql = yield* SqlClient.SqlClient;
+      const now = yield* DateTime.now;
+      const thread = makeThread(ThreadId.make("thread:filtered-worker"), now);
+      const other = makeThread(ThreadId.make("thread:filtered-worker-other"), now);
+      const run: OrchestrationV2Run = {
+        id: RunId.make("run:filtered-worker"),
+        threadId: thread.id,
+        ordinal: 1,
+        providerInstanceId,
+        modelSelection,
+        providerThreadId: null,
+        userMessageId: MessageId.make("message:filtered-worker"),
+        rootNodeId: null,
+        activeAttemptId: null,
+        status: "completed",
+        queuePosition: null,
+        requestedAt: now,
+        startedAt: now,
+        completedAt: now,
+        checkpointId: null,
+        contextHandoffId: null,
+      };
+      const runEvent = (id: string, payload: OrchestrationV2Run): OrchestrationV2DomainEvent => ({
+        id: EventId.make(id),
+        type: "run.updated",
+        threadId: payload.threadId,
+        runId: payload.id,
+        occurredAt: now,
+        payload,
+      });
+      const history = yield* sink.write({
+        events: [
+          threadCreatedEvent({ id: "event:filtered-worker:created", thread, now }),
+          threadCreatedEvent({ id: "event:filtered-worker:other", thread: other, now }),
+          runEvent("event:filtered-worker:history", run),
+          runEvent("event:filtered-worker:other-history", {
+            ...run,
+            id: RunId.make("run:filtered-worker-other"),
+            threadId: other.id,
+          }),
+        ],
+      });
+      const original = yield* sql<{ readonly payload_json: string }>`
+          SELECT payload_json FROM orchestration_events
+          WHERE sequence = ${history[0]!.sequence}
+        `;
+      yield* Effect.acquireRelease(
+        sql`
+            UPDATE orchestration_events SET payload_json = 'unreadable unrelated payload'
+            WHERE sequence = ${history[0]!.sequence}
+          `,
+        () =>
+          sql`
+              UPDATE orchestration_events SET payload_json = ${original[0]!.payload_json}
+              WHERE sequence = ${history[0]!.sequence}
+            `.pipe(Effect.orDie),
+      );
+      const pull = yield* Stream.toPull(
+        sink.stream({ threadId: thread.id, eventType: "run.updated" }),
+      );
+      assert.deepEqual(
+        (yield* pull).map((stored) => stored.sequence),
+        [history[2]!.sequence],
+      );
+      yield* sink.write({
+        events: Array.from({ length: LIVE_STREAM_MAX_ITEMS + 1 }, (_, index) => ({
+          id: EventId.make(`event:filtered-worker:output:${index}`),
+          type: "thread.metadata-updated" as const,
+          threadId: thread.id,
+          occurredAt: now,
+          payload: { ...thread, title: `Output ${index}` },
+        })),
+      });
+      const live = yield* sink.write({
+        events: [
+          runEvent("event:filtered-worker:live:1", { ...run, status: "interrupted" }),
+          runEvent("event:filtered-worker:live:2", { ...run, status: "failed" }),
+        ],
+      });
+      const received = [...(yield* pull).map((stored) => stored.sequence)];
+      while (received.length < live.length) {
+        received.push(...(yield* pull).map((stored) => stored.sequence));
+      }
+      assert.deepEqual(
+        received,
+        live.map((stored) => stored.sequence),
+      );
+    }),
+  );
+
+  it.effect("paginates catch-up beyond the event-store read limit", () =>
+    Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:foundation-large-catch-up");
+      const thread = makeThread(threadId, now);
+      const eventCount = 1_005;
+      const events: Array<OrchestrationV2DomainEvent> = [
+        threadCreatedEvent({ id: "event:foundation-catch-up:0", thread, now }),
+        ...Array.from({ length: eventCount - 1 }, (_, index) => ({
+          id: EventId.make(`event:foundation-catch-up:${index + 1}`),
+          type: "thread.metadata-updated" as const,
+          threadId,
+          providerInstanceId,
+          occurredAt: now,
+          payload: {
+            ...thread,
+            title: `Catch-up update ${index + 1}`,
+          },
+        })),
+      ];
+
+      yield* eventSink.write({ events });
+      const replayed = yield* eventSink.stream({ afterSequence: 0 }).pipe(
+        Stream.take(eventCount),
+        Stream.runCollect,
+        Effect.map((events) => Array.from(events)),
+      );
+
+      assert.lengthOf(replayed, eventCount);
+      assert.deepEqual(
+        replayed.map((stored) => stored.sequence),
+        Array.from({ length: eventCount }, (_, index) => index + 1),
+      );
+    }),
+  );
+
+  it.effect("does not lose or duplicate events while transitioning from catch-up to live", () =>
+    Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:foundation-stream-race");
+      const thread = makeThread(threadId, now);
+      const created = yield* eventSink.write({
+        events: [threadCreatedEvent({ id: "event:foundation-stream-race:0", thread, now })],
+      });
+
+      let afterSequence = created[0]!.sequence;
+      // oxlint-disable-next-line exodus/no-polling-loop-in-tests -- Fixed-count writes exercise the catch-up/live handoff; each iteration awaits its event rather than polling.
+      for (let index = 1; index <= 32; index += 1) {
+        const nextEvent = {
+          id: EventId.make(`event:foundation-stream-race:${index}`),
+          type: "thread.metadata-updated" as const,
+          threadId,
+          providerInstanceId,
+          occurredAt: now,
+          payload: { ...thread, title: `Race update ${index}` },
+        } satisfies OrchestrationV2DomainEvent;
+        const reader = yield* eventSink
+          .stream({ threadId, afterSequence })
+          .pipe(Stream.runHead, Effect.forkChild);
+        yield* Effect.yieldNow;
+        const written = yield* eventSink.write({ events: [nextEvent] });
+        const received = yield* Fiber.join(reader);
+        if (Option.isNone(received)) {
+          return yield* Effect.die("The event stream ended before delivering the live event.");
+        }
+        assert.equal(received.value.sequence, written[0]?.sequence);
+        assert.equal(received.value.event.id, nextEvent.id);
+        afterSequence = received.value.sequence;
+      }
+    }),
+  );
+
+});
