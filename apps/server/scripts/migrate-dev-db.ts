@@ -27,9 +27,17 @@ import {
   migrationHistoryConflicts,
   runMigrations,
 } from "../src/composition/startup/migrations/Migrations.ts";
-import { layerDatabaseOwnershipLock } from "../src/host/connection/service/serverOwnership.ts";
+import {
+  holdServerOwnershipLock,
+  layerDatabaseOwnershipLock,
+  ownershipLockPath,
+  ServerOwnershipError,
+} from "../src/host/connection/service/serverOwnership.ts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
-import { copySnapshotPersonaBlobs } from "./migrate-dev-db-persona.ts";
+import {
+  copySnapshotPersonaBlobs,
+  preflightSnapshotPersonaBlobs,
+} from "./migrate-dev-db-persona.ts";
 
 export class MigrateDevDbNotInWorktreeError extends Schema.TaggedError<MigrateDevDbNotInWorktreeError>()(
   "MigrateDevDbNotInWorktreeError",
@@ -134,6 +142,8 @@ export class MigrateDevDbPhaseError extends Schema.TaggedError<MigrateDevDbPhase
   }
 }
 
+const isMigrateDevDbPhaseError = Schema.is(MigrateDevDbPhaseError);
+
 export interface RunMigrateDevDbInput {
   readonly baseDir?: string | undefined;
   readonly source?: string | undefined;
@@ -167,8 +177,9 @@ const isProcessAlive = (pid: number): boolean => {
   }
 };
 
-// The runtime PID catches idle servers; leftover -shm files can come from read-only connections.
-const ensureNotInUse = Effect.fn("ensureDevDbNotInUse")(function* (databasePath: string) {
+const ensureNoActiveRuntime = Effect.fn("ensureNoActiveDevRuntime")(function* (
+  databasePath: string,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
@@ -182,7 +193,12 @@ const ensureNotInUse = Effect.fn("ensureDevDbNotInUse")(function* (databasePath:
       pid: runtimeState.value.pid,
     });
   }
+});
 
+// Leftover -shm files can come from read-only connections.
+const ensureNotInUse = Effect.fn("ensureDevDbNotInUse")(function* (databasePath: string) {
+  const fs = yield* FileSystem.FileSystem;
+  yield* ensureNoActiveRuntime(databasePath);
   if (!(yield* fs.exists(databasePath))) {
     return;
   }
@@ -504,6 +520,13 @@ const resolveMigrationDestination = Effect.fn("migrateDevDb.resolveMigrationDest
     }
     const databasePath = path.join(stateDir, "statev2.sqlite");
     const snapshotPath = `${databasePath}.migrate-dev-db-tmp`;
+    const lockPath = ownershipLockPath(stateDir);
+    if ((yield* canonicalStatePath(lockPath)) !== lockPath) {
+      return yield* new ServerOwnershipError({
+        stateDir,
+        cause: new Error("The server ownership lock must not be redirected."),
+      });
+    }
     const rewrittenPaths = yield* Effect.forEach(
       [databasePath, snapshotPath].flatMap((file) =>
         DATABASE_FILE_SUFFIXES.map((suffix) => file + suffix),
@@ -513,7 +536,7 @@ const resolveMigrationDestination = Effect.fn("migrateDevDb.resolveMigrationDest
     if (rewrittenPaths.some((file) => insideAnyHome(file, allHomes))) {
       return yield* new MigrateDevDbSharedHomeError();
     }
-    return { stateDir, databasePath, rewrittenPaths };
+    return { stateDir, databasePath, rewrittenPaths: [...rewrittenPaths, lockPath] };
   },
 );
 
@@ -587,8 +610,10 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
     (phase: MigrateDevDbPhaseError["phase"], phaseDatabasePath: string) =>
     <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
-        Effect.mapError(
-          (cause) => new MigrateDevDbPhaseError({ phase, databasePath: phaseDatabasePath, cause }),
+        Effect.mapError((cause) =>
+          isMigrateDevDbPhaseError(cause)
+            ? cause
+            : new MigrateDevDbPhaseError({ phase, databasePath: phaseDatabasePath, cause }),
         ),
       );
 
@@ -611,8 +636,7 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
           ),
       }),
     );
-    // This can checkpoint the destination, so validate the source first.
-    yield* ensureNotInUse(databasePath);
+    yield* ensureNoActiveRuntime(databasePath);
     yield* copySnapshotPersonaBlobs(path.dirname(canonicalSourcePath), stagingDir).pipe(
       Effect.provide(snapshot),
       wrapPhase("snapshot", sourcePath),
@@ -649,17 +673,22 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
       yield* sql.unsafe("PRAGMA journal_mode = WAL").unprepared;
     }).pipe(Effect.provide(compacted), wrapPhase("compact", databasePath));
 
-    yield* ensureNotInUse(databasePath);
-    yield* copySnapshotPersonaBlobs(stagingDir, stateDir).pipe(
+    const publishPersona = yield* preflightSnapshotPersonaBlobs(stagingDir, databasePath).pipe(
       Effect.provide(compacted),
       wrapPhase("snapshot", databasePath),
     );
-    // Re-check after copying blobs, then replace the database without exposing a partial copy.
+    // Both server startup and another snapshot publisher must acquire this same lock.
+    yield* holdServerOwnershipLock(path.join(stateDir, "server-runtime.json"));
     yield* ensureNotInUse(databasePath);
-    for (const suffix of DATABASE_SIDECAR_SUFFIXES) {
-      yield* fs.remove(`${databasePath}${suffix}`, { force: true });
-    }
-    yield* fs.rename(compactedPath, databasePath);
+    yield* publishPersona(
+      Effect.gen(function* () {
+        yield* ensureNotInUse(databasePath);
+        for (const suffix of DATABASE_SIDECAR_SUFFIXES) {
+          yield* fs.remove(`${databasePath}${suffix}`, { force: true });
+        }
+        yield* fs.rename(compactedPath, databasePath);
+      }).pipe(wrapPhase("compact", databasePath)),
+    ).pipe(wrapPhase("snapshot", databasePath));
     return { executedMigrations: executed, pruned: result };
   }).pipe(Effect.scoped);
 

@@ -22,6 +22,10 @@ import {
 } from "../src/bot/persona/storage/PersonaFiles.ts";
 import { writePersonaBlob } from "../src/bot/persona/storage/PersonaBlobs.ts";
 import { casPointer, insertVersion } from "../src/bot/persona/storage/PersonaStore.ts";
+import {
+  holdServerOwnershipLock,
+  isServerOwnershipHeld,
+} from "../src/host/connection/service/serverOwnership.ts";
 
 const withDatabase = <A, E, R>(
   databasePath: string,
@@ -166,8 +170,15 @@ const createPersonaFixtureSource = Effect.fn("createMigrateDevDbPersonaFixtureSo
   const owner = { kind: "bot", botId: BotId.make("bot-snapshot-persona") } as const;
   const documentKind = "self_habits";
   const createdAt = "2026-12-02T00:00:00.000Z";
-  const body = yield* preparePersonaBody("\uFEFFCustom habits — keep this revision.");
-  const relativePath = blobRelativePath(owner, documentKind, body.digest);
+  const prepareBody = (content: string) =>
+    preparePersonaBody(content).pipe(
+      Effect.map((body) => ({
+        body,
+        relativePath: blobRelativePath(owner, documentKind, body.digest),
+      })),
+    );
+  const earlier = yield* prepareBody("Earlier custom habits.");
+  const current = yield* prepareBody("\uFEFFCustom habits — keep this revision.");
   const root = personaRootFromStateDir(path, stateDir);
   yield* withDatabase(
     databasePath,
@@ -179,32 +190,34 @@ const createPersonaFixtureSource = Effect.fn("createMigrateDevDbPersonaFixtureSo
         ) VALUES (${owner.botId}, 'Fixture', 'sage', 'active', 1, ${createdAt}, ${createdAt})
       `;
       yield* runMigrations({ personaSeedStateDir: stateDir });
-      yield* writePersonaBlob({ ...body, files: { root, path }, relativePath, documentKind });
-      assert.isTrue(
-        yield* insertVersion({
-          ...body,
-          owner,
-          documentKind,
-          revision: Revision.make(2),
-          relativePath,
-          createdAt,
-          triggerSource: "bot_self_habits",
-          sourceRef: null,
-          previousRevision: Revision.make(1),
-        }),
-      );
+      for (const [index, { body, relativePath }] of [earlier, current].entries()) {
+        yield* writePersonaBlob({ ...body, files: { root, path }, relativePath, documentKind });
+        assert.isTrue(
+          yield* insertVersion({
+            ...body,
+            owner,
+            documentKind,
+            revision: Revision.make(index + 2),
+            relativePath,
+            createdAt,
+            triggerSource: "bot_self_habits",
+            sourceRef: null,
+            previousRevision: Revision.make(index + 1),
+          }),
+        );
+      }
       assert.isTrue(
         yield* casPointer({
           owner,
           documentKind,
           expectedRevision: Revision.make(1),
-          nextRevision: Revision.make(2),
+          nextRevision: Revision.make(3),
           updatedAt: createdAt,
         }),
       );
     }),
   );
-  return { databasePath, relativePath, root, body };
+  return { databasePath, root, ...current, earlier };
 });
 
 const migrationTestLayer = Layer.effect(
@@ -480,10 +493,10 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
           `;
         }),
       );
-      assert.lengthOf(rows, 2);
-      assert.deepStrictEqual(rows[1], {
-        revision: 2,
-        currentRevision: 2,
+      assert.lengthOf(rows, 3);
+      assert.deepStrictEqual(rows[2], {
+        revision: 3,
+        currentRevision: 3,
         digest: source.body.digest,
         relativePath: source.relativePath,
       });
@@ -522,13 +535,14 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
       }),
   );
 
-  it.effect("preserves the destination database and unrelated files on a persona conflict", () =>
+  it.effect("preflights the last persona conflict before publishing any new blobs", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const sourceDir = yield* fs.makeTempDirectoryScoped();
       const destDir = yield* fs.makeTempDirectoryScoped();
       const source = yield* createPersonaFixtureSource(sourceDir);
+      const sourceBefore = yield* fs.readFile(source.databasePath);
       const destination = yield* createFixtureSource(destDir);
       const destinationBefore = yield* fs.readFile(destination);
       const destinationState = path.dirname(destination);
@@ -548,13 +562,173 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
       assert.equal(error._tag, "MigrateDevDbPhaseError");
       assert.nestedPropertyVal(error, "cause.anomaly", "tampered");
       assert.deepStrictEqual(yield* fs.readFile(destination), destinationBefore);
+      assert.deepStrictEqual(yield* fs.readFile(source.databasePath), sourceBefore);
       assert.equal(yield* fs.readFileString(conflicting), "Keep this file");
       assert.equal(yield* fs.readFileString(unrelated), "Keep this too");
+      assert.deepStrictEqual(yield* fs.readDirectory(path.dirname(conflicting)), [
+        source.body.digest,
+      ]);
       assert.deepStrictEqual((yield* fs.readDirectory(destinationState)).sort(), [
         "persona",
         "statev2.sqlite",
         "unrelated.txt",
       ]);
+      yield* fs.remove(conflicting);
+      yield* runMigrateDevDb(
+        { baseDir: destDir, source: source.databasePath, projects: 5, threadsPerProject: 2 },
+        { sharedHome: sourceDir },
+      );
+      const copied = yield* fs.readDirectory(path.dirname(conflicting));
+      assert.lengthOf(copied, 3);
+      assert.includeMembers(copied, [source.earlier.body.digest, source.body.digest]);
+      assert.deepStrictEqual(yield* fs.readFile(source.databasePath), sourceBefore);
+      assert.equal(yield* fs.readFileString(unrelated), "Keep this too");
+    }),
+  );
+
+  it.effect.each([
+    { swap: false, name: "an unchanged target" },
+    { swap: true, name: "a concurrently replaced file" },
+  ] as const)("rolls back a failed SQLite installation with $name", ({ swap }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sourceDir = yield* fs.makeTempDirectoryScoped();
+      const destDir = yield* fs.makeTempDirectoryScoped();
+      const source = yield* createPersonaFixtureSource(sourceDir);
+      const destination = yield* createFixtureSource(destDir);
+      const destinationBefore = yield* fs.readFile(destination);
+      const destinationState = path.dirname(destination);
+      const root = personaRootFromStateDir(path, destinationState);
+      const preexisting = path.join(root, source.earlier.relativePath);
+      const current = path.join(root, source.relativePath);
+      yield* fs.makeDirectory(path.dirname(preexisting), { recursive: true });
+      yield* fs.copyFile(path.join(source.root, source.earlier.relativePath), preexisting);
+      const preexistingBefore = yield* fs.readFile(preexisting);
+      const failInstall = FileSystem.FileSystem.of({
+        ...fs,
+        rename: (from, to) =>
+          to === destination
+            ? Effect.gen(function* () {
+                assert.lengthOf(yield* fs.readDirectory(path.dirname(preexisting)), 3);
+                if (swap) {
+                  yield* fs.remove(current);
+                  // Identical bytes with a different inode are still someone else's file.
+                  yield* fs.copyFile(path.join(source.root, source.relativePath), current);
+                }
+                yield* fs.rename(path.join(path.dirname(from), "missing.sqlite"), to);
+              })
+            : fs.rename(from, to),
+      });
+      const error = yield* runMigrateDevDb(
+        { baseDir: destDir, source: source.databasePath, projects: 5, threadsPerProject: 2 },
+        { sharedHome: sourceDir },
+      ).pipe(Effect.provideService(FileSystem.FileSystem, failInstall), Effect.flip);
+      assert.equal(error._tag, "MigrateDevDbPhaseError");
+      assert.propertyVal(error, "phase", "compact");
+      assert.deepStrictEqual(yield* fs.readFile(destination), destinationBefore);
+      assert.deepStrictEqual(yield* fs.readFile(preexisting), preexistingBefore);
+      assert.sameMembers(
+        yield* fs.readDirectory(path.dirname(preexisting)),
+        swap ? [source.earlier.body.digest, source.body.digest] : [source.earlier.body.digest],
+      );
+      if (swap) {
+        assert.deepStrictEqual(
+          yield* fs.readFile(current),
+          yield* fs.readFile(path.join(source.root, source.relativePath)),
+        );
+      }
+    }),
+  );
+
+  it.effect("retains published blobs that the installed database still references", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sourceDir = yield* fs.makeTempDirectoryScoped();
+      const destDir = yield* fs.makeTempDirectoryScoped();
+      const source = yield* createPersonaFixtureSource(sourceDir);
+      const destination = yield* createPersonaFixtureSource(destDir);
+      const destinationBefore = yield* fs.readFile(destination.databasePath);
+      const current = path.join(destination.root, destination.relativePath);
+      yield* fs.remove(current);
+      const failInstall = FileSystem.FileSystem.of({
+        ...fs,
+        rename: (from, to) =>
+          fs.rename(
+            to === destination.databasePath
+              ? path.join(path.dirname(from), "missing.sqlite")
+              : from,
+            to,
+          ),
+      });
+      yield* runMigrateDevDb(
+        { baseDir: destDir, source: source.databasePath, projects: 5, threadsPerProject: 2 },
+        { sharedHome: sourceDir },
+      ).pipe(Effect.provideService(FileSystem.FileSystem, failInstall), Effect.flip);
+      assert.deepStrictEqual(yield* fs.readFile(destination.databasePath), destinationBefore);
+      assert.deepStrictEqual(
+        yield* fs.readFile(current),
+        yield* fs.readFile(path.join(source.root, source.relativePath)),
+      );
+    }),
+  );
+
+  it.effect("rolls back new links if a conflict appears after preflight", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sourceDir = yield* fs.makeTempDirectoryScoped();
+      const destDir = yield* fs.makeTempDirectoryScoped();
+      const source = yield* createPersonaFixtureSource(sourceDir);
+      const destination = yield* createFixtureSource(destDir);
+      const destinationBefore = yield* fs.readFile(destination);
+      const stateDir = path.dirname(destination);
+      const runtimeFile = path.join(stateDir, "server-runtime.json");
+      const last = path.join(personaRootFromStateDir(path, stateDir), source.relativePath);
+      let injected = false;
+      const addConflict = FileSystem.FileSystem.of({
+        ...fs,
+        exists: (filename) =>
+          Effect.gen(function* () {
+            if (!injected && filename === destination && isServerOwnershipHeld(runtimeFile)) {
+              injected = true;
+              yield* fs.makeDirectory(path.dirname(last), { recursive: true });
+              yield* fs.writeFileString(last, "File added by another process");
+            }
+            return yield* fs.exists(filename);
+          }),
+      });
+      const error = yield* runMigrateDevDb(
+        { baseDir: destDir, source: source.databasePath, projects: 5, threadsPerProject: 2 },
+        { sharedHome: sourceDir },
+      ).pipe(Effect.provideService(FileSystem.FileSystem, addConflict), Effect.flip);
+      assert.isTrue(injected);
+      assert.nestedPropertyVal(error, "cause.anomaly", "tampered");
+      assert.deepStrictEqual(yield* fs.readFile(destination), destinationBefore);
+      assert.equal(yield* fs.readFileString(last), "File added by another process");
+      assert.deepStrictEqual(yield* fs.readDirectory(path.dirname(last)), [source.body.digest]);
+    }),
+  );
+
+  it.effect("does not publish while the server ownership lock is held", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sourceDir = yield* fs.makeTempDirectoryScoped();
+      const destDir = yield* fs.makeTempDirectoryScoped();
+      const source = yield* createPersonaFixtureSource(sourceDir);
+      const destination = yield* createFixtureSource(destDir);
+      const destinationBefore = yield* fs.readFile(destination);
+      const stateDir = path.dirname(destination);
+      yield* holdServerOwnershipLock(path.join(stateDir, "server-runtime.json"));
+      const error = yield* runMigrateDevDb(
+        { baseDir: destDir, source: source.databasePath, projects: 5, threadsPerProject: 2 },
+        { sharedHome: sourceDir },
+      ).pipe(Effect.flip);
+      assert.equal(error._tag, "ServerAlreadyRunningError");
+      assert.isFalse(yield* fs.exists(personaRootFromStateDir(path, stateDir)));
+      assert.deepStrictEqual(yield* fs.readFile(destination), destinationBefore);
     }),
   );
 
