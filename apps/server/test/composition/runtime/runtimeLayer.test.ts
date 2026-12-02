@@ -1858,7 +1858,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
-  it.effect("queued parent message consumes merge-back while a run is in flight", () =>
+  it.effect("queued parent message reserves merge-back while a run is in flight", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
@@ -2074,13 +2074,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const queuedTarget = yield* orchestrator.getThreadProjection(targetThreadId);
       const queuedRun = queuedTarget.runs.find((run) => run.status === "queued");
       assert.isDefined(queuedRun);
-      const consumed = queuedTarget.contextTransfers.find(
+      const reserved = queuedTarget.contextTransfers.find(
         (candidate) => candidate.type === "merge_back",
       );
-      assert.equal(consumed?.status, "consumed");
-      assert.equal(consumed?.targetRunId, queuedRun.id);
-      assert.equal(consumed?.resolution?.strategy, "fork_delta_context");
-      assert.equal(queuedRun.contextHandoffId, consumed?.resolution?.contextHandoffId);
+      assert.equal(reserved?.status, "pending");
+      assert.equal(reserved?.targetRunId, queuedRun.id);
+      assert.isNull(reserved?.resolution);
       assert.isDefined(
         queuedTarget.contextHandoffs.find((handoff) => handoff.id === queuedRun.contextHandoffId),
       );

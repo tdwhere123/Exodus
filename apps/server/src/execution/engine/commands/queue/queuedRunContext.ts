@@ -338,7 +338,7 @@ export function makeQueuedRunContext({
       status: deliveryProviderThread.status === "error" ? "error" : "not_loaded",
       firstRunOrdinal: queuedProviderThread.firstRunOrdinal ?? ordinal,
       lastRunOrdinal: ordinal,
-      handoffIds: appendContextHandoffId(queuedProviderThread.handoffIds, handoff?.id ?? null),
+      handoffIds: appendContextHandoffId(queuedProviderThread.handoffIds, handoff?.id ?? queuedRun.contextHandoffId),
       updatedAt: now,
     };
     const runScope = {

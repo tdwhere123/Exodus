@@ -234,6 +234,7 @@ export const emitMergeBackConsumption = Effect.fnUntraced(function* ({
   pendingMergeBackTransfer,
   supersededMergeBackTransfers,
   mergeBackHandoff,
+  consume = true,
 }: Pick<CommandDispatchContext, "events"> & {
   readonly idAllocator: Parameters<typeof emitCommandEvent>[0];
   readonly command: MessageDispatchCommand;
@@ -243,6 +244,7 @@ export const emitMergeBackConsumption = Effect.fnUntraced(function* ({
   readonly pendingMergeBackTransfer: OrchestrationV2ContextTransfer | undefined;
   readonly supersededMergeBackTransfers: ReadonlyArray<OrchestrationV2ContextTransfer>;
   readonly mergeBackHandoff: OrchestrationV2ContextHandoff | null;
+  readonly consume?: boolean;
 }) {
   const emitEvent = emitCommandEvent(idAllocator, events, command);
   const transferEvent = {
@@ -277,12 +279,24 @@ export const emitMergeBackConsumption = Effect.fnUntraced(function* ({
         ...pendingMergeBackTransfer,
         targetProviderInstanceId: modelSelection.instanceId,
         targetRunId: runId,
-        status: "consumed",
-        resolution: { strategy: "fork_delta_context", contextHandoffId: mergeBackHandoff.id },
+        ...(consume
+          ? {
+              status: "consumed" as const,
+              resolution: {
+                strategy: "fork_delta_context" as const,
+                contextHandoffId: mergeBackHandoff.id,
+              },
+              consumedAt: now,
+            }
+          : { status: "pending" as const, resolution: null, consumedAt: null }),
         error: null,
         updatedAt: now,
-        consumedAt: now,
       },
     });
   }
 });
+
+/** Queue admission binds the merge-back without consuming it until the queued run starts. */
+export const emitMergeBackReservation = (
+  input: Omit<Parameters<typeof emitMergeBackConsumption>[0], "consume">,
+) => emitMergeBackConsumption({ ...input, consume: false });

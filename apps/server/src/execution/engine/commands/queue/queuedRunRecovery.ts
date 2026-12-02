@@ -36,7 +36,10 @@ import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderSwitchPlanV2 } from "../../sessions/ProviderSwitchService.ts";
 import { continuationStartRetryDelayMs } from "../../policy/messages/RestartBackgroundNote.ts";
 import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
-import { forkTransferSupersededEvent } from "../thread/contextTransferState.ts";
+import {
+  forkTransferSupersededEvent,
+  mergeBackClaimEvents,
+} from "../thread/contextTransferState.ts";
 import type { OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
 import {
   mapDispatchError,
@@ -202,7 +205,7 @@ export function makeQueuedRunRecovery({
       queuePosition: null,
       queueRevision: (queuedRun.queueRevision ?? 0) + 1,
       startedAt: null,
-      contextHandoffId: activeHandoff?.id ?? null,
+      contextHandoffId: activeHandoff?.id ?? queuedRun.contextHandoffId,
       ...wakeWorkStartedAt(
         projection,
         {
@@ -320,7 +323,7 @@ export function makeQueuedRunRecovery({
         },
       });
     }
-    events.push(...contextEvents);
+    events.push(...contextEvents, ...mergeBackClaimEvents(projection, queuedRun, now));
     if (supersededForkTransfer !== undefined) {
       events.push(
         forkTransferSupersededEvent(

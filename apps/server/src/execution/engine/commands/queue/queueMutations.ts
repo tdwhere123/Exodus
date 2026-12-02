@@ -39,6 +39,7 @@ import {
   emitCommandEvent,
   loadCommandProjection,
 } from "../router/context.ts";
+import { mergeBackReleaseEvents } from "../thread/contextTransferState.ts";
 import {
   mapDispatchError,
   OrchestratorDispatchError,
@@ -61,6 +62,8 @@ const steerProjectionFields = [
   "turnItems",
   "runtimeRequests",
   "subagents",
+  "contextTransfers",
+  "contextHandoffs",
 ] as const satisfies ReadonlyArray<ProjectionRecordField>;
 
 type CommandIdentity = Pick<OrchestrationV2ServerCommand, "commandId" | "type">;
@@ -131,7 +134,8 @@ function runEventScope(threadId: ThreadId, run: OrchestrationV2Run, now: DateTim
 }
 
 export function queuedRunCancellationEvents(
-  projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts">,
+  projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts"> &
+    Partial<Pick<OrchestrationV2ThreadProjection, "contextTransfers" | "contextHandoffs">>,
   run: OrchestrationV2Run,
   now: DateTime.Utc,
   threadId = run.threadId,
@@ -168,6 +172,16 @@ export function queuedRunCancellationEvents(
       payload: { ...rootNode, status: "cancelled", completedAt: now },
     });
   }
+  events.push(
+    ...mergeBackReleaseEvents(
+      {
+        contextTransfers: projection.contextTransfers ?? [],
+        contextHandoffs: projection.contextHandoffs ?? [],
+      },
+      run,
+      now,
+    ),
+  );
   return events;
 }
 
@@ -360,7 +374,7 @@ export function makeQueueMutationCommands({
     const projection = yield* loadCommandProjection(
       projectionStore,
       command,
-      ["runs", "messages", "nodes", "attempts", "subagents", "turnItems"],
+      ["runs", "messages", "nodes", "attempts", "subagents", "turnItems", "contextTransfers", "contextHandoffs"],
       // Cancelling reads the queued run's own message and root node, never a settled leaf.
       {
         turnItemTypes: [],

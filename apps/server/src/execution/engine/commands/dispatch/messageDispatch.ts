@@ -41,7 +41,7 @@ import { makeMessageAdmission, type AdmittedMessage } from "./messageAdmission.t
 import { makeMessageRunStart } from "../queue/messageRunStart.ts";
 import {
   admitQueuedMergeBack,
-  emitMergeBackConsumption,
+  emitMergeBackReservation,
   makePrepareMergeBackHandoff,
 } from "./messageMergeBack.ts";
 
@@ -180,7 +180,7 @@ const emitQueuedRunAdmission = Effect.fnUntraced(function* ({
       payload: queuedProviderThread,
     });
   }
-  yield* emitMergeBackConsumption({
+  yield* emitMergeBackReservation({
     idAllocator,
     events,
     command,

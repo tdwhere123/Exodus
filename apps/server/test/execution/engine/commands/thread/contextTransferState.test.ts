@@ -298,6 +298,29 @@ describe("commands/contextTransferState", () => {
     assert.equal(latestContextTransfer(pendingMergeBacks)?.id, mergeNewer.id);
     assert.deepEqual([...mergeBackSourceThreadIds(pendingMergeBacks)], [sourceThreadId]);
 
+    const reservedRun = makeRun("run:queued-mb", 4, { status: "queued" });
+    const reservedTransfer: OrchestrationV2ContextTransfer = {
+      ...mergeNewer,
+      id: ContextTransferId.make("transfer:mb-reserved"),
+      targetRunId: reservedRun.id,
+    };
+    assert.deepEqual(
+      pendingMergeBackTransfersForThread({
+        thread: baseThread,
+        runs: [reservedRun],
+        contextTransfers: [reservedTransfer],
+      }).map((transfer) => transfer.id),
+      [],
+    );
+    assert.equal(
+      pendingMergeBackTransfersForThread({
+        thread: baseThread,
+        runs: [{ ...reservedRun, status: "cancelled" }],
+        contextTransfers: [reservedTransfer],
+      })[0]?.id,
+      reservedTransfer.id,
+    );
+
     const h1 = ContextHandoffId.make("handoff:1");
     assert.deepEqual(appendContextHandoffId([h1], h1), [h1]);
     assert.deepEqual(appendContextHandoffId([h1], null), [h1]);
