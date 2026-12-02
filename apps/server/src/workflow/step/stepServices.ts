@@ -18,14 +18,12 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { recordObservationThroughSinkInTx } from "../../observation/fact-sink/observationCommit.ts";
-import * as ObservationFactSinkLive from "../../observation/fact-sink/ObservationFactSinkLive.ts";
 import { matchesWorkflowSubscriptionAuthority } from "../../observation/fact-sink/workflowMilestoneFacts.ts";
 import {
   createSubscriptionInTx,
   readCursorInTx,
   readSubscriptionInTx,
 } from "../../observation/truth/observationStore.ts";
-import * as EventStore from "../../platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectService from "../../workspace/project/store/ProjectService.ts";
 import { nextScheduledRunAt } from "../../host/perception/scheduleClockPrimitives.ts";
 import { checkOptions, isProjectPath } from "../definition/options.ts";
@@ -95,15 +93,12 @@ const commitTriggerCoverageInTx = Effect.fn("WorkflowTriggers.commitCoverage")(f
     },
   } as const;
   const sink = yield* Effect.serviceOption(ObservationFactSink);
-  if (Option.isSome(sink)) return yield* sink.value.commit(batch, current?.version ?? null);
-  const events = yield* Effect.serviceOption(EventStore.OrchestrationEventStore);
-  return yield* Effect.flatMap(ObservationFactSink, (service) =>
-    service.commit(batch, current?.version ?? null),
-  ).pipe(Effect.provide(ObservationFactSinkLive.layer.pipe(Layer.provide(
-    Option.isSome(events)
-      ? Layer.succeed(EventStore.OrchestrationEventStore, events.value)
-      : EventStore.layer,
-  ))));
+  if (Option.isNone(sink)) {
+    return yield* new WorkflowInputError({
+      problem: "Observation fact sink is not available.",
+    });
+  }
+  return yield* sink.value.commit(batch, current?.version ?? null);
 });
 
 const recordTriggerObservation = Effect.fn("WorkflowTriggers.recordObservation")(
