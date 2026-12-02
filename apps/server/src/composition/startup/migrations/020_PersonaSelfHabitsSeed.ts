@@ -105,7 +105,7 @@ const rebuildPersonaVersions = Effect.gen(function* () {
   `;
 });
 
-const backfillSelfHabitsSeeds = Effect.gen(function* () {
+export const backfillSelfHabitsSeeds = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const bots = yield* sql<{ botId: string }>`
     SELECT b.bot_id AS botId

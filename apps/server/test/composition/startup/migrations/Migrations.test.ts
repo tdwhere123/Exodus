@@ -420,6 +420,7 @@ describe("runMigrations", () => {
         [18, "ConversationReadCursors"],
         [19, "WorkerDispatchAndReports"],
         [20, "PersonaSelfHabitsSeed"],
+        [21, "PersonaSelfHabitsBackfill"],
       ]);
       assert.isFalse(yield* hasPendingMigrations);
     }).pipe(Effect.provide(sqlite)),
@@ -2339,7 +2340,7 @@ describe("migration 019 worker dispatch and automation reports", () => {
     "upgrades pre-019 work items and enforces work, grant-request, and report constraints",
     () =>
       Effect.gen(function* () {
-        assert.strictEqual(BUILD_MIGRATION_HEAD, 20);
+        assert.strictEqual(BUILD_MIGRATION_HEAD, 21);
         assert.deepStrictEqual(migrationManifest.find(([id]) => id === 19)?.slice(0, 2), [
           19,
           "WorkerDispatchAndReports",
@@ -2615,8 +2616,8 @@ describe("migration 020 persona self-habits cognitive seed", () => {
     () =>
       Effect.gen(function* () {
         assert.deepStrictEqual(migrationManifest.at(-1)?.slice(0, 2), [
-          20,
-          "PersonaSelfHabitsSeed",
+          21,
+          "PersonaSelfHabitsBackfill",
         ]);
 
         const sql = yield* SqlClient.SqlClient;
@@ -2870,5 +2871,67 @@ describe("migration 020 persona self-habits cognitive seed", () => {
       `;
       assert.deepStrictEqual(rows, [{ documentKind: "self_habits", triggerSource: "seed" }]);
     }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect(
+    "seeds a bot that existed after original 020 was recorded without a self_habits row",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA foreign_keys = ON`;
+        yield* runMigrations({ toMigrationInclusive: 19 });
+        yield* sql`
+          INSERT INTO exodus_bots (
+            bot_id, name, identity_color, lifecycle, version, created_at, updated_at
+          ) VALUES
+            ('bot-recorded-020', 'Mint', 'sage', 'active', 1, ${now}, ${now}),
+            ('bot-kept-020', 'Kept', 'sage', 'active', 1, ${now}, ${now})
+        `;
+        const keptDigest = "d".repeat(64);
+        yield* sql`
+          INSERT INTO exodus_persona_versions (
+            owner_kind, owner_id, document_kind, revision, digest, byte_length, char_length,
+            relative_path, created_at, trigger_source, previous_revision
+          ) VALUES (
+            'bot', 'bot-kept-020', 'self_habits', 1, ${keptDigest}, 4, 4,
+            ${`bot/bot-kept-020/self_habits/${keptDigest}`}, ${now}, 'bot_self_habits', NULL
+          )
+        `;
+        yield* sql`
+          INSERT INTO effect_sql_migrations (migration_id, name)
+          VALUES (20, 'PersonaSelfHabitsSeed')
+        `;
+        const beforeUpgrade = yield* sql<{ count: number }>`
+          SELECT COUNT(*) AS count FROM exodus_persona_versions
+          WHERE owner_id = 'bot-recorded-020' AND document_kind = 'self_habits'
+        `;
+        assert.strictEqual(beforeUpgrade[0]?.count, 0);
+
+        assert.deepStrictEqual(yield* runMigrations(), [[21, "PersonaSelfHabitsBackfill"]]);
+
+        const seeded = yield* sql<{
+          triggerSource: string;
+          revision: number;
+          currentRevision: number | null;
+        }>`
+          SELECT v.trigger_source AS triggerSource, v.revision,
+                 p.current_revision AS currentRevision
+          FROM exodus_persona_versions v
+          JOIN exodus_persona_pointers p
+            ON p.owner_kind = v.owner_kind
+           AND p.owner_id = v.owner_id
+           AND p.document_kind = v.document_kind
+          WHERE v.owner_id = 'bot-recorded-020' AND v.document_kind = 'self_habits'
+        `;
+        assert.deepStrictEqual(seeded, [
+          { triggerSource: "seed", revision: 1, currentRevision: 1 },
+        ]);
+        const kept = yield* sql<{ triggerSource: string; digest: string }>`
+          SELECT trigger_source AS triggerSource, digest
+          FROM exodus_persona_versions
+          WHERE owner_id = 'bot-kept-020' AND document_kind = 'self_habits'
+        `;
+        assert.deepStrictEqual(kept, [{ triggerSource: "bot_self_habits", digest: keptDigest }]);
+      }).pipe(Effect.provide(sqlite)),
   );
 });

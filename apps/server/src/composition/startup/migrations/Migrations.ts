@@ -33,6 +33,7 @@ import ObservationLedgerGenerationRepair from "./017_ObservationLedgerGeneration
 import ConversationReadCursors from "./018_ConversationReadCursors.ts";
 import WorkerDispatchAndReports from "./019_WorkerDispatchAndReports.ts";
 import PersonaSelfHabitsSeed from "./020_PersonaSelfHabitsSeed.ts";
+import PersonaSelfHabitsBackfill from "./021_PersonaSelfHabitsBackfill.ts";
 
 const migrationEntries = [
   [1, "EngineBaselineV2", EngineBaselineV2],
@@ -44,6 +45,7 @@ const migrationEntries = [
   [18, "ConversationReadCursors", ConversationReadCursors],
   [19, "WorkerDispatchAndReports", WorkerDispatchAndReports],
   [20, "PersonaSelfHabitsSeed", PersonaSelfHabitsSeed],
+  [21, "PersonaSelfHabitsBackfill", PersonaSelfHabitsBackfill],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
