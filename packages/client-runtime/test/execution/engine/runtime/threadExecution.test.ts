@@ -37,13 +37,7 @@ import {
   formatSubagentEffort,
   readSelectedEffortValue,
 } from "../../../../src/execution/engine/runtime/threadExecution.ts";
-import {
-  isBackgroundWorkStopPending,
-  presentPendingBackgroundWork,
-  presentProviderGoal,
-  presentRunStop,
-  threadRuntimeHasInterruptibleRun,
-} from "../../../../src/execution/engine/runtime/threadRunPresentation.ts";
+import { threadRuntimeHasInterruptibleRun } from "../../../../src/execution/engine/runtime/threadRunPresentation.ts";
 
 const now = DateTime.makeUnsafe("2026-07-28T10:00:00.000Z");
 
@@ -526,74 +520,6 @@ describe("thread execution presentation", () => {
   });
 });
 
-describe("presentRunStop", () => {
-  const signal = (type: "run_interrupt_request" | "run_interrupt_result", runId: RunId) => ({
-    id: TurnItemId.make(`${type}:${runId}`),
-    threadId: v2Projection.thread.id,
-    runId,
-    nodeId: null,
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    parentItemId: null,
-    ordinal: 1,
-    status: type === "run_interrupt_result" ? ("interrupted" as const) : ("completed" as const),
-    title: "Interrupt",
-    startedAt: now,
-    completedAt: now,
-    updatedAt: now,
-    type,
-    message: "Stopped by user",
-  });
-  const running = run("run-stopping", 1, "running");
-  const request = signal("run_interrupt_request", running.id);
-
-  it.each([
-    { name: "no Stop", runs: [running], turnItems: [], state: null },
-    {
-      name: "a Stop the agent is winding down",
-      runs: [running],
-      turnItems: [request],
-      state: "stopping",
-    },
-    {
-      name: "a Stop the provider never confirmed",
-      runs: [running],
-      turnItems: [{ ...request, unresponsiveAt: now }],
-      state: "unresponsive",
-    },
-    {
-      name: "a Stop that ended the run",
-      runs: [running],
-      turnItems: [request, signal("run_interrupt_result", running.id)],
-      state: null,
-    },
-    {
-      name: "a settled run's background work still stopping",
-      runs: [{ ...running, status: "completed" as const, completedAt: now }],
-      turnItems: [request],
-      state: null,
-    },
-    {
-      name: "a settled run whose background work ignored Stop",
-      runs: [{ ...running, status: "completed" as const, completedAt: now }],
-      turnItems: [{ ...request, unresponsiveAt: now }],
-      state: "unresponsive",
-    },
-    {
-      name: "a settled run whose background work ignored Stop, with a queued follow-up",
-      runs: [
-        { ...running, status: "completed" as const, completedAt: now },
-        run("run-queued", 2, "queued"),
-      ],
-      turnItems: [{ ...request, unresponsiveAt: now }],
-      state: "unresponsive",
-    },
-  ])("presents $name", ({ runs, turnItems, state }) => {
-    expect(presentRunStop({ runs, turnItems })?.state ?? null).toBe(state);
-  });
-});
-
 describe("deriveRunlessWorkStartedAt", () => {
   const later = DateTime.makeUnsafe("2026-07-28T10:05:00.000Z");
   const rootTurn = (
@@ -835,69 +761,129 @@ describe("formatModelSelectionEffort", () => {
   });
 });
 
-describe("isBackgroundWorkStopPending", () => {
-  const tasks = [{ taskId: "dev-server" }];
-  const sent = { threadKey: "env:thread", taskIds: ["dev-server"], retryAt: null };
-  const accepted = { ...sent, retryAt: 10_000 };
+it("parks waiting runtime for a post-settlement roster without hiding active running work", () => {
+  const runId = RunId.make("run-background-presentation");
+  const now = DateTime.makeUnsafe("2026-06-20T01:00:00.000Z");
+  const run = {
+    id: runId,
+    threadId: v2Projection.thread.id,
+    ordinal: 1,
+    providerInstanceId: v2Projection.thread.providerInstanceId,
+    modelSelection: v2Projection.thread.modelSelection,
+    providerThreadId: null,
+    userMessageId: MessageId.make("message-background-presentation"),
+    rootNodeId: null,
+    activeAttemptId: null,
+    status: "waiting" as const,
+    requestedAt: now,
+    startedAt: now,
+    completedAt: null,
+    checkpointId: null,
+    contextHandoffId: null,
+  };
+  const backgroundItem = {
+    id: TurnItemId.make("item-background-subagent"),
+    threadId: v2Projection.thread.id,
+    runId,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 0,
+    status: "running" as const,
+    title: "Background review",
+    startedAt: now,
+    completedAt: null,
+    updatedAt: now,
+    type: "subagent" as const,
+    subagentId: NodeId.make("subagent-review"),
+    origin: "provider_native" as const,
+    driver: ProviderDriverKind.make("codex"),
+    providerInstanceId: v2Projection.thread.providerInstanceId,
+    childThreadId: null,
+    prompt: "Review the changes",
+    result: null,
+  };
 
-  it("stays pending after acceptance while a stopped task is still listed", () => {
-    expect(isBackgroundWorkStopPending(sent, "env:thread", tasks, false)).toBe(true);
-    expect(isBackgroundWorkStopPending(accepted, "env:thread", tasks, false)).toBe(true);
+  expect(
+    deriveThreadRuntime({
+      ...v2Projection,
+      runs: [run],
+      turnItems: [backgroundItem],
+    }),
+  ).toMatchObject({
+    status: "idle",
+    activeRunId: null,
   });
-
-  it("ends once the stopped tasks leave, even if new work starts", () => {
-    expect(isBackgroundWorkStopPending(accepted, "env:thread", [], false)).toBe(false);
-    expect(isBackgroundWorkStopPending(accepted, "env:thread", [{ taskId: "next" }], false)).toBe(
-      false,
-    );
+  expect(
+    deriveThreadRuntime({
+      ...v2Projection,
+      runs: [{ ...run, status: "running" as const }],
+      turnItems: [backgroundItem],
+    }),
+  ).toMatchObject({
+    status: "running",
+    activeRunId: runId,
   });
+  expect(
+    deriveThreadRuntime({
+      ...v2Projection,
+      runs: [{ ...run, status: "failed" as const, completedAt: now }],
+      turnItems: [backgroundItem],
+    }),
+  ).toMatchObject({ status: "failed", activeRunId: null });
+  const commandItem = {
+    ...backgroundItem,
+    id: TurnItemId.make("item-background-command"),
+    type: "command_execution" as const,
+    input: "npm run dev",
+  };
+  expect(
+    deriveThreadRuntime({ ...v2Projection, runs: [run], turnItems: [commandItem] }),
+  ).toMatchObject({ status: "waiting", activeRunId: null });
 
-  it("allows retry at the deadline even if a stopped task remains", () => {
-    const request = { ...accepted, retryAt: 10_000 };
-    expect(isBackgroundWorkStopPending(request, "env:thread", tasks, false)).toBe(true);
-    expect(isBackgroundWorkStopPending(request, "env:thread", tasks, true)).toBe(false);
-  });
-
-  it("only applies to the thread that sent the Stop", () => {
-    expect(isBackgroundWorkStopPending(null, "env:thread", tasks, false)).toBe(false);
-    expect(isBackgroundWorkStopPending(sent, "env:other", tasks, false)).toBe(false);
-  });
-});
-
-describe("presentProviderGoal", () => {
-  it("rolls token counts that round to 1000k over to 1m", () => {
-    const usage = (tokensUsed: number) =>
-      presentProviderGoal(
-        { objective: "Ship the feature", status: "active", tokensUsed, tokenBudget: 2_000_000 },
-        true,
-      ).usage;
-    expect(usage(999_499)).toBe("999k / 2m tokens");
-    expect(usage(999_500)).toBe("1m / 2m tokens");
-    expect(usage(999_999)).toBe("1m / 2m tokens");
-    expect(usage(1_000_000)).toBe("1m / 2m tokens");
+  for (const [turnItems, status] of [
+    [[commandItem], "completed"],
+    [[backgroundItem], "idle"],
+    [[commandItem, backgroundItem], "idle"],
+  ] as const) {
     expect(
-      presentProviderGoal(
-        {
-          objective: "Ship the feature",
-          status: "paused",
-          tokensUsed: 999_500,
-          tokenBudget: 999_500,
-        },
-        false,
-      ).usage,
-    ).toBe("1m / 1m tokens");
-  });
-});
+      deriveThreadRuntime({
+        ...v2Projection,
+        runs: [{ ...run, status: "completed", completedAt: now }],
+        turnItems,
+      }),
+    ).toMatchObject({ status, activeRunId: null });
+  }
 
-describe("presentPendingBackgroundWork", () => {
-  it("names a command by its script, not the shell that wraps it", () => {
-    const presentation = presentPendingBackgroundWork([
-      {
-        taskId: "call_1",
-        kind: "command",
-        description: `/bin/zsh -lc "mv a.ts b.ts\ncat > b.ts <<'EOF'\nexport {};\nEOF"`,
-      },
-    ]);
-    expect(presentation?.items[0]?.label).toBe("mv a.ts b.ts\ncat > b.ts <<'EOF'\nexport {};\nEOF");
-  });
+  for (const held of [{ kind: "monitor", awaited: true }, { kind: "background_task" }] as const) {
+    const providerThread = {
+      id: ProviderThreadId.make("provider-thread-background"),
+      driver: ProviderDriverKind.make("claudeCode"),
+      providerInstanceId: v2Projection.thread.providerInstanceId,
+      providerSessionId: null,
+      appThreadId: v2Projection.thread.id,
+      ownerNodeId: null,
+      nativeThreadRef: null,
+      nativeConversationHeadRef: null,
+      status: "idle" as const,
+      firstRunOrdinal: 1,
+      lastRunOrdinal: 1,
+      handoffIds: [],
+      forkedFrom: null,
+      pendingBackgroundTasks: [{ taskId: "background-task", ...held }],
+      createdAt: now,
+      updatedAt: now,
+    };
+    for (const status of ["completed", "failed"] as const) {
+      expect(
+        deriveThreadRuntime({
+          ...v2Projection,
+          runs: [{ ...run, status, completedAt: now }],
+          providerThreads: [providerThread],
+        }),
+      ).toMatchObject({ status: status === "failed" ? "failed" : "idle", activeRunId: null });
+    }
+  }
 });

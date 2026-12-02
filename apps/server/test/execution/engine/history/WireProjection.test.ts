@@ -11,6 +11,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
@@ -20,9 +21,12 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
+  OrchestrationV2ContextHandoff,
+  type OrchestrationV2HistoricalMessage,
+  type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadStreamItem,
 } from "@exodus/contracts/execution";
-import { describe, expect, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
@@ -33,6 +37,7 @@ import {
   projectTurnItemForDetail,
   projectDomainEventForWire,
   projectStoredEventForWire,
+  projectContextHandoffForWire,
 } from "../../../../src/execution/engine/history/WireProjection.ts";
 import { threadShellFromProjection } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { MAX_TOOL_OUTPUT_IMAGES, toolOutputImages } from "@exodus/shared/toolOutput";
@@ -556,5 +561,87 @@ describe("live body deduper", () => {
       outputOmitted: true,
     });
     expect(JSON.stringify(projectedL3)).not.toContain("evil.example");
+  });
+});
+const decodeHandoff = Schema.decodeUnknownSync(OrchestrationV2ContextHandoff);
+
+const now = DateTime.makeUnsafe("2026-09-17T00:00:00Z");
+const threadId = ThreadId.make("thread:handoff");
+const providerThread: OrchestrationV2ProviderThread = {
+  id: ProviderThreadId.make("provider-thread:target"),
+  driver: ProviderDriverKind.make("codex"),
+  providerInstanceId: ProviderInstanceId.make("codex"),
+  providerSessionId: null,
+  appThreadId: threadId,
+  ownerNodeId: null,
+  nativeThreadRef: {
+    driver: ProviderDriverKind.make("codex"),
+    strength: "strong",
+    nativeId: "native:target",
+  },
+  nativeConversationHeadRef: null,
+  status: "idle",
+  firstRunOrdinal: null,
+  lastRunOrdinal: null,
+  handoffIds: [],
+  forkedFrom: null,
+  createdAt: now,
+  updatedAt: now,
+};
+const message = (
+  id: string,
+  role: "user" | "assistant",
+  text: string,
+): OrchestrationV2HistoricalMessage => ({
+  itemId: TurnItemId.make(id),
+  role,
+  text,
+  threadId,
+  runId: RunId.make("run:source"),
+  providerThreadId: ProviderThreadId.make("provider-thread:source"),
+  status: "interrupted",
+  kind: role === "user" ? "user_message" : "assistant_message",
+});
+const messages = [
+  message("item:one", "user", "Preserve every line.\n\n  And this indentation.\n"),
+  message("item:two", "assistant", "Partial work: 日本語 🧪 مرحبا\n" + "x".repeat(600)),
+];
+const handoff: OrchestrationV2ContextHandoff = {
+  id: ContextHandoffId.make("handoff:one"),
+  threadId,
+  targetRunId: RunId.make("run:target"),
+  fromProviderThreadIds: [],
+  toProviderThreadId: providerThread.id,
+  coveredRunOrdinals: { from: 1, to: 2 },
+  strategy: "full_thread_summary",
+  status: "ready",
+  summaryMessageId: null,
+  summaryText: "",
+  history: {
+    messages,
+    coverage: "Historical context; retrieve thread:handoff with exodus_thread_read.",
+    omittedItems: 0,
+  },
+  createdByProviderInstanceId: null,
+  createdAt: now,
+  updatedAt: now,
+};
+
+describe("handoff wire projection", () => {
+  it("keeps old preview handoffs readable and delivery history off the wire", () => {
+    const projected = projectContextHandoffForWire({
+      ...handoff,
+      summaryText: "private transcript and command output",
+      delivery: {
+        nativeThreadId: "native:target",
+        status: "injected",
+        itemIds: [messages[0]!.itemId],
+      },
+    });
+    assert.equal(projected.summaryText, "");
+    assert.isUndefined(projected.history);
+    assert.isUndefined(projected.delivery);
+    assert.equal(decodeHandoff(projected).id, handoff.id);
+    assert.deepEqual(handoff.history?.messages, messages);
   });
 });

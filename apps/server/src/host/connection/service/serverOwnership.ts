@@ -149,7 +149,8 @@ const olderBootServiceHome = Effect.fn("olderBootServiceHome")(
   Effect.orElseSucceed(() => undefined),
 );
 
-const ownershipLockPath = (stateDir: string) => NodePath.join(stateDir, "server-owner.sqlite");
+export const ownershipLockPath = (stateDir: string) =>
+  NodePath.join(stateDir, "server-owner.sqlite");
 
 /**
  * The lock is an exclusive transaction on `server-owner.sqlite`, which never

@@ -1421,7 +1421,7 @@ it.effect("a side chat opened during the parent's first turn starts from a diges
         creationSource: "web",
       })
       .pipe(Effect.flip);
-    assert.include(String(busyMergeBack.cause), "active work");
+    assert.include(String(busyMergeBack.cause), "No stable source run");
 
     yield* orchestrator.dispatch({
       type: "message.dispatch",
@@ -1572,6 +1572,826 @@ it.effect("merge-back rejects a second fork's context until the first is consume
       ],
     );
   }).pipe(Effect.provide(forkCases[0]!.layer)),
+);
+
+const queuedMergeBackCapture = (
+  name: string,
+  control: { failCapabilities: boolean } = { failCapabilities: false },
+) => {
+  const { driver, instanceId, modelSelection } = forkCases[0]!;
+  const started = Deferred.makeUnsafe<ProviderAdapter.ProviderAdapterV2TurnInput>();
+  const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+    instanceId,
+    driver,
+    getCapabilities: () =>
+      control.failCapabilities
+        ? Effect.fail(new ProviderAdapter.ProviderAdapterCapabilitiesError({ driver }))
+        : Effect.succeed(CodexProviderCapabilitiesV2),
+    planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+    openSession: (input) =>
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        return {
+          instanceId,
+          driver,
+          providerSessionId: input.providerSessionId,
+          providerSession: {
+            id: input.providerSessionId,
+            driver,
+            providerInstanceId: instanceId,
+            status: "ready",
+            cwd: `/tmp/${name}`,
+            model: modelSelection.model,
+            capabilities: CodexProviderCapabilitiesV2,
+            createdAt: now,
+            updatedAt: now,
+            lastError: null,
+          },
+          events: Stream.never,
+          ensureThread: ({ threadId, existingProviderThread }) =>
+            Effect.succeed({
+              ...existingProviderThread!,
+              appThreadId: threadId,
+              nativeThreadRef: { driver, nativeId: `${name}-native`, strength: "strong" },
+              status: "idle",
+              updatedAt: now,
+            }),
+          resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
+          startTurn: (turn) => Deferred.succeed(started, turn).pipe(Effect.asVoid),
+          steerTurn: () => Effect.void,
+          interruptTurn: () => Effect.void,
+          respondToRuntimeRequest: () => Effect.void,
+          readThreadSnapshot: () => Effect.die("unused"),
+          rollbackThread: () => Effect.die("unused"),
+          forkThread: () => Effect.die("unused"),
+        } satisfies ProviderAdapter.ProviderAdapterV2SessionRuntime;
+      }),
+  };
+  return {
+    started,
+    layer: ProviderReplayHarness.layerWithRegistry(
+      { name },
+      ProviderAdapterRegistry.layerFromAdapters([adapter]),
+      { runEffectWorker: false },
+    ),
+  };
+};
+
+const seedQueuedMergeBack = (prefix: string) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const parentId = ThreadId.make(`${prefix}-parent`);
+    const parentBaseRunId = RunId.make(`${prefix}-parent-base`);
+    const parentBusyRunId = RunId.make(`${prefix}-parent-busy`);
+    const forkId = ThreadId.make(`${prefix}-fork`);
+    const forkRunId = RunId.make(`${prefix}-fork-run`);
+    yield* createParent(parentId);
+    yield* writeParentRun({
+      threadId: parentId,
+      runId: parentBaseRunId,
+      ordinal: 1,
+      status: "completed",
+      text: "Parent base",
+      stable: true,
+    });
+    yield* writeParentRun({
+      threadId: parentId,
+      runId: parentBusyRunId,
+      ordinal: 2,
+      status: "running",
+      text: "Parent still working",
+      stable: true,
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.fork",
+      commandId: CommandId.make(`${prefix}-fork`),
+      sourceThreadId: parentId,
+      targetThreadId: forkId,
+      sourcePoint: { type: "run", runId: parentBaseRunId },
+      sideChat: true,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* writeParentRun({
+      threadId: forkId,
+      runId: forkRunId,
+      ordinal: 1,
+      status: "completed",
+      text: "MERGE_BACK_QUEUED_MARKER",
+      stable: true,
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.merge_back",
+      commandId: CommandId.make(`${prefix}-transfer`),
+      sourceThreadId: forkId,
+      targetThreadId: parentId,
+      sourcePoint: { type: "run", runId: forkRunId },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    return { parentId, parentBusyRunId, forkId, forkRunId };
+  });
+
+it.effect("queued parent message delivers merge-back after the busy run finishes", () => {
+  const { started, layer } = queuedMergeBackCapture("queued-merge-back-delivery");
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+    const { parentId, parentBusyRunId } = yield* seedQueuedMergeBack("queued-merge-back");
+    const pending = yield* orchestrator.getThreadProjection(parentId);
+    assert.equal(
+      pending.contextTransfers.find((transfer) => transfer.type === "merge_back")?.status,
+      "pending",
+    );
+
+    const refusedFresh = yield* orchestrator
+      .dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("queued-merge-back-fresh"),
+        threadId: parentId,
+        messageId: MessageId.make("queued-merge-back-fresh"),
+        text: "Start over",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        freshContext: true,
+        createdBy: "user",
+        creationSource: "web",
+      })
+      .pipe(Effect.flip);
+    assert.include(
+      String(refusedFresh.cause),
+      "Send a message without /clear to apply the merged context first.",
+    );
+
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("queued-merge-back-consume"),
+      threadId: parentId,
+      messageId: MessageId.make("queued-merge-back-consume"),
+      text: "Apply the merged conclusion next.",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const queued = yield* orchestrator.getThreadProjection(parentId);
+    const queuedRun = queued.runs.find((run) => run.status === "queued");
+    assert.isDefined(queuedRun);
+    const reserved = queued.contextTransfers.find((transfer) => transfer.type === "merge_back");
+    assert.equal(reserved?.status, "pending");
+    assert.equal(reserved?.targetRunId, queuedRun.id);
+    assert.isNull(reserved?.resolution);
+    assert.isDefined(
+      queued.contextHandoffs.find((handoff) => handoff.id === queuedRun.contextHandoffId),
+    );
+    assert.isNull(queued.runs.find((run) => run.id === parentBusyRunId)?.contextHandoffId ?? null);
+    const reservedHandoff = queued.contextHandoffs.find(
+      (candidate) => candidate.id === queuedRun.contextHandoffId,
+    );
+    assert.equal(reservedHandoff?.strategy, "fork_delta_summary");
+    assert.include(reservedHandoff?.summaryText ?? "", "MERGE_BACK_QUEUED_MARKER");
+
+    const now = yield* DateTime.now;
+    const busy = queued.runs.find((run) => run.id === parentBusyRunId)!;
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make(`${parentBusyRunId}:complete`),
+          type: "run.updated",
+          threadId: parentId,
+          runId: parentBusyRunId,
+          occurredAt: now,
+          payload: { ...busy, status: "completed", completedAt: now },
+        },
+      ],
+    });
+    const afterSequence = yield* orchestrator.getThreadEventSequence(parentId);
+    yield* orchestrator.dispatch({
+      type: "queued-run.start",
+      commandId: CommandId.make("queued-merge-back-start"),
+      threadId: parentId,
+      runId: queuedRun.id,
+    });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      yield* worker.drain();
+      yield* TestClock.adjust("1 second");
+    }
+    yield* orchestrator
+      .streamStoredEventsFrom({
+        threadId: parentId,
+        afterSequence,
+        eventType: "run.updated",
+      })
+      .pipe(
+        Stream.filter(
+          ({ event }) =>
+            event.type === "run.updated" &&
+            event.threadId === parentId &&
+            event.payload.status === "running",
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+      );
+
+    const turn = yield* Deferred.await(started);
+    const startedProjection = yield* orchestrator.getThreadProjection(parentId);
+    const startedRun = startedProjection.runs.find((run) => run.id === queuedRun.id);
+    const consumed = startedProjection.contextTransfers.find(
+      (transfer) => transfer.type === "merge_back",
+    );
+    assert.equal(consumed?.status, "consumed");
+    assert.equal(consumed?.targetRunId, queuedRun.id);
+    const resolution = consumed?.resolution;
+    assert.equal(resolution?.strategy, "fork_delta_context");
+    if (resolution?.strategy !== "fork_delta_context") return assert.fail("Expected a fork delta.");
+    assert.equal(startedRun?.contextHandoffId, resolution.contextHandoffId);
+    assert.include(JSON.stringify(turn), "MERGE_BACK_QUEUED_MARKER");
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("cancelling a queued parent message releases merge-back for retry", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const { parentId } = yield* seedQueuedMergeBack("queued-merge-back-cancel");
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("queued-merge-back-cancel-queue"),
+      threadId: parentId,
+      messageId: MessageId.make("queued-merge-back-cancel-queue"),
+      text: "Apply the merged conclusion next.",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const queued = yield* orchestrator.getThreadProjection(parentId);
+    const queuedRun = queued.runs.find((run) => run.status === "queued");
+    assert.isDefined(queuedRun);
+    assert.equal(
+      queued.contextTransfers.find((transfer) => transfer.type === "merge_back")?.status,
+      "pending",
+    );
+
+    yield* orchestrator.dispatch({
+      type: "queued-run.cancel",
+      commandId: CommandId.make("queued-merge-back-cancel"),
+      threadId: parentId,
+      runId: queuedRun.id,
+      expectedRevision: queuedRun.queueRevision ?? 0,
+    });
+    const cancelled = yield* orchestrator.getThreadProjection(parentId);
+    const released = cancelled.contextTransfers.find((transfer) => transfer.type === "merge_back");
+    assert.equal(released?.status, "pending");
+    assert.isNull(released?.targetRunId);
+    assert.isNull(released?.resolution);
+    const cancelledHandoff = cancelled.contextHandoffs.find(
+      (handoff) => handoff.id === queuedRun.contextHandoffId,
+    );
+    assert.equal(cancelledHandoff?.status, "superseded");
+
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("queued-merge-back-retry"),
+      threadId: parentId,
+      messageId: MessageId.make("queued-merge-back-retry"),
+      text: "Retry the merged conclusion.",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const retried = yield* orchestrator.getThreadProjection(parentId);
+    const retriedRun = retried.runs.find((run) => run.status === "queued");
+    assert.isDefined(retriedRun);
+    const reserved = retried.contextTransfers.find((transfer) => transfer.type === "merge_back");
+    assert.equal(reserved?.status, "pending");
+    assert.equal(reserved?.targetRunId, retriedRun.id);
+    assert.notEqual(retriedRun.contextHandoffId, queuedRun.contextHandoffId);
+    assert.isDefined(
+      retried.contextHandoffs.find((handoff) => handoff.id === retriedRun.contextHandoffId),
+    );
+  }).pipe(Effect.provide(forkCases[0]!.layer)),
+);
+
+const completeBusyRun = (threadId: ThreadId, runId: RunId) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const busy = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+      (run) => run.id === runId,
+    )!;
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make(`${runId}:complete`),
+          type: "run.updated",
+          threadId,
+          runId,
+          occurredAt: now,
+          payload: { ...busy, status: "completed", completedAt: now },
+        },
+      ],
+    });
+  });
+
+const queueParentMergeBackMessage = (parentId: ThreadId, commandId: string) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(commandId),
+      threadId: parentId,
+      messageId: MessageId.make(commandId),
+      text: "Apply the merged conclusion next.",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const queued = yield* orchestrator.getThreadProjection(parentId);
+    const queuedRun = queued.runs.find((run) => run.status === "queued");
+    assert.isDefined(queuedRun);
+    return { queued, queuedRun };
+  });
+
+it.effect("archiving releases queued merge-back before the restored thread can send", () => {
+  const { started, layer } = queuedMergeBackCapture("queued-merge-back-archive");
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+    const { parentId, parentBusyRunId } = yield* seedQueuedMergeBack("queued-merge-back-archive");
+    const { queued, queuedRun } = yield* queueParentMergeBackMessage(
+      parentId,
+      "queued-merge-back-archive-queue",
+    );
+    const handoffId = queuedRun.contextHandoffId;
+    const transfer = queued.contextTransfers.find(({ type }) => type === "merge_back");
+    assert.isNotNull(handoffId);
+    assert.equal(transfer?.targetRunId, queuedRun.id);
+    yield* completeBusyRun(parentId, parentBusyRunId);
+
+    yield* orchestrator.dispatch({
+      type: "thread.archive",
+      commandId: CommandId.make("queued-merge-back-archive"),
+      threadId: parentId,
+    });
+    const archived = yield* orchestrator.getThreadProjection(parentId);
+    assert.isNotNull(archived.thread.archivedAt);
+    assert.equal(archived.runs.find(({ id }) => id === queuedRun.id)?.status, "cancelled");
+    assert.include(
+      archived.contextTransfers.find(({ id }) => id === transfer?.id),
+      {
+        status: "pending",
+        targetRunId: null,
+        resolution: null,
+      },
+    );
+    assert.equal(archived.contextHandoffs.find(({ id }) => id === handoffId)?.status, "superseded");
+
+    yield* orchestrator.dispatch({
+      type: "thread.unarchive",
+      commandId: CommandId.make("queued-merge-back-archive-restore"),
+      threadId: parentId,
+    });
+    const messageId = MessageId.make("queued-merge-back-archive-retry");
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("queued-merge-back-archive-retry"),
+      threadId: parentId,
+      messageId,
+      text: "Continue with the fork conclusion.",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      yield* worker.drain();
+      yield* TestClock.adjust("1 second");
+    }
+    const turn = yield* Deferred.await(started);
+    const restored = yield* orchestrator.getThreadProjection(parentId);
+    const newRun = restored.runs.find(({ userMessageId }) => userMessageId === messageId);
+    assert.isNull(restored.thread.archivedAt);
+    assert.isDefined(newRun);
+    assert.isNotNull(newRun.contextHandoffId);
+    assert.notEqual(newRun.contextHandoffId, handoffId);
+    assert.include(
+      restored.contextTransfers.find(({ id }) => id === transfer?.id),
+      {
+        status: "consumed",
+        targetRunId: newRun.id,
+      },
+    );
+    assert.equal(restored.contextHandoffs.find(({ id }) => id === handoffId)?.status, "superseded");
+    assert.deepEqual(turn.message.text.match(/MERGE_BACK_QUEUED_MARKER/g), [
+      "MERGE_BACK_QUEUED_MARKER",
+    ]);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("queue.clear releases a reserved merge-back so a later turn does not inject it", () => {
+  const { started, layer } = queuedMergeBackCapture("queued-merge-back-clear");
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+    const { parentId, parentBusyRunId } = yield* seedQueuedMergeBack("queued-merge-back-clear");
+    const { queuedRun } = yield* queueParentMergeBackMessage(
+      parentId,
+      "queued-merge-back-clear-queue",
+    );
+    const reservedHandoffId = queuedRun.contextHandoffId;
+    assert.isNotNull(reservedHandoffId);
+
+    const now = yield* DateTime.now;
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make("queued-merge-back-clear-pause"),
+          type: "thread.queue-pause-updated",
+          threadId: parentId,
+          occurredAt: now,
+          payload: {
+            version: 1,
+            hold: {
+              reason: "user_stop",
+              runId: parentBusyRunId,
+              interruptCommandId: CommandId.make("queued-merge-back-clear-interrupt"),
+              steerClear: { status: "reconciled", messageIds: [] },
+            },
+          },
+        },
+      ],
+    });
+    yield* orchestrator.dispatch({
+      type: "queue.clear",
+      commandId: CommandId.make("queued-merge-back-clear"),
+      threadId: parentId,
+      expectedPauseVersion: 1,
+    });
+    const cleared = yield* orchestrator.getThreadProjection(parentId);
+    const released = cleared.contextTransfers.find((transfer) => transfer.type === "merge_back");
+    assert.equal(released?.status, "pending");
+    assert.isNull(released?.targetRunId);
+    assert.isNull(released?.resolution);
+    assert.equal(
+      cleared.contextHandoffs.find((handoff) => handoff.id === reservedHandoffId)?.status,
+      "superseded",
+    );
+
+    yield* completeBusyRun(parentId, parentBusyRunId);
+    const afterSequence = yield* orchestrator.getThreadEventSequence(parentId);
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("queued-merge-back-clear-retry"),
+      threadId: parentId,
+      messageId: MessageId.make("queued-merge-back-clear-retry"),
+      text: "Continue without the cancelled reservation.",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      yield* worker.drain();
+      yield* TestClock.adjust("1 second");
+    }
+    yield* orchestrator
+      .streamStoredEventsFrom({
+        threadId: parentId,
+        afterSequence,
+        eventType: "run.updated",
+      })
+      .pipe(
+        Stream.filter(
+          ({ event }) =>
+            event.type === "run.updated" &&
+            event.threadId === parentId &&
+            event.payload.status === "running",
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+      );
+    const turn = yield* Deferred.await(started);
+    const startedProjection = yield* orchestrator.getThreadProjection(parentId);
+    const startedRun = startedProjection.runs.find(
+      (run) => run.userMessageId === MessageId.make("queued-merge-back-clear-retry"),
+    );
+    assert.equal(
+      startedProjection.contextHandoffs.find((handoff) => handoff.id === reservedHandoffId)?.status,
+      "superseded",
+    );
+    assert.notEqual(startedRun?.contextHandoffId, reservedHandoffId);
+    assert.notInclude(turn.message.text, `handoff ${reservedHandoffId}`);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect(
+  "queued-start failure releases a reserved merge-back so a later turn does not inject it",
+  () => {
+    const control = { failCapabilities: false };
+    const { started, layer } = queuedMergeBackCapture("queued-merge-back-fail", control);
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const { parentId, parentBusyRunId } = yield* seedQueuedMergeBack("queued-merge-back-fail");
+      const { queuedRun } = yield* queueParentMergeBackMessage(
+        parentId,
+        "queued-merge-back-fail-queue",
+      );
+      const reservedHandoffId = queuedRun.contextHandoffId;
+      assert.isNotNull(reservedHandoffId);
+
+      control.failCapabilities = true;
+      yield* completeBusyRun(parentId, parentBusyRunId);
+      yield* orchestrator.dispatch({
+        type: "queued-run.start",
+        commandId: CommandId.make("queued-merge-back-fail-start"),
+        threadId: parentId,
+        runId: queuedRun.id,
+      });
+      for (let attempt = 0; attempt < 5; attempt++) {
+        yield* worker.drain();
+        yield* TestClock.adjust("1 second");
+      }
+      const failed = yield* orchestrator.getThreadProjection(parentId);
+      assert.equal(failed.runs.find((run) => run.id === queuedRun.id)?.status, "failed");
+      const released = failed.contextTransfers.find((transfer) => transfer.type === "merge_back");
+      assert.equal(released?.status, "pending");
+      assert.isNull(released?.targetRunId);
+      assert.equal(
+        failed.contextHandoffs.find((handoff) => handoff.id === reservedHandoffId)?.status,
+        "superseded",
+      );
+
+      control.failCapabilities = false;
+      const afterSequence = yield* orchestrator.getThreadEventSequence(parentId);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("queued-merge-back-fail-retry"),
+        threadId: parentId,
+        messageId: MessageId.make("queued-merge-back-fail-retry"),
+        text: "Retry after the queued start failed.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      for (let attempt = 0; attempt < 5; attempt++) {
+        yield* worker.drain();
+        yield* TestClock.adjust("1 second");
+      }
+      yield* orchestrator
+        .streamStoredEventsFrom({
+          threadId: parentId,
+          afterSequence,
+          eventType: "run.updated",
+        })
+        .pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.threadId === parentId &&
+              event.payload.status === "running",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+        );
+      const turn = yield* Deferred.await(started);
+      const startedProjection = yield* orchestrator.getThreadProjection(parentId);
+      const startedRun = startedProjection.runs.find(
+        (run) => run.userMessageId === MessageId.make("queued-merge-back-fail-retry"),
+      );
+      assert.equal(
+        startedProjection.contextHandoffs.find((handoff) => handoff.id === reservedHandoffId)
+          ?.status,
+        "superseded",
+      );
+      assert.notEqual(startedRun?.contextHandoffId, reservedHandoffId);
+      assert.notInclude(turn.message.text, `handoff ${reservedHandoffId}`);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "a later same-fork merge-back rebinds the queued reservation so the turn receives the new delta",
+  () => {
+    const { started, layer } = queuedMergeBackCapture("queued-merge-back-supersede");
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const { parentId, parentBusyRunId, forkId } = yield* seedQueuedMergeBack(
+        "queued-merge-back-supersede",
+      );
+      const { queuedRun } = yield* queueParentMergeBackMessage(
+        parentId,
+        "queued-merge-back-supersede-queue",
+      );
+      const reservedHandoffId = queuedRun.contextHandoffId;
+      assert.isNotNull(reservedHandoffId);
+
+      const newerForkRunId = RunId.make("queued-merge-back-supersede-fork-newer");
+      yield* writeParentRun({
+        threadId: forkId,
+        runId: newerForkRunId,
+        ordinal: 2,
+        status: "completed",
+        text: "MERGE_BACK_NEWER_MARKER",
+        stable: true,
+      });
+      yield* writeParentRun({
+        threadId: forkId,
+        runId: RunId.make("queued-merge-back-supersede-fork-later"),
+        ordinal: 3,
+        status: "completed",
+        text: "MERGE_BACK_AFTER_SOURCE_POINT",
+        stable: true,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.merge_back",
+        commandId: CommandId.make("queued-merge-back-supersede-newer"),
+        sourceThreadId: forkId,
+        targetThreadId: parentId,
+        sourcePoint: { type: "run", runId: newerForkRunId },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const rebound = yield* orchestrator.getThreadProjection(parentId);
+      const reboundRun = rebound.runs.find((run) => run.id === queuedRun.id);
+      assert.equal(
+        rebound.contextHandoffs.find((handoff) => handoff.id === reservedHandoffId)?.status,
+        "superseded",
+      );
+      assert.notEqual(reboundRun?.contextHandoffId, reservedHandoffId);
+      assert.equal(
+        rebound.contextHandoffs.find((handoff) => handoff.id === reboundRun?.contextHandoffId)
+          ?.status,
+        "ready",
+      );
+      const pending = rebound.contextTransfers.filter(
+        (transfer) => transfer.type === "merge_back" && transfer.status === "pending",
+      );
+      assert.lengthOf(pending, 1);
+      assert.equal(pending[0]?.targetRunId, queuedRun.id);
+      assert.include(
+        rebound.contextHandoffs.find((handoff) => handoff.id === reboundRun?.contextHandoffId)
+          ?.summaryText ?? "",
+        "MERGE_BACK_NEWER_MARKER",
+      );
+
+      yield* completeBusyRun(parentId, parentBusyRunId);
+      const afterSequence = yield* orchestrator.getThreadEventSequence(parentId);
+      yield* orchestrator.dispatch({
+        type: "queued-run.start",
+        commandId: CommandId.make("queued-merge-back-supersede-start"),
+        threadId: parentId,
+        runId: queuedRun.id,
+      });
+      for (let attempt = 0; attempt < 5; attempt++) {
+        yield* worker.drain();
+        yield* TestClock.adjust("1 second");
+      }
+      yield* orchestrator
+        .streamStoredEventsFrom({
+          threadId: parentId,
+          afterSequence,
+          eventType: "run.updated",
+        })
+        .pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.threadId === parentId &&
+              event.payload.status === "running",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+        );
+      const turn = yield* Deferred.await(started);
+      const startedProjection = yield* orchestrator.getThreadProjection(parentId);
+      assert.equal(
+        startedProjection.contextHandoffs.find((handoff) => handoff.id === reservedHandoffId)
+          ?.status,
+        "superseded",
+      );
+      assert.include(JSON.stringify(turn), "MERGE_BACK_NEWER_MARKER");
+      assert.notInclude(JSON.stringify(turn), "MERGE_BACK_AFTER_SOURCE_POINT");
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "a later same-fork merge-back that cannot prepare a handoff leaves the queued reservation",
+  () => {
+    const { started, layer } = queuedMergeBackCapture("queued-merge-back-unresolvable");
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const { parentId, parentBusyRunId, forkId } = yield* seedQueuedMergeBack(
+        "queued-merge-back-unresolvable",
+      );
+      const { queued, queuedRun } = yield* queueParentMergeBackMessage(
+        parentId,
+        "queued-merge-back-unresolvable-queue",
+      );
+      const reservedHandoffId = queuedRun.contextHandoffId;
+      const originalTransfer = queued.contextTransfers.find(
+        (transfer) => transfer.type === "merge_back" && transfer.status === "pending",
+      );
+      assert.isNotNull(reservedHandoffId);
+      assert.isDefined(originalTransfer);
+      assert.equal(originalTransfer.targetRunId, queuedRun.id);
+
+      const unresolvableForkRunId = RunId.make("queued-merge-back-unresolvable-fork-newer");
+      yield* writeParentRun({
+        threadId: forkId,
+        runId: unresolvableForkRunId,
+        ordinal: 2,
+        status: "completed",
+        text: "MERGE_BACK_UNRESOLVABLE_MARKER",
+      });
+      const refused = yield* orchestrator
+        .dispatch({
+          type: "thread.merge_back",
+          commandId: CommandId.make("queued-merge-back-unresolvable-newer"),
+          sourceThreadId: forkId,
+          targetThreadId: parentId,
+          sourcePoint: { type: "run", runId: unresolvableForkRunId },
+          createdBy: "user",
+          creationSource: "web",
+        })
+        .pipe(Effect.flip);
+      assert.equal(refused._tag, "OrchestratorDispatchError");
+      assert.include(String(refused.cause), "no resolvable provider thread");
+
+      const afterRefuse = yield* orchestrator.getThreadProjection(parentId);
+      const afterRun = afterRefuse.runs.find((run) => run.id === queuedRun.id);
+      assert.equal(
+        afterRefuse.contextHandoffs.find((handoff) => handoff.id === reservedHandoffId)?.status,
+        "ready",
+      );
+      assert.equal(afterRun?.contextHandoffId, reservedHandoffId);
+      const mergeBacks = afterRefuse.contextTransfers.filter(
+        (transfer) => transfer.type === "merge_back",
+      );
+      assert.lengthOf(mergeBacks, 1);
+      assert.equal(mergeBacks[0]?.id, originalTransfer.id);
+      assert.equal(mergeBacks[0]?.status, "pending");
+      assert.equal(mergeBacks[0]?.targetRunId, queuedRun.id);
+      assert.isUndefined(
+        afterRefuse.contextTransfers.find(
+          (transfer) =>
+            transfer.type === "merge_back" && transfer.sourcePoint.runId === unresolvableForkRunId,
+        ),
+      );
+
+      yield* completeBusyRun(parentId, parentBusyRunId);
+      const afterSequence = yield* orchestrator.getThreadEventSequence(parentId);
+      yield* orchestrator.dispatch({
+        type: "queued-run.start",
+        commandId: CommandId.make("queued-merge-back-unresolvable-start"),
+        threadId: parentId,
+        runId: queuedRun.id,
+      });
+      for (let attempt = 0; attempt < 5; attempt++) {
+        yield* worker.drain();
+        yield* TestClock.adjust("1 second");
+      }
+      yield* orchestrator
+        .streamStoredEventsFrom({
+          threadId: parentId,
+          afterSequence,
+          eventType: "run.updated",
+        })
+        .pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.threadId === parentId &&
+              event.payload.status === "running",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+        );
+      const turn = yield* Deferred.await(started);
+      const startedProjection = yield* orchestrator.getThreadProjection(parentId);
+      const consumed = startedProjection.contextTransfers.find(
+        (transfer) => transfer.type === "merge_back",
+      );
+      assert.equal(consumed?.id, originalTransfer.id);
+      assert.equal(consumed?.status, "consumed");
+      assert.include(consumed?.resolution, { contextHandoffId: reservedHandoffId });
+      assert.equal(
+        startedProjection.runs.find((run) => run.id === queuedRun.id)?.contextHandoffId,
+        reservedHandoffId,
+      );
+      assert.include(JSON.stringify(turn), "MERGE_BACK_QUEUED_MARKER");
+      assert.notInclude(JSON.stringify(turn), "MERGE_BACK_UNRESOLVABLE_MARKER");
+    }).pipe(Effect.provide(layer));
+  },
 );
 
 const runForkWithFailingNativeSource = (forkFailures: number) => {

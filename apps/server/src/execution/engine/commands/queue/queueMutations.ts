@@ -39,6 +39,7 @@ import {
   emitCommandEvent,
   loadCommandProjection,
 } from "../router/context.ts";
+import { mergeBackReleaseEvents } from "../thread/contextTransferState.ts";
 import {
   mapDispatchError,
   OrchestratorDispatchError,
@@ -61,6 +62,8 @@ const steerProjectionFields = [
   "turnItems",
   "runtimeRequests",
   "subagents",
+  "contextTransfers",
+  "contextHandoffs",
 ] as const satisfies ReadonlyArray<ProjectionRecordField>;
 
 type CommandIdentity = Pick<OrchestrationV2ServerCommand, "commandId" | "type">;
@@ -131,7 +134,8 @@ function runEventScope(threadId: ThreadId, run: OrchestrationV2Run, now: DateTim
 }
 
 export function queuedRunCancellationEvents(
-  projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts">,
+  projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts"> &
+    Partial<Pick<OrchestrationV2ThreadProjection, "contextTransfers" | "contextHandoffs">>,
   run: OrchestrationV2Run,
   now: DateTime.Utc,
   threadId = run.threadId,
@@ -168,6 +172,16 @@ export function queuedRunCancellationEvents(
       payload: { ...rootNode, status: "cancelled", completedAt: now },
     });
   }
+  events.push(
+    ...mergeBackReleaseEvents(
+      {
+        contextTransfers: projection.contextTransfers ?? [],
+        contextHandoffs: projection.contextHandoffs ?? [],
+      },
+      run,
+      now,
+    ),
+  );
   return events;
 }
 
@@ -208,14 +222,18 @@ interface QueueMutationCommandDeps {
   readonly emitQueuedRunCancellation: (input: {
     readonly command: OrchestrationV2ServerCommand;
     readonly events: CommandDispatchContext["events"];
-    readonly projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts">;
+    readonly projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts"> &
+      Partial<Pick<OrchestrationV2ThreadProjection, "contextTransfers" | "contextHandoffs">>;
     readonly run: OrchestrationV2Run;
     readonly now: DateTime.Utc;
   }) => Effect.Effect<void, OrchestratorDispatchError>;
 }
 
 function queueDispositionBlockReason(
-  command: Extract<OrchestrationV2ServerCommand, { readonly type: "queued-run.start" | "queue.resume" }>,
+  command: Extract<
+    OrchestrationV2ServerCommand,
+    { readonly type: "queued-run.start" | "queue.resume" }
+  >,
   projection: Pick<
     OrchestrationV2ThreadProjection,
     "thread" | "runs" | "turnItems" | "providerSessions" | "messages"
@@ -224,7 +242,9 @@ function queueDispositionBlockReason(
   queuedRunModelSelection: QueueMutationCommandDeps["queuedRunModelSelection"],
 ): string | undefined {
   if (command.type === "queued-run.start") {
-    const message = projection.messages.find((candidate) => candidate.id === nextRun?.userMessageId);
+    const message = projection.messages.find(
+      (candidate) => candidate.id === nextRun?.userMessageId,
+    );
     if (
       projection.thread.queuePause?.hold != null ||
       nextRun === undefined ||
@@ -256,7 +276,8 @@ const clearQueuedDeliveries = Effect.fn("Orchestrator.clearQueuedDeliveries")(fu
   projection: Pick<
     OrchestrationV2ThreadProjection,
     "runs" | "messages" | "nodes" | "attempts" | "subagents"
-  >,
+  > &
+    Partial<Pick<OrchestrationV2ThreadProjection, "contextTransfers" | "contextHandoffs">>,
   now: DateTime.Utc,
   disposeDelegatedCompletionCohort: QueueMutationCommandDeps["disposeDelegatedCompletionCohort"],
   emitQueuedRunCancellation: QueueMutationCommandDeps["emitQueuedRunCancellation"],
@@ -285,6 +306,29 @@ const clearQueuedDeliveries = Effect.fn("Orchestrator.clearQueuedDeliveries")(fu
   }
   return new Set(queuedRuns.map((run) => run.id));
 });
+
+const QUEUED_CANCEL_RECORD_FIELDS = [
+  "runs",
+  "messages",
+  "nodes",
+  "attempts",
+  "subagents",
+  "turnItems",
+  "contextTransfers",
+  "contextHandoffs",
+] as const;
+
+const QUEUE_DISPOSITION_RECORD_FIELDS = [
+  "runs",
+  "turnItems",
+  "providerSessions",
+  "messages",
+  "nodes",
+  "attempts",
+  "subagents",
+  "contextTransfers",
+  "contextHandoffs",
+] as const;
 
 export function makeQueueMutationCommands({
   projectionStore,
@@ -360,7 +404,7 @@ export function makeQueueMutationCommands({
     const projection = yield* loadCommandProjection(
       projectionStore,
       command,
-      ["runs", "messages", "nodes", "attempts", "subagents", "turnItems"],
+      QUEUED_CANCEL_RECORD_FIELDS,
       // Cancelling reads the queued run's own message and root node, never a settled leaf.
       {
         turnItemTypes: [],
@@ -500,25 +544,29 @@ export function makeQueueMutationCommands({
     projection: Pick<
       OrchestrationV2ThreadProjection,
       "thread" | "runs" | "messages" | "nodes" | "attempts" | "subagents"
-    >,
+    > &
+      Partial<Pick<OrchestrationV2ThreadProjection, "contextTransfers" | "contextHandoffs">>,
     clear: boolean,
   ) {
     const pause = yield* requireResolvableUserStopPause(command, projection.thread.queuePause);
     const now = yield* DateTime.now;
+    const emitEvent = emit(events, command);
     const reconciledSteerIds = new Set<OrchestrationV2TurnItem["id"]>();
     const { hold } = pause;
     if (hold.steerClear.status === "reconciled" || clear) {
-      const { turnItems } = yield* projectionStore.getThreadRecords(command.threadId, ["turnItems"], {
-        turnItemTypes: ["user_message"],
-        turnItemRunIds: [hold.runId],
-        turnItemStatuses: ["pending"],
-      }).pipe(mapDispatchError(command));
+      const { turnItems } = yield* projectionStore
+        .getThreadRecords(command.threadId, ["turnItems"], {
+          turnItemTypes: ["user_message"],
+          turnItemRunIds: [hold.runId],
+          turnItemStatuses: ["pending"],
+        })
+        .pipe(mapDispatchError(command));
       const unconsumed = new Set(hold.steerClear.messageIds);
       for (const item of turnItems) {
         if (item.type !== "user_message" || !pendingUnreadSteer(item)) continue;
         const consumed = hold.steerClear.status === "reconciled" && !unconsumed.has(item.messageId);
         if (!consumed && !clear) continue;
-        yield* emit(events, command)({
+        yield* emitEvent({
           type: "turn-item.updated",
           threadId: command.threadId,
           runId: hold.runId,
@@ -544,10 +592,7 @@ export function makeQueueMutationCommands({
         )
       : new Set<RunId>();
     const queuePause = { version: pause.version + 1, hold: null };
-    yield* emit(
-      events,
-      command,
-    )({
+    yield* emitEvent({
       type: "thread.queue-pause-updated",
       threadId: command.threadId,
       occurredAt: now,
@@ -576,12 +621,10 @@ export function makeQueueMutationCommands({
     >,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
+    const emitEvent = emit(events, command);
     if (command.type === "queue.reconcile-steer-clear") {
       const payload = yield* reconcileSteerClear(command);
-      yield* emit(
-        events,
-        command,
-      )({
+      yield* emitEvent({
         type: "thread.queue-pause-updated",
         threadId: command.threadId,
         occurredAt: yield* DateTime.now,
@@ -592,7 +635,7 @@ export function makeQueueMutationCommands({
     const projection = yield* loadCommandProjection(
       projectionStore,
       command,
-      ["runs", "turnItems", "providerSessions", "messages", "nodes", "attempts", "subagents"],
+      QUEUE_DISPOSITION_RECORD_FIELDS,
       { turnItemTypes: ["error"], messageRoles: ["user"], omitSettledLeafNodes: true },
     );
     if (projection.thread.archivedAt !== null || projection.thread.deletedAt !== null) {
@@ -605,8 +648,7 @@ export function makeQueueMutationCommands({
     if (
       command.type === "queue.clear" ||
       (command.type === "queue.resume" &&
-        (projection.thread.queuePause?.hold != null ||
-          command.expectedPauseVersion !== undefined))
+        (projection.thread.queuePause?.hold != null || command.expectedPauseVersion !== undefined))
     ) {
       yield* releaseUserStopPause(command, events, projection, command.type === "queue.clear");
       return;
@@ -622,7 +664,7 @@ export function makeQueueMutationCommands({
     const now = yield* DateTime.now;
     const acceptedRuns = command.type === "queued-run.start" ? queued.slice(0, 1) : queued;
     for (const run of acceptedRuns) {
-      yield* emit(events, command)<Extract<OrchestrationV2DomainEvent, { type: "run.updated" }>>({
+      yield* emitEvent<Extract<OrchestrationV2DomainEvent, { type: "run.updated" }>>({
         type: "run.updated",
         threadId: command.threadId,
         runId: run.id,
@@ -633,7 +675,7 @@ export function makeQueueMutationCommands({
       });
     }
     if (acceptedRuns.length === 0) {
-      yield* emit(events, command)({
+      yield* emitEvent({
         type: "thread.metadata-updated",
         threadId: command.threadId,
         occurredAt: now,

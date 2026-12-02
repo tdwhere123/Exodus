@@ -18,6 +18,7 @@ import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts
 import type { ProjectStoreV2 } from "../../../../workspace/project/store/ProjectStore.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
+import { mergeBackReleaseEvents } from "./contextTransferState.ts";
 import {
   emitCommandEvent,
   getProjectionWithPendingCommandEvents,
@@ -293,16 +294,15 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
     const projection = yield* loadCommandProjection(
       projectionStore,
       command,
-      ["runs", "attempts", "nodes", "subagents", "messages"],
+      ["runs", "attempts", "nodes", "subagents", "messages", "contextTransfers", "contextHandoffs"],
       { turnItemTypes: [], messageRoles: ["user"] },
     );
     const emitEvent = emitCommandEvent(idAllocator, events, command);
-    const activeRunIds = new Set(
-      projection.runs
-        .filter((run) => run.status === "queued" || run.status === "preparing")
-        .map((run) => run.id),
+    const activeRuns = projection.runs.filter(
+      (run) => run.status === "queued" || run.status === "preparing",
     );
-    const preparingRuns = projection.runs.filter((run) => run.status === "preparing");
+    const activeRunIds = new Set(activeRuns.map((run) => run.id));
+    const preparingRuns = activeRuns.filter((run) => run.status === "preparing");
     const preparationItems =
       preparingRuns.length === 0
         ? []
@@ -310,7 +310,7 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
             turnItemTypes: ["command_execution"],
             turnItemRunIds: preparingRuns.map((run) => run.id),
           })).turnItems;
-    for (const run of projection.runs.filter((candidate) => activeRunIds.has(candidate.id))) {
+    for (const run of activeRuns) {
       yield* emitEvent({
         type: "run.updated",
         threadId: command.threadId,
@@ -319,6 +319,11 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
         occurredAt: now,
         payload: { ...run, status: "cancelled", queuePosition: null, completedAt: now },
       });
+      if (run.status === "queued") {
+        for (const event of mergeBackReleaseEvents(projection, run, now)) {
+          yield* emitEvent(event);
+        }
+      }
     }
     for (const run of preparingRuns) {
       const preparationItem = preparationItems.find(

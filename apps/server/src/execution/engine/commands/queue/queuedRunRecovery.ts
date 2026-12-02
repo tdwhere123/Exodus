@@ -36,7 +36,10 @@ import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderSwitchPlanV2 } from "../../sessions/ProviderSwitchService.ts";
 import { continuationStartRetryDelayMs } from "../../policy/messages/RestartBackgroundNote.ts";
 import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
-import { forkTransferSupersededEvent } from "../thread/contextTransferState.ts";
+import {
+  forkTransferSupersededEvent,
+  mergeBackClaimEvents,
+} from "../thread/contextTransferState.ts";
 import type { OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
 import {
   mapDispatchError,
@@ -81,7 +84,7 @@ export interface QueuedRunClaim {
   readonly targetAdapter: Pick<ProviderAdapterV2["Service"], "getCapabilities">;
 }
 
-const readContinuationProcessLossCount = Effect.fn("QueuedRunRecovery.readProcessLossCount")(function* (
+const readProcessLosses = Effect.fn("QueuedRunRecovery.readProcessLossCount")(function* (
   effectOutbox: Pick<EffectOutboxV2["Service"], "get">,
   sourceRunId: RunId | undefined,
 ) {
@@ -89,11 +92,8 @@ const readContinuationProcessLossCount = Effect.fn("QueuedRunRecovery.readProces
   const previous =
     sourceRunId === undefined
       ? undefined
-      : Option.getOrUndefined(
-          yield* effectOutbox.get(
-            `effect:restart-continuation:${sourceRunId}`,
-          ),
-        )?.request;
+      : Option.getOrUndefined(yield* effectOutbox.get(`effect:restart-continuation:${sourceRunId}`))
+          ?.request;
   return previous?.type === "provider-runtime.continue" ? previous.processLossCount : undefined;
 });
 
@@ -202,7 +202,7 @@ export function makeQueuedRunRecovery({
       queuePosition: null,
       queueRevision: (queuedRun.queueRevision ?? 0) + 1,
       startedAt: null,
-      contextHandoffId: activeHandoff?.id ?? null,
+      contextHandoffId: activeHandoff?.id ?? queuedRun.contextHandoffId,
       ...wakeWorkStartedAt(
         projection,
         {
@@ -320,7 +320,7 @@ export function makeQueuedRunRecovery({
         },
       });
     }
-    events.push(...contextEvents);
+    events.push(...contextEvents, ...mergeBackClaimEvents(projection, queuedRun, now));
     if (supersededForkTransfer !== undefined) {
       events.push(
         forkTransferSupersededEvent(
@@ -417,7 +417,7 @@ export function makeQueuedRunRecovery({
     const delayMs = continuationStartRetryDelayMs(run, projection);
     if (delayMs === undefined) return;
     const commandId = CommandId.make(`command:restart-continuation-retry:${run.id}`);
-    const processLossCount = yield* readContinuationProcessLossCount(effectOutbox, run.restartContinuationOfRunId);
+    const lossCount = yield* readProcessLosses(effectOutbox, run.restartContinuationOfRunId);
     yield* writeSystemEvents(
       [],
       [
@@ -428,7 +428,7 @@ export function makeQueuedRunRecovery({
           request: {
             type: "provider-runtime.continue",
             sourceRunId: run.id,
-            ...(processLossCount === undefined ? {} : { processLossCount }),
+            ...(lossCount === undefined ? {} : { processLossCount: lossCount }),
           },
           availableAt: DateTime.add(yield* DateTime.now, { milliseconds: delayMs }),
         },

@@ -8,7 +8,10 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { applyServerConfigProjection, reuseUnchanged } from "../../../../src/host/settings/server/serverConfigProjection.ts";
+import {
+  applyServerConfigProjection,
+  reuseUnchanged,
+} from "../../../../src/host/settings/server/serverConfigProjection.ts";
 
 const encodeSettings = Schema.encodeSync(ServerSettings);
 const decodeSettings = Schema.decodeSync(ServerSettings);
@@ -135,4 +138,40 @@ describe("applyServerConfigProjection provider catalogs", () => {
     expect(legacy.slashCommands).toBe(slashCommands);
     expect(legacy.loadedCatalogDigest).toBeUndefined();
   });
+});
+
+const CONFIG = {
+  availableEditors: [],
+  issues: [],
+  keybindings: {},
+  keybindingsConfigPath: null,
+  observability: null,
+  providers: [],
+  settings: {},
+  environment: { capabilities: { environmentThemes: true } },
+} as unknown as ServerConfig;
+
+it("keeps published themes across a reconnect snapshot", () => {
+  const themes = [
+    {
+      id: "nightfall",
+      name: "Nightfall",
+      appearance: "dark",
+      canvas: "#1a1b26",
+      accent: "#7aa2f7",
+    },
+  ] as const;
+
+  const withThemes = applyServerConfigProjection(
+    applyServerConfigProjection(Option.none(), { version: 1, type: "snapshot", config: CONFIG }),
+    { version: 1, type: "environmentThemesUpdated", payload: { themes } },
+  );
+  expect(Option.getOrThrow(withThemes).config.environmentThemes).toEqual(themes);
+
+  const afterReconnect = applyServerConfigProjection(withThemes, {
+    version: 1,
+    type: "snapshot",
+    config: CONFIG,
+  });
+  expect(Option.getOrThrow(afterReconnect).config.environmentThemes).toEqual(themes);
 });

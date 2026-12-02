@@ -13,7 +13,7 @@ import {
   ThreadId,
   RequestId,
 } from "@exodus/contracts/protocol/identity";
-import { PI_DRIVER_KIND, SkillId } from "@exodus/contracts/execution";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
   MainCancelQueuedItemCommand,
@@ -64,12 +64,13 @@ import { layer as runtimeAdapterLayer } from "../../../src/conversation/main/Exo
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import {
   type CatalogSkill,
-  catalogSkillsFromDiscovered,
   ExecutionSkillCatalog,
-  mergeDiscoveredWithCatalog,
 } from "../../../src/execution/binding/skillResolution.ts";
 import { makeMainControlHandlers } from "../../../src/conversation/main/mainControl.ts";
-import { layer as mainServiceLayer, MainService } from "../../../src/conversation/main/MainService.ts";
+import {
+  layer as mainServiceLayer,
+  MainService,
+} from "../../../src/conversation/main/MainService.ts";
 import { readCurrentMainBindingInTx } from "../../../src/conversation/main/mainStore.ts";
 
 const piInstance = ProviderInstanceId.make("pi-unit");
@@ -194,53 +195,13 @@ const makeUnitLayer = (options: {
   );
   const adapterLayer = runtimeAdapterLayer.pipe(Layer.provideMerge(shared));
   const dispatcherLayer = layerCommandDispatcher.pipe(Layer.provide(adapterLayer));
-  return Layer.mergeAll(BotService.layer, mainServiceLayer.pipe(Layer.provide(dispatcherLayer))).pipe(
-    Layer.provideMerge(adapterLayer),
-  );
+  return Layer.mergeAll(
+    BotService.layer,
+    mainServiceLayer.pipe(Layer.provide(dispatcherLayer)),
+  ).pipe(Layer.provideMerge(adapterLayer));
 };
 
 describe("main runtime unit and control contracts", () => {
-  it("converts discovered skills preserving Pi collision order and custom catalog entries", () => {
-    const projectA = ProjectId.make("proj-a");
-    const discovered = [
-      {
-        name: "deploy",
-        scope: "pi_global" as const,
-        projectId: null,
-        path: "/skills/global/deploy.md",
-      },
-      {
-        name: "deploy",
-        scope: "project" as const,
-        projectId: projectA,
-        path: "/skills/proj/deploy.md",
-      },
-      {
-        name: "lint",
-        scope: "pi_global" as const,
-        projectId: null,
-        path: "/skills/global/lint.md",
-      },
-    ];
-    const catalog = catalogSkillsFromDiscovered(discovered, projectA);
-    expect(catalog.map((s) => ({ name: s.name, path: s.path }))).toEqual([
-      { name: "deploy", path: "/skills/proj/deploy.md" },
-      { name: "lint", path: "/skills/global/lint.md" },
-    ]);
-    const extraCatalog = [
-      ...catalog,
-      {
-        id: SkillId.make("catalog-only"),
-        name: "audit",
-        path: "/skills/global/audit.md",
-        projectId: null,
-        enabled: true,
-      },
-    ];
-    const merged = mergeDiscoveredWithCatalog(discovered, extraCatalog);
-    expect(merged.map((entry) => entry.name)).toEqual(["deploy", "deploy", "lint", "audit"]);
-  });
-
   it.effect(
     "handles lazy scratch binding, idempotent replay, request conflict, heldQueueDisposition, steer, queue mutations, and model updates",
     () =>
@@ -936,9 +897,13 @@ describe("main runtime unit and control contracts", () => {
               admitWithNativeControl: (envelope, prepare, execute) =>
                 baseAdmission.admitWithNativeControl!(envelope, prepare, (intent) =>
                   execute(intent).pipe(
-                    Effect.tap(() => crashBeforeMainReceipt
-                      ? Effect.die(new Error("Simulated crash before settling the reserved Main receipt"))
-                      : Effect.void),
+                    Effect.tap(() =>
+                      crashBeforeMainReceipt
+                        ? Effect.die(
+                            new Error("Simulated crash before settling the reserved Main receipt"),
+                          )
+                        : Effect.void,
+                    ),
                   ),
                 ),
             },

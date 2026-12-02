@@ -2,12 +2,19 @@ import {
   ApproveProjectGrantRequestCommand,
   RejectProjectGrantRequestCommand,
 } from "@exodus/contracts/access";
-import { EntityVersion, ProjectGrantRequestId } from "@exodus/contracts/protocol/identity";
+import {
+  BotId,
+  EntityVersion,
+  ProjectGrantRequestId,
+  ProjectId,
+} from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   makeApproveProjectGrantRequestEnvelope,
+  makeGrantBotProjectEnvelope,
   makeRejectProjectGrantRequestEnvelope,
+  makeRevokeBotProjectEnvelope,
 } from "../../../src/access/project-grants/envelopes.ts";
 
 describe("project grant request command envelopes", () => {
@@ -47,4 +54,28 @@ describe("project grant request command envelopes", () => {
       },
     });
   });
+});
+
+it("builds grant and revoke envelopes with their distinct revision preconditions", () => {
+  const requestId = "project-grant";
+  const payload = {
+    botId: BotId.make("bot-1"),
+    projectId: ProjectId.make("project-1"),
+    reason: "Work",
+  };
+  expect(makeGrantBotProjectEnvelope({ requestId, ...payload, expectedVersion: null })).toEqual({
+    requestId,
+    command: "bot.project.grant",
+    expectedVersion: null,
+    payload,
+  });
+  expect(makeRevokeBotProjectEnvelope({ requestId, ...payload, expectedVersion: 3 })).toEqual({
+    requestId,
+    command: "bot.project.revoke",
+    expectedVersion: 3,
+    payload,
+  });
+  expect(() =>
+    makeRevokeBotProjectEnvelope({ requestId, ...payload, expectedVersion: 0 }),
+  ).toThrow();
 });

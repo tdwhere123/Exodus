@@ -3,6 +3,9 @@ import { isServerDelegatedWake } from "../../../binding/systemWakeSnapshot.ts";
 import type { makeQueueMutationCommands } from "../queue/queueMutations.ts";
 import type {
   OrchestrationV2AppThread,
+  OrchestrationV2CheckpointScope,
+  OrchestrationV2ContextHandoff,
+  OrchestrationV2ContextTransfer,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ExecutionNode,
   OrchestrationV2ProviderThread,
@@ -28,13 +31,23 @@ import type { CancelUnsettledEffectsSpec } from "../router/dispatchPlan.ts";
 import { mapDispatchError, OrchestratorDispatchError } from "../router/errors.ts";
 import { pendingThreadTitleGenerationEffect } from "../thread/threadMetadata.ts";
 import {
+  appendContextHandoffId,
   dispatchProviderThread,
   pendingMergeBackTransfersForThread,
   rootProviderThreadsForProvider,
 } from "../thread/contextTransferState.ts";
-import { type MessageDispatchCommand, planMessageQueue } from "./messageDispatchPlanning.ts";
+import {
+  isManualContinuationCurrent,
+  type MessageDispatchCommand,
+  planMessageQueue,
+} from "./messageDispatchPlanning.ts";
 import { makeMessageAdmission, type AdmittedMessage } from "./messageAdmission.ts";
 import { makeMessageRunStart } from "../queue/messageRunStart.ts";
+import {
+  admitQueuedMergeBack,
+  emitMergeBackReservation,
+  makePrepareMergeBackHandoff,
+} from "./messageMergeBack.ts";
 
 // Clients seed a new thread with its first message, and empty threads start as "New thread" or
 // an agent's placeholder. Any other title on a thread without messages was chosen on purpose.
@@ -95,9 +108,7 @@ const prepareHeldQueueDispatch = Effect.fn("Orchestrator.prepareHeldQueueDispatc
       runs: projection.runs.map((run) =>
         released.cancelledRuns.has(run.id) ? { ...run, status: "cancelled" } : run,
       ),
-      turnItems: projection.turnItems.filter(
-        (item) => !released.reconciledSteerIds.has(item.id),
-      ),
+      turnItems: projection.turnItems.filter((item) => !released.reconciledSteerIds.has(item.id)),
     };
     command = {
       ...command,
@@ -112,6 +123,125 @@ const prepareHeldQueueDispatch = Effect.fn("Orchestrator.prepareHeldQueueDispatc
     });
   }
   return { command, projection };
+});
+
+const emitQueuedRunAdmission = Effect.fnUntraced(function* ({
+  idAllocator,
+  events,
+  command,
+  modelSelection,
+  now,
+  runId,
+  rootNodeId,
+  projection,
+  queuedProviderThread,
+  publishProviderThread,
+  mergeBackHandoff,
+  pendingMergeBackTransfer,
+  supersededMergeBackTransfers,
+  run,
+  attempt,
+  rootNode,
+  checkpointScope,
+  message,
+  completeSourcePlan,
+}: Pick<CommandDispatchContext, "events"> & {
+  readonly idAllocator: Parameters<typeof emitCommandEvent>[0];
+  readonly command: MessageDispatchCommand;
+  readonly modelSelection: AdmittedMessage["modelSelection"];
+  readonly now: DateTime.Utc;
+  readonly runId: RunId;
+  readonly rootNodeId: OrchestrationV2ExecutionNode["id"];
+  readonly projection: OrchestrationV2ThreadProjection;
+  readonly queuedProviderThread: OrchestrationV2ProviderThread;
+  readonly publishProviderThread: boolean;
+  readonly mergeBackHandoff: OrchestrationV2ContextHandoff | null;
+  readonly pendingMergeBackTransfer: OrchestrationV2ContextTransfer | undefined;
+  readonly supersededMergeBackTransfers: ReadonlyArray<OrchestrationV2ContextTransfer>;
+  readonly run: OrchestrationV2Run;
+  readonly attempt: OrchestrationV2RunAttempt;
+  readonly rootNode: OrchestrationV2ExecutionNode;
+  readonly checkpointScope: OrchestrationV2CheckpointScope | null;
+  readonly message: OrchestrationV2ConversationMessage;
+  readonly completeSourcePlan: AdmittedMessage["completeSourcePlan"];
+}) {
+  const emitEvent = emitCommandEvent(idAllocator, events, command);
+  const runEvent = {
+    threadId: command.threadId,
+    runId,
+    nodeId: rootNodeId,
+    providerInstanceId: modelSelection.instanceId,
+    occurredAt: now,
+  };
+  if (publishProviderThread) {
+    yield* emitEvent({
+      type: "provider-thread.updated",
+      threadId: command.threadId,
+      providerInstanceId: modelSelection.instanceId,
+      occurredAt: now,
+      payload: queuedProviderThread,
+    });
+  }
+  yield* emitMergeBackReservation({
+    idAllocator,
+    events,
+    command,
+    modelSelection,
+    now,
+    runId,
+    pendingMergeBackTransfer,
+    supersededMergeBackTransfers,
+    mergeBackHandoff,
+  });
+  yield* emitEvent({
+    type: "run.created",
+    ...runEvent,
+    payload: run,
+  });
+  yield* completeSourcePlan(now);
+  yield* emitEvent({
+    type: "run-attempt.created",
+    ...runEvent,
+    payload: attempt,
+  });
+  yield* emitEvent({
+    type: "node.updated",
+    ...runEvent,
+    payload: rootNode,
+  });
+  if (checkpointScope !== null) {
+    yield* emitEvent({
+      type: "checkpoint-scope.created",
+      ...runEvent,
+      payload: checkpointScope,
+    });
+  }
+  yield* emitEvent({
+    type: "message.updated",
+    ...runEvent,
+    payload: message,
+  });
+  const existingItem = projection.turnItems.find(
+    (item) => item.type === "user_message" && item.messageId === command.messageId,
+  );
+  if (existingItem?.type === "user_message") {
+    yield* emitEvent({
+      type: "turn-item.updated",
+      ...runEvent,
+      payload: {
+        ...existingItem,
+        runId,
+        nodeId: rootNodeId,
+        providerThreadId: queuedProviderThread.id,
+        providerTurnId: null,
+        inputIntent: "queued_turn",
+        status: "pending",
+        startedAt: null,
+        completedAt: null,
+        updatedAt: now,
+      },
+    });
+  }
 });
 
 export function makeMessageDispatchCommands(
@@ -145,6 +275,8 @@ export function makeMessageDispatchCommands(
   } = dependencies;
   const { loadMessageProjection, admitMessage } = makeMessageAdmission(dependencies);
   const startMessageRun = makeMessageRunStart(dependencies);
+  const prepareMergeBackHandoff = makePrepareMergeBackHandoff(dependencies);
+  const admitQueuedMergeBackForDispatch = admitQueuedMergeBack(prepareMergeBackHandoff);
   const emit = (events: CommandDispatchContext["events"], command: MessageDispatchCommand) =>
     emitCommandEvent(idAllocator, events, command);
 
@@ -323,13 +455,6 @@ export function makeMessageDispatchCommands(
       freshContext,
       output,
     } = admitted;
-    if (pendingMergeBackTransfers.length > 0) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Thread ${command.threadId} has a pending merge-back transfer; queued merge-back consumption is not implemented yet.`,
-      });
-    }
     const queueProviderThread =
       activeProviderThread ??
       projection.providerThreads.find(
@@ -353,13 +478,11 @@ export function makeMessageDispatchCommands(
     const queuedAdapter = yield* providerAdapters
       .get(modelSelection.instanceId)
       .pipe(mapDispatchError(command));
+    const selectedSessionId = targetProviderThread?.providerSessionId;
     const selectedProviderSession =
-      targetProviderThread?.providerSessionId === null ||
-      targetProviderThread?.providerSessionId === undefined
+      selectedSessionId == null
         ? undefined
-        : projection.providerSessions.find(
-            (candidate) => candidate.id === targetProviderThread.providerSessionId,
-          );
+        : projection.providerSessions.find((candidate) => candidate.id === selectedSessionId);
     const queuedCapabilities =
       selectedProviderSession?.capabilities ??
       (yield* queuedAdapter.getCapabilities().pipe(mapDispatchError(command)));
@@ -371,7 +494,7 @@ export function makeMessageDispatchCommands(
         capabilities: queuedCapabilities,
       }),
     );
-    const queuedProviderThread: OrchestrationV2ProviderThread = targetProviderThread ?? {
+    const reservedProviderThread: OrchestrationV2ProviderThread = targetProviderThread ?? {
       id: idAllocator.derive.providerThread({
         driver: queuedAdapter.driver,
         nativeThreadId: `pending:${runId}`,
@@ -390,6 +513,22 @@ export function makeMessageDispatchCommands(
       forkedFrom: null,
       createdAt: now,
       updatedAt: now,
+    };
+    const { pendingMergeBackTransfer, supersededMergeBackTransfers, mergeBackHandoff } =
+      yield* admitQueuedMergeBackForDispatch({
+        command,
+        pendingMergeBackTransfers,
+        freshContext,
+        modelSelection,
+        now,
+        runId,
+        toProviderThreadId: reservedProviderThread.id,
+        capabilities: queuedCapabilities,
+      });
+    const handoffId = mergeBackHandoff?.id ?? null;
+    const queuedProviderThread: OrchestrationV2ProviderThread = {
+      ...reservedProviderThread,
+      handoffIds: appendContextHandoffId(reservedProviderThread.handoffIds, handoffId),
     };
     const attemptId = idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 });
     const rootNodeId = idAllocator.derive.rootNode({ runId });
@@ -449,7 +588,7 @@ export function makeMessageDispatchCommands(
       startedAt: null,
       completedAt: null,
       checkpointId: null,
-      contextHandoffId: null,
+      contextHandoffId: handoffId,
       ...(command.sourcePlanRef === undefined ? {} : { sourcePlanRef: command.sourcePlanRef }),
       ...(command.restartContinuationOfRunId === undefined
         ? {}
@@ -518,72 +657,27 @@ export function makeMessageDispatchCommands(
       ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
       ...(notification === undefined ? {} : { notification }),
     };
-    const emitEvent = emit(events, command);
-    const runEvent = {
-      threadId: command.threadId,
+    yield* emitQueuedRunAdmission({
+      idAllocator,
+      events,
+      command,
+      modelSelection,
+      now,
       runId,
-      nodeId: rootNodeId,
-      providerInstanceId: modelSelection.instanceId,
-      occurredAt: now,
-    };
-    if (targetProviderThread === undefined) {
-      yield* emitEvent({
-        type: "provider-thread.updated",
-        threadId: command.threadId,
-        providerInstanceId: modelSelection.instanceId,
-        occurredAt: now,
-        payload: queuedProviderThread,
-      });
-    }
-    yield* emitEvent({
-      type: "run.created",
-      ...runEvent,
-      payload: run,
+      rootNodeId,
+      projection,
+      queuedProviderThread,
+      publishProviderThread: targetProviderThread === undefined || mergeBackHandoff !== null,
+      mergeBackHandoff,
+      pendingMergeBackTransfer,
+      supersededMergeBackTransfers,
+      run,
+      attempt,
+      rootNode,
+      checkpointScope,
+      message,
+      completeSourcePlan,
     });
-    yield* completeSourcePlan(now);
-    yield* emitEvent({
-      type: "run-attempt.created",
-      ...runEvent,
-      payload: attempt,
-    });
-    yield* emitEvent({
-      type: "node.updated",
-      ...runEvent,
-      payload: rootNode,
-    });
-    if (checkpointScope !== null) {
-      yield* emitEvent({
-        type: "checkpoint-scope.created",
-        ...runEvent,
-        payload: checkpointScope,
-      });
-    }
-    yield* emitEvent({
-      type: "message.updated",
-      ...runEvent,
-      payload: message,
-    });
-    const existingItem = projection.turnItems.find(
-      (item) => item.type === "user_message" && item.messageId === command.messageId,
-    );
-    if (existingItem?.type === "user_message") {
-      yield* emitEvent({
-        type: "turn-item.updated",
-        ...runEvent,
-        payload: {
-          ...existingItem,
-          runId,
-          nodeId: rootNodeId,
-          providerThreadId: queuedProviderThread.id,
-          providerTurnId: null,
-          inputIntent: "queued_turn",
-          status: "pending",
-          startedAt: null,
-          completedAt: null,
-          updatedAt: now,
-        },
-      });
-    }
     if (queuedRunStop !== undefined) {
       return yield* stopRunForQueuedCommand({
         command,
@@ -615,27 +709,21 @@ export function makeMessageDispatchCommands(
     ) {
       return;
     }
-    const preparedQueue = yield* prepareHeldQueueDispatch(command, events, loadedProjection, releaseUserStopPause);
+    const preparedQueue = yield* prepareHeldQueueDispatch(
+      command,
+      events,
+      loadedProjection,
+      releaseUserStopPause,
+    );
     command = preparedQueue.command;
     loadedProjection = preparedQueue.projection;
-    if (command.manualContinuationOfRunId !== undefined) {
-      const source = loadedProjection.runs.find(
-        (run) => run.id === command.manualContinuationOfRunId,
-      );
-      const latestAttempt = loadedProjection.attempts
-        .filter((attempt) => attempt.runId === source?.id)
-        .reduce<OrchestrationV2RunAttempt | undefined>(
-          (latest, attempt) =>
-            latest === undefined || attempt.attemptOrdinal > latest.attemptOrdinal ? attempt : latest,
-          undefined,
-        );
-      if (latestAttempt === undefined || latestAttempt.id !== source?.activeAttemptId) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "The source run no longer has its latest execution attempt.",
-        });
-      }
+    const sourceRunId = command.manualContinuationOfRunId;
+    if (sourceRunId !== undefined && !isManualContinuationCurrent(loadedProjection, sourceRunId)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The source run no longer has its latest execution attempt.",
+      });
     }
     const { projection, continuedTaskId } = yield* prepareDispatchThread(
       command,

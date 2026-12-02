@@ -11,7 +11,11 @@ import { createObservationSchema } from "./domain/observation.ts";
 import { createRichContentSchema } from "./domain/richContent.ts";
 import { createRoomSchema } from "./domain/rooms.ts";
 import { createSourceAndReceiptSchema } from "./domain/sourcesAndReceipts.ts";
-import { createWorkSchema } from "./domain/work.ts";
+import {
+  createWorkSchema,
+  ensureWorkExpansionSchema,
+  readWorkItemContractNeedsRepair,
+} from "./domain/work.ts";
 
 export default Effect.gen(function* () {
   yield* createBotSchema;
@@ -124,7 +128,7 @@ const expandedSchemaGroups = [
     ],
   },
   {
-    create: createWorkSchema,
+    create: ensureWorkExpansionSchema,
     objects: [
       "exodus_work_items",
       "exodus_work_items_origin_idx",
@@ -163,7 +167,15 @@ const readMissingExpandedSchemaGroups = Effect.fn("readMissingExpandedSchemaGrou
     SELECT name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger')
   `;
   const have = new Set(present.map(({ name }) => name));
-  return expandedSchemaGroups.filter(({ objects }) => objects.some((name) => !have.has(name)));
+  const missing = expandedSchemaGroups.filter(({ objects }) =>
+    objects.some((name) => !have.has(name)),
+  );
+  if (missing.some(({ create }) => create === ensureWorkExpansionSchema)) return missing;
+  if (yield* readWorkItemContractNeedsRepair) {
+    const work = expandedSchemaGroups.find(({ create }) => create === ensureWorkExpansionSchema);
+    if (work !== undefined) return [...missing, work];
+  }
+  return missing;
 });
 
 export const hasMissingExpandedExodusBaselineSchema = readMissingExpandedSchemaGroups().pipe(

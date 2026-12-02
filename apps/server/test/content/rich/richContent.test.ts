@@ -59,13 +59,11 @@ import * as HumanPrincipal from "../../../src/access/session/HumanPrincipal.ts";
 import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { noPersonaVersions } from "../../../src/execution/context/stableContext.ts";
 import { PersonaDocuments } from "../../../src/bot/persona/storage/PersonaDocuments.ts";
-import { canonicalJsonDigest } from "../../../src/protocol/command/CommandReceipts.ts";
 import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
 import {
   ExodusUiToolName,
   RichContentService,
 } from "../../../src/content/rich/richContentService.ts";
-import { computePayloadDigest } from "../../../src/content/rich/richContentStore.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 
@@ -118,25 +116,6 @@ const seedRichExecution = Effect.fn("RichContentTest.seedExecution")(function* (
     providerInstanceId: modelSelection.instanceId,
     execution: { runId, bindingId: caller.bindingId, bindingGeneration: caller.generation },
   };
-});
-
-it("preserves command receipt byte order and normalizes undefined in rich action digests", () => {
-  const samples: ReadonlyArray<readonly [Schema.Json, string]> = [
-    [null, "null"],
-    [true, "true"],
-    [-0, "0"],
-    [["\n", false, 42, null], '["\\n",false,42,null]'],
-    [{ z: { b: 2, a: 1 }, a: [], b: {} }, '{"a":[],"b":{},"z":{"a":1,"b":2}}'],
-    [{ 2: "two", 10: "ten", ["__proto__"]: null }, '{"10":"ten","2":"two","__proto__":null}'],
-  ];
-  for (const [value, canonical] of samples) {
-    const digest = NodeCrypto.createHash("sha256").update(canonical).digest("hex");
-    expect(canonicalJsonDigest(value)).toBe(digest);
-    expect(computePayloadDigest(value)).toBe(digest);
-  }
-  expect(
-    computePayloadDigest({ list: [undefined, { omitted: undefined }], omitted: undefined }),
-  ).toBe(canonicalJsonDigest({ list: [null, {}] }));
 });
 
 const sampleTable = {

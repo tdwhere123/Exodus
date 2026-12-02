@@ -1,0 +1,611 @@
+import { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import {
+  EnvironmentThemeId,
+  ServerObservability,
+  type ServerConfig,
+  type ServerConfigStreamEvent,
+} from "@exodus/contracts/host";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as TestClock from "effect/testing/TestClock";
+
+import {
+  AVAILABLE_CONNECTION_STATE,
+  PrimaryConnectionTarget,
+  type PreparedConnection,
+} from "../../../../src/host/connection/model/model.ts";
+import * as EnvironmentSupervisor from "../../../../src/host/connection/supervisor/supervisor.ts";
+import * as Persistence from "../../../../src/host/connection/storage/persistence.ts";
+import type { WsRpcProtocolClient } from "../../../../src/transport/rpc/protocol.ts";
+import type { RpcSession } from "../../../../src/transport/rpc/session.ts";
+import {
+  type FetchedMachineCatalog,
+  makeEnvironmentServerConfigState,
+  recordFetchedWorkspaceSnapshot,
+  resolveServerConfigValue,
+  withFetchedWorkspaceSnapshots,
+} from "../../../../src/host/settings/server/configSync.ts";
+
+const CONFIG = {
+  availableEditors: [],
+  issues: [],
+  keybindings: {},
+  keybindingsConfigPath: null,
+  observability: null,
+  providers: [],
+  settings: {},
+  environment: { capabilities: { environmentThemes: true } },
+} as unknown as ServerConfig;
+
+const snapshotEvent = (config: ServerConfig): ServerConfigStreamEvent => ({
+  version: 1,
+  type: "snapshot",
+  config,
+});
+
+const TARGET = new PrimaryConnectionTarget({
+  environmentId: EnvironmentId.make("environment-1"),
+  label: "Test environment",
+  httpBaseUrl: "https://environment.example.test",
+  wsBaseUrl: "wss://environment.example.test",
+});
+
+function session(client: WsRpcProtocolClient): RpcSession {
+  return {
+    client,
+    initialConfig: Effect.succeed(CONFIG),
+    subscribeServerConfig: (input = {}) => client.subscribeServerConfig(input),
+    ready: Effect.void,
+    probe: Effect.void,
+    inboundFrames: Effect.succeed(0),
+    closed: Effect.never,
+  };
+}
+
+const makeConfigPersistenceHarness = Effect.fn("test.makeConfigPersistenceHarness")(function* (
+  saveServerConfig: Persistence.EnvironmentCacheStore["Service"]["saveServerConfig"],
+  machineCatalogs?: Stream.Stream<ReadonlyArray<FetchedMachineCatalog>>,
+) {
+  const events = yield* Queue.unbounded<ServerConfigStreamEvent>();
+  const client = {
+    [WS_METHODS.subscribeServerConfig]: () => Stream.fromQueue(events),
+  } as unknown as WsRpcProtocolClient;
+  const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+    target: TARGET,
+    state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
+    session: yield* SubscriptionRef.make(Option.some(session(client))),
+    prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+    connect: Effect.void,
+    disconnect: Effect.void,
+    retryNow: Effect.void,
+  });
+  const cache = Persistence.EnvironmentCacheStore.of({
+    loadShell: () => Effect.succeedNone,
+    saveShell: () => Effect.void,
+    loadThread: () => Effect.succeedNone,
+    saveThread: () => Effect.void,
+    removeThread: () => Effect.void,
+    loadServerConfig: () => Effect.succeedSome(CONFIG),
+    saveServerConfig,
+    loadVcsRefs: () => Effect.succeedNone,
+    saveVcsRefs: () => Effect.void,
+    removeVcsRefs: () => Effect.void,
+    clearVcsRefs: () => Effect.void,
+    clear: () => Effect.void,
+  });
+  const state = yield* makeEnvironmentServerConfigState(
+    { environmentThemes: true },
+    machineCatalogs,
+  ).pipe(
+    Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+    Effect.provideService(Persistence.EnvironmentCacheStore, cache),
+  );
+  const send = Effect.fn("test.sendConfigEvent")(function* (event: ServerConfigStreamEvent) {
+    yield* Queue.offer(events, event);
+    return yield* SubscriptionRef.changes(state).pipe(
+      Stream.filter(Option.isSome),
+      Stream.map((value) => value.value),
+      Stream.filter((projection) => projection.latestEvent === event),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
+  });
+  return { send, state };
+});
+
+it.effect("skips duplicate keybinding saves but persists changed keybindings", () =>
+  Effect.gen(function* () {
+    const saved = yield* Ref.make<ReadonlyArray<ServerConfig>>([]);
+    const keybindingsEvent = (key: string): ServerConfigStreamEvent => ({
+      version: 1,
+      type: "keybindingsUpdated",
+      payload: {
+        keybindings: [
+          {
+            command: "terminal.toggle",
+            shortcut: {
+              key,
+              metaKey: false,
+              ctrlKey: false,
+              shiftKey: false,
+              altKey: false,
+              modKey: true,
+            },
+          },
+        ],
+        issues: [],
+      },
+    });
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const h = yield* makeConfigPersistenceHarness((_id, config) =>
+          Ref.update(saved, (values) => [...values, config]),
+        );
+        const first = yield* h.send(keybindingsEvent("p"));
+        yield* TestClock.adjust("500 millis");
+        expect(yield* Ref.get(saved)).toEqual([first.config]);
+
+        yield* h.send(keybindingsEvent("p"));
+        yield* TestClock.adjust("10 seconds");
+        expect(yield* Ref.get(saved)).toEqual([first.config]);
+
+        const changed = yield* h.send(keybindingsEvent("q"));
+        yield* TestClock.adjust("10 seconds");
+        expect(yield* Ref.get(saved)).toEqual([first.config, changed.config]);
+      }),
+    );
+  }),
+);
+
+it.effect(
+  "compares nested durable values independently of key order and omitted undefined fields",
+  () =>
+    Effect.gen(function* () {
+      const saved = yield* Ref.make<ReadonlyArray<ServerConfig>>([]);
+      const observability = {
+        logsDirectoryPath: "/synthetic/logs",
+        localTracingEnabled: false,
+        otlpTracesEnabled: false,
+        otlpMetricsEnabled: false,
+        otlpLogsEnabled: false,
+      };
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const h = yield* makeConfigPersistenceHarness((_id, config) =>
+            Ref.update(saved, (values) => [...values, config]),
+          );
+          const first = yield* h.send(snapshotEvent({ ...CONFIG, observability }));
+          yield* TestClock.adjust("500 millis");
+          const reordered = Object.fromEntries(
+            Object.entries(observability).toReversed(),
+          ) as typeof observability;
+          for (const next of [
+            { ...CONFIG, observability: reordered },
+            { ...CONFIG, observability: { ...reordered, otlpTracesUrl: undefined } },
+            { ...CONFIG, observability: { ...observability } },
+          ]) {
+            const encode = Schema.encodeEffect(Schema.fromJsonString(ServerObservability));
+            expect(JSON.parse(yield* encode(next.observability))).toEqual(
+              JSON.parse(yield* encode(observability)),
+            );
+            const projection = yield* h.send(snapshotEvent(next));
+            expect(projection.config.observability).toEqual(next.observability);
+            yield* TestClock.adjust("10 seconds");
+            expect.soft(yield* Ref.get(saved)).toEqual([first.config]);
+          }
+          const writesBeforeChange = (yield* Ref.get(saved)).length;
+          const changed = yield* h.send(
+            snapshotEvent({
+              ...CONFIG,
+              observability: { ...observability, otlpTracesUrl: "https://traces.example.test" },
+            }),
+          );
+          yield* TestClock.adjust("10 seconds");
+          expect((yield* Ref.get(saved)).length).toBe(writesBeforeChange + 1);
+          expect((yield* Ref.get(saved)).at(-1)).toEqual(changed.config);
+        }),
+      );
+    }),
+);
+
+it.effect("saves once across transient themes and stall updates", () =>
+  Effect.gen(function* () {
+    const saved = yield* Ref.make<ReadonlyArray<ServerConfig>>([]);
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const h = yield* makeConfigPersistenceHarness((_id, config) =>
+          Ref.update(saved, (values) => [...values, config]),
+        );
+        yield* h.send(snapshotEvent(CONFIG));
+        yield* TestClock.adjust("500 millis");
+        expect((yield* Ref.get(saved)).length).toBe(1);
+        for (const event of [
+          {
+            version: 1,
+            type: "environmentThemesUpdated",
+            payload: {
+              themes: [
+                {
+                  id: EnvironmentThemeId.make("theme-test"),
+                  name: "Test theme",
+                  appearance: "dark",
+                },
+              ],
+            },
+          },
+          snapshotEvent({
+            ...CONFIG,
+            lastEventLoopStall: {
+              detectedAt: "2026-10-20T07:50:37.633Z",
+              durationMs: 1000,
+              loadAverage: 1,
+              cpuCount: 8,
+            },
+          }),
+        ] satisfies ReadonlyArray<ServerConfigStreamEvent>) {
+          const projection = yield* h.send(event);
+          expect(projection.latestEvent).toBe(event);
+          if (event.type === "environmentThemesUpdated")
+            expect(projection.config.environmentThemes).toEqual(event.payload.themes);
+          yield* TestClock.adjust("10 seconds");
+        }
+      }),
+    );
+    expect(yield* Ref.get(saved)).toEqual([CONFIG]);
+  }),
+);
+
+it.effect("caches the lists a cwd snapshot loaded for a catalog digest", () =>
+  Effect.gen(function* () {
+    const saved = yield* Ref.make<ReadonlyArray<ServerConfig>>([]);
+    const catalogs = yield* Queue.unbounded<ReadonlyArray<FetchedMachineCatalog>>();
+    const instanceId = ProviderInstanceId.make("claudeAgent");
+    const otherInstanceId = ProviderInstanceId.make("codex");
+    const thirdInstanceId = ProviderInstanceId.make("cursor");
+    const slashCommands = [{ name: "compact" }];
+    // What the server sends: a digest in place of the two lists.
+    const snapshot = (catalogDigest = "d1") =>
+      snapshotEvent({
+        ...CONFIG,
+        providers: [
+          { instanceId, slashCommands: [], skills: [], catalogDigest },
+          { instanceId: otherInstanceId, slashCommands: [], skills: [], catalogDigest: "c1" },
+          { instanceId: thirdInstanceId, slashCommands: [], skills: [], catalogDigest: "t1" },
+        ],
+      } as unknown as ServerConfig);
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const h = yield* makeConfigPersistenceHarness(
+          (_id, config) => Ref.update(saved, (values) => [...values, config]),
+          Stream.fromQueue(catalogs),
+        );
+        yield* h.send(snapshot());
+        yield* Queue.offer(catalogs, [{ instanceId, digest: "d1", slashCommands, skills: [] }]);
+        const loaded = yield* SubscriptionRef.changes(h.state).pipe(
+          Stream.map((value) => Option.getOrThrow(value).config.providers[0]),
+          Stream.filter((provider) => provider?.loadedCatalogDigest === "d1"),
+          Stream.runHead,
+        );
+        expect(Option.getOrThrow(loaded)?.slashCommands).toEqual(slashCommands);
+
+        yield* TestClock.adjust("10 seconds");
+        expect((yield* Ref.get(saved)).at(-1)?.providers[0]).toMatchObject({
+          slashCommands,
+          loadedCatalogDigest: "d1",
+        });
+
+        // A reconnect sends the digest again, and the loaded lists stay.
+        const reconnected = yield* h.send(snapshot());
+        expect(reconnected.config.providers[0]).toMatchObject({
+          slashCommands,
+          loadedCatalogDigest: "d1",
+        });
+
+        // A reply for an older catalog that lands late does not replace the current lists.
+        const late = { instanceId, digest: "d0", slashCommands: [{ name: "old" }], skills: [] };
+        yield* Queue.offer(catalogs, [late]);
+        yield* Queue.offer(catalogs, [
+          late,
+          { instanceId: otherInstanceId, digest: "c1", slashCommands: [], skills: [] },
+        ]);
+        const settled = yield* SubscriptionRef.changes(h.state).pipe(
+          Stream.map((value) => Option.getOrThrow(value).config.providers),
+          Stream.filter((providers) => providers[1]?.loadedCatalogDigest === "c1"),
+          Stream.runHead,
+        );
+        expect(Option.getOrThrow(settled)[0]).toMatchObject({
+          slashCommands,
+          loadedCatalogDigest: "d1",
+        });
+
+        // A reply for a newer catalog can land before the config names its digest. It is
+        // kept, and applies when the config does.
+        const newer = { instanceId, digest: "d2", slashCommands: [{ name: "new" }], skills: [] };
+        yield* Queue.offer(catalogs, [
+          newer,
+          { instanceId: thirdInstanceId, digest: "t1", slashCommands: [], skills: [] },
+        ]);
+        const kept = yield* SubscriptionRef.changes(h.state).pipe(
+          Stream.map((value) => Option.getOrThrow(value).config.providers),
+          Stream.filter((providers) => providers[2]?.loadedCatalogDigest === "t1"),
+          Stream.runHead,
+        );
+        expect(Option.getOrThrow(kept)[0]).toMatchObject({ loadedCatalogDigest: "d1" });
+        const advanced = yield* h.send(snapshot("d2"));
+        expect(advanced.config.providers[0]).toMatchObject({
+          slashCommands: newer.slashCommands,
+          loadedCatalogDigest: "d2",
+        });
+      }),
+    );
+  }),
+);
+
+it.effect("flushes pending durable changes after a transient event", () =>
+  Effect.gen(function* () {
+    const saved = yield* Ref.make<ReadonlyArray<ServerConfig>>([]);
+    const changed = { ...CONFIG, keybindingsConfigPath: "/changed/keybindings.json" };
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const h = yield* makeConfigPersistenceHarness((_id, config) =>
+          Ref.update(saved, (values) => [...values, config]),
+        );
+        yield* h.send(snapshotEvent(CONFIG));
+        yield* TestClock.adjust("500 millis");
+        yield* h.send(snapshotEvent(changed));
+        yield* h.send({ version: 1, type: "environmentThemesUpdated", payload: { themes: [] } });
+      }),
+    );
+    expect(yield* Ref.get(saved)).toEqual([CONFIG, changed]);
+  }),
+);
+
+it.effect("retries a failed durable save on a transient event", () =>
+  Effect.gen(function* () {
+    const attempts = yield* Ref.make<ReadonlyArray<ServerConfig>>([]);
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const h = yield* makeConfigPersistenceHarness((_id, config) =>
+          Effect.gen(function* () {
+            const values = yield* Ref.updateAndGet(attempts, (values) => [...values, config]);
+            if (values.length === 1)
+              return yield* new Persistence.ConnectionPersistenceError({
+                operation: "save-server-config",
+                message: "test failure",
+              });
+          }),
+        );
+        yield* h.send(snapshotEvent(CONFIG));
+        yield* TestClock.adjust("500 millis");
+        yield* h.send({
+          version: 1,
+          type: "environmentThemesUpdated",
+          payload: { themes: [] },
+        });
+        yield* TestClock.adjust("10 seconds");
+      }),
+    );
+    expect(yield* Ref.get(attempts)).toEqual([CONFIG, CONFIG]);
+  }),
+);
+
+it("prefers an active session config over cache until a live event arrives", () => {
+  const config = (source: string, serverVersion: string) =>
+    ({
+      ...CONFIG,
+      environment: { serverVersion },
+      settings: { source },
+    }) as unknown as ServerConfig;
+  const cached = config("cache", "0.0.29");
+  const staleLive = config("stale-live", "0.0.29");
+  const initial = config("session", "0.0.30");
+  const live = config("live", "0.0.30");
+
+  expect(
+    resolveServerConfigValue(
+      {
+        config: cached,
+        latestEvent: snapshotEvent(cached),
+        source: "cache",
+      },
+      initial,
+    ),
+  ).toBe(initial);
+  expect(
+    resolveServerConfigValue(
+      {
+        config: staleLive,
+        latestEvent: snapshotEvent(staleLive),
+        source: "live",
+      },
+      initial,
+    ),
+  ).toBe(initial);
+  expect(
+    resolveServerConfigValue(
+      {
+        config: live,
+        latestEvent: snapshotEvent(live),
+        source: "live",
+      },
+      initial,
+    ),
+  ).toBe(live);
+});
+
+it("merges fetched workspace snapshots only from servers that omit them", () => {
+  const claude = ProviderInstanceId.make("claudeAgent");
+  const codex = ProviderInstanceId.make("codex");
+  const snapshot = (cwd: string, command: string) => ({
+    cwd,
+    checkedAt: "2026-10-25T00:00:00.000Z",
+    slashCommands: [{ name: command }],
+    skills: [],
+  });
+  const provider = (
+    instanceId: ProviderInstanceId,
+    workspaceSnapshots?: ReadonlyArray<ReturnType<typeof snapshot>>,
+    slashCommands: ReadonlyArray<{ readonly name: string }> = [],
+  ) =>
+    ({
+      instanceId,
+      enabled: true,
+      slashCommands,
+      skills: [],
+      ...(workspaceSnapshots ? { workspaceSnapshots } : {}),
+    }) as unknown as ServerConfig["providers"][number];
+  const configWith = (onDemand: boolean, providers: ServerConfig["providers"]) =>
+    ({
+      ...CONFIG,
+      environment: { capabilities: { providerWorkspaceSnapshotsOnDemand: onDemand } },
+      providers,
+    }) as unknown as ServerConfig;
+  const claudeA = snapshot("/a", "claude");
+  const record = (
+    current: Parameters<typeof recordFetchedWorkspaceSnapshot>[0],
+    instanceId: ProviderInstanceId,
+    fresh: boolean,
+    reply: ServerConfig["providers"],
+  ) =>
+    recordFetchedWorkspaceSnapshot(
+      current,
+      { instanceId, cwd: "/a", fresh },
+      reply,
+      provider(instanceId),
+    );
+
+  let fetched = record([], claude, false, [provider(claude, [claudeA])]);
+  fetched = record(fetched, codex, false, [provider(codex, [snapshot("/a", "codex")])]);
+  const merged = withFetchedWorkspaceSnapshots(
+    configWith(true, [provider(claude), provider(codex)]),
+    fetched,
+  );
+  expect(merged.providers[0]?.workspaceSnapshots).toEqual([claudeA]);
+  // An unchanged answer keeps the cache, so config readers do not re-render.
+  expect(
+    record(fetched, claude, false, [
+      provider(claude, [JSON.parse(JSON.stringify(claudeA)) as typeof claudeA]),
+    ]),
+  ).toBe(fetched);
+
+  // Health checks and usage updates leave the snapshot in place.
+  expect(
+    withFetchedWorkspaceSnapshots(
+      configWith(true, [
+        { ...provider(claude), checkedAt: "2026-10-25T00:09:00.000Z", usageLimits: {} },
+      ] as unknown as ServerConfig["providers"]),
+      fetched,
+    ).providers[0]?.workspaceSnapshots,
+  ).toEqual([claudeA]);
+
+  // New provider-wide commands, such as a live session's, retire the old snapshot.
+  expect(
+    withFetchedWorkspaceSnapshots(
+      configWith(true, [provider(claude, undefined, [{ name: "live" }])]),
+      fetched,
+    ).providers[0]?.workspaceSnapshots,
+  ).toBeUndefined();
+
+  // A server rescan that changed the skills retires the snapshot fetched before it.
+  expect(
+    withFetchedWorkspaceSnapshots(
+      configWith(true, [
+        { ...provider(claude), workspaceRescannedAt: "2026-10-25T00:09:00.000Z" },
+      ] as unknown as ServerConfig["providers"]),
+      fetched,
+    ).providers[0]?.workspaceSnapshots,
+  ).toBeUndefined();
+
+  // A catalog digest stands for the lists: loading them keeps the snapshot, a new digest retires it.
+  const digested = (catalogDigest: string, slashCommands: ReadonlyArray<{ name: string }> = []) =>
+    ({ ...provider(claude, undefined, slashCommands), catalogDigest }) as ReturnType<
+      typeof provider
+    >;
+  const fetchedByDigest = recordFetchedWorkspaceSnapshot(
+    [],
+    { instanceId: claude, cwd: "/a", fresh: false },
+    [provider(claude, [claudeA])],
+    digested("d1"),
+  );
+  const snapshotsFor = (current: ReturnType<typeof provider>) =>
+    withFetchedWorkspaceSnapshots(configWith(true, [current]), fetchedByDigest).providers[0]
+      ?.workspaceSnapshots;
+  expect(snapshotsFor(digested("d1", [{ name: "loaded" }]))).toEqual([claudeA]);
+  expect(snapshotsFor(digested("d2"))).toBeUndefined();
+
+  // Older servers send every snapshot and every drop; their config stands.
+  const legacy = configWith(false, [provider(claude)]);
+  expect(withFetchedWorkspaceSnapshots(legacy, fetched)).toBe(legacy);
+
+  // A fresh scan drops the cwd's other provider snapshots, as the server does.
+  expect(record(fetched, claude, true, [])).toEqual([]);
+});
+
+it.effect("starts from cached configuration and persists the live projection", () =>
+  Effect.gen(function* () {
+    const events = yield* Queue.unbounded<ServerConfigStreamEvent>();
+    const client = {
+      [WS_METHODS.subscribeServerConfig]: () => Stream.fromQueue(events),
+    } as unknown as WsRpcProtocolClient;
+    const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+      target: TARGET,
+      state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
+      session: yield* SubscriptionRef.make(Option.some(session(client))),
+      prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+      connect: Effect.void,
+      disconnect: Effect.void,
+      retryNow: Effect.void,
+    } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
+    const savedConfigs = yield* Queue.unbounded<ServerConfig>();
+    const cache = Persistence.EnvironmentCacheStore.of({
+      loadShell: () => Effect.succeedNone,
+      saveShell: () => Effect.void,
+      loadThread: () => Effect.succeedNone,
+      saveThread: () => Effect.void,
+      removeThread: () => Effect.void,
+      loadServerConfig: () => Effect.succeedSome(CONFIG),
+      saveServerConfig: (_environmentId, config) => Queue.offer(savedConfigs, config),
+      loadVcsRefs: () => Effect.succeedNone,
+      saveVcsRefs: () => Effect.void,
+      removeVcsRefs: () => Effect.void,
+      clearVcsRefs: () => Effect.void,
+      clear: () => Effect.void,
+    });
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const state = yield* makeEnvironmentServerConfigState({}).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(Persistence.EnvironmentCacheStore, cache),
+        );
+        expect(Option.getOrThrow(yield* SubscriptionRef.get(state)).config).toBe(CONFIG);
+
+        const providers: ServerConfig["providers"] = [];
+        yield* Queue.offer(events, {
+          version: 1,
+          type: "providerStatuses",
+          payload: { providers },
+        });
+        const projected = yield* SubscriptionRef.changes(state).pipe(
+          Stream.filter((value) =>
+            Option.match(value, {
+              onNone: () => false,
+              onSome: (projection) => projection.latestEvent.type === "providerStatuses",
+            }),
+          ),
+          Stream.runHead,
+        );
+        expect(Option.getOrThrow(Option.getOrThrow(projected)).config.providers).toEqual(providers);
+      }),
+    );
+
+    expect((yield* Queue.take(savedConfigs)).providers).toEqual([]);
+  }),
+);

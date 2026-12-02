@@ -9,6 +9,7 @@ import {
   type IssueCommentsPage,
   type IssueDetail,
   type IssueListEntry,
+  type IssueListInput,
   type IssueListResult,
 } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
@@ -16,10 +17,12 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
+import { it as effectIt } from "@effect/vitest";
 
 import {
   createIssueCommentPager,
   createMergedIssueCandidatesAtoms,
+  createIssueEnvironmentAtoms,
   createMergedIssueListAtoms,
   issueEntryKey,
   mergeIssueListPage,
@@ -355,3 +358,192 @@ describe("createMergedIssueListAtoms", () => {
     }
   });
 });
+
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import * as Deferred from "effect/Deferred";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+
+import {
+  AVAILABLE_CONNECTION_STATE,
+  PrimaryConnectionTarget,
+  type PreparedConnection,
+  type SupervisorConnectionState,
+} from "../../../../src/host/connection/model/model.ts";
+import * as EnvironmentRegistry from "../../../../src/host/connection/supervisor/registry.ts";
+import * as EnvironmentSupervisor from "../../../../src/host/connection/supervisor/supervisor.ts";
+import type * as RpcSession from "../../../../src/transport/rpc/session.ts";
+import type { QueryPersistence } from "../../../../src/transport/rpc/queryPersistence.ts";
+import {
+  createEnvironmentQueryAtomFamily,
+  type QueryAnswerHandler,
+} from "../../../../src/transport/rpc/runtime.ts";
+
+const QUERY_ENVIRONMENT = new PrimaryConnectionTarget({
+  environmentId: EnvironmentId.make("query-environment"),
+  label: "Query environment",
+  httpBaseUrl: "https://query.example.test",
+  wsBaseUrl: "wss://query.example.test",
+});
+
+const QUERY_RPC_SESSION = {} as RpcSession.RpcSession;
+
+function queryConnectionState(
+  overrides: Partial<SupervisorConnectionState> = {},
+): SupervisorConnectionState {
+  return {
+    ...AVAILABLE_CONNECTION_STATE,
+    desired: true,
+    network: "online",
+    phase: "connected",
+    attempt: 1,
+    generation: 1,
+    ...overrides,
+  };
+}
+
+const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness")(function* <A, E>(
+  execute: Effect.Effect<A, E>,
+  {
+    refreshTrigger,
+    idleTtlMs,
+    persistence,
+    initialState,
+    rpcSession,
+    isFinal,
+    onAnswer,
+  }: {
+    readonly refreshTrigger?: Atom.Atom<unknown>;
+    readonly onAnswer?: QueryAnswerHandler<undefined, A>;
+    readonly isFinal?: (value: A) => boolean;
+    readonly idleTtlMs?: number;
+    readonly persistence?: QueryPersistence<A>;
+    readonly initialState?: SupervisorConnectionState;
+    readonly rpcSession?: RpcSession.RpcSession;
+  } = {},
+) {
+  const supervisorState = yield* SubscriptionRef.make(initialState ?? queryConnectionState());
+  const supervisorSession = yield* SubscriptionRef.make(
+    Option.some(rpcSession ?? QUERY_RPC_SESSION),
+  );
+  const streamGeneration = yield* SubscriptionRef.make(0);
+  const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+    target: QUERY_ENVIRONMENT,
+    state: supervisorState,
+    session: supervisorSession,
+    prepared: yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(Option.none()),
+    connect: Effect.void,
+    disconnect: Effect.void,
+    retryNow: Effect.void,
+  } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
+  const run: EnvironmentRegistry.EnvironmentRegistry["Service"]["run"] = (_environmentId, effect) =>
+    Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+  const followStream: EnvironmentRegistry.EnvironmentRegistry["Service"]["followStream"] = (
+    _environmentId,
+    stream,
+  ) =>
+    SubscriptionRef.changes(streamGeneration).pipe(
+      Stream.switchMap(() =>
+        Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      ),
+    );
+  const environmentRegistry = EnvironmentRegistry.EnvironmentRegistry.of({
+    run,
+    followStream,
+    stateChanges: () => SubscriptionRef.changes(supervisorState),
+  } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+  const runtime = Atom.runtime(
+    Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
+  );
+  const family = createEnvironmentQueryAtomFamily(runtime, {
+    label: "test.environment-query",
+    staleTimeMs: 60_000,
+    ...(persistence === undefined ? {} : { persistence }),
+    execute: () => execute,
+    ...(refreshTrigger === undefined ? {} : { refreshTrigger: () => refreshTrigger }),
+    ...(idleTtlMs === undefined ? {} : { idleTtlMs }),
+    ...(isFinal === undefined ? {} : { isFinal }),
+    ...(onAnswer === undefined ? {} : { onAnswer }),
+  });
+
+  return {
+    runtime,
+    family,
+    atom: family({ environmentId: QUERY_ENVIRONMENT.environmentId, input: undefined }),
+    supervisorSession,
+    supervisorState,
+    streamGeneration,
+  };
+});
+
+/**
+ * `getResult` resumes from inside the query's listener, so it only unsubscribes
+ * once the reader yields.
+ */
+const readEnvironmentQuery = <A, E>(
+  registry: AtomRegistry.AtomRegistry,
+  atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
+) =>
+  AtomRegistry.getResult(registry, atom, { suspendOnWaiting: true }).pipe(
+    Effect.tap(() => Effect.yieldNow),
+  );
+
+const mountEnvironmentQuery = Effect.fn("TestEnvironmentQuery.mount")(function* <A>(
+  atom: Atom.Atom<A>,
+) {
+  const registry = AtomRegistry.make();
+  const unmount = registry.mount(atom);
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      unmount();
+      registry.dispose();
+    }),
+  );
+  return registry;
+});
+
+effectIt.effect("keeps manual Issues refresh intent through an overlapping write", () =>
+  Effect.gen(function* () {
+    const requests = yield* Queue.unbounded<IssueListInput>();
+    const release = yield* Deferred.make<void>();
+    const answer: IssueListResult = {
+      viewers: {},
+      trackers: [],
+      entries: [],
+      errors: [],
+      nextCursors: {},
+    };
+    const rpcSession = {
+      client: {
+        [WS_METHODS.issuesList]: (input: IssueListInput) =>
+          Queue.offer(requests, input).pipe(
+            Effect.andThen(input.refresh ? Deferred.await(release) : Effect.void),
+            Effect.as(answer),
+          ),
+      },
+    } as unknown as RpcSession.RpcSession;
+    const { runtime } = yield* makeEnvironmentQueryHarness(Effect.void, { rpcSession });
+    const issues = createIssueEnvironmentAtoms(runtime);
+    const listings = createMergedIssueListAtoms(issues, String);
+    const target = {
+      environmentId: QUERY_ENVIRONMENT.environmentId,
+      input: { state: "all" },
+    } as const;
+    const registry = yield* mountEnvironmentQuery(listings.atom([target]));
+    expect(yield* Queue.take(requests)).toEqual({ state: "all" });
+    yield* readEnvironmentQuery(registry, issues.list(target));
+
+    listings.refresh(registry, [target], "manual");
+    expect(yield* Queue.take(requests)).toEqual({ state: "all", refresh: true });
+
+    listings.refreshEnvironment(registry, target.environmentId);
+    expect(yield* Queue.take(requests)).toEqual({ state: "all", refresh: true });
+
+    yield* Deferred.succeed(release, undefined);
+    yield* readEnvironmentQuery(registry, issues.list(target));
+    listings.refreshEnvironment(registry, target.environmentId);
+    expect(yield* Queue.take(requests)).toEqual({ state: "all" });
+  }),
+);

@@ -514,6 +514,39 @@ it.effect("keeps original gap bounds on empty and duplicate workflow polls", () 
   }).pipe(Effect.provide(workflowAccountingLayer)),
 );
 
+it.effect("fails closed when committing trigger coverage without an observation fact sink", () =>
+  Effect.gen(function* () {
+    const store = yield* WorkflowStore.WorkflowStore;
+    const accounting = yield* makeTriggerAccounting(store, new Map());
+    const error = yield* accounting
+      .record(
+        "coverage",
+        {
+          kind: "schedule",
+          id: "poll",
+          schedule: { type: "interval", everyMs: 60_000 },
+        },
+        {
+          watermarkAt: thirdDue,
+          coverageMode: "history_gap",
+          coveredFromAt: secondDue,
+          coveredToAt: thirdDue,
+          gapReason: "History expired",
+          gapFromAt: createdAt,
+          gapToAt: firstDue,
+          updatedAt: thirdDue,
+          observedCount: 0,
+        },
+      )
+      .pipe(Effect.flip);
+    assert.equal(error._tag, "WorkflowInputError");
+    if (error._tag !== "WorkflowInputError") return assert.fail("Expected a workflow input error.");
+    assert.include(error.problem, "Observation fact sink is not available.");
+  }).pipe(
+    Effect.provide(WorkflowStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory))),
+  ),
+);
+
 it.effect("admits an active webhook directly through the fact sink without a scheduled task", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

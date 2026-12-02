@@ -148,9 +148,11 @@ describe("commands/contextTransfer & recordCommands", () => {
         checkpointId: "cp:fork" as never,
       };
 
+      const recordReads: Array<ReadonlyArray<string>> = [];
       const projectionStore = {
         findThread: (id: ThreadId) => Effect.succeed(id === sourceThreadId ? baseThread : null),
-        getThreadRecords: (id: ThreadId) => {
+        getThreadRecords: (id: ThreadId, fields: ReadonlyArray<string>) => {
+          recordReads.push(fields);
           if (id === sourceThreadId) {
             return Effect.succeed({
               thread: baseThread,
@@ -160,6 +162,7 @@ describe("commands/contextTransfer & recordCommands", () => {
               providerTurns: [],
               attempts: [],
               contextTransfers: [priorMergeBack],
+              contextHandoffs: [],
               subagents: [],
               providerSessions: [],
               runtimeRequests: [],
@@ -177,6 +180,8 @@ describe("commands/contextTransfer & recordCommands", () => {
             providerTurns: [],
             attempts: [],
             contextTransfers: [forkTransfer],
+            contextHandoffs: [],
+            turnItems: [],
           });
         },
       } as never;
@@ -193,6 +198,9 @@ describe("commands/contextTransfer & recordCommands", () => {
         projectionStore,
         idAllocator: makeIdAllocator(),
         threadForkService,
+        contextHandoffService: {
+          prepareForkDelta: () => Effect.die("unused"),
+        },
         acceptDelegatedCompletionDelivery: () => Effect.undefined,
       });
 
@@ -209,6 +217,7 @@ describe("commands/contextTransfer & recordCommands", () => {
         },
         events,
       );
+      recordReads.length = 0;
       yield* commands.dispatchThreadMergeBack(
         {
           type: "thread.merge_back",
@@ -221,6 +230,7 @@ describe("commands/contextTransfer & recordCommands", () => {
         },
         events,
       );
+      assert.isFalse(recordReads.some((fields) => fields.includes("turnItems")));
       const acceptedRunId = yield* commands.dispatchNotificationAccepted(
         {
           type: "notification.delivery.accept",

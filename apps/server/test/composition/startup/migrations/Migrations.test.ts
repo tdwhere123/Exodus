@@ -16,6 +16,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { PERSONA_DIRECTORY } from "../../../../src/bot/persona/storage/PersonaFiles.ts";
 import {
   BUILD_MIGRATION_HEAD,
   hasPendingMigrations,
@@ -23,6 +24,7 @@ import {
   migrationManifest,
   runMigrations,
 } from "../../../../src/composition/startup/migrations/Migrations.ts";
+import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import { batch, ledger } from "../../../observation/truth/observationLedger.testkit.ts";
 import preSquashSchema from "../../../testkit/sqlite/pre-squash-sqlite-schema.json" with { type: "json" };
 
@@ -418,6 +420,8 @@ describe("runMigrations", () => {
         [18, "ConversationReadCursors"],
         [19, "WorkerDispatchAndReports"],
         [20, "PersonaSelfHabitsSeed"],
+        [21, "PersonaSelfHabitsBackfill"],
+        [22, "PersonaSelfHabitsSeedBlobs"],
       ]);
       assert.isFalse(yield* hasPendingMigrations);
     }).pipe(Effect.provide(sqlite)),
@@ -1812,7 +1816,10 @@ describe("runMigrations", () => {
             )
           `;
 
-          assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(3));
+          assert.deepStrictEqual(
+            yield* runMigrations({ personaSeedStateDir: dir }),
+            migrationManifest.slice(3),
+          );
           assert.deepStrictEqual(
             yield* sql<{ work_item_id: string; goal: string }>`
               SELECT work_item_id, goal FROM exodus_work_items
@@ -2337,7 +2344,7 @@ describe("migration 019 worker dispatch and automation reports", () => {
     "upgrades pre-019 work items and enforces work, grant-request, and report constraints",
     () =>
       Effect.gen(function* () {
-        assert.strictEqual(BUILD_MIGRATION_HEAD, 20);
+        assert.strictEqual(BUILD_MIGRATION_HEAD, 22);
         assert.deepStrictEqual(migrationManifest.find(([id]) => id === 19)?.slice(0, 2), [
           19,
           "WorkerDispatchAndReports",
@@ -2608,18 +2615,85 @@ describe("migration 019 worker dispatch and automation reports", () => {
 });
 
 describe("migration 020 persona self-habits cognitive seed", () => {
+  const personaSqlite = Layer.mergeAll(
+    sqlite,
+    ServerConfig.layerTest(process.cwd(), { prefix: "persona-self-habits-seed-" }),
+  ).pipe(Layer.provideMerge(NodeServices.layer));
+
   it.effect(
     "reclassifies legacy self_agreement seeds and moves seed trigger constraint exclusively to self_habits",
     () =>
       Effect.gen(function* () {
-        assert.deepStrictEqual(migrationManifest.at(-1)?.slice(0, 2), [
-          20,
-          "PersonaSelfHabitsSeed",
-        ]);
+        assert.deepStrictEqual(
+          migrationManifest.find(([id]) => id === 21),
+          [21, "PersonaSelfHabitsBackfill"],
+        );
 
         const sql = yield* SqlClient.SqlClient;
         yield* sql`PRAGMA foreign_keys = ON`;
         yield* runMigrations({ toMigrationInclusive: 19 });
+        // 003 now matches 020 (seed belongs on self_habits). Recreate the pre-020
+        // CHECK so this test can still plant a leftover agreement seed.
+        yield* sql`PRAGMA foreign_keys = OFF`;
+        yield* sql`DROP TRIGGER IF EXISTS exodus_persona_versions_immutable`;
+        yield* sql`DROP INDEX IF EXISTS exodus_persona_versions_digest_idx`;
+        yield* sql`DROP INDEX IF EXISTS exodus_persona_versions_path_idx`;
+        yield* sql`DROP TABLE exodus_persona_versions`;
+        yield* sql`
+          CREATE TABLE exodus_persona_versions (
+            owner_kind TEXT NOT NULL CHECK (owner_kind IN ('product', 'user', 'bot')),
+            owner_id TEXT NOT NULL,
+            document_kind TEXT NOT NULL CHECK (
+              document_kind IN ('public_baseline', 'about_me', 'self_agreement', 'self_habits')
+            ),
+            revision INTEGER NOT NULL CHECK (revision >= 1),
+            digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
+            byte_length INTEGER NOT NULL CHECK (byte_length >= 0 AND byte_length <= 65536),
+            char_length INTEGER NOT NULL CHECK (char_length >= 0),
+            relative_path TEXT NOT NULL CHECK (
+              length(relative_path) > 0
+              AND instr(relative_path, '..') = 0
+              AND instr(relative_path, char(0)) = 0
+            ),
+            created_at TEXT NOT NULL,
+            trigger_source TEXT NOT NULL CHECK (
+              trigger_source IN (
+                'seed', 'user_edit', 'bot_self_agreement', 'bot_self_habits',
+                'user_revert', 'user_reset', 'product_release'
+              )
+            ),
+            source_ref TEXT,
+            previous_revision INTEGER CHECK (previous_revision IS NULL OR previous_revision >= 1),
+            PRIMARY KEY (owner_kind, owner_id, document_kind, revision),
+            CHECK (
+              (document_kind = 'public_baseline' AND owner_kind = 'product' AND owner_id = ''
+                AND trigger_source = 'product_release')
+              OR (document_kind = 'about_me' AND owner_kind = 'user' AND owner_id = ''
+                AND trigger_source IN ('user_edit', 'user_revert', 'user_reset'))
+              OR (document_kind = 'self_agreement' AND owner_kind = 'bot' AND length(owner_id) > 0
+                AND trigger_source IN ('seed', 'bot_self_agreement', 'user_revert', 'user_reset'))
+              OR (document_kind = 'self_habits' AND owner_kind = 'bot' AND length(owner_id) > 0
+                AND trigger_source IN ('bot_self_habits', 'user_revert', 'user_reset'))
+            ),
+            CHECK (previous_revision IS NULL OR previous_revision < revision)
+          ) STRICT
+        `;
+        yield* sql`
+          CREATE INDEX exodus_persona_versions_digest_idx
+          ON exodus_persona_versions (owner_kind, owner_id, document_kind, digest)
+        `;
+        yield* sql`
+          CREATE INDEX exodus_persona_versions_path_idx
+          ON exodus_persona_versions (relative_path)
+        `;
+        yield* sql`
+          CREATE TRIGGER exodus_persona_versions_immutable
+          BEFORE UPDATE ON exodus_persona_versions
+          BEGIN
+            SELECT RAISE(ABORT, 'Persona versions are immutable');
+          END
+        `;
+        yield* sql`PRAGMA foreign_keys = ON`;
 
         const digest = "a".repeat(64);
         yield* sql`
@@ -2670,5 +2744,199 @@ describe("migration 020 persona self-habits cognitive seed", () => {
         assert.isDefined(agreementSeedError);
         assert.deepEqual(yield* sql`PRAGMA foreign_key_check`, []);
       }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("backfills a self_habits cognitive seed for existing bots after upgrade", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* runMigrations({ toMigrationInclusive: 19 });
+      yield* sql`
+        INSERT INTO exodus_bots (
+          bot_id, name, identity_color, lifecycle, version, created_at, updated_at
+        ) VALUES ('bot-existing', 'Mint', 'sage', 'active', 1, ${now}, ${now})
+      `;
+      yield* runMigrations();
+      const seeded = yield* sql<{
+        triggerSource: string;
+        revision: number;
+        currentRevision: number | null;
+      }>`
+        SELECT v.trigger_source AS triggerSource, v.revision,
+               p.current_revision AS currentRevision
+        FROM exodus_persona_versions v
+        JOIN exodus_persona_pointers p
+          ON p.owner_kind = v.owner_kind
+         AND p.owner_id = v.owner_id
+         AND p.document_kind = v.document_kind
+        WHERE v.owner_id = 'bot-existing' AND v.document_kind = 'self_habits'
+      `;
+      assert.deepStrictEqual(seeded, [{ triggerSource: "seed", revision: 1, currentRevision: 1 }]);
+    }).pipe(Effect.provide(personaSqlite)),
+  );
+
+  it.effect("does not overwrite an existing self_habits version or seed a deleted bot", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* runMigrations({ toMigrationInclusive: 19 });
+      yield* sql`
+        INSERT INTO exodus_bots (
+          bot_id, name, identity_color, lifecycle, version, created_at, updated_at
+        ) VALUES ('bot-kept', 'Kept', 'sage', 'active', 1, ${now}, ${now})
+      `;
+      yield* sql`
+        INSERT INTO exodus_bots (
+          bot_id, name, identity_color, lifecycle, deletion_barrier_at, version, created_at, updated_at
+        ) VALUES ('bot-deleted', 'Gone', 'sage', 'deleted', ${now}, 1, ${now}, ${now})
+      `;
+      const digest = "c".repeat(64);
+      yield* sql`
+        INSERT INTO exodus_persona_versions (
+          owner_kind, owner_id, document_kind, revision, digest, byte_length, char_length,
+          relative_path, created_at, trigger_source, previous_revision
+        ) VALUES (
+          'bot', 'bot-kept', 'self_habits', 1, ${digest}, 4, 4,
+          ${`bot/bot-kept/self_habits/${digest}`}, ${now}, 'bot_self_habits', NULL
+        )
+      `;
+      yield* runMigrations();
+      const kept = yield* sql<{ triggerSource: string; digest: string }>`
+        SELECT trigger_source AS triggerSource, digest
+        FROM exodus_persona_versions
+        WHERE owner_id = 'bot-kept' AND document_kind = 'self_habits'
+      `;
+      const deleted = yield* sql<{ count: number }>`
+        SELECT COUNT(*) AS count FROM exodus_persona_versions
+        WHERE owner_id = 'bot-deleted' AND document_kind = 'self_habits'
+      `;
+      assert.deepStrictEqual(kept, [{ triggerSource: "bot_self_habits", digest }]);
+      assert.strictEqual(deleted[0]?.count, 0);
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("writes the backfilled self_habits blob under the server state directory", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const config = yield* ServerConfig.ServerConfig;
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* runMigrations({ toMigrationInclusive: 19 });
+      yield* sql`
+        INSERT INTO exodus_bots (
+          bot_id, name, identity_color, lifecycle, version, created_at, updated_at
+        ) VALUES ('bot-blob', 'Blob', 'sage', 'active', 1, ${now}, ${now})
+      `;
+      yield* runMigrations();
+      const seeded = yield* sql<{ relativePath: string }>`
+        SELECT relative_path AS relativePath
+        FROM exodus_persona_versions
+        WHERE owner_id = 'bot-blob' AND document_kind = 'self_habits'
+      `;
+      assert.lengthOf(seeded, 1);
+      assert.isTrue(
+        yield* fs.exists(path.join(config.stateDir, PERSONA_DIRECTORY, seeded[0]!.relativePath)),
+      );
+    }).pipe(Effect.provide(personaSqlite)),
+  );
+
+  it.effect("lets a 003-only database accept a self_habits seed insert", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* runMigrations({ toMigrationInclusive: 3 });
+      const digest = "b".repeat(64);
+      yield* sql`
+        INSERT INTO exodus_persona_versions (
+          owner_kind, owner_id, document_kind, revision, digest, byte_length, char_length,
+          relative_path, created_at, trigger_source, previous_revision
+        ) VALUES (
+          'bot', 'bot-003', 'self_habits', 1, ${digest}, 4, 4,
+          ${`bot/bot-003/self_habits/${digest}`}, ${now}, 'seed', NULL
+        )
+      `;
+      const agreementSeedError = yield* sql`
+        INSERT INTO exodus_persona_versions (
+          owner_kind, owner_id, document_kind, revision, digest, byte_length, char_length,
+          relative_path, created_at, trigger_source, previous_revision
+        ) VALUES (
+          'bot', 'bot-003', 'self_agreement', 1, ${digest}, 4, 4,
+          ${`bot/bot-003/self_agreement/${digest}`}, ${now}, 'seed', NULL
+        )
+      `.pipe(Effect.flip);
+      assert.isDefined(agreementSeedError);
+      const rows = yield* sql<{ documentKind: string; triggerSource: string }>`
+        SELECT document_kind AS documentKind, trigger_source AS triggerSource
+        FROM exodus_persona_versions
+        WHERE owner_id = 'bot-003'
+      `;
+      assert.deepStrictEqual(rows, [{ documentKind: "self_habits", triggerSource: "seed" }]);
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect(
+    "seeds a bot that existed after original 020 was recorded without a self_habits row",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA foreign_keys = ON`;
+        yield* runMigrations({ toMigrationInclusive: 19 });
+        yield* sql`
+          INSERT INTO exodus_bots (
+            bot_id, name, identity_color, lifecycle, version, created_at, updated_at
+          ) VALUES
+            ('bot-recorded-020', 'Mint', 'sage', 'active', 1, ${now}, ${now}),
+            ('bot-kept-020', 'Kept', 'sage', 'active', 1, ${now}, ${now})
+        `;
+        const keptDigest = "d".repeat(64);
+        yield* sql`
+          INSERT INTO exodus_persona_versions (
+            owner_kind, owner_id, document_kind, revision, digest, byte_length, char_length,
+            relative_path, created_at, trigger_source, previous_revision
+          ) VALUES (
+            'bot', 'bot-kept-020', 'self_habits', 1, ${keptDigest}, 4, 4,
+            ${`bot/bot-kept-020/self_habits/${keptDigest}`}, ${now}, 'bot_self_habits', NULL
+          )
+        `;
+        yield* sql`
+          INSERT INTO effect_sql_migrations (migration_id, name)
+          VALUES (20, 'PersonaSelfHabitsSeed')
+        `;
+        const beforeUpgrade = yield* sql<{ count: number }>`
+          SELECT COUNT(*) AS count FROM exodus_persona_versions
+          WHERE owner_id = 'bot-recorded-020' AND document_kind = 'self_habits'
+        `;
+        assert.strictEqual(beforeUpgrade[0]?.count, 0);
+
+        assert.deepStrictEqual(yield* runMigrations(), [
+          [21, "PersonaSelfHabitsBackfill"],
+          [22, "PersonaSelfHabitsSeedBlobs"],
+        ]);
+
+        const seeded = yield* sql<{
+          triggerSource: string;
+          revision: number;
+          currentRevision: number | null;
+        }>`
+          SELECT v.trigger_source AS triggerSource, v.revision,
+                 p.current_revision AS currentRevision
+          FROM exodus_persona_versions v
+          JOIN exodus_persona_pointers p
+            ON p.owner_kind = v.owner_kind
+           AND p.owner_id = v.owner_id
+           AND p.document_kind = v.document_kind
+          WHERE v.owner_id = 'bot-recorded-020' AND v.document_kind = 'self_habits'
+        `;
+        assert.deepStrictEqual(seeded, [
+          { triggerSource: "seed", revision: 1, currentRevision: 1 },
+        ]);
+        const kept = yield* sql<{ triggerSource: string; digest: string }>`
+          SELECT trigger_source AS triggerSource, digest
+          FROM exodus_persona_versions
+          WHERE owner_id = 'bot-kept-020' AND document_kind = 'self_habits'
+        `;
+        assert.deepStrictEqual(kept, [{ triggerSource: "bot_self_habits", digest: keptDigest }]);
+      }).pipe(Effect.provide(personaSqlite)),
   );
 });

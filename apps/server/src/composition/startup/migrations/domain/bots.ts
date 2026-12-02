@@ -87,9 +87,9 @@ export const createBotSchema = Effect.gen(function* () {
         OR (document_kind = 'about_me' AND owner_kind = 'user' AND owner_id = ''
           AND trigger_source IN ('user_edit', 'user_revert', 'user_reset'))
         OR (document_kind = 'self_agreement' AND owner_kind = 'bot' AND length(owner_id) > 0
-          AND trigger_source IN ('seed', 'bot_self_agreement', 'user_revert', 'user_reset'))
+          AND trigger_source IN ('bot_self_agreement', 'user_revert', 'user_reset'))
         OR (document_kind = 'self_habits' AND owner_kind = 'bot' AND length(owner_id) > 0
-          AND trigger_source IN ('bot_self_habits', 'user_revert', 'user_reset'))
+          AND trigger_source IN ('seed', 'bot_self_habits', 'user_revert', 'user_reset'))
       ),
       CHECK (previous_revision IS NULL OR previous_revision < revision)
     ) STRICT

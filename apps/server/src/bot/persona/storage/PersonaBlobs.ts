@@ -38,13 +38,17 @@ const blobError = (
       ? new PersonaIntegrityError({ anomaly: "missing", documentKind, revision })
       : new PersonaStorageError({ operation, cause });
 
-export const readVerifiedBlob = Effect.fn("PersonaBlobs.readVerified")(function* (input: {
-  readonly files: PersonaFileContext;
+export interface PersonaBlobIdentity {
   readonly relativePath: string;
   readonly digest: string;
   readonly documentKind: PersonaDocumentKind;
   readonly revision: Revision;
-}) {
+}
+
+type PersonaBlobRead = PersonaBlobIdentity & { readonly files: PersonaFileContext };
+
+// The caller's span covers the pinned read and digest check.
+const readVerifiedBlobBytes = Effect.fnUntraced(function* (input: PersonaBlobRead) {
   const { files, documentKind, revision } = input;
   const segments = yield* assertSafeRelativePath(input.relativePath, documentKind, revision);
   const platform = yield* HostProcess.Platform;
@@ -58,8 +62,12 @@ export const readVerifiedBlob = Effect.fn("PersonaBlobs.readVerified")(function*
   if (!matchesDigest(bytes, input.digest)) {
     return yield* new PersonaIntegrityError({ anomaly: "tampered", documentKind, revision });
   }
-  return new TextDecoder().decode(bytes);
+  return bytes;
 });
+
+export const readVerifiedBlob = Effect.fn("PersonaBlobs.readVerified")((input: PersonaBlobRead) =>
+  readVerifiedBlobBytes(input).pipe(Effect.map((bytes) => new TextDecoder().decode(bytes))),
+);
 
 async function readRegularFile(target: string) {
   const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = NodeFS.constants;
@@ -95,7 +103,7 @@ async function readExisting(target: string, digest: string) {
 
 async function publishBlob(
   directory: string,
-  input: { content: string; digest: string; files: PersonaFileContext },
+  input: { content: string | Uint8Array; digest: string; files: PersonaFileContext },
 ) {
   const { path } = input.files;
   const target = path.join(directory, input.digest);
@@ -125,7 +133,7 @@ async function publishBlob(
 export const writePersonaBlob = Effect.fn("PersonaBlobs.write")(function* (input: {
   readonly files: PersonaFileContext;
   readonly relativePath: string;
-  readonly content: string;
+  readonly content: string | Uint8Array;
   readonly digest: string;
   readonly documentKind: PersonaDocumentKind;
 }) {
@@ -144,6 +152,102 @@ export const writePersonaBlob = Effect.fn("PersonaBlobs.write")(function* (input
   }
 });
 
+export const copyVerifiedPersonaBlob = Effect.fn("PersonaBlobs.copyVerified")(function* (
+  source: PersonaFileContext,
+  destination: PersonaFileContext,
+  blob: PersonaBlobIdentity,
+) {
+  const content = yield* readVerifiedBlobBytes({ ...blob, files: source });
+  yield* writePersonaBlob({ ...blob, files: destination, content });
+  yield* readVerifiedBlobBytes({ ...blob, files: destination });
+});
+
+export const hasVerifiedPersonaBlob = Effect.fn("PersonaBlobs.hasVerified")(
+  (files: PersonaFileContext, blob: PersonaBlobIdentity) =>
+    readVerifiedBlobBytes({ ...blob, files }).pipe(
+      Effect.as(true),
+      Effect.catchTags({
+        PersonaIntegrityError: (error) =>
+          error.anomaly === "missing" ? Effect.succeed(false) : Effect.fail(error),
+      }),
+    ),
+);
+
+export const verifyPersonaBlob = Effect.fn("PersonaBlobs.verify")(
+  (files: PersonaFileContext, blob: PersonaBlobIdentity) =>
+    readVerifiedBlobBytes({ ...blob, files }).pipe(Effect.asVoid),
+);
+
+// The private staging link pins the inode until the caller commits or rolls back.
+export const linkStagedPersonaBlob = Effect.fn("PersonaBlobs.linkStaged")(function* (
+  source: PersonaFileContext,
+  destination: PersonaFileContext,
+  blob: PersonaBlobIdentity,
+) {
+  const platform = yield* HostProcess.Platform;
+  const segments = yield* assertSafeRelativePath(
+    blob.relativePath,
+    blob.documentKind,
+    blob.revision,
+  );
+  const parents = segments.slice(0, -1);
+  const name = segments[segments.length - 1]!;
+  return yield* Effect.tryPromise({
+    try: () =>
+      withinPersonaDirectories(source, platform, parents, false, (stagedParent) =>
+        withinPersonaDirectories(destination, platform, parents, true, async (targetParent) => {
+          const staged = source.path.join(stagedParent, name);
+          const target = destination.path.join(targetParent, name);
+          const info = await NodeFSP.lstat(staged, { bigint: true });
+          if (!info.isFile()) throw new UnsafePersonaPath();
+          try {
+            await NodeFSP.link(staged, target);
+          } catch (cause) {
+            if (hasCode(cause, "EEXIST")) return undefined;
+            throw cause;
+          }
+          return { dev: info.dev, ino: info.ino };
+        }),
+      ),
+    catch: (cause) => blobError(cause, "write", blob.documentKind, blob.revision),
+  });
+});
+
+export const unlinkUnreferencedStagedPersonaBlob = Effect.fn("PersonaBlobs.unlinkStaged")(
+  function* (
+    files: PersonaFileContext,
+    blob: PersonaBlobIdentity,
+    inode: { readonly dev: bigint; readonly ino: bigint },
+  ) {
+    const platform = yield* HostProcess.Platform;
+    const segments = yield* assertSafeRelativePath(
+      blob.relativePath,
+      blob.documentKind,
+      blob.revision,
+    );
+    yield* Effect.tryPromise({
+      try: () =>
+        withinPersonaDirectories(files, platform, segments.slice(0, -1), false, async (parent) => {
+          const target = files.path.join(parent, segments[segments.length - 1]!);
+          if (!matchesDigest(await readRegularFile(target), blob.digest)) return;
+          const info = await NodeFSP.lstat(target, { bigint: true });
+          // The target and the private staging file must still be the only two names.
+          if (
+            info.isFile() &&
+            info.dev === inode.dev &&
+            info.ino === inode.ino &&
+            info.nlink === 2n
+          ) {
+            await NodeFSP.unlink(target);
+          }
+        }).catch((cause: unknown) => {
+          if (!hasCode(cause, "ENOENT")) throw cause;
+        }),
+      catch: (cause) => new PersonaStorageError({ operation: "remove", cause }),
+    });
+  },
+);
+
 export const removePersonaBlob = Effect.fn("PersonaBlobs.remove")(function* (
   files: PersonaFileContext,
   relativePath: string,
@@ -151,11 +255,12 @@ export const removePersonaBlob = Effect.fn("PersonaBlobs.remove")(function* (
   const segments = relativePath.split("/");
   const platform = yield* HostProcess.Platform;
   yield* Effect.tryPromise({
-    try: () => withinPersonaDirectories(files, platform, segments.slice(0, -1), false, (parent) =>
-      NodeFSP.unlink(files.path.join(parent, segments[segments.length - 1]!)),
-    ).catch((cause: unknown) => {
-      if (!hasCode(cause, "ENOENT")) throw cause;
-    }),
+    try: () =>
+      withinPersonaDirectories(files, platform, segments.slice(0, -1), false, (parent) =>
+        NodeFSP.unlink(files.path.join(parent, segments[segments.length - 1]!)),
+      ).catch((cause: unknown) => {
+        if (!hasCode(cause, "ENOENT")) throw cause;
+      }),
     catch: (cause) => new PersonaStorageError({ operation: "remove", cause }),
   });
 });

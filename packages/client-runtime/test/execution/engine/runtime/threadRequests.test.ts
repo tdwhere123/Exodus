@@ -12,11 +12,16 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
 import * as Cause from "effect/Cause";
 import { applyOrchestrationV2ProjectionEvent } from "../../../../src/execution/engine/projection/orchestrationV2Projection.ts";
-import { v2Now, v2Projection, v2ThreadShell } from "../../../testkit/orchestrationV2TestFixtures.ts";
+import {
+  v2Now,
+  v2Projection,
+  v2ThreadShell,
+} from "../../../testkit/orchestrationV2TestFixtures.ts";
 import {
   createQuestionHistoryProjector,
   createChildThreadApprovalsAtom,
@@ -641,4 +646,145 @@ it("loads only child approvals and retains their destination across environments
   expect(readDetails).not.toHaveBeenCalled();
   unmount();
   registry.dispose();
+});
+
+it("joins pending request entities to their native turn-item display data", () => {
+  const now = DateTime.makeUnsafe("2026-06-20T01:00:00.000Z");
+  const requestId = RuntimeRequestId.make("request-approval");
+  const item = {
+    id: TurnItemId.make("item-approval"),
+    threadId: v2Projection.thread.id,
+    runId: null,
+    nodeId: NodeId.make("node-root"),
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 0,
+    status: "completed" as const,
+    title: null,
+    startedAt: now,
+    completedAt: now,
+    updatedAt: now,
+    type: "approval_request" as const,
+    requestId,
+    requestKind: "command" as const,
+    prompt: "Allow command?",
+  };
+  const projection = {
+    ...v2Projection,
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId: NodeId.make("node-root"),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command" as const,
+        status: "pending" as const,
+        responseCapability: {
+          type: "not_resumable" as const,
+          reason: "provider disconnected",
+        },
+        createdAt: now,
+        resolvedAt: null,
+      },
+    ],
+    turnItems: [item],
+    updatedAt: now,
+  };
+
+  expect(derivePendingThreadRequests(projection).approvals).toEqual([
+    {
+      requestId,
+      requestKind: "command",
+      createdAt: "2026-06-20T01:00:00.000Z",
+      detail: "Allow command?",
+      responseCapability: "not_resumable",
+    },
+  ]);
+  expect(derivePendingThreadRequests(projection).userInputs).toEqual([]);
+});
+
+it("preserves structured-question selection mode and defaults legacy payloads", () => {
+  const now = DateTime.makeUnsafe("2026-06-20T01:00:00.000Z");
+  const multiRequestId = RuntimeRequestId.make("request-multi-select");
+  const legacyRequestId = RuntimeRequestId.make("request-legacy-single-select");
+  const runtimeRequests = [multiRequestId, legacyRequestId].map((id) => ({
+    id,
+    nodeId: NodeId.make(`node-${id}`),
+    providerTurnId: null,
+    nativeRequestRef: null,
+    kind: "user_input" as const,
+    status: "pending" as const,
+    responseCapability: {
+      type: "live" as const,
+      providerSessionId: ProviderSessionId.make("provider-session-questions"),
+    },
+    createdAt: now,
+    resolvedAt: null,
+  }));
+  const common = {
+    threadId: v2Projection.thread.id,
+    runId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 0,
+    status: "completed" as const,
+    title: null,
+    startedAt: now,
+    completedAt: now,
+    updatedAt: now,
+    type: "user_input_request" as const,
+  };
+  const projection = {
+    ...v2Projection,
+    runtimeRequests,
+    turnItems: [
+      {
+        ...common,
+        id: TurnItemId.make("item-multi-select"),
+        nodeId: NodeId.make("node-request-multi-select"),
+        requestId: multiRequestId,
+        questions: [
+          {
+            id: "regions",
+            header: "Regions",
+            question: "Which regions?",
+            options: [
+              { label: "US", description: "United States" },
+              { label: "EU", description: "European Union" },
+            ],
+            multiSelect: true,
+          },
+        ],
+      },
+      {
+        ...common,
+        id: TurnItemId.make("item-legacy-single-select"),
+        nodeId: NodeId.make("node-request-legacy-single-select"),
+        requestId: legacyRequestId,
+        questions: [
+          {
+            id: "target",
+            header: "Target",
+            question: "Which target?",
+            options: [{ label: "Staging", description: "Staging environment" }],
+          },
+        ],
+      },
+    ],
+    updatedAt: now,
+  };
+
+  expect(
+    derivePendingThreadRequests(projection).userInputs.map((input) => ({
+      requestId: input.requestId,
+      multiSelect: input.questions[0]?.multiSelect,
+    })),
+  ).toEqual([
+    { requestId: multiRequestId, multiSelect: true },
+    { requestId: legacyRequestId, multiSelect: false },
+  ]);
 });

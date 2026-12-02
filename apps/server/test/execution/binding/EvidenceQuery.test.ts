@@ -24,7 +24,7 @@ import * as ProjectionMaintenance from "../../../src/execution/engine/projection
 import { traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
 import { admitFixture, botId, envelope, threadId } from "./Admission.testkit.ts";
 import { recoveryLayer } from "./AdmissionRecovery.testkit.ts";
-import { makeEvidenceQuery } from "../../../src/execution/binding/EvidenceQuery.ts";
+import { makeEvidenceQuery } from "../../../src/protocol/command/EvidenceQuery.ts";
 
 const testLayer = Layer.unwrap(
   Effect.gen(function* () {

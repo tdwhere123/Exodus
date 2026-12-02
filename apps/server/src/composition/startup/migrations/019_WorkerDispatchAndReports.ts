@@ -1,147 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { createCausalWorkItemGuard, createWorkItemIndexes } from "./domain/work.ts";
-
-const rebuildWorkItems = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-
-  yield* sql`
-    CREATE TEMP TABLE exodus_work_items_backup AS
-    SELECT work_item_id, title, goal, completion_condition,
-           origin_conversation_id, origin_binding_id, origin_message_id,
-           origin_initiator_kind, origin_initiator_bot_id, origin_delivery_id,
-           workflow_run_id, workflow_step_name, origin_audience_json,
-           responsible_bot_id, project_id, status, waiting_reason,
-           current_attempt_id, result_source_id, result_source_revision,
-           artifacts_json, version, created_at, updated_at
-    FROM exodus_work_items
-  `;
-
-  yield* sql`
-    UPDATE exodus_work_attempts
-    SET phase = 'result_committed', terminal_outcome = 'cancelled',
-        failure_reason = 'Retired user-initiated Worker cancelled during migration',
-        version = version + 1
-    WHERE phase <> 'result_committed' AND work_item_id IN (
-      SELECT work_item_id FROM exodus_work_items_backup WHERE origin_initiator_kind = 'user'
-    )
-  `;
-  yield* sql`
-    UPDATE exodus_work_items_backup
-    SET status = 'cancelled', waiting_reason = NULL, version = version + 1
-    WHERE origin_initiator_kind = 'user' AND status IN ('open', 'running', 'waiting')
-  `;
-  yield* sql`DROP TABLE exodus_work_items`;
-
-  yield* sql`
-    CREATE TABLE "exodus_work_items" (
-      work_item_id TEXT PRIMARY KEY CHECK (length(trim(work_item_id)) > 0),
-      title TEXT CHECK (title IS NULL OR length(trim(title)) > 0),
-      goal TEXT NOT NULL CHECK (length(trim(goal)) > 0),
-      completion_condition TEXT NOT NULL CHECK (length(trim(completion_condition)) > 0),
-      origin_conversation_id TEXT REFERENCES exodus_conversations(conversation_id),
-      origin_binding_id TEXT REFERENCES exodus_execution_bindings(binding_id),
-      origin_message_id TEXT CHECK (origin_message_id IS NULL OR length(trim(origin_message_id)) > 0),
-      origin_initiator_kind TEXT NOT NULL CHECK (
-        origin_initiator_kind IN ('bot', 'automation', 'workflow_step')
-      ),
-      origin_initiator_bot_id TEXT REFERENCES exodus_bots(bot_id),
-      origin_delivery_id TEXT REFERENCES exodus_observation_deliveries(delivery_id),
-      workflow_run_id TEXT CHECK (workflow_run_id IS NULL OR length(trim(workflow_run_id)) > 0),
-      workflow_step_name TEXT CHECK (workflow_step_name IS NULL OR length(trim(workflow_step_name)) > 0),
-      origin_audience_json TEXT NOT NULL CHECK (
-        json_valid(origin_audience_json) AND json_type(origin_audience_json) = 'object'
-      ),
-      responsible_bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id),
-      project_id TEXT CHECK (project_id IS NULL OR length(trim(project_id)) > 0),
-      status TEXT NOT NULL CHECK (
-        status IN ('open', 'running', 'completed', 'cancelled', 'waiting', 'rejected')
-      ),
-      waiting_reason TEXT CHECK (
-        waiting_reason IS NULL
-        OR waiting_reason IN ('failed', 'user_decision', 'unknown_outcome', 'project_grant_approval')
-      ),
-      rejection_reason TEXT CHECK (rejection_reason IS NULL OR length(trim(rejection_reason)) > 0),
-      causal_root_id TEXT CHECK (causal_root_id IS NULL OR length(trim(causal_root_id)) > 0),
-      causal_depth INTEGER NOT NULL DEFAULT 0 CHECK (causal_depth >= 0),
-      current_attempt_id TEXT,
-      result_source_id TEXT REFERENCES exodus_source_refs(source_id),
-      result_source_revision INTEGER CHECK (
-        result_source_revision IS NULL OR result_source_revision >= 1
-      ),
-      artifacts_json TEXT NOT NULL DEFAULT '[]' CHECK (
-        json_valid(artifacts_json) AND json_type(artifacts_json) = 'array'
-      ),
-      version INTEGER NOT NULL CHECK (version >= 1),
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      CHECK ((workflow_run_id IS NOT NULL) = (workflow_step_name IS NOT NULL)),
-      CHECK ((origin_initiator_bot_id IS NOT NULL) = (origin_initiator_kind = 'bot')),
-      CHECK (
-        (
-          origin_initiator_kind = 'bot'
-          AND origin_conversation_id IS NOT NULL
-          AND origin_binding_id IS NOT NULL
-          AND origin_delivery_id IS NULL
-          AND workflow_run_id IS NULL
-        )
-        OR (
-          origin_initiator_kind = 'automation'
-          AND origin_conversation_id IS NULL
-          AND origin_binding_id IS NULL
-          AND origin_message_id IS NULL
-          AND origin_delivery_id IS NOT NULL
-          AND workflow_run_id IS NULL
-        )
-        OR (
-          origin_initiator_kind = 'workflow_step'
-          AND origin_conversation_id IS NULL
-          AND origin_binding_id IS NULL
-          AND origin_message_id IS NULL
-          AND origin_delivery_id IS NULL
-          AND workflow_run_id IS NOT NULL
-        )
-      ),
-      CHECK ((waiting_reason IS NOT NULL) = (status = 'waiting')),
-      CHECK (rejection_reason IS NULL OR status = 'rejected'),
-      CHECK ((result_source_id IS NOT NULL) = (result_source_revision IS NOT NULL)),
-      UNIQUE (work_item_id, origin_conversation_id, origin_binding_id),
-      FOREIGN KEY (work_item_id, current_attempt_id)
-        REFERENCES exodus_work_attempts(work_item_id, attempt_id) DEFERRABLE INITIALLY DEFERRED,
-      FOREIGN KEY (workflow_run_id, workflow_step_name)
-        REFERENCES workflow_steps(run_id, name)
-    ) STRICT
-  `;
-
-  yield* sql`
-    INSERT INTO exodus_work_items (
-      work_item_id, title, goal, completion_condition,
-      origin_conversation_id, origin_binding_id, origin_message_id,
-      origin_initiator_kind, origin_initiator_bot_id, origin_delivery_id,
-      workflow_run_id, workflow_step_name, origin_audience_json,
-      responsible_bot_id, project_id, status, waiting_reason,
-      rejection_reason, causal_root_id, causal_depth,
-      current_attempt_id, result_source_id, result_source_revision,
-      artifacts_json, version, created_at, updated_at
-    )
-    SELECT work_item_id, title, goal, completion_condition,
-           origin_conversation_id, origin_binding_id, origin_message_id,
-           CASE WHEN origin_initiator_kind = 'user' THEN 'bot' ELSE origin_initiator_kind END,
-           CASE WHEN origin_initiator_kind = 'user' THEN responsible_bot_id ELSE origin_initiator_bot_id END,
-           origin_delivery_id, workflow_run_id, workflow_step_name, origin_audience_json,
-           responsible_bot_id, project_id, status, waiting_reason,
-           NULL, NULL, 0,
-           current_attempt_id, result_source_id, result_source_revision,
-           artifacts_json, version, created_at, updated_at
-    FROM exodus_work_items_backup
-  `;
-
-  yield* sql`DROP TABLE exodus_work_items_backup`;
-
-  yield* createWorkItemIndexes;
-  yield* createCausalWorkItemGuard;
-});
+import { rebuildWorkItemsToCausalSchema } from "./domain/work.ts";
 
 const rebuildSourceRefs = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -379,7 +239,7 @@ export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`PRAGMA defer_foreign_keys = ON`;
   yield* rebuildSourceRefs;
-  yield* rebuildWorkItems;
+  yield* rebuildWorkItemsToCausalSchema;
   yield* createProjectGrantRequests;
   yield* createAutomationReports;
 });

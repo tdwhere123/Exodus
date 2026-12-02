@@ -43,9 +43,9 @@ import {
   isHandoffSourceRun,
   isStrictForkDispatch,
   lastDeliveredRunForProviderThread,
-  providerThreadForRun,
   rootProviderThreadsForProvider,
 } from "../thread/contextTransferState.ts";
+import { emitMergeBackConsumption, makePrepareMergeBackHandoff } from "./messageMergeBack.ts";
 import type { MessageDispatchCommand } from "./messageDispatchPlanning.ts";
 
 export function makeMessageHandoffStart({
@@ -97,6 +97,12 @@ export function makeMessageHandoffStart({
         "providerTurns",
       ])
       .pipe(mapProjectionError(transfer.sourceThreadId));
+  const prepareMergeBackHandoff = makePrepareMergeBackHandoff({
+    projectionStore,
+    contextHandoffService,
+    commandPolicy,
+    readHandoffItems,
+  });
 
   // Handoff preparation and transfer events are part of the message dispatch span.
   return Effect.fnUntraced(function* ({
@@ -441,82 +447,15 @@ export function makeMessageHandoffStart({
     const attemptId = idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 });
     const rootNodeId = idAllocator.derive.rootNode({ runId });
     const emitEvent = emitCommandEvent(idAllocator, events, command);
-    const mergeBackSourceProjection =
-      pendingMergeBackTransfer === undefined
-        ? null
-        : yield* readTransferSource(pendingMergeBackTransfer);
-    const mergeBackSourceRun =
-      pendingMergeBackTransfer?.sourcePoint.runId === undefined ||
-      mergeBackSourceProjection === null
-        ? null
-        : (mergeBackSourceProjection.runs.find(
-            (candidate) => candidate.id === pendingMergeBackTransfer.sourcePoint.runId,
-          ) ?? null);
-    if (pendingMergeBackTransfer !== undefined && mergeBackSourceRun === null) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Pending merge-back transfer ${pendingMergeBackTransfer.id} has no resolvable source run.`,
-      });
-    }
-    const mergeBackSourceProviderThread =
-      mergeBackSourceProjection === null || mergeBackSourceRun === null
-        ? undefined
-        : providerThreadForRun(mergeBackSourceProjection, mergeBackSourceRun);
-    if (pendingMergeBackTransfer !== undefined && mergeBackSourceProviderThread === undefined) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Pending merge-back transfer ${pendingMergeBackTransfer.id} has no resolvable source provider thread.`,
-      });
-    }
-    if (pendingMergeBackTransfer !== undefined) {
-      yield* mapDispatchError(command)(
-        commandPolicy.ensureContextHandoff({
-          commandId: command.commandId,
-          threadId: command.threadId,
-          providerInstanceId: modelSelection.instanceId,
-          capabilities,
-          strategy: "fork_delta_context",
-        }),
-      );
-    }
-    const mergeBackDeltaItems =
-      mergeBackSourceProjection === null || mergeBackSourceRun === null
-        ? []
-        : visibleConversationItems(
-            mergeBackSourceProjection,
-            yield* readHandoffItems(
-              mergeBackSourceProjection.thread.id,
-              mergeBackSourceProjection.runs
-                .filter((run) => run.ordinal <= mergeBackSourceRun.ordinal)
-                .map((run) => run.id),
-            ),
-          );
-    const mergeBackHandoff =
-      pendingMergeBackTransfer === undefined ||
-      mergeBackSourceProjection === null ||
-      mergeBackSourceRun === null ||
-      mergeBackSourceProviderThread === undefined
-        ? null
-        : yield* contextHandoffService
-            .prepareForkDelta({
-              sourceThreadId: pendingMergeBackTransfer.sourceThreadId,
-              targetThreadId: command.threadId,
-              targetRunId: runId,
-              transferId: pendingMergeBackTransfer.id,
-              fromProviderThreadIds: [mergeBackSourceProviderThread.id],
-              toProviderThreadId: providerThread.id,
-              fromProviderInstanceId: mergeBackSourceRun.providerInstanceId,
-              toProviderInstanceId: modelSelection.instanceId,
-              coveredRunOrdinals: visibleDeltaRunOrdinals(
-                mergeBackSourceProjection,
-                mergeBackDeltaItems,
-              ),
-              deltaItems: mergeBackDeltaItems,
-              createdAt: now,
-            })
-            .pipe(mapDispatchError(command));
+    const { mergeBackHandoff, mergeBackSourceRun } = yield* prepareMergeBackHandoff({
+      command,
+      pendingMergeBackTransfer,
+      modelSelection,
+      now,
+      runId,
+      toProviderThreadId: providerThread.id,
+      capabilities,
+    });
     // A side chat's "Context from" divider already marks its copied context.
     const activeHandoff =
       (sideChatFork ? null : portableForkHandoff) ?? mergeBackHandoff ?? providerSwitchHandoff;
@@ -633,32 +572,17 @@ export function makeMessageHandoffStart({
         });
         yield* publishHandoff(providerSwitchHandoff);
       }
-      if (mergeBackHandoff !== null) {
-        yield* publishHandoff(mergeBackHandoff);
-      }
-      for (const supersededTransfer of supersededMergeBackTransfers) {
-        yield* updateTransfer({
-          ...supersededTransfer,
-          status: "superseded",
-          error:
-            pendingMergeBackTransfer === undefined
-              ? "Superseded while consuming merge-back transfer."
-              : `Superseded by merge-back transfer ${pendingMergeBackTransfer.id}.`,
-          updatedAt: now,
-        });
-      }
-      if (pendingMergeBackTransfer !== undefined && mergeBackHandoff !== null) {
-        yield* updateTransfer({
-          ...pendingMergeBackTransfer,
-          targetProviderInstanceId: modelSelection.instanceId,
-          targetRunId: runId,
-          status: "consumed",
-          resolution: { strategy: "fork_delta_context", contextHandoffId: mergeBackHandoff.id },
-          error: null,
-          updatedAt: now,
-          consumedAt: now,
-        });
-      }
+      yield* emitMergeBackConsumption({
+        idAllocator,
+        events,
+        command,
+        modelSelection,
+        now,
+        runId,
+        pendingMergeBackTransfer,
+        supersededMergeBackTransfers,
+        mergeBackHandoff,
+      });
     });
     const consumeFork = Effect.fnUntraced(function* () {
       const forkResolution = nativeForkResolution ?? portableForkResolution;

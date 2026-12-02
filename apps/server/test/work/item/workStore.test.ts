@@ -950,4 +950,143 @@ describe("workStore SQLite persistence", () => {
         expect(roomWithheld).toBeNull();
       }).pipe(Effect.provide(sqlite)),
   );
+
+  it.effect.each(["completed", "failed"] as const)(
+    "archives a superseded native result after an uncertain dispatch and a %s retry",
+    (outcome) =>
+      Effect.gen(function* () {
+        const sql = yield* setupDatabase;
+        const first = yield* sql.withTransaction(
+          createWorkItemWithInitialAttemptInTx({
+            goal: "Produce a file",
+            completionCondition: "Report the result",
+            origin,
+            responsibleBotId: botId,
+            projectId,
+            bindingId: workerBinding1,
+            childThreadId: workerThread1,
+            launchMode: "idle_standalone",
+            parentRunId: null,
+            delegatedTaskId: null,
+            now: t1,
+          }),
+        );
+        const workItemId = first.workItem.workItemId;
+        yield* sql.withTransaction(
+          markAttemptDispatchUnknownInTx({ attemptId: first.attempt.attemptId, wait: true }),
+        );
+        const waiting = (yield* readWorkItemInTx(workItemId))!;
+        expect(waiting).toMatchObject({ status: "waiting", waitingReason: "unknown_outcome" });
+        const second = yield* sql.withTransaction(
+          appendRetryAttemptInTx({
+            workItemId,
+            expectedVersion: waiting.version,
+            bindingId: workerBinding2,
+            childThreadId: workerThread2,
+            launchMode: "idle_standalone",
+            parentRunId: null,
+            delegatedTaskId: null,
+          }),
+        );
+        expect(second.attempt.attemptOrdinal).toBe(2);
+
+        if (outcome === "failed") {
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* attachAttemptRunIdInTx({
+                attemptId: first.attempt.attemptId,
+                runId: RunId.make("late-first-run"),
+              });
+              yield* attachAttemptRunIdInTx({
+                attemptId: second.attempt.attemptId,
+                runId: RunId.make("retry-run"),
+              });
+              const failed = yield* recordAttemptTerminalInTx({
+                attemptId: second.attempt.attemptId,
+                outcome,
+                result: null,
+                failureReason: "Retry failed",
+              });
+              expect(failed.workItem.status).toBe("running");
+              const archived = yield* recordAttemptTerminalInTx({
+                attemptId: first.attempt.attemptId,
+                outcome,
+                result: null,
+                failureReason: "Original failed",
+              });
+              expect(archived.delivery?.kind).toBe("archived_late_result");
+              expect(yield* readWorkItemInTx(workItemId)).toMatchObject({
+                status: "waiting",
+                waitingReason: "failed",
+                currentAttemptId: second.attempt.attemptId,
+                result: null,
+              });
+              expect(yield* readWorkAttemptInTx(second.attempt.attemptId)).toEqual(failed.attempt);
+            }),
+          );
+          return;
+        }
+
+        const settle = Effect.fn("WorkerTest.settle")(function* (attempt: typeof first.attempt) {
+          const sourceId = SourceId.make(`result:${attempt.attemptId}`);
+          yield* sql`
+            INSERT INTO exodus_source_refs (
+              source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+              author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+            ) VALUES (
+              ${sourceId}, 'restricted_work', ${workItemId}, 'thread_message',
+              ${attempt.childThreadId}, ${sourceId}, 'user', NULL,
+              1, 'digest', 'committed', ${t1}, NULL
+            )
+          `;
+          yield* attachAttemptRunIdInTx({
+            attemptId: attempt.attemptId,
+            runId: RunId.make(`run:${attempt.attemptId}`),
+          });
+          return yield* recordAttemptTerminalInTx({
+            attemptId: attempt.attemptId,
+            outcome: "completed",
+            result: { sourceId, revision: Revision.make(1) },
+          });
+        });
+        const completed = yield* sql.withTransaction(settle(second.attempt));
+        const late = yield* sql.withTransaction(settle(first.attempt));
+        expect(late.attempt.isArchivedLateResult).toBe(true);
+        expect(late.delivery?.kind).toBe("archived_late_result");
+        expect(yield* readWorkItemInTx(workItemId)).toEqual(completed.workItem);
+        expect(
+          (yield* listWorkDeliveriesForItemInTx(workItemId)).map(({ kind }) => kind).sort(),
+        ).toEqual(["archived_late_result", "result_published"]);
+      }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("settles unstarted work cancellation one time", () =>
+    Effect.gen(function* () {
+      const sql = yield* setupDatabase;
+      const { workItem, attempt } = yield* sql.withTransaction(
+        createWorkItemWithInitialAttemptInTx({
+          goal: "Produce a file",
+          completionCondition: "Report the result",
+          origin,
+          responsibleBotId: botId,
+          projectId,
+          bindingId: workerBinding1,
+          childThreadId: workerThread1,
+          launchMode: "idle_standalone",
+          parentRunId: null,
+          delegatedTaskId: null,
+          now: t1,
+        }),
+      );
+      yield* sql.withTransaction(
+        cancelWorkItemInTx({ workItemId: workItem.workItemId, expectedVersion: workItem.version }),
+      );
+      expect(yield* readWorkAttemptInTx(attempt.attemptId)).toMatchObject({
+        runId: null,
+        phase: "result_committed",
+        terminalOutcome: "cancelled",
+      });
+      expect(yield* readWorkItemInTx(workItem.workItemId)).toMatchObject({ status: "cancelled" });
+    }).pipe(Effect.provide(sqlite)),
+  );
 });

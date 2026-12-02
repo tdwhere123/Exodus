@@ -198,7 +198,7 @@ export function makeQueuedRunContext({
     commandId,
     targetAdapter,
   }: QueuedRunClaim) {
-    const threadId = projection.thread.id;
+    const { id: threadId, worktreePath } = projection.thread;
     const mapStartError = mapDispatchError({ commandId, type: "message.dispatch" });
     const targetCapabilities = yield* targetAdapter.getCapabilities().pipe(mapStartError);
     const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
@@ -231,8 +231,8 @@ export function makeQueuedRunContext({
           };
     const needsFullContext = deliveryProviderThread.nativeThreadRef === null;
     const handoffStrategy = needsFullContext
-      ? ("full_thread_summary" as const)
-      : ("delta_since_target_last_seen" as const);
+      ? "full_thread_summary"
+      : "delta_since_target_last_seen";
     const transferId =
       coveredRuns.length === 0
         ? null
@@ -289,15 +289,14 @@ export function makeQueuedRunContext({
             })
             .pipe(mapStartError);
     const executionCwd =
-      storedCheckpointScope !== undefined &&
-      storedCheckpointScope.cwd === projection.thread.worktreePath
+      storedCheckpointScope !== undefined && storedCheckpointScope.cwd === worktreePath
         ? storedCheckpointScope.cwd
         : yield* runtimePolicy
             .resolve({ thread: projection.thread, modelSelection: queuedRun.modelSelection })
             .pipe(
               Effect.map(
                 (resolvedRuntimePolicy) =>
-                  resolvedRuntimePolicy.cwd ?? projection.thread.worktreePath ?? process.cwd(),
+                  resolvedRuntimePolicy.cwd ?? worktreePath ?? process.cwd(),
               ),
               mapStartError,
             );
@@ -332,13 +331,14 @@ export function makeQueuedRunContext({
         ),
         mapStartError,
       ));
+    const { handoffIds } = queuedProviderThread;
     const providerThread: OrchestrationV2ProviderThread = {
       ...deliveryProviderThread,
       providerSessionId,
       status: deliveryProviderThread.status === "error" ? "error" : "not_loaded",
       firstRunOrdinal: queuedProviderThread.firstRunOrdinal ?? ordinal,
       lastRunOrdinal: ordinal,
-      handoffIds: appendContextHandoffId(queuedProviderThread.handoffIds, handoff?.id ?? null),
+      handoffIds: appendContextHandoffId(handoffIds, handoff?.id ?? queuedRun.contextHandoffId),
       updatedAt: now,
     };
     const runScope = {

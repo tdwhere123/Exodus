@@ -2,12 +2,20 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   EventId,
+  MessageId,
   ProjectId,
   ProviderInstanceId,
+  RunAttemptId,
   RunId,
   ThreadId,
+  TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import { ExecutionSnapshotId, type OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import {
+  ExecutionSnapshotId,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -53,6 +61,27 @@ function makeThread(sourceId: ThreadId, now: DateTime.Utc): OrchestrationV2AppTh
     snoozedUntil: null,
     snoozedAt: null,
     lastVisitedAt: null,
+  };
+}
+
+const providerInstanceId = ProviderInstanceId.make("codex");
+const modelSelection = {
+  instanceId: providerInstanceId,
+  model: "gpt-5.4",
+};
+
+function threadCreatedEvent(input: {
+  readonly id: string;
+  readonly thread: OrchestrationV2AppThread;
+  readonly now: DateTime.Utc;
+}): OrchestrationV2DomainEvent {
+  return {
+    id: EventId.make(input.id),
+    type: "thread.created",
+    threadId: input.thread.id,
+    providerInstanceId,
+    occurredAt: input.now,
+    payload: input.thread,
   };
 }
 
@@ -117,52 +146,69 @@ it.effect("rejects a planned fork whose source was deleted before it committed",
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("rolls back participants, projections, and publication with their SQLite transaction", () => {
-  const participants = Layer.succeed(EventSinkTransactionParticipants, {
-    onEventApplied: (sql, event) =>
-      sql`INSERT INTO participant_writes VALUES (${event.id})`.pipe(Effect.asVoid),
-    onCommandExecutionAssociate: (sql, execution) =>
-      sql`INSERT INTO participant_writes VALUES (${execution.snapshotId})`.pipe(Effect.as(true)),
-    onProjectPromoted: (sql, _thread, commandId) =>
-      sql`INSERT INTO participant_writes VALUES (${commandId})`.pipe(
-        Effect.andThen(commandId === "reject-promotion" ? Effect.fail("veto") : Effect.succeed([])),
-      ),
-  });
-  return Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`CREATE TABLE participant_writes (id TEXT PRIMARY KEY)`;
-    const sink = yield* EventSink.EventSinkV2;
-    const now = yield* DateTime.now;
-    const threadId = ThreadId.make("scratch");
-    const command = (key: string) => ({
-      commandId: CommandId.make(key),
-      threadId,
-      commandType: "thread.project.adopt-folder",
-      acceptedAt: now,
-      execution: { threadId, snapshotId: ExecutionSnapshotId.make("snapshot"), runId: RunId.make("run") },
-      events: [{
-        id: EventId.make("apply-promotion"),
-        threadId,
-        type: "thread.created" as const,
-        occurredAt: now,
-        payload: makeThread(threadId, now),
-      }],
-      effects: [],
+it.effect(
+  "rolls back participants, projections, and publication with their SQLite transaction",
+  () => {
+    const participants = Layer.succeed(EventSinkTransactionParticipants, {
+      onEventApplied: (sql, event) =>
+        sql`INSERT INTO participant_writes VALUES (${event.id})`.pipe(Effect.asVoid),
+      onCommandExecutionAssociate: (sql, execution) =>
+        sql`INSERT INTO participant_writes VALUES (${execution.snapshotId})`.pipe(Effect.as(true)),
+      onProjectPromoted: (sql, _thread, commandId) =>
+        sql`INSERT INTO participant_writes VALUES (${commandId})`.pipe(
+          Effect.andThen(
+            commandId === "reject-promotion" ? Effect.fail("veto") : Effect.succeed([]),
+          ),
+        ),
     });
-    yield* sink.commitCommand(command("reject-promotion")).pipe(Effect.flip);
-    assert.deepEqual(yield* sql`SELECT id FROM participant_writes`, []);
-    assert.equal(yield* sink.latestSequence(), 0);
-    const result = yield* sink.commitCommand(command("accept-promotion"));
-    assert.isTrue(result.committed);
-    assert.deepEqual(yield* sql`SELECT id FROM participant_writes ORDER BY id`, [
-      { id: "accept-promotion" }, { id: "apply-promotion" }, { id: "snapshot" },
-    ]);
-  }).pipe(Effect.provide(EventSink.layer.pipe(
-    Layer.provide(participants),
-    Layer.provide(Layer.merge(EventStore.layer, ProjectionStore.layer)),
-    Layer.provideMerge(Sqlite.layerMemory),
-  )));
-});
+    return Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE participant_writes (id TEXT PRIMARY KEY)`;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("scratch");
+      const command = (key: string) => ({
+        commandId: CommandId.make(key),
+        threadId,
+        commandType: "thread.project.adopt-folder",
+        acceptedAt: now,
+        execution: {
+          threadId,
+          snapshotId: ExecutionSnapshotId.make("snapshot"),
+          runId: RunId.make("run"),
+        },
+        events: [
+          {
+            id: EventId.make("apply-promotion"),
+            threadId,
+            type: "thread.created" as const,
+            occurredAt: now,
+            payload: makeThread(threadId, now),
+          },
+        ],
+        effects: [],
+      });
+      yield* sink.commitCommand(command("reject-promotion")).pipe(Effect.flip);
+      assert.deepEqual(yield* sql`SELECT id FROM participant_writes`, []);
+      assert.equal(yield* sink.latestSequence(), 0);
+      const result = yield* sink.commitCommand(command("accept-promotion"));
+      assert.isTrue(result.committed);
+      assert.deepEqual(yield* sql`SELECT id FROM participant_writes ORDER BY id`, [
+        { id: "accept-promotion" },
+        { id: "apply-promotion" },
+        { id: "snapshot" },
+      ]);
+    }).pipe(
+      Effect.provide(
+        EventSink.layer.pipe(
+          Layer.provide(participants),
+          Layer.provide(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+          Layer.provideMerge(Sqlite.layerMemory),
+        ),
+      ),
+    );
+  },
+);
 
 it.effect("publishes later commits in sequence after an interrupted batch rolls back", () =>
   Effect.gen(function* () {
@@ -178,15 +224,17 @@ it.effect("publishes later commits in sequence after an interrupted batch rolls 
         payload: makeThread(threadId, now),
       };
     };
-    const stream = yield* sink.stream().pipe(Stream.take(2), Stream.runCollect,
-      Effect.forkScoped({ startImmediately: true }));
+    const stream = yield* sink
+      .stream()
+      .pipe(Stream.take(2), Stream.runCollect, Effect.forkScoped({ startImmediately: true }));
     const staged = yield* Deferred.make<void>();
-    const rollback = yield* sink.withProviderBatch(
-      sink.write({ events: [event("rolled-back")] }).pipe(
-        Effect.andThen(Deferred.succeed(staged, undefined)),
-        Effect.andThen(Effect.never),
-      ),
-    ).pipe(Effect.forkScoped({ startImmediately: true }));
+    const rollback = yield* sink
+      .withProviderBatch(
+        sink
+          .write({ events: [event("rolled-back")] })
+          .pipe(Effect.andThen(Deferred.succeed(staged, undefined)), Effect.andThen(Effect.never)),
+      )
+      .pipe(Effect.forkScoped({ startImmediately: true }));
     yield* Deferred.await(staged);
     const attempted = yield* Deferred.make<void>();
     const next = yield* Deferred.succeed(attempted, undefined).pipe(
@@ -194,15 +242,117 @@ it.effect("publishes later commits in sequence after an interrupted batch rolls 
       Effect.forkScoped({ startImmediately: true }),
     );
     yield* Deferred.await(attempted);
-    const later = yield* sink.write({ events: [event("second")] }).pipe(
-      Effect.forkScoped({ startImmediately: true }),
-    );
+    const later = yield* sink
+      .write({ events: [event("second")] })
+      .pipe(Effect.forkScoped({ startImmediately: true }));
     assert.isUndefined(next.pollUnsafe());
     assert.isUndefined(later.pollUnsafe());
     yield* Fiber.interrupt(rollback);
-    const committed = [...(yield* Fiber.join(next)), ...(yield* Fiber.join(later))]
-      .sort((left, right) => left.sequence - right.sequence);
+    const committed = [...(yield* Fiber.join(next)), ...(yield* Fiber.join(later))].sort(
+      (left, right) => left.sequence - right.sequence,
+    );
     const live = yield* Fiber.join(stream);
     assert.deepEqual(live, committed);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("refuses a run-current write once an unpaired interrupt request is stored", () =>
+  Effect.gen(function* () {
+    const eventSink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("thread:foundation-interrupt-guard");
+    const runId = RunId.make("run:foundation-interrupt-guard");
+    const attemptId = RunAttemptId.make("run-attempt:foundation-interrupt-guard");
+    const requestId = TurnItemId.make("turn-item:foundation-interrupt-guard:request");
+    const resultId = TurnItemId.make("turn-item:foundation-interrupt-guard:result");
+    const run: OrchestrationV2Run = {
+      id: runId,
+      threadId,
+      ordinal: 1,
+      providerInstanceId,
+      modelSelection,
+      providerThreadId: null,
+      userMessageId: MessageId.make("message:foundation-interrupt-guard"),
+      rootNodeId: null,
+      activeAttemptId: attemptId,
+      status: "running",
+      queuePosition: null,
+      requestedAt: now,
+      startedAt: now,
+      completedAt: null,
+      checkpointId: null,
+      contextHandoffId: null,
+    };
+    yield* eventSink.write({
+      events: [
+        threadCreatedEvent({
+          id: "event:foundation-interrupt-guard:thread",
+          thread: makeThread(threadId, now),
+          now,
+        }),
+        {
+          id: EventId.make("event:foundation-interrupt-guard:run"),
+          type: "run.created",
+          threadId,
+          runId,
+          providerInstanceId,
+          occurredAt: now,
+          payload: run,
+        },
+      ],
+    });
+    const signalItem = (id: TurnItemId, type: "run_interrupt_request" | "run_interrupt_result") =>
+      ({
+        id: EventId.make(`event:${id}`),
+        type: "turn-item.updated",
+        threadId,
+        runId,
+        occurredAt: now,
+        payload: {
+          id,
+          threadId,
+          runId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: "Interrupt",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          type,
+          message: "Stopped",
+        },
+      }) as OrchestrationV2DomainEvent;
+    const completeRun = (suffix: string) =>
+      eventSink.writeIfRunCurrent({
+        threadId,
+        runId,
+        activeAttemptId: attemptId,
+        expectedStatus: "running",
+        unlessInterruptRequested: { requestId, resultId },
+        events: [
+          {
+            id: EventId.make(`event:foundation-interrupt-guard:waiting:${suffix}`),
+            type: "run.updated",
+            threadId,
+            runId,
+            providerInstanceId,
+            occurredAt: now,
+            payload: { ...run, status: "waiting" },
+          },
+        ],
+      });
+
+    yield* eventSink.write({ events: [signalItem(requestId, "run_interrupt_request")] });
+    const refused = yield* completeRun("refused");
+    assert.isFalse(refused.committed);
+    assert.deepEqual(refused.storedEvents, []);
+
+    yield* eventSink.write({ events: [signalItem(resultId, "run_interrupt_result")] });
+    assert.isTrue((yield* completeRun("paired")).committed);
   }).pipe(Effect.provide(layer)),
 );

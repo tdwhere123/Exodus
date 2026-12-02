@@ -266,15 +266,115 @@ export function forkTransferSupersededEvent(
   };
 }
 
+export const mergeBackReservationHeld = (status: OrchestrationV2Run["status"]) =>
+  status === "queued" || status === "starting" || status === "preparing";
+
 export function pendingMergeBackTransfersForThread(
-  projection: Pick<OrchestrationV2ThreadProjection, "contextTransfers" | "thread">,
+  projection: Pick<OrchestrationV2ThreadProjection, "contextTransfers" | "thread"> &
+    Partial<Pick<OrchestrationV2ThreadProjection, "runs">>,
 ): ReadonlyArray<OrchestrationV2ContextTransfer> {
-  return projection.contextTransfers.filter(
-    (transfer) =>
-      transfer.type === "merge_back" &&
-      transfer.targetThreadId === projection.thread.id &&
-      transfer.status === "pending",
+  return projection.contextTransfers.filter((transfer) => {
+    if (
+      transfer.type !== "merge_back" ||
+      transfer.targetThreadId !== projection.thread.id ||
+      transfer.status !== "pending"
+    ) {
+      return false;
+    }
+    if (transfer.targetRunId === null) return true;
+    const reserved = (projection.runs ?? []).find((run) => run.id === transfer.targetRunId);
+    return reserved === undefined || !mergeBackReservationHeld(reserved.status);
+  });
+}
+
+function mergeBackEventScope(
+  run: Pick<OrchestrationV2Run, "id" | "threadId" | "providerInstanceId">,
+  now: DateTime.Utc,
+) {
+  return {
+    threadId: run.threadId,
+    runId: run.id,
+    providerInstanceId: run.providerInstanceId,
+    occurredAt: now,
+  };
+}
+
+/** Consume the reserved merge-back when the queued run actually starts. */
+export function mergeBackClaimEvents(
+  projection: Pick<OrchestrationV2ThreadProjection, "contextTransfers">,
+  queuedRun: OrchestrationV2Run,
+  now: DateTime.Utc,
+): ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">> {
+  const contextHandoffId = queuedRun.contextHandoffId;
+  const transfer = projection.contextTransfers.find(
+    (candidate) =>
+      candidate.type === "merge_back" &&
+      candidate.status === "pending" &&
+      candidate.targetRunId === queuedRun.id,
   );
+  if (transfer === undefined || contextHandoffId === null) return [];
+  return [
+    {
+      type: "context-transfer.updated",
+      ...mergeBackEventScope(queuedRun, now),
+      payload: {
+        ...transfer,
+        status: "consumed",
+        resolution: { strategy: "fork_delta_context", contextHandoffId },
+        error: null,
+        updatedAt: now,
+        consumedAt: now,
+      },
+    },
+  ];
+}
+
+/** Unbind a reserved merge-back so cancel-before-claim can retry it. */
+export function mergeBackReleaseEvents(
+  projection: Pick<OrchestrationV2ThreadProjection, "contextTransfers" | "contextHandoffs">,
+  run: OrchestrationV2Run,
+  now: DateTime.Utc,
+): ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">> {
+  const scope = mergeBackEventScope(run, now);
+  const events: Array<Omit<OrchestrationV2DomainEvent, "id">> = [];
+  const transfer = projection.contextTransfers.find(
+    (candidate) =>
+      candidate.type === "merge_back" &&
+      candidate.status === "pending" &&
+      candidate.targetRunId === run.id,
+  );
+  if (transfer !== undefined) {
+    events.push({
+      type: "context-transfer.updated",
+      ...scope,
+      payload: {
+        ...transfer,
+        targetRunId: null,
+        status: "pending",
+        resolution: null,
+        error: null,
+        updatedAt: now,
+        consumedAt: null,
+      },
+    });
+  }
+  const handoff = projection.contextHandoffs.find(
+    (candidate) => candidate.id === run.contextHandoffId,
+  );
+  if (handoff !== undefined && handoff.status === "ready") {
+    events.push({
+      type: "context-handoff.updated",
+      ...scope,
+      payload: { ...handoff, status: "superseded", updatedAt: now },
+    });
+  }
+  return events;
+}
+
+export function mergeBackSourceThreadIds(
+  transfers: ReadonlyArray<OrchestrationV2ContextTransfer>,
+): ReadonlySet<OrchestrationV2ContextTransfer["sourceThreadId"]> {
+  return new Set(transfers.map((transfer) => transfer.sourceThreadId));
 }
 
 export function latestContextTransfer(
