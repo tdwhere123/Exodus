@@ -760,3 +760,130 @@ describe("formatModelSelectionEffort", () => {
     ).toBe("deep");
   });
 });
+
+it("parks waiting runtime for a post-settlement roster without hiding active running work", () => {
+  const runId = RunId.make("run-background-presentation");
+  const now = DateTime.makeUnsafe("2026-06-20T01:00:00.000Z");
+  const run = {
+    id: runId,
+    threadId: v2Projection.thread.id,
+    ordinal: 1,
+    providerInstanceId: v2Projection.thread.providerInstanceId,
+    modelSelection: v2Projection.thread.modelSelection,
+    providerThreadId: null,
+    userMessageId: MessageId.make("message-background-presentation"),
+    rootNodeId: null,
+    activeAttemptId: null,
+    status: "waiting" as const,
+    requestedAt: now,
+    startedAt: now,
+    completedAt: null,
+    checkpointId: null,
+    contextHandoffId: null,
+  };
+  const backgroundItem = {
+    id: TurnItemId.make("item-background-subagent"),
+    threadId: v2Projection.thread.id,
+    runId,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 0,
+    status: "running" as const,
+    title: "Background review",
+    startedAt: now,
+    completedAt: null,
+    updatedAt: now,
+    type: "subagent" as const,
+    subagentId: NodeId.make("subagent-review"),
+    origin: "provider_native" as const,
+    driver: ProviderDriverKind.make("codex"),
+    providerInstanceId: v2Projection.thread.providerInstanceId,
+    childThreadId: null,
+    prompt: "Review the changes",
+    result: null,
+  };
+
+  expect(
+    deriveThreadRuntime({
+      ...v2Projection,
+      runs: [run],
+      turnItems: [backgroundItem],
+    }),
+  ).toMatchObject({
+    status: "idle",
+    activeRunId: null,
+  });
+  expect(
+    deriveThreadRuntime({
+      ...v2Projection,
+      runs: [{ ...run, status: "running" as const }],
+      turnItems: [backgroundItem],
+    }),
+  ).toMatchObject({
+    status: "running",
+    activeRunId: runId,
+  });
+  expect(
+    deriveThreadRuntime({
+      ...v2Projection,
+      runs: [{ ...run, status: "failed" as const, completedAt: now }],
+      turnItems: [backgroundItem],
+    }),
+  ).toMatchObject({ status: "failed", activeRunId: null });
+  const commandItem = {
+    ...backgroundItem,
+    id: TurnItemId.make("item-background-command"),
+    type: "command_execution" as const,
+    input: "npm run dev",
+  };
+  expect(
+    deriveThreadRuntime({ ...v2Projection, runs: [run], turnItems: [commandItem] }),
+  ).toMatchObject({ status: "waiting", activeRunId: null });
+
+  for (const [turnItems, status] of [
+    [[commandItem], "completed"],
+    [[backgroundItem], "idle"],
+    [[commandItem, backgroundItem], "idle"],
+  ] as const) {
+    expect(
+      deriveThreadRuntime({
+        ...v2Projection,
+        runs: [{ ...run, status: "completed", completedAt: now }],
+        turnItems,
+      }),
+    ).toMatchObject({ status, activeRunId: null });
+  }
+
+  for (const held of [{ kind: "monitor", awaited: true }, { kind: "background_task" }] as const) {
+    const providerThread = {
+      id: ProviderThreadId.make("provider-thread-background"),
+      driver: ProviderDriverKind.make("claudeCode"),
+      providerInstanceId: v2Projection.thread.providerInstanceId,
+      providerSessionId: null,
+      appThreadId: v2Projection.thread.id,
+      ownerNodeId: null,
+      nativeThreadRef: null,
+      nativeConversationHeadRef: null,
+      status: "idle" as const,
+      firstRunOrdinal: 1,
+      lastRunOrdinal: 1,
+      handoffIds: [],
+      forkedFrom: null,
+      pendingBackgroundTasks: [{ taskId: "background-task", ...held }],
+      createdAt: now,
+      updatedAt: now,
+    };
+    for (const status of ["completed", "failed"] as const) {
+      expect(
+        deriveThreadRuntime({
+          ...v2Projection,
+          runs: [{ ...run, status, completedAt: now }],
+          providerThreads: [providerThread],
+        }),
+      ).toMatchObject({ status: status === "failed" ? "failed" : "idle", activeRunId: null });
+    }
+  }
+});

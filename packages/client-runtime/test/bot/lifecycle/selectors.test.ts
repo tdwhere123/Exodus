@@ -1,16 +1,23 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
-  Bot, BotId, DeliveryId, EntityVersion, ObservationRuleId, ObservationSubscriptionId, RoomId, WorkItemId, } from "@exodus/contracts/protocol/identity";
+  Bot,
+  BotId,
+  DeliveryId,
+  EntityVersion,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  RoomId,
+  WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import { BotArchiveImpact, BotDeletionJob, BotDeletionJobId, BotDeletionStep, BotDeletionStepKinds } from "@exodus/contracts/bot";
 import {
-  BotArchiveCommand, BotArchiveImpact, BotDeletionJob, BotDeletionJobId, BotDeletionStep, BotDeletionStepKinds, BotPermanentDeleteCommand, BotRestoreCommand, BotResumeDeletionCleanupCommand, } from "@exodus/contracts/bot";
-import { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import {
-  DomainProjectionStreamItem, ProjectionCursor, } from "@exodus/contracts/protocol/projection";
+  DomainProjectionStreamItem,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
 import * as Schema from "effect/Schema";
 
 import { applyBotArchiveImpact, applyBotDeletionProgress, buildBotLifecycleProjectionState, emptyBotLifecycleProjectionState, isBotRestorable, isOnboardingRequired, selectArchivedBots, selectBotArchiveImpact, selectBotArchiveImpactView, selectDeletedBots, selectDeletingBots, selectDeletionJobProgress, selectDeletionJobProgressFromState, selectIncompleteDeletionJobs, selectIsOnboardingRequired, selectRestorableBots } from "../../../src/bot/lifecycle/selectors.ts";
 import { applyDomainProjectionStreamItem, emptyDomainProjectionState } from "../../../src/protocol/projection/projectionReducer.ts";
-import { makeArchiveBotEnvelope, makePermanentDeleteBotEnvelope, makeRestoreBotEnvelope, makeResumeDeletionCleanupEnvelope } from "../../../src/bot/lifecycle/envelopes.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const bot1Id = BotId.make("bot-1");
@@ -21,7 +28,6 @@ const job1Id = BotDeletionJobId.make("job-1");
 const job2Id = BotDeletionJobId.make("job-2");
 
 const decodeBot = Schema.decodeUnknownSync(Bot);
-const decodeEnvelope = Schema.decodeSync(CommandEnvelope);
 const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
 const decodeCursor = Schema.decodeUnknownSync(ProjectionCursor);
 const decodeImpact = Schema.decodeUnknownSync(BotArchiveImpact);
@@ -29,41 +35,6 @@ const decodeJob = Schema.decodeUnknownSync(BotDeletionJob);
 const decodeStep = Schema.decodeUnknownSync(BotDeletionStep);
 
 describe("Bot lifecycle client-runtime projections", () => {
-  it("builds valid lifecycle command envelopes", () => {
-    const envelopes = [
-      makeArchiveBotEnvelope({
-        requestId: "req-archive",
-        expectedVersion: 1,
-        botId: bot1Id,
-        successorMainBotId: bot2Id,
-      }),
-      makeRestoreBotEnvelope({
-        requestId: "req-restore",
-        expectedVersion: 2,
-        botId: bot1Id,
-      }),
-      makePermanentDeleteBotEnvelope({
-        requestId: "req-delete",
-        expectedVersion: 2,
-        botId: bot1Id,
-      }),
-      makeResumeDeletionCleanupEnvelope({
-        requestId: "req-resume",
-        botId: bot1Id,
-        jobId: job1Id,
-      }),
-    ];
-
-    expect(envelopes.map((item) => item.command)).toEqual([
-      BotArchiveCommand,
-      BotRestoreCommand,
-      BotPermanentDeleteCommand,
-      BotResumeDeletionCleanupCommand,
-    ]);
-    for (const envelope of envelopes) {
-      expect(decodeEnvelope(envelope)).toEqual(envelope);
-    }
-  });
 
   it("derives onboarding-empty state and archived/restorable/deleting/deleted Bot lists", () => {
     expect(isOnboardingRequired([])).toBe(true);

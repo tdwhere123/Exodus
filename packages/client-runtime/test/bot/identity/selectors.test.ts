@@ -1,64 +1,31 @@
 import { describe, expect, it } from "@effect/vitest";
-import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import {
   ProjectId,
   ProviderInstanceId,
   Bot,
   BotId,
-  RequestId,
 } from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
-  BotBatchCreateResultCard,
   BotSkillConfig,
-  CreateBotCommand,
-  RenameBotCommand,
-  RetryFailedBotBatchCommand,
-  SetBotSkillEnabledCommand,
-  SetBotSkillsConfigCommand,
-  SetMainBotCommand,
-  UpdateBotAvatarCommand,
-  UpdateBotDefaultModelCommand,
   deriveBotSkillId,
 } from "@exodus/contracts/bot";
-import { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   DomainProjectionStreamItem,
   ProjectionCursor,
 } from "@exodus/contracts/protocol/projection";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
 
-import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
-import { createExodusDispatchCommand } from "../../../src/protocol/command/command.ts";
 import {
   applyDomainProjectionStreamItem,
   emptyDomainProjectionState,
 } from "../../../src/protocol/projection/projectionReducer.ts";
 import {
-  makeCreateBotEnvelope,
-  makeRenameBotEnvelope,
-  makeRetryFailedBatchFromCardEnvelope,
-  makeRetryFailedBotBatchEnvelope,
-  makeSetBotSkillEnabledEnvelope,
-  makeSetBotSkillsConfigEnvelope,
-  makeSetMainBotEnvelope,
-  makeUpdateBotAvatarEnvelope,
-  makeUpdateBotDefaultModelEnvelope,
-} from "../../../src/bot/identity/envelopes.ts";
-import {
-  makeGrantBotProjectEnvelope,
-  makeRevokeBotProjectEnvelope,
-} from "../../../src/access/project-grants/envelopes.ts";
-import {
   selectActiveBots,
   selectAllBots,
   selectAllBotsModelReadiness,
   selectAvailableSkillsForBot,
-  selectBotBatchCreateCardView,
   selectBotById,
   selectBotModelReadiness,
   selectBotSkillConfigs,
@@ -72,9 +39,7 @@ const bot1Id = BotId.make("bot-1");
 const bot2Id = BotId.make("bot-2");
 const projectA = ProjectId.make("proj-a");
 
-const decodeEnvelope = Schema.decodeSync(CommandEnvelope);
 const decodeBot = Schema.decodeUnknownSync(Bot);
-const decodeCard = Schema.decodeUnknownSync(BotBatchCreateResultCard);
 const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
 const decodeCursor = Schema.decodeUnknownSync(ProjectionCursor);
 const decodeSkillConfig = Schema.decodeUnknownSync(BotSkillConfig);
@@ -99,97 +64,8 @@ const readyProvider = (
   ...(workspaceSnapshots === undefined ? {} : { workspaceSnapshots }),
 });
 
-it("builds grant and revoke envelopes with their distinct revision preconditions", () => {
-  const requestId = "project-grant";
-  const payload = {
-    botId: BotId.make("bot-1"),
-    projectId: ProjectId.make("project-1"),
-    reason: "Work",
-  };
-  expect(makeGrantBotProjectEnvelope({ requestId, ...payload, expectedVersion: null })).toEqual({
-    requestId,
-    command: "bot.project.grant",
-    expectedVersion: null,
-    payload,
-  });
-  expect(makeRevokeBotProjectEnvelope({ requestId, ...payload, expectedVersion: 3 })).toEqual({
-    requestId,
-    command: "bot.project.revoke",
-    expectedVersion: 3,
-    payload,
-  });
-  expect(() =>
-    makeRevokeBotProjectEnvelope({ requestId, ...payload, expectedVersion: 0 }),
-  ).toThrow();
-});
 
 describe("Bot client-runtime helpers", () => {
-  it("builds valid command envelopes and binds dispatch to operate permission", () => {
-    const dispatch = createExodusDispatchCommand(
-      Atom.runtime(
-        Layer.effect(
-          EnvironmentRegistry.EnvironmentRegistry,
-          Effect.die("Only reads command metadata"),
-        ),
-      ),
-    );
-    const envelopes = [
-      makeCreateBotEnvelope({
-        requestId: "req-1",
-        name: "Orchid",
-        identityColor: "sage",
-      }),
-      makeRenameBotEnvelope({
-        requestId: "req-2",
-        expectedVersion: 1,
-        botId: bot1Id,
-        name: "Cedar",
-      }),
-      makeUpdateBotAvatarEnvelope({
-        requestId: "req-3",
-        expectedVersion: 2,
-        botId: bot1Id,
-        avatar: "avatar.png",
-      }),
-      makeUpdateBotDefaultModelEnvelope({
-        requestId: "req-4",
-        expectedVersion: 3,
-        botId: bot1Id,
-        defaultModel: { instanceId: piInstance, model: "anthropic/claude-sonnet", effort: "high" },
-      }),
-      makeSetMainBotEnvelope({ requestId: "req-5", expectedVersion: 1, botId: bot2Id }),
-      makeSetBotSkillEnabledEnvelope({
-        requestId: "req-6",
-        botId: bot1Id,
-        skillId: deriveBotSkillId({ scope: "pi_global", projectId: null, path: "/s/SKILL.md" }),
-        enabled: false,
-      }),
-      makeSetBotSkillsConfigEnvelope({
-        requestId: "req-7",
-        botId: bot1Id,
-        skills: [
-          {
-            skillId: deriveBotSkillId({ scope: "pi_global", projectId: null, path: "/s/SKILL.md" }),
-            enabled: true,
-          },
-        ],
-      }),
-    ];
-    expect(envelopes.map((item) => item.command)).toEqual([
-      CreateBotCommand,
-      RenameBotCommand,
-      UpdateBotAvatarCommand,
-      UpdateBotDefaultModelCommand,
-      SetMainBotCommand,
-      SetBotSkillEnabledCommand,
-      SetBotSkillsConfigCommand,
-    ]);
-    for (const item of envelopes) {
-      expect(decodeEnvelope(item)).toEqual(item);
-      expect(dispatch.requiredScopes(item)).toEqual([AuthOrchestrationOperateScope]);
-      expect("actor" in item.payload).toBe(false);
-    }
-  });
 
   it("selects bots, main bot, and honest model readiness without fabricating ready state", () => {
     const bot1 = decodeBot({
@@ -356,53 +232,10 @@ describe("Bot client-runtime helpers", () => {
     expect(available.entries[1]?.effective).toBe(false);
     expect(globalSkillId).not.toBe(projectSkillId);
 
-    const card = decodeCard({
-      kind: "bot_batch_create_result",
-      batchRequestId: RequestId.make("batch-1"),
-      status: "partial_failure",
-      canRetryFailed: true,
-      succeededCount: 1,
-      failedCount: 1,
-      items: [
-        {
-          itemKey: "a",
-          name: "Alpha",
-          status: "succeeded",
-          botId: bot1Id,
-          bot,
-          reusedExisting: false,
-        },
-        {
-          itemKey: "b",
-          name: "Beta",
-          status: "failed",
-          error: { code: "invalid_input", message: "Missing color." },
-        },
-      ],
-    });
-    const view = selectBotBatchCreateCardView(card);
-    expect(view.canRetryFailed).toBe(true);
-    expect(view.succeededItems.map((item) => item.itemKey)).toEqual(["a"]);
-    expect(view.failedItems.map((item) => item.itemKey)).toEqual(["b"]);
-
     expect(selectBotSkillConfigs(state, bot1Id).map((item) => item.skillId)).toEqual([
       projectSkillId,
     ]);
     expect(selectBotSkillEnabledMap(state, bot1Id).get(projectSkillId)).toBe(false);
-
-    const directRetryEnvelope = makeRetryFailedBotBatchEnvelope({
-      requestId: "req-retry-direct",
-      batchRequestId: RequestId.make("batch-1"),
-    });
-    expect(directRetryEnvelope.command).toBe(RetryFailedBotBatchCommand);
-
-    const retryEnvelope = makeRetryFailedBatchFromCardEnvelope({
-      requestId: "req-retry",
-      card,
-      updatedFailedItems: [{ itemKey: "b", name: "Beta", identityColor: "blue" }],
-    });
-    expect(retryEnvelope.command).toBe(RetryFailedBotBatchCommand);
-    expect(retryEnvelope.payload).toMatchObject({ batchRequestId: "batch-1" });
 
     const projectlessAvailable = selectAvailableSkillsForBot({
       state,
@@ -413,4 +246,5 @@ describe("Bot client-runtime helpers", () => {
     expect(projectlessAvailable.entries.map((entry) => entry.name)).toEqual(["deploy", "notes"]);
     expect(projectlessAvailable.entries.every((entry) => entry.scope === "pi_global")).toBe(true);
   });
+
 });

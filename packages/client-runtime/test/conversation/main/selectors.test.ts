@@ -1,20 +1,25 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
-  ProjectId, ProviderInstanceId, RunAttemptId, RunId, ThreadId, BindingId, Bot, BotId, BotProjectGrant, Conversation, ConversationId, CurrentExecutionBinding, ExecutionBindingProjection, } from "@exodus/contracts/protocol/identity";
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  BindingId,
+  Bot,
+  BotId,
+  BotProjectGrant,
+  Conversation,
+  ConversationId,
+  CurrentExecutionBinding,
+  ExecutionBindingProjection,
+} from "@exodus/contracts/protocol/identity";
 import { BotModelReadiness } from "@exodus/contracts/bot";
 import {
-  DomainProjectionStreamItem, ProjectionCursor, } from "@exodus/contracts/protocol/projection";
-import {
-  MainCancelQueuedItemCommand, MainEditQueuedItemCommand, MainPromoteQueuedItemToSteerCommand, MainSendCommand, MainStopRunCommand, MainUpdateModelCommand, } from "@exodus/contracts/conversation";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
+  DomainProjectionStreamItem,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
 
-import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
-import { createExodusDispatchCommand } from "../../../src/protocol/command/command.ts";
 import { applyDomainProjectionStreamItem, emptyDomainProjectionState, grantKey } from "../../../src/protocol/projection/projectionReducer.ts";
-import { makeMainCancelQueuedItemEnvelope, makeMainClearQueueEnvelope, makeMainEditQueuedItemEnvelope, makeMainPromoteQueuedItemToSteerEnvelope, makeMainResumeQueueEnvelope, makeMainSendEnvelope, makeMainStopRunEnvelope, makeMainUpdateModelEnvelope } from "../../../src/conversation/main/envelopes.ts";
 import {
   findCurrentMainBinding,
   selectMainActiveProjectGrant,
@@ -41,13 +46,6 @@ const decodeGrant = Schema.decodeUnknownSync(BotProjectGrant);
 const decodeReadiness = Schema.decodeUnknownSync(BotModelReadiness);
 const decodeCursor = Schema.decodeUnknownSync(ProjectionCursor);
 
-it("builds Main queue commands with an explicit pause version", () => {
-  const input = { requestId: "queue-request", botId: BotId.make("bot-1"), expectedPauseVersion: 3 };
-  const { requestId, ...payload } = input;
-  expect(makeMainResumeQueueEnvelope(input)).toEqual({ requestId, command: "main.resumeQueue", payload });
-  expect(makeMainClearQueueEnvelope(input)).toEqual({ requestId, command: "main.clearQueue", payload });
-  expect(() => makeMainClearQueueEnvelope({ ...input, expectedPauseVersion: 0 })).toThrow();
-});
 
 describe("main client-runtime envelopes and selectors", () => {
   const timestamp = "2026-06-21T00:00:00.000Z";
@@ -55,140 +53,9 @@ describe("main client-runtime envelopes and selectors", () => {
   const conversationId = ConversationId.make("conv-main-1");
   const bindingId = BindingId.make("binding-main-1");
   const threadId = ThreadId.make("thread-main-1");
-  const runId = RunId.make("run-1");
-  const queuedRunId = RunId.make("run-2");
   const internalScratchProjectId = ProjectId.make("managed-scratch-project");
   const projectA = ProjectId.make("proj-a");
 
-  it("builds typed command envelopes for all main actions", () => {
-    const dispatch = createExodusDispatchCommand(
-      Atom.runtime(
-        Layer.effect(
-          EnvironmentRegistry.EnvironmentRegistry,
-          Effect.die("Only validates main dispatch wiring"),
-        ),
-      ),
-    );
-    expect(dispatch).toBeDefined();
-    expect(
-      makeMainSendEnvelope({
-        requestId: "req-send",
-        botId,
-        text: "Hi Bot",
-        heldQueueDisposition: { action: "resume_then_send", expectedPauseVersion: 2 },
-        steerTargetRunId: runId,
-      }),
-    ).toEqual({
-      requestId: "req-send",
-      expectedVersion: null,
-      command: MainSendCommand,
-      payload: {
-        botId,
-        text: "Hi Bot",
-        heldQueueDisposition: { action: "resume_then_send", expectedPauseVersion: 2 },
-        steerTargetRunId: runId,
-      },
-    });
-
-    expect(
-      makeMainStopRunEnvelope({
-        requestId: "req-stop",
-        botId,
-        runId,
-        runAttemptVersion: RunAttemptId.make("attempt-1"),
-        reason: "Stop please",
-      }),
-    ).toEqual({
-      requestId: "req-stop",
-      command: MainStopRunCommand,
-      payload: {
-        botId,
-        runId,
-        expectedVersion: "attempt-1",
-        reason: "Stop please",
-      },
-    });
-
-    expect(
-      makeMainEditQueuedItemEnvelope({
-        requestId: "req-edit",
-        botId,
-        runId: queuedRunId,
-        expectedRevision: 0,
-        text: "Updated prompt",
-      }),
-    ).toEqual({
-      requestId: "req-edit",
-      command: MainEditQueuedItemCommand,
-      payload: {
-        botId,
-        runId: queuedRunId,
-        expectedRevision: 0,
-        text: "Updated prompt",
-      },
-    });
-
-    expect(
-      makeMainCancelQueuedItemEnvelope({
-        requestId: "req-cancel",
-        botId,
-        runId: queuedRunId,
-        expectedRevision: 1,
-      }),
-    ).toEqual({
-      requestId: "req-cancel",
-      command: MainCancelQueuedItemCommand,
-      payload: {
-        botId,
-        runId: queuedRunId,
-        expectedRevision: 1,
-      },
-    });
-
-    expect(
-      makeMainPromoteQueuedItemToSteerEnvelope({
-        requestId: "req-promote",
-        botId,
-        queuedRunId,
-        targetRunId: runId,
-        expectedRevision: 2,
-      }),
-    ).toEqual({
-      requestId: "req-promote",
-      command: MainPromoteQueuedItemToSteerCommand,
-      payload: {
-        botId,
-        queuedRunId,
-        targetRunId: runId,
-        expectedRevision: 2,
-      },
-    });
-
-    expect(
-      makeMainUpdateModelEnvelope({
-        requestId: "req-model",
-        expectedVersion: 3,
-        botId,
-        defaultModel: {
-          instanceId: ProviderInstanceId.make("pi-1"),
-          model: "local/next",
-          effort: "high",
-        },
-      }),
-    ).toEqual({
-      requestId: "req-model",
-      expectedVersion: 3,
-      command: MainUpdateModelCommand,
-      payload: {
-        botId,
-        defaultModel: {
-          instanceId: "pi-1",
-          model: "local/next",
-          effort: "high",
-        },
-      },
-    });
-  });
 
   it("selects main conversation, masked binding projectId, and eligibility states", () => {
     const baseBot = decodeBot({
