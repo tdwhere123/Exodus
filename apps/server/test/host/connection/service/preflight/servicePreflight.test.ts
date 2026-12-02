@@ -71,6 +71,16 @@ it.layer(NodeServices.layer)("service preflight database", (it) => {
       expect(databaseMigrationHead(databasePath)).toBe(BUILD_MIGRATION_HEAD);
 
       db.prepare("UPDATE effect_sql_migrations SET name = ? WHERE migration_id = ?").run(
+        "EngineBaseline",
+        1,
+      );
+      expect(preflight().status).toBe("ready");
+      db.prepare("UPDATE effect_sql_migrations SET name = ? WHERE migration_id = ?").run(
+        migrationManifest[0]![1],
+        1,
+      );
+
+      db.prepare("UPDATE effect_sql_migrations SET name = ? WHERE migration_id = ?").run(
         "ForkMigration",
         BUILD_MIGRATION_HEAD,
       );

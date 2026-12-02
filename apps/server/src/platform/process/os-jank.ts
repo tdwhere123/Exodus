@@ -12,6 +12,7 @@ import {
   setWindowsPath,
   WindowsShellEnvironment,
 } from "@exodus/shared/shell";
+import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -38,9 +39,32 @@ const LOGIN_SHELL_ENV_NAMES = ["PATH", "__MISE_DIFF", "JAVA_HOME", "EXODUS_FEATU
 const LOGIN_SHELL_TIMEOUT = Duration.seconds(5);
 const SLOW_LOGIN_SHELL_TIMEOUT_MS = 20_000;
 
-function readSlowLoginShellEnvironment(shell: string): Partial<Record<string, string>> {
+export type LoginShellExecFileReader = (
+  file: string,
+  args: ReadonlyArray<string>,
+  options: {
+    encoding: "utf8";
+    timeout: number;
+    killSignal?: NodeJS.Signals | number;
+    detached?: true;
+    stdio?: ["ignore", "pipe", "ignore"];
+  },
+) => string;
+
+// Host login-shell PATH is not a fixture. Tests replace this probe.
+export const LoginShellExecFile = Context.Reference<LoginShellExecFileReader>(
+  "@exodus/server/platform/process/LoginShellExecFile",
+  {
+    defaultValue: () => NodeChildProcess.execFileSync,
+  },
+);
+
+function readSlowLoginShellEnvironment(
+  shell: string,
+  execFile: LoginShellExecFileReader,
+): Partial<Record<string, string>> {
   return readEnvironmentFromLoginShell(shell, LOGIN_SHELL_ENV_NAMES, (file, args, options) =>
-    NodeChildProcess.execFileSync(file, args, {
+    execFile(file, args, {
       ...options,
       timeout: SLOW_LOGIN_SHELL_TIMEOUT_MS,
     }),
@@ -72,12 +96,16 @@ function applyLoginShellEnvironment(
   }
 }
 
-function hydratePosixPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): void {
+function hydratePosixPath(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  execFile: LoginShellExecFileReader,
+): void {
   let shellEnvironment: Partial<Record<string, string>> = {};
   let waitedForSlowShell = false;
   for (const shell of listLoginShellCandidates(platform, env.SHELL)) {
     try {
-      shellEnvironment = readEnvironmentFromLoginShell(shell, LOGIN_SHELL_ENV_NAMES);
+      shellEnvironment = readEnvironmentFromLoginShell(shell, LOGIN_SHELL_ENV_NAMES, execFile);
     } catch (error) {
       logPathHydrationWarning(`Failed to read PATH from login shell ${shell}.`, error);
       // A profile can be slow only while the machine boots. Wait for it once,
@@ -86,7 +114,7 @@ function hydratePosixPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): vo
       if (!waitedForSlowShell && (error as NodeJS.ErrnoException | null)?.code === "ETIMEDOUT") {
         waitedForSlowShell = true;
         try {
-          shellEnvironment = readSlowLoginShellEnvironment(shell);
+          shellEnvironment = readSlowLoginShellEnvironment(shell, execFile);
         } catch (retryError) {
           logPathHydrationWarning(
             `Failed to read PATH from slow login shell ${shell}.`,
@@ -154,7 +182,8 @@ export const fixPath = Effect.fn("fixPath")(function* (options?: {
     ),
   );
   if (options?.shellEnvironmentPrepared === true) return;
-  yield* Effect.sync(() => hydratePosixPath(env, platform)).pipe(
+  const execFile = yield* LoginShellExecFile;
+  yield* Effect.sync(() => hydratePosixPath(env, platform, execFile)).pipe(
     Effect.catchDefect((defect) =>
       Effect.sync(() => {
         logPathHydrationWarning("Failed to hydrate PATH from the user environment.", defect);

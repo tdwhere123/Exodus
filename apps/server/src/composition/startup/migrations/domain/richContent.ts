@@ -5,7 +5,7 @@ export const createRichContentSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`
-    CREATE TABLE exodus_ui_views (
+    CREATE TABLE IF NOT EXISTS exodus_ui_views (
       view_id TEXT PRIMARY KEY CHECK (length(trim(view_id)) > 0),
       author_kind TEXT NOT NULL CHECK (author_kind IN ('bot', 'system')),
       author_bot_id TEXT REFERENCES exodus_bots(bot_id),
@@ -36,22 +36,22 @@ export const createRichContentSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE INDEX exodus_ui_views_conversation_idx
+    CREATE INDEX IF NOT EXISTS exodus_ui_views_conversation_idx
     ON exodus_ui_views (conversation_id, created_at, view_id)
   `;
 
   yield* sql`
-    CREATE INDEX exodus_ui_views_author_idx
+    CREATE INDEX IF NOT EXISTS exodus_ui_views_author_idx
     ON exodus_ui_views (author_bot_id, status)
   `;
 
   yield* sql`
-    CREATE INDEX exodus_ui_views_room_idx
+    CREATE INDEX IF NOT EXISTS exodus_ui_views_room_idx
     ON exodus_ui_views (room_id, status)
   `;
 
   yield* sql`
-    CREATE TABLE exodus_ui_action_receipts (
+    CREATE TABLE IF NOT EXISTS exodus_ui_action_receipts (
       action_id TEXT PRIMARY KEY CHECK (length(trim(action_id)) > 0),
       view_id TEXT NOT NULL REFERENCES exodus_ui_views(view_id),
       source_version INTEGER NOT NULL CHECK (source_version >= 1),
@@ -66,7 +66,7 @@ export const createRichContentSchema = Effect.gen(function* () {
   `;
 
   yield* sql`
-    CREATE INDEX exodus_ui_action_receipts_view_idx
+    CREATE INDEX IF NOT EXISTS exodus_ui_action_receipts_view_idx
     ON exodus_ui_action_receipts (view_id, created_at)
   `;
 });

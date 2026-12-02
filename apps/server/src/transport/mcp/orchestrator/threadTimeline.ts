@@ -95,9 +95,12 @@ function threadPullRequests(
   );
   return {
     pullRequests: open
-      .toSorted(
-        (left, right) => threadPullRequestUpdatedAtMs(right) - threadPullRequestUpdatedAtMs(left),
-      )
+      .toSorted((left, right) => {
+        const watchedLeft = left.watch !== undefined;
+        const watchedRight = right.watch !== undefined;
+        if (watchedLeft !== watchedRight) return watchedLeft ? -1 : 1;
+        return threadPullRequestUpdatedAtMs(right) - threadPullRequestUpdatedAtMs(left);
+      })
       .slice(0, THREAD_PULL_REQUEST_PREVIEW_LIMIT)
       .map((link) => ({
         host: normalizeThreadPullRequestKey(link).host,
@@ -106,8 +109,8 @@ function threadPullRequests(
         url: link.url,
         source: link.source,
         state: link.snapshot?.state ?? null,
-        watching: false,
-        watchStartedAt: null,
+        watching: link.watch !== undefined,
+        watchStartedAt: link.watch?.startedAt ?? null,
       })),
     pullRequestCount: visible.length,
     openPullRequestCount: open.length,

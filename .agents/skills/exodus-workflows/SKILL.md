@@ -5,7 +5,7 @@ description: 维护 Exodus 的持久工作流定义、步骤、等待、信号�
 
 # Exodus 工作流
 
-先读当前仓库 `AGENTS.md`、任务计划及 `.do-it/specs/product.md` 的 D18/D19/D27。使用当前源码确认 API；本技能的源码核对基线为 `f222ee157e34681ba16c87c51320aac2b3f4c09d`，不能把基线能力当作以后版本的保证。
+先读当前仓库 `AGENTS.md`、任务计划及 `.do-it/specs/product.md` 的工作流与自动化产品决策。使用当前源码确认 API；本技能的源码核对基线为 `f222ee157e34681ba16c87c51320aac2b3f4c09d`，不能把基线能力当作以后版本的保证。
 
 ## 路由与边界
 

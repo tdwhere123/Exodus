@@ -11,10 +11,7 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
-import type {
-  MaintenanceCompactionOutcome,
-  ProviderAdapterV2SessionRuntime,
-} from "@exodus/provider-core/server/ProviderAdapter";
+import type { MaintenanceCompactionOutcome } from "@exodus/provider-core/server/ProviderAdapter";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -106,7 +103,7 @@ const compactThroughSession = Effect.fnUntraced(function* (input: {
                   });
                   return completed;
                 }),
-            } as ProviderAdapterV2SessionRuntime,
+            },
             execution: {
               runId,
               bindingId: BindingId.make("idle-session-binding"),
@@ -221,7 +218,7 @@ describe("IdleCompactionSession.compact", () => {
                       piCalls.push("compactIdle");
                       return completed;
                     }),
-                } as ProviderAdapterV2SessionRuntime,
+                },
                 execution: {
                   runId,
                   bindingId: BindingId.make("idle-session-binding"),

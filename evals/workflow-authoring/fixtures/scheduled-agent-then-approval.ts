@@ -5,7 +5,12 @@ const { workflow, agent, ask, stop, daily, Tick } = T3;
 export default [
   workflow(
     "todo-sweep",
-    { version: 1, payload: Tick, triggers: [daily("09:00", { weekdays: [1, 2, 3, 4, 5] })] },
+    {
+      version: 1,
+      payload: Tick,
+      agent: { botId: "bot-1", projectId: "proj-1", target: { kind: "worker" } },
+      triggers: [daily("09:00", { weekdays: [1, 2, 3, 4, 5] })],
+    },
     Effect.fn(function* () {
       const found = yield* agent("list", {
         project: "proj-1",

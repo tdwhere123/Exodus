@@ -13,6 +13,10 @@ type FixtureMessage =
       readonly spawned: number;
       readonly sigintListeners: number;
       readonly sigtermListeners: number;
+      readonly parentPid?: number;
+      readonly childPid?: number;
+      readonly parentPgid?: number;
+      readonly childPgid?: number;
     }
   | { readonly type: "spawn"; readonly pid: number; readonly count: number }
   | { readonly type: "kill"; readonly pid: number; readonly count: number }
@@ -26,23 +30,32 @@ type FixtureMessage =
 
 const fixtureUrl = new URL("./managedEndpointRuntime-exit.fixture.ts", import.meta.url);
 
+const requirePositivePid = (value: number | undefined, label: string): number => {
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+    throw new Error(`${label} is not a positive integer: ${String(value)}`);
+  }
+  return value;
+};
+
 const runIsolated = Effect.fn("ManagedEndpointRuntimeIsolated.run")(function* (
   mode: string,
-  afterReady: (child: NodeChildProcess.ChildProcess) => void,
+  afterReady: (
+    child: NodeChildProcess.ChildProcess,
+    ready: Extract<FixtureMessage, { type: "ready" }>,
+  ) => void,
+  options: { readonly detached?: boolean } = {},
 ) {
   const ready = yield* Deferred.make<Extract<FixtureMessage, { type: "ready" }>>();
   const final = yield* Deferred.make<Extract<FixtureMessage, { type: "final" }>>();
   const exited = yield* Deferred.make<readonly [number | null, NodeJS.Signals | null]>();
+  const detached = options.detached === true;
   const child = yield* Effect.acquireRelease(
     Effect.sync(() => {
-      const child = NodeChildProcess.fork(
-        NodeURL.fileURLToPath(fixtureUrl),
-        [mode],
-        {
-          execArgv: [],
-          stdio: ["ignore", "inherit", "inherit", "ipc"],
-        },
-      );
+      const child = NodeChildProcess.fork(NodeURL.fileURLToPath(fixtureUrl), [mode], {
+        execArgv: [],
+        detached,
+        stdio: ["ignore", "inherit", "inherit", "ipc"],
+      });
       child.on("message", (message: FixtureMessage) => {
         if (message.type === "ready") Deferred.doneUnsafe(ready, Effect.succeed(message));
         if (message.type === "final") Deferred.doneUnsafe(final, Effect.succeed(message));
@@ -60,12 +73,21 @@ const runIsolated = Effect.fn("ManagedEndpointRuntimeIsolated.run")(function* (
     (child) =>
       Effect.sync(() => {
         if (child.exitCode === null && child.signalCode === null && !child.killed) {
-          child.kill("SIGKILL");
+          const pid = child.pid;
+          if (detached && pid !== undefined) {
+            try {
+              process.kill(-pid, "SIGKILL");
+            } catch {
+              child.kill("SIGKILL");
+            }
+          } else {
+            child.kill("SIGKILL");
+          }
         }
       }).pipe(Effect.andThen(Deferred.await(exited))),
   );
   const readyMessage = yield* Deferred.await(ready);
-  afterReady(child);
+  afterReady(child, readyMessage);
   const finalMessage = yield* Deferred.await(final);
   const exit = yield* Deferred.await(exited);
   return { readyMessage, finalMessage, exit };
@@ -109,14 +131,36 @@ it.live("isolated process duplicate SIGTERM still drains once and removes listen
   }),
 );
 
-it.live(
-  "isolated process IPC stop plus connector exit does not respawn before drain",
+it.live("isolated process IPC stop plus connector exit does not respawn before drain", () =>
+  Effect.gen(function* () {
+    const result = yield* runIsolated("ipc-stop", (child) => {
+      assert.isTrue(child.send("stop"));
+    });
+    assert.equal(result.finalMessage.spawned, 1);
+    assert.equal(result.finalMessage.killed, 1);
+  }),
+);
+
+it.live.skipIf(process.platform !== "linux")(
+  "isolated process same-group SIGTERM smoke test does not respawn a real child",
   () =>
     Effect.gen(function* () {
-      const result = yield* runIsolated("ipc-stop", (child) => {
-        assert.isTrue(child.send("stop"));
-      });
+      const result = yield* runIsolated(
+        "real-group-exit",
+        (child, ready) => {
+          const fixturePid = requirePositivePid(child.pid, "detached fixture pid");
+          const parentPgid = requirePositivePid(ready.parentPgid, "parent pgid");
+          const childPgid = requirePositivePid(ready.childPgid, "connector pgid");
+          const connectorPid = requirePositivePid(ready.childPid, "connector pid");
+          assert.equal(parentPgid, fixturePid);
+          assert.equal(childPgid, fixturePid);
+          assert.notEqual(connectorPid, fixturePid);
+          process.kill(-fixturePid, "SIGTERM");
+        },
+        { detached: true },
+      );
+      assert.equal(result.readyMessage.status, "running");
+      assert.equal(result.readyMessage.spawned, 1);
       assert.equal(result.finalMessage.spawned, 1);
-      assert.equal(result.finalMessage.killed, 1);
     }),
 );

@@ -323,15 +323,20 @@ Closed on local `main` (**final verified code SHA `d4e219ec`**, linearly landed 
 
 ### BE-05 — Host physical resource admission measurement
 
-Cloud VM measurement (linux 6.12.113+, 4 CPU, 16 GB RAM, Node 26.13.1):
-light P95 0.016ms; FIFO finish-promote max 0.14ms; light during heavy
-queue P95 0.029ms; sample-driven recovery 1003ms (the 1s refresh loop);
-RSS 208→260MB. No production change: finish/cancel already admit waiters
-immediately. cgroup hard-enforce, Windows/macOS **NOT_VERIFIED**.
+No production change: finish/cancel already admit waiters immediately.
+Live-clock record (linux 6.12.113+, 4 CPU, 16003 MB, Node 26.13.1):
+light P95 0.024ms; FIFO finish-promote max 0.181ms; light during heavy
+queue P95 0.027ms; sample-driven recovery 1007ms (1s waiter loop, not
+hardcoded). RSS is start/end of the run (215.6→256.4 MB), plus a
+checkpoint high-water of sampled RSS (not a continuous profiler).
+Reproduce:
+`vp test run apps/server/test/host/admission/resourceAdmission.measurement.test.ts`
+on SHA `71e2c34f253069c41f5dc8d3d41f6823e18f120a`. cgroup hard-enforce,
+Windows/macOS **NOT_VERIFIED**.
 
 | File | Reason | Call boundary | Regression tests |
 | ---- | ------ | ------------- | ---------------- |
-| `apps/server/test/host/admission/resourceAdmission.measurement.test.ts` | Record wait/RSS/light-path evidence; no src change | `PhysicalResourceAdmission.handle` | same file + existing scenario tests |
+| `apps/server/test/host/admission/resourceAdmission.measurement.test.ts` | Live-clock wait/start-end RSS/light-path record with reproduce command; no src change | `PhysicalResourceAdmission.handle` | same file + existing scenario tests |
 
 ### BE-03 — Host Relay SIGINT/SIGTERM drain
 
@@ -339,23 +344,30 @@ Isolated-process tests showed a same-tick child-exit vs `process.on` listener
 race: the supervisor could respawn after group SIGTERM. Listeners now
 `prependListener`, and the scope finalizer sets `shutdownSignalReceived`
 before `applyConfig(null)` so IPC `stop` + `Effect.interrupt` also inhibits
-restart.
+restart. The fake `ChildProcessSpawner` does not cover a real same-process-group
+child exit. Linux `real-group-exit` is a same-group **smoke test**: it requires
+positive parent/connector PGIDs equal to the detached fixture PID before the
+group signal, then checks no respawn. It is not a deterministic proof of no
+respawn under all callback orderings. `prependListener` does not close the
+native waitpid-before-parent SIGTERM window (**NOT_VERIFIED**).
 
 | File | Reason | Call boundary | Regression tests |
 | ---- | ------ | ------------- | ---------------- |
-| `apps/server/src/host/connection/relay/ManagedEndpointRuntime.ts` | Prepend shutdown flag; set it on scope close | `superviseConnector`, `applyConfig(null)` | `ManagedEndpointRuntime.isolated-process.test.ts`, existing unit SIGINT/SIGTERM cases |
+| `apps/server/src/host/connection/relay/ManagedEndpointRuntime.ts` | Prepend shutdown flag; set it on scope close | `superviseConnector`, `applyConfig(null)` | `ManagedEndpointRuntime.isolated-process.test.ts` (fake group-exit + Linux same-group SIGTERM smoke), existing unit SIGINT/SIGTERM cases |
 
 ### BE-02 — Retired native schedule leftover compatibility
 
 B17 removed native schedule writers. Zero production `INSERT INTO scheduled_tasks`.
-The baseline table, webhook FKs, independent-schedule exclusion, and cleanup
-deletes stay for leftover upgraded rows. Recovery denies leftover
-`["scheduled-task",…]` wakes unless a matching enabled row remains. No DROP
-migration; `001_EngineBaselineV2` is not squashed.
+The baseline table, webhook FKs, independent-schedule exclusion, and
+`botLifecycleParticipants` DELETE stay for leftover upgraded rows.
+`storageCleanup` SELECTs enabled rows to decide scratch retention; it is not
+DELETE. Recovery denies leftover `["scheduled-task",…]` wakes unless a matching
+enabled row remains. No DROP migration; `001_EngineBaselineV2` is not squashed.
+A real upgraded user DB with leftover rows remains **NOT_VERIFIED**.
 
 | File | Reason | Call boundary | Regression tests |
 | ---- | ------ | ------------- | ---------------- |
-| `apps/server/src/automation/delivery/observationRecovery.ts` | Keep leftover-row `denied_auth` gate; comment the compatibility reason | `evaluateOfflinePendingWake` | `apps/server/test/composition/startup/recovery.test.ts` leftover native scheduled-task case |
+| `apps/server/src/automation/delivery/observationRecovery.ts` | Keep leftover-row `denied_auth` gate; comment SELECT vs DELETE ownership | `evaluateOfflinePendingWake` | `recovery.test.ts` leftover native scheduled-task case; `scheduledTasksLeftoverCompatibility.test.ts`; storageCleanup real-SQLite SELECT keep |
 
 ### BE-01 — EventSink live-tail bound and durable resync
 

@@ -19,6 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { DispatchExecutionSnapshot, readExecutionSnapshot } from "./executionSnapshots.ts";
+import { authorizeWorkflowWorkerContinuationInTx } from "./workflowWorkerContinuation.ts";
 import { executionDispatchSelection } from "./executionStart.ts";
 import { isServerWorkerWake, prepareSystemWakeExecutionSnapshot } from "./systemWakeSnapshot.ts";
 
@@ -386,6 +387,30 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
           );
     if (snapshot?.t3ThreadId !== command.threadId || command.dispatchMode.type === "steer_active") {
       return yield* Effect.fail("The frozen execution cannot be used by this dispatch.");
+    }
+    if (snapshot.workflowContinuation !== undefined) {
+      const { origin } = snapshot;
+      if (sql === undefined || origin?.kind !== "workflow_step") {
+        return yield* Effect.fail("The workflow Worker continuation is no longer authorized.");
+      }
+      const target = yield* sql.withTransaction(
+        authorizeWorkflowWorkerContinuationInTx({
+          ...snapshot.workflowContinuation,
+          runId: origin.runId,
+          stepName: origin.stepName,
+          threadId: command.threadId,
+        }),
+      ).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError((error) =>
+          error._tag === "SqlError"
+            ? error
+            : "The workflow Worker continuation is no longer authorized.",
+        ),
+      );
+      if (target.bindingId !== snapshot.bindingId || target.projectId !== snapshot.projectId) {
+        return yield* Effect.fail("The workflow Worker continuation is no longer authorized.");
+      }
     }
     return {
       snapshotId,

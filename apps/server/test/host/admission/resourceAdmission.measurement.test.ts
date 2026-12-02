@@ -8,7 +8,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import * as TestClock from "effect/testing/TestClock";
 
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
@@ -35,6 +34,9 @@ const percentile = (samples: ReadonlyArray<number>, p: number) => {
 };
 
 const rssMb = () => Math.round((process.memoryUsage().rss / (1024 * 1024)) * 10) / 10;
+
+const RSS_SAMPLE_SCOPE =
+  "checkpoint samples: idle, after each light/heavy/waiter/finish/recovery step; not a continuous profiler";
 
 function makeControlledCgroupFs(realFs: FileSystem.FileSystem) {
   const createdDirs = new Set<string>();
@@ -104,11 +106,13 @@ function makeSample(overrides: Partial<ResourceSample> = {}): ResourceSample {
   };
 }
 
-const makeHarness = Effect.fn("ResourceAdmissionMeasurement.harness")(function* (options: {
-  readonly initialSample?: ResourceSample;
-  readonly acquire?: () => Promise<{ close(): Promise<void> } | null>;
-  readonly drainScope?: Parameters<typeof __testing.make>[1];
-} = {}) {
+const makeHarness = Effect.fn("ResourceAdmissionMeasurement.harness")(function* (
+  options: {
+    readonly initialSample?: ResourceSample;
+    readonly acquire?: () => Promise<{ close(): Promise<void> } | null>;
+    readonly drainScope?: Parameters<typeof __testing.make>[1];
+  } = {},
+) {
   const baseFs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const tempDir = yield* baseFs.makeTempDirectoryScoped({ prefix: "exodus-resource-measure-" });
@@ -119,12 +123,12 @@ const makeHarness = Effect.fn("ResourceAdmissionMeasurement.harness")(function* 
     read: Effect.sync(() => toHostResourcesSnapshot(currentSample)),
     perception: {
       epoch: currentSample.epoch,
-    latest: Clock.currentTimeMillis.pipe(
-          Effect.map((sampledAt) => ({ ...currentSample, sampledAt })),
-        ),
-        refresh: Clock.currentTimeMillis.pipe(
-          Effect.map((sampledAt) => ({ ...currentSample, sampledAt })),
-        ),
+      latest: Clock.currentTimeMillis.pipe(
+        Effect.map((sampledAt) => ({ ...currentSample, sampledAt })),
+      ),
+      refresh: Clock.currentTimeMillis.pipe(
+        Effect.map((sampledAt) => ({ ...currentSample, sampledAt })),
+      ),
       history: Effect.sync(() => [currentSample]),
       setHeavyActivity: () => Effect.void,
     },
@@ -173,240 +177,274 @@ const timed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ),
   );
 
-it.effect("records Cloud VM admission wait, light-path latency, and RSS without changing production", () =>
-  Effect.gen(function* () {
-    const idleRss = rssMb();
-    const harness = yield* makeHarness();
-    const unknownHarness = yield* makeHarness({
-      drainScope: () => Effect.succeed({ empty: false, oomKilled: false }),
-    });
-    const ownerHarness = yield* makeHarness({
-      acquire: () => Promise.resolve({ close: async () => {} }),
-    });
-    const blockedHarness = yield* makeHarness({
-      acquire: () => Promise.resolve(null),
-    });
-    const recoveryHarness = yield* makeHarness({
-      initialSample: makeSample({
-        revision: 2,
-        availableMemoryBytes: 2.5 * GiB,
-        guestHeadroomBytes: 2.5 * GiB,
-        memoryDomains: [
-          { path: workloadControlGroup, limitBytes: 8 * GiB, headroomBytes: 2.5 * GiB },
-        ],
-      }),
-    });
-    const report = yield* Effect.gen(function* () {
-      const admission = yield* PhysicalResourceAdmission;
-      const light: Array<number> = [];
-      for (let i = 0; i < 80; i++) {
-        const { millis } = yield* timed(
-          admission.handle({
-            action: "reserve",
-            workload: { kind: "bounded_read", maxBytes: 1024 },
-            cwd: harness.cwd,
-            runId: `run:light:${i}`,
-            sessionId: "sess:light",
-            operationId: `op-light-${i}`,
-          }),
-        );
-        light.push(millis);
-      }
+const REPRODUCE =
+  "vp test run apps/server/test/host/admission/resourceAdmission.measurement.test.ts";
 
-      const { value: first, millis: firstReserveMs } = yield* timed(
-        admission.handle({
-          action: "reserve",
-          workload: { kind: "shell" },
-          cwd: harness.cwd,
-          runId: "run:heavy-1",
-          sessionId: "sess:heavy",
-          operationId: "op-heavy-1",
-        }),
-      );
-      expect(first.status).toBe(200);
-
-      const waiterLatencies: Array<number> = [];
-      const lightDuringHeavy: Array<number> = [];
-      const waiters: Array<{ operationId: string; runId: string }> = [];
-      for (let i = 0; i < 8; i++) {
-        const waiting = yield* admission.handle({
-          action: "reserve",
-          workload: { kind: "script" },
-          cwd: harness.cwd,
-          runId: `run:wait:${i}`,
-          sessionId: "sess:wait",
-          operationId: `op-wait-${i}`,
-        });
-        expect(waiting.status).toBe(202);
-        waiters.push({ operationId: waiting.operationId!, runId: `run:wait:${i}` });
-        const { millis: lightMs } = yield* timed(
-          admission.handle({
-            action: "reserve",
-            workload: { kind: "bounded_read", maxBytes: 64 },
-            cwd: harness.cwd,
-            runId: `run:light-during:${i}`,
-            sessionId: "sess:light-during",
-            operationId: `op-light-during-${i}`,
-          }),
-        );
-        lightDuringHeavy.push(lightMs);
-      }
-
-      const cancelled = yield* admission.handle({
-        action: "finish",
-        workload: { kind: "script" },
-        cwd: harness.cwd,
-        runId: waiters[7]!.runId,
-        sessionId: "sess:wait",
-        operationId: waiters[7]!.operationId,
-        epoch: first.epoch,
+it.live(
+  "records Cloud VM admission wait, light-path latency, and RSS without changing production",
+  () =>
+    Effect.gen(function* () {
+      const rssSamples: Array<number> = [];
+      const sampleRss = () => {
+        const value = rssMb();
+        rssSamples.push(value);
+        return value;
+      };
+      const startRssMb = sampleRss();
+      const harness = yield* makeHarness();
+      const unknownHarness = yield* makeHarness({
+        drainScope: () => Effect.succeed({ empty: false, oomKilled: false }),
       });
-      expect(cancelled.status).toBe(200);
+      const ownerHarness = yield* makeHarness({
+        acquire: () => Promise.resolve({ close: async () => {} }),
+      });
+      const blockedHarness = yield* makeHarness({
+        acquire: () => Promise.resolve(null),
+      });
+      const recoveryHarness = yield* makeHarness({
+        initialSample: makeSample({
+          revision: 2,
+          availableMemoryBytes: 2.5 * GiB,
+          guestHeadroomBytes: 2.5 * GiB,
+          memoryDomains: [
+            { path: workloadControlGroup, limitBytes: 8 * GiB, headroomBytes: 2.5 * GiB },
+          ],
+        }),
+      });
+      const report = yield* Effect.gen(function* () {
+        const admission = yield* PhysicalResourceAdmission;
+        const light: Array<number> = [];
+        for (let i = 0; i < 80; i++) {
+          const { millis } = yield* timed(
+            admission.handle({
+              action: "reserve",
+              workload: { kind: "bounded_read", maxBytes: 1024 },
+              cwd: harness.cwd,
+              runId: `run:light:${i}`,
+              sessionId: "sess:light",
+              operationId: `op-light-${i}`,
+            }),
+          );
+          light.push(millis);
+          sampleRss();
+        }
 
-      const occupants = [
-        { operationId: first.operationId!, runId: "run:heavy-1", sessionId: "sess:heavy" },
-        ...waiters.slice(0, 7).map((waiter) => ({ ...waiter, sessionId: "sess:wait" })),
-      ];
-      for (const occupant of occupants) {
-        const started = yield* timed(
+        const { value: first, millis: firstReserveMs } = yield* timed(
           admission.handle({
-            action: "finish",
+            action: "reserve",
             workload: { kind: "shell" },
             cwd: harness.cwd,
-            runId: occupant.runId,
-            sessionId: occupant.sessionId,
-            operationId: occupant.operationId,
-            epoch: first.epoch,
+            runId: "run:heavy-1",
+            sessionId: "sess:heavy",
+            operationId: "op-heavy-1",
           }),
         );
-        waiterLatencies.push(started.millis);
-      }
+        expect(first.status).toBe(200);
+        sampleRss();
 
-      const unknown = yield* Effect.gen(function* () {
-        const unknownAdmission = yield* PhysicalResourceAdmission;
-        const reserved = yield* unknownAdmission.handle({
-          action: "reserve",
-          workload: { kind: "shell" },
-          cwd: unknownHarness.cwd,
-          runId: "run:unknown",
-          sessionId: "sess:unknown",
-          operationId: "op-unknown",
-        });
-        yield* unknownAdmission.handle({
-          action: "launch",
-          workload: { kind: "shell" },
-          cwd: unknownHarness.cwd,
-          runId: "run:unknown",
-          sessionId: "sess:unknown",
-          operationId: reserved.operationId!,
-          epoch: reserved.epoch,
-        });
-        const finished = yield* unknownAdmission.handle({
+        const waiterLatencies: Array<number> = [];
+        const lightDuringHeavy: Array<number> = [];
+        const waiters: Array<{ operationId: string; runId: string }> = [];
+        for (let i = 0; i < 8; i++) {
+          const waiting = yield* admission.handle({
+            action: "reserve",
+            workload: { kind: "script" },
+            cwd: harness.cwd,
+            runId: `run:wait:${i}`,
+            sessionId: "sess:wait",
+            operationId: `op-wait-${i}`,
+          });
+          expect(waiting.status).toBe(202);
+          waiters.push({ operationId: waiting.operationId!, runId: `run:wait:${i}` });
+          const { millis: lightMs } = yield* timed(
+            admission.handle({
+              action: "reserve",
+              workload: { kind: "bounded_read", maxBytes: 64 },
+              cwd: harness.cwd,
+              runId: `run:light-during:${i}`,
+              sessionId: "sess:light-during",
+              operationId: `op-light-during-${i}`,
+            }),
+          );
+          lightDuringHeavy.push(lightMs);
+          sampleRss();
+        }
+
+        const cancelled = yield* admission.handle({
           action: "finish",
-          workload: { kind: "shell" },
-          cwd: unknownHarness.cwd,
-          runId: "run:unknown",
-          sessionId: "sess:unknown",
-          operationId: reserved.operationId!,
-          epoch: reserved.epoch,
+          workload: { kind: "script" },
+          cwd: harness.cwd,
+          runId: waiters[7]!.runId,
+          sessionId: "sess:wait",
+          operationId: waiters[7]!.operationId,
+          epoch: first.epoch,
         });
-        const snap = yield* SubscriptionRef.get(unknownAdmission.snapshot);
-        return { finished, phase: snap.operations[0]?.phase };
-      }).pipe(Effect.provide(unknownHarness.serviceLayer));
-      expect(unknown.phase).toBe("cleanup_unknown");
+        expect(cancelled.status).toBe(200);
 
-      const firstOwner = yield* Effect.gen(function* () {
-        const admission = yield* PhysicalResourceAdmission;
-        return yield* admission.handle({
-          action: "reserve",
-          workload: { kind: "shell" },
-          cwd: ownerHarness.cwd,
-          runId: "run:owner",
-          sessionId: "sess:owner",
-          operationId: "op-owner",
-        });
-      }).pipe(Effect.provide(ownerHarness.serviceLayer));
-      expect(firstOwner.status).toBe(200);
-      const secondOwner = yield* Effect.gen(function* () {
-        const admission = yield* PhysicalResourceAdmission;
-        return yield* admission.handle({
-          action: "reserve",
-          workload: { kind: "shell" },
-          cwd: blockedHarness.cwd,
-          runId: "run:blocked",
-          sessionId: "sess:blocked",
-          operationId: "op-blocked",
-        });
-      }).pipe(Effect.provide(blockedHarness.serviceLayer));
-      expect(secondOwner.status).toBe(503);
+        const occupants = [
+          { operationId: first.operationId!, runId: "run:heavy-1", sessionId: "sess:heavy" },
+          ...waiters.slice(0, 7).map((waiter) => ({ ...waiter, sessionId: "sess:wait" })),
+        ];
+        for (const occupant of occupants) {
+          const started = yield* timed(
+            admission.handle({
+              action: "finish",
+              workload: { kind: "shell" },
+              cwd: harness.cwd,
+              runId: occupant.runId,
+              sessionId: occupant.sessionId,
+              operationId: occupant.operationId,
+              epoch: first.epoch,
+            }),
+          );
+          waiterLatencies.push(started.millis);
+          sampleRss();
+        }
 
-      const sampleRecoveryMs = yield* Effect.gen(function* () {
-        const recoveryAdmission = yield* PhysicalResourceAdmission;
-        const waiting = yield* recoveryAdmission.handle({
-          action: "reserve",
-          workload: { kind: "shell" },
-          cwd: recoveryHarness.cwd,
-          runId: "run:pressure",
-          sessionId: "sess:pressure",
-          operationId: "op-pressure",
-        });
-        expect(waiting.status).toBe(202);
-        recoveryHarness.setSample(
-          makeSample({
-            revision: 3,
-            availableMemoryBytes: 6 * GiB,
-            guestHeadroomBytes: 6 * GiB,
-          }),
-        );
-        yield* TestClock.adjust("1 second");
-        const snap = yield* SubscriptionRef.get(recoveryAdmission.snapshot);
-        expect(snap.operations.some((op) => op.phase === "reserved")).toBe(true);
-        return 1000;
-      }).pipe(Effect.provide(recoveryHarness.serviceLayer));
+        const unknown = yield* Effect.gen(function* () {
+          const unknownAdmission = yield* PhysicalResourceAdmission;
+          const reserved = yield* unknownAdmission.handle({
+            action: "reserve",
+            workload: { kind: "shell" },
+            cwd: unknownHarness.cwd,
+            runId: "run:unknown",
+            sessionId: "sess:unknown",
+            operationId: "op-unknown",
+          });
+          yield* unknownAdmission.handle({
+            action: "launch",
+            workload: { kind: "shell" },
+            cwd: unknownHarness.cwd,
+            runId: "run:unknown",
+            sessionId: "sess:unknown",
+            operationId: reserved.operationId!,
+            epoch: reserved.epoch,
+          });
+          const finished = yield* unknownAdmission.handle({
+            action: "finish",
+            workload: { kind: "shell" },
+            cwd: unknownHarness.cwd,
+            runId: "run:unknown",
+            sessionId: "sess:unknown",
+            operationId: reserved.operationId!,
+            epoch: reserved.epoch,
+          });
+          const snap = yield* SubscriptionRef.get(unknownAdmission.snapshot);
+          return { finished, phase: snap.operations[0]?.phase };
+        }).pipe(Effect.provide(unknownHarness.serviceLayer));
+        expect(unknown.phase).toBe("cleanup_unknown");
+        sampleRss();
 
-      return {
-        light,
-        firstReserveMs,
-        waiterLatencies,
-        lightDuringHeavy,
-        sampleRecoveryMs,
-        peakRssMb: rssMb(),
-      };
-    }).pipe(Effect.provide(harness.serviceLayer));
+        const firstOwner = yield* Effect.gen(function* () {
+          const admission = yield* PhysicalResourceAdmission;
+          return yield* admission.handle({
+            action: "reserve",
+            workload: { kind: "shell" },
+            cwd: ownerHarness.cwd,
+            runId: "run:owner",
+            sessionId: "sess:owner",
+            operationId: "op-owner",
+          });
+        }).pipe(Effect.provide(ownerHarness.serviceLayer));
+        expect(firstOwner.status).toBe(200);
+        const secondOwner = yield* Effect.gen(function* () {
+          const admission = yield* PhysicalResourceAdmission;
+          return yield* admission.handle({
+            action: "reserve",
+            workload: { kind: "shell" },
+            cwd: blockedHarness.cwd,
+            runId: "run:blocked",
+            sessionId: "sess:blocked",
+            operationId: "op-blocked",
+          });
+        }).pipe(Effect.provide(blockedHarness.serviceLayer));
+        expect(secondOwner.status).toBe(503);
+        sampleRss();
 
-    process.stderr.write(
-      `${JSON.stringify({
-        kind: "resource-admission-measurement",
-        release: NodeOS.release(),
-        cpus: NodeOS.cpus().length,
-        totalmemMb: Math.round(NodeOS.totalmem() / (1024 * 1024)),
-        freememMb: Math.round(NodeOS.freemem() / (1024 * 1024)),
-        node: process.version,
-        idleRssMb: idleRss,
-        peakRssMb: report.peakRssMb,
-        lightMs: {
-          p50: percentile(report.light, 50),
-          p95: percentile(report.light, 95),
-          max: Math.max(...report.light),
-        },
-        firstHeavyReserveMs: report.firstReserveMs,
-        fifoFinishPromoteMs: {
-          p50: percentile(report.waiterLatencies, 50),
-          p95: percentile(report.waiterLatencies, 95),
-          max: Math.max(...report.waiterLatencies),
-        },
-        lightDuringHeavyMs: {
-          p50: percentile(report.lightDuringHeavy, 50),
-          p95: percentile(report.lightDuringHeavy, 95),
-          max: Math.max(...report.lightDuringHeavy),
-        },
-        sampleDrivenRecoveryMs: report.sampleRecoveryMs,
-      })}\n`,
-    );
+        const sampleRecoveryMs = yield* Effect.gen(function* () {
+          const recoveryAdmission = yield* PhysicalResourceAdmission;
+          const waiting = yield* recoveryAdmission.handle({
+            action: "reserve",
+            workload: { kind: "shell" },
+            cwd: recoveryHarness.cwd,
+            runId: "run:pressure",
+            sessionId: "sess:pressure",
+            operationId: "op-pressure",
+          });
+          expect(waiting.status).toBe(202);
+          recoveryHarness.setSample(
+            makeSample({
+              revision: 3,
+              availableMemoryBytes: 6 * GiB,
+              guestHeadroomBytes: 6 * GiB,
+            }),
+          );
+          const started = yield* Clock.currentTimeMillis;
+          while (true) {
+            const snap = yield* SubscriptionRef.get(recoveryAdmission.snapshot);
+            if (snap.operations.some((op) => op.phase === "reserved")) {
+              return (yield* Clock.currentTimeMillis) - started;
+            }
+            if ((yield* Clock.currentTimeMillis) - started > 5_000) {
+              expect(snap.operations.some((op) => op.phase === "reserved")).toBe(true);
+              return (yield* Clock.currentTimeMillis) - started;
+            }
+            yield* Effect.sleep("50 millis");
+          }
+        }).pipe(Effect.provide(recoveryHarness.serviceLayer));
+        sampleRss();
 
-    expect(percentile(report.light, 95)).toBeLessThan(50);
-    expect(percentile(report.lightDuringHeavy, 95)).toBeLessThan(50);
-    expect(Math.max(...report.waiterLatencies)).toBeLessThan(250);
-    expect(report.sampleRecoveryMs).toBe(1000);
-  }).pipe(Effect.provide(NodeServices.layer)),
+        return {
+          light,
+          firstReserveMs,
+          waiterLatencies,
+          lightDuringHeavy,
+          sampleRecoveryMs,
+          startRssMb,
+          endRssMb: sampleRss(),
+          checkpointHighWaterRssMb: Math.max(...rssSamples),
+          rssSampleCount: rssSamples.length,
+        };
+      }).pipe(Effect.provide(harness.serviceLayer));
+
+      process.stderr.write(
+        `${JSON.stringify({
+          kind: "resource-admission-measurement",
+          reproduce: REPRODUCE,
+          release: NodeOS.release(),
+          cpus: NodeOS.cpus().length,
+          totalmemMb: Math.round(NodeOS.totalmem() / (1024 * 1024)),
+          freememMb: Math.round(NodeOS.freemem() / (1024 * 1024)),
+          node: process.version,
+          rssSampleScope: RSS_SAMPLE_SCOPE,
+          startRssMb: report.startRssMb,
+          endRssMb: report.endRssMb,
+          checkpointHighWaterRssMb: report.checkpointHighWaterRssMb,
+          rssSampleCount: report.rssSampleCount,
+          lightMs: {
+            p50: percentile(report.light, 50),
+            p95: percentile(report.light, 95),
+            max: Math.max(...report.light),
+          },
+          firstHeavyReserveMs: report.firstReserveMs,
+          fifoFinishPromoteMs: {
+            p50: percentile(report.waiterLatencies, 50),
+            p95: percentile(report.waiterLatencies, 95),
+            max: Math.max(...report.waiterLatencies),
+          },
+          lightDuringHeavyMs: {
+            p50: percentile(report.lightDuringHeavy, 50),
+            p95: percentile(report.lightDuringHeavy, 95),
+            max: Math.max(...report.lightDuringHeavy),
+          },
+          sampleDrivenRecoveryMs: report.sampleRecoveryMs,
+        })}\n`,
+      );
+
+      expect(percentile(report.light, 95)).toBeLessThan(50);
+      expect(percentile(report.lightDuringHeavy, 95)).toBeLessThan(50);
+      expect(Math.max(...report.waiterLatencies)).toBeLessThan(250);
+      expect(report.sampleRecoveryMs).toBeGreaterThan(0);
+      expect(report.sampleRecoveryMs).toBeLessThan(5_000);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

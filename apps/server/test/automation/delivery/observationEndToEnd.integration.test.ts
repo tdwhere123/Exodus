@@ -1162,7 +1162,7 @@ it.live(
               ...forged,
               threadId: "thread:chosen-by-webhook",
             })).result,
-          ).toMatch(/cannot override/);
+          ).toMatch(/Select an authorized Worker target/);
           expect(
             (yield* deliver("worker", "forged-project", { ...forged, project: forged.projectId }))
               .result,

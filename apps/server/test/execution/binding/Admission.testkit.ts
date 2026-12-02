@@ -17,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { layerSqliteMigrator } from "../../../src/composition/startup/migrations/Migrations.ts";
 import * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbox.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
@@ -135,7 +136,10 @@ export const admitFixture = Effect.fn("AdmissionFixture.admit")(function* (
 });
 
 export const databaseLayer = (dbPath: string) =>
-  Sqlite.layerFromPath(dbPath).pipe(Layer.provide(NodeServices.layer));
+  Sqlite.layerFromPath(dbPath).pipe(
+    Layer.provide(layerSqliteMigrator),
+    Layer.provide(NodeServices.layer),
+  );
 
 const layerOptionalSnapshotPersonaVersions = Layer.unwrap(
   Effect.serviceOption(PersonaDocuments).pipe(

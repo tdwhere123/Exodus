@@ -997,18 +997,6 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       assert.isDefined(queuedRun);
 
       const order: string[] = [];
-      const queuedRunStarted = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "run.updated" &&
-            event.payload.id === queuedRun.id &&
-            event.payload.status !== "queued",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.andThen(Effect.sync(() => order.push("idle thread's queued run started"))),
-        Effect.forkScoped,
-      );
       // Stands in for a long send or delegated bookkeeping holding the busy thread's lock.
       const lockHeld = yield* Deferred.make<void>();
       const busyLock = yield* executor
@@ -1022,11 +1010,27 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         .pipe(Effect.forkScoped);
       yield* Deferred.await(lockHeld);
 
+      const afterSequence = yield* orchestrator.getThreadEventSequence(idleThreadId);
+      const queuedRunStarted = yield* eventSink
+        .stream({ threadId: idleThreadId, afterSequence })
+        .pipe(
+          Stream.filter(
+            (stored) =>
+              stored.event.type === "run.updated" &&
+              stored.event.payload.id === queuedRun.id &&
+              stored.event.payload.status !== "queued",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.andThen(Effect.sync(() => order.push("idle thread's queued run started"))),
+          Effect.forkScoped,
+        );
+      yield* Effect.yieldNow;
       yield* endRun(busyRun);
       yield* endRun(idleRun);
+      yield* Fiber.join(queuedRunStarted);
       yield* TestClock.adjust("1 minute");
       yield* Fiber.join(busyLock);
-      yield* Fiber.join(queuedRunStarted);
 
       assert.deepEqual(order, ["idle thread's queued run started", "busy thread's lock released"]);
     }),

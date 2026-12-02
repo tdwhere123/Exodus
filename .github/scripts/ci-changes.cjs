@@ -53,6 +53,7 @@ const DESKTOP_LAUNCH = [
   /^apps\/web\/src\/.*sidebar/i,
   /^apps\/server\/src\/((bin|binMain|server)\.ts$|host\/startup\/serverRuntimeStartup\.ts$)/,
   /^apps\/server\/src\/persistence\/Migrations/,
+  /^apps\/server\/src\/composition\/startup\/migrations/,
   /^apps\/server\/src\/orchestration-v2\/(reactions\/ThreadSettlementService\.ts$|projection\/)/,
   /^packages\/contracts\/src\/settings\/settings\.ts$/,
   /^scripts\/(distribution\/smoke-desktop-app\.ts|fixtures\/desktop-launch\/)/,

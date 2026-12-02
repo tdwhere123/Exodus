@@ -15,7 +15,14 @@ import {
 
 import EngineBaselineV2 from "./001_EngineBaselineV2.ts";
 import WorkflowsBaseline from "./002_WorkflowsBaseline.ts";
-import ExodusBaseline from "./003_ExodusBaseline.ts";
+import ExodusBaseline, {
+  ensureExpandedExodusBaselineSchema,
+  hasMissingExpandedExodusBaselineSchema,
+} from "./003_ExodusBaseline.ts";
+import {
+  ensureReceiptProofAndOutboxOutcome,
+  readLegacyEngineSchemaRepair,
+} from "./engine/receiptProofAndOutboxOutcome.ts";
 import ObservationTruthLedger from "./015_ObservationTruthLedger.ts";
 import ObservationLedgerHardening from "./016_ObservationLedgerHardening.ts";
 import ObservationLedgerGenerationRepair from "./017_ObservationLedgerGenerationRepair.ts";
@@ -62,7 +69,7 @@ export function migrationHistoryConflicts(
   // Effect's migrator resumes from the highest id, so a missing or renamed entry would be skipped.
   const conflicts = migrationManifest.flatMap(([id, name]) => {
     const actual = names.get(id);
-    return id <= latest && actual !== name
+    return id <= latest && !recordedMigrationNameMatches(id, name, actual)
       ? [`${id}_${name} (recorded: ${actual ?? "nothing"})`]
       : [];
   });
@@ -73,6 +80,20 @@ export function migrationHistoryConflicts(
   }
   return conflicts;
 }
+
+/** Id 1 was recorded as EngineBaseline before the source file was renamed to 001_EngineBaselineV2. */
+function recordedMigrationNameMatches(
+  id: number,
+  expected: string,
+  actual: string | undefined,
+): boolean {
+  if (actual === expected) return true;
+  return id === 1 && expected === "EngineBaselineV2" && actual === "EngineBaseline";
+}
+
+const recordedEngineBaseline = (
+  recorded: ReadonlyArray<{ readonly id: number; readonly name: string }>,
+): boolean => recorded.some(({ id, name }) => id === 1 && name === "EngineBaseline");
 
 const readCompatibleMigrationHistory = Effect.fn("readCompatibleMigrationHistory")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -94,7 +115,16 @@ const readCompatibleMigrationHistory = Effect.fn("readCompatibleMigrationHistory
 });
 
 export const hasPendingMigrations = readCompatibleMigrationHistory().pipe(
-  Effect.map((recorded) => (recorded.at(-1)?.id ?? 0) < migrationHead),
+  Effect.flatMap(
+    Effect.fnUntraced(function* (recorded) {
+      if ((recorded.at(-1)?.id ?? 0) < migrationHead) return true;
+      if (!recordedEngineBaseline(recorded)) return false;
+      // The CLI must acquire ownership for repairs even after all numbered migrations ran.
+      const { missingReceiptProof, rebuildOutbox } = yield* readLegacyEngineSchemaRepair();
+      if (missingReceiptProof || rebuildOutbox) return true;
+      return yield* hasMissingExpandedExodusBaselineSchema;
+    }),
+  ),
 );
 
 const migrate = Migrator.make({});
@@ -114,6 +144,20 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: { readonly toMigrationInclusive?: number | undefined } = {}) {
   const recorded = yield* readCompatibleMigrationHistory();
+  // 001 already ran on EngineBaseline DBs. Fill objects later folded into 001/003 without replaying them.
+  // Sentinel reads, group DDL, and FK check share one transaction so a crash cannot keep a partial group.
+  if (recordedEngineBaseline(recorded)) {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* ensureReceiptProofAndOutboxOutcome();
+        if (recorded.some(({ id }) => id === 3)) {
+          yield* ensureExpandedExodusBaselineSchema();
+        }
+        yield* verifyForeignKeys;
+      }),
+    );
+  }
 
   const latest = recorded.at(-1)?.id ?? 0;
   const pending = migrationEntries.filter(

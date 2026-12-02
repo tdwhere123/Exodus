@@ -2949,6 +2949,50 @@ describe("storage cleanup reports and local file policies", () => {
         }),
       ),
   );
+  it.live("selects leftover scheduled_tasks for scratch retention and does not delete them", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const fixture = yield* cleanupFixture(
+          {
+            ...DEFAULT_SERVER_SETTINGS.storageCleanup,
+            worktreeAfterDays: 8,
+            worktreeOnDelete: true,
+            worktreeKeepWhen: "tracked-changes",
+          },
+          sql,
+        );
+        const scratchRoot = `${fixture.config.baseDir}/scratch`;
+        const folder = `${scratchRoot}/quiet-otter`;
+        yield* fixture.fs.makeDirectory(folder, { recursive: true });
+        yield* fixture.fs.writeFileString(`${folder}/notes.md`, "scratch\n");
+        fixture.setProjectRoots([scratchRoot]);
+        fixture.setStoredWorktreePaths([]);
+        fixture.setThreads([
+          shell({ worktreePath: folder, settledAt: at(-20 * DAY_MS), status: "completed" }),
+        ]);
+        yield* sql`
+          INSERT INTO scheduled_tasks (
+            task_id, title, prompt, enabled, schedule_json, project_id, thread_id,
+            workspace_strategy_json, model_selection_json, runtime_mode, interaction_mode,
+            created_by, creation_source, created_at, updated_at, last_run_status, run_count
+          ) VALUES (
+            'leftover-schedule', 'Leftover', 'Keep scratch', 1, '{}', 'project-1', 'thread-1',
+            '{}', '{}', 'full-access', 'default', 'user', 'web',
+            '2026-06-01T00:00:00.000Z', '2026-06-01T00:00:00.000Z', 'never', 0
+          )
+        `;
+        const report = yield* fixture.service.runNow;
+        expect(
+          report.entries.map(({ path, outcome, reason }) => ({ path, outcome, reason })),
+        ).toEqual([{ path: folder, outcome: "kept", reason: "Thread has a scheduled task" }]);
+        expect(yield* fixture.fs.exists(`${folder}/notes.md`)).toBe(true);
+        expect(yield* sql`SELECT task_id, enabled FROM scheduled_tasks`).toEqual([
+          { task_id: "leftover-schedule", enabled: 1 },
+        ]);
+      }).pipe(Effect.provide(Sqlite.layerMemory)),
+    ),
+  );
   it.effect("keeps a thread's worktree folder that lost its .git link", () =>
     runCleanupTest(
       Effect.gen(function* () {

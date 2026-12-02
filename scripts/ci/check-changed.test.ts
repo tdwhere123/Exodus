@@ -79,11 +79,7 @@ describe("check:changed", () => {
 
   it("leaves docs edits inert", () => {
     const packages = readWorkspace();
-    const result = decide(
-      ["docs/README.md", "docs/internals/effect-services.md"],
-      packages,
-      false,
-    );
+    const result = decide(["docs/README.md", "docs/internals/effect-services.md"], packages, false);
     assert.deepStrictEqual(result.affected, []);
     assert.isFalse(result.outputs.test_server);
   });
@@ -243,6 +239,8 @@ describe("check:changed", () => {
       "apps/server/src/orchestration-v2/projection/shell/shellQueries.ts",
       "apps/server/src/persistence/Migrations/001_EngineBaselineV2.ts",
       "apps/server/src/persistence/Migrations/engine/indexesAndTriggers.ts",
+      "apps/server/src/composition/startup/migrations/Migrations.ts",
+      "apps/server/src/composition/startup/migrations/001_EngineBaselineV2.ts",
       "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
       "apps/desktop/src/backend/DesktopBackendManager.ts",
       "apps/desktop/src/electron/ElectronProtocol.ts",
