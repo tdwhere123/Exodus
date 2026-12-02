@@ -8,8 +8,10 @@ import type {
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it } from "vite-plus/test";
+import { it as effectIt } from "@effect/vitest";
 
 import {
+  createTerminalEnvironmentAtoms,
   createTerminalSession,
   INITIAL_TERMINAL_LIFECYCLE,
   transitionTerminalLifecycle,
@@ -432,3 +434,367 @@ it("keeps one attached driver, so a remount before release keeps its state", () 
   expect(of("close")).toHaveLength(1);
   expect(exits).toHaveLength(1);
 });
+
+import {
+  DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
+  type TerminalAttachInput,
+  type TerminalAttachStreamEvent,
+  type TerminalMetadataStreamEvent,
+  type TerminalSummary,
+} from "@exodus/contracts/workspace";
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import * as Deferred from "effect/Deferred";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+
+import {
+  AVAILABLE_CONNECTION_STATE,
+  ConnectionBlockedError,
+  ConnectionTransientError,
+  PrimaryConnectionTarget,
+  type PreparedConnection,
+  type SupervisorConnectionState,
+} from "../../../src/host/connection/model/model.ts";
+import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
+import * as EnvironmentSupervisor from "../../../src/host/connection/supervisor/supervisor.ts";
+import type * as RpcSession from "../../../src/transport/rpc/session.ts";
+import type { QueryPersistence } from "../../../src/transport/rpc/queryPersistence.ts";
+import {
+  createEnvironmentQueryAtomFamily,
+  selectEnvironmentQueryData,
+  type QueryAnswerHandler,
+} from "../../../src/transport/rpc/runtime.ts";
+
+const QUERY_ENVIRONMENT = new PrimaryConnectionTarget({
+  environmentId: EnvironmentId.make("query-environment"),
+  label: "Query environment",
+  httpBaseUrl: "https://query.example.test",
+  wsBaseUrl: "wss://query.example.test",
+});
+
+const decodeNumber = Schema.decodeUnknownEffect(Schema.Number);
+
+const QUERY_RPC_SESSION = {} as RpcSession.RpcSession;
+
+class TestQueryError extends Schema.TaggedError<TestQueryError>()("TestQueryError", {
+  message: Schema.String,
+}) {}
+
+const OFFLINE_QUERY_FAILURE = new ConnectionTransientError({
+  reason: "transport",
+  detail: "Relay is unavailable.",
+});
+
+const BLOCKED_QUERY_FAILURE = new ConnectionBlockedError({
+  reason: "permission",
+  detail: "Access denied.",
+});
+
+function queryConnectionState(
+  overrides: Partial<SupervisorConnectionState> = {},
+): SupervisorConnectionState {
+  return {
+    ...AVAILABLE_CONNECTION_STATE,
+    desired: true,
+    network: "online",
+    phase: "connected",
+    attempt: 1,
+    generation: 1,
+    ...overrides,
+  };
+}
+
+const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness")(function* <A, E>(
+  execute: Effect.Effect<A, E>,
+  {
+    refreshTrigger,
+    idleTtlMs,
+    persistence,
+    initialState,
+    rpcSession,
+    isFinal,
+    onAnswer,
+  }: {
+    readonly refreshTrigger?: Atom.Atom<unknown>;
+    readonly onAnswer?: QueryAnswerHandler<undefined, A>;
+    readonly isFinal?: (value: A) => boolean;
+    readonly idleTtlMs?: number;
+    readonly persistence?: QueryPersistence<A>;
+    readonly initialState?: SupervisorConnectionState;
+    readonly rpcSession?: RpcSession.RpcSession;
+  } = {},
+) {
+  const supervisorState = yield* SubscriptionRef.make(initialState ?? queryConnectionState());
+  const supervisorSession = yield* SubscriptionRef.make(
+    Option.some(rpcSession ?? QUERY_RPC_SESSION),
+  );
+  const streamGeneration = yield* SubscriptionRef.make(0);
+  const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+    target: QUERY_ENVIRONMENT,
+    state: supervisorState,
+    session: supervisorSession,
+    prepared: yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(Option.none()),
+    connect: Effect.void,
+    disconnect: Effect.void,
+    retryNow: Effect.void,
+  } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
+  const run: EnvironmentRegistry.EnvironmentRegistry["Service"]["run"] = (_environmentId, effect) =>
+    Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+  const followStream: EnvironmentRegistry.EnvironmentRegistry["Service"]["followStream"] = (
+    _environmentId,
+    stream,
+  ) =>
+    SubscriptionRef.changes(streamGeneration).pipe(
+      Stream.switchMap(() =>
+        Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      ),
+    );
+  const environmentRegistry = EnvironmentRegistry.EnvironmentRegistry.of({
+    run,
+    followStream,
+    stateChanges: () => SubscriptionRef.changes(supervisorState),
+  } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+  const runtime = Atom.runtime(
+    Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
+  );
+  const family = createEnvironmentQueryAtomFamily(runtime, {
+    label: "test.environment-query",
+    staleTimeMs: 60_000,
+    ...(persistence === undefined ? {} : { persistence }),
+    execute: () => execute,
+    ...(refreshTrigger === undefined ? {} : { refreshTrigger: () => refreshTrigger }),
+    ...(idleTtlMs === undefined ? {} : { idleTtlMs }),
+    ...(isFinal === undefined ? {} : { isFinal }),
+    ...(onAnswer === undefined ? {} : { onAnswer }),
+  });
+
+  return {
+    runtime,
+    family,
+    atom: family({ environmentId: QUERY_ENVIRONMENT.environmentId, input: undefined }),
+    supervisorSession,
+    supervisorState,
+    streamGeneration,
+  };
+});
+
+/**
+ * `getResult` resumes from inside the query's listener, so it only unsubscribes
+ * once the reader yields.
+ */
+const readEnvironmentQuery = <A, E>(
+  registry: AtomRegistry.AtomRegistry,
+  atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
+) =>
+  AtomRegistry.getResult(registry, atom, { suspendOnWaiting: true }).pipe(
+    Effect.tap(() => Effect.yieldNow),
+  );
+
+const mountEnvironmentQuery = Effect.fn("TestEnvironmentQuery.mount")(function* <A>(
+  atom: Atom.Atom<A>,
+) {
+  const registry = AtomRegistry.make();
+  const unmount = registry.mount(atom);
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      unmount();
+      registry.dispose();
+    }),
+  );
+  return registry;
+});
+
+effectIt.effect(
+  "terminal metadata retains known sessions until a new snapshot and keeps the manager identity",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* makeEnvironmentQueryHarness(Effect.void);
+      const started = yield* Queue.unbounded<void>();
+      const events = yield* Queue.unbounded<TerminalMetadataStreamEvent>();
+      const receivedCheckout = yield* Deferred.make<void>();
+      const receivedEmpty = yield* Deferred.make<void>();
+      const checkout: TerminalSummary = {
+        threadId: "thread-1",
+        terminalId: "terminal-1",
+        cwd: "/repo/root/packages/app",
+        worktreePath: null,
+        status: "running",
+        pid: 123,
+        exitCode: null,
+        exitSignal: null,
+        hasRunningSubprocess: false,
+        label: "Terminal 1",
+        updatedAt: "2026-04-01T00:00:00.000Z",
+      };
+      const client = {
+        [WS_METHODS.subscribeTerminalMetadata]: () =>
+          Stream.fromEffect(Queue.offer(started, undefined)).pipe(
+            Stream.drain,
+            Stream.concat(Stream.fromQueue(events)),
+          ),
+      } as unknown as RpcSession.RpcSession["client"];
+      const session = { ...QUERY_RPC_SESSION, client };
+      yield* SubscriptionRef.set(harness.supervisorSession, Option.some(session));
+      const atoms = createTerminalEnvironmentAtoms(harness.runtime);
+      const target = { environmentId: QUERY_ENVIRONMENT.environmentId, input: null };
+      const atom = atoms.metadata(target);
+      const feed = atoms.metadataFeed(target);
+      const registry = AtomRegistry.make();
+      const observed: Array<ReadonlyArray<TerminalSummary>> = [];
+      const unsubscribe = registry.subscribe(
+        atom,
+        (result) => {
+          if (!AsyncResult.isSuccess(result)) return;
+          observed.push(result.value);
+          if (result.value.length > 0) Deferred.doneUnsafe(receivedCheckout, Exit.void);
+          else Deferred.doneUnsafe(receivedEmpty, Exit.void);
+        },
+        { immediate: true },
+      );
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          unsubscribe();
+          registry.dispose();
+        }),
+      );
+
+      yield* Queue.take(started);
+      expect(selectEnvironmentQueryData(registry.get(atom))).toBeNull();
+      expect(observed).toEqual([]);
+
+      yield* Queue.offer(events, {
+        type: "snapshot",
+        terminals: [checkout],
+        managerId: "manager-1",
+      });
+      yield* Deferred.await(receivedCheckout);
+      expect(selectEnvironmentQueryData(registry.get(atom))).toEqual([checkout]);
+      const initialSnapshotId = selectEnvironmentQueryData(registry.get(feed))?.snapshotId;
+      expect(initialSnapshotId).toBe("manager-1");
+
+      yield* SubscriptionRef.set(harness.supervisorSession, Option.some({ ...session }));
+      yield* Queue.take(started);
+      expect(selectEnvironmentQueryData(registry.get(atom))).toEqual([checkout]);
+
+      yield* SubscriptionRef.update(harness.streamGeneration, (generation) => generation + 1);
+      yield* Queue.take(started);
+      expect(selectEnvironmentQueryData(registry.get(atom))).toEqual([checkout]);
+
+      yield* Queue.offer(events, { type: "snapshot", terminals: [], managerId: "manager-1" });
+      yield* Deferred.await(receivedEmpty);
+      expect(selectEnvironmentQueryData(registry.get(atom))).toEqual([]);
+      expect(selectEnvironmentQueryData(registry.get(feed))?.snapshotId).toBe(initialSnapshotId);
+    }),
+);
+
+effectIt.effect("terminal attach resubscribes with resume only after the stream replied", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeEnvironmentQueryHarness(Effect.void);
+    const inputs = yield* Queue.unbounded<TerminalAttachInput>();
+    const events = yield* Queue.unbounded<TerminalAttachStreamEvent>();
+    const received = yield* Deferred.make<void>();
+    const client = {
+      [WS_METHODS.terminalAttach]: (input: TerminalAttachInput) =>
+        Stream.fromEffect(Queue.offer(inputs, input)).pipe(
+          Stream.drain,
+          Stream.concat(Stream.fromQueue(events)),
+        ),
+    } as unknown as RpcSession.RpcSession["client"];
+    const firstSession = { ...QUERY_RPC_SESSION, client };
+    yield* SubscriptionRef.set(harness.supervisorSession, Option.some(firstSession));
+    const input = {
+      threadId: "thread-1",
+      terminalId: "terminal-1",
+      cwd: "/tmp/project",
+      restartIfNotRunning: true,
+    };
+    const sent = { ...input, maxHistoryBytes: DEFAULT_MAX_TERMINAL_BUFFER_BYTES };
+    const atoms = createTerminalEnvironmentAtoms(harness.runtime);
+    const registry = AtomRegistry.make();
+    const atom = atoms.attach({ environmentId: QUERY_ENVIRONMENT.environmentId, input });
+    const unmount = registry.subscribe(
+      atom,
+      (result) => {
+        if (AsyncResult.isSuccess(result) && result.value.version > 0) {
+          Deferred.doneUnsafe(received, Exit.void);
+        }
+      },
+      { immediate: true },
+    );
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        unmount();
+        registry.dispose();
+      }),
+    );
+
+    expect(yield* Queue.take(inputs)).toEqual(sent);
+    yield* SubscriptionRef.set(harness.supervisorSession, Option.some({ ...firstSession }));
+    expect(yield* Queue.take(inputs)).toEqual(sent);
+    yield* Queue.offer(events, {
+      type: "closed",
+      threadId: input.threadId,
+      terminalId: input.terminalId,
+    });
+    yield* Deferred.await(received);
+
+    yield* SubscriptionRef.set(harness.supervisorSession, Option.some({ ...firstSession }));
+    expect(yield* Queue.take(inputs)).toEqual({ ...sent, resume: true });
+    // Catalog replacements rerun the same stream through followStream's switchMap.
+    yield* SubscriptionRef.update(harness.streamGeneration, (generation) => generation + 1);
+    expect(yield* Queue.take(inputs)).toEqual({ ...sent, resume: true });
+
+    unmount();
+    registry.dispose();
+    const remountedRegistry = AtomRegistry.make();
+    const remount = remountedRegistry.subscribe(atom, () => {}, { immediate: true });
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        remount();
+        remountedRegistry.dispose();
+      }),
+    );
+    expect(yield* Queue.take(inputs)).toEqual(sent);
+  }),
+);
+
+// The server sizes a shared PTY to every attached viewer, so a lingering attach pins its grid.
+effectIt.effect("terminal attach detaches as soon as its last viewer leaves", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeEnvironmentQueryHarness(Effect.void);
+    const attached = yield* Deferred.make<void>();
+    const detached = yield* Deferred.make<void>();
+    const client = {
+      [WS_METHODS.terminalAttach]: () =>
+        Stream.fromEffect(Deferred.succeed(attached, undefined)).pipe(
+          Stream.drain,
+          Stream.concat(Stream.never),
+          Stream.ensuring(Deferred.succeed(detached, undefined)),
+        ),
+    } as unknown as RpcSession.RpcSession["client"];
+    yield* SubscriptionRef.set(
+      harness.supervisorSession,
+      Option.some({ ...QUERY_RPC_SESSION, client }),
+    );
+    const atoms = createTerminalEnvironmentAtoms(harness.runtime);
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    const unsubscribe = registry.subscribe(
+      atoms.attach({
+        environmentId: QUERY_ENVIRONMENT.environmentId,
+        input: { threadId: "thread-1", terminalId: "terminal-1", cwd: "/tmp/project" },
+      }),
+      () => {},
+      { immediate: true },
+    );
+    yield* Deferred.await(attached);
+
+    unsubscribe();
+    yield* Deferred.await(detached);
+  }),
+);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest";
+import { afterEach, assert, describe, expect, it, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -8,6 +8,19 @@ import { SourceControlProviderKind, type PullRequestReaction } from "@exodus/con
 import * as GitHubRequestPolicy from "../../../src/server/api/GitHubRequestPolicy.ts";
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
 import * as GitHubPullRequestApi from "../../../src/server/pull-request/GitHubPullRequestApi.ts";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { HttpClient, HttpClientResponse } from "effect/http";
+
+import * as GitHubRest from "../../../src/server/api/GitHubRest.ts";
+import * as GitHubCredentials from "../../../src/server/auth/GitHubCredentials.ts";
+import * as GitHubQuota from "../../../src/server/api/GitHubQuota.ts";
+import * as TestSourceControlHost from "@exodus/source-control-testing/TestSourceControlHost";
+import * as GitHubAppAccess from "../../../src/server/api/GitHubAppAccess.ts";
+import * as GitHubAppSignIn from "../../../src/server/auth/GitHubAppSignIn.ts";
 import type {
   GitHubPullRequestCore,
   GitHubPullRequestSearchItem,
@@ -1071,3 +1084,228 @@ describe("listChangeRequestsAcross", () => {
     }),
   );
 });
+
+
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+const coreResponse = (pullRequest: Readonly<Record<string, unknown>> = {}) => ({
+  data: {
+    repository: {
+      mergeCommitAllowed: true,
+      squashMergeAllowed: false,
+      rebaseMergeAllowed: true,
+      autoMergeAllowed: true,
+      viewerPermission: "WRITE",
+      pullRequest: {
+        number: 7,
+        title: "Pull request 7",
+        url: "https://github.com/acme/web/pull/7",
+        body: "",
+        isDraft: false,
+        mergeable: "MERGEABLE",
+        mergeStateStatus: "BLOCKED",
+        reviewDecision: null,
+        additions: 0,
+        deletions: 0,
+        changedFiles: 0,
+        mergedAt: null,
+        mergeCommit: null,
+        mergedBy: null,
+        closedAt: null,
+        isCrossRepository: false,
+        maintainerCanModify: true,
+        headRepositoryOwner: null,
+        headRepository: null,
+        headRef: null,
+        author: null,
+        autoMergeRequest: null,
+        headRefName: "feature",
+        baseRefName: "main",
+        headRefOid: "abc123",
+        state: "OPEN",
+        createdAt: "2026-07-01T00:00:00Z",
+        updatedAt: "2026-07-02T00:00:00Z",
+        viewerCanUpdate: true,
+        viewerDidAuthor: false,
+        viewerCanUpdateBranch: true,
+        baseRef: { compare: { behindBy: 2 } },
+        reviewRequests: { nodes: [] },
+        labels: { nodes: [] },
+        commits: { nodes: [] },
+        ...pullRequest,
+      },
+    },
+  },
+});
+
+type ApiCall =
+  | {
+      readonly kind: "graphql";
+      readonly authorization: string | undefined;
+      readonly partial?: boolean;
+      readonly operationName?: string;
+      readonly host: string;
+      readonly operation: string;
+      readonly query: string;
+      readonly variables?: Readonly<Record<string, unknown>>;
+    }
+  | ({ readonly kind: "rest" } & GitHubRest.GitHubRestInput);
+
+type ApiAnswer = Effect.Effect<GitHubRest.GitHubRestResponse, GitHubRequestPolicy.GitHubApiError>;
+
+function output(
+  body: string,
+  truncated = false,
+  invalidUtf8 = false,
+  headers: Readonly<Record<string, string>> = {},
+  status = 200,
+): GitHubRest.GitHubRestResponse {
+  return { status, headers, body, truncated, invalidUtf8 };
+}
+
+const mockedExecute = vi.fn<(call: ApiCall) => ApiAnswer>();
+const defaultCredential = (host: string) =>
+  Effect.succeed({ token: Redacted.make("token"), fingerprint: `${host}:token` });
+const mockedCredential =
+  vi.fn<
+    (
+      host: string,
+    ) => Effect.Effect<GitHubRequestPolicy.GitHubHeldCredential, GitHubRequestPolicy.GitHubApiError>
+  >(defaultCredential);
+const mockedAppToken = vi.fn<(host: string) => Effect.Effect<Option.Option<string>>>(
+  () => Effect.succeedNone,
+);
+const mockedStackMemberships = vi.fn<(call: ApiCall) => ApiAnswer>(() =>
+  Effect.succeed(output('{"data":{}}')),
+);
+
+function mutationAnswer(query: string) {
+  const root = /\)\{(\w+)(?:\(|\{|@)/.exec(query)?.[1];
+  return { data: root === undefined ? {} : { [root]: null } };
+}
+
+const mockApi = Layer.succeed(
+  GitHubRest.GitHubRest,
+  GitHubRest.GitHubRest.of({
+    rest: (input) => mockedExecute({ kind: "rest", ...input }),
+    credential: (host) => mockedCredential(host),
+    appCredential: () => Effect.succeedNone,
+  }),
+);
+
+const mockHttp = Layer.succeed(
+  HttpClient.HttpClient,
+  HttpClient.make((request) =>
+    Effect.gen(function* () {
+      const host = new URL(request.url).hostname.replace(/^api\./, "");
+      const sent =
+        request.body._tag === "Uint8Array"
+          ? (JSON.parse(new TextDecoder().decode(request.body.body)) as {
+              readonly query: string;
+              readonly operationName: string;
+              readonly variables: Readonly<Record<string, unknown>>;
+            })
+          : { query: "", operationName: "", variables: {} };
+      const call: ApiCall = {
+        kind: "graphql",
+        authorization: request.headers["authorization"],
+        host,
+        operation: "batch",
+        operationName: sent.operationName,
+        query: sent.query,
+        variables: sent.variables,
+        partial: true,
+      };
+      const answer = yield* (
+        sent.query.startsWith("query PullRequestStackMembership(")
+          ? mockedStackMemberships
+          : mockedExecute
+      )(call).pipe(
+        Effect.catchTags({
+          GitHubApiResponseError: (error) =>
+            Effect.succeed(output('{"message":"Bad gateway"}', false, false, {}, error.status)),
+        }),
+        Effect.orDie,
+      );
+      const body =
+        answer.body === "{}" && sent.query.startsWith("mutation ")
+          ? encodeJson(mutationAnswer(sent.query))
+          : answer.body;
+      return HttpClientResponse.fromWeb(
+        request,
+        new Response(body, {
+          status: answer.status,
+          headers: { "content-type": "application/json", ...answer.headers },
+        }),
+      );
+    }),
+  ),
+);
+
+const forkDetailLayer = GitHubPullRequestApi.layer.pipe(
+  Layer.provideMerge(GitHubAppAccess.layer),
+  Layer.provideMerge(mockApi),
+  Layer.provideMerge(GitHubRequestPolicy.layer),
+  Layer.provideMerge(
+    Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({
+      enabled: false,
+      token: (host) => mockedAppToken(host),
+      invalidate: () => Effect.void,
+    }),
+  ),
+  Layer.provideMerge(GitHubQuota.layer),
+  Layer.provideMerge(SourceControlRateLimit.layer),
+  Layer.provideMerge(mockHttp),
+  Layer.provideMerge(
+    Layer.succeed(GitHubCredentials.GitHubCredentials, {
+      get: (host) =>
+        mockedCredential(host).pipe(
+          Effect.map((held) => ({ source: "gh" as const, ...held, host })),
+          Effect.mapError(() => new GitHubCredentials.GitHubCliMissingError({ host })),
+        ),
+      saved: () => Effect.succeedNone,
+      fingerprint: (host, token) => Effect.succeed(`${host}:${token}`),
+      invalidate: () => Effect.void,
+    }),
+  ),
+  Layer.provide(NodeCrypto.layer),
+  Layer.provide(TestSourceControlHost.layer()),
+  Layer.provide(NodeServices.layer),
+);
+
+function queryAt(index: number): string {
+  const call = mockedExecute.mock.calls[index]?.[0];
+  assert.isDefined(call);
+  return call.kind === "graphql" ? call.query : "";
+}
+
+afterEach(() => {
+  mockedExecute.mockReset();
+  mockedStackMemberships.mockReset();
+  mockedCredential.mockReset();
+  mockedAppToken.mockReset();
+  mockedCredential.mockImplementation(defaultCredential);
+});
+
+
+it.effect("preserves the actual source fork name in provider detail", () =>
+  Effect.gen(function* () {
+    const answer = coreResponse({
+      state: "MERGED",
+      isCrossRepository: true,
+      headRepository: { nameWithOwner: "contributor/web-fork", viewerPermission: "WRITE" },
+      headRef: { id: "REF" },
+    });
+    mockedExecute.mockReturnValue(Effect.succeed(output(encodeJson(answer))));
+    const provider = yield* make.pipe(Effect.provide(forkDetailLayer));
+    const detail = yield* provider.getChangeRequest({
+      cwd: "/w",
+      repository: "acme/web",
+      host: "github.com",
+      number: 7,
+    });
+    expect(detail.headRepositoryNameWithOwner).toBe("contributor/web-fork");
+    expect(detail.viewerPermissions.actions).toContain("delete-branch");
+    expect(queryAt(0)).toContain("headRepository{nameWithOwner viewerPermission}");
+  }),
+);

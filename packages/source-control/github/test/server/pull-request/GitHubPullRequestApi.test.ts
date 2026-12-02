@@ -2585,27 +2585,6 @@ layer("GitHubPullRequestApi.layer", (it) => {
       }),
   );
 
-  it.effect("preserves the actual source fork name in provider detail", () =>
-    Effect.gen(function* () {
-      const answer = coreResponse({
-        state: "MERGED",
-        isCrossRepository: true,
-        headRepository: { nameWithOwner: "contributor/web-fork", viewerPermission: "WRITE" },
-        headRef: { id: "REF" },
-      });
-      mockedExecute.mockReturnValue(Effect.succeed(output(encodeJson(answer))));
-      const provider = yield* GitHubPullRequestProvider.make;
-      const detail = yield* provider.getChangeRequest({
-        cwd: "/w",
-        repository: "acme/web",
-        host: "github.com",
-        number: 7,
-      });
-      expect(detail.headRepositoryNameWithOwner).toBe("contributor/web-fork");
-      expect(detail.viewerPermissions.actions).toContain("delete-branch");
-      expect(queryAt(0)).toContain("headRepository{nameWithOwner viewerPermission}");
-    }),
-  );
 
   const branchToDelete = (pullRequest: Readonly<Record<string, unknown>> = {}) => ({
     data: {

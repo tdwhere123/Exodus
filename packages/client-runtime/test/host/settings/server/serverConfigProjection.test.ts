@@ -136,3 +136,39 @@ describe("applyServerConfigProjection provider catalogs", () => {
     expect(legacy.loadedCatalogDigest).toBeUndefined();
   });
 });
+
+const CONFIG = {
+  availableEditors: [],
+  issues: [],
+  keybindings: {},
+  keybindingsConfigPath: null,
+  observability: null,
+  providers: [],
+  settings: {},
+  environment: { capabilities: { environmentThemes: true } },
+} as unknown as ServerConfig;
+
+it("keeps published themes across a reconnect snapshot", () => {
+  const themes = [
+    {
+      id: "nightfall",
+      name: "Nightfall",
+      appearance: "dark",
+      canvas: "#1a1b26",
+      accent: "#7aa2f7",
+    },
+  ] as const;
+
+  const withThemes = applyServerConfigProjection(
+    applyServerConfigProjection(Option.none(), { version: 1, type: "snapshot", config: CONFIG }),
+    { version: 1, type: "environmentThemesUpdated", payload: { themes } },
+  );
+  expect(Option.getOrThrow(withThemes).config.environmentThemes).toEqual(themes);
+
+  const afterReconnect = applyServerConfigProjection(withThemes, {
+    version: 1,
+    type: "snapshot",
+    config: CONFIG,
+  });
+  expect(Option.getOrThrow(afterReconnect).config.environmentThemes).toEqual(themes);
+});
