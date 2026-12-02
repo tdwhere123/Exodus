@@ -154,7 +154,16 @@ function prepareReboundMergeBackHandoff(
 ) {
   const sourceProviderThread = providerThreadForRun(sourceProjection, sourceRun);
   if (sourceProviderThread === undefined || reserved.run.providerThreadId === null) {
-    return Effect.succeed(null);
+    return Effect.fail(
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause:
+          sourceProviderThread === undefined
+            ? `Cannot rebind queued merge-back: source run ${sourceRun.id} has no resolvable provider thread.`
+            : `Cannot rebind queued merge-back: queued run ${reserved.run.id} has no provider thread.`,
+      }),
+    );
   }
   const mergeBackDeltaItems = visibleConversationItems(
     sourceProjection,

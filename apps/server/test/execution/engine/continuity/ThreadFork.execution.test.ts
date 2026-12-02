@@ -2192,6 +2192,118 @@ it.effect(
   },
 );
 
+it.effect(
+  "a later same-fork merge-back that cannot prepare a handoff leaves the queued reservation",
+  () => {
+    const { started, layer } = queuedMergeBackCapture("queued-merge-back-unresolvable");
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const { parentId, parentBusyRunId, forkId } = yield* seedQueuedMergeBack(
+        "queued-merge-back-unresolvable",
+      );
+      const { queued, queuedRun } = yield* queueParentMergeBackMessage(
+        parentId,
+        "queued-merge-back-unresolvable-queue",
+      );
+      const reservedHandoffId = queuedRun.contextHandoffId;
+      const originalTransfer = queued.contextTransfers.find(
+        (transfer) => transfer.type === "merge_back" && transfer.status === "pending",
+      );
+      assert.isNotNull(reservedHandoffId);
+      assert.isDefined(originalTransfer);
+      assert.equal(originalTransfer.targetRunId, queuedRun.id);
+
+      const unresolvableForkRunId = RunId.make("queued-merge-back-unresolvable-fork-newer");
+      yield* writeParentRun({
+        threadId: forkId,
+        runId: unresolvableForkRunId,
+        ordinal: 2,
+        status: "completed",
+        text: "MERGE_BACK_UNRESOLVABLE_MARKER",
+      });
+      const refused = yield* orchestrator
+        .dispatch({
+          type: "thread.merge_back",
+          commandId: CommandId.make("queued-merge-back-unresolvable-newer"),
+          sourceThreadId: forkId,
+          targetThreadId: parentId,
+          sourcePoint: { type: "run", runId: unresolvableForkRunId },
+          createdBy: "user",
+          creationSource: "web",
+        })
+        .pipe(Effect.flip);
+      assert.equal(refused._tag, "OrchestratorDispatchError");
+      assert.include(String(refused.cause), "no resolvable provider thread");
+
+      const afterRefuse = yield* orchestrator.getThreadProjection(parentId);
+      const afterRun = afterRefuse.runs.find((run) => run.id === queuedRun.id);
+      assert.equal(
+        afterRefuse.contextHandoffs.find((handoff) => handoff.id === reservedHandoffId)?.status,
+        "ready",
+      );
+      assert.equal(afterRun?.contextHandoffId, reservedHandoffId);
+      const mergeBacks = afterRefuse.contextTransfers.filter(
+        (transfer) => transfer.type === "merge_back",
+      );
+      assert.lengthOf(mergeBacks, 1);
+      assert.equal(mergeBacks[0]?.id, originalTransfer.id);
+      assert.equal(mergeBacks[0]?.status, "pending");
+      assert.equal(mergeBacks[0]?.targetRunId, queuedRun.id);
+      assert.isUndefined(
+        afterRefuse.contextTransfers.find(
+          (transfer) =>
+            transfer.type === "merge_back" &&
+            transfer.sourcePoint.runId === unresolvableForkRunId,
+        ),
+      );
+
+      yield* completeBusyRun(parentId, parentBusyRunId);
+      const afterSequence = yield* orchestrator.getThreadEventSequence(parentId);
+      yield* orchestrator.dispatch({
+        type: "queued-run.start",
+        commandId: CommandId.make("queued-merge-back-unresolvable-start"),
+        threadId: parentId,
+        runId: queuedRun.id,
+      });
+      for (let attempt = 0; attempt < 5; attempt++) {
+        yield* worker.drain();
+        yield* TestClock.adjust("1 second");
+      }
+      yield* orchestrator
+        .streamStoredEventsFrom({
+          threadId: parentId,
+          afterSequence,
+          eventType: "run.updated",
+        })
+        .pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.threadId === parentId &&
+              event.payload.status === "running",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+        );
+      const turn = yield* Deferred.await(started);
+      const startedProjection = yield* orchestrator.getThreadProjection(parentId);
+      const consumed = startedProjection.contextTransfers.find(
+        (transfer) => transfer.type === "merge_back",
+      );
+      assert.equal(consumed?.id, originalTransfer.id);
+      assert.equal(consumed?.status, "consumed");
+      assert.equal(consumed?.resolution?.contextHandoffId, reservedHandoffId);
+      assert.equal(
+        startedProjection.runs.find((run) => run.id === queuedRun.id)?.contextHandoffId,
+        reservedHandoffId,
+      );
+      assert.include(JSON.stringify(turn), "MERGE_BACK_QUEUED_MARKER");
+      assert.notInclude(JSON.stringify(turn), "MERGE_BACK_UNRESOLVABLE_MARKER");
+    }).pipe(Effect.provide(layer));
+  },
+);
+
 const runForkWithFailingNativeSource = (forkFailures: number) => {
   const driver = ProviderDriverKind.make("claudeAgent");
   const instanceId = ProviderInstanceId.make("claudeAgent");
