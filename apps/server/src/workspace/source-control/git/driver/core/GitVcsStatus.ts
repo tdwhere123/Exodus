@@ -73,19 +73,19 @@ export interface GitVcsStatusDeps {
   readonly readConfigValue: GitVcsDriver.GitVcsDriver["Service"]["readConfigValue"];
   readonly currentListRefsGeneration: (gitCommonDir: string) => number;
   readonly parseReviewNumstat: (stdout: string) => import("@exodus/contracts/workspace").ReviewDiffFileStat[];
-  readonly readEmptyTreeHash: (cwd: string) => Effect.Effect<string, GitCommandError>;
+  readonly readEmptyTreeHash: (cwd: string) => Effect.Effect<string, GitCommandError, never>;
   readonly listRemoteNames: (
     cwd: string,
     gitDirArgs?: ReadonlyArray<string>,
-  ) => Effect.Effect<ReadonlyArray<string>, GitCommandError>;
+  ) => Effect.Effect<ReadonlyArray<string>, GitCommandError, never>;
   readonly resolvePrimaryDefaultBranchName: (
     cwd: string,
     gitDirArgs?: ReadonlyArray<string>,
-  ) => Effect.Effect<string | null, GitCommandError>;
+  ) => Effect.Effect<string | null, GitCommandError, never>;
   readonly computeAheadCountAgainstBase: (
     cwd: string,
     refName: string,
-  ) => Effect.Effect<number, GitCommandError>;
+  ) => Effect.Effect<number, GitCommandError, never>;
   readonly readBranchChangeTotals: (
     cwd: string,
     branch: string | null,
@@ -94,16 +94,16 @@ export interface GitVcsStatusDeps {
       readonly headOid: string | null;
       readonly indexPath?: string;
     },
-  ) => Effect.Effect<GitVcsDriver.GitStatusDetails["branchChanges"], GitCommandError>;
+  ) => Effect.Effect<GitVcsDriver.GitStatusDetails["branchChanges"], GitCommandError, never>;
   readonly refreshStatusUpstreamIfStale: (
     cwd: string,
     knownHeadRef?: string,
-  ) => Effect.Effect<string | undefined, GitCommandError>;
+  ) => Effect.Effect<string | undefined, GitCommandError, never>;
   readonly readStatusDetailsRemote: (
     cwd: string,
     refreshUpstream: boolean,
     includeAheadOfDefault: boolean,
-  ) => Effect.Effect<GitVcsDriver.GitRemoteStatusDetails, GitCommandError>;
+  ) => Effect.Effect<GitVcsDriver.GitRemoteStatusDetails, GitCommandError, never>;
 }
 
 export const makeGitVcsStatus = Effect.fn("makeGitVcsStatus")(function* (deps: GitVcsStatusDeps) {

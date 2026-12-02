@@ -2,67 +2,63 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
-
 import { GitCommandError } from "@exodus/contracts/workspace";
 import { parseRemoteNamesInGitOrder, parseRemoteRefWithRemoteNames } from "../../status/remoteRefs.ts";
 import { gitCommandContext } from "../../admission/gitResourceAdmission.ts";
 import { sourceControlDefinitions } from "../../../forge/sourceControlDefinitions.ts";
 import * as GitVcsDriver from "../GitVcsDriverContract.ts";
-import { classifyGitFailure, fetchFailureDetail } from "./GitVcsExecFailure.ts";
-import type { GitVcsExec, GitVcsRepositoryPaths } from "./GitVcsExec.ts";
+import {
+  branchNameFromHeadRef,
+  classifyGitFailure,
+  fetchFailureDetail,
+  isRefLockFailure,
+} from "./GitVcsExecFailure.ts";
+import {
+  parseRemoteFetchUrls,
+  sanitizeRemoteName,
+  type GitVcsExec,
+  type GitVcsRepositoryPaths,
+} from "./GitVcsExec.ts";
+import type { GitVcsStatusFetchEntry } from "./GitVcsFetch.ts";
 import { branchBaseConfigKey, isAliasOfUpstreamHead } from "./GitVcsStatusRemote.ts";
-
-function sanitizeRemoteName(value: string): string {
-  const sanitized = value.trim().replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-  return sanitized.length > 0 ? sanitized : "fork";
-}
-
-function parseRemoteFetchUrls(stdout: string): Map<string, string> {
-  const remotes = new Map<string, string>();
-  for (const line of stdout.split(/\r?\n/)) {
-    // Git tabs the URL and spaces the direction; partial clones append `(fetch) [blob:none]`.
-    const match = /^(\S+)\t(.+) \((fetch|push)\)(?:\s+\[[^\]]+\])?$/.exec(line);
-    if (!match) continue;
-    const [, remoteName = "", remoteUrl = "", direction = ""] = match;
-    if (direction !== "fetch" || remoteName.length === 0 || remoteUrl.length === 0) continue;
-    remotes.set(remoteName, remoteUrl);
-  }
-  return remotes;
-}
-
 export interface GitVcsRemoteDeps {
   readonly exec: GitVcsExec;
-  readonly readCurrentBranch: (operation: string, cwd: string) => Effect.Effect<string | null, GitCommandError>;
+  readonly readCurrentBranch: (operation: string, cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
   readonly readConfigValue: GitVcsDriver.GitVcsDriver["Service"]["readConfigValue"];
   readonly writeConfigValue: GitVcsDriver.GitVcsDriver["Service"]["writeConfigValue"];
   readonly resolveDefaultBranchName: (
     cwd: string,
     remoteName: string,
     gitDirArgs?: ReadonlyArray<string>,
-  ) => Effect.Effect<string | null, GitCommandError>;
+  ) => Effect.Effect<string | null, GitCommandError, never>;
   readonly resolveBaseBranchForNoUpstream: (
     cwd: string,
     branch: string,
     options?: { allowRemoteOfCurrent?: boolean },
-  ) => Effect.Effect<{ baseRef: string | null } | null, GitCommandError>;
-  readonly readCurrentUpstreamRef: (cwd: string) => Effect.Effect<string | null, GitCommandError>;
+  ) => Effect.Effect<{ baseRef: string | null } | null, GitCommandError, never>;
+  readonly readCurrentUpstreamRef: (cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
   readonly resolveCurrentUpstream: (
     cwd: string,
     upstreamRef: string,
-  ) => Effect.Effect<{ remoteName: string; branchName: string; upstreamRef: string } | null, GitCommandError>;
-  readonly resolveGitCommonDir: (cwd: string) => Effect.Effect<string, GitCommandError>;
+  ) => Effect.Effect<{ remoteName: string; branchName: string; upstreamRef: string } | null, GitCommandError, never>;
+  readonly resolveGitCommonDir: (cwd: string) => Effect.Effect<string, GitCommandError, never>;
   readonly resolveRepositoryPaths: (
     cwd: string,
     refresh?: boolean,
-  ) => Effect.Effect<GitVcsRepositoryPaths | null, GitCommandError>;
-  readonly primaryRemoteExistsCached: (gitCommonDir: string) => Effect.Effect<boolean, GitCommandError>;
-  readonly statusFetches: Map<
-    string,
-    {
-      state: { phase: "queued" | "running" | "claimed"; claimed: Deferred.Deferred<void>; finished: Deferred.Deferred<boolean> };
-      fiber: Fiber.Fiber<void, GitCommandError>;
-    }
-  >;
+  ) => Effect.Effect<GitVcsRepositoryPaths | null, GitCommandError, never>;
+  readonly primaryRemoteExistsCached: (gitCommonDir: string) => Effect.Effect<boolean, GitCommandError, never>;
+  readonly retryWhileConfigLocked: <A>(
+    effect: Effect.Effect<A, GitCommandError, never>,
+  ) => Effect.Effect<A, GitCommandError, never>;
+  readonly refreshStatusUpstream: (cwd: string) => Effect.Effect<string | undefined, GitCommandError, never>;
+  readonly readStatusDetailsRemote: (
+    cwd: string,
+    refreshUpstream: boolean,
+    includeAheadOfDefault: boolean,
+  ) => Effect.Effect<GitVcsDriver.GitRemoteStatusDetails, GitCommandError, never>;
+  readonly fetchRemoteTrackingBranch: GitVcsDriver.GitVcsDriver["Service"]["fetchRemoteTrackingBranch"];
+  readonly readBranchBase: GitVcsDriver.GitVcsDriver["Service"]["readBranchBase"];
+  readonly statusFetches: Map<string, GitVcsStatusFetchEntry>;
 }
 
 export const makeGitVcsRemote = (deps: GitVcsRemoteDeps) => {
@@ -78,6 +74,11 @@ export const makeGitVcsRemote = (deps: GitVcsRemoteDeps) => {
     resolveGitCommonDir,
     resolveRepositoryPaths,
     primaryRemoteExistsCached,
+    retryWhileConfigLocked,
+    refreshStatusUpstream,
+    readStatusDetailsRemote,
+    fetchRemoteTrackingBranch,
+    readBranchBase,
     statusFetches,
   } = deps;
   const { executeGit, executeGitWithStableDiagnostics, runGit, runGitStdout, runGitStdoutWithOptions } = exec;
@@ -102,13 +103,13 @@ export const makeGitVcsRemote = (deps: GitVcsRemoteDeps) => {
       },
     ).pipe(Effect.map((result) => result.exitCode === 0));
 
-  const originRemoteExists = (cwd: string): Effect.Effect<boolean, GitCommandError> =>
+  const originRemoteExists = (cwd: string): Effect.Effect<boolean, GitCommandError, never> =>
     remoteExists({ cwd, remoteName: "origin" });
 
   const listRemoteNames = (
     cwd: string,
     gitDirArgs: ReadonlyArray<string> = [],
-  ): Effect.Effect<ReadonlyArray<string>, GitCommandError> =>
+  ): Effect.Effect<ReadonlyArray<string>, GitCommandError, never> =>
     runGitStdout("GitVcsDriver.listRemoteNames", cwd, [...gitDirArgs, "remote"]).pipe(
       Effect.map(parseRemoteNamesInGitOrder),
     );

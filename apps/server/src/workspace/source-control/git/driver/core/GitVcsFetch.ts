@@ -23,7 +23,7 @@ import {
   isRefLockFailure,
 } from "./GitVcsExecFailure.ts";
 import { parseDefaultBranchFromRemoteHeadRef } from "./GitVcsExecFailure.ts";
-import type { GitVcsExec } from "./GitVcsExec.ts";
+import { privateObjectDirectoryEnv, type GitVcsExec } from "./GitVcsExec.ts";
 
 const FETCH_REMOTE_TIMEOUT_MS = Duration.toMillis(Duration.minutes(5));
 const STATUS_UPSTREAM_REFRESH_INTERVAL = Duration.seconds(15);
@@ -50,23 +50,33 @@ function statusUpstreamRefreshFailureCooldown(consecutiveFailures: number): Dura
   return Duration.min(Duration.millis(cooldownMs), STATUS_UPSTREAM_REFRESH_FAILURE_MAX_COOLDOWN);
 }
 
+export type GitVcsStatusFetchState = {
+  phase: "queued" | "running" | "claimed";
+  claimed: Deferred.Deferred<void>;
+  finished: Deferred.Deferred<boolean>;
+};
+export type GitVcsStatusFetchEntry = {
+  state: GitVcsStatusFetchState;
+  fiber: Fiber.Fiber<void, GitCommandError>;
+};
+
 export interface GitVcsFetchDeps {
   readonly exec: GitVcsExec;
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
   readonly hostPlatform: NodeJS.Platform;
   readonly serviceScope: Scope.Scope;
-  readonly resolvePrimaryRemoteName: (cwd: string) => Effect.Effect<string, GitCommandError>;
+  readonly resolvePrimaryRemoteName: (cwd: string) => Effect.Effect<string, GitCommandError, never>;
   readonly listRemoteNames: (
     cwd: string,
     gitDirArgs?: ReadonlyArray<string>,
-  ) => Effect.Effect<ReadonlyArray<string>, GitCommandError>;
-  readonly branchExists: (cwd: string, refName: string) => Effect.Effect<boolean, GitCommandError>;
+  ) => Effect.Effect<ReadonlyArray<string>, GitCommandError, never>;
+  readonly branchExists: (cwd: string, refName: string) => Effect.Effect<boolean, GitCommandError, never>;
   readonly createBranchAt: (
     operation: string,
     input: GitVcsDriver.GitCreateBranchInput,
     fallbackErrorDetail: string,
-  ) => Effect.Effect<void, GitCommandError>;
+  ) => Effect.Effect<void, GitCommandError, never>;
 }
 
 export const makeGitVcsFetch = Effect.fn("makeGitVcsFetch")(function* (deps: GitVcsFetchDeps) {
@@ -82,44 +92,8 @@ export const makeGitVcsFetch = Effect.fn("makeGitVcsFetch")(function* (deps: Git
     createBranchAt,
   } = deps;
   const { executeGit, executeGitWithStableDiagnostics, runGit, runGitStdout } = exec;
-  type StatusFetchState = {
-    phase: "queued" | "running" | "claimed";
-    claimed: Deferred.Deferred<void>;
-    finished: Deferred.Deferred<boolean>;
-  };
-  const statusFetches = new Map<
-    string,
-    {
-      state: StatusFetchState;
-      fiber: Fiber.Fiber<void, GitCommandError>;
-    }
-  >();
+  const statusFetches = new Map<string, GitVcsStatusFetchEntry>();
   const statusFetchProcesses = yield* Semaphore.make(4);
-
-  const privateObjectDirectoryEnv = (
-    privateObjects: string,
-    repositoryObjects: string,
-    countObjects: string,
-  ) => {
-    // Git prints an entry C-quoted when it needs quoting; quote the rest the same way, so a
-    // path holding the list separator stays one entry (Git 2.11.1+).
-    const quoted = (entry: string) =>
-      entry.startsWith('"') ? entry : `"${entry.replace(/[\\"]/g, "\\$&")}"`;
-    const alternates = [
-      repositoryObjects,
-      ...countObjects
-        .split("\n")
-        .flatMap((line) =>
-          line.startsWith("alternate: ") ? [line.slice("alternate: ".length)] : [],
-        ),
-    ];
-    return {
-      GIT_OBJECT_DIRECTORY: privateObjects,
-      GIT_ALTERNATE_OBJECT_DIRECTORIES: alternates
-        .map(quoted)
-        .join(hostPlatform === "win32" ? ";" : ":"),
-    } satisfies NodeJS.ProcessEnv;
-  };
 
   // Moves finished packs and loose objects into the repository, as Git's own quarantine does. A
   // pack's index goes last: Git reads a pack as soon as it sees the index.
@@ -185,7 +159,12 @@ export const makeGitVcsFetch = Effect.fn("makeGitVcsFetch")(function* (deps: Git
           ...fetchOptions,
           env: {
             ...STATUS_UPSTREAM_REFRESH_ENV,
-            ...privateObjectDirectoryEnv(writableObjects, objectsPath, objectDirectories),
+            ...privateObjectDirectoryEnv(
+              hostPlatform,
+              writableObjects,
+              objectsPath,
+              objectDirectories,
+            ),
           },
         });
         const { stderr } = yield* executeGit(
@@ -244,7 +223,7 @@ export const makeGitVcsFetch = Effect.fn("makeGitVcsFetch")(function* (deps: Git
         if (pending) return pending.fiber;
         const claimed = yield* Deferred.make<void>();
         const finished = yield* Deferred.make<boolean>();
-        const state: StatusFetchState = { phase: "queued", claimed, finished };
+        const state: GitVcsStatusFetchState = { phase: "queued", claimed, finished };
         // Frequent poll deadlines and disconnected clients must not interrupt a
         // healthy writer. A separate safety limit prevents a hung transport from
         // occupying its worker slot indefinitely.
@@ -341,7 +320,7 @@ export const makeGitVcsFetch = Effect.fn("makeGitVcsFetch")(function* (deps: Git
     cwd: string,
     remoteName: string,
     gitDirArgs: ReadonlyArray<string> = [],
-  ): Effect.Effect<string | null, GitCommandError> =>
+  ): Effect.Effect<string | null, GitCommandError, never> =>
     executeGit(
       "GitVcsDriver.resolveDefaultBranchName",
       cwd,

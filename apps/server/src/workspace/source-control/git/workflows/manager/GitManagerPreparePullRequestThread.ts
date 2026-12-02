@@ -4,7 +4,7 @@ import { GitManagerError, type GitManagerServiceError } from "@exodus/contracts/
 import * as ProjectSetupScriptRunner from "../../../../project/worktrees/ProjectSetupScriptRunner.ts";
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
 import * as SourceControlProvider from "@exodus/source-control-core/server/SourceControlProvider";
-import type { GitManager } from "../GitManager.ts";
+import type { GitManager } from "../GitManagerContract.ts";
 import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   normalizePullRequestReference,
@@ -31,7 +31,7 @@ export interface GitManagerPreparePullRequestThreadDeps {
     readonly cwd: string;
     readonly threadId?: ThreadId | undefined;
     readonly projectId?: ProjectId | undefined;
-  }) => Effect.Effect<{ settings: { worktreeSubmodules: unknown } }, unknown>;
+  }) => Effect.Effect<{ settings: { worktreeSubmodules: unknown } }, never, never>;
   readonly prBranch: GitManagerPullRequestBranch;
   readonly invalidateStatus: GitManager["Service"]["invalidateStatus"];
 }

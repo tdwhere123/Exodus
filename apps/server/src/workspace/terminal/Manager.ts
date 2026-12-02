@@ -318,10 +318,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     processRunner,
     posixPsCommand,
     fileSystem,
-    processTable: options.processTable,
-    subprocessInspector: options.subprocessInspector,
-    foregroundProcessGroup: options.foregroundProcessGroup,
+    ...(options.processTable === undefined ? {} : { processTable: options.processTable }),
+    ...(options.subprocessInspector === undefined
+      ? {}
+      : { subprocessInspector: options.subprocessInspector }),
+    ...(options.foregroundProcessGroup === undefined
+      ? {}
+      : { foregroundProcessGroup: options.foregroundProcessGroup }),
   });
+  const forkBackground = <A, E, R = never>(effect: Effect.Effect<A, E, R>) => {
+    runFork(effect);
+  };
   const processControl = makeTerminalProcessControl({
     platform,
     processKillGraceMs,
@@ -331,7 +338,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     historyStore,
     inspectorSource,
     publishEvent,
-    runFork,
+    runFork: forkBackground,
     registerTerminalProcesses,
     unregisterTerminal,
   });
@@ -347,7 +354,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     access,
     processControl,
     publishEvent,
-    runFork,
+    runFork: forkBackground,
     unregisterTerminal,
   });
   const lifecycle = makeTerminalSessionLifecycle({
@@ -365,7 +372,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     publishEvent,
     withSharedGrid: viewers.withSharedGrid,
     resizeSession: viewers.resizeSession,
-    resolveProviderInstanceEnvironment: options.resolveProviderInstanceEnvironment,
+    ...(options.resolveProviderInstanceEnvironment === undefined
+      ? {}
+      : { resolveProviderInstanceEnvironment: options.resolveProviderInstanceEnvironment }),
     unregisterTerminal,
   });
   const streams = makeTerminalSessionStreams({
@@ -375,7 +384,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     lifecycle,
     historyStore,
     publishEvent,
-    runFork,
+    runFork: forkBackground,
     terminalEventListeners,
   });
 

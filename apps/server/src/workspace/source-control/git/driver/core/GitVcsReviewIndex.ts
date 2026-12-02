@@ -1,6 +1,7 @@
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as HostProcess from "@exodus/shared/HostProcess";
 
@@ -32,22 +33,22 @@ export interface GitVcsReviewIndexDeps {
   readonly resolveRepositoryPaths: (
     cwd: string,
     refresh?: boolean,
-  ) => Effect.Effect<GitVcsRepositoryPaths | null, GitCommandError>;
+  ) => Effect.Effect<GitVcsRepositoryPaths | null, GitCommandError, never>;
   readonly readCurrentBranch: (
     operation: string,
     cwd: string,
-  ) => Effect.Effect<string | null, GitCommandError>;
-  readonly branchExists: (cwd: string, refName: string) => Effect.Effect<boolean, GitCommandError>;
+  ) => Effect.Effect<string | null, GitCommandError, never>;
+  readonly branchExists: (cwd: string, refName: string) => Effect.Effect<boolean, GitCommandError, never>;
   readonly resolveBaseBranchForNoUpstream: (
     cwd: string,
     branch: string,
     options?: { allowRemoteOfCurrent?: boolean },
-  ) => Effect.Effect<{ baseRef: string | null; comparisonRef?: string } | null, GitCommandError>;
+  ) => Effect.Effect<{ baseRef: string | null; comparisonRef?: string } | null, GitCommandError, never>;
   readonly resolveComparisonBaseRef: (
     cwd: string,
     baseRef: string,
-  ) => Effect.Effect<{ baseRef: string; comparisonRef: string } | null, GitCommandError>;
-  readonly supportsPathspecFromFile: (cwd: string) => Effect.Effect<boolean, GitCommandError>;
+  ) => Effect.Effect<{ baseRef: string; comparisonRef: string } | null, GitCommandError, never>;
+  readonly supportsPathspecFromFile: (cwd: string) => Effect.Effect<boolean, GitCommandError, never>;
 }
 
 export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
@@ -330,7 +331,9 @@ export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
           : null;
     if (base === null) return { baseRef: null, mergeBase: "HEAD" };
     const { baseRef, comparisonRef } = base;
-    const args = ["merge-base", "--end-of-options", comparisonRef, "HEAD"];
+    const mergeRef = comparisonRef ?? baseRef;
+    if (mergeRef == null) return { baseRef: null, mergeBase: "HEAD" };
+    const args = ["merge-base", "--end-of-options", mergeRef, "HEAD"];
     const result = yield* executeGit("GitVcsDriver.resolveReviewMergeBase", cwd, args, {
       allowNonZeroExit: true,
     });

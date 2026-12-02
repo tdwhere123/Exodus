@@ -1,4 +1,5 @@
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { GitCommandError, type GitManagerServiceError } from "@exodus/contracts/workspace";
@@ -66,12 +67,13 @@ export interface GitManagerRemoteDeps {
     cwd: string,
   ) => Effect.Effect<
     SourceControlProvider.SourceControlProvider["Service"],
-    GitManagerServiceError
+    GitManagerServiceError,
+    never
   >;
   readonly readRemoteUrl: (
     cwd: string,
     remoteName: string,
-  ) => Effect.Effect<string | null, GitManagerServiceError>;
+  ) => Effect.Effect<string | null, GitManagerServiceError, never>;
   readonly gitReads: PrLookupGitReads;
 }
 

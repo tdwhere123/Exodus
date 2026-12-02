@@ -14,7 +14,7 @@ import { sourceControlDefinitions } from "../../../forge/sourceControlDefinition
 import * as GitVcsDriver from "../../driver/GitVcsDriver.ts";
 import * as SourceControlProvider from "@exodus/source-control-core/server/SourceControlProvider";
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
-import type { GitManager } from "../GitManager.ts";
+import type { GitManager } from "../GitManagerContract.ts";
 
 export interface OpenPrInfo {
   number: number;
@@ -268,6 +268,7 @@ export function toPullRequestInfo(summary: ChangeRequest): PullRequestInfo {
       ? { headRepositoryOwnerLogin: summary.headRepositoryOwnerLogin }
       : {}),
   };
+}
 
 export function toStatusPr(pr: PullRequestInfo): {
   number: number;

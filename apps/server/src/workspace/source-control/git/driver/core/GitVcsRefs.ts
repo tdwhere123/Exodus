@@ -10,10 +10,15 @@ import * as Schedule from "effect/Schedule";
 
 import { GitCommandError, type VcsRef } from "@exodus/contracts/workspace";
 import { dedupeRemoteBranchesWithLocalMatches } from "@exodus/shared/git";
-import { parseRemoteRefWithRemoteNames } from "../../status/remoteRefs.ts";
+import { parseRemoteNames, parseRemoteRefWithRemoteNames } from "../../status/remoteRefs.ts";
 import { gitCommandContext } from "../../admission/gitResourceAdmission.ts";
 import * as GitVcsDriver from "../GitVcsDriverContract.ts";
-import { classifyGitFailure, isMissingGitCwdError, refuseOptionLikeRefName } from "./GitVcsExecFailure.ts";
+import {
+  classifyGitFailure,
+  isMissingGitCwdError,
+  parseDefaultBranchFromRemoteHeadRef,
+  refuseOptionLikeRefName,
+} from "./GitVcsExecFailure.ts";
 import { branchBaseConfigKey, legacyBranchBaseConfigKey } from "./GitVcsStatusRemote.ts";
 import {
   REF_SNAPSHOT_MAX_OUTPUT_BYTES,
@@ -114,19 +119,20 @@ export interface GitVcsRefsDeps {
   readonly resolveRepositoryPaths: (
     cwd: string,
     refresh?: boolean,
-  ) => Effect.Effect<GitVcsRepositoryPaths | null, GitCommandError>;
-  readonly resolveGitCommonDir: (cwd: string) => Effect.Effect<string, GitCommandError>;
-  readonly readGitCommonDir: (cwd: string) => Effect.Effect<string | null, GitCommandError>;
+  ) => Effect.Effect<GitVcsRepositoryPaths | null, GitCommandError, never>;
+  readonly resolveGitCommonDir: (cwd: string) => Effect.Effect<string, GitCommandError, never>;
+  readonly readGitCommonDir: (cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
   readonly readCurrentBranch: (
     operation: string,
     cwd: string,
-  ) => Effect.Effect<string | null, GitCommandError>;
-  readonly resolvePrimaryRemoteName: (cwd: string) => Effect.Effect<string, GitCommandError>;
+  ) => Effect.Effect<string | null, GitCommandError, never>;
+  readonly resolvePrimaryRemoteName: (cwd: string) => Effect.Effect<string, GitCommandError, never>;
   readonly remoteBranchExists: GitVcsDriver.GitVcsDriver["Service"]["remoteBranchExists"];
+  readonly branchExists: (cwd: string, refName: string) => Effect.Effect<boolean, GitCommandError, never>;
   readonly listRemoteNames: (
     cwd: string,
     gitDirArgs?: ReadonlyArray<string>,
-  ) => Effect.Effect<ReadonlyArray<string>, GitCommandError>;
+  ) => Effect.Effect<ReadonlyArray<string>, GitCommandError, never>;
   readonly switchRef: GitVcsDriver.GitVcsDriver["Service"]["switchRef"];
   readonly normalizeRepositoryPathsCacheKey: (cwd: string) => string;
   readonly getRepositoryPathsCache: () => Cache.Cache<
@@ -152,6 +158,7 @@ export const makeGitVcsRefs = Effect.fn("makeGitVcsRefs")(function* (deps: GitVc
     readCurrentBranch,
     resolvePrimaryRemoteName,
     remoteBranchExists,
+    branchExists,
     listRemoteNames,
     switchRef,
     normalizeRepositoryPathsCacheKey,
@@ -265,7 +272,7 @@ export const makeGitVcsRefs = Effect.fn("makeGitVcsRefs")(function* (deps: GitVc
 
   // Git never waits for .git/config.lock, and git run outside T3, such as an agent's, can hold it.
   // Only writes that are safe to repeat retry.
-  const retryWhileConfigLocked = <A>(effect: Effect.Effect<A, GitCommandError>) =>
+  const retryWhileConfigLocked = <A>(effect: Effect.Effect<A, GitCommandError, never>) =>
     effect.pipe(
       Effect.retry({
         while: (error) => error.reason === "config_locked",

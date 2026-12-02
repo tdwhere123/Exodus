@@ -1,8 +1,10 @@
 import * as Cache from "effect/Cache";
 import * as Data from "effect/Data";
+import * as Digest from "effect/crypto/Digest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -90,41 +92,43 @@ export interface GitVcsStatusRemoteDeps {
   readonly exec: GitVcsExec;
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
-  readonly automaticFetchInterval: Effect.Effect<Duration.Duration>;
-  readonly resolveGitCommonDir: (cwd: string) => Effect.Effect<string, GitCommandError>;
+  readonly automaticFetchInterval: Effect.Effect<Duration.Duration, never, never>;
+  readonly resolveGitCommonDir: (cwd: string) => Effect.Effect<string, GitCommandError, never>;
   readonly resolveRepositoryPaths: (
     cwd: string,
     refresh?: boolean,
-  ) => Effect.Effect<GitVcsRepositoryPaths | null, GitCommandError>;
-  readonly readWorktreeRoot: (cwd: string) => Effect.Effect<string | null, GitCommandError>;
+  ) => Effect.Effect<GitVcsRepositoryPaths | null, GitCommandError, never>;
+  readonly readWorktreeRoot: (cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
   readonly readCurrentBranch: (
     operation: string,
     cwd: string,
-  ) => Effect.Effect<string | null, GitCommandError>;
-  readonly readGitCommonDir: (cwd: string) => Effect.Effect<string | null, GitCommandError>;
+  ) => Effect.Effect<string | null, GitCommandError, never>;
+  readonly readGitCommonDir: (cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
   readonly readConfigValue: GitVcsDriver.GitVcsDriver["Service"]["readConfigValue"];
   readonly listRemoteNames: (
     cwd: string,
     gitDirArgs?: ReadonlyArray<string>,
-  ) => Effect.Effect<ReadonlyArray<string>, GitCommandError>;
-  readonly hasAnyRemote: (cwd: string) => Effect.Effect<boolean, GitCommandError>;
-  readonly findPrimaryRemoteName: (cwd: string) => Effect.Effect<string | null, GitCommandError>;
+  ) => Effect.Effect<ReadonlyArray<string>, GitCommandError, never>;
+  readonly hasAnyRemote: (cwd: string) => Effect.Effect<boolean, GitCommandError, never>;
+  readonly findPrimaryRemoteName: (cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
   readonly resolvePrimaryDefaultBranchName: (
     cwd: string,
     gitDirArgs?: ReadonlyArray<string>,
-  ) => Effect.Effect<string | null, GitCommandError>;
-  readonly originRemoteExists: (cwd: string) => Effect.Effect<boolean, GitCommandError>;
+  ) => Effect.Effect<string | null, GitCommandError, never>;
+  readonly originRemoteExists: (cwd: string) => Effect.Effect<boolean, GitCommandError, never>;
   readonly refreshStatusRemote: (
     gitCommonDir: string,
     remoteName: string,
-  ) => Effect.Effect<void, GitCommandError>;
+  ) => Effect.Effect<void, GitCommandError, never>;
   readonly readBranchBase: GitVcsDriver.GitVcsDriver["Service"]["readBranchBase"];
-  readonly branchExists: (cwd: string, refName: string) => Effect.Effect<boolean, GitCommandError>;
+  readonly branchExists: (cwd: string, refName: string) => Effect.Effect<boolean, GitCommandError, never>;
   readonly resolveDefaultBranchName: (
     cwd: string,
     remoteName: string,
     gitDirArgs?: ReadonlyArray<string>,
-  ) => Effect.Effect<string | null, GitCommandError>;
+  ) => Effect.Effect<string | null, GitCommandError, never>;
+  readonly remoteBranchExists: GitVcsDriver.GitVcsDriver["Service"]["remoteBranchExists"];
+  readonly normalizeRepositoryPathsCacheKey: (cwd: string) => string;
 }
 
 export const makeGitVcsStatusRemote = Effect.fn("makeGitVcsStatusRemote")(function* (
@@ -150,7 +154,10 @@ export const makeGitVcsStatusRemote = Effect.fn("makeGitVcsStatusRemote")(functi
     readBranchBase,
     branchExists,
     resolveDefaultBranchName,
+    remoteBranchExists,
+    normalizeRepositoryPathsCacheKey,
   } = deps;
+  const digest = yield* Digest.Digest;
   const { executeGit, executeGitWithStableDiagnostics, runGit, runGitStdout } = exec;
 
   const readCurrentUpstreamRef = Effect.fn("readCurrentUpstreamRef")(function* (cwd: string) {
@@ -487,10 +494,11 @@ export const makeGitVcsStatusRemote = Effect.fn("makeGitVcsStatusRemote")(functi
     },
   );
 
-  const computeAheadCountAgainstBase = Effect.fn("computeAheadCountAgainstBase")(function* (
+  const computeAheadCountAgainstBase: (
     cwd: string,
     refName: string,
-  ) {
+  ) => Effect.Effect<number, GitCommandError, never> = Effect.fn("computeAheadCountAgainstBase")(
+    function* (cwd: string, refName: string) {
     const base = yield* resolveBaseBranchForNoUpstream(cwd, refName);
     if (!base) {
       return 0;

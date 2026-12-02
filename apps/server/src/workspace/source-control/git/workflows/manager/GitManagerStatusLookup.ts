@@ -1,12 +1,13 @@
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import { GitManagerError, type GitManagerServiceError } from "@exodus/contracts/workspace";
 import { sourceControlDefinitions } from "../../../forge/sourceControlDefinitions.ts";
 import * as GitVcsDriver from "../../driver/GitVcsDriver.ts";
-import type { GitManager } from "../GitManager.ts";
+import type { GitManager } from "../GitManagerContract.ts";
 import {
   BRANCH_PR_LOOKUP_CONCURRENCY,
   PR_LOOKUP_CACHE_CAPACITY,

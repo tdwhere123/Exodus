@@ -1,33 +1,13 @@
 import * as ByteSize from "effect/ByteSize";
 import * as Config from "effect/Config";
-import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import {
-  GitActionProgressEvent,
-  GitCommandError,
-  GitPreparePullRequestThreadInput,
-  GitPreparePullRequestThreadResult,
-  GitPullRequestRefInput,
-  GitResolvePullRequestResult,
-  GitRunStackedActionInput,
-  GitRunStackedActionResult,
-  VcsStatusInput,
-  VcsStatusResult,
-  GitManagerError,
-  type VcsStatusLocalResult,
-  type VcsStatusRemoteResult,
-  type ThreadPullRequestKey,
-  type VcsCreateWorktreeInput,
-  type VcsCreateWorktreeResult,
-  type GitManagerServiceError,
-} from "@exodus/contracts/workspace";
+import { GitCommandError, GitManagerError } from "@exodus/contracts/workspace";
 import { type OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
@@ -66,117 +46,22 @@ import {
   makeGitManagerStackedActions,
   type SourceControlTextGenerationSettings,
 } from "./manager/GitManagerStackedActions.ts";
+import { GitManager } from "./GitManagerContract.ts";
 
 export {
   pullRequestRepositoryKey,
   parseRepositoryNameWithOwnerFromRemoteUrl,
   matchesBranchHeadContext,
 } from "./manager/GitManagerPullRequestBranch.ts";
-
-export interface GitActionProgressReporter {
-  readonly publish: (event: GitActionProgressEvent) => Effect.Effect<void, never>;
-}
-
-export interface GitRunStackedActionOptions {
-  readonly actionId?: string;
-  readonly progressReporter?: GitActionProgressReporter;
-}
-
-export interface GitLocalStatusOptions {
-  /** Defaults to true. The branch-wide totals cost about half of a local status read. */
-  readonly includeBranchChanges?: boolean;
-}
-
-export interface GitRemoteStatusOptions extends GitVcsDriver.GitRemoteStatusOptions {
-  readonly refreshMissingPullRequest?: boolean;
-  /** Details the caller just read without fetching; used instead of reading them again. */
-  readonly statusDetails?: GitVcsDriver.GitRemoteStatusDetails;
-}
-
-export type GitBranchPullRequest = NonNullable<VcsStatusResult["pr"]> & {
-  readonly repositoryKey: string | null;
-  readonly updatedAt: string | null;
-  readonly closedAt?: string | null;
-  readonly mergedAt?: string | null;
-  readonly headSha?: string | null;
-};
-export type { GitCreatePullRequestResult } from "./draftOpenedPullRequest.ts";
-
-export class GitManager extends Context.Service<
+export {
   GitManager,
-  {
-    readonly createWorktree: (
-      input: VcsCreateWorktreeInput,
-      options?: GitVcsDriver.CreateWorktreeOptions,
-    ) => Effect.Effect<VcsCreateWorktreeResult, GitCommandError>;
-    readonly status: (
-      input: VcsStatusInput,
-    ) => Effect.Effect<VcsStatusResult, GitManagerServiceError>;
-    readonly localStatus: (
-      input: VcsStatusInput,
-      options?: GitLocalStatusOptions,
-    ) => Effect.Effect<VcsStatusLocalResult, GitManagerServiceError>;
-    readonly remoteStatus: (
-      input: VcsStatusInput,
-      options?: GitRemoteStatusOptions,
-    ) => Effect.Effect<VcsStatusRemoteResult | null, GitManagerServiceError>;
-    /**
-     * refresh queries the host; freshGitState rereads only git state and is required before persisting.
-     * A merged or closed answer is confirmed against git state unless confirmTerminal is false;
-     * callers that opt out confirm before acting on it.
-     */
-    readonly branchPullRequest: (
-      input: { readonly cwd: string; readonly branch: string },
-      options?: {
-        readonly refresh?: boolean;
-        readonly freshGitState?: boolean;
-        readonly confirmTerminal?: boolean;
-        /** Also accept a pull request merged inside a fork when the host searched upstream. */
-        readonly includeHeadRepository?: boolean;
-      },
-    ) => Effect.Effect<GitBranchPullRequest | null, GitManagerServiceError>;
-    /** Whether T3 checked this pull request out onto the branch, which ties it to later threads. */
-    readonly checkedOutPullRequest: (input: {
-      readonly cwd: string;
-      readonly branch: string;
-      readonly url: string;
-    }) => Effect.Effect<boolean>;
-    readonly invalidateLocalStatus: (cwd: string) => Effect.Effect<void, never>;
-    readonly invalidateRemoteStatus: (cwd: string) => Effect.Effect<void, never>;
-    readonly invalidateStatus: (cwd: string) => Effect.Effect<void, never>;
-    readonly resolvePullRequest: (
-      input: GitPullRequestRefInput,
-    ) => Effect.Effect<GitResolvePullRequestResult, GitManagerServiceError>;
-    readonly preparePullRequestThread: (
-      input: GitPreparePullRequestThreadInput,
-    ) => Effect.Effect<GitPreparePullRequestThreadResult, GitManagerServiceError>;
-    readonly runStackedAction: (
-      input: GitRunStackedActionInput,
-      options?: GitRunStackedActionOptions,
-    ) => Effect.Effect<GitRunStackedActionResult, GitManagerServiceError>;
-    /** Pushes the checkout's branch when needed, then opens its PR or returns the one already open. */
-    readonly createPullRequest: (input: {
-      readonly cwd: string;
-      readonly projectId: ProjectId;
-      readonly title: string;
-      readonly body: string;
-      readonly baseBranch?: string | undefined;
-      readonly draft?: boolean | undefined;
-      /**
-       * Opens it where only people with write access see it. The branch goes to the host's
-       * private companion repository and never to the repository itself. Fails on a host
-       * without private pull requests.
-       */
-      readonly private?: boolean | undefined;
-    }) => Effect.Effect<GitCreatePullRequestResult, GitManagerServiceError>;
-    readonly subscribePullRequestStateChanges: Effect.Effect<
-      Stream.Stream<ThreadPullRequestKey>,
-      never,
-      Scope.Scope
-    >;
-  }
->()("@exodus/server/workspace/source-control/git/workflows/GitManager") {}
-
+  type GitActionProgressReporter,
+  type GitRunStackedActionOptions,
+  type GitLocalStatusOptions,
+  type GitRemoteStatusOptions,
+  type GitBranchPullRequest,
+} from "./GitManagerContract.ts";
+export type { GitCreatePullRequestResult } from "./draftOpenedPullRequest.ts";
 
 const PR_THREAD_CONTEXT_BYTES = 16_000;
 const PR_THREAD_COMMAND_OUTPUT_CHARS = 2_000;

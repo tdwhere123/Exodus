@@ -11,6 +11,7 @@ import * as Stream from "effect/Stream";
 import {
   GitCommandError,
   SourceControlProviderError,
+  type GitManagerServiceError,
   type ThreadPullRequestKey,
   type VcsStatusLocalResult,
   type VcsStatusRemoteResult,
@@ -25,9 +26,8 @@ import { detachStackFrame } from "../../worktrees/detachStackFrame.ts";
 import * as GitVcsDriver from "../../driver/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "../../driver/GitVcsDriverCore.ts";
 import * as RuntimePolicy from "../../../../project/store/WorkspaceRuntimePolicy.ts";
-import type { GitManager, GitRemoteStatusOptions } from "../GitManager.ts";
-import type { GitManagerRemote } from "./GitManagerRemote.ts";
-import { toStatusPr, type PullRequestInfo } from "./GitManagerPullRequestBranch.ts";
+import type { GitManager, GitRemoteStatusOptions } from "../GitManagerContract.ts";
+import { toStatusPr, type BranchHeadContext, type PullRequestInfo } from "./GitManagerPullRequestBranch.ts";
 
 const STATUS_RESULT_CACHE_TTL = Duration.seconds(1);
 const STATUS_RESULT_CACHE_CAPACITY = 2_048;
@@ -186,7 +186,38 @@ export interface GitManagerStatusDeps {
   readonly gitCore: GitVcsDriver.GitVcsDriver["Service"];
   readonly isProjectlessCwd: (cwd: string) => Effect.Effect<boolean, never>;
   readonly gitReads: PrLookupGitReads;
-  readonly remote: GitManagerRemote;
+  readonly remote: {
+    readonly resolveHostingProviderForLocalStatus: (
+      cwd: string,
+      branch: string | null,
+    ) => Effect.Effect<
+      import("@exodus/source-control-core/shared/definition").SourceControlProviderInfo | null,
+      GitManagerServiceError,
+      never
+    >;
+    readonly resolveLookupHeadContext: (
+      cwd: string,
+      details: {
+        branch: string;
+        upstreamRef: string | null;
+        defaultBranch: string | null;
+        remoteName?: string;
+      },
+    ) => Effect.Effect<
+      { readonly headContext: BranchHeadContext; readonly lookup: boolean },
+      GitManagerServiceError,
+      never
+    >;
+    readonly isUnpublishedBranch: (
+      cwd: string,
+      headContext: Pick<BranchHeadContext, "headBranch" | "localBranch">,
+    ) => Effect.Effect<boolean, GitCommandError | GitManagerServiceError, never>;
+    readonly findLatestPrForHeadContext: (
+      cwd: string,
+      headContext: BranchHeadContext,
+      defaultBranch: string | null,
+    ) => Effect.Effect<PullRequestInfo | null, GitManagerServiceError, never>;
+  };
 }
 
 export const makeGitManagerStatus = (deps: GitManagerStatusDeps) =>

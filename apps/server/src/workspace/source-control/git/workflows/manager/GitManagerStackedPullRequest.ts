@@ -4,6 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import {
+  GitCommandError,
   GitManagerError,
   GitRunStackedActionResult,
   type GitManagerServiceError,
@@ -17,12 +18,12 @@ import * as PullRequestService from "../../../pull-request/core/PullRequestServi
 import * as SourceControlProvider from "@exodus/source-control-core/server/SourceControlProvider";
 import type { ChangeRequestTerminology } from "@exodus/source-control-core/shared/definition";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
-import type { GitManager } from "../GitManager.ts";
+import type { GitManager } from "../GitManagerContract.ts";
 import {
   publishedRemoteName,
   type GitManagerRemote,
 } from "./GitManagerRemote.ts";
-import type { PullRequestInfo } from "./GitManagerPullRequestBranch.ts";
+import type { BranchHeadContext, PullRequestInfo } from "./GitManagerPullRequestBranch.ts";
 import {
   summarizeGitActionResult,
   type GitActionProgressEmitter,
@@ -37,20 +38,18 @@ export interface GitManagerStackedPullRequestDeps {
     cwd: string,
   ) => Effect.Effect<
     SourceControlProvider.SourceControlProvider["Service"],
-    GitManagerServiceError
+    GitManagerServiceError,
+    never
   >;
   readonly remote: GitManagerRemote;
-  readonly fileSystem: FileSystem.FileSystem["Service"];
-  readonly path: Path.Path["Service"];
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly path: Path.Path;
   readonly tempDir: string;
-  readonly randomUUIDv4: (cwd: string) => Effect.Effect<string, GitManagerError>;
+  readonly randomUUIDv4: (cwd: string) => Effect.Effect<string, GitManagerError, never>;
   readonly pushCurrentBranch: (
     cwd: string,
     branch: string | null,
-  ) => Effect.Effect<
-    Effect.Effect.Success<ReturnType<GitVcsDriver.GitVcsDriver["Service"]["pushCurrentBranch"]>>,
-    unknown
-  >;
+  ) => Effect.Effect<GitVcsDriver.GitPushResult, GitCommandError, never>;
   readonly createPrNeedsPush: (
     cwd: string,
     status: {
@@ -69,7 +68,7 @@ export interface GitManagerStackedPullRequestDeps {
   readonly resolveStylePolicy: (
     cwd: string,
     settings: SourceControlTextGenerationSettings,
-  ) => Effect.Effect<TextGenerationPolicy, unknown>;
+  ) => Effect.Effect<TextGenerationPolicy, GitCommandError, never>;
   readonly readThreadContext: (threadId: ThreadId | undefined) => Effect.Effect<string | undefined, never>;
   readonly limitContext: (value: string, maxChars: number) => string;
 }

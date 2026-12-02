@@ -447,7 +447,27 @@ const makeReadCaches = Effect.gen(function* () {
     },
   );
   const detailCache = yield* Cache.makeWith(
-    (key: string) => input.detailUncached(input.refOfCacheKey(key)),
+    (key: string) =>
+      input.detailUncached(input.refOfCacheKey(key)).pipe(
+        Effect.tap(
+          Effect.fn("PullRequestService.recordDetailStats")(function* (value: PullRequestDetail) {
+            // GitHub and Azure detail include the same checks; the checks TTL counts from their observation.
+            // Azure detail answers a failed policy read with no checks, which must not be cached.
+            if (
+              (value.provider === "github" ||
+                (value.provider === "azure-devops" && value.checks.length > 0)) &&
+              value.observedAt !== undefined &&
+              !(yield* Cache.has(checksCache, key))
+            ) {
+              yield* Cache.set(checksCache, key, {
+                state: value.state,
+                checks: value.checks,
+                observedAt: value.observedAt,
+              });
+            }
+          }),
+        ),
+      ),
     {
       capacity: DETAIL_CACHE_CAPACITY,
       timeToLive: (exit) =>

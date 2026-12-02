@@ -15,13 +15,17 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import { parseExodusProjectFile } from "@exodus/shared/exodusProjectFile";
 import { resolveProjectFileBackedSetting } from "@exodus/shared/projectSettings";
 import { gitCommandContext } from "../../admission/gitResourceAdmission.ts";
-import { resolveWorktreesDirectory } from "../../../files/leases/worktreesDirectory.ts";
-import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "../worktrees/removeEmptyDirectory.ts";
-import { makeWorktreeCheckoutCache } from "../worktrees/worktreeCheckoutCache.ts";
-import { removeLinkedWorktree } from "../worktrees/worktreeRemoval.ts";
+import { resolveWorktreesDirectory } from "../../../../files/leases/worktreesDirectory.ts";
+import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "../../worktrees/removeEmptyDirectory.ts";
+import { makeWorktreeCheckoutCache } from "../../worktrees/worktreeCheckoutCache.ts";
+import { removeLinkedWorktree } from "../../worktrees/worktreeRemoval.ts";
 import * as GitVcsDriver from "../GitVcsDriverContract.ts";
 import { isMissingWorktreeStderr, refuseOptionLikeRefName } from "./GitVcsExecFailure.ts";
-import type { ExecuteGitOptions, GitVcsExec } from "./GitVcsExec.ts";
+import {
+  splitNullSeparatedPaths,
+  type ExecuteGitOptions,
+  type GitVcsExec,
+} from "./GitVcsExec.ts";
 import { parseGitCheckoutProgressLine } from "./GitVcsCheckout.ts";
 import { branchBaseConfigKey } from "./GitVcsStatusRemote.ts";
 
@@ -32,22 +36,22 @@ export interface GitVcsWorktreeDeps {
   readonly exec: GitVcsExec;
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
-  readonly digest: Digest.Digest;
-  readonly random: SecureRandom.SecureRandom;
+  readonly digest: Digest.Digest["Service"];
+  readonly random: SecureRandom.SecureRandom["Service"];
   readonly worktreesDir: string;
   readonly worktreeCheckoutCacheDir: string;
-  readonly readGitCommonDir: (cwd: string) => Effect.Effect<string | null, GitCommandError>;
+  readonly readGitCommonDir: (cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
   readonly readConfigValue: GitVcsDriver.GitVcsDriver["Service"]["readConfigValue"];
   readonly writeConfigValue: GitVcsDriver.GitVcsDriver["Service"]["writeConfigValue"];
   readonly resolveBranchBase: (
     cwd: string,
     baseRefName: string,
-  ) => Effect.Effect<{ branchName: string; baseRef: string } | null, GitCommandError>;
+  ) => Effect.Effect<{ branchName: string; baseRef: string } | null, GitCommandError, never>;
   readonly createBranchAt: (
     operation: string,
     input: GitVcsDriver.GitCreateBranchInput,
     fallbackErrorDetail: string,
-  ) => Effect.Effect<void, GitCommandError>;
+  ) => Effect.Effect<void, GitCommandError, never>;
   readonly deleteLocalBranch: GitVcsDriver.GitVcsDriver["Service"]["deleteLocalBranch"];
 }
 

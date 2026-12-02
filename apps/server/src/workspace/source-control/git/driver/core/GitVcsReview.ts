@@ -1,6 +1,7 @@
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Hex from "effect/encoding/Hex";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -29,40 +30,40 @@ export interface GitVcsReviewDeps {
   readonly exec: GitVcsExec;
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
-  readonly digest: Digest.Digest;
   readonly isServerInternalPath: (candidate: string) => boolean;
   readonly resolveReviewRepository: (
     cwd: string,
     needsCurrentBranch: boolean,
-  ) => Effect.Effect<{ worktreeRoot: string; currentBranch: string | null } | null, GitCommandError>;
+  ) => Effect.Effect<{ worktreeRoot: string; currentBranch: string | null } | null, GitCommandError, never>;
   readonly prepareUntrackedReviewIndex: (
     cwd: string,
     pathArgs: ReadonlyArray<string>,
     onlyPath?: string,
-  ) => Effect.Effect<{ env?: NodeJS.ProcessEnv; omitted: boolean } | null, GitCommandError>;
+  ) => Effect.Effect<{ env?: NodeJS.ProcessEnv; omitted: boolean } | null, GitCommandError, never>;
   readonly resolveReviewMergeBase: (
     cwd: string,
     branch: string | null,
     explicitBaseRef?: string,
-  ) => Effect.Effect<{ baseRef: string | null; mergeBase: string }, GitCommandError>;
+  ) => Effect.Effect<{ baseRef: string | null; mergeBase: string }, GitCommandError, never>;
   readonly resolveReviewCommit: (
     cwd: string,
     sha: string,
-  ) => Effect.Effect<{ sha: string; parent: string }, GitCommandError>;
-  readonly readEmptyTreeHash: (cwd: string) => Effect.Effect<string, GitCommandError>;
+  ) => Effect.Effect<{ sha: string; parent: string }, GitCommandError, never>;
+  readonly readEmptyTreeHash: (cwd: string) => Effect.Effect<string, GitCommandError, never>;
   readonly reviewCommitError: (cwd: string, detail: string) => GitCommandError;
   readonly readReviewCommitMessage: (
     cwd: string,
     sha: string,
-  ) => Effect.Effect<{ subject: string }, GitCommandError>;
+  ) => Effect.Effect<{ subject: string }, GitCommandError, never>;
 }
 
-export const makeGitVcsReview = (deps: GitVcsReviewDeps) => {
+export const makeGitVcsReview = Effect.fn("makeGitVcsReview")(function* (deps: GitVcsReviewDeps) {
+  const digest = yield* Digest.Digest;
+  const random = yield* SecureRandom.SecureRandom;
   const {
     exec,
     fileSystem,
     path,
-    digest,
     isServerInternalPath,
     resolveReviewRepository,
     prepareUntrackedReviewIndex,
@@ -541,9 +542,8 @@ export const makeGitVcsReview = (deps: GitVcsReviewDeps) => {
     return canonicalHash === collapsedHash ? collapsed : contents;
   });
 
-  const getReviewDiffFileContents = Effect.fn("getReviewDiffFileContents")(function* (
-    input: ReviewDiffFileContentsInput,
-  ) {
+  const getReviewDiffFileContents: GitVcsDriver.GitVcsDriver["Service"]["getReviewDiffFileContents"] =
+    Effect.fn("getReviewDiffFileContents")(function* (input: ReviewDiffFileContentsInput) {
     const repositoryRoot = yield* runGitStdout(
       "GitVcsDriver.getReviewDiffFileContents.repositoryRoot",
       input.cwd,
@@ -599,4 +599,4 @@ export const makeGitVcsReview = (deps: GitVcsReviewDeps) => {
     getReviewDiffPreview,
     getReviewDiffFileContents,
   };
-};
+});

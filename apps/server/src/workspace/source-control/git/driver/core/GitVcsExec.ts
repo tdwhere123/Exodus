@@ -1,5 +1,6 @@
 import * as DateTime from "effect/DateTime";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import { compactTraceAttributes } from "@exodus/shared/observability";
@@ -248,7 +249,7 @@ export interface ExecuteGitOptions {
   progress?: GitVcsDriver.ExecuteGitProgress | undefined;
   writesSharedConfig?: boolean | undefined;
 }
-function splitNullSeparatedPaths(input: string, truncated: boolean): string[] {
+export function splitNullSeparatedPaths(input: string, truncated: boolean): string[] {
   const parts = input.split("\0");
   if (parts.length === 0) return [];
 
@@ -367,6 +368,50 @@ export const windowsLongPathConfigEnv = (
 ): NodeJS.ProcessEnv =>
   platform === "win32" ? gitConfigEnv(env, "core.longpaths", "true", platform) : {};
 
+export function sanitizeRemoteName(value: string): string {
+  const sanitized = value.trim().replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+  return sanitized.length > 0 ? sanitized : "fork";
+}
+
+export function parseRemoteFetchUrls(stdout: string): Map<string, string> {
+  const remotes = new Map<string, string>();
+  for (const line of stdout.split(/\r?\n/)) {
+    // Git tabs the URL and spaces the direction; partial clones append `(fetch) [blob:none]`.
+    const match = /^(\S+)\t(.+) \((fetch|push)\)(?:\s+\[[^\]]+\])?$/.exec(line);
+    if (!match) continue;
+    const [, remoteName = "", remoteUrl = "", direction = ""] = match;
+    if (direction !== "fetch" || remoteName.length === 0 || remoteUrl.length === 0) continue;
+    remotes.set(remoteName, remoteUrl);
+  }
+  return remotes;
+}
+
+export function privateObjectDirectoryEnv(
+  hostPlatform: NodeJS.Platform,
+  privateObjects: string,
+  repositoryObjects: string,
+  countObjects: string,
+): NodeJS.ProcessEnv {
+  // Git prints an entry C-quoted when it needs quoting; quote the rest the same way, so a
+  // path holding the list separator stays one entry (Git 2.11.1+).
+  const quoted = (entry: string) =>
+    entry.startsWith('"') ? entry : `"${entry.replace(/[\\"]/g, "\\$&")}"`;
+  const alternates = [
+    repositoryObjects,
+    ...countObjects
+      .split("\n")
+      .flatMap((line) =>
+        line.startsWith("alternate: ") ? [line.slice("alternate: ".length)] : [],
+      ),
+  ];
+  return {
+    GIT_OBJECT_DIRECTORY: privateObjects,
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: alternates
+      .map(quoted)
+      .join(hostPlatform === "win32" ? ";" : ":"),
+  } satisfies NodeJS.ProcessEnv;
+}
+
 export interface GitVcsRepositoryPaths {
   readonly gitCommonDir: string;
   readonly worktreeRoot: string | null;
@@ -378,28 +423,28 @@ export type ExecuteGit = (
   cwd: string,
   args: readonly string[],
   options?: ExecuteGitOptions,
-) => Effect.Effect<GitVcsDriver.ExecuteGitResult, GitCommandError>;
+) => Effect.Effect<GitVcsDriver.ExecuteGitResult, GitCommandError, never>;
 
 export type RunGit = (
   operation: string,
   cwd: string,
   args: readonly string[],
   options?: ExecuteGitOptions,
-) => Effect.Effect<void, GitCommandError>;
+) => Effect.Effect<void, GitCommandError, never>;
 
 export type RunGitStdout = (
   operation: string,
   cwd: string,
   args: readonly string[],
   allowNonZeroExit?: boolean,
-) => Effect.Effect<string, GitCommandError>;
+) => Effect.Effect<string, GitCommandError, never>;
 
 export type RunGitStdoutWithOptions = (
   operation: string,
   cwd: string,
   args: readonly string[],
   options?: ExecuteGitOptions,
-) => Effect.Effect<string, GitCommandError>;
+) => Effect.Effect<string, GitCommandError, never>;
 
 export interface GitVcsExec {
   readonly execute: GitVcsDriver.GitVcsDriver["Service"]["execute"];
@@ -413,22 +458,22 @@ export interface GitVcsExec {
     cwd: string,
     gitArgs: readonly string[],
     options?: ExecuteGitOptions,
-  ) => Effect.Effect<GitVcsDriver.ExecuteGitResult, GitCommandError>;
-  readonly withSharedConfigLock: <A, E>(
+  ) => Effect.Effect<GitVcsDriver.ExecuteGitResult, GitCommandError, never>;
+  readonly withSharedConfigLock: <A, E = never, R = never>(
     cwd: string,
-    effect: Effect.Effect<A, E>,
-  ) => Effect.Effect<A, E>;
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, R>;
 }
 
 export interface GitVcsExecDeps {
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
-  readonly commandSpawner: ChildProcessSpawner.ChildProcessSpawner;
+  readonly commandSpawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
   readonly hostPlatform: NodeJS.Platform;
   readonly configuredAdmission: Option.Option<PhysicalResourceAdmission["Service"]>;
   readonly resolveRepositoryPaths: (
     cwd: string,
-  ) => Effect.Effect<GitVcsRepositoryPaths | null, GitCommandError>;
+  ) => Effect.Effect<GitVcsRepositoryPaths | null, GitCommandError, never>;
 }
 
 export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
@@ -558,7 +603,10 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
   );
 
   const sharedConfigLocks = new Map<string, Semaphore.Semaphore>();
-  const withSharedConfigLock = <A, E>(cwd: string, effect: Effect.Effect<A, E>) =>
+  const withSharedConfigLock = <A, E = never, R = never>(
+    cwd: string,
+    effect: Effect.Effect<A, E, R>,
+  ) =>
     resolveRepositoryPaths(cwd).pipe(
       Effect.orElseSucceed(() => null),
       Effect.flatMap((repositoryPaths) => {
@@ -614,7 +662,7 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
     cwd: string,
     args: readonly string[],
     options: ExecuteGitOptions = {},
-  ): Effect.Effect<GitVcsDriver.ExecuteGitResult, GitCommandError> =>
+  ): Effect.Effect<GitVcsDriver.ExecuteGitResult, GitCommandError, never> =>
     execute({
       operation,
       cwd,
@@ -656,7 +704,7 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
     cwd: string,
     args: readonly string[],
     options: ExecuteGitOptions = {},
-  ): Effect.Effect<GitVcsDriver.ExecuteGitResult, GitCommandError> =>
+  ): Effect.Effect<GitVcsDriver.ExecuteGitResult, GitCommandError, never> =>
     executeGit(operation, cwd, args, {
       ...options,
       env: {
@@ -671,7 +719,7 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
     cwd: string,
     args: readonly string[],
     options: ExecuteGitOptions = {},
-  ): Effect.Effect<void, GitCommandError> =>
+  ): Effect.Effect<void, GitCommandError, never> =>
     executeGit(operation, cwd, args, options).pipe(Effect.asVoid);
 
   const runGitStdout = (
@@ -679,7 +727,7 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
     cwd: string,
     args: readonly string[],
     allowNonZeroExit = false,
-  ): Effect.Effect<string, GitCommandError> =>
+  ): Effect.Effect<string, GitCommandError, never> =>
     executeGit(operation, cwd, args, { allowNonZeroExit }).pipe(
       Effect.map((result) => result.stdout),
     );
@@ -705,7 +753,7 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
     cwd: string,
     args: readonly string[],
     options: ExecuteGitOptions = {},
-  ): Effect.Effect<string, GitCommandError> =>
+  ): Effect.Effect<string, GitCommandError, never> =>
     executeGit(operation, cwd, args, options).pipe(
       Effect.map((result) =>
         result.stdoutTruncated ? `${result.stdout}${OUTPUT_TRUNCATED_MARKER}` : result.stdout,

@@ -248,7 +248,10 @@ export function makeTerminalSessionStreams(input: {
       registerCleanup,
     );
 
-  const attachOutputStream = (attachInput: TerminalAttachInput, viewerId: string) => {
+  const attachOutputStream = (
+    attachInput: TerminalAttachInput,
+    viewerId: string,
+  ): Stream.Stream<TerminalAttachStreamEvent, TerminalError> => {
     const { maxHistoryBytes } = attachInput;
     const retained = (listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>) =>
       maxHistoryBytes === undefined

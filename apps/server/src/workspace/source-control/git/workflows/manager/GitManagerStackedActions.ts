@@ -4,6 +4,7 @@ import * as Ref from "effect/Ref";
 import {
   GitActionProgressEvent,
   GitActionProgressPhase,
+  GitCommandError,
   GitManagerError,
   GitRunStackedActionResult,
   GitStackedAction,
@@ -26,8 +27,7 @@ import type {
   GitActionProgressReporter,
   GitManager,
   GitRunStackedActionOptions,
-} from "../GitManager.ts";
-import type { GitManagerStackedPullRequest } from "./GitManagerStackedPullRequest.ts";
+} from "../GitManagerContract.ts";
 
 export interface SourceControlTextGenerationSettings {
   readonly modelSelection: ModelSelection;
@@ -190,25 +190,19 @@ export interface GitManagerStackedActionsDeps {
     readonly cwd: string;
     readonly threadId?: ThreadId | undefined;
     readonly projectId?: ProjectId | undefined;
-  }) => Effect.Effect<
-    {
-      settings: {
-        sourceControlWriterModelSelection: ModelSelection | null;
-        textGenerationModelSelection: ModelSelection;
-        sourceControlWritingStyle: SourceControlWritingStyleSettings;
-      };
-      projectId: ProjectId | null;
-    },
-    unknown
-  >;
-  readonly randomUUIDv4: (cwd: string) => Effect.Effect<string, GitManagerError>;
+  }) => Effect.Effect<{
+    settings: {
+      sourceControlWriterModelSelection: ModelSelection | null;
+      textGenerationModelSelection: ModelSelection;
+      sourceControlWritingStyle: SourceControlWritingStyleSettings;
+    };
+    projectId: ProjectId | null;
+  }, never, never>;
+  readonly randomUUIDv4: (cwd: string) => Effect.Effect<string, GitManagerError, never>;
   readonly pushCurrentBranch: (
     cwd: string,
     branch: string | null,
-  ) => Effect.Effect<
-    Effect.Effect.Success<ReturnType<GitVcsDriver.GitVcsDriver["Service"]["pushCurrentBranch"]>>,
-    unknown
-  >;
+  ) => Effect.Effect<GitVcsDriver.GitPushResult, GitCommandError, never>;
   readonly createPrNeedsPush: (
     cwd: string,
     status: {
@@ -221,11 +215,29 @@ export interface GitManagerStackedActionsDeps {
     cwd: string,
   ) => Effect.Effect<ChangeRequestTerminology, never>;
   readonly invalidateStatus: GitManager["Service"]["invalidateStatus"];
-  readonly stackedPullRequest: GitManagerStackedPullRequest;
+  readonly stackedPullRequest: {
+    readonly runPrStep: (
+      settings: SourceControlTextGenerationSettings,
+      cwd: string,
+      fallbackBranch: string | null,
+      threadId: ThreadId | undefined,
+      emit: GitActionProgressEmitter,
+      pushRemoteRef?: { readonly remoteName: string; readonly upstreamRef: string },
+    ) => Effect.Effect<GitRunStackedActionResult["pr"], GitManagerServiceError, never>;
+    readonly ensurePrHeadIsNotBase: (
+      cwd: string,
+      status: { branch: string; upstreamRef: string | null; hasUpstream: boolean },
+      changeRequestLabel: string,
+    ) => Effect.Effect<void, GitCommandError | GitManagerServiceError, never>;
+    readonly buildCompletionToast: (
+      cwd: string,
+      result: Pick<GitRunStackedActionResult, "action" | "branch" | "commit" | "push" | "pr">,
+    ) => Effect.Effect<unknown, GitManagerServiceError | GitCommandError, never>;
+  };
   readonly resolveStylePolicy: (
     cwd: string,
     settings: SourceControlTextGenerationSettings,
-  ) => Effect.Effect<TextGenerationPolicy, unknown>;
+  ) => Effect.Effect<TextGenerationPolicy, GitCommandError, never>;
 }
 
 export const makeGitManagerStackedActions = (deps: GitManagerStackedActionsDeps) => {
