@@ -275,10 +275,11 @@ export class ObservationExecutionAdmission extends Context.Reference<{
 const reconcileWorkflowReports = Effect.fn("ObservationExecution.reconcileWorkflowReports")(
   function* () {
     const sql = yield* SqlClient.SqlClient;
-    const emitted = yield* sql.withTransaction(
+    const result = yield* sql.withTransaction(
       Effect.gen(function* () {
-        const changes = yield* reconcileDeterministicWorkflowReportsInTx();
-        if (changes.length === 0) return false;
+        const result = yield* reconcileDeterministicWorkflowReportsInTx();
+        const { changes } = result;
+        if (changes.length === 0) return result;
         const occurredAt = DateTime.formatIso(yield* DateTime.now);
         yield* DomainEvents.append(
           sql,
@@ -289,10 +290,11 @@ const reconcileWorkflowReports = Effect.fn("ObservationExecution.reconcileWorkfl
             change,
           })),
         );
-        return true;
+        return result;
       }),
     );
-    if (emitted) yield* notifyObservationCommitted;
+    if (result.changes.length > 0) yield* notifyObservationCommitted;
+    return result.needsFollowUp;
   },
 );
 
@@ -474,15 +476,15 @@ export function makeObservationExecution(
         ),
       { discard: true },
     );
-    if (dependencies.workflows !== undefined) {
-      yield* reconcileWorkflowReports().pipe(
+    const reportNeedsRetry =
+      dependencies.workflows !== undefined &&
+      (yield* reconcileWorkflowReports().pipe(
         Effect.catch((error) =>
           Effect.logWarning("Completed deterministic workflow reports could not be reconciled", {
             error,
-          }),
+          }).pipe(Effect.as(true)),
         ),
-      );
-    }
+      ));
     if (dueHint !== undefined) {
       const nowMono = monotonicNow();
       const [next] = yield* sql<{ dueMonoMs: number | null }>`
@@ -497,7 +499,8 @@ export function makeObservationExecution(
         dueMonoMs === null || dueMonoMs === undefined
           ? Number.POSITIVE_INFINITY
           : nowMs + Math.max(0, dueMonoMs - nowMono);
-      yield* dueHint.record(version, dueAtMs, nowMs);
+      const retryAtMs = reportNeedsRetry ? nowMs + 5_000 : Infinity;
+      yield* dueHint.record(version, Math.min(dueAtMs, retryAtMs), nowMs);
     }
   });
   return { dispatch, drain };

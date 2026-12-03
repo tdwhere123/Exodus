@@ -23,8 +23,15 @@ import type { RemoteDelegation } from "../../../host/connection/peer/RemoteDeleg
 import * as PeerForwarding from "../../../host/connection/peer/PeerForwarding.ts";
 import type { GitVcsDriver } from "../../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
-import { resolveInteractionMode, resolveRuntimeMode, taskPrompt } from "../../../protocol/command/delegatedTaskModes.ts";
-import { type McpInvocationScope, requireThreadScope } from "../../../protocol/command/McpInvocationContext.ts";
+import {
+  resolveInteractionMode,
+  resolveRuntimeMode,
+  taskPrompt,
+} from "../../../protocol/command/delegatedTaskModes.ts";
+import {
+  type McpInvocationScope,
+  requireThreadScope,
+} from "../../../protocol/command/McpInvocationContext.ts";
 import { failure, isLiveCallerShell, threadManagementFailure } from "../access/threadAccess.ts";
 import type { makeDelegationStatus } from "./delegationStatus.ts";
 import { agentStopReason, type ResolvedTarget, stableCommandId } from "./threadControl.ts";

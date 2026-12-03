@@ -88,11 +88,22 @@ const mcpLayer = OrchestratorMcpService.layer.pipe(
             Effect.succeed(projection(id, id === projectBThreadId ? projectB : projectA));
           const getThreadShell = (id: ThreadId) =>
             Effect.succeed(shells.find((candidate) => candidate.id === id) ?? null);
-          const getProjectThreadRecords = (input: { readonly threadId: ThreadId }) =>
-            Effect.succeed(
-              projection(input.threadId, input.threadId === projectBThreadId ? projectB : projectA),
-            );
-          const getRunCount = () => Effect.succeed(0);
+          const getProjectThreadRecords = (
+            input: { readonly threadId: ThreadId },
+            _fields: ReadonlyArray<unknown>,
+          ) =>
+            input.threadId === projectBThreadId
+              ? Effect.die("Denied target must not load its project projection")
+              : Effect.succeed(
+                  projection(
+                    input.threadId,
+                    input.threadId === projectBThreadId ? projectB : projectA,
+                  ),
+                );
+          const getRunCount = (id: ThreadId) =>
+            id === projectBThreadId
+              ? Effect.die("Denied target must not query its run count")
+              : Effect.succeed(0);
           const listProjectThreads = (input: { readonly projectId?: ProjectId | undefined }) =>
             Effect.succeed(
               shells.filter(

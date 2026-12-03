@@ -90,10 +90,10 @@ import {
   normalizePemForSignedPayload,
   requireRelayUrl,
   rollbackFailed,
-  shouldRetryCloudLink,
 } from "./config/cloudLinkErrors.ts";
 import { makeCloudLinkTunnel } from "./config/cloudLinkTunnel.ts";
 
+export { shouldRetryCloudLink } from "./config/cloudLinkErrors.ts";
 export { consumeCloudReplayGuards } from "./config/cloudLinkInbound.ts";
 export {
   CloudLinkAccountMismatchError,
@@ -104,7 +104,6 @@ export {
   CloudLinkOriginInvalidError,
   CloudLinkRelayConfigInvalidError,
   CloudLinkTunnelSupersededError,
-  shouldRetryCloudLink,
 } from "./config/cloudLinkErrors.ts";
 
 export type CloudLinkError =

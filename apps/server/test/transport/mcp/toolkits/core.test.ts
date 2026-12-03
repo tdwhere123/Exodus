@@ -167,49 +167,51 @@ it.effect("an answered question reports already answered instead of not found", 
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
-            getThreadShell: () => Effect.succeed(shell),
-            getProjectThreadRecords: () =>
-              Effect.succeed({
-                ...projection,
-                runtimeRequests: [
-                  {
-                    id: requestId,
-                    nodeId: NodeId.make("root"),
-                    providerTurnId: null,
-                    nativeRequestRef: null,
-                    kind: "user_input",
-                    status: "resolved",
-                    responseCapability: { type: "message" },
-                    createdAt: shell.createdAt,
-                    resolvedAt: shell.updatedAt,
-                    answers: { size: "large" },
-                  },
-                ],
-                turnItems: [
-                  {
-                    id: TurnItemId.make("answered-question-item"),
-                    threadId,
-                    runId: null,
-                    nodeId: null,
-                    providerThreadId: null,
-                    providerTurnId: null,
-                    nativeItemRef: null,
-                    parentItemId: null,
-                    ordinal: 0,
-                    status: "completed",
-                    title: null,
-                    startedAt: shell.createdAt,
-                    completedAt: shell.updatedAt,
-                    updatedAt: shell.updatedAt,
-                    type: "user_input_request",
-                    requestId,
-                    questions: [],
-                  },
-                ],
-              }),
-            dispatch: () => Effect.die("an answered question must not dispatch again"),
-          })),
+          Layer.mock(ThreadManagement.ThreadManagementService)(
+            McpToolAccessTestkit.withThreadOwnerQueries({
+              getThreadShell: () => Effect.succeed(shell),
+              getProjectThreadRecords: () =>
+                Effect.succeed({
+                  ...projection,
+                  runtimeRequests: [
+                    {
+                      id: requestId,
+                      nodeId: NodeId.make("root"),
+                      providerTurnId: null,
+                      nativeRequestRef: null,
+                      kind: "user_input",
+                      status: "resolved",
+                      responseCapability: { type: "message" },
+                      createdAt: shell.createdAt,
+                      resolvedAt: shell.updatedAt,
+                      answers: { size: "large" },
+                    },
+                  ],
+                  turnItems: [
+                    {
+                      id: TurnItemId.make("answered-question-item"),
+                      threadId,
+                      runId: null,
+                      nodeId: null,
+                      providerThreadId: null,
+                      providerTurnId: null,
+                      nativeItemRef: null,
+                      parentItemId: null,
+                      ordinal: 0,
+                      status: "completed",
+                      title: null,
+                      startedAt: shell.createdAt,
+                      completedAt: shell.updatedAt,
+                      updatedAt: shell.updatedAt,
+                      type: "user_input_request",
+                      requestId,
+                      questions: [],
+                    },
+                  ],
+                }),
+              dispatch: () => Effect.die("an answered question must not dispatch again"),
+            }),
+          ),
         ),
       ),
     ),
@@ -243,47 +245,49 @@ it.effect("a pending question read keeps option previews", () => {
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
-            getThreadShell: () => Effect.succeed(shell),
-            getProjectThreadRecords: () =>
-              Effect.succeed({
-                ...projection,
-                runtimeRequests: [
-                  {
-                    id: requestId,
-                    nodeId: NodeId.make("root"),
-                    providerTurnId: null,
-                    nativeRequestRef: null,
-                    kind: "user_input",
-                    status: "pending",
-                    responseCapability: { type: "message" },
-                    createdAt: shell.createdAt,
-                    resolvedAt: null,
-                  },
-                ],
-                turnItems: [
-                  {
-                    id: TurnItemId.make("previewed-question-item"),
-                    threadId,
-                    runId: null,
-                    nodeId: null,
-                    providerThreadId: null,
-                    providerTurnId: null,
-                    nativeItemRef: null,
-                    parentItemId: null,
-                    ordinal: 0,
-                    status: "running",
-                    title: null,
-                    startedAt: shell.createdAt,
-                    completedAt: null,
-                    updatedAt: shell.updatedAt,
-                    type: "user_input_request",
-                    requestId,
-                    questions,
-                  },
-                ],
-              }),
-          })),
+          Layer.mock(ThreadManagement.ThreadManagementService)(
+            McpToolAccessTestkit.withThreadOwnerQueries({
+              getThreadShell: () => Effect.succeed(shell),
+              getProjectThreadRecords: () =>
+                Effect.succeed({
+                  ...projection,
+                  runtimeRequests: [
+                    {
+                      id: requestId,
+                      nodeId: NodeId.make("root"),
+                      providerTurnId: null,
+                      nativeRequestRef: null,
+                      kind: "user_input",
+                      status: "pending",
+                      responseCapability: { type: "message" },
+                      createdAt: shell.createdAt,
+                      resolvedAt: null,
+                    },
+                  ],
+                  turnItems: [
+                    {
+                      id: TurnItemId.make("previewed-question-item"),
+                      threadId,
+                      runId: null,
+                      nodeId: null,
+                      providerThreadId: null,
+                      providerTurnId: null,
+                      nativeItemRef: null,
+                      parentItemId: null,
+                      ordinal: 0,
+                      status: "running",
+                      title: null,
+                      startedAt: shell.createdAt,
+                      completedAt: null,
+                      updatedAt: shell.updatedAt,
+                      type: "user_input_request",
+                      requestId,
+                      questions,
+                    },
+                  ],
+                }),
+            }),
+          ),
         ),
       ),
     ),
@@ -348,18 +352,20 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
         ),
         Layer.provide(FetchHttpClient.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
-            getThreadShell: (id) =>
-              Effect.succeed({
-                id,
-                deletedAt: null,
-                archivedAt: null,
-                activeRunId: RunId.make("mcp-core-run"),
-                providerInstanceId: ProviderInstanceId.make("codex"),
-                runtimeMode: id === fullAccessThreadId ? "full-access" : "approval-required",
-                interactionMode: "default",
-              } as OrchestrationV2ThreadShell),
-          })),
+          Layer.mock(ThreadManagement.ThreadManagementService)(
+            McpToolAccessTestkit.withThreadOwnerQueries({
+              getThreadShell: (id) =>
+                Effect.succeed({
+                  id,
+                  deletedAt: null,
+                  archivedAt: null,
+                  activeRunId: RunId.make("mcp-core-run"),
+                  providerInstanceId: ProviderInstanceId.make("codex"),
+                  runtimeMode: id === fullAccessThreadId ? "full-access" : "approval-required",
+                  interactionMode: "default",
+                } as OrchestrationV2ThreadShell),
+            }),
+          ),
         ),
       ),
     ),
@@ -387,15 +393,19 @@ it.effect("denies organize without capability instead of succeeding silently", (
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
-            getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
-            getProjectThreadRecords: ({ threadId: id }) =>
-              Effect.succeed(
-                McpToolAccessTestkit.idleThreadProjection(McpToolAccessTestkit.liveThreadShell(id)),
-              ),
-            listActiveShellIndex: () => Effect.succeed([]),
-            dispatch: () => Effect.succeed({ sequence: 1 } as never),
-          })),
+          Layer.mock(ThreadManagement.ThreadManagementService)(
+            McpToolAccessTestkit.withThreadOwnerQueries({
+              getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+              getProjectThreadRecords: ({ threadId: id }) =>
+                Effect.succeed(
+                  McpToolAccessTestkit.idleThreadProjection(
+                    McpToolAccessTestkit.liveThreadShell(id),
+                  ),
+                ),
+              listActiveShellIndex: () => Effect.succeed([]),
+              dispatch: () => Effect.succeed({ sequence: 1 } as never),
+            }),
+          ),
         ),
       ),
     ),
@@ -427,26 +437,30 @@ const historyReads = (
   const projection = McpToolAccessTestkit.idleThreadProjection(
     McpToolAccessTestkit.liveThreadShell(threadId),
   );
-  return Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
-    getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
-    getProjectThreadRecords: (_target, fields, filter) =>
-      Effect.sync(() => record(fields, filter)).pipe(Effect.as(projection as never)),
-    getThreadRecords: (_id, fields, filter) =>
-      Effect.sync(() => record(fields, filter)).pipe(
-        Effect.as({
-          ...projection,
-          runs:
-            queued === undefined
-              ? projection.runs
-              : [{ id: "run:queued", status: "queued", userMessageId: "message:queued" }],
-        } as never),
-      ),
-    getMessagesById: () =>
-      Effect.succeed(new Map(queued === undefined ? [] : [["message:queued", queued]]) as never),
-    hasReceipt: () => Effect.succeed(false),
-    dispatch: (command) =>
-      Effect.sync(() => queued?.dispatched.push(command)).pipe(Effect.as({ sequence: 1 } as never)),
-  }));
+  return Layer.mock(ThreadManagement.ThreadManagementService)(
+    McpToolAccessTestkit.withThreadOwnerQueries({
+      getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+      getProjectThreadRecords: (_target, fields, filter) =>
+        Effect.sync(() => record(fields, filter)).pipe(Effect.as(projection as never)),
+      getThreadRecords: (_id, fields, filter) =>
+        Effect.sync(() => record(fields, filter)).pipe(
+          Effect.as({
+            ...projection,
+            runs:
+              queued === undefined
+                ? projection.runs
+                : [{ id: "run:queued", status: "queued", userMessageId: "message:queued" }],
+          } as never),
+        ),
+      getMessagesById: () =>
+        Effect.succeed(new Map(queued === undefined ? [] : [["message:queued", queued]]) as never),
+      hasReceipt: () => Effect.succeed(false),
+      dispatch: (command) =>
+        Effect.sync(() => queued?.dispatched.push(command)).pipe(
+          Effect.as({ sequence: 1 } as never),
+        ),
+    }),
+  );
 };
 
 it.effect("exodus_queue list and read load only the queued runs and their messages", () => {
@@ -550,17 +564,21 @@ it.effect("rejects an unknown organize target instead of archiving the calling t
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
-            getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
-            getProjectThreadRecords: ({ threadId: id }) =>
-              Effect.succeed(
-                McpToolAccessTestkit.idleThreadProjection(McpToolAccessTestkit.liveThreadShell(id)),
-              ),
-            dispatch: (command) => {
-              dispatched.push(command);
-              return Effect.succeed({ sequence: 1 } as never);
-            },
-          })),
+          Layer.mock(ThreadManagement.ThreadManagementService)(
+            McpToolAccessTestkit.withThreadOwnerQueries({
+              getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+              getProjectThreadRecords: ({ threadId: id }) =>
+                Effect.succeed(
+                  McpToolAccessTestkit.idleThreadProjection(
+                    McpToolAccessTestkit.liveThreadShell(id),
+                  ),
+                ),
+              dispatch: (command) => {
+                dispatched.push(command);
+                return Effect.succeed({ sequence: 1 } as never);
+              },
+            }),
+          ),
         ),
       ),
     ),
@@ -587,9 +605,11 @@ it.effect("keeps unexpected handler defects private through the production regis
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
-            getThreadShell: () => Effect.die(new Error("private-storage-path")),
-          })),
+          Layer.mock(ThreadManagement.ThreadManagementService)(
+            McpToolAccessTestkit.withThreadOwnerQueries({
+              getThreadShell: () => Effect.die(new Error("private-storage-path")),
+            }),
+          ),
         ),
       ),
     ),
@@ -658,22 +678,24 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
-            getThreadShell: (id) =>
-              Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" })),
-            getProjectThreadRecords: () =>
-              Effect.succeed({
-                thread: {
-                  id: ThreadId.make("other-project-thread"),
-                  projectId: "other-project",
-                  runtimeMode: "auto",
-                  interactionMode: "default",
-                  deletedAt: null,
-                },
-              } as never),
-            listActiveShellIndex: () => Effect.succeed([]),
-            dispatch: () => Effect.succeed({ sequence: 7, storedEvents: [] }),
-          })),
+          Layer.mock(ThreadManagement.ThreadManagementService)(
+            McpToolAccessTestkit.withThreadOwnerQueries({
+              getThreadShell: (id) =>
+                Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" })),
+              getProjectThreadRecords: () =>
+                Effect.succeed({
+                  thread: {
+                    id: ThreadId.make("other-project-thread"),
+                    projectId: "other-project",
+                    runtimeMode: "auto",
+                    interactionMode: "default",
+                    deletedAt: null,
+                  },
+                } as never),
+              listActiveShellIndex: () => Effect.succeed([]),
+              dispatch: () => Effect.succeed({ sequence: 7, storedEvents: [] }),
+            }),
+          ),
         ),
       ),
     ),
@@ -722,30 +744,32 @@ it.effect("an MCP pin lands above every existing pin, as a client pin does", () 
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
-            getThreadShell: (id) =>
-              Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" })),
-            getProjectThreadRecords: ({ threadId: id }) => {
-              const projection = McpToolAccessTestkit.idleThreadProjection(
-                McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" }),
-              );
-              return Effect.succeed({
-                ...projection,
-                thread: { ...projection.thread, pinnedAt: targetPinnedAt },
-              });
-            },
-            listActiveShellIndex: () =>
-              Effect.succeed([
-                indexEntry("pinned-late", true, "t"),
-                indexEntry("pinned-top", true, "g"),
-                indexEntry("pinned-keyless", true, null),
-                indexEntry("unpinned-stale-key", false, "b"),
-              ]),
-            dispatch: (command) => {
-              dispatched.push(command);
-              return Effect.succeed({ sequence: dispatched.length, storedEvents: [] });
-            },
-          })),
+          Layer.mock(ThreadManagement.ThreadManagementService)(
+            McpToolAccessTestkit.withThreadOwnerQueries({
+              getThreadShell: (id) =>
+                Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" })),
+              getProjectThreadRecords: ({ threadId: id }) => {
+                const projection = McpToolAccessTestkit.idleThreadProjection(
+                  McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" }),
+                );
+                return Effect.succeed({
+                  ...projection,
+                  thread: { ...projection.thread, pinnedAt: targetPinnedAt },
+                });
+              },
+              listActiveShellIndex: () =>
+                Effect.succeed([
+                  indexEntry("pinned-late", true, "t"),
+                  indexEntry("pinned-top", true, "g"),
+                  indexEntry("pinned-keyless", true, null),
+                  indexEntry("unpinned-stale-key", false, "b"),
+                ]),
+              dispatch: (command) => {
+                dispatched.push(command);
+                return Effect.succeed({ sequence: dispatched.length, storedEvents: [] });
+              },
+            }),
+          ),
         ),
       ),
     ),
@@ -843,30 +867,32 @@ it.effect("a read-only client reads threads and is refused every write before it
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
-            getThreadShell: () =>
-              Effect.succeed({
-                id: ThreadId.make("other-project-thread"),
-                projectId: "other-project",
-                deletedAt: null,
-              } as never),
-            getProjectThreadRecords: () =>
-              Effect.succeed({
-                thread: {
+          Layer.mock(ThreadManagement.ThreadManagementService)(
+            McpToolAccessTestkit.withThreadOwnerQueries({
+              getThreadShell: () =>
+                Effect.succeed({
                   id: ThreadId.make("other-project-thread"),
                   projectId: "other-project",
-                  modelSelection: { instanceId: "codex", model: "gpt-5" },
-                  runtimeMode: "auto",
-                  interactionMode: "default",
                   deletedAt: null,
-                },
-              } as never),
-            dispatch: () =>
-              Effect.sync(() => {
-                dispatched.push("dispatch");
-                return { sequence: 7 } as never;
-              }),
-          })),
+                } as never),
+              getProjectThreadRecords: () =>
+                Effect.succeed({
+                  thread: {
+                    id: ThreadId.make("other-project-thread"),
+                    projectId: "other-project",
+                    modelSelection: { instanceId: "codex", model: "gpt-5" },
+                    runtimeMode: "auto",
+                    interactionMode: "default",
+                    deletedAt: null,
+                  },
+                } as never),
+              dispatch: () =>
+                Effect.sync(() => {
+                  dispatched.push("dispatch");
+                  return { sequence: 7 } as never;
+                }),
+            }),
+          ),
         ),
       ),
     ),
@@ -935,27 +961,29 @@ it.effect(
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provide(NodeCrypto.layer),
           Layer.provide(
-            Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
-              getThreadShell: () =>
-                Effect.succeed({
-                  projectId: "project-a",
-                  deletedAt: null,
-                  runtimeMode: "full-access",
-                  interactionMode: "default",
-                } as never),
-              getProjectThreadRecords: () =>
-                Effect.succeed({
-                  thread: {
-                    id: ThreadId.make("full-access-thread"),
+            Layer.mock(ThreadManagement.ThreadManagementService)(
+              McpToolAccessTestkit.withThreadOwnerQueries({
+                getThreadShell: () =>
+                  Effect.succeed({
                     projectId: "project-a",
+                    deletedAt: null,
                     runtimeMode: "full-access",
                     interactionMode: "default",
-                    deletedAt: null,
-                  },
-                  runs: [],
-                } as never),
-              interruptThread: () => Effect.die("interrupt must not dispatch above the ceiling"),
-            })),
+                  } as never),
+                getProjectThreadRecords: () =>
+                  Effect.succeed({
+                    thread: {
+                      id: ThreadId.make("full-access-thread"),
+                      projectId: "project-a",
+                      runtimeMode: "full-access",
+                      interactionMode: "default",
+                      deletedAt: null,
+                    },
+                    runs: [],
+                  } as never),
+                interruptThread: () => Effect.die("interrupt must not dispatch above the ceiling"),
+              }),
+            ),
           ),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
@@ -995,12 +1023,14 @@ it.effect(
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provide(NodeCrypto.layer),
           Layer.provide(
-            Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
-              getThreadShell: (id) =>
-                Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null })),
-              awaitBackgroundTasks: ({ taskIds }) =>
-                Effect.succeed({ matched: taskIds, unmatched: [] }),
-            })),
+            Layer.mock(ThreadManagement.ThreadManagementService)(
+              McpToolAccessTestkit.withThreadOwnerQueries({
+                getThreadShell: (id) =>
+                  Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null })),
+                awaitBackgroundTasks: ({ taskIds }) =>
+                  Effect.succeed({ matched: taskIds, unmatched: [] }),
+              }),
+            ),
           ),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
@@ -1090,18 +1120,23 @@ it.effect(
           Layer.provide(
             Layer.mock(ThreadManagement.ThreadManagementService)(
               McpToolAccessTestkit.withThreadOwnerQueries({
-              getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
-              getProjectThreadRecords: () =>
-                Effect.succeed(McpToolAccessTestkit.idleThreadProjection(shell)),
-              getRunCount: () => Effect.succeed(1),
-              getTimelinePage: () =>
-                Effect.succeed({ items: [row], totalItems: 1, hasMore: false, hasEarlier: false }),
-              interruptThread: (input) =>
-                Effect.sync(() => {
-                  interrupted.push(input.threadId);
-                  return { type: "no_active_run" as const };
-                }),
-            }),
+                getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+                getProjectThreadRecords: () =>
+                  Effect.succeed(McpToolAccessTestkit.idleThreadProjection(shell)),
+                getRunCount: () => Effect.succeed(1),
+                getTimelinePage: () =>
+                  Effect.succeed({
+                    items: [row],
+                    totalItems: 1,
+                    hasMore: false,
+                    hasEarlier: false,
+                  }),
+                interruptThread: (input) =>
+                  Effect.sync(() => {
+                    interrupted.push(input.threadId);
+                    return { type: "no_active_run" as const };
+                  }),
+              }),
             ),
           ),
           Layer.provide(ServerSettings.layerTest()),
@@ -1248,17 +1283,19 @@ it.effect.each([
       McpHttpServer.layerAttachmentToolkit.pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
-            getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
-            getProjectThreadRecords: () =>
-              Effect.succeed({
-                ...McpToolAccessTestkit.idleThreadProjection(
-                  McpToolAccessTestkit.liveThreadShell(sendTargetId),
-                ),
-                messages: [{ attachments: [stored] }],
-              } as never),
-            sendToThread: () => Effect.fail(refusal),
-          })),
+          Layer.mock(ThreadManagement.ThreadManagementService)(
+            McpToolAccessTestkit.withThreadOwnerQueries({
+              getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+              getProjectThreadRecords: () =>
+                Effect.succeed({
+                  ...McpToolAccessTestkit.idleThreadProjection(
+                    McpToolAccessTestkit.liveThreadShell(sendTargetId),
+                  ),
+                  messages: [{ attachments: [stored] }],
+                } as never),
+              sendToThread: () => Effect.fail(refusal),
+            }),
+          ),
         ),
         Layer.provide(AssetSigner.layer.pipe(Layer.provideMerge(ServerSecretStore.layer))),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-attachment-" })),

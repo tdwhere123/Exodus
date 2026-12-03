@@ -361,12 +361,8 @@ const trySettleWakeReceiptOrUnknown = Effect.fn("ObservationRecovery.settleWakeR
   },
 );
 
-// Native schedule writers are gone. Leftover `["scheduled-task",…]`
-// subscriptions still exist on upgraded DBs; this SELECT of enabled leftover
-// rows denies pending wakes unless a matching `scheduled_tasks` row remains.
-// Do not drop the table: observationStore joins it, storageCleanup SELECTs
-// enabled rows for scratch retention, botLifecycleParticipants DELETEs on
-// bot removal, and webhook FKs still reference it.
+// Upgraded databases may retain scheduled-task subscriptions. Deny pending wakes
+// unless the matching enabled scheduled_tasks row remains; other readers and webhook FKs still need the table.
 const leftoverScheduledTaskEnabled = Effect.fn("ObservationRecovery.leftoverScheduledTaskEnabled")(
   function* (subscription: ObservationSubscription | undefined) {
     if (
@@ -661,7 +657,7 @@ const collapseEligibleWakeGroup = Effect.fnUntraced(function* (
   if (updated !== undefined) {
     yield* appendObservationDeliveryInTx(survivor.wake.deliveryId);
     const hint = yield* ObservationExecutionDueHint;
-    if (hint !== undefined) yield* hint.invalidate;
+    if (hint !== undefined) yield* sql.afterCommit(hint.invalidate);
   }
   for (const duplicate of duplicates) {
     yield* settle(

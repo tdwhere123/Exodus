@@ -1,9 +1,7 @@
-import { type ThreadId } from "@exodus/contracts/protocol/identity";
 import { GitCommandError, type TerminalSummary } from "@exodus/contracts/workspace";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type {
-  ServerSettings,
   ServerSettingsError,
   StorageCleanupReport,
   StorageCleanupReportEntry,

@@ -599,13 +599,13 @@ export interface ThreadManagementServiceShape {
   readonly listProjectThreads: (input: {
     readonly projectId?: ProjectId | undefined;
     readonly includeSubagents: boolean;
-    readonly excludeLocalSubagents?: boolean;
   }) => Effect.Effect<ReadonlyArray<ActiveThreadListEntry>, ThreadManagementError>;
   readonly listProjectThreadPage: <E>(
     input: ThreadManagementListPageInput<E>,
   ) => Effect.Effect<ThreadManagementListPage, ThreadManagementError | E>;
   readonly getReadableThread: (input: {
     readonly threadId: ThreadId;
+    readonly authorizedProjectId: ProjectId | null;
     readonly runLimit: number;
     readonly parentThreadId?: ThreadId | undefined;
   }) => Effect.Effect<ThreadManagementReadableThread | null, ThreadManagementError>;

@@ -90,10 +90,12 @@ it.live("rejects ungranted search and stale MCP credentials while the new Run ca
         Layer.provide(
           Layer.mergeAll(
             NodeCrypto.layer,
-            Layer.mock(ThreadManagement.ThreadManagementService)(withThreadOwnerQueries({
-              getThreadShell: () =>
-                Effect.succeed({ ...liveThreadShell(threadId), projectId: projectA }),
-            })),
+            Layer.mock(ThreadManagement.ThreadManagementService)(
+              withThreadOwnerQueries({
+                getThreadShell: () =>
+                  Effect.succeed({ ...liveThreadShell(threadId), projectId: projectA }),
+              }),
+            ),
             Layer.mock(ThreadSearch.ThreadSearch)({
               searchThreads: ({ projectId }) => {
                 searches++;
@@ -242,10 +244,12 @@ const layerTargets = Layer.mergeAll(
   NodeCrypto.layer,
   ServerSettings.layerTest(),
   ServerConfig.layerTest(process.cwd(), { prefix: "protected-mcp-targets-" }),
-  Layer.mock(ThreadManagement.ThreadManagementService)(withThreadOwnerQueries({
-    getThreadShell: (id) => Effect.succeed(shellFor(id)),
-    getThreadRecords: (id) => Effect.succeed(idleThreadProjection(shellFor(id))),
-  })),
+  Layer.mock(ThreadManagement.ThreadManagementService)(
+    withThreadOwnerQueries({
+      getThreadShell: (id) => Effect.succeed(shellFor(id)),
+      getThreadRecords: (id) => Effect.succeed(idleThreadProjection(shellFor(id))),
+    }),
+  ),
   Layer.mock(Orchestrator.OrchestratorV2)({ getThreadShell: (id) => Effect.succeed(shellFor(id)) }),
   Layer.mock(ProviderRegistry.ProviderRegistry)({}),
   Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
@@ -452,14 +456,17 @@ it.live(
             layerTargets,
             Layer.mock(ThreadManagement.ThreadManagementService)(
               withThreadOwnerQueries({
-                getThreadShell: (id, options) => store.getThreadShell(id, options).pipe(Effect.orDie),
+                getThreadShell: (id, options) =>
+                  store.getThreadShell(id, options).pipe(Effect.orDie),
                 findThreadLineage: (id) =>
-                  store.findThreadLineage(id).pipe(
-                    Effect.mapError(
-                      (cause) =>
-                        new Orchestrator.OrchestratorProjectionError({ threadId: id, cause }),
+                  store
+                    .findThreadLineage(id)
+                    .pipe(
+                      Effect.mapError(
+                        (cause) =>
+                          new Orchestrator.OrchestratorProjectionError({ threadId: id, cause }),
+                      ),
                     ),
-                  ),
                 listProjectThreads: ({ projectId }) =>
                   store.listActiveThreads(projectId).pipe(Effect.orDie),
                 getShellSnapshot: (options) => store.getShellSnapshot(options).pipe(Effect.orDie),

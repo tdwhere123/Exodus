@@ -33,6 +33,8 @@ export interface CachedRemoteStatus {
 export interface CachedVcsStatus {
   readonly local: CachedLocalStatus | null;
   readonly remote: CachedRemoteStatus | null;
+  readonly remotePublicationPending?: boolean;
+  readonly localPublicationPending?: boolean;
 }
 
 export type SnapshotRetain = (cwd: string) => boolean;
@@ -44,7 +46,7 @@ export interface SnapshotRead {
 
 export interface RememberLocalResult {
   readonly localChanged: boolean;
-  readonly remoteCleared: boolean;
+  readonly remoteUpdate: { readonly value: VcsStatusRemoteResult | null } | null;
   readonly local: VcsStatusLocalResult;
   readonly dropped: ReadonlyArray<string>;
 }
@@ -95,11 +97,13 @@ export class VcsStatusAuthority extends Context.Service<
       local: VcsStatusLocalResult,
       includesBranchChanges: boolean,
       retain?: SnapshotRetain,
+      publish?: boolean,
     ) => Effect.Effect<RememberLocalResult>;
     readonly rememberRemote: (
       cwd: string,
       remote: CachedRemoteStatus | null,
       retain?: SnapshotRetain,
+      publish?: boolean,
     ) => Effect.Effect<RememberRemoteResult>;
     readonly clearLocalSnapshot: (cwd: string) => Effect.Effect<void>;
     readonly invalidateLocal: (cwd: string) => Effect.Effect<void>;
@@ -204,7 +208,7 @@ export const make = Effect.gen(function* () {
 
   const rememberLocal: VcsStatusAuthority["Service"]["rememberLocal"] = Effect.fn(
     "VcsStatusAuthority.rememberLocal",
-  )(function* (cwd, local, includesBranchChanges, retain = neverRetain) {
+  )(function* (cwd, local, includesBranchChanges, retain = neverRetain, publish = false) {
     const nextLocal = {
       fingerprint: fingerprintStatusPart(local),
       value: local,
@@ -213,16 +217,26 @@ export const make = Effect.gen(function* () {
     return yield* Ref.modify(cacheRef, (cache) => {
       const previous = cache.get(cwd) ?? { local: null, remote: null };
       const remote = previous.remote?.branch === local.refName ? previous.remote : null;
+      const localChanged =
+        previous.localPublicationPending === true ||
+        previous.local?.fingerprint !== nextLocal.fingerprint;
+      const remoteChanged =
+        previous.remotePublicationPending === true || previous.remote !== remote;
       const { next, dropped } = retainCachedStatus(
         cache,
         cwd,
-        { local: nextLocal, remote },
+        {
+          local: nextLocal,
+          remote,
+          remotePublicationPending: !publish && remoteChanged,
+          localPublicationPending: !publish && previous.localPublicationPending === true,
+        },
         retain,
       );
       return [
         {
-          localChanged: previous.local?.fingerprint !== nextLocal.fingerprint,
-          remoteCleared: previous.remote !== remote,
+          localChanged,
+          remoteUpdate: publish && remoteChanged ? { value: remote?.value ?? null } : null,
           local,
           dropped,
         },
@@ -233,19 +247,28 @@ export const make = Effect.gen(function* () {
 
   const rememberRemote: VcsStatusAuthority["Service"]["rememberRemote"] = Effect.fn(
     "VcsStatusAuthority.rememberRemote",
-  )(function* (cwd, remote, retain = neverRetain) {
+  )(function* (cwd, remote, retain = neverRetain, publish = false) {
     return yield* Ref.modify(cacheRef, (cache) => {
       const previous = cache.get(cwd) ?? { local: null, remote: null };
       const nextRemote = remote?.branch === previous.local?.value.refName ? remote : null;
+      const changed =
+        previous.remotePublicationPending === true ||
+        previous.remote?.fingerprint !== nextRemote?.fingerprint;
       const { next, dropped } = retainCachedStatus(
         cache,
         cwd,
-        { ...previous, remote: nextRemote },
+        {
+          ...previous,
+          remote: nextRemote,
+          remotePublicationPending:
+            !publish &&
+            (previous.remotePublicationPending === true || (previous.remote !== null && changed)),
+        },
         retain,
       );
       return [
         {
-          changed: previous.remote?.fingerprint !== nextRemote?.fingerprint,
+          changed,
           value: nextRemote?.value ?? null,
           dropped,
         },
@@ -265,18 +288,27 @@ export const make = Effect.gen(function* () {
 
   const dropCwd = (cwd: string, field: "local" | "remote" | "both") =>
     Ref.update(cacheRef, (cache) => {
-      if (!cache.has(cwd)) return cache;
-      if (field === "both") {
-        const next = new Map(cache);
-        next.delete(cwd);
-        return next;
-      }
       const previous = cache.get(cwd);
       if (!previous) return cache;
-      return new Map(cache).set(cwd, {
-        ...previous,
-        ...(field === "local" ? { local: null } : { remote: null }),
-      });
+      const clearRemote = field !== "local";
+      const remotePublicationPending =
+        previous.remotePublicationPending === true || (clearRemote && previous.remote !== null);
+      const next = new Map(cache);
+      const localPublicationPending =
+        previous.localPublicationPending === true ||
+        (field !== "remote" && previous.local !== null);
+      if (field === "both" && !remotePublicationPending && !localPublicationPending) {
+        next.delete(cwd);
+      } else {
+        // Force fresh reads without losing the remote state already visible to subscribers.
+        next.set(cwd, {
+          local: field === "remote" ? previous.local : null,
+          remote: clearRemote ? null : previous.remote,
+          remotePublicationPending,
+          localPublicationPending,
+        });
+      }
+      return next;
     });
 
   const invalidateLocal: VcsStatusAuthority["Service"]["invalidateLocal"] = Effect.fn(

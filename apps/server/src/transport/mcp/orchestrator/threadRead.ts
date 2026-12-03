@@ -71,9 +71,47 @@ interface ThreadReadDependencies {
   }) => Effect.Effect<void, OrchestratorMcpFailure>;
 }
 
-const mcpThreadListInclusion = (includeSubagents: boolean | undefined) => ({
-  includeSubagents: true,
-  ...(includeSubagents === false ? { excludeLocalSubagents: true } : {}),
+const loadAuthorizedReadableThread = Effect.fn(
+  "OrchestratorMcpService.loadAuthorizedReadableThread",
+)(function* (
+  threadManagement: ThreadReadManagement,
+  scope: McpInvocationScope,
+  threadId: ThreadId,
+  runLimit: number,
+  parentThreadId: ThreadId | undefined,
+) {
+  const metadata = yield* threadManagement
+    .getThreadShell(threadId, { includeInheritedItems: false })
+    .pipe(Effect.mapError(threadManagementFailure));
+  if (metadata === null || metadata.deletedAt !== null) {
+    return yield* threadNotFound(
+      threadManagement,
+      scope,
+      threadId,
+      `Thread ${threadId} is no longer available.`,
+    );
+  }
+  yield* ExodusMcpAccess.authorizeTarget(scope, {
+    threadId: threadId,
+    projectId: metadata.projectId,
+  });
+  const readable = yield* threadManagement
+    .getReadableThread({
+      threadId: threadId,
+      authorizedProjectId: metadata.projectId,
+      runLimit,
+      ...(parentThreadId === undefined ? {} : { parentThreadId }),
+    })
+    .pipe(Effect.mapError(threadManagementFailure));
+  if (readable === null) {
+    return yield* threadNotFound(
+      threadManagement,
+      scope,
+      threadId,
+      `Thread ${threadId} is no longer available.`,
+    );
+  }
+  return readable;
 });
 
 export const makeThreadRead = ({
@@ -142,7 +180,7 @@ export const makeThreadRead = ({
     const { page, total, cursor, limit } = yield* threadManagement
       .listProjectThreadPage({
         projectId: projectId ?? undefined,
-        ...mcpThreadListInclusion(input.includeSubagents),
+        includeSubagents: input.includeSubagents !== false,
         statuses: input.statuses,
         titleContains: input.titleContains,
         settled: input.settled,
@@ -192,26 +230,14 @@ export const makeThreadRead = ({
   ) {
     const runLimit = input.runLimit ?? DEFAULT_THREAD_RUN_LIMIT;
     const { parent } = yield* callerContext.loadCaller(scope, []);
-    const readable = yield* threadManagement
-      .getReadableThread({
-        threadId: input.threadId,
-        runLimit,
-        ...(parent === undefined ? {} : { parentThreadId: parent.thread.id }),
-      })
-      .pipe(Effect.mapError(threadManagementFailure));
-    if (readable === null) {
-      return yield* threadNotFound(
-        threadManagement,
-        scope,
-        input.threadId,
-        `Thread ${input.threadId} is no longer available.`,
-      );
-    }
+    const readable = yield* loadAuthorizedReadableThread(
+      threadManagement,
+      scope,
+      input.threadId,
+      runLimit,
+      parent?.thread.id,
+    );
     const { shell, target, runCount } = readable;
-    yield* ExodusMcpAccess.authorizeTarget(scope, {
-      threadId: input.threadId,
-      projectId: shell.projectId,
-    });
     const maxChars = input.maxCharsPerItem ?? DEFAULT_THREAD_ITEM_MAX_CHARS;
     const newestFirst =
       input.beforePosition !== undefined ||

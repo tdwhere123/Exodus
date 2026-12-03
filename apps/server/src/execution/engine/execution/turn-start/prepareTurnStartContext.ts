@@ -1,8 +1,5 @@
 import { projectComposerContextForProvider } from "@exodus/shared/composerContextReferences";
-import {
-  withMessageSenderNote,
-  parseGoalCommand,
-} from "@exodus/contracts/execution";
+import { withMessageSenderNote, parseGoalCommand } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import {
   DEFAULT_HANDOFF_TOKEN_CAP,
@@ -33,10 +30,7 @@ type PrepareTurnStartContextInput = Omit<
   TurnStartLoadArgs,
   "slashCommand" | "handoffContextForThread" | "prepareRetryHandoff" | "recoveryHandoff" | "state"
 > &
-  Pick<
-    NonNullable<Effect.Success<ReturnType<typeof freezeTurnStartInput>>>,
-    "providerMessage"
-  >;
+  Pick<NonNullable<Effect.Success<ReturnType<typeof freezeTurnStartInput>>>, "providerMessage">;
 
 const prepareTurnStartPrompt = Effect.fnUntraced(function* ({
   providerMessage,

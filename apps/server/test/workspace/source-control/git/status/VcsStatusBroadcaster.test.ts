@@ -727,6 +727,7 @@ describe("VcsStatusBroadcaster", () => {
 
     return Effect.gen(function* () {
       const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+      const { manager } = yield* makeManager({ useAmbientAuthority: true });
       yield* broadcaster.getStatus({ cwd: "/repo" });
       const branchEvents = yield* broadcaster.streamBranchChanges.pipe(
         Stream.take(2),
@@ -743,6 +744,7 @@ describe("VcsStatusBroadcaster", () => {
         Effect.forkScoped,
       );
       yield* Deferred.await(subscribed);
+      yield* manager.invalidateStatus("/repo");
 
       state.currentLocalStatus = { ...baseLocalStatus, refName: "main" };
       state.currentRemoteStatus = baseRemoteStatus;

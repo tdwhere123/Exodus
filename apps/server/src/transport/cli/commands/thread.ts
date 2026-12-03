@@ -326,10 +326,12 @@ const threadListCommand = Command.make("list", {
         while (cursor !== null) {
           const page: OrchestratorMcpThreadListResult = yield* tools.call(
             "exodus_thread_list",
-            { projectId: project.id, includeSubagents: false, limit: 100, cursor },
+            { projectId: project.id, includeSubagents: true, limit: 100, cursor },
             OrchestratorMcpThreadListResult,
           );
-          threads.push(...page.threads);
+          threads.push(
+            ...page.threads.filter((thread) => thread.relationshipToParent !== "subagent"),
+          );
           cursor = page.nextCursor;
         }
         if (flags.json) {

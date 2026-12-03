@@ -26,22 +26,24 @@ function fakeStandaloneTracker(kind: IssueTrackerKind, host: string): Standalone
 }
 
 describe("IssueTrackerRegistry.fromTrackers", () => {
-  it("indexes registered trackers by kind and exposes standalone trackers in order", () => {
-    const githubKind = IssueTrackerKind.make("github");
-    const linearKind = IssueTrackerKind.make("linear");
-    const jiraKind = IssueTrackerKind.make("jira");
-    const github = fakeGitHostTracker(githubKind);
-    const linear = fakeStandaloneTracker(linearKind, "linear.app");
-    const jira = fakeStandaloneTracker(jiraKind, "issues.example.test");
+  it.effect("indexes registered trackers by kind and exposes standalone trackers in order", () =>
+    Effect.gen(function* () {
+      const githubKind = IssueTrackerKind.make("github");
+      const linearKind = IssueTrackerKind.make("linear");
+      const jiraKind = IssueTrackerKind.make("jira");
+      const github = fakeGitHostTracker(githubKind);
+      const linear = fakeStandaloneTracker(linearKind, "linear.app");
+      const jira = fakeStandaloneTracker(jiraKind, "issues.example.test");
 
-    const registry = IssueTrackerRegistry.fromTrackers([github, linear, jira]);
+      const registry = IssueTrackerRegistry.fromTrackers([github, linear, jira]);
 
-    expect(Effect.runSync(registry.get(githubKind))).toBe(github);
-    expect(Effect.runSync(registry.get(linearKind))).toBe(linear);
-    expect(Effect.runSync(registry.get(IssueTrackerKind.make("gitlab")))).toBeNull();
-    expect(registry.kinds).toEqual([githubKind, linearKind, jiraKind]);
-    expect(registry.standalone).toEqual([linear, jira]);
-  });
+      expect(yield* registry.get(githubKind)).toBe(github);
+      expect(yield* registry.get(linearKind)).toBe(linear);
+      expect(yield* registry.get(IssueTrackerKind.make("gitlab"))).toBeNull();
+      expect(registry.kinds).toEqual([githubKind, linearKind, jiraKind]);
+      expect(registry.standalone).toEqual([linear, jira]);
+    }),
+  );
 
   it("rejects duplicate issue tracker kinds fail-fast", () => {
     const githubKind = IssueTrackerKind.make("github");

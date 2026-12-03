@@ -1,10 +1,7 @@
 import { CommandId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import {
-  flattenTemporaryWorktreeBranchName,
-  isTemporaryWorktreeBranch,
-} from "@exodus/shared/git";
+import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from "@exodus/shared/git";
 import type * as GitVcsDriver from "../../../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import { parseGitCloneProgressLine } from "../../../../workspace/project/clone/gitCloneProgress.ts";
 import { type PreparationInput, ThreadLaunchBaseRefError } from "../threadLaunchContract.ts";
@@ -80,10 +77,12 @@ const resolveLaunchWorktreeBase = Effect.fnUntraced(function* (input: {
   if (!recordedBaseResolves) {
     const remoteName =
       remote?.remoteName ??
-      (yield* git.resolvePrimaryRemoteName(input.workspaceRoot).pipe(Effect.orElseSucceed(() => null)));
-    const fallback = yield* input.worktreeFallbackBase(input.workspaceRoot, remoteName).pipe(
-      Effect.orElseSucceed(() => null),
-    );
+      (yield* git
+        .resolvePrimaryRemoteName(input.workspaceRoot)
+        .pipe(Effect.orElseSucceed(() => null)));
+    const fallback = yield* input
+      .worktreeFallbackBase(input.workspaceRoot, remoteName)
+      .pipe(Effect.orElseSucceed(() => null));
     if (fallback !== null) {
       startRef = fallback.startRef;
       baseRefName = fallback.baseRefName;
@@ -120,7 +119,9 @@ const flattenCollidingTemporaryBranch = Effect.fnUntraced(function* (input: {
           cwd: input.workspaceRoot,
           refName: `refs/heads/${parts.slice(0, depth).join("/")}`,
         })
-        .pipe(Effect.mapError(input.mapError(input.preparation, "provision-worktree", input.threadId)))
+        .pipe(
+          Effect.mapError(input.mapError(input.preparation, "provision-worktree", input.threadId)),
+        )
     ) {
       return input.generatedTemporaryBranch
         ? input.branch.replaceAll("/", "-")
@@ -184,35 +185,33 @@ const createLaunchWorktree = Effect.fnUntraced(function* (input: {
       ),
   };
   if (input.taskPlan === null) {
-    return (
-      yield* git
-        .createWorktree(
-          {
-            cwd: input.project.workspaceRoot,
-            refName: input.startRef,
-            newRefName: input.branch,
-            baseRefName: input.baseRefName,
-            path: null,
-          },
-          { progress },
-        )
-        .pipe(
-          Effect.catchIf(
-            (error) => error.reason === "ref_not_found",
-            (cause) =>
-              Effect.fail(
-                new ThreadLaunchBaseRefError({
-                  projectId: input.project.id,
-                  projectTitle: input.project.title,
-                  workspaceRoot: input.project.workspaceRoot,
-                  baseRef: input.requestedBaseRef,
-                  cause,
-                }),
-              ),
-          ),
-          Effect.mapError(mapError(input.preparation, "provision-worktree", input.threadId)),
-        )
-    ).worktree;
+    return (yield* git
+      .createWorktree(
+        {
+          cwd: input.project.workspaceRoot,
+          refName: input.startRef,
+          newRefName: input.branch,
+          baseRefName: input.baseRefName,
+          path: null,
+        },
+        { progress },
+      )
+      .pipe(
+        Effect.catchIf(
+          (error) => error.reason === "ref_not_found",
+          (cause) =>
+            Effect.fail(
+              new ThreadLaunchBaseRefError({
+                projectId: input.project.id,
+                projectTitle: input.project.title,
+                workspaceRoot: input.project.workspaceRoot,
+                baseRef: input.requestedBaseRef,
+                cause,
+              }),
+            ),
+        ),
+        Effect.mapError(mapError(input.preparation, "provision-worktree", input.threadId)),
+      )).worktree;
   }
   return yield* taskFolders
     .create({

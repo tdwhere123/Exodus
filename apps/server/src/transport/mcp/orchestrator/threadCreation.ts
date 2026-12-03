@@ -27,8 +27,14 @@ import {
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import { userFacingDispatchErrorMessage } from "../../../execution/engine/policy/messages/UserFacingErrors.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
-import { resolveInteractionMode, resolveRuntimeMode } from "../../../protocol/command/delegatedTaskModes.ts";
-import type { McpInvocationScope, McpThreadInvocationScope } from "../../../protocol/command/McpInvocationContext.ts";
+import {
+  resolveInteractionMode,
+  resolveRuntimeMode,
+} from "../../../protocol/command/delegatedTaskModes.ts";
+import type {
+  McpInvocationScope,
+  McpThreadInvocationScope,
+} from "../../../protocol/command/McpInvocationContext.ts";
 import { errorMessage, failure, threadManagementFailure } from "../access/threadAccess.ts";
 import { type ResolvedTarget, stableCommandId, stablePart } from "./threadControl.ts";
 
@@ -105,6 +111,8 @@ interface ThreadCreationDependencies {
   ) => Effect.Effect<void, OrchestratorMcpFailure>;
 }
 
+const isSiblingCreateError = Schema.is(ThreadManagementService.ThreadManagementSiblingCreateError);
+
 export const makeThreadCreation = ({
   threadManagement,
   callerContext,
@@ -123,7 +131,7 @@ export const makeThreadCreation = ({
     ) {
       return threadManagementFailure(error);
     }
-    if (Schema.is(ThreadManagementService.ThreadManagementSiblingCreateError)(error)) {
+    if (isSiblingCreateError(error)) {
       if (isDispatchModeRefusal(error.cause)) {
         return failure(
           error.cause.mode === "runtime"
@@ -132,8 +140,7 @@ export const makeThreadCreation = ({
           `Thread ${error.cause.threadId} now runs in ${error.cause.runtimeMode}/${error.cause.interactionMode} mode, above this thread's.`,
         );
       }
-      const detail =
-        userFacingDispatchErrorMessage(error.cause) ?? errorMessage(error.cause);
+      const detail = userFacingDispatchErrorMessage(error.cause) ?? errorMessage(error.cause);
       const prefix =
         error.phase === "create"
           ? `Unable to create thread ${error.index + 1}: `

@@ -145,9 +145,13 @@ export function makeScheduledObservation(options?: {
       next === null
         ? Option.some(Infinity)
         : DateTime.make(next).pipe(Option.map(DateTime.toEpochMillis));
-    if (Option.isSome(dueAt) && dueAt.value > nowMs) {
-      yield* dueHint.record(version, dueAt.value, nowMs);
-    }
+    const checkedAt = DateTime.toEpochMillis(yield* DateTime.now);
+    const nextDueAt = Option.getOrElse(dueAt, () => checkedAt + 5_000);
+    yield* dueHint.record(
+      version,
+      nextDueAt <= checkedAt ? checkedAt + 5_000 : nextDueAt,
+      checkedAt,
+    );
   });
 
   const register = Effect.gen(function* () {

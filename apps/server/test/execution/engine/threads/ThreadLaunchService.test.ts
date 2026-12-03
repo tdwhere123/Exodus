@@ -417,15 +417,6 @@ it.effect("leaves delegated tasks and workflow agent steps out of the top-level 
       all.map((thread) => thread.id),
       [delegated.threadId, workflowStep.threadId],
     );
-    const exceptLocalSubagents = yield* threads.listProjectThreads({
-      projectId,
-      includeSubagents: true,
-      excludeLocalSubagents: true,
-    });
-    assert.includeMembers(
-      exceptLocalSubagents.map((thread) => thread.id),
-      [delegated.threadId, workflowStep.threadId],
-    );
   }).pipe(Effect.provide(harness.layer));
 });
 

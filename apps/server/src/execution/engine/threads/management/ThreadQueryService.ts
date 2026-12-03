@@ -2,8 +2,6 @@ import {
   isDelegatedAppThread,
   isListedThreadLineage,
   ProviderRequestKind,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
 } from "@exodus/contracts/execution";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
@@ -56,6 +54,7 @@ import {
   type ThreadManagementError,
   type ThreadManagementServiceShape,
 } from "./threadManagementTypes.ts";
+import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 import {
   ACTIVE_RUN_STATUSES,
   isHumanRuntimeRequestItem,
@@ -72,14 +71,13 @@ const matchesThreadListFilter = (
   },
   input: {
     readonly includeSubagents: boolean;
-    readonly excludeLocalSubagents?: boolean;
   },
 ): boolean => {
   if (thread.lineage.sideChat === true) return false;
   if (!input.includeSubagents) {
     return isListedThreadLineage(thread.lineage) && !isDelegatedAppThread(thread);
   }
-  return input.excludeLocalSubagents !== true || thread.lineage.relationshipToParent !== "subagent";
+  return true;
 };
 
 export const makeThreadQueries = Effect.fnUntraced(function* ({
@@ -234,7 +232,6 @@ export const makeThreadListPage = ({
       yield* listProjectThreads({
         projectId: input.projectId,
         includeSubagents: input.includeSubagents,
-        ...(input.excludeLocalSubagents === true ? { excludeLocalSubagents: true } : {}),
       }),
       (thread) => input.isVisible(thread),
     );
@@ -341,7 +338,8 @@ const makeGetReadableThread = ({
             }),
         ),
       );
-    if (shell === null || shell.deletedAt !== null) return null;
+    if (shell === null || shell.deletedAt !== null || shell.projectId !== input.authorizedProjectId)
+      return null;
     const includeAllRuns =
       input.parentThreadId !== undefined &&
       shell.lineage.parentThreadId === input.parentThreadId &&
@@ -574,23 +572,16 @@ const TASK_WAKE_EVENTS = [
 
 const isApprovalRequestKind = Schema.is(ProviderRequestKind);
 
-const isEndedTaskStatus = (
-  status: OrchestrationV2Subagent["status"] | OrchestrationV2Run["status"],
-) =>
-  status === "completed" ||
-  status === "failed" ||
-  status === "cancelled" ||
-  status === "interrupted";
-
 const delegatedTaskWaitEnded = (view: ThreadManagementDelegatedTaskView): boolean => {
   if (view.childControls === undefined || view.childThreadId === null) {
-    return view.task.result !== null || isEndedTaskStatus(view.task.status);
+    return view.task.result !== null;
   }
   const child = view.childControls;
   const terminal =
     view.task.result !== null ||
-    (view.taskWorkState === "result_available" &&
-      isEndedTaskStatus(view.taskResultRun?.status ?? "running"));
+    (view.heldForRestart !== true &&
+      view.taskWorkState === "result_available" &&
+      isTerminalRunStatus(view.taskResultRun?.status ?? view.childRun?.status ?? "running"));
   const pendingQuestion = child.runtimeRequests.some(
     (request) =>
       request.kind === "user_input" &&
@@ -598,6 +589,9 @@ const delegatedTaskWaitEnded = (view: ThreadManagementDelegatedTaskView): boolea
       request.responseCapability.type === "live",
   );
   if (terminal || pendingQuestion) return true;
+  if (view.task.completionDelivery?.state === "disposed" || isWorkerDelegationId(view.task.id)) {
+    return false;
+  }
   const taskRunIds = new Set(
     child.runs
       .filter(

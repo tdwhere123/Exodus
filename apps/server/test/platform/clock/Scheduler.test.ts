@@ -37,12 +37,16 @@ it.effect("does not overlap slow work or hold up another source", () =>
     const started = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();
     const runs = yield* Ref.make(0);
+    const secondPass = yield* Deferred.make<void>();
     const receipts = yield* Queue.unbounded<void>();
     yield* scheduler.register(
       "slow",
-      Ref.update(runs, (n) => n + 1).pipe(
-        Effect.andThen(Deferred.succeed(started, undefined)),
-        Effect.andThen(Deferred.await(release)),
+      Ref.updateAndGet(runs, (n) => n + 1).pipe(
+        Effect.flatMap((n) =>
+          n === 1
+            ? Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release)))
+            : Deferred.succeed(secondPass, undefined).pipe(Effect.asVoid),
+        ),
       ),
     );
     yield* scheduler.register("healthy", Queue.offer(receipts, undefined).pipe(Effect.asVoid));
@@ -53,9 +57,41 @@ it.effect("does not overlap slow work or hold up another source", () =>
     yield* Queue.take(receipts);
     assert.equal(yield* Ref.get(runs), 1);
     yield* Deferred.succeed(release, undefined);
-    yield* TestClock.adjust(`${DUE_HINT_MAX_AGE_MS} millis`);
-    yield* Queue.take(receipts);
+    yield* Deferred.await(secondPass);
     assert.equal(yield* Ref.get(runs), 2);
+  }).pipe(Effect.provide(Scheduler.layer)),
+);
+
+it.effect("replays a wake that arrives while a source is running", () =>
+  Effect.gen(function* () {
+    const scheduler = yield* Scheduler.Scheduler;
+    const hint = yield* DueHint.acquire();
+    const started = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const reran = yield* Deferred.make<void>();
+    const ticks = yield* Queue.unbounded<void>();
+    let passes = 0;
+    yield* scheduler.register(
+      "busy",
+      Effect.gen(function* () {
+        const version = yield* hint.version;
+        if (passes++ === 0) {
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(release);
+        } else if (version > 0) {
+          yield* Deferred.succeed(reran, undefined);
+        }
+        const now = yield* Clock.currentTimeMillis;
+        yield* hint.record(version, Infinity, now);
+      }),
+    );
+    yield* scheduler.register("witness", Queue.offer(ticks, undefined).pipe(Effect.asVoid));
+    yield* Deferred.await(started);
+    while ((yield* Queue.size(ticks)) > 0) yield* Queue.take(ticks);
+    yield* hint.invalidate;
+    yield* Queue.take(ticks);
+    yield* Deferred.succeed(release, undefined);
+    yield* Deferred.await(reran);
   }).pipe(Effect.provide(Scheduler.layer)),
 );
 

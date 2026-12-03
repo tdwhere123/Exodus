@@ -19,10 +19,7 @@ const earlierRunId = RunId.make("run:earlier");
 const instanceId = ProviderInstanceId.make("pi");
 const providerThreadId = ProviderThreadId.make("provider-thread:pi");
 
-const handoff = (
-  id: string,
-  targetRunId: RunId,
-): OrchestrationV2ContextHandoff => ({
+const handoff = (id: string, targetRunId: RunId): OrchestrationV2ContextHandoff => ({
   id: ContextHandoffId.make(id),
   transferId: ContextTransferId.make(`transfer:${id}`),
   threadId,

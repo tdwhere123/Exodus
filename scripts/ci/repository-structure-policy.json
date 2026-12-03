@@ -1124,7 +1124,7 @@
       "apps/server/src/workspace/files/fs/WorkspaceSearchIndex.ts": 1434,
       "apps/server/src/workspace/preview/browser/ServerBrowserPage.ts": 1383,
       "apps/server/src/workspace/preview/session/PortScanner.ts": 1266,
-      "apps/server/src/workspace/source-control/git/status/VcsStatusBroadcaster.ts": 1236,
+      "apps/server/src/workspace/source-control/git/status/VcsStatusBroadcaster.ts": 1185,
       "apps/server/src/workspace/source-control/git/worktrees/worktreeCheckoutCache.ts": 848,
       "apps/server/src/workspace/source-control/issue/IssueService.ts": 900,
       "apps/web/src/connection/platform.ts": 887,

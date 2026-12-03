@@ -19,66 +19,24 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { WorkflowMilestoneFactParticipant } from "../../observation/fact-sink/workflowAdmissionPort.ts";
 import * as MilestoneHub from "../../execution/engine/milestones/MilestoneHub.ts";
-import { WorkflowWaitDueHint } from "../../platform/clock/SchedulerDueHints.ts";
+import {
+  ObservationExecutionDueHint,
+  WorkflowWaitDueHint,
+} from "../../platform/clock/SchedulerDueHints.ts";
+
+import {
+  decodeTriggerCursorState,
+  encodeTriggerCursorState,
+  type TriggerCursorCoverage,
+  type TriggerCursorCoverageInput,
+} from "./workflowTriggerCursor.ts";
+export type {
+  TriggerCoverageMode,
+  TriggerCursorCoverage,
+  TriggerCursorCoverageInput,
+} from "./workflowTriggerCursor.ts";
 
 export { WorkflowRun, WorkflowRunStatus, WorkflowStep };
-
-export type TriggerCoverageMode = "full_catchup" | "latest_snapshot" | "history_gap";
-export interface TriggerCursorCoverage {
-  readonly triggerId: string;
-  readonly watermarkAt: string;
-  readonly coverageMode: TriggerCoverageMode;
-  readonly gapReason: string | null;
-  readonly coveredFromAt: string | null;
-  readonly coveredToAt: string | null;
-  readonly gapFromAt: string | null;
-  readonly gapToAt: string | null;
-  readonly observedCount: number | null;
-  readonly updatedAt: string;
-}
-export type TriggerCursorCoverageInput = Omit<TriggerCursorCoverage, "triggerId">;
-
-const encodeTriggerCursorState = (nextAt: string, coverage?: TriggerCursorCoverageInput) =>
-  coverage === undefined ? nextAt : JSON.stringify({ at: nextAt, coverage });
-
-const decodeTriggerCursorState = (triggerId: string, raw: string) => {
-  let at = raw;
-  let parsed: Record<string, unknown> | undefined;
-  if (raw.startsWith("{")) {
-    try {
-      const json = JSON.parse(raw) as { readonly at?: unknown; readonly coverage?: unknown };
-      const c = json.coverage as Record<string, unknown> | undefined;
-      if (
-        typeof json.at === "string" &&
-        c &&
-        typeof c === "object" &&
-        typeof c.watermarkAt === "string" &&
-        typeof c.updatedAt === "string" &&
-        (c.coverageMode === "full_catchup" ||
-          c.coverageMode === "latest_snapshot" ||
-          c.coverageMode === "history_gap")
-      ) {
-        at = json.at;
-        parsed = c;
-      }
-    } catch {}
-  }
-  const str = (key: string, or: string | null = null) =>
-    parsed && typeof parsed[key] === "string" ? (parsed[key] as string) : or;
-  const coverage: TriggerCursorCoverage = {
-    triggerId,
-    watermarkAt: parsed ? (parsed.watermarkAt as string) : raw,
-    coverageMode: (parsed?.coverageMode as TriggerCoverageMode | undefined) ?? "latest_snapshot",
-    gapReason: str("gapReason"),
-    coveredFromAt: str("coveredFromAt", parsed ? null : raw),
-    coveredToAt: str("coveredToAt", parsed ? null : raw),
-    gapFromAt: str("gapFromAt"),
-    gapToAt: str("gapToAt"),
-    observedCount: parsed && typeof parsed.observedCount === "number" ? parsed.observedCount : null,
-    updatedAt: parsed ? (parsed.updatedAt as string) : raw,
-  };
-  return { at, coverage };
-};
 
 /** Where a signal goes: one wait of one run, or whichever run of a workflow waits on a channel. */
 export type SignalAddress =
@@ -436,22 +394,29 @@ export class WorkflowStore extends Context.Service<
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const changes = yield* PubSub.unbounded<string>();
-  // A write here is bookkeeping for a run the engine already journaled: failing it would park a
-  // healthy run, so a database that cannot take it is a defect of the process instead.
   const write = <A, E>(runId: string, effect: Effect.Effect<A, E>) =>
     effect.pipe(Effect.orDie, Effect.andThen(PubSub.publish(changes, runId)), Effect.asVoid);
-  const invalidateWaitDueHint = Effect.gen(function* () {
-    const hint = yield* WorkflowWaitDueHint;
-    if (hint !== undefined) yield* hint.invalidate;
+  const builtWaitDueHint = yield* WorkflowWaitDueHint;
+  const builtExecutionDueHint = yield* ObservationExecutionDueHint;
+  const wakeWaitCollector = Effect.gen(function* () {
+    const hint = (yield* WorkflowWaitDueHint) ?? builtWaitDueHint;
+    if (hint !== undefined) yield* sql.afterCommit(hint.invalidate);
   });
-  const inTx = <A, E>(effect: Effect.Effect<A, E>) => sql.withTransaction(effect).pipe(Effect.orDie);
+  const wakeReportReconciler = Effect.gen(function* () {
+    const hint = (yield* ObservationExecutionDueHint) ?? builtExecutionDueHint;
+    if (hint !== undefined) yield* sql.afterCommit(hint.invalidate);
+  });
+  const inTx = <A, E>(effect: Effect.Effect<A, E>) =>
+    sql.withTransaction(effect).pipe(Effect.orDie);
   const waitColumns = sql`run_id, name, token, schema_json, request_json, watch_json, deadline, opened_at, woke_json`;
-
   const hub = yield* Effect.serviceOption(MilestoneHub.MilestoneHub);
   const builtParticipant = yield* WorkflowMilestoneFactParticipant;
   const getParticipant = Effect.map(WorkflowMilestoneFactParticipant, (p) => p ?? builtParticipant);
   const tell = Effect.fn("WorkflowStore.tell")(function* (
-    runId: string, key: string, at: string, news: WorkflowMilestoneNews,
+    runId: string,
+    key: string,
+    at: string,
+    news: WorkflowMilestoneNews,
   ) {
     const participant = yield* getParticipant;
     if (Option.isNone(hub) && participant === undefined) return;
@@ -461,20 +426,37 @@ export const make = Effect.gen(function* () {
     if (run === undefined) return;
     const milestoneId = MilestoneId.make(`${news.type}:${key}`);
     const base = {
-      occurredAt: at, workflowRunId: runId, workflow: run.workflow,
-      runTitle: run.title, parentWorkflowRunId: run.parent_run_id,
+      occurredAt: at,
+      workflowRunId: runId,
+      workflow: run.workflow,
+      runTitle: run.title,
+      parentWorkflowRunId: run.parent_run_id,
       isSubagentChild: run.parent_run_id !== null,
     };
     const milestone = {
-      id: milestoneId, projectId: null, threadId: null, parentThreadId: null,
-      actor: { type: "system" as const }, ...base, ...news,
+      id: milestoneId,
+      projectId: null,
+      threadId: null,
+      parentThreadId: null,
+      actor: { type: "system" as const },
+      ...base,
+      ...news,
     };
     if (participant !== undefined) {
       yield* participant
-        .recordMilestoneInTx({ milestoneId, eventType: news.type, ...base, payload: milestone as Schema.Json })
-        .pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.provideService(SqlClient.SafeIntegers, false));
+        .recordMilestoneInTx({
+          milestoneId,
+          eventType: news.type,
+          ...base,
+          payload: milestone as Schema.Json,
+        })
+        .pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(SqlClient.SafeIntegers, false),
+        );
     }
-    if (Option.isSome(hub)) yield* sql.afterCommit(hub.value.publish(milestone as WorkflowMilestone));
+    if (Option.isSome(hub))
+      yield* sql.afterCommit(hub.value.publish(milestone as WorkflowMilestone));
   }, Effect.orDie);
   const questionTitle = (wait: Pick<WaitRow, "name" | "request_json">) => {
     const request = wait.request_json === null ? null : jsonValue(wait.request_json);
@@ -486,7 +468,10 @@ export const make = Effect.gen(function* () {
   };
   /** A question claimed by an answer or its timeout is resolved, whichever claimed it. */
   const questionClaimed = Effect.fn("WorkflowStore.questionClaimed")(function* (
-    runId: string, name: string, woke: Schema.Json, at: string,
+    runId: string,
+    name: string,
+    woke: Schema.Json,
+    at: string,
   ) {
     if (Option.isNone(hub) && (yield* getParticipant) === undefined) return;
     const [wait] = yield* sql<Pick<WaitRow, "request_json" | "opened_at">>`
@@ -528,36 +513,37 @@ export const make = Effect.gen(function* () {
     }, inTx),
     runStatus: Effect.fn("WorkflowStore.runStatus")(function* (runId, status, detail) {
       const at = yield* now;
-      yield* write(
-        runId,
-        sql`
-          UPDATE workflow_runs
-          SET status = ${status}, detail = ${detail}, updated_at = ${at}
-          WHERE run_id = ${runId} AND ended_at IS NULL AND status != 'paused'
-        `,
-      );
-    }),
+      const [updated] = yield* sql<{ readonly status: string }>`
+        UPDATE workflow_runs
+        SET status = ${status}, detail = ${detail}, updated_at = ${at}
+        WHERE run_id = ${runId} AND ended_at IS NULL AND status != 'paused'
+        RETURNING status
+      `;
+      yield* sql.afterCommit(PubSub.publish(changes, runId));
+      // waitOpened can commit earlier, while the collector still excludes this run.
+      if (updated?.status === "waiting") yield* wakeWaitCollector;
+    }, inTx),
     runResumed: Effect.fn("WorkflowStore.runResumed")(function* (runId) {
       const at = yield* now;
       // One statement, so two of them ending at once cannot leave the run on one that has ended.
-      yield* write(
-        runId,
-        sql`
-          WITH out AS (
-            SELECT CASE WHEN kind IN ('agent', 'sleep') THEN kind || ' ' || name ELSE name END
-              AS detail
-            FROM workflow_steps
-            WHERE run_id = ${runId} AND status = 'running'
-              AND kind IN ('wait', 'ask', 'agent', 'sleep')
-            ORDER BY started_at, rowid LIMIT 1
-          )
-          UPDATE workflow_runs
-          SET status = CASE WHEN EXISTS (SELECT 1 FROM out) THEN 'waiting' ELSE 'running' END,
-              detail = (SELECT detail FROM out), updated_at = ${at}
-          WHERE run_id = ${runId} AND ended_at IS NULL AND status != 'paused'
-        `,
-      );
-    }),
+      const [updated] = yield* sql<{ readonly status: string }>`
+        WITH out AS (
+          SELECT CASE WHEN kind IN ('agent', 'sleep') THEN kind || ' ' || name ELSE name END
+            AS detail
+          FROM workflow_steps
+          WHERE run_id = ${runId} AND status = 'running'
+            AND kind IN ('wait', 'ask', 'agent', 'sleep')
+          ORDER BY started_at, rowid LIMIT 1
+        )
+        UPDATE workflow_runs
+        SET status = CASE WHEN EXISTS (SELECT 1 FROM out) THEN 'waiting' ELSE 'running' END,
+            detail = (SELECT detail FROM out), updated_at = ${at}
+        WHERE run_id = ${runId} AND ended_at IS NULL AND status != 'paused'
+        RETURNING status
+      `;
+      yield* sql.afterCommit(PubSub.publish(changes, runId));
+      if (updated?.status === "waiting") yield* wakeWaitCollector;
+    }, inTx),
     runPaused: Effect.fn("WorkflowStore.runPaused")(function* (runId, detail, held) {
       const at = yield* now;
       const reason = detail.slice(0, 2000);
@@ -607,13 +593,16 @@ export const make = Effect.gen(function* () {
             WHERE run_id = ${runId} AND ended_at IS NULL
             RETURNING run_id
           `;
-          const closed = yield* sql<Pick<WaitRow, "name" | "request_json" | "opened_at" | "woke_json">>`
+          const closed = yield* sql<
+            Pick<WaitRow, "name" | "request_json" | "opened_at" | "woke_json">
+          >`
             DELETE FROM workflow_waits WHERE run_id = ${runId}
             RETURNING name, request_json, opened_at, woke_json
           `;
           yield* sql.afterCommit(PubSub.publish(changes, runId));
-          if (closed.length > 0) yield* invalidateWaitDueHint;
+          if (closed.length > 0) yield* wakeWaitCollector;
           if (rows.length === 0) return false;
+          yield* wakeReportReconciler;
           for (const wait of closed) {
             if (wait.request_json === null || wait.woke_json !== null) continue;
             yield* tell(runId, `${runId}:${wait.name}:${wait.opened_at}`, at, {
@@ -683,7 +672,7 @@ export const make = Effect.gen(function* () {
         RETURNING name
       `;
       yield* sql.afterCommit(PubSub.publish(changes, wait.runId));
-      if (opened.length > 0) yield* invalidateWaitDueHint;
+      if (opened.length > 0) yield* wakeWaitCollector;
       if (opened.length === 0 || wait.requestJson === null) return;
       yield* tell(wait.runId, `${wait.runId}:${wait.name}:${at}`, at, {
         type: "workflow.needs_input",
@@ -696,7 +685,7 @@ export const make = Effect.gen(function* () {
         runId,
         sql`DELETE FROM workflow_waits WHERE run_id = ${runId} AND name = ${name}`,
       );
-      yield* invalidateWaitDueHint;
+      yield* wakeWaitCollector;
     }),
     waitReopened: Effect.fn("WorkflowStore.waitReopened")(function* (runId, name, token) {
       yield* write(
@@ -706,7 +695,7 @@ export const make = Effect.gen(function* () {
           WHERE run_id = ${runId} AND name = ${name}
         `,
       );
-      yield* invalidateWaitDueHint;
+      yield* wakeWaitCollector;
     }),
     waitSignalled: Effect.fn("WorkflowStore.waitSignalled")(
       function* (runId, name, woke, signalId) {
@@ -729,7 +718,7 @@ export const make = Effect.gen(function* () {
           if (receipt.length === 0) return yield* Effect.fail("seen" as const);
         }
         if (taken.length === 0) return false;
-        yield* invalidateWaitDueHint;
+        yield* wakeWaitCollector;
         yield* questionClaimed(runId, name, woke, at);
         return true;
       },

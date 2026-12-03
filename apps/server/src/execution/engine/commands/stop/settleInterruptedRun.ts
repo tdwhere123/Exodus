@@ -180,7 +180,9 @@ const cascadeInterruptedRunOwned = Effect.fnUntraced(function* (input: {
   for (const request of input.projection.runtimeRequests) {
     if (
       request.status !== "pending" ||
-      !input.projection.nodes.some((node) => node.id === request.nodeId && node.runId === input.run.id)
+      !input.projection.nodes.some(
+        (node) => node.id === request.nodeId && node.runId === input.run.id,
+      )
     )
       continue;
     yield* input.emitEvent({

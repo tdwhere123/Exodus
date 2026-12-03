@@ -25,7 +25,10 @@ import * as Schema from "effect/Schema";
 import type { OrchestratorV2Error } from "../../../execution/engine/commands/router/Orchestrator.ts";
 import { userFacingDispatchErrorMessage } from "../../../execution/engine/policy/messages/UserFacingErrors.ts";
 import * as ThreadManagement from "../../../execution/engine/threads/ThreadManagementService.ts";
-import { resolveInteractionMode, resolveRuntimeMode } from "../../../protocol/command/delegatedTaskModes.ts";
+import {
+  resolveInteractionMode,
+  resolveRuntimeMode,
+} from "../../../protocol/command/delegatedTaskModes.ts";
 import { fencingLinkOrigin } from "../../../protocol/command/linkOriginPolicy.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
 import {
@@ -119,8 +122,10 @@ export const isThreadManagementError = Schema.is(ThreadManagement.ThreadManageme
 
 export const failure = mcpFailure;
 
+const isDelegatedTaskError = Schema.is(ThreadManagement.ThreadManagementDelegatedTaskError);
+
 export function threadManagementFailure(error: unknown): OrchestratorMcpFailure {
-  if (Schema.is(ThreadManagement.ThreadManagementDelegatedTaskError)(error)) {
+  if (isDelegatedTaskError(error)) {
     const detail =
       error.cause === undefined
         ? error.message

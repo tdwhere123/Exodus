@@ -10,7 +10,6 @@ import * as Schedule from "effect/Schedule";
 import * as ProcessRunner from "../../../../platform/process/processRunner.ts";
 import {
   BOOT_SERVICE_LAUNCHD_LABEL,
-  BOOT_SERVICE_UNIT_FILE,
   BootServiceInstallError,
   BootServicePrerequisiteError,
   type BootServiceError,

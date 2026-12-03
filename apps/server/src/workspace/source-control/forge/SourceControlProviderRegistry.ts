@@ -281,161 +281,160 @@ const makeWithLookup = Effect.fn("makeSourceControlProviderRegistryWithLookup")(
   ) => Effect.Effect<SourceControlProviderRegistration | undefined>;
   readonly loadRegistrations: Effect.Effect<ReadonlyArray<SourceControlProviderRegistration>>;
 }) {
-    const config = yield* ServerConfig.ServerConfig;
-    const serverSettings = yield* ServerSettings.ServerSettingsService;
-    const { process } = yield* SourceControlHost.SourceControlHost;
-    const vcsRegistry = yield* VcsDriverRegistry.VcsDriverRegistry;
+  const config = yield* ServerConfig.ServerConfig;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const { process } = yield* SourceControlHost.SourceControlHost;
+  const vcsRegistry = yield* VcsDriverRegistry.VcsDriverRegistry;
 
-    const get: SourceControlProviderRegistry["Service"]["get"] = (kind) =>
-      lookup.getRegistration(kind).pipe(
-        Effect.map((registration) => registration?.provider ?? unsupportedProvider(kind)),
-      );
+  const get: SourceControlProviderRegistry["Service"]["get"] = (kind) =>
+    lookup
+      .getRegistration(kind)
+      .pipe(Effect.map((registration) => registration?.provider ?? unsupportedProvider(kind)));
 
-    const unknownRemoteCache = yield* Cache.makeWith(
-      (request: UnknownRemoteLookup) => request.lookup,
-      {
-        capacity: UNKNOWN_REMOTE_CACHE_CAPACITY,
-        timeToLive: (exit) =>
-          Exit.isSuccess(exit) && exit.value.settled ? UNKNOWN_REMOTE_CACHE_TTL : Duration.zero,
-      },
-    );
-    const settingsChanges = yield* serverSettings.subscribeChanges;
-    yield* Stream.runForEach(settingsChanges, () => Cache.invalidateAll(unknownRemoteCache)).pipe(
-      Effect.forkScoped,
-    );
+  const unknownRemoteCache = yield* Cache.makeWith(
+    (request: UnknownRemoteLookup) => request.lookup,
+    {
+      capacity: UNKNOWN_REMOTE_CACHE_CAPACITY,
+      timeToLive: (exit) =>
+        Exit.isSuccess(exit) && exit.value.settled ? UNKNOWN_REMOTE_CACHE_TTL : Duration.zero,
+    },
+  );
+  const settingsChanges = yield* serverSettings.subscribeChanges;
+  yield* Stream.runForEach(settingsChanges, () => Cache.invalidateAll(unknownRemoteCache)).pipe(
+    Effect.forkScoped,
+  );
 
-    let lastDiscovery: string | undefined;
+  let lastDiscovery: string | undefined;
 
-    const refineContext = (
-      cwd: string,
-      context: SourceControlProvider.SourceControlProviderContext | null,
-    ): Effect.Effect<SourceControlProvider.SourceControlProviderContext | null> =>
-      context === null || context.provider.kind !== "unknown"
-        ? Effect.succeed(context)
-        : lookup.loadRegistrations.pipe(
-            Effect.flatMap((registrations) =>
-              Cache.get(
-                unknownRemoteCache,
-                new UnknownRemoteLookup(
+  const refineContext = (
+    cwd: string,
+    context: SourceControlProvider.SourceControlProviderContext | null,
+  ): Effect.Effect<SourceControlProvider.SourceControlProviderContext | null> =>
+    context === null || context.provider.kind !== "unknown"
+      ? Effect.succeed(context)
+      : lookup.loadRegistrations.pipe(
+          Effect.flatMap((registrations) =>
+            Cache.get(
+              unknownRemoteCache,
+              new UnknownRemoteLookup(
+                context,
+                refineUnknownRemoteProvider({
+                  specs: registrations.map((registration) => registration.discovery),
+                  process,
+                  cwd,
                   context,
-                  refineUnknownRemoteProvider({
-                    specs: registrations.map((registration) => registration.discovery),
-                    process,
-                    cwd,
-                    context,
-                  }),
-                ),
+                }),
               ),
             ),
-            Effect.map(({ provider }) => (provider ? { ...context, provider } : context)),
-          );
+          ),
+          Effect.map(({ provider }) => (provider ? { ...context, provider } : context)),
+        );
 
-    const detectProviderContext = Effect.fn("SourceControlProviderRegistry.detectProviderContext")(
-      function* (cwd: string) {
-        const handle = yield* vcsRegistry.resolve({ cwd }).pipe(
-          Effect.mapError(
-            (error) =>
-              new SourceControlProviderError({
-                provider: SourceControlProviderKind.make("unknown"),
-                operation: "detectProvider",
-                cwd,
-                detail: "Failed to detect source control provider.",
-                cause: error,
-              }),
-          ),
+  const detectProviderContext = Effect.fn("SourceControlProviderRegistry.detectProviderContext")(
+    function* (cwd: string) {
+      const handle = yield* vcsRegistry.resolve({ cwd }).pipe(
+        Effect.mapError(
+          (error) =>
+            new SourceControlProviderError({
+              provider: SourceControlProviderKind.make("unknown"),
+              operation: "detectProvider",
+              cwd,
+              detail: "Failed to detect source control provider.",
+              cause: error,
+            }),
+        ),
+      );
+      const remotes = yield* handle.driver.listRemotes(cwd).pipe(
+        Effect.mapError(
+          (error) =>
+            new SourceControlProviderError({
+              provider: SourceControlProviderKind.make("unknown"),
+              operation: "detectProvider",
+              cwd,
+              detail: "Failed to detect source control provider.",
+              cause: error,
+            }),
+        ),
+      );
+      return yield* refineContext(cwd, selectProviderContext(remotes.remotes));
+    },
+  );
+
+  const providerContextCache = yield* Cache.makeWith<
+    string,
+    SourceControlProvider.SourceControlProviderContext | null,
+    SourceControlProviderError
+  >(detectProviderContext, {
+    capacity: PROVIDER_DETECTION_CACHE_CAPACITY,
+    timeToLive: (exit) => (Exit.isSuccess(exit) ? PROVIDER_DETECTION_CACHE_TTL : Duration.zero),
+  });
+
+  const resolveHandle: SourceControlProviderRegistry["Service"]["resolveHandle"] = (input) =>
+    (input.context === undefined
+      ? Cache.get(providerContextCache, input.cwd)
+      : refineContext(input.cwd, input.context)
+    ).pipe(
+      Effect.flatMap((context) => {
+        const kind = context?.provider.kind ?? SourceControlProviderKind.make("unknown");
+        return get(kind).pipe(
+          Effect.map((provider) => ({
+            provider: bindProviderContext(provider, context),
+            context,
+          })),
         );
-        const remotes = yield* handle.driver.listRemotes(cwd).pipe(
-          Effect.mapError(
-            (error) =>
-              new SourceControlProviderError({
-                provider: SourceControlProviderKind.make("unknown"),
-                operation: "detectProvider",
-                cwd,
-                detail: "Failed to detect source control provider.",
-                cause: error,
-              }),
-          ),
-        );
-        return yield* refineContext(cwd, selectProviderContext(remotes.remotes));
-      },
+      }),
     );
 
-    const providerContextCache = yield* Cache.makeWith<
-      string,
-      SourceControlProvider.SourceControlProviderContext | null,
-      SourceControlProviderError
-    >(detectProviderContext, {
-      capacity: PROVIDER_DETECTION_CACHE_CAPACITY,
-      timeToLive: (exit) => (Exit.isSuccess(exit) ? PROVIDER_DETECTION_CACHE_TTL : Duration.zero),
-    });
-
-    const resolveHandle: SourceControlProviderRegistry["Service"]["resolveHandle"] = (input) =>
-      (input.context === undefined
-        ? Cache.get(providerContextCache, input.cwd)
-        : refineContext(input.cwd, input.context)
-      ).pipe(
-        Effect.flatMap((context) => {
-          const kind = context?.provider.kind ?? SourceControlProviderKind.make("unknown");
-          return get(kind).pipe(
-            Effect.map((provider) => ({
-              provider: bindProviderContext(provider, context),
-              context,
-            })),
-          );
+  return SourceControlProviderRegistry.of({
+    resolveLink: (input) => {
+      if (input.url.protocol !== "https:" || input.url.username || input.url.password) {
+        return undefined;
+      }
+      const kind = sourceControlDefinitions.recognizeRemote(input.url.href)?.kind;
+      if (kind === undefined || !lookup.hasLinkResolver(kind)) return undefined;
+      return get(kind).pipe(
+        Effect.flatMap((provider) => {
+          const lookupLink = provider.resolveLink?.(input);
+          return lookupLink === undefined
+            ? new SourceControlProviderError({
+                provider: kind,
+                operation: "resolveLink",
+                cwd: input.cwd,
+                detail: `No ${kind} source control provider is registered.`,
+              })
+            : lookupLink;
         }),
       );
-
-    return SourceControlProviderRegistry.of({
-      resolveLink: (input) => {
-        if (input.url.protocol !== "https:" || input.url.username || input.url.password) {
-          return undefined;
-        }
-        const kind = sourceControlDefinitions.recognizeRemote(input.url.href)?.kind;
-        if (kind === undefined || !lookup.hasLinkResolver(kind)) return undefined;
-        return get(kind).pipe(
-          Effect.flatMap((provider) => {
-            const lookupLink = provider.resolveLink?.(input);
-            return lookupLink === undefined
-              ? new SourceControlProviderError({
-                  provider: kind,
-                  operation: "resolveLink",
-                  cwd: input.cwd,
-                  detail: `No ${kind} source control provider is registered.`,
-                })
-              : lookupLink;
-          }),
-        );
-      },
-      get,
-      resolveHandle,
-      resolve: Effect.fn("SourceControlProviderRegistry.resolve")(function (input) {
-        return resolveHandle(input).pipe(Effect.map((handle) => handle.provider));
-      }),
-      discover: lookup.loadRegistrations.pipe(
-        Effect.flatMap((registrations) =>
-          Effect.forEach(
-            registrations,
-            (registration) =>
-              probeSourceControlProvider({
-                spec: registration.discovery,
-                process,
-                cwd: config.cwd,
-              }),
-            { concurrency: "unbounded" },
-          ),
+    },
+    get,
+    resolveHandle,
+    resolve: Effect.fn("SourceControlProviderRegistry.resolve")(function (input) {
+      return resolveHandle(input).pipe(Effect.map((handle) => handle.provider));
+    }),
+    discover: lookup.loadRegistrations.pipe(
+      Effect.flatMap((registrations) =>
+        Effect.forEach(
+          registrations,
+          (registration) =>
+            probeSourceControlProvider({
+              spec: registration.discovery,
+              process,
+              cwd: config.cwd,
+            }),
+          { concurrency: "unbounded" },
         ),
-        // A CLI installed or signed in since the last check may claim a remote no forge claimed.
-        Effect.tap((items) => {
-          const fingerprint = discoveryFingerprint(items);
-          if (fingerprint === lastDiscovery) return Effect.void;
-          const changed = lastDiscovery !== undefined;
-          lastDiscovery = fingerprint;
-          return changed ? Cache.invalidateAll(unknownRemoteCache) : Effect.void;
-        }),
       ),
-    });
-  },
-);
+      // A CLI installed or signed in since the last check may claim a remote no forge claimed.
+      Effect.tap((items) => {
+        const fingerprint = discoveryFingerprint(items);
+        if (fingerprint === lastDiscovery) return Effect.void;
+        const changed = lastDiscovery !== undefined;
+        lastDiscovery = fingerprint;
+        return changed ? Cache.invalidateAll(unknownRemoteCache) : Effect.void;
+      }),
+    ),
+  });
+});
 
 const make = Effect.gen(function* () {
   const drivers = yield* BuiltInDrivers.SourceControlDrivers;

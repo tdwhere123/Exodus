@@ -1,8 +1,5 @@
 import { CommandId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
-import {
-  TaskFolderError,
-  type GitManagerServiceError,
-} from "@exodus/contracts/workspace";
+import { TaskFolderError, type GitManagerServiceError } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
@@ -37,7 +34,11 @@ export const forkLaunchBranchRename = Effect.fnUntraced(function* (input: {
   const oldBranch = input.branch;
   const worktreeCwd = input.worktreePath;
   input.claim.branchRename = yield* input
-    .generateBranchNameFor(input.preparation.projectId, worktreeCwd, input.preparation.initialMessage)
+    .generateBranchNameFor(
+      input.preparation.projectId,
+      worktreeCwd,
+      input.preparation.initialMessage,
+    )
     .pipe(
       Effect.flatMap(({ branch: newBranch, exactName }) =>
         Effect.suspend(
@@ -68,14 +69,16 @@ export const forkLaunchBranchRename = Effect.fnUntraced(function* (input: {
           Effect.uninterruptible,
         ),
       ),
-      Effect.flatMap((renamed) => fanOutRenamedBranch({
-        threads: input.deps.threads,
-        preparation: input.preparation,
-        threadId: input.threadId,
-        worktreeCwd,
-        oldBranch,
-        newBranch: renamed.branch,
-      })),
+      Effect.flatMap((renamed) =>
+        fanOutRenamedBranch({
+          threads: input.deps.threads,
+          preparation: input.preparation,
+          threadId: input.threadId,
+          worktreeCwd,
+          oldBranch,
+          newBranch: renamed.branch,
+        }),
+      ),
       Effect.catchCause((cause) =>
         Effect.logWarning("Thread worktree branch rename failed", {
           commandId: input.preparation.commandId,
@@ -86,12 +89,7 @@ export const forkLaunchBranchRename = Effect.fnUntraced(function* (input: {
           Effect.andThen(
             input.runId === null || Cause.hasInterruptsOnly(cause)
               ? Effect.void
-              : input.deps.recordBranchRenameFailure(
-                  input.threadId,
-                  input.runId,
-                  oldBranch,
-                  cause,
-                ),
+              : input.deps.recordBranchRenameFailure(input.threadId, input.runId, oldBranch, cause),
           ),
         ),
       ),
@@ -100,9 +98,7 @@ export const forkLaunchBranchRename = Effect.fnUntraced(function* (input: {
 });
 
 const fanOutRenamedBranch = Effect.fnUntraced(function* (input: {
-  readonly threads: Effect.Success<
-    ReturnType<typeof captureThreadLaunchDependencies>
-  >["threads"];
+  readonly threads: Effect.Success<ReturnType<typeof captureThreadLaunchDependencies>>["threads"];
   readonly preparation: PreparationInput;
   readonly threadId: ThreadId;
   readonly worktreeCwd: string;

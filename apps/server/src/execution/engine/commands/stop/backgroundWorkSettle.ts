@@ -26,13 +26,12 @@ const settleTargetedNativeSubagent = Effect.fnUntraced(function* (input: {
     { readonly type: "thread.background-work.settle" }
   >;
   readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-  readonly projection: Pick<
-    OrchestrationV2ThreadProjection,
-    "subagents" | "nodes" | "turnItems"
-  >;
+  readonly projection: Pick<OrchestrationV2ThreadProjection, "subagents" | "nodes" | "turnItems">;
 }) {
   const outcome = input.command.subagent?.outcome;
-  const subagent = input.projection.subagents.find((task) => task.id === input.command.subagent?.id);
+  const subagent = input.projection.subagents.find(
+    (task) => task.id === input.command.subagent?.id,
+  );
   if (
     outcome === undefined ||
     subagent?.origin !== "provider_native" ||

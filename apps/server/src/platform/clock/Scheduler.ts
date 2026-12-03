@@ -7,7 +7,6 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
 
 import { forkParked } from "../lifecycle/serverActivation.ts";
 import {
@@ -48,21 +47,52 @@ const make = Effect.gen(function* () {
   >(name: string, runDueWork: Effect.Effect<void, E, R>) {
     const scope = yield* Effect.scope;
     const context = yield* Effect.context<R>();
-    const permit = yield* Semaphore.make(1);
-    const run = runDueWork.pipe(
+    let running = false;
+    let pending = false;
+    const work = runDueWork.pipe(
       Effect.provideContext(context),
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.void
-          : Effect.logWarning("Scheduler source failed", { source: name, cause }).pipe(
-              Effect.andThen(Effect.sleep(Duration.millis(SCHEDULER_FAILURE_BACKOFF_MIN_MS))),
-              Effect.andThen(Queue.offer(wakes, undefined).pipe(Effect.asVoid)),
-            ),
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        (cause) =>
+          Effect.logWarning("Scheduler source failed", { source: name, cause }).pipe(
+            Effect.andThen(Effect.sleep(Duration.millis(SCHEDULER_FAILURE_BACKOFF_MIN_MS))),
+            Effect.andThen(wake),
+          ),
       ),
-      permit.withPermitsIfAvailable(1),
-      // Start before tick returns so a crossed due is visible to earliestDueAtMs(afterMs).
-      Effect.forkIn(scope, { startImmediately: true }),
-      Effect.asVoid,
+    );
+    const run = Effect.uninterruptible(
+      Effect.gen(function* () {
+        if (running) {
+          pending = true;
+          return;
+        }
+        running = true;
+        yield* Effect.gen(function* () {
+          while (true) {
+            yield* work;
+            // A tick while this source was busy still needs a fresh pass.
+            const again = yield* Effect.sync(() => {
+              if (!pending) {
+                running = false;
+                return false;
+              }
+              pending = false;
+              return true;
+            });
+            if (!again) return;
+          }
+        }).pipe(
+          Effect.onError(() =>
+            Effect.sync(() => {
+              running = false;
+              pending = false;
+            }),
+          ),
+          Effect.interruptible,
+          Effect.forkIn(scope, { startImmediately: true }),
+          Effect.asVoid,
+        );
+      }),
     );
     const id = Symbol(name);
     yield* Effect.acquireRelease(

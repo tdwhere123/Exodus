@@ -12,7 +12,7 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
-import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 import { modelSwitchSince } from "../../policy/modelSwitch.ts";
 import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";

@@ -1,20 +1,16 @@
 import {
   DeviceHostId,
-  DeviceId,
   DeviceHostUnavailableError,
   DeviceOperationError,
   LOCAL_DEVICE_HOST_ID,
   type DeviceConfigureInput,
   type DeviceError,
-  type DevicePlatform,
   type DeviceServiceState,
   type DeviceSession,
   type DeviceSummary,
 } from "@exodus/contracts/workspace";
 import { nodeRuntimeUnavailableMessage } from "@exodus/shared/nodeRuntime";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as DeviceHost from "../hosts/DeviceHost.ts";
 import type * as ServerSettings from "../../../host/settings/serverSettings.ts";

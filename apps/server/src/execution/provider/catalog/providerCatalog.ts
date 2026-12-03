@@ -4,10 +4,7 @@ import type {
   ProviderOptionSelection,
   RuntimeMode,
 } from "@exodus/contracts/execution";
-import {
-  isProviderAvailable,
-  type ServerProvider,
-} from "@exodus/contracts/host";
+import { isProviderAvailable, type ServerProvider } from "@exodus/contracts/host";
 import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { withLegacyUltracodeEffort } from "@exodus/shared/model";
 import * as Effect from "effect/Effect";
@@ -126,7 +123,8 @@ const selectDriverInstanceId = Effect.fnUntraced(function* (input: {
   readonly isEnabledForProject: (instanceId: ProviderInstanceId) => Effect.Effect<boolean>;
 }) {
   const candidates = input.providers.filter(
-    (provider) => provider.driver === input.requestedDriver && input.capableIds.has(provider.instanceId),
+    (provider) =>
+      provider.driver === input.requestedDriver && input.capableIds.has(provider.instanceId),
   );
   if (candidates.length === 0) {
     return yield* new ChildProviderTargetError({
@@ -159,90 +157,96 @@ const selectDriverInstanceId = Effect.fnUntraced(function* (input: {
   });
 });
 
-export const resolveChildProviderTarget = Effect.fn("resolveChildProviderTarget")(function* (input: {
-  readonly parent: {
-    readonly modelSelection: ModelSelection;
-  };
-  readonly target: ChildProviderTargetRequest | undefined;
-  readonly providers: ReadonlyArray<ServerProvider>;
-  readonly capableIds: ReadonlySet<ProviderInstanceId>;
-  readonly skipProjectEnablementFilter?: boolean | undefined;
-  readonly isEnabledForProject: (instanceId: ProviderInstanceId) => Effect.Effect<boolean>;
-}): Effect.fn.Return<ChildProviderTarget, ChildProviderTargetError> {
-  const requestedDriver = input.target?.driverKind;
-  const instanceId =
-    input.target?.providerInstanceId ??
-    (requestedDriver !== undefined
-      ? yield* selectDriverInstanceId({
-          parentInstanceId: input.parent.modelSelection.instanceId,
-          requestedDriver,
-          providers: input.providers,
-          capableIds: input.capableIds,
-          skipProjectEnablementFilter: input.skipProjectEnablementFilter === true,
-          isEnabledForProject: input.isEnabledForProject,
-        })
-      : input.parent.modelSelection.instanceId);
-  const provider = input.providers.find((candidate) => candidate.instanceId === instanceId);
-  if (provider === undefined) {
-    return yield* new ChildProviderTargetError({
-      code: "provider_unavailable",
-      message: `Provider instance ${instanceId} is not registered.`,
-    });
-  }
-  if (requestedDriver !== undefined && provider.driver !== requestedDriver) {
-    return yield* new ChildProviderTargetError({
-      code: "invalid_request",
-      message: `Provider instance ${instanceId} uses driver ${provider.driver}, not ${requestedDriver}.`,
-    });
-  }
-  const constraints = providerInstanceConstraints(provider, input.capableIds.has(provider.instanceId));
-  if (constraints.length > 0) {
-    return yield* new ChildProviderTargetError({
-      code: "provider_unavailable",
-      message: `Provider ${instanceId} cannot run a child task: ${constraints.join(" ")}`,
-    });
-  }
-  const inherited = input.parent.modelSelection;
-  const requestedModel = input.target?.model;
-  const model =
-    requestedModel ??
-    (instanceId === inherited.instanceId ? inherited.model : provider.models[0]?.slug);
-  if (model === undefined) {
-    return yield* new ChildProviderTargetError({
-      code: "model_unavailable",
-      message: `Provider ${instanceId} has no model available for inheritance.`,
-    });
-  }
-  const advertised = advertisedModel(provider, model);
-  const descriptors = advertised?.capabilities?.optionDescriptors;
-  const requestedOptions = withLegacyUltracodeEffort(descriptors, input.target?.options);
-  if (requestedOptions !== undefined) {
-    const invalid = invalidProviderOptionSelections(requestedOptions, descriptors);
-    if (invalid.length > 0) {
+export const resolveChildProviderTarget = Effect.fn("resolveChildProviderTarget")(
+  function* (input: {
+    readonly parent: {
+      readonly modelSelection: ModelSelection;
+    };
+    readonly target: ChildProviderTargetRequest | undefined;
+    readonly providers: ReadonlyArray<ServerProvider>;
+    readonly capableIds: ReadonlySet<ProviderInstanceId>;
+    readonly skipProjectEnablementFilter?: boolean | undefined;
+    readonly isEnabledForProject: (instanceId: ProviderInstanceId) => Effect.Effect<boolean>;
+  }): Effect.fn.Return<ChildProviderTarget, ChildProviderTargetError> {
+    const requestedDriver = input.target?.driverKind;
+    const instanceId =
+      input.target?.providerInstanceId ??
+      (requestedDriver !== undefined
+        ? yield* selectDriverInstanceId({
+            parentInstanceId: input.parent.modelSelection.instanceId,
+            requestedDriver,
+            providers: input.providers,
+            capableIds: input.capableIds,
+            skipProjectEnablementFilter: input.skipProjectEnablementFilter === true,
+            isEnabledForProject: input.isEnabledForProject,
+          })
+        : input.parent.modelSelection.instanceId);
+    const provider = input.providers.find((candidate) => candidate.instanceId === instanceId);
+    if (provider === undefined) {
       return yield* new ChildProviderTargetError({
-        code: "invalid_request",
-        message: `Model ${model} on provider ${instanceId} rejected options: ${invalid.join(" ")}`,
+        code: "provider_unavailable",
+        message: `Provider instance ${instanceId} is not registered.`,
       });
     }
-  }
-  const inheritsOptions =
-    instanceId === inherited.instanceId &&
-    (advertised?.slug ?? model) === (advertisedModel(provider, inherited.model)?.slug ?? inherited.model);
-  const inheritedOptions = inheritsOptions
-    ? knownProviderOptions(withLegacyUltracodeEffort(descriptors, inherited.options), descriptors)
-    : undefined;
-  const options =
-    requestedOptions === undefined
-      ? inheritedOptions
-      : [
-          ...new Map(
-            (requestedOptions.length === 0 ? [] : (inheritedOptions ?? []))
-              .concat(requestedOptions)
-              .map((selection) => [selection.id, selection]),
-          ).values(),
-        ];
-  return {
-    modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
-    supportedRuntimeModes: provider.supportedRuntimeModes,
-  };
-});
+    if (requestedDriver !== undefined && provider.driver !== requestedDriver) {
+      return yield* new ChildProviderTargetError({
+        code: "invalid_request",
+        message: `Provider instance ${instanceId} uses driver ${provider.driver}, not ${requestedDriver}.`,
+      });
+    }
+    const constraints = providerInstanceConstraints(
+      provider,
+      input.capableIds.has(provider.instanceId),
+    );
+    if (constraints.length > 0) {
+      return yield* new ChildProviderTargetError({
+        code: "provider_unavailable",
+        message: `Provider ${instanceId} cannot run a child task: ${constraints.join(" ")}`,
+      });
+    }
+    const inherited = input.parent.modelSelection;
+    const requestedModel = input.target?.model;
+    const model =
+      requestedModel ??
+      (instanceId === inherited.instanceId ? inherited.model : provider.models[0]?.slug);
+    if (model === undefined) {
+      return yield* new ChildProviderTargetError({
+        code: "model_unavailable",
+        message: `Provider ${instanceId} has no model available for inheritance.`,
+      });
+    }
+    const advertised = advertisedModel(provider, model);
+    const descriptors = advertised?.capabilities?.optionDescriptors;
+    const requestedOptions = withLegacyUltracodeEffort(descriptors, input.target?.options);
+    if (requestedOptions !== undefined) {
+      const invalid = invalidProviderOptionSelections(requestedOptions, descriptors);
+      if (invalid.length > 0) {
+        return yield* new ChildProviderTargetError({
+          code: "invalid_request",
+          message: `Model ${model} on provider ${instanceId} rejected options: ${invalid.join(" ")}`,
+        });
+      }
+    }
+    const inheritsOptions =
+      instanceId === inherited.instanceId &&
+      (advertised?.slug ?? model) ===
+        (advertisedModel(provider, inherited.model)?.slug ?? inherited.model);
+    const inheritedOptions = inheritsOptions
+      ? knownProviderOptions(withLegacyUltracodeEffort(descriptors, inherited.options), descriptors)
+      : undefined;
+    const options =
+      requestedOptions === undefined
+        ? inheritedOptions
+        : [
+            ...new Map(
+              (requestedOptions.length === 0 ? [] : (inheritedOptions ?? []))
+                .concat(requestedOptions)
+                .map((selection) => [selection.id, selection]),
+            ).values(),
+          ];
+    return {
+      modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
+      supportedRuntimeModes: provider.supportedRuntimeModes,
+    };
+  },
+);

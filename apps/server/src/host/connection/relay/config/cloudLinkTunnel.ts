@@ -27,7 +27,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as HttpServer from "effect/http/HttpServer";
 import {
-  type CliDesiredLinkMode,
   dropRevokedCloudLink,
   readCliDesiredCloudLink,
   readCliDesiredLinkMode,

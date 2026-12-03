@@ -42,77 +42,16 @@ import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
 import * as VcsStatusAuthority from "./VcsStatusAuthority.ts";
 import { fingerprintStatusPart, type CachedRemoteStatus } from "./VcsStatusAuthority.ts";
 
+import { remoteRefreshFailureDiagnostics } from "./vcsRemoteStatusDiagnostics.ts";
+
 const VCS_STATUS_REFRESH_FAILURE_BASE_DELAY = Duration.seconds(30);
 const VCS_STATUS_REFRESH_FAILURE_MAX_DELAY = Duration.minutes(15);
-const MAX_FAILURE_DIAGNOSTIC_VALUES = 8;
 // A held index.lock fails the read, and its removal moves no HEAD to trigger another.
 const CHECKOUT_REFRESH_RETRY = Schedule.exponential(Duration.seconds(1)).pipe(
   Schedule.modifyDelay(({ duration }) =>
     Effect.succeed(Duration.min(duration, Duration.seconds(30))),
   ),
 );
-const MAX_FAILURE_DIAGNOSTIC_VALUE_LENGTH = 128;
-const bounded = (v: string) => v.slice(0, MAX_FAILURE_DIAGNOSTIC_VALUE_LENGTH);
-
-function readStringField(value: unknown, field: "_tag" | "operation"): string | undefined {
-  try {
-    if (typeof value !== "object" || value === null) return undefined;
-    const candidate = (value as Record<string, unknown>)[field];
-    return typeof candidate === "string" ? bounded(candidate) : undefined;
-  } catch {
-    return field === "_tag" ? "Uninspectable" : undefined;
-  }
-}
-
-function diagnosticValueTag(value: unknown): string {
-  const tag = readStringField(value, "_tag");
-  if (tag !== undefined) return tag;
-  try {
-    return value instanceof Error ? bounded(value.name) : typeof value;
-  } catch {
-    return "Uninspectable";
-  }
-}
-
-const addUniqueDiagnosticValue = (values: Array<string>, value: string | undefined) => {
-  if (value === undefined || values.length >= MAX_FAILURE_DIAGNOSTIC_VALUES) return;
-  if (!values.includes(value)) values.push(value);
-};
-
-function remoteRefreshFailureDiagnostics(cause: Cause.Cause<unknown>) {
-  const failureTags: Array<string> = [];
-  const failureOperations: Array<string> = [];
-  const defectTags: Array<string> = [];
-  let failureCount = 0;
-  let defectCount = 0;
-  let interruptionCount = 0;
-
-  for (const reason of cause.reasons) {
-    if (Cause.isFailReason(reason)) {
-      failureCount += 1;
-      addUniqueDiagnosticValue(failureTags, diagnosticValueTag(reason.error));
-      addUniqueDiagnosticValue(failureOperations, readStringField(reason.error, "operation"));
-      continue;
-    }
-    if (Cause.isDieReason(reason)) {
-      defectCount += 1;
-      addUniqueDiagnosticValue(defectTags, diagnosticValueTag(reason.defect));
-      continue;
-    }
-    interruptionCount += 1;
-  }
-
-  return {
-    reasonCount: cause.reasons.length,
-    failureCount,
-    failureTags,
-    failureOperations,
-    defectCount,
-    defectTags,
-    interruptionCount,
-  };
-}
-
 interface VcsStatusChange {
   readonly cwd: string;
   readonly event: VcsStatusStreamEvent;
@@ -372,13 +311,14 @@ export const make = Effect.gen(function* () {
         local,
         includesBranchChanges,
         retainSnapshot,
+        options?.publish,
       );
       forgetDropped(remembered.dropped);
       yield* publishBranch(cwd, local, observation);
-      if (options?.publish && remembered.remoteCleared) {
+      if (remembered.remoteUpdate !== null) {
         yield* PubSub.publish(changesPubSub, {
           cwd,
-          event: { _tag: "remoteUpdated", remote: null },
+          event: { _tag: "remoteUpdated", remote: remembered.remoteUpdate.value },
         });
       }
       if (options?.publish && remembered.localChanged) {
@@ -394,7 +334,12 @@ export const make = Effect.gen(function* () {
   const updateCachedRemoteStatus = Effect.fn("VcsStatusBroadcaster.updateCachedRemoteStatus")(
     function* (cwd: string, remote: CachedRemoteStatus | null, options?: { publish?: boolean }) {
       upstreamReads.delete(cwd);
-      const remembered = yield* authority.rememberRemote(cwd, remote, retainSnapshot);
+      const remembered = yield* authority.rememberRemote(
+        cwd,
+        remote,
+        retainSnapshot,
+        options?.publish,
+      );
       forgetDropped(remembered.dropped);
       if (options?.publish && remembered.changed) {
         yield* PubSub.publish(changesPubSub, {
@@ -425,7 +370,9 @@ export const make = Effect.gen(function* () {
         yield* workflow.invalidateLocalStatusReads(cwd);
         return yield* loadLocalStatus(cwd, { publish: true });
       }
-      return yield* loadLocalStatus(cwd);
+      return yield* loadLocalStatus(cwd, {
+        publish: cached?.localPublicationPending === true && detailedSubscribers.has(cwd),
+      });
     },
   );
 
@@ -459,7 +406,9 @@ export const make = Effect.gen(function* () {
         const latest = yield* getCachedStatus(cwd);
         const refreshUpstream = !Duration.isZero(yield* automaticFetchInterval);
         const remote = latest?.remote ?? (yield* readRemoteStatus(cwd, { refreshUpstream }));
-        yield* updateCachedRemoteStatus(cwd, remote);
+        yield* updateCachedRemoteStatus(cwd, remote, {
+          publish: detailedSubscribers.has(cwd),
+        });
         const parts = yield* getStatusParts(cwd);
         return authority.merge(parts.local, parts.remote);
       }),

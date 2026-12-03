@@ -1,8 +1,5 @@
 import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
-import {
-  TaskFolderError,
-  type GitCommandError,
-} from "@exodus/contracts/workspace";
+import { TaskFolderError, type GitCommandError } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -43,7 +40,10 @@ export const abandonLaunchWorkspace = Effect.fnUntraced(function* (input: {
   readonly workspaceRoot: string;
   readonly setupTracker: WorktreeSetupTracker.WorktreeSetupTracker["Service"];
   readonly terminals: Pick<TerminalManager.TerminalManager["Service"], "close">;
-  readonly git: Pick<GitWorkflow.GitWorkflowService["Service"], "removeWorktree" | "deleteLocalBranch">;
+  readonly git: Pick<
+    GitWorkflow.GitWorkflowService["Service"],
+    "removeWorktree" | "deleteLocalBranch"
+  >;
   readonly taskFolders: Pick<TaskFolders.TaskFolders["Service"], "remove">;
   readonly threads: Pick<ThreadManagement.ThreadManagementService["Service"], "dispatch">;
 }) {
@@ -55,7 +55,11 @@ export const abandonLaunchWorkspace = Effect.fnUntraced(function* (input: {
   );
   if (cancelled && input.claim.setupTerminalId)
     yield* input.terminals
-      .close({ threadId: input.threadId, terminalId: input.claim.setupTerminalId, deleteHistory: true })
+      .close({
+        threadId: input.threadId,
+        terminalId: input.claim.setupTerminalId,
+        deleteHistory: true,
+      })
       .pipe(Effect.ignore);
   if (!shouldAbandonLaunchWorkspace(input.tracked, input.claim, cancelled)) return;
   if (input.claim.branchRename !== null) yield* Fiber.interrupt(input.claim.branchRename);
@@ -65,21 +69,19 @@ export const abandonLaunchWorkspace = Effect.fnUntraced(function* (input: {
   // Forget worktrees only after removal succeeds; failed removals must not reuse partially written checkouts.
   yield* Effect.suspend((): Effect.Effect<void, GitCommandError | TaskFolderError> =>
     removedTaskFolder === null
-      ? input.git
-          .removeWorktree({ cwd: input.workspaceRoot, path: removedPath, force: true })
-          .pipe(
-            Effect.andThen(
-              removedBranch === null
-                ? Effect.void
-                : input.git
-                    .deleteLocalBranch({
-                      cwd: input.workspaceRoot,
-                      refName: removedBranch,
-                      force: true,
-                    })
-                    .pipe(Effect.ignoreCause({ log: true })),
-            ),
-          )
+      ? input.git.removeWorktree({ cwd: input.workspaceRoot, path: removedPath, force: true }).pipe(
+          Effect.andThen(
+            removedBranch === null
+              ? Effect.void
+              : input.git
+                  .deleteLocalBranch({
+                    cwd: input.workspaceRoot,
+                    refName: removedBranch,
+                    force: true,
+                  })
+                  .pipe(Effect.ignoreCause({ log: true })),
+          ),
+        )
       : input.taskFolders
           .remove({
             root: removedTaskFolder,

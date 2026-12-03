@@ -191,7 +191,10 @@ const attemptNativeFork = Effect.fnUntraced(function* (ctx: TurnStartLoadArgs) {
     }).message;
     sourceProjection = {
       ...sourceProjection,
-      ...(yield* ctx.projectionStore.getThreadRecords(transfer.sourceThreadId, ["runs", "attempts"])),
+      ...(yield* ctx.projectionStore.getThreadRecords(transfer.sourceThreadId, [
+        "runs",
+        "attempts",
+      ])),
     };
   }
   return {
@@ -573,7 +576,11 @@ const persistRecoveryHandoff = Effect.fnUntraced(function* (
     ],
   });
   if (!replacementWrite.committed) return undefined;
-  ctx.state.effectiveHandoffs = withRecoveryHandoff(ctx.state.effectiveHandoffs, ctx.run.id, handoff);
+  ctx.state.effectiveHandoffs = withRecoveryHandoff(
+    ctx.state.effectiveHandoffs,
+    ctx.run.id,
+    handoff,
+  );
   ctx.state.resumeFellBack = true;
   ctx.state.recoveryTurnItem = handoffTurnItem;
   return replacement;

@@ -7,10 +7,7 @@ import type { RunId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type { CheckpointServiceV2 } from "../../checkpoints/CheckpointService.ts";
-import {
-  mapDispatchError,
-  OrchestratorProviderAdapterError,
-} from "../router/errors.ts";
+import { mapDispatchError, OrchestratorProviderAdapterError } from "../router/errors.ts";
 import type { MessageDispatchCommand } from "../dispatch/messageDispatchPlanning.ts";
 import type { makeMessageHandoffStart } from "../dispatch/messageHandoffStart.ts";
 

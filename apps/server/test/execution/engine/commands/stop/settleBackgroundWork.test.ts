@@ -58,7 +58,9 @@ const providerThread: OrchestrationV2ProviderThread = {
 describe("background work roster", () => {
   it.effect("keeps the roster when the live probe fails", () =>
     Effect.gen(function* () {
-      const events = yield* Ref.make<Array<{ type: string; payload?: { pendingBackgroundTasks?: unknown } }>>([]);
+      const events = yield* Ref.make<
+        Array<{ type: string; payload?: { pendingBackgroundTasks?: unknown } }>
+      >([]);
       const settleBackgroundWork = makeSettleBackgroundWork({
         idAllocator: {
           allocate: {
@@ -72,7 +74,9 @@ describe("background work roster", () => {
             }),
         } as never,
         endNativeSubagentTrees: makeEndNativeSubagentTrees({
-          idAllocator: { allocate: { event: () => Effect.succeed("event:tree" as never) } } as never,
+          idAllocator: {
+            allocate: { event: () => Effect.succeed("event:tree" as never) },
+          } as never,
           projectionStore: { getThreadRecords: () => Effect.die("unused") } as never,
         }),
       });

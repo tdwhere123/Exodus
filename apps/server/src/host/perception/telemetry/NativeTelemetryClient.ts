@@ -37,6 +37,29 @@ import * as ResourceMonitorBinary from "./ResourceMonitorBinary.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import { subscribeBeforeSnapshotWithoutMutex } from "./subscribeBeforeSnapshot.ts";
 
+import {
+  NativeTelemetrySpawnFailed,
+  NativeTelemetryHandshakeTimedOut,
+  NativeTelemetryProtocolMismatch,
+  NativeTelemetryDecodeFailed,
+  NativeTelemetryCommandFailed,
+  NativeTelemetryExited,
+  NativeTelemetryUnavailable,
+  NativeTelemetryRequestTimedOut,
+  NativeTelemetryStreamClosed,
+  type NativeTelemetryClientError,
+} from "./NativeTelemetryErrors.ts";
+export {
+  NativeTelemetrySpawnFailed,
+  NativeTelemetryHandshakeTimedOut,
+  NativeTelemetryProtocolMismatch,
+  NativeTelemetryDecodeFailed,
+  NativeTelemetryCommandFailed,
+  NativeTelemetryExited,
+  NativeTelemetryUnavailable,
+  type NativeTelemetryClientError,
+} from "./NativeTelemetryErrors.ts";
+
 const SAMPLE_INTERVAL_MS = 1_000;
 // The sidecar treats 0 as "sample only on request".
 const IDLE_SAMPLE_INTERVAL_MS = 0;
@@ -50,119 +73,6 @@ const INITIAL_RESTART_DELAY = Duration.millis(500);
 const MAX_RESTART_DELAY = Duration.seconds(10);
 const FAILURE_WINDOW_MS = 60_000;
 const MAX_FAILURES_PER_WINDOW = 5;
-
-export class NativeTelemetrySpawnFailed extends Schema.TaggedError<NativeTelemetrySpawnFailed>()(
-  "NativeTelemetrySpawnFailed",
-  {
-    path: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `Failed to start resource monitor '${this.path}'.`;
-  }
-}
-
-export class NativeTelemetryHandshakeTimedOut extends Schema.TaggedError<NativeTelemetryHandshakeTimedOut>()(
-  "NativeTelemetryHandshakeTimedOut",
-  {
-    timeoutMs: Schema.Number,
-  },
-) {
-  override get message(): string {
-    return `Resource monitor handshake timed out after ${this.timeoutMs}ms.`;
-  }
-}
-
-class NativeTelemetryRequestTimedOut extends Schema.TaggedError<NativeTelemetryRequestTimedOut>()(
-  "NativeTelemetryRequestTimedOut",
-  {
-    operation: Schema.Literals(["processTable", "readHistory", "sampleNow"]),
-    timeoutMs: Schema.Number,
-  },
-) {
-  override get message(): string {
-    return `Resource monitor '${this.operation}' request timed out after ${this.timeoutMs}ms.`;
-  }
-}
-
-export class NativeTelemetryProtocolMismatch extends Schema.TaggedError<NativeTelemetryProtocolMismatch>()(
-  "NativeTelemetryProtocolMismatch",
-  {
-    expectedVersion: Schema.Number,
-    receivedVersion: Schema.Number,
-  },
-) {
-  override get message(): string {
-    return `Resource monitor protocol ${this.receivedVersion} is incompatible with expected protocol ${this.expectedVersion}.`;
-  }
-}
-
-export class NativeTelemetryDecodeFailed extends Schema.TaggedError<NativeTelemetryDecodeFailed>()(
-  "NativeTelemetryDecodeFailed",
-  {
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return "Failed to decode resource monitor output.";
-  }
-}
-
-export class NativeTelemetryCommandFailed extends Schema.TaggedError<NativeTelemetryCommandFailed>()(
-  "NativeTelemetryCommandFailed",
-  {
-    operation: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `Resource monitor command '${this.operation}' failed.`;
-  }
-}
-
-export class NativeTelemetryExited extends Schema.TaggedError<NativeTelemetryExited>()(
-  "NativeTelemetryExited",
-  {
-    exitCode: Schema.Number,
-  },
-) {
-  override get message(): string {
-    return `Resource monitor exited with code ${this.exitCode}.`;
-  }
-}
-
-class NativeTelemetryStreamClosed extends Schema.TaggedError<NativeTelemetryStreamClosed>()(
-  "NativeTelemetryStreamClosed",
-  {},
-) {
-  override get message(): string {
-    return "Resource monitor event stream closed unexpectedly.";
-  }
-}
-
-export class NativeTelemetryUnavailable extends Schema.TaggedError<NativeTelemetryUnavailable>()(
-  "NativeTelemetryUnavailable",
-  {
-    reason: Schema.String,
-  },
-) {
-  override get message(): string {
-    return `Resource monitor is unavailable: ${this.reason}`;
-  }
-}
-
-export type NativeTelemetryClientError =
-  | ResourceMonitorBinary.ResourceMonitorBinaryError
-  | NativeTelemetrySpawnFailed
-  | NativeTelemetryHandshakeTimedOut
-  | NativeTelemetryRequestTimedOut
-  | NativeTelemetryProtocolMismatch
-  | NativeTelemetryDecodeFailed
-  | NativeTelemetryCommandFailed
-  | NativeTelemetryExited
-  | NativeTelemetryStreamClosed
-  | NativeTelemetryUnavailable;
 
 export interface NativeTelemetryClientHealth {
   readonly status: ResourceTelemetrySourceStatus;
@@ -545,7 +455,10 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
         });
       case "error":
         if (event.recoverable && event.requestId !== undefined) {
-          const error = new NativeTelemetryCommandFailed({ operation: "processTable", cause: event.message });
+          const error = new NativeTelemetryCommandFailed({
+            operation: "processTable",
+            cause: event.message,
+          });
           return takePendingProcessTable(event.requestId).pipe(
             Effect.flatMap((deferred) =>
               deferred === undefined ? Effect.void : Deferred.fail(deferred, error),
@@ -794,34 +707,37 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       status: "starting" as const,
     }));
     yield* publishHealth;
-    yield* runSupervisor.pipe(Effect.forkIn(layerScope));
-  });
+    yield* runSupervisor.pipe(Effect.interruptible, Effect.forkIn(layerScope));
+  }, Effect.uninterruptible);
 
-  const waitUntilCommandable = Effect.fn("NativeTelemetryClient.waitUntilCommandable")(function* () {
-    yield* ensureSupervisor();
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const { latest, changes } = yield* subscribeBeforeSnapshotWithoutMutex(
-          healthChanges,
-          currentHealth,
-        );
-        const current = yield* Ref.get(state);
-        if (canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) return;
-        if (current.status === "unavailable" || latest.status === "unavailable") return;
-        yield* changes.pipe(
-          Stream.mapEffect(() => Ref.get(state)),
-          Stream.takeUntil(
-            (stateNow) =>
-              canCommandNativeTelemetrySidecar(stateNow.status, Option.isSome(stateNow.handle)) ||
-              stateNow.status === "unavailable",
-          ),
-          Stream.runDrain,
-          Effect.timeoutOption(HANDSHAKE_TIMEOUT),
-          Effect.asVoid,
-        );
-      }),
-    );
-  });
+  const waitUntilCommandable = Effect.fn("NativeTelemetryClient.waitUntilCommandable")(
+    function* () {
+      yield* ensureSupervisor();
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { latest, changes } = yield* subscribeBeforeSnapshotWithoutMutex(
+            healthChanges,
+            currentHealth,
+          );
+          const current = yield* Ref.get(state);
+          if (canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle)))
+            return;
+          if (current.status === "unavailable" || latest.status === "unavailable") return;
+          yield* changes.pipe(
+            Stream.mapEffect(() => Ref.get(state)),
+            Stream.takeUntil(
+              (stateNow) =>
+                canCommandNativeTelemetrySidecar(stateNow.status, Option.isSome(stateNow.handle)) ||
+                stateNow.status === "unavailable",
+            ),
+            Stream.runDrain,
+            Effect.timeoutOption(HANDSHAKE_TIMEOUT),
+            Effect.asVoid,
+          );
+        }),
+      );
+    },
+  );
 
   // Desktop power samples reach this even when the control state has not changed.
   const applyCollectionControl = Effect.fnUntraced(function* (
@@ -1030,9 +946,13 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       });
     }
 
-    const requestId = yield* random.uuidV4().pipe(
-      Effect.mapError((cause) => new NativeTelemetryCommandFailed({ operation: "createRequestId", cause })),
-    );
+    const requestId = yield* random
+      .uuidV4()
+      .pipe(
+        Effect.mapError(
+          (cause) => new NativeTelemetryCommandFailed({ operation: "createRequestId", cause }),
+        ),
+      );
     const deferred = yield* Deferred.make<
       ReadonlyArray<ResourceMonitorProcessTableEntry>,
       NativeTelemetryClientError
@@ -1052,10 +972,12 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
           Effect.timeoutOrElse({
             duration: PROCESS_TABLE_REQUEST_TIMEOUT,
             orElse: () =>
-              Effect.fail(new NativeTelemetryRequestTimedOut({
-                operation: "processTable",
-                timeoutMs: Duration.toMillis(PROCESS_TABLE_REQUEST_TIMEOUT),
-              })),
+              Effect.fail(
+                new NativeTelemetryRequestTimedOut({
+                  operation: "processTable",
+                  timeoutMs: Duration.toMillis(PROCESS_TABLE_REQUEST_TIMEOUT),
+                }),
+              ),
           }),
         ),
       ),

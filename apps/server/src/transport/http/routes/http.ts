@@ -437,13 +437,15 @@ export const layerAssetRoute = HttpRouter.add(
             return {
               fetchMedia,
               resolveRepository: (cwd, providerKind) =>
-                identities.resolve(cwd).pipe(
-                  Effect.map((identity) =>
-                    identity?.provider === providerKind && identity.owner && identity.name
-                      ? `${identity.owner}/${identity.name}`
-                      : undefined,
+                identities
+                  .resolve(cwd)
+                  .pipe(
+                    Effect.map((identity) =>
+                      identity?.provider === providerKind && identity.owner && identity.name
+                        ? `${identity.owner}/${identity.name}`
+                        : undefined,
+                    ),
                   ),
-                ),
             };
           }),
         ),

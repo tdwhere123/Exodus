@@ -347,10 +347,9 @@ const makeTestRelay = Effect.fnUntraced(function* (
     }),
     Layer.succeed(FetchHttpClient.Fetch, fetch),
   );
-  const testLayer = Layer.mergeAll(
-    layerAgentAwarenessRuntimePort,
-    EnvironmentKeys.layer,
-  ).pipe(Layer.provideMerge(baseLayer));
+  const testLayer = Layer.mergeAll(layerAgentAwarenessRuntimePort, EnvironmentKeys.layer).pipe(
+    Layer.provideMerge(baseLayer),
+  );
   const relay = yield* AgentAwarenessRelay.make.pipe(Effect.provide(testLayer));
   return { relay, secrets, secretReads, currentShell, shellReads, publications, catchUp };
 });

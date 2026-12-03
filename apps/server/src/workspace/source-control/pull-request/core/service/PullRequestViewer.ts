@@ -303,30 +303,30 @@ export const makePullRequestViewer = Effect.gen(function* () {
         ReadonlyArray<string>,
       ];
       return Effect.gen(function* () {
-      const registered = yield* registry.get(kind);
-      if (registered === null) {
-        return yield* Effect.die(new Error(`Missing pull request provider: ${kind}`));
-      }
-      const api = withRateLimitBackoff(registered, host, rateLimits, { viewerAllowsPause: true });
-      return yield* Effect.firstSuccessOf(roots.map((cwd) => api.getViewer({ cwd, host }))).pipe(
-        Effect.map((viewer) => ({
-          host,
-          kind,
-          viewer: viewer as string | null,
-          error: null as PullRequestProviderError | null,
-        })),
-        Effect.tap((result) =>
-          Effect.map(Clock.currentTimeMillis, (at) => viewersByHost.set(host, { at, result })),
-        ),
-        Effect.catch((error) =>
-          Effect.succeed({
+        const registered = yield* registry.get(kind);
+        if (registered === null) {
+          return yield* Effect.die(new Error(`Missing pull request provider: ${kind}`));
+        }
+        const api = withRateLimitBackoff(registered, host, rateLimits, { viewerAllowsPause: true });
+        return yield* Effect.firstSuccessOf(roots.map((cwd) => api.getViewer({ cwd, host }))).pipe(
+          Effect.map((viewer) => ({
             host,
             kind,
-            viewer: null,
-            error,
-          }),
-        ),
-      );
+            viewer: viewer as string | null,
+            error: null as PullRequestProviderError | null,
+          })),
+          Effect.tap((result) =>
+            Effect.map(Clock.currentTimeMillis, (at) => viewersByHost.set(host, { at, result })),
+          ),
+          Effect.catch((error) =>
+            Effect.succeed({
+              host,
+              kind,
+              viewer: null,
+              error,
+            }),
+          ),
+        );
       });
     },
     {
@@ -422,9 +422,7 @@ export const makePullRequestViewer = Effect.gen(function* () {
   ) {
     const host = input.host.toLowerCase();
     const { supported } = yield* listWorkspaceProjects({ host });
-    const project = supported.find(
-      (candidate) => candidate.api.getRoutingIdentity !== undefined,
-    );
+    const project = supported.find((candidate) => candidate.api.getRoutingIdentity !== undefined);
     const api = project?.api ?? null;
     if (project === undefined || api?.getRoutingIdentity === undefined) {
       return yield* new PullRequestUnavailableError({ reason: "provider-unsupported" });

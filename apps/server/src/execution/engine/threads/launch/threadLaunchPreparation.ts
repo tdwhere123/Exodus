@@ -5,10 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
-import {
-  buildTemporaryWorktreeBranchName,
-  formatGeneratedBranchName,
-} from "@exodus/shared/git";
+import { buildTemporaryWorktreeBranchName, formatGeneratedBranchName } from "@exodus/shared/git";
 import { randomUuidV4 } from "@exodus/provider-core/server/randomUuid";
 import { type PreparationInput } from "../threadLaunchContract.ts";
 import {
@@ -73,7 +70,9 @@ const resolveLaunchBranchName = Effect.fnUntraced(function* (input: {
   const uuid = yield* randomUuidV4;
   let branch = buildTemporaryWorktreeBranchName(() => uuid.replaceAll("-", ""));
   const settings = yield* input.deps.serverSettings.getSettings.pipe(
-    Effect.map((settings) => resolveProjectSettings(settings, input.preparation.projectId).settings),
+    Effect.map(
+      (settings) => resolveProjectSettings(settings, input.preparation.projectId).settings,
+    ),
     Effect.orElseSucceed(() => null),
   );
   if (settings?.branchNamingMode === "static") {
@@ -215,7 +214,9 @@ const prepareInBackground = Effect.fn("ThreadLaunchService.prepareInBackground")
     Effect.flatMap(
       Option.match({
         onNone: () =>
-          Effect.fail(deps.mapError(input, "resolve-project", threadId)("Project no longer exists.")),
+          Effect.fail(
+            deps.mapError(input, "resolve-project", threadId)("Project no longer exists."),
+          ),
         onSome: Effect.succeed,
       }),
     ),

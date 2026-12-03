@@ -10,9 +10,7 @@ import type { PullRequestProviderApi } from "@exodus/source-control-core/server/
 export class PullRequestProviderRegistry extends Context.Service<
   PullRequestProviderRegistry,
   {
-    readonly get: (
-      kind: SourceControlProviderKind,
-    ) => Effect.Effect<PullRequestProviderApi | null>;
+    readonly get: (kind: SourceControlProviderKind) => Effect.Effect<PullRequestProviderApi | null>;
     /** Already-loaded provider, or null when this host has not been used. */
     readonly peek: (kind: SourceControlProviderKind) => PullRequestProviderApi | null;
     readonly kinds: ReadonlyArray<SourceControlProviderKind>;

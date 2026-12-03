@@ -55,6 +55,8 @@ import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdap
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
 import * as ThreadLaunch from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
+import { makeStopThread } from "../../../../src/execution/engine/threads/management/threadBackgroundTasks.ts";
+import { makeThreadReadQueries } from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
@@ -299,12 +301,39 @@ const boxToolkitLayer = (thread: BoxThread) => {
         yield* Deferred.succeed(thread.interruptedOnce, undefined);
       }
     });
+  const dispatch: ThreadManagement.ThreadManagementService["Service"]["dispatch"] = (command) =>
+    command.type === "thread.stop"
+      ? recordStop(command.commandId, "thread.stop").pipe(
+          Effect.tap(() =>
+            Effect.gen(function* () {
+              if (!(yield* Ref.getAndSet(thread.holdFirstStop, false))) return;
+              yield* Deferred.succeed(thread.stopStarted, undefined);
+              yield* Deferred.await(thread.releaseStop);
+            }),
+          ),
+          Effect.as({ sequence: 0, storedEvents: [] } as never),
+        )
+      : Effect.die(`The box does not expect ${command.type}`);
+  const stopDelegatedTasks: ThreadManagement.ThreadManagementService["Service"]["stopDelegatedTasks"] =
+    (input) => recordStop(input.commandId, "delegated-tasks");
+  const getProjectThreadRecords = (input: { readonly threadId: ThreadId }) =>
+    projectionOf(input.threadId);
+  const getRunCount = (threadId: ThreadId) =>
+    projectionOf(threadId).pipe(Effect.map((projection) => projection.runs.length));
   const layerBoxThreads = Layer.mock(ThreadManagement.ThreadManagementService)({
     getThreadShell: shellOf,
-    getProjectThreadRecords: (input) => projectionOf(input.threadId),
-    getThreadRecords: (threadId) => projectionOf(threadId),
-    getRunCount: (threadId) =>
-      projectionOf(threadId).pipe(Effect.map((projection) => projection.runs.length)),
+    getProjectThreadRecords,
+    getThreadRecords: projectionOf,
+    getRunCount,
+    ...makeThreadReadQueries({
+      orchestrator: {
+        getThreadShell: shellOf,
+        getRunCount,
+        getThreadRecords: projectionOf,
+      } as never,
+      getProjectThreadRecords,
+      getThreadRecords: projectionOf,
+    }),
     waitForThread: (input) =>
       Effect.gen(function* () {
         yield* Ref.update(thread.waitedFor, (seen) => [...seen, input.runId]);
@@ -510,20 +539,9 @@ const boxToolkitLayer = (thread: BoxThread) => {
       recordStop(input.commandId, "interrupt").pipe(
         Effect.as({ type: "interrupt_requested", run: runOf("running") } as never),
       ),
-    dispatch: (command) =>
-      command.type === "thread.stop"
-        ? recordStop(command.commandId, "thread.stop").pipe(
-            Effect.tap(() =>
-              Effect.gen(function* () {
-                if (!(yield* Ref.getAndSet(thread.holdFirstStop, false))) return;
-                yield* Deferred.succeed(thread.stopStarted, undefined);
-                yield* Deferred.await(thread.releaseStop);
-              }),
-            ),
-            Effect.as({ sequence: 0, storedEvents: [] } as never),
-          )
-        : Effect.die(`The box does not expect ${command.type}`),
-    stopDelegatedTasks: (input) => recordStop(input.commandId, "delegated-tasks"),
+    dispatch,
+    stopDelegatedTasks,
+    stopThread: makeStopThread({ dispatch, stopDelegatedTasks }),
     sendToThread: (input) =>
       Ref.update(thread.sent, (seen) => [...seen, input.text]).pipe(
         Effect.as(

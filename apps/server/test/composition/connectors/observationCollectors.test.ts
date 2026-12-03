@@ -15,8 +15,14 @@ import {
   type OrchestrationProjectShell,
 } from "@exodus/contracts/workspace";
 import { layerFromDefinitions } from "@exodus/observation-core/source";
-import type { ForgeObservationCredential, SourceControlDriverInstance } from "@exodus/source-control-core/server/driver";
-import type { IssueTrackerApi, TrackerIssueDetail } from "@exodus/source-control-core/server/IssueTracker";
+import type {
+  ForgeObservationCredential,
+  SourceControlDriverInstance,
+} from "@exodus/source-control-core/server/driver";
+import type {
+  IssueTrackerApi,
+  TrackerIssueDetail,
+} from "@exodus/source-control-core/server/IssueTracker";
 import type {
   ProviderChangeRequestActivity,
   ProviderChangeRequestDetail,
@@ -42,10 +48,15 @@ import {
   SourceControlDrivers,
 } from "../../../src/composition/drivers/sourceControlBuiltInDrivers.ts";
 import { layerSqliteMigrator } from "../../../src/composition/startup/migrations/Migrations.ts";
-import { PhysicalResourceProjection, type PhysicalResourceAdmissionProjectionSnapshot } from "../../../src/host/admission/PhysicalResourceProjection.ts";
+import {
+  PhysicalResourceProjection,
+  type PhysicalResourceAdmissionProjectionSnapshot,
+} from "../../../src/host/admission/PhysicalResourceProjection.ts";
 import { hostPerceptionSourceDefinition } from "../../../src/host/perception/hostTransitionCollector.ts";
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
+import * as DueHint from "../../../src/platform/clock/DueHint.ts";
 import { Scheduler } from "../../../src/platform/clock/Scheduler.ts";
+import { ObservationPollDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
 import { ServerActivation } from "../../../src/platform/lifecycle/serverActivation.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
@@ -118,7 +129,13 @@ const issueDetail: TrackerIssueDetail = {
   commentCount: 0,
   body: "",
   viewer: null,
-  viewerPermissions: { setState: false, comment: false, edit: false, labels: false, assignees: false },
+  viewerPermissions: {
+    setState: false,
+    comment: false,
+    edit: false,
+    labels: false,
+    assignees: false,
+  },
   states: [],
   comments: [],
   commentsCursor: null,
@@ -152,7 +169,13 @@ const prDetail: ProviderChangeRequestDetail = {
   reviewers: [],
   checks: [],
   mergeCapabilities: { merge: true, squash: true, rebase: true },
-  viewerPermissions: { actions: [], comment: true, resolve: true, verdicts: [], requestReviewers: false },
+  viewerPermissions: {
+    actions: [],
+    comment: true,
+    resolve: true,
+    verdicts: [],
+    requestReviewers: false,
+  },
 };
 
 const prActivity: ProviderChangeRequestActivity = {
@@ -245,9 +268,14 @@ const seedSubscription = Effect.fn("ObservationCollectorsTest.seedSubscription")
 });
 
 function buildCollectorTestHarness(options?: {
-  readonly onGetIssue?: (input: Parameters<IssueTrackerApi["getIssue"]>[0]) => Effect.Effect<TrackerIssueDetail>;
-  readonly onGetPr?: (input: Parameters<PullRequestProviderApi["getChangeRequest"]>[0]) => Effect.Effect<ProviderChangeRequestDetail>;
-  readonly onReadHost?: () => Effect.Effect<PhysicalResourceAdmissionProjectionSnapshot>;
+  readonly onGetIssue?: (
+    input: Parameters<IssueTrackerApi["getIssue"]>[0],
+  ) => Effect.Effect<TrackerIssueDetail>;
+  readonly onGetPr?: (
+    input: Parameters<PullRequestProviderApi["getChangeRequest"]>[0],
+  ) => Effect.Effect<ProviderChangeRequestDetail>;
+  readonly onReadHost?: PhysicalResourceProjection["Service"]["readSnapshot"];
+  readonly pollDueHint?: DueHint.DueHint;
 }) {
   const registered = new Map<string, Effect.Effect<void>>();
   const lease: ForgeObservationCredential = { fingerprint: "current", use: (op) => op };
@@ -267,8 +295,16 @@ function buildCollectorTestHarness(options?: {
     issues: {
       kind: IssueTrackerKind.make("github"),
       capabilities: {
-        create: false, edit: false, comment: false, labels: false, assignees: false,
-        reactions: false, templates: false, linkedPullRequests: false, events: false, search: false,
+        create: false,
+        edit: false,
+        comment: false,
+        labels: false,
+        assignees: false,
+        reactions: false,
+        templates: false,
+        linkedPullRequests: false,
+        events: false,
+        search: false,
       },
       getViewer: () => Effect.die("Unexpected issue viewer read"),
       getComments: () => Effect.die("Unexpected issue comment read"),
@@ -318,7 +354,10 @@ function buildCollectorTestHarness(options?: {
       getOrCreateRandom: () => Effect.die("Unexpected secret gen"),
       remove: () => Effect.die("Unexpected secret remove"),
     }),
-    Layer.succeed(HttpClient.HttpClient, HttpClient.make(() => Effect.die("Unexpected HTTP"))),
+    Layer.succeed(
+      HttpClient.HttpClient,
+      HttpClient.make(() => Effect.die("Unexpected HTTP")),
+    ),
     Layer.succeed(WorkflowForge, unavailable),
     Layer.succeed(PhysicalResourceProjection, {
       readSnapshot: () => {
@@ -329,6 +368,7 @@ function buildCollectorTestHarness(options?: {
     }),
     Layer.succeed(ServerActivation, Effect.never),
     schedulerLayer,
+    Layer.succeed(ObservationPollDueHint, options?.pollDueHint),
     NodeCrypto.layer,
   );
   const infraLayer = Layer.mergeAll(baseDeps, IssueTrackerBindings.layer, sinkLayer).pipe(
@@ -337,220 +377,264 @@ function buildCollectorTestHarness(options?: {
   const fullLayer = Layer.provideMerge(layerObservationCollectors, infraLayer);
   return {
     calls,
-    runPollCycle: () => registered.get("observation-subscriptions") ?? Effect.die("Collector not registered"),
+    runPollCycle: () =>
+      registered.get("observation-subscriptions") ?? Effect.die("Collector not registered"),
     layer: fullLayer,
   };
 }
 
-it.effect("excludes archived, barriered, and deleted Bot subscriptions from ordinary polls while collecting shared ones", () =>
+it.effect("retries a lone active subscription after a temporary collection failure", () =>
   Effect.gen(function* () {
-    yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe(at)));
-    const harness = buildCollectorTestHarness();
+    const now = Date.parse(at);
+    yield* TestClock.setTime(now);
+    const pollDueHint = DueHint.make();
+    let failedOnce = false;
+    const harness = buildCollectorTestHarness({
+      pollDueHint,
+      onReadHost: () => {
+        if (failedOnce) return Effect.succeed(hostSnapshot);
+        failedOnce = true;
+        return Effect.fail({ _tag: "internal_fault" });
+      },
+    });
     yield* Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const activeBot = BotId.make("bot-active");
-      const archivedBot = BotId.make("bot-archived");
-      const barrierBot = BotId.make("bot-barrier");
-      const deletedBot = BotId.make("bot-deleted");
-      yield* seedBot(activeBot, "active");
-      yield* seedBot(archivedBot, "archived");
-      yield* seedBot(barrierBot, "active");
-      yield* seedBot(deletedBot, "deleted", at);
-      yield* setDeletionBarrierInTx(barrierBot, at);
-
       yield* seedSubscription({
-        subscriptionId: "sub-issue-barrier-private",
-        sourceKind: issueSourceDefinition.kind,
-        ownerKind: "bot_private",
-        ownerId: barrierBot,
-        projectId,
-        exclusiveBotId: barrierBot,
-      });
-      yield* seedSubscription({
-        subscriptionId: "sub-pr-barrier-exclusive",
-        sourceKind: pullRequestSourceDefinition.kind,
-        ownerKind: "project",
-        ownerId: projectId,
-        projectId,
-        exclusiveBotId: barrierBot,
-      });
-      yield* seedSubscription({
-        subscriptionId: "sub-host-archived",
-        sourceKind: hostPerceptionSourceDefinition.kind,
-        ownerKind: "bot_private",
-        ownerId: archivedBot,
-        projectId: null,
-        exclusiveBotId: null,
-      });
-      yield* seedSubscription({
-        subscriptionId: "sub-issue-deleted",
-        sourceKind: issueSourceDefinition.kind,
-        ownerKind: "project",
-        ownerId: projectId,
-        projectId,
-        exclusiveBotId: deletedBot,
-      });
-      yield* seedSubscription({
-        subscriptionId: "sub-issue-active-bot",
-        sourceKind: issueSourceDefinition.kind,
-        ownerKind: "bot_private",
-        ownerId: activeBot,
-        projectId,
-        exclusiveBotId: activeBot,
-      });
-      yield* seedSubscription({
-        subscriptionId: "sub-pr-shared",
-        sourceKind: pullRequestSourceDefinition.kind,
-        ownerKind: "project",
-        ownerId: projectId,
-        projectId,
-        exclusiveBotId: null,
-      });
-      yield* seedSubscription({
-        subscriptionId: "sub-host-shared",
+        subscriptionId: "sub-host-retry",
         sourceKind: hostPerceptionSourceDefinition.kind,
         ownerKind: "user_private",
         ownerId: "user",
         projectId: null,
         exclusiveBotId: null,
       });
-
       yield* harness.runPollCycle();
-
-      assert.deepEqual(harness.calls, { issueReads: 1, prReads: 1, hostReads: 1 });
-      const committedCursors = yield* sql<{ subscriptionId: ObservationSubscriptionId }>`
-        SELECT subscription_id AS subscriptionId FROM exodus_observation_cursors ORDER BY subscription_id
-      `;
-      assert.deepEqual(
-        committedCursors.map(({ subscriptionId }) => subscriptionId),
-        ["sub-host-shared", "sub-issue-active-bot", "sub-pr-shared"],
-      );
+      assert.equal(pollDueHint.peekDueAtMs(), now + 5_000);
+      yield* TestClock.adjust(4_999);
+      yield* harness.runPollCycle();
+      assert.equal(harness.calls.hostReads, 1);
+      yield* TestClock.adjust(1);
+      yield* harness.runPollCycle();
+      assert.equal(harness.calls.hostReads, 2);
     }).pipe(Effect.provide(harness.layer));
   }),
 );
 
-it.effect("blocks in-flight forge and host commits and skips queued polls when a Bot deletion barrier commits mid-cycle", () =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe(at)));
-    const blockerStarted = yield* Deferred.make<void>();
-    const issueStarted = yield* Deferred.make<void>();
-    const prStarted = yield* Deferred.make<void>();
-    const hostStarted = yield* Deferred.make<void>();
-    const releaseAll = yield* Deferred.make<void>();
+it.effect(
+  "excludes archived, barriered, and deleted Bot subscriptions from ordinary polls while collecting shared ones",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe(at)));
+      const harness = buildCollectorTestHarness();
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const activeBot = BotId.make("bot-active");
+        const archivedBot = BotId.make("bot-archived");
+        const barrierBot = BotId.make("bot-barrier");
+        const deletedBot = BotId.make("bot-deleted");
+        yield* seedBot(activeBot, "active");
+        yield* seedBot(archivedBot, "archived");
+        yield* seedBot(barrierBot, "active");
+        yield* seedBot(deletedBot, "deleted", at);
+        yield* setDeletionBarrierInTx(barrierBot, at);
 
-    let issueCallCount = 0;
-    const seenIssueKeys: string[] = [];
-    const harness = buildCollectorTestHarness({
-      onGetIssue: () =>
-        Effect.gen(function* () {
-          issueCallCount += 1;
-          const idx = issueCallCount;
-          seenIssueKeys.push(`call-${idx}`);
-          if (idx === 1) yield* Deferred.succeed(blockerStarted, undefined);
-          else yield* Deferred.succeed(issueStarted, undefined);
-          yield* Deferred.await(releaseAll);
-          return issueDetail;
-        }),
-      onGetPr: () =>
-        Effect.gen(function* () {
-          yield* Deferred.succeed(prStarted, undefined);
-          yield* Deferred.await(releaseAll);
-          return prDetail;
-        }),
-      onReadHost: () =>
-        Effect.gen(function* () {
-          yield* Deferred.succeed(hostStarted, undefined);
-          yield* Deferred.await(releaseAll);
-          return hostSnapshot;
-        }),
-    });
+        yield* seedSubscription({
+          subscriptionId: "sub-issue-barrier-private",
+          sourceKind: issueSourceDefinition.kind,
+          ownerKind: "bot_private",
+          ownerId: barrierBot,
+          projectId,
+          exclusiveBotId: barrierBot,
+        });
+        yield* seedSubscription({
+          subscriptionId: "sub-pr-barrier-exclusive",
+          sourceKind: pullRequestSourceDefinition.kind,
+          ownerKind: "project",
+          ownerId: projectId,
+          projectId,
+          exclusiveBotId: barrierBot,
+        });
+        yield* seedSubscription({
+          subscriptionId: "sub-host-archived",
+          sourceKind: hostPerceptionSourceDefinition.kind,
+          ownerKind: "bot_private",
+          ownerId: archivedBot,
+          projectId: null,
+          exclusiveBotId: null,
+        });
+        yield* seedSubscription({
+          subscriptionId: "sub-issue-deleted",
+          sourceKind: issueSourceDefinition.kind,
+          ownerKind: "project",
+          ownerId: projectId,
+          projectId,
+          exclusiveBotId: deletedBot,
+        });
+        yield* seedSubscription({
+          subscriptionId: "sub-issue-active-bot",
+          sourceKind: issueSourceDefinition.kind,
+          ownerKind: "bot_private",
+          ownerId: activeBot,
+          projectId,
+          exclusiveBotId: activeBot,
+        });
+        yield* seedSubscription({
+          subscriptionId: "sub-pr-shared",
+          sourceKind: pullRequestSourceDefinition.kind,
+          ownerKind: "project",
+          ownerId: projectId,
+          projectId,
+          exclusiveBotId: null,
+        });
+        yield* seedSubscription({
+          subscriptionId: "sub-host-shared",
+          sourceKind: hostPerceptionSourceDefinition.kind,
+          ownerKind: "user_private",
+          ownerId: "user",
+          projectId: null,
+          exclusiveBotId: null,
+        });
 
-    yield* Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const botIssue = BotId.make("bot-inflight-issue");
-      const botPr = BotId.make("bot-inflight-pr");
-      const botHost = BotId.make("bot-inflight-host");
-      const botQueued = BotId.make("bot-queued-issue");
-      for (const botId of [botIssue, botPr, botHost, botQueued]) {
-        yield* seedBot(botId, "active");
-      }
+        yield* harness.runPollCycle();
 
-      // Order by subscription_id ensures 01..04 fill concurrency=4 while 05 waits behind them.
-      yield* seedSubscription({
-        subscriptionId: "sub-01-shared-issue",
-        sourceKind: issueSourceDefinition.kind,
-        ownerKind: "project",
-        ownerId: projectId,
-        projectId,
-        exclusiveBotId: null,
-      });
-      yield* seedSubscription({
-        subscriptionId: "sub-02-bot-issue",
-        sourceKind: issueSourceDefinition.kind,
-        ownerKind: "bot_private",
-        ownerId: botIssue,
-        projectId,
-        exclusiveBotId: botIssue,
-      });
-      yield* seedSubscription({
-        subscriptionId: "sub-03-bot-pr",
-        sourceKind: pullRequestSourceDefinition.kind,
-        ownerKind: "project",
-        ownerId: projectId,
-        projectId,
-        exclusiveBotId: botPr,
-      });
-      yield* seedSubscription({
-        subscriptionId: "sub-04-bot-host",
-        sourceKind: hostPerceptionSourceDefinition.kind,
-        ownerKind: "bot_private",
-        ownerId: botHost,
-        projectId: null,
-        exclusiveBotId: null,
-      });
-      yield* seedSubscription({
-        subscriptionId: "sub-05-queued-issue",
-        sourceKind: issueSourceDefinition.kind,
-        ownerKind: "bot_private",
-        ownerId: botQueued,
-        projectId,
-        exclusiveBotId: botQueued,
-      });
-
-      const fiber = yield* Effect.forkChild(harness.runPollCycle());
-      yield* Effect.all([
-        Deferred.await(blockerStarted),
-        Deferred.await(issueStarted),
-        Deferred.await(prStarted),
-        Deferred.await(hostStarted),
-      ]);
-
-      // Commit deletion barriers while 02..04 are mid-poll and 05 has not started yet.
-      yield* sql.withTransaction(
-        Effect.forEach([botIssue, botPr, botHost, botQueued], (id) => setDeletionBarrierInTx(id, at), {
-          discard: true,
-        }),
-      );
-      yield* Deferred.succeed(releaseAll, undefined);
-      yield* Fiber.join(fiber);
-
-      assert.deepEqual(seenIssueKeys, ["call-1", "call-2"]);
-      assert.deepEqual(harness.calls, { issueReads: 2, prReads: 1, hostReads: 1 });
-
-      const committedCursors = yield* sql<{ subscriptionId: ObservationSubscriptionId }>`
+        assert.deepEqual(harness.calls, { issueReads: 1, prReads: 1, hostReads: 1 });
+        const committedCursors = yield* sql<{ subscriptionId: ObservationSubscriptionId }>`
         SELECT subscription_id AS subscriptionId FROM exodus_observation_cursors ORDER BY subscription_id
       `;
-      assert.deepEqual(
-        committedCursors.map(({ subscriptionId }) => subscriptionId),
-        ["sub-01-shared-issue"],
-      );
-      const committedEvents = yield* sql<{ subscriptionId: ObservationSubscriptionId }>`
+        assert.deepEqual(
+          committedCursors.map(({ subscriptionId }) => subscriptionId),
+          ["sub-host-shared", "sub-issue-active-bot", "sub-pr-shared"],
+        );
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
+  "blocks in-flight forge and host commits and skips queued polls when a Bot deletion barrier commits mid-cycle",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe(at)));
+      const blockerStarted = yield* Deferred.make<void>();
+      const issueStarted = yield* Deferred.make<void>();
+      const prStarted = yield* Deferred.make<void>();
+      const hostStarted = yield* Deferred.make<void>();
+      const releaseAll = yield* Deferred.make<void>();
+
+      let issueCallCount = 0;
+      const seenIssueKeys: string[] = [];
+      const harness = buildCollectorTestHarness({
+        onGetIssue: () =>
+          Effect.gen(function* () {
+            issueCallCount += 1;
+            const idx = issueCallCount;
+            seenIssueKeys.push(`call-${idx}`);
+            if (idx === 1) yield* Deferred.succeed(blockerStarted, undefined);
+            else yield* Deferred.succeed(issueStarted, undefined);
+            yield* Deferred.await(releaseAll);
+            return issueDetail;
+          }),
+        onGetPr: () =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(prStarted, undefined);
+            yield* Deferred.await(releaseAll);
+            return prDetail;
+          }),
+        onReadHost: () =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(hostStarted, undefined);
+            yield* Deferred.await(releaseAll);
+            return hostSnapshot;
+          }),
+      });
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const botIssue = BotId.make("bot-inflight-issue");
+        const botPr = BotId.make("bot-inflight-pr");
+        const botHost = BotId.make("bot-inflight-host");
+        const botQueued = BotId.make("bot-queued-issue");
+        for (const botId of [botIssue, botPr, botHost, botQueued]) {
+          yield* seedBot(botId, "active");
+        }
+
+        // Order by subscription_id ensures 01..04 fill concurrency=4 while 05 waits behind them.
+        yield* seedSubscription({
+          subscriptionId: "sub-01-shared-issue",
+          sourceKind: issueSourceDefinition.kind,
+          ownerKind: "project",
+          ownerId: projectId,
+          projectId,
+          exclusiveBotId: null,
+        });
+        yield* seedSubscription({
+          subscriptionId: "sub-02-bot-issue",
+          sourceKind: issueSourceDefinition.kind,
+          ownerKind: "bot_private",
+          ownerId: botIssue,
+          projectId,
+          exclusiveBotId: botIssue,
+        });
+        yield* seedSubscription({
+          subscriptionId: "sub-03-bot-pr",
+          sourceKind: pullRequestSourceDefinition.kind,
+          ownerKind: "project",
+          ownerId: projectId,
+          projectId,
+          exclusiveBotId: botPr,
+        });
+        yield* seedSubscription({
+          subscriptionId: "sub-04-bot-host",
+          sourceKind: hostPerceptionSourceDefinition.kind,
+          ownerKind: "bot_private",
+          ownerId: botHost,
+          projectId: null,
+          exclusiveBotId: null,
+        });
+        yield* seedSubscription({
+          subscriptionId: "sub-05-queued-issue",
+          sourceKind: issueSourceDefinition.kind,
+          ownerKind: "bot_private",
+          ownerId: botQueued,
+          projectId,
+          exclusiveBotId: botQueued,
+        });
+
+        const fiber = yield* Effect.forkChild(harness.runPollCycle());
+        yield* Effect.all([
+          Deferred.await(blockerStarted),
+          Deferred.await(issueStarted),
+          Deferred.await(prStarted),
+          Deferred.await(hostStarted),
+        ]);
+
+        // Commit deletion barriers while 02..04 are mid-poll and 05 has not started yet.
+        yield* sql.withTransaction(
+          Effect.forEach(
+            [botIssue, botPr, botHost, botQueued],
+            (id) => setDeletionBarrierInTx(id, at),
+            {
+              discard: true,
+            },
+          ),
+        );
+        yield* Deferred.succeed(releaseAll, undefined);
+        yield* Fiber.join(fiber);
+
+        assert.deepEqual(seenIssueKeys, ["call-1", "call-2"]);
+        assert.deepEqual(harness.calls, { issueReads: 2, prReads: 1, hostReads: 1 });
+
+        const committedCursors = yield* sql<{ subscriptionId: ObservationSubscriptionId }>`
+        SELECT subscription_id AS subscriptionId FROM exodus_observation_cursors ORDER BY subscription_id
+      `;
+        assert.deepEqual(
+          committedCursors.map(({ subscriptionId }) => subscriptionId),
+          ["sub-01-shared-issue"],
+        );
+        const committedEvents = yield* sql<{ subscriptionId: ObservationSubscriptionId }>`
         SELECT subscription_id AS subscriptionId FROM exodus_observation_events ORDER BY subscription_id
       `;
-      assert.deepEqual(
-        committedEvents.map(({ subscriptionId }) => subscriptionId),
-        ["sub-01-shared-issue"],
-      );
-    }).pipe(Effect.provide(harness.layer));
-  }),
+        assert.deepEqual(
+          committedEvents.map(({ subscriptionId }) => subscriptionId),
+          ["sub-01-shared-issue"],
+        );
+      }).pipe(Effect.provide(harness.layer));
+    }),
 );

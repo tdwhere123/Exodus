@@ -33,7 +33,7 @@ import { makeScheduledObservation } from "../../automation/delivery/scheduledObs
 import { layerAutomationGrants } from "../../automation/grant/automationGrants.ts";
 import * as ObservationFactSinkLive from "../../observation/fact-sink/ObservationFactSinkLive.ts";
 import * as ObservationFeedLive from "../../observation/feed/ObservationFeedLive.ts";
-import { ScheduleDueHint } from "../../observation/subscription/ScheduleDueHint.ts";
+import { layerObservationSchedulerHints } from "../../observation/subscription/ScheduleDueHint.ts";
 import * as IssueTrackerBindings from "../../workspace/source-control/issue/IssueTrackerBindings.ts";
 import * as RepositoryIdentityResolver from "../../workspace/project/store/RepositoryIdentityResolver.ts";
 import * as WorkflowMilestoneFacts from "../../observation/fact-sink/workflowMilestoneFacts.ts";
@@ -55,8 +55,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ResourceCleanupService from "../../execution/engine/reactions/ResourceCleanupService.ts";
 import * as UsageLimitRecoveryWorker from "../../execution/engine/reactions/UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../../platform/clock/Scheduler.ts";
-import * as DueHint from "../../platform/clock/DueHint.ts";
-import * as SchedulerDueHints from "../../platform/clock/SchedulerDueHints.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -683,14 +681,6 @@ const layerCoreRuntimeServices = Layer.mergeAll(
   ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
   ThreadCommandExecutor.layer,
 );
-const dueHintMake = () => DueHint.acquire();
-
-const layerScheduleDueHint = Layer.mergeAll(
-  Layer.effect(ScheduleDueHint, dueHintMake()),
-  Layer.effect(SchedulerDueHints.ObservationPollDueHint, dueHintMake()),
-  Layer.effect(SchedulerDueHints.WorkflowWaitDueHint, dueHintMake()),
-  Layer.effect(SchedulerDueHints.ObservationExecutionDueHint, dueHintMake()),
-);
 const layerObservationStreamSinks = Layer.merge(
   ObservationFactSinkLive.layer,
   ObservationFeedLive.layer,
@@ -728,7 +718,7 @@ export const withRuntimeInfrastructure = <A, E, R>(target: Layer.Layer<A, E, R>)
       Layer.provideMerge(layerStartupScheduler),
     )
     .pipe(
-      Layer.provide(layerScheduleDueHint),
+      Layer.provideMerge(layerObservationSchedulerHints),
       Layer.provideMerge(layerObservationStreamSinks),
       Layer.provideMerge(layerObservationSources),
       Layer.provideMerge(layerBotLifecycleParticipants),

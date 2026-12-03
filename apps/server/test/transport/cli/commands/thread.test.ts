@@ -142,7 +142,7 @@ it.effect("list includes delegated threads across pages and still leaves out sub
     );
     assert.deepStrictEqual(
       listArgs.map((args) => args.includeSubagents),
-      [false, false],
+      [true, true, true],
     );
   }).pipe(
     Effect.scoped,

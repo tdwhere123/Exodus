@@ -45,48 +45,58 @@ const loadDriverModule = (
   }
 };
 
-const make = Effect.gen(function* () {
+export const makeSourceControlDriverLookup = Effect.fn("SourceControlDrivers.make")(function* (
+  loadModule: typeof loadDriverModule,
+) {
   const driverContext = yield* Effect.context<SourceControlDriverServices | Scope.Scope>();
+  const scope = yield* Effect.scope;
   const cache = new Map<SourceControlProviderKind, SourceControlDriverEntry>();
   const inflight = new Map<
     SourceControlProviderKind,
     Deferred.Deferred<SourceControlDriverEntry | undefined>
   >();
 
-  const get: SourceControlDriverLookup["get"] = Effect.fn("SourceControlDrivers.get")(function* (
-    kind: SourceControlProviderKind,
-  ) {
-    if (!knownKinds.has(kind)) return undefined;
-    const hit = cache.get(kind);
-    if (hit !== undefined) return hit;
-    const pending = inflight.get(kind);
-    if (pending !== undefined) return yield* Deferred.await(pending);
-    const deferred = yield* Deferred.make<SourceControlDriverEntry | undefined>();
-    inflight.set(kind, deferred);
-    const exit = yield* Effect.promise(() => loadDriverModule(kind)).pipe(
-      Effect.flatMap(({ driver }) =>
-        driver.make.pipe(
-          Effect.provideContext(driverContext),
-          Effect.map(
-            (instance): SourceControlDriverEntry => ({
-              driver: { kind: driver.kind, definition: driver.definition },
-              instance,
-            }),
+  const get: SourceControlDriverLookup["get"] = Effect.fn("SourceControlDrivers.get")((kind) =>
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        if (!knownKinds.has(kind)) return undefined;
+        const deferred = yield* Deferred.make<SourceControlDriverEntry | undefined>();
+        const claim = yield* Effect.sync(() => {
+          const hit = cache.get(kind);
+          if (hit !== undefined) return { kind: "ready", entry: hit } as const;
+          const pending = inflight.get(kind);
+          if (pending !== undefined) return { kind: "loading", pending } as const;
+          inflight.set(kind, deferred);
+          return { kind: "claimed" } as const;
+        });
+        if (claim.kind === "ready") return claim.entry;
+        if (claim.kind === "loading") return yield* restore(Deferred.await(claim.pending));
+        const load = Effect.promise(() => loadModule(kind)).pipe(
+          Effect.flatMap(({ driver }) =>
+            driver.make.pipe(
+              Effect.provideContext(driverContext),
+              Effect.map((instance): SourceControlDriverEntry => ({
+                driver: { kind: driver.kind, definition: driver.definition },
+                instance,
+              })),
+            ),
           ),
-        ),
-      ),
-      Effect.exit,
-    );
-    inflight.delete(kind);
-    if (Exit.isSuccess(exit)) {
-      const entry = exit.value;
-      cache.set(kind, entry);
-      yield* Deferred.succeed(deferred, entry);
-      return entry;
-    }
-    yield* Deferred.die(deferred, exit.cause);
-    return yield* Effect.failCause(exit.cause);
-  });
+        );
+        // Initialization belongs to the layer, not to the first request.
+        yield* load.pipe(
+          Effect.interruptible,
+          Effect.onExit((exit) =>
+            Effect.sync(() => {
+              if (Exit.isSuccess(exit)) cache.set(kind, exit.value);
+              inflight.delete(kind);
+            }).pipe(Effect.andThen(Deferred.done(deferred, exit))),
+          ),
+          Effect.forkIn(scope, { startImmediately: true }),
+        );
+        return yield* restore(Deferred.await(deferred));
+      }),
+    ),
+  );
 
   const loadAll: SourceControlDriverLookup["loadAll"] = Effect.forEach(
     BUILT_IN_SOURCE_CONTROL_DRIVER_KINDS,
@@ -104,7 +114,10 @@ const make = Effect.gen(function* () {
   } satisfies SourceControlDriverLookup;
 });
 
-export const layer = Layer.effect(SourceControlDrivers, make).pipe(
+export const layer = Layer.effect(
+  SourceControlDrivers,
+  makeSourceControlDriverLookup(loadDriverModule),
+).pipe(
   Layer.provideMerge(ServerSourceControlHost.layer),
   Layer.provideMerge(SourceControlRateLimit.layer),
 );

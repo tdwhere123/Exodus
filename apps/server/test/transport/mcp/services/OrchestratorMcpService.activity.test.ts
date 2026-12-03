@@ -191,39 +191,41 @@ it("readThread preserves caller access errors and prefers activity-run status ov
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
-          getTimelinePage: () =>
-            Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
-          getThreadRecords: (threadId) =>
-            callerUnavailable
-              ? Effect.fail(
-                  new Orchestrator.OrchestratorProjectionError({
-                    threadId,
-                    cause: "Caller unavailable",
-                  }),
-                )
-              : threadId === parentThreadId
+        Layer.mock(ThreadManagementService.ThreadManagementService)(
+          withThreadOwnerQueries({
+            getTimelinePage: () =>
+              Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
+            getThreadRecords: (threadId) =>
+              callerUnavailable
+                ? Effect.fail(
+                    new Orchestrator.OrchestratorProjectionError({
+                      threadId,
+                      cause: "Caller unavailable",
+                    }),
+                  )
+                : threadId === parentThreadId
+                  ? Effect.succeed(projection)
+                  : Effect.die(`unexpected thread ${threadId}`),
+            getThreadShell: (threadId) =>
+              callerUnavailable
+                ? Effect.die("A failed caller read must not reach the target")
+                : Effect.succeed(
+                    threadId === parentThreadId
+                      ? ({
+                          ...projection.thread,
+                          pinnedAt: now,
+                          blockedOnThreadWait: true,
+                          pendingBackgroundTasks,
+                        } as unknown as OrchestrationV2ThreadShell)
+                      : null,
+                  ),
+            getProjectThreadRecords: (input) =>
+              input.threadId === parentThreadId
                 ? Effect.succeed(projection)
-                : Effect.die(`unexpected thread ${threadId}`),
-          getThreadShell: (threadId) =>
-            callerUnavailable
-              ? Effect.die("A failed caller read must not reach the target")
-              : Effect.succeed(
-                  threadId === parentThreadId
-                    ? ({
-                        ...projection.thread,
-                        pinnedAt: now,
-                        blockedOnThreadWait: true,
-                        pendingBackgroundTasks,
-                      } as unknown as OrchestrationV2ThreadShell)
-                    : null,
-                ),
-          getProjectThreadRecords: (input) =>
-            input.threadId === parentThreadId
-              ? Effect.succeed(projection)
-              : Effect.die(`unexpected thread ${input.threadId}`),
-          getRunCount: () => Effect.succeed(projection.runs.length),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
+                : Effect.die(`unexpected thread ${input.threadId}`),
+            getRunCount: () => Effect.succeed(projection.runs.length),
+          } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        ),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -351,29 +353,31 @@ it("readThread pages cut-off text without splitting an emoji across pages", asyn
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
-          getTimelinePage: (_threadId, options) => {
-            const remaining = rows.filter(
-              (candidate) =>
-                candidate.position > (options.afterPosition ?? -1) &&
-                (options.itemId === undefined || candidate.sourceItemId === options.itemId),
-            );
-            return Effect.succeed({
-              items: remaining.slice(
-                0,
-                options.limit,
-              ) as unknown as OrchestrationV2ThreadProjection["visibleTurnItems"],
-              totalItems: rows.length,
-              hasMore: remaining.length > options.limit,
-              hasEarlier: false,
-            });
-          },
-          getThreadRecords: () => Effect.succeed(projection),
-          getProjectThreadRecords: () => Effect.succeed(projection),
-          getRunCount: () => Effect.succeed(projection.runs.length),
-          getThreadShell: () =>
-            Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
+        Layer.mock(ThreadManagementService.ThreadManagementService)(
+          withThreadOwnerQueries({
+            getTimelinePage: (_threadId, options) => {
+              const remaining = rows.filter(
+                (candidate) =>
+                  candidate.position > (options.afterPosition ?? -1) &&
+                  (options.itemId === undefined || candidate.sourceItemId === options.itemId),
+              );
+              return Effect.succeed({
+                items: remaining.slice(
+                  0,
+                  options.limit,
+                ) as unknown as OrchestrationV2ThreadProjection["visibleTurnItems"],
+                totalItems: rows.length,
+                hasMore: remaining.length > options.limit,
+                hasEarlier: false,
+              });
+            },
+            getThreadRecords: () => Effect.succeed(projection),
+            getProjectThreadRecords: () => Effect.succeed(projection),
+            getRunCount: () => Effect.succeed(projection.runs.length),
+            getThreadShell: () =>
+              Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
+          } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        ),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -510,20 +514,22 @@ it("readThread does not attribute the /compact Exodus sends before a stale send 
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
-          getTimelinePage: () =>
-            Effect.succeed({
-              items: rows as unknown as OrchestrationV2ThreadProjection["visibleTurnItems"],
-              totalItems: rows.length,
-              hasMore: false,
-              hasEarlier: false,
-            }),
-          getThreadRecords: () => Effect.succeed(projection),
-          getProjectThreadRecords: () => Effect.succeed(projection),
-          getRunCount: () => Effect.succeed(projection.runs.length),
-          getThreadShell: () =>
-            Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
+        Layer.mock(ThreadManagementService.ThreadManagementService)(
+          withThreadOwnerQueries({
+            getTimelinePage: () =>
+              Effect.succeed({
+                items: rows as unknown as OrchestrationV2ThreadProjection["visibleTurnItems"],
+                totalItems: rows.length,
+                hasMore: false,
+                hasEarlier: false,
+              }),
+            getThreadRecords: () => Effect.succeed(projection),
+            getProjectThreadRecords: () => Effect.succeed(projection),
+            getRunCount: () => Effect.succeed(projection.runs.length),
+            getThreadShell: () =>
+              Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
+          } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        ),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -588,22 +594,24 @@ it("readThread returns the newest items that fit the response budget", async () 
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
-          getTimelinePage: (_threadId, options) => {
-            pageOptions.push(options);
-            return Effect.succeed({
-              items: rows as unknown as OrchestrationV2ThreadProjection["visibleTurnItems"],
-              totalItems: 3_000,
-              hasMore: false,
-              hasEarlier: true,
-            });
-          },
-          getThreadRecords: () => Effect.succeed(projection),
-          getProjectThreadRecords: () => Effect.succeed(projection),
-          getRunCount: () => Effect.succeed(projection.runs.length),
-          getThreadShell: () =>
-            Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
+        Layer.mock(ThreadManagementService.ThreadManagementService)(
+          withThreadOwnerQueries({
+            getTimelinePage: (_threadId, options) => {
+              pageOptions.push(options);
+              return Effect.succeed({
+                items: rows as unknown as OrchestrationV2ThreadProjection["visibleTurnItems"],
+                totalItems: 3_000,
+                hasMore: false,
+                hasEarlier: true,
+              });
+            },
+            getThreadRecords: () => Effect.succeed(projection),
+            getProjectThreadRecords: () => Effect.succeed(projection),
+            getRunCount: () => Effect.succeed(projection.runs.length),
+            getThreadShell: () =>
+              Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
+          } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        ),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -704,28 +712,30 @@ it("readThread keeps an activity page within an MCP client's output limit and pa
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
-          getTimelinePage: (_threadId, options) => {
-            const after =
-              options.itemId === undefined
-                ? rows.filter((row) => row.position > (options.afterPosition ?? -1))
-                : rows.filter((row) => row.sourceItemId === options.itemId);
-            return Effect.succeed({
-              items: after.slice(
-                0,
-                options.limit,
-              ) as unknown as OrchestrationV2ThreadProjection["visibleTurnItems"],
-              totalItems: rows.length,
-              hasMore: after.length > options.limit,
-              hasEarlier: false,
-            });
-          },
-          getThreadRecords: () => Effect.succeed(projection),
-          getProjectThreadRecords: () => Effect.succeed(projection),
-          getRunCount: () => Effect.succeed(projection.runs.length),
-          getThreadShell: () =>
-            Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
+        Layer.mock(ThreadManagementService.ThreadManagementService)(
+          withThreadOwnerQueries({
+            getTimelinePage: (_threadId, options) => {
+              const after =
+                options.itemId === undefined
+                  ? rows.filter((row) => row.position > (options.afterPosition ?? -1))
+                  : rows.filter((row) => row.sourceItemId === options.itemId);
+              return Effect.succeed({
+                items: after.slice(
+                  0,
+                  options.limit,
+                ) as unknown as OrchestrationV2ThreadProjection["visibleTurnItems"],
+                totalItems: rows.length,
+                hasMore: after.length > options.limit,
+                hasEarlier: false,
+              });
+            },
+            getThreadRecords: () => Effect.succeed(projection),
+            getProjectThreadRecords: () => Effect.succeed(projection),
+            getRunCount: () => Effect.succeed(projection.runs.length),
+            getThreadShell: () =>
+              Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
+          } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        ),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -876,15 +886,17 @@ it("taskStatus returns task.providerInstanceId rather than the driver kind", asy
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
-          getTimelinePage: () =>
-            Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
-          getThreadRecords: (threadId) => {
-            if (threadId === parentThreadId) return Effect.succeed(parentProjection);
-            if (threadId === childThreadId) return Effect.succeed(childProjection);
-            return Effect.die(`unexpected thread ${threadId}`);
-          },
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
+        Layer.mock(ThreadManagementService.ThreadManagementService)(
+          withThreadOwnerQueries({
+            getTimelinePage: () =>
+              Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
+            getThreadRecords: (threadId) => {
+              if (threadId === parentThreadId) return Effect.succeed(parentProjection);
+              if (threadId === childThreadId) return Effect.succeed(childProjection);
+              return Effect.die(`unexpected thread ${threadId}`);
+            },
+          } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        ),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -977,43 +989,45 @@ it("readThread and sendToThread reach threads in other projects", async () => {
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
-          getThreadRecords: (threadId) => {
-            if (threadId === parentThreadId) return Effect.succeed(parentProjection);
-            if (threadId === foreignThreadId) return Effect.succeed(foreignProjection(threadId));
-            return Effect.die(`unexpected thread ${threadId}`);
-          },
-          getThreadShell: (threadId) =>
-            Effect.succeed(
-              threadId === foreignThreadId
-                ? (foreignProjection(threadId).thread as unknown as OrchestrationV2ThreadShell)
-                : threadId === parentThreadId
-                  ? parentShell
-                  : null,
-            ),
-          getTimelinePage: (threadId) =>
-            Effect.succeed({
-              items: foreignProjection(threadId).visibleTurnItems,
-              totalItems: 1,
-              hasMore: false,
-              hasEarlier: false,
-            }),
-          getRunCount: (threadId) => Effect.succeed(foreignProjection(threadId).runs.length),
-          getProjectThreadRecords: (input) =>
-            input.threadId === foreignThreadId && input.projectId === foreignProjectId
-              ? Effect.succeed(foreignProjection(input.threadId))
-              : Effect.fail(
-                  new ThreadManagementService.ThreadManagementThreadNotFoundError({
-                    projectId: input.projectId,
-                    threadId: input.threadId,
-                  }),
-                ),
-          sendToThread: () =>
-            Effect.succeed({
-              run: { id: "run-foreign", status: "queued" },
-              delivery: "started",
-            } as unknown as ThreadManagementService.ThreadManagementSendResult),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
+        Layer.mock(ThreadManagementService.ThreadManagementService)(
+          withThreadOwnerQueries({
+            getThreadRecords: (threadId) => {
+              if (threadId === parentThreadId) return Effect.succeed(parentProjection);
+              if (threadId === foreignThreadId) return Effect.succeed(foreignProjection(threadId));
+              return Effect.die(`unexpected thread ${threadId}`);
+            },
+            getThreadShell: (threadId) =>
+              Effect.succeed(
+                threadId === foreignThreadId
+                  ? (foreignProjection(threadId).thread as unknown as OrchestrationV2ThreadShell)
+                  : threadId === parentThreadId
+                    ? parentShell
+                    : null,
+              ),
+            getTimelinePage: (threadId) =>
+              Effect.succeed({
+                items: foreignProjection(threadId).visibleTurnItems,
+                totalItems: 1,
+                hasMore: false,
+                hasEarlier: false,
+              }),
+            getRunCount: (threadId) => Effect.succeed(foreignProjection(threadId).runs.length),
+            getProjectThreadRecords: (input) =>
+              input.threadId === foreignThreadId && input.projectId === foreignProjectId
+                ? Effect.succeed(foreignProjection(input.threadId))
+                : Effect.fail(
+                    new ThreadManagementService.ThreadManagementThreadNotFoundError({
+                      projectId: input.projectId,
+                      threadId: input.threadId,
+                    }),
+                  ),
+            sendToThread: () =>
+              Effect.succeed({
+                run: { id: "run-foreign", status: "queued" },
+                delivery: "started",
+              } as unknown as ThreadManagementService.ThreadManagementSendResult),
+          } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        ),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -1150,19 +1164,21 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
-          getThreadRecords: (threadId) =>
-            threadId === parentThreadId
-              ? Effect.succeed(projection)
-              : Effect.die(`unexpected thread ${threadId}`),
-          getThreadShell: (threadId) =>
-            Effect.succeed(
+        Layer.mock(ThreadManagementService.ThreadManagementService)(
+          withThreadOwnerQueries({
+            getThreadRecords: (threadId) =>
               threadId === parentThreadId
-                ? (projection.thread as unknown as OrchestrationV2ThreadShell)
-                : null,
-            ),
-          dispatch: (command) => Effect.sync(() => void dispatched.push(command) as never),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
+                ? Effect.succeed(projection)
+                : Effect.die(`unexpected thread ${threadId}`),
+            getThreadShell: (threadId) =>
+              Effect.succeed(
+                threadId === parentThreadId
+                  ? (projection.thread as unknown as OrchestrationV2ThreadShell)
+                  : null,
+              ),
+            dispatch: (command) => Effect.sync(() => void dispatched.push(command) as never),
+          } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        ),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -1264,12 +1280,14 @@ it("requestSecret returns the unsaved note for a declined, cancelled or timed-ou
     const layer = layerOrchestratorService.pipe(
       Layer.provide(
         Layer.mergeAll(
-          Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
-            getThreadRecords: () => Effect.sync(projection),
-            getThreadShell: () =>
-              Effect.sync(() => projection().thread as unknown as OrchestrationV2ThreadShell),
-            dispatch: (command) => Effect.sync(() => void dispatched.push(command) as never),
-          } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
+          Layer.mock(ThreadManagementService.ThreadManagementService)(
+            withThreadOwnerQueries({
+              getThreadRecords: () => Effect.sync(projection),
+              getThreadShell: () =>
+                Effect.sync(() => projection().thread as unknown as OrchestrationV2ThreadShell),
+              dispatch: (command) => Effect.sync(() => void dispatched.push(command) as never),
+            } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+          ),
           ServerSettings.layerTest(),
           Layer.mock(ProviderRegistry.ProviderRegistry)({
             getProviders: Effect.succeed([]),
@@ -1348,20 +1366,25 @@ it("requestSecret cancels its card when a steering restart supersedes the reques
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
-          getThreadRecords: () => Effect.sync(projection),
-          getThreadShell: () =>
-            Effect.sync(() => projection().thread as unknown as OrchestrationV2ThreadShell),
-          dispatch: (command) =>
-            Effect.sync(() => {
-              dispatched.push(command as (typeof dispatched)[number]);
-              // The user steers right after the card opens, replacing the run's root.
-              if (command.type === "secret_request.record" && command.secretStatus === "pending") {
-                steered = true;
-              }
-              return undefined as never;
-            }),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
+        Layer.mock(ThreadManagementService.ThreadManagementService)(
+          withThreadOwnerQueries({
+            getThreadRecords: () => Effect.sync(projection),
+            getThreadShell: () =>
+              Effect.sync(() => projection().thread as unknown as OrchestrationV2ThreadShell),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                dispatched.push(command as (typeof dispatched)[number]);
+                // The user steers right after the card opens, replacing the run's root.
+                if (
+                  command.type === "secret_request.record" &&
+                  command.secretStatus === "pending"
+                ) {
+                  steered = true;
+                }
+                return undefined as never;
+              }),
+          } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        ),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -1428,12 +1451,14 @@ it("requestSecret delivers a fields card as one file per field", async () => {
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
-          getThreadRecords: () => Effect.sync(projection),
-          getThreadShell: () =>
-            Effect.sync(() => projection().thread as unknown as OrchestrationV2ThreadShell),
-          dispatch: (command) => Effect.sync(() => void dispatched.push(command) as never),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
+        Layer.mock(ThreadManagementService.ThreadManagementService)(
+          withThreadOwnerQueries({
+            getThreadRecords: () => Effect.sync(projection),
+            getThreadShell: () =>
+              Effect.sync(() => projection().thread as unknown as OrchestrationV2ThreadShell),
+            dispatch: (command) => Effect.sync(() => void dispatched.push(command) as never),
+          } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        ),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),

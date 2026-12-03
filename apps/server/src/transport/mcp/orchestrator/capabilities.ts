@@ -38,6 +38,8 @@ import type { McpInvocationScope } from "../../../protocol/command/McpInvocation
 import { failure, threadManagementFailure } from "../access/threadAccess.ts";
 import type { ResolvedTarget } from "./threadControl.ts";
 
+const isChildProviderTargetError = Schema.is(ChildProviderTargetError);
+
 export { withWorkspaceModels };
 
 /**
@@ -184,7 +186,7 @@ export const makeCapabilities = (deps: CapabilitiesDependencies) => {
       })
       .pipe(Effect.mapError(threadManagementFailure));
   const childTargetFailure = (error: unknown) =>
-    Schema.is(ChildProviderTargetError)(error)
+    isChildProviderTargetError(error)
       ? failure(error.code, error.message)
       : threadManagementFailure(error);
   const resolveTarget = Effect.fn("OrchestratorMcpService.resolveTarget")(function* (input: {

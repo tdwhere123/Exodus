@@ -435,17 +435,14 @@ it.effect("waitForDelegatedTask on the production layer returns when a stored ev
       .pipe(Effect.forkChild);
     yield* Deferred.await(subscribed);
     task = { ...task, status: "completed", result: "done" };
-    yield* Queue.offer(
-      events,
-      {
-        sequence: 1,
-        event: {
-          type: "subagent.updated",
-          threadId: parentThreadId,
-          payload: { id: taskId, status: "completed" },
-        },
-      } as unknown as OrchestrationV2StoredEvent,
-    );
+    yield* Queue.offer(events, {
+      sequence: 1,
+      event: {
+        type: "subagent.updated",
+        threadId: parentThreadId,
+        payload: { id: taskId, status: "completed" },
+      },
+    } as unknown as OrchestrationV2StoredEvent);
     const result = yield* Fiber.join(fiber);
     expect(result.timedOut).toBe(false);
     expect(result.view?.task.status).toBe("completed");
