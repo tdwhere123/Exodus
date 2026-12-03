@@ -94,7 +94,7 @@ export function consumeCloudReplayGuards(input: {
   ).pipe(Effect.map((created) => created.every(Boolean)));
 }
 
-export const makeCloudLinkInbound = Effect.fn("CloudLink.inbound")(function* (input: {
+export const makeCloudLinkInbound = Effect.fn("CloudLink.inbound")(function* <E>(input: {
   readonly secrets: ServerSecretStore.ServerSecretStore["Service"];
   readonly environment: ServerEnvironment.ServerEnvironment["Service"];
   readonly environmentAuth: EnvironmentAuth.EnvironmentAuth["Service"];
@@ -103,7 +103,7 @@ export const makeCloudLinkInbound = Effect.fn("CloudLink.inbound")(function* (in
   readonly signingKey: EnvironmentSigningKey["Service"];
   readonly internalError: (
     operation: "answer-health" | "issue-credential",
-  ) => (cause: unknown) => Effect.Effect<never, unknown>;
+  ) => (cause: unknown) => Effect.Effect<never, E>;
 }) {
   const digest = yield* Digest.Digest;
   const signature = yield* Signature.Signature;
