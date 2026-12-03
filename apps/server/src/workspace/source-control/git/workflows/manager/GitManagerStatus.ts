@@ -591,25 +591,40 @@ export const makeGitManagerStatus = Effect.fn("GitManager.makeStatus")(function*
     });
     return authority.merge(local, remote);
   });
-  const invalidateLocalStatus: GitManager["Service"]["invalidateLocalStatus"] = Effect.fn(
-    "invalidateLocalStatus",
+  const invalidateLocalStatusReads: GitManager["Service"]["invalidateLocalStatusReads"] = Effect.fn(
+    "invalidateLocalStatusReads",
   )(function* (cwd) {
     const cacheKey = yield* normalizeStatusCacheKey(cwd);
     yield* authority.invalidateLocalTtl(cacheKey);
-    yield* authority.invalidateLocal(cacheKey);
+  });
+  const invalidateRemoteStatusReads: GitManager["Service"]["invalidateRemoteStatusReads"] =
+    Effect.fn("invalidateRemoteStatusReads")(function* (cwd) {
+      const cacheKey = yield* normalizeStatusCacheKey(cwd);
+      yield* authority.invalidateRemoteTtl(cacheKey);
+    });
+  const invalidateStatusReads: GitManager["Service"]["invalidateStatusReads"] = Effect.fn(
+    "invalidateStatusReads",
+  )(function* (cwd) {
+    const cacheKey = yield* normalizeStatusCacheKey(cwd);
+    yield* authority.invalidateTtl(cacheKey);
+    yield* bumpPrLookupEpoch(cwd);
+  });
+  const invalidateLocalStatus: GitManager["Service"]["invalidateLocalStatus"] = Effect.fn(
+    "invalidateLocalStatus",
+  )(function* (cwd) {
+    yield* invalidateLocalStatusReads(cwd);
+    yield* authority.invalidateLocal(yield* normalizeStatusCacheKey(cwd));
   });
   const invalidateRemoteStatus: GitManager["Service"]["invalidateRemoteStatus"] = Effect.fn(
     "invalidateRemoteStatus",
   )(function* (cwd) {
-    const cacheKey = yield* normalizeStatusCacheKey(cwd);
-    yield* authority.invalidateRemoteTtl(cacheKey);
-    yield* authority.invalidateRemote(cacheKey);
+    yield* invalidateRemoteStatusReads(cwd);
+    yield* authority.invalidateRemote(yield* normalizeStatusCacheKey(cwd));
   });
   const invalidateStatus = Effect.fn("GitManager.invalidateStatus")(function* (cwd: string) {
+    yield* invalidateStatusReads(cwd);
     const cacheKey = yield* normalizeStatusCacheKey(cwd);
-    yield* authority.invalidateTtl(cacheKey);
     yield* authority.invalidate(cacheKey);
-    yield* bumpPrLookupEpoch(cwd);
   });
 
   const subscribePullRequestStateChanges = PubSub.subscribe(pullRequestStateChanges).pipe(
@@ -623,6 +638,9 @@ export const makeGitManagerStatus = Effect.fn("GitManager.makeStatus")(function*
     invalidateLocalStatus,
     invalidateRemoteStatus,
     invalidateStatus,
+    invalidateLocalStatusReads,
+    invalidateRemoteStatusReads,
+    invalidateStatusReads,
     lookupStatusPr,
     readRemoteStatus,
     prLookupCache,

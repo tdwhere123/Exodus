@@ -422,7 +422,7 @@ export const make = Effect.gen(function* () {
           const branch = yield* workflow.currentBranch(cwd);
           if (branch === cached.local.value.refName) return cached.local.value;
         }
-        yield* workflow.invalidateLocalStatus(cwd);
+        yield* workflow.invalidateLocalStatusReads(cwd);
         return yield* loadLocalStatus(cwd, { publish: true });
       }
       return yield* loadLocalStatus(cwd);
@@ -482,7 +482,7 @@ export const make = Effect.gen(function* () {
             return shared.local;
           }
           const startedAt = localRefreshRequests.get(cwd) ?? requestedAt;
-          yield* workflow.invalidateLocalStatus(cwd);
+          yield* workflow.invalidateLocalStatusReads(cwd);
           const observation = ++branchObservation;
           const read = yield* readLocalStatus(cwd);
           localRefreshResults.set(cwd, { startedAt, ...read });
@@ -531,7 +531,7 @@ export const make = Effect.gen(function* () {
   ) {
     const branch = yield* workflow.currentBranch(cwd);
     // GitManager's remote TTL cache is keyed by cwd, not the checked-out branch.
-    yield* workflow.invalidateRemoteStatus(cwd);
+    yield* workflow.invalidateRemoteStatusReads(cwd);
     const previousRemote = (yield* getCachedStatus(cwd))?.remote;
     const { statusDetails, ...remoteOptions } = options ?? {};
     const remote = yield* workflow.remoteStatus(
@@ -579,7 +579,7 @@ export const make = Effect.gen(function* () {
         return null;
       }
 
-      yield* workflow.invalidateLocalStatus(cwd);
+      yield* workflow.invalidateLocalStatusReads(cwd);
       const local = yield* workflow.localStatus({ cwd });
       if (
         !local.isRepo ||
@@ -655,8 +655,8 @@ export const make = Effect.gen(function* () {
         cwd,
         Effect.gen(function* () {
           const refreshUpstream = !Duration.isZero(yield* automaticFetchInterval);
-          // Bump the PR lookup epoch after earlier remote writers have finished.
-          yield* workflow.invalidateStatus(cwd);
+          // Expire git-read TTL and bump the PR lookup epoch; keep the published snapshot.
+          yield* workflow.invalidateStatusReads(cwd);
           const remoteRead = yield* readRemoteStatus(cwd, { refreshUpstream });
           // Without a fetch, the cached behind count cannot justify an automatic pull.
           const pulled = refreshUpstream
@@ -992,7 +992,7 @@ export const make = Effect.gen(function* () {
           const { observation, refName, isRepo } = yield* readHeadBranch(cwd);
           // HEAD cannot certify working-tree totals, even when it has not moved.
           localRefreshResults.delete(cwd);
-          yield* workflow.invalidateLocalStatus(cwd);
+          yield* workflow.invalidateLocalStatusReads(cwd);
           yield* authority.clearLocalSnapshot(cwd);
           if (detailedSubscribers.has(cwd)) {
             const local = yield* loadLocalStatus(cwd, { publish: true });

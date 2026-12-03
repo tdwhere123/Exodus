@@ -30,6 +30,7 @@ import type { BackgroundScope } from "@exodus/contracts/execution";
 import { applyGitStatusStreamEvent } from "@exodus/shared/git";
 
 import * as VcsAutomaticFetchInterval from "../../../../../src/workspace/source-control/git/status/VcsAutomaticFetchInterval.ts";
+import * as VcsStatusAuthority from "../../../../../src/workspace/source-control/git/status/VcsStatusAuthority.ts";
 import * as VcsStatusBroadcaster from "../../../../../src/workspace/source-control/git/status/VcsStatusBroadcaster.ts";
 import * as BackgroundPolicy from "../../../../../src/host/perception/BackgroundPolicy.ts";
 import * as ServerConfig from "../../../../../src/platform/config/ServerConfig.ts";
@@ -39,6 +40,15 @@ import { NON_REPOSITORY_LOCAL_STATUS } from "../../../../../src/workspace/projec
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 
 const TEST_EPOCH = DateTime.makeUnsafe("1970-01-01T00:00:00.000Z");
+
+const voidGitStatusInvalidation = {
+  invalidateLocalStatus: () => Effect.void,
+  invalidateRemoteStatus: () => Effect.void,
+  invalidateStatus: () => Effect.void,
+  invalidateLocalStatusReads: () => Effect.void,
+  invalidateRemoteStatusReads: () => Effect.void,
+  invalidateStatusReads: () => Effect.void,
+};
 
 const baseLocalStatus: VcsStatusLocalResult = {
   isRepo: true,
@@ -197,18 +207,34 @@ function layerTestFor(state: {
               ),
             );
           }),
-        invalidateLocalStatus: () =>
+        invalidateLocalStatusReads: () =>
           Effect.sync(() => {
             state.localInvalidationCalls += 1;
           }).pipe(Effect.andThen(state.beforeInvalidate ?? Effect.void)),
-        invalidateRemoteStatus: () =>
+        invalidateRemoteStatusReads: () =>
           Effect.sync(() => {
             state.remoteInvalidationCalls += 1;
           }),
-        invalidateStatus: () =>
+        invalidateStatusReads: () =>
           Effect.sync(() => {
             state.localInvalidationCalls += 1;
             state.remoteInvalidationCalls += 1;
+          }),
+        invalidateLocalStatus: (cwd) =>
+          Effect.gen(function* () {
+            state.localInvalidationCalls += 1;
+            yield* (yield* VcsStatusAuthority.VcsStatusAuthority).invalidateLocal(cwd);
+          }).pipe(Effect.andThen(state.beforeInvalidate ?? Effect.void)),
+        invalidateRemoteStatus: (cwd) =>
+          Effect.gen(function* () {
+            state.remoteInvalidationCalls += 1;
+            yield* (yield* VcsStatusAuthority.VcsStatusAuthority).invalidateRemote(cwd);
+          }),
+        invalidateStatus: (cwd) =>
+          Effect.gen(function* () {
+            state.localInvalidationCalls += 1;
+            state.remoteInvalidationCalls += 1;
+            yield* (yield* VcsStatusAuthority.VcsStatusAuthority).invalidate(cwd);
           }),
         ...(state.pullCurrentBranch ? { pullCurrentBranch: state.pullCurrentBranch } : {}),
         headPath: () =>
@@ -1008,9 +1034,7 @@ describe("VcsStatusBroadcaster", () => {
             readLocalStatusRefSnapshot: () => Effect.succeed("refs"),
             readRefSnapshot: () => Effect.succeed("refs"),
             remoteStatus: () => Effect.succeed(remoteStatus),
-            invalidateLocalStatus: () => Effect.void,
-            invalidateRemoteStatus: () => Effect.void,
-            invalidateStatus: () => Effect.void,
+            ...voidGitStatusInvalidation,
             pullCurrentBranch: () =>
               Effect.sync(() => {
                 pullCalls += 1;
@@ -1115,9 +1139,7 @@ describe("VcsStatusBroadcaster", () => {
               }
               return remoteReads === 1 ? baseRemoteStatus : remoteStatusWithPr;
             }),
-          invalidateLocalStatus: () => Effect.void,
-          invalidateRemoteStatus: () => Effect.void,
-          invalidateStatus: () => Effect.void,
+          ...voidGitStatusInvalidation,
         }),
       ),
     );
@@ -1163,9 +1185,7 @@ describe("VcsStatusBroadcaster", () => {
               }
               return remoteStatusWithPr;
             }),
-          invalidateLocalStatus: () => Effect.void,
-          invalidateRemoteStatus: () => Effect.void,
-          invalidateStatus: () => Effect.void,
+          ...voidGitStatusInvalidation,
         }),
       ),
     );
@@ -1185,7 +1205,7 @@ describe("VcsStatusBroadcaster", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("keeps the published local snapshot when a refresh remote read fails", () => {
+  it.effect("keeps the last published remote when a refresh remote read fails", () => {
     const state = {
       currentLocalStatus: baseLocalStatus,
       currentRemoteStatus: baseRemoteStatus,
@@ -1221,18 +1241,34 @@ describe("VcsStatusBroadcaster", () => {
                   )
                 : Effect.succeed(state.currentRemoteStatus);
             }),
-          invalidateLocalStatus: () =>
+          invalidateLocalStatusReads: () =>
             Effect.sync(() => {
               state.localInvalidationCalls += 1;
             }),
-          invalidateRemoteStatus: () =>
+          invalidateRemoteStatusReads: () =>
             Effect.sync(() => {
               state.remoteInvalidationCalls += 1;
             }),
-          invalidateStatus: () =>
+          invalidateStatusReads: () =>
             Effect.sync(() => {
               state.localInvalidationCalls += 1;
               state.remoteInvalidationCalls += 1;
+            }),
+          invalidateLocalStatus: (cwd) =>
+            Effect.gen(function* () {
+              state.localInvalidationCalls += 1;
+              yield* (yield* VcsStatusAuthority.VcsStatusAuthority).invalidateLocal(cwd);
+            }),
+          invalidateRemoteStatus: (cwd) =>
+            Effect.gen(function* () {
+              state.remoteInvalidationCalls += 1;
+              yield* (yield* VcsStatusAuthority.VcsStatusAuthority).invalidateRemote(cwd);
+            }),
+          invalidateStatus: (cwd) =>
+            Effect.gen(function* () {
+              state.localInvalidationCalls += 1;
+              state.remoteInvalidationCalls += 1;
+              yield* (yield* VcsStatusAuthority.VcsStatusAuthority).invalidate(cwd);
             }),
         }),
       ),
@@ -1242,14 +1278,7 @@ describe("VcsStatusBroadcaster", () => {
       const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
       yield* broadcaster.getStatus({ cwd: "/repo" });
 
-      state.currentLocalStatus = {
-        ...baseLocalStatus,
-        refName: "feature/partial-refresh",
-      };
-      state.currentRemoteStatus = {
-        ...baseRemoteStatus,
-        aheadCount: 3,
-      };
+      state.currentLocalStatus = { ...baseLocalStatus, hasWorkingTreeChanges: true };
       state.failRemoteStatus = true;
 
       const refreshExit = yield* broadcaster.refreshStatus("/repo").pipe(Effect.exit);
@@ -1262,10 +1291,46 @@ describe("VcsStatusBroadcaster", () => {
       const event = Option.getOrThrow(snapshot);
       assert.equal(event._tag, "snapshot");
       if (event._tag === "snapshot") {
-        assert.equal(event.local.refName, "feature/partial-refresh");
-        assert.isNull(event.remote);
+        assert.isTrue(event.local.hasWorkingTreeChanges);
+        assert.deepStrictEqual(event.remote, baseRemoteStatus);
       }
+      const status = yield* broadcaster.getStatus({ cwd: "/repo" });
+      assert.isTrue(status.hasWorkingTreeChanges);
+      assert.equal(status.aheadCount, 0);
     }).pipe(Effect.provide(layerTest));
+  });
+
+  it.effect("an unchanged repeat refresh emits nothing", () => {
+    const state = {
+      currentLocalStatus: baseLocalStatus,
+      currentRemoteStatus: baseRemoteStatus,
+      localStatusCalls: 0,
+      remoteStatusCalls: 0,
+      localInvalidationCalls: 0,
+      remoteInvalidationCalls: 0,
+    };
+    return Effect.gen(function* () {
+      const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+      yield* broadcaster.getStatus({ cwd: "/repo" });
+      const subscribed = yield* Deferred.make<void>();
+      const extra = yield* Queue.unbounded<VcsStatusStreamEvent>();
+      yield* broadcaster
+        .streamStatus({ cwd: "/repo", includeRemote: false })
+        .pipe(
+          Stream.tap((event) =>
+            event._tag === "snapshot"
+              ? Deferred.succeed(subscribed, undefined)
+              : Queue.offer(extra, event),
+          ),
+          Stream.runDrain,
+        )
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(subscribed);
+      yield* broadcaster.refreshStatus("/repo");
+      yield* broadcaster.refreshStatus("/repo");
+      yield* TestClock.adjust(Duration.zero);
+      assert.equal(yield* Queue.size(extra), 0);
+    }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
   });
 
   it.effect.skipIf(!symlinksSupported)(
@@ -1297,6 +1362,19 @@ describe("VcsStatusBroadcaster", () => {
                 seenCwds.push(input.cwd);
                 state.remoteStatusCalls += 1;
                 return state.currentRemoteStatus;
+              }),
+            invalidateLocalStatusReads: () =>
+              Effect.sync(() => {
+                state.localInvalidationCalls += 1;
+              }),
+            invalidateRemoteStatusReads: () =>
+              Effect.sync(() => {
+                state.remoteInvalidationCalls += 1;
+              }),
+            invalidateStatusReads: () =>
+              Effect.sync(() => {
+                state.localInvalidationCalls += 1;
+                state.remoteInvalidationCalls += 1;
               }),
             invalidateLocalStatus: () =>
               Effect.sync(() => {
@@ -1587,6 +1665,15 @@ describe("VcsStatusBroadcaster", () => {
         Layer.provide(
           Layer.mock(GitWorkflowService.GitWorkflowService)({
             localStatus: readLocalStatus,
+            invalidateStatusReads: () =>
+              Effect.sync(() => {
+                cachedLocal = undefined;
+              }),
+            invalidateLocalStatusReads: () =>
+              Effect.sync(() => {
+                cachedLocal = undefined;
+              }),
+            invalidateRemoteStatusReads: () => Effect.void,
             invalidateStatus: () =>
               Effect.sync(() => {
                 cachedLocal = undefined;
@@ -2325,6 +2412,19 @@ describe("VcsStatusBroadcaster", () => {
                   : Effect.void,
               ),
             ),
+          invalidateLocalStatusReads: () =>
+            Effect.sync(() => {
+              state.localInvalidationCalls += 1;
+            }),
+          invalidateRemoteStatusReads: () =>
+            Effect.sync(() => {
+              state.remoteInvalidationCalls += 1;
+            }),
+          invalidateStatusReads: () =>
+            Effect.sync(() => {
+              state.localInvalidationCalls += 1;
+              state.remoteInvalidationCalls += 1;
+            }),
           invalidateLocalStatus: () =>
             Effect.sync(() => {
               state.localInvalidationCalls += 1;
