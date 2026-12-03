@@ -254,7 +254,7 @@ it.effect(
   },
 );
 
-it.live("wakes from sleep when a hint is invalidated or recorded earlier", () => {
+it.effect("wakes from sleep when a hint is invalidated or recorded earlier", () => {
   const hint = DueHint.track(DueHint.make());
   return Effect.gen(function* () {
     const scheduler = yield* Scheduler.Scheduler;
@@ -269,20 +269,34 @@ it.live("wakes from sleep when a hint is invalidated or recorded earlier", () =>
     );
     yield* Queue.take(pulses);
     while ((yield* Queue.size(pulses)) > 0) yield* Queue.take(pulses);
-    const started = yield* Ref.get(runs);
 
     const now = yield* Clock.currentTimeMillis;
     yield* hint.record(0, now + 30_000, now);
-    yield* Effect.sleep("80 millis");
+    yield* Queue.take(pulses);
+    while ((yield* Queue.size(pulses)) > 0) yield* Queue.take(pulses);
+    const afterFar = yield* Ref.get(runs);
+    yield* TestClock.adjust("10 millis");
+    assert.equal(yield* Queue.size(pulses), 0);
     yield* hint.invalidate;
-    yield* Queue.take(pulses).pipe(Effect.timeout("1 second"));
-    assert.equal(yield* Ref.get(runs), started + 1);
+    yield* Queue.take(pulses);
+    assert.equal(yield* Ref.get(runs), afterFar + 1);
+    while ((yield* Queue.size(pulses)) > 0) yield* Queue.take(pulses);
+    yield* TestClock.adjust("10 millis");
+    assert.equal(yield* Queue.size(pulses), 0);
+    assert.equal(yield* Ref.get(runs), afterFar + 1);
 
+    const version = yield* hint.version;
+    assert.isAtLeast(version, 1);
     const later = yield* Clock.currentTimeMillis;
-    yield* hint.record(0, later + 30_000, later);
-    yield* Effect.sleep("80 millis");
-    yield* hint.record(0, later + 80, later);
-    yield* Queue.take(pulses).pipe(Effect.timeout("1 second"));
-    assert.equal(yield* Ref.get(runs), started + 2);
+    yield* hint.record(version, later + 30_000, later);
+    yield* Queue.take(pulses);
+    while ((yield* Queue.size(pulses)) > 0) yield* Queue.take(pulses);
+    const afterSecondFar = yield* Ref.get(runs);
+    yield* TestClock.adjust("10 millis");
+    assert.equal(yield* Queue.size(pulses), 0);
+    assert.equal(yield* Ref.get(runs), afterSecondFar);
+    yield* hint.record(version, later + 1_000, later);
+    yield* Queue.take(pulses);
+    assert.equal(yield* Ref.get(runs), afterSecondFar + 1);
   }).pipe(Effect.ensuring(Effect.sync(() => DueHint.drop(hint))), Effect.provide(Scheduler.layer));
 });
