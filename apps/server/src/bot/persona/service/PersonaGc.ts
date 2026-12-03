@@ -6,18 +6,20 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import {
-  hasCode,
-  isUnsafePath,
-  withinPersonaDirectories,
-  withPinnedDirectory,
-} from "../storage/PersonaDirectories.ts";
+import { withinPersonaDirectories } from "../storage/PersonaDirectories.ts";
 import {
   botPersonaDirectory,
+  hasCode,
+  isUnsafePath,
   PersonaStorageError,
   type PersonaFileContext,
+  type PinnedPersonaDirectory,
 } from "../storage/PersonaFiles.ts";
-import { listBotRevisions, listRelativePaths, snapshotPersonaRefs } from "../storage/PersonaStore.ts";
+import {
+  listBotRevisions,
+  listRelativePaths,
+  snapshotPersonaRefs,
+} from "../storage/PersonaStore.ts";
 
 const referencedRevisions = (values: ReadonlyArray<number | null>) => {
   const unique = new Set<number>();
@@ -114,21 +116,22 @@ const skipUnavailableDirectory = (cause: unknown) => {
 const isPersonaStorageError = Schema.is(PersonaStorageError);
 
 async function sweepDirectory(
-  directory: string,
+  directory: PinnedPersonaDirectory,
   prefix: string,
   referenced: ReadonlySet<string>,
 ): Promise<number> {
   let removed = 0;
-  for (const entry of await NodeFSP.readdir(directory, { withFileTypes: true })) {
-    const target = `${directory}/${entry.name}`;
+  for (const entry of await directory.listEntries()) {
     const relative = `${prefix}${entry.name}`;
-    if (entry.isDirectory()) {
-      removed += await withPinnedDirectory(target, false, (pinned) =>
-        sweepDirectory(pinned, `${relative}/`, referenced),
-      ).catch(skipUnavailableDirectory);
+    if (entry.isRealDirectory) {
+      removed += await directory
+        .withChildDirectory(entry.name, false, (pinned) =>
+          sweepDirectory(pinned, `${relative}/`, referenced),
+        )
+        .catch(skipUnavailableDirectory);
     } else if (!referenced.has(relative)) {
       try {
-        await NodeFSP.unlink(target);
+        await directory.unlinkChild(entry.name);
         removed += 1;
       } catch (cause) {
         if (!hasCode(cause, "ENOENT") && !hasCode(cause, "EISDIR")) {
@@ -157,5 +160,3 @@ export const sweepUnreferencedFiles = Effect.fn("PersonaGc.sweepUnreferencedFile
   }).pipe(Effect.uninterruptible);
   return { removed };
 });
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Sweep through pinned directory descriptors.
-import * as NodeFSP from "node:fs/promises";

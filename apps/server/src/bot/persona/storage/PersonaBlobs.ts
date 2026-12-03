@@ -1,7 +1,3 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Node exposes exclusive and no-follow file opens.
-import * as NodeFS from "node:fs";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Publish immutable files with a no-replace hard link.
-import * as NodeFSP from "node:fs/promises";
 import {
   PERSONA_DOCUMENT_MAX_BYTES,
   PersonaIntegrityError,
@@ -12,19 +8,19 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
-import {
-  hasCode,
-  isUnsafePath,
-  UnsafePersonaPath,
-  withinPersonaDirectories,
-} from "./PersonaDirectories.ts";
+import { withinPersonaDirectories } from "./PersonaDirectories.ts";
 import {
   assertSafeRelativePath,
+  hasCode,
+  isUnsafePath,
   PERSONA_TEMP_PREFIX,
   PersonaStorageError,
   sha256Hex,
   type PersonaFileContext,
+  type PinnedPersonaDirectory,
 } from "./PersonaFiles.ts";
+
+const TEXT = new TextEncoder();
 
 const blobError = (
   cause: unknown,
@@ -55,7 +51,7 @@ const readVerifiedBlobBytes = Effect.fnUntraced(function* (input: PersonaBlobRea
   const bytes = yield* Effect.tryPromise({
     try: () =>
       withinPersonaDirectories(files, platform, segments.slice(0, -1), false, (parent) =>
-        readRegularFile(files.path.join(parent, segments[segments.length - 1]!)),
+        parent.readRegularFile(segments[segments.length - 1]!, PERSONA_DOCUMENT_MAX_BYTES),
       ),
     catch: (cause) => blobError(cause, "read", documentKind, revision),
   });
@@ -69,32 +65,13 @@ export const readVerifiedBlob = Effect.fn("PersonaBlobs.readVerified")((input: P
   readVerifiedBlobBytes(input).pipe(Effect.map((bytes) => new TextDecoder().decode(bytes))),
 );
 
-async function readRegularFile(target: string) {
-  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = NodeFS.constants;
-  const file = await NodeFSP.open(target, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-  try {
-    const info = await file.stat();
-    if (!info.isFile()) throw new UnsafePersonaPath();
-    if (info.size > PERSONA_DOCUMENT_MAX_BYTES) return undefined;
-    const buffer = Buffer.alloc(PERSONA_DOCUMENT_MAX_BYTES + 1);
-    let offset = 0;
-    while (offset < buffer.length) {
-      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
-      if (bytesRead === 0) return buffer.subarray(0, offset);
-      offset += bytesRead;
-    }
-    return undefined;
-  } finally {
-    await file.close();
-  }
-}
-
 const matchesDigest = (bytes: Uint8Array | undefined, digest: string): bytes is Uint8Array =>
   bytes !== undefined && sha256Hex(bytes) === digest;
 
-async function readExisting(target: string, digest: string) {
+async function readExisting(directory: PinnedPersonaDirectory, digest: string) {
   try {
-    return matchesDigest(await readRegularFile(target), digest) ? "match" : "tampered";
+    const bytes = await directory.readRegularFile(digest, PERSONA_DOCUMENT_MAX_BYTES);
+    return matchesDigest(bytes, digest) ? "match" : "tampered";
   } catch (error) {
     if (hasCode(error, "ENOENT")) return "missing";
     throw error;
@@ -102,31 +79,24 @@ async function readExisting(target: string, digest: string) {
 }
 
 async function publishBlob(
-  directory: string,
-  input: { content: string | Uint8Array; digest: string; files: PersonaFileContext },
+  directory: PinnedPersonaDirectory,
+  input: { content: string | Uint8Array; digest: string },
 ) {
-  const { path } = input.files;
-  const target = path.join(directory, input.digest);
-  const existing = await readExisting(target, input.digest);
+  const existing = await readExisting(directory, input.digest);
   if (existing !== "missing") return existing;
-  const staging = path.join(directory, `${PERSONA_TEMP_PREFIX}${input.digest}-${uuidV4Unsafe()}`);
-  const file = await NodeFSP.open(staging, "wx", 0o600);
+  const staging = `${PERSONA_TEMP_PREFIX}${input.digest}-${uuidV4Unsafe()}`;
+  const bytes = typeof input.content === "string" ? TEXT.encode(input.content) : input.content;
+  await directory.writeExclusiveFile(staging, bytes);
   try {
     try {
-      await file.writeFile(input.content);
-      await file.sync();
-    } finally {
-      await file.close();
-    }
-    try {
-      await NodeFSP.link(staging, target);
+      await directory.hardLinkTo(staging, directory, input.digest);
       return "match";
     } catch (error) {
       if (!hasCode(error, "EEXIST")) throw error;
-      return await readExisting(target, input.digest);
+      return await readExisting(directory, input.digest);
     }
   } finally {
-    await NodeFSP.unlink(staging);
+    await directory.unlinkChild(staging);
   }
 }
 
@@ -196,17 +166,12 @@ export const linkStagedPersonaBlob = Effect.fn("PersonaBlobs.linkStaged")(functi
     try: () =>
       withinPersonaDirectories(source, platform, parents, false, (stagedParent) =>
         withinPersonaDirectories(destination, platform, parents, true, async (targetParent) => {
-          const staged = source.path.join(stagedParent, name);
-          const target = destination.path.join(targetParent, name);
-          const info = await NodeFSP.lstat(staged, { bigint: true });
-          if (!info.isFile()) throw new UnsafePersonaPath();
           try {
-            await NodeFSP.link(staged, target);
+            return await stagedParent.hardLinkTo(name, targetParent, name);
           } catch (cause) {
             if (hasCode(cause, "EEXIST")) return undefined;
             throw cause;
           }
-          return { dev: info.dev, ino: info.ino };
         }),
       ),
     catch: (cause) => blobError(cause, "write", blob.documentKind, blob.revision),
@@ -227,20 +192,15 @@ export const unlinkUnreferencedStagedPersonaBlob = Effect.fn("PersonaBlobs.unlin
     );
     yield* Effect.tryPromise({
       try: () =>
-        withinPersonaDirectories(files, platform, segments.slice(0, -1), false, async (parent) => {
-          const target = files.path.join(parent, segments[segments.length - 1]!);
-          if (!matchesDigest(await readRegularFile(target), blob.digest)) return;
-          const info = await NodeFSP.lstat(target, { bigint: true });
-          // The target and the private staging file must still be the only two names.
-          if (
-            info.isFile() &&
-            info.dev === inode.dev &&
-            info.ino === inode.ino &&
-            info.nlink === 2n
-          ) {
-            await NodeFSP.unlink(target);
-          }
-        }).catch((cause: unknown) => {
+        withinPersonaDirectories(files, platform, segments.slice(0, -1), false, (parent) =>
+          parent.unlinkIfUnreferencedStaged(segments[segments.length - 1]!, {
+            digest: blob.digest,
+            dev: inode.dev,
+            ino: inode.ino,
+            maxBytes: PERSONA_DOCUMENT_MAX_BYTES,
+            matchesDigest,
+          }),
+        ).catch((cause: unknown) => {
           if (!hasCode(cause, "ENOENT")) throw cause;
         }),
       catch: (cause) => new PersonaStorageError({ operation: "remove", cause }),
@@ -257,7 +217,7 @@ export const removePersonaBlob = Effect.fn("PersonaBlobs.remove")(function* (
   yield* Effect.tryPromise({
     try: () =>
       withinPersonaDirectories(files, platform, segments.slice(0, -1), false, (parent) =>
-        NodeFSP.unlink(files.path.join(parent, segments[segments.length - 1]!)),
+        parent.unlinkChild(segments[segments.length - 1]!),
       ).catch((cause: unknown) => {
         if (!hasCode(cause, "ENOENT")) throw cause;
       }),

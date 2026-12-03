@@ -47,6 +47,73 @@ export interface PersonaFileContext {
   readonly root: string;
 }
 
+export interface PersonaFileIdentity {
+  readonly dev: bigint;
+  readonly ino: bigint;
+}
+
+export interface PersonaDirectoryEntry {
+  readonly name: string;
+  readonly isRealDirectory: boolean;
+}
+
+export interface PersonaStagedRollbackExpectation {
+  readonly digest: string;
+  readonly dev: bigint;
+  readonly ino: bigint;
+  readonly maxBytes: number;
+  readonly matchesDigest: (bytes: Uint8Array | undefined, digest: string) => bytes is Uint8Array;
+}
+
+export interface PinnedPersonaDirectory {
+  readonly withChildDirectory: <T>(
+    name: string,
+    create: boolean,
+    use: (directory: PinnedPersonaDirectory) => Promise<T>,
+  ) => Promise<T>;
+  readonly readRegularFile: (name: string, maxBytes: number) => Promise<Uint8Array | undefined>;
+  readonly writeExclusiveFile: (name: string, content: Uint8Array) => Promise<void>;
+  readonly hardLinkTo: (
+    sourceName: string,
+    destination: PinnedPersonaDirectory,
+    targetName: string,
+  ) => Promise<PersonaFileIdentity>;
+  readonly unlinkChild: (name: string) => Promise<void>;
+  readonly unlinkIfUnreferencedStaged: (
+    name: string,
+    expected: PersonaStagedRollbackExpectation,
+  ) => Promise<void>;
+  readonly listEntries: () => Promise<ReadonlyArray<PersonaDirectoryEntry>>;
+}
+
+export const hasCode = (error: unknown, code: string) =>
+  typeof error === "object" && error !== null && "code" in error && error.code === code;
+
+export class UnsafePersonaPath extends Schema.TaggedError<
+  UnsafePersonaPath,
+  { readonly brand: unique symbol }
+>()("UnsafePersonaPath", {}) {}
+
+const isUnsafePersonaPath = Schema.is(UnsafePersonaPath);
+
+export const isUnsafePath = (cause: unknown) =>
+  isUnsafePersonaPath(cause) || hasCode(cause, "ELOOP") || hasCode(cause, "ENOTDIR");
+
+export function assertSingleChildName(name: string): string {
+  if (
+    name.length === 0 ||
+    name === "." ||
+    name === ".." ||
+    name.includes("\0") ||
+    name.includes("/") ||
+    name.includes("\\") ||
+    name.includes(":")
+  ) {
+    throw new UnsafePersonaPath();
+  }
+  return name;
+}
+
 const utf8Bytes = (content: string) => TEXT.encode(content);
 
 export const sha256Hex = (bytes: Uint8Array) =>
