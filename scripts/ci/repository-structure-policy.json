@@ -1097,7 +1097,7 @@
       "apps/server/src/content/media/AssetAccess.ts": 1147,
       "apps/server/src/content/media/speech/engine/SpeechService.ts": 989,
       "apps/server/src/execution/engine/checkpoints/CheckpointService.ts": 1192,
-      "apps/server/src/execution/engine/commit/EventSink.ts": 843,
+      "apps/server/src/execution/engine/commit/EventSink.ts": 842,
       "apps/server/src/execution/engine/commit/ProviderEventIngestor.ts": 862,
       "apps/server/src/execution/engine/reactions/PullRequestSyncReactor.ts": 891,
       "apps/server/src/execution/engine/reactions/ThreadSettlementService.ts": 938,

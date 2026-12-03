@@ -267,7 +267,7 @@ export type BootServiceStep = {
 /** Must exceed systemd TimeoutStopSec and launchd ExitTimeOut (both 90s) to avoid shutdown races. */
 const STOP_STEP_TIMEOUT = Duration.seconds(120);
 
-interface BootServiceHandoff {
+export interface BootServiceHandoff {
   readonly prepare: ReadonlyArray<BootServiceStep>;
   readonly restart: ReadonlyArray<BootServiceStep>;
 }

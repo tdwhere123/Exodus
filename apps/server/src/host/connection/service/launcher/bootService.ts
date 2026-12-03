@@ -58,6 +58,7 @@ import {
   BOOT_SERVICE_UNIT_FILE,
   BootServiceBaseDirUnsupportedError,
   BootServiceCommandError,
+  type BootServiceHandoff,
   type BootServicePlan,
   type BootServiceStep,
   WINDOWS_TASK_NOT_FOUND,
@@ -641,8 +642,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       (release) => Effect.sync(release),
     );
 
-  // Running means the launcher holds its lock: a task can stay running after the
-  // launcher exits, while agents it left behind hold the console host open.
+  // Running means the launcher holds its lock: a task can stay running after the launcher exits, while agents it left behind hold the console host open.
   const readSchtasksProblems = Effect.fn("cloud.boot_service.read_schtasks_problems")(function* (
     unit: Option.Option<string>,
   ) {

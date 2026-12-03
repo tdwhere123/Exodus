@@ -21,7 +21,7 @@ import type * as EventStore from "../journal/EventStore.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import type { RunOutcome } from "../live/RunMetrics.ts";
 
-interface ConditionalWriteDeps {
+interface ConditionalWriteDeps<NE, GE, AE, CE> {
   readonly sql: SqlClient.SqlClient;
   readonly eventStore: EventStore.EventStoreV2["Service"];
   readonly effectOutbox: EffectOutbox.EffectOutboxV2["Service"];
@@ -32,23 +32,23 @@ interface ConditionalWriteDeps {
     threadIds: ReadonlyArray<ThreadId>,
     transaction: Effect.Effect<A, E, R>,
     publish: (committed: A) => Effect.Effect<void>,
-  ) => Effect.Effect<A, E, R>;
+  ) => Effect.Effect<A, E | CE, R>;
   readonly normalizeEvents: (
     events: ReadonlyArray<OrchestrationV2DomainEvent>,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2DomainEvent>, unknown>;
+  ) => Effect.Effect<ReadonlyArray<OrchestrationV2DomainEvent>, NE>;
   readonly guardUserInputCancellations: (
     events: ReadonlyArray<OrchestrationV2DomainEvent>,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2DomainEvent>, unknown>;
+  ) => Effect.Effect<ReadonlyArray<OrchestrationV2DomainEvent>, GE>;
   readonly applyStoredEvents: (
     storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>,
-  ) => Effect.Effect<ReadonlyArray<RunOutcome>, unknown>;
+  ) => Effect.Effect<ReadonlyArray<RunOutcome>, AE>;
   readonly publishStoredEvents: (
     events: ReadonlyArray<OrchestrationV2StoredEvent>,
     outcomes: ReadonlyArray<RunOutcome>,
   ) => Effect.Effect<unknown>;
 }
 
-const writeIfRunCurrentEffect = (input: ConditionalWriteDeps) =>
+const writeIfRunCurrentEffect = <NE, GE, AE, CE>(input: ConditionalWriteDeps<NE, GE, AE, CE>) =>
   Effect.fn("orchestrationV2.EventSink.writeIfRunCurrent")(function* (writeInput: {
     readonly guardPendingUserInputCancellations?: boolean;
     readonly commandId?: CommandId;
@@ -139,7 +139,9 @@ const writeIfRunCurrentEffect = (input: ConditionalWriteDeps) =>
     );
   });
 
-const writeIfProviderThreadOwnerEffect = (input: ConditionalWriteDeps) =>
+const writeIfProviderThreadOwnerEffect = <NE, GE, AE, CE>(
+  input: ConditionalWriteDeps<NE, GE, AE, CE>,
+) =>
   Effect.fn("orchestrationV2.EventSink.writeIfProviderThreadOwner")(function* (writeInput: {
     readonly guardPendingUserInputCancellations?: boolean;
     readonly commandId?: CommandId;
@@ -206,9 +208,8 @@ const writeIfProviderThreadOwnerEffect = (input: ConditionalWriteDeps) =>
     );
   });
 
-const writeIfStoredPayloadMatches = <E>(
-  input: ConditionalWriteDeps,
-
+const writeIfStoredPayloadMatches = <NE, GE, AE, CE, E>(
+  input: ConditionalWriteDeps<NE, GE, AE, CE>,
   readStoredPayload: Effect.Effect<ReadonlyArray<{ readonly payload_json: string }>, E>,
   expectedJson: string,
   events: ReadonlyArray<OrchestrationV2DomainEvent>,
@@ -235,7 +236,9 @@ const writeIfStoredPayloadMatches = <E>(
         : Effect.void,
   );
 
-const writeIfProviderThreadUnchangedEffect = (input: ConditionalWriteDeps) =>
+const writeIfProviderThreadUnchangedEffect = <NE, GE, AE, CE>(
+  input: ConditionalWriteDeps<NE, GE, AE, CE>,
+) =>
   Effect.fn("orchestrationV2.EventSink.writeIfProviderThreadUnchanged")(function* (writeInput: {
     readonly expected: OrchestrationV2ProviderThread;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
@@ -258,7 +261,9 @@ const writeIfProviderThreadUnchangedEffect = (input: ConditionalWriteDeps) =>
     );
   });
 
-const writeIfTurnItemUnchangedEffect = (input: ConditionalWriteDeps) =>
+const writeIfTurnItemUnchangedEffect = <NE, GE, AE, CE>(
+  input: ConditionalWriteDeps<NE, GE, AE, CE>,
+) =>
   Effect.fn("orchestrationV2.EventSink.writeIfTurnItemUnchanged")(function* (writeInput: {
     readonly expected: OrchestrationV2TurnItem;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
@@ -281,7 +286,9 @@ const writeIfTurnItemUnchangedEffect = (input: ConditionalWriteDeps) =>
     );
   });
 
-const writeIfSubagentUnchangedEffect = (input: ConditionalWriteDeps) =>
+const writeIfSubagentUnchangedEffect = <NE, GE, AE, CE>(
+  input: ConditionalWriteDeps<NE, GE, AE, CE>,
+) =>
   Effect.fn("orchestrationV2.EventSink.writeIfSubagentUnchanged")(function* (writeInput: {
     readonly expected: OrchestrationV2Subagent;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
@@ -304,7 +311,9 @@ const writeIfSubagentUnchangedEffect = (input: ConditionalWriteDeps) =>
     );
   });
 
-export const makeEventSinkConditionalWrite = (input: ConditionalWriteDeps) => ({
+export const makeEventSinkConditionalWrite = <NE, GE, AE, CE>(
+  input: ConditionalWriteDeps<NE, GE, AE, CE>,
+) => ({
   writeIfRunCurrentEffect: writeIfRunCurrentEffect(input),
   writeIfProviderThreadOwnerEffect: writeIfProviderThreadOwnerEffect(input),
   writeIfProviderThreadUnchangedEffect: writeIfProviderThreadUnchangedEffect(input),

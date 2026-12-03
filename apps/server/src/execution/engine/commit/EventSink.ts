@@ -38,7 +38,6 @@ import { EventSinkStreamError, EventSinkV2Error, EventSinkWriteError } from "./E
 
 export { CurrentProviderBatch } from "./EventSinkProviderBatch.ts";
 export { EventSinkStreamError, EventSinkV2Error, EventSinkWriteError } from "./EventSinkErrors.ts";
-export type { EventSinkV2Error } from "./EventSinkErrors.ts";
 import type { UnsequencedProjectEvent } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { makeRunOutcomeRecorder, type RunOutcome } from "../live/RunMetrics.ts";
 import * as CommandReceiptStore from "../journal/CommandReceiptStore.ts";
@@ -343,14 +342,14 @@ const layerBase: Layer.Layer<
       );
       return Effect.forEach(
         events,
-        (event): Effect.Effect<OrchestrationV2DomainEvent, unknown> =>
+        (event) =>
           event.type === "turn-item.updated"
             ? turnItemPositions
                 .normalize(
                   event.payload,
                   event.payload.runId === null ? undefined : runOrdinals.get(event.payload.runId),
                 )
-                .pipe(Effect.map((payload) => ({ ...event, payload })))
+                .pipe(Effect.map((payload): OrchestrationV2DomainEvent => ({ ...event, payload })))
             : Effect.succeed(event),
         { concurrency: 1 },
       );

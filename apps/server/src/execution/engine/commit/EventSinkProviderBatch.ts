@@ -72,7 +72,9 @@ const makeCommitThenPublishNow = (sql: SqlClient.SqlClient, publishLane: Semapho
 const makeWithProviderBatch = (
   input: {
     readonly sql: SqlClient.SqlClient;
-    readonly recordProjectedSequence: (sequence: number) => Effect.Effect<unknown>;
+    readonly recordProjectedSequence: (
+      sequence: number,
+    ) => Effect.Effect<unknown, SqlError.SqlError>;
   },
   commitThenPublishNow: ReturnType<typeof makeCommitThenPublishNow>,
 ) =>
@@ -164,7 +166,7 @@ const makeWithProviderBatch = (
 export const makeEventSinkProviderBatch = Effect.fn("EventSink.providerBatch")(function* (input: {
   readonly sql: SqlClient.SqlClient;
   readonly threadViewers: ThreadViewers.ThreadViewers["Service"];
-  readonly recordProjectedSequence: (sequence: number) => Effect.Effect<unknown>;
+  readonly recordProjectedSequence: (sequence: number) => Effect.Effect<unknown, SqlError.SqlError>;
 }) {
   const publishLane = yield* Semaphore.make(1);
   const commitThenPublishNow = makeCommitThenPublishNow(input.sql, publishLane);
