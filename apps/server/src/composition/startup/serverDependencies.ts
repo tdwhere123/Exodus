@@ -101,7 +101,7 @@ import * as WebhookRoute from "../../transport/http/routes/webhookRoute.ts";
 import * as McpHttpServer from "../../transport/mcp/server/McpHttpServer.ts";
 import * as Ws from "../../transport/ws/ws.ts";
 import * as WorkflowForge from "../../workflow/observation/WorkflowForge.ts";
-import * as DeviceService from "../../workspace/device/service/DeviceService.ts";
+import { layer as deviceHostLayer } from "../../workspace/device/service/DeviceHostRegistry.ts";
 import * as KnownWorkspaces from "../../workspace/files/fs/KnownWorkspaces.ts";
 import * as TaskFolderStore from "../../workspace/files/fs/TaskFolderStore.ts";
 import * as TaskFolders from "../../workspace/files/fs/TaskFolders.ts";
@@ -380,7 +380,7 @@ const layerPreview = Layer.empty.pipe(
   Layer.provideMerge(layerPortScanner),
 );
 
-const layerDevice = DeviceService.layer.pipe(
+const layerDevice = deviceHostLayer.pipe(
   Layer.provide(layerServerSettings),
   Layer.provide(ProcessRunner.layer),
   Layer.provide(NetService.layer),

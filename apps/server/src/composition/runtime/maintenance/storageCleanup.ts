@@ -1,17 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFSP from "node:fs/promises";
-import {
-  CheckpointScopeId,
-  type ProjectId,
-  type ThreadId,
-} from "@exodus/contracts/protocol/identity";
+import { type ThreadId } from "@exodus/contracts/protocol/identity";
 import { GitCommandError, type TerminalSummary } from "@exodus/contracts/workspace";
 import {
   OrchestrationV2AppThreadJson,
   OrchestrationV2ProviderSessionJson,
   type OrchestrationV2ThreadShell,
 } from "@exodus/contracts/execution";
-import * as Base64Url from "effect/encoding/Base64Url";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type {
@@ -50,9 +45,6 @@ import { scratchFolderRoot } from "../../../workspace/project/store/ManagedProje
 import * as Orchestrator from "../../../execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../execution/engine/projection/ProjectionStore.ts";
 import * as ProviderSessionManager from "../../../execution/engine/sessions/ProviderSessionManager.ts";
-import { checkpointRefForScopeOrdinal } from "../../../execution/engine/checkpoints/CheckpointService.ts";
-import { threadHasQueuedTurnStart } from "../../../execution/engine/reactions/ThreadSettlementService.ts";
-import { MAX_OVERDUE_ARM_MS } from "../../../execution/engine/reactions/UsageLimitRecoveryWorker.ts";
 import * as WorktreeBranchSync from "../../../execution/engine/threads/WorktreeBranchSync.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import * as Settings from "../../../host/settings/serverSettings.ts";
@@ -63,12 +55,29 @@ import {
 } from "../../../workspace/files/leases/worktreesDirectory.ts";
 import * as GitVcsDriver from "../../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "../../../workspace/source-control/git/driver/GitVcsDriverCore.ts";
-import { isLinkedWorktree, removeLinkedWorktree } from "../../../workspace/source-control/git/worktrees/worktreeRemoval.ts";
+import {
+  isLinkedWorktree,
+  removeLinkedWorktree,
+} from "../../../workspace/source-control/git/worktrees/worktreeRemoval.ts";
 import * as TaskFolders from "../../../workspace/files/fs/TaskFolders.ts";
 import { withWorkspaceLease } from "../../../workspace/files/leases/workspaceLease.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import { isNetworkPath } from "@exodus/shared/path";
+import { makeCleanCheckpointRefs } from "./storageCleanupCheckpointRefs.ts";
+import {
+  anyWorktreePolicy,
+  sameProjectWorktreePolicies,
+  storageCleanupActivityAt,
+  storageCleanupPullRequestMerged,
+  storageCleanupThreadIdle,
+  threadIdle,
+  worktreeCleanupEnabled,
+  worktreeOwner,
+  worktreeSettlementChain,
+} from "./storageCleanupEligibility.ts";
+
+export { storageCleanupActivityAt, storageCleanupPullRequestMerged, storageCleanupThreadIdle };
 
 const decodeCleanupThread = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2AppThreadJson),
@@ -118,198 +127,6 @@ function cleanupFailureReason(error: { readonly message: string }) {
   return isGitCommandError(error)
     ? `${error.command}: ${error.detail.split(/\r?\n/)[0]}${error.reason ? ` (${error.reason})` : ""}`
     : (error.message.split(/\r?\n/)[0] ?? error.message);
-}
-
-const worktreeCleanupEnabled = (rules: WorktreeCleanupRules) =>
-  rules.worktreeAfterDays !== null ||
-  rules.worktreeSettledAfterDays !== null ||
-  rules.worktreeOnMerge ||
-  rules.worktreeOnDelete ||
-  rules.worktreeUnchanged;
-
-function anyWorktreePolicy(
-  settings: ServerSettings,
-  predicate: (rules: WorktreeCleanupRules) => boolean,
-): boolean {
-  return (
-    predicate(resolveWorktreeCleanup(settings, null)) ||
-    Object.keys(settings.projectSettingsOverrides).some((projectId) =>
-      predicate(resolveWorktreeCleanup(settings, projectId as ProjectId)),
-    )
-  );
-}
-
-function sameProjectWorktreePolicies(left: ServerSettings, right: ServerSettings): boolean {
-  return [
-    ...new Set([
-      ...Object.keys(left.projectSettingsOverrides),
-      ...Object.keys(right.projectSettingsOverrides),
-    ]),
-  ].every((projectId) =>
-    Equal.equals(
-      left.projectSettingsOverrides[projectId as ProjectId]?.worktreeCleanup,
-      right.projectSettingsOverrides[projectId as ProjectId]?.worktreeCleanup,
-    ),
-  );
-}
-
-type LimitRecoverySettings = Pick<
-  ServerSettings,
-  "autoResumeLimitedThreads" | "snoozeLimitedThreads"
->;
-
-export function storageCleanupThreadIdle(
-  thread: OrchestrationV2ThreadShell,
-  now: number,
-  settings: LimitRecoverySettings,
-): boolean {
-  return thread.worktreePath !== null && threadIdle(thread, now, settings);
-}
-
-function threadIdle(
-  thread: OrchestrationV2ThreadShell,
-  now: number,
-  settings: LimitRecoverySettings,
-): boolean {
-  return (
-    thread.activeRunId === null &&
-    (thread.status === "idle" ||
-      thread.status === "completed" ||
-      thread.status === "interrupted" ||
-      thread.status === "failed" ||
-      thread.status === "cancelled" ||
-      thread.status === "rolled_back") &&
-    (thread.pendingBackgroundTasks?.length ?? 0) === 0 &&
-    thread.pendingRuntimeRequest === null &&
-    !threadHasQueuedTurnStart(thread, now) &&
-    !heldForLimitRecovery(thread, now, settings)
-  );
-}
-
-// A run held for its usage-limit reset has its work still ahead of it, and a
-// fresh worktree would otherwise look unchanged and be removed before it runs.
-function heldForLimitRecovery(
-  thread: OrchestrationV2ThreadShell,
-  now: number,
-  settings: LimitRecoverySettings,
-): boolean {
-  if (
-    thread.status !== "failed" ||
-    thread.lastErrorClass !== "usage_limit" ||
-    !thread.usageLimitResetAt ||
-    thread.archivedAt !== null ||
-    thread.settledOverride === "settled"
-  )
-    return false;
-  const resetMs = Date.parse(thread.usageLimitResetAt);
-  const recovery = thread.limitRecovery;
-  if (recovery?.runId === thread.latestRunId && recovery.resetAt === thread.usageLimitResetAt)
-    // An auto-resume holds until its continuation replaces the failed run.
-    return recovery.autoResume || (recovery.snooze === true && resetMs > now);
-  // The recovery worker arms this failure on a later tick; hold it until then.
-  // Like the worker, skip a reset that had already passed when the run ended
-  // or that is too overdue to arm.
-  if (
-    !Number.isFinite(resetMs) ||
-    resetMs <= DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt) ||
-    now - resetMs > MAX_OVERDUE_ARM_MS
-  )
-    return false;
-  return settings.autoResumeLimitedThreads || (settings.snoozeLimitedThreads && resetMs > now);
-}
-
-/** PR metadata refreshes must not reset the inactivity clock. */
-export function storageCleanupActivityAt(thread: OrchestrationV2ThreadShell): number {
-  return Math.max(
-    ...[
-      thread.createdAt,
-      thread.latestUserMessageAt,
-      thread.latestRunRequestedAt,
-      thread.latestRunStartedAt,
-      thread.latestRunCompletedAt,
-    ].flatMap((value) => (value == null ? [] : [DateTime.toEpochMillis(value)])),
-  );
-}
-
-/** Only a complete subagent or side chat chain within this worktree shares ownership. */
-function worktreeOwner<T extends Pick<OrchestrationV2ThreadShell, "id" | "lineage">>(
-  threads: ReadonlyArray<T>,
-) {
-  if (threads.length === 1) return threads[0];
-  const byId = new Map(threads.map((thread) => [thread.id, thread]));
-  const tops = threads.filter((thread) => !byId.has(thread.lineage.parentThreadId!));
-  if (tops.length !== 1) return undefined;
-  const owner = tops[0]!;
-  for (const thread of threads) {
-    let current = thread;
-    const seen = new Set<string>();
-    while (current.id !== owner.id) {
-      if (
-        seen.has(current.id) ||
-        (current.lineage.relationshipToParent !== "subagent" &&
-          current.lineage.sideChat !== true) ||
-        current.lineage.rootThreadId !== owner.lineage.rootThreadId
-      )
-        return undefined;
-      seen.add(current.id);
-      const parent = byId.get(current.lineage.parentThreadId!);
-      if (parent === undefined) return undefined;
-      current = parent;
-    }
-  }
-  return owner;
-}
-
-function worktreeSettlementChain(
-  thread: OrchestrationV2ThreadShell,
-  byId: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>,
-  now: number,
-  settings: LimitRecoverySettings,
-) {
-  const chain = [thread];
-  let current = thread;
-  while (current.settledAt === null) {
-    if (
-      current.lineage.relationshipToParent !== "subagent" ||
-      current.settledOverride === "active" ||
-      current.pinnedAt != null
-    )
-      return [];
-    const parent = byId.get(current.lineage.parentThreadId!);
-    if (
-      parent === undefined ||
-      chain.some((member) => member.id === parent.id) ||
-      parent.projectId !== thread.projectId ||
-      parent.lineage.rootThreadId !== thread.lineage.rootThreadId ||
-      !threadIdle(parent, now, settings)
-    )
-      return [];
-    chain.push(parent);
-    current = parent;
-  }
-  return chain;
-}
-
-/** Squash/rebase merges require the merged PR to name this exact head commit. */
-export function storageCleanupPullRequestMerged(
-  pullRequest: Pick<
-    GitManager.GitBranchPullRequest,
-    "state" | "headRef" | "baseRef" | "headSha"
-  > | null,
-  worktree: {
-    readonly branch: string;
-    readonly defaultBranch: string;
-    readonly headSha: string;
-    readonly integrated: boolean;
-  },
-): boolean {
-  return (
-    pullRequest?.state === "merged" &&
-    (worktree.integrated ||
-      (pullRequest.headRef === worktree.branch &&
-        pullRequest.baseRef === worktree.defaultBranch &&
-        pullRequest.headSha === worktree.headSha))
-  );
 }
 
 export { StorageCleanup };
@@ -1830,115 +1647,7 @@ const make = Effect.gen(function* () {
   });
 
   const reportRef = yield* SubscriptionRef.make<StorageCleanupReport | null>(null);
-  const cleanCheckpointRefs = Effect.fn("StorageCleanup.cleanCheckpointRefs")(function* () {
-    // Forks display their source history even after its thread is deleted. Keep
-    // that ancestry, including deleted intermediate forks and archived children.
-    const rows = yield* sql<{
-      threadId: string;
-      worktreePath: string | null;
-      workspaceRoot: string | null;
-      scopeId: string | null;
-      cwd: string | null;
-    }>`
-      WITH RECURSIVE retained_checkpoint_threads(thread_id) AS (
-        SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL
-        UNION
-        SELECT json_extract(t.payload_json, '$.forkedFrom.threadId')
-        FROM orchestration_v2_projection_threads t
-        JOIN retained_checkpoint_threads retained ON retained.thread_id = t.thread_id
-        WHERE json_extract(t.payload_json, '$.forkedFrom.type') = 'run'
-      )
-      SELECT t.thread_id AS "threadId",
-        json_extract(t.payload_json, '$.worktreePath') AS "worktreePath",
-        p.workspace_root AS "workspaceRoot", s.scope_id AS "scopeId",
-        json_extract(s.payload_json, '$.cwd') AS cwd
-      FROM orchestration_v2_projection_threads t
-      LEFT JOIN projection_projects p ON p.project_id = t.project_id
-      LEFT JOIN orchestration_v2_projection_checkpoint_scopes s ON s.thread_id = t.thread_id
-      WHERE t.deleted_at IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM retained_checkpoint_threads WHERE thread_id = t.thread_id)
-        AND NOT EXISTS (
-          SELECT 1 FROM orchestration_v2_effect_outbox e
-          WHERE e.thread_id = t.thread_id AND e.status IN ('pending', 'running')
-        )
-    `.pipe(NodeSqliteClient.readOnly);
-    const targets = new Map<string, Set<string>>();
-    for (const row of rows) {
-      // Derive ownership from tombstones, never from absence in this database:
-      // another T3 home can own refs in the same Git repository.
-      const prefixes = [`refs/t3/checkpoints/${Base64Url.encode(row.threadId)}/turn/`];
-      if (row.scopeId !== null) {
-        prefixes.push(
-          (yield* checkpointRefForScopeOrdinal({
-            scopeId: CheckpointScopeId.make(row.scopeId),
-            ordinalWithinScope: 0,
-          })).slice(0, -1),
-        );
-      }
-      // A worktree may already be gone; its refs live in the shared repository.
-      for (const cwd of [row.cwd, row.worktreePath, row.workspaceRoot]) {
-        if (cwd === null) continue;
-        const key = path.resolve(cwd);
-        const owned = targets.get(key) ?? new Set<string>();
-        for (const prefix of prefixes) owned.add(prefix);
-        targets.set(key, owned);
-      }
-    }
-    const repositories = new Map<string, { cwd: string; prefixes: Set<string> }>();
-    for (const [cwd, prefixes] of targets) {
-      yield* Effect.gen(function* () {
-        if (!(yield* fs.exists(cwd))) return;
-        const result = yield* git.execute({
-          operation: "StorageCleanup.checkpointRepository",
-          cwd,
-          args: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-          allowNonZeroExit: true,
-        });
-        if (result.exitCode !== 0) return;
-        const commonDir = yield* fs.realPath(result.stdout.trim());
-        const repository = repositories.get(commonDir) ?? { cwd, prefixes: new Set<string>() };
-        for (const prefix of prefixes) repository.prefixes.add(prefix);
-        repositories.set(commonDir, repository);
-      }).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("checkpoint repository inspection failed", { cause }),
-        ),
-      );
-    }
-    for (const { cwd, prefixes } of repositories.values()) {
-      yield* Effect.gen(function* () {
-        const result = yield* git.execute({
-          operation: "StorageCleanup.listCheckpointRefs",
-          cwd,
-          args: [
-            "for-each-ref",
-            "--format=%(refname)",
-            "refs/t3/checkpoints/",
-            "refs/t3/orchestration-v2/checkpoints/",
-          ],
-          maxOutputBytes: 16 * 1024 * 1024,
-        });
-        const refs = result.stdout.split("\n").filter((ref) => {
-          const ordinalStart = ref.lastIndexOf("/") + 1;
-          return (
-            prefixes.has(ref.slice(0, ordinalStart)) &&
-            /^(0|[1-9]\d*)$/.test(ref.slice(ordinalStart))
-          );
-        });
-        if (refs.length === 0) return;
-        yield* git.execute({
-          operation: "StorageCleanup.deleteCheckpointRefs",
-          cwd,
-          // Remove a symbolic checkpoint itself, never its branch/tag target.
-          args: ["update-ref", "--no-deref", "-z", "--stdin"],
-          stdin: refs.map((ref) => `delete ${ref}\0\0`).join(""),
-        });
-        yield* Effect.logInfo("storage cleanup removed checkpoint refs", { refCount: refs.length });
-      }).pipe(
-        Effect.catch((cause) => Effect.logWarning("checkpoint ref cleanup failed", { cause })),
-      );
-    }
-  });
+  const cleanCheckpointRefs = makeCleanCheckpointRefs({ sql, git, fs, path });
   // Only deleted threads' worktrees wait on session stops: any stop while one waits, or a stop inside one kept for another reason.
   // A deletion stays pending until a sweep that started after it finishes.
   let deletedWorktreeWaits = true;
