@@ -10,6 +10,16 @@ import { VcsProcessExitError, type VcsError } from "@exodus/contracts/workspace"
 import { PATCH_RENDER_PREFIX_ARGS } from "./GitVcsDriverCore.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
+import {
+  CHECKPOINT_IDENTITY,
+  HEAD_MARK_TRAILER,
+  HEAD_MOVES_SCAN_LIMIT,
+  excludedPathspecs,
+  gitSupportsRemergeDiff,
+  hasStderrLine,
+  isLocalReflogCreation,
+  parseCheckpointReflogEntry,
+} from "./GitVcsCheckpoint.ts";
 
 export interface GitVcsCheckpointRestoreDeps {
   readonly execute: VcsDriver.VcsDriver["Service"]["execute"];
@@ -19,17 +29,12 @@ export interface GitVcsCheckpointRestoreDeps {
   readonly listSubmodules: (cwd: string) => Effect.Effect<ReadonlyArray<string>, VcsError>;
   readonly longPaths: ReadonlyArray<string>;
   readonly durableWrite: ReadonlyArray<string>;
-  readonly excludedPathspecs: (
-    excludePaths: ReadonlyArray<string> | undefined,
-  ) => ReadonlyArray<string>;
   readonly readHeadMoves: (
     cwd: string,
   ) => Effect.Effect<
     ReadonlyArray<{ readonly at: string; readonly to: string; readonly reason: string }>,
     never
   >;
-  readonly headMovesScanLimit: number;
-  readonly headMarkTrailer: string;
 }
 
 export const makeGitVcsCheckpointRestore = (deps: GitVcsCheckpointRestoreDeps) => {
@@ -41,38 +46,9 @@ export const makeGitVcsCheckpointRestore = (deps: GitVcsCheckpointRestoreDeps) =
     listSubmodules,
     longPaths,
     durableWrite,
-    excludedPathspecs,
     readHeadMoves,
-    headMovesScanLimit,
-    headMarkTrailer,
   } = deps;
 
-const REF_MOVE_REFLOG_SUBJECT =
-  /^(?:$|(?:checkout|reset|branch|clone|fetch)\b|[^:]*\((?:start|finish|abort|reset)\): |(?:merge|pull|rebase|cherry-pick)\b[^()]*: fast-forward$)/i;
-
-function parseCheckpointReflogEntry(line: string) {
-  const [commit = "", selector = "", ...subject] = line.split(" ");
-  return {
-    commit,
-    fetched: selector.startsWith("refs/remotes/"),
-    subject: subject.join(" "),
-  };
-}
-
-function isLocalReflogCreation(entry: ReturnType<typeof parseCheckpointReflogEntry>) {
-  return !entry.fetched && !REF_MOVE_REFLOG_SUBJECT.test(entry.subject);
-}
-
-// Trace output and deprecation warnings can precede Git's own message, so check every line.
-const hasStderrLine = (stderr: string, prefixes: ReadonlyArray<string>) =>
-  stderr.split("\n").some((line) => prefixes.some((prefix) => line.startsWith(prefix)));
-
-const gitSupportsRemergeDiff = (versionOutput: string): boolean => {
-  const match = /^git version (\d+)\.(\d+)/.exec(versionOutput);
-  if (match === null) return false;
-  const major = Number(match[1]);
-  return major > 2 || (major === 2 && Number(match[2]) >= 36);
-};
   let remergeDiffSupported: boolean | undefined;
   const supportsRemergeDiff = Effect.fn("GitVcsDriver.supportsRemergeDiff")(function* (
     cwd: string,
@@ -161,12 +137,6 @@ const gitSupportsRemergeDiff = (versionOutput: string): boolean => {
       }),
     );
 
-  const checkpointIdentity: NodeJS.ProcessEnv = {
-    GIT_AUTHOR_NAME: "T3 Code",
-    GIT_AUTHOR_EMAIL: "t3code@users.noreply.github.com",
-    GIT_COMMITTER_NAME: "T3 Code",
-    GIT_COMMITTER_EMAIL: "t3code@users.noreply.github.com",
-  };
   const unflaggedIndexes = new Map<string, string>();
   const hasFlaggedIndexEntries = Effect.fn("GitVcsDriver.hasFlaggedIndexEntries")(function* (
     cwd: string,
@@ -264,13 +234,13 @@ const gitSupportsRemergeDiff = (versionOutput: string): boolean => {
             input.head,
             "-m",
             `t3 checkpoint ref=${input.checkpointRef}${
-              headMark === undefined ? "" : `\n\n${headMarkTrailer}: ${headMark}`
+              headMark === undefined ? "" : `\n\n${HEAD_MARK_TRAILER}: ${headMark}`
             }`,
           ],
           env:
             input.seenAt === undefined
-              ? checkpointIdentity
-              : { ...checkpointIdentity, GIT_COMMITTER_DATE: `@${input.seenAt} +0000` },
+              ? CHECKPOINT_IDENTITY
+              : { ...CHECKPOINT_IDENTITY, GIT_COMMITTER_DATE: `@${input.seenAt} +0000` },
         });
         yield* execute({
           operation,
@@ -498,7 +468,8 @@ const gitSupportsRemergeDiff = (versionOutput: string): boolean => {
           Effect.forEach(
             submodules,
             (cwd) =>
-              ops.restoreCheckpoint({
+              ops
+                .restoreCheckpoint({
                   cwd,
                   checkpointRef: input.checkpointRef,
                   fallbackToHead: false,
@@ -734,12 +705,12 @@ const gitSupportsRemergeDiff = (versionOutput: string): boolean => {
       );
       // Local creation evidence already overrides fetched history in the full scan.
       const unprovenCommits = new Set(recentCommits);
-      if (recentCommits.length > 0 && recentCommits.length <= headMovesScanLimit) {
+      if (recentCommits.length > 0 && recentCommits.length <= HEAD_MOVES_SCAN_LIMIT) {
         yield* listLines(
           [
             "log",
             "--walk-reflogs",
-            `--max-count=${headMovesScanLimit}`,
+            `--max-count=${HEAD_MOVES_SCAN_LIMIT}`,
             "HEAD",
             `--since=@${capturedAt}`,
             "--format=%H %gD %gs",
