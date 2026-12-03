@@ -3,6 +3,7 @@ import {
   CommandId,
   EnvironmentId,
   MessageId,
+  NodeId,
   ProviderThreadId,
   ProviderDriverKind,
   ProviderSessionId,
@@ -378,6 +379,77 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
       timedOut: false,
       run: { id: continuationId, status: "completed" },
     });
+  }),
+);
+
+it.effect("waitForDelegatedTask on the production layer returns when a stored event arrives", () =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make("project:thread-management:wait-delegated-task");
+    const parentThreadId = ThreadId.make("thread:thread-management:wait-delegated-task");
+    const taskId = NodeId.make("node:thread-management:wait-delegated-task");
+    const subscribed = yield* Deferred.make<void>();
+    const events = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
+    let task = {
+      id: taskId,
+      threadId: parentThreadId,
+      origin: "app_owned" as const,
+      childThreadId: null as ThreadId | null,
+      remoteChild: {
+        environmentId: EnvironmentId.make("environment:thread-management:box"),
+        threadId: ThreadId.make("thread:thread-management:remote-child"),
+        label: "Box",
+      },
+      status: "running" as "running" | "completed",
+      result: null as string | null,
+    };
+    const layerTest = ThreadManagementService.layer.pipe(
+      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+      Layer.provide(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          getThreadEventSequence: () => Effect.succeed(0),
+          streamStoredEventsFrom: (input) =>
+            input?.eventType === "subagent.updated" && input.threadId === parentThreadId
+              ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
+                  Stream.drain,
+                  Stream.concat(Stream.fromQueue(events)),
+                )
+              : Stream.never,
+          getThreadRecords: () =>
+            Effect.sync(
+              () =>
+                ({
+                  thread: { id: parentThreadId, projectId, deletedAt: null },
+                  subagents: [task],
+                }) as unknown as OrchestrationV2ThreadProjection,
+            ),
+        }),
+      ),
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(layerReceiptsTest),
+    );
+    const service = yield* ThreadManagementService.ThreadManagementService.pipe(
+      Effect.provide(layerTest),
+    );
+    const fiber = yield* service
+      .waitForDelegatedTask({ parentThreadId, taskId, timeoutMs: 60 * 60 * 1_000 })
+      .pipe(Effect.forkChild);
+    yield* Deferred.await(subscribed);
+    task = { ...task, status: "completed", result: "done" };
+    yield* Queue.offer(
+      events,
+      {
+        sequence: 1,
+        event: {
+          type: "subagent.updated",
+          threadId: parentThreadId,
+          payload: { id: taskId, status: "completed" },
+        },
+      } as unknown as OrchestrationV2StoredEvent,
+    );
+    const result = yield* Fiber.join(fiber);
+    expect(result.timedOut).toBe(false);
+    expect(result.view?.task.status).toBe("completed");
+    expect(result.view?.task.result).toBe("done");
   }),
 );
 

@@ -16,6 +16,7 @@ import type {
 import type { ServerProvider } from "@exodus/contracts/host";
 import { formatThreadLink } from "@exodus/shared/threadLinks";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import * as ExodusMcpAccess from "../../../access/session/McpAccess.ts";
 import { isDispatchModeRefusal } from "../../../execution/engine/policy/DispatchModeLimit.ts";
@@ -122,7 +123,7 @@ export const makeThreadCreation = ({
     ) {
       return threadManagementFailure(error);
     }
-    if (error instanceof ThreadManagementService.ThreadManagementSiblingCreateError) {
+    if (Schema.is(ThreadManagementService.ThreadManagementSiblingCreateError)(error)) {
       if (isDispatchModeRefusal(error.cause)) {
         return failure(
           error.cause.mode === "runtime"

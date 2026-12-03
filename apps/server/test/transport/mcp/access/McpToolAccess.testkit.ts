@@ -22,6 +22,7 @@ import {
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 
 const EPOCH = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
+const TEST_PROJECT_ID = ProjectId.make("project:mcp-test");
 
 export const liveThreadShell = (
   id: ThreadId,
@@ -34,7 +35,7 @@ export const liveThreadShell = (
   const providerInstanceId = ProviderInstanceId.make("codex");
   return {
     id,
-    projectId: ProjectId.make("project:mcp-test"),
+    projectId: TEST_PROJECT_ID,
     title: id,
     providerInstanceId,
     modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
@@ -108,36 +109,56 @@ export const idleThreadProjection = (
   };
 };
 
+type ThreadOwner = ThreadManagement.ThreadManagementService["Service"];
+type ThreadRecordArgs = Parameters<ThreadOwner["getThreadRecords"]>;
+type ProjectRecordArgs = Parameters<ThreadOwner["getProjectThreadRecords"]>;
+
 /** Fills list/read TM methods tests still mock as primitives. */
-export const withThreadOwnerQueries = <
-  T extends Partial<ThreadManagement.ThreadManagementService["Service"]>,
->(
-  impl: T,
-): T => {
-  const fromProject =
-    impl.getProjectThreadRecords === undefined
+export const withThreadOwnerQueries = (impl: Partial<ThreadOwner>): Partial<ThreadOwner> => {
+  const threadRecords = impl.getThreadRecords;
+  const projectRecords = impl.getProjectThreadRecords;
+  const getThreadRecords =
+    threadRecords === undefined && projectRecords === undefined
       ? undefined
-      : (((threadId, fields, filter) =>
-          impl.getProjectThreadRecords!({ threadId } as never, fields, filter)) as NonNullable<
-          T["getThreadRecords"]
-        >);
-  const getThreadRecords = impl.getThreadRecords ?? fromProject;
+      : (threadId: ThreadRecordArgs[0], fields: ThreadRecordArgs[1], filter?: ThreadRecordArgs[2]) =>
+          Effect.gen(function* () {
+            if (threadRecords !== undefined) {
+              return yield* threadRecords(threadId, fields, filter);
+            }
+            return yield* projectRecords!({
+              projectId: TEST_PROJECT_ID,
+              threadId,
+            }, fields, filter);
+          });
   const getProjectThreadRecords =
-    impl.getProjectThreadRecords ??
-    (getThreadRecords === undefined
+    projectRecords ??
+    (threadRecords === undefined
       ? undefined
-      : (((input, fields, filter) => getThreadRecords(input.threadId, fields, filter)) as NonNullable<
-          T["getProjectThreadRecords"]
-        >));
+      : (input: ProjectRecordArgs[0], fields: ProjectRecordArgs[1], filter?: ProjectRecordArgs[2]) =>
+          threadRecords(input.threadId, fields, filter).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ThreadManagement.ThreadManagementProjectionLoadError({
+                  projectId: input.projectId,
+                  threadId: input.threadId,
+                  cause,
+                }),
+            ),
+          ));
   const getThreadShell =
     impl.getThreadShell ??
     (getThreadRecords === undefined
       ? undefined
-      : ((id) =>
+      : (id: ThreadId) =>
           getThreadRecords(id, []).pipe(
-            Effect.map((records) => records.thread),
+            Effect.map(
+              (records): OrchestrationV2ThreadShell => ({
+                ...liveThreadShell(id),
+                ...records.thread,
+              }),
+            ),
             Effect.orElseSucceed(() => null),
-          )) as NonNullable<T["getThreadShell"]>);
+          ));
   const reads =
     getThreadRecords === undefined || getProjectThreadRecords === undefined
       ? {}
@@ -148,11 +169,9 @@ export const withThreadOwnerQueries = <
             getThreadRecords,
             delegatedTaskResultPending:
               impl.delegatedTaskResultPending ?? (() => Effect.succeed(false)),
-            getThreadEventSequence:
-              impl.getThreadEventSequence ?? (() => Effect.succeed(0)),
-            streamStoredEventsFrom:
-              impl.streamStoredEventsFrom ?? (() => Stream.empty),
-          } as never,
+            getThreadEventSequence: impl.getThreadEventSequence ?? (() => Effect.succeed(0)),
+            streamStoredEventsFrom: impl.streamStoredEventsFrom ?? (() => Stream.empty),
+          },
           getProjectThreadRecords,
           getThreadRecords,
         });

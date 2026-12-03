@@ -351,13 +351,15 @@ export class ThreadManagementThreadNotInterruptibleError extends Schema.TaggedEr
 export class ThreadManagementProjectionLoadError extends Schema.TaggedError<ThreadManagementProjectionLoadError>()(
   "ThreadManagementProjectionLoadError",
   {
-    projectId: ProjectId,
+    projectId: Schema.optional(ProjectId),
     threadId: ThreadId,
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return `Unable to load thread ${this.threadId} in project ${this.projectId}.`;
+    return this.projectId === undefined
+      ? `Unable to load thread ${this.threadId}.`
+      : `Unable to load thread ${this.threadId} in project ${this.projectId}.`;
   }
 }
 
@@ -567,7 +569,7 @@ export interface ThreadManagementServiceShape {
   readonly workerRuntimeRequestSourceIds: (
     target: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
     rows: OrchestrationV2ThreadProjection["visibleTurnItems"],
-  ) => Effect.Effect<ReadonlySet<ThreadId>, Orchestrator.OrchestratorV2Error>;
+  ) => Effect.Effect<ReadonlySet<ThreadId>, ThreadManagementError>;
   readonly loadDelegatedTaskView: (input: {
     readonly parentThreadId: ThreadId;
     readonly taskId: NodeId;

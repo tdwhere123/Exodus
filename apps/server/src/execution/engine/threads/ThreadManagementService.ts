@@ -2,7 +2,6 @@ import { AgentScope } from "@exodus/shared/AgentScope";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
 import * as CommandReceiptStore from "../journal/CommandReceiptStore.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
@@ -10,7 +9,7 @@ import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import { ThreadWorktreeRestore } from "../../../workspace/files/leases/restoreMissingWorktree.ts";
 import type { ThreadManagementServiceShape } from "./management/threadManagementTypes.ts";
-import { makeThreadQueries, makeWaitForDelegatedTask } from "./management/ThreadQueryService.ts";
+import { makeThreadQueries } from "./management/ThreadQueryService.ts";
 import { makeThreadDispatch } from "./management/threadDispatch.ts";
 import { makeThreadMessageCommands } from "./management/threadMessageCommands.ts";
 import { makeThreadCommandWaiter } from "./management/ThreadCommandWaiter.ts";
@@ -75,12 +74,8 @@ const make = Effect.gen(function* () {
     getTimelineMessages,
     workerRuntimeRequestSourceIds,
     loadDelegatedTaskView,
+    waitForDelegatedTask,
   } = yield* makeThreadQueries({ orchestrator });
-  const waitForDelegatedTask = makeWaitForDelegatedTask(
-    { orchestrator, getProjectThreadRecords, getThreadRecords: orchestrator.getThreadRecords },
-    (input) =>
-      Stream.unwrap(Effect.map(ThreadManagementService, (tm) => tm.streamStoredEventsFrom(input))),
-  );
   const {
     assertProviderInstanceEnabled,
     isProviderInstanceEnabledForProject,

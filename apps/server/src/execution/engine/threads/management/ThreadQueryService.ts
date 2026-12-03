@@ -4,9 +4,10 @@ import {
   ProviderRequestKind,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadShell,
 } from "@exodus/contracts/execution";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
-import type { MessageId, ProjectId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { MessageId, NodeId, ProjectId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import { threadTranscriptHeader } from "@exodus/shared/threadTranscript";
 import * as DateTime from "effect/DateTime";
@@ -16,6 +17,11 @@ import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
+import type {
+  ProjectionRecordField,
+  ProjectionRecordFilter,
+  ProjectionRecords,
+} from "../../projection/ProjectionStore.ts";
 import {
   hasEphemeralWorkerExecutionBinding,
   isNonWakingWorkerSubagent,
@@ -44,6 +50,7 @@ import {
   ThreadManagementProjectThreadsListError,
   threadIsSettled,
   type ThreadManagementDelegatedTaskView,
+  type ThreadManagementError,
   type ThreadManagementListPageInput,
   type ThreadManagementServiceShape,
 } from "./threadManagementTypes.ts";
@@ -189,8 +196,9 @@ export const makeThreadListPage = ({
     });
   });
 
-  const listProjectThreadPage: ThreadManagementServiceShape["listProjectThreadPage"] = (input) =>
-    Effect.gen(function* () {
+  const listProjectThreadPage: ThreadManagementServiceShape["listProjectThreadPage"] = Effect.fn(
+    "ThreadManagementService.listProjectThreadPage",
+  )(function* (input) {
       const projectThreads = yield* Effect.filter(
         yield* listProjectThreads({
           projectId: input.projectId,
@@ -249,15 +257,39 @@ export const makeThreadListPage = ({
         cursor: input.cursor,
         limit: input.limit,
       };
-    });
+  });
 
   return { listProjectThreadPage };
 };
 
+type ThreadRecordLookup = <K extends ProjectionRecordField>(
+  threadId: ThreadId,
+  fields: ReadonlyArray<K>,
+  filter?: ProjectionRecordFilter,
+) => Effect.Effect<
+  ProjectionRecords<K>,
+  Orchestrator.OrchestratorV2Error | ThreadManagementError
+>;
+
+type ThreadReadError = Orchestrator.OrchestratorV2Error | ThreadManagementError;
+
 type ThreadReadQueryDeps = {
-  readonly orchestrator: Orchestrator.OrchestratorV2["Service"];
+  readonly orchestrator: {
+    readonly getThreadShell: (
+      threadId: ThreadId,
+      options?: { readonly includeInheritedItems?: boolean },
+    ) => Effect.Effect<OrchestrationV2ThreadShell | null, ThreadReadError>;
+    readonly getRunCount: (threadId: ThreadId) => Effect.Effect<number, ThreadReadError>;
+    readonly getThreadRecords: ThreadRecordLookup;
+    readonly delegatedTaskResultPending: (
+      childThreadId: ThreadId,
+      taskId?: NodeId,
+    ) => Effect.Effect<boolean, ThreadReadError>;
+    readonly getThreadEventSequence: (threadId: ThreadId) => Effect.Effect<number, ThreadReadError>;
+    readonly streamStoredEventsFrom: Orchestrator.OrchestratorV2["Service"]["streamStoredEventsFrom"];
+  };
   readonly getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"];
-  readonly getThreadRecords: Orchestrator.OrchestratorV2["Service"]["getThreadRecords"];
+  readonly getThreadRecords: ThreadRecordLookup;
 };
 
 export const makeThreadReadQueries = (deps: ThreadReadQueryDeps) => ({
@@ -279,7 +311,6 @@ const makeGetReadableThread = ({
         Effect.mapError(
           (cause) =>
             new ThreadManagementProjectionLoadError({
-              projectId: input.threadId as never,
               threadId: input.threadId,
               cause,
             }),
@@ -375,14 +406,23 @@ const makeWorkerRuntimeRequestSourceIds = ({
       return new Set(
         yield* Effect.filter(sources, (sourceId) =>
           Effect.gen(function* () {
-            if (yield* hasEphemeralWorkerExecutionBinding(sourceId)) return true;
+            const loadError = (cause: unknown) =>
+              new ThreadManagementProjectionLoadError({
+                projectId: target.thread.projectId,
+                threadId: sourceId,
+                cause,
+              });
+            if (yield* hasEphemeralWorkerExecutionBinding(sourceId).pipe(Effect.mapError(loadError)))
+              return true;
             const source =
               sourceId === target.thread.id
                 ? target
-                : yield* getThreadRecords(sourceId, ["runs"]);
+                : yield* getThreadRecords(sourceId, ["runs"]).pipe(Effect.mapError(loadError));
             const parentId = source.thread.lineage.parentThreadId;
             if (parentId === null) return false;
-            const { subagents } = yield* getThreadRecords(parentId, ["subagents"]);
+            const { subagents } = yield* getThreadRecords(parentId, ["subagents"]).pipe(
+              Effect.mapError(loadError),
+            );
             return isNonWakingWorkerSubagent({
               childThreadId: sourceId,
               forkedFrom: source.thread.forkedFrom,
@@ -401,10 +441,18 @@ const makeLoadDelegatedTaskView = ({
   Effect.fn("ThreadManagementService.loadDelegatedTaskView")(function* (input) {
     const parentRecords = yield* getThreadRecords(input.parentThreadId, ["subagents"], {
       subagentIds: [input.taskId],
-    });
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ThreadManagementProjectionLoadError({
+            threadId: input.parentThreadId,
+            cause,
+          }),
+      ),
+    );
     const loadError = (threadId: ThreadId) => (cause: unknown) =>
       new ThreadManagementProjectionLoadError({
-        projectId: parentRecords.thread.projectId ?? (input.parentThreadId as never),
+        projectId: parentRecords.thread.projectId,
         threadId,
         cause,
       });
@@ -547,19 +595,18 @@ const delegatedTaskWaitEnded = (view: ThreadManagementDelegatedTaskView): boolea
 
 export const makeWaitForDelegatedTask = (
   deps: ThreadReadQueryDeps,
-  streamStoredEventsFrom: ThreadReadQueryDeps["orchestrator"]["streamStoredEventsFrom"] = (
-    input,
-  ) => deps.orchestrator.streamStoredEventsFrom(input),
 ): ThreadManagementServiceShape["waitForDelegatedTask"] => {
   const load = makeLoadDelegatedTaskView(deps);
+  const streamStoredEventsFrom = deps.orchestrator.streamStoredEventsFrom;
   return Effect.fn("ThreadManagementService.waitForDelegatedTask")(function* (input) {
-    const afterSequence = yield* deps.orchestrator.getThreadEventSequence(input.parentThreadId);
     const loadError = (cause: unknown) =>
       new ThreadManagementProjectionLoadError({
-        projectId: input.parentThreadId as never,
         threadId: input.parentThreadId,
         cause,
       });
+    const afterSequence = yield* deps.orchestrator
+      .getThreadEventSequence(input.parentThreadId)
+      .pipe(Effect.mapError(loadError));
     const initial = yield* load(input);
     if (initial === null || delegatedTaskWaitEnded(initial)) {
       return { view: initial, timedOut: false };

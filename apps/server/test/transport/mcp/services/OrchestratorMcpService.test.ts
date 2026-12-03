@@ -3478,27 +3478,27 @@ describe("OrchestratorMcpService provider resolution", () => {
         const layerSettings = ServerSettings.layerTest({
           providerInstances: { [piInstanceId]: { driver: "pi", enabled: true } },
         });
-        const layerThreads = ThreadManagementService.layer.pipe(
-          Layer.provideMerge(layerOrchestrator),
-          Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
-          Layer.provideMerge(layerSettings),
-        );
         const waiting = yield* Deferred.make<void>();
-        const layerWatchedThreads = Layer.effect(
-          ThreadManagementService.ThreadManagementService,
+        const layerWatchedOrchestrator = Layer.effect(
+          Orchestrator.OrchestratorV2,
           Effect.gen(function* () {
-            const threads = yield* ThreadManagementService.ThreadManagementService;
+            const orchestrator = yield* Orchestrator.OrchestratorV2;
             return {
-              ...threads,
+              ...orchestrator,
               streamStoredEventsFrom: (input) =>
                 Stream.unwrap(
                   Deferred.succeed(waiting, undefined).pipe(
-                    Effect.as(threads.streamStoredEventsFrom(input)),
+                    Effect.as(orchestrator.streamStoredEventsFrom(input)),
                   ),
                 ),
-            } satisfies ThreadManagementService.ThreadManagementService["Service"];
+            } satisfies Orchestrator.OrchestratorV2["Service"];
           }),
-        ).pipe(Layer.provideMerge(layerThreads));
+        ).pipe(Layer.provideMerge(layerOrchestrator));
+        const layerThreads = ThreadManagementService.layer.pipe(
+          Layer.provideMerge(layerWatchedOrchestrator),
+          Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
+          Layer.provideMerge(layerSettings),
+        );
         const remoteChild = {
           environmentId: EnvironmentId.make("environment:mcp-providers-box"),
           threadId: ThreadId.make("thread:mcp-providers-on-the-box"),
@@ -3530,9 +3530,9 @@ describe("OrchestratorMcpService provider resolution", () => {
               runStatus: () => Effect.succeed(null),
             });
           }),
-        ).pipe(Layer.provide(layerWatchedThreads));
+        ).pipe(Layer.provide(layerThreads));
         const layerTest = layerOrchestratorService.pipe(
-          Layer.provideMerge(layerWatchedThreads),
+          Layer.provideMerge(layerThreads),
           Layer.provide(
             Layer.mergeAll(
               NodeServices.layer,
