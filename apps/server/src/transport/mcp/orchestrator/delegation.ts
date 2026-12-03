@@ -1,8 +1,7 @@
-import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  type OrchestrationV2ThreadProjection,
+import type {
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import type { NodeId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
@@ -16,47 +15,30 @@ import type {
 import type { Project } from "@exodus/contracts/workspace";
 import type { ServerProvider } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
-import * as Ref from "effect/Ref";
 
 import * as ExodusMcpAccess from "../../../access/session/McpAccess.ts";
-import {
-  DispatchModeLimit,
-  type DispatchModeRefusal,
-} from "../../../execution/engine/policy/DispatchModeLimit.ts";
 import type { ThreadLaunchService } from "../../../execution/engine/threads/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
-import { userFacingDispatchErrorMessage } from "../../../execution/engine/policy/messages/UserFacingErrors.ts";
-import * as PeerForwarding from "../../../host/connection/peer/PeerForwarding.ts";
 import type { RemoteDelegation } from "../../../host/connection/peer/RemoteDelegation.ts";
+import * as PeerForwarding from "../../../host/connection/peer/PeerForwarding.ts";
 import type { GitVcsDriver } from "../../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
 import { resolveInteractionMode, resolveRuntimeMode, taskPrompt } from "../../../protocol/command/delegatedTaskModes.ts";
 import { type McpInvocationScope, requireThreadScope } from "../../../protocol/command/McpInvocationContext.ts";
-import {
-  errorMessage,
-  failure,
-  isLiveCallerShell,
-  threadManagementFailure,
-} from "../access/threadAccess.ts";
-import { isTerminalTaskStatus } from "./delegationState.ts";
+import { failure, isLiveCallerShell, threadManagementFailure } from "../access/threadAccess.ts";
 import type { makeDelegationStatus } from "./delegationStatus.ts";
 import { agentStopReason, type ResolvedTarget, stableCommandId } from "./threadControl.ts";
 
 const resolvedCompletionWake = (input: OrchestratorMcpDelegateTaskInput) =>
   input.mode === "wait" ? ("settled_only" as const) : ("always" as const);
 
-const shouldSkipCompletionDispose = (task: OrchestrationV2Subagent | undefined) =>
-  task?.completionDelivery?.state === "disposed" || task?.completionWake === "never";
-
 interface DelegationDependencies {
   readonly threadManagement: Pick<
     ThreadManagementService.ThreadManagementService["Service"],
     | "getThreadShell"
-    | "getThreadRecords"
     | "hasReceipt"
-    | "dispatch"
-    | "listAppOwnedChildThreadIds"
-    | "cancelDelegatedTask"
+    | "requestDelegatedTask"
+    | "cancelAppOwnedDelegatedTask"
     | "stopDelegatedTasks"
   >;
   readonly callerContext: Pick<
@@ -119,8 +101,7 @@ export const makeDelegation = ({
   parentWorkspaceCwd,
   resolveTargetRechecking,
 }: DelegationDependencies) => {
-  // A background subagent keeps calling tools after the run that started it settles. Its
-  // delegations join that latest run, whose completion cohort wakes the thread once they finish.
+  // A background subagent's later delegations join its latest run; that run's cohort waits for them.
   const backgroundSubagentRun = Effect.fn("OrchestratorMcpService.backgroundSubagentRun")(
     function* (scope: McpInvocationScope, threadId: ThreadId) {
       const shell = yield* threadManagement
@@ -140,6 +121,47 @@ export const makeDelegation = ({
     },
   );
 
+  const prepareIsolatedWorkspace = Effect.fn("OrchestratorMcpService.prepareIsolatedWorkspace")(
+    function* (
+      parent: Pick<OrchestrationV2ThreadProjection, "thread">,
+      isolation: OrchestratorMcpDelegateTaskInput["isolation"],
+      isRetryOfAcceptedDelegation: boolean,
+    ) {
+      if (isolation !== "worktree" || isRetryOfAcceptedDelegation) return undefined;
+      const project = yield* requireProject(parent.thread.projectId);
+      const base = yield* gitDriver
+        .resolveCommit({
+          cwd: parent.thread.worktreePath ?? project.workspaceRoot,
+          revision: "HEAD",
+        })
+        .pipe(
+          Effect.mapError(() =>
+            failure("invalid_request", "Unable to resolve the parent checkout commit."),
+          ),
+        );
+      // Launch preparation creates the worktree from the project root, so a
+      // parent checkout in another repository (such as a Git folder inside
+      // Scratch) would hand it a commit it cannot find.
+      if (parent.thread.worktreePath !== null) {
+        yield* gitDriver
+          .resolveCommit({ cwd: project.workspaceRoot, revision: base.commitSha })
+          .pipe(
+            Effect.mapError(() =>
+              failure(
+                "invalid_request",
+                `Isolation "worktree" creates the child checkout in project "${project.title}" (${project.workspaceRoot}), which does not contain the parent checkout's commit. Use isolation "shared" to work in the parent's checkout.`,
+              ),
+            ),
+          );
+      }
+      return {
+        type: "worktree",
+        baseRef: base.commitSha,
+        startFromOrigin: false,
+      } satisfies OrchestrationV2ThreadLaunchWorkspaceStrategy;
+    },
+  );
+
   const delegateTask = Effect.fn("OrchestratorMcpService.delegateTask")(function* (
     callerScope: McpInvocationScope,
     input: OrchestratorMcpDelegateTaskInput,
@@ -152,7 +174,6 @@ export const makeDelegation = ({
     if (input.target !== undefined && environmentId !== undefined) {
       yield* requireCapability(callerScope);
       const scope = yield* requireThreadScope(callerScope, "delegate_task");
-      // The task's child runs as an ordinary thread there; this thread keeps the task.
       const { taskId } = yield* remoteDelegation.delegate(scope, {
         ...input,
         target: { ...input.target, environmentId },
@@ -208,104 +229,48 @@ export const makeDelegation = ({
       parent.thread.interactionMode,
       input.interactionMode,
     );
-    let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
-    if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
-      const project = yield* requireProject(parent.thread.projectId);
-      const base = yield* gitDriver
-        .resolveCommit({
-          cwd: parent.thread.worktreePath ?? project.workspaceRoot,
-          revision: "HEAD",
-        })
-        .pipe(
-          Effect.mapError(() =>
-            failure("invalid_request", "Unable to resolve the parent checkout commit."),
-          ),
-        );
-      // Launch preparation creates the worktree from the project root, so a
-      // parent checkout in another repository (such as a Git folder inside
-      // Scratch) would hand it a commit it cannot find.
-      if (parent.thread.worktreePath !== null) {
-        yield* gitDriver
-          .resolveCommit({ cwd: project.workspaceRoot, revision: base.commitSha })
-          .pipe(
-            Effect.mapError(() =>
-              failure(
-                "invalid_request",
-                `Isolation "worktree" creates the child checkout in project "${project.title}" (${project.workspaceRoot}), which does not contain the parent checkout's commit. Use isolation "shared" to work in the parent's checkout.`,
-              ),
-            ),
-          );
-      }
-      workspaceStrategy = { type: "worktree", baseRef: base.commitSha, startFromOrigin: false };
-    }
+    const workspaceStrategy = yield* prepareIsolatedWorkspace(
+      parent,
+      input.isolation,
+      isRetryOfAcceptedDelegation,
+    );
     const parentNodeId = parentRun.rootNodeId;
-    // The command commits the child's preparing run, which only this call
-    // prepares, so a caller that goes away must not stop it in between.
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        // ThreadManagementService.dispatch is the chokepoint for this command
-        // type's own enablement check, using the same command id and its
-        // receipt-replay exemption, so no separate assert runs here.
-        const result = yield* threadManagement
-          .dispatch({
-            type: "delegated_task.request",
-            createdBy: "agent",
-            creationSource: "mcp",
-            commandId,
-            parentThreadId: scope.thread.threadId,
-            parentRunId: parentRun.id,
-            parentNodeId,
-            task: taskPrompt(input),
-            ...(input.title === undefined ? {} : { title: input.title }),
-            modelSelection: target.modelSelection,
-            runtimeMode,
-            interactionMode,
-            ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
-            // Async delegations wake the parent on every child terminal; wait
-            // delegations deliver through the blocking tool call until `awaitTask`
-            // gives up the wait (timeout, cancelled call) and upgrades the wake.
-            completionWake: resolvedCompletionWake(input),
+        const requested = yield* threadManagement
+          .requestDelegatedTask({
+            command: {
+              type: "delegated_task.request",
+              createdBy: "agent",
+              creationSource: "mcp",
+              commandId,
+              parentThreadId: scope.thread.threadId,
+              parentRunId: parentRun.id,
+              parentNodeId,
+              task: taskPrompt(input),
+              ...(input.title === undefined ? {} : { title: input.title }),
+              modelSelection: target.modelSelection,
+              runtimeMode,
+              interactionMode,
+              ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
+              completionWake: resolvedCompletionWake(input),
+            },
           })
-          .pipe(
-            Effect.mapError((error) =>
-              error._tag === "ThreadManagementProviderInstanceDisabledError"
-                ? threadManagementFailure(error)
-                : failure(
-                    "orchestration_error",
-                    `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                  ),
-            ),
-          );
-        const taskEvent = result.storedEvents.find(
-          (stored) =>
-            stored.event.type === "subagent.updated" && stored.event.payload.origin === "app_owned",
-        );
-        if (taskEvent?.event.type !== "subagent.updated") {
-          return yield* failure(
-            "orchestration_error",
-            "Delegated task command did not produce a task projection.",
-          );
-        }
-        const taskId = taskEvent.event.payload.id;
-        const childThreadId = taskEvent.event.payload.childThreadId;
-        const childRunEvent = result.storedEvents.find(
-          (stored) =>
-            stored.event.type === "run.created" && stored.event.threadId === childThreadId,
-        );
+          .pipe(Effect.mapError(threadManagementFailure));
         if (
-          childThreadId !== null &&
-          childRunEvent?.event.type === "run.created" &&
-          childRunEvent.event.payload.workspacePreparation !== undefined
+          requested.childThreadId !== null &&
+          requested.childRunId !== undefined &&
+          requested.workspacePreparation !== undefined
         ) {
           yield* threadLaunch.prepareRun({
             commandId,
-            threadId: childThreadId,
-            runId: childRunEvent.event.payload.id,
+            threadId: requested.childThreadId,
+            runId: requested.childRunId,
           });
         }
         return yield* input.mode === "wait"
-          ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
-          : restore(readTask(scope, taskId, false, true));
+          ? awaitTask(scope, requested.taskId, key, input.timeoutMs, restore)
+          : restore(readTask(scope, requested.taskId, false, true));
       }),
     );
   });
@@ -318,7 +283,6 @@ export const makeDelegation = ({
     const current = yield* readTask(scope, input.taskId);
     const childThreadId = current.childThreadId;
     if (childThreadId === null) {
-      // The task runs in a linked environment: its thread there is stopped through the link.
       const subagents = yield* loadTasks(scope.thread.threadId, [input.taskId]);
       const remoteTask = subagents.find(
         (task) =>
@@ -330,198 +294,31 @@ export const makeDelegation = ({
       return yield* remoteDelegation.cancel(scope, remoteTask, input);
     }
     const key = yield* requestKey(input.clientRequestId);
-    const parentProjection = yield* loadThreadRecords(scope.thread.threadId, []);
-    // Cancelling stops the child and every task under it, each a write to a
-    // thread its user may have raised above the parent's modes since it was
-    // delegated. All of them are checked before anything is stopped.
-    const assertStoppable = Effect.fn("OrchestratorMcpService.assertStoppable")(function* (
-      threadId: ThreadId,
-    ): Effect.fn.Return<void, OrchestratorMcpFailure> {
-      const shell = yield* threadManagement
-        .getThreadShell(threadId)
-        .pipe(Effect.mapError(threadManagementFailure));
-      if (shell !== null && shell.deletedAt === null) {
-        yield* resolveRuntimeMode(parentProjection.thread.runtimeMode, shell.runtimeMode);
-        yield* resolveInteractionMode(
-          parentProjection.thread.interactionMode,
-          shell.interactionMode,
-        );
-      }
-      const childThreadIds = yield* threadManagement
-        .listAppOwnedChildThreadIds(threadId)
-        .pipe(Effect.mapError(threadManagementFailure));
-      for (const childThreadId of childThreadIds) {
-        yield* assertStoppable(childThreadId);
-      }
-    });
-    yield* assertStoppable(childThreadId);
-    const parentTask = (yield* loadTasks(scope.thread.threadId, [input.taskId])).find(
-      (task) => task.id === input.taskId && task.origin === "app_owned",
-    );
-    const disposeCompletionDelivery = shouldSkipCompletionDispose(parentTask)
-      ? Effect.void
-      : threadManagement
-          .dispatch({
-            type: "delegated_task.completion-delivery.dispose",
-            commandId: stableCommandId({
-              scope,
-              requestKey: key,
-              operation: "cancel-task-completion-delivery",
-            }),
-            parentThreadId: scope.thread.threadId,
-            taskId: input.taskId,
-          })
-          .pipe(
-            Effect.asVoid,
-            Effect.mapError((error) =>
-              failure(
-                "orchestration_error",
-                `Unable to dispose delegated task ${input.taskId} completion delivery: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-              ),
-            ),
-          );
-    const stopChild = Effect.gen(function* () {
-      const commandId = stableCommandId({ scope, requestKey: key, operation: "cancel-task" });
-      const reason = agentStopReason(input.reason);
-      const command = {
-        type: "thread.stop" as const,
-        commandId,
-        threadId: childThreadId,
-        stopDelegatedTasks: false,
-        reason,
-      };
-      yield* threadManagement
-        .cancelDelegatedTask({
-          parentThreadId: scope.thread.threadId,
-          taskId: input.taskId,
-          command,
-          stopDescendants: (remoteDispatch) =>
-            threadManagement.stopDelegatedTasks({
-              threadId: childThreadId,
-              commandId,
-              reason,
-              remoteDispatch,
-            }),
-        })
-        .pipe(
-          Effect.mapError((error) =>
-            failure(
-              "task_not_cancellable",
-              `Unable to stop delegated task ${input.taskId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-            ),
-          ),
-        );
-      const stopped = yield* threadManagement
-        .getThreadRecords(childThreadId, ["runs"])
-        .pipe(Effect.mapError(threadManagementFailure));
-      for (const run of stopped.runs) {
-        if (
-          run.status !== "queued" ||
-          (run.delegatedTaskId !== input.taskId && run.id !== current.childRunId)
-        )
-          continue;
-        // Cancel queued work owned by the task after its child stops.
-        yield* threadManagement
-          .dispatch({
-            type: "queued-run.cancel",
-            commandId: stableCommandId({
-              scope,
-              requestKey: key,
-              operation: `cancel-task-queued-run:${run.id}`,
-            }),
-            threadId: childThreadId,
-            runId: run.id,
-            expectedRevision: run.queueRevision ?? 0,
-          })
-          .pipe(Effect.mapError(threadManagementFailure));
-      }
-    });
-    // Checked above; a user raising one of these threads meanwhile is
-    // caught again under that thread's lock, which leaves it running.
-    const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);
-    const stopWithinLimit = stopChild.pipe(
-      Effect.provideService(DispatchModeLimit, {
-        runtimeMode: parentProjection.thread.runtimeMode,
-        interactionMode: parentProjection.thread.interactionMode,
-        refused,
-      }),
-      Effect.catch((error) =>
-        Effect.flatMap(Ref.get(refused), (refusal) =>
-          Effect.fail(
-            refusal === undefined
-              ? error
-              : failure(
-                  refusal.mode === "runtime"
-                    ? "runtime_mode_escalation_denied"
-                    : "interaction_mode_escalation_denied",
-                  `Thread ${refusal.threadId} now runs in ${refusal.runtimeMode}/${refusal.interactionMode} mode, above this thread's; its user changed it while the task was being cancelled.`,
-                ),
-          ),
-        ),
-      ),
-    );
-    // A follow-up that lost its child run stays running on the parent, while its
-    // status here comes from the child's last run. Stop on the parent cancels that task.
-    const cancelOrphan = Effect.gen(function* () {
-      if (parentTask?.runId == null || !isOrchestrationV2WorkActive(parentTask.status))
-        return false;
-      yield* threadManagement.dispatch({
-        type: "subagent.stop",
-        commandId: stableCommandId({
+    return yield* threadManagement
+      .cancelAppOwnedDelegatedTask({
+        parentThreadId: scope.thread.threadId,
+        taskId: input.taskId,
+        reason: agentStopReason(input.reason),
+        commandId: stableCommandId({ scope, requestKey: key, operation: "cancel-task" }),
+        disposeCommandId: stableCommandId({
+          scope,
+          requestKey: key,
+          operation: "cancel-task-completion-delivery",
+        }),
+        orphanCommandId: stableCommandId({
           scope,
           requestKey: key,
           operation: "cancel-task-orphan",
         }),
-        threadId: scope.thread.threadId,
-        runId: parentTask.runId,
-        subagentId: parentTask.id,
-      });
-      const { subagents } = yield* threadManagement.getThreadRecords(
-        scope.thread.threadId,
-        ["subagents"],
-        { subagentIds: [input.taskId] },
-      );
-      return subagents.some((task) => task.id === input.taskId && task.status === "cancelled");
-    }).pipe(Effect.mapError(threadManagementFailure));
-    if (isTerminalTaskStatus(current.status)) {
-      // The child can still run work for another turn, so it is stopped either way.
-      yield* stopWithinLimit;
-      const cancelled = yield* cancelOrphan;
-      yield* disposeCompletionDelivery;
-      return {
-        taskId: input.taskId,
-        status: cancelled ? "cancelled" : current.status,
-      } satisfies OrchestratorMcpTaskCancelResult;
-    }
-    const child = yield* loadThreadRecords(childThreadId, ["runs"]);
-    if (
-      current.workState !== "waiting_for_children" &&
-      ThreadManagementService.latestActiveRun(child) === undefined &&
-      !child.runs.some(
-        (run) =>
-          run.status === "queued" &&
-          (run.delegatedTaskId === input.taskId || run.id === current.childRunId),
-      )
-    ) {
-      if (yield* cancelOrphan) return { taskId: input.taskId, status: "cancelled" };
-      return yield* failure(
-        "task_not_cancellable",
-        `Delegated task ${input.taskId} has no interruptible child run.`,
-      );
-    }
-    yield* stopWithinLimit;
-    yield* disposeCompletionDelivery.pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("orchestrator-mcp.cancel-task.delivery-dispose-failed", {
-          taskId: input.taskId,
-          cause,
-        }),
-      ),
-    );
-    return {
-      taskId: input.taskId,
-      status: "cancel_requested",
-    };
+        queuedRunCommandId: (runId) =>
+          stableCommandId({
+            scope,
+            requestKey: key,
+            operation: `cancel-task-queued-run:${runId}`,
+          }),
+        stopDelegatedTasks: threadManagement.stopDelegatedTasks,
+      })
+      .pipe(Effect.mapError(threadManagementFailure));
   });
 
   return { delegateTask, cancelTask };

@@ -241,6 +241,8 @@ const makeTestRelay = Effect.fnUntraced(function* (
     workerRuntimeRequestSourceIds: unused,
     loadDelegatedTaskView: unused,
     waitForDelegatedTask: unused,
+    requestDelegatedTask: unused,
+    cancelAppOwnedDelegatedTask: unused,
     createSiblingThread: unused,
     stopThread: unused,
     dispatch: unused,

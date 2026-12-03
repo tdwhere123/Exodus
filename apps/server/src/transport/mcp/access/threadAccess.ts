@@ -23,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import type { OrchestratorV2Error } from "../../../execution/engine/commands/router/Orchestrator.ts";
+import { userFacingDispatchErrorMessage } from "../../../execution/engine/policy/messages/UserFacingErrors.ts";
 import * as ThreadManagement from "../../../execution/engine/threads/ThreadManagementService.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "../../../protocol/command/delegatedTaskModes.ts";
 import { fencingLinkOrigin } from "../../../protocol/command/linkOriginPolicy.ts";
@@ -119,6 +120,39 @@ export const isThreadManagementError = Schema.is(ThreadManagement.ThreadManageme
 export const failure = mcpFailure;
 
 export function threadManagementFailure(error: unknown): OrchestratorMcpFailure {
+  if (Schema.is(ThreadManagement.ThreadManagementDelegatedTaskError)(error)) {
+    const detail =
+      error.cause === undefined
+        ? error.message
+        : (userFacingDispatchErrorMessage(error.cause) ?? errorMessage(error.cause));
+    switch (error.reason) {
+      case "missing_projection":
+        return failure("orchestration_error", error.message);
+      case "not_found":
+        return failure("task_not_found", error.message);
+      case "not_cancellable":
+        return failure("task_not_cancellable", error.message);
+      case "mode_escalation":
+        return failure(
+          error.mode === "interaction"
+            ? "interaction_mode_escalation_denied"
+            : "runtime_mode_escalation_denied",
+          error.message,
+        );
+      case "create":
+        return failure("orchestration_error", `Unable to create delegated task: ${detail}`);
+      case "stop":
+        return failure(
+          "task_not_cancellable",
+          `Unable to stop delegated task ${error.taskId}: ${detail}`,
+        );
+      case "dispose":
+        return failure(
+          "orchestration_error",
+          `Unable to dispose delegated task ${error.taskId} completion delivery: ${detail}`,
+        );
+    }
+  }
   if (!isThreadManagementError(error)) return failure("orchestration_error", errorMessage(error));
   switch (error._tag) {
     case "ThreadManagementThreadNotFoundError":

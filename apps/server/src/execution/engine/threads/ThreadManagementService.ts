@@ -14,6 +14,10 @@ import { makeThreadDispatch } from "./management/threadDispatch.ts";
 import { makeThreadMessageCommands } from "./management/threadMessageCommands.ts";
 import { makeThreadCommandWaiter } from "./management/ThreadCommandWaiter.ts";
 import { makeThreadBackgroundTasks, makeStopThread } from "./management/threadBackgroundTasks.ts";
+import {
+  makeThreadDelegation,
+  ThreadManagementDelegatedTaskError,
+} from "./management/threadDelegation.ts";
 export {
   type ThreadManagementSendMode,
   type ThreadManagementProvenance,
@@ -48,6 +52,7 @@ export {
   latestRun,
   latestActiveRun,
 } from "./management/threadManagementTypes.ts";
+export { ThreadManagementDelegatedTaskError };
 
 export class ThreadManagementService extends Context.Service<
   ThreadManagementService,
@@ -107,6 +112,9 @@ const make = Effect.gen(function* () {
     sessions,
   });
   const stopThread = makeStopThread({ dispatch, stopDelegatedTasks });
+  const { requestDelegatedTask, cancelAppOwnedDelegatedTask } = makeThreadDelegation({
+    dispatch, orchestrator, loadDelegatedTaskView,
+  });
   return ThreadManagementService.of({
     searchThreadStream: orchestrator.searchThreadStream,
     searchThread: orchestrator.searchThread,
@@ -143,6 +151,8 @@ const make = Effect.gen(function* () {
     workerRuntimeRequestSourceIds,
     loadDelegatedTaskView,
     waitForDelegatedTask,
+    requestDelegatedTask,
+    cancelAppOwnedDelegatedTask,
     createSiblingThread,
     stopThread,
     sendToThread,

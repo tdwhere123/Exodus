@@ -19,6 +19,10 @@ import {
   makeThreadListPage,
   makeThreadReadQueries,
 } from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
+import {
+  makeCancelAppOwnedDelegatedTask,
+  makeRequestDelegatedTask,
+} from "../../../../src/execution/engine/threads/management/threadDelegation.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 
 const EPOCH = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
@@ -161,7 +165,7 @@ export const withThreadOwnerQueries = (impl: Partial<ThreadOwner>): Partial<Thre
           ));
   const reads =
     getThreadRecords === undefined || getProjectThreadRecords === undefined
-      ? {}
+      ? undefined
       : makeThreadReadQueries({
           orchestrator: {
             getThreadShell: getThreadShell ?? (() => Effect.succeed(null)),
@@ -183,5 +187,32 @@ export const withThreadOwnerQueries = (impl: Partial<ThreadOwner>): Partial<Thre
           listActiveShellIndex: impl.listActiveShellIndex ?? (() => Effect.succeed([])),
           getShellSnapshot: impl.getShellSnapshot,
         });
-  return { ...impl, ...listPage, ...reads };
+  const requestDelegatedTask =
+    impl.requestDelegatedTask ??
+    (impl.dispatch === undefined ? undefined : makeRequestDelegatedTask({ dispatch: impl.dispatch }));
+  const loadDelegatedTaskView = impl.loadDelegatedTaskView ?? reads?.loadDelegatedTaskView;
+  const cancelAppOwnedDelegatedTask =
+    impl.cancelAppOwnedDelegatedTask ??
+    (impl.dispatch === undefined ||
+    loadDelegatedTaskView === undefined ||
+    impl.getThreadRecords === undefined
+      ? undefined
+      : makeCancelAppOwnedDelegatedTask({
+          dispatch: impl.dispatch,
+          orchestrator: {
+            getThreadRecords: impl.getThreadRecords,
+            getThreadShell: impl.getThreadShell ?? getThreadShell ?? (() => Effect.succeed(null)),
+            listAppOwnedChildThreadIds:
+              impl.listAppOwnedChildThreadIds ?? (() => Effect.succeed([])),
+            cancelDelegatedTask: impl.cancelDelegatedTask ?? (() => Effect.void),
+          },
+          loadDelegatedTaskView,
+        }));
+  return {
+    ...impl,
+    ...listPage,
+    ...(reads ?? {}),
+    ...(requestDelegatedTask === undefined ? {} : { requestDelegatedTask }),
+    ...(cancelAppOwnedDelegatedTask === undefined ? {} : { cancelAppOwnedDelegatedTask }),
+  };
 };

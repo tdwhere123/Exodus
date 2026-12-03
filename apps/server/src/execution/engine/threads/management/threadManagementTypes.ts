@@ -15,6 +15,7 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2ShellThreadStatus,
   OrchestrationV2Subagent,
+  OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadShellSnapshot,
   OrchestrationV2ThreadProjection,
@@ -49,7 +50,6 @@ import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import type * as ServerEnvironment from "../../../../host/connection/endpoints/ServerEnvironment.ts";
-
 export type ThreadManagementSendMode = "auto" | "queue" | "steer" | "restart";
 
 export interface ThreadManagementProvenance {
@@ -582,6 +582,8 @@ export interface ThreadManagementServiceShape {
     { readonly view: ThreadManagementDelegatedTaskView | null; readonly timedOut: boolean },
     ThreadManagementError
   >;
+  readonly requestDelegatedTask: (input: { readonly command: Extract<OrchestrationV2ServerCommand, { readonly type: "delegated_task.request" }> }) => Effect.Effect<{ readonly taskId: NodeId; readonly childThreadId: ThreadId | null; readonly childRunId: RunId | undefined; readonly workspacePreparation: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined }, ThreadManagementFailure | { readonly _tag: "ThreadManagementDelegatedTaskError" }>;
+  readonly cancelAppOwnedDelegatedTask: (input: { readonly parentThreadId: ThreadId; readonly taskId: NodeId; readonly reason: string; readonly commandId: CommandId; readonly disposeCommandId: CommandId; readonly orphanCommandId: CommandId; readonly queuedRunCommandId: (runId: RunId) => CommandId; readonly stopDelegatedTasks: ThreadManagementServiceShape["stopDelegatedTasks"] }) => Effect.Effect<{ readonly taskId: NodeId; readonly status: "cancel_requested" | "completed" | "failed" | "cancelled" | "interrupted" }, ThreadManagementFailure | { readonly _tag: "ThreadManagementDelegatedTaskError" }>;
   readonly createSiblingThread: (
     input: ThreadManagementCreateSiblingInput,
   ) => Effect.Effect<
