@@ -86,6 +86,10 @@ import {
 } from "../../access/session/Authorization.testkit.ts";
 import { ledger } from "../../observation/truth/observationLedger.testkit.ts";
 
+import * as DueHint from "../../../src/platform/clock/DueHint.ts";
+import { ObservationExecutionDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
+import * as WorkflowStore from "../../../src/workflow/run/WorkflowStore.ts";
+
 const services = Layer.mergeAll(
   layerObservationCrud,
   layerAutomationGrants,
@@ -737,8 +741,9 @@ it.effect(
 
 it.effect(
   "reconciles completed deterministic_workflow runs into L1 automation reports via observationExecution",
-  () =>
-    Effect.gen(function* () {
+  () => {
+    const hint = DueHint.make();
+    return Effect.gen(function* () {
       yield* seedProjectAndRoom();
       yield* grantProject("grant:project:wf", { botId, projectId: projectA });
       const sql = yield* SqlClient.SqlClient;
@@ -751,11 +756,11 @@ it.effect(
         reportTargetConversationId: mainCaller.conversationId,
       });
       const runId = "wf-run-completed-1";
-      const resultJson = yield* encodeWorkflowResult({
+      const result = {
         title: "Repo Digest Complete",
         summary: "Deterministic workflow processed abc123.",
         bodyMarkdown: "# Workflow Report\n\nDeterministic workflow processed `abc123`.",
-      });
+      };
       const execution = makeObservationExecution({
         workflows: {
           start: (workflow, _input, options) =>
@@ -782,7 +787,10 @@ it.effect(
         yield* sql`SELECT report_id FROM exodus_automation_reports WHERE delivery_id = ${deliveryId}`,
       ).toHaveLength(0);
 
-      yield* sql`UPDATE workflow_runs SET status = 'completed', result_json = ${resultJson}, ended_at = ${t1}, updated_at = ${t1} WHERE run_id = ${runId}`;
+      expect(hint.peekDueAtMs()).toBe(Infinity);
+      const store = yield* WorkflowStore.WorkflowStore;
+      expect(yield* store.runEnded(runId, "completed", null, result)).toBe(true);
+      expect(hint.peekDueAtMs()).toBeNull();
       yield* execution.drain();
 
       const [wfReport] = yield* sql<{
@@ -811,7 +819,12 @@ it.effect(
       expect(
         yield* sql`SELECT run_id FROM orchestration_v2_projection_runs WHERE thread_id = ${mainCaller.threadId}`,
       ).toHaveLength(0);
-    }).pipe(Effect.provide(services)),
+    }).pipe(
+      Effect.provide(WorkflowStore.layer),
+      Effect.provide(services),
+      Effect.provideService(ObservationExecutionDueHint, hint),
+    );
+  },
 );
 
 it.effect(

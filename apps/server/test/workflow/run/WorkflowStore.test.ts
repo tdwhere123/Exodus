@@ -11,6 +11,8 @@ import * as TestClock from "effect/testing/TestClock";
 
 import WorkflowsMigration from "../../../src/composition/startup/migrations/002_WorkflowsBaseline.ts";
 import * as MilestoneHub from "../../../src/execution/engine/milestones/MilestoneHub.ts";
+import * as DueHint from "../../../src/platform/clock/DueHint.ts";
+import { WorkflowWaitDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
 import * as WorkflowStore from "../../../src/workflow/run/WorkflowStore.ts";
 
 const withStore = <A, E>(
@@ -99,6 +101,37 @@ it.effect("a run still waits while one of the things it started side by side is 
     }),
   ),
 );
+
+it.effect("invalidates the collector after a run becomes eligible for wait polling", () => {
+  const hint = DueHint.make();
+  return withStore(
+    Effect.gen(function* () {
+      const store = yield* WorkflowStore.WorkflowStore;
+      const runId = "pollable";
+      yield* store.runStarted({
+        runId,
+        workflow: "poll",
+        version: 1,
+        engineTag: "poll@1",
+        idempotencyKey: "pollable",
+        input: {},
+      });
+      // Model the collector seeing the running row after waitOpened but before runStatus.
+      yield* hint.record(yield* hint.version, Infinity, 0);
+      assert.isTrue(yield* hint.isIdle(0));
+      yield* store.runStatus(runId, "waiting", "remote PR");
+      assert.equal((yield* store.run(runId))?.status, "waiting");
+      assert.isFalse(yield* hint.isIdle(0));
+
+      yield* store.runStatus(runId, "running", null);
+      yield* store.stepStarted(runId, "remote PR", "wait");
+      yield* hint.record(yield* hint.version, Infinity, 0);
+      yield* store.runResumed(runId);
+      assert.equal((yield* store.run(runId))?.status, "waiting");
+      assert.isFalse(yield* hint.isIdle(0));
+    }),
+  ).pipe(Effect.provideService(WorkflowWaitDueHint, hint));
+});
 
 it.effect("a key is taken by the first run started under it, whatever its version", () =>
   withStore(
