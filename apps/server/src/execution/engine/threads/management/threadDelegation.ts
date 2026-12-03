@@ -1,8 +1,11 @@
 import { isOrchestrationV2WorkActive } from "@exodus/contracts/execution";
-import { NodeId, type RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { type CommandId, NodeId, type RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+
+import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import {
@@ -172,7 +175,83 @@ type CancelDelegatedTaskDeps = Pick<ReturnType<typeof makeThreadDispatch>, "disp
     "getThreadRecords" | "getThreadShell" | "listAppOwnedChildThreadIds" | "cancelDelegatedTask"
   >;
   readonly loadDelegatedTaskView: ThreadManagementServiceShape["loadDelegatedTaskView"];
+  readonly waitForDelegatedTask?: ThreadManagementServiceShape["waitForDelegatedTask"];
 };
+
+const withWakePolicyFailureLogging =
+  (taskId: NodeId) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("orchestrator-mcp.delegate-task.wake-policy-failed", {
+          taskId,
+          outcome:
+            typeof error === "object" &&
+            error !== null &&
+            "_tag" in error &&
+            error._tag === "OrchestratorCommandPreviouslyRejectedError"
+              ? "previously_rejected"
+              : "dispatch_failed",
+          error,
+        }),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("orchestrator-mcp.delegate-task.wake-policy-failed", {
+          taskId,
+          outcome: "defect",
+          cause,
+        }),
+      ),
+    );
+
+const delegatedTaskWaitDelivered = (result: {
+  readonly view: ThreadManagementDelegatedTaskView | null;
+  readonly timedOut: boolean;
+}): boolean => {
+  if (result.timedOut || result.view === null) return false;
+  const status = endedCancelStatus(result.view.task.status);
+  return result.view.task.result !== null || status !== undefined;
+};
+
+export const withDelegatedTaskWakePolicy =
+  (
+    deps: Pick<CancelDelegatedTaskDeps, "dispatch"> & {
+      readonly orchestrator: Pick<ThreadManagementServiceShape, "getThreadRecords">;
+    },
+    waitForDelegatedTask: ThreadManagementServiceShape["waitForDelegatedTask"],
+  ): ThreadManagementServiceShape["waitForDelegatedTask"] =>
+  (input) =>
+    (input.restore === undefined
+      ? waitForDelegatedTask(input)
+      : input.restore(waitForDelegatedTask(input))
+    ).pipe(
+      Effect.onExit((exit) => {
+        const commandId: CommandId | undefined = input.wakePolicyCommandId;
+        if (commandId === undefined) return Effect.void;
+        if (Exit.isSuccess(exit) && delegatedTaskWaitDelivered(exit.value)) return Effect.void;
+        return Effect.gen(function* () {
+          const { subagents } = yield* deps.orchestrator.getThreadRecords(
+            input.parentThreadId,
+            ["subagents"],
+            { subagentIds: [input.taskId] },
+          );
+          const task = subagents.find((candidate) => candidate.id === input.taskId);
+          if (
+            task !== undefined &&
+            (task.completionWake === "never" || isWorkerDelegationId(task.id))
+          ) {
+            return;
+          }
+          yield* deps.dispatch({
+            type: "delegated_task.wake-policy",
+            commandId,
+            parentThreadId: input.parentThreadId,
+            taskId: input.taskId,
+            completionWake: "always",
+          });
+        }).pipe(withWakePolicyFailureLogging(input.taskId));
+      }),
+    );
 
 const endedCancelStatus = (
   status: string | undefined,
@@ -377,7 +456,12 @@ export const makeCancelAppOwnedDelegatedTask = (
     return { taskId: input.taskId, status: "cancel_requested" };
   });
 
-export const makeThreadDelegation = (deps: CancelDelegatedTaskDeps) => ({
+export const makeThreadDelegation = (
+  deps: CancelDelegatedTaskDeps & {
+    readonly waitForDelegatedTask: ThreadManagementServiceShape["waitForDelegatedTask"];
+  },
+) => ({
   requestDelegatedTask: makeRequestDelegatedTask(deps),
   cancelAppOwnedDelegatedTask: makeCancelAppOwnedDelegatedTask(deps),
+  waitForDelegatedTask: withDelegatedTaskWakePolicy(deps, deps.waitForDelegatedTask),
 });

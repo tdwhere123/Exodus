@@ -71,6 +71,11 @@ interface ThreadReadDependencies {
   }) => Effect.Effect<void, OrchestratorMcpFailure>;
 }
 
+const mcpThreadListInclusion = (includeSubagents: boolean | undefined) => ({
+  includeSubagents: true,
+  ...(includeSubagents === false ? { excludeLocalSubagents: true } : {}),
+});
+
 export const makeThreadRead = ({
   threadManagement,
   callerContext,
@@ -137,7 +142,7 @@ export const makeThreadRead = ({
     const { page, total, cursor, limit } = yield* threadManagement
       .listProjectThreadPage({
         projectId: projectId ?? undefined,
-        includeSubagents: input.includeSubagents !== false,
+        ...mcpThreadListInclusion(input.includeSubagents),
         statuses: input.statuses,
         titleContains: input.titleContains,
         settled: input.settled,

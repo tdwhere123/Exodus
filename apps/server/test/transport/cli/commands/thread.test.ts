@@ -54,7 +54,7 @@ vi.mock("../../../../src/access/session/EnvironmentAuth.ts", async (importOrigin
 const threadId = ThreadId.make("thread-1");
 const runId = RunId.make("run-1");
 
-it.effect("list pages threads using ThreadManagement's subagent filter", () =>
+it.effect("list includes delegated threads across pages and still leaves out subagents", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -91,7 +91,6 @@ it.effect("list pages threads using ThreadManagement's subagent filter", () =>
       updatedAt: "2026-01-01T00:00:00.000Z",
     });
     const root = item("root");
-    const extra = item("extra");
     const delegated = {
       ...item("delegated"),
       delegatedFrom: { environmentId: "env-1", threadId: "remote", title: "Remote" },
@@ -110,7 +109,7 @@ it.effect("list pages threads using ThreadManagement's subagent filter", () =>
             });
           if (tool === "exodus_thread_list") {
             listArgs.push(args);
-            const all = args.includeSubagents ? [root, extra, subagent, delegated] : [root, extra];
+            const all = args.includeSubagents ? [root, subagent, delegated] : [root, delegated];
             const cursor = Number(args.cursor);
             return Effect.succeed({
               structuredContent: {
@@ -139,7 +138,7 @@ it.effect("list pages threads using ThreadManagement's subagent filter", () =>
     }>;
     assert.deepStrictEqual(
       listed.map((entry) => entry.threadId),
-      ["root", "extra"],
+      ["root", "delegated"],
     );
     assert.deepStrictEqual(
       listArgs.map((args) => args.includeSubagents),

@@ -70,7 +70,6 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const worktreeRestore = yield* ThreadWorktreeRestore;
-
   const {
     getThreadTranscript,
     getProjectThreadRecords,
@@ -81,7 +80,7 @@ const make = Effect.gen(function* () {
     getTimelineMessages,
     workerRuntimeRequestSourceIds,
     loadDelegatedTaskView,
-    waitForDelegatedTask,
+    waitForDelegatedTask: waitDelegatedQuery,
   } = yield* makeThreadQueries({ orchestrator });
   const {
     assertProviderInstanceEnabled,
@@ -114,11 +113,13 @@ const make = Effect.gen(function* () {
     sessions,
   });
   const stopThread = makeStopThread({ dispatch, stopDelegatedTasks });
-  const { requestDelegatedTask, cancelAppOwnedDelegatedTask } = makeThreadDelegation({
-    dispatch,
-    orchestrator,
-    loadDelegatedTaskView,
-  });
+  const { requestDelegatedTask, cancelAppOwnedDelegatedTask, waitForDelegatedTask } =
+    makeThreadDelegation({
+      dispatch,
+      orchestrator,
+      loadDelegatedTaskView,
+      waitForDelegatedTask: waitDelegatedQuery,
+    });
   return ThreadManagementService.of({
     searchThreadStream: orchestrator.searchThreadStream,
     searchThread: orchestrator.searchThread,

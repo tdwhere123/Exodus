@@ -22,6 +22,7 @@ import {
 import {
   makeCancelAppOwnedDelegatedTask,
   makeRequestDelegatedTask,
+  withDelegatedTaskWakePolicy,
 } from "../../../../src/execution/engine/threads/management/threadDelegation.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 
@@ -124,21 +125,33 @@ export const withThreadOwnerQueries = (impl: Partial<ThreadOwner>): Partial<Thre
   const getThreadRecords =
     threadRecords === undefined && projectRecords === undefined
       ? undefined
-      : (threadId: ThreadRecordArgs[0], fields: ThreadRecordArgs[1], filter?: ThreadRecordArgs[2]) =>
+      : (
+          threadId: ThreadRecordArgs[0],
+          fields: ThreadRecordArgs[1],
+          filter?: ThreadRecordArgs[2],
+        ) =>
           Effect.gen(function* () {
             if (threadRecords !== undefined) {
               return yield* threadRecords(threadId, fields, filter);
             }
-            return yield* projectRecords!({
-              projectId: TEST_PROJECT_ID,
-              threadId,
-            }, fields, filter);
+            return yield* projectRecords!(
+              {
+                projectId: TEST_PROJECT_ID,
+                threadId,
+              },
+              fields,
+              filter,
+            );
           });
   const getProjectThreadRecords =
     projectRecords ??
     (threadRecords === undefined
       ? undefined
-      : (input: ProjectRecordArgs[0], fields: ProjectRecordArgs[1], filter?: ProjectRecordArgs[2]) =>
+      : (
+          input: ProjectRecordArgs[0],
+          fields: ProjectRecordArgs[1],
+          filter?: ProjectRecordArgs[2],
+        ) =>
           threadRecords(input.threadId, fields, filter).pipe(
             Effect.mapError(
               (cause) =>
@@ -155,12 +168,10 @@ export const withThreadOwnerQueries = (impl: Partial<ThreadOwner>): Partial<Thre
       ? undefined
       : (id: ThreadId) =>
           getThreadRecords(id, []).pipe(
-            Effect.map(
-              (records): OrchestrationV2ThreadShell => ({
-                ...liveThreadShell(id),
-                ...records.thread,
-              }),
-            ),
+            Effect.map((records): OrchestrationV2ThreadShell => ({
+              ...liveThreadShell(id),
+              ...records.thread,
+            })),
             Effect.orElseSucceed(() => null),
           ));
   const reads =
@@ -189,7 +200,9 @@ export const withThreadOwnerQueries = (impl: Partial<ThreadOwner>): Partial<Thre
         });
   const requestDelegatedTask =
     impl.requestDelegatedTask ??
-    (impl.dispatch === undefined ? undefined : makeRequestDelegatedTask({ dispatch: impl.dispatch }));
+    (impl.dispatch === undefined
+      ? undefined
+      : makeRequestDelegatedTask({ dispatch: impl.dispatch }));
   const loadDelegatedTaskView = impl.loadDelegatedTaskView ?? reads?.loadDelegatedTaskView;
   const cancelAppOwnedDelegatedTask =
     impl.cancelAppOwnedDelegatedTask ??
@@ -208,11 +221,23 @@ export const withThreadOwnerQueries = (impl: Partial<ThreadOwner>): Partial<Thre
           },
           loadDelegatedTaskView,
         }));
+  const wait = impl.waitForDelegatedTask ?? reads?.waitForDelegatedTask;
+  const waitForDelegatedTask =
+    wait === undefined || impl.dispatch === undefined || impl.getThreadRecords === undefined
+      ? wait
+      : withDelegatedTaskWakePolicy(
+          {
+            dispatch: impl.dispatch,
+            orchestrator: { getThreadRecords: impl.getThreadRecords },
+          },
+          wait,
+        );
   return {
     ...impl,
     ...listPage,
-    ...(reads ?? {}),
+    ...reads,
     ...(requestDelegatedTask === undefined ? {} : { requestDelegatedTask }),
     ...(cancelAppOwnedDelegatedTask === undefined ? {} : { cancelAppOwnedDelegatedTask }),
+    ...(waitForDelegatedTask === undefined ? {} : { waitForDelegatedTask }),
   };
 };

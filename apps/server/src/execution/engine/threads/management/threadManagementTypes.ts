@@ -201,6 +201,8 @@ export type ThreadManagementInterruptResult =
 export interface ThreadManagementListPageInput<E = never> {
   readonly projectId?: ProjectId | undefined;
   readonly includeSubagents: boolean;
+  /** Drop local subagent children only. Keeps delegatedFrom sessions and workflow steps. */
+  readonly excludeLocalSubagents?: boolean;
   readonly statuses?: ReadonlyArray<OrchestrationV2ShellThreadStatus> | undefined;
   readonly titleContains?: string | undefined;
   readonly settled?: boolean | undefined;
@@ -580,6 +582,7 @@ export interface ThreadManagementServiceShape {
   readonly listProjectThreads: (input: {
     readonly projectId?: ProjectId | undefined;
     readonly includeSubagents: boolean;
+    readonly excludeLocalSubagents?: boolean;
   }) => Effect.Effect<ReadonlyArray<ActiveThreadListEntry>, ThreadManagementError>;
   readonly listProjectThreadPage: <E>(
     input: ThreadManagementListPageInput<E>,
@@ -610,6 +613,8 @@ export interface ThreadManagementServiceShape {
     readonly parentThreadId: ThreadId;
     readonly taskId: NodeId;
     readonly timeoutMs: number;
+    readonly wakePolicyCommandId?: CommandId;
+    readonly restore?: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   }) => Effect.Effect<
     { readonly view: ThreadManagementDelegatedTaskView | null; readonly timedOut: boolean },
     ThreadManagementError

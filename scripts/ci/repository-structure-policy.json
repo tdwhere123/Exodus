@@ -1430,7 +1430,7 @@
       "apps/server/src/transport/mcp/orchestrator/capabilities.ts#makeCapabilities": 210,
       "apps/server/src/transport/mcp/orchestrator/delegation.ts#makeDelegation": 236,
       "apps/server/src/transport/mcp/orchestrator/delegationState.ts#projectLocalTaskResult": 146,
-      "apps/server/src/transport/mcp/orchestrator/delegationStatus.ts#makeDelegationStatus": 304,
+      "apps/server/src/transport/mcp/orchestrator/delegationStatus.ts#makeDelegationStatus": 285,
       "apps/server/src/transport/mcp/orchestrator/threadControl.ts#makeThreadControl": 190,
       "apps/server/src/transport/mcp/orchestrator/threadCreation.ts#makeThreadCreation": 203,
       "apps/server/src/transport/mcp/orchestrator/threadRead.ts#makeThreadRead": 227,

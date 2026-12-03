@@ -66,6 +66,22 @@ import {
   threadIsSettled,
 } from "./threadManagementProjection.ts";
 
+const matchesThreadListFilter = (
+  thread: Parameters<typeof isDelegatedAppThread>[0] & {
+    readonly lineage: Parameters<typeof isListedThreadLineage>[0];
+  },
+  input: {
+    readonly includeSubagents: boolean;
+    readonly excludeLocalSubagents?: boolean;
+  },
+): boolean => {
+  if (thread.lineage.sideChat === true) return false;
+  if (!input.includeSubagents) {
+    return isListedThreadLineage(thread.lineage) && !isDelegatedAppThread(thread);
+  }
+  return input.excludeLocalSubagents !== true || thread.lineage.relationshipToParent !== "subagent";
+};
+
 export const makeThreadQueries = Effect.fnUntraced(function* ({
   orchestrator,
 }: {
@@ -143,11 +159,7 @@ export const makeThreadQueries = Effect.fnUntraced(function* ({
       ),
       Effect.map((threads) =>
         threads
-          .filter((thread) =>
-            input.includeSubagents
-              ? thread.lineage.sideChat !== true
-              : isListedThreadLineage(thread.lineage) && !isDelegatedAppThread(thread),
-          )
+          .filter((thread) => matchesThreadListFilter(thread, input))
           .toSorted(
             (left, right) =>
               DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt) ||
@@ -222,6 +234,7 @@ export const makeThreadListPage = ({
       yield* listProjectThreads({
         projectId: input.projectId,
         includeSubagents: input.includeSubagents,
+        ...(input.excludeLocalSubagents === true ? { excludeLocalSubagents: true } : {}),
       }),
       (thread) => input.isVisible(thread),
     );
