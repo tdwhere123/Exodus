@@ -292,7 +292,7 @@ export const makePullRequestViewer = Effect.gen(function* () {
   const { registry, rateLimits, listWorkspaceProjects, requireProject } =
     yield* pullRequestViewerInput;
   const requirementOf: UnavailableRequirementOf = (kind) =>
-    registry.get(kind)?.unavailableRequirement;
+    registry.peek(kind)?.unavailableRequirement;
   const toPullRequestError = toPullRequestErrorWith(requirementOf);
   const viewersByHost = new Map<string, { readonly at: number; readonly result: ResolvedViewer }>();
   const viewerFlights = yield* Cache.makeWith(
@@ -302,30 +302,32 @@ export const makePullRequestViewer = Effect.gen(function* () {
         SourceControlProviderKind,
         ReadonlyArray<string>,
       ];
-      const registered = registry.get(kind);
-      if (registered === null) {
-        return Effect.die(new Error(`Missing pull request provider: ${kind}`));
-      }
-      const api = withRateLimitBackoff(registered, host, rateLimits, { viewerAllowsPause: true });
-      return Effect.firstSuccessOf(roots.map((cwd) => api.getViewer({ cwd, host }))).pipe(
-        Effect.map((viewer) => ({
-          host,
-          kind,
-          viewer: viewer as string | null,
-          error: null as PullRequestProviderError | null,
-        })),
-        Effect.tap((result) =>
-          Effect.map(Clock.currentTimeMillis, (at) => viewersByHost.set(host, { at, result })),
-        ),
-        Effect.catch((error) =>
-          Effect.succeed({
+      return Effect.gen(function* () {
+        const registered = yield* registry.get(kind);
+        if (registered === null) {
+          return yield* Effect.die(new Error(`Missing pull request provider: ${kind}`));
+        }
+        const api = withRateLimitBackoff(registered, host, rateLimits, { viewerAllowsPause: true });
+        return yield* Effect.firstSuccessOf(roots.map((cwd) => api.getViewer({ cwd, host }))).pipe(
+          Effect.map((viewer) => ({
             host,
             kind,
-            viewer: null,
-            error,
-          }),
-        ),
-      );
+            viewer: viewer as string | null,
+            error: null as PullRequestProviderError | null,
+          })),
+          Effect.tap((result) =>
+            Effect.map(Clock.currentTimeMillis, (at) => viewersByHost.set(host, { at, result })),
+          ),
+          Effect.catch((error) =>
+            Effect.succeed({
+              host,
+              kind,
+              viewer: null,
+              error,
+            }),
+          ),
+        );
+      });
     },
     {
       capacity: VIEWER_CACHE_CAPACITY,
@@ -420,10 +422,8 @@ export const makePullRequestViewer = Effect.gen(function* () {
   ) {
     const host = input.host.toLowerCase();
     const { supported } = yield* listWorkspaceProjects({ host });
-    const project = supported.find(
-      (candidate) => registry.get(candidate.api.kind)?.getRoutingIdentity !== undefined,
-    );
-    const api = project === undefined ? null : registry.get(project.api.kind);
+    const project = supported.find((candidate) => candidate.api.getRoutingIdentity !== undefined);
+    const api = project?.api ?? null;
     if (project === undefined || api?.getRoutingIdentity === undefined) {
       return yield* new PullRequestUnavailableError({ reason: "provider-unsupported" });
     }
@@ -448,7 +448,7 @@ export const makePullRequestViewer = Effect.gen(function* () {
         detail: "The signed-in account could not be verified before starting the operation.",
       });
     const project = yield* requireProject(input).pipe(Effect.mapError(rejected));
-    const api = registry.get(project.api.kind);
+    const api = project.api;
     if (
       api?.withVerifiedCredential === undefined ||
       input.host?.toLowerCase() !== project.host.toLowerCase()
@@ -469,7 +469,7 @@ export const makePullRequestViewer = Effect.gen(function* () {
 
   const routing = Effect.fn("PullRequestService.routing")(function* (input: PullRequestRef) {
     const project = yield* requireProject(input);
-    const api = registry.get(project.api.kind);
+    const api = project.api;
     if (api?.getRoutingIdentity === undefined) {
       return yield* new PullRequestUnavailableError({ reason: "provider-unsupported" });
     }

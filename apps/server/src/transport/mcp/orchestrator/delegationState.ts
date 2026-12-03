@@ -14,13 +14,16 @@ import {
   subagentResultForRun,
   subagentStopNotice,
 } from "@exodus/provider-core/server/subagentProjection";
-import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
 import { formatThreadLink } from "@exodus/shared/threadLinks";
 import { isWorkerDelegationId } from "../../../execution/binding/workerCausality.ts";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
-import { runOutcome } from "../../../execution/engine/policy/messages/RestartBackgroundNote.ts";
+import {
+  delegatedTaskRun,
+  runOutcome,
+} from "../../../execution/engine/policy/messages/RestartBackgroundNote.ts";
+export { latestTerminalResultRun } from "../../../execution/engine/policy/messages/RestartBackgroundNote.ts";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import type { McpThreadInvocationScope } from "../../../protocol/command/McpInvocationContext.ts";
 import { runExecutedModel } from "./threadTimeline.ts";
@@ -56,25 +59,7 @@ export function taskStatusForRun(
   }
 }
 
-export function delegatedTaskRun(
-  childProjection: Pick<OrchestrationV2ThreadProjection, "runs" | "contextTransfers">,
-  task: OrchestrationV2Subagent,
-): OrchestrationV2Run | undefined {
-  const taskRun = childProjection.runs.find((run) => run.delegatedTaskId === task.id);
-  if (taskRun !== undefined) return taskRun;
-  const spawnTransfer = childProjection.contextTransfers.find(
-    (transfer) =>
-      transfer.type === "subagent_spawn" &&
-      transfer.sourceThreadId === task.threadId &&
-      transfer.targetThreadId === task.childThreadId,
-  );
-  if (spawnTransfer === undefined) {
-    return childProjection.runs[0];
-  }
-  return spawnTransfer.targetRunId === null
-    ? undefined
-    : childProjection.runs.find((run) => run.id === spawnTransfer.targetRunId);
-}
+export { delegatedTaskRun };
 
 function hasPendingChildRuns(
   childProjection: Pick<OrchestrationV2ThreadProjection, "runs">,
@@ -260,50 +245,6 @@ export function pageIncludesTerminalTaskResult(input: {
     ) &&
     (notice === undefined || onPage((item) => item.itemId === notice.id))
   );
-}
-
-export function latestTerminalResultRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs">,
-  delegatedRun: OrchestrationV2Run | undefined,
-  awaitingContinuationRun: OrchestrationV2Run | undefined,
-): OrchestrationV2Run | undefined {
-  const monitorRunIds = new Set(
-    projection.messages
-      .filter((message) => message.notification?.source.kind === "monitor")
-      .map((message) => message.runId),
-  );
-  // A restart-cut run, and each cut run before it in the chain, has no outcome while a
-  // continuation is pending, live, or ran to a result.
-  const runsById = new Map(projection.runs.map((run) => [run.id, run]));
-  const supersededRunIds = new Set<RunId>();
-  const supersede = (runId: RunId | undefined) => {
-    let id = runId;
-    while (id !== undefined && !supersededRunIds.has(id)) {
-      supersededRunIds.add(id);
-      id = runsById.get(id)?.restartContinuationOfRunId;
-    }
-  };
-  supersede(awaitingContinuationRun?.id);
-  for (const run of projection.runs) {
-    if (
-      !ThreadManagementService.isTerminalRunStatus(run.status) ||
-      (run.status !== "rolled_back" && run.startedAt !== null)
-    )
-      supersede(run.restartContinuationOfRunId);
-  }
-  return projection.runs
-    .filter(
-      (run) =>
-        ThreadManagementService.isTerminalRunStatus(run.status) &&
-        !monitorRunIds.has(run.id) &&
-        !supersededRunIds.has(run.id) &&
-        run.status !== "rolled_back" &&
-        (run.id === delegatedRun?.id || run.startedAt !== null),
-    )
-    .reduce<OrchestrationV2Run | undefined>(
-      (latest, run) => (latest === undefined || runRanAfter(run, latest) ? run : latest),
-      undefined,
-    );
 }
 
 function canExposeTaskRunResult(run: OrchestrationV2Run | undefined): run is OrchestrationV2Run {

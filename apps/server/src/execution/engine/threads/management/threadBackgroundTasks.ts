@@ -6,6 +6,7 @@ import type * as ProviderSessionManager from "../../sessions/ProviderSessionMana
 import {
   type ThreadManagementProviderInstanceDisabledError,
   ThreadManagementBackgroundWaitError,
+  type ThreadManagementStopInput,
   type ThreadManagementServiceShape,
 } from "./threadManagementTypes.ts";
 import type { makeThreadDispatch } from "./threadDispatch.ts";
@@ -145,3 +146,31 @@ export const makeThreadBackgroundTasks = ({
   });
   return { awaitBackgroundTasks, stopDelegatedTasks };
 };
+
+export const makeStopThread = ({
+  dispatch,
+  stopDelegatedTasks,
+}: Pick<ReturnType<typeof makeThreadDispatch>, "dispatch"> & {
+  readonly stopDelegatedTasks: ThreadManagementServiceShape["stopDelegatedTasks"];
+}): ThreadManagementServiceShape["stopThread"] =>
+  Effect.fn("ThreadManagementService.stopThread")(function* (input: ThreadManagementStopInput) {
+    const stopped = yield* dispatch({
+      type: "thread.stop",
+      commandId: input.commandId,
+      threadId: input.threadId,
+      reason: input.reason,
+    });
+    yield* stopDelegatedTasks({
+      threadId: input.threadId,
+      commandId: input.commandId,
+      reason: input.reason,
+    });
+    const interrupted = stopped.storedEvents.find(
+      ({ event }) =>
+        (event.type === "run.updated" && event.payload.status === "interrupted") ||
+        (event.type === "turn-item.updated" &&
+          event.payload.type === "run_interrupt_request" &&
+          event.payload.providerTurnId !== null),
+    )?.event.runId;
+    return { interruptedRunId: interrupted ?? null };
+  });

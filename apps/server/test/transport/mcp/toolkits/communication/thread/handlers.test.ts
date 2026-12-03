@@ -177,21 +177,23 @@ const makeHarness = (dispatched: Array<unknown>) => {
     makeSubagent(neverTaskId, neverChildThreadId, "never"),
     makeSubagent(alwaysTaskId, alwaysChildThreadId, "always"),
   ];
-  const layerMockThreads = Layer.mock(ThreadManagement.ThreadManagementService)({
-    getThreadShell: (id) =>
-      Effect.succeed(shells.get(id) ?? McpToolAccessTestkit.liveThreadShell(id)),
-    getProjectThreadRecords: ({ threadId: id }) => Effect.succeed(projections.get(id)! as never),
-    getThreadRecords: (id) =>
-      Effect.succeed({
-        ...(projections.get(id) ?? parentProjection),
-        subagents: id === parentThreadId ? parentSubagents : [],
-      } as never),
-    dispatch: (command) =>
-      Effect.sync(() => {
-        dispatched.push(command);
-        return { sequence: dispatched.length } as never;
-      }),
-  });
+  const layerMockThreads = Layer.mock(ThreadManagement.ThreadManagementService)(
+    McpToolAccessTestkit.withThreadOwnerQueries({
+      getThreadShell: (id) =>
+        Effect.succeed(shells.get(id) ?? McpToolAccessTestkit.liveThreadShell(id)),
+      getProjectThreadRecords: ({ threadId: id }) => Effect.succeed(projections.get(id)! as never),
+      getThreadRecords: (id) =>
+        Effect.succeed({
+          ...(projections.get(id) ?? parentProjection),
+          subagents: id === parentThreadId ? parentSubagents : [],
+        } as never),
+      dispatch: (command) =>
+        Effect.sync(() => {
+          dispatched.push(command);
+          return { sequence: dispatched.length } as never;
+        }),
+    }),
+  );
   return McpHttpServer.layerThreadToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provideMerge(SqlitePersistence.layerMemory),

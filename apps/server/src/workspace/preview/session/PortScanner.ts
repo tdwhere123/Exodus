@@ -15,6 +15,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -28,6 +29,11 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import * as BackgroundPolicy from "../../../host/perception/BackgroundPolicy.ts";
 import * as WindowsTcpListeners from "../../../platform/process/windowsTcpListeners.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
+
+import {
+  discoveredWindowsListeners,
+  parseTasklistProcessName,
+} from "./portScannerWindowsProjection.ts";
 
 export class PortDiscovery extends Context.Service<
   PortDiscovery,
@@ -285,38 +291,6 @@ const parsePortFromLsofName = (name: string): number | null => {
 const exitedWithError = (result: ProcessRunner.ProcessRunOutput): boolean =>
   result.code !== null && result.code !== 0;
 
-const parseTasklistProcessName = (raw: string, pid: number): string | null => {
-  for (const line of raw.split(/\r?\n/g)) {
-    const match = /^"([^"]*)","(\d+)"/.exec(line.trim());
-    if (match && Number(match[2]) === pid) return match[1]!.replace(/\.exe$/i, "") || null;
-  }
-  return null;
-};
-
-const discoveredWindowsListeners = (
-  listeners: ReadonlyArray<WindowsTcpListeners.WindowsTcpListener>,
-  owners: ReadonlyMap<number, ServerOwner>,
-): ReadonlyArray<DiscoveredLocalServer> => {
-  const seen = new Map<number, DiscoveredLocalServer>();
-  for (const { port, pid } of listeners) {
-    const owner = pid === null ? undefined : owners.get(pid);
-    const existing = seen.get(port);
-    if (existing) {
-      if (owner === undefined) seen.set(port, { ...existing, ...UNOWNED });
-      continue;
-    }
-    seen.set(port, {
-      host: "localhost",
-      port,
-      url: `http://localhost:${port}`,
-      processName: null,
-      pid,
-      ...(owner ?? UNOWNED),
-    });
-  }
-  return [...seen.values()].toSorted((left, right) => left.port - right.port);
-};
-
 const PROC_TCP_LISTEN = "0A";
 
 /** Each 32-bit word of the hex address is little-endian. */
@@ -525,6 +499,7 @@ const isCommandNotFound = (error: ProcessRunner.ProcessSpawnError): boolean =>
 
 /** @public */
 export const make = Effect.gen(function* PortDiscoveryMake() {
+  const layerScope = yield* Effect.scope;
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const fileSystem = yield* FileSystem.FileSystem;
   const hostPlatform = yield* HostProcess.Platform;
@@ -904,7 +879,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
         "netstat.exe",
       ).pipe(
         Effect.map((snapshot) =>
-          snapshot === null ? null : discoveredWindowsListeners(snapshot, terminalOwners),
+          snapshot === null ? null : discoveredWindowsListeners(snapshot, terminalOwners, UNOWNED),
         ),
         Effect.catchTags({
           ProcessSpawnError: recoverWindowsProbeFailure,
@@ -1002,7 +977,23 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   const scheduledPoll = backgroundPolicy.shouldRunOpportunisticWork.pipe(
     Effect.flatMap((foreground) => (foreground ? pollIfRetained : Effect.void)),
   );
-  yield* Effect.forkScoped(scheduledPoll.pipe(Effect.repeat(Schedule.spaced(POLL_INTERVAL))));
+  const pollFiberRef = yield* Ref.make<Fiber.Fiber<number, never> | undefined>(undefined);
+  const retentionLock = yield* Semaphore.make(1);
+  const startPoll = Effect.gen(function* () {
+    const existing = yield* Ref.get(pollFiberRef);
+    if (existing !== undefined) return;
+    const fiber = yield* scheduledPoll.pipe(
+      Effect.delay(POLL_INTERVAL),
+      Effect.repeat(Schedule.forever),
+      Effect.interruptible,
+      Effect.forkIn(layerScope),
+    );
+    yield* Ref.set(pollFiberRef, fiber);
+  });
+  const stopPoll = Effect.gen(function* () {
+    const fiber = yield* Ref.getAndSet(pollFiberRef, undefined);
+    if (fiber !== undefined) yield* Fiber.interrupt(fiber);
+  });
 
   const acquireRetention = Effect.fn("PortDiscovery.retain")(function* () {
     const wasIdle = yield* Ref.modify(stateRef, (state) => [
@@ -1010,6 +1001,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       { ...state, retainCount: state.retainCount + 1 },
     ]);
     if (wasIdle) {
+      yield* startPoll;
       yield* pollTick();
     }
   });
@@ -1020,6 +1012,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       return [retainCount === 0, { ...state, retainCount }];
     });
     if (!idle) return;
+    yield* stopPoll;
     yield* scanSemaphore.withPermits(1)(
       Effect.gen(function* () {
         yield* Ref.set(socketOwnersRef, new Map());
@@ -1031,8 +1024,8 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   });
 
   const retain: PortDiscovery["Service"]["retain"] = Effect.acquireRelease(
-    acquireRetention(),
-    () => releaseRetention,
+    retentionLock.withPermits(1)(acquireRetention()),
+    () => retentionLock.withPermits(1)(releaseRetention),
   );
 
   const subscribe: PortDiscovery["Service"]["subscribe"] = Effect.fn("PortDiscovery.subscribe")(

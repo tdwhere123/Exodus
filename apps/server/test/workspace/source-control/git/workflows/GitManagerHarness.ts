@@ -42,6 +42,7 @@ import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts
 import * as ProjectSetupScriptRunner from "../../../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../../../../../src/host/settings/serverSettings.ts";
 import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
+import * as VcsStatusAuthority from "../../../../../src/workspace/source-control/git/status/VcsStatusAuthority.ts";
 
 /** A change request the fake host reports. Omitted fields read as an open, undated request. */
 export type FakeChangeRequest = Omit<ChangeRequest, "provider" | "state" | "updatedAt"> & {
@@ -616,7 +617,7 @@ export function preparePullRequestThread(
   return manager.preparePullRequestThread(input);
 }
 
-export function makeManager(input?: {
+export type MakeManagerInput = {
   providerScenario?: FakeProviderScenario;
   pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
   sourceControlProvider?: SourceControlProvider["Service"];
@@ -635,7 +636,14 @@ export function makeManager(input?: {
     ProjectionStore.ProjectionStoreV2Error | ProjectStore.ProjectStoreV2Error,
     ProjectionStore.ProjectionStoreV2 | ProjectStore.ProjectStoreV2
   >;
-}) {
+  /** Use the ambient `VcsStatusAuthority` instead of building a private instance. */
+  useAmbientAuthority?: boolean;
+};
+
+function makeManagerWithAuthority(
+  input: MakeManagerInput | undefined,
+  authorityLayer: Layer.Layer<VcsStatusAuthority.VcsStatusAuthority>,
+) {
   const { service: fakeProvider, calls: providerCalls } = createFakeSourceControlProvider(
     input?.providerScenario,
   );
@@ -752,11 +760,35 @@ export function makeManager(input?: {
       yield* input.seed.pipe(Effect.provideContext(stores), Effect.orDie);
     }
     const manager = yield* GitManager.make.pipe(
-      Effect.provide(layerManager),
+      Effect.provide(Layer.merge(layerManager, authorityLayer)),
       Effect.provideContext(stores),
     );
     return { manager, providerCalls };
   });
+}
+
+function makeManagerPrivate(input?: MakeManagerInput) {
+  return makeManagerWithAuthority(input, VcsStatusAuthority.layer);
+}
+
+function makeManagerAmbient(input?: MakeManagerInput) {
+  return Effect.gen(function* () {
+    const authority = yield* VcsStatusAuthority.VcsStatusAuthority;
+    return yield* makeManagerWithAuthority(
+      input,
+      Layer.succeed(VcsStatusAuthority.VcsStatusAuthority, authority),
+    );
+  });
+}
+
+export function makeManager(
+  input: MakeManagerInput & { readonly useAmbientAuthority: true },
+): ReturnType<typeof makeManagerAmbient>;
+export function makeManager(input?: MakeManagerInput): ReturnType<typeof makeManagerPrivate>;
+export function makeManager(input?: MakeManagerInput) {
+  return input?.useAmbientAuthority === true
+    ? makeManagerAmbient(input)
+    : makeManagerPrivate(input);
 }
 
 export const asThreadId = (threadId: string) => threadId as ThreadId;

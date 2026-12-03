@@ -1,6 +1,5 @@
 import type { CommandId } from "@exodus/contracts/protocol/identity";
 import {
-  isProviderAvailable,
   resolveProjectProviderInstanceEnabled,
   type ServerProvider,
   type ServerProviderModel,
@@ -8,7 +7,6 @@ import {
 import type {
   OrchestrationV2ThreadProjection,
   ProviderOptionDescriptor,
-  ProviderOptionSelection,
 } from "@exodus/contracts/execution";
 import type {
   OrchestratorMcpCapabilitiesInput,
@@ -17,19 +15,32 @@ import type {
   OrchestratorMcpModelOption,
   OrchestratorMcpTarget,
 } from "@exodus/contracts/protocol/mcp";
-import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@exodus/shared/model";
+import { getProviderOptionCurrentValue } from "@exodus/shared/model";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import type { ProviderAdapterRegistryV2 } from "../../../execution/engine/sessions/ProviderAdapterRegistry.ts";
 import type * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
-import type { ProjectService } from "../../../workspace/project/store/ProjectService.ts";
+import {
+  advertisedModel,
+  ChildProviderTargetError,
+  knownProviderOptions,
+  providerInstanceConstraints,
+  resolveChildProviderTarget,
+  withWorkspaceModels,
+} from "../../../execution/provider/catalog/providerCatalog.ts";
 import type { ProviderRegistry } from "../../../execution/provider/registry/ProviderRegistry.ts";
 import type { ServerSettingsService } from "../../../host/settings/serverSettings.ts";
+import type { ProjectService } from "../../../workspace/project/store/ProjectService.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
 import type { McpInvocationScope } from "../../../protocol/command/McpInvocationContext.ts";
 import { failure, threadManagementFailure } from "../access/threadAccess.ts";
 import type { ResolvedTarget } from "./threadControl.ts";
+
+const isChildProviderTargetError = Schema.is(ChildProviderTargetError);
+
+export { withWorkspaceModels };
 
 /**
  * Large catalogs can list hundreds of models, so agents get a short list by
@@ -37,10 +48,6 @@ import type { ResolvedTarget } from "./threadControl.ts";
  */
 const LISTED_MODEL_LIMIT = 8;
 
-/**
- * Lists visible models, keeping pinned models and limiting large catalogs by default.
- * Whole provider words select the provider; partial words filter models when any match.
- */
 function listCapabilityModels(input: {
   readonly provider: ServerProvider;
   readonly preferences:
@@ -55,14 +62,12 @@ function listCapabilityModels(input: {
     .toSorted((a, b) => (rank.get(a.slug) ?? rank.size) - (rank.get(b.slug) ?? rank.size));
   const { instanceId, driver, displayName } = input.provider;
   const providerText = `${instanceId} ${driver} ${displayName ?? ""}`.toLowerCase();
-  // Whole ids like "codex-work" and their parts both name the provider.
   const providerWords = new Set([
     ...providerText.split(/\s+/),
     ...providerText.split(/[^\p{L}\p{N}]+/u),
   ]);
   const modelText = (model: ServerProviderModel) =>
     `${model.slug} ${model.name} ${model.subProvider ?? ""}`.toLowerCase();
-  // Part of a provider word ("agent" in "claudeAgent") names the provider unless a model matches it.
   const modelTerms = input.searchTerms.filter(
     (term) =>
       !providerWords.has(term) &&
@@ -82,7 +87,6 @@ function listCapabilityModels(input: {
   return { listed, omitted: visible.length - listed.length };
 }
 
-/** Names advertised slugs to retry with: same last `/` segment first, else a short list. */
 function advertisedModelsHint(models: ReadonlyArray<ServerProviderModel>, requested: string) {
   const lastSegment = (slug: string) => slug.slice(slug.lastIndexOf("/") + 1).toLowerCase();
   const wanted = lastSegment(requested);
@@ -102,7 +106,6 @@ function advertisedModelsHint(models: ReadonlyArray<ServerProviderModel>, reques
   }.`;
 }
 
-/** Option ids and allowed values are all a delegating agent needs; labels are UI copy. */
 function capabilityModelOption(descriptor: ProviderOptionDescriptor): OrchestratorMcpModelOption {
   const defaultValue = getProviderOptionCurrentValue(descriptor);
   return {
@@ -112,24 +115,6 @@ function capabilityModelOption(descriptor: ProviderOptionDescriptor): Orchestrat
     ...(defaultValue === undefined ? {} : { default: defaultValue }),
   };
 }
-
-const advertisedModel = (provider: ServerProvider, model: string) =>
-  provider.models.find((candidate) => candidate.slug === model) ??
-  provider.models.find((candidate) =>
-    candidate.aliases?.some((alias) => alias.toLowerCase() === model.toLowerCase()),
-  );
-
-/** A folder's own provider config can add models that only its workspace snapshot lists. */
-export const withWorkspaceModels = (
-  providers: ReadonlyArray<ServerProvider>,
-  cwd: string | undefined,
-): ReadonlyArray<ServerProvider> =>
-  cwd === undefined
-    ? providers
-    : providers.map((provider) => {
-        const models = provider.workspaceSnapshots?.find((snap) => snap.cwd === cwd)?.models;
-        return models === undefined ? provider : { ...provider, models };
-      });
 
 const withV = (version: string) => (version.startsWith("v") ? version : `v${version}`);
 
@@ -152,75 +137,6 @@ export const requireAdvertisedModel = (provider: ServerProvider, model: string) 
   );
 };
 
-function providerConstraints(
-  provider: ServerProvider | undefined,
-  supportsOrchestrationV2: boolean,
-): ReadonlyArray<string> {
-  const constraints: Array<string> = [];
-  if (!supportsOrchestrationV2) constraints.push("No V2 provider adapter is registered.");
-  if (provider === undefined) return constraints;
-  if (!isProviderAvailable(provider)) {
-    constraints.push(provider.unavailableReason ?? "Provider driver is unavailable.");
-  }
-  if (!provider.enabled) {
-    constraints.push("Provider instance is disabled.");
-    // Disabled snapshots contain placeholders for installation, health, and auth.
-    return constraints;
-  }
-  if (!provider.installed) constraints.push("Provider executable is not installed.");
-  if (provider.status === "error" || provider.status === "disabled") {
-    constraints.push(provider.message ?? `Provider status is ${provider.status}.`);
-  }
-  if (provider.auth.status === "unauthenticated") {
-    constraints.push("Provider is not authenticated.");
-  }
-  return constraints;
-}
-
-/** exodus_thread_launch keeps a selection as given, so it can hold options its model does not have. */
-function knownOptions(
-  options: ReadonlyArray<ProviderOptionSelection> | undefined,
-  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
-): ReadonlyArray<ProviderOptionSelection> | undefined {
-  if (options === undefined || descriptors === undefined) return options;
-  return options.filter((option) => descriptors.some((descriptor) => descriptor.id === option.id));
-}
-
-/** Skip checks without descriptors; reject duplicate IDs because consumers disagree on precedence. */
-function invalidOptionSelections(
-  selections: ReadonlyArray<ProviderOptionSelection>,
-  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
-): ReadonlyArray<string> {
-  const problems: Array<string> = [];
-  const seen = new Set<string>();
-  for (const selection of selections) {
-    if (seen.has(selection.id)) {
-      problems.push(`Option ${selection.id} was specified more than once.`);
-      continue;
-    }
-    seen.add(selection.id);
-    if (descriptors === undefined) continue;
-    const descriptor = descriptors.find((candidate) => candidate.id === selection.id);
-    if (descriptor === undefined) {
-      const known = descriptors.map((candidate) => candidate.id).join(", ");
-      problems.push(`Unknown option ${selection.id}; supported options: ${known || "none"}.`);
-      continue;
-    }
-    if (descriptor.type === "boolean" && typeof selection.value !== "boolean") {
-      problems.push(`Option ${selection.id} expects a boolean value.`);
-      continue;
-    }
-    if (
-      descriptor.type === "select" &&
-      !descriptor.options.some((choice) => choice.id === selection.value)
-    ) {
-      const choices = descriptor.options.map((choice) => choice.id).join(", ");
-      problems.push(`Option ${selection.id} must be one of: ${choices}.`);
-    }
-  }
-  return problems;
-}
-
 interface CapabilitiesDependencies {
   readonly threadManagement: Pick<
     ThreadManagementService.ThreadManagementService["Service"],
@@ -238,8 +154,6 @@ interface CapabilitiesDependencies {
 
 export const makeCapabilities = (deps: CapabilitiesDependencies) => {
   const loadProviders = deps.providerRegistry.getProviders;
-
-  /** The folder the composer's model picker scans for this thread. */
   const parentWorkspaceCwd = (parent: Pick<OrchestrationV2ThreadProjection, "thread">) =>
     parent.thread.worktreePath
       ? Effect.succeed(parent.thread.worktreePath)
@@ -249,7 +163,6 @@ export const makeCapabilities = (deps: CapabilitiesDependencies) => {
           ),
           Effect.orElseSucceed(() => undefined),
         );
-
   const scanWorkspace = (instanceId: ServerProvider["instanceId"], cwd: string) =>
     deps.projects
       .workspaceScanDirectory(cwd)
@@ -258,11 +171,8 @@ export const makeCapabilities = (deps: CapabilitiesDependencies) => {
           deps.providerRegistry.refreshWorkspaceSnapshot({ instanceId, cwd, scanCwd }),
         ),
       );
-
   const loadOrchestrationCapableInstanceIds = () =>
     deps.providerAdapters.list().pipe(Effect.map((instanceIds) => new Set(instanceIds)));
-
-  /** Background agents miss foreground-only health probes; re-probe once before refusing. */
   const assertTargetEnabledForProject = (
     parent: Pick<OrchestrationV2ThreadProjection, "thread">,
     commandId: CommandId,
@@ -275,139 +185,47 @@ export const makeCapabilities = (deps: CapabilitiesDependencies) => {
         instanceId: target.modelSelection.instanceId,
       })
       .pipe(Effect.mapError(threadManagementFailure));
-
-  // Shares OrchestratorMcpService.resolveTarget's span when resolving a driver-only target.
-  const resolveDriverInstanceId = Effect.fnUntraced(function* (
-    parent: Pick<OrchestrationV2ThreadProjection, "thread">,
-    requestedDriver: NonNullable<OrchestratorMcpTarget["driverKind"]>,
-    providers: ReadonlyArray<ServerProvider>,
-    capableIds: ReadonlySet<ServerProvider["instanceId"]>,
-    skipProjectEnablementFilter: boolean,
-  ) {
-    const candidates = providers.filter(
-      (p) => p.driver === requestedDriver && capableIds.has(p.instanceId),
-    );
-    if (candidates.length === 0) {
-      return yield* failure(
-        "provider_unavailable",
-        `No V2 provider adapter is registered for driver ${requestedDriver}.`,
-      );
-    }
-    const healthy = candidates.filter((c) => providerConstraints(c, true).length === 0);
-    const inherited = healthy.find((c) => c.instanceId === parent.thread.modelSelection.instanceId);
-    const ordered = [
-      ...(inherited === undefined ? [] : [inherited]),
-      ...healthy.filter((c) => c !== inherited),
-    ];
-    for (const candidate of ordered) {
-      if (
-        skipProjectEnablementFilter ||
-        (yield* deps.threadManagement.isProviderInstanceEnabledForProject({
-          projectId: parent.thread.projectId,
-          instanceId: candidate.instanceId,
-        }))
-      ) {
-        return candidate.instanceId;
-      }
-    }
-    return yield* failure(
-      "provider_unavailable",
-      healthy.length === 0
-        ? `No available V2 provider instance for driver ${requestedDriver}.`
-        : `No instance of driver ${requestedDriver} is enabled for this project.`,
-    );
-  });
-
+  const childTargetFailure = (error: unknown) =>
+    isChildProviderTargetError(error)
+      ? failure(error.code, error.message)
+      : threadManagementFailure(error);
   const resolveTarget = Effect.fn("OrchestratorMcpService.resolveTarget")(function* (input: {
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
     readonly target: OrchestratorMcpTarget | undefined;
     readonly providers: ReadonlyArray<ServerProvider>;
-    /** Receipt replays bypass current settings because they start no work. Dispatch must reuse the checked command ID. */
     readonly skipProjectEnablementFilter?: boolean;
   }): Effect.fn.Return<ResolvedTarget, OrchestratorMcpFailure> {
-    const requestedDriver = input.target?.driverKind;
     const capableIds = yield* loadOrchestrationCapableInstanceIds();
-    const instanceId =
-      input.target?.providerInstanceId ??
-      (requestedDriver !== undefined
-        ? yield* resolveDriverInstanceId(
-            input.parent,
-            requestedDriver,
-            input.providers,
-            capableIds,
-            input.skipProjectEnablementFilter === true,
-          )
-        : input.parent.thread.modelSelection.instanceId);
-
-    const provider = input.providers.find((candidate) => candidate.instanceId === instanceId);
-    if (provider === undefined) {
-      return yield* failure(
-        "provider_unavailable",
-        `Provider instance ${instanceId} is not registered.`,
-      );
+    const resolved = yield* resolveChildProviderTarget({
+      parent: {
+        modelSelection: input.parent.thread.modelSelection,
+      },
+      target:
+        input.target === undefined
+          ? undefined
+          : {
+              driverKind: input.target.driverKind,
+              providerInstanceId: input.target.providerInstanceId,
+              model: input.target.model,
+              options: input.target.options,
+            },
+      providers: input.providers,
+      capableIds,
+      skipProjectEnablementFilter: input.skipProjectEnablementFilter,
+      isEnabledForProject: (instanceId) =>
+        deps.threadManagement.isProviderInstanceEnabledForProject({
+          projectId: input.parent.thread.projectId,
+          instanceId,
+        }),
+    }).pipe(Effect.mapError(childTargetFailure));
+    const provider = input.providers.find(
+      (candidate) => candidate.instanceId === resolved.modelSelection.instanceId,
+    );
+    if (input.target?.model !== undefined && provider !== undefined) {
+      yield* requireAdvertisedModel(provider, resolved.modelSelection.model);
     }
-    if (requestedDriver !== undefined && provider.driver !== requestedDriver) {
-      return yield* failure(
-        "invalid_request",
-        `Provider instance ${instanceId} uses driver ${provider.driver}, not ${requestedDriver}.`,
-      );
-    }
-    const constraints = providerConstraints(provider, capableIds.has(provider.instanceId));
-    if (constraints.length > 0) {
-      return yield* failure(
-        "provider_unavailable",
-        `Provider ${instanceId} cannot run a child task: ${constraints.join(" ")}`,
-      );
-    }
-
-    const inherited = input.parent.thread.modelSelection;
-    const requestedModel = input.target?.model;
-    const model =
-      requestedModel ??
-      (instanceId === inherited.instanceId ? inherited.model : provider.models[0]?.slug);
-    if (model === undefined) {
-      return yield* failure(
-        "model_unavailable",
-        `Provider ${instanceId} has no model available for inheritance.`,
-      );
-    }
-    if (requestedModel !== undefined) yield* requireAdvertisedModel(provider, model);
-    const advertised = advertisedModel(provider, model);
-    const descriptors = advertised?.capabilities?.optionDescriptors;
-    const requestedOptions = withLegacyUltracodeEffort(descriptors, input.target?.options);
-    if (requestedOptions !== undefined) {
-      const invalid = invalidOptionSelections(requestedOptions, descriptors);
-      if (invalid.length > 0) {
-        return yield* failure(
-          "invalid_request",
-          `Model ${model} on provider ${instanceId} rejected options: ${invalid.join(" ")}`,
-        );
-      }
-    }
-
-    const inheritsOptions =
-      instanceId === inherited.instanceId &&
-      (advertised?.slug ?? model) ===
-        (advertisedModel(provider, inherited.model)?.slug ?? inherited.model);
-    const inheritedOptions = inheritsOptions
-      ? knownOptions(withLegacyUltracodeEffort(descriptors, inherited.options), descriptors)
-      : undefined;
-    const options =
-      requestedOptions === undefined
-        ? inheritedOptions
-        : [
-            ...new Map(
-              (requestedOptions.length === 0 ? [] : (inheritedOptions ?? []))
-                .concat(requestedOptions)
-                .map((selection) => [selection.id, selection]),
-            ).values(),
-          ];
-    return {
-      modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
-      supportedRuntimeModes: provider.supportedRuntimeModes,
-    };
+    return resolved;
   });
-
   const resolveTargetRechecking = (
     input: Parameters<typeof resolveTarget>[0] & { readonly cwd: string | undefined },
   ) => {
@@ -438,7 +256,6 @@ export const makeCapabilities = (deps: CapabilitiesDependencies) => {
       ),
     );
   };
-
   const capabilities = Effect.fn("OrchestratorMcpService.capabilities")(function* (
     scope: McpInvocationScope,
     input: OrchestratorMcpCapabilitiesInput = {},
@@ -475,11 +292,10 @@ export const makeCapabilities = (deps: CapabilitiesDependencies) => {
       parentThreadId: parent?.thread.id ?? null,
       inheritedProviderInstanceId: inherited?.instanceId ?? null,
       inheritedModel: inherited?.model ?? null,
-      inheritedOptions: knownOptions(inherited?.options, inheritedDescriptors) ?? [],
+      inheritedOptions: knownProviderOptions(inherited?.options, inheritedDescriptors) ?? [],
       runtimeMode: limits.runtimeMode,
       interactionMode: limits.interactionMode,
       providers: providers.map((provider) => {
-        // Snapshots list instances any project enables; delegate_task checks the caller's project.
         const enabledForCaller =
           parent === undefined ||
           resolveProjectProviderInstanceEnabled(
@@ -487,7 +303,7 @@ export const makeCapabilities = (deps: CapabilitiesDependencies) => {
             parent.thread.projectId,
             provider.instanceId,
           );
-        const constraints = providerConstraints(
+        const constraints = providerInstanceConstraints(
           enabledForCaller ? provider : { ...provider, enabled: false },
           capableIds.has(provider.instanceId),
         );
@@ -517,8 +333,9 @@ export const makeCapabilities = (deps: CapabilitiesDependencies) => {
             };
           }),
           ...(omitted === 0 ? {} : { omittedModels: omitted }),
-          ...((provider.supportedRuntimeModes?.length ?? 0) > 0
-            ? { runtimeModes: [...provider.supportedRuntimeModes!] }
+          ...(provider.supportedRuntimeModes !== undefined &&
+          provider.supportedRuntimeModes.length > 0
+            ? { runtimeModes: [...provider.supportedRuntimeModes] }
             : {}),
           canRunChildTask: constraints.length === 0,
           canRunCrossProviderChildTask: constraints.length === 0,
@@ -537,7 +354,6 @@ export const makeCapabilities = (deps: CapabilitiesDependencies) => {
       },
     } satisfies OrchestratorMcpCapabilitiesResult;
   });
-
   return {
     capabilities,
     loadProviders,

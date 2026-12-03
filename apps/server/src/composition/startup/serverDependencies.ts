@@ -101,7 +101,7 @@ import * as WebhookRoute from "../../transport/http/routes/webhookRoute.ts";
 import * as McpHttpServer from "../../transport/mcp/server/McpHttpServer.ts";
 import * as Ws from "../../transport/ws/ws.ts";
 import * as WorkflowForge from "../../workflow/observation/WorkflowForge.ts";
-import * as DeviceService from "../../workspace/device/service/DeviceService.ts";
+import { layer as deviceHostLayer } from "../../workspace/device/service/DeviceHostRegistry.ts";
 import * as KnownWorkspaces from "../../workspace/files/fs/KnownWorkspaces.ts";
 import * as TaskFolderStore from "../../workspace/files/fs/TaskFolderStore.ts";
 import * as TaskFolders from "../../workspace/files/fs/TaskFolders.ts";
@@ -152,7 +152,7 @@ import { layerProviderDrivers } from "../drivers/providerBuiltInDrivers.ts";
 import { terminalProviderEnvironment } from "../drivers/providerTerminalEnvironment.ts";
 import { layerSecretProviderDrivers } from "../drivers/secretProviderDefinitions.ts";
 import * as SourceControlBuiltInDrivers from "../drivers/sourceControlBuiltInDrivers.ts";
-import { BUILT_IN_SOURCE_CONTROL_DRIVER_LIST } from "../drivers/sourceControlDefinitions.ts";
+import { BUILT_IN_SOURCE_CONTROL_DRIVER_KINDS } from "../drivers/sourceControlDefinitions.ts";
 import type * as LegacyLayers from "../legacy/legacyLayers.ts";
 import * as AccessHostPorts from "../runtime/accessHostPorts.ts";
 import * as DatabaseStorage from "../runtime/maintenance/DatabaseStorage.ts";
@@ -260,7 +260,7 @@ const layerRepositoryIdentityResolver = Layer.effect(
     const registry = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
     return yield* RepositoryIdentityResolver.make({
       refine: Effect.fn(function* (identity: RepositoryIdentity) {
-        for (const { kind } of BUILT_IN_SOURCE_CONTROL_DRIVER_LIST) {
+        for (const kind of BUILT_IN_SOURCE_CONTROL_DRIVER_KINDS) {
           const provider = yield* registry.get(kind);
           if (provider.refineRepositoryIdentity === undefined) continue;
           const refined = yield* provider.refineRepositoryIdentity({
@@ -380,7 +380,7 @@ const layerPreview = Layer.empty.pipe(
   Layer.provideMerge(layerPortScanner),
 );
 
-const layerDevice = DeviceService.layer.pipe(
+const layerDevice = deviceHostLayer.pipe(
   Layer.provide(layerServerSettings),
   Layer.provide(ProcessRunner.layer),
   Layer.provide(NetService.layer),

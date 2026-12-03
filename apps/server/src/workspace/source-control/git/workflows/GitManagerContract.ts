@@ -97,6 +97,9 @@ export class GitManager extends Context.Service<
     readonly invalidateLocalStatus: (cwd: string) => Effect.Effect<void, never, never>;
     readonly invalidateRemoteStatus: (cwd: string) => Effect.Effect<void, never, never>;
     readonly invalidateStatus: (cwd: string) => Effect.Effect<void, never, never>;
+    readonly invalidateLocalStatusReads: (cwd: string) => Effect.Effect<void, never, never>;
+    readonly invalidateRemoteStatusReads: (cwd: string) => Effect.Effect<void, never, never>;
+    readonly invalidateStatusReads: (cwd: string) => Effect.Effect<void, never, never>;
     readonly resolvePullRequest: (
       input: GitPullRequestRefInput,
     ) => Effect.Effect<GitResolvePullRequestResult, GitManagerServiceError, never>;

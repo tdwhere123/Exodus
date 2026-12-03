@@ -33,6 +33,9 @@ export const DEFAULT_THREAD_LIST_LIMIT = 10;
 export const DEFAULT_THREAD_READ_LIMIT = 10;
 export const DEFAULT_THREAD_RUN_LIMIT = 10;
 export const DEFAULT_THREAD_ITEM_MAX_CHARS = 500;
+/** Exhaustive CLI paging through a thread, still under the MCP result budget. */
+export const THREAD_READ_PAGE_LIMIT = 100;
+export const THREAD_READ_PAGE_ITEM_MAX_CHARS = 20_000;
 const THREAD_PULL_REQUEST_PREVIEW_LIMIT = 5;
 // Claude Code saves MCP results over ~25k tokens to a file instead of showing them. Bytes, not
 // chars: CJK text runs near one token per char, which a char budget lets through at 30k tokens.

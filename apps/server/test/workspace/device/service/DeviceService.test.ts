@@ -40,8 +40,12 @@ import { makeDeviceHubOperations } from "../../../../src/workspace/device/servic
 import { NodeRuntimeUnavailableError } from "@exodus/shared/nodeRuntime";
 
 import * as DeviceService from "../../../../src/workspace/device/service/DeviceService.ts";
+import { make as makeDeviceHostRegistry } from "../../../../src/workspace/device/service/DeviceHostRegistry.ts";
 import * as SshDeviceHost from "../../../../src/workspace/device/hosts/SshDeviceHost.ts";
-import { agentDeviceSession, releaseAgentDeviceSession } from "../../../../src/workspace/device/control/AgentDeviceTarget.ts";
+import {
+  agentDeviceSession,
+  releaseAgentDeviceSession,
+} from "../../../../src/workspace/device/control/AgentDeviceTarget.ts";
 import { ensureDeviceHub } from "../../../../src/workspace/device/service/DeviceToolchain.ts";
 
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
@@ -764,7 +768,7 @@ it.effect.each([
 ])("Test connection preserves $name guidance across the wire", ({ exitCode, stderr, reason }) =>
   Effect.gen(function* () {
     const { host } = yield* fixture();
-    const service = yield* DeviceService.make.pipe(
+    const service = yield* makeDeviceHostRegistry.pipe(
       Effect.provideService(DeviceHost.DeviceHost, host),
       Effect.provideService(ProcessRunner.ProcessRunner, {
         run: () => Effect.die("Testing SSH does not install local tools"),
@@ -1777,7 +1781,7 @@ it.effect("reconciles SSH host settings without publishing no-op changes", () =>
       stop: Effect.void,
       stopAgent: Effect.void,
     };
-    const service = yield* DeviceService.make.pipe(
+    const service = yield* makeDeviceHostRegistry.pipe(
       Effect.provideService(DeviceHost.DeviceHost, localHost),
       Effect.provideService(ServerSettings.ServerSettingsService, {
         ...settings,
@@ -1899,7 +1903,7 @@ it.effect.each(["exit", "missing"] as const)(
         stdoutInvalidUtf8: false,
         stderrInvalidUtf8: false,
       };
-      const service = yield* DeviceService.make.pipe(
+      const service = yield* makeDeviceHostRegistry.pipe(
         Effect.provideService(DeviceHost.DeviceHost, host),
         Effect.provideService(ProcessRunner.ProcessRunner, {
           run: ({ command, args }) =>

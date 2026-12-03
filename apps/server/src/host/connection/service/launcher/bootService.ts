@@ -10,17 +10,13 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Schedule from "effect/Schedule";
-import { CliError } from "effect/cli";
 import { HttpClient } from "effect/http";
-import * as Schema from "effect/Schema";
 
 import { CLI_RELEASE_BASE_URL_ENV } from "@exodus/shared/cliRelease";
 
 import * as ProcessRunner from "../../../../platform/process/processRunner.ts";
 import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
 import {
-  serviceLauncherIsRunning,
   serviceLauncherLockPath,
   serviceTaskName,
   waitForServiceLauncherExit,
@@ -45,734 +41,65 @@ import {
   serviceTaskIsDisabled,
   serviceUnitBaseDirOf as bootServiceBaseDirOf,
   serviceUnitEnvironmentValueOf,
-  renderSystemdEnvironmentAssignment,
-  withoutSystemdEnvironmentAssignment,
   parseServiceState,
   serviceStateActiveVersion,
   serviceStateHasPendingUpdate,
-  systemdUnitDirectoryOf,
   type ServiceState,
 } from "./serviceProtocol.ts";
+import {
+  BOOT_SERVICE_LOG_FILE,
+  BOOT_SERVICE_TASK_FILE,
+  BOOT_SERVICE_UNIT_FILE,
+  BootServiceBaseDirUnsupportedError,
+  BootServiceCommandError,
+  BootServiceDowngradeRefusedError,
+  BootServiceInstallError,
+  BootServiceOtherBaseDirError,
+  BootServiceUnsupportedError,
+  BootServiceUpdatePendingError,
+  type BootServiceError,
+  type BootServiceHandoff,
+  type BootServicePlan,
+  type BootServiceStatus,
+  type BootServiceStep,
+  WINDOWS_TASK_NOT_FOUND,
+  type WindowsSession,
+  readSystemdUnitDirectory,
+  selectBootServiceManager,
+  systemdUnsafeValue,
+} from "./bootServiceInstall.ts";
+import { makeBootServiceControl } from "./bootServiceControl.ts";
 
 export {
   serviceUnitBaseDirOf as bootServiceBaseDirOf,
   serviceUnitProgramOf as bootServiceProgramOf,
 } from "./serviceProtocol.ts";
 
-const BOOT_SERVICE_NAME = "exodus";
-export const BOOT_SERVICE_UNIT_FILE = `${BOOT_SERVICE_NAME}.service`;
-// Distinct from the desktop bundle id so launchd and TCC records never collide.
-export const BOOT_SERVICE_LAUNCHD_LABEL = "com.exodus.exodus.service";
-export const BOOT_SERVICE_PLIST_FILE = `${BOOT_SERVICE_LAUNCHD_LABEL}.plist`;
-const BOOT_SERVICE_LOG_FILE = "boot-service.log";
-/** `schtasks /Query /HRESULT` exits with this when the task is not registered. */
-const WINDOWS_TASK_NOT_FOUND = 0x80070002;
-/** Task Scheduler keeps its own copy; this one lets status and repair read the task back. */
-const BOOT_SERVICE_TASK_FILE = `${BOOT_SERVICE_NAME}-task.xml`;
-
-/** systemd expands `%` specifiers, including in unquoted append-log paths. */
-function escapeSystemdSpecifiers(value: string): string {
-  return value.replaceAll("%", "%%");
-}
-
-function quoteSystemdValue(value: string): string {
-  const escaped = escapeSystemdSpecifiers(value);
-  return /[\s"'\\]/.test(escaped)
-    ? `"${escaped.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`
-    : escaped;
-}
-
-/** Windows paths cannot contain `"`; only backslashes before the closing quote need doubling. */
-const quoteWindowsArgument = (value: string) => `"${value.replace(/(\\+)$/, "$1$1")}"`;
-
-export interface BootServicePlan {
-  readonly program: ReadonlyArray<string>;
-  readonly baseDir: string;
-  readonly logPath: string;
-  readonly unitPath: string;
-  readonly installBinDir?: string;
-  readonly environmentPath?: string;
-  readonly handedOff?: boolean;
-}
-
-// systemd refuses quotes, backslashes and controls in the executable, even quoted.
-const systemdUnsafeValue = (plan: BootServicePlan) =>
-  /[\x00-\x1f\x7f"'\\]/.test(plan.program[0] ?? "");
-
-/** Service units cannot rely on the user's shell or PATH. */
-export function renderBootServiceUnit(plan: BootServicePlan): string {
-  if (systemdUnsafeValue(plan)) {
-    throw new BootServiceBaseDirUnsupportedError({ baseDir: plan.baseDir });
-  }
-  // The user manager has no reliable network-online target; server networking retries itself.
-  return [
-    "[Unit]",
-    "Description=T3 Code server",
-    "StartLimitIntervalSec=300",
-    "StartLimitBurst=5",
-    "",
-    "[Service]",
-    "Type=simple",
-    "WorkingDirectory=%h",
-    ...(plan.environmentPath === undefined
-      ? []
-      : [renderSystemdEnvironmentAssignment("PATH", plan.environmentPath)]),
-    renderSystemdEnvironmentAssignment("EXODUS_HOME", plan.baseDir),
-    ...(plan.installBinDir === undefined
-      ? []
-      : [renderSystemdEnvironmentAssignment("EXODUS_INSTALL_BIN_DIR", plan.installBinDir)]),
-    renderSystemdEnvironmentAssignment(SERVICE_UNIT_ENV, BOOT_SERVICE_UNIT_FILE),
-    `ExecStart=${plan.program.map(quoteSystemdValue).join(" ")}`,
-    // Launcher marks an explicit stop first; systemd SIGKILLs the cgroup if that times out.
-    "KillMode=mixed",
-    // Helpers share this cgroup; default OOMPolicy=stop would stop the unit if one is OOM-killed.
-    "OOMPolicy=continue",
-    "Restart=always",
-    "RestartSec=5",
-    "CPUWeight=1000",
-    "IOWeight=1000",
-    // Reclaim takes the agents' unprotected pages first; root caps user.slice / user@.service.
-    "MemoryLow=1536M",
-    // Lowest user-manager score (below other services at 200 and agents at 800); protect drops further.
-    "OOMScoreAdjust=100",
-    "ManagedOOMPreference=avoid",
-    `StandardOutput=append:${escapeSystemdSpecifiers(plan.logPath)}`,
-    `StandardError=append:${escapeSystemdSpecifiers(plan.logPath)}`,
-    "",
-    "[Install]",
-    "WantedBy=default.target",
-    "",
-  ].join("\n");
-}
-
-function escapeXmlText(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
-/** Launch agents cannot rely on the user's shell or PATH. */
-export function renderBootServicePlist(
-  plan: BootServicePlan,
-  options: { readonly homeDir: string; readonly environmentPath: string },
-): string {
-  // Allow 90s stops for update handoffs.
-  // Interactive avoids background throttling.
-  // AbandonProcessGroup=false reaps agents only on launcher exit, preserving them across child updates.
-  return [
-    `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">`,
-    `<plist version="1.0">`,
-    `<dict>`,
-    `  <key>Label</key>`,
-    `  <string>${BOOT_SERVICE_LAUNCHD_LABEL}</string>`,
-    `  <key>ProgramArguments</key>`,
-    `  <array>`,
-    ...plan.program.map((argument) => `    <string>${escapeXmlText(argument)}</string>`),
-    `  </array>`,
-    `  <key>EnvironmentVariables</key>`,
-    `  <dict>`,
-    `    <key>PATH</key>`,
-    `    <string>${escapeXmlText(options.environmentPath)}</string>`,
-    `    <key>EXODUS_HOME</key>`,
-    `    <string>${escapeXmlText(plan.baseDir)}</string>`,
-    ...(plan.installBinDir === undefined
-      ? []
-      : [
-          `    <key>EXODUS_INSTALL_BIN_DIR</key>`,
-          `    <string>${escapeXmlText(plan.installBinDir)}</string>`,
-        ]),
-    `    <key>${SERVICE_UNIT_ENV}</key>`,
-    `    <string>${BOOT_SERVICE_PLIST_FILE}</string>`,
-    `  </dict>`,
-    `  <key>WorkingDirectory</key>`,
-    `  <string>${escapeXmlText(options.homeDir)}</string>`,
-    `  <key>RunAtLoad</key>`,
-    `  <true/>`,
-    `  <key>KeepAlive</key>`,
-    `  <true/>`,
-    `  <key>ThrottleInterval</key>`,
-    `  <integer>5</integer>`,
-    `  <key>ExitTimeOut</key>`,
-    `  <integer>90</integer>`,
-    `  <key>ProcessType</key>`,
-    `  <string>Interactive</string>`,
-    `  <key>StandardOutPath</key>`,
-    `  <string>${escapeXmlText(plan.logPath)}</string>`,
-    `  <key>StandardErrorPath</key>`,
-    `  <string>${escapeXmlText(plan.logPath)}</string>`,
-    `</dict>`,
-    `</plist>`,
-    ``,
-  ].join("\n");
-}
-
-/**
- * Task Scheduler can neither set variables nor redirect output, so the launcher takes them as
- * flags. A console program started by a task opens a window unless a headless console hosts it.
- * No XML declaration: the file is written as UTF-16LE with a BOM (see `encodeServiceTask`).
- */
-export function renderBootServiceTask(
-  plan: BootServicePlan,
-  options: { readonly userId: string; readonly homeDir: string; readonly conhostPath: string },
-): string {
-  const launcherArguments = [
-    ...plan.program,
-    "--base-dir",
-    plan.baseDir,
-    "--log-file",
-    plan.logPath,
-    "--service-unit",
-    BOOT_SERVICE_TASK_FILE,
-  ]
-    .map(quoteWindowsArgument)
-    .join(" ");
-  // conhost reports exit code 0 whatever the launcher returns, so restart-on-failure never
-  // fires. A repeating trigger with IgnoreNew starts the task again within a minute instead.
-  // Priority 5 is normal; the default 7 runs below it.
-  return [
-    `<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">`,
-    `  <RegistrationInfo>`,
-    `    <Description>T3 Code server</Description>`,
-    `  </RegistrationInfo>`,
-    `  <Triggers>`,
-    `    <LogonTrigger>`,
-    `      <UserId>${escapeXmlText(options.userId)}</UserId>`,
-    `    </LogonTrigger>`,
-    `    <TimeTrigger>`,
-    `      <StartBoundary>2000-01-01T00:00:00</StartBoundary>`,
-    `      <Repetition>`,
-    `        <Interval>PT1M</Interval>`,
-    `      </Repetition>`,
-    `    </TimeTrigger>`,
-    `  </Triggers>`,
-    `  <Principals>`,
-    `    <Principal id="Author">`,
-    `      <UserId>${escapeXmlText(options.userId)}</UserId>`,
-    `      <LogonType>InteractiveToken</LogonType>`,
-    `      <RunLevel>LeastPrivilege</RunLevel>`,
-    `    </Principal>`,
-    `  </Principals>`,
-    `  <Settings>`,
-    `    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>`,
-    `    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>`,
-    `    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>`,
-    `    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>`,
-    `    <Priority>5</Priority>`,
-    `  </Settings>`,
-    `  <Actions Context="Author">`,
-    `    <Exec>`,
-    `      <Command>${escapeXmlText(options.conhostPath)}</Command>`,
-    `      <Arguments>--headless ${escapeXmlText(launcherArguments)}</Arguments>`,
-    `      <WorkingDirectory>${escapeXmlText(options.homeDir)}</WorkingDirectory>`,
-    `    </Exec>`,
-    `  </Actions>`,
-    `</Task>`,
-    ``,
-  ].join("\n");
-}
-
-export type BootServiceStep = {
-  readonly step: string;
-  /** Non-zero exit is logged and ignored. */
-  readonly optional?: boolean;
-  readonly timeout?: Duration.Input;
-} & (
-  | { readonly command: string; readonly args: ReadonlyArray<string> }
-  /** A step no command can do, such as waiting for the Windows launcher to exit. */
-  | { readonly run: Effect.Effect<void, BootServiceCommandError> }
-);
-
-/** Must exceed systemd TimeoutStopSec and launchd ExitTimeOut (both 90s) to avoid shutdown races. */
-const STOP_STEP_TIMEOUT = Duration.seconds(120);
-
-interface BootServiceHandoff {
-  readonly prepare: ReadonlyArray<BootServiceStep>;
-  readonly restart: ReadonlyArray<BootServiceStep>;
-}
-
-export interface BootServiceManager {
-  readonly kind: "systemd" | "launchd" | "schtasks";
-  readonly unitPath: string;
-  readonly render: (plan: BootServicePlan) => string;
-  readonly stop: ReadonlyArray<BootServiceStep>;
-  readonly activate: ReadonlyArray<BootServiceStep>;
-  readonly restart: ReadonlyArray<BootServiceStep>;
-  /** Queue a restart owned by the manager, since stopping would kill the caller. */
-  readonly handoff?: BootServiceHandoff;
-  readonly deactivate: ReadonlyArray<BootServiceStep>;
-  readonly finalize: ReadonlyArray<BootServiceStep>;
-}
-
-const defaultSystemdUnitDir = (path: Path.Path, homeDir: string, xdgConfigHome: string) =>
-  path.join(
-    path.isAbsolute(xdgConfigHome) ? xdgConfigHome : path.join(homeDir, ".config"),
-    "systemd",
-    "user",
-  );
-
-const scheduledTaskPath = (path: Path.Path, localAppData: string) =>
-  path.join(localAppData, "exodus", BOOT_SERVICE_TASK_FILE);
-
-const launchdPlistPath = (path: Path.Path, homeDir: string) =>
-  path.join(homeDir, "Library", "LaunchAgents", BOOT_SERVICE_PLIST_FILE);
-
-function systemdManager(input: {
-  readonly path: Path.Path;
-  readonly unitDir: string;
-}): BootServiceManager {
-  const unitPath = input.path.join(input.unitDir, BOOT_SERVICE_UNIT_FILE);
-  // Once StartLimitBurst trips, systemd refuses every start until the failed state is cleared.
-  const resetFailed = {
-    step: "clearing the service's failed state",
-    optional: true,
-    command: "systemctl",
-    args: ["--user", "reset-failed", BOOT_SERVICE_UNIT_FILE],
-  };
-  const prepareActivation = [
-    {
-      step: "reloading systemd user units",
-      command: "systemctl",
-      args: ["--user", "daemon-reload"],
-    },
-    {
-      step: "enabling the service",
-      command: "systemctl",
-      args: ["--user", "enable", BOOT_SERVICE_UNIT_FILE],
-    },
-    resetFailed,
-  ];
-  return {
-    kind: "systemd",
-    unitPath,
-    render: renderBootServiceUnit,
-    stop: [
-      {
-        step: "stopping the installed service",
-        command: "systemctl",
-        args: ["--user", "stop", BOOT_SERVICE_UNIT_FILE],
-        timeout: STOP_STEP_TIMEOUT,
-      },
-    ],
-    activate: [
-      ...prepareActivation,
-      {
-        step: "starting the service",
-        command: "systemctl",
-        args: ["--user", "restart", BOOT_SERVICE_UNIT_FILE],
-      },
-    ],
-    restart: [
-      resetFailed,
-      {
-        step: "restarting the service after a failed update",
-        command: "systemctl",
-        args: ["--user", "restart", BOOT_SERVICE_UNIT_FILE],
-      },
-    ],
-    handoff: {
-      prepare: prepareActivation,
-      restart: [
-        {
-          step: "restarting the service",
-          command: "systemctl",
-          args: ["--user", "restart", "--no-block", BOOT_SERVICE_UNIT_FILE],
-        },
-      ],
-    },
-    deactivate: [
-      {
-        step: "stopping the service",
-        command: "systemctl",
-        args: ["--user", "disable", "--now", BOOT_SERVICE_UNIT_FILE],
-        timeout: STOP_STEP_TIMEOUT,
-      },
-    ],
-    finalize: [
-      {
-        step: "reloading systemd user units",
-        command: "systemctl",
-        args: ["--user", "daemon-reload"],
-      },
-    ],
-  };
-}
-
-function launchdManager(input: {
-  readonly path: Path.Path;
-  readonly homeDir: string;
-  readonly uid: number;
-  readonly environmentPath: string;
-}): BootServiceManager {
-  const unitPath = launchdPlistPath(input.path, input.homeDir);
-  const domainTarget = `gui/${input.uid}`;
-  const serviceTarget = `${domainTarget}/${BOOT_SERVICE_LAUNCHD_LABEL}`;
-  // Unloaded jobs may reject bootout/enable. Bootstrap starts RunAtLoad/KeepAlive jobs; kickstart would restart them.
-  return {
-    kind: "launchd",
-    unitPath,
-    render: (plan) =>
-      renderBootServicePlist(plan, {
-        homeDir: input.homeDir,
-        environmentPath: input.environmentPath,
-      }),
-    // bootout --wait is undocumented but waits through ExitTimeOut, preventing bootstrap EIO races.
-    stop: [
-      {
-        step: "stopping the installed launch agent",
-        command: "launchctl",
-        args: ["bootout", "--wait", serviceTarget],
-        optional: true,
-        timeout: STOP_STEP_TIMEOUT,
-      },
-    ],
-    activate: [
-      // A persisted `launchctl disable` override refuses bootstrap; clear it.
-      {
-        step: "enabling the launch agent",
-        command: "launchctl",
-        args: ["enable", serviceTarget],
-        optional: true,
-      },
-      {
-        step: "starting the service",
-        command: "launchctl",
-        args: ["bootstrap", domainTarget, unitPath],
-      },
-    ],
-    restart: [
-      {
-        step: "restarting the service after a failed update",
-        command: "launchctl",
-        args: ["bootstrap", domainTarget, unitPath],
-      },
-    ],
-    // Persisted launchctl disable overrides would block reinstall.
-    deactivate: [
-      {
-        step: "stopping the service",
-        command: "launchctl",
-        args: ["bootout", "--wait", serviceTarget],
-        optional: true,
-        timeout: STOP_STEP_TIMEOUT,
-      },
-    ],
-    finalize: [],
-  };
-}
-
-export interface WindowsSession {
-  readonly localAppData: string;
-  /** `DOMAIN\user`, the account whose logon starts the task. */
-  readonly userId: string;
-  readonly taskName: string;
-  readonly systemRoot: string;
-}
-
-/** The steps one `schtasks` command cannot do. */
-interface WindowsTaskSteps {
-  /** Disables the task, or the repeating trigger restarts a service that should stay stopped. */
-  readonly disable: Effect.Effect<void, BootServiceCommandError>;
-  /** Ends the task and waits for its launcher to exit; Task Scheduler does not wait. */
-  readonly stopLauncher: Effect.Effect<void, BootServiceCommandError>;
-  readonly remove: Effect.Effect<void, BootServiceCommandError>;
-}
-
-function schtasksManager(input: {
-  readonly path: Path.Path;
-  readonly homeDir: string;
-  readonly session: WindowsSession;
-  readonly steps: WindowsTaskSteps;
-}): BootServiceManager {
-  const unitPath = scheduledTaskPath(input.path, input.session.localAppData);
-  const task = ["/TN", input.session.taskName];
-  const register = {
-    step: "registering the scheduled task",
-    command: "schtasks",
-    args: ["/Create", "/XML", unitPath, ...task, "/F"],
-  };
-  const run = { step: "starting the service", command: "schtasks", args: ["/Run", ...task] };
-  const stop: ReadonlyArray<BootServiceStep> = [
-    { step: "disabling the scheduled task", run: input.steps.disable },
-    {
-      step: "stopping the installed service",
-      run: input.steps.stopLauncher,
-      timeout: STOP_STEP_TIMEOUT,
-    },
-  ];
-  return {
-    kind: "schtasks",
-    unitPath,
-    render: (plan) =>
-      renderBootServiceTask(plan, {
-        userId: input.session.userId,
-        homeDir: input.homeDir,
-        conhostPath: input.path.join(input.session.systemRoot, "System32", "conhost.exe"),
-      }),
-    stop,
-    // Registration also enables the task.
-    activate: [register, run],
-    restart: [
-      {
-        step: "enabling the scheduled task",
-        command: "schtasks",
-        args: ["/Change", ...task, "/ENABLE"],
-      },
-      { ...run, step: "restarting the service after a failed update" },
-    ],
-    // Ending the task kills only its console host; the launcher sees the console close and
-    // stops gracefully while the replacement waits for its lock.
-    handoff: {
-      prepare: [register],
-      restart: [
-        {
-          step: "ending the scheduled task",
-          command: "schtasks",
-          args: ["/End", ...task],
-          optional: true,
-        },
-        { ...run, step: "restarting the service" },
-      ],
-    },
-    deactivate: [...stop, { step: "removing the scheduled task", run: input.steps.remove }],
-    finalize: [],
-  };
-}
-
-function selectBootServiceManager(input: {
-  readonly platform: NodeJS.Platform;
-  readonly homeDir: string;
-  readonly xdgConfigHome: string;
-  readonly systemdUnitDir: string | undefined;
-  readonly uid: number | undefined;
-  readonly path: Path.Path;
-  readonly environmentPath: string;
-  readonly windows?: { readonly session: WindowsSession; readonly steps: WindowsTaskSteps };
-}): BootServiceManager | undefined {
-  if (input.homeDir === "") {
-    return undefined;
-  }
-  if (input.platform === "win32" && input.windows !== undefined) {
-    return schtasksManager({ path: input.path, homeDir: input.homeDir, ...input.windows });
-  }
-  if (input.platform === "linux") {
-    return systemdManager({
-      path: input.path,
-      unitDir:
-        input.systemdUnitDir ??
-        defaultSystemdUnitDir(input.path, input.homeDir, input.xdgConfigHome),
-    });
-  }
-  if (input.platform === "darwin" && input.uid !== undefined) {
-    return launchdManager({
-      path: input.path,
-      homeDir: input.homeDir,
-      uid: input.uid,
-      environmentPath: input.environmentPath,
-    });
-  }
-  return undefined;
-}
-
-const decodeSystemdUnitPaths = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Struct({ data: Schema.Array(Schema.String) })),
-);
-
-// The manager may not share the installer's environment; JSON preserves spaces in its paths.
-const readSystemdUnitDirectory = Effect.fn("cloud.boot_service.read_systemd_unit_directory")(
-  function* (runner: ProcessRunner.ProcessRunner["Service"]) {
-    const result = yield* runner.run({
-      command: "busctl",
-      args: [
-        "--user",
-        "--json=short",
-        "get-property",
-        "org.freedesktop.systemd1",
-        "/org/freedesktop/systemd1",
-        "org.freedesktop.systemd1.Manager",
-        "UnitPath",
-      ],
-      timeout: Duration.seconds(5),
-    });
-    if (result.code !== 0) return undefined;
-    const { data } = yield* decodeSystemdUnitPaths(result.stdout);
-    return systemdUnitDirectoryOf(data);
-  },
-  Effect.orElseSucceed(() => undefined),
-);
-
-/** Where this platform's service manager keeps the unit, whether or not one is installed. */
-export const bootServiceUnitPath = Effect.fn("cloud.boot_service.unit_path")(function* () {
-  const path = yield* Path.Path;
-  const platform = yield* HostProcess.Platform;
-  const homeDir = yield* HostProcess.HomeDirectory;
-  if (homeDir === "") return undefined;
-  if (platform === "darwin") return launchdPlistPath(path, homeDir);
-  if (platform === "win32") {
-    const localAppData = (yield* HostProcess.Environment).LOCALAPPDATA ?? "";
-    return localAppData === "" ? undefined : scheduledTaskPath(path, localAppData);
-  }
-  if (platform !== "linux") return undefined;
-  const unitDir =
-    (yield* readSystemdUnitDirectory(yield* ProcessRunner.ProcessRunner)) ??
-    defaultSystemdUnitDir(path, homeDir, (yield* HostProcess.Environment).XDG_CONFIG_HOME ?? "");
-  return path.join(unitDir, BOOT_SERVICE_UNIT_FILE);
-});
-
-export class BootServiceUnsupportedError extends Schema.TaggedError<BootServiceUnsupportedError>()(
-  "BootServiceUnsupportedError",
-  { platform: Schema.String },
-) {
-  override get message(): string {
-    return `Background setup supports Linux with systemd, macOS with launchd, and Windows with Task Scheduler; this machine reports '${this.platform}'.`;
-  }
-}
-
-export class BootServiceCommandError extends Schema.TaggedError<BootServiceCommandError>()(
-  "BootServiceCommandError",
-  {
-    step: Schema.String,
-    exitCode: Schema.optional(Schema.Number),
-    stdoutLength: Schema.optional(Schema.Number),
-    stderrLength: Schema.optional(Schema.Number),
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    return this.exitCode === undefined
-      ? `Background setup failed while ${this.step}.`
-      : `Background setup failed while ${this.step} (exit code ${this.exitCode}).`;
-  }
-}
-
-export class BootServiceInstallError extends Schema.TaggedError<BootServiceInstallError>()(
-  "BootServiceInstallError",
-  { cause: Schema.Defect() },
-) {
-  override get message(): string {
-    return "Could not set up the T3 Code background service.";
-  }
-}
-
-const BootServiceProblem = Schema.Literals([
-  "user-manager-unavailable",
-  "linger-unavailable",
-  "linger-disabled",
-  "service-disabled",
-  "service-stopped",
-  "restart-pending",
-]);
-type BootServiceProblem = typeof BootServiceProblem.Type;
-
-export function formatBootServiceProblem(
-  problem: BootServiceProblem,
-  commands: { readonly install: string; readonly restart: string } = {
-    install: "exodus service install",
-    restart: "exodus service restart",
-  },
-): string {
-  switch (problem) {
-    case "user-manager-unavailable":
-      return "Cannot reach the systemd user manager. Run `systemctl --user status` in a login session for the service user. Install your distribution's systemd user-session support if it is missing; do not run T3 with sudo.";
-    case "linger-unavailable":
-      return 'Cannot check whether this user can run services after logout. Run `loginctl show-user "$(id -un)" --property=Linger` and check that systemd-logind is available.';
-    case "linger-disabled":
-      return 'Lingering is disabled. T3 Code will stop when your last login session ends and will not start at boot. Run `sudo loginctl enable-linger "$(id -un)"` on this machine, then retry the service command as your normal user.';
-    case "service-disabled":
-      return `The service is not enabled to start automatically. Run \`${commands.install}\` to repair it.`;
-    case "service-stopped":
-      return `The service is not running. Check the service log (on Linux, also \`systemctl --user status ${BOOT_SERVICE_UNIT_FILE}\`), then run \`${commands.install}\`.`;
-    case "restart-pending":
-      return `A newer version is installed but the service is still running the previous one. Run \`${commands.restart}\` to switch.`;
-  }
-}
-
-export class BootServicePrerequisiteError extends Schema.TaggedError<BootServicePrerequisiteError>()(
-  "BootServicePrerequisiteError",
-  { problem: BootServiceProblem, cause: Schema.optional(Schema.Defect()) },
-) {
-  override get message(): string {
-    return `[${this.problem}] ${formatBootServiceProblem(this.problem)}`;
-  }
-}
-
-export class BootServiceUpdatePendingError extends Schema.TaggedError<BootServiceUpdatePendingError>()(
-  "BootServiceUpdatePendingError",
-  { recoveryCommand: Schema.optional(Schema.String) },
-) {
-  override get message(): string {
-    if (this.recoveryCommand !== undefined) {
-      return `A remote server update is still pending, but its service definition is missing. With the service stopped, run this on the server machine: ${this.recoveryCommand}\nWait for the update to finish or roll back, stop the foreground launcher with Ctrl-C, then retry the install.`;
-    }
-    return "A remote server update is still pending. Wait for it to finish, then retry.";
-  }
-}
-
-export class BootServiceDowngradeRefusedError extends Schema.TaggedError<BootServiceDowngradeRefusedError>()(
-  "BootServiceDowngradeRefusedError",
-  {
-    installedVersion: Schema.String,
-    targetVersion: Schema.String,
-  },
-) {
-  override get message(): string {
-    return `Refusing to replace t3@${this.installedVersion} with older t3@${this.targetVersion}. Run the command again with --allow-downgrade to continue.`;
-  }
-}
-
-export const formatBootServiceBaseDirOption = (baseDir: string) =>
-  `--base-dir '${baseDir.replaceAll("'", `'"'"'`)}'`;
-
-export class BootServiceOtherBaseDirError extends Schema.TaggedError<BootServiceOtherBaseDirError>()(
-  "BootServiceOtherBaseDirError",
-  {
-    installedBaseDir: Schema.String,
-    baseDir: Schema.String,
-  },
-) {
-  override get message(): string {
-    return `The Exodus service on this machine serves ${this.installedBaseDir}, not ${this.baseDir}. Pass ${formatBootServiceBaseDirOption(this.installedBaseDir)} to manage it, or run \`exodus service uninstall ${formatBootServiceBaseDirOption(this.installedBaseDir)}\` first to move it; both data directories are kept.`;
-  }
-
-  // A refusal the user fixes by rerunning, so the CLI prints the message, not a stack trace.
-  override get [CliError.userMessage]() {
-    return this.message;
-  }
-}
-
-export class BootServiceBaseDirUnsupportedError extends Schema.TaggedError<BootServiceBaseDirUnsupportedError>()(
-  "BootServiceBaseDirUnsupportedError",
-  { baseDir: Schema.String },
-) {
-  override get message(): string {
-    return `systemd cannot run T3 Code from ${JSON.stringify(this.baseDir)}: the path contains a quote, backslash or control character. Choose another T3 home with --base-dir.`;
-  }
-
-  override get [CliError.userMessage]() {
-    return this.message;
-  }
-}
-
-export type BootServiceError =
-  | BootServiceUnsupportedError
-  | BootServiceBaseDirUnsupportedError
-  | BootServiceOtherBaseDirError
-  | BootServiceCommandError
-  | BootServiceInstallError
-  | BootServicePrerequisiteError
-  | BootServiceUpdatePendingError
-  | BootServiceDowngradeRefusedError;
-
-export interface BootServiceStatus {
-  readonly supported: boolean;
-  readonly installed: boolean;
-  readonly current: boolean;
-  readonly installedVersion?: string;
-  readonly installedBaseDir?: string;
-  /** Set when the installed unit serves a different T3 home than this CLI. */
-  readonly otherBaseDir?: string;
-  readonly problems?: ReadonlyArray<BootServiceProblem>;
-  readonly unitPath: string;
-  readonly logPath: string;
-}
+export {
+  BOOT_SERVICE_LAUNCHD_LABEL,
+  BOOT_SERVICE_PLIST_FILE,
+  BOOT_SERVICE_UNIT_FILE,
+  BootServiceBaseDirUnsupportedError,
+  BootServiceCommandError,
+  BootServiceDowngradeRefusedError,
+  BootServiceInstallError,
+  BootServiceOtherBaseDirError,
+  BootServicePrerequisiteError,
+  BootServiceUnsupportedError,
+  BootServiceUpdatePendingError,
+  formatBootServiceBaseDirOption,
+  formatBootServiceProblem,
+  type BootServiceError,
+  type BootServiceManager,
+  type BootServicePlan,
+  type BootServiceStatus,
+  type BootServiceStep,
+  type WindowsSession,
+  bootServiceUnitPath,
+  renderBootServicePlist,
+  renderBootServiceTask,
+  renderBootServiceUnit,
+} from "./bootServiceInstall.ts";
 
 export class BootService extends Context.Service<
   BootService,
@@ -1116,80 +443,14 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     runner.run({ command, args, timeout: Duration.seconds(5) }).pipe(Effect.option);
   const succeeded = (result: Option.Option<ProcessRunner.ProcessRunOutput>) =>
     Option.isSome(result) && result.value.code === 0;
-  const lingerArgs = [
-    "show-user",
-    ...(uid === undefined ? [] : [String(uid)]),
-    "--property=Linger",
-    "--value",
-  ];
-  const readSystemdProblems = Effect.fn("cloud.boot_service.read_systemd_problems")(function* (
-    includeService: boolean,
-  ) {
-    const [manager, linger] = yield* Effect.all(
-      [probe("systemctl", ["--user", "show-environment"]), probe("loginctl", lingerArgs)],
+  const probeSystemdService = () =>
+    Effect.all(
+      [
+        probe("systemctl", ["--user", "is-enabled", BOOT_SERVICE_UNIT_FILE]),
+        probe("systemctl", ["--user", "is-active", BOOT_SERVICE_UNIT_FILE]),
+      ],
       { concurrency: "unbounded" },
     );
-    const problems: BootServiceProblem[] = [];
-    if (!succeeded(manager)) problems.push("user-manager-unavailable");
-    const lingering = succeeded(linger) && Option.isSome(linger) ? linger.value.stdout.trim() : "";
-    if (lingering !== "yes") {
-      problems.push(lingering === "no" ? "linger-disabled" : "linger-unavailable");
-    }
-    if (includeService && succeeded(manager)) {
-      const [enabled, active] = yield* Effect.all(
-        [
-          probe("systemctl", ["--user", "is-enabled", BOOT_SERVICE_UNIT_FILE]),
-          probe("systemctl", ["--user", "is-active", BOOT_SERVICE_UNIT_FILE]),
-        ],
-        { concurrency: "unbounded" },
-      );
-      if (
-        !succeeded(enabled) ||
-        (Option.isSome(enabled) && enabled.value.stdout.trim() !== "enabled")
-      ) {
-        problems.push("service-disabled");
-      }
-      if (!succeeded(active)) problems.push("service-stopped");
-    }
-    return problems;
-  });
-
-  const requireSystemdPrerequisites = Effect.gen(function* () {
-    const problems = yield* readSystemdProblems(false);
-    const firstProblem = problems[0];
-    if (firstProblem === undefined) return;
-    // Logind reports a user without a session, whose manager is not running yet, as linger-unavailable.
-    const withoutSession =
-      problems.includes("linger-unavailable") && problems.includes("user-manager-unavailable");
-    const lingerDisabled = problems.includes("linger-disabled");
-    if (rootUnderSudo || (!lingerDisabled && !withoutSession)) {
-      return yield* new BootServicePrerequisiteError({ problem: firstProblem });
-    }
-    yield* runStep("enabling lingering for this user", "loginctl", [
-      "enable-linger",
-      "--no-ask-password",
-      ...(uid === undefined ? [] : [String(uid)]),
-    ]).pipe(
-      Effect.mapError(
-        // Without a session this also fails on hosts that do not run systemd at all.
-        (cause) =>
-          new BootServicePrerequisiteError({
-            problem: lingerDisabled ? "linger-disabled" : firstProblem,
-            cause,
-          }),
-      ),
-    );
-    // Lingering starts the user manager asynchronously.
-    const remaining = yield* readSystemdProblems(false).pipe(
-      Effect.repeat({
-        schedule: Schedule.spaced("500 millis"),
-        times: 10,
-        while: (current) => current.includes("user-manager-unavailable"),
-      }),
-    );
-    if (remaining[0]) return yield* new BootServicePrerequisiteError({ problem: remaining[0] });
-  });
-
   const withSelectionLock = <A, E, R>(selectionPath: string, operation: Effect.Effect<A, E, R>) =>
     Effect.acquireUseRelease(
       Effect.tryPromise({
@@ -1199,26 +460,6 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       () => operation,
       (release) => Effect.sync(release),
     );
-
-  // Running means the launcher holds its lock: a task can stay running after the
-  // launcher exits, while agents it left behind hold the console host open.
-  const readSchtasksProblems = Effect.fn("cloud.boot_service.read_schtasks_problems")(function* (
-    unit: Option.Option<string>,
-  ) {
-    const [task, running] = yield* Effect.all(
-      [
-        probe("schtasks", ["/Query", "/TN", windowsSession.taskName, "/XML"]),
-        Effect.promise(() => serviceLauncherIsRunning(launcherLockPath(unit))),
-      ],
-      { concurrency: "unbounded" },
-    );
-    const problems: BootServiceProblem[] = [];
-    if (Option.isNone(task) || task.value.code !== 0 || serviceTaskIsDisabled(task.value.stdout)) {
-      problems.push("service-disabled");
-    }
-    if (!running) problems.push("service-stopped");
-    return problems;
-  });
 
   // Reuse the desktop marker so already released servers recognize the restart.
   const restartMarker = path.join(input.baseDir, "runtime", DESKTOP_UPDATE_RESTART_MARKER_FILE);
@@ -1481,163 +722,40 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     return handoff !== undefined ? { ...installedPlan, handedOff: true } : installedPlan;
   });
 
-  const restart: BootService["Service"]["restart"] = Effect.gen(function* () {
-    const manager = yield* requireManager;
-    const unit = yield* readUnit().pipe(Effect.option);
-    if (Option.isNone(unit)) return "skipped" as const;
-    const installedBaseDir = bootServiceBaseDirOf(unit.value);
-    if (
-      installedBaseDir === undefined ||
-      path.resolve(installedBaseDir) !== path.resolve(input.baseDir)
-    ) {
-      return "skipped" as const;
-    }
-    // Writes no state, and the launcher lets an update transition in flight
-    // finish before the queued stop tears it down.
-    if (runningInsideService && manager.handoff !== undefined) {
-      yield* handOffRestart(manager.handoff);
-      return "queued" as const;
-    }
-    yield* stopForRestart(manager.stop);
-    yield* runSteps(manager.activate).pipe(
-      Effect.tapError(() => runSteps(manager.restart).pipe(Effect.ignore)),
-    );
-    yield* fs.remove(restartPendingPath, { force: true });
-    return "restarted" as const;
-  }).pipe(
-    Effect.mapError((cause) =>
-      cause._tag === "PlatformError" ? new BootServiceInstallError({ cause }) : cause,
-    ),
-    Effect.withSpan("cloud.boot_service.restart"),
-  );
-
-  const withStopped = Effect.fn("cloud.boot_service.with_stopped")(function* <A, E, R>(
-    operation: Effect.Effect<A, E, R>,
-  ): Effect.fn.Return<A, E | BootServiceError, R> {
-    if (detectedManager === undefined) return yield* operation;
-    const manager = detectedManager;
-    const unit = yield* readUnit().pipe(Effect.option);
-    if (Option.isNone(unit)) return yield* operation;
-    const installedBaseDir = bootServiceBaseDirOf(unit.value);
-    if (
-      installedBaseDir === undefined ||
-      path.resolve(installedBaseDir) !== path.resolve(input.baseDir)
-    ) {
-      return yield* operation;
-    }
-    // `is-active` misses crash-looping systemd units; launchd can be loaded without a pid.
-    // Always stop; restore only if previously active, enabled, or loaded,
-    // so disabled crash loops stay stopped.
-    const restore =
-      manager.kind === "systemd"
-        ? yield* Effect.map(
-            Effect.all(
-              [
-                probe("systemctl", ["--user", "is-enabled", BOOT_SERVICE_UNIT_FILE]),
-                probe("systemctl", ["--user", "is-active", BOOT_SERVICE_UNIT_FILE]),
-              ],
-              { concurrency: "unbounded" },
-            ),
-            ([enabled, active]) => succeeded(active) || succeeded(enabled),
-          )
-        : manager.kind === "schtasks"
-          ? // A task disabled while its launcher runs was left that way by an interrupted stop.
-            yield* Effect.map(
-              readSchtasksProblems(unit),
-              (problems) =>
-                !problems.includes("service-disabled") || !problems.includes("service-stopped"),
-            )
-          : succeeded(
-              yield* probe("launchctl", ["print", `gui/${uid}/${BOOT_SERVICE_LAUNCHD_LABEL}`]),
-            );
-    return yield* Effect.acquireUseRelease(
-      // Require every stop before repair when restoring, so the server releases the database.
-      // Otherwise stops are best-effort; launchd rejects bootout of an unloaded job.
-      // A failed stop may still stop the service, so restoration runs either way.
-      runSteps(manager.stop.map((step) => ({ ...step, optional: !restore }))).pipe(Effect.exit),
-      (stopped): Effect.Effect<A, E | BootServiceError, R> =>
-        Exit.isSuccess(stopped) ? operation : Effect.failCause(stopped.cause),
-      (_, exit) => {
-        if (!restore) return Effect.void;
-        // Start only: `activate` would also enable a unit the user disabled.
-        // When the operation itself failed, its error is the one worth reporting.
-        const start = runSteps(manager.restart);
-        return Exit.isFailure(exit) ? Effect.ignore(start) : start;
-      },
-    );
-  });
-
-  const uninstall: BootService["Service"]["uninstall"] = Effect.gen(function* () {
-    const manager = yield* requireManager;
-    if (
-      !(yield* fs
-        .exists(unitPath)
-        .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause }))))
-    )
-      return false;
-    yield* runSteps(manager.deactivate);
-    yield* fs
-      .remove(unitPath)
-      .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
-    yield* runSteps(manager.finalize);
-    return true;
-  }).pipe(Effect.withSpan("cloud.boot_service.uninstall"));
-
-  const status: BootService["Service"]["status"] = Effect.gen(function* () {
-    const manager = detectedManager;
-    if (manager === undefined) {
-      return { supported: false, installed: false, current: false, unitPath, logPath };
-    }
-    if (!(yield* fs.exists(unitPath))) {
-      return { supported: true, installed: false, current: false, unitPath, logPath };
-    }
-    const [unit, runtimeEntryExists, runtimeSentinel, stateText] = yield* Effect.all([
-      readUnit(),
-      fs.exists(runtimePaths.entryPath),
-      fs.readFileString(runtimePaths.sentinelPath).pipe(Effect.option),
-      fs.readFileString(statePath).pipe(Effect.option),
-    ]);
-    const state = Option.isSome(stateText) ? parseServiceState(stateText.value) : undefined;
-    const installedVersion = Option.isSome(stateText)
-      ? serviceStateActiveVersion(stateText.value)
-      : undefined;
-    const installedBaseDir = bootServiceBaseDirOf(unit);
-    const otherBaseDir = otherBaseDirOf(unit);
-    const normalizeUnit = (contents: string) =>
-      withoutSystemdEnvironmentAssignment(contents, "PATH").replace(
-        /(<key>PATH<\/key>\n\s*<string>)[^<]*(<\/string>)/,
-        "$1$2",
-      );
-    const problems: BootServiceProblem[] =
-      manager.kind === "systemd"
-        ? [...(yield* readSystemdProblems(true))]
-        : manager.kind === "schtasks"
-          ? [...(yield* readSchtasksProblems(Option.some(unit)))]
-          : [];
-    if (yield* fs.exists(restartPendingPath)) problems.push("restart-pending");
-    return {
-      supported: true,
-      installed: true,
-      ...(installedVersion === undefined ? {} : { installedVersion }),
-      ...(installedBaseDir === undefined ? {} : { installedBaseDir }),
-      ...(otherBaseDir === undefined ? {} : { otherBaseDir }),
-      problems,
-      current:
-        problems.length === 0 &&
-        !(manager.kind === "systemd" && systemdUnsafeValue(planForUnit(unit))) &&
-        normalizeUnit(unit) === normalizeUnit(manager.render(planForUnit(unit))) &&
-        runtimeEntryExists &&
-        Option.isSome(runtimeSentinel) &&
-        runtimeSentinel.value.trim() === input.cliVersion &&
-        state?.activeVersion === input.cliVersion &&
-        state?.update?.status !== "pending",
-      unitPath,
+  const { requireSystemdPrerequisites, restart, withStopped, uninstall, status } =
+    makeBootServiceControl({
+      fs,
+      path,
+      input,
+      uid,
+      rootUnderSudo,
+      runningInsideService,
       logPath,
-    };
-  }).pipe(
-    Effect.mapError((cause) => new BootServiceInstallError({ cause })),
-    Effect.withSpan("cloud.boot_service.status"),
-  );
+      statePath,
+      restartPendingPath,
+      requireManager,
+      readUnit,
+      bootServiceBaseDirOf,
+      otherBaseDirOf,
+      planForUnit,
+      systemdUnsafeValue,
+      runStep,
+      runSteps,
+      handOffRestart,
+      stopForRestart,
+      probe,
+      succeeded,
+      probeSystemdService,
+      launcherLockPath,
+      windowsTaskName: windowsSession.taskName,
+      runtimePaths,
+      get detectedManager() {
+        return detectedManager;
+      },
+      get unitPath() {
+        return unitPath;
+      },
+    });
 
   return BootService.of({ install, restart, withStopped, uninstall, status });
 });

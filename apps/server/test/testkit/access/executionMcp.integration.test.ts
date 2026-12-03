@@ -22,6 +22,7 @@ import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.
 import {
   idleThreadProjection,
   liveThreadShell,
+  withThreadOwnerQueries,
 } from "../../transport/mcp/access/McpToolAccess.testkit.ts";
 import { IssuesToolkit } from "../../../src/transport/mcp/toolkits/workspace/issues/tools.ts";
 import * as IssuesHandlers from "../../../src/transport/mcp/toolkits/workspace/issues/handlers.ts";
@@ -89,10 +90,12 @@ it.live("rejects ungranted search and stale MCP credentials while the new Run ca
         Layer.provide(
           Layer.mergeAll(
             NodeCrypto.layer,
-            Layer.mock(ThreadManagement.ThreadManagementService)({
-              getThreadShell: () =>
-                Effect.succeed({ ...liveThreadShell(threadId), projectId: projectA }),
-            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)(
+              withThreadOwnerQueries({
+                getThreadShell: () =>
+                  Effect.succeed({ ...liveThreadShell(threadId), projectId: projectA }),
+              }),
+            ),
             Layer.mock(ThreadSearch.ThreadSearch)({
               searchThreads: ({ projectId }) => {
                 searches++;
@@ -241,10 +244,12 @@ const layerTargets = Layer.mergeAll(
   NodeCrypto.layer,
   ServerSettings.layerTest(),
   ServerConfig.layerTest(process.cwd(), { prefix: "protected-mcp-targets-" }),
-  Layer.mock(ThreadManagement.ThreadManagementService)({
-    getThreadShell: (id) => Effect.succeed(shellFor(id)),
-    getThreadRecords: (id) => Effect.succeed(idleThreadProjection(shellFor(id))),
-  }),
+  Layer.mock(ThreadManagement.ThreadManagementService)(
+    withThreadOwnerQueries({
+      getThreadShell: (id) => Effect.succeed(shellFor(id)),
+      getThreadRecords: (id) => Effect.succeed(idleThreadProjection(shellFor(id))),
+    }),
+  ),
   Layer.mock(Orchestrator.OrchestratorV2)({ getThreadShell: (id) => Effect.succeed(shellFor(id)) }),
   Layer.mock(ProviderRegistry.ProviderRegistry)({}),
   Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
@@ -449,28 +454,32 @@ it.live(
         Layer.provide(
           Layer.mergeAll(
             layerTargets,
-            Layer.mock(ThreadManagement.ThreadManagementService)({
-              getThreadShell: (id, options) => store.getThreadShell(id, options).pipe(Effect.orDie),
-              findThreadLineage: (id) =>
-                store
-                  .findThreadLineage(id)
-                  .pipe(
-                    Effect.mapError(
-                      (cause) =>
-                        new Orchestrator.OrchestratorProjectionError({ threadId: id, cause }),
+            Layer.mock(ThreadManagement.ThreadManagementService)(
+              withThreadOwnerQueries({
+                getThreadShell: (id, options) =>
+                  store.getThreadShell(id, options).pipe(Effect.orDie),
+                findThreadLineage: (id) =>
+                  store
+                    .findThreadLineage(id)
+                    .pipe(
+                      Effect.mapError(
+                        (cause) =>
+                          new Orchestrator.OrchestratorProjectionError({ threadId: id, cause }),
+                      ),
                     ),
-                  ),
-              listProjectThreads: ({ projectId }) =>
-                store.listActiveThreads(projectId).pipe(Effect.orDie),
-              getShellSnapshot: (options) => store.getShellSnapshot(options).pipe(Effect.orDie),
-              getThreadRecords: (id, fields, filter) =>
-                store.getThreadRecords(id, fields, filter).pipe(Effect.orDie),
-              getProjectThreadRecords: ({ threadId }, fields, filter) =>
-                store.getThreadRecords(threadId, fields, filter).pipe(Effect.orDie),
-              getRunCount: (id) => store.getRunCount(id).pipe(Effect.orDie),
-              getTimelinePage: (id, options) =>
-                store.getTimelinePage(id, options).pipe(Effect.orDie),
-            }),
+                listProjectThreads: ({ projectId }) =>
+                  store.listActiveThreads(projectId).pipe(Effect.orDie),
+                getShellSnapshot: (options) => store.getShellSnapshot(options).pipe(Effect.orDie),
+                getThreadRecords: (id, fields, filter) =>
+                  store.getThreadRecords(id, fields, filter).pipe(Effect.orDie),
+                getProjectThreadRecords: ({ threadId }, fields, filter) =>
+                  store.getThreadRecords(threadId, fields, filter).pipe(Effect.orDie),
+                getRunCount: (id) => store.getRunCount(id).pipe(Effect.orDie),
+                getTimelinePage: (id, options) =>
+                  store.getTimelinePage(id, options).pipe(Effect.orDie),
+                listActiveShellIndex: () => Effect.succeed([]),
+              }),
+            ),
           ),
         ),
       );

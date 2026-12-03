@@ -1,16 +1,23 @@
 import type { HostPowerSnapshot } from "@exodus/contracts/execution";
 import { describe, expect, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
+import { ChildProcessSpawner } from "effect/process";
 
 import {
   commitCollectionControlUpdate,
   synchronizeCollectionControlOnStart,
 } from "../../../../src/host/perception/telemetry/NativeTelemetryClient.ts";
+import * as NativeTelemetryClient from "../../../../src/host/perception/telemetry/NativeTelemetryClient.ts";
+import * as ResourceMonitorBinary from "../../../../src/host/perception/telemetry/ResourceMonitorBinary.ts";
+import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 
 const basePower: HostPowerSnapshot = {
   source: "electron-main",
@@ -136,5 +143,47 @@ describe("commitCollectionControlUpdate", () => {
       expect(appliedIntervals).toEqual([5_000, 1_000]);
       expect(yield* Ref.get(applied)).toEqual(yield* Ref.get(desired));
     }),
+  );
+});
+
+describe("NativeTelemetryClient.make", () => {
+  it.effect("does not resolve or spawn the sidecar until a consumer arrives", () =>
+    Effect.gen(function* () {
+      let resolveCount = 0;
+      let spawnCount = 0;
+      const client = yield* NativeTelemetryClient.make().pipe(
+        Effect.provideService(
+          ResourceMonitorBinary.ResourceMonitorBinary,
+          ResourceMonitorBinary.ResourceMonitorBinary.of({
+            resolve: Effect.sync(() => {
+              resolveCount += 1;
+              return "/unused/t3-resource-monitor";
+            }),
+          }),
+        ),
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() => {
+            spawnCount += 1;
+            return Effect.die("spawn should wait for a consumer" as never);
+          }),
+        ),
+        Effect.provide(
+          Layer.merge(
+            SecureRandom.layerWebCrypto,
+            ServerConfig.layerTest(process.cwd(), { prefix: "native-telemetry-lazy-" }).pipe(
+              Layer.provide(NodeServices.layer),
+            ),
+          ),
+        ),
+      );
+      const health = yield* client.health;
+      expect(health.status).toBe("stopped");
+      expect(yield* client.retry).toBe(false);
+      yield* client.setExternalProcesses([]);
+      yield* client.setHostPowerState(basePower);
+      expect(resolveCount).toBe(0);
+      expect(spawnCount).toBe(0);
+    }).pipe(Effect.scoped),
   );
 });

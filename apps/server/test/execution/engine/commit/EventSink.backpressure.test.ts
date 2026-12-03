@@ -30,7 +30,7 @@ import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts
 import { makeOrchestratorReadFacade } from "../../../../src/execution/engine/commands/router/readFacade.ts";
 import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import { isTerminalRunStatus } from "../../../../src/execution/engine/threads/management/threadManagementTypes.ts";
+import { isTerminalRunStatus } from "../../../../src/execution/engine/threads/management/threadManagementProjection.ts";
 import {
   LIVE_STREAM_MAX_ITEMS,
   LiveStreamBufferError,

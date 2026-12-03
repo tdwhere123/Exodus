@@ -36,6 +36,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { createFormalSource } from "../../source/reader/sourceStore.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
+import { ObservationExecutionDueHint } from "../../platform/clock/SchedulerDueHints.ts";
 import { sourceKindAliases } from "../subscription/sourceKindSupport.ts";
 
 class ObservationWriteConflict extends Schema.TaggedError<ObservationWriteConflict>()(
@@ -300,7 +301,8 @@ interface DueKey {
 }
 
 const scheduleKinds = sourceKindAliases(builtins.schedule);
-const [namedWorkflowTriggerPrefix, serializedWorkflowTriggerPrefix] = workflowTriggerSubscriptionPrefixes;
+const [namedWorkflowTriggerPrefix, serializedWorkflowTriggerPrefix] =
+  workflowTriggerSubscriptionPrefixes;
 const independentScheduleMatches = (sql: SqlClient.SqlClient) =>
   sql`source_kind IN ${sql.in(scheduleKinds)}
   AND instr(subscription_id, ${namedWorkflowTriggerPrefix}) <> 1
@@ -670,11 +672,14 @@ export const recordDeliveryInTx = Effect.fn("ObservationStore.recordDelivery")(f
       ${delivery.status}, ${delivery.executionRef}, ${delivery.reason}, ${delivery.createdAt}, ${delivery.updatedAt}
     ) ON CONFLICT(subscription_id, channel, coalesce_key) DO NOTHING RETURNING delivery_id
   `;
-  if (rows.length > 0)
+  if (rows.length > 0) {
     yield* appendObservationChangeInTx(
       { kind: "upsert", entity: { entity: "delivery", value: delivery } },
       delivery.updatedAt,
     );
+    const hint = yield* ObservationExecutionDueHint;
+    if (hint !== undefined) yield* sql.afterCommit(hint.invalidate);
+  }
   return rows.length > 0;
 });
 
@@ -742,31 +747,31 @@ export const advanceScheduledSubscriptionInTx = Effect.fn("ObservationStore.adva
   },
 );
 
-export const recordNotificationViewInTx = Effect.fn("ObservationStore.recordNotificationView")(function* (
-  event: ObservationEvent,
-) {
-  const inserted = yield* recordDeliveryInTx({
-    deliveryId: ObservationDeliveryId.make(NodeCrypto.randomUUID()),
-    subscriptionId: event.subscriptionId,
-    ruleId: null,
-    ruleVersion: null,
-    grantId: null,
-    grantRevision: null,
-    sealedAction: null,
-    timingGeneration: null,
-    dueMonoMs: null,
-    claimGeneration: null,
-    claimedMonoMs: null,
-    channel: "notification_view",
-    coalesceKey: event.eventId,
-    eventIds: [event.eventId],
-    sourceRefs: [event.sourceRef],
-    status: "delivered",
-    executionRef: null,
-    reason: null,
-    createdAt: event.createdAt,
-    updatedAt: event.createdAt,
-  });
-  if (!inserted)
-    return yield* new ObservationWriteConflict({ subscriptionId: event.subscriptionId });
-});
+export const recordNotificationViewInTx = Effect.fn("ObservationStore.recordNotificationView")(
+  function* (event: ObservationEvent) {
+    const inserted = yield* recordDeliveryInTx({
+      deliveryId: ObservationDeliveryId.make(NodeCrypto.randomUUID()),
+      subscriptionId: event.subscriptionId,
+      ruleId: null,
+      ruleVersion: null,
+      grantId: null,
+      grantRevision: null,
+      sealedAction: null,
+      timingGeneration: null,
+      dueMonoMs: null,
+      claimGeneration: null,
+      claimedMonoMs: null,
+      channel: "notification_view",
+      coalesceKey: event.eventId,
+      eventIds: [event.eventId],
+      sourceRefs: [event.sourceRef],
+      status: "delivered",
+      executionRef: null,
+      reason: null,
+      createdAt: event.createdAt,
+      updatedAt: event.createdAt,
+    });
+    if (!inserted)
+      return yield* new ObservationWriteConflict({ subscriptionId: event.subscriptionId });
+  },
+);

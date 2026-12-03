@@ -1,7 +1,6 @@
 import {
   SPEECH_STREAM_MAX_CHUNK_BYTES,
   type EnvironmentSpeechModel,
-  type EnvironmentSpeechModelDownload,
   type EnvironmentSpeechStatus,
   type SpeechAcceleration,
   type SpeechModelUnloadTimeout,
@@ -18,7 +17,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
-import * as Schema from "effect/Schema";
+import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
@@ -42,128 +41,39 @@ import { SILERO_VAD } from "../audio/silero.ts";
 import { isSpeechPlatformSupported } from "../../../../platform/lifecycle/speechPlatform.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
 
-const SAMPLE_RATE = 16_000;
-const MAX_SPEECH_DURATION_SECONDS = 5 * 60;
-export const MAX_SPEECH_BYTES =
-  SAMPLE_RATE * Float32Array.BYTES_PER_ELEMENT * MAX_SPEECH_DURATION_SECONDS;
+import {
+  type SpeechServiceShape,
+  type SpeechModels,
+  SpeechInvalidAudioError,
+  SpeechOperationError,
+  SpeechUnsupportedPlatformError,
+  SpeechBusyError,
+  SpeechModelNotFoundError,
+  SpeechDownloadCancelledError,
+  MAX_SPEECH_BYTES,
+  decodeSpeechPcm,
+  type SpeechError,
+  MAX_SPEECH_DURATION_SECONDS,
+  isSpeechError,
+} from "./SpeechServiceContract.ts";
+export {
+  type SpeechStream,
+  SpeechInvalidAudioError,
+  SpeechOperationError,
+  SpeechUnsupportedPlatformError,
+  SpeechBusyError,
+  SpeechModelNotFoundError,
+  SpeechDownloadCancelledError,
+  MAX_SPEECH_BYTES,
+  decodeSpeechPcm,
+  type SpeechError,
+} from "./SpeechServiceContract.ts";
 
-export class SpeechInvalidAudioError extends Schema.TaggedError<SpeechInvalidAudioError>()(
-  "SpeechInvalidAudioError",
-  { byteLength: Schema.Number, message: Schema.String },
+export class SpeechService extends Context.Service<SpeechService, SpeechServiceShape>()(
+  "@exodus/server/content/media/speech/engine/SpeechService",
 ) {}
-
-export function decodeSpeechPcm(pcmBytes: Uint8Array): Float32Array {
-  if (
-    pcmBytes.byteLength === 0 ||
-    pcmBytes.byteLength > MAX_SPEECH_BYTES ||
-    pcmBytes.byteLength % Float32Array.BYTES_PER_ELEMENT !== 0
-  ) {
-    throw new SpeechInvalidAudioError({
-      byteLength: pcmBytes.byteLength,
-      message: "audio must contain at most five minutes of 16 kHz mono Float32 PCM",
-    });
-  }
-  // WebSocket frames can be pooled Node Buffers whose backing storage is larger
-  // than the frame. Copy the view so only the received bytes are decoded.
-  const pcm = new Float32Array(Uint8Array.from(pcmBytes).buffer);
-  for (const sample of pcm) {
-    if (!Number.isFinite(sample) || sample < -1 || sample > 1) {
-      throw new SpeechInvalidAudioError({
-        byteLength: pcmBytes.byteLength,
-        message: "audio contains an invalid PCM sample",
-      });
-    }
-  }
-  return pcm;
-}
-
-export class SpeechOperationError extends Schema.TaggedError<SpeechOperationError>()(
-  "SpeechOperationError",
-  { operation: Schema.String, cause: Schema.Defect() },
-) {
-  override get message(): string {
-    return `Environment speech ${this.operation} failed.`;
-  }
-}
-
-export class SpeechUnsupportedPlatformError extends Schema.TaggedError<SpeechUnsupportedPlatformError>()(
-  "SpeechUnsupportedPlatformError",
-  { platform: Schema.String, architecture: Schema.String },
-) {}
-
-export class SpeechBusyError extends Schema.TaggedError<SpeechBusyError>()("SpeechBusyError", {
-  operation: Schema.String,
-}) {}
-
-export class SpeechModelNotFoundError extends Schema.TaggedError<SpeechModelNotFoundError>()(
-  "SpeechModelNotFoundError",
-  { modelId: Schema.String },
-) {}
-
-export class SpeechDownloadCancelledError extends Schema.TaggedError<SpeechDownloadCancelledError>()(
-  "SpeechDownloadCancelledError",
-  { modelId: Schema.String },
-) {}
-
-export type SpeechError =
-  | SpeechOperationError
-  | SpeechInvalidAudioError
-  | SpeechUnsupportedPlatformError
-  | SpeechModelNotFoundError
-  | SpeechDownloadCancelledError
-  | SpeechBusyError;
-
-const isSpeechError = Schema.is(
-  Schema.Union([
-    SpeechInvalidAudioError,
-    SpeechUnsupportedPlatformError,
-    SpeechBusyError,
-    SpeechModelNotFoundError,
-    SpeechDownloadCancelledError,
-    SpeechOperationError,
-  ]),
-);
 
 type LoadedModel = Awaited<ReturnType<typeof loadNativeSpeechModel>>;
-type SpeechModels = { readonly models: ReadonlyArray<EnvironmentSpeechModel> };
-
-export type SpeechStream = {
-  readonly feed: (
-    pcm: Uint8Array,
-  ) => Effect.Effect<Awaited<ReturnType<LoadedModel["feed"]>>, SpeechError>;
-  readonly finish: Effect.Effect<string, SpeechError>;
-};
-
-export class SpeechService extends Context.Service<
-  SpeechService,
-  {
-    readonly status: Effect.Effect<EnvironmentSpeechStatus, SpeechError>;
-    readonly models: (includeBenchmarks: boolean) => Effect.Effect<SpeechModels, SpeechError>;
-    readonly downloadModel: (
-      modelId: string,
-    ) => Effect.Effect<Required<EnvironmentSpeechModelDownload>, SpeechError>;
-    readonly selectModel: (modelId: string) => Effect.Effect<SpeechModels, SpeechError>;
-    readonly cancelDownload: (modelId: string) => Effect.Effect<SpeechModels, SpeechError>;
-    readonly removeModel: (modelId: string) => Effect.Effect<SpeechModels, SpeechError>;
-    /** Uses catalog model files already on this machine, from a file or folder path. */
-    readonly linkModels: (source: string) => Effect.Effect<SpeechModels, SpeechError>;
-    readonly prepareModel: Effect.Effect<void, SpeechError>;
-    readonly transcribe: (
-      pcmBytes: Uint8Array,
-      options: SpeechTranscriptionOptions,
-    ) => Effect.Effect<string, SpeechError>;
-    readonly startStream: (
-      options: SpeechTranscriptionOptions,
-    ) => Effect.Effect<SpeechStream, SpeechError, Scope.Scope>;
-    readonly updateAcceleration: (
-      acceleration: SpeechAcceleration,
-    ) => Effect.Effect<EnvironmentSpeechStatus, SpeechError>;
-    readonly updateModelUnloadTimeout: (
-      timeout: SpeechModelUnloadTimeout,
-    ) => Effect.Effect<EnvironmentSpeechStatus, SpeechError>;
-  }
->()("@exodus/server/content/media/speech/engine/SpeechService") {}
-
 const UNLOAD_MILLISECONDS: Record<Exclude<SpeechModelUnloadTimeout, "never">, number> = {
   immediately: 0,
   min_2: 2 * 60_000,
@@ -986,4 +896,75 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(SpeechService, make);
+const makeOnDemand = Effect.gen(function* () {
+  const context = yield* Effect.context<Effect.Services<typeof make>>();
+  const layerScope = yield* Effect.scope;
+  type State =
+    | { readonly kind: "idle" }
+    | { readonly kind: "loading"; readonly deferred: Deferred.Deferred<SpeechService["Service"]> }
+    | { readonly kind: "ready"; readonly service: SpeechService["Service"] };
+  const state = yield* Ref.make<State>({ kind: "idle" });
+  const realize = Effect.fn("SpeechService.realize")(() =>
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const deferred = yield* Deferred.make<SpeechService["Service"]>();
+        const loading = { kind: "loading", deferred } as const;
+        const current = yield* Ref.modify(state, (current) =>
+          current.kind === "idle" ? [loading, loading] : [current, current],
+        );
+        if (current.kind === "ready") return current.service;
+        if (current.kind === "loading" && current.deferred !== deferred) {
+          return yield* restore(Deferred.await(current.deferred));
+        }
+        yield* make.pipe(
+          Effect.provideContext(context),
+          Effect.interruptible,
+          Effect.onExit((exit) =>
+            Ref.set(
+              state,
+              Exit.isSuccess(exit) ? { kind: "ready", service: exit.value } : { kind: "idle" },
+            ).pipe(Effect.andThen(Deferred.done(deferred, exit))),
+          ),
+          Effect.forkIn(layerScope, { startImmediately: true }),
+        );
+        return yield* restore(Deferred.await(deferred));
+      }),
+    ),
+  );
+  return SpeechService.of({
+    status: realize().pipe(Effect.flatMap((service) => service.status)),
+    models: Effect.fn("SpeechService.models")((includeBenchmarks) =>
+      realize().pipe(Effect.flatMap((service) => service.models(includeBenchmarks))),
+    ),
+    downloadModel: Effect.fn("SpeechService.downloadModel")((modelId) =>
+      realize().pipe(Effect.flatMap((service) => service.downloadModel(modelId))),
+    ),
+    selectModel: Effect.fn("SpeechService.selectModel")((modelId) =>
+      realize().pipe(Effect.flatMap((service) => service.selectModel(modelId))),
+    ),
+    cancelDownload: Effect.fn("SpeechService.cancelDownload")((modelId) =>
+      realize().pipe(Effect.flatMap((service) => service.cancelDownload(modelId))),
+    ),
+    removeModel: Effect.fn("SpeechService.removeModel")((modelId) =>
+      realize().pipe(Effect.flatMap((service) => service.removeModel(modelId))),
+    ),
+    linkModels: Effect.fn("SpeechService.linkModels")((source) =>
+      realize().pipe(Effect.flatMap((service) => service.linkModels(source))),
+    ),
+    prepareModel: realize().pipe(Effect.flatMap((service) => service.prepareModel)),
+    transcribe: Effect.fn("SpeechService.transcribe")((pcmBytes, options) =>
+      realize().pipe(Effect.flatMap((service) => service.transcribe(pcmBytes, options))),
+    ),
+    startStream: Effect.fn("SpeechService.startStream")((options) =>
+      realize().pipe(Effect.flatMap((service) => service.startStream(options))),
+    ),
+    updateAcceleration: Effect.fn("SpeechService.updateAcceleration")((acceleration) =>
+      realize().pipe(Effect.flatMap((service) => service.updateAcceleration(acceleration))),
+    ),
+    updateModelUnloadTimeout: Effect.fn("SpeechService.updateModelUnloadTimeout")((timeout) =>
+      realize().pipe(Effect.flatMap((service) => service.updateModelUnloadTimeout(timeout))),
+    ),
+  });
+});
+
+export const layer = Layer.effect(SpeechService, makeOnDemand);

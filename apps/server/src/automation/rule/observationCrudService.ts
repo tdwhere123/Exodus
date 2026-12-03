@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { ScheduleDueHint } from "../../observation/subscription/ScheduleDueHint.ts";
+import { ObservationPollDueHint } from "../../platform/clock/SchedulerDueHints.ts";
 import { notifyObservationCommitted } from "../../observation/truth/observationStore.ts";
 import {
   createRule,
@@ -74,9 +75,9 @@ const make = Effect.gen(function* () {
   const dispatchCommandImpl = Effect.fn("ObservationCrud.dispatchCommand")(function* (
     envelope: CommandEnvelope<ObservationCrudCommandTag>,
   ) {
-    const registry = Option.getOrUndefined(
-      yield* Effect.serviceOption(EnvironmentSourceRegistry),
-    ) ?? configuredRegistry;
+    const registry =
+      Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry)) ??
+      configuredRegistry;
     const receipt = yield* admission.admit(
       envelope,
       writeInTx(envelope, registry).pipe(
@@ -91,13 +92,19 @@ const make = Effect.gen(function* () {
     );
     if (receipt.outcome.kind === "success") {
       const value = receipt.outcome.value;
+      const pollHint = yield* ObservationPollDueHint;
+      if (pollHint !== undefined) yield* pollHint.invalidate;
       if (
         (envelope.command === "observation.subscription.create" ||
           envelope.command === "observation.subscription.update" ||
           envelope.command === "observation.subscription.resume") &&
-        typeof value === "object" && value !== null && "subscription" in value &&
-        typeof value.subscription === "object" && value.subscription !== null &&
-        "sourceKind" in value.subscription && typeof value.subscription.sourceKind === "string" &&
+        typeof value === "object" &&
+        value !== null &&
+        "subscription" in value &&
+        typeof value.subscription === "object" &&
+        value.subscription !== null &&
+        "sourceKind" in value.subscription &&
+        typeof value.subscription.sourceKind === "string" &&
         canonicalObservationSourceKind(value.subscription.sourceKind) ===
           BUILTIN_OBSERVATION_SOURCE_KINDS.schedule
       ) {

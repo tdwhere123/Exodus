@@ -9,6 +9,8 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as DueHint from "../../../../src/platform/clock/DueHint.ts";
+import { DUE_HINT_MAX_AGE_MS } from "../../../../src/platform/clock/DueHint.ts";
 import * as Scheduler from "../../../../src/platform/clock/Scheduler.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
@@ -68,6 +70,8 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
       // A streaming item at 90s does not wake it; the failed run does on the 95s tick.
       assert.equal(yield* Queue.take(queries), 95_000);
     }).pipe(Effect.provide(layer));
+    const now = yield* Clock.currentTimeMillis;
+    assert.equal(DueHint.earliestDueAtMs(now), now + DUE_HINT_MAX_AGE_MS);
   }),
 );
 

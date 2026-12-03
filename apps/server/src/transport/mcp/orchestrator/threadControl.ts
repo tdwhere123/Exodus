@@ -1,17 +1,7 @@
-import {
-  MessageId,
-  type NodeId,
-  type ThreadId,
-} from "@exodus/contracts/protocol/identity";
-import type {
-  ModelSelection,
-  OrchestrationV2Subagent,
-  RuntimeMode,
-} from "@exodus/contracts/execution";
-import { isWorkerDelegationId } from "../../../execution/binding/workerCausality.ts";
+import { MessageId } from "@exodus/contracts/protocol/identity";
+import type { ModelSelection, RuntimeMode } from "@exodus/contracts/execution";
 import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
-  type OrchestratorMcpFailure,
   type OrchestratorMcpThreadInterruptInput,
   type OrchestratorMcpThreadInterruptResult,
   type OrchestratorMcpThreadSendInput,
@@ -42,6 +32,10 @@ import {
 // Return recoverable handles before common MCP client timeouts expire.
 const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
 const MAX_WAIT_TIMEOUT_MS = 45_000;
+/** Slice the CLI uses so a wait can notice a pending user request between MCP timeouts. */
+export const THREAD_WAIT_SLICE_MS = 15_000;
+export const THREAD_WAIT_WAKE_GRACE_MS = 10_000;
+export const THREAD_WAIT_WAKE_POLL_MS = 500;
 
 export function threadWaitTimeoutMs(requestedTimeoutMs: number | undefined): number {
   return Math.min(MAX_WAIT_TIMEOUT_MS, Math.max(1, requestedTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS));
@@ -79,12 +73,7 @@ function stableOperationMessageId(input: {
 
 type ThreadControlManagement = Pick<
   ThreadManagementService.ThreadManagementService["Service"],
-  | "getThreadRecords"
-  | "dispatch"
-  | "sendToThread"
-  | "waitForThread"
-  | "interruptThread"
-  | "stopDelegatedTasks"
+  "sendToThread" | "waitForThread" | "interruptThread" | "stopThread"
 >;
 
 interface ThreadControlDependencies {
@@ -94,17 +83,12 @@ interface ThreadControlDependencies {
     "loadScopedThread" | "assertLiveCallerForOtherThread"
   >;
   readonly requestKey: (clientRequestId: string | undefined) => Effect.Effect<string>;
-  readonly loadTasks: (
-    threadId: ThreadId,
-    taskIds: ReadonlyArray<NodeId>,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2Subagent>, OrchestratorMcpFailure>;
 }
 
 export const makeThreadControl = ({
   threadManagement,
   callerContext,
   requestKey,
-  loadTasks,
 }: ThreadControlDependencies) => {
   // Shares OrchestratorMcpService.interruptThread's span for full-thread stop requests.
   const stopThread = Effect.fnUntraced(function* (
@@ -114,43 +98,26 @@ export const makeThreadControl = ({
   ) {
     const commandId = stableCommandId({ scope, requestKey: key, operation: "thread-stop" });
     const reason = agentStopReason(input.reason);
-    // The cause goes to the log; the caller learns only that the stop failed.
-    const stopFailed = (error: unknown) =>
-      Effect.logWarning("orchestrator-mcp.thread-stop-failed", {
-        threadId: input.threadId,
-        error,
-      }).pipe(
-        Effect.andThen(
-          Effect.fail(failure("orchestration_error", `Unable to stop thread ${input.threadId}.`)),
+    const stopped = yield* threadManagement
+      .stopThread({ threadId: input.threadId, commandId, reason })
+      .pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("orchestrator-mcp.thread-stop-failed", {
+            threadId: input.threadId,
+            error,
+          }).pipe(
+            Effect.andThen(
+              Effect.fail(
+                failure("orchestration_error", `Unable to stop thread ${input.threadId}.`),
+              ),
+            ),
+          ),
         ),
       );
-    const stopped = yield* threadManagement
-      .dispatch({
-        type: "thread.stop",
-        commandId,
-        threadId: input.threadId,
-        reason,
-      })
-      .pipe(Effect.catch(stopFailed));
-    // A retry with the same clientRequestId repeats only the stops that failed.
-    yield* threadManagement
-      .stopDelegatedTasks({ threadId: input.threadId, commandId, reason })
-      .pipe(Effect.catch(stopFailed));
-    // The run this stop interrupted, from its own events, so a retry
-    // reports the same run even if another has started since. Stop also
-    // holds queued runs and marks runs it could not interrupt, with no
-    // provider turn; neither is the run it interrupted.
-    const interrupted = stopped.storedEvents.find(
-      ({ event }) =>
-        (event.type === "run.updated" && event.payload.status === "interrupted") ||
-        (event.type === "turn-item.updated" &&
-          event.payload.type === "run_interrupt_request" &&
-          event.payload.providerTurnId !== null),
-    )?.event.runId;
     return {
       threadId: input.threadId,
-      runId: interrupted ?? null,
-      status: interrupted === undefined ? "no_active_run" : "interrupt_requested",
+      runId: stopped.interruptedRunId,
+      status: stopped.interruptedRunId === null ? "no_active_run" : "interrupt_requested",
     } satisfies OrchestratorMcpThreadInterruptResult;
   });
 
@@ -228,53 +195,24 @@ export const makeThreadControl = ({
         threadId: input.threadId,
         ...(input.runId === undefined ? {} : { runId: input.runId }),
         timeoutMs: threadWaitTimeoutMs(input.timeoutMs),
+        ...(parent === undefined ? {} : { parentThreadId: parent.thread.id }),
         ...(input.untilDelegatedWorkSettled === true ? { untilDelegatedWorkSettled: true } : {}),
         ...(input.untilOutput === true ? { untilOutput: true } : {}),
       })
       .pipe(Effect.mapError(threadManagementFailure));
     const status = result.run === null ? "idle" : runOutcome(result.run);
-    // A task's first run carries no task id; the child's untagged runs continue that task
-    // until it has a result.
-    const taskId =
-      result.run?.delegatedTaskId ??
-      (target.thread.forkedFrom?.type === "node" ? target.thread.forkedFrom.nodeId : undefined);
-    const ownedTask =
-      result.timedOut &&
-      status !== "waiting" &&
-      parent !== undefined &&
-      taskId !== undefined &&
-      (yield* loadTasks(parent.thread.id, [taskId])).some(
-        (task) =>
-          task.id === taskId &&
-          task.origin === "app_owned" &&
-          task.threadId === parent.thread.id &&
-          task.childThreadId === input.threadId &&
-          task.completionWake !== "never" &&
-          task.completionDelivery?.state !== "disposed" &&
-          (result.run?.delegatedTaskId !== undefined || task.result === null),
-      );
-    // A child waiting on a question or approval needs an answer, not a wake.
-    const wakesCaller =
-      ownedTask &&
-      !(yield* threadManagement
-        .getThreadRecords(input.threadId, ["runtimeRequests"])
-        .pipe(Effect.mapError(threadManagementFailure))).runtimeRequests.some(
-        (request) => request.status === "pending" && request.responseCapability.type === "live",
-      );
     return {
       threadId: input.threadId,
       runId: result.run?.id ?? null,
       status,
       timedOut: result.timedOut,
-      ...(wakesCaller ? { next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } : {}),
+      ...(result.wakesCaller === true ? { next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } : {}),
       ...(result.resultRun === undefined
         ? {}
         : {
             resultRun: { runId: result.resultRun.id, status: runOutcome(result.resultRun) },
           }),
-      ...(result.run?.output === undefined || (taskId !== undefined && isWorkerDelegationId(taskId))
-        ? {}
-        : { output: result.run.output.value }),
+      ...(result.output === undefined ? {} : { output: result.output }),
     } satisfies OrchestratorMcpThreadWaitResult;
   });
 

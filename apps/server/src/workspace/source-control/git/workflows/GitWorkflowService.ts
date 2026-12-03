@@ -70,9 +70,12 @@ export class GitWorkflowService extends Context.Service<
     ) => Effect.Effect<VcsStatusRemoteResult | null, GitManagerServiceError>;
     readonly invalidateLocalStatus: (cwd: string) => Effect.Effect<void, never>;
     readonly invalidateRemoteStatus: (cwd: string) => Effect.Effect<void, never>;
+    readonly invalidateLocalStatusReads: (cwd: string) => Effect.Effect<void, never>;
+    readonly invalidateRemoteStatusReads: (cwd: string) => Effect.Effect<void, never>;
     readonly readLocalStatusRefSnapshot: GitVcsDriver.GitVcsDriver["Service"]["readLocalStatusRefSnapshot"];
     readonly readRefSnapshot: GitVcsDriver.GitVcsDriver["Service"]["readRefSnapshot"];
     readonly invalidateStatus: (cwd: string) => Effect.Effect<void, never>;
+    readonly invalidateStatusReads: (cwd: string) => Effect.Effect<void, never>;
     /** The checkout's own HEAD file, inside a linked worktree's admin directory when there is one. */
     readonly headPath: (cwd: string) => Effect.Effect<string | null, never>;
     readonly pullCurrentBranch: (cwd: string) => Effect.Effect<VcsPullResult, GitCommandError>;
@@ -410,6 +413,8 @@ export const make = Effect.gen(function* () {
     }),
     invalidateLocalStatus: gitManager.invalidateLocalStatus,
     invalidateRemoteStatus: gitManager.invalidateRemoteStatus,
+    invalidateLocalStatusReads: gitManager.invalidateLocalStatusReads,
+    invalidateRemoteStatusReads: gitManager.invalidateRemoteStatusReads,
     readLocalStatusRefSnapshot: Effect.fn("GitWorkflowService.readLocalStatusRefSnapshot")(
       function* (cwd) {
         return (yield* isProjectlessCwd(cwd)) ? null : yield* git.readLocalStatusRefSnapshot(cwd);
@@ -419,6 +424,7 @@ export const make = Effect.gen(function* () {
       return (yield* isProjectlessCwd(cwd)) ? null : yield* git.readRefSnapshot(cwd, refs);
     }),
     invalidateStatus: gitManager.invalidateStatus,
+    invalidateStatusReads: gitManager.invalidateStatusReads,
     headPath: Effect.fn("GitWorkflowService.headPath")(function* (cwd) {
       if (yield* isProjectlessCwd(cwd)) return null;
       // Clients keep watching threads whose worktree was removed; spawning there fails noisily.

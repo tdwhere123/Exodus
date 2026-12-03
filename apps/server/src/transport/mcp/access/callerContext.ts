@@ -117,7 +117,7 @@ export const makeCallerContext = (
         `Thread ${threadId} was not found.`,
       );
     }
-    // Keeps legacy import and project validation; callers read only the thread row.
+    yield* authorizeTarget(scope, { threadId, projectId: shell.projectId });
     return yield* threadManagement
       .getProjectThreadRecords({ projectId: shell.projectId, threadId }, [])
       .pipe(Effect.mapError(threadManagementFailure));

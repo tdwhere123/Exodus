@@ -73,11 +73,19 @@ export const layer = Layer.unwrap(
           ...(delegate ? { delegate } : {}),
         });
 
-        const heapAttribution = yield* HeapAttribution.make(tracer);
-        yield* heapAttribution.run;
+        const env = yield* HostProcess.Environment;
+        // Per-span heap samples are diagnostic-only; the local file tracer stays on either way.
+        if (env.EXODUS_HEAP_ATTRIBUTION === "1") {
+          const heapAttribution = yield* HeapAttribution.make(tracer);
+          yield* heapAttribution.run;
+          return Layer.mergeAll(
+            Layer.succeed(Tracer.Tracer, heapAttribution.tracer),
+            BrowserTraceCollector.layer(sink),
+          );
+        }
 
         return Layer.mergeAll(
-          Layer.succeed(Tracer.Tracer, heapAttribution.tracer),
+          Layer.succeed(Tracer.Tracer, tracer),
           BrowserTraceCollector.layer(sink),
         );
       }),

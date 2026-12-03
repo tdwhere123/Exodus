@@ -507,7 +507,7 @@ const makeForgetProviderReads =
   (scope?: { readonly repository: string; readonly number?: number }) =>
     Effect.forEach(
       registry.kinds,
-      (kind) => registry.get(kind)?.forgetChangeRequestReads?.(scope) ?? Effect.void,
+      (kind) => registry.peek(kind)?.forgetChangeRequestReads?.(scope) ?? Effect.void,
       { discard: true },
     );
 

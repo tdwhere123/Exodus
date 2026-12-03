@@ -39,6 +39,7 @@ import { makeGitManagerPullRequestBranch } from "./manager/GitManagerPullRequest
 import { makeGitManagerRemote } from "./manager/GitManagerRemote.ts";
 import { makeGitManagerStatus, makePrLookupGitReads } from "./manager/GitManagerStatus.ts";
 import { makeGitManagerStatusLookup } from "./manager/GitManagerStatusLookup.ts";
+import * as VcsStatusAuthority from "../status/VcsStatusAuthority.ts";
 import { makeGitManagerPreparePullRequestThread } from "./manager/GitManagerPreparePullRequestThread.ts";
 import { makeGitManagerStackedPullRequest } from "./manager/GitManagerStackedPullRequest.ts";
 import {
@@ -414,6 +415,9 @@ export const make = Effect.gen(function* () {
     invalidateLocalStatus: status.invalidateLocalStatus,
     invalidateRemoteStatus: status.invalidateRemoteStatus,
     invalidateStatus,
+    invalidateLocalStatusReads: status.invalidateLocalStatusReads,
+    invalidateRemoteStatusReads: status.invalidateRemoteStatusReads,
+    invalidateStatusReads: status.invalidateStatusReads,
     resolvePullRequest: prBranch.resolvePullRequest,
     preparePullRequestThread: prepareThread.preparePullRequestThread,
     runStackedAction: stacked.runStackedAction,
@@ -422,4 +426,6 @@ export const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(GitManager, make);
+export const layer = Layer.effect(GitManager, make).pipe(
+  Layer.provideMerge(VcsStatusAuthority.layer),
+);

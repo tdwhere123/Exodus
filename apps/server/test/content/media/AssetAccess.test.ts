@@ -1,4 +1,8 @@
-import { layerAssetFavicon, layerAssetTurnItems, layerAssetWorkspace } from "../../../src/composition/startup/startupPorts.ts";
+import {
+  layerAssetFavicon,
+  layerAssetTurnItems,
+  layerAssetWorkspace,
+} from "../../../src/composition/startup/startupPorts.ts";
 // @effect-diagnostics nodeBuiltinImport:off - tests inject swaps at the native open boundary.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -36,7 +40,11 @@ import * as ProjectFaviconResolver from "../../../src/workspace/project/store/Pr
 import * as ExodusProjectFileLoader from "../../../src/workspace/project/store/ExodusProjectFileLoader.ts";
 import * as WorkspacePaths from "../../../src/workspace/files/fs/WorkspacePaths.ts";
 import { assetFileResponse } from "../../../src/transport/http/routes/http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, resolveAsset } from "../../../src/content/media/AssetAccess.ts";
+import {
+  ASSET_ROUTE_PREFIX,
+  issueAssetUrl,
+  resolveAsset,
+} from "../../../src/content/media/AssetAccess.ts";
 import { openMediaFile, readPreviewHtml } from "../../../src/content/media/MediaFile.ts";
 import * as NativeAppIconResolver from "../../../src/content/media/NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
@@ -1194,38 +1202,40 @@ describe("AssetAccess", () => {
     { name: "report.html", range: undefined, expected: "original" + FILE_PREVIEW_SCROLL_SCRIPT },
     { name: "report.pdf", range: undefined, expected: "original" },
     { name: "report.pdf", range: "bytes=1-3", expected: "rig" },
-  ])("serves the opened $name after pathname replacement (range $range)", ({ name, range, expected }) =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped();
-      const filePath = path.join(root, name);
-      yield* fs.writeFileString(filePath, "original");
-      const issued = yield* issueAssetUrl({
-        resource: { _tag: "workspace-file", threadId: ThreadId.make("thread-1"), path: filePath },
-        workspaceRoot: root,
-      });
-      const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
-      const [token, requestedPath] = suffix.split("/");
-      const asset = yield* resolveAsset(token!, requestedPath!);
-      if (asset?.kind !== "file" || !("file" in asset)) {
-        throw new Error("Expected an open workspace preview file");
-      }
+  ])(
+    "serves the opened $name after pathname replacement (range $range)",
+    ({ name, range, expected }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const filePath = path.join(root, name);
+        yield* fs.writeFileString(filePath, "original");
+        const issued = yield* issueAssetUrl({
+          resource: { _tag: "workspace-file", threadId: ThreadId.make("thread-1"), path: filePath },
+          workspaceRoot: root,
+        });
+        const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+        const [token, requestedPath] = suffix.split("/");
+        const asset = yield* resolveAsset(token!, requestedPath!);
+        if (asset?.kind !== "file" || !("file" in asset)) {
+          throw new Error("Expected an open workspace preview file");
+        }
 
-      yield* fs.remove(filePath);
-      yield* fs.writeFileString(filePath, "replacement bytes");
+        yield* fs.remove(filePath);
+        yield* fs.writeFileString(filePath, "replacement bytes");
 
-      const head = yield* assetFileResponse(asset, range, undefined, "HEAD");
-      const fullSize = new TextEncoder().encode(range ? "original" : expected).byteLength;
-      expect(head.status).toBe(200);
-      expect(head.headers["content-length"]).toBe(String(fullSize));
-      expect(yield* Effect.promise(() => HttpServerResponse.toWeb(head).text())).toBe("");
+        const head = yield* assetFileResponse(asset, range, undefined, "HEAD");
+        const fullSize = new TextEncoder().encode(range ? "original" : expected).byteLength;
+        expect(head.status).toBe(200);
+        expect(head.headers["content-length"]).toBe(String(fullSize));
+        expect(yield* Effect.promise(() => HttpServerResponse.toWeb(head).text())).toBe("");
 
-      const response = HttpServerResponse.toWeb(yield* assetFileResponse(asset, range));
-      expect(response.status).toBe(range ? 206 : 200);
-      if (range) expect(response.headers.get("content-range")).toBe("bytes 1-3/8");
-      expect(yield* Effect.promise(() => response.text())).toBe(expected);
-    }).pipe(Effect.provide(layerTest)),
+        const response = HttpServerResponse.toWeb(yield* assetFileResponse(asset, range));
+        expect(response.status).toBe(range ? 206 : 200);
+        if (range) expect(response.headers.get("content-range")).toBe("bytes 1-3/8");
+        expect(yield* Effect.promise(() => response.text())).toBe(expected);
+      }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect.skipIf(!symlinksSupported)(
@@ -1243,7 +1253,11 @@ describe("AssetAccess", () => {
           yield* fs.writeFileString(externalPath, "external");
           const canonicalPath = yield* fs.realPath(filePath);
           const issued = yield* issueAssetUrl({
-            resource: { _tag: "workspace-file", threadId: ThreadId.make("thread-1"), path: filePath },
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-1"),
+              path: filePath,
+            },
             workspaceRoot: root,
           });
           const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
@@ -2107,22 +2121,25 @@ describe("AssetAccess", () => {
     }> = [];
     const url = "https://github.com/owner/repo/blob/main/docs/shot.png";
     const media = sourceControlDefinitions.mediaUrl(url)!;
-    const layerDrivers = Layer.succeed(BuiltInDrivers.SourceControlDrivers, [
-      {
-        driver: { kind: media.definition.kind, definition: media.definition },
-        instance: fakeSourceControlDriverInstance(media.definition.kind, {
-          pullRequests: null,
-          fetchMedia: (request) =>
-            Effect.sync(() => {
-              fetched.push(request);
-              return HttpClientResponse.fromWeb(
-                HttpClientRequest.get(request.url),
-                new Response("bytes", { status: 206, headers: { "content-length": "5" } }),
-              );
-            }),
-        }),
-      },
-    ]);
+    const layerDrivers = Layer.succeed(
+      BuiltInDrivers.SourceControlDrivers,
+      BuiltInDrivers.fromEntries([
+        {
+          driver: { kind: media.definition.kind, definition: media.definition },
+          instance: fakeSourceControlDriverInstance(media.definition.kind, {
+            pullRequests: null,
+            fetchMedia: (request) =>
+              Effect.sync(() => {
+                fetched.push(request);
+                return HttpClientResponse.fromWeb(
+                  HttpClientRequest.get(request.url),
+                  new Response("bytes", { status: 206, headers: { "content-length": "5" } }),
+                );
+              }),
+          }),
+        },
+      ]),
+    );
     // Clients that predate `repository` get the checkout's.
     const layerIdentities = Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
       resolve: () =>
@@ -2155,21 +2172,26 @@ describe("AssetAccess", () => {
 
       const drivers = yield* BuiltInDrivers.SourceControlDrivers;
       const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
-      const resolveHost = (kind: string) => {
-        const fetchMedia = drivers.find(({ driver }) => driver.kind === kind)?.instance.fetchMedia;
-        if (fetchMedia === undefined) return Effect.succeed(null);
-        return Effect.succeed({
-          fetchMedia,
-          resolveRepository: (cwd: string, providerKind: string) =>
-            identities.resolve(cwd).pipe(
-              Effect.map((identity) =>
-                identity?.provider === providerKind && identity.owner && identity.name
-                  ? `${identity.owner}/${identity.name}`
-                  : undefined,
-              ),
-            ),
-        });
-      };
+      const resolveHost = (kind: string) =>
+        drivers.get(kind as typeof media.definition.kind).pipe(
+          Effect.map((entry) => {
+            const fetchMedia = entry?.instance.fetchMedia;
+            if (fetchMedia === undefined) return null;
+            return {
+              fetchMedia,
+              resolveRepository: (cwd: string, providerKind: string) =>
+                identities
+                  .resolve(cwd)
+                  .pipe(
+                    Effect.map((identity) =>
+                      identity?.provider === providerKind && identity.owner && identity.name
+                        ? `${identity.owner}/${identity.name}`
+                        : undefined,
+                    ),
+                  ),
+            };
+          }),
+        );
 
       const response = yield* sourceControlMediaResponse(
         asset,
@@ -2188,7 +2210,11 @@ describe("AssetAccess", () => {
       expect(response.headers["content-length"]).toBe("5");
 
       // A pull request's own repository wins over the checkout it is shown in.
-      yield* sourceControlMediaResponse({ ...asset, repository: "enterprise/private" }, {}, resolveHost);
+      yield* sourceControlMediaResponse(
+        { ...asset, repository: "enterprise/private" },
+        {},
+        resolveHost,
+      );
       expect(fetched.at(-1)?.repository).toBe("enterprise/private");
     }).pipe(Effect.provide(Layer.mergeAll(layerTest, layerDrivers, layerIdentities)));
   });

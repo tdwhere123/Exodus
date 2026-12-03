@@ -553,8 +553,8 @@ function patchPromptFraming(source) {
     'activeCommands++,session.prompt(command.message,{images:command.images,streamingBehavior:command.streamingBehavior,source:"rpc",preflightResult:disposition=>{preflightSucceeded=!0,output(success(id,"prompt",{disposition}))}}).catch',
     'activeCommands++,globalThis.__exodusTransportGuard.withPromptContext(command.exodusContext,command.assemblyId,()=>session.prompt(command.message,{images:command.images,streamingBehavior:command.streamingBehavior,source:"rpc",preflightResult:disposition=>{preflightSucceeded=!0,output(success(id,"prompt",{disposition}))}})).catch');
   patched = replaceOnce(patched,
-    "expandPromptTemplate(expandedText,[...this.promptTemplates])),this.isStreaming)",
-    "expandPromptTemplate(expandedText,[...this.promptTemplates])),expandedText=globalThis.__exodusTransportGuard.framePrompt(expandedText),this.isStreaming)");
+    "expandPromptTemplate(expandedText,[...this.promptTemplates])),{text:expandedText,images:currentImages}",
+    "expandPromptTemplate(expandedText,[...this.promptTemplates])),{text:globalThis.__exodusTransportGuard.framePrompt(expandedText),images:currentImages}");
   return replaceOnce(patched,
     'this._deferredSettledActions.push(async()=>await this.prompt(text,options))',
     'this._deferredSettledActions.push(globalThis.__exodusTransportGuard.deferPrompt(()=>this.prompt(text,options)))');
@@ -598,9 +598,9 @@ registerHooks({
     const expected = hashes.get(url);
     if (expected === undefined) return nextLoad(url, options);
     let source = verifiedSource(url, expected);
-    if (url.endsWith("/chunk-4RDFYA35.js")) source = modelRuntime(source);
-    if (url.endsWith("/chunk-Q6QBNASS.js")) source = codingAgent(source);
-    if (url.endsWith("/openai-codex-responses-B54DADY4.js")) source = codex(source);
+    if (url.endsWith("/chunk-6FED4JSS.js")) source = modelRuntime(source);
+    if (url.endsWith("/chunk-F5RK6SS3.js")) source = codingAgent(source);
+    if (url.endsWith("/openai-codex-responses-NM5HSETG.js")) source = codex(source);
     return { format: "module", source, shortCircuit: true };
   },
 });

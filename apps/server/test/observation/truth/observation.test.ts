@@ -125,7 +125,8 @@ it.effect(
         Effect.gen(function* () {
           const runner = makeScheduledObservation();
           yield* runner.register;
-          yield* TestClock.adjust("5 seconds");
+          yield* TestClock.setTime(Date.parse(firstDue));
+          yield* runner.runDueWork();
           assert.equal((yield* readCursorInTx(sub.subscriptionId))?.cursorValue, firstDue);
         }).pipe(Effect.provide(Scheduler.layer)),
       );

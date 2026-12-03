@@ -9,14 +9,20 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2GetTurnItemResult,
   OrchestrationV2ServerCommand,
+  OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestrationV2ConversationMessage,
   OrchestrationV2CreationSource,
   OrchestrationV2LinkedSender,
   OrchestrationV2Run,
+  OrchestrationV2ShellThreadStatus,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadShell,
   OrchestrationV2ThreadShellSnapshot,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadTranscript,
   OrchestrationV2TurnItem,
+  ProviderInteractionMode,
+  RuntimeMode,
 } from "@exodus/contracts/execution";
 import type {
   ActiveThreadListEntry,
@@ -29,6 +35,7 @@ import type { ChatAttachment } from "@exodus/contracts/content";
 import {
   type CommandId,
   MessageId,
+  type NodeId,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -41,7 +48,6 @@ import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import type * as ServerEnvironment from "../../../../host/connection/endpoints/ServerEnvironment.ts";
-
 export type ThreadManagementSendMode = "auto" | "queue" | "steer" | "restart";
 
 export interface ThreadManagementProvenance {
@@ -117,6 +123,8 @@ export interface ThreadManagementWaitInput {
   readonly threadId: ThreadId;
   readonly runId?: RunId;
   readonly timeoutMs: number;
+  /** Parent that owns this thread as an app-owned delegated task, when a wait should wake it. */
+  readonly parentThreadId?: ThreadId | undefined;
   /**
    * Also wait until the thread's own delegated work settles: an ended run
    * still owes the thread's answer while a child, a background task or a
@@ -136,6 +144,38 @@ export interface ThreadManagementWaitResult {
   readonly timedOut: boolean;
   /** With `untilDelegatedWorkSettled`, once settled: the run with the thread's final answer. */
   readonly resultRun?: OrchestrationV2Run;
+  readonly wakesCaller?: boolean;
+  readonly output?: Schema.Json;
+}
+
+export interface ThreadManagementRequestDelegatedTaskInput {
+  readonly command: Extract<
+    OrchestrationV2ServerCommand,
+    { readonly type: "delegated_task.request" }
+  >;
+}
+
+export interface ThreadManagementRequestDelegatedTaskResult {
+  readonly taskId: NodeId;
+  readonly childThreadId: ThreadId | null;
+  readonly childRunId: RunId | undefined;
+  readonly workspacePreparation: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
+}
+
+export interface ThreadManagementCancelAppOwnedDelegatedTaskInput {
+  readonly parentThreadId: ThreadId;
+  readonly taskId: NodeId;
+  readonly reason: string;
+  readonly commandId: CommandId;
+  readonly disposeCommandId: CommandId;
+  readonly orphanCommandId: CommandId;
+  readonly queuedRunCommandId: (runId: RunId) => CommandId;
+  readonly stopDelegatedTasks: ThreadManagementServiceShape["stopDelegatedTasks"];
+}
+
+export interface ThreadManagementCancelAppOwnedDelegatedTaskResult {
+  readonly taskId: NodeId;
+  readonly status: "cancel_requested" | "completed" | "failed" | "cancelled" | "interrupted";
 }
 
 export interface ThreadManagementInterruptInput {
@@ -157,6 +197,125 @@ export type ThreadManagementInterruptResult =
       readonly type: "already_terminal";
       readonly run: OrchestrationV2Run & { readonly status: ThreadManagementTerminalRunStatus };
     };
+
+export interface ThreadManagementListPageInput<E = never> {
+  readonly projectId?: ProjectId | undefined;
+  readonly includeSubagents: boolean;
+  /** Drop local subagent children only. Keeps delegatedFrom sessions and workflow steps. */
+  readonly excludeLocalSubagents?: boolean;
+  readonly statuses?: ReadonlyArray<OrchestrationV2ShellThreadStatus> | undefined;
+  readonly titleContains?: string | undefined;
+  readonly settled?: boolean | undefined;
+  readonly snoozed?: boolean | undefined;
+  readonly cursor: number;
+  readonly limit: number;
+  readonly nowMs: number;
+  readonly includeInheritedItems: boolean;
+  readonly isVisible: (
+    thread: Pick<ActiveThreadListEntry, "id" | "projectId">,
+  ) => Effect.Effect<boolean, E>;
+}
+
+export interface ThreadManagementListPage {
+  readonly page: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly total: number;
+  readonly cursor: number;
+  readonly limit: number;
+}
+
+export interface ThreadManagementReadableThread {
+  readonly shell: OrchestrationV2ThreadShell;
+  readonly target: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "runtimeRequests" | "providerTurns" | "contextTransfers"
+  >;
+  readonly runCount: number;
+}
+
+export interface ThreadManagementCreateSiblingInput {
+  readonly commandId: CommandId;
+  readonly threadId: ThreadId;
+  readonly projectId: ProjectId;
+  readonly title: string;
+  readonly titleRenamed?: boolean;
+  readonly modelSelection: ModelSelection;
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+  readonly branch: string | null;
+  readonly worktreePath: string | null;
+  readonly linkOrigin?: OrchestrationV2ThreadProjection["thread"]["linkOrigin"];
+  readonly initialMessage?: {
+    readonly senderThreadId: ThreadId;
+    readonly messageId: MessageId;
+    readonly text: string;
+    readonly attachments: [];
+  };
+  readonly dispatchCommandId: CommandId;
+  readonly recordCommandId: CommandId;
+  readonly parentThreadId: ThreadId;
+  readonly parentRunId: RunId;
+  readonly parentNodeId: NodeId;
+  readonly createdBy: OrchestrationV2Actor;
+  readonly creationSource: OrchestrationV2CreationSource;
+  readonly index: number;
+}
+
+export interface ThreadManagementCreateSiblingResult {
+  readonly thread: OrchestrationV2ThreadProjection["thread"];
+  readonly run: OrchestrationV2Run | undefined;
+  readonly modelSelection: ModelSelection;
+}
+
+export interface ThreadManagementStopInput {
+  readonly threadId: ThreadId;
+  readonly commandId: CommandId;
+  readonly reason: string;
+}
+
+export interface ThreadManagementStopResult {
+  readonly interruptedRunId: RunId | null;
+}
+
+export interface ThreadManagementDelegatedTaskView {
+  readonly task: OrchestrationV2Subagent;
+  readonly childThreadId: ThreadId | null;
+  readonly childControls?: Pick<
+    OrchestrationV2ThreadProjection,
+    | "thread"
+    | "runs"
+    | "messages"
+    | "contextTransfers"
+    | "subagents"
+    | "providerThreads"
+    | "providerTurns"
+    | "runtimeRequests"
+    | "nodes"
+  >;
+  readonly resultRecords?: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems">;
+  readonly childRun?: OrchestrationV2Run | undefined;
+  readonly taskResultRun?: OrchestrationV2Run | undefined;
+  readonly taskWorkState?: "working" | "waiting_for_children" | "result_available";
+  readonly heldForRestart?: boolean;
+  readonly terminalRun?: OrchestrationV2Run | undefined;
+  readonly reportRuns?: ReadonlyArray<OrchestrationV2Run>;
+}
+
+export interface ThreadManagementDelegatedTaskWaitResult {
+  readonly view: ThreadManagementDelegatedTaskView | null;
+  readonly timedOut: boolean;
+  readonly delivered?: boolean;
+}
+
+export interface ThreadManagementWaitForDelegatedTaskInput<E = never> {
+  readonly parentThreadId: ThreadId;
+  readonly taskId: NodeId;
+  readonly timeoutMs: number;
+  readonly wakePolicyCommandId?: CommandId;
+  readonly restore?: <A, E2, R>(effect: Effect.Effect<A, E2, R>) => Effect.Effect<A, E2, R>;
+  readonly confirm?: (
+    result: ThreadManagementDelegatedTaskWaitResult,
+  ) => Effect.Effect<ThreadManagementDelegatedTaskWaitResult, E>;
+}
 
 export class ThreadManagementThreadNotFoundError extends Schema.TaggedError<ThreadManagementThreadNotFoundError>()(
   "ThreadManagementThreadNotFoundError",
@@ -243,13 +402,15 @@ export class ThreadManagementThreadNotInterruptibleError extends Schema.TaggedEr
 export class ThreadManagementProjectionLoadError extends Schema.TaggedError<ThreadManagementProjectionLoadError>()(
   "ThreadManagementProjectionLoadError",
   {
-    projectId: ProjectId,
+    projectId: Schema.optional(ProjectId),
     threadId: ThreadId,
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return `Unable to load thread ${this.threadId} in project ${this.projectId}.`;
+    return this.projectId === undefined
+      ? `Unable to load thread ${this.threadId}.`
+      : `Unable to load thread ${this.threadId} in project ${this.projectId}.`;
   }
 }
 
@@ -304,6 +465,25 @@ export class ThreadManagementProviderInstanceDisabledError extends Schema.Tagged
   }
 }
 
+export class ThreadManagementSiblingCreateError extends Schema.TaggedError<ThreadManagementSiblingCreateError>()(
+  "ThreadManagementSiblingCreateError",
+  {
+    phase: Schema.Literals(["create", "start", "record"]),
+    index: Schema.Number,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    const step =
+      this.phase === "create"
+        ? `create thread ${this.index + 1}`
+        : this.phase === "start"
+          ? `start thread ${this.index + 1}`
+          : `record thread ${this.index + 1} in the parent timeline`;
+    return `Unable to ${step}.`;
+  }
+}
+
 export class ThreadManagementBackgroundWaitError extends Schema.TaggedError<ThreadManagementBackgroundWaitError>()(
   "ThreadManagementBackgroundWaitError",
   {
@@ -338,6 +518,7 @@ export const ThreadManagementError = Schema.Union([
   ThreadManagementDurableRunProjectionError,
   ThreadManagementProviderInstanceDisabledError,
   ThreadManagementWorktreeRestoreError,
+  ThreadManagementSiblingCreateError,
 ]);
 export type ThreadManagementError = typeof ThreadManagementError.Type;
 
@@ -419,6 +600,59 @@ export interface ThreadManagementServiceShape {
     readonly projectId?: ProjectId | undefined;
     readonly includeSubagents: boolean;
   }) => Effect.Effect<ReadonlyArray<ActiveThreadListEntry>, ThreadManagementError>;
+  readonly listProjectThreadPage: <E>(
+    input: ThreadManagementListPageInput<E>,
+  ) => Effect.Effect<ThreadManagementListPage, ThreadManagementError | E>;
+  readonly getReadableThread: (input: {
+    readonly threadId: ThreadId;
+    readonly authorizedProjectId: ProjectId | null;
+    readonly runLimit: number;
+    readonly parentThreadId?: ThreadId | undefined;
+  }) => Effect.Effect<ThreadManagementReadableThread | null, ThreadManagementError>;
+  readonly getTimelineMessages: (input: {
+    readonly projectId: ProjectId;
+    readonly shellId: ThreadId;
+    readonly items: ReadonlyArray<OrchestrationV2ThreadProjection["visibleTurnItems"][number]>;
+    readonly sourceProjects: ReadonlyMap<ThreadId, ProjectId> | undefined;
+  }) => Effect.Effect<
+    ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>,
+    ThreadManagementError
+  >;
+  readonly workerRuntimeRequestSourceIds: (
+    target: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+    rows: OrchestrationV2ThreadProjection["visibleTurnItems"],
+  ) => Effect.Effect<ReadonlySet<ThreadId>, ThreadManagementError>;
+  readonly loadDelegatedTaskView: (input: {
+    readonly parentThreadId: ThreadId;
+    readonly taskId: NodeId;
+  }) => Effect.Effect<ThreadManagementDelegatedTaskView | null, ThreadManagementError>;
+  readonly waitForDelegatedTask: <E = never>(
+    input: ThreadManagementWaitForDelegatedTaskInput<E>,
+  ) => Effect.Effect<ThreadManagementDelegatedTaskWaitResult, ThreadManagementError | E>;
+  readonly requestDelegatedTask: (
+    input: ThreadManagementRequestDelegatedTaskInput,
+  ) => Effect.Effect<
+    ThreadManagementRequestDelegatedTaskResult,
+    ThreadManagementFailure | { readonly _tag: "ThreadManagementDelegatedTaskError" }
+  >;
+  readonly cancelAppOwnedDelegatedTask: (
+    input: ThreadManagementCancelAppOwnedDelegatedTaskInput,
+  ) => Effect.Effect<
+    ThreadManagementCancelAppOwnedDelegatedTaskResult,
+    ThreadManagementFailure | { readonly _tag: "ThreadManagementDelegatedTaskError" }
+  >;
+  readonly createSiblingThread: (
+    input: ThreadManagementCreateSiblingInput,
+  ) => Effect.Effect<
+    ThreadManagementCreateSiblingResult,
+    ThreadManagementFailure | ThreadManagementSiblingCreateError
+  >;
+  readonly stopThread: (
+    input: ThreadManagementStopInput,
+  ) => Effect.Effect<
+    ThreadManagementStopResult,
+    Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
+  >;
   readonly sendToThread: (
     input: ThreadManagementSendInput,
   ) => Effect.Effect<ThreadManagementSendResult, ThreadManagementFailure>;
@@ -492,69 +726,4 @@ export interface ThreadManagementServiceShape {
   readonly streamStoredEvents: Orchestrator.OrchestratorV2["Service"]["streamStoredEvents"];
   readonly streamStoredEventsFrom: Orchestrator.OrchestratorV2["Service"]["streamStoredEventsFrom"];
   readonly streamDomainEvents: Orchestrator.OrchestratorV2["Service"]["streamDomainEvents"];
-}
-
-export const ACTIVE_RUN_STATUSES = [
-  "preparing",
-  "starting",
-  "running",
-  "waiting",
-] as const satisfies ReadonlyArray<OrchestrationV2Run["status"]>;
-
-export function isActiveRun(run: OrchestrationV2Run): boolean {
-  return (ACTIVE_RUN_STATUSES as ReadonlyArray<OrchestrationV2Run["status"]>).includes(run.status);
-}
-
-export function isTerminalRunStatus(
-  status: OrchestrationV2Run["status"],
-): status is ThreadManagementTerminalRunStatus {
-  return (
-    status === "completed" ||
-    status === "failed" ||
-    status === "cancelled" ||
-    status === "interrupted" ||
-    status === "rolled_back"
-  );
-}
-
-export function latestRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs">,
-): OrchestrationV2Run | undefined {
-  return projection.runs.toSorted((left, right) => right.ordinal - left.ordinal)[0];
-}
-
-export function latestRestartContinuation(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-  run: OrchestrationV2Run,
-): OrchestrationV2Run {
-  let current = run;
-  for (let hops = 0; hops < runs.length; hops++) {
-    const next = runs.find((candidate) => candidate.restartContinuationOfRunId === current.id);
-    if (next === undefined) break;
-    current = next;
-  }
-  return current;
-}
-
-export function latestActiveRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs">,
-): OrchestrationV2Run | undefined {
-  return projection.runs
-    .filter(isActiveRun)
-    .toSorted((left, right) => right.ordinal - left.ordinal)[0];
-}
-
-export function latestSteerableRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerTurns">,
-): OrchestrationV2Run | undefined {
-  return projection.runs
-    .filter(
-      (run) =>
-        run.status === "running" &&
-        run.activeAttemptId !== null &&
-        projection.providerTurns.some(
-          (turn) => turn.runAttemptId === run.activeAttemptId && turn.status === "running",
-        ),
-    )
-    .toSorted((left, right) => right.ordinal - left.ordinal)[0];
 }

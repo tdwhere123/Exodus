@@ -235,6 +235,16 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readShellSnapshot: unused,
     getThreadTitles: unused,
     getThreadLinkMetadata: unused,
+    listProjectThreadPage: unused,
+    getReadableThread: unused,
+    getTimelineMessages: unused,
+    workerRuntimeRequestSourceIds: unused,
+    loadDelegatedTaskView: unused,
+    waitForDelegatedTask: unused,
+    requestDelegatedTask: unused,
+    cancelAppOwnedDelegatedTask: unused,
+    createSiblingThread: unused,
+    stopThread: unused,
     dispatch: unused,
     searchThread: () => Effect.die("unused"),
     searchThreadStream: () => Stream.empty,
@@ -337,10 +347,9 @@ const makeTestRelay = Effect.fnUntraced(function* (
     }),
     Layer.succeed(FetchHttpClient.Fetch, fetch),
   );
-  const testLayer = Layer.mergeAll(
-    layerAgentAwarenessRuntimePort,
-    EnvironmentKeys.layer,
-  ).pipe(Layer.provideMerge(baseLayer));
+  const testLayer = Layer.mergeAll(layerAgentAwarenessRuntimePort, EnvironmentKeys.layer).pipe(
+    Layer.provideMerge(baseLayer),
+  );
   const relay = yield* AgentAwarenessRelay.make.pipe(Effect.provide(testLayer));
   return { relay, secrets, secretReads, currentShell, shellReads, publications, catchUp };
 });

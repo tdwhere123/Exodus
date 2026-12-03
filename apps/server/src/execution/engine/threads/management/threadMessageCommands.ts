@@ -16,9 +16,8 @@ import {
   ThreadManagementDurableRunProjectionError,
   ThreadManagementWorktreeRestoreError,
   type ThreadManagementServiceShape,
-  latestActiveRun,
-  latestSteerableRun,
 } from "./threadManagementTypes.ts";
+import { latestActiveRun, latestSteerableRun } from "./threadManagementProjection.ts";
 
 export const makeThreadMessageCommands = ({
   getProjectThreadRecords,

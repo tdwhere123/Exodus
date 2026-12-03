@@ -1,14 +1,14 @@
 import { expect, it } from "@effect/vitest";
 
 import {
-  BUILT_IN_SOURCE_CONTROL_DRIVER_LIST,
+  BUILT_IN_SOURCE_CONTROL_DRIVER_KINDS,
   changeRequestsClosedBy,
   sourceControlDefinitions,
 } from "../../../src/composition/drivers/sourceControlDefinitions.ts";
 
 it("runs a driver for every host the server and clients read, in their order", () => {
-  expect(BUILT_IN_SOURCE_CONTROL_DRIVER_LIST.map((driver) => driver.definition)).toEqual(
-    sourceControlDefinitions.definitions,
+  expect(BUILT_IN_SOURCE_CONTROL_DRIVER_KINDS).toEqual(
+    sourceControlDefinitions.definitions.map((definition) => definition.kind),
   );
 });
 

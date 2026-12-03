@@ -18,6 +18,7 @@ import * as ProjectService from "../../../../project/store/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../../../project/store/RepositoryIdentityResolver.ts";
 import * as SourceControlProviderRegistry from "../../../forge/SourceControlProviderRegistry.ts";
 import type { SourceControlProviderContext } from "@exodus/source-control-core/server/SourceControlProvider";
+import type { PullRequestProviderApi } from "@exodus/source-control-core/server/PullRequestProvider";
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
 import * as PullRequestProviderRegistry from "../PullRequestProviderRegistry.ts";
 import { REPOSITORY_CONCURRENCY } from "./PullRequestServiceShared.ts";
@@ -333,9 +334,36 @@ const makeReadWorkspaceProjects = (input: {
           Effect.map((remoteHosts) => ({ remoteHosts, projects: listed })),
         ),
       ),
-      Effect.map(({ remoteHosts, projects: listed }) =>
-        collectWorkspaceProjects(listed, filter, remoteHosts, registry, rateLimits),
-      ),
+      Effect.flatMap(({ remoteHosts, projects: listed }) => {
+        const kinds = new Set<SourceControlProviderKind>();
+        for (const project of listed) {
+          const identity = project.repositoryIdentity;
+          let kind = identity?.provider;
+          if (!identity || kind === undefined) continue;
+          const recognized = sourceControlDefinitions.recognizeRemote(identity.locator.remoteUrl);
+          const remote =
+            recognized === null
+              ? undefined
+              : remoteHosts.get(remoteHostKey(recognized, identity.locator.remoteUrl));
+          kinds.add(remote?.kind ?? kind);
+        }
+        return Effect.forEach(
+          [...kinds],
+          (kind) => registry.get(kind).pipe(Effect.map((api) => [kind, api] as const)),
+          { concurrency: REPOSITORY_CONCURRENCY },
+        ).pipe(
+          Effect.map((entries) => {
+            const byKind = new Map(entries);
+            return collectWorkspaceProjects(
+              listed,
+              filter,
+              remoteHosts,
+              { get: (kind) => byKind.get(kind) ?? null },
+              rateLimits,
+            );
+          }),
+        );
+      }),
     );
 };
 
@@ -346,7 +374,9 @@ const collectWorkspaceProjects = (
     string,
     { readonly kind: SourceControlProviderKind; readonly host: string | null } | null
   >,
-  registry: PullRequestProviderRegistry.PullRequestProviderRegistry["Service"],
+  registry: {
+    readonly get: (kind: SourceControlProviderKind) => PullRequestProviderApi | null;
+  },
   rateLimits: SourceControlRateLimit.SourceControlRateLimit["Service"],
 ): WorkspaceProjects => {
   const supported: SupportedProject[] = [];
@@ -525,7 +555,7 @@ const publicHostProject = Effect.fn("PullRequestService.publicHostProject")(func
 }) {
   const { ref, host, repository, projects, registry, rateLimits, referenceKey } = input;
   const publicHost = sourceControlDefinitions.findByPublicHost(host);
-  const api = publicHost === undefined ? null : registry.get(publicHost.kind);
+  const api = publicHost === undefined ? null : yield* registry.get(publicHost.kind);
   if (api?.readsPublicHostWithoutCheckout) {
     const selected = yield* projects.getShell(ref.projectId).pipe(
       Effect.mapError(
@@ -550,7 +580,7 @@ const publicHostProject = Effect.fn("PullRequestService.publicHostProject")(func
     }
   }
   const owner = publicHost ?? sourceControlDefinitions.findByRepositoryKey(referenceKey);
-  const readable = owner === undefined ? null : registry.get(owner.kind);
+  const readable = owner === undefined ? null : yield* registry.get(owner.kind);
   if (
     readable !== null &&
     !readable.readsPublicHostWithoutCheckout &&

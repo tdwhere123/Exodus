@@ -94,77 +94,84 @@ function summarizeBodyText(bodyText: string, fallback: string): string {
   return collapsed.length <= 240 ? collapsed : `${collapsed.slice(0, 237).trimEnd()}...`;
 }
 
-const persistAutomationReportInTx = Effect.fn("AutomationReportDelivery.persistReport")(function* (input: {
-  readonly deliveryId: ObservationDeliveryId;
-  readonly rule: ObservationRule;
-  readonly workItemId: WorkItemId | null;
-  readonly responsibleBotId: BotId | null;
-  readonly targetConversationId: ConversationId;
-  readonly targetResult: Extract<
-    Effect.Success<ReturnType<typeof resolveTargetAudienceInTx>>,
-    { readonly kind: "resolved" | "invalid_target" }
-  >;
-  readonly withheldReason: string | null;
-  readonly title: string;
-  readonly summary: string;
-  readonly bodyMarkdown: string;
-  readonly evidenceRefs: ReadonlyArray<SourceRevisionRef>;
-  readonly now: string;
-}) {
-  const { rule, targetResult, withheldReason } = input;
-  const reportId = AutomationReportId.make(uuidV4Unsafe());
-  const sourceId = SourceId.make(`automation-report:${reportId}`);
-  const sourceRevision = Revision.make(1);
-  const title = normalizeRequiredText(input.title, rule.action.subject);
-  const summary = normalizeRequiredText(input.summary, title);
-  const bodyMarkdown = normalizeRequiredText(input.bodyMarkdown, summary);
-  const delivered = withheldReason === null && targetResult.kind === "resolved";
-  const owner = delivered
-    ? targetResult.audience.kind === "room"
-      ? ({ kind: "room", roomId: targetResult.audience.roomId } as const)
-      : ({ kind: "bot_private", botId: targetResult.audience.botId } as const)
-    : ({ kind: "restricted_work", workItemId: WorkItemId.make(input.deliveryId) } as const);
-  const metadata: SourceResourceMetadata = {
-    resourceKind: "document",
-    mimeType: "text/markdown",
-    byteSize: NonNegativeInt.make(Buffer.byteLength(bodyMarkdown, "utf8")),
-    location: { kind: "inline_data" },
-  };
-  yield* createFormalSource({
-    sourceId,
-    revision: sourceRevision,
-    digest: mainMessageDigest(bodyMarkdown),
-    owner,
-    locator: { kind: "automation_report", ruleId: rule.ruleId, reportId },
-    author: { kind: "system" },
-    publicationStatus: "committed",
-    createdAt: input.now,
-    metadata,
-  });
+const persistAutomationReportInTx = Effect.fn("AutomationReportDelivery.persistReport")(
+  function* (input: {
+    readonly deliveryId: ObservationDeliveryId;
+    readonly rule: ObservationRule;
+    readonly workItemId: WorkItemId | null;
+    readonly responsibleBotId: BotId | null;
+    readonly targetConversationId: ConversationId;
+    readonly targetResult: Extract<
+      Effect.Success<ReturnType<typeof resolveTargetAudienceInTx>>,
+      { readonly kind: "resolved" | "invalid_target" }
+    >;
+    readonly withheldReason: string | null;
+    readonly title: string;
+    readonly summary: string;
+    readonly bodyMarkdown: string;
+    readonly evidenceRefs: ReadonlyArray<SourceRevisionRef>;
+    readonly now: string;
+  }) {
+    const { rule, targetResult, withheldReason } = input;
+    const reportId = AutomationReportId.make(uuidV4Unsafe());
+    const sourceId = SourceId.make(`automation-report:${reportId}`);
+    const sourceRevision = Revision.make(1);
+    const title = normalizeRequiredText(input.title, rule.action.subject);
+    const summary = normalizeRequiredText(input.summary, title);
+    const bodyMarkdown = normalizeRequiredText(input.bodyMarkdown, summary);
+    const delivered = withheldReason === null && targetResult.kind === "resolved";
+    const owner = delivered
+      ? targetResult.audience.kind === "room"
+        ? ({ kind: "room", roomId: targetResult.audience.roomId } as const)
+        : ({ kind: "bot_private", botId: targetResult.audience.botId } as const)
+      : ({ kind: "restricted_work", workItemId: WorkItemId.make(input.deliveryId) } as const);
+    const metadata: SourceResourceMetadata = {
+      resourceKind: "document",
+      mimeType: "text/markdown",
+      byteSize: NonNegativeInt.make(Buffer.byteLength(bodyMarkdown, "utf8")),
+      location: { kind: "inline_data" },
+    };
+    yield* createFormalSource({
+      sourceId,
+      revision: sourceRevision,
+      digest: mainMessageDigest(bodyMarkdown),
+      owner,
+      locator: { kind: "automation_report", ruleId: rule.ruleId, reportId },
+      author: { kind: "system" },
+      publicationStatus: "committed",
+      createdAt: input.now,
+      metadata,
+    });
 
-  const evidenceRefsJson = yield* encodeEvidenceRefsJson(input.evidenceRefs);
-  const report = yield* decodeReport({
-    kind: "automation_report",
-    reportId,
-    ruleId: rule.ruleId,
-    deliveryId: input.deliveryId,
-    workItemId: input.workItemId,
-    targetConversationId: input.targetConversationId,
-    responsibleBotId: input.responsibleBotId ?? rule.responsibleBotId,
-    author: { kind: "automation", ruleId: rule.ruleId, label: normalizeRequiredText(rule.action.subject, "Automation") },
-    source: { sourceId, revision: sourceRevision },
-    deliveryStatus: delivered ? "delivered" : "withheld_disclosure",
-    title,
-    summary,
-    evidenceRefs: input.evidenceRefs,
-    withheldReason: delivered ? null : normalizeRequiredText(withheldReason ?? "", "Disclosure requirements are not met"),
-    version: EntityVersion.make(1),
-    createdAt: input.now,
-    updatedAt: input.now,
-  });
+    const evidenceRefsJson = yield* encodeEvidenceRefsJson(input.evidenceRefs);
+    const report = yield* decodeReport({
+      kind: "automation_report",
+      reportId,
+      ruleId: rule.ruleId,
+      deliveryId: input.deliveryId,
+      workItemId: input.workItemId,
+      targetConversationId: input.targetConversationId,
+      responsibleBotId: input.responsibleBotId ?? rule.responsibleBotId,
+      author: {
+        kind: "automation",
+        ruleId: rule.ruleId,
+        label: normalizeRequiredText(rule.action.subject, "Automation"),
+      },
+      source: { sourceId, revision: sourceRevision },
+      deliveryStatus: delivered ? "delivered" : "withheld_disclosure",
+      title,
+      summary,
+      evidenceRefs: input.evidenceRefs,
+      withheldReason: delivered
+        ? null
+        : normalizeRequiredText(withheldReason ?? "", "Disclosure requirements are not met"),
+      version: EntityVersion.make(1),
+      createdAt: input.now,
+      updatedAt: input.now,
+    });
 
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
     INSERT INTO exodus_automation_reports (
       report_id, rule_id, delivery_id, work_item_id, target_conversation_id,
       responsible_bot_id, author_label, source_id, source_revision, delivery_status,
@@ -178,8 +185,9 @@ const persistAutomationReportInTx = Effect.fn("AutomationReportDelivery.persistR
       ${report.withheldReason}, ${report.version}, ${report.createdAt}, ${report.updatedAt}
     )
   `;
-  return report;
-});
+    return report;
+  },
+);
 
 export const deliverAutomationReportInTx = Effect.fn("AutomationReportDelivery.deliverInTx")(
   function* (input: DeliverAutomationReportInput) {
@@ -292,7 +300,11 @@ export const deliverAutomationReportForCompletedWorkInTx = Effect.fn(
 function formatWorkflowOutputText(
   resultJson: string | null,
   runDetail: string | null,
-  stepRows: ReadonlyArray<{ readonly said: string | null; readonly resultJson: string | null; readonly detail: string | null }>,
+  stepRows: ReadonlyArray<{
+    readonly said: string | null;
+    readonly resultJson: string | null;
+    readonly detail: string | null;
+  }>,
   fallbackTitle: string,
 ) {
   const stepText = stepRows
@@ -310,7 +322,10 @@ function formatWorkflowOutputText(
           : normalizeRequiredText(stepText ?? runDetail ?? "", fallbackTitle);
       return {
         title: normalizeRequiredText(value.title ?? "", fallbackTitle),
-        summary: normalizeRequiredText(value.summary ?? "", summarizeBodyText(serialized, fallbackTitle)),
+        summary: normalizeRequiredText(
+          value.summary ?? "",
+          summarizeBodyText(serialized, fallbackTitle),
+        ),
         bodyMarkdown: normalizeRequiredText(serialized, fallbackTitle),
         evidenceRefs: value.evidenceRefs ?? ([] as ReadonlyArray<SourceRevisionRef>),
       };
@@ -334,6 +349,8 @@ function formatWorkflowOutputText(
     evidenceRefs: [] as ReadonlyArray<SourceRevisionRef>,
   };
 }
+
+const WORKFLOW_REPORT_BATCH_SIZE = 64;
 
 export const reconcileDeterministicWorkflowReportsInTx = Effect.fn(
   "AutomationReportDelivery.reconcileWorkflowReports",
@@ -371,19 +388,28 @@ export const reconcileDeterministicWorkflowReportsInTx = Effect.fn(
         SELECT 1 FROM exodus_automation_reports ar
         WHERE ar.delivery_id = d.delivery_id
       )
-    ORDER BY r.ended_at, d.delivery_id LIMIT 64
+    ORDER BY r.ended_at, d.delivery_id LIMIT ${WORKFLOW_REPORT_BATCH_SIZE}
   `;
-  if (rows.length === 0) return [];
+  if (rows.length === 0) return { changes: [], needsFollowUp: false };
   const nowIso = DateTime.formatIso(yield* DateTime.now);
   const emitted: Array<DomainProjectionChange> = [];
   for (const row of rows) {
-    const stepRows = yield* sql<{ readonly said: string | null; readonly resultJson: string | null; readonly detail: string | null }>`
+    const stepRows = yield* sql<{
+      readonly said: string | null;
+      readonly resultJson: string | null;
+      readonly detail: string | null;
+    }>`
       SELECT said, result_json AS resultJson, detail
       FROM workflow_steps WHERE run_id = ${row.runId} ORDER BY started_at DESC
     `;
     const rule = yield* readObservationRuleInTx(row.ruleId);
     const fallbackTitle = normalizeRequiredText(rule?.action.subject ?? row.runTitle, row.runTitle);
-    const formatted = formatWorkflowOutputText(row.resultJson, row.runDetail, stepRows, fallbackTitle);
+    const formatted = formatWorkflowOutputText(
+      row.resultJson,
+      row.runDetail,
+      stepRows,
+      fallbackTitle,
+    );
     const changes = yield* deliverAutomationReportInTx({
       deliveryId: row.deliveryId,
       ruleId: row.ruleId,
@@ -397,5 +423,8 @@ export const reconcileDeterministicWorkflowReportsInTx = Effect.fn(
     });
     emitted.push(...changes);
   }
-  return emitted;
+  return {
+    changes: emitted,
+    needsFollowUp: rows.length === WORKFLOW_REPORT_BATCH_SIZE && emitted.length > 0,
+  };
 });

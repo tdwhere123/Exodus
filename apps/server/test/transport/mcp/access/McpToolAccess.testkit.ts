@@ -13,10 +13,21 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
+import {
+  makeThreadListPage,
+  makeThreadReadQueries,
+} from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
+import {
+  makeCancelAppOwnedDelegatedTask,
+  makeRequestDelegatedTask,
+  withDelegatedTaskWakePolicy,
+} from "../../../../src/execution/engine/threads/management/threadDelegation.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 
 const EPOCH = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
+const TEST_PROJECT_ID = ProjectId.make("project:mcp-test");
 
 export const liveThreadShell = (
   id: ThreadId,
@@ -29,7 +40,7 @@ export const liveThreadShell = (
   const providerInstanceId = ProviderInstanceId.make("codex");
   return {
     id,
-    projectId: ProjectId.make("project:mcp-test"),
+    projectId: TEST_PROJECT_ID,
     title: id,
     providerInstanceId,
     modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
@@ -100,5 +111,133 @@ export const idleThreadProjection = (
     contextTransfers: [],
     visibleTurnItems: [],
     updatedAt: shell.updatedAt,
+  };
+};
+
+type ThreadOwner = ThreadManagement.ThreadManagementService["Service"];
+type ThreadRecordArgs = Parameters<ThreadOwner["getThreadRecords"]>;
+type ProjectRecordArgs = Parameters<ThreadOwner["getProjectThreadRecords"]>;
+
+/** Fills list/read TM methods tests still mock as primitives. */
+export const withThreadOwnerQueries = (impl: Partial<ThreadOwner>): Partial<ThreadOwner> => {
+  const threadRecords = impl.getThreadRecords;
+  const projectRecords = impl.getProjectThreadRecords;
+  const getThreadRecords =
+    threadRecords === undefined && projectRecords === undefined
+      ? undefined
+      : (
+          threadId: ThreadRecordArgs[0],
+          fields: ThreadRecordArgs[1],
+          filter?: ThreadRecordArgs[2],
+        ) =>
+          Effect.gen(function* () {
+            if (threadRecords !== undefined) {
+              return yield* threadRecords(threadId, fields, filter);
+            }
+            return yield* projectRecords!(
+              {
+                projectId: TEST_PROJECT_ID,
+                threadId,
+              },
+              fields,
+              filter,
+            );
+          });
+  const getProjectThreadRecords =
+    projectRecords ??
+    (threadRecords === undefined
+      ? undefined
+      : (
+          input: ProjectRecordArgs[0],
+          fields: ProjectRecordArgs[1],
+          filter?: ProjectRecordArgs[2],
+        ) =>
+          threadRecords(input.threadId, fields, filter).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ThreadManagement.ThreadManagementProjectionLoadError({
+                  projectId: input.projectId,
+                  threadId: input.threadId,
+                  cause,
+                }),
+            ),
+          ));
+  const getThreadShell =
+    impl.getThreadShell ??
+    (getThreadRecords === undefined
+      ? undefined
+      : (id: ThreadId) =>
+          getThreadRecords(id, []).pipe(
+            Effect.map((records): OrchestrationV2ThreadShell => ({
+              ...liveThreadShell(id),
+              ...records.thread,
+            })),
+            Effect.orElseSucceed(() => null),
+          ));
+  const reads =
+    getThreadRecords === undefined || getProjectThreadRecords === undefined
+      ? undefined
+      : makeThreadReadQueries({
+          orchestrator: {
+            getThreadShell: getThreadShell ?? (() => Effect.succeed(null)),
+            getRunCount: impl.getRunCount ?? (() => Effect.succeed(0)),
+            getThreadRecords,
+            delegatedTaskResultPending:
+              impl.delegatedTaskResultPending ?? (() => Effect.succeed(false)),
+            getThreadEventSequence: impl.getThreadEventSequence ?? (() => Effect.succeed(0)),
+            streamStoredEventsFrom: impl.streamStoredEventsFrom ?? (() => Stream.empty),
+          },
+          getProjectThreadRecords,
+          getThreadRecords,
+        });
+  const listPage =
+    impl.listProjectThreads === undefined || impl.getShellSnapshot === undefined
+      ? {}
+      : makeThreadListPage({
+          listProjectThreads: impl.listProjectThreads,
+          listActiveShellIndex: impl.listActiveShellIndex ?? (() => Effect.succeed([])),
+          getShellSnapshot: impl.getShellSnapshot,
+        });
+  const requestDelegatedTask =
+    impl.requestDelegatedTask ??
+    (impl.dispatch === undefined
+      ? undefined
+      : makeRequestDelegatedTask({ dispatch: impl.dispatch }));
+  const loadDelegatedTaskView = impl.loadDelegatedTaskView ?? reads?.loadDelegatedTaskView;
+  const cancelAppOwnedDelegatedTask =
+    impl.cancelAppOwnedDelegatedTask ??
+    (impl.dispatch === undefined ||
+    loadDelegatedTaskView === undefined ||
+    impl.getThreadRecords === undefined
+      ? undefined
+      : makeCancelAppOwnedDelegatedTask({
+          dispatch: impl.dispatch,
+          orchestrator: {
+            getThreadRecords: impl.getThreadRecords,
+            getThreadShell: impl.getThreadShell ?? getThreadShell ?? (() => Effect.succeed(null)),
+            listAppOwnedChildThreadIds:
+              impl.listAppOwnedChildThreadIds ?? (() => Effect.succeed([])),
+            cancelDelegatedTask: impl.cancelDelegatedTask ?? (() => Effect.void),
+          },
+          loadDelegatedTaskView,
+        }));
+  const wait = impl.waitForDelegatedTask ?? reads?.waitForDelegatedTask;
+  const waitForDelegatedTask =
+    wait === undefined || impl.dispatch === undefined || impl.getThreadRecords === undefined
+      ? wait
+      : withDelegatedTaskWakePolicy(
+          {
+            dispatch: impl.dispatch,
+            orchestrator: { getThreadRecords: impl.getThreadRecords },
+          },
+          wait,
+        );
+  return {
+    ...impl,
+    ...listPage,
+    ...reads,
+    ...(requestDelegatedTask === undefined ? {} : { requestDelegatedTask }),
+    ...(cancelAppOwnedDelegatedTask === undefined ? {} : { cancelAppOwnedDelegatedTask }),
+    ...(waitForDelegatedTask === undefined ? {} : { waitForDelegatedTask }),
   };
 };

@@ -95,7 +95,7 @@ const makeSweep = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const settings = yield* ServerSettings.ServerSettingsService;
-  const due = DueHint.make();
+  const due = yield* DueHint.acquire();
   yield* forkParked(
     Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
       affectsLimitRecovery(event) ? due.invalidate : Effect.void,
@@ -142,10 +142,10 @@ const makeSweep = Effect.gen(function* () {
         ),
       );
     }
-    // A sweep that acted, or failed to, re-checks on the next tick.
-    if (acted) return;
-    const wakeAt = yield* projections.getLimitRecoveryWakeAt(now);
-    yield* due.record(readVersion, wakeAt ?? Infinity, nowMs);
+    const wakeAt = acted
+      ? nowMs + Scheduler.SCHEDULER_FAILURE_BACKOFF_MIN_MS
+      : ((yield* projections.getLimitRecoveryWakeAt(now)) ?? Infinity);
+    yield* due.record(readVersion, wakeAt, nowMs);
   });
 });
 

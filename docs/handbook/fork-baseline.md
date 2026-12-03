@@ -4,7 +4,7 @@ T3 Code snapshot: `pingdotgg/t3code@b9c310971001a4b0ca3010ddb13af4d028c60acc`.
 Upstream is not tracked. Every T3/Pi core change lands in the ledger below.
 
 Toolchain pins: [`pins.json`](../../pins.json) (Node `26.13.1`, pnpm
-`12.14.0`, Pi `1.7.0` from `earendil-works/pi@fb0fe823539f6d04850f6e34748c01f01f212e1f`,
+`12.14.0`, Pi `1.8.0` from `earendil-works/pi@867444aa64f64a5dd69efe74a620530fa5fd37ea`,
 Linux x64 CLI SHA-256 `e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774`).
 
 T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
@@ -49,6 +49,12 @@ wall `DateTime.now`.
 | `apps/server/src/execution/engine/policy/IdleCompaction.ts`           | Split civil window from process-local now                 | `idleCompactionWindow`, `idleCompactionNowMs` | `apps/server/test/execution/engine/policy/IdleCompaction.test.ts`          |
 | `apps/server/src/execution/engine/reactions/IdleCompactionService.ts` | Pin first-observation origin; pass `nowMs` into compact   | `compactWhenDue`                              | same                                                                       |
 | `apps/server/src/execution/engine/sessions/IdleCompactionSession.ts`  | Expiry owner uses monotonic `nowMs` instead of wall clock | `IdleCompactionSession.compact`               | `apps/server/test/execution/engine/sessions/IdleCompactionSession.test.ts` |
+
+### Pi 1.8.0 runtime upgrade
+
+Both server and Pi provider use the same locked upstream package. The protected
+launcher still verifies the CLI and runtime chunk digests and applies the same
+Run-bound guard to the new artifact before Pi starts.
 
 ### Pi 1.7.0 runtime upgrade
 

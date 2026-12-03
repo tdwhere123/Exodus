@@ -34,10 +34,20 @@ import * as VcsStatusBroadcaster from "../../../../../src/workspace/source-contr
 import * as BackgroundPolicy from "../../../../../src/host/perception/BackgroundPolicy.ts";
 import * as ServerConfig from "../../../../../src/platform/config/ServerConfig.ts";
 import * as GitWorkflowService from "../../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
+import { makeManager } from "../workflows/GitManagerHarness.ts";
 import { NON_REPOSITORY_LOCAL_STATUS } from "../../../../../src/workspace/project/store/WorkspaceRuntimePolicy.ts";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 
 const TEST_EPOCH = DateTime.makeUnsafe("1970-01-01T00:00:00.000Z");
+
+const voidGitStatusInvalidation = {
+  invalidateLocalStatus: () => Effect.void,
+  invalidateRemoteStatus: () => Effect.void,
+  invalidateStatus: () => Effect.void,
+  invalidateLocalStatusReads: () => Effect.void,
+  invalidateRemoteStatusReads: () => Effect.void,
+  invalidateStatusReads: () => Effect.void,
+};
 
 const baseLocalStatus: VcsStatusLocalResult = {
   isRepo: true,
@@ -195,6 +205,19 @@ function layerTestFor(state: {
                 state.remoteStatusError ? Effect.fail(state.remoteStatusError) : Effect.void,
               ),
             );
+          }),
+        invalidateLocalStatusReads: () =>
+          Effect.sync(() => {
+            state.localInvalidationCalls += 1;
+          }).pipe(Effect.andThen(state.beforeInvalidate ?? Effect.void)),
+        invalidateRemoteStatusReads: () =>
+          Effect.sync(() => {
+            state.remoteInvalidationCalls += 1;
+          }),
+        invalidateStatusReads: () =>
+          Effect.sync(() => {
+            state.localInvalidationCalls += 1;
+            state.remoteInvalidationCalls += 1;
           }),
         invalidateLocalStatus: () =>
           Effect.sync(() => {
@@ -416,6 +439,33 @@ describe("VcsStatusBroadcaster", () => {
       );
       assert.equal(state.localStatusCalls, reads + 1);
     }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
+  });
+
+  it.effect("subscription invalidation drops the published snapshot", () => {
+    const state = {
+      currentLocalStatus: baseLocalStatus,
+      currentRemoteStatus: baseRemoteStatus,
+      localStatusCalls: 0,
+      remoteStatusCalls: 0,
+      localInvalidationCalls: 0,
+      remoteInvalidationCalls: 0,
+    };
+    return Effect.gen(function* () {
+      const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+      const { manager } = yield* makeManager({ useAmbientAuthority: true });
+      const first = yield* broadcaster.getStatus({ cwd: "/repo" });
+      assert.isFalse(first.hasWorkingTreeChanges);
+      const localCalls = state.localStatusCalls;
+      const remoteCalls = state.remoteStatusCalls;
+      state.currentLocalStatus = { ...baseLocalStatus, hasWorkingTreeChanges: true };
+      state.currentRemoteStatus = { ...baseRemoteStatus, behindCount: 2 };
+      yield* manager.invalidateStatus("/repo");
+      const refreshed = yield* broadcaster.getStatus({ cwd: "/repo" });
+      assert.isTrue(refreshed.hasWorkingTreeChanges);
+      assert.equal(refreshed.behindCount, 2);
+      assert.equal(state.localStatusCalls, localCalls + 1);
+      assert.equal(state.remoteStatusCalls, remoteCalls + 1);
+    }).pipe(Effect.provide(layerTestFor(state)));
   });
 
   it.effect("refreshes queued behind a running one share the next git status read", () => {
@@ -677,6 +727,7 @@ describe("VcsStatusBroadcaster", () => {
 
     return Effect.gen(function* () {
       const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+      const { manager } = yield* makeManager({ useAmbientAuthority: true });
       yield* broadcaster.getStatus({ cwd: "/repo" });
       const branchEvents = yield* broadcaster.streamBranchChanges.pipe(
         Stream.take(2),
@@ -693,6 +744,7 @@ describe("VcsStatusBroadcaster", () => {
         Effect.forkScoped,
       );
       yield* Deferred.await(subscribed);
+      yield* manager.invalidateStatus("/repo");
 
       state.currentLocalStatus = { ...baseLocalStatus, refName: "main" };
       state.currentRemoteStatus = baseRemoteStatus;
@@ -980,9 +1032,7 @@ describe("VcsStatusBroadcaster", () => {
             readLocalStatusRefSnapshot: () => Effect.succeed("refs"),
             readRefSnapshot: () => Effect.succeed("refs"),
             remoteStatus: () => Effect.succeed(remoteStatus),
-            invalidateLocalStatus: () => Effect.void,
-            invalidateRemoteStatus: () => Effect.void,
-            invalidateStatus: () => Effect.void,
+            ...voidGitStatusInvalidation,
             pullCurrentBranch: () =>
               Effect.sync(() => {
                 pullCalls += 1;
@@ -1087,9 +1137,7 @@ describe("VcsStatusBroadcaster", () => {
               }
               return remoteReads === 1 ? baseRemoteStatus : remoteStatusWithPr;
             }),
-          invalidateLocalStatus: () => Effect.void,
-          invalidateRemoteStatus: () => Effect.void,
-          invalidateStatus: () => Effect.void,
+          ...voidGitStatusInvalidation,
         }),
       ),
     );
@@ -1135,9 +1183,7 @@ describe("VcsStatusBroadcaster", () => {
               }
               return remoteStatusWithPr;
             }),
-          invalidateLocalStatus: () => Effect.void,
-          invalidateRemoteStatus: () => Effect.void,
-          invalidateStatus: () => Effect.void,
+          ...voidGitStatusInvalidation,
         }),
       ),
     );
@@ -1157,7 +1203,7 @@ describe("VcsStatusBroadcaster", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("keeps the published local snapshot when a refresh remote read fails", () => {
+  it.effect("keeps the last published remote when a refresh remote read fails", () => {
     const state = {
       currentLocalStatus: baseLocalStatus,
       currentRemoteStatus: baseRemoteStatus,
@@ -1193,6 +1239,19 @@ describe("VcsStatusBroadcaster", () => {
                   )
                 : Effect.succeed(state.currentRemoteStatus);
             }),
+          invalidateLocalStatusReads: () =>
+            Effect.sync(() => {
+              state.localInvalidationCalls += 1;
+            }),
+          invalidateRemoteStatusReads: () =>
+            Effect.sync(() => {
+              state.remoteInvalidationCalls += 1;
+            }),
+          invalidateStatusReads: () =>
+            Effect.sync(() => {
+              state.localInvalidationCalls += 1;
+              state.remoteInvalidationCalls += 1;
+            }),
           invalidateLocalStatus: () =>
             Effect.sync(() => {
               state.localInvalidationCalls += 1;
@@ -1214,14 +1273,7 @@ describe("VcsStatusBroadcaster", () => {
       const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
       yield* broadcaster.getStatus({ cwd: "/repo" });
 
-      state.currentLocalStatus = {
-        ...baseLocalStatus,
-        refName: "feature/partial-refresh",
-      };
-      state.currentRemoteStatus = {
-        ...baseRemoteStatus,
-        aheadCount: 3,
-      };
+      state.currentLocalStatus = { ...baseLocalStatus, hasWorkingTreeChanges: true };
       state.failRemoteStatus = true;
 
       const refreshExit = yield* broadcaster.refreshStatus("/repo").pipe(Effect.exit);
@@ -1234,10 +1286,44 @@ describe("VcsStatusBroadcaster", () => {
       const event = Option.getOrThrow(snapshot);
       assert.equal(event._tag, "snapshot");
       if (event._tag === "snapshot") {
-        assert.equal(event.local.refName, "feature/partial-refresh");
-        assert.isNull(event.remote);
+        assert.isTrue(event.local.hasWorkingTreeChanges);
+        assert.deepStrictEqual(event.remote, baseRemoteStatus);
       }
+      const status = yield* broadcaster.getStatus({ cwd: "/repo" });
+      assert.isTrue(status.hasWorkingTreeChanges);
+      assert.equal(status.aheadCount, 0);
     }).pipe(Effect.provide(layerTest));
+  });
+
+  it.effect("an unchanged repeat refresh emits nothing", () => {
+    const state = {
+      currentLocalStatus: baseLocalStatus,
+      currentRemoteStatus: baseRemoteStatus,
+      localStatusCalls: 0,
+      remoteStatusCalls: 0,
+      localInvalidationCalls: 0,
+      remoteInvalidationCalls: 0,
+    };
+    return Effect.gen(function* () {
+      const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+      yield* broadcaster.getStatus({ cwd: "/repo" });
+      const subscribed = yield* Deferred.make<void>();
+      const extra = yield* Queue.unbounded<VcsStatusStreamEvent>();
+      yield* broadcaster.streamStatus({ cwd: "/repo", includeRemote: false }).pipe(
+        Stream.tap((event) =>
+          event._tag === "snapshot"
+            ? Deferred.succeed(subscribed, undefined)
+            : Queue.offer(extra, event),
+        ),
+        Stream.runDrain,
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(subscribed);
+      yield* broadcaster.refreshStatus("/repo");
+      yield* broadcaster.refreshStatus("/repo");
+      yield* TestClock.adjust(Duration.zero);
+      assert.equal(yield* Queue.size(extra), 0);
+    }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
   });
 
   it.effect.skipIf(!symlinksSupported)(
@@ -1269,6 +1355,19 @@ describe("VcsStatusBroadcaster", () => {
                 seenCwds.push(input.cwd);
                 state.remoteStatusCalls += 1;
                 return state.currentRemoteStatus;
+              }),
+            invalidateLocalStatusReads: () =>
+              Effect.sync(() => {
+                state.localInvalidationCalls += 1;
+              }),
+            invalidateRemoteStatusReads: () =>
+              Effect.sync(() => {
+                state.remoteInvalidationCalls += 1;
+              }),
+            invalidateStatusReads: () =>
+              Effect.sync(() => {
+                state.localInvalidationCalls += 1;
+                state.remoteInvalidationCalls += 1;
               }),
             invalidateLocalStatus: () =>
               Effect.sync(() => {
@@ -1559,6 +1658,15 @@ describe("VcsStatusBroadcaster", () => {
         Layer.provide(
           Layer.mock(GitWorkflowService.GitWorkflowService)({
             localStatus: readLocalStatus,
+            invalidateStatusReads: () =>
+              Effect.sync(() => {
+                cachedLocal = undefined;
+              }),
+            invalidateLocalStatusReads: () =>
+              Effect.sync(() => {
+                cachedLocal = undefined;
+              }),
+            invalidateRemoteStatusReads: () => Effect.void,
             invalidateStatus: () =>
               Effect.sync(() => {
                 cachedLocal = undefined;
@@ -2297,6 +2405,19 @@ describe("VcsStatusBroadcaster", () => {
                   : Effect.void,
               ),
             ),
+          invalidateLocalStatusReads: () =>
+            Effect.sync(() => {
+              state.localInvalidationCalls += 1;
+            }),
+          invalidateRemoteStatusReads: () =>
+            Effect.sync(() => {
+              state.remoteInvalidationCalls += 1;
+            }),
+          invalidateStatusReads: () =>
+            Effect.sync(() => {
+              state.localInvalidationCalls += 1;
+              state.remoteInvalidationCalls += 1;
+            }),
           invalidateLocalStatus: () =>
             Effect.sync(() => {
               state.localInvalidationCalls += 1;

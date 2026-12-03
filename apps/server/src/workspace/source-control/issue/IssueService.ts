@@ -38,7 +38,6 @@ import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
 import {
   IssueTrackerError,
-  isStandaloneIssueTracker,
   type IssueInvolvementFilter,
   type IssueTrackerApi,
   type StandaloneIssueTrackerApi,
@@ -54,6 +53,16 @@ import * as RepositoryIdentityResolver from "../../project/store/RepositoryIdent
 import { sourceControlDefinitions } from "../forge/sourceControlDefinitions.ts";
 import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 
+import {
+  isTrackerUnusable,
+  toIssueError,
+  isNotFound,
+  readOnly,
+  unsupported,
+  trackerDetail,
+} from "./issueServiceErrors.ts";
+export { trackerDetail } from "./issueServiceErrors.ts";
+
 const DEFAULT_LIST_LIMIT = 50;
 const SCOPE_CONCURRENCY = 4;
 
@@ -66,11 +75,6 @@ const traced =
   <I, A>(operation: string, call: (input: I) => Effect.Effect<A, IssueError>) =>
   (input: I) =>
     call(input).pipe(Effect.withSpan(`IssueService.${operation}`));
-
-/** A tracker may fail with no detail; the wire errors carry a non-empty one. */
-export function trackerDetail(error: IssueTrackerError): string {
-  return error.detail.trim() || "The issue tracker request failed.";
-}
 
 /** One project's resolved tracker: which driver, where it is served from, and its container. */
 interface ProjectTrackerBinding {
@@ -122,43 +126,6 @@ function listCursorKey(project: ProjectTrackerBinding): string {
 function viewerKey(project: ProjectTrackerBinding): string {
   return project.accountId === null ? project.host : `${project.host} ${project.accountId}`;
 }
-
-function isTrackerUnusable(error: IssueTrackerError): boolean {
-  return error.reason === "missing-tool" || error.reason === "unauthenticated";
-}
-
-function toIssueError(operation: string): (error: IssueTrackerError) => IssueError {
-  return (error) =>
-    isTrackerUnusable(error)
-      ? new IssueUnavailableError({
-          reason: error.reason === "missing-tool" ? "tool-missing" : "unauthenticated",
-          tracker: error.tracker,
-          cause: error,
-        })
-      : new IssueOperationError({
-          operation,
-          detail: trackerDetail(error),
-          ...(error.reason === "not-found" || error.reason === "rate-limited"
-            ? { reason: error.reason }
-            : {}),
-          ...(error.retryAt === undefined ? {} : { retryAt: error.retryAt }),
-          cause: error,
-        });
-}
-
-const isNotFound = (error: IssueError) =>
-  error._tag === "IssueOperationError" && error.reason === "not-found";
-
-const readOnly = (operation: string) =>
-  new IssueOperationError({
-    operation,
-    reason: "read-only",
-    detail:
-      "This issue belongs to a repository outside the selected project and cannot be changed from here.",
-  });
-
-const unsupported = (operation: string, what: string) =>
-  new IssueOperationError({ operation, detail: `This tracker does not support ${what}.` });
 
 export class IssueService extends Context.Service<
   IssueService,
@@ -214,8 +181,8 @@ const make = Effect.gen(function* () {
     binding: IssueTrackerProjectBinding | undefined,
   ): ReadonlyArray<ProjectTrackerBinding> => {
     if (binding === undefined) return [];
-    const api = registry.get(binding.tracker);
-    if (api === null || !isStandaloneIssueTracker(api)) return [];
+    const api = registry.standalone.find((tracker) => tracker.kind === binding.tracker);
+    if (api === undefined) return [];
     const host = api.standalone.host;
     const accountId = binding.accountId ?? null;
     return issueTrackerBindingScopes(binding).map((scope) => ({
@@ -293,31 +260,46 @@ const make = Effect.gen(function* () {
           );
         }),
       ),
-      Effect.map((bound) => {
-        const host = filter.host?.trim().toLowerCase();
-        const supported: SupportedProject[] = [];
-        const unimplemented = new Map<
-          string,
-          { tracker: IssueTrackerKind; projectIds: Set<ProjectId> }
-        >();
-        for (const candidate of bound.flat()) {
-          if (host !== undefined && candidate.host !== host && candidate.host !== filter.authority)
-            continue;
-          const api = registry.get(candidate.tracker);
-          if (api === null) {
-            const counted = unimplemented.get(candidate.host);
-            if (counted === undefined)
-              unimplemented.set(candidate.host, {
-                tracker: candidate.tracker,
-                projectIds: new Set([candidate.project.id]),
-              });
-            else counted.projectIds.add(candidate.project.id);
-            continue;
+      Effect.flatMap((bound) =>
+        Effect.gen(function* () {
+          const host = filter.host?.trim().toLowerCase();
+          const supported: SupportedProject[] = [];
+          const unimplemented = new Map<
+            string,
+            { tracker: IssueTrackerKind; projectIds: Set<ProjectId> }
+          >();
+          const candidates = bound
+            .flat()
+            .filter(
+              (candidate) =>
+                host === undefined ||
+                candidate.host === host ||
+                candidate.host === filter.authority,
+            );
+          const uniqueTrackers = [...new Set(candidates.map((candidate) => candidate.tracker))];
+          const loaded = yield* Effect.forEach(
+            uniqueTrackers,
+            (tracker) => registry.get(tracker).pipe(Effect.map((api) => [tracker, api] as const)),
+            { concurrency: SCOPE_CONCURRENCY },
+          );
+          const byTracker = new Map(loaded);
+          for (const candidate of candidates) {
+            const api = byTracker.get(candidate.tracker) ?? null;
+            if (api === null) {
+              const counted = unimplemented.get(candidate.host);
+              if (counted === undefined)
+                unimplemented.set(candidate.host, {
+                  tracker: candidate.tracker,
+                  projectIds: new Set([candidate.project.id]),
+                });
+              else counted.projectIds.add(candidate.project.id);
+              continue;
+            }
+            supported.push({ ...candidate, api: asIssueTrackerAccount(api, candidate.accountId) });
           }
-          supported.push({ ...candidate, api: asIssueTrackerAccount(api, candidate.accountId) });
-        }
-        return { supported, unimplemented };
-      }),
+          return { supported, unimplemented };
+        }),
+      ),
     );
 
   /**

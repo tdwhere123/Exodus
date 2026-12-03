@@ -8,9 +8,10 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2RunAttempt,
   type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
-import type { NodeId } from "@exodus/contracts/protocol/identity";
+import type { NodeId, RunId } from "@exodus/contracts/protocol/identity";
 import { subagentHoldsCompletion } from "@exodus/provider-core/server/subagentProjection";
 import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
@@ -331,6 +332,27 @@ export function delegatedTaskRuns(
   return projection.runs.filter((run) => owned.has(run.id));
 }
 
+/** The child run that belongs to this task: tagged, else the spawn transfer's target, else the first run. */
+export function delegatedTaskRun(
+  childProjection: Pick<OrchestrationV2ThreadProjection, "runs" | "contextTransfers">,
+  task: Pick<OrchestrationV2Subagent, "id" | "threadId" | "childThreadId">,
+): OrchestrationV2Run | undefined {
+  const taskRun = childProjection.runs.find((run) => run.delegatedTaskId === task.id);
+  if (taskRun !== undefined) return taskRun;
+  const spawnTransfer = childProjection.contextTransfers.find(
+    (transfer) =>
+      transfer.type === "subagent_spawn" &&
+      transfer.sourceThreadId === task.threadId &&
+      transfer.targetThreadId === task.childThreadId,
+  );
+  if (spawnTransfer === undefined) {
+    return childProjection.runs[0];
+  }
+  return spawnTransfer.targetRunId === null
+    ? undefined
+    : childProjection.runs.find((run) => run.id === spawnTransfer.targetRunId);
+}
+
 /**
  * A follow-up task's runs still owe a subagent they started its result, or still await
  * background work they started, as the original task waits on both.
@@ -600,4 +622,52 @@ export function mergeRestartCancelledBackgroundWork(
     merged.push(entry);
   }
   return merged;
+}
+
+const isEndedRunStatus = (status: OrchestrationV2Run["status"]) =>
+  status === "completed" ||
+  status === "failed" ||
+  status === "cancelled" ||
+  status === "interrupted" ||
+  status === "rolled_back";
+
+/** Latest ended result run that a restart continuation has not superseded. */
+export function latestTerminalResultRun(
+  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs">,
+  delegatedRun: OrchestrationV2Run | undefined,
+  awaitingContinuationRun: OrchestrationV2Run | undefined,
+): OrchestrationV2Run | undefined {
+  const monitorRunIds = new Set(
+    projection.messages
+      .filter((message) => message.notification?.source.kind === "monitor")
+      .map((message) => message.runId),
+  );
+  const runsById = new Map(projection.runs.map((run) => [run.id, run]));
+  const supersededRunIds = new Set<RunId>();
+  const supersede = (runId: RunId | undefined) => {
+    let id = runId;
+    while (id !== undefined && !supersededRunIds.has(id)) {
+      supersededRunIds.add(id);
+      id = runsById.get(id)?.restartContinuationOfRunId;
+    }
+  };
+  supersede(awaitingContinuationRun?.id);
+  for (const run of projection.runs) {
+    if (!isEndedRunStatus(run.status) || (run.status !== "rolled_back" && run.startedAt !== null)) {
+      supersede(run.restartContinuationOfRunId);
+    }
+  }
+  return projection.runs
+    .filter(
+      (run) =>
+        isEndedRunStatus(run.status) &&
+        !monitorRunIds.has(run.id) &&
+        !supersededRunIds.has(run.id) &&
+        run.status !== "rolled_back" &&
+        (run.id === delegatedRun?.id || run.startedAt !== null),
+    )
+    .reduce<OrchestrationV2Run | undefined>(
+      (latest, run) => (latest === undefined || runRanAfter(run, latest) ? run : latest),
+      undefined,
+    );
 }

@@ -35,19 +35,21 @@ export class SourceControlSignIn extends Context.Service<
 const make = Effect.gen(function* () {
   const drivers = yield* SourceControlBuiltInDrivers.SourceControlDrivers;
 
-  const signInFor = (input: SourceControlSignInInput) => {
-    const signIn = drivers.find(({ driver }) => driver.kind === input.provider)?.instance.signIn;
-    return signIn === undefined
-      ? Effect.fail(
-          new SourceControlSignInError({
-            provider: input.provider,
-            host: input.host,
-            reason: "unsupported",
-            detail: `This server cannot sign in to ${input.provider}. Use a token or the host's CLI.`,
-          }),
-        )
-      : Effect.succeed(signIn);
-  };
+  const unsupported = (input: SourceControlSignInInput) =>
+    new SourceControlSignInError({
+      provider: input.provider,
+      host: input.host,
+      reason: "unsupported",
+      detail: `This server cannot sign in to ${input.provider}. Use a token or the host's CLI.`,
+    });
+
+  const signInFor = (input: SourceControlSignInInput) =>
+    drivers.get(input.provider).pipe(
+      Effect.flatMap((entry) => {
+        const signIn = entry?.instance.signIn;
+        return signIn === undefined ? Effect.fail(unsupported(input)) : Effect.succeed(signIn);
+      }),
+    );
 
   return SourceControlSignIn.of({
     start: Effect.fn("SourceControlSignIn.start")(function* (input) {
@@ -60,20 +62,21 @@ const make = Effect.gen(function* () {
       return yield* (yield* signInFor(input)).cancel(input.host);
     }),
     access: Effect.fn("SourceControlSignIn.access")(function* (input) {
-      const signIn = drivers.find(({ driver }) => driver.kind === input.provider)?.instance.signIn;
+      const entry = yield* drivers.get(input.provider);
+      const signIn = entry?.instance.signIn;
       return {
         status:
           signIn === undefined ? "signed-out" : yield* signIn.access(input.host, input.repository),
       } satisfies SourceControlAppAccess;
     }),
     starred: Effect.fn("SourceControlSignIn.starred")(function* (input) {
-      const isStarred = drivers.find(({ driver }) => driver.kind === input.provider)?.instance
-        .isRepositoryStarred;
+      const entry = yield* drivers.get(input.provider);
+      const isStarred = entry?.instance.isRepositoryStarred;
       return isStarred === undefined ? false : yield* isStarred(input.host, input.repository);
     }),
     star: Effect.fn("SourceControlSignIn.star")(function* (input) {
-      const star = drivers.find(({ driver }) => driver.kind === input.provider)?.instance
-        .starRepository;
+      const entry = yield* drivers.get(input.provider);
+      const star = entry?.instance.starRepository;
       return star === undefined ? false : yield* star(input.host, input.repository);
     }),
   });
