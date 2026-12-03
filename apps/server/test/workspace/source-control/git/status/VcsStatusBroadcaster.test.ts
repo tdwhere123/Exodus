@@ -30,7 +30,6 @@ import type { BackgroundScope } from "@exodus/contracts/execution";
 import { applyGitStatusStreamEvent } from "@exodus/shared/git";
 
 import * as VcsAutomaticFetchInterval from "../../../../../src/workspace/source-control/git/status/VcsAutomaticFetchInterval.ts";
-import * as VcsStatusAuthority from "../../../../../src/workspace/source-control/git/status/VcsStatusAuthority.ts";
 import * as VcsStatusBroadcaster from "../../../../../src/workspace/source-control/git/status/VcsStatusBroadcaster.ts";
 import * as BackgroundPolicy from "../../../../../src/host/perception/BackgroundPolicy.ts";
 import * as ServerConfig from "../../../../../src/platform/config/ServerConfig.ts";
@@ -220,21 +219,18 @@ function layerTestFor(state: {
             state.localInvalidationCalls += 1;
             state.remoteInvalidationCalls += 1;
           }),
-        invalidateLocalStatus: (cwd) =>
-          Effect.gen(function* () {
+        invalidateLocalStatus: () =>
+          Effect.sync(() => {
             state.localInvalidationCalls += 1;
-            yield* (yield* VcsStatusAuthority.VcsStatusAuthority).invalidateLocal(cwd);
           }).pipe(Effect.andThen(state.beforeInvalidate ?? Effect.void)),
-        invalidateRemoteStatus: (cwd) =>
-          Effect.gen(function* () {
+        invalidateRemoteStatus: () =>
+          Effect.sync(() => {
             state.remoteInvalidationCalls += 1;
-            yield* (yield* VcsStatusAuthority.VcsStatusAuthority).invalidateRemote(cwd);
           }),
-        invalidateStatus: (cwd) =>
-          Effect.gen(function* () {
+        invalidateStatus: () =>
+          Effect.sync(() => {
             state.localInvalidationCalls += 1;
             state.remoteInvalidationCalls += 1;
-            yield* (yield* VcsStatusAuthority.VcsStatusAuthority).invalidate(cwd);
           }),
         ...(state.pullCurrentBranch ? { pullCurrentBranch: state.pullCurrentBranch } : {}),
         headPath: () =>
@@ -1254,21 +1250,18 @@ describe("VcsStatusBroadcaster", () => {
               state.localInvalidationCalls += 1;
               state.remoteInvalidationCalls += 1;
             }),
-          invalidateLocalStatus: (cwd) =>
-            Effect.gen(function* () {
+          invalidateLocalStatus: () =>
+            Effect.sync(() => {
               state.localInvalidationCalls += 1;
-              yield* (yield* VcsStatusAuthority.VcsStatusAuthority).invalidateLocal(cwd);
             }),
-          invalidateRemoteStatus: (cwd) =>
-            Effect.gen(function* () {
+          invalidateRemoteStatus: () =>
+            Effect.sync(() => {
               state.remoteInvalidationCalls += 1;
-              yield* (yield* VcsStatusAuthority.VcsStatusAuthority).invalidateRemote(cwd);
             }),
-          invalidateStatus: (cwd) =>
-            Effect.gen(function* () {
+          invalidateStatus: () =>
+            Effect.sync(() => {
               state.localInvalidationCalls += 1;
               state.remoteInvalidationCalls += 1;
-              yield* (yield* VcsStatusAuthority.VcsStatusAuthority).invalidate(cwd);
             }),
         }),
       ),
@@ -1314,17 +1307,15 @@ describe("VcsStatusBroadcaster", () => {
       yield* broadcaster.getStatus({ cwd: "/repo" });
       const subscribed = yield* Deferred.make<void>();
       const extra = yield* Queue.unbounded<VcsStatusStreamEvent>();
-      yield* broadcaster
-        .streamStatus({ cwd: "/repo", includeRemote: false })
-        .pipe(
-          Stream.tap((event) =>
-            event._tag === "snapshot"
-              ? Deferred.succeed(subscribed, undefined)
-              : Queue.offer(extra, event),
-          ),
-          Stream.runDrain,
-        )
-        .pipe(Effect.forkScoped);
+      yield* broadcaster.streamStatus({ cwd: "/repo", includeRemote: false }).pipe(
+        Stream.tap((event) =>
+          event._tag === "snapshot"
+            ? Deferred.succeed(subscribed, undefined)
+            : Queue.offer(extra, event),
+        ),
+        Stream.runDrain,
+        Effect.forkScoped,
+      );
       yield* Deferred.await(subscribed);
       yield* broadcaster.refreshStatus("/repo");
       yield* broadcaster.refreshStatus("/repo");
