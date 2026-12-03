@@ -227,7 +227,7 @@ it.effect(
       );
       yield* scheduler.register(
         "cross",
-        Ref.update(crossRuns, (n) => n + 1).pipe(
+        Ref.updateAndGet(crossRuns, (n) => n + 1).pipe(
           Effect.flatMap((n) =>
             n === 1
               ? Effect.void

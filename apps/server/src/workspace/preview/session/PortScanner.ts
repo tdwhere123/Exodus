@@ -1004,7 +1004,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   const scheduledPoll = backgroundPolicy.shouldRunOpportunisticWork.pipe(
     Effect.flatMap((foreground) => (foreground ? pollIfRetained : Effect.void)),
   );
-  const pollFiberRef = yield* Ref.make<Fiber.Fiber<void, never> | undefined>(undefined);
+  const pollFiberRef = yield* Ref.make<Fiber.Fiber<number, never> | undefined>(undefined);
   const startPoll = Effect.gen(function* () {
     const existing = yield* Ref.get(pollFiberRef);
     if (existing !== undefined) return;

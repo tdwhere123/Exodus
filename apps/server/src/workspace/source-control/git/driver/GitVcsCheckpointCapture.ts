@@ -11,6 +11,7 @@ import {
   VcsCheckpointStorageError,
   VcsProcessExitError,
   VcsUnsupportedOperationError,
+  type VcsError,
 } from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { quoteGitPatchPath } from "@exodus/shared/gitPatchPath";
@@ -42,7 +43,7 @@ export interface GitVcsCheckpointCaptureDeps {
       readonly headExists: boolean;
       readonly head: string | undefined;
     },
-    VcsProcessExitError | import("@exodus/contracts/workspace").VcsError
+    VcsError
   >;
   readonly readHeadMoves: (
     cwd: string,
@@ -51,8 +52,8 @@ export interface GitVcsCheckpointCaptureDeps {
     never
   >;
   readonly random: SecureRandom.SecureRandom["Service"];
-  readonly path: Path.Path["Service"];
-  readonly fileSystem: FileSystem.FileSystem["Service"];
+  readonly path: Path.Path;
+  readonly fileSystem: FileSystem.FileSystem;
   readonly vcsProcess: VcsProcess.VcsProcess["Service"];
   readonly untrackedBlobs: ReturnType<typeof CheckpointUntrackedBlobs.make>;
   readonly durableWrite: ReadonlyArray<string>;
@@ -60,10 +61,10 @@ export interface GitVcsCheckpointCaptureDeps {
   readonly hasHeadCommit: (
     cwd: string,
     env?: NodeJS.ProcessEnv,
-  ) => Effect.Effect<boolean, VcsProcessExitError>;
+  ) => Effect.Effect<boolean, VcsError>;
   readonly listSubmodules: (
     cwd: string,
-  ) => Effect.Effect<ReadonlyArray<string>, VcsProcessExitError>;
+  ) => Effect.Effect<ReadonlyArray<string>, VcsError>;
   readonly deleteCheckpointRefs: VcsDriver.VcsCheckpointOps["deleteCheckpointRefs"];
 }
 
