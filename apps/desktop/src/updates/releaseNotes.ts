@@ -1,6 +1,6 @@
 import type { DesktopUpdateChannel, DesktopUpdateReleaseNote } from "@exodus/contracts/host";
 
-import { desktopUpdateChannelOf } from "@exodus/shared/cliRelease";
+import { cliReleaseChannelOf } from "@exodus/shared/cliRelease";
 
 interface ElectronReleaseNoteInfo {
   readonly version: string;
@@ -158,7 +158,7 @@ function extractReleaseNoteItems(note: string | null | undefined): ExtractedRele
 }
 
 // The update feed dates only the offered version; prerelease versions carry their UTC build day.
-const PRERELEASE_BUILD_DAY = /-(?:nightly|preview)\.(\d{4})(\d{2})(\d{2})\.\d+$/;
+const PRERELEASE_BUILD_DAY = /-preview\.(\d{4})(\d{2})(\d{2})\.\d+$/;
 
 function resolveReleasedAt(version: string, offeredVersion: string, releaseDate?: string) {
   if (version === offeredVersion && releaseDate) return releaseDate;
@@ -187,11 +187,11 @@ export function releaseNotesOfOfferedVersion(info: {
   return namesVersion.test(info.releaseName) ? info.releaseNotes : undefined;
 }
 
-/** fullChangelog includes all greater semvers, so preview cuts sort above nightlies of the same base version. */
+/** Keep only stable release notes on the public update channel so preview cuts never leak in. */
 export function normalizeDesktopUpdateReleaseNotes(
   releaseNotes: unknown,
   fallbackVersion: string,
-  channel: DesktopUpdateChannel,
+  _channel: DesktopUpdateChannel,
   releaseDate?: string,
 ): NormalizedDesktopUpdateReleaseNotes {
   const rawNotes = (
@@ -200,7 +200,7 @@ export function normalizeDesktopUpdateReleaseNotes(
       : Array.isArray(releaseNotes)
         ? releaseNotes.filter(isElectronReleaseNoteInfo)
         : []
-  ).filter((entry) => desktopUpdateChannelOf(entry.version) === channel);
+  ).filter((entry) => cliReleaseChannelOf(entry.version) === "stable");
 
   const normalizedNotes = rawNotes.flatMap((entry) => {
     const note = extractReleaseNoteItems(entry.note);

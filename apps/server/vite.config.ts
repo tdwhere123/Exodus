@@ -24,9 +24,9 @@ const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 const buildVersion =
   process.env.APP_VERSION?.trim() ||
   resolveTaggedSourceVersion(NodePath.join(import.meta.dirname, "../.."), packageJson.version);
-const cliBuildChannel = /^[^-+]+-(?:nightly|preview)\./.test(buildVersion) ? "nightly" : "latest";
+const cliBuildChannel = "latest";
 // Official release workflows set the telemetry channel; local builds and forks use "dev".
-const TELEMETRY_CHANNELS = ["stable", "nightly", "preview", "dev"];
+const TELEMETRY_CHANNELS = ["stable", "preview", "dev"];
 const telemetryChannel = process.env.EXODUS_TELEMETRY_CHANNEL?.trim() || "dev";
 if (!TELEMETRY_CHANNELS.includes(telemetryChannel)) {
   throw new Error(

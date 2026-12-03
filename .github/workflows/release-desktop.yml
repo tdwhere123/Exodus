@@ -315,10 +315,7 @@ jobs:
       - name: Apply web client branding
         if: inputs.cli_archive
         shell: bash
-        run: |
-          brand=production
-          if [[ "${{ inputs.version }}" =~ -nightly\.[0-9]{8}\.[0-9]+$ ]]; then brand=nightly; fi
-          node scripts/distribution/apply-web-brand-assets.ts "$brand" apps/server/dist/client
+        run: node scripts/distribution/apply-web-brand-assets.ts production apps/server/dist/client
 
       - name: Resolve target Node.js for the CLI executable
         id: target_node
@@ -386,7 +383,7 @@ jobs:
         env:
           # The executable bundles the server again, so it needs the same stamp
           # as release.yml's JS bundle.
-          EXODUS_TELEMETRY_CHANNEL: ${{ github.repository == 'pingdotgg/t3code' && inputs.release_channel || 'dev' }}
+          EXODUS_TELEMETRY_CHANNEL: ${{ github.repository == 'tdwhere123/Exodus' && inputs.release_channel || 'dev' }}
         run: node apps/server/scripts/cli.ts build-exe --verbose ${{ inputs.platform == 'win' && format('--target win-{0}', inputs.arch) || '' }}
 
       - name: Import macOS signing certificate for the CLI archive
@@ -815,8 +812,7 @@ jobs:
             done
           fi
 
-          # Windows updater metadata is channel-specific (for example
-          # "latest.yml" or "nightly.yml") and carries no arch, so the x64 and
+          # Windows updater metadata (for example "latest.yml") carries no arch, so the x64 and
           # arm64 jobs would upload the same name. Suffix each per-arch copy;
           # the release job merges them back into one manifest per channel.
           # builder-debug.yml is electron-builder's config dump, not a feed.

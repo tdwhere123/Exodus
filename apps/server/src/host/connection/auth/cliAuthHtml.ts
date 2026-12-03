@@ -1,15 +1,14 @@
-export type LoopbackAuthorizationStage = "dev" | "nightly" | "latest";
+export type LoopbackAuthorizationStage = "dev" | "latest";
 
-declare const __EXODUS_BUILD_CHANNEL__: "nightly" | "latest" | undefined;
+declare const __EXODUS_BUILD_CHANNEL__: "latest" | undefined;
 
 function resolveLoopbackAuthorizationStage(): LoopbackAuthorizationStage {
   return typeof __EXODUS_BUILD_CHANNEL__ === "undefined" ? "dev" : __EXODUS_BUILD_CHANNEL__;
 }
 
 const stageBrands = {
-  dev: "T3 Code (Dev)",
-  nightly: "T3 Code (Nightly)",
-  latest: "T3 Code",
+  dev: "Exodus (Dev)",
+  latest: "Exodus",
 } as const satisfies Record<LoopbackAuthorizationStage, string>;
 
 export function renderLoopbackAuthorizationCompleteHtml(

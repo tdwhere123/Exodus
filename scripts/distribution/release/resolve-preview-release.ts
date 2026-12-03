@@ -2,8 +2,8 @@
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Console from "effect/Console";
 import * as Config from "effect/Config";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -11,7 +11,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
 
-export interface NightlyReleaseMetadata {
+export interface PreviewReleaseMetadata {
   readonly baseVersion: string;
   readonly version: string;
   readonly tag: string;
@@ -40,8 +40,8 @@ export class InvalidDesktopPackageVersionError extends Schema.TaggedError<Invali
   }
 }
 
-export class NightlyReleaseDesktopPackageError extends Schema.TaggedError<NightlyReleaseDesktopPackageError>()(
-  "NightlyReleaseDesktopPackageError",
+export class PreviewReleaseDesktopPackageError extends Schema.TaggedError<PreviewReleaseDesktopPackageError>()(
+  "PreviewReleaseDesktopPackageError",
   {
     operation: Schema.Literals(["read", "decode"]),
     packageJsonPath: Schema.String,
@@ -53,26 +53,26 @@ export class NightlyReleaseDesktopPackageError extends Schema.TaggedError<Nightl
   }
 }
 
-export class NightlyReleaseGitHubOutputConfigError extends Schema.TaggedError<NightlyReleaseGitHubOutputConfigError>()(
-  "NightlyReleaseGitHubOutputConfigError",
+export class PreviewReleaseGitHubOutputConfigError extends Schema.TaggedError<PreviewReleaseGitHubOutputConfigError>()(
+  "PreviewReleaseGitHubOutputConfigError",
   {
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return "Failed to resolve the GITHUB_OUTPUT path for nightly release metadata.";
+    return "Failed to resolve the GITHUB_OUTPUT path for preview release metadata.";
   }
 }
 
-export class NightlyReleaseGitHubOutputAppendError extends Schema.TaggedError<NightlyReleaseGitHubOutputAppendError>()(
-  "NightlyReleaseGitHubOutputAppendError",
+export class PreviewReleaseGitHubOutputAppendError extends Schema.TaggedError<PreviewReleaseGitHubOutputAppendError>()(
+  "PreviewReleaseGitHubOutputAppendError",
   {
     outputPath: Schema.String,
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return `Failed to append nightly release metadata to ${this.outputPath}.`;
+    return `Failed to append preview release metadata to ${this.outputPath}.`;
   }
 }
 
@@ -83,10 +83,10 @@ const decodeDesktopPackageJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(DesktopPackageJsonSchema),
 );
 
-export const resolveNightlyBaseVersion = (version: string) => version.replace(/[-+].*$/, "");
+const resolvePreviewBaseVersion = (version: string) => version.replace(/[-+].*$/, "");
 
-export const resolveNightlyTargetVersion = (version: string) => {
-  const stableCore = resolveNightlyBaseVersion(version);
+const resolvePreviewTargetVersion = (version: string) => {
+  const stableCore = resolvePreviewBaseVersion(version);
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(stableCore);
   if (!match) {
     return Effect.fail(new InvalidDesktopPackageVersionError({ version }));
@@ -96,33 +96,24 @@ export const resolveNightlyTargetVersion = (version: string) => {
   return Effect.succeed(`${major}.${minor}.${Number(patch) + 1}`);
 };
 
-export const PrereleaseChannel = Schema.Literals(["nightly", "preview"]);
-export type PrereleaseChannel = typeof PrereleaseChannel.Type;
-
-const CHANNEL_RELEASE_LABELS: Record<PrereleaseChannel, string> = {
-  nightly: "Nightly",
-  preview: "Preview (maintainer test build, do not install)",
-};
-
-export const resolveNightlyReleaseMetadata = (
+const resolvePreviewReleaseMetadata = (
   baseVersion: string,
   date: string,
   runNumber: number,
   sha: string,
-  channel: PrereleaseChannel = "nightly",
-) => {
+): PreviewReleaseMetadata => {
   const shortSha = sha.slice(0, 12);
-  const version = `${baseVersion}-${channel}.${date}.${runNumber}`;
+  const version = `${baseVersion}-preview.${date}.${runNumber}`;
   return {
     baseVersion,
     version,
     tag: `v${version}`,
-    name: `Exodus ${CHANNEL_RELEASE_LABELS[channel]} ${version} (${shortSha})`,
+    name: `Exodus Preview ${version} (${shortSha})`,
     shortSha,
   };
 };
 
-export const readDesktopBaseVersion = Effect.fn("readDesktopBaseVersion")(function* (
+const readDesktopBaseVersion = Effect.fn("readDesktopBaseVersion")(function* (
   rootDir: string | undefined,
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -132,7 +123,7 @@ export const readDesktopBaseVersion = Effect.fn("readDesktopBaseVersion")(functi
   const packageJsonSource = yield* fs.readFileString(packageJsonPath).pipe(
     Effect.mapError(
       (cause) =>
-        new NightlyReleaseDesktopPackageError({
+        new PreviewReleaseDesktopPackageError({
           operation: "read",
           packageJsonPath,
           cause,
@@ -142,62 +133,60 @@ export const readDesktopBaseVersion = Effect.fn("readDesktopBaseVersion")(functi
   const packageJson = yield* decodeDesktopPackageJson(packageJsonSource).pipe(
     Effect.mapError(
       (cause) =>
-        new NightlyReleaseDesktopPackageError({
+        new PreviewReleaseDesktopPackageError({
           operation: "decode",
           packageJsonPath,
           cause,
         }),
     ),
   );
-  return yield* resolveNightlyTargetVersion(packageJson.version);
+
+  return yield* resolvePreviewTargetVersion(packageJson.version);
 });
 
-export const writeNightlyReleaseOutput = Effect.fn("writeNightlyReleaseOutput")(function* (
-  metadata: NightlyReleaseMetadata,
-  writeGithubOutput: boolean,
+const writePreviewReleaseOutput = Effect.fn("writePreviewReleaseOutput")(function* (
+  metadata: PreviewReleaseMetadata,
+  githubOutput: boolean,
 ) {
   const fs = yield* FileSystem.FileSystem;
+  const outputLines = [
+    `base_version=${metadata.baseVersion}`,
+    `version=${metadata.version}`,
+    `tag=${metadata.tag}`,
+    `name=${metadata.name}`,
+    `short_sha=${metadata.shortSha}`,
+  ].join("\n");
 
-  const entries = [
-    ["base_version", metadata.baseVersion],
-    ["version", metadata.version],
-    ["tag", metadata.tag],
-    ["name", metadata.name],
-    ["short_sha", metadata.shortSha],
-  ] as const;
-
-  if (writeGithubOutput) {
-    const githubOutputPath = yield* Config.NonEmptyString("GITHUB_OUTPUT").pipe(
-      Effect.mapError(
-        (cause) =>
-          new NightlyReleaseGitHubOutputConfigError({
-            cause,
-          }),
-      ),
-    );
-    const serialized = entries.map(([key, value]) => `${key}=${value}\n`).join("");
-    yield* fs.writeFileString(githubOutputPath, serialized, { flag: "a" }).pipe(
-      Effect.mapError(
-        (cause) =>
-          new NightlyReleaseGitHubOutputAppendError({
-            outputPath: githubOutputPath,
-            cause,
-          }),
-      ),
-    );
-  } else {
-    for (const [key, value] of entries) {
-      yield* Console.log(`${key}=${value}`);
-    }
+  if (!githubOutput) {
+    yield* Console.log(outputLines);
+    return;
   }
+
+  const outputPath = yield* Config.option(Config.NonEmptyString("GITHUB_OUTPUT")).pipe(
+    Effect.mapError((cause) => new PreviewReleaseGitHubOutputConfigError({ cause })),
+  );
+  if (Option.isSome(outputPath)) {
+    yield* fs.writeFileString(outputPath.value, `${outputLines}\n`, { flag: "a" }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new PreviewReleaseGitHubOutputAppendError({
+            outputPath: outputPath.value,
+            cause,
+          }),
+      ),
+    );
+    return;
+  }
+
+  yield* Console.log(outputLines);
 });
 
-const command = Command.make(
-  "resolve-nightly-release",
+const resolvePreviewReleaseCommand = Command.make(
+  "resolve-preview-release",
   {
     date: Flag.String("date").pipe(
       Flag.withSchema(DateSchema),
-      Flag.withDescription("Nightly build date in YYYYMMDD."),
+      Flag.withDescription("Preview build date in YYYYMMDD."),
     ),
     runNumber: Flag.String("run-number").pipe(
       Flag.withSchema(RunNumberSchema),
@@ -205,32 +194,26 @@ const command = Command.make(
     ),
     sha: Flag.String("sha").pipe(
       Flag.withSchema(ShaSchema),
-      Flag.withDescription("Commit sha for the nightly build."),
-    ),
-    channel: Flag.Literals("channel", PrereleaseChannel.literals).pipe(
-      Flag.withDescription("Prerelease channel whose identifier the version carries."),
-      Flag.withDefault("nightly" as const),
-    ),
-    githubOutput: Flag.Boolean("github-output").pipe(
-      Flag.withDescription("Write values to GITHUB_OUTPUT instead of stdout."),
-      Flag.withDefault(false),
+      Flag.withDescription("Commit sha for the preview build."),
     ),
     root: Flag.String("root").pipe(
-      Flag.withDescription("Workspace root used to resolve apps/desktop/package.json."),
+      Flag.withDescription("Optional workspace root directory."),
       Flag.optional,
     ),
-  },
-  ({ date, runNumber, sha, channel, githubOutput, root }) =>
-    readDesktopBaseVersion(Option.getOrUndefined(root)).pipe(
-      Effect.map((baseVersion) =>
-        resolveNightlyReleaseMetadata(baseVersion, date, runNumber, sha, channel),
-      ),
-      Effect.flatMap((metadata) => writeNightlyReleaseOutput(metadata, githubOutput)),
+    githubOutput: Flag.Boolean("github-output").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Append outputs to GITHUB_OUTPUT when set."),
     ),
-).pipe(Command.withDescription("Resolve nightly release version metadata."));
+  },
+  ({ date, runNumber, sha, root, githubOutput }) =>
+    readDesktopBaseVersion(Option.getOrUndefined(root)).pipe(
+      Effect.map((baseVersion) => resolvePreviewReleaseMetadata(baseVersion, date, runNumber, sha)),
+      Effect.flatMap((metadata) => writePreviewReleaseOutput(metadata, githubOutput)),
+    ),
+).pipe(Command.withDescription("Resolve preview release version metadata."));
 
 if (import.meta.main) {
-  Command.run(command, { version: "0.0.0" }).pipe(
+  Command.run(resolvePreviewReleaseCommand, { version: "0.0.0" }).pipe(
     Effect.provide(NodeServices.layer),
     NodeRuntime.runMain,
   );

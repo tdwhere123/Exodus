@@ -5,7 +5,7 @@
 #   EXODUS_RELEASE_BASE_URL=<mirror-url> EXODUS_VERSION=<version> ./scripts/distribution/install.sh
 #
 # Environment:
-#   EXODUS_CHANNEL           release train to check: stable, nightly, or preview
+#   EXODUS_CHANNEL           release train to check: stable or preview
 #                            (default: stable; preview is a maintainers' test train)
 #   EXODUS_VERSION           required exact version to install
 #   EXODUS_HOME              Exodus home directory (default: ~/.exodus)
@@ -223,8 +223,8 @@ fi
 
 channel="${EXODUS_CHANNEL:-stable}"
 case "$channel" in
-  stable | nightly | preview) ;;
-  *) fail "EXODUS_CHANNEL must be stable, nightly, or preview" ;;
+  stable | preview) ;;
+  *) fail "EXODUS_CHANNEL must be stable or preview" ;;
 esac
 version="${EXODUS_VERSION:-}"
 [ -n "$version" ] || fail "EXODUS_VERSION is not set; set EXODUS_VERSION alongside EXODUS_RELEASE_BASE_URL (Exodus does not query GitHub releases)."

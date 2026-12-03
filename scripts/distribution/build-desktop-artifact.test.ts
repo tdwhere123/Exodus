@@ -393,7 +393,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           "scripts": { "build:desktop": "node build.cjs" }
         }`;
         yield* fs.writeFileString(path.join(root, "package.json"), packageJson);
-        const version = "0.0.43-nightly.20260920.2018";
+        const version = "0.0.43-preview.20260920.2018";
         const matchingPath = "packages/contracts/package.json";
         const originals = releasePackageFiles.map((relativePath, index) => ({
           relativePath,
@@ -567,23 +567,24 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  it.effect("names updatable AppImages without a version and apart per channel", () =>
+  it.effect("names updatable AppImages without a version", () =>
     Effect.gen(function* () {
-      const appImageName = (version: string) =>
-        createBuildConfig("linux", "AppImage", version, false, false, undefined, undefined).pipe(
-          Effect.map((config) => (config.appImage as { artifactName: string }).artifactName),
-        );
+      const stable = yield* createBuildConfig(
+        "linux",
+        "AppImage",
+        "0.0.37",
+        false,
+        false,
+        undefined,
+        undefined,
+      ).pipe(Effect.map((config) => (config.appImage as { artifactName: string }).artifactName));
 
-      const stable = yield* appImageName("0.0.37");
-      const nightly = yield* appImageName("0.0.38-nightly.20261026.3740");
-
+      assert.equal(stable, "Exodus-${arch}.${ext}");
       assert.notInclude(stable, "${version}");
-      assert.notInclude(nightly, "${version}");
-      assert.notEqual(stable, nightly);
     }).pipe(
       Effect.provide(
         ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "tdwhere123/Exodus" } }),
         ),
       ),
     ),
@@ -591,7 +592,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
   it.effect("declares Calendar access for hosted commands in macOS builds", () =>
     Effect.gen(function* () {
-      for (const version of ["0.1.0", "0.1.1-nightly.20261019.1"]) {
+      for (const version of ["0.1.0", "0.1.1-preview.20261019.1"]) {
         for (const signed of [false, true]) {
           const config = yield* createBuildConfig(
             "mac",
@@ -1892,8 +1893,7 @@ it.effect("uses Exodus installer branding across Windows, macOS, and Linux packa
     const path = yield* Path.Path;
     const repoRoot = yield* path.fromFileUrl(new URL("../..", import.meta.url));
 
-    assert.equal(resolveDesktopProductName("0.1.11"), "Exodus");
-    assert.equal(resolveDesktopProductName("0.1.12-nightly.20261026.1"), "Exodus (Nightly)");
+    assert.equal(resolveDesktopProductName(), "Exodus");
 
     for (const [platform, target] of [
       ["win", "nsis"],
@@ -1918,7 +1918,7 @@ it.effect("uses Exodus installer branding across Windows, macOS, and Linux packa
     const nsis = yield* fs.readFileString(
       path.join(repoRoot, "apps/desktop/resources/installer.nsh"),
     );
-    assert.notMatch(nsis, /T3 Code|T3StrRep/i);
+    assert.notMatch(nsis, /T3 Code|T3StrRep|Nightly/i);
 
     const metainfo = yield* fs.readFileString(
       path.join(repoRoot, "apps/desktop/resources/linux/com.exodus.exodus.metainfo.xml"),

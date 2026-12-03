@@ -11,7 +11,7 @@ import * as String from "effect/String";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-const ReleaseChannel = Schema.Literals(["stable", "nightly", "preview"]);
+const ReleaseChannel = Schema.Literals(["stable", "preview"]);
 type ReleaseChannel = typeof ReleaseChannel.Type;
 
 export class InvalidReleaseTagError extends Schema.TaggedError<InvalidReleaseTagError>()(
@@ -91,7 +91,7 @@ interface StableVersion {
   readonly prerelease: ReadonlyArray<string>;
 }
 
-interface NightlyVersion {
+interface PreviewVersion {
   readonly major: number;
   readonly minor: number;
   readonly patch: number;
@@ -151,7 +151,7 @@ const parseStableTag = (tag: string): StableVersion | undefined => {
   if (!major || !minor || !patch) return undefined;
 
   const prereleaseIdentifiers = prerelease ? prerelease.split(".") : [];
-  if (prereleaseIdentifiers[0] === "nightly" || prereleaseIdentifiers[0] === "preview") {
+  if (prereleaseIdentifiers[0] === "preview") {
     return undefined;
   }
 
@@ -163,7 +163,7 @@ const parseStableTag = (tag: string): StableVersion | undefined => {
   };
 };
 
-const compareNightlyVersions = (left: NightlyVersion, right: NightlyVersion): number => {
+const comparePreviewVersions = (left: PreviewVersion, right: PreviewVersion): number => {
   if (left.major !== right.major) return left.major - right.major;
   if (left.minor !== right.minor) return left.minor - right.minor;
   if (left.patch !== right.patch) return left.patch - right.patch;
@@ -171,13 +171,8 @@ const compareNightlyVersions = (left: NightlyVersion, right: NightlyVersion): nu
   return left.runNumber - right.runNumber;
 };
 
-const parseNightlyTag = (
-  tag: string,
-  channel: "nightly" | "preview" = "nightly",
-): NightlyVersion | undefined => {
-  const match = new RegExp(
-    `^(?:nightly-)?v(\\d+)\\.(\\d+)\\.(\\d+)-${channel}\\.(\\d{8})\\.(\\d+)$`,
-  ).exec(tag);
+const parsePreviewTag = (tag: string): PreviewVersion | undefined => {
+  const match = /^v(\d+)\.(\d+)\.(\d+)-preview\.(\d{8})\.(\d+)$/.exec(tag);
   if (!match) return undefined;
 
   const [, major, minor, patch, date, runNumber] = match;
@@ -212,16 +207,16 @@ export const resolvePreviousReleaseTag = Effect.fn(
     return candidates[0]?.tag;
   }
 
-  const current = parseNightlyTag(currentTag, channel);
+  const current = parsePreviewTag(currentTag);
   if (!current) {
     return yield* new InvalidReleaseTagError({ channel, currentTag });
   }
 
   const candidates = tags
-    .map((tag) => ({ tag, parsed: parseNightlyTag(tag, channel) }))
-    .filter((entry): entry is { tag: string; parsed: NightlyVersion } => entry.parsed !== undefined)
-    .filter((entry) => compareNightlyVersions(entry.parsed, current) < 0)
-    .toSorted((left, right) => compareNightlyVersions(right.parsed, left.parsed));
+    .map((tag) => ({ tag, parsed: parsePreviewTag(tag) }))
+    .filter((entry): entry is { tag: string; parsed: PreviewVersion } => entry.parsed !== undefined)
+    .filter((entry) => comparePreviewVersions(entry.parsed, current) < 0)
+    .toSorted((left, right) => comparePreviewVersions(right.parsed, left.parsed));
 
   return candidates[0]?.tag;
 });

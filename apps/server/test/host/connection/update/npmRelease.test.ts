@@ -16,7 +16,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ProcessRunner from "../../../../src/platform/process/processRunner.ts";
 import * as NpmRelease from "../../../../src/host/connection/update/npmRelease.ts";
 
-const version = "0.1.5-nightly.20261030.1";
+const version = "0.1.5";
 const output = (stdout: string, code = 0): ProcessRunner.ProcessRunOutput => ({
   stdout,
   stderr: "",
@@ -60,11 +60,11 @@ it.effect.each([
     migration: 42,
   },
   {
-    spec: "nightly",
+    spec: "latest",
     stdout: JSON.stringify([{ version, t3code: { databaseMigration: 42 } }]),
     migration: 42,
   },
-  { spec: "latest", stdout: JSON.stringify(version), migration: undefined },
+  { spec: "0.1.6", stdout: JSON.stringify("0.1.6"), migration: undefined },
 ])("reads $spec through npm and retains migration compatibility metadata", (fixture) =>
   Effect.gen(function* () {
     const calls: ProcessRunner.ProcessRunInput[] = [];
@@ -73,7 +73,7 @@ it.effect.each([
       return Effect.succeed(output(fixture.stdout));
     });
     const expected = {
-      version,
+      version: fixture.spec === "0.1.6" ? "0.1.6" : version,
       ...(fixture.migration === undefined ? {} : { databaseMigration: fixture.migration }),
     };
     expect(yield* service.get({ spec: fixture.spec })).toEqual(expected);
@@ -138,7 +138,7 @@ it.effect("falls back to public npm only when npm is not installed", () =>
       () => Effect.die("npm is not installed"),
       HttpClient.make((request) => {
         urls.push(request.url);
-        const response = request.url.endsWith("/nightly")
+        const response = request.url.endsWith(`/${version}`)
           ? new Response(JSON.stringify({ version, t3code: { databaseMigration: 42 } }))
           : request.url.endsWith("/latest")
             ? new Response(new ReadableStream())
@@ -147,13 +147,13 @@ it.effect("falls back to public npm only when npm is not installed", () =>
       }),
       false,
     );
-    expect(yield* service.get({ spec: "nightly" })).toEqual({ version, databaseMigration: 42 });
+    expect(yield* service.get({ spec: version })).toEqual({ version, databaseMigration: 42 });
     expect(yield* service.get({ spec: "9.9.9" })).toBeNull();
     const stalled = yield* service.get({ spec: "latest" }).pipe(Effect.result, Effect.forkChild);
     yield* TestClock.adjust("15 seconds");
     expect(Result.isFailure(yield* Fiber.join(stalled))).toBe(true);
     expect(urls).toEqual([
-      "https://registry.npmjs.org/%40exodus%2Fcli/nightly",
+      `https://registry.npmjs.org/%40exodus%2Fcli/${version}`,
       "https://registry.npmjs.org/%40exodus%2Fcli/9.9.9",
       "https://registry.npmjs.org/%40exodus%2Fcli/latest",
     ]);

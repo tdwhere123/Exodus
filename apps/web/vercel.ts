@@ -3,7 +3,6 @@ import { matchers, routes, type Transform, type VercelConfig } from "@vercel/con
 const ROUTER_HOST = "app.t3.codes";
 const HOSTED_WEB_CHANNEL_COOKIE = "t3code_web_channel";
 const LATEST_ORIGIN = "https://latest.app.t3.codes";
-const NIGHTLY_ORIGIN = "https://nightly.app.t3.codes";
 const CLEAN_CHANNEL_QUERY_TRANSFORMS = [
   {
     type: "request.query",
@@ -12,7 +11,7 @@ const CLEAN_CHANNEL_QUERY_TRANSFORMS = [
   },
 ] satisfies Transform[];
 
-function channelCookie(channel: "latest" | "nightly"): string {
+function channelCookie(channel: "latest"): string {
   return [
     `${HOSTED_WEB_CHANNEL_COOKIE}=${channel}`,
     "Path=/",
@@ -34,27 +33,12 @@ export const config: VercelConfig = {
   routes: [
     {
       src: "/__t3code/channel",
-      has: [matchers.query("channel", "nightly")],
-      transforms: CLEAN_CHANNEL_QUERY_TRANSFORMS,
-      headers: {
-        Location: "/",
-        "Set-Cookie": channelCookie("nightly"),
-      },
-      status: 302,
-    },
-    {
-      src: "/__t3code/channel",
       transforms: CLEAN_CHANNEL_QUERY_TRANSFORMS,
       headers: {
         Location: "/",
         "Set-Cookie": channelCookie("latest"),
       },
       status: 302,
-    },
-    {
-      src: "/(.*)",
-      has: [matchers.host(ROUTER_HOST), matchers.cookie(HOSTED_WEB_CHANNEL_COOKIE, "nightly")],
-      dest: `${NIGHTLY_ORIGIN}/$1`,
     },
     {
       src: "/(.*)",

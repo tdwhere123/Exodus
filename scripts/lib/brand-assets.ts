@@ -30,7 +30,7 @@ export const BRAND_ASSET_PATHS = {
 
 export type WebAssetBrand = "development" | "production";
 
-export const WEB_ASSET_CHANNELS = ["latest", "nightly"] as const;
+export const WEB_ASSET_CHANNELS = ["latest"] as const;
 
 export type WebAssetChannel = (typeof WEB_ASSET_CHANNELS)[number];
 
