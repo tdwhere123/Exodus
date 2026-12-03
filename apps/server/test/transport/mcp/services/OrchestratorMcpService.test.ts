@@ -2048,6 +2048,120 @@ describe("OrchestratorMcpService provider resolution", () => {
     }),
   );
 
+  it.effect("restores the completion wake when a visible terminal result cannot be confirmed", () =>
+    Effect.gen(function* () {
+      const wakePolicies = yield* Ref.make<ReadonlyArray<string>>([]);
+      const childRunId = RunId.make("run:mcp-confirm-fail-child");
+      const task = {
+        id: taskId,
+        threadId: parentThreadId,
+        runId: parentRunId,
+        parentNodeId,
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: ProviderDriverKind.make("pi"),
+        providerInstanceId: piInstanceId,
+        providerThreadId: null,
+        childThreadId,
+        nativeTaskRef: null,
+        prompt: "Summarize the diff.",
+        title: null,
+        model: "gpt-5.4",
+        status: "completed",
+        result: "Reviewed.",
+        startedAt: null,
+        completedAt: null,
+        completionWake: "settled_only",
+        completionDelivery: { state: "pending" },
+      };
+      const terminalChild = {
+        ...childProjection,
+        runs: [
+          {
+            id: childRunId,
+            ordinal: 1,
+            status: "completed",
+            startedAt: DateTime.makeUnsafe(0),
+            completedAt: DateTime.makeUnsafe(1),
+          },
+        ],
+        messages: [
+          {
+            id: MessageId.make("message:mcp-confirm-fail-result"),
+            runId: childRunId,
+            role: "assistant",
+            text: "Reviewed.",
+            createdAt: DateTime.makeUnsafe(1),
+            updatedAt: DateTime.makeUnsafe(1),
+          },
+        ],
+      } as unknown as OrchestrationV2ThreadProjection;
+      const dependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)(
+          withThreadOwnerQueries({
+            hasReceipt: () => Effect.succeed(false),
+            assertProviderInstanceEnabled: () => Effect.void,
+            isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+            getThreadRecords: (threadId) =>
+              Effect.succeed(
+                threadId === parentThreadId ? parentProjection([task]) : terminalChild,
+              ),
+            getThreadEventSequence: () => Effect.succeed(0),
+            delegatedTaskResultPending: () => Effect.succeed(false),
+            streamStoredEventsFrom: () => Stream.never,
+            dispatch: (command) => {
+              if (command.type === "delegated_task.wake-policy") {
+                return Ref.update(wakePolicies, (policies) => [
+                  ...policies,
+                  command.completionWake,
+                ]).pipe(Effect.as({ sequence: 3, storedEvents: [] } as never));
+              }
+              if (command.type === "delegated_task.completion-delivery.acknowledge") {
+                return Effect.fail(new Error("simulated acknowledgement failure") as never);
+              }
+              return Effect.succeed({
+                sequence: 1,
+                storedEvents: [
+                  {
+                    sequence: 1,
+                    commandId: null,
+                    event: { type: "subagent.updated", payload: task },
+                  },
+                ],
+              } as never);
+            },
+          }),
+        ),
+        ServerSettings.layerTest(),
+        providerRegistryLayer([
+          providerSnapshot({
+            instanceId: piInstanceId,
+            driver: ProviderDriverKind.make("pi"),
+            model: "gpt-5.4",
+          }),
+        ]),
+        adapterRegistryLayer([piInstanceId]),
+        Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const error = yield* service
+          .delegateTask(scope, {
+            task: "Summarize the diff.",
+            mode: "wait",
+            clientRequestId: "delegate-confirm-fail",
+          })
+          .pipe(Effect.flip);
+        assert.equal(error.code, "orchestration_error");
+        assert.deepEqual(yield* Ref.get(wakePolicies), ["always"]);
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+    }),
+  );
+
   it.effect.each([
     { name: "ten-minute default", timeoutMs: undefined, budgetMs: 600_000 },
     { name: "one-hour maximum", timeoutMs: 3_600_000, budgetMs: 3_600_000 },

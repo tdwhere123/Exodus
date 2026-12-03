@@ -18,8 +18,11 @@ import {
   type ThreadManagementCancelAppOwnedDelegatedTaskInput,
   type ThreadManagementCancelAppOwnedDelegatedTaskResult,
   type ThreadManagementDelegatedTaskView,
+  type ThreadManagementDelegatedTaskWaitResult,
+  type ThreadManagementError,
   type ThreadManagementFailure,
   type ThreadManagementServiceShape,
+  type ThreadManagementWaitForDelegatedTaskInput,
 } from "./threadManagementTypes.ts";
 import { latestActiveRun } from "./threadManagementProjection.ts";
 
@@ -204,14 +207,20 @@ const withWakePolicyFailureLogging =
       ),
     );
 
-const delegatedTaskWaitDelivered = (result: {
-  readonly view: ThreadManagementDelegatedTaskView | null;
-  readonly timedOut: boolean;
-}): boolean => {
-  if (result.timedOut || result.view === null) return false;
+const delegatedTaskWaitDelivered = (result: ThreadManagementDelegatedTaskWaitResult): boolean => {
+  if (result.delivered === false || result.timedOut || result.view === null) return false;
+  if (result.delivered === true) return true;
   const status = endedCancelStatus(result.view.task.status);
   return result.view.task.result !== null || status !== undefined;
 };
+
+const waitThenConfirm = <E>(
+  waitForDelegatedTask: ThreadManagementServiceShape["waitForDelegatedTask"],
+  input: ThreadManagementWaitForDelegatedTaskInput<E>,
+): Effect.Effect<ThreadManagementDelegatedTaskWaitResult, ThreadManagementError | E> =>
+  input.confirm === undefined
+    ? waitForDelegatedTask(input)
+    : waitForDelegatedTask(input).pipe(Effect.flatMap(input.confirm));
 
 export const withDelegatedTaskWakePolicy =
   (
@@ -222,8 +231,8 @@ export const withDelegatedTaskWakePolicy =
   ): ThreadManagementServiceShape["waitForDelegatedTask"] =>
   (input) =>
     (input.restore === undefined
-      ? waitForDelegatedTask(input)
-      : input.restore(waitForDelegatedTask(input))
+      ? waitThenConfirm(waitForDelegatedTask, input)
+      : input.restore(waitThenConfirm(waitForDelegatedTask, input))
     ).pipe(
       Effect.onExit((exit) => {
         const commandId: CommandId | undefined = input.wakePolicyCommandId;

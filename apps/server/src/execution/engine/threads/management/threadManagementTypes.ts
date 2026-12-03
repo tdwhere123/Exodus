@@ -300,6 +300,23 @@ export interface ThreadManagementDelegatedTaskView {
   readonly reportRuns?: ReadonlyArray<OrchestrationV2Run>;
 }
 
+export interface ThreadManagementDelegatedTaskWaitResult {
+  readonly view: ThreadManagementDelegatedTaskView | null;
+  readonly timedOut: boolean;
+  readonly delivered?: boolean;
+}
+
+export interface ThreadManagementWaitForDelegatedTaskInput<E = never> {
+  readonly parentThreadId: ThreadId;
+  readonly taskId: NodeId;
+  readonly timeoutMs: number;
+  readonly wakePolicyCommandId?: CommandId;
+  readonly restore?: <A, E2, R>(effect: Effect.Effect<A, E2, R>) => Effect.Effect<A, E2, R>;
+  readonly confirm?: (
+    result: ThreadManagementDelegatedTaskWaitResult,
+  ) => Effect.Effect<ThreadManagementDelegatedTaskWaitResult, E>;
+}
+
 export class ThreadManagementThreadNotFoundError extends Schema.TaggedError<ThreadManagementThreadNotFoundError>()(
   "ThreadManagementThreadNotFoundError",
   {
@@ -609,16 +626,9 @@ export interface ThreadManagementServiceShape {
     readonly parentThreadId: ThreadId;
     readonly taskId: NodeId;
   }) => Effect.Effect<ThreadManagementDelegatedTaskView | null, ThreadManagementError>;
-  readonly waitForDelegatedTask: (input: {
-    readonly parentThreadId: ThreadId;
-    readonly taskId: NodeId;
-    readonly timeoutMs: number;
-    readonly wakePolicyCommandId?: CommandId;
-    readonly restore?: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
-  }) => Effect.Effect<
-    { readonly view: ThreadManagementDelegatedTaskView | null; readonly timedOut: boolean },
-    ThreadManagementError
-  >;
+  readonly waitForDelegatedTask: <E = never>(
+    input: ThreadManagementWaitForDelegatedTaskInput<E>,
+  ) => Effect.Effect<ThreadManagementDelegatedTaskWaitResult, ThreadManagementError | E>;
   readonly requestDelegatedTask: (
     input: ThreadManagementRequestDelegatedTaskInput,
   ) => Effect.Effect<
