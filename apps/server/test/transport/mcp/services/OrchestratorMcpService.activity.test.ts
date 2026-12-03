@@ -37,7 +37,7 @@ import * as Orchestrator from "../../../../src/execution/engine/commands/router/
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import type * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../../../../src/transport/mcp/services/OrchestratorMcpService.ts";
-import { liveThreadShell } from "../access/McpToolAccess.testkit.ts";
+import { liveThreadShell, withThreadOwnerQueries } from "../access/McpToolAccess.testkit.ts";
 
 const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
@@ -191,7 +191,7 @@ it("readThread preserves caller access errors and prefers activity-run status ov
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
+        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
           getTimelinePage: () =>
             Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
           getThreadRecords: (threadId) =>
@@ -223,7 +223,7 @@ it("readThread preserves caller access errors and prefers activity-run status ov
               ? Effect.succeed(projection)
               : Effect.die(`unexpected thread ${input.threadId}`),
           getRunCount: () => Effect.succeed(projection.runs.length),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -351,7 +351,7 @@ it("readThread pages cut-off text without splitting an emoji across pages", asyn
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
+        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
           getTimelinePage: (_threadId, options) => {
             const remaining = rows.filter(
               (candidate) =>
@@ -373,7 +373,7 @@ it("readThread pages cut-off text without splitting an emoji across pages", asyn
           getRunCount: () => Effect.succeed(projection.runs.length),
           getThreadShell: () =>
             Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -510,7 +510,7 @@ it("readThread does not attribute the /compact Exodus sends before a stale send 
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
+        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
           getTimelinePage: () =>
             Effect.succeed({
               items: rows as unknown as OrchestrationV2ThreadProjection["visibleTurnItems"],
@@ -523,7 +523,7 @@ it("readThread does not attribute the /compact Exodus sends before a stale send 
           getRunCount: () => Effect.succeed(projection.runs.length),
           getThreadShell: () =>
             Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -588,7 +588,7 @@ it("readThread returns the newest items that fit the response budget", async () 
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
+        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
           getTimelinePage: (_threadId, options) => {
             pageOptions.push(options);
             return Effect.succeed({
@@ -603,7 +603,7 @@ it("readThread returns the newest items that fit the response budget", async () 
           getRunCount: () => Effect.succeed(projection.runs.length),
           getThreadShell: () =>
             Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -704,7 +704,7 @@ it("readThread keeps an activity page within an MCP client's output limit and pa
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
+        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
           getTimelinePage: (_threadId, options) => {
             const after =
               options.itemId === undefined
@@ -725,7 +725,7 @@ it("readThread keeps an activity page within an MCP client's output limit and pa
           getRunCount: () => Effect.succeed(projection.runs.length),
           getThreadShell: () =>
             Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -876,7 +876,7 @@ it("taskStatus returns task.providerInstanceId rather than the driver kind", asy
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
+        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
           getTimelinePage: () =>
             Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
           getThreadRecords: (threadId) => {
@@ -884,7 +884,7 @@ it("taskStatus returns task.providerInstanceId rather than the driver kind", asy
             if (threadId === childThreadId) return Effect.succeed(childProjection);
             return Effect.die(`unexpected thread ${threadId}`);
           },
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -977,7 +977,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
+        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
           getThreadRecords: (threadId) => {
             if (threadId === parentThreadId) return Effect.succeed(parentProjection);
             if (threadId === foreignThreadId) return Effect.succeed(foreignProjection(threadId));
@@ -1013,7 +1013,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
               run: { id: "run-foreign", status: "queued" },
               delivery: "started",
             } as unknown as ThreadManagementService.ThreadManagementSendResult),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -1150,7 +1150,7 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
+        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
           getThreadRecords: (threadId) =>
             threadId === parentThreadId
               ? Effect.succeed(projection)
@@ -1162,7 +1162,7 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
                 : null,
             ),
           dispatch: (command) => Effect.sync(() => void dispatched.push(command) as never),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -1264,12 +1264,12 @@ it("requestSecret returns the unsaved note for a declined, cancelled or timed-ou
     const layer = layerOrchestratorService.pipe(
       Layer.provide(
         Layer.mergeAll(
-          Layer.mock(ThreadManagementService.ThreadManagementService)({
+          Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
             getThreadRecords: () => Effect.sync(projection),
             getThreadShell: () =>
               Effect.sync(() => projection().thread as unknown as OrchestrationV2ThreadShell),
             dispatch: (command) => Effect.sync(() => void dispatched.push(command) as never),
-          } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+          } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
           ServerSettings.layerTest(),
           Layer.mock(ProviderRegistry.ProviderRegistry)({
             getProviders: Effect.succeed([]),
@@ -1348,7 +1348,7 @@ it("requestSecret cancels its card when a steering restart supersedes the reques
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
+        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
           getThreadRecords: () => Effect.sync(projection),
           getThreadShell: () =>
             Effect.sync(() => projection().thread as unknown as OrchestrationV2ThreadShell),
@@ -1361,7 +1361,7 @@ it("requestSecret cancels its card when a steering restart supersedes the reques
               }
               return undefined as never;
             }),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),
@@ -1428,12 +1428,12 @@ it("requestSecret delivers a fields card as one file per field", async () => {
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
+        Layer.mock(ThreadManagementService.ThreadManagementService)(withThreadOwnerQueries({
           getThreadRecords: () => Effect.sync(projection),
           getThreadShell: () =>
             Effect.sync(() => projection().thread as unknown as OrchestrationV2ThreadShell),
           dispatch: (command) => Effect.sync(() => void dispatched.push(command) as never),
-        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>)),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),

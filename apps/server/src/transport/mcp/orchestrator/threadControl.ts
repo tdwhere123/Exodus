@@ -83,12 +83,7 @@ function stableOperationMessageId(input: {
 
 type ThreadControlManagement = Pick<
   ThreadManagementService.ThreadManagementService["Service"],
-  | "getThreadRecords"
-  | "dispatch"
-  | "sendToThread"
-  | "waitForThread"
-  | "interruptThread"
-  | "stopDelegatedTasks"
+  "getThreadRecords" | "sendToThread" | "waitForThread" | "interruptThread" | "stopThread"
 >;
 
 interface ThreadControlDependencies {
@@ -118,43 +113,26 @@ export const makeThreadControl = ({
   ) {
     const commandId = stableCommandId({ scope, requestKey: key, operation: "thread-stop" });
     const reason = agentStopReason(input.reason);
-    // The cause goes to the log; the caller learns only that the stop failed.
-    const stopFailed = (error: unknown) =>
-      Effect.logWarning("orchestrator-mcp.thread-stop-failed", {
-        threadId: input.threadId,
-        error,
-      }).pipe(
-        Effect.andThen(
-          Effect.fail(failure("orchestration_error", `Unable to stop thread ${input.threadId}.`)),
+    const stopped = yield* threadManagement
+      .stopThread({ threadId: input.threadId, commandId, reason })
+      .pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("orchestrator-mcp.thread-stop-failed", {
+            threadId: input.threadId,
+            error,
+          }).pipe(
+            Effect.andThen(
+              Effect.fail(
+                failure("orchestration_error", `Unable to stop thread ${input.threadId}.`),
+              ),
+            ),
+          ),
         ),
       );
-    const stopped = yield* threadManagement
-      .dispatch({
-        type: "thread.stop",
-        commandId,
-        threadId: input.threadId,
-        reason,
-      })
-      .pipe(Effect.catch(stopFailed));
-    // A retry with the same clientRequestId repeats only the stops that failed.
-    yield* threadManagement
-      .stopDelegatedTasks({ threadId: input.threadId, commandId, reason })
-      .pipe(Effect.catch(stopFailed));
-    // The run this stop interrupted, from its own events, so a retry
-    // reports the same run even if another has started since. Stop also
-    // holds queued runs and marks runs it could not interrupt, with no
-    // provider turn; neither is the run it interrupted.
-    const interrupted = stopped.storedEvents.find(
-      ({ event }) =>
-        (event.type === "run.updated" && event.payload.status === "interrupted") ||
-        (event.type === "turn-item.updated" &&
-          event.payload.type === "run_interrupt_request" &&
-          event.payload.providerTurnId !== null),
-    )?.event.runId;
     return {
       threadId: input.threadId,
-      runId: interrupted ?? null,
-      status: interrupted === undefined ? "no_active_run" : "interrupt_requested",
+      runId: stopped.interruptedRunId,
+      status: stopped.interruptedRunId === null ? "no_active_run" : "interrupt_requested",
     } satisfies OrchestratorMcpThreadInterruptResult;
   });
 

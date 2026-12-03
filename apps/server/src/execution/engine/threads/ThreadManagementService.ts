@@ -2,6 +2,7 @@ import { AgentScope } from "@exodus/shared/AgentScope";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as CommandReceiptStore from "../journal/CommandReceiptStore.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
@@ -9,11 +10,11 @@ import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import { ThreadWorktreeRestore } from "../../../workspace/files/leases/restoreMissingWorktree.ts";
 import type { ThreadManagementServiceShape } from "./management/threadManagementTypes.ts";
-import { makeThreadQueries } from "./management/ThreadQueryService.ts";
+import { makeThreadQueries, makeWaitForDelegatedTask } from "./management/ThreadQueryService.ts";
 import { makeThreadDispatch } from "./management/threadDispatch.ts";
 import { makeThreadMessageCommands } from "./management/threadMessageCommands.ts";
 import { makeThreadCommandWaiter } from "./management/ThreadCommandWaiter.ts";
-import { makeThreadBackgroundTasks } from "./management/threadBackgroundTasks.ts";
+import { makeThreadBackgroundTasks, makeStopThread } from "./management/threadBackgroundTasks.ts";
 export {
   type ThreadManagementSendMode,
   type ThreadManagementProvenance,
@@ -38,10 +39,13 @@ export {
   ThreadManagementWorktreeRestoreError,
   ThreadManagementProviderInstanceDisabledError,
   ThreadManagementBackgroundWaitError,
+  ThreadManagementSiblingCreateError,
   ThreadManagementError,
   type ThreadManagementServiceShape,
   ACTIVE_RUN_STATUSES,
   isTerminalRunStatus,
+  listedShellStatus,
+  isHumanRuntimeRequestItem,
   latestRun,
   latestActiveRun,
 } from "./management/threadManagementTypes.ts";
@@ -61,13 +65,28 @@ const make = Effect.gen(function* () {
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const worktreeRestore = yield* ThreadWorktreeRestore;
 
-  const { getThreadTranscript, getProjectThreadRecords, listProjectThreads, getTurnItem } =
-    yield* makeThreadQueries({ orchestrator });
+  const {
+    getThreadTranscript,
+    getProjectThreadRecords,
+    listProjectThreads,
+    getTurnItem,
+    listProjectThreadPage,
+    getReadableThread,
+    getTimelineMessages,
+    workerRuntimeRequestSourceIds,
+    loadDelegatedTaskView,
+  } = yield* makeThreadQueries({ orchestrator });
+  const waitForDelegatedTask = makeWaitForDelegatedTask(
+    { orchestrator, getProjectThreadRecords, getThreadRecords: orchestrator.getThreadRecords },
+    (input) =>
+      Stream.unwrap(Effect.map(ThreadManagementService, (tm) => tm.streamStoredEventsFrom(input))),
+  );
   const {
     assertProviderInstanceEnabled,
     isProviderInstanceEnabledForProject,
     hasReceipt,
     dispatch,
+    createSiblingThread,
   } = makeThreadDispatch({ orchestrator, receipts, serverSettings });
   const { sendToThread, submitRunOutput } = makeThreadMessageCommands({
     getProjectThreadRecords,
@@ -92,6 +111,7 @@ const make = Effect.gen(function* () {
     orchestrator,
     sessions,
   });
+  const stopThread = makeStopThread({ dispatch, stopDelegatedTasks });
   return ThreadManagementService.of({
     searchThreadStream: orchestrator.searchThreadStream,
     searchThread: orchestrator.searchThread,
@@ -122,6 +142,14 @@ const make = Effect.gen(function* () {
     getThreadTitles: orchestrator.getThreadTitles,
     getThreadLinkMetadata: orchestrator.getThreadLinkMetadata,
     listProjectThreads,
+    listProjectThreadPage,
+    getReadableThread,
+    getTimelineMessages,
+    workerRuntimeRequestSourceIds,
+    loadDelegatedTaskView,
+    waitForDelegatedTask,
+    createSiblingThread,
+    stopThread,
     sendToThread,
     submitRunOutput,
     assertProviderInstanceEnabled,
