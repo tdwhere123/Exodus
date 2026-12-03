@@ -2,11 +2,15 @@ import type { OrchestrationV2ServerCommand } from "@exodus/contracts/execution";
 import { resolveProjectProviderInstanceEnabled } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import type * as CommandReceiptStore from "../../journal/CommandReceiptStore.ts";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
+import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
 import type * as ServerSettings from "../../../../host/settings/serverSettings.ts";
 import {
   ThreadManagementProviderInstanceDisabledError,
+  ThreadManagementSiblingCreateError,
+  type ThreadManagementCreateSiblingInput,
   type ThreadManagementServiceShape,
 } from "./threadManagementTypes.ts";
 
@@ -118,5 +122,109 @@ export const makeThreadDispatch = ({
     isProviderInstanceEnabledForProject,
     hasReceipt,
     dispatch,
+    createSiblingThread: makeCreateSiblingThread({
+      dispatch,
+      getThreadRecords: orchestrator.getThreadRecords,
+    }),
   };
 };
+
+const siblingCreateFailed = (
+  phase: ThreadManagementSiblingCreateError["phase"],
+  index: number,
+  cause: unknown,
+) => new ThreadManagementSiblingCreateError({ phase, index, cause });
+
+export const makeCreateSiblingThread = ({
+  dispatch,
+  getThreadRecords,
+}: {
+  readonly dispatch: ThreadManagementServiceShape["dispatch"];
+  readonly getThreadRecords: Orchestrator.OrchestratorV2["Service"]["getThreadRecords"];
+}): ThreadManagementServiceShape["createSiblingThread"] =>
+  Effect.fn("ThreadManagementService.createSiblingThread")(function* (
+    input: ThreadManagementCreateSiblingInput,
+  ) {
+    const created = yield* dispatch({
+      type: "thread.create",
+      createdBy: input.createdBy,
+      creationSource: input.creationSource,
+      commandId: input.commandId,
+      threadId: input.threadId,
+      projectId: input.projectId,
+      title: input.title,
+      ...(input.titleRenamed ? { titleRenamed: true } : {}),
+      modelSelection: input.modelSelection,
+      runtimeMode: input.runtimeMode,
+      interactionMode: input.interactionMode,
+      branch: input.branch,
+      worktreePath: input.worktreePath,
+      ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
+      ...(input.initialMessage === undefined ? {} : { initialMessage: input.initialMessage }),
+    }).pipe(Effect.mapError((cause) => siblingCreateFailed("create", input.index, cause)));
+    const resolved = yield* getThreadRecords(input.threadId, []).pipe(
+      Effect.mapError((cause) => siblingCreateFailed("create", input.index, cause)),
+    );
+    if (
+      input.initialMessage !== undefined &&
+      !created.storedEvents.some(({ event }) => event.type === "run.created")
+    ) {
+      const currentParent = (yield* getThreadRecords(input.parentThreadId, []).pipe(
+        Effect.mapError((cause) => siblingCreateFailed("start", input.index, cause)),
+      )).thread;
+      const refused = yield* Ref.make<
+        | {
+            readonly threadId: typeof input.threadId;
+            readonly mode: "runtime" | "interaction";
+            readonly runtimeMode: typeof currentParent.runtimeMode;
+            readonly interactionMode: typeof currentParent.interactionMode;
+          }
+        | undefined
+      >(undefined);
+      yield* dispatch({
+        ...input.initialMessage,
+        type: "message.dispatch",
+        createdBy: input.createdBy,
+        creationSource: input.creationSource,
+        commandId: input.dispatchCommandId,
+        threadId: input.threadId,
+        modelSelection: resolved.thread.modelSelection,
+        dispatchMode: { type: "start_immediately" },
+      }).pipe(
+        Effect.provideService(DispatchModeLimit, {
+          runtimeMode: currentParent.runtimeMode,
+          interactionMode: currentParent.interactionMode,
+          refused,
+        }),
+        Effect.catch((cause) =>
+          Effect.flatMap(Ref.get(refused), (refusal) =>
+            Effect.fail(
+              refusal !== undefined
+                ? siblingCreateFailed("start", input.index, refusal)
+                : cause._tag === "ThreadManagementProviderInstanceDisabledError"
+                  ? cause
+                  : siblingCreateFailed("start", input.index, cause),
+            ),
+          ),
+        ),
+      );
+    }
+    const projection = yield* getThreadRecords(input.threadId, ["runs"]).pipe(
+      Effect.mapError((cause) => siblingCreateFailed("record", input.index, cause)),
+    );
+    const run = projection.runs.at(-1);
+    yield* dispatch({
+      type: "thread.created.record",
+      commandId: input.recordCommandId,
+      parentThreadId: input.parentThreadId,
+      parentRunId: input.parentRunId,
+      parentNodeId: input.parentNodeId,
+      targetThreadId: input.threadId,
+      targetRunId: run?.id ?? null,
+    }).pipe(Effect.mapError((cause) => siblingCreateFailed("record", input.index, cause)));
+    return {
+      thread: projection.thread,
+      run,
+      modelSelection: resolved.thread.modelSelection,
+    };
+  });

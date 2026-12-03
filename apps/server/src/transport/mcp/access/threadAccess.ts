@@ -143,6 +143,8 @@ export function threadManagementFailure(error: unknown): OrchestratorMcpFailure 
       return failure("orchestration_error", error.message);
     case "ThreadManagementProviderInstanceDisabledError":
       return failure("invalid_request", error.message);
+    case "ThreadManagementSiblingCreateError":
+      return failure("orchestration_error", error.message);
   }
 }
 

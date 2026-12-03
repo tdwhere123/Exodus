@@ -13,10 +13,15 @@ import type {
   OrchestrationV2CreationSource,
   OrchestrationV2LinkedSender,
   OrchestrationV2Run,
+  OrchestrationV2ShellThreadStatus,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadShell,
   OrchestrationV2ThreadShellSnapshot,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadTranscript,
   OrchestrationV2TurnItem,
+  ProviderInteractionMode,
+  RuntimeMode,
 } from "@exodus/contracts/execution";
 import type {
   ActiveThreadListEntry,
@@ -29,6 +34,7 @@ import type { ChatAttachment } from "@exodus/contracts/content";
 import {
   type CommandId,
   MessageId,
+  type NodeId,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -36,6 +42,8 @@ import {
   type ScheduledTaskId,
   type TurnItemId,
 } from "@exodus/contracts/protocol/identity";
+import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import * as DateTime from "effect/DateTime";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
@@ -157,6 +165,106 @@ export type ThreadManagementInterruptResult =
       readonly type: "already_terminal";
       readonly run: OrchestrationV2Run & { readonly status: ThreadManagementTerminalRunStatus };
     };
+
+export interface ThreadManagementListPageInput<E = never> {
+  readonly projectId?: ProjectId | undefined;
+  readonly includeSubagents: boolean;
+  readonly statuses?: ReadonlyArray<OrchestrationV2ShellThreadStatus> | undefined;
+  readonly titleContains?: string | undefined;
+  readonly settled?: boolean | undefined;
+  readonly snoozed?: boolean | undefined;
+  readonly cursor: number;
+  readonly limit: number;
+  readonly nowMs: number;
+  readonly includeInheritedItems: boolean;
+  readonly isVisible: (
+    thread: Pick<ActiveThreadListEntry, "id" | "projectId">,
+  ) => Effect.Effect<boolean, E>;
+}
+
+export interface ThreadManagementListPage {
+  readonly page: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly total: number;
+  readonly cursor: number;
+  readonly limit: number;
+}
+
+export interface ThreadManagementReadableThread {
+  readonly shell: OrchestrationV2ThreadShell;
+  readonly target: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "runtimeRequests" | "providerTurns" | "contextTransfers"
+  >;
+  readonly runCount: number;
+}
+
+export interface ThreadManagementCreateSiblingInput {
+  readonly commandId: CommandId;
+  readonly threadId: ThreadId;
+  readonly projectId: ProjectId;
+  readonly title: string;
+  readonly titleRenamed?: boolean;
+  readonly modelSelection: ModelSelection;
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+  readonly branch: string | null;
+  readonly worktreePath: string | null;
+  readonly linkOrigin?: OrchestrationV2ThreadProjection["thread"]["linkOrigin"];
+  readonly initialMessage?: {
+    readonly senderThreadId: ThreadId;
+    readonly messageId: MessageId;
+    readonly text: string;
+    readonly attachments: [];
+  };
+  readonly dispatchCommandId: CommandId;
+  readonly recordCommandId: CommandId;
+  readonly parentThreadId: ThreadId;
+  readonly parentRunId: RunId;
+  readonly parentNodeId: NodeId;
+  readonly createdBy: OrchestrationV2Actor;
+  readonly creationSource: OrchestrationV2CreationSource;
+  readonly index: number;
+}
+
+export interface ThreadManagementCreateSiblingResult {
+  readonly thread: OrchestrationV2ThreadProjection["thread"];
+  readonly run: OrchestrationV2Run | undefined;
+  readonly modelSelection: ModelSelection;
+}
+
+export interface ThreadManagementStopInput {
+  readonly threadId: ThreadId;
+  readonly commandId: CommandId;
+  readonly reason: string;
+}
+
+export interface ThreadManagementStopResult {
+  readonly interruptedRunId: RunId | null;
+}
+
+export interface ThreadManagementDelegatedTaskView {
+  readonly task: OrchestrationV2Subagent;
+  readonly childThreadId: ThreadId | null;
+  readonly childControls?: Pick<
+    OrchestrationV2ThreadProjection,
+    | "thread"
+    | "runs"
+    | "messages"
+    | "contextTransfers"
+    | "subagents"
+    | "providerThreads"
+    | "providerTurns"
+    | "runtimeRequests"
+    | "nodes"
+  >;
+  readonly resultRecords?: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems">;
+  readonly childRun?: OrchestrationV2Run | undefined;
+  readonly taskResultRun?: OrchestrationV2Run | undefined;
+  readonly taskWorkState?: "working" | "waiting_for_children" | "result_available";
+  readonly heldForRestart?: boolean;
+  readonly terminalRun?: OrchestrationV2Run | undefined;
+  readonly reportRuns?: ReadonlyArray<OrchestrationV2Run>;
+}
 
 export class ThreadManagementThreadNotFoundError extends Schema.TaggedError<ThreadManagementThreadNotFoundError>()(
   "ThreadManagementThreadNotFoundError",
@@ -304,6 +412,25 @@ export class ThreadManagementProviderInstanceDisabledError extends Schema.Tagged
   }
 }
 
+export class ThreadManagementSiblingCreateError extends Schema.TaggedError<ThreadManagementSiblingCreateError>()(
+  "ThreadManagementSiblingCreateError",
+  {
+    phase: Schema.Literals(["create", "start", "record"]),
+    index: Schema.Number,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    const step =
+      this.phase === "create"
+        ? `create thread ${this.index + 1}`
+        : this.phase === "start"
+          ? `start thread ${this.index + 1}`
+          : `record thread ${this.index + 1} in the parent timeline`;
+    return `Unable to ${step}.`;
+  }
+}
+
 export class ThreadManagementBackgroundWaitError extends Schema.TaggedError<ThreadManagementBackgroundWaitError>()(
   "ThreadManagementBackgroundWaitError",
   {
@@ -338,6 +465,7 @@ export const ThreadManagementError = Schema.Union([
   ThreadManagementDurableRunProjectionError,
   ThreadManagementProviderInstanceDisabledError,
   ThreadManagementWorktreeRestoreError,
+  ThreadManagementSiblingCreateError,
 ]);
 export type ThreadManagementError = typeof ThreadManagementError.Type;
 
@@ -419,6 +547,51 @@ export interface ThreadManagementServiceShape {
     readonly projectId?: ProjectId | undefined;
     readonly includeSubagents: boolean;
   }) => Effect.Effect<ReadonlyArray<ActiveThreadListEntry>, ThreadManagementError>;
+  readonly listProjectThreadPage: <E>(
+    input: ThreadManagementListPageInput<E>,
+  ) => Effect.Effect<ThreadManagementListPage, ThreadManagementError | E>;
+  readonly getReadableThread: (input: {
+    readonly threadId: ThreadId;
+    readonly runLimit: number;
+    readonly parentThreadId?: ThreadId | undefined;
+  }) => Effect.Effect<ThreadManagementReadableThread | null, ThreadManagementError>;
+  readonly getTimelineMessages: (input: {
+    readonly projectId: ProjectId;
+    readonly shellId: ThreadId;
+    readonly items: ReadonlyArray<OrchestrationV2ThreadProjection["visibleTurnItems"][number]>;
+    readonly sourceProjects: ReadonlyMap<ThreadId, ProjectId> | undefined;
+  }) => Effect.Effect<
+    ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>,
+    ThreadManagementError
+  >;
+  readonly workerRuntimeRequestSourceIds: (
+    target: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+    rows: OrchestrationV2ThreadProjection["visibleTurnItems"],
+  ) => Effect.Effect<ReadonlySet<ThreadId>, Orchestrator.OrchestratorV2Error>;
+  readonly loadDelegatedTaskView: (input: {
+    readonly parentThreadId: ThreadId;
+    readonly taskId: NodeId;
+  }) => Effect.Effect<ThreadManagementDelegatedTaskView | null, ThreadManagementError>;
+  readonly waitForDelegatedTask: (input: {
+    readonly parentThreadId: ThreadId;
+    readonly taskId: NodeId;
+    readonly timeoutMs: number;
+  }) => Effect.Effect<
+    { readonly view: ThreadManagementDelegatedTaskView | null; readonly timedOut: boolean },
+    ThreadManagementError
+  >;
+  readonly createSiblingThread: (
+    input: ThreadManagementCreateSiblingInput,
+  ) => Effect.Effect<
+    ThreadManagementCreateSiblingResult,
+    ThreadManagementFailure | ThreadManagementSiblingCreateError
+  >;
+  readonly stopThread: (
+    input: ThreadManagementStopInput,
+  ) => Effect.Effect<
+    ThreadManagementStopResult,
+    Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
+  >;
   readonly sendToThread: (
     input: ThreadManagementSendInput,
   ) => Effect.Effect<ThreadManagementSendResult, ThreadManagementFailure>;
@@ -492,6 +665,62 @@ export interface ThreadManagementServiceShape {
   readonly streamStoredEvents: Orchestrator.OrchestratorV2["Service"]["streamStoredEvents"];
   readonly streamStoredEventsFrom: Orchestrator.OrchestratorV2["Service"]["streamStoredEventsFrom"];
   readonly streamDomainEvents: Orchestrator.OrchestratorV2["Service"]["streamDomainEvents"];
+}
+
+export const LIVE_LISTED_THREAD_STATUSES: ReadonlySet<OrchestrationV2ShellThreadStatus> = new Set([
+  "queued",
+  "preparing",
+  "starting",
+  "running",
+  "waiting",
+]);
+
+export function listedShellStatus(shell: OrchestrationV2ThreadShell): OrchestrationV2ShellThreadStatus {
+  if (shell.activityRunStatus != null) return shell.activityRunStatus;
+  if (shell.status === "failed") return shell.status;
+  return backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? []) ? "waiting" : shell.status;
+}
+
+export function threadIsSettled(
+  thread: Pick<OrchestrationV2ThreadShell, "settledOverride">,
+): boolean {
+  return thread.settledOverride === "settled";
+}
+
+export function shellIsSnoozed(
+  thread: Pick<
+    OrchestrationV2ThreadShell,
+    "snoozedUntil" | "snoozedAt" | "latestRunCompletedAt" | "status" | "pendingRuntimeRequest"
+  >,
+  nowMs: number,
+): boolean {
+  const until = thread.snoozedUntil == null ? null : DateTime.toEpochMillis(thread.snoozedUntil);
+  if (until === null || until <= nowMs) return false;
+  const snoozedAt = thread.snoozedAt == null ? null : DateTime.toEpochMillis(thread.snoozedAt);
+  if (
+    thread.pendingRuntimeRequest !== null &&
+    (thread.pendingRuntimeRequest.kind !== "user_input" ||
+      snoozedAt === null ||
+      DateTime.toEpochMillis(thread.pendingRuntimeRequest.createdAt) > snoozedAt)
+  ) {
+    return false;
+  }
+  const completedAt =
+    thread.latestRunCompletedAt == null
+      ? null
+      : DateTime.toEpochMillis(thread.latestRunCompletedAt);
+  return !(
+    thread.status === "failed" &&
+    (snoozedAt === null || (completedAt !== null && completedAt > snoozedAt))
+  );
+}
+
+export function isHumanRuntimeRequestItem(item: OrchestrationV2TurnItem): boolean {
+  return (
+    item.type === "user_input_request" ||
+    item.type === "approval_request" ||
+    (item.type === "user_message" && item.messageId.startsWith("async-answer:"))
+  );
 }
 
 export const ACTIVE_RUN_STATUSES = [

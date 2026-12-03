@@ -13,6 +13,10 @@ import * as Layer from "effect/Layer";
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadLaunchService from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
+import {
+  makeThreadListPage,
+  makeThreadReadQueries,
+} from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as RemoteDelegation from "../../../../src/host/connection/peer/RemoteDelegation.ts";
@@ -78,33 +82,63 @@ const mcpLayer = OrchestratorMcpService.layer.pipe(
     Layer.mergeAll(
       NodeServices.layer,
       NodeCrypto.layer,
-      Layer.mock(ThreadManagementService.ThreadManagementService)({
-        getThreadRecords: (id) =>
-          Effect.succeed(projection(id, id === projectBThreadId ? projectB : projectA)),
-        getThreadShell: (id) =>
-          Effect.succeed(shells.find((candidate) => candidate.id === id) ?? null),
-        getProjectThreadRecords: (input) =>
-          Effect.succeed(
-            projection(input.threadId, input.threadId === projectBThreadId ? projectB : projectA),
-          ),
-        getRunCount: () => Effect.succeed(0),
-        getTimelinePage: () =>
-          Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
-        listProjectThreads: (input) =>
-          Effect.succeed(
-            shells.filter(
-              (candidate) =>
-                input.projectId === undefined || candidate.projectId === input.projectId,
-            ),
-          ),
-        getShellSnapshot: (options) =>
-          Effect.succeed({
-            threads: shells.filter(
-              (candidate) =>
-                options?.threadIds === undefined || options.threadIds.includes(candidate.id),
-            ),
-          } as never),
-      }),
+      Layer.mock(ThreadManagementService.ThreadManagementService)(
+        (() => {
+          const getThreadRecords = (id: ThreadId) =>
+            Effect.succeed(projection(id, id === projectBThreadId ? projectB : projectA));
+          const getThreadShell = (id: ThreadId) =>
+            Effect.succeed(shells.find((candidate) => candidate.id === id) ?? null);
+          const getProjectThreadRecords = (input: { readonly threadId: ThreadId }) =>
+            Effect.succeed(
+              projection(input.threadId, input.threadId === projectBThreadId ? projectB : projectA),
+            );
+          const getRunCount = () => Effect.succeed(0);
+          const listProjectThreads = (input: { readonly projectId?: ProjectId | undefined }) =>
+            Effect.succeed(
+              shells.filter(
+                (candidate) =>
+                  input.projectId === undefined || candidate.projectId === input.projectId,
+              ),
+            );
+          const getShellSnapshot = (options?: { readonly threadIds?: ReadonlyArray<ThreadId> }) =>
+            Effect.succeed({
+              threads: shells.filter(
+                (candidate) =>
+                  options?.threadIds === undefined || options.threadIds.includes(candidate.id),
+              ),
+            } as never);
+          const listActiveShellIndex = () =>
+            Effect.succeed(
+              shells.map((thread) => ({ ...thread, mayBeLive: false, hasRemoteTasks: false })),
+            );
+          return {
+            getThreadRecords,
+            getThreadShell,
+            getProjectThreadRecords,
+            getRunCount,
+            getTimelinePage: () =>
+              Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
+            listProjectThreads,
+            getShellSnapshot,
+            listActiveShellIndex,
+            listProjectThreadPage: makeThreadListPage({
+              listProjectThreads,
+              listActiveShellIndex,
+              getShellSnapshot,
+            }).listProjectThreadPage,
+            ...makeThreadReadQueries({
+              orchestrator: {
+                getThreadShell,
+                getRunCount,
+                getThreadRecords,
+                delegatedTaskResultPending: () => Effect.succeed(false),
+              } as never,
+              getProjectThreadRecords,
+              getThreadRecords,
+            }),
+          };
+        })(),
+      ),
       ServerSettings.layerTest(),
       Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
       Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({

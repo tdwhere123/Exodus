@@ -43,6 +43,7 @@ import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadLaunchService from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
+import { makeThreadListPage } from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import type * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadSearch from "../../../../src/execution/engine/streams/ThreadSearch.ts";
@@ -166,7 +167,7 @@ it.effect("an answered question reports already answered instead of not found", 
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)({
+          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
             getThreadShell: () => Effect.succeed(shell),
             getProjectThreadRecords: () =>
               Effect.succeed({
@@ -208,7 +209,7 @@ it.effect("an answered question reports already answered instead of not found", 
                 ],
               }),
             dispatch: () => Effect.die("an answered question must not dispatch again"),
-          }),
+          })),
         ),
       ),
     ),
@@ -242,7 +243,7 @@ it.effect("a pending question read keeps option previews", () => {
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)({
+          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
             getThreadShell: () => Effect.succeed(shell),
             getProjectThreadRecords: () =>
               Effect.succeed({
@@ -282,7 +283,7 @@ it.effect("a pending question read keeps option previews", () => {
                   },
                 ],
               }),
-          }),
+          })),
         ),
       ),
     ),
@@ -347,7 +348,7 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
         ),
         Layer.provide(FetchHttpClient.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)({
+          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
             getThreadShell: (id) =>
               Effect.succeed({
                 id,
@@ -358,7 +359,7 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
                 runtimeMode: id === fullAccessThreadId ? "full-access" : "approval-required",
                 interactionMode: "default",
               } as OrchestrationV2ThreadShell),
-          }),
+          })),
         ),
       ),
     ),
@@ -386,7 +387,7 @@ it.effect("denies organize without capability instead of succeeding silently", (
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)({
+          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
             getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
             getProjectThreadRecords: ({ threadId: id }) =>
               Effect.succeed(
@@ -394,7 +395,7 @@ it.effect("denies organize without capability instead of succeeding silently", (
               ),
             listActiveShellIndex: () => Effect.succeed([]),
             dispatch: () => Effect.succeed({ sequence: 1 } as never),
-          }),
+          })),
         ),
       ),
     ),
@@ -426,7 +427,7 @@ const historyReads = (
   const projection = McpToolAccessTestkit.idleThreadProjection(
     McpToolAccessTestkit.liveThreadShell(threadId),
   );
-  return Layer.mock(ThreadManagement.ThreadManagementService)({
+  return Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
     getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
     getProjectThreadRecords: (_target, fields, filter) =>
       Effect.sync(() => record(fields, filter)).pipe(Effect.as(projection as never)),
@@ -445,7 +446,7 @@ const historyReads = (
     hasReceipt: () => Effect.succeed(false),
     dispatch: (command) =>
       Effect.sync(() => queued?.dispatched.push(command)).pipe(Effect.as({ sequence: 1 } as never)),
-  });
+  }));
 };
 
 it.effect("exodus_queue list and read load only the queued runs and their messages", () => {
@@ -549,7 +550,7 @@ it.effect("rejects an unknown organize target instead of archiving the calling t
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)({
+          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
             getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
             getProjectThreadRecords: ({ threadId: id }) =>
               Effect.succeed(
@@ -559,7 +560,7 @@ it.effect("rejects an unknown organize target instead of archiving the calling t
               dispatched.push(command);
               return Effect.succeed({ sequence: 1 } as never);
             },
-          }),
+          })),
         ),
       ),
     ),
@@ -586,9 +587,9 @@ it.effect("keeps unexpected handler defects private through the production regis
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)({
+          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
             getThreadShell: () => Effect.die(new Error("private-storage-path")),
-          }),
+          })),
         ),
       ),
     ),
@@ -657,7 +658,7 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)({
+          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
             getThreadShell: (id) =>
               Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" })),
             getProjectThreadRecords: () =>
@@ -672,7 +673,7 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
               } as never),
             listActiveShellIndex: () => Effect.succeed([]),
             dispatch: () => Effect.succeed({ sequence: 7, storedEvents: [] }),
-          }),
+          })),
         ),
       ),
     ),
@@ -721,7 +722,7 @@ it.effect("an MCP pin lands above every existing pin, as a client pin does", () 
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)({
+          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
             getThreadShell: (id) =>
               Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" })),
             getProjectThreadRecords: ({ threadId: id }) => {
@@ -744,7 +745,7 @@ it.effect("an MCP pin lands above every existing pin, as a client pin does", () 
               dispatched.push(command);
               return Effect.succeed({ sequence: dispatched.length, storedEvents: [] });
             },
-          }),
+          })),
         ),
       ),
     ),
@@ -842,7 +843,7 @@ it.effect("a read-only client reads threads and is refused every write before it
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)({
+          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
             getThreadShell: () =>
               Effect.succeed({
                 id: ThreadId.make("other-project-thread"),
@@ -865,7 +866,7 @@ it.effect("a read-only client reads threads and is refused every write before it
                 dispatched.push("dispatch");
                 return { sequence: 7 } as never;
               }),
-          }),
+          })),
         ),
       ),
     ),
@@ -934,7 +935,7 @@ it.effect(
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provide(NodeCrypto.layer),
           Layer.provide(
-            Layer.mock(ThreadManagement.ThreadManagementService)({
+            Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
               getThreadShell: () =>
                 Effect.succeed({
                   projectId: "project-a",
@@ -954,7 +955,7 @@ it.effect(
                   runs: [],
                 } as never),
               interruptThread: () => Effect.die("interrupt must not dispatch above the ceiling"),
-            }),
+            })),
           ),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
@@ -994,12 +995,12 @@ it.effect(
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provide(NodeCrypto.layer),
           Layer.provide(
-            Layer.mock(ThreadManagement.ThreadManagementService)({
+            Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
               getThreadShell: (id) =>
                 Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null })),
               awaitBackgroundTasks: ({ taskIds }) =>
                 Effect.succeed({ matched: taskIds, unmatched: [] }),
-            }),
+            })),
           ),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
@@ -1087,7 +1088,8 @@ it.effect(
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provide(NodeCrypto.layer),
           Layer.provide(
-            Layer.mock(ThreadManagement.ThreadManagementService)({
+            Layer.mock(ThreadManagement.ThreadManagementService)(
+              McpToolAccessTestkit.withThreadOwnerQueries({
               getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
               getProjectThreadRecords: () =>
                 Effect.succeed(McpToolAccessTestkit.idleThreadProjection(shell)),
@@ -1100,6 +1102,7 @@ it.effect(
                   return { type: "no_active_run" as const };
                 }),
             }),
+            ),
           ),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
@@ -1245,7 +1248,7 @@ it.effect.each([
       McpHttpServer.layerAttachmentToolkit.pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)({
+          Layer.mock(ThreadManagement.ThreadManagementService)(McpToolAccessTestkit.withThreadOwnerQueries({
             getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
             getProjectThreadRecords: () =>
               Effect.succeed({
@@ -1255,7 +1258,7 @@ it.effect.each([
                 messages: [{ attachments: [stored] }],
               } as never),
             sendToThread: () => Effect.fail(refusal),
-          }),
+          })),
         ),
         Layer.provide(AssetSigner.layer.pipe(Layer.provideMerge(ServerSecretStore.layer))),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-attachment-" })),
@@ -1303,10 +1306,24 @@ it.effect(
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provide(NodeCrypto.layer),
           Layer.provide(
-            Layer.mock(ThreadManagement.ThreadManagementService)({
-              listProjectThreads: () => Effect.succeed([unsettled, settled]),
-              getShellSnapshot: () => Effect.succeed({ threads: [unsettled, settled] } as never),
-            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)(
+              (() => {
+                const listProjectThreads = () => Effect.succeed([unsettled, settled]);
+                const getShellSnapshot = () =>
+                  Effect.succeed({ threads: [unsettled, settled] } as never);
+                const listActiveShellIndex = () => Effect.succeed([]);
+                return {
+                  listProjectThreads,
+                  getShellSnapshot,
+                  listActiveShellIndex,
+                  listProjectThreadPage: makeThreadListPage({
+                    listProjectThreads,
+                    listActiveShellIndex,
+                    getShellSnapshot,
+                  }).listProjectThreadPage,
+                };
+              })(),
+            ),
           ),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),

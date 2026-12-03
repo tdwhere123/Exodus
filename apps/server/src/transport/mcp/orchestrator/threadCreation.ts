@@ -5,7 +5,7 @@ import {
   type NodeId,
   type RunId,
 } from "@exodus/contracts/protocol/identity";
-import type { ModelSelection, OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import type {
   OrchestratorMcpCreateThreadsInput,
   OrchestratorMcpCreateThreadsResult,
@@ -16,14 +16,13 @@ import type {
 import type { ServerProvider } from "@exodus/contracts/host";
 import { formatThreadLink } from "@exodus/shared/threadLinks";
 import * as Effect from "effect/Effect";
-import * as Ref from "effect/Ref";
 
 import * as ExodusMcpAccess from "../../../access/session/McpAccess.ts";
+import { isDispatchModeRefusal } from "../../../execution/engine/policy/DispatchModeLimit.ts";
 import {
-  DispatchModeLimit,
-  type DispatchModeRefusal,
-} from "../../../execution/engine/policy/DispatchModeLimit.ts";
-import { placeholderThreadTitle } from "../../../execution/engine/policy/messages/placeholderThreadTitle.ts";
+  clipThreadTitle,
+  placeholderThreadTitle,
+} from "../../../execution/engine/policy/messages/placeholderThreadTitle.ts";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import { userFacingDispatchErrorMessage } from "../../../execution/engine/policy/messages/UserFacingErrors.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
@@ -72,19 +71,12 @@ function threadTitle(input: {
 }): string {
   const detail = input.title?.trim() || input.prompt?.trim();
   if (!detail) return placeholderThreadTitle(input.parentTitle, input.index);
-  if (detail.length <= 80) return detail;
-  let end = 77;
-  const previous = detail.charCodeAt(end - 1);
-  const next = detail.charCodeAt(end);
-  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
-    end -= 1;
-  }
-  return `${detail.slice(0, end)}...`;
+  return clipThreadTitle(detail);
 }
 
 type ThreadCreationManagement = Pick<
   ThreadManagementService.ThreadManagementService["Service"],
-  "hasReceipt" | "getThreadShell" | "getThreadRecords" | "dispatch"
+  "hasReceipt" | "getThreadShell" | "createSiblingThread"
 >;
 
 interface ThreadCreationDependencies {
@@ -121,66 +113,37 @@ export const makeThreadCreation = ({
   resolveTargetRechecking,
   assertTargetEnabledForProject,
 }: ThreadCreationDependencies) => {
-  // Shares OrchestratorMcpService.createThreads's span while creating each thread sequentially.
-  const dispatchInitialThreadMessage = Effect.fnUntraced(function* (input: {
-    readonly scope: McpThreadInvocationScope;
-    readonly commandId: CommandId;
-    readonly threadId: ThreadId;
-    readonly index: number;
-    readonly initialMessage: {
-      readonly senderThreadId: ThreadId;
-      readonly messageId: MessageId;
-      readonly text: string;
-      readonly attachments: [];
-    };
-    readonly modelSelection: ModelSelection;
-  }) {
-    const currentParent = (yield* callerContext.loadThreadRecords(input.scope.thread.threadId, []))
-      .thread;
-    const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);
-    yield* threadManagement
-      .dispatch({
-        ...input.initialMessage,
-        type: "message.dispatch",
-        createdBy: "agent",
-        creationSource: "mcp",
-        commandId: input.commandId,
-        threadId: input.threadId,
-        modelSelection: input.modelSelection,
-        dispatchMode: { type: "start_immediately" },
-      })
-      .pipe(
-        Effect.provideService(DispatchModeLimit, {
-          runtimeMode: currentParent.runtimeMode,
-          interactionMode: currentParent.interactionMode,
-          refused,
-        }),
-        Effect.mapError((error) =>
-          error._tag === "ThreadManagementProviderInstanceDisabledError"
-            ? threadManagementFailure(error)
-            : failure(
-                "orchestration_error",
-                `Unable to start thread ${input.index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-              ),
-        ),
-        Effect.catch((error) =>
-          Effect.flatMap(Ref.get(refused), (refusal) =>
-            Effect.fail(
-              refusal === undefined
-                ? error
-                : failure(
-                    refusal.mode === "runtime"
-                      ? "runtime_mode_escalation_denied"
-                      : "interaction_mode_escalation_denied",
-                    `Thread ${refusal.threadId} now runs in ${refusal.runtimeMode}/${refusal.interactionMode} mode, above this thread's.`,
-                  ),
-            ),
-          ),
-        ),
-      );
-  });
+  const siblingCreateFailure = (error: unknown) => {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "_tag" in error &&
+      error._tag === "ThreadManagementProviderInstanceDisabledError"
+    ) {
+      return threadManagementFailure(error);
+    }
+    if (error instanceof ThreadManagementService.ThreadManagementSiblingCreateError) {
+      if (isDispatchModeRefusal(error.cause)) {
+        return failure(
+          error.cause.mode === "runtime"
+            ? "runtime_mode_escalation_denied"
+            : "interaction_mode_escalation_denied",
+          `Thread ${error.cause.threadId} now runs in ${error.cause.runtimeMode}/${error.cause.interactionMode} mode, above this thread's.`,
+        );
+      }
+      const detail =
+        userFacingDispatchErrorMessage(error.cause) ?? errorMessage(error.cause);
+      const prefix =
+        error.phase === "create"
+          ? `Unable to create thread ${error.index + 1}: `
+          : error.phase === "start"
+            ? `Unable to start thread ${error.index + 1}: `
+            : `Unable to record thread ${error.index + 1} in the parent timeline: `;
+      return failure("orchestration_error", `${prefix}${detail}`);
+    }
+    return threadManagementFailure(error);
+  };
 
-  // Shares OrchestratorMcpService.createThreads's span for one requested child thread.
   const createSingleThread = Effect.fnUntraced(function* (input: {
     readonly scope: McpThreadInvocationScope;
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
@@ -253,10 +216,7 @@ export const makeThreadCreation = ({
             attachments: [] as [],
           };
     const created = yield* threadManagement
-      .dispatch({
-        type: "thread.create",
-        createdBy: "agent",
-        creationSource: "mcp",
+      .createSiblingThread({
         commandId,
         threadId,
         projectId: parent.thread.projectId,
@@ -269,44 +229,13 @@ export const makeThreadCreation = ({
         worktreePath: parent.thread.worktreePath,
         ...(parent.thread.linkOrigin === undefined ? {} : { linkOrigin: parent.thread.linkOrigin }),
         ...(initialMessage === undefined ? {} : { initialMessage }),
-      })
-      .pipe(
-        Effect.mapError((error) =>
-          failure(
-            "orchestration_error",
-            `Unable to create thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-          ),
-        ),
-      );
-    // A receipt can appear after target resolution; use the committed thread's selection.
-    const resolvedModelSelection = (yield* threadManagement
-      .getThreadRecords(threadId, [])
-      .pipe(Effect.mapError(threadManagementFailure))).thread.modelSelection;
-    // A replayed creation that carried no prompt has no run yet.
-    if (
-      initialMessage !== undefined &&
-      !created.storedEvents.some(({ event }) => event.type === "run.created")
-    ) {
-      yield* dispatchInitialThreadMessage({
-        scope,
-        commandId: stableCommandId({
+        dispatchCommandId: stableCommandId({
           scope,
           requestKey: input.key,
           operation: "dispatch-thread",
           index,
         }),
-        threadId,
-        index,
-        initialMessage,
-        modelSelection: resolvedModelSelection,
-      });
-    }
-    const projection = yield* callerContext.loadThreadRecords(threadId, ["runs"]);
-    const run = projection.runs.at(-1);
-    yield* threadManagement
-      .dispatch({
-        type: "thread.created.record",
-        commandId: stableCommandId({
+        recordCommandId: stableCommandId({
           scope,
           requestKey: input.key,
           operation: "record-created-thread",
@@ -315,30 +244,24 @@ export const makeThreadCreation = ({
         parentThreadId: scope.thread.threadId,
         parentRunId: input.parentRunId,
         parentNodeId: input.parentNodeId,
-        targetThreadId: threadId,
-        targetRunId: run?.id ?? null,
+        createdBy: "agent",
+        creationSource: "mcp",
+        index,
       })
-      .pipe(
-        Effect.mapError((error) =>
-          failure(
-            "orchestration_error",
-            `Unable to record thread ${index + 1} in the parent timeline: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-          ),
-        ),
-      );
+      .pipe(Effect.mapError(siblingCreateFailure));
     return {
       threadId,
       link: formatThreadLink(
         { environmentId: scope.environmentId, threadId },
-        projection.thread.title,
+        created.thread.title,
       ),
-      runId: run?.id ?? null,
-      status: run?.status ?? "idle",
-      title: projection.thread.title,
-      createdBy: projection.thread.createdBy,
-      creationSource: projection.thread.creationSource,
-      providerInstanceId: resolvedModelSelection.instanceId,
-      model: resolvedModelSelection.model,
+      runId: created.run?.id ?? null,
+      status: created.run?.status ?? "idle",
+      title: created.thread.title,
+      createdBy: created.thread.createdBy,
+      creationSource: created.thread.creationSource,
+      providerInstanceId: created.modelSelection.instanceId,
+      model: created.modelSelection.model,
     } satisfies OrchestratorMcpCreatedThread;
   });
 

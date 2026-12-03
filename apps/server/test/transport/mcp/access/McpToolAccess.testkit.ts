@@ -13,7 +13,12 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
+import {
+  makeThreadListPage,
+  makeThreadReadQueries,
+} from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 
 const EPOCH = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
@@ -101,4 +106,63 @@ export const idleThreadProjection = (
     visibleTurnItems: [],
     updatedAt: shell.updatedAt,
   };
+};
+
+/** Fills list/read TM methods tests still mock as primitives. */
+export const withThreadOwnerQueries = <
+  T extends Partial<ThreadManagement.ThreadManagementService["Service"]>,
+>(
+  impl: T,
+): T => {
+  const fromProject =
+    impl.getProjectThreadRecords === undefined
+      ? undefined
+      : (((threadId, fields, filter) =>
+          impl.getProjectThreadRecords!({ threadId } as never, fields, filter)) as NonNullable<
+          T["getThreadRecords"]
+        >);
+  const getThreadRecords = impl.getThreadRecords ?? fromProject;
+  const getProjectThreadRecords =
+    impl.getProjectThreadRecords ??
+    (getThreadRecords === undefined
+      ? undefined
+      : (((input, fields, filter) => getThreadRecords(input.threadId, fields, filter)) as NonNullable<
+          T["getProjectThreadRecords"]
+        >));
+  const getThreadShell =
+    impl.getThreadShell ??
+    (getThreadRecords === undefined
+      ? undefined
+      : ((id) =>
+          getThreadRecords(id, []).pipe(
+            Effect.map((records) => records.thread),
+            Effect.orElseSucceed(() => null),
+          )) as NonNullable<T["getThreadShell"]>);
+  const reads =
+    getThreadRecords === undefined || getProjectThreadRecords === undefined
+      ? {}
+      : makeThreadReadQueries({
+          orchestrator: {
+            getThreadShell: getThreadShell ?? (() => Effect.succeed(null)),
+            getRunCount: impl.getRunCount ?? (() => Effect.succeed(0)),
+            getThreadRecords,
+            delegatedTaskResultPending:
+              impl.delegatedTaskResultPending ?? (() => Effect.succeed(false)),
+            getThreadEventSequence:
+              impl.getThreadEventSequence ?? (() => Effect.succeed(0)),
+            streamStoredEventsFrom:
+              impl.streamStoredEventsFrom ?? (() => Stream.empty),
+          } as never,
+          getProjectThreadRecords,
+          getThreadRecords,
+        });
+  const listPage =
+    impl.listProjectThreads === undefined || impl.getShellSnapshot === undefined
+      ? {}
+      : makeThreadListPage({
+          listProjectThreads: impl.listProjectThreads,
+          listActiveShellIndex: impl.listActiveShellIndex ?? (() => Effect.succeed([])),
+          getShellSnapshot: impl.getShellSnapshot,
+        });
+  return { ...impl, ...listPage, ...reads };
 };
