@@ -9,6 +9,10 @@ import * as GitManager from "../../../workspace/source-control/git/workflows/Git
 import { threadHasQueuedTurnStart } from "../../../execution/engine/reactions/ThreadSettlementService.ts";
 import { MAX_OVERDUE_ARM_MS } from "../../../execution/engine/reactions/UsageLimitRecoveryWorker.ts";
 
+export const DAY_MS = 86_400_000;
+/** Give settle scripts time to open terminals that protect the worktree. */
+export const SETTLE_SCRIPT_GRACE_MS = 60_000;
+
 export const worktreeCleanupEnabled = (rules: WorktreeCleanupRules) =>
   rules.worktreeAfterDays !== null ||
   rules.worktreeSettledAfterDays !== null ||
