@@ -655,7 +655,7 @@
   "b50da99bbfd59a6d": "The t3@{version} update rolled-back.",
   "31dc4da5813e0846": "The t3@{version} update failed.",
   "b060872e18e91755": "Server update failed.",
-  "77231250643f4943": "This {build, select, nightly {Nightly} other {Stable}} build can't update from the {saved, select, nightly {Nightly} other {Stable}} track on its own. Switch the update track back to {build, select, nightly {Nightly} other {Stable}}, or use Review beside Update track to retry the switch to {saved, select, nightly {Nightly} other {Stable}}.",
+  "6c7ba7b63afea33e": "This build can't update from its saved update track on its own. Switch the update track back to Stable, or retry the update.",
   "43ed503038717b90": "Server update failed:",
   "7e19512f1ce2b686": "Device tool versions have not been checked.",
   "7bdc8e41c92e24b7": "Device hub",

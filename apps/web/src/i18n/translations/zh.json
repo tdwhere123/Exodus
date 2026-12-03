@@ -655,7 +655,7 @@
   "b50da99bbfd59a6d": "t3@{version} 更新已回滚。",
   "31dc4da5813e0846": "t3@{version} 更新失败。",
   "b060872e18e91755": "服务器更新失败。",
-  "77231250643f4943": "此 {build, select, nightly {Nightly 版} other {稳定版}} 构建无法自行从 {saved, select, nightly {Nightly 版} other {稳定版}} 通道更新。请将更新通道切回 {build, select, nightly {Nightly 版} other {稳定版}}，或使用“更新通道”旁的“查看”重新尝试切换到 {saved, select, nightly {Nightly 版} other {稳定版}}。",
+  "6c7ba7b63afea33e": "此构建无法自行从已保存的更新通道更新。请将更新通道切回稳定版，或重试更新。",
   "43ed503038717b90": "服务器更新失败：",
   "7e19512f1ce2b686": "尚未检查设备工具版本。",
   "7bdc8e41c92e24b7": "设备中心",

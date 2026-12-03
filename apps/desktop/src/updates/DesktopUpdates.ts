@@ -368,8 +368,7 @@ function getAutoUpdateDisabledReason(args: {
   return null;
 }
 
-const trackLabel = (channel: DesktopUpdateChannel) =>
-  channel === "nightly" ? "Nightly" : "Stable";
+const trackLabel = (_channel: DesktopUpdateChannel) => "Stable";
 
 // Clients localize `trackMismatch`; this English text serves older renderers and remote reports.
 const trackMismatchMessage = (build: DesktopUpdateChannel, saved: DesktopUpdateChannel) =>
@@ -494,14 +493,8 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  // Without nightly, an install on that channel stays put until its user picks stable: moving it
-  // silently would be a downgrade nobody asked for, and checking nightly would break the policy.
-  const channelBlockedReason = (channel: DesktopUpdateChannel): Option.Option<string> =>
-    channel === "nightly" && !policy.allowNightly
-      ? Option.some(
-          `${policy.message ?? "Nightly updates are turned off on this machine."} Switch to the stable channel to keep getting updates.`,
-        )
-      : Option.none();
+  const channelBlockedReason = (_channel: DesktopUpdateChannel): Option.Option<string> =>
+    Option.none();
 
   // Without a release floor, a build on another track than its saved one never offers anything.
   // A track the policy blocks is never named as the one to switch to.
@@ -570,17 +563,16 @@ export const make = Effect.gen(function* () {
     channel: DesktopUpdateChannel,
   ) {
     yield* Effect.annotateCurrentSpan({ channel });
-    const allowsPrerelease = channel === "nightly";
     yield* electronUpdater.setChannel(channel);
-    yield* electronUpdater.setAllowPrerelease(allowsPrerelease);
+    yield* electronUpdater.setAllowPrerelease(false);
     // An older build can lack migrations this one ran. Only a guarded track switch's own check
     // may offer one.
     yield* electronUpdater.setAllowDowngrade(false);
-    yield* electronUpdater.setFullChangelog(allowsPrerelease);
+    yield* electronUpdater.setFullChangelog(false);
     yield* logUpdaterInfo("using update channel", {
       channel,
-      allowPrerelease: allowsPrerelease,
-      fullChangelog: allowsPrerelease,
+      allowPrerelease: false,
+      fullChangelog: false,
     });
   });
 
@@ -1373,7 +1365,7 @@ export const make = Effect.gen(function* () {
       if (Option.isSome(channelBlockedReason(nextChannel))) {
         return yield* new DesktopUpdateChannelManagedError({
           channel: nextChannel,
-          policyMessage: policy.message ?? "Your administrator manages T3 Code updates.",
+          policyMessage: policy.message ?? "Your administrator manages Exodus updates.",
         });
       }
       // A background check holds the updater only briefly, so wait it out instead of refusing.

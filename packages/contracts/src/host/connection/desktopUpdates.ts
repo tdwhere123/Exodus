@@ -10,7 +10,7 @@ export type DesktopUpdateStatus =
   | "downloaded"
   | "error";
 export type DesktopRuntimeArch = "arm64" | "x64" | "other";
-export type DesktopUpdateChannel = "latest" | "nightly";
+export type DesktopUpdateChannel = "latest";
 
 export const DesktopUpdateStatusSchema = Schema.Literals([
   "disabled",
@@ -23,7 +23,7 @@ export const DesktopUpdateStatusSchema = Schema.Literals([
   "error",
 ]);
 export const DesktopRuntimeArchSchema = Schema.Literals(["arm64", "x64", "other"]);
-export const DesktopUpdateChannelSchema = Schema.Literals(["latest", "nightly"]);
+export const DesktopUpdateChannelSchema = Schema.Literals(["latest"]);
 
 export interface DesktopUpdateReleaseNote {
   version: string;

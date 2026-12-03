@@ -101,13 +101,13 @@ function writeMacManifestFixtures(targetRoot: string): { arm64Path: string; x64P
     arm64Path,
     `version: 9.9.9-smoke.0
 files:
-  - url: T3-Code-9.9.9-smoke.0-arm64.zip
+  - url: Exodus-9.9.9-smoke.0-arm64.zip
     sha512: arm64zip
     size: 125621344
-  - url: T3-Code-9.9.9-smoke.0-arm64.dmg
+  - url: Exodus-9.9.9-smoke.0-arm64.dmg
     sha512: arm64dmg
     size: 131754935
-path: T3-Code-9.9.9-smoke.0-arm64.zip
+path: Exodus-9.9.9-smoke.0-arm64.zip
 sha512: arm64zip
 releaseDate: '2026-03-08T10:32:14.587Z'
 `,
@@ -117,13 +117,13 @@ releaseDate: '2026-03-08T10:32:14.587Z'
     x64Path,
     `version: 9.9.9-smoke.0
 files:
-  - url: T3-Code-9.9.9-smoke.0-x64.zip
+  - url: Exodus-9.9.9-smoke.0-x64.zip
     sha512: x64zip
     size: 132000112
-  - url: T3-Code-9.9.9-smoke.0-x64.dmg
+  - url: Exodus-9.9.9-smoke.0-x64.dmg
     sha512: x64dmg
     size: 138148807
-path: T3-Code-9.9.9-smoke.0-x64.zip
+path: Exodus-9.9.9-smoke.0-x64.zip
 sha512: x64zip
 releaseDate: '2026-03-08T10:36:07.540Z'
 `,
@@ -146,13 +146,13 @@ function writeWindowsManifestFixtures(
     arm64Path,
     `version: 9.9.9-smoke.0
 files:
-  - url: T3-Code-9.9.9-smoke.0-arm64.exe
+  - url: Exodus-9.9.9-smoke.0-arm64.exe
     sha512: arm64exe
     size: 126621344
-  - url: T3-Code-9.9.9-smoke.0-arm64.exe.blockmap
+  - url: Exodus-9.9.9-smoke.0-arm64.exe.blockmap
     sha512: arm64blockmap
     size: 152344
-path: T3-Code-9.9.9-smoke.0-arm64.exe
+path: Exodus-9.9.9-smoke.0-arm64.exe
 sha512: arm64exe
 releaseDate: '2026-03-08T10:32:14.587Z'
 `,
@@ -162,13 +162,13 @@ releaseDate: '2026-03-08T10:32:14.587Z'
     x64Path,
     `version: 9.9.9-smoke.0
 files:
-  - url: T3-Code-9.9.9-smoke.0-x64.exe
+  - url: Exodus-9.9.9-smoke.0-x64.exe
     sha512: x64exe
     size: 132000112
-  - url: T3-Code-9.9.9-smoke.0-x64.exe.blockmap
+  - url: Exodus-9.9.9-smoke.0-x64.exe.blockmap
     sha512: x64blockmap
     size: 160112
-path: T3-Code-9.9.9-smoke.0-x64.exe
+path: Exodus-9.9.9-smoke.0-x64.exe
 sha512: x64exe
 releaseDate: '2026-03-08T10:36:07.540Z'
 `,
@@ -228,7 +228,7 @@ function assertMissing(path: string, message: string): void {
 }
 
 function runReleaseSmoke(): void {
-  const tempRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-release-smoke-"));
+  const tempRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-release-smoke-"));
 
   try {
     NodeChildProcess.execFileSync(
@@ -273,10 +273,10 @@ function runReleaseSmoke(): void {
       assertPackageVersion(NodePath.resolve(tempRoot, relativePath), "9.9.9-smoke.0");
     }
 
-    const nightlyReleaseMetadata = NodeChildProcess.execFileSync(
+    const previewReleaseMetadata = NodeChildProcess.execFileSync(
       process.execPath,
       [
-        NodePath.resolve(repoRoot, "scripts/distribution/release/resolve-nightly-release.ts"),
+        NodePath.resolve(repoRoot, "scripts/distribution/release/resolve-preview-release.ts"),
         "--date",
         "20260413",
         "--run-number",
@@ -292,19 +292,19 @@ function runReleaseSmoke(): void {
       },
     );
     assertContains(
-      nightlyReleaseMetadata,
-      "version=9.9.10-nightly.20260413.321",
-      "Expected nightly metadata to contain the derived nightly version.",
+      previewReleaseMetadata,
+      "version=9.9.10-preview.20260413.321",
+      "Expected preview metadata to contain the derived preview version.",
     );
     assertContains(
-      nightlyReleaseMetadata,
-      "tag=v9.9.10-nightly.20260413.321",
-      "Expected nightly metadata to contain the derived nightly tag.",
+      previewReleaseMetadata,
+      "tag=v9.9.10-preview.20260413.321",
+      "Expected preview metadata to contain the derived preview tag.",
     );
     assertContains(
-      nightlyReleaseMetadata,
-      "name=T3 Code Nightly 9.9.10-nightly.20260413.321 (abcdef123456)",
-      "Expected nightly metadata to include the short commit SHA in the release name.",
+      previewReleaseMetadata,
+      "name=Exodus Preview 9.9.10-preview.20260413.321 (abcdef123456)",
+      "Expected preview metadata to include the short commit SHA in the release name.",
     );
 
     const { arm64Path, x64Path } = writeMacManifestFixtures(tempRoot);
@@ -313,12 +313,6 @@ function runReleaseSmoke(): void {
       "latest",
     );
     const mergedWindowsManifestPath = NodePath.resolve(tempRoot, "release-assets/latest.yml");
-    const { arm64Path: nightlyWinArm64Path, x64Path: nightlyWinX64Path } =
-      writeWindowsManifestFixtures(tempRoot, "nightly");
-    const mergedNightlyWindowsManifestPath = NodePath.resolve(
-      tempRoot,
-      "release-assets/nightly.yml",
-    );
     const { arm64Path: previewWinArm64Path, x64Path: previewWinX64Path } =
       writeWindowsManifestFixtures(tempRoot, "preview");
     const mergedPreviewWindowsManifestPath = NodePath.resolve(
@@ -345,12 +339,12 @@ function runReleaseSmoke(): void {
     const mergedManifest = NodeFS.readFileSync(arm64Path, "utf8");
     assertContains(
       mergedManifest,
-      "T3-Code-9.9.9-smoke.0-arm64.zip",
+      "Exodus-9.9.9-smoke.0-arm64.zip",
       "Merged manifest is missing the arm64 asset.",
     );
     assertContains(
       mergedManifest,
-      "T3-Code-9.9.9-smoke.0-x64.zip",
+      "Exodus-9.9.9-smoke.0-x64.zip",
       "Merged manifest is missing the x64 asset.",
     );
     assertMissing(x64Path, "Release smoke unexpectedly kept the x64 macOS updater manifest.");
@@ -358,27 +352,13 @@ function runReleaseSmoke(): void {
     const mergedWindowsManifest = NodeFS.readFileSync(mergedWindowsManifestPath, "utf8");
     assertContains(
       mergedWindowsManifest,
-      "T3-Code-9.9.9-smoke.0-arm64.exe",
+      "Exodus-9.9.9-smoke.0-arm64.exe",
       "Merged Windows manifest is missing the arm64 asset.",
     );
     assertContains(
       mergedWindowsManifest,
-      "T3-Code-9.9.9-smoke.0-x64.exe",
+      "Exodus-9.9.9-smoke.0-x64.exe",
       "Merged Windows manifest is missing the x64 asset.",
-    );
-    const mergedNightlyWindowsManifest = NodeFS.readFileSync(
-      mergedNightlyWindowsManifestPath,
-      "utf8",
-    );
-    assertContains(
-      mergedNightlyWindowsManifest,
-      "T3-Code-9.9.9-smoke.0-arm64.exe",
-      "Merged nightly Windows manifest is missing the arm64 asset.",
-    );
-    assertContains(
-      mergedNightlyWindowsManifest,
-      "T3-Code-9.9.9-smoke.0-x64.exe",
-      "Merged nightly Windows manifest is missing the x64 asset.",
     );
     const mergedPreviewWindowsManifest = NodeFS.readFileSync(
       mergedPreviewWindowsManifestPath,
@@ -386,12 +366,12 @@ function runReleaseSmoke(): void {
     );
     assertContains(
       mergedPreviewWindowsManifest,
-      "T3-Code-9.9.9-smoke.0-arm64.exe",
+      "Exodus-9.9.9-smoke.0-arm64.exe",
       "Merged preview Windows manifest is missing the arm64 asset.",
     );
     assertContains(
       mergedPreviewWindowsManifest,
-      "T3-Code-9.9.9-smoke.0-x64.exe",
+      "Exodus-9.9.9-smoke.0-x64.exe",
       "Merged preview Windows manifest is missing the x64 asset.",
     );
     assertMissing(
@@ -399,14 +379,6 @@ function runReleaseSmoke(): void {
       "Windows release smoke unexpectedly kept the arm64 updater manifest.",
     );
     assertMissing(winX64Path, "Windows release smoke unexpectedly kept the x64 updater manifest.");
-    assertMissing(
-      nightlyWinArm64Path,
-      "Windows release smoke unexpectedly kept the nightly arm64 updater manifest.",
-    );
-    assertMissing(
-      nightlyWinX64Path,
-      "Windows release smoke unexpectedly kept the nightly x64 updater manifest.",
-    );
     assertMissing(
       previewWinArm64Path,
       "Windows release smoke unexpectedly kept the preview arm64 updater manifest.",

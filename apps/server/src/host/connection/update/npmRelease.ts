@@ -44,7 +44,7 @@ function toRelease(spec: string, json: string) {
     typeof decoded === "string"
       ? { version: decoded }
       : decoded && ("version" in decoded ? decoded : decoded[0]);
-  if (!manifest || (spec !== "latest" && spec !== "nightly" && manifest.version !== spec)) {
+  if (!manifest || (spec !== "latest" && manifest.version !== spec)) {
     return Effect.fail(
       new ServerNpmReleaseError({ reason: "npm returned invalid release metadata." }),
     );

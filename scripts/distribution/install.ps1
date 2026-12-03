@@ -4,7 +4,7 @@
 #   $env:EXODUS_RELEASE_BASE_URL = "<mirror-url>"; $env:EXODUS_VERSION = "<version>"; .\scripts\distribution\install.ps1
 #
 # Environment:
-#   EXODUS_CHANNEL           release train to check: stable, nightly, or preview
+#   EXODUS_CHANNEL           release train to check: stable or preview
 #                            (default: stable; preview is a maintainers' test train)
 #   EXODUS_VERSION           required exact version to install
 #   EXODUS_HOME               Exodus home directory (default: ~\.exodus)
@@ -196,8 +196,8 @@ $arch = switch ($rawArch) {
 }
 
 $channel = if ($env:EXODUS_CHANNEL) { $env:EXODUS_CHANNEL } else { "stable" }
-if (@("stable", "nightly", "preview") -notcontains $channel) {
-  Fail "EXODUS_CHANNEL must be stable, nightly, or preview"
+if (@("stable", "preview") -notcontains $channel) {
+  Fail "EXODUS_CHANNEL must be stable or preview"
 }
 $version = $env:EXODUS_VERSION
 if (-not $version) {

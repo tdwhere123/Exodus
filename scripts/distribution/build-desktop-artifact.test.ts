@@ -42,6 +42,7 @@ import {
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
   resolveBuildOptions,
+  resolveDesktopProductName,
   stageWslRuntimeArchive,
   ancestorNodeModulesPaths,
   copyDirectoryPreservingSymlinks,
@@ -392,7 +393,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           "scripts": { "build:desktop": "node build.cjs" }
         }`;
         yield* fs.writeFileString(path.join(root, "package.json"), packageJson);
-        const version = "0.0.43-nightly.20260920.2018";
+        const version = "0.0.43-preview.20260920.2018";
         const matchingPath = "packages/contracts/package.json";
         const originals = releasePackageFiles.map((relativePath, index) => ({
           relativePath,
@@ -566,23 +567,24 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  it.effect("names updatable AppImages without a version and apart per channel", () =>
+  it.effect("names updatable AppImages without a version", () =>
     Effect.gen(function* () {
-      const appImageName = (version: string) =>
-        createBuildConfig("linux", "AppImage", version, false, false, undefined, undefined).pipe(
-          Effect.map((config) => (config.appImage as { artifactName: string }).artifactName),
-        );
+      const stable = yield* createBuildConfig(
+        "linux",
+        "AppImage",
+        "0.0.37",
+        false,
+        false,
+        undefined,
+        undefined,
+      ).pipe(Effect.map((config) => (config.appImage as { artifactName: string }).artifactName));
 
-      const stable = yield* appImageName("0.0.37");
-      const nightly = yield* appImageName("0.0.38-nightly.20261026.3740");
-
+      assert.equal(stable, "Exodus-${arch}.${ext}");
       assert.notInclude(stable, "${version}");
-      assert.notInclude(nightly, "${version}");
-      assert.notEqual(stable, nightly);
     }).pipe(
       Effect.provide(
         ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "tdwhere123/Exodus" } }),
         ),
       ),
     ),
@@ -590,7 +592,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
   it.effect("declares Calendar access for hosted commands in macOS builds", () =>
     Effect.gen(function* () {
-      for (const version of ["0.1.0", "0.1.1-nightly.20261019.1"]) {
+      for (const version of ["0.1.0", "0.1.1-preview.20261019.1"]) {
         for (const signed of [false, true]) {
           const config = yield* createBuildConfig(
             "mac",
@@ -1883,4 +1885,46 @@ it.effect.skipIf(!symlinksSupported)("preserves relative links when replacing di
     assert.equal(yield* fs.readLink(path.join(output, app, "Current")), "New.plist");
     assert.equal(yield* fs.readFileString(path.join(output, app, "Current")), "rebuilt-app");
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("uses Exodus installer branding across Windows, macOS, and Linux packaging configs", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const repoRoot = yield* path.fromFileUrl(new URL("../..", import.meta.url));
+
+    assert.equal(resolveDesktopProductName(), "Exodus");
+
+    for (const [platform, target] of [
+      ["win", "nsis"],
+      ["mac", "dmg"],
+      ["linux", "AppImage"],
+    ] as const) {
+      const stable = yield* createBuildConfig(
+        platform,
+        target,
+        "0.1.11",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      const serialized = JSON.stringify(stable);
+      assert.equal(stable.productName, "Exodus");
+      assert.equal(stable.artifactName, "Exodus-${version}-${arch}.${ext}");
+      assert.notMatch(serialized, /T3 Code|T3-Code|T3 Tools|t3\.codes/i);
+    }
+
+    const nsis = yield* fs.readFileString(
+      path.join(repoRoot, "apps/desktop/resources/installer.nsh"),
+    );
+    assert.notMatch(nsis, /T3 Code|T3StrRep|Nightly/i);
+
+    const metainfo = yield* fs.readFileString(
+      path.join(repoRoot, "apps/desktop/resources/linux/com.exodus.exodus.metainfo.xml"),
+    );
+    assert.include(metainfo, "<name>Exodus</name>");
+    assert.include(metainfo, "<binary>exodus</binary>");
+    assert.notMatch(metainfo, /T3 Code|T3 Tools|t3\.codes|t3code|com\.t3tools/i);
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
