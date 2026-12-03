@@ -23,6 +23,13 @@ export const bindDueWorkWake = (wake: Effect.Effect<void>): void => {
   notifyDueWork = wake;
 };
 
+/** No-op unless `wake` is still the bound notifier, so a later Scheduler keeps its Queue. */
+export const unbindDueWorkWake = (wake: Effect.Effect<void>): void => {
+  if (notifyDueWork !== wake) return;
+  notifyDueWork = Effect.void;
+  currentSleepUntilMs = Number.POSITIVE_INFINITY;
+};
+
 export const setCurrentSleepUntilMs = (ms: number): void => {
   currentSleepUntilMs = ms;
 };
@@ -46,11 +53,13 @@ export const consumePastDue = (nowMs: number): void => {
  * Remembers when a poller next has work so idle scheduler ticks skip SQL.
  * `invalidate` after every write that can move work earlier; a tick records
  * only if no write happened since it read `version`.
+ *
+ * Untracked until `track` / `acquire`; otherwise `earliestDueAtMs` never sees it.
  */
 export const make = (): DueHint => {
   let version = 0;
   let hint: { readonly dueAtMs: number; readonly checkedAtMs: number } | null = null;
-  const dueHint: DueHint = {
+  return {
     invalidate: Effect.sync(() => {
       version++;
       hint = null;
@@ -72,10 +81,19 @@ export const make = (): DueHint => {
       if (hint !== null && hint.dueAtMs <= nowMs) hint = null;
     },
   };
-  liveHints.add(dueHint);
-  return dueHint;
+};
+
+export const track = (hint: DueHint): DueHint => {
+  liveHints.add(hint);
+  return hint;
 };
 
 export const drop = (hint: DueHint): void => {
   liveHints.delete(hint);
 };
+
+/** Tracks the hint and drops it when the current scope closes. */
+export const acquire = () =>
+  Effect.sync(() => track(make())).pipe(
+    Effect.tap((hint) => Effect.addFinalizer(() => Effect.sync(() => drop(hint)))),
+  );

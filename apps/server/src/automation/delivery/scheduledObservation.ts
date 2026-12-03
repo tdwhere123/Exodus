@@ -61,18 +61,22 @@ const settleDueSubscription = Effect.fn("ScheduledObservation.settleDueSubscript
                 ? occurredAt
                 : (cursor?.coveredFromAt ?? occurredAt),
             coveredThroughAt: occurredAt,
-            historyGap: plan.gapReason === null ? null : {
-              reason: plan.gapReason,
-              gapFromAt: iso(first),
-              gapThroughAt: null,
-              detectedAt: receivedAt,
-            },
+            historyGap:
+              plan.gapReason === null
+                ? null
+                : {
+                    reason: plan.gapReason,
+                    gapFromAt: iso(first),
+                    gapThroughAt: null,
+                    detectedAt: receivedAt,
+                  },
           },
           timing: {
             group: "schedule",
-            offlineBatch: startupAt !== undefined && occurredAt < startupAt
-              ? `offline:${startupAt}`
-              : undefined,
+            offlineBatch:
+              startupAt !== undefined && occurredAt < startupAt
+                ? `offline:${startupAt}`
+                : undefined,
           },
           notificationView: true,
         });
@@ -131,7 +135,9 @@ export function makeScheduledObservation(options?: {
     const sql = yield* SqlClient.SqlClient;
     yield* sql.afterCommit(
       drainAutomationFeed().pipe(
-        Effect.catchCause((cause) => Effect.logWarning("Automation feed consumption failed", { cause })),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Automation feed consumption failed", { cause }),
+        ),
       ),
     );
     const next = yield* nextBotlessScheduleDueAt();
@@ -144,8 +150,16 @@ export function makeScheduledObservation(options?: {
     }
   });
 
-  const register = Effect.flatMap(Scheduler.Scheduler, (scheduler) =>
-    scheduler.register("scheduled-observation", runDueWork()),
-  );
-  return { runDueWork, register, invalidate: Effect.flatMap(readDueHint, (hint) => hint.invalidate) };
+  const register = Effect.gen(function* () {
+    const scheduler = yield* Scheduler.Scheduler;
+    const shared = yield* ScheduleDueHint;
+    if (shared === undefined) DueHint.track(localDueHint);
+    yield* Effect.addFinalizer(() => Effect.sync(() => DueHint.drop(localDueHint)));
+    yield* scheduler.register("scheduled-observation", runDueWork());
+  });
+  return {
+    runDueWork,
+    register,
+    invalidate: Effect.flatMap(readDueHint, (hint) => hint.invalidate),
+  };
 }

@@ -16,6 +16,7 @@ import {
   DUE_HINT_MAX_AGE_MS,
   earliestDueAtMs,
   setCurrentSleepUntilMs,
+  unbindDueWorkWake,
 } from "./DueHint.ts";
 
 /** Floor for failed-source retries so a due-now hint cannot 0ms-spin the scheduler. */
@@ -34,7 +35,12 @@ export class Scheduler extends Context.Service<
 const make = Effect.gen(function* () {
   const sources = yield* Ref.make(new Map<symbol, Effect.Effect<void>>());
   const wakes = yield* Queue.sliding<void>(1);
-  bindDueWorkWake(Queue.offer(wakes, undefined).pipe(Effect.asVoid));
+  const wake = Queue.offer(wakes, undefined).pipe(
+    Effect.catchCause(() => Effect.void),
+    Effect.asVoid,
+  );
+  bindDueWorkWake(wake);
+  yield* Effect.addFinalizer(() => Effect.sync(() => unbindDueWorkWake(wake)));
 
   const register: Scheduler["Service"]["register"] = Effect.fn("Scheduler.register")(function* <
     E,

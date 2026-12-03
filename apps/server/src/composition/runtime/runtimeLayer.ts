@@ -683,10 +683,7 @@ const layerCoreRuntimeServices = Layer.mergeAll(
   ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
   ThreadCommandExecutor.layer,
 );
-const dueHintMake = () =>
-  Effect.sync(() => DueHint.make()).pipe(
-    Effect.tap((hint) => Effect.addFinalizer(() => Effect.sync(() => DueHint.drop(hint)))),
-  );
+const dueHintMake = () => DueHint.acquire();
 
 const layerScheduleDueHint = Layer.mergeAll(
   Layer.effect(ScheduleDueHint, dueHintMake()),

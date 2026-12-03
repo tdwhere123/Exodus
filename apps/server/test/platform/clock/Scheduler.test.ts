@@ -113,8 +113,8 @@ it.effect("holds due work and the clock until startup recovery activates the ser
 );
 
 it.effect("does not 0ms-spin on a consumed due while other sources still wake", () => {
-  const stale = DueHint.make();
-  const otherDue = DueHint.make();
+  const stale = DueHint.track(DueHint.make());
+  const otherDue = DueHint.track(DueHint.make());
   return Effect.gen(function* () {
     const scheduler = yield* Scheduler.Scheduler;
     const now = yield* Clock.currentTimeMillis;
@@ -156,8 +156,8 @@ it.effect("does not 0ms-spin on a consumed due while other sources still wake", 
 });
 
 it.effect("backs off a failing source without spinning other dues", () => {
-  const stale = DueHint.make();
-  const otherDue = DueHint.make();
+  const stale = DueHint.track(DueHint.make());
+  const otherDue = DueHint.track(DueHint.make());
   return Effect.gen(function* () {
     const scheduler = yield* Scheduler.Scheduler;
     const now = yield* Clock.currentTimeMillis;
@@ -192,4 +192,37 @@ it.effect("backs off a failing source without spinning other dues", () => {
     ),
     Effect.provide(Scheduler.layer),
   );
+});
+
+it.live("wakes from sleep when a hint is invalidated or recorded earlier", () => {
+  const hint = DueHint.track(DueHint.make());
+  return Effect.gen(function* () {
+    const scheduler = yield* Scheduler.Scheduler;
+    const pulses = yield* Queue.unbounded<void>();
+    const runs = yield* Ref.make(0);
+    yield* scheduler.register(
+      "due",
+      Ref.update(runs, (n) => n + 1).pipe(
+        Effect.andThen(Queue.offer(pulses, undefined)),
+        Effect.asVoid,
+      ),
+    );
+    yield* Queue.take(pulses);
+    while ((yield* Queue.size(pulses)) > 0) yield* Queue.take(pulses);
+    const started = yield* Ref.get(runs);
+
+    const now = yield* Clock.currentTimeMillis;
+    yield* hint.record(0, now + 30_000, now);
+    yield* Effect.sleep("80 millis");
+    yield* hint.invalidate;
+    yield* Queue.take(pulses).pipe(Effect.timeout("1 second"));
+    assert.equal(yield* Ref.get(runs), started + 1);
+
+    const later = yield* Clock.currentTimeMillis;
+    yield* hint.record(0, later + 30_000, later);
+    yield* Effect.sleep("80 millis");
+    yield* hint.record(0, later + 80, later);
+    yield* Queue.take(pulses).pipe(Effect.timeout("1 second"));
+    assert.equal(yield* Ref.get(runs), started + 2);
+  }).pipe(Effect.ensuring(Effect.sync(() => DueHint.drop(hint))), Effect.provide(Scheduler.layer));
 });
