@@ -4,8 +4,6 @@ import type {
   EnvironmentCloudRelayConfigResult,
 } from "@exodus/contracts/host";
 import {
-  RelayCloudEnvironmentHealthProofPayload,
-  RelayCloudMintCredentialProofPayload,
   RelayEnvironmentLinkChallengeResponse,
   RelayEnvironmentLinkResponse,
   RelayManagedEndpointRecoveryRegistrationResponse,
@@ -15,11 +13,9 @@ import {
   type RelayCloudMintCredentialRequest,
   type RelayEnvironmentConfigRequest,
   type RelayEnvironmentHealthResponse,
-  type RelayEnvironmentHealthResponseProofPayload,
   type RelayEnvironmentLinkProof,
   type RelayEnvironmentLinkProofPayload,
   type RelayEnvironmentMintResponse,
-  type RelayEnvironmentMintResponseProofPayload,
   type RelayLinkProofRequest,
   type RelayManagedEndpointOrigin,
   type RelayManagedEndpointRecoveryProofPayload,
@@ -29,20 +25,12 @@ import { withRelayClientTracing } from "@exodus/shared/relayTracing";
 import {
   decodeRelayJwt,
   normalizeRelayIssuer,
-  RELAY_HEALTH_REQUEST_TYP,
-  RELAY_HEALTH_RESPONSE_TYP,
   RELAY_LINK_PROOF_TYP,
   RELAY_MANAGED_TUNNEL_RECOVERY_TYP,
-  RELAY_MINT_REQUEST_TYP,
-  RELAY_MINT_RESPONSE_TYP,
-  verifyRelayJwt,
 } from "@exodus/shared/relayJwt";
 import { isSecureRelayUrl, normalizeSecureRelayUrl } from "@exodus/shared/relayUrl";
 import * as Context from "effect/Context";
-import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Hex from "effect/encoding/Hex";
-import * as Signature from "effect/crypto/Signature";
 import * as Jwk from "effect/jose/Jwk";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -98,27 +86,27 @@ import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import { relayUrlConfig } from "./config/publicConfig.ts";
 import {
+  CloudLinkProofRejectedError,
+  CloudLinkProofReplayedError,
+  makeCloudLinkInbound,
+} from "./config/cloudLinkInbound.ts";
+import {
   filterRelayResponse,
   relayRequestError,
   type RelayRequestError,
   shouldRetryRelayRequest,
 } from "./relayResponse.ts";
 import {
-  hasBoundedCloudProofLifetime,
-  hasExactScope,
   isLoopbackEndpointOrigin,
   isSupportedLinkProviderKind,
   linkProofScopes,
   managedEndpointRuntimeConfigsMatch,
   parseManagedEndpointLocalOrigin,
 } from "../service/preflight/linkChecks.ts";
-import { desktopUpdateRestartPending, pendingUpdateHandoffExists } from "../update/updateHandoff.ts";
 import {
-  CLOUD_HEALTH_JTI_PREFIX,
-  CLOUD_HEALTH_NONCE_PREFIX,
-  CLOUD_MINT_JTI_PREFIX,
-  CLOUD_MINT_NONCE_PREFIX,
-} from "../../../platform/http/replayMarkerPrefixes.ts";
+  desktopUpdateRestartPending,
+  pendingUpdateHandoffExists,
+} from "../update/updateHandoff.ts";
 
 const MANAGED_ENDPOINT_PROVISION_REQUEST_TIMEOUT = Duration.minutes(2);
 const RELAY_CONFIG_FIELD_MESSAGES = {
@@ -184,25 +172,11 @@ export class CloudLinkAuthorizationMissingError extends Schema.TaggedError<Cloud
   }
 }
 
-const SignedRelayRequest = Schema.Literals(["health", "mint"]);
-
-export class CloudLinkProofRejectedError extends Schema.TaggedError<CloudLinkProofRejectedError>()(
-  "CloudLinkProofRejectedError",
-  { request: SignedRelayRequest },
-) {
-  override get message(): string {
-    return `Invalid cloud ${this.request} request.`;
-  }
-}
-
-export class CloudLinkProofReplayedError extends Schema.TaggedError<CloudLinkProofReplayedError>()(
-  "CloudLinkProofReplayedError",
-  { request: SignedRelayRequest },
-) {
-  override get message(): string {
-    return `Cloud ${this.request} request was already consumed.`;
-  }
-}
+export {
+  CloudLinkProofRejectedError,
+  CloudLinkProofReplayedError,
+  consumeCloudReplayGuards,
+} from "./config/cloudLinkInbound.ts";
 
 export class CloudLinkTunnelSupersededError extends Schema.TaggedError<CloudLinkTunnelSupersededError>()(
   "CloudLinkTunnelSupersededError",
@@ -304,26 +278,6 @@ function bytesToString(bytes: Uint8Array): string {
 
 function stringToBytes(value: string): Uint8Array {
   return new TextEncoder().encode(value);
-}
-
-export function consumeCloudReplayGuards(input: {
-  readonly secrets: ServerSecretStore.ServerSecretStore["Service"];
-  readonly names: ReadonlyArray<string>;
-  readonly value: Uint8Array;
-}) {
-  return Effect.forEach(
-    input.names,
-    (name) =>
-      input.secrets.create(name, input.value).pipe(
-        Effect.as(true),
-        Effect.catchIf(ServerSecretStore.isSecretStoreError, (error) =>
-          ServerSecretStore.isSecretAlreadyExistsError(error)
-            ? Effect.succeed(false)
-            : Effect.fail(error),
-        ),
-      ),
-    { concurrency: input.names.length },
-  ).pipe(Effect.map((created) => created.every(Boolean)));
 }
 
 function validateCloudMintPublicKey(
@@ -507,19 +461,10 @@ const make = Effect.gen(function* () {
   const httpServer = yield* HttpServer.HttpServer;
   const awarenessRelay = yield* AgentAwarenessRelay.AgentAwarenessRelay;
   const random = yield* SecureRandom.SecureRandom;
-  const digest = yield* Digest.Digest;
-  const signature = yield* Signature.Signature;
   const signingKey = yield* EnvironmentSigningKey;
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-
-  // Relay-signed text must not name a file directly; a digest is also a fixed, safe length.
-  // Untraced: it runs twice per proof inside the health and mint spans.
-  const replayMarkerName = Effect.fnUntraced(function* (prefix: string, value: string) {
-    const hash = yield* digest.digest(Digest.sha256, stringToBytes(value)).pipe(Effect.orDie);
-    return `${prefix}${Hex.encode(hash)}`;
-  });
 
   const withSecrets = Effect.provideService(ServerSecretStore.ServerSecretStore, secrets);
   const withRuntimeFiles = <A, E>(
@@ -550,21 +495,6 @@ const make = Effect.gen(function* () {
           ? Effect.void
           : Effect.fail(new CloudLinkAccountMismatchError({}));
       }),
-    );
-
-  const readInstalledCloudUserId: Effect.Effect<string, EnvironmentAuth.ServerAuthInternalError> =
-    secrets.get(CLOUD_LINKED_USER_ID).pipe(
-      Effect.mapError(
-        (cause) =>
-          new EnvironmentAuth.ServerAuthLinkedCloudAccountReadError({
-            cause,
-          }),
-      ),
-      Effect.flatMap((bytes) =>
-        Option.isSome(bytes)
-          ? Effect.succeed(bytesToString(bytes.value))
-          : Effect.fail(new EnvironmentAuth.ServerAuthLinkedCloudAccountMissingError({})),
-      ),
     );
 
   // The tunnel must reach this server, so the signed origin is its own loopback address, never the caller's.
@@ -1464,212 +1394,15 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const answerHealthRequest = Effect.fn("environment.cloud.health")(
-    function* (request: RelayCloudEnvironmentHealthRequest) {
-      const cloudMintPublicKey = yield* secrets
-        .get(CLOUD_MINT_PUBLIC_KEY)
-        .pipe(
-          Effect.flatMap((bytes) =>
-            Option.isSome(bytes)
-              ? Effect.succeed(bytesToString(bytes.value))
-              : Effect.fail(new EnvironmentAuth.ServerAuthCloudMintPublicKeyMissingError({})),
-          ),
-        );
-      const relayIssuer = yield* secrets
-        .get(RELAY_ISSUER_SECRET)
-        .pipe(
-          Effect.flatMap((bytes) =>
-            Option.isSome(bytes)
-              ? Effect.succeed(bytesToString(bytes.value))
-              : secrets
-                  .get(RELAY_URL_SECRET)
-                  .pipe(
-                    Effect.flatMap((fallbackBytes) =>
-                      Option.isSome(fallbackBytes)
-                        ? Effect.succeed(bytesToString(fallbackBytes.value))
-                        : Effect.fail(
-                            new EnvironmentAuth.ServerAuthCloudRelayIssuerMissingError({}),
-                          ),
-                    ),
-                  ),
-          ),
-        );
-      const environmentId = yield* environment.getEnvironmentId;
-      const linkedCloudUserId = yield* readInstalledCloudUserId;
-      const now = yield* DateTime.now;
-      const nowSeconds = Math.floor(now.epochMilliseconds / 1_000);
-      const proofOption = yield* verifyRelayJwt(RelayCloudEnvironmentHealthProofPayload, {
-        publicKey: cloudMintPublicKey,
-        token: request.proof,
-        typ: RELAY_HEALTH_REQUEST_TYP,
-        issuer: normalizeRelayIssuer(relayIssuer),
-        audience: `t3-env:${environmentId}`,
-      }).pipe(Effect.provideService(Signature.Signature, signature), Effect.option);
-      if (
-        Option.isNone(proofOption) ||
-        proofOption.value.environmentId !== environmentId ||
-        proofOption.value.sub !== linkedCloudUserId ||
-        !hasBoundedCloudProofLifetime({ ...proofOption.value, nowSeconds }) ||
-        !hasExactScope({ scopes: proofOption.value.scope, expected: "environment:status" })
-      ) {
-        return yield* new CloudLinkProofRejectedError({ request: "health" });
-      }
-      const proof = proofOption.value;
-
-      const jtiSecretName = yield* replayMarkerName(CLOUD_HEALTH_JTI_PREFIX, proof.jti);
-      const nonceSecretName = yield* replayMarkerName(CLOUD_HEALTH_NONCE_PREFIX, proof.nonce);
-      const consumedReplayGuards = yield* consumeCloudReplayGuards({
-        secrets,
-        names: [jtiSecretName, nonceSecretName],
-        value: stringToBytes(DateTime.formatIso(now)),
-      });
-      if (!consumedReplayGuards) {
-        return yield* new CloudLinkProofReplayedError({ request: "health" });
-      }
-
-      const descriptor = yield* environment.getDescriptor;
-      const responseExpiresAt = DateTime.add(now, { minutes: 5 });
-      const responsePayload = {
-        iss: `t3-env:${environmentId}`,
-        aud: normalizeRelayIssuer(relayIssuer),
-        sub: environmentId,
-        jti: yield* random.uuidV4(),
-        iat: nowSeconds,
-        exp: Math.floor(responseExpiresAt.epochMilliseconds / 1_000),
-        environmentId,
-        requestNonce: proof.nonce,
-        status: "online",
-        descriptor,
-        checkedAt: DateTime.formatIso(now),
-      } satisfies RelayEnvironmentHealthResponseProofPayload;
-      const responseProof = yield* signingKey
-        .sign({
-          typ: RELAY_HEALTH_RESPONSE_TYP,
-          payload: responsePayload,
-        })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new EnvironmentAuth.ServerAuthCloudHealthJwtSigningError({
-                cause,
-              }),
-          ),
-        );
-      return {
-        environmentId,
-        status: "online",
-        descriptor,
-        checkedAt: responsePayload.checkedAt,
-        proof: responseProof,
-      } satisfies RelayEnvironmentHealthResponse;
-    },
-    Effect.catchIf(ServerSecretStore.isSecretStoreError, internalError("answer-health")),
-  );
-
-  const mintCredential = Effect.fn("environment.cloud.mintCredential")(
-    function* (request: RelayCloudMintCredentialRequest) {
-      const cloudMintPublicKey = yield* secrets
-        .get(CLOUD_MINT_PUBLIC_KEY)
-        .pipe(
-          Effect.flatMap((bytes) =>
-            Option.isSome(bytes)
-              ? Effect.succeed(bytesToString(bytes.value))
-              : Effect.fail(new EnvironmentAuth.ServerAuthCloudMintPublicKeyMissingError({})),
-          ),
-        );
-      const relayIssuer = yield* secrets
-        .get(RELAY_ISSUER_SECRET)
-        .pipe(
-          Effect.flatMap((bytes) =>
-            Option.isSome(bytes)
-              ? Effect.succeed(bytesToString(bytes.value))
-              : secrets
-                  .get(RELAY_URL_SECRET)
-                  .pipe(
-                    Effect.flatMap((fallbackBytes) =>
-                      Option.isSome(fallbackBytes)
-                        ? Effect.succeed(bytesToString(fallbackBytes.value))
-                        : Effect.fail(
-                            new EnvironmentAuth.ServerAuthCloudRelayIssuerMissingError({}),
-                          ),
-                    ),
-                  ),
-          ),
-        );
-      const environmentId = yield* environment.getEnvironmentId;
-      const linkedCloudUserId = yield* readInstalledCloudUserId;
-      const now = yield* DateTime.now;
-      const nowSeconds = Math.floor(now.epochMilliseconds / 1_000);
-      const proofOption = yield* verifyRelayJwt(RelayCloudMintCredentialProofPayload, {
-        publicKey: cloudMintPublicKey,
-        token: request.proof,
-        typ: RELAY_MINT_REQUEST_TYP,
-        issuer: normalizeRelayIssuer(relayIssuer),
-        audience: `t3-env:${environmentId}`,
-      }).pipe(Effect.provideService(Signature.Signature, signature), Effect.option);
-      if (
-        Option.isNone(proofOption) ||
-        proofOption.value.environmentId !== environmentId ||
-        proofOption.value.sub !== linkedCloudUserId ||
-        proofOption.value.cnf.jkt !== proofOption.value.clientProofKeyThumbprint ||
-        !hasBoundedCloudProofLifetime({ ...proofOption.value, nowSeconds }) ||
-        !hasExactScope({ scopes: proofOption.value.scope, expected: "environment:connect" })
-      ) {
-        return yield* new CloudLinkProofRejectedError({ request: "mint" });
-      }
-      const proof = proofOption.value;
-
-      const jtiSecretName = yield* replayMarkerName(CLOUD_MINT_JTI_PREFIX, proof.jti);
-      const nonceSecretName = yield* replayMarkerName(CLOUD_MINT_NONCE_PREFIX, proof.nonce);
-      const consumedReplayGuards = yield* consumeCloudReplayGuards({
-        secrets,
-        names: [jtiSecretName, nonceSecretName],
-        value: stringToBytes(DateTime.formatIso(now)),
-      });
-      if (!consumedReplayGuards) {
-        return yield* new CloudLinkProofReplayedError({ request: "mint" });
-      }
-
-      const settings = yield* serverSettings.getSettings.pipe(
-        Effect.catch(internalError("issue-credential")),
-      );
-      const issued = yield* environmentAuth.issueConnectCredential({
-        proofKeyThumbprint: proof.clientProofKeyThumbprint,
-        requireApproval: settings.requireConnectDeviceApproval,
-      });
-      const responsePayload = {
-        iss: `t3-env:${environmentId}`,
-        aud: normalizeRelayIssuer(relayIssuer),
-        sub: environmentId,
-        jti: yield* random.uuidV4(),
-        iat: nowSeconds,
-        exp: Math.floor(issued.expiresAt.epochMilliseconds / 1_000),
-        environmentId,
-        clientProofKeyThumbprint: proof.clientProofKeyThumbprint,
-        requestNonce: proof.nonce,
-        credential: issued.credential,
-      } satisfies RelayEnvironmentMintResponseProofPayload;
-      const responseProof = yield* signingKey
-        .sign({
-          typ: RELAY_MINT_RESPONSE_TYP,
-          payload: responsePayload,
-        })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new EnvironmentAuth.ServerAuthCloudMintJwtSigningError({
-                cause,
-              }),
-          ),
-        );
-      return {
-        credential: issued.credential,
-        expiresAt: DateTime.formatIso(issued.expiresAt),
-        proof: responseProof,
-      } satisfies RelayEnvironmentMintResponse;
-    },
-    Effect.catchIf(ServerSecretStore.isSecretStoreError, internalError("issue-credential")),
-  );
+  const { answerHealthRequest, mintCredential } = yield* makeCloudLinkInbound({
+    secrets,
+    environment,
+    environmentAuth,
+    serverSettings,
+    random,
+    signingKey,
+    internalError,
+  });
 
   return CloudLink.of({
     linkProof,
