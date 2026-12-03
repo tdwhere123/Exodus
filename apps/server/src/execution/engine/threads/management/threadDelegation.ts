@@ -1,14 +1,5 @@
-import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadLaunchWorkspaceStrategy,
-} from "@exodus/contracts/execution";
-import {
-  type CommandId,
-  NodeId,
-  type RunId,
-  ThreadId,
-} from "@exodus/contracts/protocol/identity";
+import { isOrchestrationV2WorkActive } from "@exodus/contracts/execution";
+import { NodeId, type RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -21,38 +12,13 @@ import {
 } from "../../policy/DispatchModeLimit.ts";
 import type { makeThreadDispatch } from "./threadDispatch.ts";
 import {
-  latestActiveRun,
+  type ThreadManagementCancelAppOwnedDelegatedTaskInput,
+  type ThreadManagementCancelAppOwnedDelegatedTaskResult,
   type ThreadManagementDelegatedTaskView,
   type ThreadManagementFailure,
   type ThreadManagementServiceShape,
 } from "./threadManagementTypes.ts";
-
-export interface ThreadManagementRequestDelegatedTaskInput {
-  readonly command: Extract<OrchestrationV2ServerCommand, { readonly type: "delegated_task.request" }>;
-}
-
-export interface ThreadManagementRequestDelegatedTaskResult {
-  readonly taskId: NodeId;
-  readonly childThreadId: ThreadId | null;
-  readonly childRunId: RunId | undefined;
-  readonly workspacePreparation: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
-}
-
-export interface ThreadManagementCancelAppOwnedDelegatedTaskInput {
-  readonly parentThreadId: ThreadId;
-  readonly taskId: NodeId;
-  readonly reason: string;
-  readonly commandId: CommandId;
-  readonly disposeCommandId: CommandId;
-  readonly orphanCommandId: CommandId;
-  readonly queuedRunCommandId: (runId: RunId) => CommandId;
-  readonly stopDelegatedTasks: ThreadManagementServiceShape["stopDelegatedTasks"];
-}
-
-export interface ThreadManagementCancelAppOwnedDelegatedTaskResult {
-  readonly taskId: NodeId;
-  readonly status: "cancel_requested" | "completed" | "failed" | "cancelled" | "interrupted";
-}
+import { latestActiveRun } from "./threadManagementProjection.ts";
 
 export class ThreadManagementDelegatedTaskError extends Schema.TaggedError<ThreadManagementDelegatedTaskError>()(
   "ThreadManagementDelegatedTaskError",
@@ -121,7 +87,10 @@ const delegatedTaskFailed = (
 
 export const makeRequestDelegatedTask = ({
   dispatch,
-}: Pick<ReturnType<typeof makeThreadDispatch>, "dispatch">): ThreadManagementServiceShape["requestDelegatedTask"] =>
+}: Pick<
+  ReturnType<typeof makeThreadDispatch>,
+  "dispatch"
+>): ThreadManagementServiceShape["requestDelegatedTask"] =>
   Effect.fn("ThreadManagementService.requestDelegatedTask")(function* (input) {
     const result = yield* dispatch(input.command).pipe(
       Effect.mapError((cause) =>
@@ -165,7 +134,9 @@ const assertDescendantsWithinParentModes = (
   taskId: NodeId,
 ) => {
   const visit = Effect.fn("ThreadManagementService.assertDelegatedDescendantsWithinModes")(
-    function* (threadId: ThreadId): Effect.fn.Return<
+    function* (
+      threadId: ThreadId,
+    ): Effect.fn.Return<
       void,
       ThreadManagementDelegatedTaskError | Orchestrator.OrchestratorV2Error
     > {
@@ -246,38 +217,38 @@ const stopDelegatedChild = Effect.fn("ThreadManagementService.stopDelegatedChild
   childThreadId: ThreadId,
   childRunId: RunId | undefined,
 ) {
-    yield* deps.orchestrator
-      .cancelDelegatedTask({
-        parentThreadId: input.parentThreadId,
-        taskId: input.taskId,
-        command: {
-          type: "thread.stop",
-          commandId: input.commandId,
-          threadId: childThreadId,
-          stopDelegatedTasks: false,
-          reason: input.reason,
-        },
-        stopDescendants: (remoteDispatch) =>
-          input.stopDelegatedTasks({
-            threadId: childThreadId,
-            commandId: input.commandId,
-            reason: input.reason,
-            remoteDispatch,
-          }),
-      })
-      .pipe(Effect.mapError((cause) => delegatedTaskFailed(input.taskId, "stop", { cause })));
-    const stopped = yield* deps.orchestrator.getThreadRecords(childThreadId, ["runs"]);
-    for (const run of stopped.runs) {
-      if (run.status !== "queued" || (run.delegatedTaskId !== input.taskId && run.id !== childRunId))
-        continue;
-      yield* deps.dispatch({
-        type: "queued-run.cancel",
-        commandId: input.queuedRunCommandId(run.id),
+  yield* deps.orchestrator
+    .cancelDelegatedTask({
+      parentThreadId: input.parentThreadId,
+      taskId: input.taskId,
+      command: {
+        type: "thread.stop",
+        commandId: input.commandId,
         threadId: childThreadId,
-        runId: run.id,
-        expectedRevision: run.queueRevision ?? 0,
-      });
-    }
+        stopDelegatedTasks: false,
+        reason: input.reason,
+      },
+      stopDescendants: (remoteDispatch) =>
+        input.stopDelegatedTasks({
+          threadId: childThreadId,
+          commandId: input.commandId,
+          reason: input.reason,
+          remoteDispatch,
+        }),
+    })
+    .pipe(Effect.mapError((cause) => delegatedTaskFailed(input.taskId, "stop", { cause })));
+  const stopped = yield* deps.orchestrator.getThreadRecords(childThreadId, ["runs"]);
+  for (const run of stopped.runs) {
+    if (run.status !== "queued" || (run.delegatedTaskId !== input.taskId && run.id !== childRunId))
+      continue;
+    yield* deps.dispatch({
+      type: "queued-run.cancel",
+      commandId: input.queuedRunCommandId(run.id),
+      threadId: childThreadId,
+      runId: run.id,
+      expectedRevision: run.queueRevision ?? 0,
+    });
+  }
 });
 
 const cancelOrphanDelegatedTask = Effect.fn("ThreadManagementService.cancelOrphanDelegatedTask")(
@@ -320,10 +291,13 @@ export const makeCancelAppOwnedDelegatedTask = (
     if (view === null || childThreadId === null) {
       return yield* delegatedTaskFailed(input.taskId, "not_found");
     }
-    const parentThread = (yield* deps.orchestrator.getThreadRecords(input.parentThreadId, [])).thread;
-    yield* assertDescendantsWithinParentModes(deps.orchestrator, parentThread, input.taskId)(
-      childThreadId,
-    );
+    const parentThread = (yield* deps.orchestrator.getThreadRecords(input.parentThreadId, []))
+      .thread;
+    yield* assertDescendantsWithinParentModes(
+      deps.orchestrator,
+      parentThread,
+      input.taskId,
+    )(childThreadId);
     const skipDispose =
       view.task.completionDelivery?.state === "disposed" || view.task.completionWake === "never";
     const disposeCompletionDelivery = skipDispose

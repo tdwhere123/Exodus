@@ -3,6 +3,7 @@ import {
   CommandId,
   EventId,
   MessageId,
+  NodeId,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -18,6 +19,8 @@ import * as CommandReceiptStore from "../../../../src/execution/engine/journal/C
 import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import { assembleThreadWait } from "../../../../src/execution/engine/threads/management/ThreadCommandWaiter.ts";
+import type { ThreadManagementWaitResult } from "../../../../src/execution/engine/threads/management/threadManagementTypes.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
@@ -113,4 +116,53 @@ it.effect("reports a wait error when the outbox cannot decode a restart continua
       },
     });
   }).pipe(Effect.provide(threadManagement)),
+);
+
+it.effect("assembles wait wake and output for an app-owned child", () =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make("project:wait-assemble");
+    const parentThreadId = ThreadId.make("thread:wait-assemble-parent");
+    const threadId = ThreadId.make("thread:wait-assemble-child");
+    const taskId = NodeId.make("node:wait-assemble-task");
+    const run = {
+      id: RunId.make("run:wait-assemble"),
+      status: "completed",
+      delegatedTaskId: taskId,
+      output: { value: "done" },
+    };
+    const parent = {
+      subagents: [
+        {
+          id: taskId,
+          origin: "app_owned",
+          threadId: parentThreadId,
+          childThreadId: threadId,
+          completionWake: "always",
+          completionDelivery: { state: "pending" },
+          result: null,
+        },
+      ],
+    };
+    const child = {
+      thread: { forkedFrom: { type: "node", nodeId: taskId } },
+      runtimeRequests: [] as Array<{
+        status: string;
+        responseCapability: { type: string };
+      }>,
+    };
+    const deps = {
+      getProjectThreadRecords: () => Effect.succeed(child),
+      orchestrator: {
+        getThreadRecords: (id: ThreadId) => Effect.succeed(id === parentThreadId ? parent : child),
+      },
+    } as never;
+    const input = { projectId, threadId, timeoutMs: 1, parentThreadId };
+    const result = { threadId, run, timedOut: true } as ThreadManagementWaitResult;
+    expect(yield* assembleThreadWait(deps, input, result)).toMatchObject({
+      wakesCaller: true,
+      output: "done",
+    });
+    child.runtimeRequests = [{ status: "pending", responseCapability: { type: "live" } }];
+    expect(yield* assembleThreadWait(deps, input, result)).not.toMatchObject({ wakesCaller: true });
+  }),
 );

@@ -4,6 +4,7 @@ import {
 } from "@exodus/contracts/execution";
 import {
   CommandId,
+  type NodeId,
   type ThreadId,
   type ProviderSessionId,
 } from "@exodus/contracts/protocol/identity";
@@ -19,20 +20,94 @@ import * as Stream from "effect/Stream";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import type * as ProviderSessionManager from "../../sessions/ProviderSessionManager.ts";
 import type * as ThreadCommandExecutor from "../../commit/ThreadCommandExecutor.ts";
-import { cancelledBeforeStart } from "../../policy/messages/RestartBackgroundNote.ts";
+import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
+import { cancelledBeforeStart, runOutcome } from "../../policy/messages/RestartBackgroundNote.ts";
 import {
   type ThreadManagementTerminalRunStatus,
   ThreadManagementRunNotFoundError,
   ThreadManagementThreadNotInterruptibleError,
   ThreadManagementProjectionLoadError,
+  type ThreadManagementError,
   type ThreadManagementServiceShape,
+  type ThreadManagementWaitInput,
+  type ThreadManagementWaitResult,
+} from "./threadManagementTypes.ts";
+import {
   isActiveRun,
   isTerminalRunStatus,
   latestRun,
   latestRestartContinuation,
   latestActiveRun,
-} from "./threadManagementTypes.ts";
+} from "./threadManagementProjection.ts";
 import type { AgentScopeShape } from "@exodus/shared/AgentScope";
+
+export const assembleThreadWait = Effect.fn("ThreadManagementService.assembleThreadWait")(
+  function* (
+    deps: {
+      readonly getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"];
+      readonly orchestrator: Pick<ThreadManagementServiceShape, "getThreadRecords">;
+    },
+    input: ThreadManagementWaitInput,
+    result: ThreadManagementWaitResult,
+  ): Effect.fn.Return<ThreadManagementWaitResult, ThreadManagementError> {
+    const loadError = (threadId: ThreadId) => (cause: unknown) =>
+      new ThreadManagementProjectionLoadError({
+        projectId: input.projectId,
+        threadId,
+        cause,
+      });
+    const target = yield* deps.getProjectThreadRecords(
+      { projectId: input.projectId, threadId: input.threadId },
+      [],
+    );
+    const taskId: NodeId | undefined =
+      result.run?.delegatedTaskId ??
+      (target.thread.forkedFrom?.type === "node" ? target.thread.forkedFrom.nodeId : undefined);
+    const output =
+      result.run?.output === undefined || (taskId !== undefined && isWorkerDelegationId(taskId))
+        ? undefined
+        : result.run.output.value;
+    const status = result.run === null ? "idle" : runOutcome(result.run);
+    const parentThreadId = input.parentThreadId;
+    const ownedTask =
+      result.timedOut &&
+      status !== "waiting" &&
+      parentThreadId !== undefined &&
+      taskId !== undefined &&
+      (yield* deps.orchestrator
+        .getThreadRecords(parentThreadId, ["subagents"], { subagentIds: [taskId] })
+        .pipe(Effect.mapError(loadError(parentThreadId)))).subagents.some(
+        (task) =>
+          task.id === taskId &&
+          task.origin === "app_owned" &&
+          task.threadId === parentThreadId &&
+          task.childThreadId === input.threadId &&
+          task.completionWake !== "never" &&
+          task.completionDelivery?.state !== "disposed" &&
+          (result.run?.delegatedTaskId !== undefined || task.result === null),
+      );
+    const wakesCaller =
+      ownedTask === true &&
+      !(yield* deps.orchestrator
+        .getThreadRecords(input.threadId, ["runtimeRequests"])
+        .pipe(Effect.mapError(loadError(input.threadId)))).runtimeRequests.some(
+        (request) => request.status === "pending" && request.responseCapability.type === "live",
+      );
+    return {
+      ...result,
+      ...(wakesCaller ? { wakesCaller: true } : {}),
+      ...(output === undefined ? {} : { output }),
+    };
+  },
+);
+
+const withAssembledWait =
+  (
+    deps: Parameters<typeof assembleThreadWait>[0],
+    waitForThread: ThreadManagementServiceShape["waitForThread"],
+  ): ThreadManagementServiceShape["waitForThread"] =>
+  (input) =>
+    waitForThread(input).pipe(Effect.flatMap((result) => assembleThreadWait(deps, input, result)));
 
 export const makeThreadCommandWaiter = ({
   getProjectThreadRecords,
@@ -540,7 +615,13 @@ export const makeThreadCommandWaiter = ({
       ),
   );
 
-  return { waitForThread, settleAfterRun, settleThread, interruptThread, forceStopThread };
+  return {
+    waitForThread: withAssembledWait({ getProjectThreadRecords, orchestrator }, waitForThread),
+    settleAfterRun,
+    settleThread,
+    interruptThread,
+    forceStopThread,
+  };
 };
 const SETTLE_AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1_000;
 const FORCE_STOP_REASON = "Force stopped by user";

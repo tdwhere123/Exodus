@@ -7,7 +7,13 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@exodus/contracts/execution";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
-import type { MessageId, NodeId, ProjectId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  MessageId,
+  NodeId,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import { threadTranscriptHeader } from "@exodus/shared/threadTranscript";
 import * as DateTime from "effect/DateTime";
@@ -26,7 +32,11 @@ import {
   hasEphemeralWorkerExecutionBinding,
   isNonWakingWorkerSubagent,
 } from "../../commands/thread/runtimeRequests.ts";
-import { SUBAGENT_RESULT_TURN_ITEM_TYPES, delegatedTaskProgress, delegatedTaskReportRuns } from "@exodus/provider-core/server/subagentProjection";
+import {
+  SUBAGENT_RESULT_TURN_ITEM_TYPES,
+  delegatedTaskProgress,
+  delegatedTaskReportRuns,
+} from "@exodus/provider-core/server/subagentProjection";
 import {
   delegatedTaskAwaitsWork,
   delegatedTaskResultRun,
@@ -38,22 +48,23 @@ import * as ServerEnvironment from "../../../../host/connection/endpoints/Server
 import { projectedRowEncodedBytes } from "../../history/threadHistoryPaging.ts";
 import { projectTurnItemForDetail } from "../../history/WireProjection.ts";
 import {
+  ThreadTranscriptTooLargeError,
+  ThreadManagementThreadNotFoundError,
+  ThreadManagementProjectionLoadError,
+  ThreadManagementProjectThreadsListError,
+  type ThreadManagementDelegatedTaskView,
+  type ThreadManagementError,
+  type ThreadManagementServiceShape,
+} from "./threadManagementTypes.ts";
+import {
   ACTIVE_RUN_STATUSES,
   isHumanRuntimeRequestItem,
   isTerminalRunStatus,
   LIVE_LISTED_THREAD_STATUSES,
   listedShellStatus,
   shellIsSnoozed,
-  ThreadTranscriptTooLargeError,
-  ThreadManagementThreadNotFoundError,
-  ThreadManagementProjectionLoadError,
-  ThreadManagementProjectThreadsListError,
   threadIsSettled,
-  type ThreadManagementDelegatedTaskView,
-  type ThreadManagementError,
-  type ThreadManagementListPageInput,
-  type ThreadManagementServiceShape,
-} from "./threadManagementTypes.ts";
+} from "./threadManagementProjection.ts";
 
 export const makeThreadQueries = Effect.fnUntraced(function* ({
   orchestrator,
@@ -164,11 +175,17 @@ export const makeThreadQueries = Effect.fnUntraced(function* ({
     getProjectThreadRecords,
     getThreadRecords: orchestrator.getThreadRecords,
   });
-  return { getThreadTranscript, getProjectThreadRecords, listProjectThreads, getTurnItem, ...listPage, ...reads };
+  return {
+    getThreadTranscript,
+    getProjectThreadRecords,
+    listProjectThreads,
+    getTurnItem,
+    ...listPage,
+    ...reads,
+  };
 });
 
-const listFailure = (cause: unknown) =>
-  new ThreadManagementProjectThreadsListError({ cause });
+const listFailure = (cause: unknown) => new ThreadManagementProjectThreadsListError({ cause });
 
 export const makeThreadListPage = ({
   listProjectThreads,
@@ -180,7 +197,9 @@ export const makeThreadListPage = ({
   readonly getShellSnapshot: ThreadManagementServiceShape["getShellSnapshot"];
 }) => {
   const shellsOf = Effect.fnUntraced(function* (
-    threads: ReadonlyArray<Pick<{ readonly id: ThreadId; readonly projectId: ProjectId }, "id" | "projectId">>,
+    threads: ReadonlyArray<
+      Pick<{ readonly id: ThreadId; readonly projectId: ProjectId }, "id" | "projectId">
+    >,
     includeInheritedItems: boolean,
   ) {
     if (threads.length === 0) return [];
@@ -199,64 +218,60 @@ export const makeThreadListPage = ({
   const listProjectThreadPage: ThreadManagementServiceShape["listProjectThreadPage"] = Effect.fn(
     "ThreadManagementService.listProjectThreadPage",
   )(function* (input) {
-      const projectThreads = yield* Effect.filter(
-        yield* listProjectThreads({
-          projectId: input.projectId,
-          includeSubagents: input.includeSubagents,
-        }),
-        (thread) => input.isVisible(thread),
+    const projectThreads = yield* Effect.filter(
+      yield* listProjectThreads({
+        projectId: input.projectId,
+        includeSubagents: input.includeSubagents,
+      }),
+      (thread) => input.isVisible(thread),
+    );
+    const statuses =
+      input.statuses === undefined || input.statuses.length === 0 ? null : new Set(input.statuses);
+    const titleContains = input.titleContains?.toLocaleLowerCase();
+    const mayBeLiveIds =
+      statuses !== null && [...statuses].every((status) => LIVE_LISTED_THREAD_STATUSES.has(status))
+        ? new Set(
+            (yield* listActiveShellIndex().pipe(Effect.mapError(listFailure))).flatMap((entry) =>
+              entry.mayBeLive ? [entry.id] : [],
+            ),
+          )
+        : null;
+    const candidates = projectThreads
+      .filter((thread) => mayBeLiveIds === null || mayBeLiveIds.has(thread.id))
+      .filter((thread) => input.settled === undefined || threadIsSettled(thread) === input.settled)
+      .filter(
+        (thread) =>
+          titleContains === undefined || thread.title.toLocaleLowerCase().includes(titleContains),
+      )
+      .filter(
+        (thread) =>
+          input.snoozed !== true ||
+          (thread.snoozedUntil != null &&
+            DateTime.toEpochMillis(thread.snoozedUntil) > input.nowMs),
       );
-      const statuses =
-        input.statuses === undefined || input.statuses.length === 0
-          ? null
-          : new Set(input.statuses);
-      const titleContains = input.titleContains?.toLocaleLowerCase();
-      const mayBeLiveIds =
-        statuses !== null && [...statuses].every((status) => LIVE_LISTED_THREAD_STATUSES.has(status))
-          ? new Set(
-              (yield* listActiveShellIndex().pipe(Effect.mapError(listFailure))).flatMap((entry) =>
-                entry.mayBeLive ? [entry.id] : [],
-              ),
-            )
-          : null;
-      const candidates = projectThreads
-        .filter((thread) => mayBeLiveIds === null || mayBeLiveIds.has(thread.id))
-        .filter(
-          (thread) =>
-            input.settled === undefined || threadIsSettled(thread) === input.settled,
-        )
-        .filter(
-          (thread) =>
-            titleContains === undefined || thread.title.toLocaleLowerCase().includes(titleContains),
-        )
-        .filter(
-          (thread) =>
-            input.snoozed !== true ||
-            (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > input.nowMs),
-        );
-      if (statuses === null && input.snoozed === undefined) {
-        return {
-          page: yield* shellsOf(
-            candidates.slice(input.cursor, input.cursor + input.limit),
-            input.includeInheritedItems,
-          ),
-          total: candidates.length,
-          cursor: input.cursor,
-          limit: input.limit,
-        };
-      }
-      const filtered = (yield* shellsOf(candidates, input.includeInheritedItems))
-        .filter((thread) => statuses === null || statuses.has(listedShellStatus(thread)))
-        .filter(
-          (thread) =>
-            input.snoozed === undefined || shellIsSnoozed(thread, input.nowMs) === input.snoozed,
-        );
+    if (statuses === null && input.snoozed === undefined) {
       return {
-        page: filtered.slice(input.cursor, input.cursor + input.limit),
-        total: filtered.length,
+        page: yield* shellsOf(
+          candidates.slice(input.cursor, input.cursor + input.limit),
+          input.includeInheritedItems,
+        ),
+        total: candidates.length,
         cursor: input.cursor,
         limit: input.limit,
       };
+    }
+    const filtered = (yield* shellsOf(candidates, input.includeInheritedItems))
+      .filter((thread) => statuses === null || statuses.has(listedShellStatus(thread)))
+      .filter(
+        (thread) =>
+          input.snoozed === undefined || shellIsSnoozed(thread, input.nowMs) === input.snoozed,
+      );
+    return {
+      page: filtered.slice(input.cursor, input.cursor + input.limit),
+      total: filtered.length,
+      cursor: input.cursor,
+      limit: input.limit,
+    };
   });
 
   return { listProjectThreadPage };
@@ -266,10 +281,7 @@ type ThreadRecordLookup = <K extends ProjectionRecordField>(
   threadId: ThreadId,
   fields: ReadonlyArray<K>,
   filter?: ProjectionRecordFilter,
-) => Effect.Effect<
-  ProjectionRecords<K>,
-  Orchestrator.OrchestratorV2Error | ThreadManagementError
->;
+) => Effect.Effect<ProjectionRecords<K>, Orchestrator.OrchestratorV2Error | ThreadManagementError>;
 
 type ThreadReadError = Orchestrator.OrchestratorV2Error | ThreadManagementError;
 
@@ -371,7 +383,8 @@ const makeGetTimelineMessages = ({
       [...messageIdsByThread],
       ([threadId, messageIds]) =>
         Effect.gen(function* () {
-          const projectId = threadId === input.shellId ? undefined : input.sourceProjects?.get(threadId);
+          const projectId =
+            threadId === input.shellId ? undefined : input.sourceProjects?.get(threadId);
           const records =
             projectId === undefined
               ? yield* getThreadRecords(threadId, ["messages"], { messageIds }).pipe(
@@ -398,41 +411,41 @@ const makeWorkerRuntimeRequestSourceIds = ({
   getThreadRecords,
 }: ThreadReadQueryDeps): ThreadManagementServiceShape["workerRuntimeRequestSourceIds"] =>
   Effect.fn("ThreadManagementService.workerRuntimeRequestSourceIds")(function* (target, rows) {
-      const sources = new Set(
-        rows
-          .filter(({ item }) => isHumanRuntimeRequestItem(item))
-          .map(({ sourceThreadId }) => sourceThreadId),
-      );
-      return new Set(
-        yield* Effect.filter(sources, (sourceId) =>
-          Effect.gen(function* () {
-            const loadError = (cause: unknown) =>
-              new ThreadManagementProjectionLoadError({
-                projectId: target.thread.projectId,
-                threadId: sourceId,
-                cause,
-              });
-            if (yield* hasEphemeralWorkerExecutionBinding(sourceId).pipe(Effect.mapError(loadError)))
-              return true;
-            const source =
-              sourceId === target.thread.id
-                ? target
-                : yield* getThreadRecords(sourceId, ["runs"]).pipe(Effect.mapError(loadError));
-            const parentId = source.thread.lineage.parentThreadId;
-            if (parentId === null) return false;
-            const { subagents } = yield* getThreadRecords(parentId, ["subagents"]).pipe(
-              Effect.mapError(loadError),
-            );
-            return isNonWakingWorkerSubagent({
-              childThreadId: sourceId,
-              forkedFrom: source.thread.forkedFrom,
-              parentSubagents: subagents,
-              taskIds: source.runs.flatMap((run) => run.delegatedTaskId ?? []),
+    const sources = new Set(
+      rows
+        .filter(({ item }) => isHumanRuntimeRequestItem(item))
+        .map(({ sourceThreadId }) => sourceThreadId),
+    );
+    return new Set(
+      yield* Effect.filter(sources, (sourceId) =>
+        Effect.gen(function* () {
+          const loadError = (cause: unknown) =>
+            new ThreadManagementProjectionLoadError({
+              projectId: target.thread.projectId,
+              threadId: sourceId,
+              cause,
             });
-          }),
-        ),
-      );
-    });
+          if (yield* hasEphemeralWorkerExecutionBinding(sourceId).pipe(Effect.mapError(loadError)))
+            return true;
+          const source =
+            sourceId === target.thread.id
+              ? target
+              : yield* getThreadRecords(sourceId, ["runs"]).pipe(Effect.mapError(loadError));
+          const parentId = source.thread.lineage.parentThreadId;
+          if (parentId === null) return false;
+          const { subagents } = yield* getThreadRecords(parentId, ["subagents"]).pipe(
+            Effect.mapError(loadError),
+          );
+          return isNonWakingWorkerSubagent({
+            childThreadId: sourceId,
+            forkedFrom: source.thread.forkedFrom,
+            parentSubagents: subagents,
+            taskIds: source.runs.flatMap((run) => run.delegatedTaskId ?? []),
+          });
+        }),
+      ),
+    );
+  });
 
 const makeLoadDelegatedTaskView = ({
   orchestrator,
@@ -548,7 +561,9 @@ const TASK_WAKE_EVENTS = [
 
 const isApprovalRequestKind = Schema.is(ProviderRequestKind);
 
-const isEndedTaskStatus = (status: OrchestrationV2Subagent["status"] | OrchestrationV2Run["status"]) =>
+const isEndedTaskStatus = (
+  status: OrchestrationV2Subagent["status"] | OrchestrationV2Run["status"],
+) =>
   status === "completed" ||
   status === "failed" ||
   status === "cancelled" ||

@@ -9,13 +9,13 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2GetTurnItemResult,
   OrchestrationV2ServerCommand,
+  OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestrationV2ConversationMessage,
   OrchestrationV2CreationSource,
   OrchestrationV2LinkedSender,
   OrchestrationV2Run,
   OrchestrationV2ShellThreadStatus,
   OrchestrationV2Subagent,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadShellSnapshot,
   OrchestrationV2ThreadProjection,
@@ -43,8 +43,6 @@ import {
   type ScheduledTaskId,
   type TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
-import * as DateTime from "effect/DateTime";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
@@ -125,6 +123,8 @@ export interface ThreadManagementWaitInput {
   readonly threadId: ThreadId;
   readonly runId?: RunId;
   readonly timeoutMs: number;
+  /** Parent that owns this thread as an app-owned delegated task, when a wait should wake it. */
+  readonly parentThreadId?: ThreadId | undefined;
   /**
    * Also wait until the thread's own delegated work settles: an ended run
    * still owes the thread's answer while a child, a background task or a
@@ -144,6 +144,38 @@ export interface ThreadManagementWaitResult {
   readonly timedOut: boolean;
   /** With `untilDelegatedWorkSettled`, once settled: the run with the thread's final answer. */
   readonly resultRun?: OrchestrationV2Run;
+  readonly wakesCaller?: boolean;
+  readonly output?: Schema.Json;
+}
+
+export interface ThreadManagementRequestDelegatedTaskInput {
+  readonly command: Extract<
+    OrchestrationV2ServerCommand,
+    { readonly type: "delegated_task.request" }
+  >;
+}
+
+export interface ThreadManagementRequestDelegatedTaskResult {
+  readonly taskId: NodeId;
+  readonly childThreadId: ThreadId | null;
+  readonly childRunId: RunId | undefined;
+  readonly workspacePreparation: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
+}
+
+export interface ThreadManagementCancelAppOwnedDelegatedTaskInput {
+  readonly parentThreadId: ThreadId;
+  readonly taskId: NodeId;
+  readonly reason: string;
+  readonly commandId: CommandId;
+  readonly disposeCommandId: CommandId;
+  readonly orphanCommandId: CommandId;
+  readonly queuedRunCommandId: (runId: RunId) => CommandId;
+  readonly stopDelegatedTasks: ThreadManagementServiceShape["stopDelegatedTasks"];
+}
+
+export interface ThreadManagementCancelAppOwnedDelegatedTaskResult {
+  readonly taskId: NodeId;
+  readonly status: "cancel_requested" | "completed" | "failed" | "cancelled" | "interrupted";
 }
 
 export interface ThreadManagementInterruptInput {
@@ -582,8 +614,18 @@ export interface ThreadManagementServiceShape {
     { readonly view: ThreadManagementDelegatedTaskView | null; readonly timedOut: boolean },
     ThreadManagementError
   >;
-  readonly requestDelegatedTask: (input: { readonly command: Extract<OrchestrationV2ServerCommand, { readonly type: "delegated_task.request" }> }) => Effect.Effect<{ readonly taskId: NodeId; readonly childThreadId: ThreadId | null; readonly childRunId: RunId | undefined; readonly workspacePreparation: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined }, ThreadManagementFailure | { readonly _tag: "ThreadManagementDelegatedTaskError" }>;
-  readonly cancelAppOwnedDelegatedTask: (input: { readonly parentThreadId: ThreadId; readonly taskId: NodeId; readonly reason: string; readonly commandId: CommandId; readonly disposeCommandId: CommandId; readonly orphanCommandId: CommandId; readonly queuedRunCommandId: (runId: RunId) => CommandId; readonly stopDelegatedTasks: ThreadManagementServiceShape["stopDelegatedTasks"] }) => Effect.Effect<{ readonly taskId: NodeId; readonly status: "cancel_requested" | "completed" | "failed" | "cancelled" | "interrupted" }, ThreadManagementFailure | { readonly _tag: "ThreadManagementDelegatedTaskError" }>;
+  readonly requestDelegatedTask: (
+    input: ThreadManagementRequestDelegatedTaskInput,
+  ) => Effect.Effect<
+    ThreadManagementRequestDelegatedTaskResult,
+    ThreadManagementFailure | { readonly _tag: "ThreadManagementDelegatedTaskError" }
+  >;
+  readonly cancelAppOwnedDelegatedTask: (
+    input: ThreadManagementCancelAppOwnedDelegatedTaskInput,
+  ) => Effect.Effect<
+    ThreadManagementCancelAppOwnedDelegatedTaskResult,
+    ThreadManagementFailure | { readonly _tag: "ThreadManagementDelegatedTaskError" }
+  >;
   readonly createSiblingThread: (
     input: ThreadManagementCreateSiblingInput,
   ) => Effect.Effect<
@@ -669,125 +711,4 @@ export interface ThreadManagementServiceShape {
   readonly streamStoredEvents: Orchestrator.OrchestratorV2["Service"]["streamStoredEvents"];
   readonly streamStoredEventsFrom: Orchestrator.OrchestratorV2["Service"]["streamStoredEventsFrom"];
   readonly streamDomainEvents: Orchestrator.OrchestratorV2["Service"]["streamDomainEvents"];
-}
-
-export const LIVE_LISTED_THREAD_STATUSES: ReadonlySet<OrchestrationV2ShellThreadStatus> = new Set([
-  "queued",
-  "preparing",
-  "starting",
-  "running",
-  "waiting",
-]);
-
-export function listedShellStatus(shell: OrchestrationV2ThreadShell): OrchestrationV2ShellThreadStatus {
-  if (shell.activityRunStatus != null) return shell.activityRunStatus;
-  if (shell.status === "failed") return shell.status;
-  return backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? []) ? "waiting" : shell.status;
-}
-
-export function threadIsSettled(
-  thread: Pick<OrchestrationV2ThreadShell, "settledOverride">,
-): boolean {
-  return thread.settledOverride === "settled";
-}
-
-export function shellIsSnoozed(
-  thread: Pick<
-    OrchestrationV2ThreadShell,
-    "snoozedUntil" | "snoozedAt" | "latestRunCompletedAt" | "status" | "pendingRuntimeRequest"
-  >,
-  nowMs: number,
-): boolean {
-  const until = thread.snoozedUntil == null ? null : DateTime.toEpochMillis(thread.snoozedUntil);
-  if (until === null || until <= nowMs) return false;
-  const snoozedAt = thread.snoozedAt == null ? null : DateTime.toEpochMillis(thread.snoozedAt);
-  if (
-    thread.pendingRuntimeRequest !== null &&
-    (thread.pendingRuntimeRequest.kind !== "user_input" ||
-      snoozedAt === null ||
-      DateTime.toEpochMillis(thread.pendingRuntimeRequest.createdAt) > snoozedAt)
-  ) {
-    return false;
-  }
-  const completedAt =
-    thread.latestRunCompletedAt == null
-      ? null
-      : DateTime.toEpochMillis(thread.latestRunCompletedAt);
-  return !(
-    thread.status === "failed" &&
-    (snoozedAt === null || (completedAt !== null && completedAt > snoozedAt))
-  );
-}
-
-export function isHumanRuntimeRequestItem(item: OrchestrationV2TurnItem): boolean {
-  return (
-    item.type === "user_input_request" ||
-    item.type === "approval_request" ||
-    (item.type === "user_message" && item.messageId.startsWith("async-answer:"))
-  );
-}
-
-export const ACTIVE_RUN_STATUSES = [
-  "preparing",
-  "starting",
-  "running",
-  "waiting",
-] as const satisfies ReadonlyArray<OrchestrationV2Run["status"]>;
-
-export function isActiveRun(run: OrchestrationV2Run): boolean {
-  return (ACTIVE_RUN_STATUSES as ReadonlyArray<OrchestrationV2Run["status"]>).includes(run.status);
-}
-
-export function isTerminalRunStatus(
-  status: OrchestrationV2Run["status"],
-): status is ThreadManagementTerminalRunStatus {
-  return (
-    status === "completed" ||
-    status === "failed" ||
-    status === "cancelled" ||
-    status === "interrupted" ||
-    status === "rolled_back"
-  );
-}
-
-export function latestRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs">,
-): OrchestrationV2Run | undefined {
-  return projection.runs.toSorted((left, right) => right.ordinal - left.ordinal)[0];
-}
-
-export function latestRestartContinuation(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-  run: OrchestrationV2Run,
-): OrchestrationV2Run {
-  let current = run;
-  for (let hops = 0; hops < runs.length; hops++) {
-    const next = runs.find((candidate) => candidate.restartContinuationOfRunId === current.id);
-    if (next === undefined) break;
-    current = next;
-  }
-  return current;
-}
-
-export function latestActiveRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs">,
-): OrchestrationV2Run | undefined {
-  return projection.runs
-    .filter(isActiveRun)
-    .toSorted((left, right) => right.ordinal - left.ordinal)[0];
-}
-
-export function latestSteerableRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerTurns">,
-): OrchestrationV2Run | undefined {
-  return projection.runs
-    .filter(
-      (run) =>
-        run.status === "running" &&
-        run.activeAttemptId !== null &&
-        projection.providerTurns.some(
-          (turn) => turn.runAttemptId === run.activeAttemptId && turn.status === "running",
-        ),
-    )
-    .toSorted((left, right) => right.ordinal - left.ordinal)[0];
 }

@@ -1,17 +1,7 @@
-import {
-  MessageId,
-  type NodeId,
-  type ThreadId,
-} from "@exodus/contracts/protocol/identity";
-import type {
-  ModelSelection,
-  OrchestrationV2Subagent,
-  RuntimeMode,
-} from "@exodus/contracts/execution";
-import { isWorkerDelegationId } from "../../../execution/binding/workerCausality.ts";
+import { MessageId } from "@exodus/contracts/protocol/identity";
+import type { ModelSelection, RuntimeMode } from "@exodus/contracts/execution";
 import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
-  type OrchestratorMcpFailure,
   type OrchestratorMcpThreadInterruptInput,
   type OrchestratorMcpThreadInterruptResult,
   type OrchestratorMcpThreadSendInput,
@@ -83,7 +73,7 @@ function stableOperationMessageId(input: {
 
 type ThreadControlManagement = Pick<
   ThreadManagementService.ThreadManagementService["Service"],
-  "getThreadRecords" | "sendToThread" | "waitForThread" | "interruptThread" | "stopThread"
+  "sendToThread" | "waitForThread" | "interruptThread" | "stopThread"
 >;
 
 interface ThreadControlDependencies {
@@ -93,17 +83,12 @@ interface ThreadControlDependencies {
     "loadScopedThread" | "assertLiveCallerForOtherThread"
   >;
   readonly requestKey: (clientRequestId: string | undefined) => Effect.Effect<string>;
-  readonly loadTasks: (
-    threadId: ThreadId,
-    taskIds: ReadonlyArray<NodeId>,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2Subagent>, OrchestratorMcpFailure>;
 }
 
 export const makeThreadControl = ({
   threadManagement,
   callerContext,
   requestKey,
-  loadTasks,
 }: ThreadControlDependencies) => {
   // Shares OrchestratorMcpService.interruptThread's span for full-thread stop requests.
   const stopThread = Effect.fnUntraced(function* (
@@ -210,53 +195,24 @@ export const makeThreadControl = ({
         threadId: input.threadId,
         ...(input.runId === undefined ? {} : { runId: input.runId }),
         timeoutMs: threadWaitTimeoutMs(input.timeoutMs),
+        ...(parent === undefined ? {} : { parentThreadId: parent.thread.id }),
         ...(input.untilDelegatedWorkSettled === true ? { untilDelegatedWorkSettled: true } : {}),
         ...(input.untilOutput === true ? { untilOutput: true } : {}),
       })
       .pipe(Effect.mapError(threadManagementFailure));
     const status = result.run === null ? "idle" : runOutcome(result.run);
-    // A task's first run carries no task id; the child's untagged runs continue that task
-    // until it has a result.
-    const taskId =
-      result.run?.delegatedTaskId ??
-      (target.thread.forkedFrom?.type === "node" ? target.thread.forkedFrom.nodeId : undefined);
-    const ownedTask =
-      result.timedOut &&
-      status !== "waiting" &&
-      parent !== undefined &&
-      taskId !== undefined &&
-      (yield* loadTasks(parent.thread.id, [taskId])).some(
-        (task) =>
-          task.id === taskId &&
-          task.origin === "app_owned" &&
-          task.threadId === parent.thread.id &&
-          task.childThreadId === input.threadId &&
-          task.completionWake !== "never" &&
-          task.completionDelivery?.state !== "disposed" &&
-          (result.run?.delegatedTaskId !== undefined || task.result === null),
-      );
-    // A child waiting on a question or approval needs an answer, not a wake.
-    const wakesCaller =
-      ownedTask &&
-      !(yield* threadManagement
-        .getThreadRecords(input.threadId, ["runtimeRequests"])
-        .pipe(Effect.mapError(threadManagementFailure))).runtimeRequests.some(
-        (request) => request.status === "pending" && request.responseCapability.type === "live",
-      );
     return {
       threadId: input.threadId,
       runId: result.run?.id ?? null,
       status,
       timedOut: result.timedOut,
-      ...(wakesCaller ? { next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } : {}),
+      ...(result.wakesCaller === true ? { next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } : {}),
       ...(result.resultRun === undefined
         ? {}
         : {
             resultRun: { runId: result.resultRun.id, status: runOutcome(result.resultRun) },
           }),
-      ...(result.run?.output === undefined || (taskId !== undefined && isWorkerDelegationId(taskId))
-        ? {}
-        : { output: result.run.output.value }),
+      ...(result.output === undefined ? {} : { output: result.output }),
     } satisfies OrchestratorMcpThreadWaitResult;
   });
 

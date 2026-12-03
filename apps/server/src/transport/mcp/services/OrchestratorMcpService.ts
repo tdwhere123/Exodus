@@ -204,7 +204,6 @@ const make = Effect.gen(function* () {
     threadManagement,
     callerContext,
     requestKey,
-    loadTasks,
   });
 
   const requestSecret = makeRequestSecret({

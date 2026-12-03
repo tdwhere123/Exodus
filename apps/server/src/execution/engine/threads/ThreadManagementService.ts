@@ -45,13 +45,15 @@ export {
   ThreadManagementSiblingCreateError,
   ThreadManagementError,
   type ThreadManagementServiceShape,
+} from "./management/threadManagementTypes.ts";
+export {
   ACTIVE_RUN_STATUSES,
   isTerminalRunStatus,
   listedShellStatus,
   isHumanRuntimeRequestItem,
   latestRun,
   latestActiveRun,
-} from "./management/threadManagementTypes.ts";
+} from "./management/threadManagementProjection.ts";
 export { ThreadManagementDelegatedTaskError };
 
 export class ThreadManagementService extends Context.Service<
@@ -113,7 +115,9 @@ const make = Effect.gen(function* () {
   });
   const stopThread = makeStopThread({ dispatch, stopDelegatedTasks });
   const { requestDelegatedTask, cancelAppOwnedDelegatedTask } = makeThreadDelegation({
-    dispatch, orchestrator, loadDelegatedTaskView,
+    dispatch,
+    orchestrator,
+    loadDelegatedTaskView,
   });
   return ThreadManagementService.of({
     searchThreadStream: orchestrator.searchThreadStream,
