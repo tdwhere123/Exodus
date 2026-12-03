@@ -15,22 +15,24 @@ import { quoteGitPatchPath } from "@exodus/shared/gitPatchPath";
 import { splitNullSeparatedGitStdoutPaths } from "./GitVcsDriverCore.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
-import {
-  WORKSPACE_FILES_MAX_OUTPUT_BYTES,
-  type GitVcsWorkspace,
-} from "./GitVcsWorkspace.ts";
+import { WORKSPACE_FILES_MAX_OUTPUT_BYTES, type GitVcsWorkspace } from "./GitVcsWorkspace.ts";
 import { makeGitVcsCheckpointRestore } from "./GitVcsCheckpointRestore.ts";
 import * as CheckpointUntrackedBlobs from "../worktrees/checkpointUntrackedBlobs.ts";
-
-const FLAGGED_INDEX_ENTRIES_MAX_BYTES = 1024 * 1024;
-const CHECKPOINT_RECOVERY_MAX_CANDIDATES = 64;
-const CHECKPOINT_RECOVERY_TIMEOUT = "5 seconds";
-export const HEAD_MOVES_SCAN_LIMIT = 512;
-export const HEAD_MARK_TRAILER = "T3-Head-Moved-At";
-const HEAD_MARK_TRAILER_PATTERN = new RegExp(`^${HEAD_MARK_TRAILER}: (\\d+) (\\d+)$`, "m");
-
-export const excludedPathspecs = (excludePaths: ReadonlyArray<string> | undefined) =>
-  (excludePaths ?? []).map((relativePath) => `:(exclude,literal)${relativePath}`);
+import {
+  CAPTURE_REPOSITORY_REV_PARSE_ARGS,
+  CHECKPOINT_IDENTITY,
+  CHECKPOINT_INDEX_CONFIG,
+  CHECKPOINT_RECOVERY_MAX_CANDIDATES,
+  CHECKPOINT_RECOVERY_TIMEOUT,
+  FLAGGED_INDEX_ENTRIES_MAX_BYTES,
+  HEAD_MARK_TRAILER,
+  HEAD_MARK_TRAILER_PATTERN,
+  HEAD_MOVES_SCAN_LIMIT,
+  checkpointDurableWrite,
+  checkpointLongPaths,
+  excludedPathspecs,
+  readHeadMovesArgs,
+} from "./GitVcsCheckpoint.ts";
 
 export const makeGitVcsCheckpoints = Effect.fn("makeGitVcsCheckpoints")(function* (
   workspace: GitVcsWorkspace,
@@ -39,11 +41,8 @@ export const makeGitVcsCheckpoints = Effect.fn("makeGitVcsCheckpoints")(function
   const random = yield* SecureRandom.SecureRandom;
   const hostPlatform = yield* HostProcess.Platform;
   const untrackedBlobs = CheckpointUntrackedBlobs.make(execute, fileSystem);
-  const durableWrite = [
-    "-c", "core.fsync=objects,reference", "-c", "core.fsyncMethod=fsync",
-    ...(hostPlatform === "darwin" || hostPlatform === "win32" ? ["-c", "core.fsyncMethod=batch"] : []),
-  ] as const;
-  const longPaths = hostPlatform === "win32" ? ["-c", "core.longpaths=true"] : [];
+  const durableWrite = checkpointDurableWrite(hostPlatform);
+  const longPaths = checkpointLongPaths(hostPlatform);
   const hasHeadCommit = (cwd: string, env?: NodeJS.ProcessEnv) =>
     execute({
       operation: "GitVcsDriver.checkpoints.hasHeadCommit",
@@ -52,7 +51,9 @@ export const makeGitVcsCheckpoints = Effect.fn("makeGitVcsCheckpoints")(function
       allowNonZeroExit: true,
       ...(env !== undefined ? { env } : {}),
     }).pipe(Effect.map((result) => result.exitCode === 0));
-  const resolveGitCommonDir = Effect.fn("GitVcsDriver.resolveGitCommonDir")(function* (cwd: string) {
+  const resolveGitCommonDir = Effect.fn("GitVcsDriver.resolveGitCommonDir")(function* (
+    cwd: string,
+  ) {
     const result = yield* execute({
       operation: "GitVcsDriver.checkpoints.resolveGitCommonDir",
       cwd,
@@ -69,10 +70,7 @@ export const makeGitVcsCheckpoints = Effect.fn("makeGitVcsCheckpoints")(function
     const result = yield* execute({
       operation: VcsProcess.CHECKPOINT_CAPTURE_OPERATION,
       cwd,
-      args: [
-        "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-path", "index",
-        "--show-toplevel", "--show-prefix", "--verify", "--quiet", "HEAD",
-      ],
+      args: [...CAPTURE_REPOSITORY_REV_PARSE_ARGS],
       allowNonZeroExit: true,
     });
     const headExists = result.exitCode === 0;
@@ -119,10 +117,7 @@ export const makeGitVcsCheckpoints = Effect.fn("makeGitVcsCheckpoints")(function
     execute({
       operation: VcsProcess.CHECKPOINT_CAPTURE_OPERATION,
       cwd,
-      args: [
-        "-c", "log.showSignature=false", "log", "--walk-reflogs", "-n",
-        String(HEAD_MOVES_SCAN_LIMIT), "--date=unix", "--format=%H %gd %gs", "HEAD", "--",
-      ],
+      args: [...readHeadMovesArgs(HEAD_MOVES_SCAN_LIMIT)],
       allowNonZeroExit: true,
     }).pipe(
       Effect.map((result) =>
@@ -147,10 +142,7 @@ export const makeGitVcsCheckpoints = Effect.fn("makeGitVcsCheckpoints")(function
         ? undefined
         : yield* filterIgnoredPaths(input.cwd, input.excludePaths),
     );
-    const indexConfig = [
-      "-c", "core.fsmonitor=false", "-c", "sparse.expectFilesOutsideOfPatterns=false",
-      "-c", "core.splitIndex=false", "-c", "splitIndex.sharedIndexExpire=never",
-    ];
+    const indexConfig = CHECKPOINT_INDEX_CONFIG;
     const { gitCommonDir, indexPath, topLevel, prefix, headExists, head } =
       yield* resolveCaptureRepository(input.cwd);
     const headMoves = head === undefined ? [] : yield* readHeadMoves(input.cwd);
@@ -195,10 +187,7 @@ export const makeGitVcsCheckpoints = Effect.fn("makeGitVcsCheckpoints")(function
       GIT_ALTERNATE_OBJECT_DIRECTORIES: quotedObjects.startsWith('"')
         ? quotedObjects
         : `"${quotedObjects}"`,
-      GIT_AUTHOR_NAME: "T3 Code",
-      GIT_AUTHOR_EMAIL: "t3code@users.noreply.github.com",
-      GIT_COMMITTER_NAME: "T3 Code",
-      GIT_COMMITTER_EMAIL: "t3code@users.noreply.github.com",
+      ...CHECKPOINT_IDENTITY,
     };
 
     const cleanupTempIndex = Effect.forEach(
@@ -436,20 +425,27 @@ export const makeGitVcsCheckpoints = Effect.fn("makeGitVcsCheckpoints")(function
           operation,
           cwd: input.cwd,
           args: [
-            ...indexConfig, ...durableWrite, ...longPaths, "-c", "core.safecrlf=false", "add",
+            ...indexConfig,
+            ...durableWrite,
+            ...longPaths,
+            "-c",
+            "core.safecrlf=false",
+            "add",
             ...(ignoreErrors ? ["--ignore-errors"] : []),
             ...(sparseCheckout ? ["--sparse"] : []),
-            workspaceIgnored ? "-u" : "-A", "--", ".", ...exclusionPathspecs, ...exclusions,
+            workspaceIgnored ? "-u" : "-A",
+            "--",
+            ".",
+            ...exclusionPathspecs,
+            ...exclusions,
           ],
           env: commitEnv,
-        })
-          .pipe(
-            Effect.catchIf(
-              (error) =>
-                ignoreErrors && error._tag === "VcsProcessExitError" && error.exitCode === 1,
-              () => Effect.void,
-            ),
-          );
+        }).pipe(
+          Effect.catchIf(
+            (error) => ignoreErrors && error._tag === "VcsProcessExitError" && error.exitCode === 1,
+            () => Effect.void,
+          ),
+        );
       const stagingAt = yield* Clock.currentTimeMillis;
       yield* stageFiles([]).pipe(
         Effect.catchTags({
@@ -787,10 +783,7 @@ export const makeGitVcsCheckpoints = Effect.fn("makeGitVcsCheckpoints")(function
     listSubmodules,
     longPaths,
     durableWrite,
-    excludedPathspecs,
     readHeadMoves,
-    headMovesScanLimit: HEAD_MOVES_SCAN_LIMIT,
-    headMarkTrailer: HEAD_MARK_TRAILER,
   });
   checkpoints = { captureCheckpoint, ...restore };
   return checkpoints;
