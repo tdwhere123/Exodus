@@ -18,13 +18,15 @@ import { quoteGitPatchPath } from "@exodus/shared/gitPatchPath";
 import { splitNullSeparatedGitStdoutPaths } from "./GitVcsDriverCore.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
-import { WORKSPACE_FILES_MAX_OUTPUT_BYTES } from "./GitVcsWorkspace.ts";
+import {
+  HEAD_MOVES_SCAN_LIMIT,
+  WORKSPACE_FILES_MAX_OUTPUT_BYTES,
+} from "./GitVcsWorkspace.ts";
 import * as CheckpointUntrackedBlobs from "../worktrees/checkpointUntrackedBlobs.ts";
 
 const FLAGGED_INDEX_ENTRIES_MAX_BYTES = 1024 * 1024;
 const CHECKPOINT_RECOVERY_MAX_CANDIDATES = 64;
 const CHECKPOINT_RECOVERY_TIMEOUT = "5 seconds";
-export const HEAD_MOVES_SCAN_LIMIT = 512;
 export const HEAD_MARK_TRAILER = "T3-Head-Moved-At";
 const HEAD_MARK_TRAILER_PATTERN = new RegExp(`^${HEAD_MARK_TRAILER}: (\\d+) (\\d+)$`, "m");
 
