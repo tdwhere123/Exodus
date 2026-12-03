@@ -149,7 +149,7 @@ export function ConnectedPreviewWorkspace(props: ConnectedPreviewWorkspaceProps)
                     <T>Loading preview</T>
                   </EmptyTitle>
                   <EmptyDescription>
-                    <T>Connecting to browser preview session.</T>
+                    <T>Opening preview…</T>
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>
@@ -165,11 +165,11 @@ export function ConnectedPreviewWorkspace(props: ConnectedPreviewWorkspaceProps)
                     <T>Preview failed to load</T>
                   </EmptyTitle>
                   <EmptyDescription>
-                    {props.errorMessage ?? gt("Unable to render the preview session.")}
+                    {props.errorMessage ?? gt("Could not load this preview.")}
                   </EmptyDescription>
                 </EmptyHeader>
                 {props.onRetry && (
-                  <Button variant="outline" size="sm" onClick={props.onRetry}>
+                  <Button variant="secondary" size="sm" onClick={props.onRetry}>
                     <ArrowClockwise />
                     <T>Retry</T>
                   </Button>
@@ -195,12 +195,12 @@ export function ConnectedPreviewWorkspace(props: ConnectedPreviewWorkspaceProps)
                   <EmptyDescription>
                     {props.errorMessage ??
                       (props.status === "disconnected"
-                        ? gt("This browser preview session has closed or disconnected.")
-                        : gt("No active environment or browser session is attached."))}
+                        ? gt("This preview session has disconnected.")
+                        : gt("No browser preview is active."))}
                   </EmptyDescription>
                 </EmptyHeader>
                 {props.onRetry && (
-                  <Button variant="outline" size="sm" onClick={props.onRetry}>
+                  <Button variant="secondary" size="sm" onClick={props.onRetry}>
                     <ArrowClockwise />
                     <T>Retry</T>
                   </Button>

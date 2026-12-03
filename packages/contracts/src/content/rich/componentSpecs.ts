@@ -1,10 +1,18 @@
 import * as Schema from "effect/Schema";
 
 import {
+  RICH_UI_CHART_MAX_BYTES,
+  RICH_UI_CHART_MAX_POINTS,
+  RICH_UI_CHART_MAX_SERIES,
   RICH_UI_CHECKLIST_MAX_OPTIONS,
   RICH_UI_EXCERPT_MAX_CHARS,
   RICH_UI_FORM_MAX_FIELDS,
   RICH_UI_METRIC_COMPARE_MAX_ITEMS,
+  RICH_UI_OPTION_COMPARE_MAX_OPTIONS,
+  RICH_UI_OPTION_COMPARE_MAX_POINTS,
+  RICH_UI_OPTION_COMPARE_MIN_OPTIONS,
+  RICH_UI_SPEC_SHEET_MAX_ITEMS,
+  RICH_UI_STEPS_MAX_ITEMS,
   RICH_UI_TABLE_MAX_BYTES,
   RICH_UI_TABLE_MAX_CELL_CHARS,
   RICH_UI_TABLE_MAX_COLUMNS,
@@ -12,10 +20,14 @@ import {
   RICH_UI_VIEW_MAX_BYTES,
   RICH_UI_VIEW_MAX_COMPONENTS,
   RichArtifactPreviewComponent,
+  RichChartComponent,
   RichChoiceChecklistComponent,
   RichExcerptComponent,
   RichFormComponent,
   RichMetricCompareComponent,
+  RichOptionCompareComponent,
+  RichSpecSheetComponent,
+  RichStepsComponent,
   RichTableComponent,
   RichUiDegradedComponent,
   RichUiInvalidatedComponent,
@@ -37,8 +49,22 @@ const tableLimits = {
   maxBytes: RICH_UI_TABLE_MAX_BYTES,
 } as const;
 
+const chartLimits = {
+  maxPoints: RICH_UI_CHART_MAX_POINTS,
+  maxSeries: RICH_UI_CHART_MAX_SERIES,
+  maxBytes: RICH_UI_CHART_MAX_BYTES,
+} as const;
+
 const metricCompareLimits = {
   maxItems: RICH_UI_METRIC_COMPARE_MAX_ITEMS,
+} as const;
+
+const specSheetLimits = {
+  maxItems: RICH_UI_SPEC_SHEET_MAX_ITEMS,
+} as const;
+
+const stepsLimits = {
+  maxItems: RICH_UI_STEPS_MAX_ITEMS,
 } as const;
 
 const excerptLimits = {
@@ -47,6 +73,12 @@ const excerptLimits = {
 
 const choiceChecklistLimits = {
   maxOptions: RICH_UI_CHECKLIST_MAX_OPTIONS,
+} as const;
+
+const optionCompareLimits = {
+  minOptions: RICH_UI_OPTION_COMPARE_MIN_OPTIONS,
+  maxOptions: RICH_UI_OPTION_COMPARE_MAX_OPTIONS,
+  maxPoints: RICH_UI_OPTION_COMPARE_MAX_POINTS,
 } as const;
 
 const formLimits = {
@@ -81,6 +113,23 @@ export const RICH_UI_COMPONENT_SPECS = {
       }
     },
   },
+  chart: {
+    kind: "chart",
+    schema: RichChartComponent,
+    interactionChannel: "local",
+    sourceScoped: false,
+    maxInspectionDepth: RICH_UI_COMPONENT_MAX_INSPECTION_DEPTH,
+    limits: chartLimits,
+    exceedsRawLimit: (raw: Readonly<Record<string, unknown>>): boolean => {
+      if (Array.isArray(raw.labels) && raw.labels.length > chartLimits.maxPoints) return true;
+      if (Array.isArray(raw.series) && raw.series.length > chartLimits.maxSeries) return true;
+      try {
+        return utf8ByteLength(JSON.stringify(raw)) > chartLimits.maxBytes;
+      } catch {
+        return true;
+      }
+    },
+  },
   metric_compare: {
     kind: "metric_compare",
     schema: RichMetricCompareComponent,
@@ -90,6 +139,26 @@ export const RICH_UI_COMPONENT_SPECS = {
     limits: metricCompareLimits,
     exceedsRawLimit: (raw: Readonly<Record<string, unknown>>): boolean =>
       Array.isArray(raw.items) && raw.items.length > metricCompareLimits.maxItems,
+  },
+  spec_sheet: {
+    kind: "spec_sheet",
+    schema: RichSpecSheetComponent,
+    interactionChannel: "readonly",
+    sourceScoped: false,
+    maxInspectionDepth: RICH_UI_COMPONENT_MAX_INSPECTION_DEPTH,
+    limits: specSheetLimits,
+    exceedsRawLimit: (raw: Readonly<Record<string, unknown>>): boolean =>
+      Array.isArray(raw.items) && raw.items.length > specSheetLimits.maxItems,
+  },
+  steps: {
+    kind: "steps",
+    schema: RichStepsComponent,
+    interactionChannel: "readonly",
+    sourceScoped: false,
+    maxInspectionDepth: RICH_UI_COMPONENT_MAX_INSPECTION_DEPTH,
+    limits: stepsLimits,
+    exceedsRawLimit: (raw: Readonly<Record<string, unknown>>): boolean =>
+      Array.isArray(raw.steps) && raw.steps.length > stepsLimits.maxItems,
   },
   excerpt: {
     kind: "excerpt",
@@ -110,6 +179,16 @@ export const RICH_UI_COMPONENT_SPECS = {
     limits: choiceChecklistLimits,
     exceedsRawLimit: (raw: Readonly<Record<string, unknown>>): boolean =>
       Array.isArray(raw.options) && raw.options.length > choiceChecklistLimits.maxOptions,
+  },
+  option_compare: {
+    kind: "option_compare",
+    schema: RichOptionCompareComponent,
+    interactionChannel: "server",
+    sourceScoped: false,
+    maxInspectionDepth: RICH_UI_COMPONENT_MAX_INSPECTION_DEPTH,
+    limits: optionCompareLimits,
+    exceedsRawLimit: (raw: Readonly<Record<string, unknown>>): boolean =>
+      Array.isArray(raw.options) && raw.options.length > optionCompareLimits.maxOptions,
   },
   form: {
     kind: "form",
@@ -139,18 +218,26 @@ export type RichUiComponentSpec<Kind extends RichUiComponentKind = RichUiCompone
 
 export const RICH_UI_COMPONENT_KINDS = [
   RICH_UI_COMPONENT_SPECS.table.kind,
+  RICH_UI_COMPONENT_SPECS.chart.kind,
   RICH_UI_COMPONENT_SPECS.metric_compare.kind,
+  RICH_UI_COMPONENT_SPECS.spec_sheet.kind,
+  RICH_UI_COMPONENT_SPECS.steps.kind,
   RICH_UI_COMPONENT_SPECS.excerpt.kind,
   RICH_UI_COMPONENT_SPECS.choice_checklist.kind,
+  RICH_UI_COMPONENT_SPECS.option_compare.kind,
   RICH_UI_COMPONENT_SPECS.form.kind,
   RICH_UI_COMPONENT_SPECS.artifact_preview.kind,
 ] as const;
 
 export const RichUiInputComponent = Schema.Union([
   RICH_UI_COMPONENT_SPECS.table.schema,
+  RICH_UI_COMPONENT_SPECS.chart.schema,
   RICH_UI_COMPONENT_SPECS.metric_compare.schema,
+  RICH_UI_COMPONENT_SPECS.spec_sheet.schema,
+  RICH_UI_COMPONENT_SPECS.steps.schema,
   RICH_UI_COMPONENT_SPECS.excerpt.schema,
   RICH_UI_COMPONENT_SPECS.choice_checklist.schema,
+  RICH_UI_COMPONENT_SPECS.option_compare.schema,
   RICH_UI_COMPONENT_SPECS.form.schema,
   RICH_UI_COMPONENT_SPECS.artifact_preview.schema,
 ]);

@@ -1,18 +1,15 @@
 import { GTProvider, initializeGT } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../render";
 import { RoomHeader } from "~/domains/conversation/room/RoomHeader";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
-describe("RoomHeader interactive member avatars", () => {
-  it("opens portaled menus on avatar right-click to change coordinator and on + to add a bot", async () => {
-    const onSetCoordinator = vi.fn();
-    const onAddMember = vi.fn();
-    const onRemoveMember = vi.fn();
-    const onConfigureMember = vi.fn();
+describe("RoomHeader companion triggers", () => {
+  it("opens the Room companion card from both the circular avatar cluster and title without inline add/member menus", async () => {
+    const onOpenCompanion = vi.fn();
 
     await using screen = await render(
       <GTProvider locale="en" translations={{ en: {} }}>
@@ -22,32 +19,24 @@ describe("RoomHeader interactive member avatars", () => {
             { botId: "lin", name: "Lin" },
             { botId: "ada", name: "Ada" },
           ]}
-          coordinatorId="lin"
-          availableBots={[{ botId: "ren", name: "Ren" }]}
-          onSetCoordinator={onSetCoordinator}
-          onAddMember={onAddMember}
-          onRemoveMember={onRemoveMember}
-          onConfigureMember={onConfigureMember}
+          coordinatorId="ada"
+          onOpenCompanion={onOpenCompanion}
         />
       </GTProvider>,
       { router: false },
     );
 
-    const adaTrigger = screen.container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Ada actions"]',
-    )!;
-    adaTrigger.dispatchEvent(
-      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 60, clientY: 30 }),
-    );
-    await userEvent.click(page.getByRole("menuitem", { name: "Set as coordinator" }));
-    expect(onSetCoordinator).toHaveBeenCalledWith("ada");
+    expect(screen.container.querySelector('[data-slot="room-header-add-member"]')).toBeNull();
+    expect(screen.container.querySelector('[data-slot="room-header-member-trigger"]')).toBeNull();
 
-    await userEvent.click(screen.getByRole("button", { name: "Add member to Room" }));
-    await userEvent.click(page.getByRole("menuitem", { name: "Ren" }));
-    expect(onAddMember).toHaveBeenCalledWith("ren");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Toggle Room companion for Design review" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Design review" }));
+    expect(onOpenCompanion).toHaveBeenCalledTimes(2);
   });
 
-  it("toggles companion from the native avatar trigger and renders trailing actions without onToggleCompanion", async () => {
+  it("toggles companion from a custom avatar stack trigger and renders trailing actions without onToggleCompanion", async () => {
     const onOpenCompanion = vi.fn();
     const onSearch = vi.fn();
 

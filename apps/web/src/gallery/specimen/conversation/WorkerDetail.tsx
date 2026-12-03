@@ -9,7 +9,7 @@ import type {
 } from "~/domains/work/worker/workerTypes";
 
 import { pick } from "../i18n/localizedCopy";
-import type { SpecimenContext } from "../specimenData";
+import { SPECIMEN_WORKER_MODELS, type SpecimenContext } from "../specimenData";
 import { SORT_FILES, workspaceCopies } from "../workbench/workspaceCopies";
 
 export function workerSummaries(context: SpecimenContext) {
@@ -22,6 +22,7 @@ export function workerSummaries(context: SpecimenContext) {
             title: copy.label!,
             elapsedLabel: copy.id === "sort" ? "2m" : "48s",
             state: copy.id === "sort" ? ("waiting" as const) : ("running" as const),
+            modelLabel: copy.workerModel ?? SPECIMEN_WORKER_MODELS[copy.workerId]!,
             workCopyLabel:
               pick({ zh: "独立副本 · ", en: "Isolated copy · " }, context.locale) + copy.branch,
             responsibleBotName: bot?.name ?? "Mira",
@@ -59,6 +60,7 @@ function workerItem(context: SpecimenContext, id: string): WorkerStackItem {
           onQuickAction: () => context.activity.decide(id, "approved"),
         }
       : {}),
+    modelLabel: copy.workerModel ?? SPECIMEN_WORKER_MODELS[id]!,
     dispatchedByName: bot?.name ?? "Mira",
     responsibleBotName: bot?.name ?? "Mira",
     responsibleBotPortraitSrc: bot?.portraitSrc ?? "",

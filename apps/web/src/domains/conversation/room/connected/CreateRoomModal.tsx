@@ -299,7 +299,7 @@ function CreateRoomModalBody({
                       <span data-slot="connected-room-member-name">{bot.name}</span>
                     </label>
                     {isCoordinator ? (
-                      <Badge variant="info" size="sm">
+                      <Badge variant="secondary" size="sm">
                         <T>Coordinator</T>
                       </Badge>
                     ) : null}
@@ -385,7 +385,7 @@ function CreateRoomModalBody({
       <DialogFooter>
         <DialogClose
           render={
-            <Button type="button" variant="outline" disabled={isSubmitting}>
+            <Button type="button" variant="ghost-muted" disabled={isSubmitting}>
               <T>Cancel</T>
             </Button>
           }

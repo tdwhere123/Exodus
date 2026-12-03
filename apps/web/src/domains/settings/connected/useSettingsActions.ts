@@ -10,12 +10,7 @@ import type { PersonaDocumentView } from "@exodus/contracts/bot";
 import { Persona } from "@exodus/client-runtime/bot";
 import type { ServerConfig, ServerProvider, ServerSettings } from "@exodus/contracts/host";
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
-import {
-  AuthSessionId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type EnvironmentId,
-} from "@exodus/contracts/protocol/identity";
+import { AuthSessionId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { msg, useGT } from "gt-react";
 import { useState, type ChangeEvent } from "react";
@@ -31,6 +26,8 @@ import { serverEnvironment } from "~/state/server";
 import { shellEnvironment } from "~/state/shell";
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { ReasoningEffortLevel, UserProfilePatch } from "../settingsTypes";
+import { findModelProviderInstance, readCustomModelsFromInstance } from "./settingsProjection";
+import { resolvePrimaryPiProvider } from "./useProviderAuthController";
 
 const AVATAR_MAX_EDGE_PX = 256;
 
@@ -81,29 +78,6 @@ async function compressImageFileToDataUrl(file: File): Promise<string> {
     image.onerror = () => resolve(fileDataUrl);
     image.src = fileDataUrl;
   });
-}
-
-function readCustomModelList(config: unknown): ReadonlyArray<{ slug: string; name: string }> {
-  if (!config || typeof config !== "object" || Array.isArray(config)) return [];
-  const raw = (config as { readonly customModels?: unknown }).customModels;
-  if (!Array.isArray(raw)) return [];
-  const entries: Array<{ slug: string; name: string }> = [];
-  for (const item of raw) {
-    if (typeof item === "string" && item.trim().length > 0) {
-      entries.push({ slug: item.trim(), name: item.trim() });
-    } else if (
-      item &&
-      typeof item === "object" &&
-      "slug" in item &&
-      typeof item.slug === "string" &&
-      item.slug.trim().length > 0
-    ) {
-      const slug = item.slug.trim();
-      const rawName = "name" in item && typeof item.name === "string" ? item.name.trim() : "";
-      entries.push({ slug, name: rawName || slug });
-    }
-  }
-  return entries;
 }
 
 export type SettingsDispatchCommand = (
@@ -360,13 +334,11 @@ export function useSettingsActions(options: UseSettingsActionsOptions) {
 
   const handleChangeDefaultModel = (modelId: string) => {
     if (!options.resolvedEnvId) return;
-    const matchingProvider = options.serverProviders.find(
-      (provider) =>
-        provider.models.some((model) => model.slug === modelId) ||
-        readCustomModelList(
-          options.environmentSettings.providerInstances[provider.instanceId]?.config,
-        ).some((custom) => custom.slug === modelId),
-    );
+    const matchingProvider = findModelProviderInstance({
+      modelId,
+      providers: options.serverProviders,
+      serverSettings: options.environmentSettings,
+    });
     const instanceId =
       matchingProvider?.instanceId ??
       options.environmentSettings.textGenerationModelSelection.instanceId;
@@ -414,18 +386,32 @@ export function useSettingsActions(options: UseSettingsActionsOptions) {
     const envId = options.resolvedEnvId;
     const trimmedSlug = slug.trim();
     if (!trimmedSlug || !envId) return;
-    const instanceId = ProviderInstanceId.make(providerId);
+    const runtime = options.serverProviders.find((provider) => provider.instanceId === providerId);
+    const provider = runtime ?? resolvePrimaryPiProvider(options.serverProviders);
+    if (!provider) {
+      options.markError(gt("The model provider is unavailable."));
+      return;
+    }
+    const instanceId = provider.instanceId;
+    const prefix = trimmedSlug.split("/", 1)[0];
+    const qualified =
+      trimmedSlug.includes("/") &&
+      (prefix === providerId ||
+        provider.subProviders?.some((upstream) => upstream.name === prefix) ||
+        provider.models.some((model) => model.subProvider === prefix));
+    const modelSlug = runtime || qualified ? trimmedSlug : `${providerId}/${trimmedSlug}`;
     const existingInstance = options.environmentSettings.providerInstances[instanceId];
-    const matchedServerProvider = options.serverProviders.find((p) => p.instanceId === instanceId);
     const existingConfig =
       existingInstance?.config &&
       typeof existingInstance.config === "object" &&
       !Array.isArray(existingInstance.config)
         ? (existingInstance.config as Record<string, unknown>)
         : {};
-    const currentCustomModels = readCustomModelList(existingConfig);
-    if (currentCustomModels.some((entry) => entry.slug === trimmedSlug)) return;
-    const nextCustomModels = [...currentCustomModels, { slug: trimmedSlug, name: trimmedSlug }];
+    const configuredModels = readCustomModelsFromInstance(options.environmentSettings, instanceId);
+    if (configuredModels.some((entry) => entry.slug === modelSlug)) return;
+    const currentCustomModels: ReadonlyArray<unknown> = Array.isArray(existingConfig.customModels)
+      ? existingConfig.customModels
+      : [];
     options.setSaving();
     void mutateProviderInstanceCmd({
       environmentId: envId,
@@ -436,14 +422,11 @@ export function useSettingsActions(options: UseSettingsActionsOptions) {
           instanceId,
           instance: {
             ...existingInstance,
-            driver:
-              existingInstance?.driver ??
-              matchedServerProvider?.driver ??
-              ProviderDriverKind.make(providerId),
-            enabled: existingInstance?.enabled ?? matchedServerProvider?.enabled ?? true,
+            driver: existingInstance?.driver ?? provider.driver,
+            enabled: existingInstance?.enabled ?? provider.enabled,
             config: {
               ...existingConfig,
-              customModels: nextCustomModels,
+              customModels: [...currentCustomModels, { slug: modelSlug, name: modelSlug }],
             },
           },
         },

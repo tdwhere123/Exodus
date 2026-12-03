@@ -179,7 +179,7 @@ function MarkdownCodeBlockFrame({
     <Wrapper
       dir="ltr"
       // oxlint-disable-next-line shadcn/no-unknown-classes -- semantic hook styled in markdown.css
-      className="chat-markdown-codeblock my-[0.65rem] overflow-hidden rounded-(--ex-radius-row) border border-(--ex-border) bg-(--ex-code-bg) text-start leading-snug"
+      className="chat-markdown-codeblock my-[0.65rem] overflow-hidden rounded-(--ex-radius-card) border-0 bg-(--ex-code-bg) text-start leading-snug"
       data-language={language}
       data-wrap={wrapped ? "true" : "false"}
     >
@@ -187,7 +187,7 @@ function MarkdownCodeBlockFrame({
         {...headerProps}
         className={cn(
           // oxlint-disable-next-line shadcn/no-unknown-classes -- semantic hook styled in markdown.css and queried by composerExtensions.ts
-          "chat-markdown-codeblock-header flex select-none items-center justify-between gap-2 pt-1.5 pr-1.5 pb-0 pl-3",
+          "chat-markdown-codeblock-header flex select-none items-center justify-between gap-2",
           headerProps?.className,
         )}
       >

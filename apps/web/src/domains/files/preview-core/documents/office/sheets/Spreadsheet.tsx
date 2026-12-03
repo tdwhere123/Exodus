@@ -164,7 +164,7 @@ export default function Spreadsheet(props: {
             aria-selected={tab.index === opened.layout.info.activeSheet}
             tabIndex={tab.index === opened.layout.info.activeSheet ? 0 : -1}
             onClick={() => show(tab.index)}
-            className="h-7 shrink-0 rounded-md px-2.5 text-xs text-muted-foreground hover:bg-accent aria-selected:bg-accent aria-selected:text-foreground"
+            className="h-7 shrink-0 rounded-md px-2.5 text-xs text-(color:--ex-text-muted) hover:bg-(--ex-hover-fill) hover:text-(color:--ex-text) aria-selected:bg-(--ex-selected-fill) aria-selected:font-medium aria-selected:text-(color:--ex-text)"
           >
             {tab.name}
           </button>

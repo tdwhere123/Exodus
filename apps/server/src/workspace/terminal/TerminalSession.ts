@@ -33,7 +33,7 @@ export const DEFAULT_OPEN_ROWS = 30;
 export const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const MAX_TERMINAL_LABEL_LENGTH = 128;
 
-export const resizePtyProcess = (
+const resizePtyProcess = (
   session: TerminalSessionState,
   process: PtyAdapter.PtyProcess,
   cols: number,

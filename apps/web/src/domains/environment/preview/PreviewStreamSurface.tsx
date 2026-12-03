@@ -193,7 +193,7 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
             </EmptyDescription>
           </EmptyHeader>
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={() => {
               setHostSetup(null);
@@ -235,7 +235,7 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
     <div data-slot="preview-stream-surface" data-connected={connected ? "true" : "false"}>
       {controlLabel && (
         <div data-slot="preview-stream-bar">
-          <Badge variant="outline" size="sm">
+          <Badge variant="secondary" size="sm">
             {controlLabel}
           </Badge>
           {canTakeControl && (
@@ -326,7 +326,7 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
                   <T>Connecting browser stream</T>
                 </EmptyTitle>
                 <EmptyDescription>
-                  <T>Waiting for preview frames from the workspace host.</T>
+                  <T>Waiting for the page to render…</T>
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>

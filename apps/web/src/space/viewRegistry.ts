@@ -3,7 +3,6 @@ import type {
   ResourceRefKind,
   ResourceRefOf,
 } from "@exodus/contracts/protocol/resource-ref";
-import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import { msg } from "gt-react";
 import type { ComponentType } from "react";
 
@@ -348,17 +347,38 @@ export function describeResourceTitle(ref: ResourceRef, translate: MessageResolv
 }
 
 export function describeResourceSummary(ref: ResourceRef): string {
-  const identity = resourceRefIdentityKey(ref);
   switch (ref.kind) {
     case "file":
-      return `${ref.projectId} / ${ref.path}`;
+      return ref.path;
     case "diff":
-    case "git":
-      return `${ref.projectId} · ${identity}`;
+      return ref.scope.kind === "commit"
+        ? ref.scope.commitSha.slice(0, 7)
+        : ref.scope.kind === "branch_range" && ref.scope.baseRef
+          ? ref.scope.baseRef
+          : "";
     case "pr":
+      return `${ref.repository}#${ref.number}`;
     case "issue":
-      return `${ref.projectId} · ${identity}`;
+      return `${ref.scope} · ${ref.key}`;
+    case "terminal":
+      return ref.terminalId;
+    case "preview":
+      return ref.sessionId;
+    case "artifact":
+      return ref.artifactId;
+    case "workflow":
+      return ref.workflow && ref.workflow !== ref.runId ? ref.runId : "";
+    case "device":
+      return ref.deviceId;
+    case "observation":
+      return ref.subscriptionId;
+    case "automation":
+      return ref.ruleId ?? "";
+    case "conversation":
+      return ref.conversationId;
+    case "bot-profile":
+      return ref.botId;
     default:
-      return identity;
+      return "";
   }
 }

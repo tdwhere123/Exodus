@@ -115,7 +115,7 @@ it.each(["Approve", "Deny"])(
     expect(decisions.elements()).toHaveLength(2);
     await expect
       .element(screen.getByRole("status"))
-      .toHaveTextContent("Waiting for server confirmation");
+      .toHaveTextContent("Waiting for server confirmation…");
     expect(dispatch).toHaveBeenCalledExactlyOnceWith({
       channel: "exodus",
       envelope: {
@@ -129,7 +129,9 @@ it.each(["Approve", "Deny"])(
     });
     await act(() => receipt.resolve(true));
     expect(decisions.elements()).toHaveLength(2);
-    await expect.element(screen.getByRole("status")).toHaveTextContent("Waiting for the update");
+    await expect
+      .element(screen.getByRole("status"))
+      .toHaveTextContent("Confirmed. Waiting for the update…");
     await screen.rerender(
       present({
         ...domainWithGrant,

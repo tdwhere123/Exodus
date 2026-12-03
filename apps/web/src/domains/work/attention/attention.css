@@ -1,23 +1,30 @@
 [data-slot="attention-workspace"] {
   min-block-size: 0;
   overflow: auto;
-  padding: 1rem;
+  padding: 16px 20px 24px;
+  background: var(--ex-canvas);
   color: var(--ex-text);
-}
-
-[data-slot="attention-workspace"] h2,
-[data-slot="attention-item"] h3 {
-  margin: 0;
-  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 [data-slot="attention-workspace"] h2 {
-  font-size: 1rem;
-  margin-block-end: 0.75rem;
+  margin: 0 0 12px;
+  font-size: var(--ex-text-title);
+  font-weight: var(--ex-weight-semibold);
+  line-height: var(--ex-leading-title);
+  letter-spacing: var(--ex-tracking-title);
+}
+
+[data-slot="attention-item"] h3 {
+  margin: 0;
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-medium);
+  line-height: var(--ex-leading-ui);
 }
 
 [data-slot="attention-items"] {
   display: grid;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -25,9 +32,11 @@
 
 [data-slot="attention-item"] {
   display: grid;
-  gap: 0.375rem;
-  padding-block: 0.75rem;
-  border-block-end: 1px solid var(--ex-border);
+  gap: 6px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: var(--ex-radius-card);
+  background: var(--ex-well-bg);
   overflow-wrap: anywhere;
 }
 
@@ -38,14 +47,17 @@
 
 [data-slot="attention-state"] {
   display: grid;
-  gap: 0.5rem;
+  gap: 8px;
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
 }
 
 [data-slot="attention-meta"] {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
-  font-size: 0.75rem;
+  gap: 4px 10px;
+  font-size: var(--ex-text-micro);
+  line-height: var(--ex-leading-micro);
   font-variant-numeric: tabular-nums;
 }
 
@@ -53,12 +65,14 @@
 [data-slot="attention-question"],
 [data-slot="attention-question"] fieldset {
   display: grid;
-  gap: 0.375rem;
+  gap: 6px;
 }
 
 [data-slot="attention-controls"] p {
   margin: 0;
   color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
   overflow-wrap: anywhere;
 }
 
@@ -71,7 +85,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.25rem 0.375rem;
+  gap: 6px;
 }
 
 [data-slot="attention-buttons"]:empty {
@@ -80,11 +94,22 @@
 
 [data-slot="attention-buttons"] select {
   max-inline-size: 100%;
-  border: 1px solid var(--ex-border);
-  border-radius: var(--ex-radius-pill);
-  padding: 0.125rem 0.5rem;
-  background: var(--ex-canvas);
+  min-block-size: 28px;
+  border: 0;
+  border-radius: var(--ex-field-radius-sm);
+  padding: 3px 10px;
+  background: var(--ex-field-bg);
   color: var(--ex-text);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="attention-buttons"] select:hover:not(:disabled) {
+  background: var(--ex-field-hover-bg);
+}
+
+[data-slot="attention-buttons"] select:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: -1px;
 }
 
 [data-slot="attention-question"] fieldset {
@@ -94,15 +119,25 @@
   border: 0;
 }
 
+[data-slot="attention-question"] legend {
+  padding: 0;
+  margin-block-end: 4px;
+  color: var(--ex-text);
+  font-size: var(--ex-text-caption);
+  font-weight: var(--ex-weight-medium);
+}
+
 [data-slot="attention-question"] label {
   display: flex;
   align-items: baseline;
-  gap: 0.375rem;
+  gap: 6px;
+  font-size: var(--ex-text-caption);
 }
 
 [data-slot="attention-question"] small {
   display: block;
   color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
 }
 
 [data-slot="attention-question"] button {

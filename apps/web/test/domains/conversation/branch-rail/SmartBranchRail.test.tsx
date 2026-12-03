@@ -74,6 +74,9 @@ it("shows the landmark separately from the excerpt and branch label in the previ
       top={40}
     />,
   );
+  expect(html).toContain('data-branch-part="preview-dot" data-role="assistant"');
+  expect(html).toContain('data-branch-part="preview-fork-dot"');
+  expect(html).not.toContain("<svg");
   expect(html).toContain('data-branch-part="preview-landmark">Review notes</span>');
   expect(html).toContain("Keep the notes together.");
   expect(html).toContain("Draft review");

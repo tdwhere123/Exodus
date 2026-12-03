@@ -5,7 +5,7 @@ import { useState } from "react";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
-import { Lock, LockOpen, PencilSimple, ShieldCheck, Trash, Warning } from "~/ui/icons";
+import { Lock, LockOpen, PencilSimple, Trash, Warning } from "~/ui/icons";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import {
@@ -64,7 +64,7 @@ function SubscriptionDetailsRow({
       />
 
       <div data-slot="automation-row-tags">
-        <Badge variant="outline" size="sm">
+        <Badge variant="secondary" size="sm">
           {sub.ownerKind}
         </Badge>
 
@@ -121,7 +121,7 @@ function SubscriptionDetailsRow({
             </Select>
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               size="xs"
               disabled={isBusy || selectedBotId === SECTION_SENTINEL_NONE}
               onClick={() => {
@@ -138,7 +138,7 @@ function SubscriptionDetailsRow({
 
         <Button
           type="button"
-          variant="ghost"
+          variant="ghost-muted"
           size="xs"
           disabled={isBusy || sub.status === "deleted" || sub.status === "revoked"}
           onClick={() => handlers.onEditSubscription(sub)}
@@ -150,7 +150,7 @@ function SubscriptionDetailsRow({
         {sub.status !== "deleted" ? (
           <Button
             type="button"
-            variant="destructive-outline"
+            variant="ghost-destructive"
             size="xs"
             disabled={isBusy}
             onClick={() => handlers.onDeleteSubscription(sub)}
@@ -188,7 +188,7 @@ export function BotAutomationGroupSection({
           />
           <span>{group.botName}</span>
           {!group.botActive ? (
-            <Badge variant="outline" size="sm">
+            <Badge variant="secondary" size="sm">
               {group.botLifecycle}
             </Badge>
           ) : null}
@@ -202,7 +202,11 @@ export function BotAutomationGroupSection({
     >
       <div data-slot="automation-grant-row" data-testid={`bot-grant-strip-${group.botId}`}>
         <div data-slot="automation-grant-title">
-          <ShieldCheck size={14} />
+          <span
+            aria-hidden="true"
+            data-active={group.activeContinuousGrant ? "true" : "false"}
+            data-slot="automation-grant-dot"
+          />
           <span>
             {group.activeContinuousGrant
               ? t(msg("Continuous execution grant active (rev {rev})"), {
@@ -214,7 +218,7 @@ export function BotAutomationGroupSection({
         <div data-slot="automation-inline-buttons">
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="xs"
             disabled={!group.botActive || grantBusy}
             onClick={() => handlers.onApproveContinuousGrant(group)}
@@ -224,7 +228,7 @@ export function BotAutomationGroupSection({
           {group.activeContinuousGrant ? (
             <Button
               type="button"
-              variant="destructive-outline"
+              variant="ghost-destructive"
               size="xs"
               disabled={grantBusy}
               onClick={() => {
@@ -275,16 +279,7 @@ export function UnassignedAutomationGroupSection({
   }
 
   return (
-    <FormSection
-      data-automation-group="unassigned"
-      title={group.label}
-      description={
-        <T>
-          Deterministic workflows and standalone environment subscriptions without a responsible
-          Bot.
-        </T>
-      }
-    >
+    <FormSection data-automation-group="unassigned" title={group.label}>
       <InsetGroup>
         {group.deterministicRules.map((rule) => (
           <RuleDetailsRow key={rule.ruleId} item={rule} groupGrantId={null} handlers={handlers} />

@@ -295,7 +295,7 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
 
         {loadStatus === "ready" && grouped.totalCount === 0 && (
           <Empty size="compact">
-            <EmptyMedia variant="icon">
+            <EmptyMedia>
               <Clock size={18} aria-hidden="true" />
             </EmptyMedia>
             <EmptyHeader>
@@ -322,7 +322,7 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
             <EmptyContent>
               <Button
                 size="sm"
-                variant="outline"
+                variant="secondary"
                 onClick={() => {
                   setDispatcherFilter("all");
                   setBotFilter("all");

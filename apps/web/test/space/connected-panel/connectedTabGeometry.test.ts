@@ -18,12 +18,14 @@ const numbers = (path: string) =>
   [...path.matchAll(/-?\d+(?:\.\d+)?/gu)].map(([value]) => Number(value));
 
 describe("connectedTabGeometry", () => {
-  it("sizes each flank to the 8px convex corner plus the 8px concave fillet", () => {
+  it("sizes each flank to the 8px convex corner plus the 8px concave fillet, and aligns the first tab flush", () => {
     const flanks = resolveConnectedTabFlanks();
     expect(flanks.width).toBe(16);
+    expect(flanks.flushStartWidth).toBe(8);
     expect(flanks.height).toBe(33);
-    // The gutter clears the card's 12px corner plus the flare that reaches past the tab.
-    expect(CONNECTED_TAB_GUTTER - 8).toBeGreaterThanOrEqual(12);
+    expect(CONNECTED_TAB_GUTTER).toBe(0);
+    expect(flanks.flushStart.fill).toContain("M 0 33 L 0 8 A 8 8 0 0 1 8 0");
+    expect(flanks.flushStart.line).toContain("M 0.5 33 L 0.5 8 A 7.5 7.5 0 0 1 8 0.5");
   });
 
   it("drops the fill one pixel below the strip so it covers the card hairline", () => {

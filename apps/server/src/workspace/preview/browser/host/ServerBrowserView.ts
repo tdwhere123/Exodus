@@ -24,7 +24,7 @@ import {
 } from "./ServerBrowserTab.ts";
 import type { ServerBrowserRuntime } from "./ServerBrowserRuntime.ts";
 
-export const STATUS_READ_MS = 250;
+const STATUS_READ_MS = 250;
 const DESKTOP_VIEWPORT_READ_TIMEOUT = "1 second";
 const TITLE_LIMIT = 512;
 const TITLE_WORLD = "t3-preview-title";

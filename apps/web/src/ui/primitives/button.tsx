@@ -6,7 +6,7 @@ import type * as React from "react";
 import { cn } from "../cn";
 
 const buttonVariants = cva(
-  "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-(--ex-radius-control) border font-medium text-base outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--ex-focus-ring) disabled:pointer-events-none disabled:opacity-64 aria-disabled:cursor-not-allowed aria-disabled:opacity-64 sm:text-sm pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-(--ex-btn-radius-md) border border-transparent font-medium text-base outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--ex-focus-ring) disabled:pointer-events-none disabled:opacity-55 aria-disabled:cursor-not-allowed aria-disabled:opacity-55 sm:text-sm pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 [&:not([class*='size-'])_svg:first-child]:-ms-0.5 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     defaultVariants: {
       size: "default",
@@ -15,51 +15,51 @@ const buttonVariants = cva(
     variants: {
       size: {
         compact:
-          "h-7 gap-1 rounded-(--ex-radius-control) px-2 text-xs [&_svg:not([class*='size-'])]:size-3.5",
-        default: "h-9 px-3 sm:h-8",
-        icon: "size-9 sm:size-8",
-        "icon-lg": "size-10 sm:size-9",
+          "h-7 gap-1.5 rounded-(--ex-btn-radius-xs) px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3.5",
+        default: "h-9 rounded-(--ex-btn-radius-md) px-4 sm:h-8.5",
+        icon: "size-9 rounded-(--ex-btn-radius-md) sm:size-8.5",
+        "icon-lg": "size-10 rounded-(--ex-radius-card) sm:size-9.5",
         "icon-micro":
-          "size-5 rounded-(--ex-radius-control) p-0 [&_svg:not([class*='size-'])]:size-3",
-        "icon-tiny": "size-4 p-0 [&_svg:not([class*='size-'])]:size-3",
-        "icon-sm": "size-8 sm:size-7",
-        "icon-sm-pill": "size-8 rounded-full sm:size-7",
+          "size-5 rounded-(--ex-btn-radius-micro) p-0 [&_svg:not([class*='size-'])]:size-3",
+        "icon-tiny":
+          "size-4 rounded-(--ex-radius-control) p-0 [&_svg:not([class*='size-'])]:size-3",
+        "icon-sm": "size-8 rounded-(--ex-btn-radius-sm) sm:size-7.5",
+        "icon-sm-pill": "size-8 rounded-full sm:size-7.5",
         "icon-xl":
-          "size-11 sm:size-10 [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
+          "size-11 rounded-(--ex-btn-radius-xl) sm:size-10.5 [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
         "icon-xs":
-          "size-7 sm:size-6 not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-4 sm:not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-3.5",
-        lg: "h-10 px-3.5 sm:h-9",
+          "size-7 rounded-(--ex-btn-radius-xs) sm:size-6.5 not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-4 sm:not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-3.5",
+        lg: "h-10 rounded-(--ex-btn-radius-block) px-4.5 sm:h-9.5",
         micro:
-          "h-5 gap-1 rounded-(--ex-radius-control) px-1.5 text-xs [&_svg:not([class*='size-'])]:size-3",
-        multiline: "min-h-9 px-3 py-1.5 whitespace-normal sm:min-h-8",
-        sm: "h-8 gap-1.5 px-2.5 sm:h-7",
-        "sm-pill": "h-8 gap-1.5 rounded-full px-2.5 sm:h-7",
-        "sm-multiline": "min-h-8 gap-1.5 px-2.5 py-1 whitespace-normal sm:min-h-7",
-        xl: "h-11 px-4 text-lg sm:h-10 sm:text-base [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
-        xs: "h-7 gap-1 px-2 text-sm sm:h-6 sm:text-xs [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5",
+          "h-5.5 gap-1 rounded-(--ex-btn-radius-micro) px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3",
+        multiline:
+          "min-h-9 rounded-(--ex-btn-radius-block) px-3.5 py-1.5 whitespace-normal sm:min-h-8.5",
+        sm: "h-7.5 gap-1.5 rounded-(--ex-btn-radius-sm) px-3.5 text-sm sm:text-xs [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5",
+        "sm-pill": "h-7.5 gap-1.5 rounded-full px-3.5 sm:h-7.5",
+        "sm-multiline":
+          "min-h-8 gap-1.5 rounded-(--ex-btn-radius-block) px-3 py-1 whitespace-normal sm:min-h-7.5",
+        xl: "h-11 rounded-(--ex-btn-radius-xl) px-5 text-lg sm:h-10.5 sm:text-base [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
+        xs: "h-7 gap-1.5 rounded-(--ex-btn-radius-xs) px-3 text-xs [&_svg:not([class*='size-'])]:size-3.5",
       },
       variant: {
-        default:
-          "border-(--ex-action-bg) bg-(--ex-action-bg) text-(color:--ex-action-fg) shadow-(--ex-shadow-subtle) hover:opacity-90 data-pressed:opacity-90",
+        default: "bg-(--ex-action-bg) text-(color:--ex-action-fg)",
         destructive:
-          "border-(--ex-error) bg-(--ex-error) text-(color:--ex-action-fg) shadow-(--ex-shadow-subtle) hover:opacity-90 data-pressed:opacity-90",
+          "bg-(--ex-error) text-(color:--ex-action-fg) shadow-(--ex-shadow-subtle) hover:opacity-92 data-pressed:opacity-92",
         "destructive-outline":
-          "border-(--ex-error)/40 bg-(--ex-surface) text-(color:--ex-error) shadow-(--ex-shadow-subtle) hover:bg-(--ex-error)/8 data-pressed:bg-(--ex-error)/12",
+          "border-(--ex-error)/35 bg-(--ex-surface) text-(color:--ex-error) hover:bg-(--ex-error)/8 data-pressed:bg-(--ex-error)/12",
         ghost:
-          "border-transparent text-(color:--ex-text) hover:bg-(--ex-hover-fill) data-pressed:bg-(--ex-hover-fill)",
+          "border-transparent bg-transparent text-(color:--ex-text) hover:bg-(--ex-hover-fill) data-pressed:bg-(--ex-hover-fill)",
         "ghost-muted":
-          "border-transparent text-(color:--ex-text-muted) hover:bg-(--ex-hover-fill) hover:text-(color:--ex-text) data-pressed:bg-(--ex-hover-fill)",
+          "border-transparent bg-transparent text-(color:--ex-text-muted) hover:bg-(--ex-hover-fill) hover:text-(color:--ex-text) data-pressed:bg-(--ex-hover-fill)",
         "ghost-destructive":
-          "border-transparent text-(color:--ex-text-muted) hover:bg-(--ex-hover-fill) hover:text-(color:--ex-error) data-pressed:bg-(--ex-hover-fill)",
+          "border-transparent bg-transparent text-(color:--ex-text-muted) hover:bg-(--ex-hover-fill) hover:text-(color:--ex-error) data-pressed:bg-(--ex-hover-fill)",
         glass:
-          "rounded-full border-(--ex-border) bg-(--ex-surface)/85 text-(color:--ex-text) shadow-(--ex-shadow-subtle) backdrop-blur-md hover:border-(--ex-control-border)",
-        link: "border-transparent text-(color:--ex-accent) underline-offset-4 hover:underline data-pressed:underline",
-        outline:
-          "border-(--ex-control-border) bg-(--ex-surface) text-(color:--ex-text) shadow-(--ex-shadow-subtle) hover:bg-(--ex-surface-subtle) data-pressed:bg-(--ex-surface-subtle)",
-        secondary:
-          "border-transparent bg-(--ex-surface-subtle) text-(color:--ex-text) hover:opacity-90 data-pressed:opacity-80",
+          "rounded-(--ex-btn-radius-sm) border-(--ex-border) bg-(--ex-surface)/85 text-(color:--ex-text) shadow-(--ex-shadow-subtle) backdrop-blur-md hover:border-(--ex-control-border)",
+        link: "border-transparent bg-transparent text-(color:--ex-accent) underline-offset-4 hover:underline data-pressed:underline",
+        outline: "bg-(--ex-surface) text-(color:--ex-text)",
+        secondary: "bg-(--ex-surface-subtle) text-(color:--ex-text)",
         "warning-outline":
-          "border-(--ex-warning)/40 bg-(--ex-warning)/10 text-(color:--ex-warning) shadow-(--ex-shadow-subtle) hover:bg-(--ex-warning)/18 data-pressed:bg-(--ex-warning)/24",
+          "border-(--ex-warning)/35 bg-(--ex-warning)/10 text-(color:--ex-warning) hover:bg-(--ex-warning)/18 data-pressed:bg-(--ex-warning)/24",
       },
     },
   },
@@ -81,6 +81,7 @@ function Button({ className, variant, size, render, ...props }: ButtonProps) {
   const defaultProps = {
     className: cn(buttonVariants({ className, size, variant })),
     "data-slot": "button",
+    "data-variant": variant ?? "default",
     type: typeValue,
   };
 

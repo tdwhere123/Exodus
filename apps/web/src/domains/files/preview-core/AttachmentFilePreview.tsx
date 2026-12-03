@@ -36,7 +36,6 @@ import { m, type MessageResolver } from "~/i18n/messages";
 
 import { maskMarkdownFrontmatter } from "@exodus/shared/markdownFrontmatter";
 import { ScrollArea } from "~/ui/layout/scroll-area";
-import { toastManager } from "~/ui/layout/toast";
 import { namedClipboardTarget, useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { cn } from "~/ui/cn";
 
@@ -108,6 +107,12 @@ function renderedToggleLabel(
   return rendered ? resolve(msg("Show HTML source")) : resolve(msg("Show rendered page"));
 }
 
+function notifyFallbackError(notice: { title: string; description: string }) {
+  void import("~/ui/layout/toast").then(({ toastManager }) => {
+    toastManager.add({ type: "error", ...notice });
+  });
+}
+
 export function AttachmentFilePreview(props: {
   name: string;
   mimeType: string;
@@ -147,8 +152,7 @@ export function AttachmentFilePreview(props: {
             : null;
   const gt = useGT();
   const messages = useMessages();
-  const notifyError =
-    props.onErrorNotice ?? ((notice) => toastManager.add({ type: "error", ...notice }));
+  const notifyError = props.onErrorNotice ?? notifyFallbackError;
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: namedClipboardTarget(props.name),
   });

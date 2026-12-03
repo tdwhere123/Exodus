@@ -35,8 +35,7 @@ import { WorkerDetail } from "./conversation/WorkerDetail";
 
 import { COPY, type SpecimenContext } from "./specimenData";
 import { pick } from "./i18n/localizedCopy";
-import { SpecimenDocTab } from "./workbench/SpecimenDocTab";
-import { SpecimenFilesExplorer } from "./workbench/SpecimenFilesExplorer";
+import { SpecimenFilesWorkspace, SpecimenPreviewFile } from "./workbench/SpecimenFilesWorkspace";
 
 import { NOTES_DOC_PATH, PREVIEW, TERMINAL, WORKBENCH_RESOURCES } from "./workbench/workbenchData";
 
@@ -149,7 +148,7 @@ function Workbench({ context }: { context: SpecimenContext }) {
           </>
         );
       case "preview":
-        return <SpecimenDocTab key={git.activeWorkspaceCopyId} context={context} />;
+        return <SpecimenPreviewFile key={git.activeWorkspaceCopyId} context={context} />;
       case "terminal":
         return (
           <pre className="overflow-auto p-4 text-xs">
@@ -279,10 +278,9 @@ function Workbench({ context }: { context: SpecimenContext }) {
           <div className="flex h-full min-h-0 flex-col">
             {(active?.kind === "file-group" || selected?.resource.kind === "file") &&
             snapshot.viewAvailabilityOverrides.file !== false ? (
-              <SpecimenFilesExplorer
+              <SpecimenFilesWorkspace
                 context={context}
                 activePath={activeFilePath}
-                narrow={narrow}
                 fallbackPatch={activeFilePatch}
                 onOpenFile={(path) =>
                   store.addViewToResources({ ...WORKBENCH_RESOURCES[2], path }, index)

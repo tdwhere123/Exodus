@@ -89,7 +89,7 @@ export function ExodusShell({
   onOpenPending,
   onOpenSettings,
   commandPaletteOpen = false,
-  onCommandPaletteOpenChange,
+  onCommandPaletteOpenChange: _onCommandPaletteOpenChange,
   renderCommandPalette,
   settingsOpen = false,
   onSettingsOpenChange,
@@ -138,6 +138,7 @@ export function ExodusShell({
               pendingCount={pendingCount}
               onOpenPending={handleOpenPending}
               wordmarkVariant={wordmarkVariant}
+              overlayMode={settingsOverlay !== null}
               trailingSlot={topBarTrailingSlot}
               windowControlsSlot={windowControlsSlot}
             />
@@ -179,23 +180,16 @@ export function ExodusShell({
                   store={store}
                   activeConversationId={activeConversationId}
                   addableViews={addableViews}
-                  stageOverlay={settingsOverlay}
                   renderRailFooter={(expanded) => (
                     <ShellBottomCluster expanded={expanded} onOpenSettings={handleSettingsClick} />
                   )}
                 />
               )}
-              {children != null && settingsOverlay !== null ? (
-                <div data-ex-stage-overlay="">{settingsOverlay}</div>
+              {settingsOverlay !== null ? (
+                <div data-ex-stage-overlay="fullscreen">{settingsOverlay}</div>
               ) : null}
 
-              <ShellOverlayHost
-                open={commandPaletteOpen}
-                title={gt("Command palette")}
-                onClose={() => onCommandPaletteOpenChange?.(false)}
-              >
-                {renderCommandPalette?.()}
-              </ShellOverlayHost>
+              {commandPaletteOpen ? (renderCommandPalette?.() ?? null) : null}
 
               <ShellOverlayHost
                 open={pendingOverlayOpen}

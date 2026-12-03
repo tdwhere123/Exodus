@@ -35,7 +35,7 @@ export const REVIEW_DIFF_ARGS = [
   "--submodule=short",
   ...PATCH_RENDER_PREFIX_ARGS,
 ];
-export function rawChangeType(status: string): ReviewDiffChangeType {
+function rawChangeType(status: string): ReviewDiffChangeType {
   switch (status[0]) {
     case "A":
       return "new";
@@ -78,7 +78,7 @@ export function parseReviewNumstat(stdout: string): ReviewDiffFileStat[] {
 }
 
 // Space-separated fields precede the path in each porcelain v2 record type. The path itself
-export const gitSupportsPathspecFromFile = (versionOutput: string): boolean => {
+const gitSupportsPathspecFromFile = (versionOutput: string): boolean => {
   const match = /^git version (\d+)\.(\d+)/.exec(versionOutput);
   if (match === null) return false;
   const major = Number(match[1]);

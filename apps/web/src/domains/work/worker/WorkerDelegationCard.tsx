@@ -79,7 +79,7 @@ export function WorkerDelegationCard({
   status,
   dispatchedByName,
   responsibleBotName,
-  responsibleBotPortraitSrc,
+  modelLabel,
   workspaceCopyLabel,
   onOpenWorkspaceCopy,
   onOpenWorker,
@@ -102,8 +102,8 @@ export function WorkerDelegationCard({
         size="sm"
         shape="circle"
         running={status === "running"}
+        model={modelLabel}
         responsibleBotName={responsibleBotName}
-        {...(responsibleBotPortraitSrc ? { responsibleBotPortraitSrc } : {})}
       />
       <div data-slot="worker-delegation-body">
         <div data-slot="worker-delegation-heading">

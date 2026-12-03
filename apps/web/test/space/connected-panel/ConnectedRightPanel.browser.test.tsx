@@ -91,10 +91,14 @@ describe("ConnectedRightPanel", () => {
     const cardBox = card.getBoundingClientRect();
     // The fill reaches exactly through the card's 1px top border, no seam and no double line.
     expect(flareBox.bottom).toBeCloseTo(cardBox.top + 1, 1);
-    // The first flare clears the card's 12px top-left corner.
-    expect(flareBox.left - cardBox.left).toBeGreaterThanOrEqual(12);
-    expect(getComputedStyle(card).borderTopLeftRadius).toBe("12px");
+    // When the first tab is active, its left edge sits flush with the card's left seam.
+    expect(flareBox.left).toBeCloseTo(cardBox.left, 1);
+    expect(getComputedStyle(card).borderTopLeftRadius).toBe("0px");
     expect(getComputedStyle(card).borderRightWidth).toBe("0px");
+
+    // Switching to a subsequent tab restores the card's rounded top-left corner.
+    await userEvent.click(screen.getByRole("tab", { name: "Git" }));
+    await expect.poll(() => getComputedStyle(card).borderTopLeftRadius).toBe("12px");
   });
 
   it("keeps the concave join inside the overflowing scrollport and exposes both menus to keyboard users", async () => {
@@ -143,6 +147,7 @@ describe("ConnectedRightPanel", () => {
     const menu = page.getByRole("menu", { name: "Add view" });
     await expect.element(menu).toBeVisible();
     const menuEl = menu.element();
+    expect(menuEl.getAttribute("data-ex-glass")).toBe("dropdown");
     expect(host.contains(menuEl)).toBe(false);
 
     const menuBounds = menuEl.getBoundingClientRect();

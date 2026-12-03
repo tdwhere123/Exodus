@@ -250,23 +250,25 @@ export function ActivityHeatmap({
         <h2 data-slot="personal-section-title">
           <T>Activity</T>
         </h2>
-        <div role="group" aria-label={gt("Activity granularity")} data-slot="heatmap-controls">
-          {(["daily", "weekly"] as const).map((option) => (
-            <button
-              type="button"
-              key={option}
-              aria-pressed={current === option}
-              data-slot="heatmap-mode-button"
-              disabled={!ready || (mode !== undefined && !onModeChange)}
-              onClick={() => {
-                if (current === option) return;
-                if (mode === undefined) setSelection(option);
-                onModeChange?.(option);
-              }}
-            >
-              {option === "daily" ? <T>Daily</T> : <T>Weekly</T>}
-            </button>
-          ))}
+        <div data-slot="heatmap-controls">
+          <div role="group" aria-label={gt("Activity granularity")} data-slot="heatmap-mode-track">
+            {(["daily", "weekly"] as const).map((option) => (
+              <button
+                type="button"
+                key={option}
+                aria-pressed={current === option}
+                data-slot="heatmap-mode-button"
+                disabled={!ready || (mode !== undefined && !onModeChange)}
+                onClick={() => {
+                  if (current === option) return;
+                  if (mode === undefined) setSelection(option);
+                  onModeChange?.(option);
+                }}
+              >
+                {option === "daily" ? <T>Daily</T> : <T>Weekly</T>}
+              </button>
+            ))}
+          </div>
           {ready && (
             <span data-slot="heatmap-total">
               {totalLabel ??

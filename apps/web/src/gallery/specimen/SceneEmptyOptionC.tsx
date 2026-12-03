@@ -99,7 +99,10 @@ function FirstMeeting({
           </div>
         </div>
       </div>
-      <div data-sp="composer-dock first-dock">
+      <div
+        data-sp="composer-dock first-dock"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-4 flex flex-col items-center px-5 pb-4.5 [&>:not([data-sp~='veil'])]:pointer-events-auto"
+      >
         <SpecimenComposer
           context={{ ...context, queuePaused: false }}
           recipientName={entry.displayName}

@@ -260,7 +260,7 @@ export const createWorkSchema = Effect.gen(function* () {
   `;
 });
 
-export const createWorkItemIndexes = Effect.gen(function* () {
+const createWorkItemIndexes = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
     CREATE INDEX IF NOT EXISTS exodus_work_items_origin_idx
@@ -309,9 +309,9 @@ const createLegacyWorkItemGuard = Effect.gen(function* () {
   `;
 });
 
-export const WORK_ITEM_GUARD_NAME = "exodus_work_items_preserve_invariants";
+const WORK_ITEM_GUARD_NAME = "exodus_work_items_preserve_invariants";
 
-export const isCausalWorkItemGuardSql = (sql: string | null | undefined): boolean =>
+const isCausalWorkItemGuardSql = (sql: string | null | undefined): boolean =>
   sql != null && sql.includes("causal_depth") && sql.includes("'rejected'");
 
 const replaceWorkItemGuard = Effect.gen(function* () {
@@ -323,7 +323,7 @@ const replaceWorkItemGuard = Effect.gen(function* () {
   yield* causalColumn === undefined ? createLegacyWorkItemGuard : createCausalWorkItemGuard;
 });
 
-export const createCausalWorkItemGuard = Effect.gen(function* () {
+const createCausalWorkItemGuard = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
     CREATE TRIGGER IF NOT EXISTS exodus_work_items_preserve_invariants
@@ -350,7 +350,7 @@ export const createCausalWorkItemGuard = Effect.gen(function* () {
 });
 
 /** Current WorkItem table: 019 is the authority. 003 first-run still emits the pre-019 table so 019 can migrate rows. */
-export const createCausalWorkItemsTable = Effect.gen(function* () {
+const createCausalWorkItemsTable = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
     CREATE TABLE "exodus_work_items" (

@@ -222,7 +222,7 @@ export default function ActivityFeedResourceView({
           <span>{gt("Could not verify access to this source. Try again.")}</span>
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             onClick={() => void handleInspectTarget(inspectFailure.target, inspectFailure.context)}
           >
             {gt("Retry")}

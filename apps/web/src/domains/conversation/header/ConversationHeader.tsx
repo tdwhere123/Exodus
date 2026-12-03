@@ -148,7 +148,7 @@ function SubjectAvatar({ subject }: { readonly subject: ConversationHeaderSubjec
         />
       );
     case "fork":
-      return <GitFork size={14} weight="duotone" aria-hidden="true" />;
+      return <GitFork size={14} weight="regular" aria-hidden="true" />;
   }
 }
 
@@ -341,7 +341,7 @@ export function ConversationHeader({
         <div data-slot="conversation-header-actions">
           {actionError !== null ? (
             <div data-slot="conversation-header-error" role="alert">
-              <WarningCircle size={12} weight="fill" aria-hidden="true" />
+              <WarningCircle size={12} weight="regular" aria-hidden="true" />
               <span data-slot="conversation-header-error-text">{actionError}</span>
               <button
                 type="button"
@@ -390,7 +390,7 @@ export function ConversationHeader({
                   />
                 }
               >
-                <DotsThree size={16} weight="bold" aria-hidden="true" />
+                <DotsThree size={16} weight="regular" aria-hidden="true" />
               </MenuTrigger>
               <MenuPopup align="end" side="bottom">
                 <HeaderSegmentMenuItems

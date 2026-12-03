@@ -121,6 +121,12 @@ describe("Settings rich interactive sections", () => {
 
     expect(html).toContain("Connected providers discover available models live through Pi.");
     expect(html).toContain('aria-label="Filter models"');
+    expect(html).toContain('data-provider-mark="pi"');
+    expect(html).toContain('data-provider-mark="anthropic"');
+    expect(html).toContain('data-provider-mark="openai"');
+    expect(html).toContain('data-slot="provider-status-dot"');
+    expect(html).toContain('data-slot="provider-auth-badge">Key<');
+    expect(html).toContain('data-default-model=""');
     expect(html).toContain("Claude Sonnet 4.6");
     expect(html).toContain("Claude Opus 4.6");
     expect(html).toContain("200K");
@@ -128,6 +134,7 @@ describe("Settings rich interactive sections", () => {
     expect(html).toContain("Set default");
     expect(html).toContain("Add custom model");
     expect(html).toContain('aria-label="Remove Claude Sonnet 4.6 from favorites"');
+    expect(html).not.toContain('data-variant="outline"');
   });
 
   it("renders App Store view plugin cards with filter controls, badges, and status labels", () => {
@@ -169,6 +176,7 @@ describe("Settings rich interactive sections", () => {
     expect(html).toContain("Not loaded");
     expect(html).toContain("v1.2");
     expect(html).toContain("Disabling a view unloads its UI without changing Bot permissions.");
+    expect(html).not.toContain('opacity="0.2"');
   });
 
   it("disables switches for core views marked disableable: false", () => {

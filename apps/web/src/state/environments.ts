@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   connectionCatalogDisplayUrl,
+  createPeerLinkEnvironmentAtoms,
   hasRelayRoute,
   type EnvironmentPresentation as BaseEnvironmentPresentation,
   Discovery,
@@ -9,10 +10,13 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useState } from "react";
 
 import { environmentCatalog } from "../connection/catalog";
+import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations, useEnvironmentPresentation } from "./presentation";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { relayEnvironmentDiscovery } from "./relay";
+
+export const peerLinksEnvironment = createPeerLinkEnvironmentAtoms(connectionAtomRuntime);
 
 export interface EnvironmentPresentation extends BaseEnvironmentPresentation {
   readonly environmentId: EnvironmentId;

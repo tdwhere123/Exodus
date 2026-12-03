@@ -1,7 +1,5 @@
 import { motion } from "motion/react";
 
-import { ChatCircleDots, GitFork, UserCircle } from "~/ui/icons";
-
 // Inter-component layer: a crisp frosted settle from the rail side, no overshoot.
 const CARD_TRANSITION = { duration: 0.19, ease: [0.22, 0.61, 0.36, 1] } as const;
 const CARD_HIDDEN = { opacity: 0, x: 10, scale: 0.96 } as const;
@@ -24,7 +22,6 @@ export function BranchRailPreviewCard({
   readonly landmarkLabel: string | undefined;
   readonly top: number;
 }) {
-  const RoleIcon = role === "user" ? UserCircle : ChatCircleDots;
   return (
     <motion.div
       aria-hidden
@@ -39,7 +36,7 @@ export function BranchRailPreviewCard({
       transition={CARD_TRANSITION}
     >
       <div data-branch-part="preview-head">
-        <RoleIcon aria-hidden size={14} weight={role === "user" ? "regular" : "duotone"} />
+        <span aria-hidden data-branch-part="preview-dot" data-role={role} />
         <span data-branch-part="preview-author">{authorLabel}</span>
         <time data-branch-part="preview-time">{timestamp}</time>
       </div>
@@ -47,7 +44,7 @@ export function BranchRailPreviewCard({
       {landmarkLabel && <span data-branch-part="preview-landmark">{landmarkLabel}</span>}
       {branchLabel ? (
         <span data-branch-part="preview-fork">
-          <GitFork aria-hidden size={12} weight="duotone" />
+          <span aria-hidden data-branch-part="preview-fork-dot" />
           {branchLabel}
         </span>
       ) : null}

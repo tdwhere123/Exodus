@@ -1,4 +1,5 @@
 import { T, useGT } from "gt-react";
+import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 import { WorkerAvatar } from "~/ui/brand/WorkerAvatar";
 
 import {
@@ -7,17 +8,15 @@ import {
   CaretRight,
   CaretUpDown,
   Clock,
-  Cpu,
   DotsThree,
   FolderSimple,
-  Gear,
   GitFork,
   IdentificationCard,
-  Robot,
   Wrench,
 } from "~/ui/icons";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/collapsible";
 import { Skeleton } from "~/ui/layout/skeleton";
+import { PortraitStage } from "~/ui/motion/PortraitStage";
 import {
   FloatingDetailsControl,
   FloatingDetailsDivider,
@@ -43,13 +42,15 @@ import "./companion.css";
 
 function BotPortrait({ bot }: { readonly bot: CompanionBotModel }) {
   if (bot.portrait) return bot.portrait;
-  if (bot.portraitSrc) {
-    return <img alt={bot.portraitAlt ?? bot.displayName} src={bot.portraitSrc} />;
-  }
   return (
-    <span aria-hidden="true" data-slot="companion-portrait-fallback">
-      <Robot size={20} weight="regular" />
-    </span>
+    <PortraitStage
+      src={bot.portraitSrc ?? null}
+      alt={bot.portraitAlt ?? bot.displayName}
+      variant="headshot"
+      size={40}
+      shape="soft-round"
+      fallbackLabel={bot.displayName}
+    />
   );
 }
 
@@ -107,7 +108,7 @@ function CompanionState({
         ) : null}
         {error && onRetry ? (
           <div>
-            <Button onClick={onRetry} size="compact" variant="outline">
+            <Button onClick={onRetry} size="compact" variant="secondary">
               <T>Retry</T>
             </Button>
           </div>
@@ -119,13 +120,14 @@ function CompanionState({
 
 type CompanionMenuActions = Pick<
   CompanionCardProps,
-  "onManageBot" | "onOpenPersonaHistory" | "onCreateFork" | "onResetConversationView"
+  "onOpenPersonaHistory" | "onCreateFork" | "onResetConversationView"
 >;
 
 function CompanionDetails({
   bot,
   automationsSlot,
   defaultSkillsExpanded,
+  onManageBot,
   onSelectModel,
   onSelectProject,
   onBindProject,
@@ -138,24 +140,25 @@ function CompanionDetails({
   readonly bot: CompanionBotModel;
 }) {
   const gt = useGT();
-  const hasMenu =
-    menuActions.onManageBot ||
+  const hasMenu = Boolean(
     menuActions.onOpenPersonaHistory ||
     menuActions.onCreateFork ||
-    menuActions.onResetConversationView;
+    menuActions.onResetConversationView,
+  );
 
   return (
     <div className={className} data-slot="companion-card" data-status="ready">
       <FloatingDetailsHeader
         actions={
           <>
-            {menuActions.onManageBot && (
+            {onManageBot && (
               <FloatingDetailsControl
-                part="icon"
+                part="meta"
+                data-slot="companion-configure-btn"
                 aria-label={gt("Configure {name}", { name: bot.displayName })}
-                onClick={menuActions.onManageBot}
+                onClick={onManageBot}
               >
-                <Gear size={16} />
+                <T>Configure</T>
               </FloatingDetailsControl>
             )}
             {hasMenu && <CompanionMenu {...menuActions} name={bot.displayName} />}
@@ -200,13 +203,12 @@ function CompanionDetails({
 
 function CompanionMenu({
   name,
-  onManageBot,
   onOpenPersonaHistory,
   onCreateFork,
   onResetConversationView,
 }: CompanionMenuActions & { readonly name: string }) {
   const gt = useGT();
-  const hasPrimaryActions = onManageBot || onOpenPersonaHistory || onCreateFork;
+  const hasPrimaryActions = Boolean(onOpenPersonaHistory || onCreateFork);
   return (
     <Menu>
       <MenuTrigger
@@ -221,14 +223,6 @@ function CompanionMenu({
         <DotsThree aria-hidden="true" size={15} weight="regular" />
       </MenuTrigger>
       <MenuPopup align="end">
-        {onManageBot ? (
-          <MenuItem onClick={onManageBot}>
-            <Gear aria-hidden="true" size={15} weight="regular" />
-            <MenuItemLabel>
-              <T>Manage Bot</T>
-            </MenuItemLabel>
-          </MenuItem>
-        ) : null}
         {onOpenPersonaHistory ? (
           <MenuItem onClick={onOpenPersonaHistory}>
             <Clock aria-hidden="true" size={15} weight="regular" />
@@ -277,7 +271,7 @@ function CompanionModelAndProject({
         part="row"
         render={onSelectModel ? undefined : <div />}
       >
-        <Cpu aria-hidden="true" size={15} weight="regular" />
+        <ProviderMark id={resolveProviderMarkId(bot.modelId ?? bot.modelLabel)} size={15} />
         <span data-slot="companion-row-label">
           <span>{bot.modelLabel}</span>
           {bot.effortLabel ? (
@@ -326,7 +320,6 @@ export function CompanionWorkers({
       <FloatingDetailsDivider />
       <FloatingDetailsSection data-slot="companion-workers-section" label={<T>Running workers</T>}>
         {workers.map((worker) => {
-          const portrait = worker.responsibleBotPortraitSrc ?? bot?.portraitSrc;
           const name = worker.responsibleBotName ?? bot?.displayName;
           return (
             <FloatingDetailsControl
@@ -340,8 +333,8 @@ export function CompanionWorkers({
               <WorkerAvatar
                 size="sm"
                 running={worker.state === "running"}
+                model={worker.modelLabel}
                 ariaLabel={gt("Worker")}
-                {...(portrait && { responsibleBotPortraitSrc: portrait })}
                 {...(name && { responsibleBotName: name })}
               />
               <span data-slot="companion-row-label">

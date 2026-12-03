@@ -198,6 +198,81 @@ it("derives segment, model handoff, compaction, and a turn change summary from h
   ]);
 });
 
+it("propagates directional fromModelLabel and active compacting status into handoff rows", () => {
+  const handoff = timelineItem("handoff-dir", 1, firstBinding);
+  const runningCompaction = timelineItem("compaction-live", 2, firstBinding);
+  const switchedMessage = timelineItem("user-switch", 3, secondBinding, { type: "user_message" });
+  if (switchedMessage.item.type !== "user_message") throw new Error("Expected user_message");
+  const provider = ProviderInstanceId.make("provider");
+
+  const state = openTimelineWindow(
+    timelineWindow([
+      {
+        ...handoff,
+        item: {
+          ...turnItemBase("handoff-dir", 1, firstBinding),
+          type: "handoff",
+          contextHandoffId: ContextHandoffId.make("handoff-dir"),
+          fromProviderThreadIds: [],
+          toProviderThreadId: ProviderThreadId.make("next-session"),
+          fromProviderInstanceIds: [provider],
+          fromModelSelections: [{ instanceId: provider, model: "claude-opus-4-6" }],
+          toProviderInstanceId: provider,
+          toModel: "claude-sonnet-4-5",
+          strategy: "manual_context",
+        },
+      },
+      {
+        ...runningCompaction,
+        item: {
+          ...turnItemBase("compaction-live", 2, firstBinding),
+          status: "running",
+          type: "compaction",
+          driver: null,
+        },
+      },
+      {
+        ...switchedMessage,
+        item: {
+          ...switchedMessage.item,
+          modelSwitch: {
+            from: { instanceId: provider, model: "claude-sonnet-4-5" },
+            to: { instanceId: provider, model: "gpt-5.4" },
+          },
+        },
+      },
+    ]),
+    "live",
+  );
+
+  const handoffRows = buildTimelineRows(state, () => undefined).filter(
+    (row) => row.kind === "handoff",
+  );
+  expect(handoffRows).toMatchObject([
+    {
+      handoff: {
+        kind: "model-switch",
+        fromModelLabel: "claude-opus-4-6",
+        modelLabel: "claude-sonnet-4-5",
+      },
+    },
+    {
+      handoff: {
+        kind: "compaction",
+        compacting: true,
+      },
+    },
+    { handoff: { kind: "segment-switch" } },
+    {
+      handoff: {
+        kind: "model-switch",
+        fromModelLabel: "claude-sonnet-4-5",
+        modelLabel: "gpt-5.4",
+      },
+    },
+  ]);
+});
+
 it("folds consecutive tool items of one run into a single trace row keyed by its first item", () => {
   const question = timelineItem("question", 1, firstBinding, { type: "user_message" });
   const tool = (id: string, displayOrder: number) => ({

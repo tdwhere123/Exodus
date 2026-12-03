@@ -163,6 +163,24 @@ describe("PortraitStage", () => {
       preloadPortraitImages(["/portraits/ada.webp", "", "/portraits/ada.webp"]),
     ).not.toThrow();
   });
+
+  it("frames headshot stages and fallbacks as circles while keeping full portraits unclipped", async () => {
+    // @effect-diagnostics nodeBuiltinImport:off - verifies portrait CSS contract on disk.
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync(new URL("../../../src/ui/motion/motion.css", import.meta.url), "utf8");
+    expect(css).toMatch(
+      /\[data-slot="portrait-stage"\]\[data-variant="headshot"\]\s*\{[^}]*box-sizing:\s*border-box;[^}]*border-radius:\s*var\(--ex-radius-pill\)/s,
+    );
+    expect(css).toMatch(
+      /\[data-slot="portrait-stage"\]\[data-variant="headshot"\]:not\(\[data-fallback\]\)\s*\{[^}]*padding:\s*8%\s+8%\s+0/s,
+    );
+    expect(css).toMatch(
+      /\[data-slot="portrait-stage"\]\[data-variant="headshot"\]\s+\[data-slot="portrait-stage-image"\]\s*\{[^}]*object-fit:\s*contain;[^}]*object-position:\s*center bottom/s,
+    );
+    expect(css).toMatch(
+      /\[data-slot="portrait-stage"\]\[data-variant="headshot"\]\s+\[data-slot="portrait-stage-fallback"\]\s*\{[^}]*border-radius:\s*var\(--ex-radius-pill\)/s,
+    );
+  });
 });
 
 describe("RevealDisclosure", () => {

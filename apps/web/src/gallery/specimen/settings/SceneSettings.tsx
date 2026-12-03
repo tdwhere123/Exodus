@@ -18,12 +18,12 @@ import {
 import { SpecimenAutomationEditor } from "../SceneCompanionCard";
 import { Input } from "~/ui/primitives/input";
 import { Button } from "~/ui/primitives/button";
-import { INITIAL_SPECIMEN_SUB_PROVIDERS, type SubProviderId } from "../composer/modelCatalog";
 
 import { type SpecimenContext } from "../specimenData";
 import { type Bilingual, pick } from "../i18n/localizedCopy";
 
 import { STORAGE } from "./settingsData";
+import { useSpecimenProviderAuth } from "./useSpecimenProviderAuth";
 
 interface SpecimenViewCapability {
   readonly id: string;
@@ -124,12 +124,10 @@ const viewCapabilities: readonly SpecimenViewCapability[] = [
   },
 ];
 
-function isSubProviderId(value: string): value is SubProviderId {
-  return value === "anthropic" || value === "openai" || value === "google" || value === "custom";
-}
-
 export function SceneSettings({ context }: { context: SpecimenContext }) {
   const { fixtures, spaceStore, spaceSnapshot, models, locale } = context;
+  const { providerDirectory, providerAuth, initialExpandedProviderId, onAddCustomModel } =
+    useSpecimenProviderAuth(models, locale, fixtures.providerAuthState);
   const {
     scale,
     setScale,
@@ -158,6 +156,7 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
       onReviewApproval={context.toggleInbox}
     />
   );
+
   return (
     <>
       <SettingsSurface
@@ -184,41 +183,14 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
         onEffortDisplayChange={context.onEffortDisplayChange}
         models={{
           runtime: { version: "0.71.1", status: "healthy" },
-          providers: INITIAL_SPECIMEN_SUB_PROVIDERS.map((p) => {
-            const connected = models.providerConnected[p.id];
-            const providerModels = models.catalog.filter((m) => m.subProvider === p.id);
-            return {
-              id: p.id,
-              name: p.name,
-              status: connected ? "connected" : "disconnected",
-              modelCount: providerModels.length,
-              authKindLabel: p.authKind[locale],
-              accountLabel: connected
-                ? p.id === "custom"
-                  ? pick(
-                      {
-                        zh: "已连接 · http://localhost:11434/v1",
-                        en: "Connected · http://localhost:11434/v1",
-                      },
-                      locale,
-                    )
-                  : p.accountSummary[locale]
-                : pick({ zh: "未连接", en: "Not connected" }, locale),
-              models: providerModels.map((m) => ({
-                id: m.slug,
-                name: m.name,
-                contextWindow: m.contextWindow,
-                effortCount: m.effortLevels.length,
-                supportsFastMode: m.supportsFastMode,
-                ...(m.badge ? { badge: m.badge } : {}),
-                visible: !models.hiddenSlugs.includes(m.slug),
-                favorite: models.favoriteSlugs.includes(m.slug),
-                ...(m.isCustom ? { isCustom: true } : {}),
-              })),
-            };
-          }),
+          providers: [],
+          providerDirectory,
           availableModels: models.catalog
-            .filter((m) => !models.hiddenSlugs.includes(m.slug) || m.slug === models.activeSlug)
+            .filter(
+              (m) =>
+                m.slug === models.activeSlug ||
+                (models.providerConnected[m.subProvider] && !models.hiddenSlugs.includes(m.slug)),
+            )
             .map((m) => ({ id: m.slug, label: m.name, providerName: m.subProvider })),
           defaultModelId: models.activeSlug,
           reasoningEffort:
@@ -228,14 +200,11 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
                 ? "low"
                 : models.effortId,
         }}
-        onConfigureProvider={(providerId) => {
-          if (isSubProviderId(providerId)) models.onToggleProviderConnection(providerId);
-        }}
+        providerAuth={providerAuth}
+        initialExpandedProviderId={initialExpandedProviderId}
         onToggleModelVisibility={models.onToggleHidden}
         onToggleModelFavorite={models.onToggleFavorite}
-        onAddCustomModel={(providerId, slug) => {
-          models.onAddCustomModel(isSubProviderId(providerId) ? providerId : "custom", slug);
-        }}
+        onAddCustomModel={onAddCustomModel}
         onChangeDefaultModel={models.onSelectModel}
         onChangeReasoningEffort={(e) => models.onSelectEffort(e === "xhigh" ? "max" : e)}
         automationsSlot={automations}
@@ -307,7 +276,7 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
           if (!open) setForm(null);
         }}
       >
-        <DialogPopup className="rounded-2xl" data-ex-glass="dropdown" bottomStickOnMobile={false}>
+        <DialogPopup data-ex-glass="dropdown" bottomStickOnMobile={false}>
           <DialogHeader>
             <DialogTitle>{pick({ zh: "添加项目", en: "Add project" }, locale)}</DialogTitle>
           </DialogHeader>

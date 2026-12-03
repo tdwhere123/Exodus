@@ -184,12 +184,16 @@ export function StudyConversation({ context }: { readonly context: SpecimenConte
             onSelectTurn={onSelectTurn}
           />
         </div>
-        <div data-sp="composer-dock">
-          <ComposerSurface.Veil data-sp="veil" />
+        <div
+          data-sp="composer-dock"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-4 flex flex-col items-center px-5 pb-4.5 [&>:not([data-sp~='veil'])]:pointer-events-auto"
+        >
+          <ComposerSurface.Veil data-sp="veil" className="h-[54px]" />
           {!atLatest && (
             <button
               data-sp="latest"
               type="button"
+              className="relative mb-2.5 inline-flex h-[27px] cursor-pointer items-center gap-1.5 rounded-(--ex-radius-pill) border-0 bg-(--ex-surface) px-3 text-(length:--ex-text-micro) font-medium text-(--ex-text) shadow-(--ex-card-ring-shadow)"
               onClick={() =>
                 timelineRef.current?.scrollTo({
                   top: timelineRef.current.scrollHeight,

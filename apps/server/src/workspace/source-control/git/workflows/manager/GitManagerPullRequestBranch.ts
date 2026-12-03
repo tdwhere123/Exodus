@@ -74,9 +74,7 @@ export function pullRequestRepositoryKey(value: string): string | null {
 }
 
 /** Null when the host did not name the repository the head lives in. */
-export function resolveHeadRepositoryNameWithOwner(
-  pullRequest: PullRequestHeadRemoteInfo,
-): string | null {
+function resolveHeadRepositoryNameWithOwner(pullRequest: PullRequestHeadRemoteInfo): string | null {
   return normalizeOptionalString(pullRequest.headRepositoryNameWithOwner);
 }
 
@@ -321,7 +319,7 @@ export function toResolvedPullRequest(pr: {
   };
 }
 
-export function shouldPreferSshRemote(url: string | null): boolean {
+function shouldPreferSshRemote(url: string | null): boolean {
   if (!url) return false;
   return isSshRemoteUrl(url);
 }

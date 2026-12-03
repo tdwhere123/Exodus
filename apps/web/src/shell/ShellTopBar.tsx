@@ -1,3 +1,5 @@
+import "./shell.css";
+
 import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 
@@ -12,6 +14,7 @@ export interface ShellTopBarProps {
   readonly pendingCount: number;
   readonly onOpenPending?: (() => void) | undefined;
   readonly wordmarkVariant?: ExodusWordmarkVariant | undefined;
+  readonly overlayMode?: boolean | undefined;
   readonly trailingSlot?: ReactNode | undefined;
   readonly windowControlsSlot?: ReactNode;
 }
@@ -43,43 +46,45 @@ export function ShellTopBar({
   pendingCount,
   onOpenPending,
   wordmarkVariant = "l2",
+  overlayMode = false,
   trailingSlot,
   windowControlsSlot,
 }: ShellTopBarProps) {
   const gt = useGT();
   const expanded = snapshot.effectiveLayout.navigation.expanded;
-  const actions =
-    trailingSlot === undefined && pendingCount > 0 ? (
-      <button
-        type="button"
-        data-ex-pending-btn=""
-        data-testid="shell-pending-indicator"
-        aria-label={gt("{count} pending items", { count: pendingCount })}
-        onClick={onOpenPending}
-      >
-        <span data-ex-pending-dot="" aria-hidden="true" />
-        <span>{pendingCount}</span>
-      </button>
-    ) : (
-      trailingSlot
-    );
+  const actions = overlayMode ? null : trailingSlot === undefined && pendingCount > 0 ? (
+    <button
+      type="button"
+      data-ex-pending-btn=""
+      data-testid="shell-pending-indicator"
+      aria-label={gt("{count} pending items", { count: pendingCount })}
+      onClick={onOpenPending}
+    >
+      <span data-ex-pending-dot="" aria-hidden="true" />
+      <span data-ex-tabular="">{pendingCount}</span>
+    </button>
+  ) : (
+    trailingSlot
+  );
 
   return (
-    <header data-ex-shell-topbar="">
+    <header data-ex-shell-topbar="" data-overlay-mode={overlayMode ? "" : undefined}>
       <div data-ex-shell-topbar-left="">
-        <button
-          type="button"
-          data-ex-icon-btn=""
-          aria-label={expanded ? gt("Collapse navigation") : gt("Expand navigation")}
-          aria-expanded={expanded}
-          onClick={() => store.toggleNavigationExpanded()}
-        >
-          <SidebarSimple size={16} weight="regular" aria-hidden="true" />
-        </button>
+        {!overlayMode && (
+          <button
+            type="button"
+            data-ex-icon-btn=""
+            aria-label={expanded ? gt("Collapse navigation") : gt("Expand navigation")}
+            aria-expanded={expanded}
+            onClick={() => store.toggleNavigationExpanded()}
+          >
+            <SidebarSimple size={16} weight="regular" aria-hidden="true" />
+          </button>
+        )}
         <span data-ex-wordmark="">
           <ExodusWordmark variant={wordmarkVariant} size="compact" />
         </span>
-        <SpaceSwitcher store={store} snapshot={snapshot} />
+        {!overlayMode && <SpaceSwitcher store={store} snapshot={snapshot} />}
       </div>
 
       <div data-ex-shell-topbar-right="" data-testid="shell-topbar-right">

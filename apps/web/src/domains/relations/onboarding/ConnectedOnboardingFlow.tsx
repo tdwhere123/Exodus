@@ -5,6 +5,7 @@ import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 
+import { useProviderAuthController } from "~/domains/settings/connected/useProviderAuthController";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import {
   newExodusRequestId,
@@ -44,6 +45,10 @@ export function ConnectedOnboardingFlow({
       : serverEnvironment.providersValueAtom(targetEnvironmentId),
   );
   const resolvedProviders = providers ?? liveProviders ?? EMPTY_SERVER_PROVIDERS;
+  const providerController = useProviderAuthController({
+    environmentId: targetEnvironmentId,
+    serverProviders: resolvedProviders,
+  });
   const isRequired = selectIsOnboardingRequired(projection.state);
   const flowStatus =
     projection.status === "error"
@@ -85,14 +90,17 @@ export function ConnectedOnboardingFlow({
 
   return (
     <OnboardingFlow
+      key={targetEnvironmentId}
       status={flowStatus}
       errorMessage={projectionError}
       domainState={projection.state}
       onboardingRequired={isRequired}
       providers={resolvedProviders}
+      providerDirectory={providerController.providerDirectory}
+      providerAuth={providerController.providerAuth}
       defaultStep={defaultStep}
       onOpenProviderSettings={onOpenProviderSettings}
-      onRefreshProviders={onRefreshProviders}
+      onRefreshProviders={onRefreshProviders ?? providerController.onRefreshProviders}
       onCreateBot={handleCreateBot}
       onCompleted={onCompleted}
       showWordmark={showWordmark}

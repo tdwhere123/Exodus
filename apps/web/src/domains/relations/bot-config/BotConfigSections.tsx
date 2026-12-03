@@ -124,7 +124,7 @@ export function PersonaSection({
       </Collapsible>
       <div data-relation="persona-actions">
         <Button
-          variant="outline"
+          variant="secondary"
           size="compact"
           disabled={!document.hasPrevious}
           onClick={() => onRevertPersona(kind, document.revision)}
@@ -137,7 +137,7 @@ export function PersonaSection({
               <T>Reset this document?</T>
             </span>
             <Button
-              variant="outline"
+              variant="destructive"
               size="compact"
               onClick={() => {
                 setConfirm(false);
@@ -334,7 +334,7 @@ export function LifecycleSection({
           control={
             !isDeleting && (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="compact"
                 disabled={!bot.archived && !canSubmitArchive}
                 onClick={() => (bot.archived ? onRestoreBot() : onArchiveBot(handoverSelection()))}
@@ -381,7 +381,7 @@ export function LifecycleSection({
               lifecycleBlockers?.onResumeDeletionCleanup && (
                 <div>
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     size="compact"
                     onClick={lifecycleBlockers.onResumeDeletionCleanup}
                   >
@@ -396,7 +396,7 @@ export function LifecycleSection({
             {confirm ? (
               <>
                 <Button
-                  variant="outline"
+                  variant="destructive"
                   size="compact"
                   disabled={isPermanentDeleteConfirmDisabled(lifecycleBlockers, missingSuccessor)}
                   onClick={() => {
@@ -411,7 +411,7 @@ export function LifecycleSection({
                 </Button>
               </>
             ) : (
-              <Button variant="outline" size="compact" onClick={() => setConfirm(true)}>
+              <Button variant="ghost-destructive" size="compact" onClick={() => setConfirm(true)}>
                 <T>Delete permanently</T>
               </Button>
             )}

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vite-plus/test";
 
 import { RoomDeliveryStrip } from "~/domains/conversation/room/RoomDeliveryStrip";
-import { resolveRoomHeaderMemberActions, RoomHeader } from "~/domains/conversation/room/RoomHeader";
+import { RoomHeader } from "~/domains/conversation/room/RoomHeader";
 import { RoomRecipientBar } from "~/domains/conversation/room/RoomRecipientBar";
 import type { RoomDelivery } from "~/domains/conversation/room/roomTypes";
 
@@ -22,12 +22,12 @@ const lin = { botId: "lin", name: "Lin", portraitSrc: "/lin.webp" };
 const ada = { botId: "ada", name: "Ada", portraitSrc: "/ada.webp" };
 const members = [lin, ada];
 
-it("exposes the discussion project and both companion controls", () => {
+it("exposes the discussion project and both companion controls on a single serene line", () => {
   const html = render(
     <RoomHeader
       title="Design review"
       members={members}
-      coordinatorName="Lin"
+      coordinatorId="ada"
       trailingActions={<button type="button">Room settings</button>}
       companionOpen
       onToggleCompanion={() => {}}
@@ -36,88 +36,43 @@ it("exposes the discussion project and both companion controls", () => {
     />,
   );
   expect(html.match(/<img/g)).toHaveLength(2);
+  expect(html.indexOf('src="/ada.webp"')).toBeLessThan(html.indexOf('src="/lin.webp"'));
+  expect(html).toContain("width:24px;height:24px");
   expect(html).toContain("2 members");
   expect(html).toMatch(
-    /2 members.*Coordinator: Lin.*Room settings.*Room companion card.*<\/header>/,
+    /Design review.*2 members.*Notes.*Room settings.*Room companion card.*<\/header>/,
   );
-  expect(html).toContain("Design review");
-  expect(html).toContain("Notes");
   expect(html).toContain('aria-label="Room companion card"');
+  expect(html).toContain('aria-label="Toggle Room companion for Design review"');
   expect(html.match(/aria-pressed="true"/g)).toHaveLength(2);
+  expect(html).not.toContain('data-slot="room-header-add-member"');
+  expect(html).not.toContain('data-slot="room-header-member-trigger"');
 });
 
-it("keeps the room title interactive when the companion toggle is in the shell", () => {
+it("keeps the room title and circular avatar cluster interactive when the companion toggle is in the shell", () => {
   const html = render(
     <RoomHeader
       title="Design review"
       members={members}
-      coordinatorName="Lin"
+      coordinatorId="lin"
       projectName="Notes"
       companionOpen
       onOpenCompanion={() => {}}
     />,
   );
 
+  expect(html).toMatch(/<button[^>]*data-slot="room-header-avatar-trigger"/);
   expect(html).toMatch(/<button[^>]*data-slot="room-title"[^>]*>Design review<\/button>/);
   expect(html).toContain('aria-pressed="true"');
-  expect(html).toMatch(/2 members.*Coordinator: Lin.*Notes/);
+  expect(html).toMatch(/Design review.*2 members.*Notes/);
   expect(html).not.toContain('data-slot="room-header-actions"');
   expect(html).not.toContain('aria-label="Room companion card"');
   expect(html).toContain('data-slot="hover-scatter-stack"');
-  expect(html).toContain('data-slot="room-header-coordinator-mark"');
+  expect(html).not.toContain('data-slot="room-header-coordinator-mark"');
+  expect(html).not.toContain('data-slot="room-header-add-member"');
 });
 
-it("exposes interactive member avatar triggers and + add member menu in the room header", () => {
-  expect(
-    resolveRoomHeaderMemberActions({
-      isCoordinator: true,
-      memberCount: 2,
-      hasSetCoordinator: true,
-      hasConfigureMember: true,
-      hasRemoveMember: true,
-    }),
-  ).toEqual({
-    coordinatorAction: "clear",
-    canConfigure: true,
-    canRemove: true,
-    hasAnyAction: true,
-  });
-  expect(
-    resolveRoomHeaderMemberActions({
-      isCoordinator: false,
-      memberCount: 1,
-      hasSetCoordinator: false,
-      hasConfigureMember: false,
-      hasRemoveMember: true,
-    }),
-  ).toEqual({
-    coordinatorAction: null,
-    canConfigure: false,
-    canRemove: false,
-    hasAnyAction: false,
-  });
-
-  const html = render(
-    <RoomHeader
-      title="Design review"
-      members={members}
-      coordinatorId="lin"
-      availableBots={[{ botId: "ren", name: "Ren", portraitSrc: "/ren.webp" }]}
-      onAddMember={() => {}}
-      onSetCoordinator={() => {}}
-      onConfigureMember={() => {}}
-      onRemoveMember={() => {}}
-    />,
-  );
-  expect(html).toContain('data-slot="hover-scatter-stack"');
-  expect(html).toContain('data-slot="portrait-stage"');
-  expect(html).toContain("width:28px;height:28px");
-  expect(html).toContain('data-slot="room-header-member-trigger"');
-  expect(html).toContain('aria-label="Lin (Coordinator) actions"');
-  expect(html).toContain('aria-label="Ada actions"');
-  expect(html).toContain('data-slot="room-header-add-member"');
-  expect(html).toContain('aria-label="Add member to Room"');
-
+it("supports a custom avatar stack, error banner, companion slot, and trailing actions without member menus", () => {
   const unifiedHtml = render(
     <RoomHeader
       title="Design review"
@@ -135,6 +90,8 @@ it("exposes interactive member avatar triggers and + add member menu in the room
   expect(unifiedHtml).toContain('aria-label="Toggle Room companion for Design review"');
   expect(unifiedHtml).toContain('data-testid="custom-avatar-stack"');
   expect(unifiedHtml).not.toContain('data-slot="hover-scatter-stack"');
+  expect(unifiedHtml).not.toContain('data-slot="room-header-add-member"');
+  expect(unifiedHtml).not.toContain('data-slot="room-header-member-trigger"');
   expect(unifiedHtml).toContain('data-slot="room-header-error"');
   expect(unifiedHtml).toContain("Room update failed");
   expect(unifiedHtml).toContain('data-testid="inline-companion"');
@@ -152,9 +109,16 @@ it("switches from the coordinator to explicit members and warns when no recipien
     <RoomRecipientBar {...props} coordinatorMissing selectedBotIds={["ada"]} />,
   );
   expect(targeted.match(/aria-pressed="true"/g)).toHaveLength(1);
+  expect(targeted.match(/aria-pressed="false"/g)).toHaveLength(1);
   expect(targeted).toContain('aria-label="Remove Ada from recipients"');
+  expect(targeted).not.toContain(">@Ada</button>");
+  expect(targeted).toContain(">@Lin</button>");
   expect(targeted).not.toContain("Coordinator: Lin");
   expect(targeted).not.toContain("No coordinator");
+
+  const allSelected = render(<RoomRecipientBar {...props} selectedBotIds={["lin", "ada"]} />);
+  expect(allSelected.match(/aria-pressed="true"/g)).toHaveLength(2);
+  expect(allSelected).not.toContain("data-options");
 
   const missing = render(<RoomRecipientBar {...props} coordinatorMissing selectedBotIds={[]} />);
   expect(missing).toContain("No coordinator. Choose a recipient.");

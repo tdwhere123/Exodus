@@ -202,9 +202,9 @@ export function BotPresence({
     [gt("Lifecycle"), lifecycle ? lifecycleLabel[lifecycle] : gt("Unknown")],
   ] as const;
   return (
-    <>
+    <div data-relation="contact-presence-card">
       <strong>{bot.displayName}</strong>
-      {bot.bio && <p>{bot.bio}</p>}
+      {bot.bio && <p data-relation="contact-presence-bio">{bot.bio}</p>}
       <dl data-relation="contact-presence">
         {rows.map(([label, value]) => (
           <div key={label}>
@@ -213,7 +213,7 @@ export function BotPresence({
           </div>
         ))}
       </dl>
-    </>
+    </div>
   );
 }
 
@@ -221,7 +221,7 @@ export function RoomPresence({ room }: { readonly room: RoomContact }) {
   const gt = useGT();
   const coordinator = room.members.find((member) => member.id === room.coordinatorId);
   return (
-    <>
+    <div data-relation="contact-presence-card">
       <strong>{room.displayName}</strong>
       <dl data-relation="contact-presence">
         <div>
@@ -247,7 +247,7 @@ export function RoomPresence({ room }: { readonly room: RoomContact }) {
           </dd>
         </div>
       </dl>
-    </>
+    </div>
   );
 }
 

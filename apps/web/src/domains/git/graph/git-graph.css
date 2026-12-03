@@ -157,26 +157,27 @@
   align-items: center;
   gap: 3px;
   max-width: min(35%, 120px);
-  height: 17px;
-  padding: 0 5px;
-  border: 1px solid color-mix(in srgb, var(--commit-lane-color, var(--ex-accent)) 30%, transparent);
+  height: 19px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--commit-lane-color, var(--ex-accent)) 22%, transparent);
   border-radius: var(--ex-radius-inline);
   background-color: color-mix(in srgb, var(--commit-lane-color, var(--ex-accent)) 11%, transparent);
   color: var(--ex-text);
   font-family: var(--ex-font-mono);
   font-size: var(--ex-text-micro);
   font-weight: var(--ex-weight-medium);
-  line-height: 1;
+  line-height: 1.25;
 }
 
 [data-slot="git-ref-pill"][data-ref-kind="remote"] {
-  border-color: var(--ex-border);
-  background-color: var(--ex-surface-subtle);
+  border-color: transparent;
+  background-color: var(--ex-well-bg);
   color: var(--ex-text-muted);
 }
 
 [data-slot="git-ref-pill-label"] {
   overflow: hidden;
+  padding-block: 1px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -205,5 +206,7 @@
 }
 
 [data-slot="git-branch-dropdown-trigger"]:focus-visible {
-  outline: 1px solid var(--ex-focus-ring);
+  box-shadow:
+    0 0 0 1px var(--ex-focus-rim),
+    0 0 0 3px var(--ex-focus-halo);
 }

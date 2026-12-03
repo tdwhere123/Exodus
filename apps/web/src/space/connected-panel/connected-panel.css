@@ -1,7 +1,9 @@
 [data-exodus-shell] [data-connected="panel"] {
-  --ex-connected-seam: color-mix(in srgb, var(--ex-border) 100%, var(--ex-text) 5%);
+  --ex-connected-seam: color-mix(in srgb, var(--ex-border) 100%, var(--ex-text) 6%);
 
   display: flex;
+  flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
   height: 100%;
   min-height: 0;
@@ -26,9 +28,28 @@
   flex: 1 1 auto;
   flex-direction: column;
   overflow: hidden;
-  border-top: 1px solid var(--ex-connected-seam);
-  border-left: 1px solid var(--ex-connected-seam);
+  border-top: 1px solid var(--ex-connected-seam, var(--ex-border));
+  border-left: 1px solid var(--ex-connected-seam, var(--ex-border));
   border-top-left-radius: var(--ex-radius-card);
+  background-color: var(--ex-surface);
+  outline: none;
+}
+
+/* When the first tab is active, its flush left edge flows straight into the card's left seam. */
+[data-exodus-shell]
+  [data-connected="panel"]:has([data-connected="tab"]:first-child[data-active])
+  [data-connected="card"] {
+  border-top-left-radius: 0;
+}
+
+[data-exodus-shell] [data-connected="focus-body"] {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+  border-top: 1px solid var(--ex-connected-seam, var(--ex-border));
   background-color: var(--ex-surface);
   outline: none;
 }
@@ -110,6 +131,7 @@
   max-width: 196px;
   align-items: center;
   color: var(--ex-panel-tab-rest);
+  transition: color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
 [data-exodus-shell] [data-connected="tab"]::before {
@@ -121,6 +143,10 @@
   content: "";
   opacity: 0;
   transition: opacity var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-connected="tab"]:not([data-active]):hover {
+  color: var(--ex-text);
 }
 
 [data-exodus-shell] [data-connected="tab"]:not([data-active]):hover::before {
@@ -181,6 +207,13 @@
   box-shadow: inset 0 2px 0 var(--ex-focus-ring);
 }
 
+[data-exodus-shell]
+  [data-connected="tabbar"][data-variant="sheet"]
+  [data-connected="tab-trigger"]:focus-visible {
+  border-radius: var(--ex-radius-control);
+  box-shadow: inset 0 0 0 1.5px var(--ex-focus-ring);
+}
+
 [data-exodus-shell] [data-connected="tab-trigger"]:focus-visible [data-connected="tab-label"] {
   text-decoration: underline;
   text-decoration-color: var(--ex-focus-ring);
@@ -230,6 +263,11 @@
   color: var(--ex-text);
 }
 
+[data-exodus-shell] [data-connected="tab-close"]:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--ex-focus-ring);
+}
+
 [data-exodus-shell] [data-connected="tab-close"]:active {
   transform: translateY(-50%) scale(var(--ex-press-scale));
 }
@@ -242,6 +280,14 @@
   bottom: -1px;
   left: -8px;
   pointer-events: none;
+}
+
+[data-exodus-shell] [data-connected="flare"][data-flush-start] {
+  left: 0;
+}
+
+[data-exodus-shell] [data-connected="flare"][data-flush-start] [data-connected="flare-mid"] {
+  left: 8px;
 }
 
 [data-exodus-shell] [data-connected="flank"] {
@@ -264,7 +310,7 @@
 
 [data-exodus-shell] [data-connected="flank"] [data-part="line"] {
   fill: none;
-  stroke: var(--ex-connected-seam);
+  stroke: var(--ex-connected-seam, var(--ex-border));
   stroke-width: 1;
 }
 
@@ -275,7 +321,7 @@
   bottom: 0;
   left: 16px;
   background-color: var(--ex-panel-tab-fill);
-  box-shadow: inset 0 1px 0 var(--ex-connected-seam);
+  box-shadow: inset 0 1px 0 var(--ex-connected-seam, var(--ex-border));
 }
 
 [data-exodus-shell] [data-connected="tabbar-controls"] {
@@ -336,7 +382,9 @@
 }
 
 [data-exodus-shell] [data-connected="action"]:hover,
-[data-exodus-shell] [data-connected="action"][aria-pressed="true"] {
+[data-exodus-shell] [data-connected="action"][aria-pressed="true"],
+[data-exodus-shell] [data-connected="action"][aria-expanded="true"],
+[data-exodus-shell] [data-connected="action"][data-popup-open] {
   background-color: var(--ex-hover-fill);
   color: var(--ex-text);
 }
@@ -425,4 +473,13 @@
   flex-direction: column;
   overflow: hidden;
   outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-exodus-shell] [data-connected="tab"],
+  [data-exodus-shell] [data-connected="tab"]::before,
+  [data-exodus-shell] [data-connected="tab-close"],
+  [data-exodus-shell] [data-connected="action"] {
+    transition: none;
+  }
 }

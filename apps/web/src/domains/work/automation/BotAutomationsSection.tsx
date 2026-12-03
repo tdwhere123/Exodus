@@ -151,7 +151,7 @@ function BotAutomationRules({
         <span>{errorMessage ?? <T>Unable to load automations.</T>}</span>
         {onRetry ? (
           <div>
-            <Button onClick={onRetry} size="compact" variant="outline">
+            <Button onClick={onRetry} size="compact" variant="secondary">
               <T>Retry</T>
             </Button>
           </div>

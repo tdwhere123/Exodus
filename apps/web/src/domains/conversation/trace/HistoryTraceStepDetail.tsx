@@ -7,6 +7,7 @@ import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation
 import { T, useLocale, useMessages } from "gt-react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
+import { ActivityShimmer, ThinkingDots } from "~/ui/motion/ActivityShimmer";
 import { InlineButton } from "~/ui/primitives/button";
 
 import { mapHistoryTrace } from "./historyTraceMapping";
@@ -41,7 +42,9 @@ function HistoryCitations({
                 </time>
               )}
             </span>
-            {citation.excerpt && <span>{citation.excerpt}</span>}
+            {citation.excerpt && (
+              <span data-slot="tool-trace-citation-excerpt">{citation.excerpt}</span>
+            )}
           </>
         );
         return (
@@ -119,8 +122,11 @@ export function HistoryTraceStepDetail({
     <>
       <TraceStepDetail step={step} />
       {detail.waiting || detail._tag === "Initial" ? (
-        <span role="status">
-          <T>Loading tool details…</T>
+        <span data-slot="tool-trace-detail-loading" role="status">
+          <ThinkingDots />
+          <ActivityShimmer active>
+            <T>Loading tool details…</T>
+          </ActivityShimmer>
         </span>
       ) : (
         <div>

@@ -1,27 +1,92 @@
 import { T, useGT } from "gt-react";
 
+import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 import { ArrowSquareOut, CaretRight } from "~/ui/icons";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/collapsible";
+import { ActivityShimmer, ThinkingDots } from "~/ui/motion/ActivityShimmer";
 import { InlineButton } from "~/ui/primitives/button";
 
 import type { TimelineHandoff } from "./handoffTypes";
 import "./handoff.css";
 
-function handoffLabel(
+function renderHandoffCaption(
   handoff: Exclude<TimelineHandoff, { kind: "chapter" }>,
   gt: ReturnType<typeof useGT>,
 ) {
   switch (handoff.kind) {
-    case "model-switch":
-      return handoff.handoffItems?.length || handoff.summary
-        ? gt("Switched to {model}", { model: handoff.modelLabel })
-        : gt("Switched to {model} · Continuing current context", { model: handoff.modelLabel });
+    case "model-switch": {
+      const fromLabel =
+        handoff.fromModelLabel && handoff.fromModelLabel !== handoff.modelLabel
+          ? handoff.fromModelLabel
+          : undefined;
+      if (fromLabel) {
+        return (
+          <>
+            <ProviderMark id={resolveProviderMarkId(fromLabel)} size={13} />
+            <span data-slot="handoff-endpoint">{fromLabel}</span>
+            <span data-slot="handoff-arrow" aria-hidden="true">
+              →
+            </span>
+            <ProviderMark id={resolveProviderMarkId(handoff.modelLabel)} size={13} />
+            <span data-slot="handoff-endpoint" data-target="">
+              {handoff.modelLabel}
+            </span>
+          </>
+        );
+      }
+      return (
+        <>
+          <ProviderMark id={resolveProviderMarkId(handoff.modelLabel)} size={13} />
+          <span>
+            {handoff.handoffItems?.length || handoff.summary
+              ? gt("Switched to {model}", { model: handoff.modelLabel })
+              : gt("Switched to {model} · Continuing current context", {
+                  model: handoff.modelLabel,
+                })}
+          </span>
+        </>
+      );
+    }
     case "segment-switch":
-      return handoff.projectName
-        ? gt("Switched to project {project}", { project: handoff.projectName })
-        : gt("Started a fresh segment");
+      return (
+        <>
+          <span>
+            {handoff.projectName
+              ? gt("Switched to project {project}", { project: handoff.projectName })
+              : gt("Started a fresh segment")}
+          </span>
+          {handoff.reasonLabel && (
+            <>
+              <span aria-hidden="true" data-slot="handoff-sep">
+                ·
+              </span>
+              <span>{handoff.reasonLabel}</span>
+            </>
+          )}
+        </>
+      );
     case "compaction":
-      return gt("Earlier context compacted · Original preserved");
+      if (handoff.compacting) {
+        return (
+          <>
+            <ThinkingDots />
+            <ActivityShimmer active>{gt("Compacting context…")}</ActivityShimmer>
+          </>
+        );
+      }
+      return (
+        <>
+          <span>{gt("Earlier context compacted · Original preserved")}</span>
+          {handoff.coveredRange && (
+            <>
+              <span aria-hidden="true" data-slot="handoff-sep">
+                ·
+              </span>
+              <span data-slot="handoff-range-tag">{handoff.coveredRange}</span>
+            </>
+          )}
+        </>
+      );
   }
 }
 
@@ -35,7 +100,9 @@ export function TimelineHandoffDivider(handoff: TimelineHandoff) {
           <span>{handoff.title}</span>
           {handoff.timeLabel && (
             <>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" data-slot="handoff-sep">
+                ·
+              </span>
               <span>{handoff.timeLabel}</span>
             </>
           )}
@@ -45,20 +112,17 @@ export function TimelineHandoffDivider(handoff: TimelineHandoff) {
   }
 
   const coveredRange = handoff.kind === "compaction" ? handoff.coveredRange : undefined;
-  const reasonLabel = handoff.kind === "segment-switch" ? handoff.reasonLabel : undefined;
+  const compacting = handoff.kind === "compaction" && Boolean(handoff.compacting);
   const items = handoff.handoffItems ?? [];
-  const hasDetails = Boolean(handoff.summary || items.length || coveredRange);
-  const caption = (
-    <>
-      <span>{handoffLabel(handoff, gt)}</span>
-      {reasonLabel && <span>{reasonLabel}</span>}
-    </>
-  );
+  const hasDetails = !compacting && Boolean(handoff.summary || items.length || coveredRange);
+  const caption = renderHandoffCaption(handoff, gt);
 
   if (!hasDetails) {
     return (
       <div data-slot="handoff-line">
-        <span data-slot="handoff-caption">{caption}</span>
+        <span data-slot="handoff-caption" data-compacting={compacting || undefined}>
+          {caption}
+        </span>
       </div>
     );
   }
@@ -69,23 +133,28 @@ export function TimelineHandoffDivider(handoff: TimelineHandoff) {
         <CollapsibleTrigger data-slot="handoff-caption" data-trigger="">
           {caption}
           {handoff.kind !== "compaction" && (
-            <span data-slot="handoff-trigger-detail">
-              <T>What carried over</T>
-            </span>
+            <>
+              <span aria-hidden="true" data-slot="handoff-sep">
+                ·
+              </span>
+              <span data-slot="handoff-trigger-detail">
+                <T>What carried over</T>
+              </span>
+            </>
           )}
-          <CaretRight data-slot="handoff-caret" size={12} aria-hidden="true" />
+          <CaretRight data-slot="handoff-caret" size={11} aria-hidden="true" />
         </CollapsibleTrigger>
       </div>
-      <CollapsiblePanel animate={false}>
+      <CollapsiblePanel>
         <div data-slot="handoff-details">
           {coveredRange && (
             <p data-slot="handoff-range">{gt("Covered range: {range}", { range: coveredRange })}</p>
           )}
-          {handoff.summary && <p>{handoff.summary}</p>}
+          {handoff.summary && <p data-slot="handoff-summary">{handoff.summary}</p>}
           {items.length > 0 && (
             <ul role="list">
               {items.map((item) => (
-                <li key={item.id} data-kind={item.kind}>
+                <li key={item.id} data-slot="handoff-item" data-kind={item.kind}>
                   {item.onJumpToSource ? (
                     <InlineButton
                       tone="muted"
@@ -96,9 +165,9 @@ export function TimelineHandoffDivider(handoff: TimelineHandoff) {
                       <ArrowSquareOut size={12} aria-hidden="true" />
                     </InlineButton>
                   ) : (
-                    <span>{item.label}</span>
+                    <span data-slot="handoff-item-label">{item.label}</span>
                   )}
-                  {item.preview && <p>{item.preview}</p>}
+                  {item.preview && <p data-slot="handoff-item-preview">{item.preview}</p>}
                 </li>
               ))}
             </ul>

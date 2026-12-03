@@ -25,6 +25,12 @@ import { TurnChangeCapsule } from "../handoff/TurnChangeCapsule";
 import ChatMarkdown from "../markdown/blocks/ChatMarkdown";
 import { ConnectedRoomDeliveryStrip } from "../room/delivery/ConnectedRoomDeliveryStrip";
 import { TurnToolTraceGroup } from "../trace/TurnToolTraceGroup";
+import { ConnectedTimelineLinkRequestCard } from "./requests/ConnectedTimelineLinkRequestCard";
+import { TimelineLinkRequestCard } from "./requests/TimelineLinkRequestCard";
+import {
+  ConnectedTimelineSecretRequestCard,
+  TimelineSecretRequestCard,
+} from "./requests/TimelineSecretRequestCard";
 import {
   mergeRuntimeRequestStatus,
   TimelineRuntimeRequestCard,
@@ -339,6 +345,7 @@ export function TimelineRow({
     case "item": {
       const { item } = row;
       const turn = item.item;
+      const requestVisibility = turn.threadId === item.threadId ? "local" : "inherited";
       return (
         <>
           {turn.type === "user_message" || turn.type === "assistant_message" ? (
@@ -360,6 +367,30 @@ export function TimelineRow({
               onRespondApproval={onRespondApproval}
               onRespondUserInput={onRespondUserInput}
             />
+          ) : turn.type === "secret_request" ? (
+            environmentId === null ? (
+              <TimelineSecretRequestCard item={turn} visibility={requestVisibility} />
+            ) : (
+              <ConnectedTimelineSecretRequestCard
+                item={turn}
+                environmentId={environmentId}
+                visibility={requestVisibility}
+              />
+            )
+          ) : turn.type === "link_request" ? (
+            environmentId === null ? (
+              <TimelineLinkRequestCard
+                item={turn}
+                visibility={requestVisibility}
+                linkedEnvironmentsOffered={false}
+              />
+            ) : (
+              <ConnectedTimelineLinkRequestCard
+                item={turn}
+                environmentId={environmentId}
+                visibility={requestVisibility}
+              />
+            )
           ) : (
             item.textPreview && <p data-slot="conversation-timeline-notice">{item.textPreview}</p>
           )}

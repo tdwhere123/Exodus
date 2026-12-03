@@ -17,6 +17,13 @@ beforeAll(async () => {
 function makeQuestionRow(options: {
   readonly id: string;
   readonly status: "pending" | "waiting" | "cancelled" | "failed" | "completed";
+  readonly title?: string | null;
+  readonly allowCustomAnswer?: boolean;
+  readonly optionsList?: readonly {
+    readonly label: string;
+    readonly description: string;
+    readonly value?: string;
+  }[];
   readonly runtimeRequestStatus?: OrchestrationV2RuntimeRequest["status"];
   readonly questionAnswer?: {
     readonly requestId: RuntimeRequestId;
@@ -34,15 +41,17 @@ function makeQuestionRow(options: {
       type: "user_input_request" as const,
       status: options.status,
       requestId: RuntimeRequestId.make(`req-${options.id}`),
-      title: `Question ${options.id}`,
+      title: options.title === undefined ? `Question ${options.id}` : options.title,
       questions: [
         {
           id: "q1",
           header: "Target",
           question: "Which target should run?",
-          options: [{ label: "Staging", description: "Pre-production", value: "staging" }],
+          options: options.optionsList ?? [
+            { label: "Staging", description: "Pre-production", value: "staging" },
+          ],
           multiSelect: false,
-          allowCustomAnswer: false,
+          allowCustomAnswer: options.allowCustomAnswer ?? false,
         },
       ],
       ...(options.questionAnswer === undefined ? {} : { questionAnswer: options.questionAnswer }),
@@ -65,8 +74,8 @@ function renderCard(
   );
 }
 
-describe("TimelineRuntimeRequestCard authoritative runtimeRequestStatus", () => {
-  it("renders Expired when runtimeRequestStatus is expired even if turn item status is cancelled", () => {
+describe("TimelineRuntimeRequestCard authoritative runtimeRequestStatus and Fold-in-place", () => {
+  it("renders Expired folded receipt when runtimeRequestStatus is expired even if turn item status is cancelled", () => {
     const rowFromQuery = makeQuestionRow({
       id: "expired-row",
       status: "cancelled",
@@ -74,6 +83,7 @@ describe("TimelineRuntimeRequestCard authoritative runtimeRequestStatus", () => 
     });
     const htmlFromRow = renderCard(rowFromQuery);
     expect(htmlFromRow).toContain('data-request-status="expired"');
+    expect(htmlFromRow).toContain('data-slot="timeline-request-receipt"');
     expect(htmlFromRow).toContain("Expired");
     expect(htmlFromRow).not.toContain("Cancelled");
     expect(htmlFromRow).not.toContain("Send answer");
@@ -96,11 +106,12 @@ describe("TimelineRuntimeRequestCard authoritative runtimeRequestStatus", () => 
     });
     const html = renderCard(cancelledRow);
     expect(html).toContain('data-request-status="cancelled"');
+    expect(html).toContain('data-slot="timeline-request-receipt"');
     expect(html).toContain("Cancelled");
     expect(html).not.toContain("Expired");
   });
 
-  it("requires recorded answers before rendering Answered", () => {
+  it("requires recorded answers before rendering Answered and includes concise answer summary on the folded receipt", () => {
     const resolvedWithoutAnswers = makeQuestionRow({
       id: "resolved-empty",
       status: "completed",
@@ -123,7 +134,11 @@ describe("TimelineRuntimeRequestCard authoritative runtimeRequestStatus", () => 
     });
     const answeredHtml = renderCard(answeredRow);
     expect(answeredHtml).toContain('data-request-status="answered"');
+    expect(answeredHtml).toContain('data-slot="timeline-request-receipt"');
+    expect(answeredHtml).toContain("Staging");
     expect(answeredHtml).toContain("Answered");
+    // Details remain collapsed by default in receipt mode.
+    expect(answeredHtml).not.toContain('data-slot="timeline-request-receipt-details"');
   });
 
   it("preserves monotonic terminal request status across synchronizing live and persisted states", () => {
@@ -160,7 +175,7 @@ describe("TimelineRuntimeRequestCard authoritative runtimeRequestStatus", () => 
     expect(html).not.toContain("Send answer");
   });
 
-  it("renders interactive approval and user-input actions via unified onRespondRuntimeRequest", () => {
+  it("renders interactive approval and user-input cards with borderless soft-tonal actions, sr-only option inputs, and progressive custom disclosure", () => {
     const onRespondRuntimeRequest = vi.fn();
     const pendingApproval = {
       ...timelineItem("approval-unified", 2, firstBinding),
@@ -171,12 +186,24 @@ describe("TimelineRuntimeRequestCard authoritative runtimeRequestStatus", () => 
         requestId: RuntimeRequestId.make("req-approval-unified"),
         requestKind: "command" as const,
         title: "Approve command",
+        appName: "Docker",
+        prompt: "docker compose up -d",
       },
     };
     const pendingQuestion = makeQuestionRow({
       id: "question-unified",
       status: "waiting",
+      title: null,
+      allowCustomAnswer: true,
     });
+    const resolvedApproval = {
+      ...pendingApproval,
+      runtimeRequestStatus: "resolved" as const,
+      item: {
+        ...pendingApproval.item,
+        status: "completed" as const,
+      },
+    };
 
     const html = renderToStaticMarkup(
       <GTProvider locale="en" translations={{ en: {} }}>
@@ -188,10 +215,68 @@ describe("TimelineRuntimeRequestCard authoritative runtimeRequestStatus", () => 
           row={pendingQuestion}
           onRespondRuntimeRequest={onRespondRuntimeRequest}
         />
+        <TimelineRuntimeRequestCard row={resolvedApproval} />
       </GTProvider>,
     );
     expect(html).toContain("Approve");
     expect(html).toContain("Deny");
+    expect(html).not.toContain('data-slot="timeline-request-icon-badge"');
+    expect(html).toContain('data-slot="timeline-runtime-request-app"');
+    expect(html).toContain("Docker");
+    expect(html).toContain('data-slot="timeline-runtime-request-prompt-prefix"');
+    expect(html).toContain('data-slot="timeline-runtime-request-command"');
+    expect(html).toContain('data-slot="timeline-runtime-question-head"');
+    expect(html).not.toContain('data-slot="timeline-runtime-stepper"');
+    expect(html).not.toContain('data-variant="outline"');
+    expect(html).not.toContain('data-slot="badge"');
+    expect(html).toContain('class="sr-only"');
+    expect(html).toContain("Other / custom answer…");
+    expect(html).not.toContain("<textarea");
     expect(html).toContain("Send answer");
+    expect(html).toContain("Resolved");
+  });
+
+  it("paginates multi-question UserInput cards with 1 / N counter and step controls instead of stacking all questions", () => {
+    const multiQuestionRow = {
+      ...timelineItem("multi-q", 3, firstBinding),
+      item: {
+        ...turnItemBase("multi-q", 3, firstBinding),
+        type: "user_input_request" as const,
+        status: "waiting" as const,
+        requestId: RuntimeRequestId.make("req-multi-q"),
+        title: "Deployment setup",
+        questions: [
+          {
+            id: "q-env",
+            header: "Environment",
+            question: "Which environment should run?",
+            options: [{ label: "Staging", description: "Pre-production", value: "staging" }],
+            multiSelect: false,
+            allowCustomAnswer: false,
+          },
+          {
+            id: "q-region",
+            header: "Region",
+            question: "Which region should host it?",
+            options: [{ label: "Tokyo", description: "ap-northeast-1", value: "apne1" }],
+            multiSelect: false,
+            allowCustomAnswer: false,
+          },
+        ],
+      },
+    };
+
+    const html = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <TimelineRuntimeRequestCard row={multiQuestionRow} onRespondUserInput={vi.fn()} />
+      </GTProvider>,
+    );
+
+    expect(html).toContain('data-slot="timeline-runtime-stepper"');
+    expect(html).toContain("1 / 2");
+    expect(html).toContain('aria-label="Previous question"');
+    expect(html).toContain('aria-label="Next question"');
+    expect(html).toContain("Which environment should run?");
+    expect(html).not.toContain("Which region should host it?");
   });
 });

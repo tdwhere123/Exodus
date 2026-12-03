@@ -8,6 +8,7 @@ import type { SpecimenContext } from "../specimenData";
 import { forkTitle } from "./botHistories";
 import { DelegatedWork } from "./WorkerDetail";
 
+const PREVIOUS_MODEL = "Claude Opus 5.5";
 const ASTRA_MODEL = "GPT-6.2 Astra";
 const SORT_CHECK = "vp test contacts/order";
 
@@ -42,6 +43,13 @@ export function HistoryDetails({
                 { zh: "最近对话 · 排序约定", en: "Recent turn · sorting requirements" },
                 context.locale,
               ),
+              preview: pick(
+                {
+                  zh: "保留置顶顺序，同名联系人维持原有相对位置。",
+                  en: "Preserve pin order and keep duplicate contact names in relative order.",
+                },
+                context.locale,
+              ),
               onJumpToSource: () => jump("criteria"),
             },
           ]}
@@ -51,6 +59,7 @@ export function HistoryDetails({
       return (
         <TimelineHandoffDivider
           kind="model-switch"
+          fromModelLabel={PREVIOUS_MODEL}
           modelLabel={ASTRA_MODEL}
           summary={pick(
             {
@@ -81,6 +90,13 @@ export function HistoryDetails({
                   { zh: "核对置顶与同名排序规则", en: "Check pinning and stable ordering rules" },
                   context.locale,
                 ),
+                detail: pick(
+                  {
+                    zh: "先保持置顶分组在前，再以原始索引作为同名联系人的稳定兜底，避免引入额外比较键。",
+                    en: "Keep pinned contacts first, then fall back to original index so duplicate names stay stable without extra sort keys.",
+                  },
+                  context.locale,
+                ),
               },
               {
                 id: "read",
@@ -97,10 +113,8 @@ export function HistoryDetails({
               {
                 id: "edit",
                 kind: "edit",
-                label: pick(
-                  { zh: "编辑 src/contacts/order.ts", en: "Edited src/contacts/order.ts" },
-                  context.locale,
-                ),
+                label: pick({ zh: "编辑比较器实现", en: "Edited comparator" }, context.locale),
+                detail: "src/contacts/order.ts",
               },
               {
                 id: "test",
@@ -164,14 +178,32 @@ export function HistoryDetails({
             { zh: "正在核对两条书目", en: "Checking two bibliographic records" },
             context.locale,
           )}
+          durationLabel="1.8s"
           status="running"
           steps={[
             {
               id: "catalog",
               kind: "search",
+              status: "done",
+              label: pick({ zh: "检索馆藏目录", en: "Search catalog records" }, context.locale),
+              detail: pick(
+                { zh: "初版 1998 · 修订本 2014", en: "1st ed. 1998 · rev. 2014" },
+                context.locale,
+              ),
+            },
+            {
+              id: "thinking",
+              kind: "thinking",
               status: "running",
               label: pick(
                 { zh: "比对译者与版次", en: "Compare translators and editions" },
+                context.locale,
+              ),
+              detail: pick(
+                {
+                  zh: "正在核对译者署名与 2014 修订版页码差异…\n确认附录索引是否收录同一封信。",
+                  en: "Cross-checking translator credits against 2014 pagination…\nVerifying whether the appendix index cites the same letter.",
+                },
                 context.locale,
               ),
             },

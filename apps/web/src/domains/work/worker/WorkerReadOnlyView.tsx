@@ -4,18 +4,7 @@ import { useId, useState, type ReactNode, type Ref } from "react";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { ConversationToolTrace } from "~/domains/conversation/trace/ConversationToolTrace";
 import { WorkerAvatar } from "~/ui/brand/WorkerAvatar";
-import {
-  ArrowBendUpLeft,
-  CaretRight,
-  ChatCircle,
-  Clock,
-  Cpu,
-  Eye,
-  FileText,
-  Lock,
-  ShieldCheck,
-  WarningCircle,
-} from "~/ui/icons";
+import { ArrowBendUpLeft, CaretRight, FileText, Lock, WarningCircle } from "~/ui/icons";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/ui/layout/alert";
 import { Skeleton } from "~/ui/layout/skeleton";
 import { PortraitStage } from "~/ui/motion/PortraitStage";
@@ -101,7 +90,7 @@ function WorkerAnswerForm({
         <Button
           type="submit"
           size="compact"
-          variant="outline"
+          variant="default"
           disabled={!answer.trim() || submitting}
         >
           {mode === "override" ? <T>Save override</T> : <T>Submit answer</T>}
@@ -131,11 +120,8 @@ function WorkerQuestion({
   return (
     <li data-slot="worker-qa-block" className="grid min-w-0 gap-2.5">
       <div className="grid gap-1">
-        <div data-slot="worker-caption" className="inline-flex items-center gap-1.5">
-          <ChatCircle size={14} aria-hidden="true" />
-          <span>
-            <T>Task detail question</T>
-          </span>
+        <div data-slot="worker-caption">
+          <T>Task detail question</T>
         </div>
         <p data-slot="worker-qa-prompt">{request.question}</p>
       </div>
@@ -231,31 +217,32 @@ function WorkerApproval({
       data-approval={pending ? "" : undefined}
       data-status={request.status}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span data-slot="worker-approval-label" className="inline-flex items-center gap-1.5">
-          <ShieldCheck size={15} aria-hidden="true" />
+      <div data-slot="worker-approval-head">
+        <span data-slot="worker-approval-label">
           {pending ? <T>Requires your approval</T> : <T>Permission request</T>}
         </span>
         <span data-slot="worker-approval-pill" data-status={request.status}>
           {statusLabels[request.status]}
         </span>
       </div>
-      <div data-slot="worker-caption" className="inline-flex flex-wrap items-center gap-1.5">
-        <span>{request.scope}</span>
-        {request.projectName && (
-          <>
-            <span aria-hidden="true">·</span>
-            <span>{request.projectName}</span>
-          </>
-        )}
+      <div data-slot="worker-approval-well">
+        <div data-slot="worker-caption" className="inline-flex flex-wrap items-center gap-1.5">
+          <span>{request.scope}</span>
+          {request.projectName && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{request.projectName}</span>
+            </>
+          )}
+        </div>
+        <p data-slot="worker-qa-prose">{request.action}</p>
       </div>
-      <p data-slot="worker-qa-prose">{request.action}</p>
       {pending && (onDenyRequest || onApproveRequest) && (
         <div className="flex flex-wrap items-center justify-end gap-2">
           {onDenyRequest && (
             <Button
-              size="sm"
-              variant="ghost"
+              size="xs"
+              variant="ghost-muted"
               disabled={request.submitting}
               onClick={() => onDenyRequest(request.id)}
             >
@@ -264,7 +251,7 @@ function WorkerApproval({
           )}
           {onApproveRequest && (
             <Button
-              size="sm"
+              size="xs"
               variant="default"
               disabled={request.submitting}
               onClick={() => onApproveRequest(request.id)}
@@ -297,7 +284,7 @@ function WorkerStateView({
       aria-busy={state === "loading" ? "true" : undefined}
     >
       <div data-slot="worker-state-header">
-        <Button size="sm" variant="ghost" onClick={onBack}>
+        <Button size="sm" variant="ghost-muted" onClick={onBack}>
           <ArrowBendUpLeft size={14} aria-hidden="true" />
           <T>Back to origin</T>
         </Button>
@@ -341,7 +328,6 @@ function WorkerTopBanners({
     <div data-slot="worker-banners">
       {banners.waitingResourceNotice && (
         <Alert variant="warning" data-slot="worker-resource-wait-notice">
-          <Cpu size={16} aria-hidden="true" />
           <AlertTitle>
             <T>Waiting for host physical resources</T>
           </AlertTitle>
@@ -350,14 +336,13 @@ function WorkerTopBanners({
       )}
       {banners.unknownOutcomeNotice && (
         <Alert variant="info" data-slot="worker-unknown-outcome-notice">
-          <Clock size={16} aria-hidden="true" />
           <AlertTitle>
             <T>Verifying outcome...</T>
           </AlertTitle>
           <AlertDescription>{banners.unknownOutcomeNotice}</AlertDescription>
           {banners.showCancelAction && onCancel && (
             <AlertAction>
-              <Button size="sm" variant="outline" onClick={onCancel}>
+              <Button size="sm" variant="secondary" onClick={onCancel}>
                 <T>Cancel Worker</T>
               </Button>
             </AlertAction>
@@ -366,7 +351,7 @@ function WorkerTopBanners({
       )}
       {!banners.unknownOutcomeNotice && banners.showCancelAction && onCancel && (
         <div data-slot="worker-notice-actions">
-          <Button size="sm" variant="outline" onClick={onCancel}>
+          <Button size="sm" variant="secondary" onClick={onCancel}>
             <T>Cancel Worker</T>
           </Button>
         </div>
@@ -394,7 +379,7 @@ export function WorkerReadOnlyView({
   status = "unknown",
   dispatchedByName = "",
   responsibleBotName = "",
-  responsibleBotPortraitSrc,
+  modelLabel,
   appearance = "light",
   workspaceCopyLabel,
   onOpenWorkspaceCopy,
@@ -468,8 +453,8 @@ export function WorkerReadOnlyView({
             size="sm"
             shape="circle"
             running={isActive}
+            model={modelLabel}
             responsibleBotName={responsibleBotName}
-            {...(responsibleBotPortraitSrc ? { responsibleBotPortraitSrc } : {})}
           />
           <h2 id={headingId} data-slot="worker-title" className="min-w-0 truncate">
             {title}
@@ -599,7 +584,6 @@ export function WorkerReadOnlyView({
           <ComposerSurface.Veil />
           <div data-slot="worker-readonly-bar" data-ex-glass="surface">
             <div data-slot="worker-readonly-info">
-              <Eye size={15} aria-hidden="true" />
               <span data-slot="worker-notice">
                 <T>Read-only Worker view</T>
               </span>
@@ -607,17 +591,17 @@ export function WorkerReadOnlyView({
               <p data-slot="worker-meta">{attribution}</p>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <Button size="sm" variant="ghost" onClick={onBack}>
+              <Button size="sm" variant="ghost-muted" onClick={onBack}>
                 <ArrowBendUpLeft size={14} aria-hidden="true" />
                 <T>Back to origin</T>
               </Button>
               {isActive && onCancel && (
-                <Button size="sm" variant="outline" onClick={onCancel}>
+                <Button size="sm" variant="secondary" onClick={onCancel}>
                   <T>Stop</T>
                 </Button>
               )}
               {canRetry && onRetry && (
-                <Button size="sm" variant="outline" onClick={onRetry}>
+                <Button size="sm" variant="default" onClick={onRetry}>
                   <T>Retry</T>
                 </Button>
               )}

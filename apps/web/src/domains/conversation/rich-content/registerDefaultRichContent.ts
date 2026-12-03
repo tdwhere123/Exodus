@@ -7,6 +7,7 @@ import type {
 import { INTERACTIVE_COMPONENT_RENDERERS } from "./actions/RichInteractiveComponents";
 import type { RichServerActionOutcome } from "./actions/richActionState";
 import { DISPLAY_COMPONENT_RENDERERS } from "./display/RichDisplayComponents";
+import { createRestartSummaryConfirmationL1Registration } from "../header/RestartSegmentDialog";
 import {
   type RichComponentActionFeedback,
   type RichContentRegistry,
@@ -48,10 +49,37 @@ const DEFAULT_RICH_CONTENT_L2_REGISTRATIONS: ReadonlyArray<AnyDefaultL2Registrat
       }),
   },
   {
+    kind: "chart",
+    interactionChannel: "local",
+    render: ({ component, context }) =>
+      DISPLAY_COMPONENT_RENDERERS.chart({
+        viewId: context.view.viewId,
+        component,
+      }),
+  },
+  {
     kind: "metric_compare",
     interactionChannel: "readonly",
     render: ({ component, context }) =>
       DISPLAY_COMPONENT_RENDERERS.metric_compare({
+        viewId: context.view.viewId,
+        component,
+      }),
+  },
+  {
+    kind: "spec_sheet",
+    interactionChannel: "readonly",
+    render: ({ component, context }) =>
+      DISPLAY_COMPONENT_RENDERERS.spec_sheet({
+        viewId: context.view.viewId,
+        component,
+      }),
+  },
+  {
+    kind: "steps",
+    interactionChannel: "readonly",
+    render: ({ component, context }) =>
+      DISPLAY_COMPONENT_RENDERERS.steps({
         viewId: context.view.viewId,
         component,
       }),
@@ -96,6 +124,21 @@ const DEFAULT_RICH_CONTENT_L2_REGISTRATIONS: ReadonlyArray<AnyDefaultL2Registrat
       }),
   },
   {
+    kind: "option_compare",
+    interactionChannel: "server",
+    render: ({ component, context }) =>
+      INTERACTIVE_COMPONENT_RENDERERS.option_compare({
+        viewId: context.view.viewId,
+        sourceVersion: context.view.sourceVersion,
+        component,
+        persistedReceipt: resolvePersistedReceipt(context.actionFeedback),
+        onSubmitAction: createServerActionHandler(context),
+        onContinueWithSelection: (envelope) => {
+          context.dispatchAction(envelope);
+        },
+      }),
+  },
+  {
     kind: "form",
     interactionChannel: "server",
     render: ({ component, context }) =>
@@ -109,6 +152,15 @@ const DEFAULT_RICH_CONTENT_L2_REGISTRATIONS: ReadonlyArray<AnyDefaultL2Registrat
   },
 ];
 
+export function registerConversationRestartSummaryL1Card(
+  registry: RichContentRegistry = defaultRichContentRegistry,
+): RichContentRegistry {
+  if (registry.getL1Card("restart_summary_confirmation") === undefined) {
+    registry.registerL1Card(createRestartSummaryConfirmationL1Registration());
+  }
+  return registry;
+}
+
 export function registerDefaultRichContent(
   registry: RichContentRegistry = defaultRichContentRegistry,
 ): RichContentRegistry {
@@ -118,5 +170,6 @@ export function registerDefaultRichContent(
   if (missing.length > 0) {
     registry.registerL2Components(missing);
   }
+  registerConversationRestartSummaryL1Card(registry);
   return registry;
 }

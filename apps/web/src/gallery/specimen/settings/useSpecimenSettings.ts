@@ -9,6 +9,7 @@ import type {
   AutomationRuleSummary,
 } from "~/domains/work/automation/automationTypes";
 import { automationFixtures, pendingFixtures, profileFixture, PROJECTS } from "./settingsData";
+import { useSpecimenProviderAuthState } from "./useSpecimenProviderAuth";
 import type { SpecimenLocale } from "../i18n/localizedCopy";
 
 export function useSpecimenSettings(
@@ -34,6 +35,7 @@ export function useSpecimenSettings(
   const [added, setAdded] = useState<AutomationRuleSummary[]>([]);
   const [approved, setApproved] = useState(false);
   const [dismissed, setDismissed] = useState<string[]>([]);
+  const providerAuthState = useSpecimenProviderAuthState();
   const pendingItems = pending
     ? pendingFixtures(locale).filter((item) => !dismissed.includes(item.id))
     : [];
@@ -90,6 +92,7 @@ export function useSpecimenSettings(
     setPaired,
     cache,
     setCache,
+    providerAuthState,
     profile,
     updateProfile,
     setSignedIn,

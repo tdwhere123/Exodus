@@ -108,7 +108,7 @@ describe("ContextRing and context metrics", () => {
     expect(html).toContain('data-known="false"');
     expect(html).toContain('data-tone="unknown"');
     expect(html).toContain('data-slot="context-ring-label">—</span>');
-    expect(html).not.toContain("0%");
+    expect(html).not.toContain(">0%<");
     expect(html).not.toContain('data-slot="context-ring-arc"');
     expect(html).not.toContain("<button");
     expect(html).not.toContain(" title=");
@@ -129,6 +129,7 @@ describe("CompanionCard", () => {
       <CompanionCard
         automationsSlot={<div data-testid="automations-slot">Automations · 2</div>}
         bot={sampleBot}
+        onCreateFork={() => {}}
         onManageBot={() => {}}
       />,
     );
@@ -149,6 +150,10 @@ describe("CompanionCard", () => {
     expect(skillsIdx).toBeGreaterThan(automationsIdx);
     expect(personaIdx).toBeGreaterThan(skillsIdx);
 
+    expect(html).toContain('data-slot="portrait-stage"');
+    expect(html).toContain('data-variant="headshot"');
+    expect(html).toContain("width:40px;height:40px");
+    expect(html).toContain('src="/avatars/lin-headshot.webp"');
     expect(html).toContain("Claude Sonnet");
     expect(html).toContain("Medium");
     expect(html).toContain("21%");
@@ -178,7 +183,14 @@ describe("CompanionCard", () => {
     expect(html).toContain('data-bound="false"');
     expect(html).toContain("Bind project");
     expect(html).toContain('data-slot="context-ring-label">—</span>');
-    expect(html).not.toContain("0%");
+    expect(html).not.toContain(">0%<");
+
+    const { portraitSrc: _omitted, ...noPortraitBot } = idleBot;
+    const idleHtmlFallback = renderEn(<CompanionCard bot={noPortraitBot} />);
+    expect(idleHtmlFallback).toContain('data-slot="portrait-stage-fallback"');
+    expect(idleHtmlFallback).toContain('data-slot="portrait-stage-initial"');
+    expect(idleHtmlFallback).toContain(">L</span>");
+    expect(idleHtmlFallback).not.toContain('data-slot="companion-portrait-fallback"');
   });
 
   it("keeps informational rows out of the tab order when actions are unavailable", () => {
@@ -243,9 +255,13 @@ describe("Companion actions and Worker identity", () => {
         onManageBot={() => {}}
       />,
     );
+    expect(html).toContain('data-slot="companion-configure-btn"');
     expect(html).toContain('aria-label="Configure Lin"');
+    expect(html).toContain(">Configure<");
+    expect(html).not.toContain('data-slot="companion-overflow-trigger"');
     expect(html).toContain('data-slot="worker-avatar"');
     expect(html).toContain('aria-description="Dispatched by Lin"');
+    expect(html).not.toMatch(/data-slot="worker-avatar"[^>]*>.*?<img/u);
     expect(html).toContain("Isolated copy · feat/sort");
   });
   it("identifies the coordinator, targets stop only at running members and badges Workers with their dispatcher", () => {
@@ -274,6 +290,8 @@ describe("Companion actions and Worker identity", () => {
         onManageRoom={() => {}}
       />,
     );
+    expect(html).toContain('aria-label="Configure Room"');
+    expect(html).toContain(">Configure<");
     expect(html).toContain("2 members");
     expect(html).toContain("No project mounted");
     expect(html).toContain('aria-label="Coordinator"');

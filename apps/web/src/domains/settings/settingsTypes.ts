@@ -7,8 +7,21 @@ import type {
 } from "~/appearance/themeEngine";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import { EXODUS_THEME_IDS, type ExodusThemeId, type TypographyScale } from "~/ui/theme";
+import type {
+  ProviderAuthActions,
+  ProviderConnectionStatus,
+  ProviderModelEntry,
+  UpstreamProviderAuthItem,
+} from "./providers/providerAuthModel";
 
-export type { CustomExodusTheme, CustomExodusThemeOverrides, ExodusThemePalette, TypographyScale };
+export type {
+  CustomExodusTheme,
+  CustomExodusThemeOverrides,
+  ExodusThemePalette,
+  ProviderConnectionStatus,
+  ProviderModelEntry,
+  TypographyScale,
+};
 
 export const SETTINGS_SECTION_IDS = [
   "profile",
@@ -34,8 +47,6 @@ export type ActivityLevel = 0 | 1 | 2 | 3 | 4;
 export type ActivityHeatmapMode = "daily" | "weekly";
 
 export type RuntimeHealthStatus = "healthy" | "degraded" | "offline";
-
-export type ProviderConnectionStatus = "connected" | "needs_auth" | "error" | "disconnected";
 
 export type HostConnectionStatus = "online" | "starting" | "offline";
 
@@ -133,18 +144,6 @@ export interface PiRuntimeInfo {
   readonly detail?: string;
 }
 
-export interface ProviderModelEntry {
-  readonly id: string;
-  readonly name: string;
-  readonly contextWindow?: string;
-  readonly effortCount?: number;
-  readonly supportsFastMode?: boolean;
-  readonly badge?: "new";
-  readonly visible?: boolean;
-  readonly favorite?: boolean;
-  readonly isCustom?: boolean;
-}
-
 export interface ModelProviderItem {
   readonly id: string;
   readonly name: string;
@@ -166,6 +165,7 @@ export interface ModelOption {
 export interface ModelsSettingsData {
   readonly runtime: PiRuntimeInfo;
   readonly providers: ReadonlyArray<ModelProviderItem>;
+  readonly providerDirectory?: ReadonlyArray<UpstreamProviderAuthItem> | undefined;
   readonly availableModels: ReadonlyArray<ModelOption>;
   readonly defaultModelId: string;
   readonly reasoningEffort: ReasoningEffortLevel;
@@ -274,6 +274,9 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly onSignOutGoogle?: () => void;
   /** Models and Pi runtime data and actions. */
   readonly models: ModelsSettingsData;
+  readonly providerDirectory?: ReadonlyArray<UpstreamProviderAuthItem> | undefined;
+  readonly providerAuth?: ProviderAuthActions | undefined;
+  readonly initialExpandedProviderId?: string | null | undefined;
   readonly onRefreshRuntime?: () => void;
   readonly onConfigureProvider?: (providerId: string) => void;
   readonly onChangeDefaultModel?: (modelId: string) => void;

@@ -1,8 +1,9 @@
 import { T, useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 
-import { CaretLeft, ChatCircleDots, ShieldCheck, Warning, WarningCircle, X } from "~/ui/icons";
+import { CaretLeft, X } from "~/ui/icons";
 import { Skeleton } from "~/ui/layout/skeleton";
+import { ThinkingDots } from "~/ui/motion/ActivityShimmer";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import {
   FloatingDetailsControl,
@@ -13,7 +14,6 @@ import { Button } from "~/ui/primitives/button";
 import type {
   InboxActivityEntry,
   InboxPendingItem,
-  InboxPendingKind,
   InboxRunningTask,
   InboxTab,
 } from "./inboxTypes";
@@ -48,15 +48,6 @@ type InboxItemActions = Pick<
   InboxCardProps,
   "onApproveItem" | "onReviewItem" | "onDismissItem" | "renderPendingActions"
 >;
-
-const pendingIcons = {
-  approval: ShieldCheck,
-  "project-access": ShieldCheck,
-  question: ChatCircleDots,
-  decision: ChatCircleDots,
-  "failed-automation": WarningCircle,
-  "blocked-delivery": Warning,
-} satisfies Record<InboxPendingKind, typeof ShieldCheck>;
 
 export function InboxCard({
   activeTab,
@@ -197,7 +188,7 @@ function InboxPanel({
           {errorMessage ?? <T>Check the connection and try again.</T>}
         </span>
         {onRetry ? (
-          <Button onClick={onRetry} size="compact" variant="outline">
+          <Button onClick={onRetry} size="compact" variant="secondary">
             <T>Retry</T>
           </Button>
         ) : null}
@@ -278,13 +269,10 @@ function PendingRow({
   renderPendingActions,
   ...actions
 }: InboxItemActions & { readonly item: InboxPendingItem }) {
-  const Icon = pendingIcons[item.kind];
   return (
     <div data-kind={item.kind} data-slot="inbox-pending-row">
       <div data-slot="inbox-pending-head">
-        <span data-slot="inbox-pending-icon">
-          <Icon aria-hidden="true" size={14} weight="regular" />
-        </span>
+        <span aria-hidden="true" data-slot="inbox-pending-dot" />
         <div data-slot="inbox-pending-copy">
           <span data-slot="inbox-row-summary">{item.summary}</span>
           <InboxRowMeta source={item.sourceLabel} timestamp={item.timestampLabel} />
@@ -376,7 +364,7 @@ function InboxActivity({
               part="row"
               render={onOpenRunningTask ? undefined : <div />}
             >
-              <span aria-hidden="true" data-slot="inbox-running-ring" />
+              <ThinkingDots />
               <span data-slot="inbox-running-text">
                 <span data-slot="inbox-running-title">{task.title}</span>
                 <InboxRowMeta source={task.sourceLabel} />
@@ -407,9 +395,7 @@ function ActivityRow({
   const body = (
     <>
       <span data-slot="inbox-activity-summary">
-        {entry.tone === "gap" && (
-          <WarningCircle data-slot="inbox-history-gap-icon" aria-hidden="true" size={14} />
-        )}
+        {entry.tone === "gap" && <span aria-hidden="true" data-slot="inbox-history-gap-icon" />}
         <span data-slot="inbox-row-summary">{entry.summary}</span>
       </span>
       <InboxRowMeta source={entry.sourceLabel} timestamp={entry.timestampLabel} />

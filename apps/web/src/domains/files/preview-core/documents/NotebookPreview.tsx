@@ -167,7 +167,7 @@ export default function NotebookPreview(props: {
             </p>
           ) : null}
           {visible < props.notebook.cells.length ? (
-            <Button variant="outline" size="sm" onClick={() => setVisible((count) => count + 20)}>
+            <Button variant="secondary" size="sm" onClick={() => setVisible((count) => count + 20)}>
               {gt(
                 "{count, plural, one {Show more cells ({count} remaining)} other {Show more cells ({count} remaining)}}",
                 { count: props.notebook.cells.length - visible },

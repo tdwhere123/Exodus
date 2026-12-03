@@ -108,7 +108,7 @@ function AutomationsErrorContent({
       <FormSection
         action={
           onRetry ? (
-            <Button onClick={onRetry} size="compact" variant="outline">
+            <Button onClick={onRetry} size="compact" variant="secondary">
               <T>Retry</T>
             </Button>
           ) : undefined

@@ -10,7 +10,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: var(--ex-canvas);
+  background-color: var(--ex-rail);
   color: var(--ex-text);
 }
 
@@ -21,7 +21,6 @@
   min-height: 0;
   height: 100%;
   background-color: var(--ex-rail);
-  border-right: 1px solid var(--ex-border);
   transition: width var(--ex-duration-panel) var(--ex-ease-smooth);
   overflow: hidden;
 }
@@ -49,8 +48,7 @@
 
 [data-exodus-shell] [data-ex-nav-rail-footer] {
   flex: 0 0 auto;
-  border-top: 1px solid var(--ex-border);
-  padding: 6px;
+  padding: 6px 6px 8px;
 }
 
 [data-exodus-shell] [data-ex-workspace-stage] {
@@ -58,9 +56,12 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  height: 100%;
+  margin: 0 8px 8px 0;
   display: flex;
   overflow: hidden;
+  background-color: var(--ex-canvas);
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-floating);
 }
 
 [data-exodus-shell] [data-ex-workspace-stage-content] {
@@ -73,11 +74,11 @@
 [data-exodus-shell] [data-ex-stage-overlay] {
   position: absolute;
   inset: 0;
-  z-index: 30;
+  z-index: 40;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--ex-canvas);
+  background: var(--ex-rail);
 }
 
 [data-exodus-shell] [data-ex-panel-group],
@@ -107,7 +108,7 @@
   height: 34px;
   padding: 2px 8px;
   border-bottom: 1px solid var(--ex-border);
-  background-color: var(--ex-rail);
+  background-color: var(--ex-panel-strip-bg);
   flex: 0 0 auto;
 }
 
@@ -138,14 +139,86 @@
   cursor: row-resize;
 }
 
+[data-exodus-shell] [data-ex-panel-separator]::after,
+[data-exodus-shell] [data-ex-split-separator]::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  border-radius: var(--ex-radius-pill);
+  background-color: color-mix(in srgb, var(--ex-accent) 45%, transparent);
+  opacity: 0;
+  transition:
+    opacity var(--ex-duration-micro) var(--ex-ease-crisp),
+    transform var(--ex-duration-micro) var(--ex-ease-crisp),
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-ex-panel-separator]::after,
+[data-exodus-shell] [data-ex-split-separator][data-orientation="horizontal"]::after {
+  inset-block: 0;
+  left: -1px;
+  width: 3px;
+  transform: scaleX(0.35);
+}
+
+[data-exodus-shell] [data-ex-split-separator][data-orientation="vertical"]::after {
+  inset-inline: 0;
+  top: -1px;
+  height: 3px;
+  transform: scaleY(0.35);
+}
+
 [data-exodus-shell] [data-ex-panel-separator]:hover,
+[data-exodus-shell] [data-ex-panel-separator][data-separator="hover"],
 [data-exodus-shell] [data-ex-panel-separator][data-separator="active"],
 [data-exodus-shell] [data-ex-panel-separator]:focus-visible,
 [data-exodus-shell] [data-ex-split-separator]:hover,
+[data-exodus-shell] [data-ex-split-separator][data-separator="hover"],
+[data-exodus-shell] [data-ex-split-separator][data-separator="active"],
+[data-exodus-shell] [data-ex-split-separator]:focus-visible {
+  z-index: 5;
+  outline: none;
+}
+
+[data-exodus-shell] [data-ex-panel-separator]:hover::after,
+[data-exodus-shell] [data-ex-panel-separator][data-separator="hover"]::after,
+[data-exodus-shell] [data-ex-split-separator][data-orientation="horizontal"]:hover::after,
+[data-exodus-shell]
+  [data-ex-split-separator][data-orientation="horizontal"][data-separator="hover"]::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+[data-exodus-shell] [data-ex-split-separator][data-orientation="vertical"]:hover::after,
+[data-exodus-shell]
+  [data-ex-split-separator][data-orientation="vertical"][data-separator="hover"]::after {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+[data-exodus-shell] [data-ex-panel-separator][data-separator="active"],
+[data-exodus-shell] [data-ex-panel-separator]:focus-visible,
 [data-exodus-shell] [data-ex-split-separator][data-separator="active"],
 [data-exodus-shell] [data-ex-split-separator]:focus-visible {
   background-color: var(--ex-accent);
-  outline: none;
+}
+
+[data-exodus-shell] [data-ex-panel-separator][data-separator="active"]::after,
+[data-exodus-shell] [data-ex-panel-separator]:focus-visible::after,
+[data-exodus-shell]
+  [data-ex-split-separator][data-orientation="horizontal"][data-separator="active"]::after,
+[data-exodus-shell] [data-ex-split-separator][data-orientation="horizontal"]:focus-visible::after {
+  opacity: 1;
+  transform: scaleX(1);
+  background-color: color-mix(in srgb, var(--ex-accent) 72%, transparent);
+}
+
+[data-exodus-shell]
+  [data-ex-split-separator][data-orientation="vertical"][data-separator="active"]::after,
+[data-exodus-shell] [data-ex-split-separator][data-orientation="vertical"]:focus-visible::after {
+  opacity: 1;
+  transform: scaleY(1);
+  background-color: color-mix(in srgb, var(--ex-accent) 72%, transparent);
 }
 
 [data-exodus-shell] [data-ex-outlet] {
@@ -191,7 +264,9 @@
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
-  background-color: color-mix(in srgb, var(--ex-canvas) 48%, transparent);
+  background-color: var(--ex-backdrop-scrim);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
 }
 
 [data-exodus-shell] [data-ex-sheet-panel] {
@@ -215,7 +290,6 @@
   z-index: 25;
   display: flex;
   flex-direction: column;
-  background-color: var(--ex-surface);
   overflow: hidden;
 }
 
@@ -229,6 +303,10 @@
 
 [data-exodus-shell] [data-ex-sheet-pane] + [data-ex-sheet-pane] {
   border-top: 1px solid var(--ex-border);
+}
+
+[data-exodus-shell] [data-ex-sheet-panel] [data-connected="sheet-tabs"] {
+  border-bottom: 1px solid var(--ex-border);
 }
 
 [data-exodus-shell] [data-ex-icon-btn] {
@@ -254,12 +332,12 @@
 
 [data-exodus-shell] [data-ex-icon-btn]:hover {
   color: var(--ex-text);
-  background-color: var(--ex-surface-subtle);
+  background-color: var(--ex-hover-fill);
 }
 
 [data-exodus-shell] [data-ex-icon-btn]:focus-visible,
 [data-exodus-shell] [data-ex-button]:focus-visible {
-  outline: 2px solid var(--ex-accent);
+  outline: 2px solid var(--ex-focus-ring);
   outline-offset: -2px;
 }
 
@@ -274,45 +352,56 @@
   justify-content: center;
   gap: 6px;
   height: 30px;
-  padding: 0 12px;
-  border-radius: var(--ex-radius-control);
-  border: 1px solid var(--ex-border);
-  background-color: var(--ex-surface);
+  padding: 0 14px;
+  border-radius: var(--ex-btn-radius-sm);
+  border: 1px solid transparent;
+  background-color: var(--ex-btn-surface-bg);
   color: var(--ex-text);
   font-size: var(--ex-text-caption);
-  font-weight: 500;
+  font-weight: var(--ex-weight-medium);
   cursor: pointer;
   transition:
     background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp),
     transform var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
+[data-exodus-shell] [data-ex-button]:hover {
+  background-color: var(--ex-btn-surface-hover-bg);
+}
+
+[data-exodus-shell] [data-ex-button]:active {
+  background-color: var(--ex-btn-surface-active-bg);
+}
+
 [data-exodus-shell] [data-ex-button="primary"] {
-  background-color: var(--ex-action-bg);
+  background-color: var(--ex-btn-primary-bg);
   color: var(--ex-action-fg);
-  border-color: var(--ex-action-bg);
+}
+
+[data-exodus-shell] [data-ex-button="primary"]:hover {
+  background-color: var(--ex-btn-primary-hover-bg);
 }
 
 [data-exodus-shell] [data-ex-button="ghost"] {
   background-color: transparent;
-  border-color: transparent;
 }
 
 [data-exodus-shell] [data-ex-button="ghost"]:hover {
-  background-color: var(--ex-surface-subtle);
+  background-color: var(--ex-hover-fill);
 }
 
 [data-exodus-shell] [data-ex-resource-card] {
-  margin: 16px;
-  padding: 16px;
-  border: 1px solid var(--ex-border);
+  margin: 20px;
+  padding: 18px 20px;
+  border: 0;
   border-radius: var(--ex-radius-card);
-  background-color: var(--ex-surface);
+  background-color: var(--ex-well-bg);
   color: var(--ex-text);
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: 520px;
+  max-width: 460px;
 }
 
 [data-exodus-shell] [data-ex-resource-card-header] {
@@ -322,24 +411,34 @@
   gap: 8px;
 }
 
-[data-exodus-shell] [data-ex-resource-kind-badge],
+[data-exodus-shell] [data-ex-resource-kind-badge] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  font-weight: var(--ex-weight-medium);
+}
+
 [data-exodus-shell] [data-ex-resource-status] {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 2px 8px;
   border-radius: var(--ex-radius-pill);
-  background-color: var(--ex-surface-subtle);
+  background-color: var(--ex-surface);
+  box-shadow: var(--ex-shadow-subtle);
   color: var(--ex-text-muted);
   font-size: var(--ex-text-micro);
-  font-weight: 500;
+  font-weight: var(--ex-weight-medium);
 }
 
 [data-exodus-shell] [data-ex-resource-card-title] {
   margin: 0;
   font-size: var(--ex-text-title);
   line-height: var(--ex-leading-title);
-  font-weight: 600;
+  font-weight: var(--ex-weight-semibold);
+  letter-spacing: var(--ex-tracking-title);
 }
 
 [data-exodus-shell] [data-ex-resource-card-summary],
@@ -348,15 +447,6 @@
   color: var(--ex-text-muted);
   font-size: var(--ex-text-caption);
   line-height: var(--ex-leading-caption);
-}
-
-[data-exodus-shell] [data-ex-resource-card-identity] {
-  font-family: var(--ex-font-mono);
-  font-size: var(--ex-text-micro);
-  padding: 4px 8px;
-  border-radius: var(--ex-radius-inline);
-  background-color: var(--ex-code-bg);
-  color: var(--ex-text);
   overflow-wrap: anywhere;
 }
 
@@ -364,7 +454,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
 [data-exodus-shell] [data-ex-empty-slot] {
@@ -373,7 +463,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   padding: 24px;
   color: var(--ex-text-muted);
   font-size: var(--ex-text-caption);
@@ -387,4 +477,16 @@
   align-items: center;
   justify-content: center;
   pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-exodus-shell] [data-ex-nav-rail],
+  [data-exodus-shell] [data-ex-panel-separator],
+  [data-exodus-shell] [data-ex-panel-separator]::after,
+  [data-exodus-shell] [data-ex-split-separator],
+  [data-exodus-shell] [data-ex-split-separator]::after,
+  [data-exodus-shell] [data-ex-icon-btn],
+  [data-exodus-shell] [data-ex-button] {
+    transition: none;
+  }
 }

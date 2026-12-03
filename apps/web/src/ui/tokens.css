@@ -96,7 +96,7 @@
   --ex-text-muted: #71675c;
   --ex-border: rgba(45, 36, 25, 0.095);
   --ex-accent: #9a5234;
-  --ex-action-bg: #29231d;
+  --ex-action-bg: #221e19;
   --ex-action-fg: #faf8f3;
   --ex-bubble-user: #ede7dc;
   --ex-info: #2d6a9f;
@@ -180,6 +180,46 @@
     0 28px 56px -28px color-mix(in srgb, var(--ex-shadow-ink) 20%, transparent);
   --ex-backdrop-scrim: color-mix(in srgb, var(--ex-shadow-ink) 22%, transparent);
 
+  /* Soft Minimalism x Subtle Tactility: ink-inverted CTA, borderless 6% tonal mist, soft focus fields, concentric wells. */
+  --ex-well-bg: color-mix(in srgb, var(--ex-text) 4.4%, transparent);
+  --ex-card-ring-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ex-text) 6.5%, transparent),
+    0 1px 2px -1px color-mix(in srgb, var(--ex-shadow-ink) 5%, transparent),
+    0 4px 12px -4px color-mix(in srgb, var(--ex-shadow-ink) 5%, transparent);
+  --ex-pill-lift-shadow:
+    0 1px 3px color-mix(in srgb, var(--ex-shadow-ink) 9%, transparent),
+    0 1px 2px -1px color-mix(in srgb, var(--ex-shadow-ink) 6%, transparent);
+
+  --ex-btn-primary-bg: var(--ex-action-bg);
+  --ex-btn-primary-hover-bg: color-mix(in srgb, var(--ex-action-bg) 88%, var(--ex-surface));
+  --ex-btn-primary-shadow: none;
+  --ex-btn-primary-active-shadow: none;
+
+  --ex-btn-surface-bg: color-mix(in srgb, var(--ex-text) 5.8%, transparent);
+  --ex-btn-surface-hover-bg: color-mix(in srgb, var(--ex-text) 9.8%, transparent);
+  --ex-btn-surface-active-bg: color-mix(in srgb, var(--ex-text) 12.5%, transparent);
+  --ex-btn-surface-border: transparent;
+  --ex-btn-surface-hover-border: transparent;
+  --ex-btn-surface-shadow: none;
+  --ex-btn-surface-hover-shadow: none;
+  --ex-btn-surface-active-shadow: none;
+
+  --ex-field-bg: color-mix(in srgb, var(--ex-text) 4.6%, transparent);
+  --ex-field-hover-bg: color-mix(in srgb, var(--ex-text) 6.8%, transparent);
+  --ex-field-focus-bg: var(--ex-surface);
+  --ex-field-shadow: none;
+  --ex-field-focus-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ex-text) 14%, transparent),
+    0 2px 6px -2px color-mix(in srgb, var(--ex-shadow-ink) 7%, transparent);
+  --ex-track-shadow: none;
+
+  --ex-switch-off-bg: color-mix(in srgb, var(--ex-text) 13%, transparent);
+  --ex-switch-on-bg: var(--ex-action-bg);
+  --ex-switch-thumb: #ffffff;
+  --ex-switch-on-thumb: var(--ex-action-fg);
+  --ex-switch-thumb-shadow: 0 1px 2px rgb(0 0 0 / 16%);
+  --ex-switch-track-shadow: none;
+
   --ex-text-display: 22px;
   --ex-text-title: 17px;
   --ex-text-body: 15px;
@@ -210,7 +250,16 @@
   --ex-radius-floating: 16px;
   --ex-radius-pill: 9999px;
 
-  --ex-ease-crisp: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ex-btn-radius-micro: 9999px;
+  --ex-btn-radius-xs: 9999px;
+  --ex-btn-radius-sm: 9999px;
+  --ex-btn-radius-md: 9999px;
+  --ex-btn-radius-block: 11px;
+  --ex-btn-radius-xl: 14px;
+  --ex-field-radius-sm: 9.5px;
+  --ex-field-radius: 10.5px;
+
+  --ex-ease-crisp: cubic-bezier(0.22, 1, 0.36, 1);
   --ex-ease-smooth: cubic-bezier(0.32, 0.72, 0, 1);
   --ex-ease-exit: cubic-bezier(0.32, 0.72, 0, 1);
   --ex-duration-micro: 140ms;
@@ -269,7 +318,7 @@
   --ex-text-muted: #5e6c65;
   --ex-border: rgba(26, 42, 33, 0.092);
   --ex-accent: #2c6a51;
-  --ex-action-bg: #234537;
+  --ex-action-bg: #1c2420;
   --ex-action-fg: #f6faf8;
   --ex-bubble-user: #e3ece5;
   --ex-info: #2d6a9f;
@@ -298,7 +347,7 @@
   --ex-text-muted: #5e6a79;
   --ex-border: rgba(24, 36, 50, 0.092);
   --ex-accent: #325e88;
-  --ex-action-bg: #233b54;
+  --ex-action-bg: #1b222a;
   --ex-action-fg: #f7f9fc;
   --ex-bubble-user: #e3eaf2;
   --ex-info: #2d6a9f;
@@ -331,8 +380,8 @@
   --ex-text-muted: #84817a;
   --ex-border: rgba(255, 255, 255, 0.088);
   --ex-accent: #82ba9c;
-  --ex-action-bg: #82ba9c;
-  --ex-action-fg: #0b1410;
+  --ex-action-bg: #eceae4;
+  --ex-action-fg: #141311;
   --ex-bubble-user: #161616;
   --ex-info: #68b5e8;
   --ex-warning: #eba026;
@@ -392,6 +441,38 @@
     0 1px 2px rgb(0 0 0 / 50%), 0 14px 32px -14px rgb(0 0 0 / 72%),
     0 32px 64px -32px rgb(0 0 0 / 64%);
   --ex-backdrop-scrim: rgb(0 0 0 / 62%);
+
+  --ex-well-bg: rgb(255 255 255 / 4.2%);
+  --ex-card-ring-shadow: 0 0 0 1px rgb(255 255 255 / 7.5%), 0 8px 24px -8px rgb(0 0 0 / 55%);
+  --ex-pill-lift-shadow: 0 1px 3px rgb(0 0 0 / 45%), 0 0 0 1px rgb(255 255 255 / 6%);
+
+  --ex-btn-primary-bg: var(--ex-action-bg);
+  --ex-btn-primary-hover-bg: #f6f4ef;
+  --ex-btn-primary-shadow: none;
+  --ex-btn-primary-active-shadow: none;
+
+  --ex-btn-surface-bg: rgb(255 255 255 / 6.8%);
+  --ex-btn-surface-hover-bg: rgb(255 255 255 / 11%);
+  --ex-btn-surface-active-bg: rgb(255 255 255 / 8%);
+  --ex-btn-surface-border: transparent;
+  --ex-btn-surface-hover-border: transparent;
+  --ex-btn-surface-shadow: none;
+  --ex-btn-surface-hover-shadow: none;
+  --ex-btn-surface-active-shadow: none;
+
+  --ex-field-bg: rgb(255 255 255 / 5%);
+  --ex-field-hover-bg: rgb(255 255 255 / 7.5%);
+  --ex-field-focus-bg: rgb(255 255 255 / 8%);
+  --ex-field-shadow: none;
+  --ex-field-focus-shadow: 0 0 0 1px rgb(255 255 255 / 16%), 0 4px 12px -4px rgb(0 0 0 / 50%);
+  --ex-track-shadow: none;
+
+  --ex-switch-off-bg: rgb(255 255 255 / 14%);
+  --ex-switch-on-bg: var(--ex-action-bg);
+  --ex-switch-thumb: #b0aca3;
+  --ex-switch-on-thumb: var(--ex-action-fg);
+  --ex-switch-thumb-shadow: 0 1px 2px rgb(0 0 0 / 28%);
+  --ex-switch-track-shadow: none;
 }
 
 @media (max-width: 767px) {

@@ -18,7 +18,7 @@ import { observeRead, previewFields } from "./PullRequestServiceShared.ts";
 import type { PullRequestError, SupportedProject } from "../pullRequestTypes.ts";
 import type { PullRequestProviderError } from "@exodus/source-control-core/server/PullRequestProvider";
 
-export const toSummary = (
+const toSummary = (
   project: SupportedProject,
   changeRequest: ProviderChangeRequestSummary | ProviderChangeRequestDetail,
   observedAt: number,

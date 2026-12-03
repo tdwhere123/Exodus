@@ -133,12 +133,12 @@ function DecisionButtons({
       return null;
     case "approval":
       return action.request.options?.length ? (
-        action.request.options.map((option) => (
+        action.request.options.map((option, index) => (
           <Button
             key={option.decision}
             disabled={disabled}
             size="compact"
-            variant="outline"
+            variant={index === 0 ? "default" : "secondary"}
             onClick={() => submit({ kind: "approval", decision: option.decision })}
           >
             {option.label}
@@ -157,7 +157,7 @@ function DecisionButtons({
             disabled={disabled}
             onClick={() => submit({ kind: "approval", decision: "decline" })}
             size="compact"
-            variant="outline"
+            variant="secondary"
           >
             <T>Deny</T>
           </Button>
@@ -173,7 +173,7 @@ function DecisionButtons({
             disabled={disabled}
             onClick={() => submit({ kind: "deny" })}
             size="compact"
-            variant="outline"
+            variant="secondary"
           >
             <T>Deny</T>
           </Button>
@@ -193,7 +193,7 @@ function DecisionButtons({
             disabled={disabled}
             onClick={() => submit({ kind: "cancel" })}
             size="compact"
-            variant="outline"
+            variant="secondary"
           >
             <T>Cancel work</T>
           </Button>
@@ -244,7 +244,7 @@ function AutomationDecisionButtons({
         disabled={disabled}
         onClick={() => submit({ kind: "deny" })}
         size="compact"
-        variant="outline"
+        variant="secondary"
       >
         <T>Deny</T>
       </Button>

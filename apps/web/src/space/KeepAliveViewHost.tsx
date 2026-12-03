@@ -10,7 +10,9 @@ import {
 import { createPortal } from "react-dom";
 
 import { observeResize } from "~/ui/dom/observeResize";
-import { CircleNotch, WarningCircle } from "~/ui/icons";
+import { WarningCircle } from "~/ui/icons";
+import { Spinner } from "~/ui/layout/spinner";
+import { Button } from "~/ui/primitives/button";
 import { GenericResourceCard } from "./GenericResourceCard";
 import {
   collectResourcesViews,
@@ -480,13 +482,13 @@ function EnabledViewLoader({ viewRef, container, visible, registry }: ViewSlotRe
   if (loadRecord.status === "error") {
     return (
       <div data-ex-empty-slot="" role="alert">
-        <WarningCircle size={24} weight="thin" aria-hidden="true" />
+        <WarningCircle size={20} weight="regular" aria-hidden="true" />
         <span>
-          <T>Failed to load component.</T>
+          <T>Could not load this view.</T>
         </span>
-        <button type="button" data-ex-button="" onClick={() => void registry.loadView(kind)}>
+        <Button variant="secondary" size="sm" onClick={() => void registry.loadView(kind)}>
           <T>Retry</T>
-        </button>
+        </Button>
       </div>
     );
   }
@@ -494,9 +496,9 @@ function EnabledViewLoader({ viewRef, container, visible, registry }: ViewSlotRe
   if (loadRecord.status !== "ready" || !loadRecord.component) {
     return (
       <div data-ex-empty-slot="" role="status">
-        <CircleNotch size={20} weight="regular" aria-hidden="true" />
+        <Spinner size="md" tone="muted" aria-hidden="true" />
         <span>
-          <T>Loading view...</T>
+          <T>Loading view…</T>
         </span>
       </div>
     );

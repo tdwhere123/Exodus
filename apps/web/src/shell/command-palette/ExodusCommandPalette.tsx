@@ -24,7 +24,6 @@ import {
   UsersThree,
   Wrench,
 } from "~/ui/icons";
-import { Separator } from "~/ui/layout/separator";
 import {
   Command,
   CommandDialog,
@@ -143,7 +142,7 @@ function renderEntryIcon(entry: CommandPaletteEntry) {
         : Layout;
   return createElement(iconComponent, {
     size: 15,
-    weight: entry.current ? "duotone" : "regular",
+    weight: "regular",
   });
 }
 
@@ -236,16 +235,13 @@ export function ExodusCommandPaletteBody({
                 <T>No matching bots, rooms, spaces, or commands.</T>
               </span>
             </CommandEmpty>
-            {searchResult.groups.map((group, groupIndex) => (
-              <div key={group.id}>
-                {groupIndex > 0 ? <Separator data-slot="command-palette-group-separator" /> : null}
-                <CommandGroup data-group-id={group.id}>
-                  <CommandGroupLabel>{resolveGroupLabel(group.id, gt)}</CommandGroupLabel>
-                  {group.entries.map((entry) => (
-                    <CommandPaletteEntryRow key={entry.id} entry={entry} onSelect={onSelectEntry} />
-                  ))}
-                </CommandGroup>
-              </div>
+            {searchResult.groups.map((group) => (
+              <CommandGroup key={group.id} data-group-id={group.id}>
+                <CommandGroupLabel>{resolveGroupLabel(group.id, gt)}</CommandGroupLabel>
+                {group.entries.map((entry) => (
+                  <CommandPaletteEntryRow key={entry.id} entry={entry} onSelect={onSelectEntry} />
+                ))}
+              </CommandGroup>
             ))}
           </CommandList>
         </CommandPanel>

@@ -7,13 +7,16 @@ import type {
   RichViewInvalidationReason,
 } from "@exodus/contracts/content";
 import type { EntityVersion, RequestId } from "@exodus/contracts/protocol/identity";
-import { T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId, useRef, useState } from "react";
 
+import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/ui/cn";
-import { CheckCircle } from "~/ui/icons";
+import { CaretDown, CheckCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
-import { Badge } from "~/ui/primitives/badge";
+import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
+import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { Button } from "~/ui/primitives/button";
 
 import { classifyRichActionError, type ClassifiedRichActionError } from "./richActionErrors";
@@ -46,6 +49,49 @@ export interface RichFormCardProps {
   readonly className?: string | undefined;
 }
 
+function summarizeSubmittedFormValues(
+  component: RichFormComponent,
+  values: Readonly<Record<string, RichFormFieldValue>>,
+  resolve: MessageResolver,
+): string {
+  const entries: string[] = [];
+  for (const field of component.fields) {
+    const raw = values[field.name];
+    if (raw === undefined || raw === null) continue;
+    switch (field.fieldKind) {
+      case "text": {
+        if (typeof raw !== "string") break;
+        const trimmed = raw.trim();
+        if (trimmed.length === 0) break;
+        const shortText = trimmed.length > 28 ? `${trimmed.slice(0, 27)}…` : trimmed;
+        entries.push(`${field.label}: ${shortText}`);
+        break;
+      }
+      case "number":
+      case "range": {
+        if (typeof raw === "number" && Number.isFinite(raw)) {
+          entries.push(`${field.label}: ${raw}`);
+        }
+        break;
+      }
+      case "select": {
+        if (typeof raw !== "string" || raw.length === 0) break;
+        const optionLabel = field.options.find((option) => option.value === raw)?.label ?? raw;
+        entries.push(`${field.label}: ${optionLabel}`);
+        break;
+      }
+      case "toggle": {
+        if (typeof raw === "boolean") {
+          entries.push(`${field.label}: ${raw ? resolve(msg("Yes")) : resolve(msg("No"))}`);
+        }
+        break;
+      }
+    }
+  }
+  if (entries.length <= 2) return entries.join(" · ");
+  return `${entries.slice(0, 2).join(" · ")} +${entries.length - 2}`;
+}
+
 export function RichFormCard({
   component,
   viewId,
@@ -62,7 +108,9 @@ export function RichFormCard({
 }: RichFormCardProps) {
   const gt = useGT();
   const messages = useMessages();
+  const reducedMotion = useReducedMotion() === true;
   const formId = useId();
+  const detailsId = `${formId}-details`;
   const [values, setValues] = useState<Readonly<Record<string, RichFormFieldValue>>>(() =>
     resolveInitialFormValues(component, persistedValues),
   );
@@ -72,6 +120,7 @@ export function RichFormCard({
   const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>>>({});
   const [submitting, setSubmitting] = useState(initialSubmitting);
   const [submitted, setSubmitted] = useState(() => persistedReceipt != null);
+  const [receiptExpanded, setReceiptExpanded] = useState(false);
   const [serverError, setServerError] = useState<ClassifiedRichActionError | null>(() => {
     if (viewInvalidatedReason !== undefined && viewInvalidatedReason !== null) {
       return classifyRichActionError(
@@ -85,6 +134,13 @@ export function RichFormCard({
   const inFlightRef = useRef(false);
   const pendingActionRef = useRef<{ signature: string; actionId: RichActionId } | null>(null);
   const controlsDisabled = submitting || submitted || isBlockingRichActionError(serverError);
+
+  const hasRequiredField = component.fields.some((field) => field.required === true);
+  const hasOptionalField = component.fields.some(
+    (field) =>
+      field.fieldKind !== "toggle" && field.fieldKind !== "range" && field.required !== true,
+  );
+  const showOptionalHint = hasRequiredField && hasOptionalField;
 
   const updateFieldValue = (name: string, nextValue: RichFormFieldValue) => {
     setValues((previous) => ({ ...previous, [name]: nextValue }));
@@ -161,6 +217,36 @@ export function RichFormCard({
       : serverError !== null
         ? "error"
         : "idle";
+  const cardTitle = component.title ?? gt("Form");
+  const valueSummary = summarizeSubmittedFormValues(component, values, messages);
+  const morphTransition = reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION;
+
+  const renderFields = (fieldsDisabled: boolean) => (
+    <div data-slot="rich-form-fields">
+      {component.fields.map((field) => (
+        <RichFormFieldRow
+          disabled={fieldsDisabled}
+          field={field}
+          fieldError={fieldErrors[field.name]}
+          inputId={`${formId}-${field.name}`}
+          key={field.name}
+          onNumberInputChange={(nextText, nextValue) => {
+            setRawNumberInputs((previous) => ({ ...previous, [field.name]: nextText }));
+            updateFieldValue(field.name, nextValue);
+          }}
+          onValueChange={(nextValue) => updateFieldValue(field.name, nextValue)}
+          rawNumberInput={rawNumberInputs[field.name] ?? ""}
+          showOptional={
+            showOptionalHint &&
+            field.fieldKind !== "toggle" &&
+            field.fieldKind !== "range" &&
+            field.required !== true
+          }
+          value={values[field.name]}
+        />
+      ))}
+    </div>
+  );
 
   return (
     <form
@@ -168,62 +254,112 @@ export function RichFormCard({
       className={cn(className)}
       data-component-id={component.componentId}
       data-component-kind="form"
+      data-expanded={submitted ? (receiptExpanded ? "true" : "false") : undefined}
       data-slot="rich-interactive-card"
+      data-source-version={String(sourceVersion)}
       data-submit-state={submitState}
       noValidate
       onSubmit={(event) => void handleSubmit(event)}
     >
-      <div data-slot="rich-interactive-header">
-        <div data-slot="rich-interactive-heading">
-          <h4 data-slot="rich-interactive-title">{component.title ?? gt("Form")}</h4>
-        </div>
-        <span data-slot="rich-interactive-meta">
-          <Badge size="sm" variant="outline">
-            {gt("v{version}", { version: sourceVersion })}
-          </Badge>
-        </span>
-      </div>
+      <AnimatePresence initial={false} mode="wait">
+        {submitted ? (
+          <motion.div
+            animate={{ opacity: 1, y: 0 }}
+            data-slot="rich-fold-stage"
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
+            initial={reducedMotion ? false : { opacity: 0, y: -3 }}
+            key="receipt"
+            layout={reducedMotion ? false : "position"}
+            transition={morphTransition}
+          >
+            <div data-slot="rich-interactive-receipt">
+              <div data-slot="rich-receipt-main">
+                <CheckCircle aria-hidden data-slot="rich-receipt-icon" size={15} weight="fill" />
+                <span data-slot="rich-receipt-title">{cardTitle}</span>
+                {valueSummary.length > 0 && (
+                  <>
+                    <span aria-hidden="true" data-slot="rich-receipt-sep">
+                      ·
+                    </span>
+                    <span data-ex-tabular="" data-slot="rich-receipt-summary">
+                      {valueSummary}
+                    </span>
+                  </>
+                )}
+                <span aria-hidden="true" data-slot="rich-receipt-sep">
+                  ·
+                </span>
+                <span data-slot="rich-interactive-status" data-status="committed">
+                  <T>Submitted</T>
+                </span>
+              </div>
+              <div data-slot="rich-receipt-actions">
+                <Button
+                  aria-controls={detailsId}
+                  aria-expanded={receiptExpanded}
+                  aria-label={receiptExpanded ? gt("Hide details") : gt("Show details")}
+                  data-slot="rich-receipt-toggle"
+                  onClick={() => setReceiptExpanded((previous) => !previous)}
+                  size="icon-xs"
+                  variant="ghost-muted"
+                >
+                  <CaretDown
+                    aria-hidden
+                    data-expanded={receiptExpanded ? "true" : undefined}
+                    data-slot="rich-receipt-caret"
+                    size={13}
+                  />
+                </Button>
+              </div>
+            </div>
 
-      <div data-slot="rich-form-fields">
-        {component.fields.map((field) => (
-          <RichFormFieldRow
-            disabled={controlsDisabled}
-            field={field}
-            fieldError={fieldErrors[field.name]}
-            inputId={`${formId}-${field.name}`}
-            key={field.name}
-            onNumberInputChange={(nextText, nextValue) => {
-              setRawNumberInputs((previous) => ({ ...previous, [field.name]: nextText }));
-              updateFieldValue(field.name, nextValue);
-            }}
-            onValueChange={(nextValue) => updateFieldValue(field.name, nextValue)}
-            rawNumberInput={rawNumberInputs[field.name] ?? ""}
-            value={values[field.name]}
-          />
-        ))}
-      </div>
+            <RevealDisclosure id={detailsId} open={receiptExpanded}>
+              <div data-slot="rich-receipt-details">{renderFields(true)}</div>
+            </RevealDisclosure>
+          </motion.div>
+        ) : (
+          <motion.div
+            animate={{ opacity: 1, y: 0 }}
+            data-slot="rich-fold-stage"
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
+            initial={reducedMotion ? false : { opacity: 0, y: 3 }}
+            key="active"
+            layout={reducedMotion ? false : "position"}
+            transition={morphTransition}
+          >
+            <div data-slot="rich-interactive-header">
+              <div data-slot="rich-interactive-heading">
+                <h4 data-slot="rich-interactive-title">{cardTitle}</h4>
+              </div>
+            </div>
 
-      {serverError !== null && (
-        <RichActionErrorBanner classified={serverError} onReloadView={onReloadView} />
-      )}
+            {renderFields(controlsDisabled)}
 
-      <div data-slot="rich-interactive-footer">
-        {submitState === "submitted" && (
-          <span data-slot="rich-interactive-status" data-status="committed">
-            <CheckCircle aria-hidden size={14} />
-            <T>Submitted</T>
-          </span>
+            {serverError !== null && (
+              <RichActionErrorBanner classified={serverError} onReloadView={onReloadView} />
+            )}
+
+            <div data-slot="rich-interactive-footer">
+              <Button
+                data-slot="rich-form-submit"
+                disabled={controlsDisabled}
+                size="sm"
+                type="submit"
+                variant="default"
+              >
+                {submitting ? (
+                  <>
+                    <Spinner size="xs" />
+                    <T>Submitting…</T>
+                  </>
+                ) : (
+                  (component.submitLabel ?? gt("Submit"))
+                )}
+              </Button>
+            </div>
+          </motion.div>
         )}
-        {submitting && (
-          <span data-slot="rich-interactive-status" data-status="submitting">
-            <Spinner size="xs" />
-            <T>Submitting…</T>
-          </span>
-        )}
-        <Button data-slot="rich-form-submit" disabled={controlsDisabled} size="sm" type="submit">
-          {component.submitLabel ?? gt("Submit")}
-        </Button>
-      </div>
+      </AnimatePresence>
     </form>
   );
 }

@@ -8,9 +8,7 @@ import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { newExodusRequestId, useExodusDispatchCommand } from "~/state/exodus";
 import { cn } from "~/ui/cn";
-import { ArrowCounterClockwise, CheckCircle, WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
-import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import {
   type BotBatchCreateCardProps,
@@ -21,25 +19,28 @@ import "./onboarding.css";
 
 export { buildRetryFailedBatchEnvelope };
 
-function renderStatusBadge(status: BotBatchCreateResultCard["status"]) {
+function renderStatusLabel(status: BotBatchCreateResultCard["status"]) {
   switch (status) {
     case "succeeded":
       return (
-        <Badge size="sm" variant="success">
+        <span data-slot="batch-create-status-pill" data-status="succeeded">
+          <span data-slot="batch-create-status-dot" aria-hidden="true" />
           <T>Succeeded</T>
-        </Badge>
+        </span>
       );
     case "partial_failure":
       return (
-        <Badge size="sm" variant="warning">
+        <span data-slot="batch-create-status-pill" data-status="partial_failure">
+          <span data-slot="batch-create-status-dot" aria-hidden="true" />
           <T>Partial failure</T>
-        </Badge>
+        </span>
       );
     case "failed":
       return (
-        <Badge size="sm" variant="error">
+        <span data-slot="batch-create-status-pill" data-status="failed">
+          <span data-slot="batch-create-status-dot" aria-hidden="true" />
           <T>Failed</T>
-        </Badge>
+        </span>
       );
   }
 }
@@ -75,7 +76,7 @@ export function BotBatchCreateCard({
             </T>
           </p>
         </div>
-        {renderStatusBadge(view.status)}
+        {renderStatusLabel(view.status)}
       </header>
 
       {view.succeededItems.length > 0 ? (
@@ -94,12 +95,7 @@ export function BotBatchCreateCard({
                 data-item-key={item.itemKey}
               >
                 <div data-slot="batch-create-row-main">
-                  <CheckCircle
-                    size={15}
-                    weight="regular"
-                    aria-hidden="true"
-                    data-slot="batch-create-row-icon"
-                  />
+                  <span data-slot="batch-create-row-dot" aria-hidden="true" />
                   <NeighborAvatar avatar={item.bot.avatar} name={item.name} size={24} />
                   <span data-slot="batch-create-row-name">{item.name}</span>
                   {item.reusedExisting ? (
@@ -111,8 +107,8 @@ export function BotBatchCreateCard({
                 {onOpenBot ? (
                   <Button
                     type="button"
-                    size="xs"
-                    variant="ghost"
+                    size="compact"
+                    variant="ghost-muted"
                     onClick={() => onOpenBot(item.botId)}
                   >
                     <T>Open</T>
@@ -140,12 +136,7 @@ export function BotBatchCreateCard({
                 data-item-key={item.itemKey}
               >
                 <div data-slot="batch-create-row-main">
-                  <WarningCircle
-                    size={15}
-                    weight="regular"
-                    aria-hidden="true"
-                    data-slot="batch-create-row-icon"
-                  />
+                  <span data-slot="batch-create-row-dot" aria-hidden="true" />
                   <div data-slot="batch-create-row-copy">
                     <span data-slot="batch-create-row-name">
                       {item.name.trim().length > 0 ? item.name : item.itemKey}
@@ -161,7 +152,6 @@ export function BotBatchCreateCard({
 
       {error ? (
         <div role="alert" data-slot="batch-create-error">
-          <WarningCircle size={14} weight="regular" aria-hidden="true" />
           <span>{error}</span>
         </div>
       ) : null}
@@ -170,8 +160,8 @@ export function BotBatchCreateCard({
         <footer data-slot="batch-create-card-footer">
           <Button
             type="button"
-            size="sm"
-            variant="outline"
+            size="compact"
+            variant="default"
             disabled={retrying || !onRetryFailed}
             onClick={() => {
               if (!onRetryFailed) return;
@@ -182,14 +172,11 @@ export function BotBatchCreateCard({
           >
             {retrying ? (
               <>
-                <Spinner size="sm" />
+                <Spinner size="xs" />
                 <T>Retrying failed items…</T>
               </>
             ) : (
-              <>
-                <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
-                <T>Retry failed items</T>
-              </>
+              <T>Retry failed items</T>
             )}
           </Button>
         </footer>

@@ -1,5 +1,15 @@
-import { BotId, ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { SecretRequestItem } from "@exodus/client-runtime/access";
+import type { LinkableMachine, LinkRequestItem } from "@exodus/client-runtime/host/connection";
+import {
+  BotId,
+  ConversationId,
+  EnvironmentId,
+  RunId,
+  ThreadId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
 import type { JSONContent } from "@tiptap/core";
+import * as DateTime from "effect/DateTime";
 import { T, useGT } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -8,6 +18,8 @@ import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { TurnChangeCapsule } from "~/domains/conversation/handoff/TurnChangeCapsule";
 import { ProposedPlanCard } from "~/domains/conversation/rows/ProposedPlanCard";
 import { WorkLogBlock, WorkLogRow } from "~/domains/conversation/rows/WorkLog";
+import { TimelineLinkRequestCard } from "~/domains/conversation/timeline/requests/TimelineLinkRequestCard";
+import { TimelineSecretRequestCard } from "~/domains/conversation/timeline/requests/TimelineSecretRequestCard";
 import { AttachmentFilePreview } from "~/domains/files/preview-core/AttachmentFilePreview";
 import { WorkspaceEntryIcon } from "~/domains/files/preview-core/WorkspaceEntryIcon";
 import { DiffSurface } from "~/domains/git/diff-surface/DiffSurface";
@@ -32,6 +44,9 @@ import type { ExhibitRenderContext } from "./galleryRegistry";
 const BOT_ID = BotId.make("gallery-bot");
 const REVIEWER_ID = BotId.make("gallery-reviewer");
 const ENVIRONMENT_ID = EnvironmentId.make("gallery-environment");
+const GALLERY_THREAD_ID = ThreadId.make("gallery-thread");
+const GALLERY_RUN_ID = RunId.make("gallery-run");
+const GALLERY_TIMESTAMP = DateTime.makeUnsafe("2026-01-01T10:00:00.000Z");
 const SAMPLE_PATH = "src/preview.ts";
 const CHANGED_FILES = [
   { path: SAMPLE_PATH, additions: 12, deletions: 3 },
@@ -86,6 +101,25 @@ function Crate({
   );
 }
 
+function sampleTurnItemBase(id: string, ordinal: number, waiting: boolean) {
+  return {
+    id: TurnItemId.make(id),
+    threadId: GALLERY_THREAD_ID,
+    runId: GALLERY_RUN_ID,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal,
+    status: waiting ? ("waiting" as const) : ("completed" as const),
+    title: null,
+    startedAt: GALLERY_TIMESTAMP,
+    completedAt: waiting ? null : GALLERY_TIMESTAMP,
+    updatedAt: GALLERY_TIMESTAMP,
+  };
+}
+
 function ConversationSample({
   appearance,
   state,
@@ -95,6 +129,8 @@ function ConversationSample({
 }) {
   const gt = useGT();
   const [checked, setChecked] = useState(false);
+  const [secretStatus, setSecretStatus] = useState<"pending" | "saved" | "declined">("pending");
+  const [linkStatus, setLinkStatus] = useState<"pending" | "linked" | "declined">("pending");
   const markdown = [
     `- [${checked ? "x" : " "}] ${gt("Review the preview")}`,
     "",
@@ -119,6 +155,59 @@ function ConversationSample({
   const frameSource = `data:text/html;charset=utf-8,${encodeURIComponent(
     `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'"><p>${title}</p>`,
   )}`;
+  const effectiveSecretStatus: SecretRequestItem["secretStatus"] =
+    state === "normal"
+      ? "saved"
+      : state === "empty"
+        ? "cancelled"
+        : state === "interactive"
+          ? secretStatus
+          : "pending";
+  const secretItem: SecretRequestItem = {
+    ...sampleTurnItemBase("gallery-secret", 1, effectiveSecretStatus === "pending"),
+    type: "secret_request",
+    label: gt("Webhook signing secret"),
+    reason: gt("Verify webhook signatures during local replay."),
+    url: "https://dashboard.stripe.com/webhooks",
+    secretStatus: effectiveSecretStatus,
+  };
+  const machineLabel = gt("Studio laptop");
+  const machines: ReadonlyArray<LinkableMachine> = [
+    {
+      environmentId: EnvironmentId.make("gallery-macbook"),
+      label: machineLabel,
+      machine: "laptop",
+      connected: true,
+      connectOnly: false,
+      linked: false,
+      urls: ["https://macbook.tailnet.ts.net"],
+    },
+  ];
+  const effectiveLinkStatus: LinkRequestItem["linkStatus"] =
+    state === "normal"
+      ? "linked"
+      : state === "error"
+        ? "failed"
+        : state === "interactive"
+          ? linkStatus
+          : "pending";
+  const linkItem: LinkRequestItem = {
+    ...sampleTurnItemBase("gallery-link", 2, effectiveLinkStatus === "pending"),
+    type: "link_request",
+    reason: gt("Run integration checks on a paired machine."),
+    hint: "laptop",
+    linkStatus: effectiveLinkStatus,
+    ...(effectiveLinkStatus === "linked"
+      ? {
+          linkedLabel: machineLabel,
+          linkedAccess: "approval-required" as const,
+        }
+      : effectiveLinkStatus === "failed"
+        ? {
+            failure: gt("Pairing code expired."),
+          }
+        : {}),
+  };
   return (
     <>
       <ChatMarkdown
@@ -139,6 +228,40 @@ function ConversationSample({
         cwd={undefined}
         workspaceRoot={undefined}
         canWriteFiles={false}
+      />
+      <TimelineSecretRequestCard
+        item={secretItem}
+        visibility={state === "loading" ? "inherited" : "local"}
+        initialError={state === "error" ? gt("Unable to save secret. Try again.") : null}
+        onAnswer={
+          state === "interactive"
+            ? (reply) => {
+                setSecretStatus(reply.type === "decline" ? "declined" : "saved");
+                return { ok: true };
+              }
+            : state === "error"
+              ? () => ({ ok: false, failure: undefined })
+              : undefined
+        }
+      />
+      <TimelineLinkRequestCard
+        item={linkItem}
+        visibility={state === "loading" ? "inherited" : "local"}
+        linkedEnvironmentsOffered={state !== "empty"}
+        machines={machines}
+        onMintPairingCode={
+          state === "interactive"
+            ? async () => ({ ok: true, credential: "gallery-pairing-code" })
+            : undefined
+        }
+        onAnswer={
+          state === "interactive"
+            ? (input) => {
+                setLinkStatus("decline" in input && input.decline ? "declined" : "linked");
+                return { ok: true };
+              }
+            : undefined
+        }
       />
       <HtmlRenderFrame
         key={title}
@@ -190,7 +313,7 @@ function DraftEditor({
       />
       <Button
         size="sm"
-        variant="outline"
+        variant="secondary"
         disabled={disabled}
         onClick={() =>
           editorRef.current?.insertBotMention({ botId: REVIEWER_ID, label: gt("Reviewer") })

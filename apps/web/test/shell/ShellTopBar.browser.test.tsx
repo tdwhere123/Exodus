@@ -34,7 +34,7 @@ it("toggles the active Space's navigation from the titlebar", async () => {
   }
 });
 
-it("covers the workspace stage with Settings and leaves the navigation rail interactive", async () => {
+it("covers the full workspace body with Settings, hiding the navigation rail and workspace controls", async () => {
   const store = createSpaceStore({ storage: null });
   const onSettingsOpenChange = vi.fn();
   try {
@@ -48,17 +48,17 @@ it("covers the workspace stage with Settings and leaves the navigation rail inte
     );
     const heading = screen.getByRole("heading", { name: "Settings" });
     const overlay = heading.element().parentElement!;
-    const stage = screen.container.querySelector("[data-ex-workspace-stage]")!;
-    const rail = screen.container.querySelector("[data-ex-nav-rail]")!;
-    const stageBounds = stage.getBoundingClientRect();
+    const body = screen.container.querySelector("[data-ex-shell-body]")!;
+    const bodyBounds = body.getBoundingClientRect();
 
-    expect(overlay.parentElement).toBe(stage);
-    expect(overlay.getBoundingClientRect().toJSON()).toEqual(stageBounds.toJSON());
-    expect(rail.getBoundingClientRect().right).toBeLessThanOrEqual(stageBounds.left);
+    expect(overlay.parentElement).toBe(body);
+    expect(overlay.getAttribute("data-ex-stage-overlay")).toBe("fullscreen");
+    expect(overlay.getBoundingClientRect().toJSON()).toEqual(bodyBounds.toJSON());
+    await expect
+      .element(screen.getByRole("button", { name: /Collapse navigation|Expand navigation/ }))
+      .not.toBeInTheDocument();
+    await expect.element(screen.getByTestId("space-switcher-trigger")).not.toBeInTheDocument();
     await expect.element(screen.getByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
-
-    await screen.getByTestId("shell-cluster-settings").click();
-    expect(onSettingsOpenChange).toHaveBeenCalledWith(false);
   } finally {
     store.dispose();
   }

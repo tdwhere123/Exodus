@@ -165,7 +165,7 @@ function FileExplorerStatusScreen({
               <T>Project workspace required</T>
             </EmptyTitle>
             <EmptyDescription>
-              <T>Attach an active project folder to browse and edit project files here.</T>
+              <T>Attach a project folder to browse and edit files.</T>
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -185,16 +185,12 @@ function FileExplorerStatusScreen({
               <T>Project access revoked</T>
             </EmptyTitle>
             <EmptyDescription>
-              {fileError ?? (
-                <T>
-                  File access for this workspace path is no longer permitted in the current session.
-                </T>
-              )}
+              {fileError ?? <T>File access for this folder is no longer available.</T>}
             </EmptyDescription>
           </EmptyHeader>
           {onRefresh && (
             <EmptyContent>
-              <Button variant="outline" size="sm" onClick={onRefresh}>
+              <Button variant="secondary" size="sm" onClick={onRefresh}>
                 <T>Retry access</T>
               </Button>
             </EmptyContent>
@@ -214,14 +210,12 @@ function FileExplorerStatusScreen({
           <EmptyTitle>
             <T>File missing on disk</T>
           </EmptyTitle>
-          <EmptyDescription>
-            {fileError ?? <T>This file was removed or renamed outside the explorer.</T>}
-          </EmptyDescription>
+          <EmptyDescription>{fileError ?? <T>This file was moved or deleted.</T>}</EmptyDescription>
         </EmptyHeader>
         {(onReloadFile || onRefresh) && (
           <EmptyContent>
             {onReloadFile && (
-              <Button variant="outline" size="sm" onClick={onReloadFile}>
+              <Button variant="secondary" size="sm" onClick={onReloadFile}>
                 <T>Check again</T>
               </Button>
             )}
@@ -436,7 +430,7 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
             </span>
           </div>
           {props.onReloadFile && (
-            <Button variant="warning-outline" size="xs" onClick={props.onReloadFile}>
+            <Button variant="secondary" size="xs" onClick={props.onReloadFile}>
               <T>Reload</T>
             </Button>
           )}

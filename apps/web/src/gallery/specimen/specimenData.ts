@@ -14,6 +14,7 @@ import type { useSpecimenSettings } from "./settings/useSpecimenSettings";
 import type { Bilingual, SpecimenLocale } from "./i18n/localizedCopy";
 export type SpecimenSceneId =
   | "study-chat"
+  | "onboarding"
   | "empty-option-c"
   | "companion-card"
   | "precision-workbench"
@@ -62,6 +63,7 @@ export const SPECIMEN_SCENES: readonly {
   readonly name: Bilingual;
 }[] = [
   { id: "study-chat", name: { zh: "日常书房对话", en: "Study chat" } },
+  { id: "onboarding", name: { zh: "初见引导", en: "Onboarding" } },
   { id: "empty-option-c", name: { zh: "空态 · 方案 C", en: "First meeting" } },
   { id: "companion-card", name: { zh: "伴侣小卡", en: "Companion card" } },
   { id: "precision-workbench", name: { zh: "精密工作台", en: "Workbench" } },
@@ -123,4 +125,11 @@ export const GENERATION_NAMES: Record<NeighborAvatarEntry["generation"], Bilingu
   young: { zh: "青年", en: "Young" },
   middle: { zh: "中年", en: "Middle" },
   senior: { zh: "长者", en: "Senior" },
+};
+
+/** Invoked model slugs for Specimen background Workers so each Worker badge renders its real vendor mark. */
+export const SPECIMEN_WORKER_MODELS: Readonly<Record<string, string>> = {
+  sort: "anthropic/claude-sonnet-5-5",
+  notes: "openai/gpt-6.2-astra",
+  collect: "google/gemini-4-neon",
 };

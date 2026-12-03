@@ -210,7 +210,7 @@ function ContactRow({
         <span data-relation="contact-copy">
           <span data-relation="contact-name">
             {contact.displayName}
-            {pinned && <PushPin aria-label={gt("Main Bot")} size={12} />}
+            {pinned && <PushPin aria-label={gt("Main Bot")} size={11} weight="regular" />}
           </span>
           <span data-relation="contact-preview">{preview}</span>
         </span>
@@ -223,10 +223,12 @@ function ContactRow({
             ) : (
               contact.unreadCount
             )
-          ) : attention === "needs_you" || attention === "failed" ? (
-            <WarningCircle size={13} weight="fill" />
+          ) : attention === "needs_you" ? (
+            <span data-relation="contact-needs-you-dot" aria-hidden="true" />
+          ) : attention === "failed" ? (
+            <WarningCircle size={13} weight="fill" aria-hidden="true" />
           ) : (
-            <CircleNotch size={13} />
+            <CircleNotch size={12} weight="regular" aria-hidden="true" />
           )}
         </span>
       )}

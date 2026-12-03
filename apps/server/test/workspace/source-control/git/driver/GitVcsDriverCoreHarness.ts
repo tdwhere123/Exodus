@@ -167,7 +167,7 @@ export const git = (
     return result.stdout.trim();
   });
 
-export const [, gitMajor, gitMinor] =
+const [, gitMajor, gitMinor] =
   /(\d+)\.(\d+)/u.exec(NodeChildProcess.execFileSync("git", ["--version"], { encoding: "utf8" })) ??
   [];
 export const gitHasReftable =
@@ -241,7 +241,7 @@ export const gitVcsDriverCoreFixtureSh = new URL(
   import.meta.url,
 );
 
-export let repoTemplate: string | undefined;
+let repoTemplate: string | undefined;
 afterAll(() => {
   if (repoTemplate) NodeFS.rmSync(repoTemplate, { recursive: true, force: true });
 });

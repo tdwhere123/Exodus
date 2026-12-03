@@ -46,7 +46,11 @@ import {
   ConversationHeader,
 } from "~/domains/conversation/header/ConversationHeader";
 import { submitProjectGrantConfirm } from "~/domains/conversation/header/ProjectGrantConfirmDialog";
-import { RestartSegmentDialog } from "~/domains/conversation/header/RestartSegmentDialog";
+import {
+  createRestartSummaryConfirmationL1Registration,
+  RestartSegmentDialog,
+  RestartSummaryConfirmationCard,
+} from "~/domains/conversation/header/RestartSegmentDialog";
 import type { HeaderProjectLike } from "~/domains/conversation/header/headerTypes";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
@@ -267,14 +271,28 @@ describe("ConversationHeader", () => {
     expect(summaryHtml).toContain("Restart conversation segment");
     expect(summaryHtml).toContain("Clean restart");
     expect(summaryHtml).toContain("Continue with segment summary");
+    expect(summaryHtml).toContain('data-slot="restart-summary-pad"');
     expect(summaryHtml).toContain("Earlier findings about routing boundaries");
     expect(summaryHtml).toContain("1 source");
     expect(summaryHtml).toContain("1 pinned source");
     expect(summaryHtml).toContain("2 recent turns");
+    expect(summaryHtml).not.toContain('data-slot="badge"');
     expect(summaryHtml).toContain("Some sources cannot be carried over");
     expect(summaryHtml).toContain("Restricted file excluded from handoff");
     expect(summaryHtml).toContain("Include recent conversation turns");
     expect(summaryHtml).toContain("Continue with summary");
+
+    const standaloneHtml = renderEn(
+      <RestartSummaryConfirmationCard card={card} onConfirm={() => {}} />,
+    );
+    expect(standaloneHtml).toContain('data-standalone="true"');
+    expect(standaloneHtml).toContain('data-slot="restart-summary-header"');
+    expect(standaloneHtml).not.toContain('data-slot="restart-summary-icon-badge"');
+    expect(standaloneHtml).toContain("Continue with segment summary");
+    expect(standaloneHtml).toContain("1 source");
+    expect(standaloneHtml).toContain("1 pinned source");
+    expect(standaloneHtml).toContain("2 recent turns");
+    expect(createRestartSummaryConfirmationL1Registration().validate(card)).toBe(true);
 
     const cleanHtml = renderEn(
       <RestartSegmentDialog

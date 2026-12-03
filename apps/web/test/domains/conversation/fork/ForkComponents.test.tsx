@@ -106,6 +106,8 @@ it("renders the Main timeline anchor with the Fork model, turn count, status, an
       onOpenFork={() => {}}
     />,
   );
+  expect(html).toContain('data-slot="fork-anchor-dot"');
+  expect(html).not.toContain('data-slot="fork-anchor-icon"');
   expect(html).toContain("Stable sorting");
   expect(html).toContain("1 turn");
   expect(html).toContain("In progress");

@@ -14,7 +14,7 @@ export function defaultShellResolver(platform: NodeJS.Platform, env: NodeJS.Proc
   return env.SHELL ?? "bash";
 }
 
-export const normalizeShellCommand = Effect.fn("terminal.normalizeShellCommand")(function* (
+const normalizeShellCommand = Effect.fn("terminal.normalizeShellCommand")(function* (
   value: string | undefined,
   platform: NodeJS.Platform,
 ) {

@@ -201,12 +201,29 @@
   background-color: var(--ex-surface-subtle);
 }
 
+[data-slot="portrait-stage"][data-variant="headshot"] {
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: var(--ex-radius-pill);
+  background-color: var(--ex-surface-subtle);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ex-border) 55%, transparent);
+}
+
+[data-slot="portrait-stage"][data-variant="headshot"]:not([data-fallback]) {
+  padding: 8% 8% 0;
+}
+
 [data-slot="portrait-stage-image"] {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
   pointer-events: none;
+}
+
+[data-slot="portrait-stage"][data-variant="headshot"] [data-slot="portrait-stage-image"] {
+  object-fit: contain;
+  object-position: center bottom;
 }
 
 [data-slot="portrait-stage-fallback"] {
@@ -221,10 +238,97 @@
   color: var(--ex-text-muted);
 }
 
+[data-slot="portrait-stage"][data-variant="headshot"] [data-slot="portrait-stage-fallback"] {
+  border-radius: var(--ex-radius-pill);
+}
+
 [data-slot="portrait-stage-initial"] {
   font-family: var(--ex-font-sans);
   font-weight: var(--ex-weight-medium);
   line-height: 1;
+}
+
+/* Luminous text highlight sweep and organic 3-dot wave for active thinking & tool activity. */
+@keyframes ex-activity-shimmer {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: -100% 50%;
+  }
+}
+
+:is(.ex-activity-shimmer, [data-slot="activity-shimmer"]) {
+  background-image: linear-gradient(
+    105deg,
+    var(--ex-text-muted) 0%,
+    var(--ex-text-muted) 35%,
+    var(--ex-text) 48%,
+    color-mix(in srgb, var(--ex-accent) 55%, var(--ex-text)) 52%,
+    var(--ex-text-muted) 65%,
+    var(--ex-text-muted) 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: ex-activity-shimmer 2.1s linear infinite;
+}
+
+@keyframes ex-thinking-dot-pulse {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(-1.5px);
+  }
+}
+
+:is(.ex-thinking-dots, [data-slot="thinking-dots"]) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  vertical-align: middle;
+}
+
+:is(.ex-thinking-dots, [data-slot="thinking-dots"]) > span {
+  display: block;
+  inline-size: 3.5px;
+  block-size: 3.5px;
+  border-radius: var(--ex-radius-pill);
+  background: color-mix(in srgb, var(--ex-accent) 72%, var(--ex-text-muted));
+  animation: ex-thinking-dot-pulse 1.35s ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+:is(.ex-thinking-dots, [data-slot="thinking-dots"]) > span:nth-child(2) {
+  animation-delay: 160ms;
+}
+
+:is(.ex-thinking-dots, [data-slot="thinking-dots"]) > span:nth-child(3) {
+  animation-delay: 320ms;
+}
+
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  :is(.ex-activity-shimmer, [data-slot="activity-shimmer"]) {
+    animation: none;
+    background: none;
+    -webkit-text-fill-color: currentcolor;
+    color: var(--ex-text);
+  }
+
+  :is(.ex-thinking-dots, [data-slot="thinking-dots"]) > span {
+    animation: none;
+    opacity: 0.75;
+    transform: none;
+    will-change: auto;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

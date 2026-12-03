@@ -5,61 +5,64 @@ import {
 import type {
   RichArtifactPreviewComponent,
   RichArtifactPreviewMode,
-  RichComponentId,
+  RichChartComponent,
   RichComponentInvalidationReason,
   RichExcerptComponent,
-  RichExcerptRange,
   RichMetricCompareComponent,
   RichMetricItem,
+  RichSpecSheetComponent,
+  RichStepsComponent,
   RichTableComponent,
   RichUiInvalidatedComponent,
   RichViewId,
   RichViewLocalActionEnvelope,
 } from "@exodus/contracts/content";
-import type { SourceAuthor, SourceRevisionRef } from "@exodus/contracts/source";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { ReactNode } from "react";
 
 import { cn } from "~/ui/cn";
-import {
-  ArrowDown,
-  ArrowSquareOut,
-  ArrowUp,
-  Columns,
-  File,
-  FileText,
-  Gear,
-  GitDiff,
-  Image,
-  Lock,
-  Minus,
-  Robot,
-  User,
-  Warning,
-  WarningCircle,
-} from "~/ui/icons";
-import { Alert, AlertDescription, AlertTitle } from "~/ui/layout/alert";
-import { Badge } from "~/ui/primitives/badge";
+import { ArrowSquareOut, Lock, TrendDown, TrendUp, WarningCircle } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 
+import { RichChartCard, type RichChartCardProps } from "./RichChartCard";
+import {
+  RichExcerptCard,
+  extractSourceInitial,
+  type RichCitationsGroupItem,
+  type RichCitationsGroupProps,
+  type RichExcerptCardProps,
+  type RichExcerptJumpTarget,
+} from "./RichExcerptCard";
+import { RichSpecSheetCard, type RichSpecSheetCardProps } from "./RichSpecSheetCard";
+import { RichStepsCard, type RichStepsCardProps } from "./RichStepsCard";
 import { RichTableCard, type RichTableCardProps } from "./RichTableCard";
 import {
   UNKNOWN_DISPLAY_VALUE,
   describeArtifactLocation,
   describeSourceInvalidation,
   formatByteSize,
-  formatExcerptRange,
   formatMetricDisplayValue,
   nextTableSortDirection,
-  resolveAuthorDisplay,
 } from "./richDisplayFormat";
 import "./rich-display.css";
 
 export {
+  RichChartCard,
+  RichExcerptCard,
+  RichSpecSheetCard,
+  RichStepsCard,
   RichTableCard,
   UNKNOWN_DISPLAY_VALUE,
+  extractSourceInitial,
   formatMetricDisplayValue,
   nextTableSortDirection,
+  type RichChartCardProps,
+  type RichCitationsGroupItem,
+  type RichCitationsGroupProps,
+  type RichExcerptCardProps,
+  type RichExcerptJumpTarget,
+  type RichSpecSheetCardProps,
+  type RichStepsCardProps,
   type RichTableCardProps,
 };
 
@@ -68,26 +71,8 @@ export type RichOpenArtifactPreviewEnvelope = Extract<
   { readonly actionKind: "open_artifact_preview" }
 >;
 
-export interface RichExcerptJumpTarget {
-  readonly viewId: RichViewId;
-  readonly componentId: RichComponentId;
-  readonly sourceRef: SourceRevisionRef;
-  readonly range?: RichExcerptRange | undefined;
-}
-
 export interface RichMetricCompareCardProps {
   readonly component: RichMetricCompareComponent;
-  readonly className?: string | undefined;
-}
-
-export interface RichExcerptCardProps {
-  readonly component:
-    | RichExcerptComponent
-    | (RichUiInvalidatedComponent & { readonly originalKind: "excerpt" });
-  readonly viewId: RichViewId;
-  readonly invalidationReason?: RichComponentInvalidationReason | null | undefined;
-  readonly authorLabel?: string | undefined;
-  readonly onJumpToSource?: ((target: RichExcerptJumpTarget) => void) | undefined;
   readonly className?: string | undefined;
 }
 
@@ -107,11 +92,17 @@ export interface RichArtifactPreviewCardProps {
 export interface RichDisplayComponentRendererProps<
   Component extends
     | RichTableComponent
+    | RichChartComponent
     | RichMetricCompareComponent
+    | RichSpecSheetComponent
+    | RichStepsComponent
     | RichExcerptComponent
     | RichArtifactPreviewComponent =
     | RichTableComponent
+    | RichChartComponent
     | RichMetricCompareComponent
+    | RichSpecSheetComponent
+    | RichStepsComponent
     | RichExcerptComponent
     | RichArtifactPreviewComponent,
 > {
@@ -128,28 +119,41 @@ export interface RichDisplayComponentRendererProps<
   readonly className?: string | undefined;
 }
 
-function SourceInvalidationBanner({
+function InvalidatedSourceNotice({
   reason,
+  title,
   slot,
 }: {
   readonly reason: RichComponentInvalidationReason;
+  readonly title?: string | undefined;
   readonly slot: string;
 }) {
   const messages = useMessages();
-  const detail = describeSourceInvalidation(reason, messages);
+  const invalidationCopy = describeSourceInvalidation(reason, messages);
+  const IconComponent =
+    reason === "project_grant_revoked" || reason === "unauthorized" ? Lock : WarningCircle;
+
   return (
-    <Alert data-invalidation-reason={reason} data-slot={slot} variant={detail.variant}>
-      {reason === "project_grant_revoked" || reason === "unauthorized" ? (
-        <Lock aria-hidden />
-      ) : reason === "revision_mismatch" ? (
-        <Warning aria-hidden />
-      ) : (
-        <WarningCircle aria-hidden />
-      )}
-      <AlertTitle>{detail.title}</AlertTitle>
-      <AlertDescription>{detail.description}</AlertDescription>
-    </Alert>
+    <div data-invalidation-reason={reason} data-slot={slot} role="status">
+      <IconComponent aria-hidden data-slot="rich-invalidated-icon" size={15} />
+      <div data-slot="rich-invalidated-copy">
+        {title !== undefined && (
+          <>
+            <span data-slot="rich-invalidated-title">{title}</span>
+            <span aria-hidden="true" data-slot="rich-meta-sep">
+              ·
+            </span>
+          </>
+        )}
+        <span data-slot="rich-invalidated-detail">{invalidationCopy.description}</span>
+      </div>
+    </div>
   );
+}
+
+function stripLeadingDeltaGlyph(raw: string): string {
+  const stripped = raw.replace(/^[↑↓↗↘]\s*/u, "").trim();
+  return stripped.length > 0 ? stripped : raw;
 }
 
 function MetricTrendDelta({ item }: { readonly item: RichMetricItem }) {
@@ -157,53 +161,105 @@ function MetricTrendDelta({ item }: { readonly item: RichMetricItem }) {
   if (item.delta === undefined) return null;
   const formatted = formatMetricDisplayValue(item.delta);
   if (formatted.unknown) return null;
+  const deltaText = stripLeadingDeltaGlyph(formatted.text);
   const trend = item.trend ?? "neutral";
   const label =
     trend === "up"
-      ? gt("Delta up {delta}", { delta: formatted.text })
+      ? gt("Delta up {delta}", { delta: deltaText })
       : trend === "down"
-        ? gt("Delta down {delta}", { delta: formatted.text })
-        : gt("Delta {delta}", { delta: formatted.text });
+        ? gt("Delta down {delta}", { delta: deltaText })
+        : gt("Delta {delta}", { delta: deltaText });
   return (
     <span aria-label={label} data-slot="rich-metric-delta" data-trend={trend}>
-      {trend === "up" ? (
-        <ArrowUp aria-hidden size={11} />
-      ) : trend === "down" ? (
-        <ArrowDown aria-hidden size={11} />
-      ) : (
-        <Minus aria-hidden size={11} />
-      )}
-      <span>{formatted.text}</span>
+      {trend === "up" && <TrendUp aria-hidden size={11} />}
+      {trend === "down" && <TrendDown aria-hidden size={11} />}
+      <span>{deltaText}</span>
     </span>
   );
+}
+
+function computeMetricProportion(
+  item: RichMetricItem,
+  allSameUnit: boolean,
+  cardMaxPositive: number,
+): number | null {
+  const rawValue = (item as { readonly value: string | number | null | undefined }).value;
+  if (typeof rawValue !== "number" || !Number.isFinite(rawValue)) return null;
+  const rawBaseline = (item as { readonly baseline?: string | number | null | undefined }).baseline;
+  if (!allSameUnit && typeof rawBaseline === "number" && Number.isFinite(rawBaseline)) {
+    const denom = Math.max(rawValue, rawBaseline, 0);
+    return denom > 0 ? Math.max(0, Math.min(1, rawValue / denom)) : 0;
+  }
+  return cardMaxPositive > 0 ? Math.max(0, Math.min(1, rawValue / cardMaxPositive)) : 0;
+}
+
+function buildKeyedMetrics(
+  items: ReadonlyArray<RichMetricItem>,
+): ReadonlyArray<{ readonly item: RichMetricItem; readonly metricKey: string }> {
+  const counts = new Map<string, number>();
+  return items.map((item) => {
+    const base = item.metricId ?? item.label;
+    const seen = (counts.get(base) ?? 0) + 1;
+    counts.set(base, seen);
+    return { item, metricKey: seen === 1 ? base : `${base}#${seen}` };
+  });
 }
 
 export function RichMetricCompareCard({ component, className }: RichMetricCompareCardProps) {
   const gt = useGT();
   const hasBaseline = component.items.some((item) => "baseline" in item);
+  const firstUnit = component.items[0]?.unit;
+  const allSameUnit = component.items.every((item) => item.unit === firstUnit);
+
+  let cardMaxPositive = 0;
+  for (const entry of component.items) {
+    const entryValue = (entry as { readonly value: string | number | null | undefined }).value;
+    if (
+      typeof entryValue === "number" &&
+      Number.isFinite(entryValue) &&
+      entryValue > cardMaxPositive
+    ) {
+      cardMaxPositive = entryValue;
+    }
+    const entryBaseline = (entry as { readonly baseline?: string | number | null | undefined })
+      .baseline;
+    if (
+      typeof entryBaseline === "number" &&
+      Number.isFinite(entryBaseline) &&
+      entryBaseline > cardMaxPositive
+    ) {
+      cardMaxPositive = entryBaseline;
+    }
+  }
+
+  const headingTitle = component.title ?? gt("Metric comparison");
+  const keyedItems = buildKeyedMetrics(component.items);
+
   return (
     <section
-      aria-label={component.title ?? gt("Metric comparison")}
+      aria-label={headingTitle}
       className={cn(className)}
       data-component-id={component.componentId}
       data-component-kind="metric_compare"
       data-slot="rich-display-card"
     >
-      {component.title !== undefined && (
-        <div data-slot="rich-card-header">
-          <h4 data-slot="rich-card-title">{component.title}</h4>
+      <div data-slot="rich-card-header">
+        <div data-slot="rich-card-heading">
+          <h4 data-slot="rich-card-title">{headingTitle}</h4>
         </div>
-      )}
+      </div>
       <div data-slot="rich-metric-grid">
-        {component.items.map((item, index) => {
+        {keyedItems.map(({ item, metricKey }) => {
           const metricValue = formatMetricDisplayValue(
             (item as { readonly value: string | number | null | undefined }).value,
           );
           const baselineValue = formatMetricDisplayValue(
             (item as { readonly baseline?: string | number | null | undefined }).baseline,
           );
+          const proportion = computeMetricProportion(item, allSameUnit, cardMaxPositive);
+
           return (
-            <div data-slot="rich-metric-item" key={item.metricId ?? `${item.label}-${index}`}>
+            <div data-slot="rich-metric-item" key={metricKey}>
               <span data-slot="rich-metric-label">{item.label}</span>
               <div data-slot="rich-metric-value-row">
                 <data
@@ -219,6 +275,14 @@ export function RichMetricCompareCard({ component, className }: RichMetricCompar
                 </data>
                 <MetricTrendDelta item={item} />
               </div>
+              {proportion !== null && (
+                <div aria-hidden="true" data-slot="rich-metric-bar">
+                  <div
+                    data-slot="rich-metric-bar-fill"
+                    style={{ inlineSize: `${Math.round(proportion * 1000) / 10}%` }}
+                  />
+                </div>
+              )}
               {hasBaseline && (
                 <span data-ex-tabular="" data-slot="rich-metric-baseline">
                   <T>
@@ -232,124 +296,6 @@ export function RichMetricCompareCard({ component, className }: RichMetricCompar
       </div>
     </section>
   );
-}
-
-function AuthorBadgeIcon({ author }: { readonly author: SourceAuthor }) {
-  switch (author.kind) {
-    case "bot":
-      return <Robot aria-hidden size={13} />;
-    case "user":
-      return <User aria-hidden size={13} />;
-    case "system":
-      return <Gear aria-hidden size={13} />;
-  }
-}
-
-export function RichExcerptCard({
-  component,
-  viewId,
-  invalidationReason,
-  authorLabel,
-  onJumpToSource,
-  className,
-}: RichExcerptCardProps) {
-  const gt = useGT();
-  const messages = useMessages();
-  const effectiveInvalidation =
-    component.kind === "invalidated" ? component.reason : (invalidationReason ?? null);
-  const title = component.kind === "excerpt" ? component.title : undefined;
-  const rangeText =
-    component.kind === "excerpt" && component.range !== undefined
-      ? formatExcerptRange(component.range, messages)
-      : null;
-
-  return (
-    <section
-      aria-label={title ?? gt("Source excerpt")}
-      className={cn(className)}
-      data-component-id={component.componentId}
-      data-component-kind="excerpt"
-      data-invalidation-reason={effectiveInvalidation ?? undefined}
-      data-slot="rich-display-card"
-      data-state={effectiveInvalidation !== null ? "invalidated" : "ready"}
-    >
-      <div data-slot="rich-card-header">
-        <div data-slot="rich-card-heading">
-          {title !== undefined && <h4 data-slot="rich-card-title">{title}</h4>}
-          {component.kind === "excerpt" && (
-            <span data-slot="rich-excerpt-author">
-              <AuthorBadgeIcon author={component.author} />
-              <span>{resolveAuthorDisplay(component.author, authorLabel, messages)}</span>
-            </span>
-          )}
-          <Badge data-slot="rich-excerpt-version" size="sm" variant="outline">
-            {gt("v{revision}", { revision: component.sourceRef.revision })}
-          </Badge>
-          {rangeText !== null && (
-            <span data-ex-tabular="" data-slot="rich-card-meta">
-              {rangeText}
-            </span>
-          )}
-          {effectiveInvalidation !== null && (
-            <Badge
-              size="sm"
-              variant={
-                effectiveInvalidation === "revision_mismatch" ||
-                effectiveInvalidation === "not_found"
-                  ? "warning"
-                  : "error"
-              }
-            >
-              {describeSourceInvalidation(effectiveInvalidation, messages).badge}
-            </Badge>
-          )}
-        </div>
-        {effectiveInvalidation === null && component.kind === "excerpt" && (
-          <Button
-            data-slot="rich-excerpt-jump"
-            disabled={onJumpToSource === undefined}
-            onClick={() =>
-              onJumpToSource?.({
-                viewId,
-                componentId: component.componentId,
-                sourceRef: component.sourceRef,
-                range: component.range,
-              })
-            }
-            size="xs"
-            variant="ghost-muted"
-          >
-            <T>Jump to source</T>
-            <ArrowSquareOut aria-hidden />
-          </Button>
-        )}
-      </div>
-
-      {effectiveInvalidation !== null ? (
-        <SourceInvalidationBanner reason={effectiveInvalidation} slot="rich-excerpt-invalidation" />
-      ) : component.kind === "excerpt" ? (
-        <blockquote data-slot="rich-excerpt-snippet">{component.snippet}</blockquote>
-      ) : null}
-    </section>
-  );
-}
-
-function ArtifactPreviewModeIcon({
-  previewMode,
-  resourceKind,
-}: {
-  readonly previewMode: RichArtifactPreviewMode;
-  readonly resourceKind?:
-    | NonNullable<RichArtifactPreviewComponent["metadata"]>["resourceKind"]
-    | undefined;
-}) {
-  if (previewMode === "diff") return <GitDiff aria-hidden size={16} />;
-  if (previewMode === "table" || resourceKind === "table") return <Columns aria-hidden size={16} />;
-  if (resourceKind === "image") return <Image aria-hidden size={16} />;
-  if (resourceKind === "text" || resourceKind === "document") {
-    return <FileText aria-hidden size={16} />;
-  }
-  return <File aria-hidden size={16} />;
 }
 
 export function RichArtifactPreviewCard({
@@ -368,10 +314,16 @@ export function RichArtifactPreviewCard({
     component.kind === "artifact_preview" ? (component.previewMode ?? "file") : "file";
   const locationLabel =
     component.kind === "artifact_preview" ? describeArtifactLocation(component, messages) : null;
+  const explicitTitle = component.kind === "artifact_preview" ? component.title : undefined;
   const cardTitle =
     component.kind === "artifact_preview"
       ? (component.title ?? locationLabel ?? gt("Artifact preview"))
       : gt("Artifact preview");
+  const showLocationMeta = explicitTitle !== undefined && locationLabel !== null;
+  const byteSizeLabel =
+    component.kind === "artifact_preview" && component.metadata?.byteSize !== undefined
+      ? formatByteSize(component.metadata.byteSize)
+      : null;
 
   const handleOpen = () => {
     if (effectiveInvalidation !== null) return;
@@ -394,59 +346,39 @@ export function RichArtifactPreviewCard({
       data-invalidation-reason={effectiveInvalidation ?? undefined}
       data-preview-mode={previewMode}
       data-slot="rich-display-card"
+      data-source-revision={String(component.sourceRef.revision)}
       data-state={effectiveInvalidation !== null ? "invalidated" : "ready"}
     >
       {effectiveInvalidation !== null ? (
-        <>
-          <div data-slot="rich-card-header">
-            <div data-slot="rich-card-heading">
-              <h4 data-slot="rich-card-title">{cardTitle}</h4>
-              <Badge size="sm" variant="outline">
-                {gt("v{revision}", { revision: component.sourceRef.revision })}
-              </Badge>
-            </div>
-          </div>
-          <SourceInvalidationBanner
-            reason={effectiveInvalidation}
-            slot="rich-artifact-invalidation"
-          />
-        </>
+        <InvalidatedSourceNotice
+          reason={effectiveInvalidation}
+          slot="rich-artifact-invalidation"
+          title={explicitTitle ?? locationLabel ?? undefined}
+        />
       ) : (
         component.kind === "artifact_preview" && (
           <div data-slot="rich-artifact-row">
             <div data-slot="rich-artifact-lead">
-              <span data-slot="rich-artifact-icon">
-                <ArtifactPreviewModeIcon
-                  previewMode={previewMode}
-                  resourceKind={component.metadata?.resourceKind}
-                />
-              </span>
               <div data-slot="rich-artifact-body">
                 <div data-slot="rich-card-heading">
                   <h4 data-slot="rich-card-title">{cardTitle}</h4>
-                  <Badge size="sm" variant="secondary">
-                    {previewMode === "diff"
-                      ? gt("Diff")
-                      : previewMode === "table"
-                        ? gt("Table")
-                        : gt("Preview")}
-                  </Badge>
-                  <Badge size="sm" variant="outline">
-                    {gt("v{revision}", { revision: component.sourceRef.revision })}
-                  </Badge>
                 </div>
                 {component.summary !== undefined && (
                   <p data-slot="rich-artifact-summary">{component.summary}</p>
                 )}
-                <div data-ex-tabular="" data-slot="rich-card-meta">
-                  {locationLabel !== null && <span>{locationLabel}</span>}
-                  {component.metadata?.mimeType !== undefined && (
-                    <span>{component.metadata.mimeType}</span>
-                  )}
-                  {component.metadata?.byteSize !== undefined && (
-                    <span>{formatByteSize(component.metadata.byteSize)}</span>
-                  )}
-                </div>
+                {(showLocationMeta || byteSizeLabel !== null) && (
+                  <div data-ex-tabular="" data-slot="rich-card-meta">
+                    {showLocationMeta && (
+                      <span data-slot="rich-artifact-path">{locationLabel}</span>
+                    )}
+                    {showLocationMeta && byteSizeLabel !== null && (
+                      <span aria-hidden="true" data-slot="rich-meta-sep">
+                        ·
+                      </span>
+                    )}
+                    {byteSizeLabel !== null && <span>{byteSizeLabel}</span>}
+                  </div>
+                )}
               </div>
             </div>
             <Button
@@ -454,7 +386,7 @@ export function RichArtifactPreviewCard({
               disabled={onOpenArtifactPreview === undefined && onLocalAction === undefined}
               onClick={handleOpen}
               size="xs"
-              variant="outline"
+              variant="secondary"
             >
               {previewMode === "diff" ? (
                 <T>Open diff</T>
@@ -463,7 +395,7 @@ export function RichArtifactPreviewCard({
               ) : (
                 <T>Open preview</T>
               )}
-              <ArrowSquareOut aria-hidden />
+              <ArrowSquareOut aria-hidden size={13} />
             </Button>
           </div>
         )
@@ -474,9 +406,14 @@ export function RichArtifactPreviewCard({
 
 export const DISPLAY_COMPONENT_RENDERERS: {
   readonly table: (props: RichDisplayComponentRendererProps<RichTableComponent>) => ReactNode;
+  readonly chart: (props: RichDisplayComponentRendererProps<RichChartComponent>) => ReactNode;
   readonly metric_compare: (
     props: RichDisplayComponentRendererProps<RichMetricCompareComponent>,
   ) => ReactNode;
+  readonly spec_sheet: (
+    props: RichDisplayComponentRendererProps<RichSpecSheetComponent>,
+  ) => ReactNode;
+  readonly steps: (props: RichDisplayComponentRendererProps<RichStepsComponent>) => ReactNode;
   readonly excerpt: (props: RichDisplayComponentRendererProps<RichExcerptComponent>) => ReactNode;
   readonly artifact_preview: (
     props: RichDisplayComponentRendererProps<RichArtifactPreviewComponent>,
@@ -491,9 +428,14 @@ export const DISPLAY_COMPONENT_RENDERERS: {
       viewId={props.viewId}
     />
   ),
+  chart: (props) => <RichChartCard className={props.className} component={props.component} />,
   metric_compare: (props) => (
     <RichMetricCompareCard className={props.className} component={props.component} />
   ),
+  spec_sheet: (props) => (
+    <RichSpecSheetCard className={props.className} component={props.component} />
+  ),
+  steps: (props) => <RichStepsCard className={props.className} component={props.component} />,
   excerpt: (props) => (
     <RichExcerptCard
       authorLabel={props.authorLabel}

@@ -15,8 +15,8 @@ export const DEFAULT_REPOSITORY_LIST_LIMIT = 99;
 export const REPOSITORY_CONCURRENCY = 12;
 export const DETAIL_CACHE_CAPACITY = 128;
 export const LIST_CACHE_TTL = Duration.seconds(30);
-export const DETAIL_CACHE_TTL = Duration.seconds(60);
-export const MERGED_DETAIL_CACHE_TTL = Duration.minutes(10);
+const DETAIL_CACHE_TTL = Duration.seconds(60);
+const MERGED_DETAIL_CACHE_TTL = Duration.minutes(10);
 export const CHECKS_CACHE_TTL = Duration.seconds(15);
 export const STALE_DETAIL_WINDOW = Duration.minutes(10);
 
@@ -28,7 +28,7 @@ export const isPullRequestProviderError = Schema.is(PullRequestProviderError);
 export const isProviderUnusable = (error: PullRequestProviderError): boolean =>
   error.reason === "missing-tool" || error.reason === "unauthenticated";
 
-export const unavailableRequirement = (
+const unavailableRequirement = (
   requirementOf: UnavailableRequirementOf,
   error: PullRequestProviderError,
 ): string | undefined => {

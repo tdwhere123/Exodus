@@ -79,11 +79,76 @@ describe("Visual north star specimen", () => {
     await clickBtn(screen, "返回 Mira");
     await expectVisible(screen.getByRole("complementary", { name: "Mira" }));
     await clickId(screen, "specimen-conversation-name");
-    await clickId(screen, "specimen-model-picker-trigger");
-    await expectVisible(page.getByTestId("specimen-model-picker-popover"));
-    await userEvent.click(page.getByRole("radio", { name: "High" }));
-    await userEvent.click(page.getByRole("option", { name: /Claude Opus 5\.5/ }));
-    await expectText(screen.getByTestId("specimen-model-picker-trigger"), "Claude Opus 5.5 High");
+    const modelTrigger = screen.getByRole("button", { name: "选择模型与推理强度" });
+    await userEvent.click(modelTrigger);
+    const slider = page.getByRole("slider", { name: "推理强度" });
+    await expectVisible(slider);
+    expect(document.querySelector('[data-slot="composer-model-popover"]')).toBeTruthy();
+    // Initial Mira model is GPT-6.2 Astra (5 stops: 关闭 / 低 / 中 / 高 / 极高)
+    await expectAttr(slider, "aria-valuemax", "4");
+    await expectAttr(slider, "aria-valuenow", "2");
+    await expectAttr(slider, "aria-valuetext", "中");
+    await userEvent.click(page.getByRole("menuitemradio", { name: "关闭", exact: true }));
+    await expectAttr(slider, "aria-valuenow", "0");
+    await expectAttr(slider, "aria-valuetext", "关闭");
+    await userEvent.click(page.getByRole("menuitemradio", { name: "高", exact: true }));
+    await expectAttr(slider, "aria-valuenow", "3");
+    await expectAttr(slider, "aria-valuetext", "高");
+    (slider.element() as HTMLElement).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await expectAttr(slider, "aria-valuenow", "4");
+    await expectAttr(slider, "aria-valuetext", "极高");
+    await userEvent.click(page.getByRole("menuitemradio", { name: "高", exact: true }));
+    // Switch to Claude Opus 5.5 -> 4 stops (低 / 中 / 高 / 极高)
+    await userEvent.click(page.getByRole("menuitemradio", { name: /Claude Opus 5\.5/ }));
+    await expectAttr(slider, "aria-valuemax", "3");
+    await expectAttr(slider, "aria-valuenow", "2");
+    await expectText(modelTrigger, "Claude Opus 5.5 · 高");
+    // Switch to Gemini 4 Neon -> 3 stops (低 / 中 / 高)
+    await userEvent.click(page.getByRole("menuitemradio", { name: /Gemini 4 Neon/ }));
+    await expectAttr(slider, "aria-valuemax", "2");
+    await expectAttr(slider, "aria-valuenow", "2");
+    // Switch to Gemini 4 Hydrogen -> 2 stops (标准 / 深度)
+    await userEvent.click(page.getByRole("menuitemradio", { name: /Gemini 4 Hydrogen/ }));
+    await expectAttr(slider, "aria-valuemax", "1");
+    await expectAttr(slider, "aria-valuenow", "1");
+    await expectAttr(slider, "aria-valuetext", "深度");
+    // Pointer drag scrub from right stop back to left stop (标准)
+    const sliderEl = slider.element() as HTMLElement;
+    const sliderRect = sliderEl.getBoundingClientRect();
+    sliderEl.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: sliderRect.right - 14,
+        clientY: sliderRect.top + sliderRect.height / 2,
+      }),
+    );
+    sliderEl.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        pointerId: 1,
+        clientX: sliderRect.left + 14,
+        clientY: sliderRect.top + sliderRect.height / 2,
+      }),
+    );
+    await expectAttr(slider, "aria-valuenow", "0");
+    await expectAttr(slider, "aria-valuetext", "标准");
+    sliderEl.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: sliderRect.left + 14,
+        clientY: sliderRect.top + sliderRect.height / 2,
+      }),
+    );
+    await expectText(modelTrigger, "Gemini 4 Hydrogen · 标准");
+    // Restore Claude Opus 5.5 · 高
+    await userEvent.click(page.getByRole("menuitemradio", { name: /Claude Opus 5\.5/ }));
+    await userEvent.click(page.getByRole("menuitemradio", { name: "高", exact: true }));
+    await expectText(modelTrigger, "Claude Opus 5.5 · 高");
   });
 
   it("filters contacts with ExpandableSearch and manages Room members and coordinators", async () => {
@@ -123,15 +188,15 @@ describe("Visual north star specimen", () => {
     await expectVisible(screen.getByRole("button", { name: /正在核对两条书目/ }));
 
     await select(/^架构评审室/);
-    await clickBtn(screen, "向聊天室添加成员");
+    await clickBtn(screen, "聊天室伴侣小卡");
+    await expectVisible(screen.getByRole("complementary", { name: "架构评审室" }));
+    await clickBtn(screen, "添加成员");
     await userEvent.click(page.getByRole("menuitem", { name: "Ellis" }));
     await expectVisible(screen.getByText("4 位成员").first());
-    screen
-      .getByRole("button", { name: "Ren 的操作" })
-      .element()
-      .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    await clickBtn(screen, "Ren 的成员操作");
     await userEvent.click(page.getByRole("menuitem", { name: "设为协调者" }));
-    await expectVisible(screen.getByText("协调者：Ren").first());
+    await expectVisible(screen.getByRole("group", { name: "协调者：Ren" }));
+    await clickBtn(screen, "聊天室伴侣小卡");
 
     await clickBtn(screen, "@Ren", true);
     await expectVisible(screen.getByRole("button", { name: "移除收件人 Ren" }));
@@ -144,8 +209,6 @@ describe("Visual north star specimen", () => {
     await clickBtn(screen, "重新投递给 Xi");
     await expectVisible(screen.getByRole("button", { name: "停止 Xi" }));
     await expectVisible(screen.getByText("正在核对…"));
-    await clickBtn(screen, "聊天室伴侣小卡");
-    await expectVisible(screen.getByRole("complementary", { name: "架构评审室" }));
   });
 
   it("opens the responsible Worker and keeps references in the originating composer", async () => {
@@ -159,6 +222,11 @@ describe("Visual north star specimen", () => {
     );
     const stack = screen.getByRole("button", { name: /2 位临时助手.*1 个等待批准 · 1 个进行中/ });
     await expectAttr(stack, "aria-expanded", "false");
+    expect(
+      Array.from(stack.element().querySelectorAll('[data-slot="provider-mark"]'), (el) =>
+        el.getAttribute("data-provider-mark"),
+      ),
+    ).toEqual(["anthropic", "openai"]);
     await userEvent.click(stack);
     await clickBtn(screen, /打开工作副本.*docs\/notes/);
     await expectVisible(screen.getByRole("button", { name: /独立副本 · 整理文档/ }).first());
@@ -253,41 +321,67 @@ describe("Visual north star specimen", () => {
     await userEvent.keyboard("{Escape}");
 
     await clickTab(screen, "文件 · 2");
-    await expectVisible(screen.getByRole("tree", { name: "项目文件" }));
+    const fileTree = screen.getByRole("tree", { name: "文件" });
+    await expectVisible(fileTree);
     await userEvent.click(
-      screen.getByRole("tree", { name: "项目文件" }).getByRole("button", {
+      fileTree.getByRole("treeitem", {
         name: "mergeAnnotations.ts",
         exact: true,
       }),
     );
-    expect(q(screen, '[data-sp="code-lines"]')?.textContent).toContain("mergeAnnotations");
+    expect(q(screen, '[data-slot="document-breadcrumb"]')?.textContent).toContain(
+      "mergeAnnotations.ts",
+    );
+    await expect
+      .poll(() => q(screen, "diffs-container")?.shadowRoot?.textContent ?? "")
+      .toContain("mergeAnnotations");
     await userEvent.click(
-      screen.getByRole("tree", { name: "项目文件" }).getByRole("button", {
+      fileTree.getByRole("treeitem", {
         name: "order.ts",
         exact: true,
       }),
     );
-    expect(q(screen, '[data-sp="code-lines"]')?.textContent).toContain("orderContacts");
+    expect(q(screen, '[data-slot="document-breadcrumb"]')?.textContent).toContain("order.ts");
+    await expect
+      .poll(() => q(screen, "diffs-container")?.shadowRoot?.textContent ?? "")
+      .toContain("orderContacts");
     await clickTab(screen, /sync-notes\.md.*Mira 正在编辑/);
     expect(q(screen, '[data-slot="document-breadcrumb"]')?.textContent).toContain("sync-notes.md");
-    expect(
-      q(screen, '[data-sp="doc-stage"][data-ai-editing] [data-slot="active-writer-veil"]'),
-    ).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("group", { name: "视图模式" }).getByRole("button", {
+        name: "编辑",
+        exact: true,
+      }),
+    );
+    await expect
+      .poll(() =>
+        Boolean(
+          q(
+            screen,
+            '[data-slot="writer-stage"][data-ai-editing="true"] [data-slot="active-writer-veil"]',
+          ),
+        ),
+      )
+      .toBe(true);
     expect(q(screen, '[data-slot="file-writer-banner"]')).toBeNull();
     await clickBtn(screen, "仍要编辑");
     expect(q(screen, '[data-slot="active-writer-veil"]')).toBeNull();
-    const editor = screen.getByRole("textbox", { name: "docs/sync-notes.md" });
+    const editor = screen.getByRole("textbox", { name: "文件内容" });
     await userEvent.fill(editor, "本地笔记");
     await clickBtn(screen, "恢复只读");
-    await expectAbsent(editor);
+    expect(editor.element().hasAttribute("readonly")).toBe(true);
+    await clickBtn(screen, "仍要编辑");
     await clickBtn(screen, "更多文件操作");
     await userEvent.click(page.getByRole("menuitem", { name: "模拟外部修改" }));
+    await clickBtn(screen, "保存", true);
     await clickBtn(screen, "对比 Diff");
-    expect(q(screen, '[data-sp="doc-tab"] [data-slot="diff-surface"]')).toBeTruthy();
+    expect(q(screen, '[data-slot="project-file-editor"] [data-slot="diff-surface"]')).toBeTruthy();
     await clickBtn(screen, "重新加载");
-    await expectVisible(screen.getByText("外部修订：已复核时间戳。"));
-    await expectAbsent(screen.getByText("本地笔记", { exact: true }));
-    await clickBtn(screen, "带入当前对话");
+    await expect
+      .poll(() => (editor.element() as HTMLTextAreaElement).value)
+      .toContain("外部修订：已复核时间戳。");
+    expect((editor.element() as HTMLTextAreaElement).value).not.toContain("本地笔记");
+    await userEvent.click(screen.getByRole("button", { name: "带入当前对话" }).first());
     const chip = screen.getByRole("button", { name: /移除引用.*docs\/sync-notes.md/ });
     await userEvent.click(chip);
     await expectAbsent(chip);
@@ -302,7 +396,7 @@ describe("Visual north star specimen", () => {
         .first(),
     );
     const toggle = screen.getByRole("button", { name: "聊天室伴侣小卡", exact: true });
-    const composer = screen.getByTestId("specimen-composer").element();
+    const composer = q(screen, '[data-slot="composer-surface"]')!;
     const recipientBar = screen
       .getByRole("group", { name: "收件人", exact: true })
       .element().parentElement!;
@@ -327,7 +421,8 @@ describe("Visual north star specimen", () => {
     const config = page.getByRole("dialog", { name: "配置 架构评审室" });
     await userEvent.click(config.getByRole("combobox", { name: "协调者" }));
     await userEvent.click(page.getByRole("option", { name: "Ren", exact: true }));
-    await expectVisible(screen.getByText("协调者：Ren", { exact: true }).first());
+    await userEvent.keyboard("{Escape}");
+    await expectVisible(screen.getByRole("group", { name: "协调者：Ren" }));
   });
 
   it.each(EXODUS_THEME_IDS)("renders every scene in the %s theme", async (theme) => {
@@ -368,14 +463,22 @@ describe("Visual north star specimen", () => {
     await clickTab(screen, /sync-notes\.md.*Mira 正在编辑/);
     await expectVisible(screen.getByText("离线批注同步设计笔记"));
     await expectVisible(screen.getByText("Mira 正在编辑此文件"));
-    await clickTab(screen, "源代码");
-    await expectVisible(screen.getByText("# 离线批注同步设计笔记"));
-    await clickTab(screen, "预览", true);
+    const viewModeGroup = screen.getByRole("group", { name: "视图模式" });
+    await userEvent.click(viewModeGroup.getByRole("button", { name: "编辑", exact: true }));
+    await expect
+      .poll(
+        () =>
+          (screen.getByRole("textbox", { name: "文件内容" }).element() as HTMLTextAreaElement)
+            .value,
+      )
+      .toContain("# 离线批注同步设计笔记");
+    await userEvent.click(viewModeGroup.getByRole("button", { name: "预览", exact: true }));
     await openScene(screen, "settings");
     await expectAbsent(screen.getByTestId("specimen-workbench-toggle"));
     await expectVisible(screen.getByRole("heading", { name: "关于我" }));
     await clickBtn(screen, "模型与 Pi 运行时");
     await expectVisible(screen.getByRole("heading", { name: "模型与 Pi 运行时" }));
+    await userEvent.click(screen.getByTestId("provider-row-anthropic").getByRole("button").first());
     await expectVisible(screen.getByText("Claude Opus 5.5"));
 
     await openScene(screen, "neighbor-bench");
@@ -497,6 +600,7 @@ describe("Visual north star specimen", () => {
     await clickTab(screen, "中文", true);
     await clickTab(screen, "自适应圆点");
     await clickBtn(screen, "模型与 Pi 运行时");
+    await userEvent.click(screen.getByTestId("provider-row-anthropic").getByRole("button").first());
     const opusSwitch = screen.getByRole("switch", { name: "在模型选择器中显示 Claude Opus 5.5" });
     await expectAttr(opusSwitch, "aria-checked", "true");
     await userEvent.click(opusSwitch);
@@ -507,7 +611,7 @@ describe("Visual north star specimen", () => {
     await userEvent.click(terminal);
     await expectAttr(terminal, "aria-checked", "false");
     await openScene(screen, "study-chat");
-    expect(q(screen, '[data-sp="effort-dots"]')).toBeTruthy();
+    expect(q(screen, "[data-composer-effort-glyph]")).toBeTruthy();
     await clickId(screen, "shell-cluster-settings");
     await expectVisible(screen.getByText("Reading field journals."));
   });
@@ -526,5 +630,76 @@ describe("Visual north star specimen", () => {
     await clickId(screen, "specimen-option-en");
     await expectText(screen.getByTestId("specimen-option-study-chat"), "Study chat");
     await expectVisible(screen.getByRole("region", { name: "Resources" }));
+  });
+
+  it("curates the flat model switchboard, expands borderless credentials, and completes single-sheet onboarding", async () => {
+    await using screen = await openSpecimen();
+    await userEvent.click(screen.getByRole("button", { name: "选择模型与推理强度" }));
+    await expectVisible(page.getByRole("slider", { name: "推理强度" }));
+    const popoverEl = document.querySelector<HTMLElement>('[data-slot="composer-model-popover"]')!;
+    expect(popoverEl).toBeTruthy();
+    expect(popoverEl.getBoundingClientRect().width).toBeLessThanOrEqual(324);
+    await userEvent.keyboard("{Escape}");
+
+    await openScene(screen, "settings");
+    await clickBtn(screen, "模型与 Pi 运行时");
+    await userEvent.click(screen.getByTestId("provider-row-anthropic").getByRole("button").first());
+    await expectVisible(screen.getByText("Claude Haiku 5.5"));
+    await userEvent.click(
+      screen.getByRole("switch", { name: "在模型选择器中显示 Claude Haiku 5.5" }),
+    );
+    await openScene(screen, "study-chat");
+    await userEvent.click(screen.getByRole("button", { name: "选择模型与推理强度" }));
+    await userEvent.click(page.getByRole("menuitemradio", { name: /Claude Haiku 5\.5/ }));
+    await expectAbsent(page.getByRole("slider", { name: "推理强度" }));
+    await userEvent.click(page.getByRole("menuitemradio", { name: /GPT-6\.2 Astra/ }));
+    await expectVisible(page.getByRole("slider", { name: "推理强度" }));
+    await userEvent.keyboard("{Escape}");
+
+    await openScene(screen, "settings");
+    await clickBtn(screen, "模型与 Pi 运行时");
+
+    await userEvent.click(screen.getByTestId("provider-row-anthropic").getByRole("button").first());
+    await expectVisible(screen.getByTestId("provider-inline-tray-anthropic"));
+    await clickId(screen, "provider-start-oauth-anthropic");
+    await expectVisible(screen.getByTestId("provider-oauth-waiting-anthropic"));
+    await clickBtn(screen, "粘贴回调链接或授权码");
+    await userEvent.fill(
+      screen.getByRole("textbox", { name: "OAuth 回调链接或授权码" }),
+      "http://localhost:54545/callback?code=specimen",
+    );
+    await clickBtn(screen, "提交", true);
+    await expectAbsent(screen.getByTestId("provider-oauth-waiting-anthropic"));
+
+    await userEvent.click(screen.getByTestId("provider-row-openai").getByRole("button").first());
+    await clickId(screen, "provider-method-openai-oauth-device");
+    await clickId(screen, "provider-start-oauth-openai");
+    await expectVisible(screen.getByTestId("provider-device-card-openai"));
+    await expectVisible(screen.getByText("WDJB-MJHT"));
+
+    await userEvent.click(
+      screen.getByTestId("provider-row-custom-endpoint").getByRole("button").first(),
+    );
+    await expectVisible(screen.getByTestId("provider-inline-tray-custom-endpoint"));
+    await clickId(screen, "save-custom-endpoint-button");
+    await expectVisible(screen.getByText("端点已保存"));
+
+    await openScene(screen, "onboarding");
+    await expectVisible(screen.getByTestId("specimen-onboarding"));
+    await expectVisible(screen.getByRole("heading", { name: "欢迎来到 Exodus" }));
+    await expectAbsent(screen.getByTestId("provider-inline-tray-anthropic"));
+    await userEvent.click(screen.getByTestId("provider-row-anthropic").getByRole("button").first());
+    await expectVisible(screen.getByTestId("provider-inline-tray-anthropic"));
+    await userEvent.click(screen.getByTestId("provider-row-openai").getByRole("button").first());
+    await expectAbsent(screen.getByTestId("provider-inline-tray-anthropic"));
+    await expectVisible(screen.getByTestId("provider-inline-tray-openai"));
+    await clickId(screen, "onboarding-neighbor-lan");
+    await expect.element(screen.getByRole("textbox", { name: "邻居称呼" })).toHaveValue("Lan");
+    await userEvent.click(
+      screen.getByTestId("provider-row-custom-endpoint").getByRole("button").first(),
+    );
+    await expectVisible(screen.getByTestId("provider-inline-tray-custom-endpoint"));
+    await clickId(screen, "onboarding-enter-study");
+    await expectVisible(screen.getByTestId("specimen-timeline"));
   });
 });

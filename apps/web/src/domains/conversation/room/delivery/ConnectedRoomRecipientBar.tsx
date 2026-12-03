@@ -41,7 +41,7 @@ export function ConnectedRoomRecipientBar({
             <Warning size={13} aria-hidden="true" />
             <T>Remove invalid saved recipients before sending.</T>
           </span>
-          <Button size="xs" variant="ghost" onClick={onRemoveInvalidRecipients}>
+          <Button size="xs" variant="ghost-muted" onClick={onRemoveInvalidRecipients}>
             <T>Remove invalid recipients</T>
           </Button>
         </div>

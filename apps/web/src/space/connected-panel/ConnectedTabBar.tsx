@@ -35,15 +35,25 @@ export type ConnectedTabBarVariant = "connected" | "sheet";
 const FLARE_TRANSITION = { type: "spring", duration: 0.22, bounce: 0 } as const;
 const FLANKS = resolveConnectedTabFlanks();
 
-function FlareFlank({ side, animated }: { side: "start" | "end"; animated: boolean }) {
-  const flank = FLANKS[side];
+function FlareFlank({
+  side,
+  flushStart = false,
+  animated,
+}: {
+  side: "start" | "end";
+  flushStart?: boolean;
+  animated: boolean;
+}) {
+  const isFlushStart = side === "start" && flushStart;
+  const flank = isFlushStart ? FLANKS.flushStart : FLANKS[side];
+  const width = isFlushStart ? FLANKS.flushStartWidth : FLANKS.width;
   const props = {
     "aria-hidden": true,
     "data-side": side,
     "data-connected": "flank",
-    width: FLANKS.width,
+    width,
     height: FLANKS.height,
-    viewBox: `0 0 ${FLANKS.width} ${FLANKS.height}`,
+    viewBox: `0 0 ${width} ${FLANKS.height}`,
   } as const;
   const paths = (
     <>
@@ -66,16 +76,18 @@ function ActiveFlare({
   layoutId,
   animated,
   activeTabId,
+  flushStart,
 }: {
   variant: ConnectedTabBarVariant;
   layoutId: string;
   animated: boolean;
   activeTabId: string;
+  flushStart: boolean;
 }) {
   const content =
     variant === "connected" ? (
       <>
-        <FlareFlank side="start" animated={animated} />
+        <FlareFlank side="start" flushStart={flushStart} animated={animated} />
         <span data-connected="flare-mid" />
         <FlareFlank side="end" animated={animated} />
       </>
@@ -83,7 +95,12 @@ function ActiveFlare({
   const part = variant === "connected" ? "flare" : "sheet-pill";
   if (!animated) {
     return (
-      <span aria-hidden data-connected={part} data-layout-animated="false">
+      <span
+        aria-hidden
+        data-connected={part}
+        data-flush-start={flushStart ? "" : undefined}
+        data-layout-animated="false"
+      >
         {content}
       </span>
     );
@@ -95,6 +112,7 @@ function ActiveFlare({
       layoutDependency={activeTabId}
       transition={FLARE_TRANSITION}
       data-connected={part}
+      data-flush-start={flushStart ? "" : undefined}
       data-layout-animated="true"
     >
       {content}
@@ -323,6 +341,7 @@ export function ConnectedTabBar({
                     layoutId={`${idBase}-active-${variant}`}
                     animated={animated}
                     activeTabId={activeTabId}
+                    flushStart={index === 0}
                   />
                 ) : null}
                 <button
@@ -348,7 +367,7 @@ export function ConnectedTabBar({
                     data-connected="tab-close"
                     onClick={() => onCloseTab(tab.id)}
                   >
-                    <X aria-hidden size={11} weight="bold" />
+                    <X aria-hidden size={12} weight="regular" />
                   </button>
                 ) : null}
               </div>

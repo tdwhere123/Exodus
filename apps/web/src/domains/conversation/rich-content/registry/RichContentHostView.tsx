@@ -12,6 +12,7 @@ import {
   RichUiComponent as RichUiComponentSchema,
   parseRichViewComponents,
   type RichComponentDegradeReason,
+  type RichExcerptComponent,
   type RichUiComponentKind,
   type RichViewActionEnvelope,
   type RichViewServerActionEnvelope,
@@ -23,6 +24,11 @@ import { useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { GenericResourceCard } from "~/space/GenericResourceCard";
 
+import {
+  RichCitationsGroup,
+  type RichCitationsGroupItem,
+  type RichExcerptJumpTarget,
+} from "../display/RichExcerptCard";
 import type { RichHtmlRenderCardProps, RichHtmlRenderView } from "../html/RichHtmlRenderCard";
 import {
   InvalidatedComponentCard,
@@ -63,6 +69,7 @@ export interface RichContentHostProps {
   readonly initialLocalState?: RichContentLocalUiState | undefined;
   readonly onLocalStateChange?: ((nextState: RichContentLocalUiState) => void) | undefined;
   readonly onOpenArtifactPreview?: ((selection: RichArtifactPreviewSelection) => void) | undefined;
+  readonly onJumpToSource?: ((target: RichExcerptJumpTarget) => void) | undefined;
   readonly onServerAction?:
     | ((envelope: RichViewServerActionEnvelope) => void | Promise<unknown>)
     | undefined;
@@ -81,6 +88,28 @@ export interface RichContentHostProps {
       }) => void)
     | undefined;
   readonly className?: string | undefined;
+}
+
+interface SingleViewComponentSlot {
+  readonly slotKind: "single";
+  readonly key: string;
+  readonly rawComponent: unknown;
+  readonly index: number;
+  readonly rawId: string;
+  readonly isDuplicateId: boolean;
+}
+
+interface CitationsGroupViewSlot {
+  readonly slotKind: "citations_group";
+  readonly key: string;
+  readonly items: ReadonlyArray<RichCitationsGroupItem>;
+}
+
+type ViewComponentSlot = SingleViewComponentSlot | CitationsGroupViewSlot;
+
+interface PendingExcerptCandidate {
+  readonly single: SingleViewComponentSlot;
+  readonly groupItem: RichCitationsGroupItem;
 }
 
 function readRawComponentId(raw: unknown, index: number): string {
@@ -113,6 +142,74 @@ function normalizeBlocks(props: RichContentHostProps): ReadonlyArray<RichContent
   if (props.views) result.push(...props.views);
   if (props.blocks) result.push(...props.blocks);
   return result;
+}
+
+function resolveGroupableExcerpt(
+  rawComponent: unknown,
+  isDuplicateId: boolean,
+  registry: RichContentRegistry,
+): RichExcerptComponent | null {
+  if (isDuplicateId || readRawKind(rawComponent) !== "excerpt") return null;
+  const decoded = decodeRichUiComponentResult(rawComponent);
+  if (Result.isFailure(decoded) || decoded.success.kind !== "excerpt") return null;
+  if (registry.resolveL2Component(decoded.success).status !== "ready") return null;
+  return decoded.success;
+}
+
+function partitionViewComponentSlots(
+  components: ReadonlyArray<unknown>,
+  registry: RichContentRegistry,
+): ReadonlyArray<ViewComponentSlot> {
+  const seenIds = new Set<string>();
+  const slots: Array<ViewComponentSlot> = [];
+  let pendingExcerpts: Array<PendingExcerptCandidate> = [];
+
+  const flushExcerpts = () => {
+    if (pendingExcerpts.length === 0) return;
+    if (pendingExcerpts.length >= 2) {
+      slots.push({
+        slotKind: "citations_group",
+        key: `citations-${pendingExcerpts[0]!.groupItem.boundaryId}`,
+        items: pendingExcerpts.map((entry) => entry.groupItem),
+      });
+    } else {
+      slots.push(pendingExcerpts[0]!.single);
+    }
+    pendingExcerpts = [];
+  };
+
+  for (let index = 0; index < components.length; index += 1) {
+    const rawComponent = components[index];
+    const rawId = readRawComponentId(rawComponent, index);
+    const isDuplicateId = seenIds.has(rawId);
+    if (!isDuplicateId) seenIds.add(rawId);
+    const key = isDuplicateId ? `${rawId}#dup-${index}` : rawId;
+    const single: SingleViewComponentSlot = {
+      slotKind: "single",
+      key,
+      rawComponent,
+      index,
+      rawId,
+      isDuplicateId,
+    };
+
+    const groupableExcerpt = resolveGroupableExcerpt(rawComponent, isDuplicateId, registry);
+    if (groupableExcerpt !== null) {
+      pendingExcerpts.push({
+        single,
+        groupItem: {
+          boundaryId: key,
+          rawComponentId: rawId,
+          component: groupableExcerpt,
+        },
+      });
+    } else {
+      flushExcerpts();
+      slots.push(single);
+    }
+  }
+  flushExcerpts();
+  return slots;
 }
 
 function classifyInvalidRawComponent(rawComponent: unknown): RichComponentDegradeReason {
@@ -368,6 +465,32 @@ function IsolatedL3HtmlRender({
   );
 }
 
+interface KeyedHostBlockEntry {
+  readonly block: RichContentBlock;
+  readonly blockIndex: number;
+  readonly blockKey: string;
+}
+
+function buildKeyedHostBlocks(
+  blocks: ReadonlyArray<RichContentBlock>,
+): ReadonlyArray<KeyedHostBlockEntry> {
+  const counts = new Map<string, number>();
+  return blocks.map((block, blockIndex) => {
+    const base = isL1CardBlock(block)
+      ? (block.blockId ?? `l1-${readRawKind(block.card) ?? "unknown"}`)
+      : isHtmlRenderBlock(block)
+        ? `html-${block.viewId.trim() || "view"}`
+        : block.viewId;
+    const seen = (counts.get(base) ?? 0) + 1;
+    counts.set(base, seen);
+    return {
+      block,
+      blockIndex,
+      blockKey: seen === 1 ? base : `${base}#${seen}`,
+    };
+  });
+}
+
 export function RichContentHost(props: RichContentHostProps) {
   const registry = props.registry ?? defaultRichContentRegistry;
   useSyncExternalStore(registry.subscribe, registry.getVersion, registry.getVersion);
@@ -396,16 +519,16 @@ export function RichContentHost(props: RichContentHostProps) {
   const blocks = normalizeBlocks(props);
   if (blocks.length === 0) return null;
 
+  const keyedBlocks = buildKeyedHostBlocks(blocks);
   const l1Context: RichL1CardContext = { onAction: props.onL1Action };
 
   return (
     <div data-slot="rich-content-host" className={props.className}>
-      {blocks.map((block, blockIndex) => {
+      {keyedBlocks.map(({ block, blockIndex, blockKey }) => {
         if (isL1CardBlock(block)) {
-          const l1Key = block.blockId ?? `l1-${readRawKind(block.card) ?? "unknown"}-${blockIndex}`;
           return (
             <IsolatedL1Card
-              key={l1Key}
+              key={blockKey}
               block={block}
               index={blockIndex}
               registry={registry}
@@ -416,13 +539,9 @@ export function RichContentHost(props: RichContentHostProps) {
         }
 
         if (isHtmlRenderBlock(block)) {
-          const htmlKey =
-            typeof block.viewId === "string" && block.viewId.trim()
-              ? `html-${block.viewId}`
-              : `html-${blockIndex}`;
           return (
             <IsolatedL3HtmlRender
-              key={htmlKey}
+              key={blockKey}
               block={block}
               index={blockIndex}
               registry={registry}
@@ -434,40 +553,49 @@ export function RichContentHost(props: RichContentHostProps) {
 
         if (block.status === "deleted") return null;
         if (block.status === "invalidated") {
-          return <InvalidatedViewBanner key={block.viewId} view={block} />;
+          return <InvalidatedViewBanner key={blockKey} view={block} />;
         }
 
-        const components: ReadonlyArray<unknown> = Array.isArray(selectVisibleRichComponents(block))
-          ? selectVisibleRichComponents(block)
+        const visibleComponents = selectVisibleRichComponents(block);
+        const components: ReadonlyArray<unknown> = Array.isArray(visibleComponents)
+          ? visibleComponents
           : [];
-        const seenIds = new Set<string>();
+        const slots = partitionViewComponentSlots(components, registry);
 
         return (
           <section
-            key={block.viewId}
+            key={blockKey}
             data-slot="rich-content-view"
             data-view-id={block.viewId}
             aria-label={block.title ?? undefined}
           >
             {block.title ? <h3 data-slot="rich-content-view-title">{block.title}</h3> : null}
             <div data-slot="rich-content-view-components">
-              {components.map((rawComponent, componentIndex) => {
-                const rawId = readRawComponentId(rawComponent, componentIndex);
-                const isDuplicateId = seenIds.has(rawId);
-                if (!isDuplicateId) seenIds.add(rawId);
-                const key = isDuplicateId ? `${rawId}#dup-${componentIndex}` : rawId;
+              {slots.map((slot) => {
+                if (slot.slotKind === "citations_group") {
+                  return (
+                    <RichCitationsGroup
+                      key={slot.key}
+                      items={slot.items}
+                      onComponentError={props.onComponentError}
+                      onJumpToSource={props.onJumpToSource}
+                      sourceVersion={Number(block.sourceVersion)}
+                      viewId={block.viewId}
+                    />
+                  );
+                }
 
                 return (
                   <IsolatedL2Component
-                    key={key}
-                    rawComponent={rawComponent}
-                    index={componentIndex}
-                    isDuplicateId={isDuplicateId}
+                    key={slot.key}
+                    rawComponent={slot.rawComponent}
+                    index={slot.index}
+                    isDuplicateId={slot.isDuplicateId}
                     view={block}
                     registry={registry}
                     localState={localState}
                     dispatchAction={dispatchAction}
-                    actionFeedback={props.actionFeedbackByComponentId?.[rawId]}
+                    actionFeedback={props.actionFeedbackByComponentId?.[slot.rawId]}
                     onComponentError={props.onComponentError}
                   />
                 );

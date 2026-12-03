@@ -16,7 +16,10 @@ import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } fro
 
 import { createForkAnchorL1Registration } from "~/domains/conversation/fork/connected/ConnectedForkAnchorCard";
 import { useForkCreation } from "~/domains/conversation/fork/connected/ForkLayerView";
-import { registerDefaultRichContent } from "~/domains/conversation/rich-content/registerDefaultRichContent";
+import {
+  registerConversationRestartSummaryL1Card,
+  registerDefaultRichContent,
+} from "~/domains/conversation/rich-content/registerDefaultRichContent";
 import {
   type RichContentRegistry,
   defaultRichContentRegistry,
@@ -101,6 +104,7 @@ export function registerDefaultL1RichCards(
       render: ({ card }) => <ConnectedBotBatchCreateCard card={card} />,
     });
   }
+  registerConversationRestartSummaryL1Card(registry);
   if (registry.getL1Card("fork_cut_point") === undefined) {
     registry.registerL1Card(createForkAnchorL1Registration());
   }

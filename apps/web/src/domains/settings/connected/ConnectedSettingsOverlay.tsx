@@ -90,6 +90,7 @@ import {
   serializeAboutMePersonaDocument,
 } from "./settingsProjection";
 import { createSpacesController, type SpacesController } from "./spacesController";
+import { useProviderAuthController } from "./useProviderAuthController";
 import { buildLocalAboutMeDoc, useSettingsActions } from "./useSettingsActions";
 
 export { saveAboutMeProfile } from "./profileAutosave";
@@ -253,10 +254,6 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const readPersonaCurrent = useAtomCommand(exodusStreams.personaCurrent, {
     reportFailure: false,
   });
-  const refreshProvidersCmd = useAtomCommand(serverEnvironment.refreshProviders, {
-    reportFailure: false,
-  });
-
   const themeState = useSyncExternalStore(
     subscribeAppearanceRuntime,
     getAppearanceRuntimeSnapshot,
@@ -333,6 +330,15 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     setAutosaveError(message);
     setAutosaveStatus("error");
   };
+
+  const { providerDirectory, providerAuth, onRefreshProviders } = useProviderAuthController({
+    environmentId: resolvedEnvId,
+    serverProviders,
+    serverSettings: environmentSettings,
+    clientSettings,
+    onSaved: markSaved,
+    onError: markError,
+  });
 
   const handleUpdateProfile = (patch: UserProfilePatch) => {
     const defaults = {
@@ -411,6 +417,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     const patch = buildModelFavoritePatch({
       modelId,
       providers: serverProviders,
+      serverSettings: environmentSettings,
       clientSettings,
     });
     if (patch) updateClientPref(patch);
@@ -529,6 +536,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         onChange={actions.handleAvatarFileChange}
       />
       <SettingsSurface
+        key={resolvedEnvId}
         dialog
         {...(props.activeSection !== undefined ? { activeSection: props.activeSection } : {})}
         {...(props.defaultSection !== undefined ? { defaultSection: props.defaultSection } : {})}
@@ -571,9 +579,9 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
           updateClientPref({ effortDisplay: display === "dots" ? "bars" : "label" });
         }}
         models={models}
-        onRefreshRuntime={() => {
-          if (resolvedEnvId) void refreshProvidersCmd({ environmentId: resolvedEnvId, input: {} });
-        }}
+        providerDirectory={providerDirectory}
+        providerAuth={providerAuth}
+        onRefreshRuntime={onRefreshProviders}
         onConfigureProvider={actions.handleConfigureProvider}
         onChangeDefaultModel={actions.handleChangeDefaultModel}
         onChangeReasoningEffort={actions.handleChangeReasoningEffort}
@@ -614,6 +622,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         onSubmit={(workspaceRoot) => void actions.registerProjectFolder(workspaceRoot)}
       />
       <ProviderConfigDialog
+        key={JSON.stringify([resolvedEnvId, actions.configuringProvider?.instanceId])}
         open={actions.configuringProvider !== null}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) actions.setConfiguringProviderId(null);
@@ -621,9 +630,6 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         environmentId={resolvedEnvId}
         provider={actions.configuringProvider}
         onToggleEnabled={actions.handleToggleProviderEnabled}
-        onRefresh={() => {
-          if (resolvedEnvId) void refreshProvidersCmd({ environmentId: resolvedEnvId, input: {} });
-        }}
       />
     </>
   );

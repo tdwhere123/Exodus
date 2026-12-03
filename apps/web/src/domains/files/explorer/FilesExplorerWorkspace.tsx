@@ -154,6 +154,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
   const gt = useGT();
   const {
     theme: { appearance: resolvedTheme },
+    attachTheme,
   } = useSurfaceTheme();
 
   const normalizedSelectedPath = props.selectedPath
@@ -239,7 +240,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
 
   return (
     <TooltipProvider>
-      <section data-slot="file-explorer-workspace">
+      <section ref={attachTheme} data-slot="file-explorer-workspace">
         <header data-slot="file-explorer-toolbar">
           <div data-slot="file-explorer-toolbar-leading">
             <Button
@@ -300,7 +301,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
             )}
 
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
               disabled={!canReference}
               onClick={handleReferenceInChat}
@@ -339,7 +340,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                   <MagnifyingGlass size={13} />
                 </span>
                 <Input
-                  size="sm"
+                  size="compact"
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.currentTarget.value)}
                   placeholder={gt("Filter files")}

@@ -225,6 +225,9 @@ export function mapDomainProjectionToCompanionBot(
       title: item.title ?? item.goal,
       elapsedLabel: formatWorkerElapsed(item.createdAt, nowMs, resolve),
       state: item.status === "waiting" ? "waiting" : "running",
+      ...(responsibleBot?.defaultModel?.model
+        ? { modelLabel: responsibleBot.defaultModel.model }
+        : {}),
       ...(workCopyLabel ? { workCopyLabel } : {}),
       ...(responsiblePortrait.src ? { responsibleBotPortraitSrc: responsiblePortrait.src } : {}),
       ...(responsibleBot?.name ? { responsibleBotName: responsibleBot.name } : {}),
@@ -260,6 +263,7 @@ export function mapDomainProjectionToCompanionBot(
     displayName: bot.name,
     ...(statusSubtitle ? { statusSubtitle } : {}),
     ...(portrait.src ? { portraitSrc: portrait.src } : {}),
+    ...(bot.defaultModel?.model ? { modelId: bot.defaultModel.model } : {}),
     modelLabel,
     effortLabel,
     contextUsage: input.contextUsage ?? null,

@@ -132,7 +132,7 @@ function SettingsState({
           {errorMessage ?? <T>Check the local host connection and try again.</T>}
         </p>
         {onRetry ? (
-          <Button size="sm" variant="outline" onClick={onRetry}>
+          <Button size="sm" variant="secondary" onClick={onRetry}>
             <T>Retry</T>
           </Button>
         ) : null}
@@ -253,17 +253,19 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
                     {section !== "profile" && (
                       <header data-slot="settings-page-header">
                         <h1 data-slot="settings-page-title">{renderSectionLabel(section)}</h1>
-                        <AutosaveStatus
-                          status={settings.autosaveStatus ?? "idle"}
-                          {...(settings.autosaveError === undefined
-                            ? {}
-                            : { errorMessage: settings.autosaveError })}
-                        />
-                        {settings.autosaveStatus === "saved" && settings.autosaveError ? (
-                          <span data-slot="autosave-status-detail" role="status">
-                            {settings.autosaveError}
-                          </span>
-                        ) : null}
+                        <div data-slot="settings-page-status">
+                          <AutosaveStatus
+                            status={settings.autosaveStatus ?? "idle"}
+                            {...(settings.autosaveError === undefined
+                              ? {}
+                              : { errorMessage: settings.autosaveError })}
+                          />
+                          {settings.autosaveStatus === "saved" && settings.autosaveError ? (
+                            <span data-slot="autosave-status-detail" role="status">
+                              {settings.autosaveError}
+                            </span>
+                          ) : null}
+                        </div>
                       </header>
                     )}
                     <SettingsPane section={section} settings={settings} />

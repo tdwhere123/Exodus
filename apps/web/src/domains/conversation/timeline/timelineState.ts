@@ -290,6 +290,9 @@ export function buildTimelineRows(
 
     if (item.type === "handoff") {
       const endpoints = resolveHandoffEndpoints(item, []);
+      const toLabel = endpoints.to.model ?? endpoints.to.instanceId;
+      const fromModel = endpoints.from.findLast((entry) => Boolean(entry.model))?.model;
+      const fromLabel = fromModel && fromModel !== toLabel ? fromModel : undefined;
       const from = item.fromProviderThreadIds
         .map((id) => sourceByProviderThread.get(id))
         .findLast(Boolean);
@@ -300,7 +303,8 @@ export function buildTimelineRows(
         item: row,
         handoff: {
           kind: "model-switch",
-          modelLabel: endpoints.to.model ?? endpoints.to.instanceId,
+          modelLabel: toLabel,
+          ...(fromLabel ? { fromModelLabel: fromLabel } : {}),
           ...(summary ? { summary } : {}),
         },
         ...(from
@@ -313,10 +317,15 @@ export function buildTimelineRows(
           : {}),
       });
     } else if (item.type === "compaction") {
+      const compacting = item.status === "running" || item.status === "pending";
       rows.push({
         kind: "handoff",
         key,
-        handoff: { kind: "compaction", ...(item.summary ? { summary: item.summary } : {}) },
+        handoff: {
+          kind: "compaction",
+          ...(compacting ? { compacting: true } : {}),
+          ...(item.summary ? { summary: item.summary } : {}),
+        },
       });
     } else {
       if (
@@ -328,10 +337,18 @@ export function buildTimelineRows(
         if (
           !runItems.get(runKey)?.some((entry: TimelineWindowItem) => entry.item.type === "handoff")
         ) {
+          const fromModelLabel =
+            item.modelSwitch.from.model && item.modelSwitch.from.model !== item.modelSwitch.to.model
+              ? item.modelSwitch.from.model
+              : undefined;
           rows.push({
             kind: "handoff",
             key: `model:${key}`,
-            handoff: { kind: "model-switch", modelLabel: item.modelSwitch.to.model },
+            handoff: {
+              kind: "model-switch",
+              modelLabel: item.modelSwitch.to.model,
+              ...(fromModelLabel ? { fromModelLabel } : {}),
+            },
           });
         }
       }

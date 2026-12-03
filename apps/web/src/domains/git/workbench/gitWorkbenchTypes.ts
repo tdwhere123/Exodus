@@ -60,6 +60,7 @@ export interface GitWorkspaceCopy {
   readonly changedFilesCount: number;
   readonly workerId?: string;
   readonly workerRunning?: boolean;
+  readonly workerModel?: string | undefined;
   readonly responsibleBotName?: string;
   readonly responsibleBotPortraitSrc?: string;
 }

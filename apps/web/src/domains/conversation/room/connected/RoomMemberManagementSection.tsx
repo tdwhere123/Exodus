@@ -2,7 +2,7 @@ import type { BotId } from "@exodus/contracts/protocol/identity";
 import { T, useGT, Var } from "gt-react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
-import { MinusCircle, Plus, Warning } from "~/ui/icons";
+import { Warning } from "~/ui/icons";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import {
@@ -107,7 +107,7 @@ export function RoomMemberManagementSection({
               <Button
                 type="button"
                 size="xs"
-                variant="outline"
+                variant="ghost-muted"
                 disabled={isBusy}
                 onClick={onCancelRemoveMember}
               >
@@ -120,7 +120,6 @@ export function RoomMemberManagementSection({
                 disabled={isBusy || removePlan?.kind !== "ready"}
                 onClick={onConfirmRemoveMember}
               >
-                <MinusCircle size={12} aria-hidden="true" />
                 <T>Remove and interrupt runs</T>
               </Button>
             </div>
@@ -158,10 +157,10 @@ export function RoomMemberManagementSection({
             <Button
               type="button"
               size="sm"
+              variant="secondary"
               disabled={isBusy || selectedAddBotId.length === 0}
               onClick={onAddMember}
             >
-              <Plus size={14} aria-hidden="true" />
               <T>Add member</T>
             </Button>
           </div>
@@ -180,7 +179,7 @@ export function RoomMemberManagementSection({
                 />
                 <span data-slot="connected-room-member-name">{member.name}</span>
                 {member.isCoordinator ? (
-                  <Badge variant="info" size="sm">
+                  <Badge variant="secondary" size="sm">
                     <T>Coordinator</T>
                   </Badge>
                 ) : null}
@@ -195,7 +194,7 @@ export function RoomMemberManagementSection({
                   <Button
                     type="button"
                     size="xs"
-                    variant="ghost"
+                    variant="ghost-muted"
                     disabled={isBusy}
                     onClick={() => onSetCoordinator(member.botId)}
                   >
@@ -206,7 +205,7 @@ export function RoomMemberManagementSection({
                   <Button
                     type="button"
                     size="xs"
-                    variant="ghost"
+                    variant="ghost-muted"
                     disabled={isBusy}
                     onClick={() => onConfigureMember(member.botId)}
                   >
@@ -216,7 +215,7 @@ export function RoomMemberManagementSection({
                 <Button
                   type="button"
                   size="xs"
-                  variant="ghost"
+                  variant="ghost-muted"
                   disabled={isBusy || !member.canRemove}
                   onClick={() => onStartRemoveMember(member.botId)}
                 >

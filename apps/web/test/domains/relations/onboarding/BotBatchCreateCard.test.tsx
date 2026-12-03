@@ -131,6 +131,8 @@ describe("BotBatchCreateCard", () => {
     );
 
     expect(html).toContain('data-slot="batch-create-card"');
+    expect(html).not.toContain('data-slot="batch-create-icon-badge"');
+    expect(html).toContain('data-slot="batch-create-status-dot"');
     expect(html).toContain('data-status="partial_failure"');
     expect(html).toContain("2 succeeded · 1 failed");
     expect(html).toContain("Partial failure");

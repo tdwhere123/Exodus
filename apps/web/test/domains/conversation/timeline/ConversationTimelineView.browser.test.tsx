@@ -7,14 +7,24 @@ import {
   makeTimelineWindowAroundTurnItemRequest,
   makeTimelineWindowPageRequest,
 } from "@exodus/client-runtime/conversation/timeline";
-import { TimelineWindowCursor } from "@exodus/contracts/conversation";
+import {
+  RoomMessage,
+  TimelineWindowCursor,
+  type TimelineWindowItem,
+} from "@exodus/contracts/conversation";
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
 import {
   AnchorId,
+  BotId,
   ContextHandoffId,
+  PositiveInt,
   ProviderInstanceId,
   ProviderThreadId,
   ReceiptId,
+  Revision,
+  RoomId,
+  RuntimeRequestId,
+  SourceId,
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import { GTProvider } from "gt-react";
@@ -33,10 +43,17 @@ import {
   timelineWindow,
   turnItemBase,
 } from "./timeline.test-fixtures";
-import { timelineItemKey, timelineReadAnchor } from "~/domains/conversation/timeline/timelineState";
+import {
+  roomTimelineMessageKey,
+  timelineItemKey,
+  timelineReadAnchor,
+} from "~/domains/conversation/timeline/timelineState";
 
 vi.mock("~/domains/conversation/timeline/timelineQueries", () => ({ useTimelineQueries: vi.fn() }));
-vi.mock("~/state/environments", () => ({ usePrimaryEnvironmentId: vi.fn() }));
+vi.mock("~/state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/environments")>()),
+  usePrimaryEnvironmentId: vi.fn(),
+}));
 vi.mock("~/state/exodus", () => ({
   newExodusRequestId: vi.fn(),
   useExodusDispatchCommand: vi.fn(),
@@ -446,4 +463,218 @@ it("gates valid-empty strictly on current snapshot settlement across liveItems r
       ?.getAttribute("data-timeline-source-status"),
   ).toBe("ready");
   void resolveRefresh;
+});
+
+it("auto-advances multi-question UserInput on single-select, supports manual back/forward review, and folds in place on resolution", async () => {
+  using view = fixture();
+  let resolveSubmit!: (ok: boolean) => void;
+  const onRespondRuntimeRequest = vi.fn(
+    () =>
+      new Promise<boolean>((resolve) => {
+        resolveSubmit = resolve;
+      }),
+  );
+
+  const multiQuestion = {
+    ...timelineItem("multi-q", 0),
+    item: {
+      ...turnItemBase("multi-q", 0),
+      type: "user_input_request" as const,
+      status: "waiting" as const,
+      requestId: RuntimeRequestId.make("req-multi-q"),
+      title: "Deployment target",
+      questions: [
+        {
+          id: "q-env",
+          header: "Environment",
+          question: "Which environment should run?",
+          options: [
+            { label: "Staging", description: "Pre-production", value: "staging" },
+            { label: "Production", description: "Live cluster", value: "prod" },
+          ],
+          multiSelect: false,
+          allowCustomAnswer: false,
+        },
+        {
+          id: "q-region",
+          header: "Region",
+          question: "Which region should host it?",
+          options: [{ label: "Tokyo", description: "ap-northeast-1", value: "apne1" }],
+          multiSelect: false,
+          allowCustomAnswer: false,
+        },
+      ],
+    },
+  };
+
+  let currentRow: TimelineWindowItem = multiQuestion;
+  const queries = {
+    latest: async () => timelineWindow([currentRow]),
+    windowAround: vi.fn(),
+  };
+  await using screen = await render(
+    view.timeline({
+      source: { kind: "native", queries },
+      readState: null,
+      onRespondRuntimeRequest,
+    }),
+  );
+
+  await expect.element(screen.getByText("1 / 2")).toBeVisible();
+  await expect.element(screen.getByText("Which environment should run?")).toBeVisible();
+
+  // Picking a single-select option on Q1 auto-advances to Q2 (2 / 2).
+  await screen.getByText("Staging").click();
+  await expect.element(screen.getByText("2 / 2")).toBeVisible();
+  await expect.element(screen.getByText("Which region should host it?")).toBeVisible();
+
+  // Manual ← / → navigation preserves selections before submitting.
+  await screen.getByRole("button", { name: "Previous question" }).click();
+  await expect.element(screen.getByText("1 / 2")).toBeVisible();
+  await expect.element(screen.getByText("Which environment should run?")).toBeVisible();
+  await screen.getByRole("button", { name: "Next question" }).click();
+  await expect.element(screen.getByText("2 / 2")).toBeVisible();
+
+  await screen.getByText("Tokyo").click();
+  await screen.getByRole("button", { name: "Send answer" }).click();
+
+  expect(onRespondRuntimeRequest).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      requestId: RuntimeRequestId.make("req-multi-q"),
+      payload: { answers: { "q-env": "staging", "q-region": "apne1" } },
+    }),
+  );
+  // Submitting state stays inside the button with zero height-jumping confirmation text.
+  expect(screen.container.textContent).not.toContain("Waiting for server confirmation");
+
+  await act(() => {
+    resolveSubmit(true);
+  });
+
+  const answeredItem = {
+    ...multiQuestion.item,
+    status: "completed" as const,
+    updatedAt: DateTime.makeUnsafe("2026-01-01T12:00:00.000Z"),
+    questionAnswer: {
+      requestId: RuntimeRequestId.make("req-multi-q"),
+      answers: { "q-env": "staging", "q-region": "apne1" },
+      attachmentsByQuestionId: {},
+    },
+  };
+  currentRow = { ...multiQuestion, runtimeRequestStatus: "resolved" as const, item: answeredItem };
+  await screen.rerender(
+    view.timeline({
+      source: {
+        kind: "native",
+        queries,
+        liveItems: new Map([[timelineItemKey(multiQuestion), answeredItem]]),
+      },
+      readState: null,
+      onRespondRuntimeRequest,
+    }),
+  );
+
+  await expect.element(screen.getByText("Answered")).toBeVisible();
+  expect(screen.container.querySelector('[data-slot="timeline-request-receipt"]')).not.toBeNull();
+});
+
+it("scrolls Room search jumps smoothly by default and switches to instant positioning under prefers-reduced-motion", async () => {
+  using view = fixture();
+  const roomId = RoomId.make("room-motion");
+  const botId = BotId.make("bot-lin");
+  const messages: readonly RoomMessage[] = Array.from({ length: 48 }, (_, index) => {
+    const seq = index + 1;
+    return {
+      messageId: RoomMessage.fields.messageId.make(`room-msg-${seq}`),
+      roomId,
+      seq: PositiveInt.make(seq),
+      author: { kind: "bot", botId },
+      sourceId: SourceId.make(`room-source:${seq}`),
+      revision: Revision.make(1),
+      publicationStatus: "committed",
+      replyToMessageId: null,
+      mentions: [],
+      bodyText: `Room message ${seq}`,
+      nativeSource: null,
+      createdAt,
+      updatedAt: createdAt,
+    };
+  });
+
+  let reducedMotion = false;
+  const originalMatchMedia = window.matchMedia.bind(window);
+  const matchMediaSpy = vi.spyOn(window, "matchMedia").mockImplementation((query: string) => {
+    const base = originalMatchMedia(query);
+    if (query !== "(prefers-reduced-motion: reduce)") return base;
+    return {
+      matches: reducedMotion,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => false),
+    } as MediaQueryList;
+  });
+  const scrollIntoViewSpy = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  const scrollToSpy = vi.spyOn(Element.prototype, "scrollTo");
+
+  try {
+    const nearTailKey = roomTimelineMessageKey(roomId, 47);
+    const earlyMountedKey = roomTimelineMessageKey(roomId, 2);
+    const earliestOffscreenKey = roomTimelineMessageKey(roomId, 1);
+
+    await using screen = await render(
+      view.timeline({
+        source: { kind: "room", roomId, messages, resolveBotName: () => "Lin" },
+        readState: null,
+        renderHeader: ({ openAnchor }) => (
+          <div>
+            <button type="button" onClick={() => openAnchor({ roomMessageKey: nearTailKey })}>
+              Jump near tail
+            </button>
+            <button
+              type="button"
+              onClick={() => openAnchor({ roomMessageKey: earliestOffscreenKey })}
+            >
+              Jump earliest
+            </button>
+            <button type="button" onClick={() => openAnchor({ roomMessageKey: earlyMountedKey })}>
+              Jump early mounted
+            </button>
+          </div>
+        ),
+      }),
+    );
+
+    await expect.element(screen.getByText("Room message 48", { exact: true })).toBeVisible();
+
+    scrollIntoViewSpy.mockClear();
+    await screen.getByRole("button", { name: "Jump near tail" }).click();
+    await expect.element(screen.getByText("Room message 47", { exact: true })).toBeVisible();
+    expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: "center", behavior: "smooth" });
+    expect(
+      screen.container.querySelector("[data-timeline-state]")?.getAttribute("data-timeline-state"),
+    ).toBe("history-anchored");
+
+    reducedMotion = true;
+    scrollToSpy.mockClear();
+    await screen.getByRole("button", { name: "Jump earliest" }).click();
+    await expect.element(screen.getByText("Room message 1", { exact: true })).toBeVisible();
+    const smoothScrollCalls = scrollToSpy.mock.calls.filter(([arg]) => {
+      const options = arg as ScrollToOptions | number | undefined;
+      return typeof options === "object" && options !== null && options.behavior === "smooth";
+    });
+    expect(smoothScrollCalls).toHaveLength(0);
+
+    scrollIntoViewSpy.mockClear();
+    await screen.getByRole("button", { name: "Jump early mounted" }).click();
+    await expect.element(screen.getByText("Room message 2", { exact: true })).toBeVisible();
+    expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: "center", behavior: "instant" });
+  } finally {
+    scrollToSpy.mockRestore();
+    scrollIntoViewSpy.mockRestore();
+    matchMediaSpy.mockRestore();
+  }
 });

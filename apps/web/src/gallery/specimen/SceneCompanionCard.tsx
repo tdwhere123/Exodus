@@ -97,6 +97,7 @@ export function SceneCompanionCard({ context }: { context: SpecimenContext }) {
             fallbackLabel={bot.displayName}
           />
         ),
+        modelId: p.modelId ? model.slug : null,
         modelLabel: p.modelId
           ? model.name
           : pick({ zh: "尚未选择模型", en: "No model selected" }, locale),

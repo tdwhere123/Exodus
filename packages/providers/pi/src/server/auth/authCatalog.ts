@@ -114,7 +114,7 @@ const CURATED_AUTH_ENTRIES: ReadonlyArray<CuratedAuthEntry> = [
   ),
   oauthEntry("oauth:github-copilot", "github-copilot", "GitHub Copilot", "default"),
   oauthEntry("oauth:openrouter", "openrouter", "OpenRouter (OAuth)", "browser"),
-  oauthEntry("oauth:xai", "xai", "xAI (OAuth)", "browser"),
+  oauthEntry("oauth:xai", "xai", "xAI (OAuth)", "device_code"),
   apiKeyEntry("anthropic", "Anthropic API key"),
   apiKeyEntry("openai", "OpenAI API key"),
   apiKeyEntry("google", "Google Gemini API key"),

@@ -181,7 +181,7 @@ export function AppearanceSection({
       <FormSection
         title={<T>Theme</T>}
         action={
-          <Button size="xs" variant="outline" onClick={handleOpenCreateEditor}>
+          <Button size="xs" variant="secondary" onClick={handleOpenCreateEditor}>
             <Palette size={13} weight="regular" aria-hidden="true" />
             <T>Customize theme</T>
           </Button>

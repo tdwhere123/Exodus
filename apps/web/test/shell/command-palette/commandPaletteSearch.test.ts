@@ -188,6 +188,15 @@ describe("commandPaletteSearch", () => {
     expect(multiViewPalette.entries.find((entry) => entry.id === "space:default")?.subtitle).toBe(
       "2 views",
     );
+    const noCountDefaultPalette = searchCommandPalette(
+      makeSampleDataSource({
+        spaces: [{ id: "default", name: "Default", isDefault: true, isActive: true }],
+      }),
+      "",
+    );
+    expect(
+      noCountDefaultPalette.entries.find((entry) => entry.id === "space:default")?.subtitle,
+    ).toBeUndefined();
 
     const titles = result.entries.map((entry) => entry.title.toLowerCase());
     expect(titles.some((title) => title.includes("thread"))).toBe(false);

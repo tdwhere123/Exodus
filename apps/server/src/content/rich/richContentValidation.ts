@@ -50,8 +50,11 @@ export function validateRichViewActionContinuation(
     matching[0];
   if (component === undefined) return { ok: false, reason: "component_not_found" };
 
-  if (envelope.actionKind === "choice_submit" || envelope.actionKind === "continue_with_selection") {
-    if (component.kind !== "choice_checklist") {
+  if (
+    envelope.actionKind === "choice_submit" ||
+    envelope.actionKind === "continue_with_selection"
+  ) {
+    if (component.kind !== "choice_checklist" && component.kind !== "option_compare") {
       return { ok: false, reason: "component_not_interactive" };
     }
     if (envelope.actionKind === "continue_with_selection" && component.allowContinue === false) {

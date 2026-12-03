@@ -88,17 +88,14 @@ export function WorkerDelegationStack({
     })
     .join(" · ");
 
-  const visibleCount = Math.min(workers.length, MAX_STACK_AVATARS);
-  const avatarItems = workers.map((worker, index) => (
+  const avatarItems = workers.map((worker) => (
     <WorkerAvatar
       key={worker.id}
       size="md"
       shape="circle"
       running={worker.status === "running"}
+      model={worker.modelLabel}
       responsibleBotName={worker.responsibleBotName}
-      {...(index === visibleCount - 1 && worker.responsibleBotPortraitSrc
-        ? { responsibleBotPortraitSrc: worker.responsibleBotPortraitSrc }
-        : {})}
     />
   ));
 
@@ -122,7 +119,7 @@ export function WorkerDelegationStack({
         <div data-slot="worker-stack-avatars" aria-hidden="true">
           <HoverScatterStack
             items={avatarItems}
-            overlapPx={9}
+            overlapPx={3}
             scatterGapPx={4}
             maxVisible={MAX_STACK_AVATARS}
           />

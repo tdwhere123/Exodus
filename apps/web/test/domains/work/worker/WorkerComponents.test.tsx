@@ -23,6 +23,7 @@ const identity = {
   dispatchedByName: "Lin",
   responsibleBotName: "Ada",
   responsibleBotPortraitSrc: "/ada-headshot.webp",
+  modelLabel: "anthropic/claude-sonnet-5-5",
   workspaceCopyLabel: "Independent copy · feat/sort",
   onOpenWorkspaceCopy: () => {},
 };
@@ -33,6 +34,7 @@ it("shows the temporary Worker identity, status and the workspace copy action", 
   );
   expect(html).toContain('data-size="sm"');
   expect(html).toContain('data-running="true"');
+  expect(html).toContain('data-provider-mark="anthropic"');
   expect(html).toContain("by Lin");
   expect(html).toContain('aria-label="Open workspace copy: Independent copy · feat/sort"');
   expect(html).toContain('aria-label="Open Worker: Verify stable sorting"');
@@ -249,10 +251,17 @@ const workers: readonly WorkerStackItem[] = [
     ...identity,
     id: "review",
     title: "Review files",
+    modelLabel: "openai/gpt-6.2-astra",
     status: "waiting_approval",
     onOpenWorker: () => {},
   },
-  { ...identity, id: "check", status: "failed", onOpenWorker: () => {} },
+  {
+    ...identity,
+    id: "check",
+    modelLabel: "google/gemini-4-neon",
+    status: "failed",
+    onOpenWorker: () => {},
+  },
   { ...identity, id: "docs", status: "running", onOpenWorker: () => {} },
 ];
 
@@ -269,7 +278,10 @@ it("collapses parallel workers with a bounded avatar stack and counted statuses"
   expect(html).toContain('aria-expanded="false"');
   expect(html).toContain("4 workers");
   expect(html.match(/data-slot="worker-avatar"/g)).toHaveLength(3);
-  expect(html.match(/<img src="\/ada-headshot\.webp"/g)).toHaveLength(1);
+  expect(html).toContain('data-provider-mark="anthropic"');
+  expect(html).toContain('data-provider-mark="openai"');
+  expect(html).toContain('data-provider-mark="google"');
+  expect(html).not.toContain('<img src="/ada-headshot.webp"');
   expect(html).toContain(">+1<");
   expect(html).toContain("1 waiting for approval · 1 failed · 2 running");
   expect(html).toContain('data-tone="warning"');

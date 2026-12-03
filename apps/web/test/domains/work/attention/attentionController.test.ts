@@ -9,6 +9,15 @@ import {
   buildAttentionCommand,
   projectAttention,
 } from "~/domains/work/attention/attentionController";
+import { buildAttentionThread } from "~/domains/work/attention/useAttentionController";
+import {
+  NodeId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
+import * as DateTime from "effect/DateTime";
 import {
   attentionThread,
   attempt,
@@ -261,3 +270,104 @@ it("requires a matching grant revision to confirm the exact automation proposal"
     }),
   ).toBeNull();
 });
+
+it.each(["secret_request", "link_request"] as const)(
+  "projects waiting %s cards into pending attention with sourceItemId and clears once answered",
+  (cardType) => {
+    const binding = bindingFor("bot_main");
+    const utcNow = DateTime.makeUnsafe(timestamp);
+    const turnItemId = TurnItemId.make(`turn:${cardType}`);
+    const pendingRuntimeRequest = {
+      id: RuntimeRequestId.make(turnItemId),
+      kind: "user_input" as const,
+      createdAt: utcNow,
+      blocking: true,
+      userOnly: true,
+    };
+
+    const baseTurnItem = {
+      id: turnItemId,
+      threadId: ThreadId.make(binding.threadId),
+      runId: RunId.make("run:main"),
+      nodeId: NodeId.make("node:card"),
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "waiting" as const,
+      title: null,
+      startedAt: utcNow,
+      completedAt: null,
+      updatedAt: utcNow,
+    };
+
+    const pendingItem =
+      cardType === "secret_request"
+        ? {
+            ...baseTurnItem,
+            type: "secret_request" as const,
+            label: "API key",
+            reason: "Authenticate CLI",
+            secretStatus: "pending" as const,
+          }
+        : {
+            ...baseTurnItem,
+            type: "link_request" as const,
+            reason: "Connect remote host",
+            linkStatus: "pending" as const,
+          };
+
+    const emptyDetail = {
+      thread: { id: ThreadId.make(binding.threadId) },
+      runs: [],
+      turnItems: [pendingItem],
+      runtimeRequests: [],
+    } as unknown as Parameters<typeof buildAttentionThread>[1];
+
+    const thread = buildAttentionThread(
+      {
+        id: ThreadId.make(binding.threadId),
+        title: "Deploy pipeline",
+        updatedAt: utcNow,
+        pendingRuntimeRequest,
+      },
+      emptyDetail,
+    );
+
+    const projection = projectAttention({
+      domainState: { ...emptyDomainProjectionState, bindings: { [binding.bindingId]: binding } },
+      observationState: emptyObservation,
+      threads: [thread],
+    });
+
+    expect(projection.anchor.pendingCount).toBe(1);
+    expect(projection.card.pendingItems[0]).toMatchObject({
+      kind: "question",
+      summary: "Deploy pipeline",
+      sourceItemId: turnItemId,
+      action: null,
+    });
+
+    // Once the card transitions out of pending, stale shell pendingRuntimeRequest is suppressed.
+    const answeredItem =
+      pendingItem.type === "secret_request"
+        ? { ...pendingItem, secretStatus: "saved" as const }
+        : { ...pendingItem, linkStatus: "declined" as const };
+    const answeredThread = buildAttentionThread(
+      {
+        id: ThreadId.make(binding.threadId),
+        title: "Deploy pipeline",
+        updatedAt: utcNow,
+        pendingRuntimeRequest,
+      },
+      { ...emptyDetail, turnItems: [answeredItem] },
+    );
+    const settledProjection = projectAttention({
+      domainState: { ...emptyDomainProjectionState, bindings: { [binding.bindingId]: binding } },
+      observationState: emptyObservation,
+      threads: [answeredThread],
+    });
+    expect(settledProjection.anchor.pendingCount).toBe(0);
+  },
+);

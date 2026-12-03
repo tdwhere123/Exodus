@@ -2,12 +2,11 @@ import type { WorkItemId } from "@exodus/contracts/protocol/identity";
 import { T, Var, useGT } from "gt-react";
 
 import { WorkerAvatar } from "~/ui/brand/WorkerAvatar";
-import { Clock, Cpu } from "~/ui/icons";
-import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 
 import { WorkerStatus } from "../worker/WorkerDelegationCard";
 import type { ProjectedWorkerDelegation } from "../worker/connected/workerProjection";
+import "./background-work.css";
 
 function BackgroundWorkRowCard({
   item,
@@ -37,10 +36,8 @@ function BackgroundWorkRowCard({
             size="sm"
             shape="circle"
             running={item.status === "running"}
+            model={item.modelLabel}
             responsibleBotName={item.responsibleBotName}
-            {...(item.responsibleBotPortraitSrc
-              ? { responsibleBotPortraitSrc: item.responsibleBotPortraitSrc }
-              : {})}
           />
           <div data-slot="background-work-row-copy">
             <button
@@ -64,15 +61,20 @@ function BackgroundWorkRowCard({
                   </T>
                 )}
               </span>
-              {item.elapsedLabel && <span>{item.elapsedLabel}</span>}
+              {item.elapsedLabel && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{item.elapsedLabel}</span>
+                </>
+              )}
             </div>
           </div>
         </div>
         <div data-slot="background-work-row-badges">
           {item.hasNewOutcome && (
-            <Badge variant="info" size="sm" data-slot="background-work-new-outcome">
+            <span data-slot="background-work-new-outcome">
               <T>New outcome</T>
-            </Badge>
+            </span>
           )}
           <WorkerStatus status={item.status} />
         </div>
@@ -80,7 +82,7 @@ function BackgroundWorkRowCard({
 
       {item.status === "unknown" && (
         <p data-slot="background-work-notice" data-tone="info" data-notice="unknown-outcome">
-          <Clock size={14} aria-hidden="true" />
+          <span aria-hidden="true" data-slot="background-work-notice-dot" />
           <span>
             <T>Verifying outcome...</T>
           </span>
@@ -89,7 +91,7 @@ function BackgroundWorkRowCard({
 
       {item.waitingResourceNotice && (
         <p data-slot="background-work-notice" data-tone="warning" data-notice="waiting-resource">
-          <Cpu size={14} aria-hidden="true" />
+          <span aria-hidden="true" data-slot="background-work-notice-dot" />
           <span>{item.waitingResourceNotice}</span>
         </p>
       )}
@@ -99,17 +101,17 @@ function BackgroundWorkRowCard({
           <T>Inspect Worker</T>
         </Button>
         {item.status === "completed" && (
-          <Button size="compact" variant="outline" onClick={onBringIntoConversation}>
+          <Button size="compact" variant="secondary" onClick={onBringIntoConversation}>
             <T>Bring into conversation</T>
           </Button>
         )}
         {item.canCancel && onCancel && (
-          <Button size="compact" variant="outline" onClick={onCancel}>
+          <Button size="compact" variant="ghost-muted" onClick={onCancel}>
             <T>Cancel</T>
           </Button>
         )}
         {item.canRetry && item.status !== "unknown" && onRetry && (
-          <Button size="compact" variant="outline" onClick={onRetry}>
+          <Button size="compact" variant="secondary" onClick={onRetry}>
             <T>Retry</T>
           </Button>
         )}
@@ -140,9 +142,11 @@ export function BackgroundWorkSection({
     <section data-slot="background-work-section" data-section={sectionKey}>
       <div data-slot="background-work-section-header">
         <h3 data-slot="background-work-section-title">{title}</h3>
-        <Badge variant="secondary" size="sm">
-          {items.length}
-        </Badge>
+        {sectionKey !== "completed" ? (
+          <span data-ex-tabular="" data-slot="background-work-section-count">
+            {items.length}
+          </span>
+        ) : null}
       </div>
       <ul data-slot="background-work-list" role="list">
         {items.map((item) => (

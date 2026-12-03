@@ -1,0 +1,205 @@
+/* Single-sheet editorial Welcome Onboarding with progressive disclosure. Strictly tokenized (--ex-*). */
+
+[data-slot="welcome-scene"] {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--ex-canvas);
+  color: var(--ex-text);
+}
+
+[data-slot="welcome-sheet"] {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 656px;
+  min-height: 100%;
+  margin-inline: auto;
+  padding: clamp(44px, 8vh, 84px) 24px 36px;
+}
+
+[data-slot="welcome-wordmark"] {
+  margin-bottom: 18px;
+  color: var(--ex-text-muted);
+}
+
+[data-slot="welcome-title"] {
+  margin: 0;
+  color: var(--ex-text);
+  font-size: var(--ex-text-display);
+  font-weight: var(--ex-weight-medium);
+  line-height: var(--ex-leading-display);
+  letter-spacing: var(--ex-tracking-display);
+}
+
+[data-slot="welcome-subtitle"] {
+  margin: 6px 0 0;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-ui);
+  line-height: var(--ex-leading-ui);
+}
+
+[data-slot="welcome-bands"] {
+  margin-top: 32px;
+  border-top: 1px solid var(--ex-border);
+}
+
+[data-slot="welcome-band"] {
+  display: grid;
+  grid-template-columns: 6.25rem minmax(0, 1fr);
+  gap: 12px 32px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--ex-border);
+}
+
+[data-slot="welcome-band-label"] {
+  margin: 0;
+  padding-top: 7px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-regular);
+  line-height: var(--ex-leading-ui);
+}
+
+[data-slot="welcome-band-body"] {
+  min-width: 0;
+}
+
+[data-slot="welcome-neighbor-head"] {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+[data-slot="welcome-portrait-naked"] {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 66px;
+  min-height: 80px;
+  border-radius: var(--ex-radius-pill);
+}
+
+[data-slot="welcome-identity-fields"] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+[data-slot="welcome-name-line"] {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+[data-slot="welcome-name-input"] {
+  width: 168px;
+  padding: 4px 10px;
+  margin-inline-start: -10px;
+  border: 0;
+  border-radius: var(--ex-field-radius-sm);
+  background: transparent;
+  color: var(--ex-text);
+  font-family: inherit;
+  font-size: var(--ex-text-title);
+  font-weight: var(--ex-weight-medium);
+  letter-spacing: var(--ex-tracking-title);
+  outline: none;
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="welcome-name-input"]:not(:focus):hover {
+  background: var(--ex-well-bg);
+}
+
+[data-slot="welcome-name-input"]:focus {
+  background: var(--ex-field-focus-bg);
+  box-shadow: var(--ex-field-focus-shadow);
+}
+
+[data-slot="welcome-neighbor-meta"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="welcome-avatar-row"] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+[data-slot="welcome-avatar-btn"] {
+  position: relative;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background: transparent;
+  opacity: 0.62;
+  cursor: pointer;
+  transition: opacity var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="welcome-avatar-btn"]:hover {
+  opacity: 0.9;
+}
+
+[data-slot="welcome-avatar-btn"][aria-pressed="true"] {
+  opacity: 1;
+}
+
+[data-slot="welcome-footer"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+[data-slot="welcome-footer-right"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-inline-start: auto;
+}
+
+[data-slot="welcome-ready-hint"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="welcome-ready-hint"][data-ready] {
+  color: var(--ex-diff-add-fg);
+}
+
+[data-slot="welcome-local-note"] {
+  margin-top: auto;
+  padding-top: 32px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  opacity: 0.72;
+}
+
+@media (max-width: 600px) {
+  [data-slot="welcome-band"] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  [data-slot="welcome-band-label"] {
+    padding-top: 0;
+  }
+}

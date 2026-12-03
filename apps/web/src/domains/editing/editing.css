@@ -12,32 +12,69 @@
 
 [data-slot="project-file-editor-header"],
 [data-slot="project-file-editor-actions"],
-[data-slot="project-file-editor-view"] {
+[data-slot="project-file-editor-view-bar"] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
 }
 
-[data-slot="project-file-editor-header"],
-[data-slot="project-file-editor-view"] {
-  padding: 5px 8px;
+[data-slot="project-file-editor-header"] {
+  min-height: 40px;
+  padding: 4px 10px;
   border-block-end: 1px solid var(--ex-border);
+  background: var(--ex-surface);
+}
+
+[data-slot="project-file-editor-view-bar"] {
+  padding: 5px 10px;
+  border-block-end: 1px solid var(--ex-border);
+  background: var(--ex-surface);
 }
 
 [data-slot="project-file-editor-actions"] {
   margin-inline-start: auto;
 }
 
+[data-slot="project-file-editor-view"] {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 26px;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-well-bg, var(--ex-segmented-track, var(--ex-surface-subtle)));
+}
+
+[data-slot="project-file-editor-view"] button {
+  height: 100%;
+  padding-inline: 10px;
+  border-radius: var(--ex-radius-pill);
+  background: transparent;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  font-weight: var(--ex-weight-medium);
+}
+
+[data-slot="project-file-editor-view"] button:not([aria-pressed="true"]):hover {
+  background: transparent;
+  color: var(--ex-text);
+}
+
 [data-slot="project-file-editor-view"] button[aria-pressed="true"] {
-  background: var(--ex-selected-fill);
+  background: var(--ex-segmented-thumb, var(--ex-surface));
+  color: var(--ex-text);
+  box-shadow:
+    var(--ex-pill-lift-shadow, var(--ex-shadow-subtle)),
+    inset 0 0 0 1px var(--ex-segmented-thumb-border, transparent);
 }
 
 [data-slot="project-file-editor-dirty"] {
   flex: none;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--ex-radius-pill);
   background: var(--ex-warning);
 }
 
@@ -53,7 +90,8 @@
 }
 
 [data-slot="project-file-editor-notice"][role="alert"] {
-  border-block-end: 1px solid var(--ex-border);
+  border-block-end: 1px solid color-mix(in srgb, var(--ex-error) 22%, var(--ex-border));
+  background: color-mix(in srgb, var(--ex-error) 7%, var(--ex-surface));
   color: var(--ex-error);
 }
 
@@ -96,7 +134,8 @@
   overflow: hidden;
   border-inline-end: 1px solid var(--ex-border);
   background: var(--ex-surface-subtle);
-  color: var(--ex-text-muted);
+  color: var(--ex-diff-gutter-fg, var(--ex-text-muted));
+  font-variant-numeric: tabular-nums;
   text-align: end;
   user-select: none;
 }

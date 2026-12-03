@@ -164,6 +164,7 @@ export function workspaceCopies(locale: SpecimenLocale): GitWorkspaceCopy[] {
       branch: id === "sort" ? "feat/sort-fix" : "docs/notes",
       workerId: id,
       workerRunning: true,
+      workerModel: id === "sort" ? "anthropic/claude-sonnet-5-5" : "openai/gpt-6.2-astra",
       label:
         id === "sort"
           ? pick({ zh: "修复联系人排序", en: "Fix contact ordering" }, locale)

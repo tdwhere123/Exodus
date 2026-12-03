@@ -1,15 +1,8 @@
 import { T, useGT } from "gt-react";
 import { useId, useState, type FormEvent } from "react";
 
-import {
-  CaretRight,
-  CheckCircle,
-  MinusCircle,
-  Plus,
-  Star,
-  WarningCircle,
-  XCircle,
-} from "~/ui/icons";
+import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
+import { CaretRight, Plus, Star } from "~/ui/icons";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
@@ -23,33 +16,39 @@ import {
 } from "../settingsTypes";
 import "./providers.css";
 
-function renderProviderStatus(status: ProviderConnectionStatus) {
+function resolveProviderMark(provider: ModelProviderItem) {
+  const idLower = provider.id.trim().toLowerCase();
+  if (idLower === "pi" || idLower.startsWith("pi/")) return "pi" as const;
+  return resolveProviderMarkId(`${provider.id} ${provider.name}`);
+}
+
+export function renderProviderStatus(status: ProviderConnectionStatus) {
   switch (status) {
     case "connected":
       return (
         <span data-slot="settings-status-indicator" data-tone="healthy">
-          <CheckCircle size={14} weight="regular" aria-hidden="true" />
+          <span data-slot="provider-status-dot" aria-hidden="true" />
           <T>Connected</T>
         </span>
       );
     case "needs_auth":
       return (
         <span data-slot="settings-status-indicator" data-tone="warning">
-          <WarningCircle size={14} weight="regular" aria-hidden="true" />
+          <span data-slot="provider-status-dot" aria-hidden="true" />
           <T>Needs sign-in</T>
         </span>
       );
     case "error":
       return (
         <span data-slot="settings-status-indicator" data-tone="error">
-          <XCircle size={14} weight="regular" aria-hidden="true" />
+          <span data-slot="provider-status-dot" aria-hidden="true" />
           <T>Error</T>
         </span>
       );
     case "disconnected":
       return (
         <span data-slot="settings-status-indicator" data-tone="muted">
-          <MinusCircle size={14} weight="regular" aria-hidden="true" />
+          <span data-slot="provider-status-dot" aria-hidden="true" />
           <T>Not connected</T>
         </span>
       );
@@ -67,7 +66,7 @@ function formatCapabilityMeta(entry: ProviderModelEntry, gt: ReturnType<typeof u
   return parts.join(" · ");
 }
 
-interface ProviderModelRowProps {
+export interface ProviderModelRowProps {
   readonly model: ProviderModelEntry;
   readonly isDefault: boolean;
   readonly isVisible: boolean;
@@ -77,7 +76,7 @@ interface ProviderModelRowProps {
   readonly onToggleFavorite: () => void;
 }
 
-function ProviderModelRow({
+export function ProviderModelRow({
   model,
   isDefault,
   isVisible,
@@ -90,7 +89,11 @@ function ProviderModelRow({
   const capabilityMeta = formatCapabilityMeta(model, gt);
 
   return (
-    <div data-slot="provider-model-row" data-hidden-model={isVisible ? undefined : ""}>
+    <div
+      data-slot="provider-model-row"
+      data-default-model={isDefault ? "" : undefined}
+      data-hidden-model={isVisible ? undefined : ""}
+    >
       <div data-slot="provider-model-info">
         <div data-slot="provider-model-title-row">
           <span data-slot="provider-model-name">{model.name}</span>
@@ -143,6 +146,7 @@ function ProviderModelRow({
         ) : null}
 
         <Switch
+          size="sm"
           checked={isVisible}
           aria-label={gt("Show {name} in model picker", { name: model.name })}
           onCheckedChange={onToggleVisibility}
@@ -229,18 +233,23 @@ export function ProviderModelsAccordion({
         >
           <CaretRight
             size={13}
-            weight="bold"
+            weight="regular"
             aria-hidden="true"
             data-slot="provider-accordion-caret"
             data-expanded={expanded ? "" : undefined}
           />
+          <span
+            data-slot="provider-accordion-mark"
+            data-muted={isDisconnected ? "" : undefined}
+            aria-hidden="true"
+          >
+            <ProviderMark id={resolveProviderMark(provider)} size={15} />
+          </span>
           <span data-slot="provider-accordion-heading">
             <span data-slot="provider-accordion-title-line">
               <span data-slot="form-row-label">{provider.name}</span>
               {provider.authKindLabel ? (
-                <Badge size="sm" variant="secondary">
-                  {provider.authKindLabel}
-                </Badge>
+                <span data-slot="provider-auth-badge">{provider.authKindLabel}</span>
               ) : null}
             </span>
             {descriptionParts.length > 0 ? (
@@ -254,7 +263,7 @@ export function ProviderModelsAccordion({
           {onConfigureProvider ? (
             <Button
               size="xs"
-              variant="ghost-muted"
+              variant={isDisconnected ? "secondary" : "ghost-muted"}
               onClick={() => onConfigureProvider(provider.id)}
             >
               {isDisconnected ? <T>Connect</T> : <T>Configure</T>}

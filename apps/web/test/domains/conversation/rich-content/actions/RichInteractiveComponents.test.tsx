@@ -6,6 +6,7 @@ import {
   RichViewId,
   type RichChoiceChecklistComponent,
   type RichFormComponent,
+  type RichOptionCompareComponent,
   type RichViewActionReceipt,
 } from "@exodus/contracts/content";
 import { EntityVersion, RequestId } from "@exodus/contracts/protocol/identity";
@@ -19,6 +20,7 @@ import {
   INTERACTIVE_COMPONENT_RENDERERS,
   RichChoiceChecklistCard,
   RichFormCard,
+  RichOptionCompareCard,
   buildChoiceActionSubmission,
   buildFormActionSubmission,
   executeRichServerAction,
@@ -212,7 +214,7 @@ describe("classifyRichActionError 4 distinct server error classes", () => {
   );
 });
 
-describe("RichChoiceChecklistCard envelopes, in-flight lock, error classes, and replay", () => {
+describe("RichChoiceChecklistCard envelopes, in-flight lock, error classes, and fold-in-place receipt", () => {
   it("builds choice_submit and continue_with_selection envelopes with actionId, viewId, and sourceVersion", async () => {
     const initial = resolveInitialChoiceOptionIds(CHECKLIST_COMPONENT);
     expect(initial).toEqual(["canary"]);
@@ -289,7 +291,7 @@ describe("RichChoiceChecklistCard envelopes, in-flight lock, error classes, and 
     }
   });
 
-  it("renders checklist controls, in-flight disablement, preserved selection on all 4 error classes, and replay state", () => {
+  it("renders single primary CTA hierarchy, zero version badge noise, error recovery, and fold-in-place committed receipts", () => {
     const idleHtml = renderEn(
       <RichChoiceChecklistCard
         component={CHECKLIST_COMPONENT}
@@ -298,10 +300,33 @@ describe("RichChoiceChecklistCard envelopes, in-flight lock, error classes, and 
       />,
     );
     expect(idleHtml).toContain("Deployment strategy");
+    expect(idleHtml).not.toContain('data-slot="rich-interactive-badge"');
     expect(idleHtml).toContain("Confirm plan");
     expect(idleHtml).toContain("Continue with this selection");
     expect(idleHtml).toContain('data-submit-state="idle"');
+    expect(idleHtml).toContain('data-source-version="2"');
+    expect(idleHtml).not.toContain(">v2<");
+    expect(idleHtml).not.toContain('data-slot="badge"');
+    expect(idleHtml).not.toContain('data-variant="outline"');
+    expect(idleHtml).toMatch(
+      /<button[^>]*data-slot="rich-choice-submit"[^>]*data-variant="ghost-muted"/,
+    );
+    expect(idleHtml).toMatch(
+      /<button[^>]*data-slot="rich-choice-continue"[^>]*data-variant="default"/,
+    );
     expect(idleHtml).not.toMatch(/\stitle="/);
+
+    const noContinueHtml = renderEn(
+      <RichChoiceChecklistCard
+        component={{ ...CHECKLIST_COMPONENT, allowContinue: false }}
+        sourceVersion={SOURCE_VERSION}
+        viewId={VIEW_ID}
+      />,
+    );
+    expect(noContinueHtml).toMatch(
+      /<button[^>]*data-slot="rich-choice-submit"[^>]*data-variant="default"/,
+    );
+    expect(noContinueHtml).not.toContain('data-slot="rich-choice-continue"');
 
     const submittingHtml = renderEn(
       <RichChoiceChecklistCard
@@ -334,8 +359,38 @@ describe("RichChoiceChecklistCard envelopes, in-flight lock, error classes, and 
     expect(conflictHtml).toContain('data-error-class="version_conflict"');
     expect(conflictHtml).toContain('data-recovery-hint="reload"');
     expect(conflictHtml).toContain("Reload");
+    expect(conflictHtml).not.toContain('data-variant="outline"');
     expect(conflictHtml).toContain("latest version 5, submitted version 2");
     expect(conflictHtml).toContain('data-selected="true"');
+
+    // Committed choice_submit folds into single-line receipt while keeping Continue accessible
+    const savedReceiptHtml = renderEn(
+      <RichChoiceChecklistCard
+        component={CHECKLIST_COMPONENT}
+        persistedReceipt={{
+          actionId: ACTION_ID,
+          viewId: VIEW_ID,
+          componentId: CHECKLIST_COMPONENT.componentId,
+          actionKind: "choice_submit",
+          sourceVersion: SOURCE_VERSION,
+          status: "committed",
+          acceptedAt: ACCEPTED_AT,
+          continuation: null,
+        }}
+        persistedSelection={["canary", "wal"]}
+        sourceVersion={SOURCE_VERSION}
+        viewId={VIEW_ID}
+      />,
+    );
+    expect(savedReceiptHtml).toContain('data-submit-state="submitted"');
+    expect(savedReceiptHtml).toContain('data-expanded="false"');
+    expect(savedReceiptHtml).toContain('data-slot="rich-interactive-receipt"');
+    expect(savedReceiptHtml).toContain("Canary rollout, Enable WAL");
+    expect(savedReceiptHtml).toContain("Selection saved");
+    expect(savedReceiptHtml).toContain('data-slot="rich-choice-continue"');
+    expect(savedReceiptHtml).toContain('data-slot="rich-receipt-toggle"');
+    expect(savedReceiptHtml).toContain('aria-expanded="false"');
+    expect(savedReceiptHtml).not.toContain('data-slot="rich-choice-options"');
 
     const replayReceipt: RichViewActionReceipt = {
       actionId: ACTION_ID,
@@ -363,12 +418,16 @@ describe("RichChoiceChecklistCard envelopes, in-flight lock, error classes, and 
       />,
     );
     expect(replayHtml).toContain('data-submit-state="submitted"');
+    expect(replayHtml).toContain('data-slot="rich-interactive-receipt"');
+    expect(replayHtml).toContain("Enable WAL");
     expect(replayHtml).toContain("Continued with selection");
-    expect(replayHtml).toMatch(/<button[^>]*data-slot="rich-choice-continue"[^>]*disabled=""/);
+    expect(replayHtml).toContain('aria-expanded="false"');
+    expect(replayHtml).not.toContain('data-slot="rich-choice-continue"');
+    expect(replayHtml).not.toContain('data-slot="rich-choice-options"');
   });
 });
 
-describe("RichFormCard validation, submission envelopes, and error states", () => {
+describe("RichFormCard validation, tactile range track, submission envelopes, and fold-in-place receipt", () => {
   it("validates required, unsafe text, numeric bounds, and emits exact form_submit envelopes", async () => {
     const defaults = resolveInitialFormValues(FORM_COMPONENT);
     expect(defaults).toEqual({
@@ -451,7 +510,7 @@ describe("RichFormCard validation, submission envelopes, and error states", () =
     }
   });
 
-  it("renders all field kinds, all 4 distinct error banners, persisted replay state, and renderer map", () => {
+  it("renders optional field hints without asterisks, custom tactile range capsule, 4 error banners, and fold-in-place receipt", () => {
     const formErrorPairs = [
       [
         "invalidated_or_expired",
@@ -476,10 +535,23 @@ describe("RichFormCard validation, submission envelopes, and error states", () =
         />,
       );
       expect(html).toContain(`data-error-class="${errorClass}"`);
+      expect(html).not.toContain('data-slot="rich-interactive-badge"');
+      expect(html).not.toContain('data-slot="rich-form-field-icon"');
+      expect(html).toContain('data-layout="inline"');
+      expect(html).toContain('data-layout="stacked"');
+      expect(html).toContain('data-source-version="2"');
+      expect(html).not.toContain(">v2<");
+      expect(html).not.toContain('data-slot="rich-form-required-mark"');
+      expect(html).toContain('data-slot="rich-form-optional-mark"');
+      expect(html).toContain("(optional)");
+      expect(html).toContain('aria-required="true"');
       expect(html).toContain('value="keep-my-branch"');
       expect(html).toContain('value="4"');
       expect(html).toContain('data-submit-state="error"');
       expect(html).toContain("<textarea");
+      expect(html).toContain('data-slot="rich-form-range-track"');
+      expect(html).toContain('data-slot="rich-form-range-fill"');
+      expect(html).toContain('data-slot="rich-form-range-thumb"');
       expect(html).toContain('type="range"');
       expect(html).toContain('role="switch"');
     }
@@ -503,19 +575,141 @@ describe("RichFormCard validation, submission envelopes, and error states", () =
       />,
     );
     expect(submittedHtml).toContain('data-submit-state="submitted"');
+    expect(submittedHtml).toContain('data-expanded="false"');
+    expect(submittedHtml).toContain('data-slot="rich-interactive-receipt"');
+    expect(submittedHtml).toContain("Worker tuning");
+    expect(submittedHtml).toContain("Target branch: feat/done · Worker count: 2 +3");
     expect(submittedHtml).toContain("Submitted");
-    expect(submittedHtml).toMatch(/<button[^>]*data-slot="rich-form-submit"[^>]*disabled=""/);
+    expect(submittedHtml).toContain('data-slot="rich-receipt-toggle"');
+    expect(submittedHtml).toContain('aria-expanded="false"');
+    expect(submittedHtml).not.toContain('data-slot="rich-form-submit"');
 
     expect(Object.keys(INTERACTIVE_COMPONENT_RENDERERS).sort()).toEqual([
       "choice_checklist",
       "form",
+      "option_compare",
     ]);
+
+    const optionCompare: RichOptionCompareComponent = {
+      kind: "option_compare",
+      componentId: RichComponentId.make("compare-1"),
+      title: "Storage journal strategy",
+      prompt: "Pick the concurrency tradeoff for local persistence.",
+      allowContinue: true,
+      options: [
+        {
+          optionId: "wal",
+          label: "SQLite WAL",
+          badge: "Recommended",
+          summary: "Concurrent readers with bounded checkpoint frames.",
+          points: ["Zero external daemon", "Single-writer transaction safety"],
+          selected: true,
+        },
+        {
+          optionId: "rollback",
+          label: "Rollback journal",
+          summary: "Conservative file lock per write.",
+          points: ["Simpler recovery files", "Blocks readers during commit"],
+        },
+        {
+          optionId: "memory",
+          label: "Ephemeral memory",
+          summary: "No durability across restarts.",
+          disabled: true,
+        },
+      ],
+    };
+
+    expect(resolveInitialChoiceOptionIds(optionCompare)).toEqual(["wal"]);
+    expect(toggleChoiceOptionId(optionCompare, ["wal"], "memory")).toEqual(["wal"]);
+    expect(toggleChoiceOptionId(optionCompare, ["wal"], "rollback")).toEqual(["rollback"]);
+
+    const emptyCompareBuilt = buildChoiceActionSubmission({
+      actionKind: "continue_with_selection",
+      actionId: ACTION_ID,
+      requestId: REQUEST_ID,
+      viewId: VIEW_ID,
+      sourceVersion: SOURCE_VERSION,
+      component: optionCompare,
+      selectedOptionIds: [],
+    });
+    expect(emptyCompareBuilt.ok).toBe(false);
+
+    const compareBuilt = buildChoiceActionSubmission({
+      actionKind: "continue_with_selection",
+      actionId: ACTION_ID,
+      requestId: REQUEST_ID,
+      viewId: VIEW_ID,
+      sourceVersion: SOURCE_VERSION,
+      component: optionCompare,
+      selectedOptionIds: ["wal"],
+    });
+    expect(compareBuilt.ok).toBe(true);
+    if (compareBuilt.ok) {
+      expect(compareBuilt.submission.envelope).toEqual({
+        channel: "server",
+        actionId: ACTION_ID,
+        viewId: VIEW_ID,
+        sourceVersion: SOURCE_VERSION,
+        componentId: optionCompare.componentId,
+        actionKind: "continue_with_selection",
+        payload: { selectedOptionIds: ["wal"] },
+      });
+    }
+
+    const compareIdleHtml = renderEn(
+      <RichOptionCompareCard
+        component={optionCompare}
+        sourceVersion={SOURCE_VERSION}
+        viewId={VIEW_ID}
+      />,
+    );
+    expect(compareIdleHtml).toContain('data-slot="rich-option-compare-card"');
+    expect(compareIdleHtml).toContain('data-component-kind="option_compare"');
+    expect(compareIdleHtml).toContain("Recommended");
+    expect(compareIdleHtml).toContain("Zero external daemon");
+    expect(compareIdleHtml).toContain("Select and continue");
+    expect(compareIdleHtml).not.toContain('data-slot="rich-interactive-badge"');
+
+    const compareReceiptHtml = renderEn(
+      <RichOptionCompareCard
+        component={optionCompare}
+        persistedReceipt={{
+          actionId: ACTION_ID,
+          viewId: VIEW_ID,
+          componentId: optionCompare.componentId,
+          actionKind: "continue_with_selection",
+          sourceVersion: SOURCE_VERSION,
+          status: "committed",
+          acceptedAt: ACCEPTED_AT,
+          continuation: {
+            kind: "user_turn_input",
+            viewId: VIEW_ID,
+            componentId: optionCompare.componentId,
+            selectedOptionIds: ["wal"],
+            selectedLabels: ["SQLite WAL"],
+            summaryText: "SQLite WAL",
+          },
+        }}
+        sourceVersion={SOURCE_VERSION}
+        viewId={VIEW_ID}
+      />,
+    );
+    expect(compareReceiptHtml).toContain('data-slot="rich-interactive-receipt"');
+    expect(compareReceiptHtml).toContain("SQLite WAL");
+    expect(compareReceiptHtml).toContain("Continued with selection");
+
     const registryHtml = renderEn(
       <>
         {INTERACTIVE_COMPONENT_RENDERERS.choice_checklist({
           viewId: VIEW_ID,
           sourceVersion: SOURCE_VERSION,
           component: CHECKLIST_COMPONENT,
+        })}
+        {INTERACTIVE_COMPONENT_RENDERERS.option_compare({
+          viewId: VIEW_ID,
+          sourceVersion: SOURCE_VERSION,
+          component: optionCompare,
         })}
         {INTERACTIVE_COMPONENT_RENDERERS.form({
           viewId: VIEW_ID,
@@ -525,6 +719,7 @@ describe("RichFormCard validation, submission envelopes, and error states", () =
       </>,
     );
     expect(registryHtml).toContain("Deployment strategy");
+    expect(registryHtml).toContain("Storage journal strategy");
     expect(registryHtml).toContain("Worker tuning");
 
     const css = NodeFS.readFileSync(
@@ -536,6 +731,8 @@ describe("RichFormCard validation, submission envelopes, and error states", () =
     );
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(css).not.toMatch(/\b(?:rgb|rgba|hsl|hsla|oklch|oklab)\(/i);
-    expect(css).toContain("--ex-");
+    expect(css).not.toContain("1px solid var(--ex-border)");
+    expect(css).toContain("--ex-card-ring-shadow");
+    expect(css).toContain("--ex-well-bg");
   });
 });

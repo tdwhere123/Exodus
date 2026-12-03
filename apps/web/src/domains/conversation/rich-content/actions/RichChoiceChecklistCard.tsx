@@ -9,12 +9,14 @@ import type {
 } from "@exodus/contracts/content";
 import type { EntityVersion, RequestId } from "@exodus/contracts/protocol/identity";
 import { T, useGT, useMessages } from "gt-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId, useRef, useState } from "react";
 
 import { cn } from "~/ui/cn";
-import { CheckCircle, PaperPlaneTilt } from "~/ui/icons";
+import { CaretDown, CheckCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
-import { Badge } from "~/ui/primitives/badge";
+import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
+import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { Button } from "~/ui/primitives/button";
 import { Checkbox } from "~/ui/primitives/checkbox";
 import { Radio, RadioGroup } from "~/ui/primitives/radio-group";
@@ -57,6 +59,102 @@ export interface RichChoiceChecklistCardProps {
   readonly className?: string | undefined;
 }
 
+function summarizeSelectedLabels(
+  component: RichChoiceChecklistComponent,
+  selectedOptionIds: ReadonlyArray<string>,
+  persistedReceipt: RichViewActionReceipt | null | undefined,
+): string {
+  const fromOptions = selectedOptionIds
+    .map((id) => component.options.find((option) => option.optionId === id)?.label)
+    .filter((label): label is string => label !== undefined && label.length > 0);
+  const labels =
+    fromOptions.length > 0 ? fromOptions : (persistedReceipt?.continuation?.selectedLabels ?? []);
+  if (labels.length <= 2) return labels.join(", ");
+  return `${labels.slice(0, 2).join(", ")} +${labels.length - 2}`;
+}
+
+function ChoiceOptionList({
+  component,
+  groupLabelId,
+  selectedOptionIds,
+  disabled,
+  onToggle,
+}: {
+  readonly component: RichChoiceChecklistComponent;
+  readonly groupLabelId: string;
+  readonly selectedOptionIds: ReadonlyArray<string>;
+  readonly disabled: boolean;
+  readonly onToggle: (optionId: string) => void;
+}) {
+  if (component.selectionMode === "single") {
+    return (
+      <RadioGroup
+        aria-labelledby={groupLabelId}
+        data-slot="rich-choice-options"
+        disabled={disabled}
+        onValueChange={(nextValue) => {
+          if (typeof nextValue === "string") onToggle(nextValue);
+        }}
+        value={selectedOptionIds[0] ?? ""}
+      >
+        {component.options.map((option) => {
+          const isSelected = selectedOptionIds.includes(option.optionId);
+          const optionDisabled = disabled || option.disabled === true;
+          return (
+            <label
+              data-disabled={optionDisabled ? "true" : undefined}
+              data-selected={isSelected ? "true" : undefined}
+              data-slot="rich-choice-option"
+              key={option.optionId}
+            >
+              <span data-slot="rich-choice-option-control">
+                <Radio disabled={optionDisabled} value={option.optionId} />
+              </span>
+              <span data-slot="rich-choice-option-body">
+                <span data-slot="rich-choice-option-label">{option.label}</span>
+                {option.description !== undefined && (
+                  <span data-slot="rich-choice-option-description">{option.description}</span>
+                )}
+              </span>
+            </label>
+          );
+        })}
+      </RadioGroup>
+    );
+  }
+
+  return (
+    <div aria-labelledby={groupLabelId} data-slot="rich-choice-options" role="group">
+      {component.options.map((option) => {
+        const isSelected = selectedOptionIds.includes(option.optionId);
+        const optionDisabled = disabled || option.disabled === true;
+        return (
+          <label
+            data-disabled={optionDisabled ? "true" : undefined}
+            data-selected={isSelected ? "true" : undefined}
+            data-slot="rich-choice-option"
+            key={option.optionId}
+          >
+            <span data-slot="rich-choice-option-control">
+              <Checkbox
+                checked={isSelected}
+                disabled={optionDisabled}
+                onCheckedChange={() => onToggle(option.optionId)}
+              />
+            </span>
+            <span data-slot="rich-choice-option-body">
+              <span data-slot="rich-choice-option-label">{option.label}</span>
+              {option.description !== undefined && (
+                <span data-slot="rich-choice-option-description">{option.description}</span>
+              )}
+            </span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
 export function RichChoiceChecklistCard({
   component,
   viewId,
@@ -74,7 +172,10 @@ export function RichChoiceChecklistCard({
 }: RichChoiceChecklistCardProps) {
   const gt = useGT();
   const messages = useMessages();
+  const reducedMotion = useReducedMotion() === true;
   const groupLabelId = useId();
+  const detailsId = `${groupLabelId}-details`;
+  const allowContinue = component.allowContinue !== false;
   const [selectedOptionIds, setSelectedOptionIds] = useState<ReadonlyArray<string>>(() =>
     resolveInitialChoiceOptionIds(
       component,
@@ -82,9 +183,15 @@ export function RichChoiceChecklistCard({
     ),
   );
   const [submitting, setSubmitting] = useState(initialSubmitting);
+  const [submittingKind, setSubmittingKind] = useState<
+    "choice_submit" | "continue_with_selection" | null
+  >(() =>
+    initialSubmitting ? (allowContinue ? "continue_with_selection" : "choice_submit") : null,
+  );
   const [submittedKind, setSubmittedKind] = useState<RichServerActionKind | null>(
     () => persistedReceipt?.actionKind ?? null,
   );
+  const [receiptExpanded, setReceiptExpanded] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [serverError, setServerError] = useState<ClassifiedRichActionError | null>(() => {
     if (viewInvalidatedReason !== undefined && viewInvalidatedReason !== null) {
@@ -99,7 +206,8 @@ export function RichChoiceChecklistCard({
   const inFlightRef = useRef(false);
   const pendingActionRef = useRef<{ signature: string; actionId: RichActionId } | null>(null);
   const isCommitted = submittedKind !== null;
-  const controlsDisabled = submitting || isCommitted || isBlockingRichActionError(serverError);
+  const hasBlockingError = isBlockingRichActionError(serverError);
+  const controlsDisabled = submitting || isCommitted || hasBlockingError;
 
   const handleToggle = (optionId: string) => {
     if (controlsDisabled) return;
@@ -111,7 +219,13 @@ export function RichChoiceChecklistCard({
   };
 
   const handleAction = async (actionKind: "choice_submit" | "continue_with_selection") => {
-    if (inFlightRef.current || controlsDisabled) return;
+    const canContinueAfterSave =
+      actionKind === "continue_with_selection" &&
+      allowContinue &&
+      submittedKind === "choice_submit";
+    if (inFlightRef.current || submitting || hasBlockingError) return;
+    if (isCommitted && !canContinueAfterSave) return;
+
     const signature = JSON.stringify([
       actionKind,
       component.componentId,
@@ -142,6 +256,7 @@ export function RichChoiceChecklistCard({
 
     inFlightRef.current = true;
     setSubmitting(true);
+    setSubmittingKind(actionKind);
     setValidationError(null);
     setServerError(null);
 
@@ -154,6 +269,7 @@ export function RichChoiceChecklistCard({
 
     inFlightRef.current = false;
     setSubmitting(false);
+    setSubmittingKind(null);
 
     if (result.status === "committed") {
       pendingActionRef.current = null;
@@ -182,6 +298,11 @@ export function RichChoiceChecklistCard({
       : serverError !== null
         ? "error"
         : "idle";
+  const cardTitle = component.title ?? gt("Choose an option");
+  const selectionSummary = summarizeSelectedLabels(component, selectedOptionIds, persistedReceipt);
+  const morphTransition = reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION;
+  const saveBusy = submitting && submittingKind === "choice_submit";
+  const continueBusy = submitting && submittingKind !== "choice_submit";
 
   return (
     <section
@@ -189,138 +310,179 @@ export function RichChoiceChecklistCard({
       className={cn(className)}
       data-component-id={component.componentId}
       data-component-kind="choice_checklist"
+      data-expanded={isCommitted ? (receiptExpanded ? "true" : "false") : undefined}
       data-slot="rich-interactive-card"
+      data-source-version={String(sourceVersion)}
       data-submit-state={submitState}
     >
-      <div data-slot="rich-interactive-header">
-        <div data-slot="rich-interactive-heading">
-          <h4 data-slot="rich-interactive-title" id={groupLabelId}>
-            {component.title ?? gt("Choose an option")}
-          </h4>
-          {component.prompt !== undefined && (
-            <p data-slot="rich-interactive-prompt">{component.prompt}</p>
-          )}
-        </div>
-        <span data-slot="rich-interactive-meta">
-          <Badge size="sm" variant="outline">
-            {gt("v{version}", { version: sourceVersion })}
-          </Badge>
-        </span>
-      </div>
-
-      {component.selectionMode === "single" ? (
-        <RadioGroup
-          aria-labelledby={groupLabelId}
-          data-slot="rich-choice-options"
-          disabled={controlsDisabled}
-          onValueChange={(nextValue) => {
-            if (typeof nextValue === "string") handleToggle(nextValue);
-          }}
-          value={selectedOptionIds[0] ?? ""}
-        >
-          {component.options.map((option) => {
-            const isSelected = selectedOptionIds.includes(option.optionId);
-            const optionDisabled = controlsDisabled || option.disabled === true;
-            return (
-              <label
-                data-disabled={optionDisabled ? "true" : undefined}
-                data-selected={isSelected ? "true" : undefined}
-                data-slot="rich-choice-option"
-                key={option.optionId}
-              >
-                <span data-slot="rich-choice-option-control">
-                  <Radio disabled={optionDisabled} value={option.optionId} />
-                </span>
-                <span data-slot="rich-choice-option-body">
-                  <span data-slot="rich-choice-option-label">{option.label}</span>
-                  {option.description !== undefined && (
-                    <span data-slot="rich-choice-option-description">{option.description}</span>
-                  )}
-                </span>
-              </label>
-            );
-          })}
-        </RadioGroup>
-      ) : (
-        <div aria-labelledby={groupLabelId} data-slot="rich-choice-options" role="group">
-          {component.options.map((option) => {
-            const isSelected = selectedOptionIds.includes(option.optionId);
-            const optionDisabled = controlsDisabled || option.disabled === true;
-            return (
-              <label
-                data-disabled={optionDisabled ? "true" : undefined}
-                data-selected={isSelected ? "true" : undefined}
-                data-slot="rich-choice-option"
-                key={option.optionId}
-              >
-                <span data-slot="rich-choice-option-control">
-                  <Checkbox
-                    checked={isSelected}
-                    disabled={optionDisabled}
-                    onCheckedChange={() => handleToggle(option.optionId)}
-                  />
-                </span>
-                <span data-slot="rich-choice-option-body">
-                  <span data-slot="rich-choice-option-label">{option.label}</span>
-                  {option.description !== undefined && (
-                    <span data-slot="rich-choice-option-description">{option.description}</span>
-                  )}
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      )}
-
-      {validationError !== null && (
-        <p data-slot="rich-form-field-error" role="alert">
-          {validationError}
-        </p>
-      )}
-
-      {serverError !== null && (
-        <RichActionErrorBanner classified={serverError} onReloadView={onReloadView} />
-      )}
-
-      <div data-slot="rich-interactive-footer">
-        {isCommitted && (
-          <span data-slot="rich-interactive-status" data-status="committed">
-            <CheckCircle aria-hidden size={14} />
-            {submittedKind === "continue_with_selection" ? (
-              <T>Continued with selection</T>
-            ) : (
-              <T>Selection saved</T>
-            )}
-          </span>
-        )}
-        {submitting && (
-          <span data-slot="rich-interactive-status" data-status="submitting">
-            <Spinner size="xs" />
-            <T>Submitting…</T>
-          </span>
-        )}
-        <Button
-          data-slot="rich-choice-submit"
-          disabled={controlsDisabled}
-          onClick={() => void handleAction("choice_submit")}
-          size="sm"
-          variant={component.allowContinue !== false ? "outline" : "default"}
-        >
-          {component.submitLabel ?? gt("Save selection")}
-        </Button>
-        {component.allowContinue !== false && (
-          <Button
-            data-slot="rich-choice-continue"
-            disabled={controlsDisabled}
-            onClick={() => void handleAction("continue_with_selection")}
-            size="sm"
-            variant="default"
+      <AnimatePresence initial={false} mode="wait">
+        {isCommitted ? (
+          <motion.div
+            animate={{ opacity: 1, y: 0 }}
+            data-slot="rich-fold-stage"
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
+            initial={reducedMotion ? false : { opacity: 0, y: -3 }}
+            key="receipt"
+            layout={reducedMotion ? false : "position"}
+            transition={morphTransition}
           >
-            <PaperPlaneTilt aria-hidden />
-            <T>Continue with this selection</T>
-          </Button>
+            <div data-slot="rich-interactive-receipt">
+              <div data-slot="rich-receipt-main">
+                <CheckCircle aria-hidden data-slot="rich-receipt-icon" size={15} weight="fill" />
+                <span data-slot="rich-receipt-title" id={groupLabelId}>
+                  {cardTitle}
+                </span>
+                {selectionSummary.length > 0 && (
+                  <>
+                    <span aria-hidden="true" data-slot="rich-receipt-sep">
+                      ·
+                    </span>
+                    <span data-slot="rich-receipt-summary">{selectionSummary}</span>
+                  </>
+                )}
+                <span aria-hidden="true" data-slot="rich-receipt-sep">
+                  ·
+                </span>
+                <span data-slot="rich-interactive-status" data-status="committed">
+                  {submittedKind === "continue_with_selection" ? (
+                    <T>Continued with selection</T>
+                  ) : (
+                    <T>Selection saved</T>
+                  )}
+                </span>
+              </div>
+              <div data-slot="rich-receipt-actions">
+                {allowContinue && submittedKind === "choice_submit" && (
+                  <Button
+                    data-slot="rich-choice-continue"
+                    disabled={submitting || hasBlockingError}
+                    onClick={() => void handleAction("continue_with_selection")}
+                    size="xs"
+                    variant="secondary"
+                  >
+                    {submitting ? (
+                      <>
+                        <Spinner size="xs" />
+                        <T>Submitting…</T>
+                      </>
+                    ) : (
+                      <T>Continue with this selection</T>
+                    )}
+                  </Button>
+                )}
+                <Button
+                  aria-controls={detailsId}
+                  aria-expanded={receiptExpanded}
+                  aria-label={receiptExpanded ? gt("Hide details") : gt("Show details")}
+                  data-slot="rich-receipt-toggle"
+                  onClick={() => setReceiptExpanded((previous) => !previous)}
+                  size="icon-xs"
+                  variant="ghost-muted"
+                >
+                  <CaretDown
+                    aria-hidden
+                    data-expanded={receiptExpanded ? "true" : undefined}
+                    data-slot="rich-receipt-caret"
+                    size={13}
+                  />
+                </Button>
+              </div>
+            </div>
+
+            {serverError !== null && (
+              <RichActionErrorBanner classified={serverError} onReloadView={onReloadView} />
+            )}
+
+            <RevealDisclosure id={detailsId} open={receiptExpanded}>
+              <div data-slot="rich-receipt-details">
+                <ChoiceOptionList
+                  component={component}
+                  disabled
+                  groupLabelId={groupLabelId}
+                  onToggle={handleToggle}
+                  selectedOptionIds={selectedOptionIds}
+                />
+              </div>
+            </RevealDisclosure>
+          </motion.div>
+        ) : (
+          <motion.div
+            animate={{ opacity: 1, y: 0 }}
+            data-slot="rich-fold-stage"
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
+            initial={reducedMotion ? false : { opacity: 0, y: 3 }}
+            key="active"
+            layout={reducedMotion ? false : "position"}
+            transition={morphTransition}
+          >
+            <div data-slot="rich-interactive-header">
+              <div data-slot="rich-interactive-heading">
+                <h4 data-slot="rich-interactive-title" id={groupLabelId}>
+                  {cardTitle}
+                </h4>
+                {component.prompt !== undefined && (
+                  <p data-slot="rich-interactive-prompt">{component.prompt}</p>
+                )}
+              </div>
+            </div>
+
+            <ChoiceOptionList
+              component={component}
+              disabled={controlsDisabled}
+              groupLabelId={groupLabelId}
+              onToggle={handleToggle}
+              selectedOptionIds={selectedOptionIds}
+            />
+
+            {validationError !== null && (
+              <p data-slot="rich-form-field-error" role="alert">
+                {validationError}
+              </p>
+            )}
+
+            {serverError !== null && (
+              <RichActionErrorBanner classified={serverError} onReloadView={onReloadView} />
+            )}
+
+            <div data-slot="rich-interactive-footer">
+              <Button
+                data-slot="rich-choice-submit"
+                disabled={controlsDisabled}
+                onClick={() => void handleAction("choice_submit")}
+                size="sm"
+                variant={allowContinue ? "ghost-muted" : "default"}
+              >
+                {saveBusy ? (
+                  <>
+                    <Spinner size="xs" />
+                    <T>Submitting…</T>
+                  </>
+                ) : (
+                  (component.submitLabel ?? gt("Save selection"))
+                )}
+              </Button>
+              {allowContinue && (
+                <Button
+                  data-slot="rich-choice-continue"
+                  disabled={controlsDisabled}
+                  onClick={() => void handleAction("continue_with_selection")}
+                  size="sm"
+                  variant="default"
+                >
+                  {continueBusy ? (
+                    <>
+                      <Spinner size="xs" />
+                      <T>Submitting…</T>
+                    </>
+                  ) : (
+                    <T>Continue with this selection</T>
+                  )}
+                </Button>
+              )}
+            </div>
+          </motion.div>
         )}
-      </div>
+      </AnimatePresence>
     </section>
   );
 }

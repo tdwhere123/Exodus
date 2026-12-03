@@ -309,6 +309,7 @@ describe("ConnectedRoomCompanionCard and ConnectedRoomHeader", () => {
     expect(html).toContain('data-slot="room-avatar-stack"');
     expect(html.match(/data-slot="hover-scatter-stack"/g)).toHaveLength(1);
     expect(html).not.toContain('data-slot="room-header-member-trigger"');
+    expect(html).not.toContain('data-slot="room-header-add-member"');
     expect(html).toContain("Design Ops Room");
     expect(html).toContain("Product Repo");
     expect(html).not.toMatch(/\btitle=/);

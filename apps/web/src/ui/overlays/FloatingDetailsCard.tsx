@@ -101,9 +101,9 @@ export interface FloatingDetailsCardProps {
   readonly maxHeightPx?: number;
   /** Card width in px when no docked placement dictates it; defaults to the 280px slot. */
   readonly width?: number;
-  readonly ariaLabel?: string;
-  readonly className?: string;
-  readonly dockedClassName?: string;
+  readonly ariaLabel?: string | undefined;
+  readonly className?: string | undefined;
+  readonly dockedClassName?: string | undefined;
   readonly onContextMenu?: MouseEventHandler<HTMLDivElement>;
   readonly children: ReactNode | ((state: FloatingDetailsCardRenderState) => ReactNode);
 }
@@ -163,7 +163,10 @@ export function FloatingDetailsCard({
   const card = (
     <div
       className={cn(
-        "isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-(--ex-radius-floating) border border-(--ex-border)",
+        "isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden",
+        mode === "docked"
+          ? "rounded-(--ex-radius-floating)"
+          : "rounded-(--ex-radius-floating) border-0",
         className,
       )}
       style={{
@@ -172,6 +175,7 @@ export function FloatingDetailsCard({
       }}
       onContextMenu={onContextMenu}
       data-density={density}
+      data-ex-glass={mode === "docked" ? "dropdown" : undefined}
       data-mode={mode}
       data-slot="floating-details-card"
     >
@@ -414,7 +418,7 @@ export function FloatingDetailsSection({
 }
 
 const detailsControlPartClasses = {
-  row: "h-8 w-full min-w-0 justify-start gap-2.5 px-2.5 text-left text-[13px] font-medium tabular-nums text-(color:--ex-text) rounded-(--ex-radius-row) [&>svg]:text-(color:--ex-text-muted)",
+  row: "h-8 w-full min-w-0 justify-start gap-2.5 px-2.5 text-left text-[13px] font-normal hover:bg-(--ex-hover-fill) tabular-nums text-(color:--ex-text) rounded-(--ex-radius-row) [&>svg]:text-(color:--ex-text-muted)",
   title:
     "h-auto min-h-8 w-full min-w-0 justify-start items-start gap-2.5 px-2.5 pt-1.5 pb-0 text-left text-[13px] font-medium text-(color:--ex-text) rounded-(--ex-radius-row) disabled:opacity-100 [&>svg]:mt-px [&>svg]:text-(color:--ex-text-muted)",
   icon: "size-7 justify-center rounded-(--ex-radius-row) p-0 text-(color:--ex-text-muted) hover:text-(color:--ex-text)",

@@ -18,13 +18,54 @@
   --ex-radius-floating: var(--radius-2xl, 16px);
   --ex-radius-pill: 9999px;
 
+  --ex-btn-radius-micro: 9999px;
+  --ex-btn-radius-xs: 9999px;
+  --ex-btn-radius-sm: 9999px;
+  --ex-btn-radius-md: 9999px;
+  --ex-btn-radius-block: 11px;
+  --ex-btn-radius-xl: 14px;
+  --ex-field-radius-sm: 9.5px;
+  --ex-field-radius: 10.5px;
+
   --ex-duration-micro: 140ms;
   --ex-duration-card: 200ms;
   --ex-duration-panel: 220ms;
-  --ex-ease-crisp: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ex-ease-crisp: cubic-bezier(0.22, 1, 0.36, 1);
   --ex-ease-smooth: cubic-bezier(0.32, 0.72, 0, 1);
   --ex-ease-exit: cubic-bezier(0.32, 0.72, 0, 1);
   --ex-press-scale: 0.97;
+
+  --ex-well-bg: color-mix(in srgb, var(--ex-text) 4.5%, transparent);
+  --ex-card-ring-shadow: 0 0 0 1px var(--ex-border);
+  --ex-pill-lift-shadow: var(--ex-shadow-subtle);
+
+  --ex-btn-primary-bg: var(--ex-action-bg);
+  --ex-btn-primary-hover-bg: var(--ex-action-bg);
+  --ex-btn-primary-shadow: none;
+  --ex-btn-primary-active-shadow: none;
+
+  --ex-btn-surface-bg: color-mix(in srgb, var(--ex-text) 6%, transparent);
+  --ex-btn-surface-hover-bg: color-mix(in srgb, var(--ex-text) 10%, transparent);
+  --ex-btn-surface-active-bg: color-mix(in srgb, var(--ex-text) 12%, transparent);
+  --ex-btn-surface-border: transparent;
+  --ex-btn-surface-hover-border: transparent;
+  --ex-btn-surface-shadow: none;
+  --ex-btn-surface-hover-shadow: none;
+  --ex-btn-surface-active-shadow: none;
+
+  --ex-field-bg: color-mix(in srgb, var(--ex-text) 4.8%, transparent);
+  --ex-field-hover-bg: color-mix(in srgb, var(--ex-text) 7%, transparent);
+  --ex-field-focus-bg: var(--ex-surface);
+  --ex-field-shadow: none;
+  --ex-field-focus-shadow: 0 0 0 1px var(--ex-focus-ring);
+  --ex-track-shadow: none;
+
+  --ex-switch-off-bg: var(--ex-surface-subtle);
+  --ex-switch-on-bg: var(--ex-action-bg);
+  --ex-switch-thumb: var(--ex-surface);
+  --ex-switch-on-thumb: var(--ex-action-fg);
+  --ex-switch-thumb-shadow: var(--ex-shadow-subtle);
+  --ex-switch-track-shadow: none;
 
   --ex-glass-base: var(--ex-surface);
   --ex-glass-blur: var(--glass-blur, 12px);
@@ -240,7 +281,7 @@
 [data-slot="input-control"],
 [data-slot="textarea-control"],
 [data-slot="input-group"] {
-  transition-property: border-color, box-shadow, opacity;
+  transition-property: background-color, border-color, box-shadow, opacity;
   transition-duration: var(--ex-duration-micro);
   transition-timing-function: var(--ex-ease-crisp);
 }
@@ -273,7 +314,13 @@
 }
 
 [data-slot="floating-details-portrait"] {
+  border-radius: var(--ex-radius-pill);
   background: var(--ex-avatar-backdrop);
+}
+
+[data-slot="floating-details-portrait"]:not(:has([data-slot="room-portraits"])) {
+  align-items: center;
+  overflow: hidden;
 }
 
 [data-slot="floating-details-divider"] {
@@ -314,28 +361,103 @@
   transition: background-color 5000000s ease-in-out 0s;
 }
 
-/* Switch geometry & thumb glide */
+/* Direction A editorial matte optics: ink-inverted primary CTA, 1px hairline ring, quiet ink switch */
+[data-slot="button"][data-variant="default"] {
+  background: var(--ex-btn-primary-bg);
+  border-color: transparent;
+  box-shadow: var(--ex-btn-primary-shadow);
+}
+
+[data-slot="button"][data-variant="default"]:not(:disabled):not([aria-disabled="true"]):hover {
+  background: var(--ex-btn-primary-hover-bg);
+}
+
+[data-slot="button"][data-variant="default"]:not(:disabled):not([aria-disabled="true"]):is(
+    :active,
+    [data-pressed]
+  ) {
+  box-shadow: var(--ex-btn-primary-active-shadow);
+}
+
+[data-slot="button"]:is([data-variant="outline"], [data-variant="secondary"]),
+[data-slot="select-trigger"][data-variant="default"] {
+  background: var(--ex-btn-surface-bg);
+  border-color: transparent;
+  box-shadow: var(--ex-btn-surface-shadow);
+}
+
+[data-slot="button"]:is([data-variant="outline"], [data-variant="secondary"]):not(:disabled):not(
+    [aria-disabled="true"]
+  ):hover,
+[data-slot="select-trigger"][data-variant="default"]:not([data-disabled]):hover {
+  background: var(--ex-btn-surface-hover-bg);
+  box-shadow: var(--ex-btn-surface-hover-shadow);
+}
+
+[data-slot="button"]:is([data-variant="outline"], [data-variant="secondary"]):not(:disabled):not(
+    [aria-disabled="true"]
+  ):is(:active, [data-pressed]),
+[data-slot="select-trigger"][data-variant="default"]:not([data-disabled]):is(
+    :active,
+    [data-pressed],
+    [data-popup-open]
+  ) {
+  background: var(--ex-btn-surface-active-bg);
+  box-shadow: var(--ex-btn-surface-active-shadow);
+}
+
+[data-slot="input-control"]:not([data-unstyled]),
+[data-slot="textarea-control"]:not([data-unstyled]) {
+  background: var(--ex-field-bg);
+  border-color: transparent;
+  box-shadow: var(--ex-field-shadow);
+}
+
+[data-slot="input-control"]:not([data-unstyled]):not(:focus-within):hover,
+[data-slot="textarea-control"]:not([data-unstyled]):not(:focus-within):hover {
+  background: var(--ex-field-hover-bg);
+}
+
+[data-slot="input-control"]:not([data-unstyled]):focus-within,
+[data-slot="textarea-control"]:not([data-unstyled]):focus-within {
+  background: var(--ex-field-focus-bg);
+  box-shadow: var(--ex-field-focus-shadow);
+}
+
+/* Switch geometry & natural thumb glide */
 [data-slot="switch"] {
-  --ex-thumb-size: 1rem;
-  height: calc(var(--ex-thumb-size) + 4px);
-  width: calc(var(--ex-thumb-size) * 2 + 2px);
+  --ex-thumb-size: 0.75rem;
+  height: calc(var(--ex-thumb-size) + 5px);
+  width: calc(var(--ex-thumb-size) * 2 + 6px);
+  padding: 2.5px;
+  border: 0;
+  background-color: var(--ex-switch-off-bg);
+  box-shadow: var(--ex-switch-track-shadow);
+}
+
+[data-slot="switch"][data-checked] {
+  background-color: var(--ex-switch-on-bg);
 }
 
 [data-slot="switch"][data-size="sm"] {
-  --ex-thumb-size: 0.75rem;
+  --ex-thumb-size: 0.6875rem;
 }
 
 [data-slot="switch-thumb"] {
   height: var(--ex-thumb-size);
   width: var(--ex-thumb-size);
   border-radius: var(--ex-radius-pill);
+  background-color: var(--ex-switch-thumb);
+  box-shadow: var(--ex-switch-thumb-shadow);
   transition:
     transform var(--ex-duration-micro) var(--ex-ease-crisp),
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
     border-radius var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
 [data-slot="switch"][data-checked] [data-slot="switch-thumb"] {
-  transform: translateX(calc(var(--ex-thumb-size) - 2px));
+  background-color: var(--ex-switch-on-thumb);
+  transform: translateX(calc(var(--ex-thumb-size) + 1px));
 }
 
 [data-slot="switch"][data-mixed] [data-slot="switch-thumb"] {

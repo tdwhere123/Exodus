@@ -78,7 +78,7 @@ function lifecycleBadge(
   resolve: ReturnType<typeof useMessages>,
 ): {
   readonly label: string;
-  readonly variant: "success" | "warning" | "secondary" | "destructive" | "outline";
+  readonly variant: "success" | "warning" | "secondary" | "destructive";
 } {
   switch (status) {
     case "active":
@@ -90,7 +90,7 @@ function lifecycleBadge(
     case "revoked":
       return { label: resolve(msg("Revoked")), variant: "destructive" };
     case "unbound":
-      return { label: resolve(msg("Unbound")), variant: "outline" };
+      return { label: resolve(msg("Unbound")), variant: "secondary" };
   }
 }
 
@@ -99,7 +99,7 @@ function continuousGrantLabel(
   resolve: ReturnType<typeof useMessages>,
 ): {
   readonly label: string;
-  readonly variant: "success" | "warning" | "destructive" | "outline";
+  readonly variant: "success" | "warning" | "destructive" | "secondary";
 } | null {
   switch (status) {
     case "not_applicable":
@@ -107,7 +107,7 @@ function continuousGrantLabel(
     case "granted":
       return { label: resolve(msg("Grant active")), variant: "success" };
     case "available_unapproved":
-      return { label: resolve(msg("Grant available")), variant: "outline" };
+      return { label: resolve(msg("Grant available")), variant: "secondary" };
     case "missing":
       return { label: resolve(msg("Needs grant")), variant: "warning" };
     case "revoked":
@@ -186,7 +186,7 @@ export function RuleDetailsRow({
         <Badge variant={lifecycle.variant} size="sm" data-testid={`rule-status-${item.ruleId}`}>
           {lifecycle.label}
         </Badge>
-        <Badge variant="outline" size="sm">
+        <Badge variant="secondary" size="sm">
           {item.executorKind === "bot_worker" ? <T>Bot Worker</T> : <T>Deterministic</T>}
         </Badge>
         {grantBadge ? (
@@ -245,7 +245,7 @@ export function RuleDetailsRow({
             {approvableGrantId ? (
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="xs"
                 disabled={isBusy}
                 onClick={() => handlers.onApproveProposal(item, approvableGrantId)}
@@ -256,7 +256,7 @@ export function RuleDetailsRow({
             ) : groupObj ? (
               <Button
                 type="button"
-                variant="warning-outline"
+                variant="secondary"
                 size="xs"
                 disabled={
                   !groupObj.botActive || handlers.pendingKeys.has(`grant:${groupObj.botId}`)
@@ -285,7 +285,7 @@ export function RuleDetailsRow({
         item.disclosureStatus !== "granted" ? (
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="xs"
             disabled={isBusy}
             onClick={() => {
@@ -321,7 +321,7 @@ export function RuleDetailsRow({
             {item.lifecycleState !== "unbound" ? (
               <Button
                 type="button"
-                variant="ghost"
+                variant="ghost-muted"
                 size="xs"
                 disabled={isBusy}
                 onClick={() => handlers.onEditRule(item)}
@@ -332,7 +332,7 @@ export function RuleDetailsRow({
             ) : null}
             <Button
               type="button"
-              variant="destructive-outline"
+              variant="ghost-destructive"
               size="xs"
               disabled={isBusy}
               onClick={() => handlers.onDeleteRule(item)}

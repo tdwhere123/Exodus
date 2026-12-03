@@ -1,7 +1,6 @@
 import type {
   RichArtifactPreviewComponent,
   RichComponentInvalidationReason,
-  RichExcerptRange,
   RichTableCellValue,
   RichTableColumn,
   RichTableSortSpec,
@@ -81,24 +80,6 @@ export function formatByteSize(byteSize: number): string {
   if (byteSize < 1024) return `${Math.round(byteSize)} B`;
   if (byteSize < 1024 * 1024) return `${(byteSize / 1024).toFixed(1)} KB`;
   return `${(byteSize / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-export function formatExcerptRange(
-  range: RichExcerptRange,
-  resolve: MessageResolver = m,
-): string | null {
-  if (range.startLine !== undefined && range.endLine !== undefined) {
-    return range.startLine === range.endLine
-      ? resolve(msg("Line {line}", { line: range.startLine }))
-      : resolve(msg("Lines {start}-{end}", { start: range.startLine, end: range.endLine }));
-  }
-  if (range.startLine !== undefined) {
-    return resolve(msg("Line {line}", { line: range.startLine }));
-  }
-  if (range.startOffset !== undefined && range.endOffset !== undefined) {
-    return resolve(msg("Chars {start}-{end}", { start: range.startOffset, end: range.endOffset }));
-  }
-  return range.anchor ?? null;
 }
 
 export function resolveAuthorDisplay(

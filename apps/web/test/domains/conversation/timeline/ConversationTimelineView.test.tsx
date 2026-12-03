@@ -59,7 +59,16 @@ vi.mock("~/domains/conversation/timeline/timelineQueries", () => ({
     searchTransport: vi.fn(),
   }),
 }));
-vi.mock("~/state/environments", () => ({ usePrimaryEnvironmentId: vi.fn() }));
+vi.mock("~/state/auth", () => ({ mintPeerPairingCode: {} }));
+vi.mock("~/state/environments", () => ({
+  peerLinksEnvironment: { list: vi.fn(), answerRequest: {} },
+  useEnvironments: () => ({ environments: [] }),
+  usePrimaryEnvironmentId: vi.fn(),
+  useRetainedRelayEnvironments: () => new Map(),
+}));
+vi.mock("~/state/server", () => ({
+  serverEnvironment: { configValueAtom: vi.fn(), answerSecretRequest: {} },
+}));
 vi.mock("~/state/exodus", () => ({
   newExodusRequestId: () => "cmd-req-1",
   useExodusDispatchCommand: () => vi.fn(),

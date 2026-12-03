@@ -2,6 +2,7 @@ import type {
   RichChoiceChecklistComponent,
   RichFormComponent,
   RichFormFieldValue,
+  RichOptionCompareComponent,
   RichViewActionReceipt,
   RichViewId,
   RichViewInvalidationReason,
@@ -28,10 +29,12 @@ import {
   type RichChoiceChecklistCardProps,
 } from "./RichChoiceChecklistCard";
 import { RichFormCard, type RichFormCardProps } from "./RichFormCard";
+import { RichOptionCompareCard, type RichOptionCompareCardProps } from "./RichOptionCompareCard";
 
 export {
   RichChoiceChecklistCard,
   RichFormCard,
+  RichOptionCompareCard,
   buildChoiceActionSubmission,
   buildFormActionSubmission,
   executeRichServerAction,
@@ -41,6 +44,7 @@ export {
   validateRichFormClientFields,
   type RichChoiceChecklistCardProps,
   type RichFormCardProps,
+  type RichOptionCompareCardProps,
   type RichServerActionExecutionResult,
   type RichServerActionHandler,
   type RichServerActionOutcome,
@@ -48,8 +52,9 @@ export {
 };
 
 export interface RichInteractiveComponentRendererProps<
-  Component extends RichChoiceChecklistComponent | RichFormComponent =
+  Component extends RichChoiceChecklistComponent | RichOptionCompareComponent | RichFormComponent =
     | RichChoiceChecklistComponent
+    | RichOptionCompareComponent
     | RichFormComponent,
 > {
   readonly viewId: RichViewId;
@@ -76,10 +81,27 @@ export const INTERACTIVE_COMPONENT_RENDERERS: {
   readonly choice_checklist: (
     props: RichInteractiveComponentRendererProps<RichChoiceChecklistComponent>,
   ) => ReactNode;
+  readonly option_compare: (
+    props: RichInteractiveComponentRendererProps<RichOptionCompareComponent>,
+  ) => ReactNode;
   readonly form: (props: RichInteractiveComponentRendererProps<RichFormComponent>) => ReactNode;
 } = {
   choice_checklist: (props) => (
     <RichChoiceChecklistCard
+      className={props.className}
+      component={props.component}
+      onContinueWithSelection={props.onContinueWithSelection}
+      onReloadView={props.onReloadView}
+      onSubmitAction={props.onSubmitAction}
+      persistedReceipt={props.persistedReceipt}
+      persistedSelection={props.persistedSelection}
+      sourceVersion={props.sourceVersion}
+      viewId={props.viewId}
+      viewInvalidatedReason={props.viewInvalidatedReason}
+    />
+  ),
+  option_compare: (props) => (
+    <RichOptionCompareCard
       className={props.className}
       component={props.component}
       onContinueWithSelection={props.onContinueWithSelection}

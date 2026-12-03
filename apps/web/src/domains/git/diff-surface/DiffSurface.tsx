@@ -122,7 +122,7 @@ function DiffSurfaceState({
         <p data-slot="diff-surface-empty-desc">{error || emptyDescription}</p>
       )}
       {error && onRetry && (
-        <Button size="xs" variant="outline" onClick={onRetry}>
+        <Button size="xs" variant="secondary" onClick={onRetry}>
           <T>Retry</T>
         </Button>
       )}

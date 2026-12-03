@@ -73,6 +73,7 @@ describe("Contacts rail", () => {
     const failed = render({ bots: [{ ...busy, failedReason: "Indexing failed" }] });
     expect(failed).toContain('data-attention="failed"');
     expect(failed).toContain("Indexing failed");
+    expect(failed).not.toContain('data-relation="contact-needs-you-dot"');
     expect(render({ bots: [{ ...busy, unreadCount: 0 }] })).toContain('data-attention="running"');
     expect(render({ bots: [{ ...busy, running: false, unreadCount: 0 }] })).toContain(
       'data-attention="result"',
@@ -92,6 +93,9 @@ describe("Contacts rail", () => {
       ],
     });
     expect(html).toContain('data-attention="needs_you"');
+    expect(html).toContain(
+      '<span aria-label="Waiting for you" data-relation="contact-indicator" role="img"><span data-relation="contact-needs-you-dot" aria-hidden="true"></span></span>',
+    );
     expect(html).toContain("Needs project access");
     expect(html).not.toContain("99+");
     expect(html).not.toContain("Notes are ready");

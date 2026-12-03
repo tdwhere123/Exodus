@@ -40,6 +40,7 @@ export type BackgroundWorkDispatcherFilter = "all" | "bot" | "automation";
 export interface WorkerThreadDetailInput {
   readonly turnItems?: ReadonlyArray<OrchestrationV2TurnItem> | undefined;
   readonly runtimeRequests?: ReadonlyArray<OrchestrationV2RuntimeRequest> | undefined;
+  readonly model?: string | null | undefined;
   readonly workspaceCopyLabel?: string | null | undefined;
   readonly branch?: string | null | undefined;
   readonly worktreePath?: string | null | undefined;
@@ -81,6 +82,7 @@ export interface ProjectedWorkerDelegation {
   readonly responsibleBotId: BotId;
   readonly responsibleBotName: string;
   readonly responsibleBotPortraitSrc?: string | undefined;
+  readonly modelLabel?: string | undefined;
   readonly workspaceCopyLabel?: string | undefined;
   readonly waitingResourceNotice?: string | undefined;
   readonly unknownOutcomeNotice?: string | undefined;
@@ -361,6 +363,7 @@ export function projectWorkerDelegations(
     const responsibleBot = input.domainState.bots[workItem.responsibleBotId];
     const responsibleBotName = responsibleBot?.name ?? resolve(msg("Worker"));
     const responsibleBotPortraitSrc = resolveBotPortraitSrc(responsibleBot);
+    const modelLabel = threadDetail?.model ?? responsibleBot?.defaultModel?.model ?? undefined;
     const hasNewOutcome = hasAuthoritativeUnviewedOutcome(workItem, latestDelivery);
     const needsUiDeliveredReceipt =
       latestDelivery !== null &&
@@ -424,6 +427,7 @@ export function projectWorkerDelegations(
         responsibleBotId: workItem.responsibleBotId,
         responsibleBotName,
         ...(responsibleBotPortraitSrc ? { responsibleBotPortraitSrc } : {}),
+        ...(modelLabel ? { modelLabel } : {}),
         ...(workspaceCopyLabel ? { workspaceCopyLabel } : {}),
         ...(waitingResourceNotice ? { waitingResourceNotice } : {}),
         ...(unknownOutcomeNotice ? { unknownOutcomeNotice } : {}),

@@ -10,17 +10,21 @@
 
 [data-slot="git-commit-input-wrap"] {
   display: grid;
-  border: 1px solid var(--ex-control-border);
-  border-radius: var(--ex-radius-control);
-  background-color: var(--ex-canvas);
+  border: 1px solid transparent;
+  border-radius: var(--ex-field-radius-sm);
+  background-color: var(--ex-field-bg);
   transition:
-    border-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
     box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
+[data-slot="git-commit-input-wrap"]:hover {
+  background-color: var(--ex-field-hover-bg);
+}
+
 [data-slot="git-commit-input-wrap"]:focus-within {
-  border-color: var(--ex-focus-rim);
-  box-shadow: 0 0 0 3px var(--ex-focus-halo);
+  background-color: var(--ex-field-focus-bg);
+  box-shadow: var(--ex-field-focus-shadow);
 }
 
 [data-slot="git-commit-input-wrap"]::after {
@@ -61,16 +65,16 @@
   align-items: stretch;
   height: 28px;
   box-sizing: border-box;
-  border: 1px solid transparent;
-  border-radius: var(--ex-radius-control);
+  border: 0;
+  border-radius: var(--ex-btn-radius-sm);
   overflow: hidden;
-  background-color: var(--ex-action-bg);
+  background-color: var(--ex-btn-primary-bg);
   color: var(--ex-action-fg);
+  transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
 [data-slot="git-commit-actions"]:has([data-slot="git-commit-primary"]:disabled) {
-  border-color: var(--ex-border);
-  background-color: var(--ex-surface-subtle);
+  background-color: var(--ex-well-bg);
   color: var(--ex-text-muted);
 }
 
@@ -82,7 +86,7 @@
   justify-content: center;
   gap: 6px;
   min-width: 0;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -91,25 +95,34 @@
   font-weight: var(--ex-weight-medium);
   cursor: pointer;
   outline: none;
-  transition: opacity var(--ex-duration-micro) var(--ex-ease-crisp);
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    opacity var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
 [data-slot="git-commit-split-trigger"] {
   flex: none;
-  width: 26px;
+  width: 28px;
   padding: 0;
-  border-inline-start: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-inline-start: 1px solid color-mix(in srgb, currentColor 18%, transparent);
 }
 
 [data-slot="git-commit-actions"]:has([data-slot="git-commit-primary"]:disabled)
   [data-slot="git-commit-split-trigger"]:enabled {
-  background-color: var(--ex-surface);
+  background-color: var(--ex-btn-surface-bg);
   color: var(--ex-text);
 }
 
-[data-slot="git-commit-primary"]:not(:disabled):hover,
-[data-slot="git-commit-split-trigger"]:not(:disabled):hover {
-  opacity: 0.88;
+[data-slot="git-commit-actions"]:not(:has([data-slot="git-commit-primary"]:disabled))
+  :is([data-slot="git-commit-primary"], [data-slot="git-commit-split-trigger"]):not(
+    :disabled
+  ):hover {
+  background-color: var(--ex-btn-primary-hover-bg);
+}
+
+[data-slot="git-commit-actions"]:has([data-slot="git-commit-primary"]:disabled)
+  [data-slot="git-commit-split-trigger"]:enabled:hover {
+  background-color: var(--ex-btn-surface-hover-bg);
 }
 
 [data-slot="git-commit-primary"]:disabled,

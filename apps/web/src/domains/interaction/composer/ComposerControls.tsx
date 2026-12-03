@@ -1,6 +1,9 @@
 import type { PiModelSelection } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useState } from "react";
 
+import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 import {
   CaretDown,
   ChatCircleDots,
@@ -17,8 +20,10 @@ import {
   WarningCircle,
 } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
+import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
+import { ReasoningEffortSlider } from "~/ui/motion/ReasoningEffortSlider";
 
 import { EffortGlyph, resolveEffortGlyph } from "../controls/model/EffortGlyph";
 import { buildComposerScopeModelSelection } from "./composerSendState";
@@ -274,6 +279,9 @@ export function ComposerModelPicker({
   readonly onSelectModel: (selection: PiModelSelection) => void;
 }) {
   const gt = useGT();
+  const reducedMotion = useReducedMotion() === true;
+  const [open, setOpen] = useState(false);
+
   const options = summary.options ?? [];
   const activeOption = options.find(
     (option) =>
@@ -283,22 +291,25 @@ export function ComposerModelPicker({
   const effortLevels = activeOption?.effortLevels ?? summary.effortLevels ?? [];
   const currentEffort = summary.effortLabel ?? summary.selection?.effort ?? null;
   const effectiveEffortDisplay = summary.effortDisplay ?? effortDisplay;
+  const effortLabelText = gt("Effort");
   const effortPresentation = resolveComposerEffortDisplay(
     effortLevels,
     currentEffort,
     effectiveEffortDisplay,
-    gt("Effort"),
+    effortLabelText,
   );
+  const activeBrand = resolveProviderMarkId(summary.selection?.model ?? summary.modelLabel);
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         aria-label={gt("Choose model and effort")}
         className=""
         data-slot="composer-model-trigger"
         disabled={disabled}
       >
-        <span>{summary.modelLabel}</span>
+        {summary.selection?.model ? <ProviderMark id={activeBrand} size={14} /> : null}
+        <span data-slot="composer-model-label">{summary.modelLabel}</span>
         {effortPresentation ? (
           <span
             data-slot="composer-model-effort"
@@ -314,17 +325,22 @@ export function ComposerModelPicker({
                 <span className="sr-only">{effortPresentation.label}</span>
               </>
             ) : (
-              effortPresentation.label
+              <>
+                <span aria-hidden="true" data-slot="composer-model-sep">
+                  {" · "}
+                </span>
+                {effortPresentation.label}
+              </>
             )}
           </span>
         ) : null}
-        <CaretDown size={12} />
+        <CaretDown size={10} data-slot="composer-model-chevron" data-open={open || undefined} />
       </PopoverTrigger>
-      <PopoverPopup align="end" padding="compact" side="top">
+      <PopoverPopup align="end" padding="none" side="top" sideOffset={8}>
         <div data-slot="composer-model-popover">
           {options.length > 0 ? (
-            <div>
-              <div data-slot="composer-model-section-title">
+            <div data-slot="composer-model-list">
+              <div className="sr-only">
                 <T>Model</T>
               </div>
               {options.map((option) => {
@@ -346,8 +362,11 @@ export function ComposerModelPicker({
                       if (next) onSelectModel(next);
                     }}
                   >
-                    <span>{option.label}</span>
-                    {selected ? <Check size={12} /> : null}
+                    <span data-slot="composer-model-option-lead">
+                      <ProviderMark id={resolveProviderMarkId(option.model)} size={14} />
+                      <span data-slot="composer-model-option-name">{option.label}</span>
+                    </span>
+                    {selected ? <Check size={12.5} weight="bold" /> : null}
                   </button>
                 );
               })}
@@ -357,34 +376,33 @@ export function ComposerModelPicker({
               <T>No selectable models reported by connected providers.</T>
             </div>
           )}
-          {effortLevels.length > 0 ? (
-            <div>
-              <div data-slot="composer-model-section-title">
-                <T>Effort</T>
-              </div>
-              {effortLevels.map((level) => {
-                const selected = currentEffort === level.id;
-                return (
-                  <button
-                    key={level.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={selected}
-                    data-slot="composer-model-option"
-                    onClick={() => {
-                      const next = buildComposerScopeModelSelection(summary.selection, {
-                        effort: level.id,
-                      });
-                      if (next) onSelectModel(next);
-                    }}
-                  >
-                    <span>{level.label}</span>
-                    {selected ? <Check size={12} /> : null}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
+          <AnimatePresence initial={false}>
+            {effortLevels.length > 0 ? (
+              <motion.div
+                key="composer-effort-tray"
+                data-slot="composer-model-effort-collapse"
+                initial={reducedMotion ? false : { height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={reducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
+              >
+                <ReasoningEffortSlider
+                  levels={effortLevels}
+                  value={currentEffort}
+                  onValueChange={(nextEffortId) => {
+                    const next = buildComposerScopeModelSelection(summary.selection, {
+                      effort: nextEffortId,
+                    });
+                    if (next) onSelectModel(next);
+                  }}
+                  title={<T>Effort</T>}
+                  ariaLabel={effortLabelText}
+                  disabled={disabled}
+                  stopRole="menuitemradio"
+                />
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
           <div data-slot="composer-model-scope">
             {target.kind === "fork" ? (
               <T>Applies only to this Fork.</T>

@@ -160,7 +160,7 @@ function buildBotEntry(
     title: bot.name,
     ...(subtitleParts.length > 0 ? { subtitle: subtitleParts.join(" · ") } : {}),
     keywords: ["bot", "neighbor", "main", "chat", bot.botId, ...(bot.keywords ?? [])],
-    ...(badge ? { badge, badgeTone: bot.unreadCount ? "info" : "secondary" } : {}),
+    ...(badge ? { badge, badgeTone: "secondary" } : {}),
     iconKind: "bot",
     ...(bot.current ? { current: true } : {}),
     ...(bot.conversationId === null ? { disabled: true } : {}),
@@ -199,7 +199,7 @@ function buildRoomEntry(
       ...(room.projectName ? [room.projectName] : []),
       ...(room.keywords ?? []),
     ],
-    ...(badge ? { badge, badgeTone: "info" } : {}),
+    ...(badge ? { badge, badgeTone: "secondary" } : {}),
     iconKind: "room",
     ...(room.current ? { current: true } : {}),
     action: {
@@ -220,9 +220,7 @@ function buildSpaceEntry(
       ? space.viewCount === 1
         ? translate(msg("1 view"))
         : translate(msg("{count} views", { count: space.viewCount }))
-      : space.isDefault
-        ? translate(msg("Default space"))
-        : undefined;
+      : undefined;
   const badge = space.isActive
     ? translate(msg("Current"))
     : space.isDefault
@@ -235,7 +233,7 @@ function buildSpaceEntry(
     title: displayName,
     ...(subtitle ? { subtitle } : {}),
     keywords: ["space", "workspace", "layout", space.id, space.name, ...(space.keywords ?? [])],
-    ...(badge ? { badge, badgeTone: space.isActive ? "info" : "secondary" } : {}),
+    ...(badge ? { badge, badgeTone: "secondary" } : {}),
     iconKind: space.isDefault ? "default-space" : "space",
     ...(space.isActive ? { current: true } : {}),
     action: {
@@ -270,7 +268,7 @@ function buildOpenResourceEntry(
       resource.identityKey,
       ...(resource.keywords ?? []),
     ],
-    ...(resource.isActive ? { badge: translate(msg("Active")), badgeTone: "info" } : {}),
+    ...(resource.isActive ? { badge: translate(msg("Active")), badgeTone: "secondary" } : {}),
     iconKind: resource.resource.kind,
     resourceKind: resource.resource.kind,
     ...(resource.isActive ? { current: true } : {}),

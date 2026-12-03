@@ -36,7 +36,7 @@ export function ActiveWriterVeil({
           </Button>
         )}
         {onUnlockEditing && (
-          <Button size="xs" variant="outline" onClick={onUnlockEditing}>
+          <Button size="xs" variant="secondary" onClick={onUnlockEditing}>
             <T>Edit anyway</T>
           </Button>
         )}

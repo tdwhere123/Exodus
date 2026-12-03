@@ -7,7 +7,7 @@ import { T, Var, useGT } from "gt-react";
 import { useId, useState } from "react";
 
 import { randomUUID } from "~/host/identity/clientIds";
-import { ArrowUDownLeft, Check, Info, WarningCircle } from "~/ui/icons";
+import { Check, WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import {
   Dialog,
@@ -211,9 +211,8 @@ function BringBackConclusionDialogContent({
         </DialogDescription>
       </DialogHeader>
 
-      <DialogPanel>
+      <DialogPanel data-slot="fork-dialog-panel">
         <div data-slot="fork-dialog-notice" role="status">
-          <Info size={16} aria-hidden="true" />
           <div data-slot="fork-dialog-notice-copy">
             <div>
               <Badge variant="secondary" size="sm">
@@ -284,7 +283,6 @@ function BringBackConclusionDialogContent({
           </div>
         ) : (
           <div data-slot="fork-dialog-notice" role="status">
-            <Info size={16} aria-hidden="true" />
             <span>
               <T>
                 Wait for a completed assistant reply in this Fork before bringing a conclusion back.
@@ -316,10 +314,11 @@ function BringBackConclusionDialogContent({
       </DialogPanel>
 
       <DialogFooter>
-        <Button variant="ghost" disabled={submitting} onClick={() => onOpenChange(false)}>
+        <Button variant="ghost-muted" disabled={submitting} onClick={() => onOpenChange(false)}>
           <T>Cancel</T>
         </Button>
         <Button
+          variant="default"
           data-slot="dialog-action"
           disabled={submitting || activeCitedSource === null || !onDispatchEnvelope}
           aria-busy={submitting}
@@ -331,10 +330,7 @@ function BringBackConclusionDialogContent({
               <T>Bringing back…</T>
             </>
           ) : (
-            <>
-              <ArrowUDownLeft size={14} aria-hidden="true" />
-              <T>Bring back conclusion</T>
-            </>
+            <T>Bring back conclusion</T>
           )}
         </Button>
       </DialogFooter>

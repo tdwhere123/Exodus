@@ -112,7 +112,7 @@ function resolveDefaultDescription(capability: ViewCapabilityToggle): ReactNode 
   if (normalized.includes("file")) {
     return <T>Browse project folders and read documents alongside chat.</T>;
   }
-  return <T>Optional workspace panel that loads on demand inside any space.</T>;
+  return <T>Optional panel that loads on demand in your spaces.</T>;
 }
 
 export function ViewPluginCatalog({
@@ -164,9 +164,9 @@ export function ViewPluginCatalog({
             label={filter === "available" ? <T>All views are enabled</T> : <T>No views enabled</T>}
             description={
               filter === "available" ? (
-                <T>Switch back to All to inspect or unload active view plugins.</T>
+                <T>Switch back to All to manage enabled views.</T>
               ) : (
-                <T>Enable a view from Available to load its panel in your spaces.</T>
+                <T>Turn on a view in Available to use it in your spaces.</T>
               )
             }
           />
@@ -186,7 +186,7 @@ export function ViewPluginCatalog({
               >
                 <div data-slot="view-store-card-header">
                   <span data-slot="view-store-icon-tile" aria-hidden="true">
-                    <IconComponent size={18} weight={capability.enabled ? "duotone" : "regular"} />
+                    <IconComponent size={18} weight="regular" />
                   </span>
                   <div data-slot="view-store-card-heading">
                     <h3 data-slot="view-store-card-title">{capability.name}</h3>

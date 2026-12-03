@@ -1,11 +1,3 @@
-import {
-  buildPendingUserInputAnswers,
-  isPendingUserInputOptionSelected,
-  seedUserInputDraftAnswers,
-  setPendingUserInputCustomAnswer,
-  togglePendingUserInputOptionSelection,
-  type PendingUserInputDraftAnswer,
-} from "@exodus/client-runtime/execution";
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import type {
   OrchestrationV2RuntimeRequest,
@@ -15,12 +7,16 @@ import type {
 } from "@exodus/contracts/execution";
 import type { RuntimeRequestId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
-import { useId, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useRef, useState } from "react";
 
-import { ChatCircleDots, ShieldCheck } from "~/ui/icons";
-import { Badge } from "~/ui/primitives/badge";
+import { CaretDown } from "~/ui/icons";
+import { Spinner } from "~/ui/layout/spinner";
+import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
 import { Button } from "~/ui/primitives/button";
-import { Textarea } from "~/ui/primitives/textarea";
+
+import { TimelineUserInputBody } from "./requests/TimelineUserInputBody";
+import "./timeline.css";
 
 export interface TimelineApprovalResponseInput {
   readonly item: TimelineWindowItem;
@@ -65,6 +61,10 @@ export interface TimelineRuntimeRequestCardProps {
 
 type SubmissionStatus = "idle" | "submitting" | "committed" | "error";
 type RuntimeRequestStatus = OrchestrationV2RuntimeRequest["status"];
+type UserInputTurnItem = Extract<
+  TimelineWindowItem["item"],
+  { readonly type: "user_input_request" }
+>;
 
 function isTerminalRuntimeRequestStatus(
   status: RuntimeRequestStatus | undefined,
@@ -85,12 +85,7 @@ function isPendingItemStatus(status: TimelineWindowItem["item"]["status"]): bool
   return status === "pending" || status === "running" || status === "waiting";
 }
 
-function hasRecordedUserInputAnswer(
-  questionAnswer: Extract<
-    TimelineWindowItem["item"],
-    { readonly type: "user_input_request" }
-  >["questionAnswer"],
-): boolean {
+function hasRecordedUserInputAnswer(questionAnswer: UserInputTurnItem["questionAnswer"]): boolean {
   if (!questionAnswer) return false;
   if (Object.keys(questionAnswer.answers).length > 0) return true;
   return Object.values(questionAnswer.attachmentsByQuestionId).some(
@@ -98,10 +93,51 @@ function hasRecordedUserInputAnswer(
   );
 }
 
+function formatQuestionAnswerValue(
+  question: UserInputTurnItem["questions"][number] | undefined,
+  raw: unknown,
+): string {
+  const resolveLabel = (entry: string) => {
+    const trimmed = entry.trim();
+    if (!question) return trimmed;
+    const matched = question.options.find(
+      (option) => (option.value ?? option.label) === trimmed || option.label === trimmed,
+    );
+    return matched ? matched.label : trimmed;
+  };
+  if (typeof raw === "string") return resolveLabel(raw);
+  if (Array.isArray(raw)) {
+    return raw
+      .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+      .map(resolveLabel)
+      .join(", ");
+  }
+  return "";
+}
+
+function summarizeRecordedUserInputAnswer(item: UserInputTurnItem): string | null {
+  const recorded = item.questionAnswer;
+  if (!recorded) return null;
+  const parts: string[] = [];
+  for (const question of item.questions) {
+    if (!Object.hasOwn(recorded.answers, question.id)) continue;
+    const formatted = formatQuestionAnswerValue(question, recorded.answers[question.id]);
+    if (formatted.length > 0) parts.push(formatted);
+  }
+  if (parts.length === 0) {
+    for (const [questionId, raw] of Object.entries(recorded.answers)) {
+      const question = item.questions.find((candidate) => candidate.id === questionId);
+      const formatted = formatQuestionAnswerValue(question, raw);
+      if (formatted.length > 0) parts.push(formatted);
+    }
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 type UserInputDisplayState = "pending" | "answered" | "cancelled" | "failed" | "expired" | "closed";
 
 function resolveUserInputDisplayState(
-  item: Extract<TimelineWindowItem["item"], { readonly type: "user_input_request" }>,
+  item: UserInputTurnItem,
   runtimeRequestStatus: RuntimeRequestStatus | undefined,
 ): UserInputDisplayState {
   if (runtimeRequestStatus === "expired") return "expired";
@@ -125,6 +161,17 @@ function resolveUserInputDisplayState(
   }
 }
 
+async function runRequestSubmission(
+  action: () => Promise<boolean> | boolean | void,
+): Promise<"committed" | "error"> {
+  try {
+    const accepted = await action();
+    return accepted === false ? "error" : "committed";
+  } catch {
+    return "error";
+  }
+}
+
 function ApprovalRequestCard({
   row,
   runtimeRequestStatus,
@@ -135,7 +182,10 @@ function ApprovalRequestCard({
   readonly onRespondApproval: TimelineRuntimeRequestCardProps["onRespondApproval"];
 }) {
   const gt = useGT();
+  const reducedMotion = useReducedMotion() === true;
   const [status, setStatus] = useState<SubmissionStatus>("idle");
+  const [activeDecision, setActiveDecision] = useState<ProviderApprovalDecision | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const submittingRef = useRef(false);
   const item = row.item;
   if (item.type !== "approval_request") return null;
@@ -155,107 +205,181 @@ function ApprovalRequestCard({
         : authoritativeStatus === "resolved"
           ? "resolved"
           : item.status;
-  const disabled =
-    !isPending || !onRespondApproval || status === "submitting" || status === "committed";
+  const isBusy = status === "submitting" || status === "committed";
+  const disabled = !isPending || !onRespondApproval || isBusy;
   const heading = item.title ?? gt("Approval required");
+  const hasDetails = Boolean(item.prompt || item.reason);
 
   const handleDecision = async (decision: ProviderApprovalDecision) => {
     if (disabled || submittingRef.current || !onRespondApproval) return;
     submittingRef.current = true;
+    setActiveDecision(decision);
     setStatus("submitting");
-    try {
-      const accepted = await onRespondApproval({ item: row, requestId: item.requestId, decision });
-      setStatus(accepted === false ? "error" : "committed");
-    } catch {
-      setStatus("error");
-    }
+    const nextStatus = await runRequestSubmission(() =>
+      onRespondApproval({ item: row, requestId: item.requestId, decision }),
+    );
+    setStatus(nextStatus);
+    if (nextStatus === "error") setActiveDecision(null);
     submittingRef.current = false;
   };
+
+  const isResolved = item.status === "completed" || authoritativeStatus === "resolved";
+  const receiptTone =
+    displayStatus === "expired"
+      ? "expired"
+      : isResolved
+        ? "resolved"
+        : item.status === "failed"
+          ? "failed"
+          : "closed";
 
   return (
     <section
       data-slot="timeline-runtime-request"
       data-request-kind="approval"
       data-request-status={displayStatus}
+      data-folded={!isPending ? "true" : undefined}
       aria-label={heading}
     >
-      <header data-slot="timeline-runtime-request-header">
-        <span data-slot="timeline-runtime-request-title">
-          <ShieldCheck size={15} weight="duotone" aria-hidden="true" />
-          <span>{heading}</span>
-        </span>
-        {item.appName ? (
-          <Badge variant="outline" size="sm">
-            {item.appName}
-          </Badge>
-        ) : null}
+      <AnimatePresence initial={false} mode="wait">
         {!isPending ? (
-          <Badge variant="secondary" size="sm">
-            {displayStatus === "expired" ? (
-              <T>Expired</T>
-            ) : displayStatus === "cancelled" ? (
-              <T>Cancelled</T>
-            ) : item.status === "completed" || authoritativeStatus === "resolved" ? (
-              <T>Resolved</T>
-            ) : (
-              <T>Closed</T>
-            )}
-          </Badge>
-        ) : null}
-      </header>
+          <motion.div
+            key="folded"
+            layout="position"
+            data-slot="timeline-request-folded"
+            initial={reducedMotion ? false : { opacity: 0, y: -3 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
+            transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
+          >
+            <div data-slot="timeline-request-receipt">
+              <div data-slot="timeline-request-receipt-main">
+                <span
+                  data-slot="timeline-request-receipt-dot"
+                  data-tone={receiptTone}
+                  aria-hidden="true"
+                />
+                <span data-slot="timeline-request-receipt-title">{heading}</span>
+                {item.appName ? (
+                  <span data-slot="timeline-request-receipt-meta">· {item.appName}</span>
+                ) : null}
+              </div>
+              <div data-slot="timeline-request-receipt-trailing">
+                <span data-slot="timeline-request-receipt-status" data-tone={receiptTone}>
+                  {displayStatus === "expired" ? (
+                    <T>Expired</T>
+                  ) : displayStatus === "cancelled" ? (
+                    <T>Cancelled</T>
+                  ) : isResolved ? (
+                    <T>Resolved</T>
+                  ) : (
+                    <T>Closed</T>
+                  )}
+                </span>
+                {hasDetails ? (
+                  <button
+                    type="button"
+                    data-slot="timeline-request-receipt-toggle"
+                    aria-expanded={detailsOpen}
+                    aria-label={detailsOpen ? gt("Hide details") : gt("Show details")}
+                    onClick={() => setDetailsOpen((open) => !open)}
+                  >
+                    <CaretDown size={12} aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            {hasDetails && detailsOpen ? (
+              <div data-slot="timeline-request-receipt-details">
+                {item.prompt ? (
+                  <div data-slot="timeline-runtime-request-detail">
+                    <span data-slot="timeline-runtime-request-prompt-prefix" aria-hidden="true">
+                      $
+                    </span>
+                    <span data-slot="timeline-runtime-request-command">{item.prompt}</span>
+                  </div>
+                ) : null}
+                {item.reason ? (
+                  <p data-slot="timeline-runtime-request-reason">{item.reason}</p>
+                ) : null}
+              </div>
+            ) : null}
+          </motion.div>
+        ) : (
+          <motion.div
+            key="pending"
+            layout="position"
+            data-slot="timeline-request-surface"
+            initial={reducedMotion ? false : { opacity: 0, y: 3 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.99, y: -3 }}
+            transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
+          >
+            <header data-slot="timeline-runtime-request-header">
+              <span data-slot="timeline-runtime-request-title">{heading}</span>
+              {item.appName ? (
+                <span data-slot="timeline-runtime-request-app">{item.appName}</span>
+              ) : null}
+            </header>
 
-      {item.prompt ? <p data-slot="timeline-runtime-request-detail">{item.prompt}</p> : null}
-      {item.reason ? <p data-slot="timeline-runtime-request-reason">{item.reason}</p> : null}
+            {item.prompt ? (
+              <div data-slot="timeline-runtime-request-detail">
+                <span data-slot="timeline-runtime-request-prompt-prefix" aria-hidden="true">
+                  $
+                </span>
+                <span data-slot="timeline-runtime-request-command">{item.prompt}</span>
+              </div>
+            ) : null}
+            {item.reason ? <p data-slot="timeline-runtime-request-reason">{item.reason}</p> : null}
 
-      {isPending && onRespondApproval ? (
-        <div data-slot="timeline-runtime-request-actions">
-          {item.options && item.options.length > 0 ? (
-            item.options.map((option) => (
-              <Button
-                key={option.decision}
-                size="compact"
-                variant="outline"
-                disabled={disabled}
-                onClick={() => void handleDecision(option.decision)}
-              >
-                {option.label}
-              </Button>
-            ))
-          ) : (
-            <>
-              <Button
-                size="compact"
-                disabled={disabled}
-                onClick={() => void handleDecision("accept")}
-              >
-                <T>Approve</T>
-              </Button>
-              <Button
-                size="compact"
-                variant="outline"
-                disabled={disabled}
-                onClick={() => void handleDecision("decline")}
-              >
-                <T>Deny</T>
-              </Button>
-            </>
-          )}
-        </div>
-      ) : null}
+            {status === "error" ? (
+              <p data-slot="timeline-runtime-request-error" role="alert">
+                <T>The response could not be confirmed.</T>
+              </p>
+            ) : null}
 
-      {status === "submitting" ? (
-        <p data-slot="timeline-runtime-request-feedback" role="status">
-          <T>Waiting for server confirmation…</T>
-        </p>
-      ) : status === "committed" ? (
-        <p data-slot="timeline-runtime-request-feedback" role="status">
-          <T>Confirmed. Waiting for the update…</T>
-        </p>
-      ) : status === "error" ? (
-        <p data-slot="timeline-runtime-request-error" role="alert">
-          <T>The response could not be confirmed.</T>
-        </p>
-      ) : null}
+            {onRespondApproval ? (
+              <div data-slot="timeline-runtime-request-actions">
+                {item.options && item.options.length > 0 ? (
+                  item.options.map((option, index) => (
+                    <Button
+                      key={option.decision}
+                      size="compact"
+                      variant={index === 0 ? "default" : "secondary"}
+                      disabled={disabled}
+                      onClick={() => void handleDecision(option.decision)}
+                    >
+                      {isBusy && activeDecision === option.decision ? <Spinner size="xs" /> : null}
+                      {option.label}
+                    </Button>
+                  ))
+                ) : (
+                  <>
+                    <Button
+                      size="compact"
+                      variant="secondary"
+                      disabled={disabled}
+                      onClick={() => void handleDecision("decline")}
+                    >
+                      {isBusy && activeDecision === "decline" ? <Spinner size="xs" /> : null}
+                      <T>Deny</T>
+                    </Button>
+                    <Button
+                      size="compact"
+                      variant="default"
+                      disabled={disabled}
+                      onClick={() => void handleDecision("accept")}
+                    >
+                      {isBusy && activeDecision === "accept" ? <Spinner size="xs" /> : null}
+                      <T>Approve</T>
+                    </Button>
+                  </>
+                )}
+              </div>
+            ) : null}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }
@@ -270,15 +394,9 @@ function UserInputRequestCard({
   readonly onRespondUserInput: TimelineRuntimeRequestCardProps["onRespondUserInput"];
 }) {
   const gt = useGT();
-  const formId = useId();
+  const reducedMotion = useReducedMotion() === true;
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const item = row.item;
-  const [status, setStatus] = useState<SubmissionStatus>("idle");
-  const submittingRef = useRef(false);
-  const questions = item.type === "user_input_request" ? item.questions : [];
-  const [drafts, setDrafts] = useState<Record<string, PendingUserInputDraftAnswer>>(() =>
-    seedUserInputDraftAnswers<PendingUserInputDraftAnswer>(questions, {}),
-  );
-
   if (item.type !== "user_input_request") return null;
 
   const displayState = resolveUserInputDisplayState(
@@ -286,145 +404,113 @@ function UserInputRequestCard({
     mergeRuntimeRequestStatus(runtimeRequestStatus, row.runtimeRequestStatus),
   );
   const isPending = displayState === "pending";
-  const disabled =
-    !isPending || !onRespondUserInput || status === "submitting" || status === "committed";
-  const answers = buildPendingUserInputAnswers(item.questions, drafts);
-  const heading = item.title ?? gt("Question");
+  const heading = item.title ?? item.questions[0]?.question ?? gt("Question");
 
-  const handleSubmit = async () => {
-    if (disabled || answers === null || submittingRef.current || !onRespondUserInput) return;
-    submittingRef.current = true;
-    setStatus("submitting");
-    try {
-      const accepted = await onRespondUserInput({ item: row, requestId: item.requestId, answers });
-      setStatus(accepted === false ? "error" : "committed");
-    } catch {
-      setStatus("error");
-    }
-    submittingRef.current = false;
-  };
+  const answerSummary = displayState === "answered" ? summarizeRecordedUserInputAnswer(item) : null;
+  const hasDetails = item.questions.length > 0;
+  const receiptTone =
+    displayState === "answered"
+      ? "resolved"
+      : displayState === "expired"
+        ? "expired"
+        : displayState === "failed"
+          ? "failed"
+          : "closed";
 
   return (
     <section
       data-slot="timeline-runtime-request"
       data-request-kind="user_input"
       data-request-status={displayState}
+      data-folded={!isPending ? "true" : undefined}
       aria-label={heading}
     >
-      <header data-slot="timeline-runtime-request-header">
-        <span data-slot="timeline-runtime-request-title">
-          <ChatCircleDots size={15} weight="duotone" aria-hidden="true" />
-          <span>{heading}</span>
-        </span>
-        {displayState !== "pending" ? (
-          <Badge variant="secondary" size="sm">
-            {displayState === "answered" ? (
-              <T>Answered</T>
-            ) : displayState === "cancelled" ? (
-              <T>Cancelled</T>
-            ) : displayState === "failed" ? (
-              <T>Failed</T>
-            ) : displayState === "expired" ? (
-              <T>Expired</T>
-            ) : (
-              <T>Closed</T>
-            )}
-          </Badge>
-        ) : null}
-      </header>
-
-      {isPending && onRespondUserInput ? (
-        <form
-          data-slot="timeline-runtime-request-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void handleSubmit();
-          }}
-        >
-          {item.questions.map((question) => (
-            <fieldset key={question.id} disabled={disabled} data-slot="timeline-runtime-question">
-              <legend>{question.question}</legend>
-              {question.options.map((option) => {
-                const value = option.value ?? option.label;
-                return (
-                  <label key={value} data-slot="timeline-runtime-option">
-                    <input
-                      type={question.multiSelect ? "checkbox" : "radio"}
-                      name={`${formId}-${question.id}`}
-                      checked={isPendingUserInputOptionSelected(
-                        question,
-                        drafts[question.id],
-                        value,
-                      )}
-                      onChange={() =>
-                        setDrafts({
-                          ...drafts,
-                          [question.id]: togglePendingUserInputOptionSelection(
-                            question,
-                            drafts[question.id],
-                            value,
-                          ),
-                        })
-                      }
-                    />
-                    <span>
-                      {option.label}
-                      {option.description ? (
-                        <small data-slot="timeline-runtime-option-desc">{option.description}</small>
-                      ) : null}
-                    </span>
-                  </label>
-                );
-              })}
-              {question.allowCustomAnswer !== false ? (
-                <Textarea
-                  aria-label={gt("Answer to {question}", { question: question.question })}
-                  rows={2}
-                  size="sm"
-                  value={drafts[question.id]?.customAnswer ?? ""}
-                  onChange={(event) =>
-                    setDrafts({
-                      ...drafts,
-                      [question.id]: setPendingUserInputCustomAnswer(
-                        question,
-                        drafts[question.id],
-                        event.currentTarget.value,
-                      ),
-                    })
-                  }
+      <AnimatePresence initial={false} mode="wait">
+        {!isPending ? (
+          <motion.div
+            key="folded"
+            layout="position"
+            data-slot="timeline-request-folded"
+            initial={reducedMotion ? false : { opacity: 0, y: -3 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
+            transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
+          >
+            <div data-slot="timeline-request-receipt">
+              <div data-slot="timeline-request-receipt-main">
+                <span
+                  data-slot="timeline-request-receipt-dot"
+                  data-tone={receiptTone}
+                  aria-hidden="true"
                 />
-              ) : null}
-            </fieldset>
-          ))}
-          <div data-slot="timeline-runtime-request-actions">
-            <Button size="compact" type="submit" disabled={disabled || answers === null}>
-              <T>Send answer</T>
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <div data-slot="timeline-runtime-request-summary">
-          {item.questions.map((question) => (
-            <p key={question.id} data-slot="timeline-runtime-request-detail">
-              {question.question}
-            </p>
-          ))}
-        </div>
-      )}
-
-      {status === "submitting" ? (
-        <p data-slot="timeline-runtime-request-feedback" role="status">
-          <T>Waiting for server confirmation…</T>
-        </p>
-      ) : status === "committed" ? (
-        <p data-slot="timeline-runtime-request-feedback" role="status">
-          <T>Confirmed. Waiting for the update…</T>
-        </p>
-      ) : status === "error" ? (
-        <p data-slot="timeline-runtime-request-error" role="alert">
-          <T>The response could not be confirmed.</T>
-        </p>
-      ) : null}
+                <span data-slot="timeline-request-receipt-title">{heading}</span>
+                {answerSummary ? (
+                  <span data-slot="timeline-request-receipt-answer">· {answerSummary}</span>
+                ) : null}
+              </div>
+              <div data-slot="timeline-request-receipt-trailing">
+                <span data-slot="timeline-request-receipt-status" data-tone={receiptTone}>
+                  {displayState === "answered" ? (
+                    <T>Answered</T>
+                  ) : displayState === "cancelled" ? (
+                    <T>Cancelled</T>
+                  ) : displayState === "failed" ? (
+                    <T>Failed</T>
+                  ) : displayState === "expired" ? (
+                    <T>Expired</T>
+                  ) : (
+                    <T>Closed</T>
+                  )}
+                </span>
+                {hasDetails ? (
+                  <button
+                    type="button"
+                    data-slot="timeline-request-receipt-toggle"
+                    aria-expanded={detailsOpen}
+                    aria-label={detailsOpen ? gt("Hide details") : gt("Show details")}
+                    onClick={() => setDetailsOpen((open) => !open)}
+                  >
+                    <CaretDown size={12} aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            {hasDetails && detailsOpen ? (
+              <div data-slot="timeline-request-receipt-details">
+                {item.questions.map((question) => {
+                  const recordedRaw = item.questionAnswer?.answers[question.id];
+                  const recordedText = formatQuestionAnswerValue(question, recordedRaw);
+                  return (
+                    <div key={question.id} data-slot="timeline-request-receipt-question">
+                      <p data-slot="timeline-request-receipt-question-text">{question.question}</p>
+                      {recordedText.length > 0 ? (
+                        <p data-slot="timeline-request-receipt-question-answer">{recordedText}</p>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </motion.div>
+        ) : (
+          <motion.div
+            key="pending"
+            layout="position"
+            data-slot="timeline-request-surface"
+            initial={reducedMotion ? false : { opacity: 0, y: 3 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.99, y: -3 }}
+            transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
+          >
+            <TimelineUserInputBody
+              row={row}
+              item={item}
+              heading={heading}
+              onRespondUserInput={onRespondUserInput}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }
@@ -436,12 +522,13 @@ export function TimelineRuntimeRequestCard({
   onRespondApproval,
   onRespondUserInput,
 }: TimelineRuntimeRequestCardProps) {
-  if (row.item.type === "approval_request") {
+  const item = row.item;
+  if (item.type === "approval_request") {
     const respondApproval =
       onRespondApproval ??
       (onRespondRuntimeRequest
-        ? ({ item, requestId, decision }: TimelineApprovalResponseInput) =>
-            onRespondRuntimeRequest({ item, requestId, payload: { decision } })
+        ? ({ item: targetRow, requestId, decision }: TimelineApprovalResponseInput) =>
+            onRespondRuntimeRequest({ item: targetRow, requestId, payload: { decision } })
         : undefined);
     return (
       <ApprovalRequestCard
@@ -451,12 +538,12 @@ export function TimelineRuntimeRequestCard({
       />
     );
   }
-  if (row.item.type === "user_input_request") {
+  if (item.type === "user_input_request") {
     const respondUserInput =
       onRespondUserInput ??
       (onRespondRuntimeRequest
-        ? ({ item, requestId, answers }: TimelineUserInputResponseInput) =>
-            onRespondRuntimeRequest({ item, requestId, payload: { answers } })
+        ? ({ item: targetRow, requestId, answers }: TimelineUserInputResponseInput) =>
+            onRespondRuntimeRequest({ item: targetRow, requestId, payload: { answers } })
         : undefined);
     return (
       <UserInputRequestCard

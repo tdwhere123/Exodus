@@ -72,16 +72,8 @@ export {
   type FetchedMachineCatalog,
   makeEnvironmentServerConfigState,
   hasFeatureFlag,
-  resolveServerConfigValue,
-  withFetchedWorkspaceSnapshots,
-  recordFetchedWorkspaceSnapshot,
 } from "./configSync.ts";
-export {
-  applyServerWelcomeEvent,
-  type EnvironmentServerWelcomeState,
-  resolveServerWelcomeState,
-  makeEnvironmentServerWelcomeState,
-} from "./welcomeSync.ts";
+export type { EnvironmentServerWelcomeState } from "./welcomeSync.ts";
 
 export type { ServerConfigProjection } from "./serverConfigProjection.ts";
 

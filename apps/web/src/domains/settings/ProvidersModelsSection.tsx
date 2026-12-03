@@ -1,10 +1,11 @@
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
+import { ProviderMark } from "~/ui/brand/ProviderMark";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
-import { ArrowClockwise, CheckCircle, WarningCircle, XCircle } from "~/ui/icons";
+import { ArrowClockwise } from "~/ui/icons";
 import { ExpandableSearch } from "~/ui/motion/ExpandableSearch";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Button } from "~/ui/primitives/button";
@@ -15,6 +16,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/ui/primitives/select";
+import { ProviderAuthDirectory } from "./providers/ProviderAuthDirectory";
+import type { ProviderAuthActions, UpstreamProviderAuthItem } from "./providers/providerAuthModel";
 import { ProviderModelsAccordion } from "./providers/ProviderModelsAccordion";
 import type {
   ModelOption,
@@ -28,6 +31,9 @@ import "./settings.css";
 
 export interface ProvidersModelsSectionProps {
   readonly models: ModelsSettingsData;
+  readonly providerDirectory?: ReadonlyArray<UpstreamProviderAuthItem> | undefined;
+  readonly providerAuth?: ProviderAuthActions | undefined;
+  readonly initialExpandedProviderId?: string | null | undefined;
   readonly onRefreshRuntime?: () => void;
   readonly onConfigureProvider?: ((providerId: string) => void) | undefined;
   readonly onChangeDefaultModel?: ((modelId: string) => void) | undefined;
@@ -42,21 +48,21 @@ function renderRuntimeStatus(status: RuntimeHealthStatus) {
     case "healthy":
       return (
         <span data-slot="settings-status-indicator" data-tone="healthy">
-          <CheckCircle size={14} weight="regular" aria-hidden="true" />
+          <span data-slot="provider-status-dot" aria-hidden="true" />
           <T>Healthy</T>
         </span>
       );
     case "degraded":
       return (
         <span data-slot="settings-status-indicator" data-tone="warning">
-          <WarningCircle size={14} weight="regular" aria-hidden="true" />
+          <span data-slot="provider-status-dot" aria-hidden="true" />
           <T>Degraded</T>
         </span>
       );
     case "offline":
       return (
         <span data-slot="settings-status-indicator" data-tone="error">
-          <XCircle size={14} weight="regular" aria-hidden="true" />
+          <span data-slot="provider-status-dot" aria-hidden="true" />
           <T>Offline</T>
         </span>
       );
@@ -182,6 +188,9 @@ export function ProvidersModelsSection(props: ProvidersModelsSectionProps) {
   const gt = useGT();
   const {
     models,
+    providerDirectory,
+    providerAuth,
+    initialExpandedProviderId,
     onRefreshRuntime,
     onConfigureProvider,
     onChangeDefaultModel,
@@ -189,6 +198,10 @@ export function ProvidersModelsSection(props: ProvidersModelsSectionProps) {
     onToggleModelFavorite,
     onAddCustomModel,
   } = props;
+
+  const directoryItems = providerDirectory ?? models.providerDirectory;
+  const hasDirectory = directoryItems !== undefined && directoryItems.length > 0;
+  const runtimeInstanceId = models.providers[0]?.id ?? "pi";
 
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedProviders, setExpandedProviders] = useState<ReadonlyArray<string>>(() => {
@@ -268,6 +281,85 @@ export function ProvidersModelsSection(props: ProvidersModelsSectionProps) {
     onAddCustomModel?.(providerId, slug);
   };
 
+  if (hasDirectory) {
+    return (
+      <>
+        <FormSection
+          title={<T>Pi runtime</T>}
+          description={<T>Connected providers discover available models live through Pi.</T>}
+          action={
+            onRefreshRuntime || onConfigureProvider ? (
+              <div data-slot="provider-runtime-actions">
+                {onConfigureProvider ? (
+                  <Button
+                    size="xs"
+                    variant="ghost-muted"
+                    onClick={() => onConfigureProvider(runtimeInstanceId)}
+                  >
+                    <T>Runtime settings</T>
+                  </Button>
+                ) : null}
+                {onRefreshRuntime ? (
+                  <Button size="xs" variant="ghost-muted" onClick={onRefreshRuntime}>
+                    <ArrowClockwise size={13} weight="regular" aria-hidden="true" />
+                    <T>Refresh</T>
+                  </Button>
+                ) : null}
+              </div>
+            ) : undefined
+          }
+        >
+          <InsetGroup>
+            <FormRow
+              label={
+                <span data-slot="provider-runtime-lead">
+                  <ProviderMark id="pi" size={14} />
+                  <span>
+                    <T>Pi agent runtime</T>
+                  </span>
+                </span>
+              }
+              description={models.runtime.detail}
+              control={
+                <>
+                  {renderRuntimeStatus(models.runtime.status)}
+                  <span data-slot="settings-mono-value">{models.runtime.version}</span>
+                </>
+              }
+            />
+          </InsetGroup>
+        </FormSection>
+
+        <ModelDefaults {...props} />
+
+        <FormSection
+          title={<T>Model providers</T>}
+          action={
+            <ExpandableSearch
+              value={searchQuery}
+              onValueChange={setSearchQuery}
+              ariaLabel={gt("Filter models")}
+              placeholder={gt("Filter models")}
+            />
+          }
+        >
+          <ProviderAuthDirectory
+            items={directoryItems}
+            auth={providerAuth}
+            mode="settings"
+            defaultModelId={models.defaultModelId}
+            searchQuery={searchQuery}
+            initialExpandedProviderId={initialExpandedProviderId}
+            onChangeDefaultModel={onChangeDefaultModel}
+            onToggleModelVisibility={onToggleModelVisibility}
+            onToggleModelFavorite={onToggleModelFavorite}
+            onAddCustomModel={onAddCustomModel}
+          />
+        </FormSection>
+      </>
+    );
+  }
+
   return (
     <>
       <FormSection
@@ -284,7 +376,14 @@ export function ProvidersModelsSection(props: ProvidersModelsSectionProps) {
       >
         <InsetGroup>
           <FormRow
-            label={<T>Pi agent runtime</T>}
+            label={
+              <span data-slot="provider-runtime-lead">
+                <ProviderMark id="pi" size={14} />
+                <span>
+                  <T>Pi agent runtime</T>
+                </span>
+              </span>
+            }
             description={models.runtime.detail}
             control={
               <>

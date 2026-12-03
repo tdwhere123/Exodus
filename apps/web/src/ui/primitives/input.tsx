@@ -19,10 +19,10 @@ function Input({
   ...props
 }: InputProps) {
   const inputClassName = cn(
-    "h-8.5 w-full min-w-0 rounded-[inherit] bg-transparent px-3 leading-8.5 text-(color:--ex-text) outline-none placeholder:text-(color:--ex-text-muted) sm:h-7.5 sm:leading-7.5",
-    size === "compact" && "h-7 px-2.5 text-xs leading-7 sm:h-7 sm:leading-7",
-    size === "sm" && "h-7.5 px-2.5 leading-7.5 sm:h-6.5 sm:leading-6.5",
-    size === "lg" && "h-9.5 leading-9.5 sm:h-8.5 sm:leading-8.5",
+    "h-8.5 w-full min-w-0 rounded-[inherit] border-0 bg-transparent px-3 leading-8.5 text-(color:--ex-text) outline-none placeholder:text-(color:--ex-text-muted) sm:h-8 sm:leading-8",
+    size === "compact" && "h-7.5 px-3 text-xs leading-7.5 sm:h-7.5 sm:leading-7.5",
+    size === "sm" && "h-7.5 px-3 leading-7.5 sm:h-7 sm:leading-7",
+    size === "lg" && "h-9.5 leading-9.5 sm:h-9 sm:leading-9",
     props.type === "file" &&
       "text-(color:--ex-text-muted) file:me-3 file:bg-transparent file:font-medium file:text-(color:--ex-text) file:text-sm",
   );
@@ -57,14 +57,15 @@ function Input({
       className={
         cn(
           !unstyled &&
-            "relative inline-flex w-full rounded-(--ex-radius-row) border border-(--ex-control-border) bg-(--ex-surface) text-base text-(color:--ex-text) shadow-(--ex-shadow-subtle) ring-(--ex-focus-ring)/25 transition-shadow has-focus-visible:border-(--ex-focus-ring) has-focus-visible:ring-2 has-focus-visible:ring-inset has-aria-invalid:border-(--ex-error)/50 has-focus-visible:has-aria-invalid:border-(--ex-error) has-focus-visible:has-aria-invalid:ring-(--ex-error)/20 has-disabled:opacity-64 has-disabled:shadow-none sm:text-sm",
-          !unstyled && size === "compact" && "rounded-(--ex-radius-control)",
+            "relative inline-flex w-full rounded-(--ex-field-radius) border border-transparent bg-(--ex-surface) text-base text-(color:--ex-text) transition-shadow has-aria-invalid:ring-1 has-aria-invalid:ring-inset has-aria-invalid:ring-(--ex-error)/55 has-disabled:opacity-55 has-disabled:shadow-none sm:text-sm",
+          !unstyled && size === "compact" && "rounded-(--ex-field-radius-sm)",
           font === "mono" && "font-mono tabular-nums",
           className,
         ) || undefined
       }
       data-size={size}
       data-slot="input-control"
+      data-unstyled={unstyled ? "" : undefined}
     >
       {inputElement}
     </span>

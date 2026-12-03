@@ -1,4 +1,12 @@
-/* Standalone conversation Markdown styles derived from --ex-* and legacy contrast variables. */
+/* Standalone conversation Markdown styles derived strictly from --ex-* semantic tokens. */
+
+.chat-markdown {
+  line-height: 1.7;
+}
+
+.chat-markdown.user-message-markdown {
+  line-height: 1.55;
+}
 
 .chat-markdown > :first-child {
   margin-top: 0;
@@ -11,7 +19,6 @@
 .chat-markdown p,
 .chat-markdown ul,
 .chat-markdown ol,
-.chat-markdown blockquote,
 .chat-markdown pre,
 .chat-markdown .chat-markdown-table-container {
   margin: 0.65rem 0;
@@ -26,7 +33,7 @@
   margin: 1.25rem 0 0.5rem;
   font-weight: 600;
   line-height: 1.3;
-  color: var(--contrast-foreground, var(--ex-text));
+  color: var(--ex-text);
 }
 
 .chat-markdown h1 {
@@ -48,7 +55,7 @@
 }
 
 .chat-markdown h6 {
-  color: var(--contrast-muted-foreground, var(--ex-text-muted));
+  color: var(--ex-text-muted);
 }
 
 .chat-markdown ul {
@@ -132,7 +139,7 @@
 }
 
 .chat-markdown a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
-  color: var(--info-foreground, var(--ex-accent));
+  color: var(--ex-accent);
 }
 
 .chat-markdown
@@ -154,16 +161,207 @@
 }
 
 .chat-markdown blockquote {
-  border-inline-start: 2px solid color-mix(in srgb, currentcolor 35%, transparent);
-  padding-inline-start: 0.8rem;
-  color: inherit;
+  position: relative;
+  margin: 0.75rem 0;
+  padding: 10px 14px 10px 32px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ex-well-bg);
+  color: color-mix(in srgb, var(--ex-text) 86%, var(--ex-text-muted));
+  font-family: var(--ex-font-reading);
+  font-size: 0.92em;
+  line-height: 1.68;
+}
+
+.chat-markdown blockquote::before {
+  content: "\201C";
+  position: absolute;
+  inset-inline-start: 10px;
+  inset-block-start: 5px;
+  font-family: Georgia, "Times New Roman", var(--ex-font-reading);
+  font-size: 23px;
+  line-height: 1;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--ex-accent) 52%, var(--ex-text-muted));
+  opacity: 0.75;
+  pointer-events: none;
+  user-select: none;
+}
+
+.chat-markdown blockquote > :first-child {
+  margin-top: 0;
+}
+
+.chat-markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.chat-markdown blockquote blockquote {
+  margin-block: 0.45rem 0;
+  background: var(--ex-surface);
+}
+
+.chat-markdown blockquote :not(pre) > code {
+  background: var(--ex-surface);
+  font-family: var(--ex-font-mono);
+  font-size: 0.86em;
+}
+
+[data-slot="markdown-history-chip"],
+[data-slot="markdown-inline-citation-chip"] {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 18px;
+  max-inline-size: 100%;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--ex-radius-pill, 9999px);
+  background: var(--ex-well-bg);
+  color: var(--ex-text-muted);
+  font-family: var(--ex-font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  vertical-align: baseline;
+  transition:
+    background-color var(--ex-duration-micro, 120ms) var(--ex-ease-crisp, ease),
+    color var(--ex-duration-micro, 120ms) var(--ex-ease-crisp, ease);
+}
+
+button[data-slot="markdown-history-chip"],
+[data-slot="markdown-inline-citation-chip"] {
+  cursor: pointer;
+  outline: none;
+}
+
+button[data-slot="markdown-history-chip"]:hover,
+button[data-slot="markdown-history-chip"]:focus-visible,
+[data-slot="markdown-inline-citation-chip"]:hover,
+[data-slot="markdown-inline-citation-chip"]:focus-visible,
+[data-slot="markdown-inline-citation-chip"][aria-expanded="true"] {
+  background: var(--ex-action-bg);
+  color: var(--ex-action-fg);
+}
+
+button[data-slot="markdown-history-chip"]:focus-visible,
+[data-slot="markdown-inline-citation-chip"]:focus-visible {
+  box-shadow: 0 0 0 1.5px var(--ex-focus-ring);
+}
+
+[data-slot="markdown-citation-monogram"] {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  inline-size: 14px;
+  block-size: 14px;
+  margin-inline-start: -3px;
+  border-radius: var(--ex-radius-pill, 9999px);
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+:is(
+    button[data-slot="markdown-history-chip"]:hover,
+    button[data-slot="markdown-history-chip"]:focus-visible,
+    [data-slot="markdown-inline-citation-chip"]:hover,
+    [data-slot="markdown-inline-citation-chip"]:focus-visible,
+    [data-slot="markdown-inline-citation-chip"][aria-expanded="true"]
+  )
+  [data-slot="markdown-citation-monogram"] {
+  background: color-mix(in srgb, var(--ex-action-fg) 16%, transparent);
+  color: var(--ex-action-fg);
+}
+
+[data-slot="markdown-citation-chip-label"] {
+  max-inline-size: 168px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-slot="markdown-citation-preview"] {
+  box-sizing: border-box;
+  inline-size: min(260px, calc(100vw - 24px));
+  padding: 8px 10px;
+  border: 1px solid var(--ex-border);
+  border-radius: 10px;
+  background: var(--ex-surface);
+  color: var(--ex-text);
+  box-shadow: var(--ex-shadow-floating);
+}
+
+[data-slot="markdown-citation-preview-header"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+[data-slot="markdown-citation-preview-monogram"] {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  inline-size: 14px;
+  block-size: 14px;
+  border-radius: 3.5px;
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+  font-family: var(--ex-font-sans);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+[data-slot="markdown-citation-preview-source"] {
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--ex-text);
+  font-family: var(--ex-font-sans);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-slot="markdown-citation-preview-meta"] {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  color: var(--ex-text-muted);
+  font-family: var(--ex-font-mono);
+  font-size: 10.5px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="markdown-citation-preview-text"] {
+  display: -webkit-box;
+  margin: 4px 0 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  color: var(--ex-text-muted);
+  font-family: var(--ex-font-sans);
+  font-size: 0.71875rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .chat-markdown section[data-footnotes] {
   margin-top: 1.25rem;
-  border-top: 1px solid var(--contrast-border, var(--ex-border));
+  border-top: 1px solid var(--ex-border);
   padding-top: 0.75rem;
-  color: var(--contrast-muted-foreground, var(--ex-text-muted));
+  color: var(--ex-text-muted);
   font-size: 0.75rem;
 }
 
@@ -188,39 +386,34 @@
 }
 
 .chat-markdown :not(pre) > code {
-  border: 1px solid transparent;
-  border-radius: 0.25rem;
+  border: 0;
+  border-radius: 6px;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
-  background: color-mix(in srgb, var(--contrast-foreground, var(--ex-text)) 10%, transparent);
-  padding: 0.1em 0.35em;
-  color: var(--contrast-foreground, var(--ex-text));
-  font-size: 0.85em;
+  background: var(--ex-well-bg, color-mix(in srgb, var(--ex-text) 6%, transparent));
+  padding: 0.14em 0.42em;
+  color: var(--ex-text);
+  font-size: 0.86em;
 }
 
 .chat-markdown.user-message-markdown :not(pre) > code {
-  background: color-mix(
-    in srgb,
-    var(--contrast-message-foreground, var(--ex-text)) 10%,
-    transparent
-  );
-  color: var(--contrast-message-foreground, var(--ex-text));
+  background: color-mix(in srgb, var(--ex-text) 6.5%, transparent);
+  color: var(--ex-text);
 }
 
 .chat-markdown strong {
-  font-weight: 700;
+  font-weight: var(--ex-weight-semibold, 600);
 }
 
 .chat-markdown pre {
   max-width: 100%;
   overflow-x: auto;
-  border: 1px solid var(--contrast-border, var(--ex-border));
-  border-radius: 0.5rem;
-  background: var(--muted, var(--ex-code-bg));
-  padding: 0.8rem 0.9rem;
+  border: 0;
+  border-radius: var(--ex-radius-card, 12px);
+  background: var(--ex-code-bg);
+  padding: 0.8rem 0.95rem;
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--contrast-border, var(--ex-border)) 78%, transparent)
-    transparent;
+  scrollbar-color: color-mix(in srgb, var(--ex-border) 78%, transparent) transparent;
 }
 
 .chat-markdown pre code {
@@ -230,7 +423,8 @@
 }
 
 .chat-markdown-codeblock-header {
-  color: color-mix(in srgb, var(--contrast-foreground, var(--ex-text)) 72%, transparent);
+  padding: 7px 10px 4px 14px;
+  color: var(--ex-text-muted);
 }
 
 .chat-markdown-codeblock pre {
@@ -238,6 +432,7 @@
   border: none;
   border-radius: 0;
   background: transparent;
+  padding: 0.35rem 0.875rem 0.8rem;
 }
 
 .chat-markdown-codeblock[data-wrap="true"] pre {
@@ -272,7 +467,7 @@
     [data-language="plain" i],
     [data-language="plaintext" i]
   ) {
-  color: var(--contrast-foreground, var(--ex-text)) !important;
+  color: var(--ex-text) !important;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -312,15 +507,15 @@
 }
 
 .chat-markdown thead th {
-  border-bottom: 1px solid
-    color-mix(in srgb, var(--contrast-border, var(--ex-border)) 60%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--ex-border) 60%, transparent);
   padding-block: 0.55rem;
-  font-weight: 600;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  font-weight: var(--ex-weight-medium, 500);
 }
 
 .chat-markdown tbody td {
-  border-bottom: 1px solid
-    color-mix(in srgb, var(--contrast-border, var(--ex-border)) 60%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--ex-border) 60%, transparent);
 }
 
 .chat-markdown :is(th, td) {

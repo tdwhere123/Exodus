@@ -25,6 +25,7 @@ export function SpecimenShell({
   const { companionAnchorRef } = context;
   const d = context.directory,
     collapsed = !context.spaceSnapshot.effectiveLayout.navigation.expanded;
+  const isSettings = context.scene === "settings";
   const inConversation = ["study-chat", "precision-workbench", "companion-card"].includes(
     context.scene,
   );
@@ -39,6 +40,7 @@ export function SpecimenShell({
         store={context.spaceStore}
         snapshot={context.spaceSnapshot}
         pendingCount={context.pendingCount}
+        overlayMode={isSettings}
         trailingSlot={
           <>
             <InboxAnchor
@@ -93,28 +95,37 @@ export function SpecimenShell({
         }
       />
       <div data-sp="shell-body">
-        <aside data-sp="rail" data-collapsed={collapsed || undefined}>
-          <ContactsRail
-            bots={d.bots}
-            rooms={d.rooms}
-            mainBotId="mira"
-            selected={{ id: d.activeId, kind: d.room ? "room" : "bot" }}
-            collapsed={collapsed}
-            onSelectBot={context.selectConversation}
-            onSelectRoom={context.selectConversation}
-            onOpenConfig={(id) => d.configure(id)}
-            onCreateBot={() => d.setModal({ kind: "bot" })}
-            onCreateRoom={() => d.setModal({ kind: "room" })}
-            onOpenRoomConfig={(id) => d.setModal({ kind: "room-config", id })}
-          />
-          <ShellBottomCluster
-            expanded={!collapsed}
-            onOpenSettings={() => context.onOpenSettingsSection("profile")}
-          />
-        </aside>
-        <main ref={activity} data-sp="activity" data-card-open={context.slot || undefined}>
+        {!isSettings && (
+          <aside data-sp="rail" data-collapsed={collapsed || undefined}>
+            <ContactsRail
+              bots={d.bots}
+              rooms={d.rooms}
+              mainBotId="mira"
+              selected={{ id: d.activeId, kind: d.room ? "room" : "bot" }}
+              collapsed={collapsed}
+              onSelectBot={context.selectConversation}
+              onSelectRoom={context.selectConversation}
+              onOpenConfig={(id) => d.configure(id)}
+              onCreateBot={() => d.setModal({ kind: "bot" })}
+              onCreateRoom={() => d.setModal({ kind: "room" })}
+              onOpenRoomConfig={(id) => d.setModal({ kind: "room-config", id })}
+            />
+            <ShellBottomCluster
+              expanded={!collapsed}
+              onOpenSettings={() => context.onOpenSettingsSection("profile")}
+            />
+          </aside>
+        )}
+        <main
+          ref={activity}
+          data-sp="activity"
+          data-fullscreen={isSettings ? "" : undefined}
+          data-card-open={context.slot || undefined}
+        >
           {children}
-          <SpecimenDock context={context} container={activity} inboxAnchorRef={inboxAnchorRef} />
+          {!isSettings && (
+            <SpecimenDock context={context} container={activity} inboxAnchorRef={inboxAnchorRef} />
+          )}
         </main>
       </div>
       <DirectoryDialogs context={context} />

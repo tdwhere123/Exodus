@@ -14,13 +14,21 @@ interface HandoffDetails {
 export type TimelineHandoff =
   | (HandoffDetails &
       (
-        | { readonly kind: "model-switch"; readonly modelLabel: string }
+        | {
+            readonly kind: "model-switch";
+            readonly modelLabel: string;
+            readonly fromModelLabel?: string | undefined;
+          }
         | {
             readonly kind: "segment-switch";
             readonly projectName?: string;
             readonly reasonLabel?: string;
           }
-        | { readonly kind: "compaction"; readonly coveredRange?: string }
+        | {
+            readonly kind: "compaction";
+            readonly coveredRange?: string;
+            readonly compacting?: boolean | undefined;
+          }
       ))
   | {
       readonly kind: "chapter";

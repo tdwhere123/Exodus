@@ -23,7 +23,7 @@ export interface PortraitStageProps {
 }
 
 const DEFAULT_OPTICAL_CENTER: Readonly<Record<"headshot" | "half-body", PortraitOpticalCenter>> = {
-  headshot: { x: 50, y: 24 },
+  headshot: { x: 50, y: 100 },
   "half-body": { x: 50, y: 18 },
 };
 

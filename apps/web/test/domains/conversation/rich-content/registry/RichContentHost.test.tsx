@@ -32,6 +32,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  RichCitationsGroup,
+  RichExcerptCard,
+} from "~/domains/conversation/rich-content/display/RichExcerptCard";
+import {
   RichComponentBoundary,
   RichContentHost,
   type RichL1CardBlock,
@@ -396,7 +400,91 @@ describe("RichContentHost", () => {
     expect(html).toContain('title="Architecture"');
   });
 
-  it("keeps rich-content.css strictly on --ex-* semantic tokens without hardcoded color literals", () => {
+  it("groups 2+ consecutive valid excerpts into RichCitationsGroup while keeping single or non-consecutive excerpts standalone", () => {
+    const registry = createRichContentRegistry({ l3: null });
+    registry.registerL2Component({
+      kind: "excerpt",
+      interactionChannel: "readonly",
+      render: ({ component, context }) => (
+        <RichExcerptCard component={component} viewId={context.view.viewId} />
+      ),
+    });
+    registry.registerL2Component({
+      kind: "table",
+      interactionChannel: "local",
+      render: ({ component }) => <div data-testid={`tbl-${component.componentId}`}>Table</div>,
+    });
+
+    const ex1 = {
+      kind: "excerpt" as const,
+      componentId: RichComponentId.make("ex-1"),
+      title: "AGENTS.md",
+      sourceRef: { sourceId: SourceId.make("AGENTS.md"), revision: Revision.make(1) },
+      author: { kind: "system" as const },
+      snippet: "Keep domain decisions pure.",
+      range: { startLine: 10, endLine: 14 },
+    };
+    const ex2 = {
+      kind: "excerpt" as const,
+      componentId: RichComponentId.make("ex-2"),
+      title: "schemas.ts",
+      sourceRef: {
+        sourceId: SourceId.make("packages/contracts/src/schemas.ts"),
+        revision: Revision.make(2),
+      },
+      author: { kind: "bot" as const, botId: BOT_ID },
+      snippet: "Strict struct annotations reject excess properties.",
+    };
+    const ex3 = {
+      kind: "excerpt" as const,
+      componentId: RichComponentId.make("ex-single"),
+      title: "Standalone note",
+      sourceRef: { sourceId: SourceId.make("notes.md"), revision: Revision.make(1) },
+      author: { kind: "user" as const },
+      snippet: "Single trailing excerpt stays ungrouped.",
+    };
+
+    const view = makeBaseView([
+      ex1,
+      ex2,
+      {
+        kind: "table",
+        componentId: RichComponentId.make("tbl-mid"),
+        columns: [{ key: "k", label: "K" }],
+        rows: [],
+      },
+      ex3,
+    ]);
+
+    const collapsedHtml = render(<RichContentHost registry={registry} view={view} />);
+    expect(collapsedHtml).toContain('data-slot="rich-citations-group"');
+    expect(collapsedHtml).toContain('data-count="2"');
+    expect(collapsedHtml).toContain("2 sources");
+    expect(collapsedHtml.match(/data-circular="true"/g)).toHaveLength(2);
+    expect(collapsedHtml).toContain('data-testid="tbl-tbl-mid"');
+    expect(collapsedHtml.match(/data-slot="rich-excerpt-card"/g)).toHaveLength(1);
+    expect(collapsedHtml).toContain("Standalone note");
+
+    const expandedHtml = render(
+      <RichCitationsGroup
+        defaultExpanded
+        items={[
+          { boundaryId: "ex-1", rawComponentId: "ex-1", component: ex1 },
+          { boundaryId: "ex-2", rawComponentId: "ex-2", component: ex2 },
+        ]}
+        onJumpToSource={vi.fn()}
+        sourceVersion={1}
+        viewId={VIEW_ID}
+      />,
+    );
+    expect(expandedHtml).toContain('data-slot="rich-citations-list"');
+    expect(expandedHtml.match(/data-slot="rich-content-item"/g)).toHaveLength(2);
+    expect(expandedHtml).toContain("AGENTS.md");
+    expect(expandedHtml).toContain("schemas.ts");
+    expect(expandedHtml).toContain("10\u201314");
+  });
+
+  it("keeps rich-content.css strictly on --ex-* semantic tokens without hardcoded color literals or wireframe borders", () => {
     const css = NodeFS.readFileSync(
       new URL(
         "../../../../../src/domains/conversation/rich-content/registry/rich-content.css",
@@ -405,7 +493,8 @@ describe("RichContentHost", () => {
       "utf8",
     );
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-    expect(css).not.toMatch(/\brgba?\(/i);
-    expect(css).toContain("--ex-");
+    expect(css).not.toMatch(/\b(?:rgb|rgba|hsl|hsla|oklch|oklab)\(/i);
+    expect(css).not.toContain("1px solid var(--ex-border)");
+    expect(css).toContain("--ex-well-bg");
   });
 });

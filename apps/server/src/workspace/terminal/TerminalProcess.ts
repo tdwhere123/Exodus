@@ -9,7 +9,7 @@ import * as ProcessRunner from "../../platform/process/processRunner.ts";
 import { truncateTerminalWireLabel } from "./TerminalSession.ts";
 
 export const DEFAULT_SUBPROCESS_POLL_INTERVAL_MS = 1_000;
-export const MAX_SUBPROCESS_POLL_INTERVAL_MS = 60_000;
+const MAX_SUBPROCESS_POLL_INTERVAL_MS = 60_000;
 // `ps` and WMI can take seconds on a loaded host and their tables are still
 // valid then; the timeout only ends a query that is truly stuck.
 export const PROCESS_TABLE_QUERY_TIMEOUT = "15 seconds";
@@ -67,7 +67,7 @@ export interface TerminalSubprocessInspector {
   ): Effect.Effect<TerminalSubprocessInspectResult, TerminalSubprocessCheckError>;
 }
 
-export function normalizeChildCommandName(raw: string, platform: NodeJS.Platform): string | null {
+function normalizeChildCommandName(raw: string, platform: NodeJS.Platform): string | null {
   let trimmed = raw.trim();
   if (trimmed.length === 0) return null;
   if (
@@ -101,7 +101,7 @@ export function subprocessSnapshotPollDelayMs(
   );
 }
 
-export function parsePosixProcessTable(stdout: string): TerminalProcessTableSnapshot {
+function parsePosixProcessTable(stdout: string): TerminalProcessTableSnapshot {
   const childrenByParent = new Map<number, number[]>();
   const commandById = new Map<number, string>();
   for (const line of stdout.split(/\r?\n/g)) {
@@ -119,7 +119,7 @@ export function parsePosixProcessTable(stdout: string): TerminalProcessTableSnap
   return { childrenByParent, commandById };
 }
 
-export function processTableSnapshotFromProcesses(
+function processTableSnapshotFromProcesses(
   processes: ReadonlyArray<ResourceMonitorProcessTableEntry>,
 ): TerminalProcessTableSnapshot {
   const childrenByParent = new Map<number, number[]>();
@@ -149,7 +149,7 @@ const INTERACTIVE_SHELL_NAMES = new Set([
   "nu",
 ]);
 
-export function deriveSubprocessInspectResult(
+function deriveSubprocessInspectResult(
   snapshot: TerminalProcessTableSnapshot,
   terminalPid: number,
   shell: string | null,
@@ -199,7 +199,7 @@ export function deriveSubprocessInspectResult(
 }
 
 // Field 8 of /proc/<pid>/stat is the tty's foreground process group; comm (field 2) may hold spaces or parens.
-export function parseProcStatForegroundProcessGroup(stat: string): number | null {
+function parseProcStatForegroundProcessGroup(stat: string): number | null {
   const tpgid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[5]);
   return Number.isInteger(tpgid) ? tpgid : null;
 }
@@ -216,7 +216,7 @@ export const resolvePosixPsCommand = Effect.fn("terminal.resolvePosixPsCommand")
   return "ps";
 });
 
-export const posixProcessTableSnapshot = Effect.fn("terminal.posixProcessTableSnapshot")(function* (
+const posixProcessTableSnapshot = Effect.fn("terminal.posixProcessTableSnapshot")(function* (
   psCommand: string,
   timeout: Duration.Input,
 ): Effect.fn.Return<
@@ -255,50 +255,46 @@ export const posixProcessTableSnapshot = Effect.fn("terminal.posixProcessTableSn
   return parsePosixProcessTable(result.stdout);
 });
 
-export const windowsProcessTableSnapshot = Effect.fn("terminal.windowsProcessTableSnapshot")(
-  function* (
-    timeout: Duration.Input,
-  ): Effect.fn.Return<
-    TerminalProcessTableSnapshot,
-    TerminalSubprocessCheckError,
-    ProcessRunner.ProcessRunner
-  > {
-    const processRunner = yield* ProcessRunner.ProcessRunner;
-    const command =
-      '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process -ErrorAction Stop | ForEach-Object { Write-Output "$($_.ProcessId)|$($_.ParentProcessId)|$($_.Name)" }';
-    const result = yield* processRunner
-      .run({
-        command: "powershell.exe",
-        args: ["-NoProfile", "-NonInteractive", "-Command", command],
-        timeout,
-        maxOutputBytes: 262_144,
-        outputMode: "truncate",
-        timeoutBehavior: "timedOutResult",
-      })
-      .pipe(
-        Effect.mapError(
-          (cause) => new TerminalSubprocessCheckError({ cause, command: "powershell" }),
-        ),
-      );
-    if (result.code !== 0 || result.timedOut || result.stdoutTruncated) {
-      return yield* new TerminalSubprocessCheckError({
-        command: "powershell",
-        exitCode: result.code,
-        timedOut: result.timedOut,
-        stdoutTruncated: result.stdoutTruncated,
-      });
-    }
-    const processes = result.stdout.split(/\r?\n/g).flatMap((line) => {
-      const [pidRaw, ppidRaw, name = ""] = line.trim().split("|", 3);
-      const pid = Number(pidRaw);
-      const ppid = Number(ppidRaw);
-      return Number.isInteger(pid) && pid > 0 && Number.isInteger(ppid)
-        ? [{ pid, ppid, name }]
-        : [];
+const windowsProcessTableSnapshot = Effect.fn("terminal.windowsProcessTableSnapshot")(function* (
+  timeout: Duration.Input,
+): Effect.fn.Return<
+  TerminalProcessTableSnapshot,
+  TerminalSubprocessCheckError,
+  ProcessRunner.ProcessRunner
+> {
+  const processRunner = yield* ProcessRunner.ProcessRunner;
+  const command =
+    '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process -ErrorAction Stop | ForEach-Object { Write-Output "$($_.ProcessId)|$($_.ParentProcessId)|$($_.Name)" }';
+  const result = yield* processRunner
+    .run({
+      command: "powershell.exe",
+      args: ["-NoProfile", "-NonInteractive", "-Command", command],
+      timeout,
+      maxOutputBytes: 262_144,
+      outputMode: "truncate",
+      timeoutBehavior: "timedOutResult",
+    })
+    .pipe(
+      Effect.mapError(
+        (cause) => new TerminalSubprocessCheckError({ cause, command: "powershell" }),
+      ),
+    );
+  if (result.code !== 0 || result.timedOut || result.stdoutTruncated) {
+    return yield* new TerminalSubprocessCheckError({
+      command: "powershell",
+      exitCode: result.code,
+      timedOut: result.timedOut,
+      stdoutTruncated: result.stdoutTruncated,
     });
-    return processTableSnapshotFromProcesses(processes);
-  },
-);
+  }
+  const processes = result.stdout.split(/\r?\n/g).flatMap((line) => {
+    const [pidRaw, ppidRaw, name = ""] = line.trim().split("|", 3);
+    const pid = Number(pidRaw);
+    const ppid = Number(ppidRaw);
+    return Number.isInteger(pid) && pid > 0 && Number.isInteger(ppid) ? [{ pid, ppid, name }] : [];
+  });
+  return processTableSnapshotFromProcesses(processes);
+});
 
 export interface SubprocessInspectorSource {
   readonly acquireSubprocessInspector: (fallbackTimeout: Duration.Input) => Effect.Effect<{

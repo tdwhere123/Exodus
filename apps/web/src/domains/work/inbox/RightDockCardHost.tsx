@@ -1,7 +1,6 @@
 import { useGT } from "gt-react";
 import type { ReactNode, RefObject } from "react";
 
-import { cn } from "~/ui/cn";
 import {
   FloatingDetailsCard,
   type FloatingDetailsCardPlacement,
@@ -46,14 +45,12 @@ export function RightDockCardHost({
   width = RIGHT_DOCK_DEFAULT_WIDTH,
   mode,
   placement,
-  className,
   companionAriaLabel,
   inboxAriaLabel,
   ...frameProps
 }: RightDockCardHostProps) {
   const gt = useGT();
   const isOpen = activeSlot !== null;
-  const isDocked = (mode ?? (placement ? "docked" : "popover")) === "docked";
   const ariaLabel =
     activeSlot === "inbox"
       ? (inboxAriaLabel ?? gt("Inbox"))
@@ -65,7 +62,6 @@ export function RightDockCardHost({
       {...(mode !== undefined ? { mode } : {})}
       {...(placement !== undefined ? { placement } : {})}
       ariaLabel={ariaLabel}
-      className={cn(isDocked && "bg-(--ex-canvas)/85 backdrop-blur-md", className)}
       contentKey={animateBodySwap ? (activeSlot ?? "closed") : "right-dock"}
       open={isOpen}
       width={width}

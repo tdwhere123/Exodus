@@ -1,8 +1,7 @@
 import { T, Var } from "gt-react";
 import type { ReactNode, Ref } from "react";
 
-import { ArrowBendUpLeft, ArrowUDownLeft, FolderSimple, GitFork } from "~/ui/icons";
-import { Badge } from "~/ui/primitives/badge";
+import { ArrowBendUpLeft, ArrowUDownLeft, GitFork } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 
@@ -75,12 +74,7 @@ export function ForkHeaderBar({
         </span>
         <GitFork size={14} aria-hidden="true" />
         <h2>{title}</h2>
-        {projectName ? (
-          <Badge variant="outline" size="sm">
-            <FolderSimple size={11} aria-hidden="true" />
-            <span>{projectName}</span>
-          </Badge>
-        ) : null}
+        {projectName ? <span data-slot="fork-project">{projectName}</span> : null}
       </div>
       {hasActions && (
         <div data-slot="fork-actions">
@@ -94,7 +88,7 @@ export function ForkHeaderBar({
             </Button>
           )}
           {onBringBack && (
-            <Button variant="outline" size="compact" onClick={onBringBack}>
+            <Button variant="secondary" size="compact" onClick={onBringBack}>
               <T>Bring back conclusion</T>
             </Button>
           )}

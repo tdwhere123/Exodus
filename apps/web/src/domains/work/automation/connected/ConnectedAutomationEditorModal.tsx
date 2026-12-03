@@ -28,7 +28,6 @@ import { Spinner } from "~/ui/layout/spinner";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import {
   Dialog,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -295,7 +294,6 @@ function AutomationEditorFormBody({
               {executorKind === "bot_worker" ? (
                 <EditorSelectRow
                   label={<T>Responsible Bot</T>}
-                  description={<T>Required for all model-backed automations.</T>}
                   ariaLabel={t(msg("Responsible Bot"))}
                   value={responsibleBotId ?? SENTINEL_NONE}
                   onValueChange={(next) => {
@@ -312,7 +310,6 @@ function AutomationEditorFormBody({
                 <FormRow
                   label={<T>Workflow ID</T>}
                   htmlFor="connected-automation-workflow"
-                  description={<T>Runs deterministically without a responsible Bot.</T>}
                   control={
                     <Input
                       id="connected-automation-workflow"
@@ -348,7 +345,6 @@ function AutomationEditorFormBody({
 
               <EditorSelectRow
                 label={<T>Report target</T>}
-                description={<T>Posts an Automation report card without starting a turn.</T>}
                 ariaLabel={t(msg("Report delivery target"))}
                 value={reportTargetId}
                 onValueChange={setReportTargetId}
@@ -388,7 +384,13 @@ function AutomationEditorFormBody({
       </DialogPanel>
 
       <DialogFooter>
-        <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={submitting}>
+        <Button
+          type="button"
+          variant="ghost-muted"
+          size="sm"
+          onClick={onCancel}
+          disabled={submitting}
+        >
           <T>Cancel</T>
         </Button>
         <Button type="submit" variant="default" size="sm" disabled={submitting}>
@@ -436,12 +438,6 @@ export function ConnectedAutomationEditorModal({
           <DialogTitle>
             {editingRule || editingSubscription ? <T>Edit automation</T> : <T>New automation</T>}
           </DialogTitle>
-          <DialogDescription>
-            <T>
-              Model-backed rules require a responsible Bot; deterministic workflows and standalone
-              subscriptions can run without one.
-            </T>
-          </DialogDescription>
         </DialogHeader>
 
         {open ? (

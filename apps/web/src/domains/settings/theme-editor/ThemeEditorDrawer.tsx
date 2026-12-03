@@ -159,15 +159,7 @@ export function ThemeEditorDrawer({
       },
       draftBasePreset,
     );
-  }, [
-    open,
-    draftId,
-    draftBasePreset,
-    draftCanvas,
-    draftAccent,
-    draftOverrides,
-    draftCustomCss,
-  ]);
+  }, [open, draftId, draftBasePreset, draftCanvas, draftAccent, draftOverrides, draftCustomCss]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- registers a capture-phase Escape listener so the drawer dismisses before the parent Settings overlay closes
   useEffect(() => {
@@ -299,7 +291,7 @@ export function ThemeEditorDrawer({
             aria-hidden="true"
             data-slot="theme-editor-drag-grip"
           />
-          <Palette size={15} weight="duotone" aria-hidden="true" />
+          <Palette size={15} weight="regular" aria-hidden="true" />
           <h3 id={titleId} data-slot="theme-editor-title">
             {isEditingExisting ? <T>Edit theme</T> : <T>Customize theme</T>}
           </h3>

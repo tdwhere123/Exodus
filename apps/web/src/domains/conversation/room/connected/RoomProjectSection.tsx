@@ -2,8 +2,8 @@ import type { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
-import { FolderSimple, Gear, Warning } from "~/ui/icons";
-import { Button } from "~/ui/primitives/button";
+import { Warning } from "~/ui/icons";
+import { Button, type ButtonVariant } from "~/ui/primitives/button";
 import {
   Select,
   SelectItem,
@@ -23,6 +23,7 @@ export interface RoomProjectSectionProps {
   readonly onSelectedProjectValueChange: (value: string) => void;
   readonly grantBlocker: RoomProjectGrantBlocker | null;
   readonly isBusy: boolean;
+  readonly primaryActionVariant?: ButtonVariant;
   readonly onApplyProject: (projectId: ProjectId | null) => void;
   readonly onGrantAndMount: (blocker: RoomProjectGrantBlocker) => void;
   readonly onConfigureMember?: (botId: BotId) => void;
@@ -34,6 +35,7 @@ export function RoomProjectSection({
   onSelectedProjectValueChange,
   grantBlocker,
   isBusy,
+  primaryActionVariant = "secondary",
   onApplyProject,
   onGrantAndMount,
   onConfigureMember,
@@ -80,6 +82,7 @@ export function RoomProjectSection({
         <Button
           type="button"
           size="sm"
+          variant={primaryActionVariant}
           disabled={isBusy}
           onClick={() =>
             onApplyProject(
@@ -89,7 +92,6 @@ export function RoomProjectSection({
             )
           }
         >
-          <FolderSimple size={14} aria-hidden="true" />
           {selectedProjectValue === ROOM_NO_PROJECT_VALUE ? (
             <T>Unmount project</T>
           ) : (
@@ -100,7 +102,7 @@ export function RoomProjectSection({
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="ghost-muted"
             disabled={isBusy}
             onClick={() => onApplyProject(null)}
           >
@@ -131,11 +133,10 @@ export function RoomProjectSection({
                     <Button
                       type="button"
                       size="xs"
-                      variant="outline"
+                      variant="ghost-muted"
                       disabled={isBusy}
                       onClick={() => onConfigureMember(member.botId)}
                     >
-                      <Gear size={12} aria-hidden="true" />
                       <T>Bot settings</T>
                     </Button>
                   ) : null}

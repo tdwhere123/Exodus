@@ -20,15 +20,6 @@ export function RoomConversation({ context }: { context: SpecimenContext }) {
     portraitSrc: m.portraitSrc,
     ...(m.opticalCenter ? { opticalCenter: m.opticalCenter } : {}),
   }));
-  const memberIdSet = new Set(room.members.map((m) => m.id));
-  const availableBots = directory.bots
-    .filter((b) => b.lifecycle !== "archived" && !memberIdSet.has(b.id))
-    .map((b) => ({
-      botId: b.id,
-      name: b.displayName,
-      portraitSrc: b.portraitSrc,
-      ...(b.opticalCenter ? { opticalCenter: b.opticalCenter } : {}),
-    }));
   const coordinator = members.find((m) => m.botId === room.coordinatorId),
     recipients = activity.recipients[room.id] ?? [];
   const project = context.conversationProject;
@@ -97,15 +88,9 @@ export function RoomConversation({ context }: { context: SpecimenContext }) {
         title={room.displayName}
         members={members}
         coordinatorId={room.coordinatorId}
-        {...(coordinator && { coordinatorName: coordinator.name })}
         {...(project && { projectName: project.name })}
         companionOpen={context.slot === "companion"}
         onOpenCompanion={() => context.setSlot("companion")}
-        availableBots={availableBots}
-        onAddMember={(botId) => directory.addRoomMember(room.id, botId)}
-        onRemoveMember={(botId) => directory.removeRoomMember(room.id, botId)}
-        onSetCoordinator={(botId) => directory.setRoomCoordinator(room.id, botId)}
-        onConfigureMember={(botId) => directory.configure(botId)}
       />
       <div data-sp="timeline-frame">
         <div data-sp="timeline" data-testid="specimen-timeline">
@@ -167,9 +152,13 @@ export function RoomConversation({ context }: { context: SpecimenContext }) {
             ))}
           </div>
         </div>
-        <div data-sp="composer-dock">
-          <ComposerSurface.Veil data-sp="veil" />
+        <div
+          data-sp="composer-dock"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-4 flex flex-col items-center px-5 pb-4.5 [&>:not([data-sp~='veil'])]:pointer-events-auto"
+        >
+          <ComposerSurface.Veil data-sp="veil" className="h-[54px]" />
           <SpecimenComposer
+            scope="room"
             recipientBar={
               <RoomRecipientBar
                 members={members}

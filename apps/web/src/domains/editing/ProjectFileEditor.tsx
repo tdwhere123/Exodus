@@ -17,6 +17,7 @@ import { ChatCircle, FileText } from "~/ui/icons";
 import { DocumentBreadcrumb } from "~/ui/navigation/DocumentBreadcrumb";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
+import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 
 import {
   buildUnifiedConflictPatch,
@@ -160,6 +161,10 @@ function useEditorSession({
 
 function EditorSession(props: ProjectFileEditorProps & { readonly editable: boolean }) {
   const gt = useGT();
+  const {
+    theme: { appearance: resolvedTheme },
+    attachTheme,
+  } = useSurfaceTheme();
   const { relativePath, projectId, onStopWriter, onReferenceInChat } = props;
   const editor = useEditorSession(props);
   const { state, writerLocked } = editor;
@@ -195,6 +200,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
 
   return (
     <section
+      ref={attachTheme}
       aria-label={gt("Project file editor")}
       data-slot="project-file-editor"
       onKeyDown={handleSaveShortcut}
@@ -243,9 +249,9 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
         </div>
       </header>
 
-      {hasDocument && (
+      {hasDocument && writer && state.editingUnlocked && (
         <FileWriterBanner
-          {...(writer && { activeWriter: writer })}
+          activeWriter={writer}
           {...(stop && { onStopWriter: stop })}
           editingUnlocked={state.editingUnlocked}
           onUnlockEditing={editor.unlock}
@@ -278,7 +284,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
               <span>
                 <T>Could not read this file.</T>
               </span>
-              <Button variant="outline" size="compact" onClick={editor.retry}>
+              <Button variant="secondary" size="compact" onClick={editor.retry}>
                 <T>Retry</T>
               </Button>
             </>
@@ -291,31 +297,37 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
       {hasDocument && (
         <>
           {language?.markdown && (
-            <div data-slot="project-file-editor-view" role="group" aria-label={gt("Markdown view")}>
-              <Button
-                variant="ghost"
-                size="micro"
-                aria-pressed={markdownView === "source"}
-                onClick={() => setMarkdownView("source")}
+            <div data-slot="project-file-editor-view-bar">
+              <div
+                data-slot="project-file-editor-view"
+                role="group"
+                aria-label={gt("Markdown view")}
               >
-                <T>Source</T>
-              </Button>
-              <Button
-                variant="ghost"
-                size="micro"
-                aria-pressed={markdownView === "split"}
-                onClick={() => setMarkdownView("split")}
-              >
-                <T>Split</T>
-              </Button>
-              <Button
-                variant="ghost"
-                size="micro"
-                aria-pressed={markdownView === "preview"}
-                onClick={() => setMarkdownView("preview")}
-              >
-                <T>Preview</T>
-              </Button>
+                <Button
+                  variant="ghost"
+                  size="micro"
+                  aria-pressed={markdownView === "source"}
+                  onClick={() => setMarkdownView("source")}
+                >
+                  <T>Source</T>
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="micro"
+                  aria-pressed={markdownView === "split"}
+                  onClick={() => setMarkdownView("split")}
+                >
+                  <T>Split</T>
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="micro"
+                  aria-pressed={markdownView === "preview"}
+                  onClick={() => setMarkdownView("preview")}
+                >
+                  <T>Preview</T>
+                </Button>
+              </div>
             </div>
           )}
           <div
@@ -333,7 +345,12 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
               )}
               {markdownView !== "source" && (
                 <div data-slot="project-file-editor-preview" aria-label={gt("Markdown preview")}>
-                  <ChatMarkdown text={state.draftContents} cwd={undefined} parseRawHtml={false} />
+                  <ChatMarkdown
+                    text={state.draftContents}
+                    cwd={undefined}
+                    parseRawHtml={false}
+                    theme={resolvedTheme}
+                  />
                 </div>
               )}
             </div>

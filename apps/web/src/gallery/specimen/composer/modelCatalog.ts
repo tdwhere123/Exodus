@@ -1,19 +1,18 @@
-import type { ProviderMarkId } from "./ProviderMarks";
-
 interface LocalizedText {
   readonly zh: string;
   readonly en: string;
 }
 
-export type SubProviderId = Exclude<ProviderMarkId, "pi">;
+export type SubProviderId = "anthropic" | "openai" | "google" | "custom";
 
 export type EffortLevelId = "off" | "low" | "medium" | "high" | "max";
 
 export type EffortDisplayMode = "label" | "dots";
 
-interface ModelEffortOption {
+export interface ModelEffortOption {
   readonly id: EffortLevelId;
   readonly name: LocalizedText;
+  readonly shortName: LocalizedText;
   readonly description: LocalizedText;
   readonly isDefault?: boolean;
 }
@@ -58,138 +57,123 @@ export interface SpecimenModelStore {
   readonly onActiveProjectChange: (projectId: string | null) => void;
 }
 
-const CLAUDE_EFFORTS: readonly ModelEffortOption[] = [
+const FIVE_EFFORTS_WITH_OFF: readonly ModelEffortOption[] = [
   {
     id: "off",
-    name: { zh: "Off", en: "Off" },
+    name: { zh: "关闭", en: "Off" },
+    shortName: { zh: "关闭", en: "Off" },
     description: {
-      zh: "跳过扩展思考，直接回复。",
-      en: "Skip extended thinking and reply directly.",
+      zh: "跳过扩展思考，直接即时回复",
+      en: "Skip extended thinking for instant replies",
     },
   },
   {
     id: "low",
-    name: { zh: "Low", en: "Low" },
-    description: { zh: "短思考，适合日常随手问答。", en: "Brief thinking for quick questions." },
+    name: { zh: "低", en: "Low" },
+    shortName: { zh: "低", en: "Low" },
+    description: { zh: "轻快思考，适合随手问答", en: "Fast, concise reasoning" },
   },
   {
     id: "medium",
-    name: { zh: "Medium", en: "Medium" },
-    description: { zh: "速度与深度平衡。", en: "Balanced speed and depth." },
+    name: { zh: "中", en: "Medium" },
+    shortName: { zh: "中", en: "Med" },
+    description: { zh: "日常对话与工程平衡", en: "Balanced speed and depth" },
     isDefault: true,
   },
   {
     id: "high",
-    name: { zh: "High", en: "High" },
-    description: {
-      zh: "复杂推理、架构设计与多步编辑。",
-      en: "Complex reasoning and multi-step edits.",
-    },
+    name: { zh: "高", en: "High" },
+    shortName: { zh: "高", en: "High" },
+    description: { zh: "深入推理与多步审校", en: "Deep reasoning and multi-step review" },
   },
   {
     id: "max",
-    name: { zh: "Max", en: "Max" },
-    description: { zh: "最高思考预算，耗时更长。", en: "Maximum thinking budget; takes longer." },
+    name: { zh: "极高", en: "Max" },
+    shortName: { zh: "极高", en: "Max" },
+    description: { zh: "最高思考预算与长链推演", en: "Maximum thinking budget" },
   },
 ];
 
-const OPENAI_EFFORTS: readonly ModelEffortOption[] = [
+const STANDARD_FOUR_EFFORTS: readonly ModelEffortOption[] = FIVE_EFFORTS_WITH_OFF.slice(1);
+
+const THREE_EFFORTS: readonly ModelEffortOption[] = [
   {
     id: "low",
-    name: { zh: "Low", en: "Low" },
-    description: { zh: "快速简洁的推理。", en: "Fast, concise reasoning." },
+    name: { zh: "低", en: "Low" },
+    shortName: { zh: "低", en: "Low" },
+    description: { zh: "轻快思考，适合随手问答", en: "Fast, concise reasoning" },
   },
   {
     id: "medium",
-    name: { zh: "Medium", en: "Medium" },
-    description: { zh: "日常工程与对话推荐。", en: "Recommended for daily coding and chat." },
+    name: { zh: "中", en: "Medium" },
+    shortName: { zh: "中", en: "Med" },
+    description: { zh: "日常对话与工程平衡", en: "Balanced speed and depth" },
     isDefault: true,
   },
   {
     id: "high",
-    name: { zh: "High", en: "High" },
-    description: { zh: "高复杂度排查与审查。", en: "Thorough debugging and review." },
-  },
-  {
-    id: "max",
-    name: { zh: "Extra High", en: "Extra High" },
-    description: { zh: "长链条推演与大范围重构。", en: "Deep planning and large refactors." },
+    name: { zh: "高", en: "High" },
+    shortName: { zh: "高", en: "High" },
+    description: { zh: "深入推理与多步审校", en: "Deep reasoning and multi-step review" },
   },
 ];
 
-const GEMINI_PRO_EFFORTS: readonly ModelEffortOption[] = [
+const TWO_EFFORTS: readonly ModelEffortOption[] = [
   {
     id: "low",
-    name: { zh: "Low", en: "Low" },
-    description: { zh: "快速摘录与长文检索。", en: "Fast summaries and long-context lookups." },
-  },
-  {
-    id: "medium",
-    name: { zh: "Medium", en: "Medium" },
-    description: { zh: "长文档分析与代码阅读。", en: "Long-document analysis and code reading." },
+    name: { zh: "标准", en: "Standard" },
+    shortName: { zh: "标准", en: "Std" },
+    description: { zh: "标准思考深度，兼顾响应速度", en: "Standard thinking depth" },
     isDefault: true,
   },
   {
     id: "high",
-    name: { zh: "High", en: "High" },
-    description: { zh: "跨文件综合与深度审校。", en: "Cross-file synthesis and deep critique." },
-  },
-];
-
-const GEMINI_FLASH_EFFORTS: readonly ModelEffortOption[] = [
-  {
-    id: "low",
-    name: { zh: "Low", en: "Low" },
-    description: { zh: "即时轻快响应，低延迟。", en: "Fast, low-latency responses." },
-    isDefault: true,
-  },
-  {
-    id: "high",
-    name: { zh: "High", en: "High" },
-    description: { zh: "展开深入推理处理复杂问题。", en: "Deeper reasoning for harder questions." },
+    name: { zh: "深度", en: "Deep" },
+    shortName: { zh: "深度", en: "Deep" },
+    description: { zh: "启用深度多步推演", en: "Extended multi-step reasoning" },
   },
 ];
 
 export const INITIAL_SPECIMEN_SUB_PROVIDERS: readonly SpecimenSubProviderInfo[] = [
   {
     id: "anthropic",
-    name: "Anthropic",
+    name: "Claude",
     authKind: { zh: "OAuth 登录", en: "OAuth sign-in" },
-    accountSummary: { zh: "已登录 · td•••@exodus.local", en: "Signed in · td•••@exodus.local" },
+    accountSummary: { zh: "已连接 · lin@studio.dev", en: "Connected · lin@studio.dev" },
     connected: true,
   },
   {
     id: "openai",
     name: "OpenAI",
-    authKind: { zh: "API Key · 密钥引用", en: "API key · secret ref" },
+    authKind: { zh: "OAuth / API Key", en: "OAuth / API key" },
     accountSummary: {
-      zh: "已连接 · keychain://openai-main",
-      en: "Connected · keychain://openai-main",
+      zh: "已连接 · ChatGPT Plus",
+      en: "Connected · ChatGPT Plus",
     },
     connected: true,
   },
   {
     id: "google",
-    name: "Google",
-    authKind: { zh: "环境变量", en: "Environment variable" },
+    name: "Google Gemini",
+    authKind: { zh: "API Key", en: "API key" },
     accountSummary: { zh: "已连接 · GEMINI_API_KEY", en: "Connected · GEMINI_API_KEY" },
     connected: true,
   },
   {
     id: "custom",
-    name: "OpenAI-Compatible",
-    authKind: { zh: "自定义端点", en: "Custom endpoint" },
+    name: "Ollama & Compatible",
+    authKind: { zh: "兼容端点", en: "Compatible endpoint" },
     accountSummary: {
-      zh: "未连接 · http://localhost:11434/v1",
-      en: "Offline · http://localhost:11434/v1",
+      zh: "未连接",
+      en: "Not connected",
     },
     connected: false,
   },
 ];
 
 /**
- * Static specimen roster mirroring current flagship models.
- * In production, Exodus discovers available models dynamically from the Pi runtime.
+ * Dynamic Pi model roster fixture: keeps only fields Pi runtime actually discovers
+ * (`slug`, `name`, `subProvider`, `effortLevels`, `supportsFastMode`, `isCustom`) — zero invented blurbs.
  */
 export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
   {
@@ -198,9 +182,8 @@ export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
     shortName: "Opus 5.5",
     subProvider: "anthropic",
     contextWindow: "1M",
-    effortLevels: CLAUDE_EFFORTS,
+    effortLevels: STANDARD_FOUR_EFFORTS,
     supportsFastMode: true,
-    badge: "new",
   },
   {
     slug: "anthropic/claude-sonnet-5-5",
@@ -208,7 +191,7 @@ export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
     shortName: "Sonnet 5.5",
     subProvider: "anthropic",
     contextWindow: "1M",
-    effortLevels: CLAUDE_EFFORTS,
+    effortLevels: STANDARD_FOUR_EFFORTS,
     supportsFastMode: true,
   },
   {
@@ -226,9 +209,8 @@ export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
     shortName: "GPT-6.2 Astra",
     subProvider: "openai",
     contextWindow: "400K",
-    effortLevels: OPENAI_EFFORTS,
+    effortLevels: FIVE_EFFORTS_WITH_OFF,
     supportsFastMode: true,
-    badge: "new",
   },
   {
     slug: "openai/gpt-6.2-sol",
@@ -236,7 +218,7 @@ export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
     shortName: "GPT-6.2 Sol",
     subProvider: "openai",
     contextWindow: "400K",
-    effortLevels: OPENAI_EFFORTS,
+    effortLevels: THREE_EFFORTS,
     supportsFastMode: true,
   },
   {
@@ -245,9 +227,8 @@ export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
     shortName: "Gemini 4 Neon",
     subProvider: "google",
     contextWindow: "2M",
-    effortLevels: GEMINI_PRO_EFFORTS,
+    effortLevels: THREE_EFFORTS,
     supportsFastMode: false,
-    badge: "new",
   },
   {
     slug: "google/gemini-4-hydrogen",
@@ -255,7 +236,7 @@ export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
     shortName: "Gemini 4 Hydrogen",
     subProvider: "google",
     contextWindow: "1M",
-    effortLevels: GEMINI_PRO_EFFORTS,
+    effortLevels: TWO_EFFORTS,
     supportsFastMode: false,
   },
   {
@@ -264,7 +245,7 @@ export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
     shortName: "Gemini 4 Carbon",
     subProvider: "google",
     contextWindow: "1M",
-    effortLevels: GEMINI_FLASH_EFFORTS,
+    effortLevels: TWO_EFFORTS,
     supportsFastMode: false,
   },
   {
@@ -273,16 +254,16 @@ export const INITIAL_SPECIMEN_MODELS: readonly SpecimenModelEntry[] = [
     shortName: "Grok 4.6",
     subProvider: "custom",
     contextWindow: "256K",
-    effortLevels: OPENAI_EFFORTS.slice(0, 3),
+    effortLevels: THREE_EFFORTS,
     supportsFastMode: false,
   },
   {
-    slug: "deepseek/deepseek-v4.1-flash",
+    slug: "openrouter/deepseek-v4.1-flash",
     name: "DeepSeek V4.1 Flash",
     shortName: "DeepSeek V4.1",
     subProvider: "custom",
     contextWindow: "256K",
-    effortLevels: GEMINI_FLASH_EFFORTS,
+    effortLevels: TWO_EFFORTS,
     supportsFastMode: false,
   },
   {
@@ -304,6 +285,9 @@ export const INITIAL_FAVORITE_SLUGS: readonly string[] = [
 
 export const INITIAL_HIDDEN_SLUGS: readonly string[] = [
   "anthropic/claude-haiku-5-5",
+  "google/gemini-4-carbon",
+  "xai/grok-4.6",
+  "openrouter/deepseek-v4.1-flash",
   "ollama/qwen3:14b",
 ];
 
@@ -340,33 +324,36 @@ export function resolveModelBySlug(
   return catalog.find((entry) => entry.slug === slug) ?? catalog[0]!;
 }
 
+const EFFORT_ORDINAL_RANK: Readonly<Record<EffortLevelId, number>> = {
+  off: 0,
+  low: 1,
+  medium: 2,
+  high: 3,
+  max: 4,
+};
+
 export function resolveEffectiveEffort(
   model: SpecimenModelEntry,
   requested: EffortLevelId,
 ): ModelEffortOption | null {
   if (model.effortLevels.length === 0) return null;
-  return (
-    model.effortLevels.find((level) => level.id === requested) ??
-    model.effortLevels.find((level) => level.isDefault) ??
-    model.effortLevels[0] ??
-    null
-  );
-}
+  const exact = model.effortLevels.find((level) => level.id === requested);
+  if (exact) return exact;
 
-/**
- * Maps any model's active effort level to an adaptive minimal dot count & filled pips.
- * When a model exposes `off` as its first level, `off` renders as 0 filled pips out of the
- * remaining active levels; higher levels fill up to `count` without ever flipping back to text.
- */
-export function resolveEffortIndicator(
-  model: SpecimenModelEntry,
-  activeEffort: ModelEffortOption | null,
-): { readonly count: number; readonly filled: number } | null {
-  if (!activeEffort || model.effortLevels.length === 0) return null;
-  const startsAtOff = model.effortLevels[0]?.id === "off";
-  const count = startsAtOff ? model.effortLevels.length - 1 : model.effortLevels.length;
-  if (count <= 0) return null;
-  const idx = model.effortLevels.findIndex((level) => level.id === activeEffort.id);
-  if (idx < 0) return null;
-  return { count, filled: startsAtOff ? idx : idx + 1 };
+  const targetRank = EFFORT_ORDINAL_RANK[requested];
+  let best: ModelEffortOption | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const candidate of model.effortLevels) {
+    const distance = Math.abs(EFFORT_ORDINAL_RANK[candidate.id] - targetRank);
+    if (
+      distance < bestDistance ||
+      (distance === bestDistance && candidate.isDefault && !best?.isDefault)
+    ) {
+      best = candidate;
+      bestDistance = distance;
+    }
+  }
+  return (
+    best ?? model.effortLevels.find((level) => level.isDefault) ?? model.effortLevels[0] ?? null
+  );
 }

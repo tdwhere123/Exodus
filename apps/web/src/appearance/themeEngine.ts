@@ -53,7 +53,7 @@ export const EXODUS_BASE_PRESETS: Readonly<Record<ExodusThemeId, ExodusThemePale
     textMuted: "#71675c",
     accent: "#9a5234",
     bubbleUser: "#ede7dc",
-    actionBg: "#29231d",
+    actionBg: "#221e19",
     actionFg: "#faf8f3",
     border: "rgba(45, 36, 25, 0.095)",
     codeBg: "#f1ede3",
@@ -67,7 +67,7 @@ export const EXODUS_BASE_PRESETS: Readonly<Record<ExodusThemeId, ExodusThemePale
     textMuted: "#5e6c65",
     accent: "#2c6a51",
     bubbleUser: "#e3ece5",
-    actionBg: "#234537",
+    actionBg: "#1c2420",
     actionFg: "#f6faf8",
     border: "rgba(26, 42, 33, 0.092)",
     codeBg: "#edf2ec",
@@ -81,7 +81,7 @@ export const EXODUS_BASE_PRESETS: Readonly<Record<ExodusThemeId, ExodusThemePale
     textMuted: "#5e6a79",
     accent: "#325e88",
     bubbleUser: "#e3eaf2",
-    actionBg: "#233b54",
+    actionBg: "#1b222a",
     actionFg: "#f7f9fc",
     border: "rgba(24, 36, 50, 0.092)",
     codeBg: "#edf1f6",
@@ -95,8 +95,8 @@ export const EXODUS_BASE_PRESETS: Readonly<Record<ExodusThemeId, ExodusThemePale
     textMuted: "#84817a",
     accent: "#82ba9c",
     bubbleUser: "#161616",
-    actionBg: "#82ba9c",
-    actionFg: "#0b1410",
+    actionBg: "#eceae4",
+    actionFg: "#141311",
     border: "rgba(255, 255, 255, 0.088)",
     codeBg: "#111111",
   },
@@ -286,14 +286,14 @@ export function deriveThemePreviewPalette(theme: CustomExodusTheme): ExodusTheme
     isExactBaseCanvas && isExactBaseAccent
       ? base.actionBg
       : isDark
-        ? accent
-        : mixHexColors(accent, text, 0.32);
+        ? text
+        : mixHexColors(accent, text, 0.16);
 
   const actionFgCandidate =
     isExactBaseCanvas && isExactBaseAccent
       ? base.actionFg
       : relativeLuminance(actionBg) > 0.32
-        ? "#0b1410"
+        ? "#141311"
         : "#faf8f3";
   const actionFg = ensureAccessibleColor(actionFgCandidate, actionBg, 4.5);
 

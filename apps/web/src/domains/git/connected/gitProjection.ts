@@ -48,7 +48,9 @@ export type GitProjectScope =
 export type GitWorkspaceThreadShell = Pick<
   EnvironmentThreadShell,
   "id" | "projectId" | "title" | "branch" | "worktreePath" | "runtime"
->;
+> & {
+  readonly modelSelection?: { readonly model?: string | undefined } | undefined;
+};
 
 export interface GitWorkspaceCopyEntry {
   readonly copy: GitWorkspaceCopy;
@@ -217,12 +219,17 @@ function resolveAvatarPortraitSrc(avatar: string | null | undefined): string | u
 function resolveBotCopyMetadata(
   domainState: DomainProjectionState | null | undefined,
   botId: BotId,
-): { readonly name?: string | undefined; readonly portraitSrc?: string | undefined } {
+): {
+  readonly name?: string | undefined;
+  readonly portraitSrc?: string | undefined;
+  readonly model?: string | undefined;
+} {
   const bot = domainState?.bots[botId];
   if (!bot) return {};
   return {
     name: bot.name,
     portraitSrc: resolveAvatarPortraitSrc(bot.avatar),
+    model: bot.defaultModel?.model ?? undefined,
   };
 }
 
@@ -323,6 +330,9 @@ export function deriveGitWorkspaceCopies(
           changedFilesCount: input.changedFilesCountByPath?.get(normalizedPath) ?? 0,
           workerId: item.workItemId,
           workerRunning: running,
+          ...((shell?.modelSelection?.model ?? botMeta.model)
+            ? { workerModel: (shell?.modelSelection?.model ?? botMeta.model)! }
+            : {}),
           ...(botMeta.name !== undefined ? { responsibleBotName: botMeta.name } : {}),
           ...(botMeta.portraitSrc !== undefined
             ? { responsibleBotPortraitSrc: botMeta.portraitSrc }

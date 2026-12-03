@@ -19,7 +19,8 @@ vi.mock("~/assets/assetUrls", () => ({
   useAssetUrlState: () => ({ _tag: "Pending" }),
   useAssetUrlRefresh: () => vi.fn(async () => null),
 }));
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/state/exodus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/exodus")>()),
   useExodusDispatchCommand: () => vi.fn(),
   newExodusRequestId: () => "req-rich-live",
 }));

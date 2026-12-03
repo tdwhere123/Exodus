@@ -129,6 +129,11 @@ describe("RichHtmlRenderCard", () => {
 
     expect(firstRender).toBe(secondRender);
     expect(firstRender).toContain('data-slot="rich-html-render-card"');
+    expect(firstRender).toContain('data-slot="rich-html-render-topbar"');
+    expect(firstRender).not.toContain('data-slot="rich-html-render-badge"');
+    expect(firstRender).toContain('data-slot="rich-html-render-title">Latency Breakdown<');
+    expect(firstRender).toContain('data-slot="rich-html-render-fullscreen"');
+    expect(firstRender).not.toContain('data-slot="rich-html-render-open-panel"');
     expect(firstRender).toContain('data-attachment-id="att-chart"');
     expect(firstRender).toContain('data-frame-height="320"');
     expect(firstRender).toContain('sandbox="allow-scripts allow-forms"');
@@ -138,6 +143,10 @@ describe("RichHtmlRenderCard", () => {
     expect(firstRender).toContain("t3-contain-scroll");
     expect(firstRender).toContain('aria-label="Open full screen"');
     expect(firstRender).not.toMatch(/<(?!iframe\b)[a-z0-9-]+[^>]*\stitle="/i);
+
+    const withPanelRender = render(<RichHtmlRenderCard view={view} onOpenInPanel={vi.fn()} />);
+    expect(withPanelRender).toContain('data-slot="rich-html-render-open-panel"');
+    expect(withPanelRender).not.toMatch(/<(?!iframe\b)[a-z0-9-]+[^>]*\stitle="/i);
   });
 
   it("enforces user-activation and safe URL protocol checks", () => {
@@ -230,5 +239,20 @@ describe("RichHtmlRenderCard", () => {
     expect(unavailableResourceHtml).toContain('data-ex-resource-card=""');
     expect(unavailableResourceHtml).toContain("metrics/report.html");
     expect(unavailableResourceHtml).toContain("Unavailable");
+
+    const loadingHtml = render(
+      <RichHtmlRenderCard
+        view={{
+          kind: "html_render",
+          viewId: "loading-1",
+          htmlRender: { attachmentId: "att-pending", title: "Flamegraph", height: 260 },
+          src: null,
+          status: "loading",
+        }}
+      />,
+    );
+    expect(loadingHtml).toContain('data-slot="rich-html-render-loading"');
+    expect(loadingHtml).toContain('data-slot="spinner"');
+    expect(loadingHtml).toContain("Flamegraph");
   });
 });

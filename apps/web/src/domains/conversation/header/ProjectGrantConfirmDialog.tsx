@@ -29,6 +29,7 @@ import { Button } from "~/ui/primitives/button";
 
 import { classifySegmentDispatchResult, formatSegmentCommandError } from "./headerController";
 import type { ProjectGrantRequiredOutcome, SegmentDispatchInput } from "./headerTypes";
+import "./header.css";
 
 export interface ProjectGrantConfirmDialogProps {
   readonly blocker: ProjectGrantRequiredOutcome | null;
@@ -251,11 +252,13 @@ export function ProjectGrantConfirmDialog({
         </DialogHeader>
         {errorMessage !== null ? (
           <DialogPanel>
-            <p role="alert">{errorMessage}</p>
+            <div data-slot="restart-dialog-error" role="alert">
+              <span>{errorMessage}</span>
+            </div>
           </DialogPanel>
         ) : null}
         <DialogFooter>
-          <Button variant="ghost-muted" disabled={submitting} onClick={onClose}>
+          <Button variant="secondary" disabled={submitting} onClick={onClose}>
             <T>Cancel</T>
           </Button>
           <Button disabled={submitting} onClick={() => void handleConfirm()}>

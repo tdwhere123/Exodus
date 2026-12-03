@@ -12,6 +12,7 @@ import {
   type RichChoiceChecklistComponent,
   type RichFormComponent,
   type RichFormFieldValue,
+  type RichOptionCompareComponent,
   type RichViewActionCommand,
   type RichViewActionReceipt,
   type RichViewId,
@@ -58,7 +59,7 @@ export function defaultCreateActionIds(): {
 }
 
 export function resolveInitialChoiceOptionIds(
-  component: RichChoiceChecklistComponent,
+  component: RichChoiceChecklistComponent | RichOptionCompareComponent,
   persistedSelection?: ReadonlyArray<string> | null,
 ): ReadonlyArray<string> {
   if (persistedSelection !== undefined && persistedSelection !== null) {
@@ -70,13 +71,13 @@ export function resolveInitialChoiceOptionIds(
 }
 
 export function toggleChoiceOptionId(
-  component: RichChoiceChecklistComponent,
+  component: RichChoiceChecklistComponent | RichOptionCompareComponent,
   currentIds: ReadonlyArray<string>,
   optionId: string,
 ): ReadonlyArray<string> {
   const option = component.options.find((entry) => entry.optionId === optionId);
   if (option === undefined || option.disabled === true) return currentIds;
-  if (component.selectionMode === "single") {
+  if (component.kind === "option_compare" || component.selectionMode === "single") {
     return [optionId];
   }
   if (currentIds.includes(optionId)) {
@@ -94,7 +95,7 @@ export function buildChoiceActionSubmission(input: {
   readonly requestId: RequestId;
   readonly viewId: RichViewId;
   readonly sourceVersion: EntityVersion;
-  readonly component: RichChoiceChecklistComponent;
+  readonly component: RichChoiceChecklistComponent | RichOptionCompareComponent;
   readonly selectedOptionIds: ReadonlyArray<string>;
   readonly note?: string | undefined;
   readonly resolve?: MessageResolver | undefined;
@@ -110,9 +111,10 @@ export function buildChoiceActionSubmission(input: {
   }
   const validation = validateRichChoiceSelection(input.component, input.selectedOptionIds);
   if (!validation.ok) {
-    const min = input.component.minSelections ?? 0;
+    const min =
+      input.component.kind === "option_compare" ? 1 : (input.component.minSelections ?? 0);
     const max =
-      input.component.selectionMode === "single"
+      input.component.kind === "option_compare" || input.component.selectionMode === "single"
         ? 1
         : (input.component.maxSelections ?? input.component.options.length);
     return {

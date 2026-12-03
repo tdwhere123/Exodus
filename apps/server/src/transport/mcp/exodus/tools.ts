@@ -160,7 +160,7 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
   );
 
 const ExodusUiTool = Tool.make(ExodusUiToolName, {
-  description: `Create a structured interactive view in this conversation. ${RICH_CONTENT_CHANNEL_SELECTION} Components are one of table, metric_compare, excerpt, choice_checklist, form, and artifact_preview. Each malformed component degrades independently without rejecting valid siblings.`,
+  description: `Create a structured interactive view in this conversation. ${RICH_CONTENT_CHANNEL_SELECTION} Components are one of table, chart, metric_compare, spec_sheet, steps, excerpt, choice_checklist, option_compare, form, and artifact_preview. Each malformed component degrades independently without rejecting valid siblings.`,
   parameters: Schema.Struct({
     title: Schema.optional(Schema.NullOr(Schema.String)).annotate({
       description: "Optional view title, at most 160 characters.",
@@ -168,11 +168,11 @@ const ExodusUiTool = Tool.make(ExodusUiToolName, {
     components: Schema.Array(
       Schema.Unknown.annotate({
         description:
-          "One component object. kind must be table, metric_compare, excerpt, choice_checklist, form, or artifact_preview.",
+          "One component object. kind must be table, chart, metric_compare, spec_sheet, steps, excerpt, choice_checklist, option_compare, form, or artifact_preview.",
       }),
     ).annotate({
       description:
-        "Ordered list of the six fixed component kinds: table, metric_compare, excerpt, choice_checklist, form, artifact_preview. A malformed component degrades in place. Empty or non-array payloads are rejected.",
+        "Ordered list of the ten fixed component kinds: table, chart, metric_compare, spec_sheet, steps, excerpt, choice_checklist, option_compare, form, artifact_preview. A malformed component degrades in place. Empty or non-array payloads are rejected.",
     }),
   }),
   success: Schema.Struct({

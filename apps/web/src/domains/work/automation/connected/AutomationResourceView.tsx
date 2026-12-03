@@ -391,17 +391,11 @@ export function ConnectedGlobalAutomations({
         onCreateSubscription={() => openCreateModal("subscription")}
         toolbar={{
           title: <T>Automations & subscriptions</T>,
-          subtitle: (
-            <T>
-              Grouped strictly by responsible Bot, plus deterministic workflows and standalone
-              environment triggers.
-            </T>
-          ),
           actions: (
             <>
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="xs"
                 onClick={() => openCreateModal("subscription")}
               >

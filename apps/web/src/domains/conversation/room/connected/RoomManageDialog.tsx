@@ -13,7 +13,7 @@ import {
   useExodusDispatchCommand,
   useExodusDomainProjection,
 } from "~/state/exodus";
-import { Crown, WarningCircle } from "~/ui/icons";
+import { WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import {
   Dialog,
@@ -308,6 +308,7 @@ function RoomManageDialogBody({
   const showProject = initialIntent === "manage" || initialIntent === "mount_project";
   const showCoordinator = initialIntent === "manage" || initialIntent === "change_coordinator";
   const showMembers = initialIntent === "manage" || initialIntent === "remove_member";
+  const sectionActionVariant = initialIntent === "manage" ? "secondary" : "default";
 
   return (
     <DialogPopup>
@@ -343,6 +344,7 @@ function RoomManageDialogBody({
               <Button
                 type="button"
                 size="sm"
+                variant={sectionActionVariant}
                 disabled={isBusy}
                 onClick={() => void handleRenameSubmit()}
               >
@@ -363,6 +365,7 @@ function RoomManageDialogBody({
             }}
             grantBlocker={grantBlocker}
             isBusy={isBusy}
+            primaryActionVariant={sectionActionVariant}
             onApplyProject={(projectId) => void handleApplyProject(projectId)}
             onGrantAndMount={(blocker) => void handleGrantAndMount(blocker)}
             {...(onConfigureMember ? { onConfigureMember } : {})}
@@ -408,10 +411,10 @@ function RoomManageDialogBody({
                 <Button
                   type="button"
                   size="sm"
+                  variant={sectionActionVariant}
                   disabled={isBusy || selectedCoordinatorId.length === 0}
                   onClick={() => void handleChangeCoordinator(selectedCoordinatorId as BotId)}
                 >
-                  <Crown size={14} aria-hidden="true" />
                   <T>Change Coordinator</T>
                 </Button>
               </div>
@@ -463,7 +466,11 @@ function RoomManageDialogBody({
         {isBusy ? <Spinner size="xs" /> : null}
         <DialogClose
           render={
-            <Button type="button" variant="outline" disabled={isBusy}>
+            <Button
+              type="button"
+              variant={initialIntent === "manage" ? "default" : "ghost-muted"}
+              disabled={isBusy}
+            >
               <T>Done</T>
             </Button>
           }

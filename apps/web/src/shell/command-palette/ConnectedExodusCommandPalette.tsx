@@ -235,7 +235,7 @@ export function ConnectedExodusCommandPalette({
             : subscription.status === "revoked"
               ? translate(msg("Revoked"))
               : translate(msg("Active")),
-        statusTone: subscription.status === "active" ? "info" : "secondary",
+        statusTone: "secondary",
         subscriptionId: subscription.subscriptionId,
         keywords: [subscription.sourceKind, subscription.targetKey],
       }),

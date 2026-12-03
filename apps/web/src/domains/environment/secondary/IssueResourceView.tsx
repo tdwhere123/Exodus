@@ -32,7 +32,7 @@ export default function IssueResourceView({ resource, visible }: ViewProps<"issu
           <span data-slot="secondary-resource-title">
             <Var>{resource.key}</Var>
           </span>
-          <Badge variant="outline">{resource.tracker}</Badge>
+          <Badge variant="secondary">{resource.tracker}</Badge>
         </div>
         <div data-slot="secondary-resource-actions">
           <Button size="xs" variant="ghost" onClick={() => appendIssueReference(reference)}>

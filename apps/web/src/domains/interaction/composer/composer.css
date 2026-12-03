@@ -266,22 +266,24 @@
 [data-slot="composer-model-trigger"] {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
+  gap: 5.5px;
+  height: 28px;
   padding: 0 8px;
   border: 0;
-  border-radius: var(--ex-radius-control);
+  border-radius: var(--ex-radius-pill);
   background: transparent;
   color: var(--ex-text);
-  font-size: var(--ex-text-ui);
+  font-size: var(--ex-text-caption);
   font-weight: var(--ex-weight-medium);
+  letter-spacing: -0.01em;
   cursor: pointer;
   transition:
     background-color var(--ex-duration-micro) var(--ex-ease-crisp),
     color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
-[data-slot="composer-model-trigger"]:hover:not(:disabled) {
+[data-slot="composer-model-trigger"]:hover:not(:disabled),
+[data-slot="composer-model-trigger"][data-popup-open] {
   background-color: var(--ex-hover-fill);
 }
 
@@ -290,9 +292,42 @@
   box-shadow: inset 0 0 0 1.5px var(--ex-focus-ring);
 }
 
+[data-slot="composer-model-label"] {
+  max-width: 184px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 [data-slot="composer-model-effort"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
   font-weight: var(--ex-weight-regular);
+}
+
+[data-slot="composer-model-sep"] {
+  opacity: 0.68;
+}
+
+[data-slot="composer-model-chevron"] {
+  flex: none;
+  color: var(--ex-text-muted);
+  opacity: 0.5;
+  transition:
+    transform var(--ex-duration-micro) var(--ex-ease-crisp),
+    opacity var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="composer-model-trigger"]:hover [data-slot="composer-model-chevron"],
+[data-slot="composer-model-chevron"][data-open] {
+  opacity: 0.78;
+}
+
+[data-slot="composer-model-chevron"][data-open] {
+  transform: rotate(180deg);
 }
 
 [data-slot="composer-send-button"],
@@ -346,48 +381,78 @@
 }
 
 [data-slot="composer-model-popover"] {
-  display: grid;
-  gap: 8px;
-  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 268px;
+  max-width: calc(100vw - 24px);
+  padding: 6px;
+  box-sizing: border-box;
   font-size: var(--ex-text-caption);
 }
 
-[data-slot="composer-model-section-title"] {
-  color: var(--ex-text-muted);
-  font-size: var(--ex-text-micro);
-  font-weight: var(--ex-weight-medium);
-  padding: 2px 6px;
+[data-slot="composer-model-list"] {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 216px;
+  overflow-y: auto;
 }
 
 [data-slot="composer-model-option"] {
   display: flex;
+  height: 32px;
   width: 100%;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 8px;
+  padding: 0 8px;
   border: 0;
-  border-radius: var(--ex-radius-control);
+  border-radius: 9px;
   background: transparent;
   color: var(--ex-text);
+  font-size: var(--ex-text-caption);
+  font-weight: var(--ex-weight-regular);
   cursor: pointer;
   text-align: start;
+  transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
-[data-slot="composer-model-option"]:hover,
-[data-slot="composer-model-option"][aria-checked="true"] {
+[data-slot="composer-model-option"]:hover {
   background-color: var(--ex-hover-fill);
 }
 
+[data-slot="composer-model-option"][aria-checked="true"] {
+  background-color: var(--ex-well-bg);
+  font-weight: var(--ex-weight-medium);
+}
+
+[data-slot="composer-model-option-lead"] {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+[data-slot="composer-model-option-name"] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-slot="composer-model-effort-collapse"] {
+  overflow: hidden;
+}
+
 [data-slot="composer-model-empty"] {
-  padding: 4px 6px;
+  padding: 6px 8px;
   color: var(--ex-text-muted);
   font-size: var(--ex-text-caption);
 }
 
 [data-slot="composer-model-scope"] {
-  padding: 4px 6px 0;
-  border-top: 1px solid var(--ex-border);
+  padding: 2px 6px;
   color: var(--ex-text-muted);
   font-size: var(--ex-text-micro);
 }

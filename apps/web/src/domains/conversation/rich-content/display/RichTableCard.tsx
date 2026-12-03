@@ -15,13 +15,12 @@ import type {
   RichViewLocalActionEnvelope,
 } from "@exodus/contracts/content";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { cn } from "~/ui/cn";
 import { CaretDown, CaretUp, CaretUpDown, MagnifyingGlass, X } from "~/ui/icons";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/ui/layout/table";
 import { Button } from "~/ui/primitives/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "~/ui/primitives/input-group";
 
 import {
   formatTableCellText,
@@ -70,6 +69,9 @@ export function RichTableCard({
   const [internalUiState, setInternalUiState] = useState<RichContentLocalUiState>(() =>
     buildInitialTableUiState(viewId, component, initialLocalState),
   );
+  const [filterExpanded, setFilterExpanded] = useState(false);
+  const filterInputRef = useRef<HTMLInputElement | null>(null);
+  const autoFocusPendingRef = useRef(false);
 
   const effectiveState =
     localState ?? selectComponentLocalState(internalUiState, viewId, component.componentId);
@@ -128,63 +130,108 @@ export function RichTableCard({
     );
   };
 
+  const attachFilterInput = (node: HTMLInputElement | null) => {
+    filterInputRef.current = node;
+    if (node !== null && autoFocusPendingRef.current) {
+      autoFocusPendingRef.current = false;
+      node.focus();
+    }
+  };
+
   const totalRows = component.rows.length;
   const shownRows = displayRows.length;
   const trimmedFilter = filterQuery.trim();
+  const isSmallTable = totalRows <= 5;
+  const showFilterInput =
+    hasFilterableColumn &&
+    totalRows > 0 &&
+    (!isSmallTable || filterQuery.length > 0 || filterExpanded);
+  const showFilterToggle = hasFilterableColumn && totalRows > 0 && !showFilterInput;
+  const showRowCount = trimmedFilter.length > 0 || totalRows > 5;
+  const headingTitle = component.title ?? gt("Data table");
 
   return (
     <section
-      aria-label={component.title ?? gt("Data table")}
+      aria-label={headingTitle}
       className={cn(className)}
       data-component-id={component.componentId}
       data-component-kind="table"
       data-slot="rich-display-card"
     >
-      {(component.title !== undefined || hasFilterableColumn) && (
-        <div data-slot="rich-table-toolbar">
-          <div data-slot="rich-card-heading">
-            {component.title !== undefined && (
-              <h4 data-slot="rich-card-title">{component.title}</h4>
-            )}
+      <div data-slot="rich-table-toolbar">
+        <div data-slot="rich-card-heading">
+          <h4 data-slot="rich-card-title">{headingTitle}</h4>
+          {showRowCount && (
             <span data-ex-tabular="" data-slot="rich-card-meta">
               {trimmedFilter.length > 0
-                ? gt("{shown} of {total} rows", { shown: shownRows, total: totalRows })
+                ? `${shownRows} / ${totalRows}`
                 : gt("{count, plural, one {{count} row} other {{count} rows}}", {
                     count: totalRows,
                   })}
             </span>
-          </div>
-          {hasFilterableColumn && totalRows > 0 && (
-            <div data-slot="rich-table-filter">
-              <InputGroup>
-                <InputGroupAddon align="inline-start">
-                  <MagnifyingGlass aria-hidden />
-                </InputGroupAddon>
-                <InputGroupInput
-                  aria-label={component.filterPlaceholder ?? gt("Filter table rows")}
-                  onChange={(event) => handleFilterChange(event.currentTarget.value)}
-                  placeholder={component.filterPlaceholder ?? gt("Filter rows...")}
-                  size="compact"
-                  type="search"
-                  value={filterQuery}
-                />
-                {filterQuery.length > 0 && (
-                  <InputGroupAddon align="inline-end">
-                    <Button
-                      aria-label={gt("Clear filter")}
-                      onClick={() => handleFilterChange("")}
-                      size="icon-micro"
-                      variant="ghost-muted"
-                    >
-                      <X aria-hidden />
-                    </Button>
-                  </InputGroupAddon>
-                )}
-              </InputGroup>
-            </div>
           )}
         </div>
-      )}
+        {showFilterToggle && (
+          <Button
+            aria-expanded={false}
+            aria-label={component.filterPlaceholder ?? gt("Filter table rows")}
+            data-slot="rich-table-filter-toggle"
+            onClick={() => {
+              autoFocusPendingRef.current = true;
+              setFilterExpanded(true);
+            }}
+            size="icon-xs"
+            variant="ghost-muted"
+          >
+            <MagnifyingGlass aria-hidden size={14} />
+          </Button>
+        )}
+        {showFilterInput && (
+          <div data-slot="rich-table-filter">
+            <div data-slot="rich-table-search">
+              <MagnifyingGlass aria-hidden data-slot="rich-table-search-icon" size={13} />
+              <input
+                ref={attachFilterInput}
+                aria-label={component.filterPlaceholder ?? gt("Filter table rows")}
+                data-slot="rich-table-search-input"
+                onChange={(event) => handleFilterChange(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    if (filterQuery.length > 0) {
+                      handleFilterChange("");
+                    }
+                    setFilterExpanded(false);
+                  }
+                }}
+                placeholder={component.filterPlaceholder ?? gt("Filter rows...")}
+                type="search"
+                value={filterQuery}
+              />
+              {(filterQuery.length > 0 || (filterExpanded && isSmallTable)) && (
+                <Button
+                  aria-label={gt("Clear filter")}
+                  data-slot="rich-table-filter-clear"
+                  onClick={() => {
+                    if (filterQuery.length > 0) {
+                      handleFilterChange("");
+                      if (isSmallTable) {
+                        filterInputRef.current?.focus();
+                      }
+                    } else {
+                      setFilterExpanded(false);
+                    }
+                  }}
+                  size="icon-micro"
+                  variant="ghost-muted"
+                >
+                  <X aria-hidden />
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
 
       <div data-slot="rich-table-frame">
         {totalRows === 0 ? (
@@ -198,7 +245,14 @@ export function RichTableCard({
                 No rows match <Var>{trimmedFilter}</Var>.
               </T>
             </span>
-            <Button onClick={() => handleFilterChange("")} size="xs" variant="outline">
+            <Button
+              onClick={() => {
+                handleFilterChange("");
+                setFilterExpanded(false);
+              }}
+              size="xs"
+              variant="secondary"
+            >
               <T>Clear filter</T>
             </Button>
           </div>

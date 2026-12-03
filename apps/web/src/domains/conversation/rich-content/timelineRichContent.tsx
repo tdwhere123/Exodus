@@ -463,7 +463,7 @@ function UnresolvedL2ViewCard({
         {effectiveStatus === "error" && onRequestViewReplay !== undefined ? (
           <Button
             size="compact"
-            variant="outline"
+            variant="secondary"
             onClick={() => onRequestViewReplay(viewId, { force: true })}
           >
             <T>Retry</T>

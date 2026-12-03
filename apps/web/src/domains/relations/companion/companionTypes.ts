@@ -69,6 +69,7 @@ export interface CompanionWorkerSummary {
   readonly title: string;
   readonly elapsedLabel: string;
   readonly state?: CompanionWorkerState;
+  readonly modelLabel?: string | undefined;
   readonly workCopyLabel?: string;
   readonly responsibleBotPortraitSrc?: string;
   readonly responsibleBotName?: string;
@@ -99,6 +100,7 @@ export interface CompanionBotModel {
   readonly portrait?: ReactNode;
   readonly portraitSrc?: string;
   readonly portraitAlt?: string;
+  readonly modelId?: string | null | undefined;
   readonly modelLabel: string;
   readonly effortLabel?: string | null;
   readonly contextUsage: BotContextUsage | null;

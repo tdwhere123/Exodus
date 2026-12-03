@@ -39,7 +39,7 @@ const LIST_CURSOR_PATTERN =
 export const listCursorKey = (host: string, repository: string) =>
   `${host} ${repository.toLowerCase()}`;
 
-export const parseListCursor = (raw: string): ListCursor | null => {
+const parseListCursor = (raw: string): ListCursor | null => {
   const match = LIST_CURSOR_PATTERN.exec(raw);
   if (match === null) return null;
   const seenAt = match[3];
@@ -51,7 +51,7 @@ export const parseListCursor = (raw: string): ListCursor | null => {
   };
 };
 
-export const listCursorAt = (
+const listCursorAt = (
   previous: ListCursor | undefined,
   boundary: string,
   fetched: ReadonlyArray<ProviderChangeRequest>,
@@ -66,7 +66,7 @@ export const listCursorAt = (
   return resumeAfter === undefined ? cursor : `${cursor}|${resumeAfter}`;
 };
 
-export const nextListCursor = (
+const nextListCursor = (
   previous: ListCursor | undefined,
   fetched: ReadonlyArray<ProviderChangeRequest>,
   delivered: ReadonlyArray<ProviderChangeRequest>,
@@ -78,7 +78,7 @@ export const nextListCursor = (
   return listCursorAt(previous, oldest.updatedAt, fetched, cursorAdvance, resumeAfter);
 };
 
-export const matchesRowFilters = (
+const matchesRowFilters = (
   item: ProviderChangeRequest,
   filters: PullRequestListFilters | undefined,
   viewer: string,
@@ -104,7 +104,7 @@ export const matchesRowFilters = (
   );
 };
 
-export const toListEntry = (input: {
+const toListEntry = (input: {
   readonly project: SupportedProject;
   readonly item: ProviderChangeRequest;
   readonly viewer: string;
@@ -179,7 +179,7 @@ export type ListReadContext = {
 const cursorOf = (ctx: ListReadContext, project: SupportedProject): ListCursor | undefined =>
   ctx.continuation?.get(project.cursorKey);
 
-export const readListSlice = (
+const readListSlice = (
   ctx: ListReadContext,
   project: SupportedProject,
   cursor: ListCursor | undefined,
@@ -252,7 +252,7 @@ export const readListSlice = (
     );
 };
 
-export const readListRepository = (
+const readListRepository = (
   ctx: ListReadContext,
   project: SupportedProject,
 ): Effect.Effect<RepositoryBatch> => {
@@ -279,7 +279,7 @@ export const readListRepository = (
   );
 };
 
-export const readListTogether = (
+const readListTogether = (
   ctx: ListReadContext,
   chunk: ReadonlyArray<SupportedProject>,
 ): Effect.Effect<ReadonlyArray<RepositoryBatch>> => {
@@ -325,7 +325,7 @@ export const readListTogether = (
   );
 };
 
-export const fileAcrossRows = (
+const fileAcrossRows = (
   ctx: ListReadContext,
   chunk: ReadonlyArray<SupportedProject>,
   page: ProviderBatchedChangeRequestPage,

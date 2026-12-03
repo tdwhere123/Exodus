@@ -1,28 +1,17 @@
-import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { BotId, EnvironmentId, RoomId } from "@exodus/contracts/protocol/identity";
-import { msg } from "gt-react";
 import type * as React from "react";
 import { useRef, useState } from "react";
 
 import { RoomHeader } from "~/domains/conversation/room/RoomHeader";
 import { RoomAvatarStack } from "~/domains/relations/avatar/RoomAvatarStack";
-import { m } from "~/i18n/messages";
 import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
-import {
-  newExodusRequestId,
-  useExodusDispatchCommand,
-  useExodusDomainProjection,
-} from "~/state/exodus";
+import { useExodusDispatchCommand, useExodusDomainProjection } from "~/state/exodus";
 
 import { ConnectedRoomCompanionCard } from "./ConnectedRoomCompanionCard";
 import { RoomManageDialog } from "./RoomManageDialog";
-import {
-  buildAddRoomMemberPlan,
-  classifyRoomCommandDispatchResult,
-  projectRoomManagementState,
-} from "./roomManagementController";
+import { projectRoomManagementState } from "./roomManagementController";
 import type {
   AnyRoomManagementEnvelope,
   RoomManageIntent,
@@ -71,7 +60,6 @@ export function ConnectedRoomHeader({
   const [manageDialogOpen, setManageDialogOpen] = useState(false);
   const [manageIntent, setManageIntent] = useState<RoomManageIntent>("manage");
   const [manageTargetBotId, setManageTargetBotId] = useState<BotId | null>(null);
-  const [headerError, setHeaderError] = useState<string | null>(null);
 
   const companionAnchorRef = useRef<HTMLButtonElement | null>(null);
 
@@ -106,37 +94,9 @@ export function ConnectedRoomHeader({
   }
 
   function openManage(intent: RoomManageIntent, targetBotId: BotId | null = null) {
-    setHeaderError(null);
     setManageIntent(intent);
     setManageTargetBotId(targetBotId);
     setManageDialogOpen(true);
-  }
-
-  async function dispatchInline(envelope: AnyRoomManagementEnvelope) {
-    setHeaderError(null);
-    try {
-      const outcome = classifyRoomCommandDispatchResult(await handleDispatch(envelope));
-      if (outcome.kind !== "accepted") {
-        setHeaderError(outcome.message);
-      }
-    } catch (error) {
-      setHeaderError(errorDisplayMessage(error, m) ?? m(msg("Room update failed.")));
-    }
-  }
-
-  async function handleAddMember(botId: string) {
-    if (!resolvedState || !projected) {
-      return;
-    }
-    const plan = buildAddRoomMemberPlan(resolvedState, projected.room, {
-      requestId: newExodusRequestId(),
-      botId: botId as BotId,
-    });
-    if (plan.kind !== "ready") {
-      setHeaderError(plan.message);
-      return;
-    }
-    await dispatchInline(plan.envelope);
   }
 
   return (
@@ -145,7 +105,6 @@ export function ConnectedRoomHeader({
         title={projected.name}
         members={projected.headerMembers}
         coordinatorId={projected.coordinatorBotId}
-        {...(projected.coordinatorName ? { coordinatorName: projected.coordinatorName } : {})}
         {...(projected.projectName ? { projectName: projected.projectName } : {})}
         avatarStack={
           <RoomAvatarStack
@@ -155,7 +114,6 @@ export function ConnectedRoomHeader({
             interactive
           />
         }
-        errorMessage={headerError}
         companionSlot={
           renderInlineCompanion ? (
             <ConnectedRoomCompanionCard
@@ -181,8 +139,6 @@ export function ConnectedRoomHeader({
         {...(renderInlineCompanion
           ? { onToggleCompanion: handleToggleCompanion }
           : { onOpenCompanion: handleToggleCompanion })}
-        availableBots={projected.availableHeaderBots}
-        onAddMember={(botId) => void handleAddMember(botId)}
         trailingActions={trailingActions}
       />
 

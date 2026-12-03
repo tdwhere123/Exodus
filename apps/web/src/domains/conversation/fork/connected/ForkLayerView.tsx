@@ -23,7 +23,8 @@ import {
   useExodusDispatchCommand,
   useExodusDomainProjection,
 } from "~/state/exodus";
-import { CaretDown, Check, Cpu, GitFork, WarningCircle } from "~/ui/icons";
+import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
+import { CaretDown, Check, WarningCircle } from "~/ui/icons";
 import {
   Menu,
   MenuItem,
@@ -191,7 +192,7 @@ export function ForkLayerView({
 
   const modelBadgeContent = (
     <>
-      <Cpu size={12} aria-hidden="true" />
+      <ProviderMark id={resolveProviderMarkId(view.modelLabel)} size={13} />
       <span>
         {view.isModelOverridden ? (
           <T>
@@ -268,7 +269,7 @@ export function ForkLayerView({
           <TooltipTrigger
             render={
               <Badge
-                variant={view.isModelOverridden ? "info" : "secondary"}
+                variant="secondary"
                 size="sm"
                 data-slot="fork-layer-model-badge"
                 data-override={view.isModelOverridden ? "true" : "false"}
@@ -307,7 +308,6 @@ export function ForkLayerView({
           projectName={view.projectTitle}
           modeBadge={
             <Badge variant="secondary" size="sm">
-              <GitFork size={11} aria-hidden="true" />
               <span>{view.modeLabel}</span>
             </Badge>
           }
@@ -340,7 +340,7 @@ export function ForkLayerView({
               </div>
             </div>
             {view.fork !== null ? (
-              <Button size="compact" variant="outline" onClick={() => setFailureDialogOpen(true)}>
+              <Button size="compact" variant="secondary" onClick={() => setFailureDialogOpen(true)}>
                 <T>Continue with summary</T>
               </Button>
             ) : null}

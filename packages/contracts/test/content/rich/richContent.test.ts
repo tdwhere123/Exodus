@@ -532,10 +532,130 @@ describe("Rich content envelopes, validators, and action errors", () => {
     expect(RICH_UI_VIEW_LIMITS.maxBytes).toBeGreaterThan(0);
 
     expect(isRichUiComponentKind("table")).toBe(true);
+    expect(isRichUiComponentKind("chart")).toBe(true);
+    expect(isRichUiComponentKind("spec_sheet")).toBe(true);
+    expect(isRichUiComponentKind("steps")).toBe(true);
+    expect(isRichUiComponentKind("option_compare")).toBe(true);
     expect(isRichUiComponentKind("html_widget")).toBe(false);
+    expect(getRichUiComponentSpec("chart").interactionChannel).toBe("local");
+    expect(getRichUiComponentSpec("spec_sheet").interactionChannel).toBe("readonly");
+    expect(getRichUiComponentSpec("steps").interactionChannel).toBe("readonly");
     expect(getRichUiComponentSpec("choice_checklist").interactionChannel).toBe("server");
+    expect(getRichUiComponentSpec("option_compare").interactionChannel).toBe("server");
     expect(getRichUiComponentSpec("artifact_preview").sourceScoped).toBe(true);
     expect(getRichUiComponentSpec("table").limits.maxColumns).toBe(RICH_UI_TABLE_MAX_COLUMNS);
+
+    const structuredBundle = parseRichViewComponents([
+      {
+        kind: "spec_sheet",
+        componentId: "spec-env",
+        title: "Deployment configuration",
+        items: [
+          { label: "Region", value: "ap-northeast-1", mono: true, copyable: true },
+          { label: "Replicas", value: 3 },
+          { label: "Zero-downtime", value: true },
+        ],
+      },
+      {
+        kind: "steps",
+        componentId: "steps-rollout",
+        title: "Rollout milestones",
+        steps: [
+          { title: "Schema migration", status: "done", meta: "1.2s" },
+          {
+            title: "Canary 10% verification",
+            status: "active",
+            description: "Monitoring P95 latency",
+          },
+          { title: "Full promotion", status: "waiting" },
+        ],
+      },
+      {
+        kind: "option_compare",
+        componentId: "compare-db",
+        title: "Persistence strategy",
+        allowContinue: true,
+        options: [
+          {
+            optionId: "sqlite-wal",
+            label: "SQLite WAL + Outbox",
+            badge: "Recommended",
+            summary: "Single-file transactional durability with zero external broker.",
+            points: ["Atomic event + receipt commit", "Sub-millisecond local reads"],
+            selected: true,
+          },
+          {
+            optionId: "dual-write",
+            label: "Dual-write queue",
+            summary: "Separate broker and relational store.",
+            points: ["Extra reconciliation surface", "Higher operational overhead"],
+          },
+        ],
+      },
+      {
+        kind: "option_compare",
+        componentId: "compare-bad-single",
+        options: [{ optionId: "only-one", label: "Single option" }],
+      },
+    ]);
+    expect(structuredBundle.ok).toBe(true);
+    if (structuredBundle.ok) {
+      expect(structuredBundle.validCount).toBe(3);
+      expect(structuredBundle.degradedCount).toBe(1);
+      expect(structuredBundle.components.map((c) => c.kind)).toEqual([
+        "spec_sheet",
+        "steps",
+        "option_compare",
+        "degraded",
+      ]);
+      const compareComp = structuredBundle.components[2];
+      if (compareComp?.kind === "option_compare") {
+        expect(validateRichChoiceSelection(compareComp, ["sqlite-wal"])).toEqual({
+          ok: true,
+          selectedOptionIds: ["sqlite-wal"],
+          selectedLabels: ["SQLite WAL + Outbox"],
+        });
+        expect(validateRichChoiceSelection(compareComp, [])).toEqual({ ok: false });
+        expect(validateRichChoiceSelection(compareComp, ["sqlite-wal", "dual-write"])).toEqual({
+          ok: false,
+        });
+      }
+    }
+
+    const validChart = parseRichViewComponents([
+      {
+        kind: "chart",
+        componentId: "chart-latency",
+        chartType: "area",
+        title: "P95 latency",
+        unit: "ms",
+        labels: ["Mon", "Tue", "Wed"],
+        series: [
+          { label: "Before", values: [48, null, 42] },
+          { label: "After", values: [22, 20, 18] },
+        ],
+      },
+      {
+        kind: "chart",
+        componentId: "chart-bad-donut",
+        chartType: "donut",
+        labels: ["A", "B"],
+        series: [{ label: "Share", values: [-5, 10] }],
+      },
+      {
+        kind: "chart",
+        componentId: "chart-mismatched",
+        chartType: "bar",
+        labels: ["A", "B", "C"],
+        series: [{ label: "Count", values: [1, 2] }],
+      },
+    ]);
+    expect(validChart.ok).toBe(true);
+    if (validChart.ok) {
+      expect(validChart.validCount).toBe(1);
+      expect(validChart.degradedCount).toBe(2);
+      expect(validChart.components.map((c) => c.kind)).toEqual(["chart", "degraded", "degraded"]);
+    }
 
     expect(
       exceedsRichUiComponentLimit({

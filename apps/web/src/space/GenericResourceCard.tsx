@@ -3,6 +3,7 @@ import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource
 import { T, useMessages } from "gt-react";
 
 import { Check, SlidersHorizontal, WarningCircle } from "~/ui/icons";
+import { Button } from "~/ui/primitives/button";
 import {
   describeResourceKind,
   describeResourceSummary,
@@ -30,6 +31,7 @@ export function GenericResourceCard<K extends ResourceRefKind = ResourceRefKind>
     ? manifest.title(resource, translate)
     : describeResourceTitle(resource, translate);
   const summary = describeResourceSummary(resource);
+  const showSummary = summary.length > 0 && summary !== title;
   const identityKey = resourceRefIdentityKey(resource);
   const canEnable =
     reason === "disabled" && manifest?.disableable !== false && onEnable !== undefined;
@@ -39,22 +41,23 @@ export function GenericResourceCard<K extends ResourceRefKind = ResourceRefKind>
       data-ex-resource-card=""
       data-ex-resource-kind={resource.kind}
       data-ex-resource-reason={reason}
+      data-ex-resource-identity={identityKey}
       aria-label={title}
     >
       <div data-ex-resource-card-header="">
         <span data-ex-resource-kind-badge="">
-          <KindIcon size={14} weight="duotone" aria-hidden="true" />
+          <KindIcon size={14} weight="regular" aria-hidden="true" />
           <span>{translate(descriptor.label)}</span>
         </span>
         <span data-ex-resource-status="">
           {reason === "disabled" ? (
             <>
-              <SlidersHorizontal size={12} weight="light" aria-hidden="true" />
+              <SlidersHorizontal size={12} weight="regular" aria-hidden="true" />
               <T>Disabled</T>
             </>
           ) : (
             <>
-              <WarningCircle size={12} weight="light" aria-hidden="true" />
+              <WarningCircle size={12} weight="regular" aria-hidden="true" />
               <T>Unavailable</T>
             </>
           )}
@@ -62,30 +65,27 @@ export function GenericResourceCard<K extends ResourceRefKind = ResourceRefKind>
       </div>
 
       <h3 data-ex-resource-card-title="">{title}</h3>
-      <p data-ex-resource-card-summary="">{summary}</p>
-      <code data-ex-resource-card-identity="">{identityKey}</code>
+      {showSummary ? <p data-ex-resource-card-summary="">{summary}</p> : null}
 
       <p data-ex-resource-card-note="">
         {reason === "disabled" ? (
-          <T>
-            This component is currently disabled, so its code and subscriptions remain unloaded.
-          </T>
+          <T>This view is turned off. Enable it to open it here.</T>
         ) : (
-          <T>No specialized view is registered for this resource kind in this workspace.</T>
+          <T>This item cannot be opened in this view.</T>
         )}
       </p>
 
       {canEnable ? (
         <div data-ex-resource-card-actions="">
-          <button
-            type="button"
-            data-ex-button="primary"
+          <Button
+            variant="default"
+            size="sm"
             data-testid="generic-resource-enable"
             onClick={onEnable}
           >
             <Check size={14} weight="regular" aria-hidden="true" />
-            <T>Enable component</T>
-          </button>
+            <T>Enable view</T>
+          </Button>
         </div>
       ) : null}
     </section>

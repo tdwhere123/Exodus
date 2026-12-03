@@ -88,7 +88,6 @@ export {
   TerminalWriteError,
 };
 
-export { BoundedTerminalHistory } from "./TerminalHistory.ts";
 export { TerminalCwdRecovery } from "./TerminalSession.ts";
 export type { ShellCandidate } from "./TerminalShell.ts";
 

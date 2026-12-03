@@ -109,11 +109,21 @@
   background: transparent;
   color: var(--ex-text-muted);
   cursor: pointer;
+  outline: none;
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
 [data-slot="commit-detail-inline-copy"]:hover {
   background-color: var(--ex-hover-fill);
   color: var(--ex-text);
+}
+
+[data-slot="commit-detail-inline-copy"]:focus-visible {
+  box-shadow:
+    0 0 0 1px var(--ex-focus-rim),
+    0 0 0 3px var(--ex-focus-halo);
 }
 
 [data-slot="commit-files-bar"] {

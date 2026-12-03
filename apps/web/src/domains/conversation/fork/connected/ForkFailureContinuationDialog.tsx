@@ -13,7 +13,7 @@ import { T, Var, useGT } from "gt-react";
 import { useId, useState } from "react";
 
 import { randomUUID } from "~/host/identity/clientIds";
-import { GitFork, Info, WarningCircle } from "~/ui/icons";
+import { WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import {
   Dialog,
@@ -265,17 +265,13 @@ function ForkFailureContinuationDialogContent({
         </DialogDescription>
       </DialogHeader>
 
-      <DialogPanel>
+      <DialogPanel data-slot="fork-dialog-panel">
         {failure !== null ? (
           <div
             data-slot={isCrossProject ? "fork-dialog-notice" : "fork-dialog-error"}
             role={isCrossProject ? "status" : "alert"}
           >
-            {isCrossProject ? (
-              <GitFork size={15} aria-hidden="true" />
-            ) : (
-              <WarningCircle size={15} weight="fill" aria-hidden="true" />
-            )}
+            {!isCrossProject ? <WarningCircle size={15} weight="fill" aria-hidden="true" /> : null}
             <div data-slot="fork-dialog-notice-copy">
               <span>{failure.message}</span>
               {failure.detail ? (
@@ -288,7 +284,6 @@ function ForkFailureContinuationDialogContent({
         {canContinue ? (
           <>
             <div data-slot="fork-dialog-notice" role="status">
-              <Info size={16} aria-hidden="true" />
               <span>
                 <T>
                   Summary continuation creates a fresh branch in <Var>{resolvedTargetLabel}</Var>{" "}
@@ -322,11 +317,12 @@ function ForkFailureContinuationDialogContent({
       </DialogPanel>
 
       <DialogFooter>
-        <Button variant="ghost" disabled={submitting} onClick={() => onOpenChange(false)}>
+        <Button variant="ghost-muted" disabled={submitting} onClick={() => onOpenChange(false)}>
           <T>Cancel</T>
         </Button>
         {canContinue ? (
           <Button
+            variant="default"
             data-slot="dialog-action"
             disabled={submitting || !onDispatchEnvelope}
             aria-busy={submitting}
@@ -338,10 +334,7 @@ function ForkFailureContinuationDialogContent({
                 <T>Creating branch…</T>
               </>
             ) : (
-              <>
-                <GitFork size={14} aria-hidden="true" />
-                <T>Continue with summary</T>
-              </>
+              <T>Continue with summary</T>
             )}
           </Button>
         ) : null}

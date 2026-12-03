@@ -94,7 +94,8 @@ function currentControls(): TimelineSlotControls {
   return controls;
 }
 
-vi.mock("~/state/environments", () => ({
+vi.mock("~/state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/environments")>()),
   usePrimaryEnvironmentId: () => environmentId,
   readPrimaryEnvironmentId: () => environmentId,
   useEnvironmentProviders: () => new Map([[environmentId, mocked.providers]]),

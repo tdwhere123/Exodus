@@ -89,7 +89,7 @@ export function PortraitPicker({
           />
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="compact"
             onClick={() => fileInput.current?.click()}
           >

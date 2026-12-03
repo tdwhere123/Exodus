@@ -21,6 +21,11 @@
   border-radius: var(--ex-radius-pill);
 }
 
+[data-slot="neighbor-avatar"][data-variant="headshot"] [data-slot="neighbor-avatar-stage"] {
+  overflow: hidden;
+  border-radius: var(--ex-radius-pill);
+}
+
 [data-slot="neighbor-avatar"][data-variant="half-body"][data-shape="open"]
   [data-slot="neighbor-avatar-stage"] {
   border-radius: var(--ex-radius-floating);
@@ -43,8 +48,9 @@
   );
 }
 
-/* Avoid double-layering the backdrop since the outer stage already owns it. */
-[data-slot="neighbor-avatar-stage"] [data-slot="portrait-stage"][data-shape="open"] {
+/* Avoid double-layering the backdrop for open half-body illustrations since the outer stage owns it. */
+[data-slot="neighbor-avatar-stage"]
+  [data-slot="portrait-stage"][data-variant="half-body"][data-shape="open"] {
   background: none;
 }
 
@@ -136,7 +142,7 @@
   align-items: center;
   justify-content: center;
   padding: 0 5px;
-  border: 1px solid var(--ex-border);
+  border: 0;
   border-radius: var(--ex-radius-pill);
   background: var(--ex-surface-subtle);
   color: var(--ex-text-muted);
@@ -154,9 +160,9 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--ex-border);
+  border: 0;
   border-radius: var(--ex-radius-pill);
-  background: var(--ex-surface-subtle);
+  background: var(--ex-well-bg);
   color: var(--ex-text-muted);
 }
 

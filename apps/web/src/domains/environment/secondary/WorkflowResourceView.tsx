@@ -33,7 +33,7 @@ export default function WorkflowResourceView({ resource, visible }: ViewProps<"w
           <span data-slot="secondary-resource-title">
             <Var>{label}</Var>
           </span>
-          <Badge variant="outline">{gt("Workflow")}</Badge>
+          <Badge variant="secondary">{gt("Workflow")}</Badge>
         </div>
         <div data-slot="secondary-resource-actions">
           <Button size="xs" variant="ghost" onClick={() => appendWorkflowReference(reference)}>

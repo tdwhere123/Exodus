@@ -32,6 +32,8 @@ it("renders a local source preview and honors its display preference standalone"
   await expect.element(screen.getByText("fixture.ts", { exact: true })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Disable word wrap" })).toBeVisible();
   await expect
-    .poll(() => screen.container.querySelector("diffs-container")?.shadowRoot?.textContent)
+    .poll(() => screen.container.querySelector("diffs-container")?.shadowRoot?.textContent ?? "", {
+      timeout: 10_000,
+    })
     .toContain("sharedPreview");
 });

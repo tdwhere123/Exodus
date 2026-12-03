@@ -1,6 +1,5 @@
 import { T, useGT } from "gt-react";
 
-import { GitFork } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 
 import "./fork.css";
@@ -26,23 +25,29 @@ export function ForkAnchorCard({
   return (
     <div data-slot="fork-anchor">
       <div data-slot="fork-identity">
-        <GitFork size={16} aria-hidden="true" />
-        <div>
-          <p data-slot="fork-anchor-title">{title}</p>
-          <div data-slot="fork-meta" data-anchor="">
-            <span>{turnLabel}</span>
-            {statusLabel && <span>{statusLabel}</span>}
-            <span
-              data-slot="fork-model-tag"
-              aria-label={gt("Fork model: {model}", { model: modelLabel })}
-            >
-              {modelLabel}
-            </span>
-          </div>
+        <span data-slot="fork-anchor-dot" aria-hidden="true" />
+        <p data-slot="fork-anchor-title">{title}</p>
+        <div data-slot="fork-meta" data-anchor="">
+          <span aria-hidden="true">·</span>
+          <span>{turnLabel}</span>
+          {statusLabel ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{statusLabel}</span>
+            </>
+          ) : null}
+          <span aria-hidden="true">·</span>
+          <span
+            data-slot="fork-model-tag"
+            aria-label={gt("Fork model: {model}", { model: modelLabel })}
+          >
+            {modelLabel}
+          </span>
         </div>
       </div>
       <Button variant="ghost-muted" size="compact" onClick={onOpenFork}>
         <T>Open branch</T>
+        <span aria-hidden="true">→</span>
       </Button>
     </div>
   );

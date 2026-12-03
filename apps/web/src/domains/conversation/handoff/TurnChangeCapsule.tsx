@@ -1,7 +1,7 @@
 import { T, useGT } from "gt-react";
 import { useId, useState } from "react";
 
-import { CaretDown, GitBranch, GitDiff } from "~/ui/icons";
+import { CaretDown } from "~/ui/icons";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 
 import "./handoff.css";
@@ -74,20 +74,17 @@ export function TurnChangeCapsule({
               aria-controls={listId}
               onClick={() => setOpen((current) => !current)}
             >
-              <GitDiff size={14} aria-hidden="true" />
               <span>{countLabel}</span>
               <CaretDown data-slot="turn-change-caret" size={11} aria-hidden="true" />
             </button>
           ) : (
             <span data-slot="turn-change-label">
-              <GitDiff size={14} aria-hidden="true" />
               <span>{countLabel}</span>
             </span>
           )}
           <DiffCounts additions={additions} deletions={deletions} />
           {workspaceCopyLabel && (
             <span data-slot="turn-change-copy">
-              <GitBranch size={11} aria-hidden="true" />
               <span>{workspaceCopyLabel}</span>
             </span>
           )}

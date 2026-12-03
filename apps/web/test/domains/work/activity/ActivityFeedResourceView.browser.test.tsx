@@ -81,7 +81,7 @@ it("keeps the active target and retries the same host lookup after transport fai
     await screen.getByRole("button", { name: "Inspect source" }).click();
     await expect
       .element(screen.getByRole("alert"))
-      .toHaveTextContent("Could not verify access to this source.");
+      .toHaveTextContent("Could not verify access to this source. Try again.Retry");
     expect(defaultInteractionTargetStore.getActiveTarget()?.conversationId).toBe(current);
     expect(mocked.open).not.toHaveBeenCalled();
 

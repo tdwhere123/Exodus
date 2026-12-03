@@ -1,7 +1,7 @@
-/* Second tier: inset segmented track with a raised selected pill. */
+/* Second tier: soft borderless pill track with a spring-gliding elevated thumb. */
 [data-slot="segmented-control"] {
-  --segmented-height: 24px;
-  --segmented-inset: 2px;
+  --segmented-height: 28px;
+  --segmented-inset: 2.5px;
 
   display: inline-flex;
   align-items: stretch;
@@ -9,27 +9,29 @@
   box-sizing: border-box;
   height: var(--segmented-height);
   padding: var(--segmented-inset);
-  border: 1px solid var(--ex-border);
-  border-radius: var(--ex-radius-row);
-  background: var(--ex-segmented-track, var(--ex-surface-subtle));
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-well-bg, var(--ex-segmented-track, var(--ex-surface-subtle)));
+  box-shadow: none;
   font-size: var(--ex-text-caption);
   line-height: 1;
 }
 
 [data-slot="segmented-control"][data-size="md"] {
-  --segmented-height: 28px;
+  --segmented-height: 30px;
   font-size: var(--ex-text-ui);
 }
 
 [data-slot="segmented-control-item"] {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0 11px;
   border: 0;
-  border-radius: calc(var(--ex-radius-row) - var(--segmented-inset) - 1px);
+  border-radius: var(--ex-radius-pill);
   background: transparent;
   color: var(--ex-text-muted);
   font: inherit;
@@ -37,10 +39,24 @@
   white-space: nowrap;
   cursor: pointer;
   outline: none;
-  transition:
-    background-color 120ms var(--ex-ease-crisp),
-    color 120ms var(--ex-ease-crisp),
-    box-shadow 120ms var(--ex-ease-crisp);
+  transition: color 140ms var(--ex-ease-crisp);
+}
+
+[data-slot="segmented-control-thumb"] {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-segmented-thumb, var(--ex-surface));
+  box-shadow: var(--ex-pill-lift-shadow, var(--ex-shadow-subtle));
+  pointer-events: none;
+}
+
+[data-slot="segmented-control-icon"],
+[data-slot="segmented-control-label"],
+[data-slot="segmented-control-count"] {
+  position: relative;
+  z-index: 1;
 }
 
 [data-slot="segmented-control-item"]:not([data-selected], :disabled):hover {
@@ -48,11 +64,7 @@
 }
 
 [data-slot="segmented-control-item"][data-selected] {
-  background: var(--ex-segmented-thumb, var(--ex-surface));
   color: var(--ex-text);
-  box-shadow:
-    0 0 0 1px var(--ex-segmented-thumb-border, var(--ex-border)),
-    var(--ex-shadow-subtle);
 }
 
 [data-slot="segmented-control-item"]:focus-visible {

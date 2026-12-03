@@ -2,8 +2,18 @@ import { useAtomValue } from "@effect/atom-react";
 import { derivePendingThreadRequests } from "@exodus/client-runtime/execution";
 import { selectThreadBindingIndex } from "@exodus/client-runtime/protocol/projection";
 import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
-import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
-import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationV2TurnItem,
+} from "@exodus/contracts/execution";
+import {
+  IsoDateTime,
+  RuntimeRequestId,
+  type EnvironmentId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
@@ -55,6 +65,100 @@ const respondToThreadRequest = createEnvironmentRpcCommand(connectionAtomRuntime
   tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
 });
 
+export function buildAttentionThread(
+  shellThread: Pick<
+    OrchestrationV2ThreadShell,
+    "id" | "title" | "updatedAt" | "pendingRuntimeRequest"
+  >,
+  detail: Parameters<typeof derivePendingThreadRequests>[0],
+): AttentionThread {
+  const { approvals, userInputs } = derivePendingThreadRequests(detail);
+  const sourceItemIds = new Map<string, string>();
+  let pendingTurnCard:
+    | Extract<OrchestrationV2TurnItem, { readonly type: "secret_request" | "link_request" }>
+    | undefined;
+  const closedTurnCardIds = new Set<string>();
+
+  for (const item of detail.turnItems) {
+    if (item.type === "approval_request" || item.type === "user_input_request") {
+      sourceItemIds.set(item.requestId, item.id);
+    } else if (item.type === "secret_request") {
+      const requestId = RuntimeRequestId.make(item.id);
+      if (item.secretStatus === "pending") {
+        sourceItemIds.set(requestId, item.id);
+        if (shellThread.pendingRuntimeRequest?.id === requestId) {
+          pendingTurnCard = item;
+        }
+      } else {
+        closedTurnCardIds.add(requestId);
+      }
+    } else if (item.type === "link_request") {
+      const requestId = RuntimeRequestId.make(item.id);
+      if (item.linkStatus === "pending") {
+        sourceItemIds.set(requestId, item.id);
+        if (shellThread.pendingRuntimeRequest?.id === requestId) {
+          pendingTurnCard = item;
+        }
+      } else {
+        closedTurnCardIds.add(requestId);
+      }
+    }
+  }
+
+  const pendingReq = shellThread.pendingRuntimeRequest;
+  const hasMatchingRuntimeRequest =
+    pendingReq !== null &&
+    detail.runtimeRequests.some((candidate) => candidate.id === pendingReq.id);
+
+  let runtimeRequests: ReadonlyArray<OrchestrationV2RuntimeRequest> | undefined =
+    detail.runtimeRequests;
+  let hasPendingUserInput = false;
+  let pendingUserInputAt: string | null = null;
+
+  if (
+    pendingReq !== null &&
+    pendingReq.kind === "user_input" &&
+    !hasMatchingRuntimeRequest &&
+    !closedTurnCardIds.has(pendingReq.id)
+  ) {
+    const createdIso = IsoDateTime.make(DateTime.formatIso(pendingReq.createdAt));
+    if (pendingTurnCard !== undefined && pendingTurnCard.nodeId !== null) {
+      runtimeRequests = [
+        ...detail.runtimeRequests,
+        {
+          id: pendingReq.id,
+          nodeId: pendingTurnCard.nodeId,
+          providerTurnId: pendingTurnCard.providerTurnId,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "pending",
+          responseCapability: { type: "message" },
+          createdAt: pendingReq.createdAt,
+          resolvedAt: null,
+          ...(pendingReq.userOnly ? { escalatedToUserAt: createdIso } : {}),
+        },
+      ];
+    } else if (detail.runtimeRequests.length === 0) {
+      runtimeRequests = undefined;
+      hasPendingUserInput = true;
+      pendingUserInputAt = createdIso;
+    }
+  }
+
+  return {
+    id: shellThread.id,
+    title: shellThread.title,
+    hasPendingApprovals: false,
+    hasPendingUserInput,
+    pendingUserInputAt,
+    updatedAt: DateTime.formatIso(shellThread.updatedAt),
+    ...(runtimeRequests === undefined ? {} : { runtimeRequests }),
+    approvals,
+    userInputs,
+    sourceItemIds,
+  };
+}
+
 export function useAttentionController(environmentId?: EnvironmentId | null, visible = true) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const target = visible
@@ -87,26 +191,7 @@ export function useAttentionController(environmentId?: EnvironmentId | null, vis
   const threads = candidates.flatMap((shellThread, index): AttentionThread[] => {
     const detail = details[index];
     if (!detail) return [];
-    const { approvals, userInputs } = derivePendingThreadRequests(detail);
-    const sourceItemIds = new Map<string, string>();
-    for (const item of detail.turnItems) {
-      if (item.type === "approval_request" || item.type === "user_input_request") {
-        sourceItemIds.set(item.requestId, item.id);
-      }
-    }
-    return [
-      {
-        id: shellThread.id,
-        title: shellThread.title,
-        hasPendingApprovals: false,
-        hasPendingUserInput: false,
-        updatedAt: DateTime.formatIso(shellThread.updatedAt),
-        runtimeRequests: detail.runtimeRequests,
-        approvals,
-        userInputs,
-        sourceItemIds,
-      },
-    ];
+    return [buildAttentionThread(shellThread, detail)];
   });
 
   const projection = projectAttention({

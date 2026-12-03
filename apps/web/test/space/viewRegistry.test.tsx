@@ -119,9 +119,13 @@ describe("viewRegistry and GenericResourceCard", () => {
       </GTProvider>,
     );
     expect(disabledHtml).toContain("Shell term-9");
-    expect(disabledHtml).toContain("terminal:term-9");
+    expect(disabledHtml).toContain("term-9");
+    expect(disabledHtml).toContain('data-ex-resource-identity="terminal:term-9"');
+    expect(disabledHtml).not.toContain("<code");
     expect(disabledHtml).toContain("Disabled");
-    expect(disabledHtml).toContain("Enable component");
+    expect(disabledHtml).toContain("This view is turned off. Enable it to open it here.");
+    expect(disabledHtml).toContain('data-slot="button"');
+    expect(disabledHtml).toContain("Enable view");
 
     const unimplementedHtml = renderToStaticMarkup(
       <GTProvider locale="en" translations={{ en: {} }}>
@@ -136,8 +140,10 @@ describe("viewRegistry and GenericResourceCard", () => {
       </GTProvider>,
     );
     expect(unimplementedHtml).toContain("README.md");
-    expect(unimplementedHtml).toContain("file:proj-2:README.md");
+    expect(unimplementedHtml).toContain('data-ex-resource-identity="file:proj-2:README.md"');
+    expect(unimplementedHtml).not.toContain("<code");
     expect(unimplementedHtml).toContain("Unavailable");
-    expect(unimplementedHtml).not.toContain("Enable component");
+    expect(unimplementedHtml).toContain("This item cannot be opened in this view.");
+    expect(unimplementedHtml).not.toContain("Enable view");
   });
 });

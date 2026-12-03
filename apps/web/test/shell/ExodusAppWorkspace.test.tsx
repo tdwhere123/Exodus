@@ -125,7 +125,7 @@ function renderEn(node: ReactNode): string {
 }
 
 describe("ExodusAppWorkspace default shell cutover", () => {
-  it("registers all 6 L2 rich components and 3 L1 cards idempotently", () => {
+  it("registers all 10 L2 rich components and 3 L1 cards idempotently", () => {
     const registry = createRichContentRegistry({ l3: null });
 
     registerDefaultRichContent(registry);
@@ -133,10 +133,14 @@ describe("ExodusAppWorkspace default shell cutover", () => {
 
     const expectedL2 = [
       "table",
+      "chart",
       "metric_compare",
+      "spec_sheet",
+      "steps",
       "excerpt",
       "artifact_preview",
       "choice_checklist",
+      "option_compare",
       "form",
     ] as const;
     for (const kind of expectedL2) {

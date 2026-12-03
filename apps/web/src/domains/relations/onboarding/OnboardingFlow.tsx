@@ -8,6 +8,7 @@ import {
   type NeighborAvatarId,
 } from "~/assets/avatars/avatarCatalog";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import { ProviderAuthDirectory } from "~/domains/settings/providers/ProviderAuthDirectory";
 import { newExodusRequestId } from "~/state/exodus";
 import { ExodusWordmark } from "~/ui/brand/ExodusWordmark";
 import { cn } from "~/ui/cn";
@@ -15,10 +16,7 @@ import {
   ArrowCounterClockwise,
   CaretLeft,
   CaretRight,
-  CheckCircle,
-  Cpu,
   Gear,
-  MinusCircle,
   UploadSimple,
   WarningCircle,
   X,
@@ -145,20 +143,17 @@ function ProviderSummaryList({
   return (
     <div data-slot="onboarding-provider-list">
       {providers.map((provider) => (
-        <div key={provider.instanceId} data-slot="onboarding-provider-row">
-          <span data-slot="onboarding-provider-name">
-            <Cpu size={15} weight="regular" aria-hidden="true" />
-            <span>{provider.name}</span>
-          </span>
+        <div
+          key={provider.instanceId}
+          data-slot="onboarding-provider-row"
+          data-ready={provider.ready ? "true" : "false"}
+        >
+          <span data-slot="onboarding-provider-name">{provider.name}</span>
           <span
             data-slot="onboarding-provider-status"
             data-ready={provider.ready ? "true" : "false"}
           >
-            {provider.ready ? (
-              <CheckCircle size={14} weight="regular" aria-hidden="true" />
-            ) : (
-              <MinusCircle size={14} weight="regular" aria-hidden="true" />
-            )}
+            <span data-slot="onboarding-provider-dot" aria-hidden="true" />
             <span>{formatProviderSummaryStatus(provider, gt)}</span>
           </span>
         </div>
@@ -201,7 +196,7 @@ function OnboardingModelSelect({
         disabled={disabled}
         onValueChange={onSelect}
       >
-        <SelectTrigger id={selectId} size="sm">
+        <SelectTrigger id={selectId}>
           <SelectValue placeholder={emptyLabel} />
         </SelectTrigger>
         <SelectPopup alignItemWithTrigger={false}>
@@ -279,7 +274,7 @@ function OnboardingPortraitPicker({
         />
         <Button
           type="button"
-          variant="outline"
+          variant="secondary"
           size="compact"
           disabled={disabled}
           onClick={() => fileInputRef.current?.click()}
@@ -309,6 +304,8 @@ function OnboardingPortraitPicker({
 
 function OnboardingModelStep({
   providers,
+  providerDirectory,
+  providerAuth,
   readyModels,
   selectedModel,
   onSelectModel,
@@ -316,7 +313,7 @@ function OnboardingModelStep({
   onContinueWithoutModel,
   onOpenProviderSettings,
   onRefreshProviders,
-}: {
+}: Pick<OnboardingFlowProps, "providerDirectory" | "providerAuth"> & {
   readonly providers: ReadonlyArray<OnboardingProviderSummary>;
   readonly readyModels: ReadonlyArray<OnboardingModelOption>;
   readonly selectedModel: OnboardingModelOption | null;
@@ -327,10 +324,27 @@ function OnboardingModelStep({
   readonly onRefreshProviders?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const manageProvidersId = useId();
+  const [manageProviders, setManageProviders] = useState(false);
+  const hasModels = readyModels.length > 0;
+  const hasDirectory = Boolean(providerDirectory?.length && providerAuth);
+
+  const recheckProviders = onRefreshProviders ? (
+    <Button
+      type="button"
+      variant={hasDirectory ? "ghost-muted" : "secondary"}
+      disabled={providerAuth?.busy}
+      onClick={onRefreshProviders}
+    >
+      <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
+      <T>Recheck providers</T>
+    </Button>
+  ) : null;
+
   return (
     <div data-slot="onboarding-step-panel">
-      <ProviderSummaryList providers={providers} />
-      {readyModels.length > 0 ? (
+      {!hasDirectory ? <ProviderSummaryList providers={providers} /> : null}
+      {hasModels ? (
         <>
           <OnboardingModelSelect
             label={gt("Default model")}
@@ -341,7 +355,7 @@ function OnboardingModelStep({
           />
           {selectedModel === null ? (
             <div data-slot="onboarding-unready-note">
-              <WarningCircle size={14} weight="regular" aria-hidden="true" />
+              <span data-slot="onboarding-callout-dot" aria-hidden="true" />
               <span>
                 <T>Your Bot will be saved as unready until you choose a model.</T>
               </span>
@@ -352,7 +366,7 @@ function OnboardingModelStep({
               <T>Continue</T>
               <CaretRight size={14} weight="regular" aria-hidden="true" />
             </Button>
-            {onOpenProviderSettings ? (
+            {!hasDirectory && onOpenProviderSettings ? (
               <Button type="button" variant="ghost-muted" onClick={onOpenProviderSettings}>
                 <Gear size={14} weight="regular" aria-hidden="true" />
                 <T>Provider settings</T>
@@ -360,10 +374,14 @@ function OnboardingModelStep({
             ) : null}
           </div>
         </>
+      ) : hasDirectory ? (
+        <p data-slot="onboarding-provider-prompt">
+          <T>Connect a provider to choose a model for your Bot.</T>
+        </p>
       ) : (
         <>
           <div data-slot="onboarding-unready-callout">
-            <WarningCircle size={15} weight="regular" aria-hidden="true" />
+            <span data-slot="onboarding-callout-dot" aria-hidden="true" />
             <span>
               <T>
                 No Pi model is ready yet. Connect a provider in settings or continue now to create
@@ -378,15 +396,10 @@ function OnboardingModelStep({
                 <T>Provider settings</T>
               </Button>
             ) : null}
-            {onRefreshProviders ? (
-              <Button type="button" variant="outline" onClick={onRefreshProviders}>
-                <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
-                <T>Recheck providers</T>
-              </Button>
-            ) : null}
+            {recheckProviders}
             <Button
               type="button"
-              variant={onOpenProviderSettings ? "outline" : "default"}
+              variant={onOpenProviderSettings ? "ghost-muted" : "default"}
               onClick={onContinueWithoutModel}
             >
               <T>Create Bot without model (configure later)</T>
@@ -394,6 +407,45 @@ function OnboardingModelStep({
           </div>
         </>
       )}
+      {hasDirectory && providerDirectory && providerAuth ? (
+        <>
+          {hasModels ? (
+            <div data-slot="onboarding-manage-providers">
+              <Button
+                type="button"
+                variant="ghost-muted"
+                aria-expanded={manageProviders}
+                aria-controls={manageProvidersId}
+                onClick={() => setManageProviders((open) => !open)}
+              >
+                <CaretRight size={14} weight="regular" aria-hidden="true" />
+                <T>Manage or add another provider</T>
+              </Button>
+            </div>
+          ) : null}
+          <div
+            id={manageProvidersId}
+            data-slot="onboarding-provider-directory"
+            hidden={hasModels && !manageProviders}
+          >
+            {!hasModels || manageProviders ? (
+              <ProviderAuthDirectory
+                items={providerDirectory}
+                auth={providerAuth}
+                mode="onboarding"
+              />
+            ) : null}
+          </div>
+          {!hasModels ? (
+            <div data-slot="onboarding-actions">
+              {recheckProviders}
+              <Button type="button" variant="ghost-muted" onClick={onContinueWithoutModel}>
+                <T>Create Bot without model (configure later)</T>
+              </Button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
     </div>
   );
 }
@@ -405,6 +457,8 @@ export function OnboardingFlow({
   onboardingRequired,
   models,
   providers,
+  providerDirectory,
+  providerAuth,
   defaultStep = "model",
   step: controlledStep,
   onStepChange,
@@ -452,7 +506,7 @@ export function OnboardingFlow({
                 {errorMessage ?? <T>Unable to load your workspace right now.</T>}
               </p>
               {onRetry ? (
-                <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+                <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
                   <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
                   <T>Retry</T>
                 </Button>
@@ -563,18 +617,18 @@ export function OnboardingFlow({
           <h1 data-slot="onboarding-title">
             {currentStep === "model" ? <T>Connect a model</T> : <T>Create your first neighbor</T>}
           </h1>
-          <p data-slot="onboarding-subtitle">
-            {currentStep === "model" ? (
-              <T>Choose a default Pi model, or create your neighbor first and connect one later.</T>
-            ) : (
-              <T>Give your neighbor a name and portrait.</T>
-            )}
-          </p>
+          {currentStep === "model" && readyModels.length > 0 ? (
+            <p data-slot="onboarding-subtitle">
+              <T>Choose a default Pi model, or skip and connect one later.</T>
+            </p>
+          ) : null}
         </div>
 
         {currentStep === "model" ? (
           <OnboardingModelStep
             providers={resolvedCatalog.providers}
+            providerDirectory={providerDirectory}
+            providerAuth={providerAuth}
             readyModels={readyModels}
             selectedModel={selectedModel}
             onSelectModel={handleSelectModel}
@@ -631,7 +685,7 @@ export function OnboardingFlow({
 
             {selectedModel === null ? (
               <div data-slot="onboarding-unready-note">
-                <WarningCircle size={14} weight="regular" aria-hidden="true" />
+                <span data-slot="onboarding-callout-dot" aria-hidden="true" />
                 <span>
                   <T>This Bot will be created as unready until you connect a model.</T>
                 </span>
@@ -640,7 +694,6 @@ export function OnboardingFlow({
 
             {submissionError !== null ? (
               <div role="alert" data-slot="onboarding-error">
-                <WarningCircle size={15} weight="regular" aria-hidden="true" />
                 <span>{submissionError}</span>
               </div>
             ) : null}

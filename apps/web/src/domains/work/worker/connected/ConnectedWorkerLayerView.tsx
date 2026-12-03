@@ -349,6 +349,7 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
     ? {
         turnItems: childThreadProjection.turnItems,
         runtimeRequests: childThreadProjection.runtimeRequests,
+        model: childThreadProjection.thread.modelSelection.model,
         branch: childThreadProjection.thread.branch,
         worktreePath: childThreadProjection.thread.worktreePath,
       }

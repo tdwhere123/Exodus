@@ -30,7 +30,7 @@ export default function DeviceResourceView({ resource, visible }: ViewProps<"dev
                 <span data-slot="secondary-resource-title">
                   <Var>{deviceRef.deviceId}</Var>
                 </span>
-                <Badge variant="outline">{deviceRef.hostId}</Badge>
+                <Badge variant="secondary">{deviceRef.hostId}</Badge>
               </div>
             </header>
             <div data-slot="secondary-resource-body">

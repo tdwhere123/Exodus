@@ -1,28 +1,20 @@
 import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { T, useGT, Var } from "gt-react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import {
   ArrowClockwise,
   ArrowSquareOut,
   Bell,
-  CalendarBlank,
-  Clock,
-  Cpu,
-  FlowArrow,
-  GitPullRequest,
-  Globe,
-  Lightning,
-  ListChecks,
   SlidersHorizontal,
-  Warning,
   WarningCircle,
   X,
 } from "~/ui/icons";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/ui/layout/empty";
 import { ScrollArea } from "~/ui/layout/scroll-area";
 import { Skeleton } from "~/ui/layout/skeleton";
+import { ThinkingDots } from "~/ui/motion/ActivityShimmer";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/ui/overlays/popover";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Badge } from "~/ui/primitives/badge";
@@ -38,7 +30,6 @@ import {
   DEFAULT_ACTIVITY_ALERT_PREFERENCES,
   filterActivityFeedEntries,
   resolveActivityAlertIntensity,
-  type ActivityEntryTone,
   type ActivityFeedCategory,
   type ActivityHistoryGapNotice,
   type ActivityInProgressItem,
@@ -84,49 +75,6 @@ export interface ActivityFeedWorkspaceProps {
 
 const SKELETON_ROW_IDS = ["sk-1", "sk-2", "sk-3", "sk-4"] as const;
 
-function badgeVariantForTone(
-  tone: ActivityEntryTone,
-): "secondary" | "success" | "warning" | "error" {
-  switch (tone) {
-    case "completed":
-      return "success";
-    case "warning":
-      return "warning";
-    case "error":
-      return "error";
-    case "neutral":
-      return "secondary";
-  }
-}
-
-function renderEntryIcon(entry: ActivityStreamEntry): ReactNode {
-  if (entry.entryKind === "history_gap") {
-    return <Warning aria-hidden="true" size={14} />;
-  }
-  if (entry.entryKind === "host_status" || entry.sourceKind === "host_perception") {
-    return <Cpu aria-hidden="true" size={14} />;
-  }
-  if (entry.entryKind === "automation_execution" || entry.entryKind === "automation_report") {
-    return <Lightning aria-hidden="true" size={14} />;
-  }
-  if (entry.entryKind === "work_delivery") {
-    return <Clock aria-hidden="true" size={14} />;
-  }
-  if (entry.sourceKind === "pull_request" || entry.sourceKind.endsWith(".pull_request")) {
-    return <GitPullRequest aria-hidden="true" size={14} />;
-  }
-  if (entry.sourceKind === "schedule" || entry.sourceKind === "builtin.schedule") {
-    return <CalendarBlank aria-hidden="true" size={14} />;
-  }
-  if (entry.sourceKind === "issue" || entry.sourceKind.endsWith(".issue")) {
-    return <ListChecks aria-hidden="true" size={14} />;
-  }
-  if (entry.sourceKind === "workflow" || entry.sourceKind.endsWith(".workflow")) {
-    return <FlowArrow aria-hidden="true" size={14} />;
-  }
-  return <Globe aria-hidden="true" size={14} />;
-}
-
 function AlertIntensityPopover({
   projection,
   alertPreferences,
@@ -167,7 +115,7 @@ function AlertIntensityPopover({
                   aria-label={gt("Alert preferences")}
                   data-slot="activity-alert-trigger"
                   size="compact"
-                  variant="outline"
+                  variant="secondary"
                 />
               }
             />
@@ -261,7 +209,7 @@ function InProgressSection({
         {items.map((item) => (
           <li data-slot="activity-progress-row" data-status={item.status} key={item.id}>
             <div data-slot="activity-progress-main">
-              <span aria-hidden="true" data-slot="activity-progress-ring" />
+              <ThinkingDots />
               <div data-slot="activity-progress-copy">
                 <p data-slot="activity-row-title">{item.title}</p>
                 <div data-slot="activity-row-meta">
@@ -272,9 +220,9 @@ function InProgressSection({
               </div>
             </div>
             <div data-slot="activity-stream-actions">
-              <Badge size="sm" variant="info">
+              <span data-slot="activity-status-pill" data-tone="info">
                 {item.statusLabel}
-              </Badge>
+              </span>
               {onInspectTarget ? (
                 <Button
                   onClick={() =>
@@ -327,7 +275,7 @@ function HistoryGapBanners({
             role="status"
           >
             <div data-slot="activity-gap-lead">
-              <Warning aria-hidden="true" data-slot="activity-gap-icon" size={16} />
+              <span aria-hidden="true" data-slot="activity-gap-dot" />
               <div data-slot="activity-gap-copy">
                 <p data-slot="activity-gap-title">
                   <T>
@@ -356,7 +304,7 @@ function HistoryGapBanners({
                       : onRefreshAll?.()
                   }
                   size="compact"
-                  variant="outline"
+                  variant="secondary"
                 >
                   <ArrowClockwise aria-hidden="true" size={13} />
                   <T>Refresh</T>
@@ -410,23 +358,23 @@ function ActivityStreamRow({
       data-tone={entry.tone}
     >
       <div data-slot="activity-stream-lead">
-        <span aria-hidden="true" data-slot="activity-entry-icon">
-          {renderEntryIcon(entry)}
+        <span aria-hidden="true" data-slot="activity-entry-node">
+          <span data-slot="activity-entry-dot" data-tone={entry.tone} />
         </span>
         <div data-slot="activity-stream-copy">
           <div data-slot="activity-stream-head">
             <p data-slot="activity-row-title">{entry.title}</p>
-            <Badge size="sm" variant={badgeVariantForTone(entry.tone)}>
+            <span data-slot="activity-status-pill" data-tone={entry.tone}>
               {entry.statusLabel}
-            </Badge>
+            </span>
             {entry.alertIntensity === "highlight" ? (
-              <Badge size="sm" variant="info">
+              <span data-intensity="highlight" data-slot="activity-alert-pill">
                 <T>Highlighted</T>
-              </Badge>
+              </span>
             ) : entry.alertIntensity === "system_notification" ? (
-              <Badge size="sm" variant="outline">
+              <span data-intensity="system_notification" data-slot="activity-alert-pill">
                 <T>System alert</T>
-              </Badge>
+              </span>
             ) : null}
           </div>
           {entry.detail ? <p data-slot="activity-row-detail">{entry.detail}</p> : null}
@@ -454,7 +402,7 @@ function ActivityStreamRow({
                 : onRefreshAll?.()
             }
             size="compact"
-            variant="outline"
+            variant="secondary"
           >
             <ArrowClockwise aria-hidden="true" size={13} />
             <T>Refresh</T>
@@ -553,7 +501,6 @@ export function ActivityFeedWorkspace({
         <header data-slot="activity-feed-header">
           <div data-slot="activity-feed-header-top">
             <div data-slot="activity-feed-title-group">
-              <Bell aria-hidden="true" data-slot="activity-feed-title-icon" size={16} />
               <h1 data-slot="activity-feed-title">
                 <T>Activity feed</T>
               </h1>
@@ -619,7 +566,7 @@ export function ActivityFeedWorkspace({
 
             {projection.hostStatus && projection.hostStatus.status !== "unavailable" ? (
               <div data-host-status={projection.hostStatus.status} data-slot="activity-host-chip">
-                <Cpu aria-hidden="true" size={12} />
+                <span aria-hidden="true" data-slot="activity-host-dot" />
                 <span>{projection.hostStatus.statusLabel}</span>
                 {projection.hostStatus.detailLabel ? (
                   <>
@@ -643,7 +590,7 @@ export function ActivityFeedWorkspace({
             <div data-slot="activity-state-panel" role="alert">
               <Empty size="compact">
                 <EmptyHeader>
-                  <EmptyMedia variant="icon">
+                  <EmptyMedia>
                     <WarningCircle aria-hidden="true" />
                   </EmptyMedia>
                   <EmptyTitle>
@@ -654,7 +601,7 @@ export function ActivityFeedWorkspace({
                   </EmptyDescription>
                 </EmptyHeader>
                 {onRetry ? (
-                  <Button onClick={onRetry} size="sm" variant="outline">
+                  <Button onClick={onRetry} size="sm" variant="secondary">
                     <ArrowClockwise aria-hidden="true" size={14} />
                     <T>Retry</T>
                   </Button>
@@ -665,7 +612,7 @@ export function ActivityFeedWorkspace({
             <div data-slot="activity-state-panel">
               <Empty size="compact">
                 <EmptyHeader>
-                  <EmptyMedia variant="icon">
+                  <EmptyMedia>
                     <Bell aria-hidden="true" />
                   </EmptyMedia>
                   <EmptyTitle>

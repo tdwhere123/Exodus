@@ -89,7 +89,7 @@ function ForkAnchorCardContent({
           <span>
             <T>Native Fork failed at cut point.</T>
           </span>
-          <Button size="compact" variant="outline" onClick={() => onContinueWithSummary(anchor)}>
+          <Button size="compact" variant="secondary" onClick={() => onContinueWithSummary(anchor)}>
             <T>Continue with summary</T>
           </Button>
         </div>

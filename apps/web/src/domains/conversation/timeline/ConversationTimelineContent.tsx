@@ -324,12 +324,24 @@ function MountedTimeline({
       ? -1
       : rows.findIndex((row) => row.kind === "room" && row.key === roomJump.key);
   const scrollToRoomRow = useEffectEvent((targetKey: string, targetIndex: number) => {
-    listRef.current?.scrollToIndex?.({ index: targetIndex, viewPosition: 0.25, animated: true });
+    const prefersReducedMotion =
+      (typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true) ||
+      (typeof document !== "undefined" &&
+        document.documentElement.dataset.exReducedMotion === "true");
+    listRef.current?.scrollToIndex?.({
+      index: targetIndex,
+      viewPosition: 0.25,
+      animated: !prefersReducedMotion,
+    });
     const viewport = listRef.current?.getScrollableNode();
     const targetElement = Array.from(
       viewport?.querySelectorAll<HTMLElement>("[data-room-row-key]") ?? [],
     ).find((element) => element.dataset.roomRowKey === targetKey);
-    targetElement?.scrollIntoView?.({ block: "center" });
+    targetElement?.scrollIntoView?.({
+      block: "center",
+      behavior: prefersReducedMotion ? "instant" : "smooth",
+    });
   });
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- scrolls the virtualized Room list to the selected search jump target

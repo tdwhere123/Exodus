@@ -1,3 +1,5 @@
+import type { ProjectEntry } from "@exodus/contracts/workspace";
+
 import { pick, type Bilingual, type SpecimenLocale } from "../i18n/localizedCopy";
 import { NOTES_DOC_MARKDOWN, NOTES_DOC_PATH } from "./workbenchData";
 
@@ -8,20 +10,6 @@ interface ResolvedProjectFile {
   readonly kind: ProjectFileKind;
   readonly contents: string;
 }
-
-export type ProjectTreeNode =
-  | {
-      readonly kind: "folder";
-      readonly path: string;
-      readonly name: string;
-      readonly children: readonly ProjectTreeNode[];
-    }
-  | {
-      readonly kind: "file";
-      readonly path: string;
-      readonly name: string;
-      readonly fileKind: ProjectFileKind;
-    };
 
 interface CatalogEntry {
   readonly path: string;
@@ -232,68 +220,13 @@ const PROJECT_CATALOG: readonly CatalogEntry[] = [
 
 const CATALOG_BY_PATH = new Map(PROJECT_CATALOG.map((entry) => [entry.path, entry]));
 
-interface MutableFolder {
-  readonly path: string;
-  readonly name: string;
-  readonly folders: Map<string, MutableFolder>;
-  readonly files: {
-    readonly path: string;
-    readonly name: string;
-    readonly fileKind: ProjectFileKind;
-  }[];
-}
+export const PROJECT_FILE_PATHS: readonly string[] = PROJECT_CATALOG.map((entry) => entry.path);
 
-function buildProjectTree(entries: readonly CatalogEntry[]): {
-  readonly tree: readonly ProjectTreeNode[];
-  readonly folderPaths: readonly string[];
-} {
-  const root: MutableFolder = { path: "", name: "", folders: new Map(), files: [] };
-  const folderPaths: string[] = [];
-
-  for (const entry of entries) {
-    const segments = entry.path.split("/");
-    let current = root;
-    let prefix = "";
-    for (let index = 0; index < segments.length - 1; index += 1) {
-      const name = segments[index]!;
-      prefix = prefix ? `${prefix}/${name}` : name;
-      let next = current.folders.get(name);
-      if (!next) {
-        next = { path: prefix, name, folders: new Map(), files: [] };
-        current.folders.set(name, next);
-        folderPaths.push(prefix);
-      }
-      current = next;
-    }
-    current.files.push({
-      path: entry.path,
-      name: segments.at(-1)!,
-      fileKind: entry.kind,
-    });
-  }
-
-  function freeze(folder: MutableFolder): readonly ProjectTreeNode[] {
-    const childFolders: ProjectTreeNode[] = [...folder.folders.values()].map((sub) => ({
-      kind: "folder",
-      path: sub.path,
-      name: sub.name,
-      children: freeze(sub),
-    }));
-    const childFiles: ProjectTreeNode[] = folder.files.map((file) => ({
-      kind: "file",
-      path: file.path,
-      name: file.name,
-      fileKind: file.fileKind,
-    }));
-    return [...childFolders, ...childFiles];
-  }
-
-  return { tree: freeze(root), folderPaths };
-}
-
-const built = buildProjectTree(PROJECT_CATALOG);
-export const PROJECT_FILE_TREE: readonly ProjectTreeNode[] = built.tree;
-export const DEFAULT_EXPANDED_FOLDERS: readonly string[] = built.folderPaths;
+export const PROJECT_FILE_ENTRIES: readonly ProjectEntry[] = PROJECT_CATALOG.map((entry) => ({
+  path: entry.path,
+  kind: "file",
+  ignored: false,
+}));
 
 function extractPatchText(patch: string): string {
   return patch

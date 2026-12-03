@@ -42,6 +42,8 @@ it("dispatches the offered native answer and keeps the question visible when con
       answeredBy: { kind: "user" },
     },
   });
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("could not be confirmed");
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("The response could not be confirmed.");
   await expect.element(screen.getByText("Which build system?")).toBeInTheDocument();
 });

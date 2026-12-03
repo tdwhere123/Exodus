@@ -119,7 +119,6 @@ export function ConnectedRightPanel({
       tabIndex={0}
       aria-labelledby={activeTab ? connectedTabId(idBase, activeTab.id) : undefined}
       data-connected={part}
-      className={part === "card" ? "rounded-tl-xl" : undefined}
     >
       {children}
     </div>

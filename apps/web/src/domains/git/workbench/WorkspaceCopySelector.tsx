@@ -21,6 +21,7 @@ function CopyIcon({ copy }: { copy: GitWorkspaceCopy }) {
     <WorkerAvatar
       size="xs"
       running={copy.workerRunning ?? false}
+      model={copy.workerModel}
       {...(copy.responsibleBotPortraitSrc && {
         responsibleBotPortraitSrc: copy.responsibleBotPortraitSrc,
       })}

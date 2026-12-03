@@ -56,7 +56,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 36px;
+  min-height: 38px;
   padding: 4px 10px;
   border-bottom: 1px solid var(--ex-border);
   background-color: var(--ex-surface);
@@ -98,12 +98,9 @@
 [data-slot="terminal-status-pill"] {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex: none;
-  padding: 2px 8px;
-  border-radius: var(--ex-radius-pill);
-  border: 1px solid var(--ex-border);
-  background-color: var(--ex-surface-subtle);
+  padding: 0 2px;
   font-size: var(--ex-text-micro);
   font-weight: var(--ex-weight-medium);
   line-height: var(--ex-leading-micro);
@@ -111,8 +108,8 @@
 }
 
 [data-slot="terminal-status-dot"] {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   flex: none;
   border-radius: var(--ex-radius-pill);
   background-color: var(--ex-text-muted);
@@ -155,11 +152,22 @@
   }
 }
 
+[data-ex-reduced-motion="true"] [data-slot="terminal-status-dot"][data-status="connecting"] {
+  animation: none;
+}
+
 [data-slot="terminal-actions"] {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+}
+
+@container terminal-resource-view (max-width: 460px) {
+  [data-slot="terminal-shell-label"],
+  [data-slot="terminal-action-label"] {
+    display: none;
+  }
 }
 
 [data-slot="terminal-stage"] {
@@ -187,6 +195,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  min-height: 36px;
   padding: 6px 12px;
   border-top: 1px solid var(--ex-border);
   background-color: var(--ex-surface);
@@ -196,8 +205,8 @@
 }
 
 [data-slot="terminal-state-banner"][data-tone="error"] {
-  border-top-color: color-mix(in srgb, var(--ex-error) 28%, var(--ex-border));
-  background-color: color-mix(in srgb, var(--ex-error) 8%, var(--ex-surface));
+  border-top-color: color-mix(in srgb, var(--ex-error) 24%, var(--ex-border));
+  background-color: color-mix(in srgb, var(--ex-error) 7%, var(--ex-surface));
   color: var(--ex-error);
 }
 
@@ -215,7 +224,7 @@
   justify-content: center;
   min-height: 0;
   padding: 20px;
-  background-color: var(--ex-surface-subtle);
+  background-color: var(--ex-canvas);
 }
 
 @container terminal-resource-view (max-width: 420px) {

@@ -24,12 +24,21 @@ import {
   DialogTitle,
 } from "~/ui/overlays/dialog";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/ui/overlays/menu";
-import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 
 import ChatMarkdown from "../markdown/blocks/ChatMarkdown";
 import { findRevealRef } from "../markdown/pipeline/markdownFindContext";
+
+function countProposedPlanSteps(markdown: string): number {
+  let count = 0;
+  for (const line of markdown.split(/\r?\n/)) {
+    if (/^\s*(?:\d+[.)]|[-*+])\s+\S/.test(line)) {
+      count += 1;
+    }
+  }
+  return count;
+}
 
 export type ProposedPlanSaveOutcome =
   | { readonly status: "saved"; readonly relativePath: string }
@@ -45,6 +54,7 @@ export interface ProposedPlanCardProps {
   readonly findActive?: boolean | undefined;
   readonly canWriteFiles?: boolean | undefined;
   readonly onNotify?: ((notice: ToastNotice) => void) | undefined;
+  readonly onImplement?: (() => void) | undefined;
   readonly onSaveToWorkspace?:
     | ((input: {
         readonly cwd: string;
@@ -62,6 +72,7 @@ function PureProposedPlanCard({
   workspaceRoot,
   findActive = false,
   canWriteFiles = false,
+  onImplement,
   onSaveToWorkspace,
   onNotify,
 }: ProposedPlanCardProps) {
@@ -95,6 +106,8 @@ function PureProposedPlanCard({
   const lineCount = planMarkdown.split("\n").length;
   const canCollapse = planMarkdown.length > 900 || lineCount > 20;
   const displayedPlanMarkdown = stripDisplayedPlanMarkdown(planMarkdown);
+  const stepCount = countProposedPlanSteps(displayedPlanMarkdown);
+  const stepCountLabel = stepCount === 1 ? gt("1 step") : gt("{count} steps", { count: stepCount });
   const collapsedPreview = canCollapse
     ? buildCollapsedProposedPlanPreviewMarkdown(planMarkdown, { maxLines: 10 }, messages)
     : null;
@@ -166,20 +179,27 @@ function PureProposedPlanCard({
   };
 
   return (
-    <div className="rounded-(--ex-radius-floating) border border-(--ex-border) bg-(--ex-surface) p-4 sm:p-5">
+    <div className="rounded-(--ex-radius-floating) border-0 bg-(--ex-surface) p-4 shadow-(--ex-card-ring-shadow) sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
-          <Badge variant="secondary">{gt("Plan", { $context: "badge, noun" })}</Badge>
           <h3
             data-thread-find-text="true"
             className="truncate text-sm font-medium text-(color:--ex-text)"
           >
             {title}
           </h3>
+          {stepCount > 0 ? (
+            <span
+              data-ex-tabular=""
+              className="shrink-0 rounded-full bg-(--ex-well-bg) px-2 py-0.5 text-xs font-medium text-(color:--ex-text-muted)"
+            >
+              {stepCountLabel}
+            </span>
+          ) : null}
         </div>
         <Menu>
           <MenuTrigger
-            render={<Button aria-label={gt("Plan actions")} size="icon-xs" variant="outline" />}
+            render={<Button aria-label={gt("Plan actions")} size="icon-xs" variant="ghost-muted" />}
           >
             <DotsThree aria-hidden className="size-4" />
           </MenuTrigger>
@@ -199,7 +219,7 @@ function PureProposedPlanCard({
           </MenuPopup>
         </Menu>
       </div>
-      <div className="mt-4">
+      <div className="mt-3.5">
         <div
           ref={revealRef}
           className={cn("relative", isCollapsed && "max-h-104 overflow-hidden")}
@@ -229,16 +249,23 @@ function PureProposedPlanCard({
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-linear-to-t from-(--ex-surface) via-(--ex-surface)/80 to-transparent" />
           ) : null}
         </div>
-        {canCollapse ? (
-          <div className="mt-4 flex justify-center">
-            <Button
-              size="sm"
-              variant="outline"
-              data-scroll-anchor-ignore
-              onClick={() => setExpanded((value) => !value)}
-            >
-              {expanded ? gt("Collapse plan") : gt("Expand plan")}
-            </Button>
+        {canCollapse || onImplement ? (
+          <div className="mt-3.5 flex flex-wrap items-center justify-end gap-2">
+            {canCollapse ? (
+              <Button
+                size="compact"
+                variant="secondary"
+                data-scroll-anchor-ignore
+                onClick={() => setExpanded((value) => !value)}
+              >
+                {expanded ? gt("Collapse plan") : gt("Expand plan")}
+              </Button>
+            ) : null}
+            {onImplement ? (
+              <Button size="compact" variant="default" onClick={onImplement}>
+                <T>Implement plan</T>
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -325,7 +352,7 @@ function SavePlanToWorkspaceForm({
         </label>
       </DialogPanel>
       <DialogFooter>
-        <Button variant="outline" size="sm" onClick={onCancel} disabled={saving}>
+        <Button variant="secondary" size="sm" onClick={onCancel} disabled={saving}>
           <T>Cancel</T>
         </Button>
         <Button size="sm" onClick={() => onSave(savePath)} disabled={!canWriteFiles || saving}>

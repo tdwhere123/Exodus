@@ -24,6 +24,7 @@ export function RoomRecipientBar({
   const coordinatorMissing = coordinatorMissingProp ?? coordinator === undefined;
   const selected = new Set(selectedBotIds);
   const membersById = new Map(members.map((member) => [member.botId, member]));
+  const unselectedMembers = members.filter((member) => !selected.has(member.botId));
   return (
     <div data-slot="room-recipient-bar">
       <div data-slot="room-recipient-line" role="group" aria-label={gt("Recipients")}>
@@ -38,6 +39,7 @@ export function RoomRecipientBar({
                 key={botId}
                 type="button"
                 data-slot="room-recipient-chip"
+                {...(member ? { "aria-pressed": true } : {})}
                 aria-label={
                   member
                     ? gt("Remove {name} from recipients", { name: member.name })
@@ -67,19 +69,19 @@ export function RoomRecipientBar({
         )}
       </div>
 
-      {members.length > 0 && (
+      {unselectedMembers.length > 0 && (
         <div
           data-slot="room-recipient-line"
           data-options=""
           role="group"
           aria-label={gt("Choose Room recipients")}
         >
-          {members.map((member) => (
+          {unselectedMembers.map((member) => (
             <button
               key={member.botId}
               type="button"
               data-slot="room-recipient-toggle"
-              aria-pressed={selected.has(member.botId)}
+              aria-pressed={false}
               onClick={() => onToggleMember(member.botId)}
             >
               @{member.name}

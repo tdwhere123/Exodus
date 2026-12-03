@@ -1,3 +1,5 @@
+import "./shell.css";
+
 import { T, useGT } from "gt-react";
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 
@@ -136,7 +138,7 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
             setOpen(true);
           }}
         >
-          {activeSpace.isDefault ? <House size={14} weight="duotone" aria-hidden="true" /> : null}
+          {activeSpace.isDefault ? <House size={14} weight="regular" aria-hidden="true" /> : null}
           <span>{activeSpaceName}</span>
           <CaretDown size={12} weight="regular" aria-hidden="true" />
         </PopoverTrigger>
@@ -191,7 +193,7 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
                         }}
                       >
                         {space.isDefault ? (
-                          <House size={14} weight="duotone" aria-hidden="true" />
+                          <House size={14} weight="regular" aria-hidden="true" />
                         ) : null}
                         <span data-ex-space-menu-label="">
                           {space.isDefault ? gt("Default") : space.name}

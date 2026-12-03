@@ -5,8 +5,6 @@ import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
 
-import { Eye, Robot } from "~/ui/icons";
-
 import { WorkLogRow } from "~/domains/conversation/rows/WorkLog";
 import {
   ConversationToolTrace,
@@ -42,7 +40,7 @@ const steps = [
   },
 ] as const;
 
-it("shows one collapsed disclosure line for a running tool trace", () => {
+it("shows a live shimmer and streaming preview line for a collapsed running tool trace", () => {
   const html = render(
     <ConversationToolTrace
       summary="Reading source"
@@ -53,10 +51,53 @@ it("shows one collapsed disclosure line for a running tool trace", () => {
   );
   expect(html).toContain('aria-expanded="false"');
   expect(html).toContain('aria-label="Running"');
+  expect(html).toContain('data-slot="thinking-dots"');
+  expect(html).toContain('data-slot="activity-shimmer"');
   expect(html).toContain("Reading source");
+  expect(html).toContain('data-slot="tool-trace-live-preview">Run check<');
+  expect(html).toContain('data-slot="tool-trace-count">2<');
   expect(html).toContain("4.2s");
   expect(html).not.toContain("vp lint --");
   expect(html).not.toContain("Completed");
+});
+
+it("streams the first thought line in the collapsed thinking bar and hides it once expanded", () => {
+  const thinkingSteps: readonly ToolTraceStep[] = [
+    {
+      id: "think",
+      kind: "thinking",
+      status: "running",
+      label: "Thinking",
+      detail: "Checking export boundaries across packages…\nVerifying server DAG rank.",
+    },
+  ];
+  const collapsed = render(
+    <ConversationToolTrace
+      summary="Thinking"
+      durationLabel="1.8s"
+      status="running"
+      steps={thinkingSteps}
+    />,
+  );
+  expect(collapsed).toContain('data-slot="thinking-dots"');
+  expect(collapsed).toContain('data-slot="activity-shimmer"');
+  expect(collapsed).toContain(
+    'data-slot="tool-trace-live-preview">Checking export boundaries across packages…<',
+  );
+  expect(collapsed).not.toContain("Verifying server DAG rank.");
+  expect(collapsed).not.toContain('data-slot="tool-trace-count"');
+
+  const expanded = render(
+    <ConversationToolTrace
+      summary="Thinking"
+      durationLabel="1.8s"
+      status="running"
+      defaultExpanded
+      steps={thinkingSteps}
+    />,
+  );
+  expect(expanded).not.toContain('data-slot="tool-trace-live-preview"');
+  expect(expanded).toContain('data-slot="tool-trace-step-node" data-kind="thinking"');
 });
 
 it("keeps command output behind its own disclosure and finished steps quiet", () => {
@@ -81,6 +122,8 @@ it("identifies failures on the summary and the failed step", () => {
     />,
   );
   expect(html.match(/>Failed</g)).toHaveLength(2);
+  expect(html).toContain('data-slot="tool-trace-node" data-status="error"');
+  expect(html).toContain('data-slot="tool-trace-step-node" data-kind="search" data-status="error"');
   expect(html).not.toContain('role="status"');
 });
 
@@ -109,7 +152,7 @@ it("tags semantic step kinds and renders the optional separator hairline", () =>
   expect(html).toContain('data-slot="tool-trace-inline-detail"');
 });
 
-it("aligns read and delegate icons with WorkLog and keeps multi-line or output steps behind disclosure", () => {
+it("renders minimal step nodes, compact inline target pills, and keeps multi-line or output steps behind disclosure", () => {
   const richSteps: readonly ToolTraceStep[] = [
     { id: "think", kind: "thinking", label: "Plan changes" },
     { id: "read", kind: "read", label: "Read file", detail: "src/sort.ts" },
@@ -131,19 +174,21 @@ it("aligns read and delegate icons with WorkLog and keeps multi-line or output s
     <ConversationToolTrace summary="Inspected files" defaultExpanded steps={richSteps} />,
   );
 
-  expect(html).toContain(renderToStaticMarkup(<Eye size={15} aria-hidden="true" />));
-  expect(html).toContain(renderToStaticMarkup(<Robot size={15} aria-hidden="true" />));
+  expect(html).toContain('data-slot="tool-trace-node" data-status="done"');
+  expect(html).toContain('data-slot="tool-trace-count">4<');
+  expect(html.match(/data-slot="tool-trace-step-node"/g)).toHaveLength(4);
   // Only the single-line detail without monoOutput renders inline.
   expect(html.match(/data-slot="tool-trace-inline-detail"/g)).toHaveLength(1);
   expect(html).toContain(">src/sort.ts</span>");
   expect(html).not.toContain("line 1\nline 2");
   expect(html).not.toContain(">worker-1<");
-  // Three expandable steps expose keyboard-focusable WorkLog disclosure buttons.
-  expect(html.match(/role="button" tabindex="0" aria-expanded="false"/g)).toHaveLength(3);
+  // Only multiline/long details, thinking details, or separate output steps expose disclosure buttons;
+  // short single-line target pills stay clean 1-line rows without a redundant fake chevron.
+  expect(html.match(/role="button" tabindex="0" aria-expanded="false"/g)).toHaveLength(2);
   expect(html).toContain("focus-visible:ring-2 focus-visible:ring-inset");
 });
 
-it("keeps tool trace styling monochrome and unboxed without rail borders or colored kinds", () => {
+it("renders connected spine geometry and borderless recessed pads without rail borders or colored kinds", () => {
   const traceCss = NodeFS.readFileSync(
     new URL("../../../../src/domains/conversation/trace/trace.css", import.meta.url),
     "utf8",
@@ -152,10 +197,15 @@ it("keeps tool trace styling monochrome and unboxed without rail borders or colo
   expect(traceCss).not.toContain('[data-kind="delegate"]');
   expect(traceCss).not.toContain('[data-kind="command"]');
   expect(traceCss).not.toContain('[data-status="running"]');
-  expect(traceCss).toContain('[data-slot="tool-trace-icon"][data-status="error"]');
+  expect(traceCss).toContain('[data-slot="tool-trace-node"][data-status="error"]');
+  expect(traceCss).toContain('[data-slot="tool-trace-step-node"][data-status="error"]:empty');
+  expect(traceCss).toContain('[data-slot="tool-trace-detail"][data-kind="thinking"]');
+  expect(traceCss).toContain("inset-inline-start: 13.5px;");
   expect(traceCss).toContain("border-inline-start: none;");
   expect(traceCss).not.toContain("var(--ex-code-bg)");
-  expect(traceCss).not.toMatch(/\[data-slot="tool-trace-detail"\][^}]*border/s);
+  expect(traceCss).not.toMatch(
+    /\[data-slot="tool-trace-detail"\][^}]*\bborder(?:-inline|-block|-left|-right|-top|-bottom|-width|-style|-color)?\s*:(?!\s*(?:0|none)\b)/s,
+  );
 });
 
 it("prevents pointer focus on WorkLog disclosure buttons while preserving keyboard focusability", () => {

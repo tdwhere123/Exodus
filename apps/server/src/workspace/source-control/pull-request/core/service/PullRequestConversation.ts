@@ -25,7 +25,7 @@ const VERDICT_LABELS: Record<PullRequestReviewVerdict, string> = {
 const REVIEWER_REQUEST_REFUSAL = "You need write access on this repository to ask for a review.";
 const LABEL_CHANGE_REFUSAL = "You need triage access on this repository to change its labels.";
 
-export const makeComment = (deps: MergeDeps) => (input: PullRequestCommentInput) =>
+const makeComment = (deps: MergeDeps) => (input: PullRequestCommentInput) =>
   (input.body.trim().length === 0
     ? Effect.fail(
         new PullRequestOperationError({
@@ -68,7 +68,7 @@ export const makeComment = (deps: MergeDeps) => (input: PullRequestCommentInput)
     }),
   );
 
-export const makeUpdate = (deps: MergeDeps) => (input: PullRequestUpdateInput) =>
+const makeUpdate = (deps: MergeDeps) => (input: PullRequestUpdateInput) =>
   deps.requireProject(input).pipe(
     Effect.flatMap((project) => {
       const rewrite = project.api.updateChangeRequest;
@@ -117,7 +117,7 @@ export const makeUpdate = (deps: MergeDeps) => (input: PullRequestUpdateInput) =
     }),
   );
 
-export const makeUpdateComment = (deps: MergeDeps) => (input: PullRequestCommentUpdateInput) =>
+const makeUpdateComment = (deps: MergeDeps) => (input: PullRequestCommentUpdateInput) =>
   (input.body.trim().length === 0
     ? Effect.fail(
         new PullRequestOperationError({
@@ -149,7 +149,7 @@ export const makeUpdateComment = (deps: MergeDeps) => (input: PullRequestComment
     }),
   );
 
-export const makeSubmitReview = (deps: MergeDeps) => (input: PullRequestSubmitReviewInput) =>
+const makeSubmitReview = (deps: MergeDeps) => (input: PullRequestSubmitReviewInput) =>
   deps.requireProject(input).pipe(
     Effect.flatMap((project) => {
       const review = project.api.capabilities.review;
@@ -196,7 +196,7 @@ export const makeSubmitReview = (deps: MergeDeps) => (input: PullRequestSubmitRe
     }),
   );
 
-export const makeReplyToThread = (deps: MergeDeps) => (input: PullRequestThreadReplyInput) =>
+const makeReplyToThread = (deps: MergeDeps) => (input: PullRequestThreadReplyInput) =>
   (input.body.trim().length === 0
     ? Effect.fail(
         new PullRequestOperationError({
@@ -241,45 +241,44 @@ export const makeReplyToThread = (deps: MergeDeps) => (input: PullRequestThreadR
     }),
   );
 
-export const makeSetThreadResolution =
-  (deps: MergeDeps) => (input: PullRequestThreadResolutionInput) =>
-    deps.requireProject(input).pipe(
-      Effect.flatMap((project) => {
-        if (!project.api.capabilities.review.resolve) {
-          return Effect.fail(
-            new PullRequestOperationError({
-              operation: "setThreadResolution",
-              detail: "This host cannot resolve a review conversation.",
-            }),
-          );
-        }
-        return deps.viewerPermissionsOf(project, input, "setThreadResolution").pipe(
-          Effect.flatMap((viewer) => {
-            if (!viewer.resolve) {
-              return Effect.fail(
-                new PullRequestOperationError({
-                  operation: "setThreadResolution",
-                  detail:
-                    "You need write access on this repository, or to have opened this change request, to resolve a review conversation.",
-                }),
-              );
-            }
-            return project.api
-              .setThreadResolution({
-                cwd: project.project.workspaceRoot,
-                repository: project.repository,
-                host: project.host,
-                number: input.number,
-                threadId: input.threadId,
-                resolved: input.resolved,
-              })
-              .pipe(Effect.mapError(deps.toPullRequestError("setThreadResolution")));
+const makeSetThreadResolution = (deps: MergeDeps) => (input: PullRequestThreadResolutionInput) =>
+  deps.requireProject(input).pipe(
+    Effect.flatMap((project) => {
+      if (!project.api.capabilities.review.resolve) {
+        return Effect.fail(
+          new PullRequestOperationError({
+            operation: "setThreadResolution",
+            detail: "This host cannot resolve a review conversation.",
           }),
         );
-      }),
-    );
+      }
+      return deps.viewerPermissionsOf(project, input, "setThreadResolution").pipe(
+        Effect.flatMap((viewer) => {
+          if (!viewer.resolve) {
+            return Effect.fail(
+              new PullRequestOperationError({
+                operation: "setThreadResolution",
+                detail:
+                  "You need write access on this repository, or to have opened this change request, to resolve a review conversation.",
+              }),
+            );
+          }
+          return project.api
+            .setThreadResolution({
+              cwd: project.project.workspaceRoot,
+              repository: project.repository,
+              host: project.host,
+              number: input.number,
+              threadId: input.threadId,
+              resolved: input.resolved,
+            })
+            .pipe(Effect.mapError(deps.toPullRequestError("setThreadResolution")));
+        }),
+      );
+    }),
+  );
 
-export const makeSetReaction = (deps: MergeDeps) => (input: PullRequestReactionInput) =>
+const makeSetReaction = (deps: MergeDeps) => (input: PullRequestReactionInput) =>
   deps.requireProject(input).pipe(
     Effect.flatMap((project) => {
       if (project.api.capabilities.reactions !== true) {
@@ -304,42 +303,41 @@ export const makeSetReaction = (deps: MergeDeps) => (input: PullRequestReactionI
     }),
   );
 
-export const makeReviewerCandidates =
-  (deps: MergeDeps) => (input: PullRequestReviewerCandidatesInput) =>
-    deps.requireProject(input).pipe(
-      Effect.flatMap((project) => {
-        if (!project.api.capabilities.reviewers.listCandidates) {
-          return Effect.fail(
-            new PullRequestOperationError({
-              operation: "reviewerCandidates",
-              detail: "This host cannot say who may review a change request.",
-            }),
-          );
-        }
-        return deps.viewerPermissionsOf(project, input, "reviewerCandidates").pipe(
-          Effect.flatMap((viewer) =>
-            viewer.requestReviewers
-              ? project.api
-                  .listReviewerCandidates({
-                    cwd: project.project.workspaceRoot,
-                    repository: project.repository,
-                    host: project.host,
-                    number: input.number,
-                    query: input.query,
-                  })
-                  .pipe(Effect.mapError(deps.toPullRequestError("reviewerCandidates")))
-              : Effect.fail(
-                  new PullRequestOperationError({
-                    operation: "reviewerCandidates",
-                    detail: REVIEWER_REQUEST_REFUSAL,
-                  }),
-                ),
-          ),
+const makeReviewerCandidates = (deps: MergeDeps) => (input: PullRequestReviewerCandidatesInput) =>
+  deps.requireProject(input).pipe(
+    Effect.flatMap((project) => {
+      if (!project.api.capabilities.reviewers.listCandidates) {
+        return Effect.fail(
+          new PullRequestOperationError({
+            operation: "reviewerCandidates",
+            detail: "This host cannot say who may review a change request.",
+          }),
         );
-      }),
-    );
+      }
+      return deps.viewerPermissionsOf(project, input, "reviewerCandidates").pipe(
+        Effect.flatMap((viewer) =>
+          viewer.requestReviewers
+            ? project.api
+                .listReviewerCandidates({
+                  cwd: project.project.workspaceRoot,
+                  repository: project.repository,
+                  host: project.host,
+                  number: input.number,
+                  query: input.query,
+                })
+                .pipe(Effect.mapError(deps.toPullRequestError("reviewerCandidates")))
+            : Effect.fail(
+                new PullRequestOperationError({
+                  operation: "reviewerCandidates",
+                  detail: REVIEWER_REQUEST_REFUSAL,
+                }),
+              ),
+        ),
+      );
+    }),
+  );
 
-export const makeRequestReviewers = (deps: MergeDeps) => (input: PullRequestReviewerRequestInput) =>
+const makeRequestReviewers = (deps: MergeDeps) => (input: PullRequestReviewerRequestInput) =>
   deps.requireProject(input).pipe(
     Effect.flatMap((project) => {
       if (!project.api.capabilities.reviewers.request) {
@@ -375,7 +373,7 @@ export const makeRequestReviewers = (deps: MergeDeps) => (input: PullRequestRevi
     }),
   );
 
-export const makeLabelCandidates = (deps: MergeDeps) => (input: PullRequestRef) =>
+const makeLabelCandidates = (deps: MergeDeps) => (input: PullRequestRef) =>
   deps.requireProject(input).pipe(
     Effect.flatMap((project) => {
       const list = project.api.listLabelCandidates;
@@ -407,7 +405,7 @@ export const makeLabelCandidates = (deps: MergeDeps) => (input: PullRequestRef) 
     }),
   );
 
-export const makeSetLabels = (deps: MergeDeps) => (input: PullRequestLabelChangeInput) =>
+const makeSetLabels = (deps: MergeDeps) => (input: PullRequestLabelChangeInput) =>
   deps.requireProject(input).pipe(
     Effect.flatMap((project) => {
       const change = project.api.setLabels;

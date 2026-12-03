@@ -309,7 +309,7 @@ export function PersonalCenterSection({
           </span>
           <Button
             size="xs"
-            variant="ghost-muted"
+            variant={editing ? "secondary" : "ghost-muted"}
             disabled={!canEdit}
             aria-pressed={editing}
             onClick={() => setEditing(!editing)}
@@ -334,15 +334,17 @@ export function PersonalCenterSection({
           <h2 data-slot="personal-section-title">
             <T>About me</T>
           </h2>
-          <AutosaveStatus
-            status={autosaveStatus}
-            {...(autosaveError === undefined ? {} : { errorMessage: autosaveError })}
-          />
-          {autosaveStatus === "saved" && autosaveError ? (
-            <span data-slot="autosave-status-detail" role="status">
-              {autosaveError}
-            </span>
-          ) : null}
+          <div data-slot="settings-page-status">
+            <AutosaveStatus
+              status={autosaveStatus}
+              {...(autosaveError === undefined ? {} : { errorMessage: autosaveError })}
+            />
+            {autosaveStatus === "saved" && autosaveError ? (
+              <span data-slot="autosave-status-detail" role="status">
+                {autosaveError}
+              </span>
+            ) : null}
+          </div>
         </div>
         <div data-slot="personal-bio">
           <InlineField

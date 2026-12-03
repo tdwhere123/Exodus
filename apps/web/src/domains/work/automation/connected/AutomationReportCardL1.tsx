@@ -18,9 +18,6 @@ import {
 } from "~/domains/interaction/target/interactionTargetStore";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import { cn } from "~/ui/cn";
-import { ArrowSquareOut, ChatCircle, CheckCircle, Lightning, Lock } from "~/ui/icons";
-import { Alert, AlertDescription, AlertTitle } from "~/ui/layout/alert";
-import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import "../automation.css";
 
@@ -72,9 +69,7 @@ export function AutomationReportCardL1({
 
   const isWithheld = card.deliveryStatus === "withheld_disclosure";
   const resolvedTrigger =
-    triggerSummary && triggerSummary.trim().length > 0
-      ? triggerSummary.trim()
-      : `${card.source.sourceId} · r${card.source.revision}`;
+    triggerSummary && triggerSummary.trim().length > 0 ? triggerSummary.trim() : null;
 
   function handleInspectRule() {
     if (onInspectRule) {
@@ -119,69 +114,71 @@ export function AutomationReportCardL1({
     >
       <header data-slot="automation-report-header">
         <div data-slot="automation-report-author">
-          <Badge variant="info" size="sm">
-            <Lightning size={11} weight="fill" />
-            <T>Automation</T>
-          </Badge>
+          <span
+            data-slot="automation-report-dot"
+            data-status={card.deliveryStatus}
+            aria-hidden="true"
+          />
           <span data-slot="automation-report-rule-name">{card.author.label}</span>
-          <span data-slot="automation-report-meta-strip" aria-hidden="true">
-            ·
-          </span>
-          <span data-slot="automation-report-meta-strip">{resolvedTrigger}</span>
+          {resolvedTrigger !== null ? (
+            <>
+              <span data-slot="automation-report-meta-strip" aria-hidden="true">
+                ·
+              </span>
+              <span data-slot="automation-report-meta-strip">{resolvedTrigger}</span>
+            </>
+          ) : null}
         </div>
         <time data-slot="automation-report-timestamp" dateTime={card.createdAt}>
           {formatReportTimestamp(card.createdAt, locale)}
         </time>
       </header>
 
-      <div data-slot="automation-report-meta-strip">
-        <T>Automated report · no turn started</T>
-      </div>
-
       <h4 data-slot="automation-report-title">{card.title}</h4>
 
       {isWithheld ? (
-        <Alert variant="warning">
-          <Lock size={14} />
-          <AlertTitle>
-            <T>Disclosure withheld</T>
-          </AlertTitle>
-          <AlertDescription>
-            {card.withheldReason ??
-              t(
-                msg(
-                  "Private source details were withheld because user-private disclosure is missing or revoked.",
-                ),
-              )}
-          </AlertDescription>
-        </Alert>
+        <div data-slot="automation-report-withheld" role="status">
+          <span
+            data-slot="automation-report-dot"
+            data-status="withheld_disclosure"
+            aria-hidden="true"
+          />
+          <div data-slot="automation-report-withheld-copy">
+            <span data-slot="automation-report-withheld-title">
+              <T>Disclosure withheld</T>
+            </span>
+            <span data-slot="automation-report-withheld-desc">
+              {card.withheldReason ??
+                t(
+                  msg(
+                    "Private source details were withheld because user-private disclosure is missing or revoked.",
+                  ),
+                )}
+            </span>
+          </div>
+        </div>
       ) : (
         <p data-slot="automation-report-summary">{card.summary}</p>
       )}
 
       {card.evidenceRefs.length > 0 ? (
-        <div data-slot="automation-report-evidence">
-          <Badge variant="outline" size="sm">
-            {t(msg("{count} source refs"), { count: card.evidenceRefs.length })}
-          </Badge>
+        <div data-slot="automation-report-evidence" data-ex-tabular="">
+          {t(msg("{count} source refs"), { count: card.evidenceRefs.length })}
         </div>
       ) : null}
 
       <footer data-slot="automation-report-actions">
-        <Button type="button" variant="outline" size="xs" onClick={handleInspectRule}>
-          <ArrowSquareOut size={12} />
+        <Button type="button" variant="secondary" size="compact" onClick={handleInspectRule}>
           <T>Inspect rule</T>
         </Button>
 
         {card.workItemId ? (
-          <Button type="button" variant="outline" size="xs" onClick={handleInspectWorkerRun}>
-            <ArrowSquareOut size={12} />
+          <Button type="button" variant="secondary" size="compact" onClick={handleInspectWorkerRun}>
             <T>Inspect Worker run</T>
           </Button>
         ) : null}
 
-        <Button type="button" variant="ghost" size="xs" onClick={handleReferenceInChat}>
-          {referencedInDraft ? <CheckCircle size={12} /> : <ChatCircle size={12} />}
+        <Button type="button" variant="ghost-muted" size="compact" onClick={handleReferenceInChat}>
           {referencedInDraft ? <T>Added to chat draft</T> : <T>Reference in chat</T>}
         </Button>
       </footer>

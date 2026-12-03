@@ -19,8 +19,8 @@ export interface ConnectedAddableView {
 export const CONNECTED_TAB_HEIGHT = 32;
 const CONNECTED_TAB_RADIUS = 8;
 const CONNECTED_TAB_FLARE = 8;
-/** Clears the 12px top-left radius of the card below plus the flare reaching past the tab. */
-export const CONNECTED_TAB_GUTTER = 20;
+/** Flush start edge: the first tab aligns directly with the workbench card's left seam. */
+export const CONNECTED_TAB_GUTTER = 0;
 
 export type ConnectedTabSide = "start" | "end";
 
@@ -33,9 +33,35 @@ export interface ConnectedTabFlank {
 
 export interface ConnectedTabFlanks {
   readonly width: number;
+  readonly flushStartWidth: number;
   readonly height: number;
   readonly start: ConnectedTabFlank;
+  readonly flushStart: ConnectedTabFlank;
   readonly end: ConnectedTabFlank;
+}
+
+function resolveFlushStartFlank({
+  height,
+  radius,
+}: {
+  height: number;
+  radius: number;
+}): ConnectedTabFlank {
+  const inner = radius - 0.5;
+  return {
+    fill: [
+      `M 0 ${height + 1}`,
+      `L 0 ${radius}`,
+      `A ${radius} ${radius} 0 0 1 ${radius} 0`,
+      `L ${radius} ${height + 1}`,
+      "Z",
+    ].join(" "),
+    line: [
+      `M 0.5 ${height + 1}`,
+      `L 0.5 ${radius}`,
+      `A ${inner} ${inner} 0 0 1 ${radius} 0.5`,
+    ].join(" "),
+  };
 }
 
 function resolveFlank(
@@ -78,8 +104,10 @@ export function resolveConnectedTabFlanks({
   const dimensions = { height, radius, flare };
   return {
     width: flare + radius,
+    flushStartWidth: radius,
     height: height + 1,
     start: resolveFlank("start", dimensions),
+    flushStart: resolveFlushStartFlank({ height, radius }),
     end: resolveFlank("end", dimensions),
   };
 }

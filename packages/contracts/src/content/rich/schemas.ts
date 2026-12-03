@@ -1,7 +1,15 @@
 import * as Schema from "effect/Schema";
 
-import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "../../protocol/identity/baseSchemas.ts";
-import { SourceAuthor, SourceResourceMetadata, SourceRevisionRef } from "../../source/catalog/sources.ts";
+import {
+  NonNegativeInt,
+  PositiveInt,
+  TrimmedNonEmptyString,
+} from "../../protocol/identity/baseSchemas.ts";
+import {
+  SourceAuthor,
+  SourceResourceMetadata,
+  SourceRevisionRef,
+} from "../../source/catalog/sources.ts";
 import {
   RichActionId,
   RichComponentId,
@@ -28,9 +36,17 @@ export const RICH_UI_TABLE_MAX_COLUMNS = 16;
 export const RICH_UI_TABLE_MAX_ROWS = 200;
 export const RICH_UI_TABLE_MAX_CELL_CHARS = 512;
 export const RICH_UI_TABLE_MAX_BYTES = 65_536;
+export const RICH_UI_CHART_MAX_POINTS = 48;
+export const RICH_UI_CHART_MAX_SERIES = 6;
+export const RICH_UI_CHART_MAX_BYTES = 16_384;
 export const RICH_UI_METRIC_COMPARE_MAX_ITEMS = 24;
+export const RICH_UI_SPEC_SHEET_MAX_ITEMS = 32;
+export const RICH_UI_STEPS_MAX_ITEMS = 24;
 export const RICH_UI_EXCERPT_MAX_CHARS = 4_000;
 export const RICH_UI_CHECKLIST_MAX_OPTIONS = 32;
+export const RICH_UI_OPTION_COMPARE_MIN_OPTIONS = 2;
+export const RICH_UI_OPTION_COMPARE_MAX_OPTIONS = 4;
+export const RICH_UI_OPTION_COMPARE_MAX_POINTS = 6;
 export const RICH_UI_FORM_MAX_FIELDS = 24;
 
 const textEncoder = new TextEncoder();
@@ -172,6 +188,61 @@ export const RichTableComponent = strictRichStruct({
 );
 export type RichTableComponent = typeof RichTableComponent.Type;
 
+export const RichChartType = Schema.Literals(["line", "area", "bar", "horizontal_bar", "donut"]);
+export type RichChartType = typeof RichChartType.Type;
+
+export const RichChartSeries = strictRichStruct({
+  seriesId: Schema.optionalKey(SafeRichNonEmptyText(64)),
+  label: SafeRichNonEmptyText(80),
+  values: Schema.Array(Schema.NullOr(Schema.Finite)).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(RICH_UI_CHART_MAX_POINTS),
+  ),
+});
+export type RichChartSeries = typeof RichChartSeries.Type;
+
+export const RichChartComponent = strictRichStruct({
+  kind: Schema.Literal("chart"),
+  componentId: SafeRichComponentId,
+  chartType: RichChartType,
+  title: Schema.optionalKey(SafeRichNonEmptyText(160)),
+  subtitle: Schema.optionalKey(SafeRichNonEmptyText(240)),
+  unit: Schema.optionalKey(SafeRichNonEmptyText(32)),
+  labels: Schema.Array(SafeRichNonEmptyText(64)).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(RICH_UI_CHART_MAX_POINTS),
+  ),
+  series: Schema.Array(RichChartSeries).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(RICH_UI_CHART_MAX_SERIES),
+  ),
+}).check(
+  Schema.makeFilter(
+    (chart) => {
+      const pointCount = chart.labels.length;
+      for (const s of chart.series) {
+        if (s.values.length !== pointCount) return false;
+      }
+      if (chart.chartType === "donut") {
+        if (chart.series.length !== 1) return false;
+        const values = chart.series[0]!.values;
+        let hasPositive = false;
+        for (const v of values) {
+          if (v !== null && v < 0) return false;
+          if (v !== null && v > 0) hasPositive = true;
+        }
+        if (!hasPositive) return false;
+      }
+      return utf8ByteLength(JSON.stringify(chart)) <= RICH_UI_CHART_MAX_BYTES;
+    },
+    {
+      expected:
+        "matching series lengths, valid non-negative single-series donut values, and size within 16 KiB",
+    },
+  ),
+);
+export type RichChartComponent = typeof RichChartComponent.Type;
+
 export const RichMetricItem = strictRichStruct({
   metricId: Schema.optionalKey(SafeRichNonEmptyText(64)),
   label: SafeRichNonEmptyText(128),
@@ -193,6 +264,59 @@ export const RichMetricCompareComponent = strictRichStruct({
   ),
 });
 export type RichMetricCompareComponent = typeof RichMetricCompareComponent.Type;
+
+export const RichSpecItemValue = Schema.Union([
+  SafeRichNonEmptyText(320),
+  Schema.Finite,
+  Schema.Boolean,
+  Schema.Null,
+]);
+export type RichSpecItemValue = typeof RichSpecItemValue.Type;
+
+export const RichSpecItem = strictRichStruct({
+  itemId: Schema.optionalKey(SafeRichNonEmptyText(64)),
+  label: SafeRichNonEmptyText(96),
+  value: RichSpecItemValue,
+  mono: Schema.optionalKey(Schema.Boolean),
+  copyable: Schema.optionalKey(Schema.Boolean),
+});
+export type RichSpecItem = typeof RichSpecItem.Type;
+
+export const RichSpecSheetComponent = strictRichStruct({
+  kind: Schema.Literal("spec_sheet"),
+  componentId: SafeRichComponentId,
+  title: Schema.optionalKey(SafeRichNonEmptyText(160)),
+  subtitle: Schema.optionalKey(SafeRichNonEmptyText(240)),
+  items: Schema.Array(RichSpecItem).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(RICH_UI_SPEC_SHEET_MAX_ITEMS),
+  ),
+});
+export type RichSpecSheetComponent = typeof RichSpecSheetComponent.Type;
+
+export const RichStepStatus = Schema.Literals(["done", "active", "waiting", "failed"]);
+export type RichStepStatus = typeof RichStepStatus.Type;
+
+export const RichStepItem = strictRichStruct({
+  stepId: Schema.optionalKey(SafeRichNonEmptyText(64)),
+  title: SafeRichNonEmptyText(160),
+  description: Schema.optionalKey(SafeRichNonEmptyText(360)),
+  status: RichStepStatus,
+  meta: Schema.optionalKey(SafeRichNonEmptyText(64)),
+});
+export type RichStepItem = typeof RichStepItem.Type;
+
+export const RichStepsComponent = strictRichStruct({
+  kind: Schema.Literal("steps"),
+  componentId: SafeRichComponentId,
+  title: Schema.optionalKey(SafeRichNonEmptyText(160)),
+  subtitle: Schema.optionalKey(SafeRichNonEmptyText(240)),
+  steps: Schema.Array(RichStepItem).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(RICH_UI_STEPS_MAX_ITEMS),
+  ),
+});
+export type RichStepsComponent = typeof RichStepsComponent.Type;
 
 export const RichExcerptRange = strictRichStruct({
   startLine: Schema.optionalKey(PositiveInt),
@@ -270,6 +394,49 @@ export const RichChoiceChecklistComponent = strictRichStruct({
   ),
 );
 export type RichChoiceChecklistComponent = typeof RichChoiceChecklistComponent.Type;
+
+export const RichOptionCompareItem = strictRichStruct({
+  optionId: SafeRichNonEmptyText(64),
+  label: SafeRichNonEmptyText(120),
+  badge: Schema.optionalKey(SafeRichNonEmptyText(40)),
+  summary: Schema.optionalKey(SafeRichNonEmptyText(280)),
+  points: Schema.optionalKey(
+    Schema.Array(SafeRichNonEmptyText(180)).check(
+      Schema.isMaxLength(RICH_UI_OPTION_COMPARE_MAX_POINTS),
+    ),
+  ),
+  selected: Schema.optionalKey(Schema.Boolean),
+  disabled: Schema.optionalKey(Schema.Boolean),
+});
+export type RichOptionCompareItem = typeof RichOptionCompareItem.Type;
+
+export const RichOptionCompareComponent = strictRichStruct({
+  kind: Schema.Literal("option_compare"),
+  componentId: SafeRichComponentId,
+  title: Schema.optionalKey(SafeRichNonEmptyText(160)),
+  prompt: Schema.optionalKey(SafeRichNonEmptyText(512)),
+  options: Schema.Array(RichOptionCompareItem).check(
+    Schema.isMinLength(RICH_UI_OPTION_COMPARE_MIN_OPTIONS),
+    Schema.isMaxLength(RICH_UI_OPTION_COMPARE_MAX_OPTIONS),
+  ),
+  submitLabel: Schema.optionalKey(SafeRichNonEmptyText(80)),
+  allowContinue: Schema.optionalKey(Schema.Boolean),
+}).check(
+  Schema.makeFilter(
+    (compare) => {
+      const seen = new Set<string>();
+      let defaultSelected = 0;
+      for (const option of compare.options) {
+        if (seen.has(option.optionId)) return false;
+        seen.add(option.optionId);
+        if (option.selected) defaultSelected += 1;
+      }
+      return defaultSelected <= 1;
+    },
+    { expected: "unique option_compare optionIds and at most one default selected option" },
+  ),
+);
+export type RichOptionCompareComponent = typeof RichOptionCompareComponent.Type;
 
 const formFieldBase = {
   name: SafeRichNonEmptyText(64),

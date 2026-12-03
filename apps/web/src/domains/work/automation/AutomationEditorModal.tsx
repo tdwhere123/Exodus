@@ -62,7 +62,6 @@ export function AutomationEditorModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup
         data-ex-glass="dropdown"
-        className="rounded-2xl"
         data-automation-editor=""
         bottomStickOnMobile={false}
         initialFocus={nameRef}
@@ -203,7 +202,7 @@ function AutomationForm({
         )}
       </div>
       <footer>
-        <Button variant="ghost" onClick={() => onOpenChange(false)}>
+        <Button variant="ghost-muted" onClick={() => onOpenChange(false)}>
           <T>Cancel</T>
         </Button>
         <Button type="submit" disabled={!title.trim()}>

@@ -229,7 +229,7 @@ describe("RightDockCardHost", () => {
       />,
     );
     expect(companionHtml.match(/data-slot="floating-details-card"/gu)).toHaveLength(1);
-    expect(companionHtml.match(/\bbackdrop-blur-md\b/gu)).toHaveLength(1);
+    expect(companionHtml.match(/data-ex-glass="dropdown"/gu)).toHaveLength(1);
     expect(companionHtml).toContain('data-content-key="companion"');
     expect(companionHtml).toContain("width:300px");
     expect(companionHtml).toContain("Companion Body");
@@ -245,7 +245,7 @@ describe("RightDockCardHost", () => {
       />,
     );
     expect(inboxHtml.match(/data-slot="floating-details-card"/gu)).toHaveLength(1);
-    expect(inboxHtml.match(/\bbackdrop-blur-md\b/gu)).toHaveLength(1);
+    expect(inboxHtml.match(/data-ex-glass="dropdown"/gu)).toHaveLength(1);
     expect(inboxHtml).toContain('data-content-key="inbox"');
     expect(inboxHtml).toContain("width:312px");
     expect(inboxHtml).toContain("Inbox Body");

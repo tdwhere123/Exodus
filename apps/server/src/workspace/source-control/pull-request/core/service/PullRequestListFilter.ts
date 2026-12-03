@@ -35,7 +35,7 @@ import {
 
 const FILTER_OPTIONS_LIMIT = 100;
 
-export const rankFilterOptions = <A>(
+const rankFilterOptions = <A>(
   pages: ReadonlyArray<ProviderFilterOptionPage<A>>,
   input: {
     readonly query: string | undefined;

@@ -1,3 +1,5 @@
+import "./shell.css";
+
 import { useGT } from "gt-react";
 
 import { Gear } from "~/ui/icons";

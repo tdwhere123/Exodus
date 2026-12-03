@@ -145,7 +145,7 @@ function CommitHistory({
       </p>
       <p data-slot="git-graph-empty-desc">{error}</p>
       {onRetry ? (
-        <Button size="xs" variant="outline" onClick={onRetry}>
+        <Button size="xs" variant="secondary" onClick={onRetry}>
           <T>Retry</T>
         </Button>
       ) : null}

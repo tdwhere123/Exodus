@@ -27,6 +27,10 @@ import type { DomainProjectionState } from "@exodus/client-runtime/protocol/proj
 import { evaluateBotModelReadiness } from "@exodus/shared/exodusModelReadiness";
 
 import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
+import type {
+  ProviderAuthActions,
+  UpstreamProviderAuthItem,
+} from "~/domains/settings/providers/providerAuthModel";
 import { newExodusRequestId } from "~/state/exodus";
 
 export type OnboardingStep = "model" | "create";
@@ -84,6 +88,8 @@ export interface OnboardingFlowProps {
   readonly onboardingRequired?: boolean | undefined;
   readonly models?: ReadonlyArray<OnboardingModelOption | ServerProvider> | undefined;
   readonly providers?: ReadonlyArray<ServerProvider> | undefined;
+  readonly providerDirectory?: ReadonlyArray<UpstreamProviderAuthItem> | undefined;
+  readonly providerAuth?: ProviderAuthActions | undefined;
   readonly defaultStep?: OnboardingStep | undefined;
   readonly step?: OnboardingStep | undefined;
   readonly onStepChange?: ((step: OnboardingStep) => void) | undefined;

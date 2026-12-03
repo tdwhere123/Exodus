@@ -14,6 +14,7 @@ import {
   RichChoiceChecklistComponent,
   RichComponentId,
   RichFormComponent,
+  RichOptionCompareComponent,
   isSafeRichUiText,
   utf8ByteLength,
   type RichComponentDegradeReason,
@@ -210,7 +211,7 @@ export function parseRichViewComponents(rawComponents: unknown): RichViewCompone
 }
 
 export function validateRichChoiceSelection(
-  component: RichChoiceChecklistComponent,
+  component: RichChoiceChecklistComponent | RichOptionCompareComponent,
   selectedOptionIds: ReadonlyArray<string>,
 ):
   | {
@@ -231,9 +232,9 @@ export function validateRichChoiceSelection(
     labels.push(option.label);
   }
 
-  const min = component.minSelections ?? 0;
+  const min = component.kind === "option_compare" ? 1 : (component.minSelections ?? 0);
   const max =
-    component.selectionMode === "single"
+    component.kind === "option_compare" || component.selectionMode === "single"
       ? 1
       : (component.maxSelections ?? component.options.length);
   if (selectedOptionIds.length < min || selectedOptionIds.length > max) {

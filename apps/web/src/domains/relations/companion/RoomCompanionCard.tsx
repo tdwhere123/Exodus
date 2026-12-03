@@ -251,33 +251,30 @@ export function RoomCompanionCard({
           <>
             {onManageRoom && (
               <FloatingDetailsControl
-                part="icon"
+                part="meta"
+                data-slot="companion-configure-btn"
                 aria-label={gt("Configure Room")}
                 onClick={onManageRoom}
               >
-                <Gear size={16} />
+                <T>Configure</T>
               </FloatingDetailsControl>
             )}
-            {(onManageRoom || projectAction) && (
+            {projectAction && (
               <Menu>
                 <MenuTrigger
                   render={
                     <FloatingDetailsControl part="icon" aria-label={gt("More Room actions")} />
                   }
                 >
-                  <DotsThree size={16} />
+                  <DotsThree size={15} weight="regular" aria-hidden="true" />
                 </MenuTrigger>
                 <MenuPopup align="end">
-                  {onManageRoom && (
-                    <MenuItem onClick={onManageRoom}>
-                      <T>Manage Room</T>
-                    </MenuItem>
-                  )}
-                  {projectAction && (
-                    <MenuItem onClick={projectAction}>
+                  <MenuItem onClick={projectAction}>
+                    <FolderSimple size={14} weight="regular" aria-hidden="true" />
+                    <MenuItemLabel>
                       {room.project ? <T>Select project</T> : <T>Mount project</T>}
-                    </MenuItem>
-                  )}
+                    </MenuItemLabel>
+                  </MenuItem>
                 </MenuPopup>
               </Menu>
             )}

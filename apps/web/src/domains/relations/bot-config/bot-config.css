@@ -13,7 +13,7 @@
 }
 [data-relation="relation-dialog"] [data-slot="dialog-title"] {
   font-size: var(--ex-text-title);
-  font-weight: var(--ex-weight-semibold);
+  font-weight: var(--ex-weight-medium);
 }
 [data-relation="relation-nav"] {
   display: flex;
@@ -32,9 +32,9 @@
   color: var(--ex-text-muted);
 }
 [data-relation="relation-nav"] button[aria-pressed="true"] {
-  background: var(--ex-surface-subtle);
+  background: var(--ex-well-bg);
   color: var(--ex-text);
-  font-weight: var(--ex-weight-semibold);
+  font-weight: var(--ex-weight-medium);
 }
 [data-relation="relation-form"] {
   display: flex;
@@ -93,6 +93,7 @@
   }
 }
 [data-relation="portrait-options"] button {
+  box-sizing: border-box;
   grid-template-rows: minmax(0, 1fr);
   overflow: hidden;
   display: grid;
@@ -100,15 +101,16 @@
   justify-self: center;
   width: 48px;
   height: 48px;
-  border-radius: var(--ex-radius-card);
-  padding: 4px;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-surface-subtle);
+  padding: 4px 4px 0;
 }
 [data-relation="portrait-options"] img,
 [data-relation="config-portrait"] img {
-  max-width: 100%;
-  width: auto;
+  width: 100%;
   height: 100%;
   object-fit: contain;
+  object-position: center bottom;
 }
 [data-relation="portrait-options"] button[aria-pressed="true"] {
   box-shadow: inset 0 0 0 2px var(--ex-accent);
@@ -123,9 +125,13 @@
   flex: 1;
 }
 [data-relation="config-portrait"] {
+  box-sizing: border-box;
   height: 48px;
   width: 48px;
-  border-radius: 50%;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-surface-subtle);
+  padding: 4px 4px 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ex-border) 55%, transparent);
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -166,10 +172,10 @@
   line-height: var(--ex-leading-caption);
 }
 [data-relation="persona-body"] {
-  background: var(--ex-surface-subtle);
-  border: 1px solid var(--ex-border);
-  border-radius: var(--ex-radius-row);
-  padding: 10px 12px;
+  background: var(--ex-well-bg);
+  border: 0;
+  border-radius: var(--ex-radius-card);
+  padding: 12px 14px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: var(--ex-text-ui);
@@ -198,8 +204,8 @@
 [data-relation="persona-revisions"] {
   max-height: 180px;
   overflow-y: auto;
-  padding-inline-start: 10px;
-  border-inline-start: 1px solid var(--ex-border);
+  padding-inline-start: 12px;
+  border: 0;
 }
 [data-relation="persona-history-footer"] {
   display: flex;
@@ -213,9 +219,9 @@
   flex-direction: column;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid var(--ex-border);
+  border: 0;
   border-radius: var(--ex-radius-card);
-  background: var(--ex-surface-subtle);
+  background: var(--ex-well-bg);
 }
 [data-relation="deletion-progress"] {
   gap: 6px;

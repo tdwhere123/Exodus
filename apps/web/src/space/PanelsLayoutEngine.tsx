@@ -427,7 +427,18 @@ export function PanelsLayoutSurface({
             role="dialog"
             aria-modal="false"
             aria-label={gt("Resource panel")}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") onCloseSheet?.();
+            }}
           >
+            <button
+              type="button"
+              data-connected="sheet-handle"
+              aria-label={gt("Collapse panel")}
+              onClick={() => onCloseSheet?.()}
+            >
+              <span aria-hidden="true" />
+            </button>
             <div data-ex-sheet-pane="" style={{ flexGrow: hasSplitPanes ? splitRatio : 1 }}>
               <div data-connected="sheet-tabs">{sheetHeader}</div>
               {sheetSubheader}
@@ -455,15 +466,22 @@ export function PanelsLayoutSurface({
       ) : null}
 
       {showFocusOverlay ? (
-        <div data-ex-focus-stage="" role="region" aria-label={gt("Focused resource view")}>
+        <div
+          data-ex-focus-stage=""
+          data-connected="panel"
+          role="region"
+          aria-label={gt("Focused resource view")}
+        >
           <div data-connected="strip">{focusHeader}</div>
-          {focusSubheader}
-          <LayoutOutletContainer
-            slot="resources"
-            outletName="focus"
-            bindOutlet={bindOutlet}
-            tabPanelId={pane0PanelId}
-          />
+          <div data-connected="focus-body">
+            {focusSubheader}
+            <LayoutOutletContainer
+              slot="resources"
+              outletName="focus"
+              bindOutlet={bindOutlet}
+              tabPanelId={pane0PanelId}
+            />
+          </div>
         </div>
       ) : null}
     </>

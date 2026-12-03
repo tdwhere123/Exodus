@@ -1,14 +1,10 @@
-import { parseAssistantCitationHref } from "@exodus/shared/assistantCitations";
-import { parseHistoryLinkHref } from "@exodus/shared/historyLinks";
 import {
   artifactTemplateFromHastProperties,
   type CodexArtifactTemplate,
 } from "@exodus/shared/codexArtifactTemplates";
-import { parseComposerContextHref } from "@exodus/shared/composerContextReferences";
 import { inlineCodeFilePathCandidate, isMarkdownFileLinkLabel } from "@exodus/shared/markdownLinks";
 import { taskListMarkerOffset } from "@exodus/shared/markdownTaskEdits";
 import { mayContainStandaloneIssueLink } from "@exodus/client-runtime/workspace/source-control";
-import { parseThreadLinkHref } from "@exodus/shared/threadLinks";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextClipboardHtml,
@@ -42,15 +38,9 @@ import { stackedThreadToast, toastManager } from "~/ui/layout/toast";
 
 import "../markdown.css";
 import { SharedTooltipProvider } from "../sharedTooltip";
-import {
-  CodexArtifactTemplateCard,
-  isMarkdownAlertKind,
-  MarkdownAlertCallout,
-} from "../markdownCalloutAndTemplate";
+import { CodexArtifactTemplateCard } from "../markdownCalloutAndTemplate";
 import { hastPlainTextDeep } from "../pipeline/markdownFragments";
 import {
-  CITATION_ENDS_BLOCK,
-  CITATION_LEADS_BLOCK,
   detectFallbackAppearance,
   fileLinkSourcesKey,
   markdownUrlTransform,
@@ -89,8 +79,13 @@ import { MarkdownExternalAnchor } from "./MarkdownExternalLink";
 import { MarkdownFileLinkChip } from "./MarkdownFileLink";
 import { MarkdownMermaidCodeBlock } from "./MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./MarkdownTable";
-import { MarkdownThreadLink } from "./MarkdownThreadLink";
-import { MarkdownHistoryLink } from "./MarkdownHistoryLink";
+import {
+  MarkdownBlockquoteRenderer,
+  renderMarkdownSpecialHref,
+  type ChatMarkdownContextReference,
+} from "./MarkdownHistoryLink";
+
+export type { ChatMarkdownContextReference };
 
 export interface ChatMarkdownProps {
   renderInsights?: boolean | undefined;
@@ -121,14 +116,6 @@ export interface ChatMarkdownProps {
   sourceControlMedia?: boolean | undefined;
   sourceControlMediaRepository?: string | undefined;
   headingLevelOffset?: number | undefined;
-}
-
-export interface ChatMarkdownContextReference {
-  kind: string;
-  contextId: string;
-  label: string;
-  leading?: boolean;
-  trailing?: boolean;
 }
 
 const EMPTY_MARKDOWN_SKILLS: ReadonlyArray<ServerProviderSkill> = [];
@@ -369,16 +356,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
       </p>
     );
   },
-  blockquote: function MarkdownBlockquote({ node: _node, children, ...props }) {
-    const alertKind = String((props as Record<string, unknown>)["data-alert"] ?? "");
-    if (!isMarkdownAlertKind(alertKind)) {
-      return <blockquote {...props}>{children}</blockquote>;
-    }
-    return (
-      <MarkdownAlertCallout alertKind={alertKind} dir={props.dir}>
-        {children}
-      </MarkdownAlertCallout>
-    );
+  blockquote: function MarkdownBlockquote({ node: _node, ...props }) {
+    return <MarkdownBlockquoteRenderer {...props} />;
   },
   ol: function MarkdownOrderedList({ node, start, style, ...props }) {
     const itemValues =
@@ -435,7 +414,6 @@ const CHAT_MARKDOWN_COMPONENTS = {
     );
   },
   a: function MarkdownAnchor({ node, href, children, title: _title, ...props }) {
-    const gt = useGT();
     const {
       cwd,
       environmentId,
@@ -450,53 +428,18 @@ const CHAT_MARKDOWN_COMPONENTS = {
       renderContextReference,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
-    const citation = href ? parseAssistantCitationHref(href) : null;
-    const before = node?.position?.start.offset;
-    const after = node?.position?.end.offset;
-    if (citation) {
-      const leading = before !== undefined && CITATION_LEADS_BLOCK.test(text.slice(0, before));
-      const trailing = after !== undefined && CITATION_ENDS_BLOCK.test(text.slice(after));
-      return host?.renderCitation ? (
-        host.renderCitation({ citation, leading, trailing })
-      ) : (
-        <blockquote>{citation.text}</blockquote>
-      );
-    }
-    const historyLink = href ? parseHistoryLinkHref(href) : null;
-    if (historyLink)
-      return (
-        <MarkdownHistoryLink
-          link={historyLink}
-          label={hastPlainTextDeep(node)}
-          onOpenHistoryLink={host?.onOpenHistoryLink}
-        />
-      );
-    const threadLink = href ? parseThreadLinkHref(href) : null;
-    if (threadLink) {
-      const written = hastPlainTextDeep(node);
-      const label = written && parseThreadLinkHref(written) === null ? written : null;
-      return environmentId ? (
-        <MarkdownThreadLink
-          environmentId={environmentId}
-          threadRef={threadRef}
-          link={threadLink}
-          label={label}
-        />
-      ) : (
-        <span>{label ?? gt("Thread")}</span>
-      );
-    }
-    const contextReference = href ? parseComposerContextHref(href) : null;
-    if (contextReference) {
-      const leading = before !== undefined && CITATION_LEADS_BLOCK.test(text.slice(0, before));
-      const trailing = after !== undefined && CITATION_ENDS_BLOCK.test(text.slice(after));
-      const label = hastPlainTextDeep(node) || contextReference.contextId;
-      return renderContextReference ? (
-        renderContextReference({ ...contextReference, label, leading, trailing })
-      ) : (
-        <span>{label}</span>
-      );
-    }
+    const specialHref = renderMarkdownSpecialHref({
+      href,
+      plainLabel: hastPlainTextDeep(node),
+      text,
+      before: node?.position?.start.offset,
+      after: node?.position?.end.offset,
+      host,
+      environmentId,
+      threadRef,
+      renderContextReference,
+    });
+    if (specialHref !== null) return specialHref;
     const normalizedHref = href ? normalizeMarkdownLinkHrefKey(href) : "";
     const fileLinkMeta = normalizedHref
       ? (markdownFileLinkMetaByHref.get(normalizedHref) ??
@@ -681,7 +624,9 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
       resolveInlineCodeFileLinkMeta(codeText, state.cwd, state.imageBaseDir ?? state.cwd),
     hasTaskListChange: state.onTaskListChange !== undefined,
     hasParagraphChip: (text) => state.host?.hasParagraphChip?.(text, state.skills) ?? false,
-    isAlertBlockquote: isMarkdownAlertKind,
+    // Route both alert callouts and literary blockquotes through MarkdownBlockquoteRenderer
+    // so non-alert quotes lazily load reading-fonts.css on demand.
+    isAlertBlockquote: () => true,
   });
   markdownIslandOptionsByState.set(state, options);
   return options;

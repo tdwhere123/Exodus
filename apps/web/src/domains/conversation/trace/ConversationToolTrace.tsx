@@ -2,16 +2,8 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { useId, useState } from "react";
 
-import {
-  Brain,
-  CaretRight,
-  Eye,
-  MagnifyingGlass,
-  PencilSimple,
-  Robot,
-  TerminalWindow,
-} from "~/ui/icons";
-import { Spinner } from "~/ui/layout/spinner";
+import { CaretRight } from "~/ui/icons";
+import { ActivityShimmer, ThinkingDots } from "~/ui/motion/ActivityShimmer";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { InlineButton } from "~/ui/primitives/button";
 
@@ -38,27 +30,26 @@ interface ConversationToolTraceProps {
   readonly separator?: boolean;
 }
 
-const stepIcons = {
-  thinking: Brain,
-  read: Eye,
-  edit: PencilSimple,
-  command: TerminalWindow,
-  search: MagnifyingGlass,
-  delegate: Robot,
-} satisfies Record<ToolTraceStep["kind"], typeof Eye>;
+function resolveLiveTraceSnippet(
+  summary: string,
+  steps: readonly ToolTraceStep[],
+): string | undefined {
+  const trimmedSummary = summary.trim();
+  const activeStep =
+    steps.findLast((step) => step.status === "running") ??
+    steps.findLast((step) => step.kind === "thinking" && Boolean(step.detail));
+  if (!activeStep) return undefined;
 
-function dominantKind(steps: readonly ToolTraceStep[]) {
-  const counts = new Map<ToolTraceStep["kind"], number>();
-  for (const { kind } of steps) counts.set(kind, (counts.get(kind) ?? 0) + 1);
-  let dominant: ToolTraceStep["kind"] = "command";
-  let highest = 0;
-  for (const [kind, count] of counts) {
-    if (count > highest) {
-      highest = count;
-      dominant = kind;
-    }
+  const detailLine = activeStep.detail
+    ?.split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  if (detailLine && detailLine !== trimmedSummary) {
+    return detailLine;
   }
-  return dominant;
+
+  const stepLabel = activeStep.label.trim();
+  return stepLabel && stepLabel !== trimmedSummary ? stepLabel : undefined;
 }
 
 function TraceStep({
@@ -70,30 +61,37 @@ function TraceStep({
 }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
-  const Icon = stepIcons[step.kind];
   const request = environmentId ? step.historyDetailRequest : undefined;
   const hasSeparateDetails = Boolean(
     request || step.historyCitations !== undefined || step.monoOutput !== undefined,
   );
-  const expandable = hasSeparateDetails || Boolean(step.detail);
+  const detail = step.detail;
+  const hasLongOrMultilineDetail =
+    detail !== undefined &&
+    detail.length > 0 &&
+    (step.kind === "thinking" || detail.includes("\n") || detail.length > 80);
+  const expandable = hasSeparateDetails || hasLongOrMultilineDetail;
   const showInlineDetail =
-    Boolean(step.detail) && !step.detail?.includes("\n") && !hasSeparateDetails && !expanded;
+    detail !== undefined &&
+    detail.length > 0 &&
+    step.kind !== "thinking" &&
+    !detail.includes("\n") &&
+    detail.length <= 80 &&
+    !hasSeparateDetails;
 
   return (
     <div data-slot="tool-trace-step" data-kind={step.kind} data-status={step.status}>
       <WorkLogRow
         icon={
-          <span data-slot="tool-trace-icon" data-kind={step.kind} data-status={step.status}>
-            {step.status === "running" ? (
-              <Spinner size="xs" aria-label={gt("Running")} />
-            ) : (
-              <Icon size={15} aria-hidden="true" />
-            )}
+          <span data-slot="tool-trace-step-node" data-kind={step.kind} data-status={step.status}>
+            {step.status === "running" ? <ThinkingDots label={gt("Running")} /> : null}
           </span>
         }
         label={
           <span data-slot="tool-trace-step-label">
-            <span data-slot="tool-trace-step-title">{step.label}</span>
+            <span data-slot="tool-trace-step-title">
+              <ActivityShimmer active={step.status === "running"}>{step.label}</ActivityShimmer>
+            </span>
             {showInlineDetail && <span data-slot="tool-trace-inline-detail">{step.detail}</span>}
           </span>
         }
@@ -104,7 +102,7 @@ function TraceStep({
                 <T>Failed</T>
               </span>
             )}
-            {expandable && <CaretRight data-slot="tool-trace-caret" size={12} aria-hidden="true" />}
+            {expandable && <CaretRight data-slot="tool-trace-caret" size={11} aria-hidden="true" />}
           </>
         }
         toggle={
@@ -163,7 +161,8 @@ export function ConversationToolTrace({
   const gt = useGT();
   const [open, setOpen] = useState(defaultExpanded);
   const panelId = useId();
-  const Icon = stepIcons[dominantKind(steps)];
+  const liveSnippet =
+    status === "running" && !open ? resolveLiveTraceSnippet(summary, steps) : undefined;
 
   return (
     <WorkLogBlock>
@@ -175,25 +174,35 @@ export function ConversationToolTrace({
           aria-controls={panelId}
           onClick={() => setOpen((current) => !current)}
           icon={
-            <span data-slot="tool-trace-icon" data-trigger="" data-status={status}>
-              {status === "running" ? (
-                <Spinner size="xs" aria-label={gt("Running")} />
-              ) : (
-                <Icon size={15} aria-hidden="true" />
-              )}
+            status === "running" ? (
+              <ThinkingDots label={gt("Running")} />
+            ) : (
+              <span
+                data-slot="tool-trace-node"
+                data-status={status === "error" ? "error" : "done"}
+                aria-hidden="true"
+              />
+            )
+          }
+          label={
+            <span data-slot="tool-trace-header-label">
+              <span data-slot="tool-trace-summary">
+                <ActivityShimmer active={status === "running"}>{summary}</ActivityShimmer>
+              </span>
+              {liveSnippet && <span data-slot="tool-trace-live-preview">{liveSnippet}</span>}
             </span>
           }
-          label={<span data-slot="tool-trace-summary">{summary}</span>}
           trailing={
-            <>
+            <span data-slot="tool-trace-trailing">
               {status === "error" && (
                 <span data-slot="tool-trace-error">
                   <T>Failed</T>
                 </span>
               )}
+              {steps.length > 1 && <span data-slot="tool-trace-count">{steps.length}</span>}
               {durationLabel && <span data-slot="tool-trace-duration">{durationLabel}</span>}
-              <CaretRight data-slot="tool-trace-caret" size={12} aria-hidden="true" />
-            </>
+              <CaretRight data-slot="tool-trace-caret" size={11} aria-hidden="true" />
+            </span>
           }
         />
         <RevealDisclosure id={panelId} open={open}>

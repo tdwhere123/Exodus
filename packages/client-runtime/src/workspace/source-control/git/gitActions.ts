@@ -3,7 +3,10 @@ import type {
   GitStackedAction,
   VcsStatusResult,
 } from "@exodus/contracts/workspace";
-import { type ChangeRequestTerminology, sourceControlClients } from "../forge/sourceControlClients.ts";
+import {
+  type ChangeRequestTerminology,
+  sourceControlClients,
+} from "../forge/sourceControlClients.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
@@ -45,9 +48,7 @@ export type GitActionRequestInput = Pick<
   "action" | "commitMessage" | "featureBranch" | "filePaths"
 >;
 
-export function changeRequestTerminologyFor(
-  gitStatus: VcsStatusResult | null,
-): ChangeRequestTerminology {
+function changeRequestTerminologyFor(gitStatus: VcsStatusResult | null): ChangeRequestTerminology {
   return sourceControlClients.get(gitStatus?.sourceControlProvider?.kind).changeRequest;
 }
 

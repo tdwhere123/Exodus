@@ -14,6 +14,7 @@ export interface WorkerIdentity {
   readonly dispatchedByName: string;
   readonly responsibleBotName: string;
   readonly responsibleBotPortraitSrc?: string;
+  readonly modelLabel?: string | null | undefined;
   readonly workspaceCopyLabel?: string | undefined;
   readonly onOpenWorkspaceCopy?: (() => void) | undefined;
 }

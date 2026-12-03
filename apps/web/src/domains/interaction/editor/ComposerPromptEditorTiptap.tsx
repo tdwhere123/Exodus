@@ -63,13 +63,26 @@ export type {
 
 type TiptapEditor = NonNullable<ReturnType<typeof useEditor>>;
 
+function readMountedView(editor: TiptapEditor | null): TiptapEditor["view"] | null {
+  if (!editor || editor.isDestroyed) return null;
+  try {
+    // Tiptap v3 throws from its view proxy whenever the ProseMirror view is not mounted
+    // (including React 19 Suspense reappearLayoutEffects and unmount cleanup).
+    return editor.view.dom ? editor.view : null;
+  } catch {
+    return null;
+  }
+}
+
 function replaceSkillChips(
   editor: TiptapEditor,
   replacements: ReturnType<typeof skillChipReplacements>,
 ): void {
+  const view = readMountedView(editor);
+  if (!view) return;
   const transaction = editor.state.tr.setMeta("addToHistory", false);
   for (const { from, to, node } of replacements) transaction.replaceWith(from, to, node);
-  editor.view.dispatch(transaction);
+  view.dispatch(transaction);
 }
 
 export function ComposerPromptEditorTiptap(props: ComposerPromptEditorProps) {
@@ -356,11 +369,12 @@ function ComposerPromptEditorTiptapInner(
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- preserves native selection focus across temporarily making the editor read-only for dictation
   useEffect(() => {
     if (!editor) return;
-    if (disabled && editor.isEditable) resumeEditingFocusRef.current = editor.view.hasFocus();
+    const view = readMountedView(editor);
+    if (disabled && editor.isEditable) resumeEditingFocusRef.current = view?.hasFocus() ?? false;
     editor.setEditable(!disabled);
-    if (!resumeEditingFocusRef.current) return;
+    if (!resumeEditingFocusRef.current || !view) return;
 
-    const editorDom = editor.view.dom;
+    const editorDom = view.dom;
     const ownerDocument = editorDom.ownerDocument;
     if (disabled) {
       const cancelFocusRestore = (event: FocusEvent) => {
@@ -377,15 +391,16 @@ function ComposerPromptEditorTiptapInner(
       ownerDocument.activeElement === ownerDocument.body ||
       ownerDocument.activeElement === editorDom
     ) {
-      editor.view.focus();
+      view.focus();
     }
   }, [disabled, editor]);
 
   // Push attributes before layout measurements; Tiptap updates them later in a passive effect.
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- pushes DOM attributes into the ProseMirror view before layout measurements read them
   useLayoutEffect(() => {
-    if (!editor?.isInitialized) return;
-    editor.view.setProps({ attributes: editorAttributes });
+    const view = readMountedView(editor);
+    if (!view || !editor?.isInitialized) return;
+    view.setProps({ attributes: editorAttributes });
   }, [editor, editorAttributes]);
 
   const readSnapshot = () => {
@@ -428,8 +443,10 @@ function ComposerPromptEditorTiptapInner(
       savedComment: citation.comment,
     });
     if (dismissal.kind !== "commit") return;
+    const view = readMountedView(current);
+    if (!view) return;
     const next = withAssistantCitationComment(citation, dismissal.comment);
-    current.view.dispatch(
+    view.dispatch(
       current.state.tr
         .setNodeMarkup(pos, undefined, {
           ...node.attrs,
@@ -446,7 +463,8 @@ function ComposerPromptEditorTiptapInner(
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- writes the controlled value and cursor into the Tiptap document before paint
   useLayoutEffect(() => {
     latestValueRef.current = value;
-    if (!editor) return;
+    const view = readMountedView(editor);
+    if (!editor || !view) return;
     const initialSelection = !hasAppliedControlledSelectionRef.current;
     hasAppliedControlledSelectionRef.current = true;
     const normalizedCursor = clampEditorCursor(value, cursor);
@@ -477,7 +495,7 @@ function ComposerPromptEditorTiptapInner(
       end: normalizedExpandedCursor,
     };
     setIsEmpty(value.length === 0);
-    const rootElement = editor.view.dom;
+    const rootElement = view.dom;
     const isFocused = Boolean(rootElement && document.activeElement === rootElement);
     if (!changedDoc && !initialSelection && previousSnapshot.value === value && !isFocused) return;
 
@@ -554,22 +572,24 @@ function ComposerPromptEditorTiptapInner(
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- restores ProseMirror focus and caret scroll when the keyed editor remounts, capturing focus on teardown
   useLayoutEffect(() => {
-    if (!editor) return;
+    const view = readMountedView(editor);
+    if (!editor || !view) return;
     if (restoreFocusRef.current) {
       restoreFocusRef.current = false;
-      editor.view.focus();
+      view.focus();
       scrollEditorCaretIntoView(editor);
     }
     return () => {
       // Capture focus before the keyed editor's DOM is removed.
-      restoreFocusRef.current = editor.view.hasFocus();
+      restoreFocusRef.current = readMountedView(editor)?.hasFocus() ?? false;
     };
   }, [editor, restoreFocusRef]);
 
   const focusAt = (nextCursor: number, exactExpandedCursor?: number) => {
-    if (!editor) return;
+    const view = readMountedView(editor);
+    if (!editor || !view) return;
     // view.focus() writes selection immediately; bare DOM focus waits 20ms and can misplace fast dictation.
-    editor.view.focus();
+    view.focus();
     if (snapshotRef.current.value !== latestValueRef.current) return;
     const boundedCursor = clampEditorCursor(snapshotRef.current.value, nextCursor);
     const expandedCursor =

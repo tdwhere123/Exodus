@@ -8,14 +8,18 @@ import {
   type HtmlRenderTheme,
 } from "@exodus/shared/htmlRender";
 import { T, useGT, Var } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type { HtmlRenderHostValue } from "~/domains/conversation/html-frame/BrowserDocumentFrame";
+import { HtmlRenderDialog } from "~/domains/conversation/html-frame/HtmlRenderDialog";
 import { HtmlRenderFrame } from "~/domains/conversation/html-frame/HtmlRenderFrame";
-import { observeResize } from "~/ui/dom/observeResize";
 import { GenericResourceCard } from "~/space/GenericResourceCard";
 import type { ViewManifest } from "~/space/viewRegistry";
-import { Lock, WarningCircle } from "~/ui/icons";
+import { observeResize } from "~/ui/dom/observeResize";
+import { ArrowSquareOut, CornersOut, Lock, WarningCircle } from "~/ui/icons";
+import { Spinner } from "~/ui/layout/spinner";
+import { toastManager } from "~/ui/layout/toast";
+import { Button } from "~/ui/primitives/button";
 
 import "../registry/rich-content.css";
 
@@ -37,6 +41,7 @@ export interface RichHtmlRenderCardProps {
   readonly view: RichHtmlRenderView;
   readonly onRequestExpandedSrc?: (() => Promise<string | null>) | undefined;
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
+  readonly onOpenInPanel?: ((view: RichHtmlRenderView) => void) | undefined;
   readonly onHeightChange?: ((height: number) => void) | undefined;
   readonly shortcuts?: ReadonlyArray<HtmlRenderShortcut> | undefined;
   readonly blockedShortcuts?: ReadonlyArray<HtmlRenderShortcut> | undefined;
@@ -329,7 +334,7 @@ function DegradedHtmlRenderNotice({
     >
       <div data-slot="rich-fallback-main">
         <IconComponent
-          size={16}
+          size={15}
           weight="regular"
           aria-hidden="true"
           data-slot="rich-fallback-icon"
@@ -359,6 +364,7 @@ export function RichHtmlRenderCard({
   view,
   onRequestExpandedSrc,
   onFullscreenChange,
+  onOpenInPanel,
   onHeightChange,
   shortcuts,
   blockedShortcuts,
@@ -370,6 +376,7 @@ export function RichHtmlRenderCard({
   resourceDisabled = false,
   onEnableResource,
 }: RichHtmlRenderCardProps) {
+  const gt = useGT();
   const validated = validateRichHtmlRenderView(view);
   const [theme, setTheme] = useState<HtmlRenderTheme>(() => resolveExodusHtmlRenderTheme());
   const initialHeight =
@@ -377,6 +384,8 @@ export function RichHtmlRenderCard({
       ? htmlRenderFrameHeight(validated.htmlRender, HTML_RENDER_COLUMN_WIDTH)
       : 0;
   const [observedHeight, setObservedHeight] = useState<number>(initialHeight);
+  const [expandedSrc, setExpandedSrc] = useState<string | null>(null);
+  const expandedRef = useRef(false);
 
   const attachHost = (element: HTMLDivElement | null) => {
     if (!element) return;
@@ -395,7 +404,18 @@ export function RichHtmlRenderCard({
     const shell = element.closest("[data-exodus-shell]");
     if (shell) observer.observe(shell, attrOptions);
 
-    const stopResize = observeResize(element, ([entry]) => {
+    return () => {
+      observer.disconnect();
+      if (expandedRef.current) {
+        expandedRef.current = false;
+        onFullscreenChange?.(false);
+      }
+    };
+  };
+
+  const attachFrameBox = (element: HTMLDivElement | null) => {
+    if (!element) return;
+    return observeResize(element, ([entry]) => {
       if (!entry) return;
       const nextHeight = Math.round(entry.contentRect.height);
       if (nextHeight <= 0) return;
@@ -405,11 +425,6 @@ export function RichHtmlRenderCard({
         return nextHeight;
       });
     });
-
-    return () => {
-      observer.disconnect();
-      stopResize();
-    };
   };
 
   if (resourceDisabled && view.fallbackResource) {
@@ -464,6 +479,31 @@ export function RichHtmlRenderCard({
     return validated.src;
   };
 
+  const handleOpenFullscreen = async () => {
+    if (validated.src === null) return;
+    const nextUrl = await handleRequestExpandedSrc().catch(() => null);
+    if (nextUrl !== null) {
+      expandedRef.current = true;
+      setExpandedSrc(nextUrl);
+      onFullscreenChange?.(true);
+      return;
+    }
+    const notify = onNotify ?? toastManager.add;
+    notify({
+      type: "error",
+      title: gt("Page unavailable"),
+      description: gt("Reconnect to the environment and try again."),
+    });
+  };
+
+  const handleCloseFullscreen = () => {
+    if (expandedRef.current) {
+      expandedRef.current = false;
+      onFullscreenChange?.(false);
+    }
+    setExpandedSrc(null);
+  };
+
   const displayHeight = observedHeight > 0 ? observedHeight : initialHeight;
 
   return (
@@ -475,26 +515,74 @@ export function RichHtmlRenderCard({
       data-status={validated.status}
       data-frame-height={String(displayHeight)}
     >
-      {validated.src === null ? (
-        <div data-slot="rich-html-render-loading" role="status">
-          <T>
-            Loading <Var>{validated.htmlRender.title}</Var>…
-          </T>
+      <div data-slot="rich-html-render-topbar">
+        <div data-slot="rich-html-render-heading">
+          <span data-slot="rich-html-render-title">{validated.htmlRender.title}</span>
         </div>
-      ) : (
-        <HtmlRenderFrame
-          key={validated.replayKey}
+        <div data-slot="rich-html-render-actions">
+          {onOpenInPanel !== undefined && (
+            <Button
+              aria-label={gt("Open preview")}
+              data-slot="rich-html-render-open-panel"
+              onClick={() => onOpenInPanel(view)}
+              size="icon-xs"
+              variant="ghost-muted"
+            >
+              <ArrowSquareOut aria-hidden size={14} />
+            </Button>
+          )}
+          <Button
+            aria-label={gt("Open full screen")}
+            data-slot="rich-html-render-fullscreen"
+            disabled={validated.src === null}
+            onClick={() => void handleOpenFullscreen()}
+            size="icon-xs"
+            variant="ghost-muted"
+          >
+            <CornersOut aria-hidden size={14} />
+          </Button>
+        </div>
+      </div>
+
+      <div ref={attachFrameBox} data-slot="rich-html-render-body">
+        {validated.src === null ? (
+          <div data-slot="rich-html-render-loading" role="status">
+            <Spinner size="xs" />
+            <span>
+              <T>
+                Loading <Var>{validated.htmlRender.title}</Var>…
+              </T>
+            </span>
+          </div>
+        ) : (
+          <HtmlRenderFrame
+            key={validated.replayKey}
+            htmlRender={validated.htmlRender}
+            src={validated.src}
+            theme={theme}
+            shortcuts={shortcuts}
+            blockedShortcuts={blockedShortcuts}
+            onNotify={onNotify}
+            onOpenLink={handleOpenLink}
+            onOpenImage={onOpenImage}
+            renderExpandedImage={renderExpandedImage}
+            onRequestExpandedSrc={handleRequestExpandedSrc}
+            onFullscreenChange={onFullscreenChange}
+          />
+        )}
+      </div>
+
+      {expandedSrc !== null && (
+        <HtmlRenderDialog
+          src={expandedSrc}
           htmlRender={validated.htmlRender}
-          src={validated.src}
+          onClose={handleCloseFullscreen}
           theme={theme}
           shortcuts={shortcuts}
           blockedShortcuts={blockedShortcuts}
-          onNotify={onNotify}
           onOpenLink={handleOpenLink}
           onOpenImage={onOpenImage}
           renderExpandedImage={renderExpandedImage}
-          onRequestExpandedSrc={handleRequestExpandedSrc}
-          onFullscreenChange={onFullscreenChange}
         />
       )}
     </div>

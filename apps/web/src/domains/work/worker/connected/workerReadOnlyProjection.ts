@@ -330,6 +330,7 @@ export function projectWorkerReadOnlyView(input: {
       ...(delegation.responsibleBotPortraitSrc
         ? { responsibleBotPortraitSrc: delegation.responsibleBotPortraitSrc }
         : {}),
+      ...(delegation.modelLabel ? { modelLabel: delegation.modelLabel } : {}),
       ...(delegation.workspaceCopyLabel
         ? { workspaceCopyLabel: delegation.workspaceCopyLabel }
         : {}),

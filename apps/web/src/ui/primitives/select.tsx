@@ -10,7 +10,7 @@ import { CaretDown, CaretUp } from "../icons";
 const Select = SelectPrimitive.Root;
 
 const selectTriggerVariants = cva(
-  "relative inline-flex cursor-pointer select-none items-center justify-between gap-2 rounded-(--ex-radius-row) border text-left text-base outline-none transition-colors data-disabled:pointer-events-none data-disabled:opacity-64 sm:text-sm pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "relative inline-flex cursor-pointer select-none items-center justify-between gap-2 rounded-(--ex-field-radius) border border-transparent text-left text-base outline-none transition-colors data-disabled:pointer-events-none data-disabled:opacity-55 sm:text-sm pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     defaultVariants: {
       size: "default",
@@ -19,17 +19,17 @@ const selectTriggerVariants = cva(
     variants: {
       variant: {
         default:
-          "w-full min-w-36 border-(--ex-control-border) bg-(--ex-surface) text-(color:--ex-text) shadow-(--ex-shadow-subtle) focus-visible:border-(--ex-focus-ring) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--ex-focus-ring)/35 aria-invalid:border-(--ex-error)/50 [&_svg:not([class*='text-'])]:text-(color:--ex-text-muted)",
+          "w-full min-w-36 bg-(--ex-surface) text-(color:--ex-text) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--ex-focus-ring) aria-invalid:ring-1 aria-invalid:ring-inset aria-invalid:ring-(--ex-error)/55 [&_svg:not([class*='text-'])]:text-(color:--ex-text-muted)",
         ghost:
-          "border-transparent text-(color:--ex-text-muted) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--ex-focus-ring) hover:bg-(--ex-hover-fill) hover:text-(color:--ex-text) data-pressed:bg-(--ex-hover-fill)",
+          "border-transparent bg-transparent text-(color:--ex-text-muted) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--ex-focus-ring) hover:bg-(--ex-hover-fill) hover:text-(color:--ex-text) data-pressed:bg-(--ex-hover-fill)",
       },
       size: {
         compact:
-          "h-7 gap-1 rounded-(--ex-radius-control) px-2 text-xs [&_svg:not([class*='size-'])]:size-3.5",
-        default: "min-h-9 px-3 sm:min-h-8",
-        lg: "min-h-10 px-3 sm:min-h-9",
-        sm: "min-h-8 gap-1.5 px-2.5 sm:min-h-7",
-        xs: "h-7 gap-1 rounded-(--ex-radius-control) px-2 text-sm sm:h-6 sm:text-xs [&_svg:not([class*='size-'])]:size-3.5",
+          "h-7 gap-1.5 rounded-(--ex-btn-radius-xs) px-3 text-xs [&_svg:not([class*='size-'])]:size-3.5",
+        default: "min-h-9 px-3.5 sm:min-h-8.5",
+        lg: "min-h-10 rounded-(--ex-radius-card) px-4 sm:min-h-9.5",
+        sm: "min-h-7.5 w-auto min-w-34 gap-1.5 rounded-(--ex-btn-radius-sm) px-3.5 sm:min-h-7.5",
+        xs: "h-7 w-auto min-w-28 gap-1.5 rounded-(--ex-btn-radius-xs) px-3 text-xs [&_svg:not([class*='size-'])]:size-3.5",
       },
     },
   },
@@ -48,6 +48,7 @@ function SelectTrigger({
     <SelectPrimitive.Trigger
       className={cn(selectTriggerVariants({ size, variant }), className)}
       data-slot="select-trigger"
+      data-variant={variant ?? "default"}
       {...props}
     >
       {children}
@@ -68,6 +69,7 @@ function SelectButton({
   const defaultProps = {
     className: cn(selectTriggerVariants({ size }), className),
     "data-slot": "select-trigger",
+    "data-variant": "default",
     type: render ? undefined : ("button" as const),
   };
   return useRender({

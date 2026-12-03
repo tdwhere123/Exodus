@@ -3,20 +3,27 @@ import {
   makeSegmentRestartEnvelope,
 } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import type {
+import {
   RestartSummaryConfirmationCardL1,
-  SegmentRestartMode,
-  SegmentSwitchSuccess,
+  type SegmentRestartMode,
+  type SegmentSwitchSuccess,
 } from "@exodus/contracts/conversation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import { RequestId, type BotId, type EntityVersion } from "@exodus/contracts/protocol/identity";
+import * as Schema from "effect/Schema";
 import { T, useGT, Var } from "gt-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId, useState } from "react";
 
 import { randomUUID } from "~/host/identity/clientIds";
-
-import { ArrowClockwise, Check, Warning, WarningCircle } from "~/ui/icons";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import {
+  newExodusRequestId,
+  useExodusDispatchCommand,
+  useExodusDomainProjection,
+} from "~/state/exodus";
 import { Spinner } from "~/ui/layout/spinner";
+import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
 import {
   Dialog,
   DialogDescription,
@@ -26,7 +33,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/ui/overlays/dialog";
-import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { Switch } from "~/ui/primitives/switch";
 
@@ -44,6 +50,259 @@ import type {
   SegmentPlanResult,
 } from "./headerTypes";
 import "./header.css";
+
+export interface RestartSummaryConfirmationCardProps {
+  readonly card: RestartSummaryConfirmationCardL1;
+  readonly includeRecentHistory?: boolean | undefined;
+  readonly onIncludeRecentHistoryChange?: ((include: boolean) => void) | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly submitting?: boolean | undefined;
+  readonly confirmed?: boolean | undefined;
+  readonly errorMessage?: string | null | undefined;
+  readonly onConfirm?: ((includeRecentHistory: boolean) => void) | undefined;
+}
+
+export function RestartSummaryConfirmationCard({
+  card,
+  includeRecentHistory: controlledIncludeRecent,
+  onIncludeRecentHistoryChange,
+  disabled = false,
+  submitting = false,
+  confirmed = false,
+  errorMessage = null,
+  onConfirm,
+}: RestartSummaryConfirmationCardProps) {
+  const gt = useGT();
+  const toggleId = useId();
+  const [localIncludeRecent, setLocalIncludeRecent] = useState(true);
+
+  const includeRecentHistory = controlledIncludeRecent ?? localIncludeRecent;
+  const handleToggle = (next: boolean) => {
+    setLocalIncludeRecent(next);
+    onIncludeRecentHistoryChange?.(next);
+  };
+
+  const preview = previewRestartSummaryCard(card);
+  const constituentCountLabel =
+    preview.constituentSourceCount === 1
+      ? gt("1 source")
+      : gt("{count} sources", { count: preview.constituentSourceCount });
+  const explicitCountLabel =
+    preview.explicitSourceCount === 1
+      ? gt("1 pinned source")
+      : gt("{count} pinned sources", { count: preview.explicitSourceCount });
+  const recentTurnLabel =
+    preview.recentTurnCount === 1
+      ? gt("1 recent turn")
+      : gt("{count} recent turns", { count: preview.recentTurnCount });
+
+  const metricParts = [
+    constituentCountLabel,
+    ...(preview.explicitSourceCount > 0 ? [explicitCountLabel] : []),
+    recentTurnLabel,
+  ];
+
+  const reducedMotion = useReducedMotion() === true;
+  const isStandalone = Boolean(onConfirm);
+
+  return (
+    <AnimatePresence initial={false} mode="wait">
+      {confirmed ? (
+        <motion.div
+          key="receipt"
+          layout="position"
+          data-slot="restart-summary-receipt"
+          role="status"
+          initial={reducedMotion ? false : { opacity: 0, y: -3 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
+          transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
+        >
+          <span data-slot="restart-summary-receipt-dot" aria-hidden="true" />
+          <span>
+            <T>Continued in new segment</T>
+          </span>
+          <span data-slot="restart-summary-metrics" data-ex-tabular="">
+            · {metricParts.join(" · ")}
+          </span>
+        </motion.div>
+      ) : (
+        <motion.div
+          key="card"
+          layout="position"
+          data-slot="restart-summary-card"
+          data-standalone={isStandalone ? "true" : undefined}
+          initial={reducedMotion ? false : { opacity: 0, y: 3 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.99, y: -3 }}
+          transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
+        >
+          {isStandalone ? (
+            <header data-slot="restart-summary-header">
+              <span data-slot="restart-summary-title">
+                <T>Continue with segment summary</T>
+              </span>
+            </header>
+          ) : null}
+
+          <div data-slot="restart-summary-pad">
+            {preview.compactionSummaryPreview ? (
+              <p data-slot="restart-summary-preview">{preview.compactionSummaryPreview}</p>
+            ) : (
+              <p data-slot="restart-summary-empty">
+                <T>
+                  No compaction summary yet. Recent turns from this segment can still carry over.
+                </T>
+              </p>
+            )}
+          </div>
+
+          <p data-slot="restart-summary-metrics" data-ex-tabular="">
+            {metricParts.join(" · ")}
+          </p>
+
+          {preview.hasBlockedSources ? (
+            <div data-slot="restart-blocked-warning" role="status">
+              <span data-slot="restart-blocked-dot" aria-hidden="true" />
+              <div data-slot="restart-blocked-copy">
+                <span data-slot="restart-blocked-title">
+                  <T>Some sources cannot be carried over</T>
+                </span>
+                <span>
+                  {preview.blockedReason ?? (
+                    <T>Restricted or unavailable materials will be omitted from the handoff.</T>
+                  )}
+                </span>
+              </div>
+            </div>
+          ) : null}
+
+          {onIncludeRecentHistoryChange || onConfirm ? (
+            <div data-slot="restart-summary-toggle">
+              <label htmlFor={toggleId}>
+                <T>Include recent conversation turns</T>
+              </label>
+              <Switch
+                id={toggleId}
+                size="sm"
+                checked={includeRecentHistory}
+                disabled={disabled || submitting}
+                onCheckedChange={handleToggle}
+              />
+            </div>
+          ) : null}
+
+          {errorMessage ? (
+            <div data-slot="restart-dialog-error" role="alert">
+              <span>{errorMessage}</span>
+            </div>
+          ) : null}
+
+          {onConfirm ? (
+            <div data-slot="restart-summary-actions">
+              <Button
+                type="button"
+                size="compact"
+                variant="default"
+                disabled={disabled || submitting}
+                onClick={() => onConfirm(includeRecentHistory)}
+              >
+                {submitting ? <Spinner size="xs" /> : null}
+                <T>Continue with summary</T>
+              </Button>
+            </div>
+          ) : null}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+function ConnectedRestartSummaryConfirmationCard({
+  card,
+}: {
+  readonly card: RestartSummaryConfirmationCardL1;
+}) {
+  const gt = useGT();
+  const environmentId = usePrimaryEnvironmentId();
+  const domainProjection = useExodusDomainProjection(environmentId);
+  const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
+  const [submitting, setSubmitting] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const handleConfirm = async (includeRecentHistory: boolean) => {
+    if (submitting || confirmed) return;
+    if (environmentId === null) {
+      setErrorMessage(gt("Host environment is not connected."));
+      return;
+    }
+    const plan = buildConfirmRestartSummaryPlan({
+      domainState: domainProjection.state,
+      botId: card.botId,
+      sourceBindingId: card.sourceBindingId,
+      compactionId: card.compactionId,
+      includeRecentHistory,
+      explicitSources: card.explicitSources,
+      requestId: newExodusRequestId(),
+    });
+    if (plan.kind === "grantRequired") {
+      setErrorMessage(gt("Project access approval is required before restarting this segment."));
+      return;
+    }
+    if (plan.kind === "unavailable") {
+      setErrorMessage(formatSegmentUnavailableReason(plan.reason));
+      return;
+    }
+
+    setSubmitting(true);
+    setErrorMessage(null);
+    const outcome = await dispatchSegmentEnvelope(
+      (envelope) => dispatchCommand(environmentId, envelope),
+      plan.envelope,
+      gt("Unable to restart segment. Try again."),
+    );
+    setSubmitting(false);
+
+    if (outcome.kind === "switched") {
+      setConfirmed(true);
+      return;
+    }
+    if (outcome.kind === "grantPending" || outcome.kind === "grantRequired") {
+      setErrorMessage(
+        outcome.kind === "grantPending"
+          ? gt("Project access approval is pending.")
+          : gt("Project access approval is required before restarting this segment."),
+      );
+      return;
+    }
+    if (outcome.kind === "error") {
+      setErrorMessage(outcome.message);
+    }
+  };
+
+  return (
+    <RestartSummaryConfirmationCard
+      card={card}
+      submitting={submitting}
+      confirmed={confirmed}
+      errorMessage={errorMessage}
+      onConfirm={(includeRecentHistory) => void handleConfirm(includeRecentHistory)}
+    />
+  );
+}
+
+const isRestartSummaryConfirmationCard = Schema.is(RestartSummaryConfirmationCardL1);
+
+export function createRestartSummaryConfirmationL1Registration() {
+  return {
+    kind: "restart_summary_confirmation" as const,
+    validate: isRestartSummaryConfirmationCard,
+    render: ({ card }: { readonly card: RestartSummaryConfirmationCardL1 }) => (
+      <ConnectedRestartSummaryConfirmationCard card={card} />
+    ),
+  };
+}
 
 export interface RestartSegmentDialogProps {
   readonly open: boolean;
@@ -109,7 +368,6 @@ function RestartSegmentDialogContent({
   readonly onBusyChange: (busy: boolean) => void;
 }) {
   const gt = useGT();
-  const toggleId = useId();
   const [mode, setMode] = useState<SegmentRestartMode>(
     initialMode ?? (initialSummaryCard ? "with_summary" : "clean"),
   );
@@ -120,7 +378,6 @@ function RestartSegmentDialogContent({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const activeSummaryCard = initialSummaryCard ?? loadedSummaryCard;
-  const preview = activeSummaryCard ? previewRestartSummaryCard(activeSummaryCard) : null;
   const busy = phase !== "idle";
 
   const updatePhase = (nextPhase: "idle" | "loading_preview" | "submitting") => {
@@ -258,22 +515,6 @@ function RestartSegmentDialogContent({
     );
   };
 
-  const constituentCountLabel = preview
-    ? preview.constituentSourceCount === 1
-      ? gt("1 source")
-      : gt("{count} sources", { count: preview.constituentSourceCount })
-    : "";
-  const explicitCountLabel = preview
-    ? preview.explicitSourceCount === 1
-      ? gt("1 pinned source")
-      : gt("{count} pinned sources", { count: preview.explicitSourceCount })
-    : "";
-  const recentTurnLabel = preview
-    ? preview.recentTurnCount === 1
-      ? gt("1 recent turn")
-      : gt("{count} recent turns", { count: preview.recentTurnCount })
-    : "";
-
   const confirmDisabled =
     busy || (mode === "with_summary" && activeSummaryCard === null && !onDispatchEnvelope);
 
@@ -312,7 +553,7 @@ function RestartSegmentDialogContent({
               <span>
                 <T>Clean restart</T>
               </span>
-              {mode === "clean" ? <Check size={14} aria-hidden="true" /> : null}
+              <span data-slot="restart-segment-mode-dot" aria-hidden="true" />
             </span>
             <span data-slot="restart-segment-mode-desc">
               <T>Begin with fresh context, keeping only identity and project instructions.</T>
@@ -331,7 +572,7 @@ function RestartSegmentDialogContent({
               <span>
                 <T>Continue with segment summary</T>
               </span>
-              {mode === "with_summary" ? <Check size={14} aria-hidden="true" /> : null}
+              <span data-slot="restart-segment-mode-dot" aria-hidden="true" />
             </span>
             <span data-slot="restart-segment-mode-desc">
               <T>Carry forward a verified summary and recent authorized context.</T>
@@ -348,73 +589,24 @@ function RestartSegmentDialogContent({
           </div>
         ) : null}
 
-        {mode === "with_summary" && preview !== null ? (
-          <div data-slot="restart-summary-card">
-            {preview.compactionSummaryPreview ? (
-              <p data-slot="restart-summary-preview">{preview.compactionSummaryPreview}</p>
-            ) : (
-              <p data-slot="restart-summary-empty">
-                <T>
-                  No compaction summary yet. Recent turns from this segment can still carry over.
-                </T>
-              </p>
-            )}
-
-            <div data-slot="restart-summary-metrics">
-              <Badge variant="secondary" size="sm">
-                {constituentCountLabel}
-              </Badge>
-              {preview.explicitSourceCount > 0 ? (
-                <Badge variant="secondary" size="sm">
-                  {explicitCountLabel}
-                </Badge>
-              ) : null}
-              <Badge variant="secondary" size="sm">
-                {recentTurnLabel}
-              </Badge>
-            </div>
-
-            {preview.hasBlockedSources ? (
-              <div data-slot="restart-blocked-warning" role="status">
-                <Warning size={15} weight="fill" aria-hidden="true" />
-                <div data-slot="restart-blocked-copy">
-                  <span data-slot="restart-blocked-title">
-                    <T>Some sources cannot be carried over</T>
-                  </span>
-                  <span>
-                    {preview.blockedReason ?? (
-                      <T>Restricted or unavailable materials will be omitted from the handoff.</T>
-                    )}
-                  </span>
-                </div>
-              </div>
-            ) : null}
-
-            <div data-slot="restart-summary-toggle">
-              <label htmlFor={toggleId}>
-                <T>Include recent conversation turns</T>
-              </label>
-              <Switch
-                id={toggleId}
-                size="sm"
-                checked={includeRecentHistory}
-                disabled={busy}
-                onCheckedChange={setIncludeRecentHistory}
-              />
-            </div>
-          </div>
+        {mode === "with_summary" && activeSummaryCard !== null ? (
+          <RestartSummaryConfirmationCard
+            card={activeSummaryCard}
+            includeRecentHistory={includeRecentHistory}
+            onIncludeRecentHistoryChange={setIncludeRecentHistory}
+            disabled={busy}
+          />
         ) : null}
 
         {errorMessage !== null ? (
           <div data-slot="restart-dialog-error" role="alert">
-            <WarningCircle size={15} weight="fill" aria-hidden="true" />
             <span>{errorMessage}</span>
           </div>
         ) : null}
       </DialogPanel>
 
       <DialogFooter>
-        <Button variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>
+        <Button variant="secondary" disabled={busy} onClick={() => onOpenChange(false)}>
           <T>Cancel</T>
         </Button>
         <Button
@@ -423,22 +615,8 @@ function RestartSegmentDialogContent({
           aria-busy={busy}
           onClick={handleConfirm}
         >
-          {phase === "submitting" ? (
-            <>
-              <Spinner size="xs" />
-              <T>Restarting…</T>
-            </>
-          ) : mode === "with_summary" ? (
-            <>
-              <ArrowClockwise size={14} aria-hidden="true" />
-              <T>Continue with summary</T>
-            </>
-          ) : (
-            <>
-              <ArrowClockwise size={14} aria-hidden="true" />
-              <T>Restart cleanly</T>
-            </>
-          )}
+          {phase === "submitting" ? <Spinner size="xs" /> : null}
+          {mode === "with_summary" ? <T>Continue with summary</T> : <T>Restart cleanly</T>}
         </Button>
       </DialogFooter>
     </>

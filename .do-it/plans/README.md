@@ -4,30 +4,16 @@
 
 本表采用 **一卡一独立可验收切片（1 Card = 1 独立交付任务/PR）**：每张卡只承载单一内聚目标、明确 `in scope`、互斥写入范围与独立门禁，禁止把多项不相关改造混塞进同一张卡。后端与前端两条轨道可独立推进（其中 `BE-07` 为 `FE-09` 模型登录提供服务端认证支撑；`BE-01`–`BE-06` 暂不纳入本轮并行编排与调度范围）。
 
-## 1. 前端卡片（`FE-01`–`FE-18`）
+## 1. 前端卡片（`FE-01`–`FE-18` · 已全部完成）
 
-前端必须**先把底层架构逻辑与状态边界彻底理顺、再把北极星样板本身与 `ui/` 底座重塑打磨到位并实现真组件同源**，避免在混乱连接层或未达标的旧样板上反复返工。严格按四个阶段推进：
+四阶段前端重构与产品化对标（`FE-01`–`FE-18`）已全部完成验收并清理卡片：
 
-1. **Stage 1 · 底层架构重构与历史债务清退（`FE-01`–`FE-05` · 已全部完成）**：清除 `state/` 残留 `legacy-ade` 双轨状态 → 统一 `appInit` 外观启动权威与顶层 `components/` 宿主边界 → 合并顶层分裂内核（`markdown`/`terminal`/`speech`/`browser`/`git/core`）并清退 `lib/` `hooks/` 杂物间 → 拆薄 `shell/` 业务耦合与 `Connected*` 双层壳三明治 → 实测干净架构下的性能基线与热点收敛。
-2. **Stage 2 · 北极星样板重塑升级与 `ui/` 设计底座同源化（`FE-06`–`FE-08`）**：诊断现有北极星样板与真页面（含体验极差的模型提供商登录/配置区）的审美与交互短板，在 `/_gallery` 完成高标准重塑探索并经用户拍板 → 按拍板标准升级 `ui/` 光学 Token 与原语 → 清除 `gallery/specimen/*` 手写假组件与私造 CSS，改由真实共享展示组件驱动新北极星定标。
-3. **Stage 3 · 核心缺失交互与资源功能闭环（`FE-09`–`FE-12`）**：在干净架构与升级后的 `ui/` 原语上，最高优先打通 `FE-09` 模型提供商登录/API Key/自定义端点配置闭环，并补齐 Web `Secret` 请求卡、`Link` 配对卡与 `PullRequestResourceView` 只读资源闭环。
-4. **Stage 4 · 全站能力表面与整页旅程对标收口（`FE-13`–`FE-18`）**：以真组件化的新北极星为 1:1 标尺，按互斥领域写范围逐卡完成端到端真实连接与交互收口。
+1. **Stage 1 · 底层架构重构与历史债务清退（`FE-01`–`FE-05`）**：清除 `state/` 残留 `legacy-ade` 双轨状态 → 统一 `appInit` 外观启动权威与顶层 `components/` 宿主边界 → 合并顶层分裂内核（`markdown`/`terminal`/`speech`/`browser`/`git/core`）并清退 `lib/` `hooks/` 杂物间 → 拆薄 `shell/` 业务耦合与 `Connected*` 双层壳三明治 → 收敛渲染基线与热点。
+2. **Stage 2 · 北极星样板重塑升级与 `ui/` 设计底座同源化（`FE-06`–`FE-08`）**：完成北极星样板审美重塑并获用户确认 → 升级 `ui/` 光学 Token、四角圆角浮层框架、凹弧工作台页签与原语 → 清退 `gallery/specimen/*` 手写假组件与私造 CSS，改由真实生产展示组件统一驱动。
+3. **Stage 3 · 核心缺失交互与资源功能闭环（`FE-09`–`FE-12`）**：打通模型提供商 OAuth / Device Code / API Key / 自定义 OpenAI 兼容端点配置与首次引导恢复闭环（实机隔离联调已验证服务端 `models.json` 持久化与 WS 实时推回）；补齐 Web `Secret` 请求卡、`Link` 跨环境配对卡（默认 `Supervised`、即时清密与无障碍修复）及 `PullRequestResourceView` 只读视图、D30 草稿引用与 7 状态展板。
+4. **Stage 4 · 全站能力表面与整页旅程对标收口（`FE-13`–`FE-18`）**：完成壳层顶栏、通讯录与伴侣浮卡、Main 时间线与液态 Composer（含 React 19 `<Suspense>` 下 Tiptap 未挂载视图守卫）、Room/Fork/Worker 视图、收件匣/活动/自动化、专业工作台以及全屏设置覆盖层、个人中心与 `BotConfigModal` 收口。
 
-| 卡                                                            | 阶段    | 独立交付目标                                                                | 依赖                                                 | 主要写入范围                                                                                                                           |
-| ------------------------------------------------------------- | ------- | --------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| [FE-06](frontend/06-north-star-diagnosis-and-redesign.md)     | Stage 2 | 北极星样板与全站设计（含模型配置 UX）缺陷诊断及高标准重塑探索               | —（`FE-01`–`FE-05` 已完成）                          | `apps/web/src/gallery/` 候选对照、`.do-it/ui-ux/{DESIGN,space-architecture}.md`                                                        |
-| [FE-07](frontend/07-ui-foundation-and-primitives-upgrade.md)  | Stage 2 | `ui/` 设计底座、光学 Token 与浮层原语按新北极星升级                         | `FE-06`（`FE-02`、`FE-05` 已完成）                   | `apps/web/src/ui/**`、`gallery/{UiCrate*,FoundationExhibits.tsx}`                                                                      |
-| [FE-08](frontend/08-north-star-real-component-unification.md) | Stage 2 | 北极星样板「真组件同源化」重构（清退假组件/假 CSS）与视觉定标               | `FE-06`、`FE-07`（`FE-04` 已完成）                   | `apps/web/src/gallery/**` 及同步精雕的各域公开纯展示组件                                                                               |
-| [FE-09](frontend/09-model-provider-auth-and-config.md)        | Stage 3 | 模型提供商 OAuth 登录、API Key 与自定义兼容端点配置闭环（含首次引导）       | `FE-07`、`FE-08`（`BE-07`、`FE-02`、`FE-04` 已完成） | `domains/settings/providers/**`、`domains/settings/connected/*`、`domains/relations/onboarding/`                                       |
-| [FE-10](frontend/10-secret-request-card.md)                   | Stage 3 | Web 主会话 `Secret` 请求卡与短生命周期安全输入闭环                          | `FE-07`（`FE-01`、`FE-04` 已完成）                   | `domains/conversation/timeline/`、`state/auth.ts`、`domains/work/attention/`                                                           |
-| [FE-11](frontend/11-link-request-card.md)                     | Stage 3 | Web 主会话 `Link` 跨环境配对与显式权限选择闭环                              | `FE-07`（`FE-04` 已完成；与 `FE-10` 顺序接入）       | `domains/conversation/timeline/`、peer-link Web 命令薄封装、`domains/work/attention/`                                                  |
-| [FE-12](frontend/12-pull-request-resource-view.md)            | Stage 3 | `PullRequestResourceView` 最小真实只读、Diff 联动与会话引用闭环             | `FE-07`（`FE-04` 已完成；可与 `FE-09`–`FE-11` 并行） | `domains/environment/secondary/PullRequestResourceView.tsx`、`space/exodusViewManifests.ts`                                            |
-| [FE-13](frontend/13-shell-relations-and-companion.md)         | Stage 4 | 壳层顶栏、分组通讯录、伴侣浮卡与首次进入旅程对标收口                        | `FE-08`、`FE-09`（`FE-05` 已完成）                   | `shell/*`（除会话体）、`domains/relations/{contacts,companion,onboarding,avatar}/`                                                     |
-| [FE-14](frontend/14-main-timeline-and-composer.md)            | Stage 4 | Main 时间线、智能分支轨道、富内容/请求卡与液态 Composer 旅程收口            | `FE-08`、`FE-10`、`FE-11`（`FE-05` 已完成）          | `domains/conversation/{header,timeline,trace,handoff,branch-rail,history,markdown,rich-content,html-frame}/`、`domains/interaction/**` |
-| [FE-15](frontend/15-room-fork-and-worker-views.md)            | Stage 4 | Room 协作、Fork 临时层与 Worker 只读视图旅程收口                            | `FE-08`（`FE-05` 已完成）                            | `domains/conversation/{room,fork}/`、`domains/work/worker/`、`ConversationTimelineContent.tsx`（搜索滚动）                             |
-| [FE-16](frontend/16-inbox-activity-and-automation.md)         | Stage 4 | 收件匣（待处理/动态）、后台工作与自动化管理旅程收口                         | `FE-08`、`FE-10`、`FE-11`（`FE-05` 已完成）          | `domains/work/{inbox,attention,activity,background,automation}/`                                                                       |
-| [FE-17](frontend/17-workbench-and-resources.md)               | Stage 4 | 专业工作台（凹弧页签、Git 工作副本、Diff、文件/写作帷幕、终端/预览/PR）收口 | `FE-08`、`FE-12`（`FE-05` 已完成）                   | `space/{connected-panel,dock,layout}/`、`domains/{git,files,editing,environment}/`                                                     |
-| [FE-18](frontend/18-settings-and-bot-config.md)               | Stage 4 | 设置覆盖层、个人中心与专属 `BotConfigModal` 旅程收口                        | `FE-08`、`FE-09`（`FE-02`、`FE-05` 已完成）          | `domains/settings/**`、`domains/relations/bot-config/`                                                                                 |
+当前无剩余活动前端实施卡。明确保留的 `NOT_VERIFIED` 边界：`apps/mobile` 侧历史过期 i18n 条目与原生 iOS/Android/桌面打包构建、真实远程多机 peer link 跨宿配对、真实外部 GitHub/GitLab 宿主远端 PR 拉取。
 
 ## 2. 后端卡片（`BE-01`–`BE-07` · 已全部完成）
 

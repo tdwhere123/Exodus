@@ -113,19 +113,16 @@ function TerminalUnavailableNotice(props: {
           </EmptyTitle>
           <EmptyDescription>
             {props.reason === "projectless" ? (
-              <T>
-                This conversation does not have an attached project workspace. Attach a project
-                folder to open an interactive shell.
-              </T>
+              <T>Attach a project folder to open a shell here.</T>
             ) : props.reason === "missing_environment" ? (
-              <T>No active environment is connected for this terminal session.</T>
+              <T>Connect to an environment to open a terminal.</T>
             ) : (
-              <T>This terminal session is no longer active in the workspace.</T>
+              <T>This terminal session has ended.</T>
             )}
           </EmptyDescription>
         </EmptyHeader>
         {props.onRetry && (
-          <Button variant="outline" size="sm" onClick={props.onRetry}>
+          <Button variant="secondary" size="sm" onClick={props.onRetry}>
             <ArrowClockwise />
             <T>Retry</T>
           </Button>
@@ -175,7 +172,7 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
                 <TooltipTrigger
                   render={
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       size="xs"
                       onClick={props.onRestart}
                       aria-label={gt("Restart")}
@@ -183,7 +180,9 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
                   }
                 >
                   <ArrowClockwise />
-                  <T>Restart</T>
+                  <span data-slot="terminal-action-label">
+                    <T>Restart</T>
+                  </span>
                 </TooltipTrigger>
                 <TooltipPopup>
                   <T>Start a fresh shell in this workspace</T>
@@ -204,7 +203,9 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
                 }
               >
                 <Trash />
-                <T>Clear</T>
+                <span data-slot="terminal-action-label">
+                  <T>Clear</T>
+                </span>
               </TooltipTrigger>
               <TooltipPopup>
                 <T>Clear terminal output buffer</T>
@@ -224,10 +225,12 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
                 }
               >
                 <Square />
-                <T>Terminate session</T>
+                <span data-slot="terminal-action-label">
+                  <T>Terminate session</T>
+                </span>
               </TooltipTrigger>
               <TooltipPopup>
-                <T>Terminate the underlying shell process</T>
+                <T>End the shell process</T>
               </TooltipPopup>
             </Tooltip>
           </div>
@@ -254,7 +257,39 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
                   </EmptyDescription>
                 </EmptyHeader>
                 {props.onRestart && (
-                  <Button variant="outline" size="sm" onClick={props.onRestart}>
+                  <Button variant="secondary" size="sm" onClick={props.onRestart}>
+                    <ArrowClockwise />
+                    <T>Restart</T>
+                  </Button>
+                )}
+              </Empty>
+            </div>
+          ) : props.connect === null && props.status === "exited" ? (
+            <div data-slot="terminal-centered-state" role="status">
+              <Empty>
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <TerminalWindow />
+                  </EmptyMedia>
+                  <EmptyTitle>
+                    <T>Session exited.</T>
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    {props.exitCode !== null && props.exitCode !== undefined ? (
+                      <T>
+                        Session exited with code <Var>{props.exitCode}</Var>.
+                      </T>
+                    ) : props.exitSignal !== null && props.exitSignal !== undefined ? (
+                      <T>
+                        Session terminated by signal <Var>{props.exitSignal}</Var>.
+                      </T>
+                    ) : (
+                      <T>This terminal session has ended.</T>
+                    )}
+                  </EmptyDescription>
+                </EmptyHeader>
+                {props.onRestart && (
+                  <Button variant="secondary" size="sm" onClick={props.onRestart}>
                     <ArrowClockwise />
                     <T>Restart</T>
                   </Button>
@@ -272,7 +307,7 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
                     <T>Connecting terminal</T>
                   </EmptyTitle>
                   <EmptyDescription>
-                    <T>Attaching to the workspace shell session.</T>
+                    <T>Opening shell…</T>
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>
@@ -291,7 +326,7 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
             </div>
           )}
 
-          {props.status === "exited" && (
+          {props.status === "exited" && props.connect !== null && (
             <div data-slot="terminal-state-banner" role="status">
               <div data-slot="terminal-state-banner-copy">
                 <TerminalWindow size={14} aria-hidden="true" />
@@ -310,7 +345,7 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
                 </span>
               </div>
               {props.onRestart && (
-                <Button variant="outline" size="xs" onClick={props.onRestart}>
+                <Button variant="secondary" size="xs" onClick={props.onRestart}>
                   <ArrowClockwise />
                   <T>Restart</T>
                 </Button>
@@ -322,10 +357,10 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
             <div data-slot="terminal-state-banner" data-tone="error" role="alert">
               <div data-slot="terminal-state-banner-copy">
                 <WarningCircle size={14} aria-hidden="true" />
-                <span>{props.errorMessage ?? gt("Terminal session encountered an error.")}</span>
+                <span>{props.errorMessage ?? gt("Terminal session failed.")}</span>
               </div>
               {props.onRestart && (
-                <Button variant="outline" size="xs" onClick={props.onRestart}>
+                <Button variant="secondary" size="xs" onClick={props.onRestart}>
                   <ArrowClockwise />
                   <T>Restart</T>
                 </Button>

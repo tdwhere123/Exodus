@@ -1,3 +1,5 @@
+import "./shell.css";
+
 import { useGT } from "gt-react";
 
 import { CornersIn, Minus, Square, X } from "~/ui/icons";

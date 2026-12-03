@@ -2,8 +2,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 3px 6px;
-  padding: 3px 8px;
+  min-height: 32px;
+  gap: 4px 6px;
+  padding: 5px 10px;
   border-bottom: 1px solid var(--ex-border);
   background: var(--ex-surface-subtle);
   color: var(--ex-text-muted);
@@ -11,18 +12,18 @@
 }
 
 [data-slot="file-writer-banner"][data-state="conflict"] {
-  background: color-mix(in srgb, var(--ex-warning) 8%, var(--ex-surface));
-  border-color: color-mix(in srgb, var(--ex-warning) 25%, var(--ex-border));
+  background: color-mix(in srgb, var(--ex-warning) 9%, var(--ex-surface));
+  border-color: color-mix(in srgb, var(--ex-warning) 24%, var(--ex-border));
 }
 
-[data-state="conflict"] > [data-slot="file-writer-message"] > svg {
+[data-state="conflict"] > [data-slot="file-writer-message"] {
   color: var(--ex-warning-text);
 }
 
 [data-slot="file-writer-message"] {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
   margin-inline-end: auto;
   overflow-wrap: anywhere;
@@ -35,8 +36,11 @@
 [data-slot="file-writer-portrait"] {
   width: 18px;
   height: 18px;
-  border-radius: 50%;
+  border-radius: var(--ex-radius-pill);
+  overflow: hidden;
   object-fit: cover;
+  background: var(--ex-avatar-backdrop);
+  flex: none;
 }
 
 [data-slot="writer-stage"] {
@@ -77,6 +81,7 @@
   pointer-events: none;
 }
 
+:root.dark [data-slot="active-writer-veil"],
 [data-exodus-theme="dark"] [data-slot="active-writer-veil"] {
   --ex-mist-mid: color-mix(in srgb, var(--ex-canvas) 54%, transparent);
   --ex-mist-lower: color-mix(in srgb, var(--ex-rail) 88%, transparent);
@@ -194,9 +199,9 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 6px 8px 6px 10px;
-  border-radius: 999px;
+  gap: 6px;
+  padding: 5px 8px 5px 10px;
+  border-radius: var(--ex-radius-pill);
   color: var(--ex-text);
   font-size: var(--ex-text-caption);
   font-weight: var(--ex-weight-medium);
@@ -238,4 +243,14 @@
   [data-slot="writer-stage"] > [data-slot="writer-content"] {
     transition: none;
   }
+}
+
+[data-ex-reduced-motion="true"] [data-slot="writer-mist"]::before,
+[data-ex-reduced-motion="true"] [data-slot="writer-mist"]::after,
+[data-ex-reduced-motion="true"] [data-slot="writer-beacon"] {
+  animation: none;
+}
+
+[data-ex-reduced-motion="true"] [data-slot="writer-stage"] > [data-slot="writer-content"] {
+  transition: none;
 }

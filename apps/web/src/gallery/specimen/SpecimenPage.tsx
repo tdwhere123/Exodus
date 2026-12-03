@@ -1,8 +1,5 @@
 import "../gallery.css";
 import "./specimen.css";
-import "./composer/composer.css";
-import "./workbench/workbench.css";
-import "./composer/modelPicker.css";
 
 import { GTProvider } from "gt-react";
 import { MotionConfig, motion } from "motion/react";
@@ -26,11 +23,13 @@ import {
   INITIAL_HIDDEN_SLUGS,
   INITIAL_PROVIDER_CONNECTED,
   INITIAL_SPECIMEN_MODELS,
+  resolveEffectiveEffort,
   type SpecimenModelEntry,
   type SpecimenModelStore,
   type SubProviderId,
 } from "./composer/modelCatalog";
 import { GALLERY_ROUTE_PATH } from "../galleryGate";
+import { SceneOnboarding } from "./onboarding/SceneOnboarding";
 import { SceneEmptyOptionC } from "./SceneEmptyOptionC";
 import { SceneNeighborBench } from "./SceneNeighborBench";
 import { ScenePrecisionWorkbench } from "./ScenePrecisionWorkbench";
@@ -39,6 +38,7 @@ import { SpecimenShell } from "./SpecimenShell";
 import { useSpecimenDirectory } from "./conversation/useSpecimenDirectory";
 import { useConversationActivity } from "./conversation/useConversationActivity";
 import { useWorkbenchGit } from "./workbench/useWorkbenchGit";
+import appZh from "~/i18n/translations/zh.json";
 import zh from "./specimen.zh.json";
 import studioZh from "./i18n/studio.zh.json";
 import {
@@ -53,12 +53,12 @@ import {
 import { type SpecimenLocale, pick } from "./i18n/localizedCopy";
 
 import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
-import type { SettingsSectionId } from "~/domains/settings/settingsTypes";
+import { SETTINGS_SECTION_IDS, type SettingsSectionId } from "~/domains/settings/settingsTypes";
 import { createSpaceStore } from "~/space/spaceStore";
 import { WORKBENCH_RESOURCES } from "./workbench/workbenchData";
 import { useSpecimenSettings } from "./settings/useSpecimenSettings";
 
-const TRANSLATIONS = { en: {}, zh: { ...studioZh, ...zh } };
+const TRANSLATIONS = { en: {}, zh: { ...appZh, ...studioZh, ...zh } };
 
 interface SpecimenState {
   readonly scene: SpecimenSceneId;
@@ -89,12 +89,17 @@ function readInitialState(): SpecimenState {
 function writeQuery(state: SpecimenState) {
   // The page owns the query string only while it is mounted at its own route.
   if (!window.location.pathname.endsWith("/specimen")) return;
+  const previous = new URLSearchParams(window.location.search);
   const query = new URLSearchParams({
     scene: state.scene,
     theme: state.theme,
     locale: state.locale,
     frame: state.frame,
   });
+  for (const extraKey of ["section", "setup", "more", "ready"] as const) {
+    const existing = previous.get(extraKey);
+    if (existing) query.set(extraKey, existing);
+  }
   if (state.pending) query.set("pending", "1");
   if (!state.queuePaused) query.set("queue", "0");
   if (!state.studioOpen) query.set("studio", "0");
@@ -233,11 +238,18 @@ function SceneOutlet({ context }: { readonly context: SpecimenContext }) {
   }
 }
 
+function readInitialSettingsSection(): SettingsSectionId {
+  const raw = new URLSearchParams(window.location.search).get("section");
+  return SETTINGS_SECTION_IDS.find((id) => id === raw) ?? "profile";
+}
+
 export function SpecimenPage() {
   const companionAnchorRef = useRef<HTMLButtonElement>(null);
   const [effortDisplay, setEffortDisplay] = useState<SpecimenModelStore["effortDisplay"]>();
   const [state, setState] = useState(readInitialState);
-  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>("profile");
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>(
+    readInitialSettingsSection,
+  );
   const [catalog, setCatalog] = useState<readonly SpecimenModelEntry[]>(INITIAL_SPECIMEN_MODELS);
   const [favoriteSlugs, setFavoriteSlugs] = useState<readonly string[]>(INITIAL_FAVORITE_SLUGS);
   const [hiddenSlugs, setHiddenSlugs] = useState<readonly string[]>(INITIAL_HIDDEN_SLUGS);
@@ -338,10 +350,24 @@ export function SpecimenPage() {
     effortDisplay: effortDisplay ?? (state.frame === "narrow" ? "dots" : "label"),
     activeProjectId,
     onSelectModel: (slug) => {
-      if (branch === "copies") activity.setForkModel(slug);
-      else if (profile) directory.patch(directory.activeId, { modelId: slug });
-      else setRoomModels((prev) => ({ ...prev, [directory.activeId]: slug }));
       const chosen = catalog.find((entry) => entry.slug === slug);
+      const currentEffortId =
+        branch === "main" && profile
+          ? ((profile.effortId as EffortLevelId | null) ?? "medium")
+          : effortId;
+      const resolvedEffort = chosen ? resolveEffectiveEffort(chosen, currentEffortId) : null;
+      if (branch === "copies") {
+        activity.setForkModel(slug);
+        if (resolvedEffort) setEffortId(resolvedEffort.id);
+      } else if (profile) {
+        directory.patch(directory.activeId, {
+          modelId: slug,
+          ...(resolvedEffort ? { effortId: resolvedEffort.id } : {}),
+        });
+      } else {
+        setRoomModels((prev) => ({ ...prev, [directory.activeId]: slug }));
+        if (resolvedEffort) setEffortId(resolvedEffort.id);
+      }
       if (chosen && !chosen.supportsFastMode) setFastMode(false);
     },
     onSelectEffort: (next) => {
@@ -398,7 +424,11 @@ export function SpecimenPage() {
     },
     draftKey,
     selectConversation: (id) => {
-      if (state.scene === "settings" || state.scene === "empty-option-c")
+      if (
+        state.scene === "settings" ||
+        state.scene === "empty-option-c" ||
+        state.scene === "onboarding"
+      )
         update({ scene: "study-chat" });
       activity.setWorker(null);
       directory.selectContact(id);
@@ -473,6 +503,8 @@ export function SpecimenPage() {
                 >
                   {state.scene === "neighbor-bench" ? (
                     <SceneNeighborBench context={context} />
+                  ) : state.scene === "onboarding" ? (
+                    <SceneOnboarding context={context} />
                   ) : (
                     <SpecimenShell context={context}>
                       <SceneOutlet context={context} />

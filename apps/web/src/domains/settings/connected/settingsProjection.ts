@@ -99,7 +99,7 @@ function mapProviderStatus(provider: ServerProvider): ProviderConnectionStatus {
   return "disconnected";
 }
 
-function readCustomModelsFromInstance(
+export function readCustomModelsFromInstance(
   serverSettings: Partial<ServerSettings> | null | undefined,
   instanceId: ProviderInstanceId,
 ): ReadonlyArray<{ slug: string; name: string }> {
@@ -393,11 +393,7 @@ export function buildModelVisibilityPatch(input: {
   readonly serverSettings: ServerSettings;
   readonly clientSettings: ClientSettings;
 }): Pick<ClientSettings, "providerModelPreferences"> | null {
-  const providerId = input.providers.find(
-    (provider) =>
-      provider.models.some((model) => model.slug === input.modelId) ||
-      input.serverSettings.providerInstances[provider.instanceId]?.config !== undefined,
-  )?.instanceId;
+  const providerId = findModelProviderInstance(input)?.instanceId;
   if (!providerId) return null;
   const currentPrefs = input.clientSettings.providerModelPreferences[providerId] ?? {
     hiddenModels: [],
@@ -417,12 +413,10 @@ export function buildModelVisibilityPatch(input: {
 export function buildModelFavoritePatch(input: {
   readonly modelId: string;
   readonly providers: ReadonlyArray<ServerProvider>;
+  readonly serverSettings?: ServerSettings | undefined;
   readonly clientSettings: ClientSettings;
 }): Pick<ClientSettings, "favorites"> | null {
-  const providerId =
-    input.providers.find((provider) =>
-      provider.models.some((model) => model.slug === input.modelId),
-    )?.instanceId ?? input.providers[0]?.instanceId;
+  const providerId = findModelProviderInstance(input)?.instanceId;
   if (!providerId) return null;
   const isFavorite = input.clientSettings.favorites.some(
     (entry) => entry.provider === providerId && entry.model === input.modelId,
@@ -435,6 +429,22 @@ export function buildModelFavoritePatch(input: {
       ? filtered
       : [...filtered, { provider: providerId, model: input.modelId }],
   };
+}
+
+export function findModelProviderInstance(input: {
+  readonly modelId: string;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly serverSettings?: ServerSettings | undefined;
+}): ServerProvider | undefined {
+  const { modelId, providers, serverSettings } = input;
+  return (
+    providers.find((provider) => provider.models.some((model) => model.slug === modelId)) ??
+    providers.find((provider) =>
+      readCustomModelsFromInstance(serverSettings, provider.instanceId).some(
+        (model) => model.slug === modelId,
+      ),
+    )
+  );
 }
 
 export function resolveHostConnectionStatus(phase: string | undefined): HostConnectionStatus {

@@ -4,18 +4,7 @@ import { useId } from "react";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
-import {
-  ArrowCounterClockwise,
-  ArrowSquareOut,
-  CheckCircle,
-  Copy,
-  House,
-  Microphone,
-  Plus,
-  Trash,
-  WarningCircle,
-  XCircle,
-} from "~/ui/icons";
+import { ArrowCounterClockwise, ArrowSquareOut, Copy, House, Plus } from "~/ui/icons";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { Switch } from "~/ui/primitives/switch";
@@ -65,7 +54,6 @@ function SpaceRow({
       control={
         !space.isDefault && onDeleteSpace ? (
           <Button size="xs" variant="ghost-destructive" onClick={() => onDeleteSpace(space.id)}>
-            <Trash size={13} weight="regular" aria-hidden="true" />
             <T>Remove</T>
           </Button>
         ) : undefined
@@ -189,21 +177,21 @@ function renderHostStatus(status: HostConnectionStatus) {
     case "online":
       return (
         <span data-slot="settings-status-indicator" data-tone="healthy">
-          <CheckCircle size={14} weight="regular" aria-hidden="true" />
+          <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
           <T>Online</T>
         </span>
       );
     case "starting":
       return (
         <span data-slot="settings-status-indicator" data-tone="warning">
-          <WarningCircle size={14} weight="regular" aria-hidden="true" />
+          <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
           <T>Starting</T>
         </span>
       );
     case "offline":
       return (
         <span data-slot="settings-status-indicator" data-tone="error">
-          <XCircle size={14} weight="regular" aria-hidden="true" />
+          <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
           <T>Offline</T>
         </span>
       );
@@ -284,12 +272,7 @@ export function DevicesSettingsSection({
       <FormSection title={<T>Speech & dictation</T>}>
         <InsetGroup>
           <FormRow
-            label={
-              <span data-slot="settings-inline-row-lead">
-                <Microphone size={14} weight="regular" aria-hidden="true" />
-                <T>Dictation</T>
-              </span>
-            }
+            label={<T>Dictation</T>}
             description={<T>Transcribe voice input directly into the message composer.</T>}
             htmlFor={speechSwitchId}
             control={

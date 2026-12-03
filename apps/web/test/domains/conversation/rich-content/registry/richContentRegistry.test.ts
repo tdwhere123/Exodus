@@ -71,7 +71,7 @@ describe("richContentRegistry", () => {
     expect(registry.getL1Card("custom_notice")).toBeUndefined();
   });
 
-  it("registers all six L2 component renderers and supports bulk unregister", () => {
+  it("registers all ten L2 component renderers and supports bulk unregister", () => {
     const registry = createRichContentRegistry({ l3: null });
     const dispose = registry.registerL2Components([
       {
@@ -80,9 +80,24 @@ describe("richContentRegistry", () => {
         render: ({ component }) => `table:${component.componentId}`,
       },
       {
+        kind: "chart",
+        interactionChannel: "local",
+        render: ({ component }) => `chart:${component.componentId}`,
+      },
+      {
         kind: "metric_compare",
         interactionChannel: "readonly",
         render: ({ component }) => `metric:${component.componentId}`,
+      },
+      {
+        kind: "spec_sheet",
+        interactionChannel: "readonly",
+        render: ({ component }) => `spec:${component.componentId}`,
+      },
+      {
+        kind: "steps",
+        interactionChannel: "readonly",
+        render: ({ component }) => `steps:${component.componentId}`,
       },
       {
         kind: "excerpt",
@@ -98,6 +113,11 @@ describe("richContentRegistry", () => {
         kind: "choice_checklist",
         interactionChannel: "server",
         render: ({ component }) => `choice:${component.componentId}`,
+      },
+      {
+        kind: "option_compare",
+        interactionChannel: "server",
+        render: ({ component }) => `compare:${component.componentId}`,
       },
       {
         kind: "form",

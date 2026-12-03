@@ -28,7 +28,17 @@ export function DragChip({ title, icon: TabIcon, pointer, targetKind }: DragChip
     >
       <TabIcon size={14} weight="regular" aria-hidden="true" />
       <span data-dock="drag-chip-label">{title}</span>
-      {isSplit ? <SplitHorizontal size={12} weight="regular" aria-hidden="true" /> : null}
+      {isSplit ? (
+        <SplitHorizontal
+          size={12}
+          weight="regular"
+          aria-hidden="true"
+          data-dock="drag-chip-split"
+          data-split-orientation={
+            targetKind === "resources-split-bottom" ? "vertical" : "horizontal"
+          }
+        />
+      ) : null}
     </div>
   );
 }

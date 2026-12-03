@@ -239,7 +239,7 @@ export function ConnectedRoomCompanionCard({
                     <Button
                       type="button"
                       size="xs"
-                      variant="outline"
+                      variant="secondary"
                       aria-label={gt("Add member to Room")}
                     >
                       <Plus size={12} aria-hidden="true" />
@@ -273,7 +273,12 @@ export function ConnectedRoomCompanionCard({
               </Popover>
             ) : null}
 
-            <Button type="button" size="xs" variant="ghost" onClick={() => openManage("rename")}>
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost-muted"
+              onClick={() => openManage("rename")}
+            >
               <PencilSimple size={12} aria-hidden="true" />
               <T>Rename Room</T>
             </Button>
@@ -285,7 +290,7 @@ export function ConnectedRoomCompanionCard({
                 <Button
                   type="button"
                   size="icon-xs"
-                  variant="ghost"
+                  variant="ghost-muted"
                   aria-label={gt("Room management menu")}
                 >
                   <DotsThree size={16} aria-hidden="true" />
@@ -328,7 +333,7 @@ export function ConnectedRoomCompanionCard({
               <Button
                 type="button"
                 size="xs"
-                variant="outline"
+                variant="secondary"
                 onClick={() => openManage("mount_project")}
               >
                 <T>Review project access</T>

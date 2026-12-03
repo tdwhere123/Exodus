@@ -49,6 +49,7 @@ export function ConnectedTabControls({
             sideOffset={6}
             aria-label={allTabs}
             data-connected="dropdown-popup"
+            data-ex-glass="dropdown"
             finalFocus={() => {
               const tabId = selectedOverflowTabRef.current;
               selectedOverflowTabRef.current = null;
@@ -110,6 +111,7 @@ export function ConnectedTabControls({
             sideOffset={6}
             aria-label={addView}
             data-connected="dropdown-popup"
+            data-ex-glass="dropdown"
           >
             {addableViews.map(({ id, label, icon: EntryIcon, onSelect }) => (
               <MenuItem key={id} data-connected="dropdown-item" onClick={onSelect}>

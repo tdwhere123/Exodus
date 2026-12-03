@@ -142,7 +142,7 @@ function CreateBranchDialog({
               disabled={creating}
             />
             {error ? (
-              <p role="alert" className="text-xs text-(--ex-danger)">
+              <p role="alert" className="text-xs text-(--ex-error)">
                 {error}
               </p>
             ) : null}

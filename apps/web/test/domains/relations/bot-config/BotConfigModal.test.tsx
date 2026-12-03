@@ -235,6 +235,8 @@ describe("BotConfigModal", () => {
     expect(collapsedHtml).not.toContain("Previous agreement body.");
     expect(collapsedHtml).toContain("Revert to previous");
     expect(collapsedHtml).toContain("Reset to empty");
+    expect(collapsedHtml).toContain('data-variant="secondary"');
+    expect(collapsedHtml).not.toContain('data-variant="outline"');
 
     const expandedHtml = renderModal({
       initialSection: "persona",
@@ -309,6 +311,9 @@ describe("BotConfigModal", () => {
     expect(archivedHtml).not.toContain("Archive Bot");
     expect(archivedHtml).toContain("Archiving keeps history.");
     expect(archivedHtml).toContain("Delete permanently");
+    expect(archivedHtml).toContain('data-variant="secondary"');
+    expect(archivedHtml).toContain('data-variant="ghost-destructive"');
+    expect(archivedHtml).not.toContain('data-variant="outline"');
 
     const deletingHtml = renderModal({
       initialSection: "more",
@@ -393,6 +398,8 @@ describe("Creation dialogs", () => {
     expect(html).toContain("No default model");
     expect(html).toContain("Choose a model before chatting.");
     expect(html).toContain("Upload portrait");
+    expect(html).toContain('data-variant="secondary"');
+    expect(html).not.toContain('data-variant="outline"');
     expect(html).not.toContain("Initial persona");
     expect(html).not.toContain("<textarea");
     expect(html).toMatch(/<button[^>]*(?=[^>]*type="submit")(?=[^>]*disabled)/);

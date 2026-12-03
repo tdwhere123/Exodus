@@ -70,9 +70,10 @@
 }
 
 [data-slot="workspace-copy-branch"] {
-  padding: 0 4px;
+  padding: 0 5px;
   border-radius: var(--ex-radius-inline);
-  background: var(--ex-surface-subtle);
+  background: var(--ex-well-bg);
+  font-family: var(--ex-font-mono);
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -80,9 +81,9 @@
 [data-slot="isolated-copy-context"] {
   flex: none;
   flex-wrap: wrap;
-  padding: 3px 8px;
-  border-bottom: 1px solid var(--ex-border-subtle, var(--ex-border));
-  background: var(--ex-surface-subtle);
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--ex-border);
+  background: var(--ex-well-bg);
   color: var(--ex-text-muted);
   font-size: var(--ex-text-caption);
 }

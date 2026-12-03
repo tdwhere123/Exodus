@@ -7,6 +7,7 @@ import "./writer-status.css";
 export interface ActiveFileWriter {
   readonly kind: "bot" | "worker";
   readonly name: string;
+  readonly model?: string | undefined;
   readonly portraitSrc?: string;
   readonly responsibleBotPortraitSrc?: string;
   readonly responsibleBotName?: string;
@@ -32,6 +33,7 @@ export function FileWriterAvatar({ writer }: { writer: ActiveFileWriter }) {
       <WorkerAvatar
         size="xs"
         running
+        model={writer.model}
         {...(writer.responsibleBotPortraitSrc && {
           responsibleBotPortraitSrc: writer.responsibleBotPortraitSrc,
         })}
@@ -121,12 +123,12 @@ export function FileWriterBanner(props: FileWriterBannerProps) {
             </Button>
           )}
           {onReloadFile && (
-            <Button variant="ghost" size="micro" onClick={onReloadFile}>
+            <Button variant="secondary" size="micro" onClick={onReloadFile}>
               <T>Reload latest</T>
             </Button>
           )}
           {onOverwriteFile && (
-            <Button variant="ghost" size="micro" onClick={onOverwriteFile}>
+            <Button variant="ghost-destructive" size="micro" onClick={onOverwriteFile}>
               <T>Overwrite</T>
             </Button>
           )}
