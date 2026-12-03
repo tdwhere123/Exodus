@@ -17,7 +17,6 @@ import {
   type VcsStatusLocalResult,
   type VcsStatusRemoteResult,
 } from "@exodus/contracts/workspace";
-import { mergeGitStatusParts } from "@exodus/shared/git";
 import {
   normalizeThreadPullRequestKey,
   threadPullRequestKeyOf,
@@ -26,6 +25,7 @@ import { sourceControlDefinitions } from "../../../forge/sourceControlDefinition
 import { detachStackFrame } from "../../worktrees/detachStackFrame.ts";
 import * as GitVcsDriver from "../../driver/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "../../driver/GitVcsDriverCore.ts";
+import * as VcsStatusAuthority from "../../status/VcsStatusAuthority.ts";
 import * as RuntimePolicy from "../../../../project/store/WorkspaceRuntimePolicy.ts";
 import type { GitManager, GitRemoteStatusOptions } from "../GitManagerContract.ts";
 import {
@@ -34,10 +34,7 @@ import {
   type PullRequestInfo,
 } from "./GitManagerPullRequestBranch.ts";
 
-// Product git-read owner: porcelain, merge, TTL, and invalidate. Broadcaster
-// publishes snapshots/streams; RPC getStatus still returns that published snapshot.
-const STATUS_RESULT_CACHE_TTL = Duration.seconds(1);
-const STATUS_RESULT_CACHE_CAPACITY = 2_048;
+const STATUS_RESULT_CACHE_CAPACITY = VcsStatusAuthority.STATUS_RESULT_CACHE_CAPACITY;
 const PR_LOOKUP_CACHE_TTL = Duration.seconds(60);
 const PR_LOOKUP_NO_OPEN_PR_CACHE_TTL = Duration.minutes(5);
 const PR_LOOKUP_FAILURE_BASE_TTL = Duration.seconds(20);
@@ -220,6 +217,7 @@ export const makeGitManagerStatus = Effect.fn("GitManager.makeStatus")(function*
   deps: GitManagerStatusDeps,
 ) {
   const { gitCore, isProjectlessCwd, gitReads, remote } = deps;
+  const authority = yield* VcsStatusAuthority.VcsStatusAuthority;
   const {
     normalizeStatusCacheKey,
     withActivePrLookupGitReads,
@@ -270,23 +268,8 @@ export const makeGitManagerStatus = Effect.fn("GitManager.makeStatus")(function*
       ...(details.branchChanges ? { branchChanges: details.branchChanges } : {}),
     } satisfies VcsStatusLocalResult;
   });
-  const makeLocalStatusResultCache = (includeBranchChanges: boolean) =>
-    Cache.makeWith((cwd: string) => readLocalStatus(cwd, includeBranchChanges), {
-      capacity: STATUS_RESULT_CACHE_CAPACITY,
-      timeToLive: (exit) => (Exit.isSuccess(exit) ? STATUS_RESULT_CACHE_TTL : Duration.zero),
-    });
-  // Separate entries, so a read without totals is never served to a caller that shows them.
-  const localStatusResultCache = yield* makeLocalStatusResultCache(true);
-  const localStatusWithoutBranchChangesCache = yield* makeLocalStatusResultCache(false);
-  const invalidateLocalStatusResultCache = (cwd: string) =>
-    normalizeStatusCacheKey(cwd).pipe(
-      Effect.flatMap((cacheKey) =>
-        Effect.all([
-          Cache.invalidate(localStatusResultCache, cacheKey),
-          Cache.invalidate(localStatusWithoutBranchChangesCache, cacheKey),
-        ]),
-      ),
-    );
+  yield* authority.registerLocalReader(true, (cwd) => readLocalStatus(cwd, true));
+  yield* authority.registerLocalReader(false, (cwd) => readLocalStatus(cwd, false));
   const prLookupCacheKey = (
     cwd: string,
     details: {
@@ -585,24 +568,12 @@ export const makeGitManagerStatus = Effect.fn("GitManager.makeStatus")(function*
       pr,
     } satisfies VcsStatusRemoteResult;
   });
-  const remoteStatusResultCache = yield* Cache.makeWith((cwd: string) => readRemoteStatus(cwd), {
-    capacity: STATUS_RESULT_CACHE_CAPACITY,
-    timeToLive: (exit) => (Exit.isSuccess(exit) ? STATUS_RESULT_CACHE_TTL : Duration.zero),
-  });
-  const invalidateRemoteStatusResultCache = (cwd: string) =>
-    normalizeStatusCacheKey(cwd).pipe(
-      Effect.flatMap((cacheKey) => Cache.invalidate(remoteStatusResultCache, cacheKey)),
-    );
+  yield* authority.registerRemoteReader((cwd) => readRemoteStatus(cwd));
   const localStatus: GitManager["Service"]["localStatus"] = Effect.fn("localStatus")(
     function* (input, options) {
       if (yield* isProjectlessCwd(input.cwd)) return RuntimePolicy.NON_REPOSITORY_LOCAL_STATUS;
       const cacheKey = yield* normalizeStatusCacheKey(input.cwd);
-      return yield* Cache.get(
-        options?.includeBranchChanges === false
-          ? localStatusWithoutBranchChangesCache
-          : localStatusResultCache,
-        cacheKey,
-      );
+      return yield* authority.getLocal(cacheKey, options?.includeBranchChanges !== false);
     },
   );
   const remoteStatus: GitManager["Service"]["remoteStatus"] = Effect.fn("remoteStatus")(
@@ -611,28 +582,33 @@ export const makeGitManagerStatus = Effect.fn("GitManager.makeStatus")(function*
       const cacheKey = yield* normalizeStatusCacheKey(input.cwd);
       return yield* options?.refreshUpstream === false || options?.refreshMissingPullRequest
         ? readRemoteStatus(cacheKey, options)
-        : Cache.get(remoteStatusResultCache, cacheKey);
+        : authority.getRemote(cacheKey);
     },
   );
   const status: GitManager["Service"]["status"] = Effect.fn("status")(function* (input) {
     const [local, remote] = yield* Effect.all([localStatus(input), remoteStatus(input)], {
       concurrency: "unbounded",
     });
-    return mergeGitStatusParts(local, remote);
+    return authority.merge(local, remote);
   });
   const invalidateLocalStatus: GitManager["Service"]["invalidateLocalStatus"] = Effect.fn(
     "invalidateLocalStatus",
   )(function* (cwd) {
-    yield* invalidateLocalStatusResultCache(cwd);
+    const cacheKey = yield* normalizeStatusCacheKey(cwd);
+    yield* authority.invalidateLocalTtl(cacheKey);
+    yield* authority.invalidateLocal(cacheKey);
   });
   const invalidateRemoteStatus: GitManager["Service"]["invalidateRemoteStatus"] = Effect.fn(
     "invalidateRemoteStatus",
   )(function* (cwd) {
-    yield* invalidateRemoteStatusResultCache(cwd);
+    const cacheKey = yield* normalizeStatusCacheKey(cwd);
+    yield* authority.invalidateRemoteTtl(cacheKey);
+    yield* authority.invalidateRemote(cacheKey);
   });
   const invalidateStatus = Effect.fn("GitManager.invalidateStatus")(function* (cwd: string) {
-    yield* invalidateLocalStatusResultCache(cwd);
-    yield* invalidateRemoteStatusResultCache(cwd);
+    const cacheKey = yield* normalizeStatusCacheKey(cwd);
+    yield* authority.invalidateTtl(cacheKey);
+    yield* authority.invalidate(cacheKey);
     yield* bumpPrLookupEpoch(cwd);
   });
 

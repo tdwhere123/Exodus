@@ -34,6 +34,7 @@ import * as VcsStatusBroadcaster from "../../../../../src/workspace/source-contr
 import * as BackgroundPolicy from "../../../../../src/host/perception/BackgroundPolicy.ts";
 import * as ServerConfig from "../../../../../src/platform/config/ServerConfig.ts";
 import * as GitWorkflowService from "../../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
+import { makeManager } from "../workflows/GitManagerHarness.ts";
 import { NON_REPOSITORY_LOCAL_STATUS } from "../../../../../src/workspace/project/store/WorkspaceRuntimePolicy.ts";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 
@@ -416,6 +417,33 @@ describe("VcsStatusBroadcaster", () => {
       );
       assert.equal(state.localStatusCalls, reads + 1);
     }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
+  });
+
+  it.effect("subscription invalidation drops the published snapshot", () => {
+    const state = {
+      currentLocalStatus: baseLocalStatus,
+      currentRemoteStatus: baseRemoteStatus,
+      localStatusCalls: 0,
+      remoteStatusCalls: 0,
+      localInvalidationCalls: 0,
+      remoteInvalidationCalls: 0,
+    };
+    return Effect.gen(function* () {
+      const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+      const { manager } = yield* makeManager({ useAmbientAuthority: true });
+      const first = yield* broadcaster.getStatus({ cwd: "/repo" });
+      assert.isFalse(first.hasWorkingTreeChanges);
+      const localCalls = state.localStatusCalls;
+      const remoteCalls = state.remoteStatusCalls;
+      state.currentLocalStatus = { ...baseLocalStatus, hasWorkingTreeChanges: true };
+      state.currentRemoteStatus = { ...baseRemoteStatus, behindCount: 2 };
+      yield* manager.invalidateStatus("/repo");
+      const refreshed = yield* broadcaster.getStatus({ cwd: "/repo" });
+      assert.isTrue(refreshed.hasWorkingTreeChanges);
+      assert.equal(refreshed.behindCount, 2);
+      assert.equal(state.localStatusCalls, localCalls + 1);
+      assert.equal(state.remoteStatusCalls, remoteCalls + 1);
+    }).pipe(Effect.provide(layerTestFor(state)));
   });
 
   it.effect("refreshes queued behind a running one share the next git status read", () => {
