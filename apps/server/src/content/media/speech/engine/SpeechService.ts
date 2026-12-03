@@ -18,6 +18,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -986,4 +987,66 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(SpeechService, make);
+const makeOnDemand = Effect.gen(function* () {
+  const context = yield* Effect.context<Effect.Services<typeof make>>();
+  const realized = yield* Ref.make<SpeechService["Service"] | undefined>(undefined);
+  const inflight = yield* Ref.make<Deferred.Deferred<SpeechService["Service"]> | undefined>(
+    undefined,
+  );
+  const realize = Effect.fn("SpeechService.realize")(function* () {
+    const existing = yield* Ref.get(realized);
+    if (existing !== undefined) return existing;
+    const pending = yield* Ref.get(inflight);
+    if (pending !== undefined) return yield* Deferred.await(pending);
+    const deferred = yield* Deferred.make<SpeechService["Service"]>();
+    const claimed = yield* Ref.modify(inflight, (current) =>
+      current === undefined ? [deferred, deferred] : [current, current],
+    );
+    if (claimed !== deferred) return yield* Deferred.await(claimed);
+    return yield* make.pipe(
+      Effect.provideContext(context),
+      Effect.tap((service) =>
+        Ref.set(realized, service).pipe(Effect.andThen(Deferred.succeed(deferred, service))),
+      ),
+      Effect.onError((cause) =>
+        Ref.set(inflight, undefined).pipe(Effect.andThen(Deferred.failCause(deferred, cause))),
+      ),
+    );
+  });
+  return SpeechService.of({
+    status: realize().pipe(Effect.flatMap((service) => service.status)),
+    models: Effect.fn("SpeechService.models")((includeBenchmarks) =>
+      realize().pipe(Effect.flatMap((service) => service.models(includeBenchmarks))),
+    ),
+    downloadModel: Effect.fn("SpeechService.downloadModel")((modelId) =>
+      realize().pipe(Effect.flatMap((service) => service.downloadModel(modelId))),
+    ),
+    selectModel: Effect.fn("SpeechService.selectModel")((modelId) =>
+      realize().pipe(Effect.flatMap((service) => service.selectModel(modelId))),
+    ),
+    cancelDownload: Effect.fn("SpeechService.cancelDownload")((modelId) =>
+      realize().pipe(Effect.flatMap((service) => service.cancelDownload(modelId))),
+    ),
+    removeModel: Effect.fn("SpeechService.removeModel")((modelId) =>
+      realize().pipe(Effect.flatMap((service) => service.removeModel(modelId))),
+    ),
+    linkModels: Effect.fn("SpeechService.linkModels")((source) =>
+      realize().pipe(Effect.flatMap((service) => service.linkModels(source))),
+    ),
+    prepareModel: realize().pipe(Effect.flatMap((service) => service.prepareModel)),
+    transcribe: Effect.fn("SpeechService.transcribe")((pcmBytes, options) =>
+      realize().pipe(Effect.flatMap((service) => service.transcribe(pcmBytes, options))),
+    ),
+    startStream: Effect.fn("SpeechService.startStream")((options) =>
+      realize().pipe(Effect.flatMap((service) => service.startStream(options))),
+    ),
+    updateAcceleration: Effect.fn("SpeechService.updateAcceleration")((acceleration) =>
+      realize().pipe(Effect.flatMap((service) => service.updateAcceleration(acceleration))),
+    ),
+    updateModelUnloadTimeout: Effect.fn("SpeechService.updateModelUnloadTimeout")((timeout) =>
+      realize().pipe(Effect.flatMap((service) => service.updateModelUnloadTimeout(timeout))),
+    ),
+  });
+});
+
+export const layer = Layer.effect(SpeechService, makeOnDemand);

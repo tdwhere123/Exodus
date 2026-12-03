@@ -42,6 +42,10 @@ import {
 // Return recoverable handles before common MCP client timeouts expire.
 const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
 const MAX_WAIT_TIMEOUT_MS = 45_000;
+/** Slice the CLI uses so a wait can notice a pending user request between MCP timeouts. */
+export const THREAD_WAIT_SLICE_MS = 15_000;
+export const THREAD_WAIT_WAKE_GRACE_MS = 10_000;
+export const THREAD_WAIT_WAKE_POLL_MS = 500;
 
 export function threadWaitTimeoutMs(requestedTimeoutMs: number | undefined): number {
   return Math.min(MAX_WAIT_TIMEOUT_MS, Math.max(1, requestedTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS));

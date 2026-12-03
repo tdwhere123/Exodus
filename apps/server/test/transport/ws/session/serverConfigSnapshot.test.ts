@@ -145,7 +145,7 @@ it.effect(
               return [{ kind: "lan" as const, httpBaseUrl: "http://127.0.0.1:3773/" }];
             }),
         },
-        featureFlags: { secretProviders: true, tanstackSource: true },
+        featureFlags: { secretProviders: true },
       });
 
       const deferred = yield* loadServerConfig({

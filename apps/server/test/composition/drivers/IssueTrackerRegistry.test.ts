@@ -4,6 +4,7 @@ import type {
   StandaloneIssueTrackerApi,
 } from "@exodus/source-control-core/server/IssueTracker";
 import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
 
 import * as IssueTrackerRegistry from "../../../src/composition/drivers/IssueTrackerRegistry.ts";
 
@@ -35,9 +36,9 @@ describe("IssueTrackerRegistry.fromTrackers", () => {
 
     const registry = IssueTrackerRegistry.fromTrackers([github, linear, jira]);
 
-    expect(registry.get(githubKind)).toBe(github);
-    expect(registry.get(linearKind)).toBe(linear);
-    expect(registry.get(IssueTrackerKind.make("gitlab"))).toBeNull();
+    expect(Effect.runSync(registry.get(githubKind))).toBe(github);
+    expect(Effect.runSync(registry.get(linearKind))).toBe(linear);
+    expect(Effect.runSync(registry.get(IssueTrackerKind.make("gitlab")))).toBeNull();
     expect(registry.kinds).toEqual([githubKind, linearKind, jiraKind]);
     expect(registry.standalone).toEqual([linear, jira]);
   });

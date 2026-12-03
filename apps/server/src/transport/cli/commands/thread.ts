@@ -38,13 +38,16 @@ import * as ProcessRunner from "../../../platform/process/processRunner.ts";
 import { readLiveServerRuntimeState } from "../../../platform/lifecycle/serverRuntimeState.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "../runtime/config.ts";
 
-/**
- * Short enough that a run which stops to ask the user something is noticed
- * soon, since `exodus_thread_wait` only returns on a terminal run.
- */
-const WAIT_SLICE_MS = 15_000;
-const WAKE_GRACE_MS = 10_000;
-const WAKE_POLL_MS = 500;
+import {
+  THREAD_WAIT_SLICE_MS,
+  THREAD_WAIT_WAKE_GRACE_MS,
+  THREAD_WAIT_WAKE_POLL_MS,
+} from "../../mcp/orchestrator/threadControl.ts";
+import {
+  THREAD_READ_PAGE_ITEM_MAX_CHARS,
+  THREAD_READ_PAGE_LIMIT,
+} from "../../mcp/orchestrator/threadTimeline.ts";
+
 const TERMINAL_RUN_STATUSES = new Set<OrchestratorMcpThreadRun["status"]>([
   "completed",
   "failed",
@@ -52,8 +55,6 @@ const TERMINAL_RUN_STATUSES = new Set<OrchestratorMcpThreadRun["status"]>([
   "interrupted",
   "rolled_back",
 ]);
-const READ_PAGE_LIMIT = 100;
-const READ_ITEM_MAX_CHARS = 20_000;
 const TITLE_MAX_CHARS = 80;
 
 export class ThreadServerNotRunningError extends Schema.TaggedError<ThreadServerNotRunningError>()(
@@ -435,8 +436,8 @@ const readTimeline = Effect.fn("cli.thread.readTimeline")(function* (
       {
         threadId,
         view,
-        limit: READ_PAGE_LIMIT,
-        maxCharsPerItem: READ_ITEM_MAX_CHARS,
+        limit: THREAD_READ_PAGE_LIMIT,
+        maxCharsPerItem: THREAD_READ_PAGE_ITEM_MAX_CHARS,
         runLimit: 1,
         ...(afterPosition === undefined ? {} : { afterPosition }),
       },
@@ -468,7 +469,7 @@ export const readLatestMessages = Effect.fn("cli.thread.readLatestMessages")(fun
   // read are still shown.
   let before: number | undefined;
   let start = thread.itemCount;
-  let span = Math.max(count, READ_PAGE_LIMIT);
+  let span = Math.max(count, THREAD_READ_PAGE_LIMIT);
   do {
     const end = before;
     start = Math.max(0, start - span);
@@ -481,8 +482,8 @@ export const readLatestMessages = Effect.fn("cli.thread.readLatestMessages")(fun
         {
           threadId,
           view: "messages",
-          limit: READ_PAGE_LIMIT,
-          maxCharsPerItem: READ_ITEM_MAX_CHARS,
+          limit: THREAD_READ_PAGE_LIMIT,
+          maxCharsPerItem: THREAD_READ_PAGE_ITEM_MAX_CHARS,
           runLimit: 1,
           ...(afterPosition < 0 ? {} : { afterPosition }),
         },
@@ -523,7 +524,7 @@ const readFullText = Effect.fn("cli.thread.readFullText")(function* (
         itemId: item.itemId,
         textOffset: nextTextOffset,
         runLimit: 1,
-        maxCharsPerItem: READ_ITEM_MAX_CHARS,
+        maxCharsPerItem: THREAD_READ_PAGE_ITEM_MAX_CHARS,
       },
       OrchestratorMcpThreadReadResult,
     );
@@ -646,7 +647,7 @@ export const waitForRun = Effect.fn("cli.thread.waitForRun")(function* (
     }) satisfies WaitOutcome;
   const ownRun = Effect.gen(function* () {
     while (true) {
-      const waited = yield* waitSlice(WAIT_SLICE_MS);
+      const waited = yield* waitSlice(THREAD_WAIT_SLICE_MS);
       if (!waited.timedOut) return ended(waited);
       // A pending request on this run, or on an earlier run this one is queued
       // behind, blocks it until someone answers.
@@ -669,8 +670,8 @@ export const waitForRun = Effect.fn("cli.thread.waitForRun")(function* (
   // A provider records the run that background work wakes only after that
   // work has ended, so the thread briefly looks settled in between.
   const wakeRunRecorded = Effect.gen(function* () {
-    for (let waited = 0; waited < WAKE_GRACE_MS; waited += WAKE_POLL_MS) {
-      yield* Effect.sleep(WAKE_POLL_MS);
+    for (let waited = 0; waited < THREAD_WAIT_WAKE_GRACE_MS; waited += THREAD_WAIT_WAKE_POLL_MS) {
+      yield* Effect.sleep(THREAD_WAIT_WAKE_POLL_MS);
       const after = yield* runsAfter(tools, threadId, finalRunId);
       if (after.sent) return false;
       if (after.later.length > 0) return true;
@@ -679,7 +680,7 @@ export const waitForRun = Effect.fn("cli.thread.waitForRun")(function* (
   });
   let workOutlivedRun = false;
   while (true) {
-    const waited = yield* waitSlice(WAIT_SLICE_MS, true);
+    const waited = yield* waitSlice(THREAD_WAIT_SLICE_MS, true);
     // `resultRun` is the thread's latest finished run, whoever sent it.
     const result = waited.timedOut ? undefined : waited.resultRun;
     // A later run can submit the result the asked run owes, so read it again.

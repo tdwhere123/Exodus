@@ -1,4 +1,9 @@
-import { trimOptionalString as trimmed } from "@exodus/source-control-core/server/pullRequestUtils";
+import {
+  pullRequestMergeabilityFromHost,
+  pullRequestMergeMethodFromHost,
+  pullRequestStateFromHost,
+  trimOptionalString as trimmed,
+} from "@exodus/source-control-core/server/pullRequestUtils";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
@@ -472,35 +477,15 @@ function toState(raw: {
   readonly state?: string | null | undefined;
   readonly mergedAt?: string | null | undefined;
 }): PullRequestState {
-  if (trimmed(raw.mergedAt) !== null) return "merged";
-  const state = raw.state?.trim().toUpperCase();
-  if (state === "MERGED") return "merged";
-  if (state === "CLOSED") return "closed";
-  return "open";
+  return pullRequestStateFromHost({ state: raw.state, mergedAt: raw.mergedAt });
 }
 
 function toMergeability(value: string | null | undefined): PullRequestMergeability {
-  switch (value?.trim().toUpperCase()) {
-    case "MERGEABLE":
-      return "mergeable";
-    case "CONFLICTING":
-      return "conflicting";
-    default:
-      return "unknown";
-  }
+  return pullRequestMergeabilityFromHost(value);
 }
 
 function toMergeMethod(value: string | null | undefined): PullRequestMergeMethod | undefined {
-  switch (value?.trim().toUpperCase()) {
-    case "MERGE":
-      return "merge";
-    case "SQUASH":
-      return "squash";
-    case "REBASE":
-      return "rebase";
-    default:
-      return undefined;
-  }
+  return pullRequestMergeMethodFromHost(value);
 }
 
 export function toPullRequestActionSummary(

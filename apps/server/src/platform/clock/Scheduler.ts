@@ -1,12 +1,21 @@
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
 import { forkParked } from "../lifecycle/serverActivation.ts";
+import {
+  bindDueWorkWake,
+  DUE_HINT_MAX_AGE_MS,
+  earliestDueAtMs,
+  setCurrentSleepUntilMs,
+} from "./DueHint.ts";
 
 export class Scheduler extends Context.Service<
   Scheduler,
@@ -20,6 +29,9 @@ export class Scheduler extends Context.Service<
 
 const make = Effect.gen(function* () {
   const sources = yield* Ref.make(new Map<symbol, Effect.Effect<void>>());
+  const wakes = yield* Queue.sliding<void>(1);
+  bindDueWorkWake(Queue.offer(wakes, undefined).pipe(Effect.asVoid));
+
   const register: Scheduler["Service"]["register"] = Effect.fn("Scheduler.register")(function* <
     E,
     R,
@@ -54,7 +66,21 @@ const make = Effect.gen(function* () {
   const tick = Ref.get(sources).pipe(
     Effect.flatMap((current) => Effect.forEach(current.values(), (run) => run, { discard: true })),
   );
-  yield* forkParked(Effect.sleep("5 seconds").pipe(Effect.andThen(tick), Effect.forever));
+  yield* forkParked(
+    Effect.forever(
+      Effect.gen(function* () {
+        yield* tick;
+        const nowMs = yield* Clock.currentTimeMillis;
+        const dueAtMs = earliestDueAtMs(nowMs, DUE_HINT_MAX_AGE_MS);
+        setCurrentSleepUntilMs(dueAtMs);
+        const delayMs = Math.max(0, dueAtMs - nowMs);
+        yield* Queue.take(wakes).pipe(
+          Effect.timeout(Duration.millis(delayMs)),
+          Effect.orElseSucceed(() => undefined),
+        );
+      }),
+    ),
+  );
   return Scheduler.of({ register });
 });
 

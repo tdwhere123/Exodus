@@ -16,6 +16,7 @@ import {
 } from "@exodus/observation-core/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -34,7 +35,12 @@ import {
 } from "../../observation/truth/observationStore.ts";
 import { awaitStartupRecovery } from "../../execution/recovery/startupBarriers.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
+import { DUE_HINT_MAX_AGE_MS } from "../../platform/clock/DueHint.ts";
 import { Scheduler } from "../../platform/clock/Scheduler.ts";
+import {
+  ObservationPollDueHint,
+  WorkflowWaitDueHint,
+} from "../../platform/clock/SchedulerDueHints.ts";
 import { WorkflowForge } from "../../workflow/observation/WorkflowForge.ts";
 import { hostPerceptionSourceDefinition, makeHostTransitionCollector } from "../../host/perception/hostTransitionCollector.ts";
 import { scheduleSourceDefinition } from "../../host/perception/scheduleClockCollector.ts";
@@ -128,18 +134,19 @@ const collectHost = Effect.fn("ObservationCollectors.collectHost")(function* (
 });
 
 const registerAutomation = Effect.fn("ObservationCollectors.registerAutomation")(function* () {
-  const scheduler = yield* Scheduler;
   const events = yield* OrchestrationEventStore;
   const drain = drainAutomationFeed().pipe(
     Effect.catch((error) => Effect.logWarning("Automation feed consumption failed", error)),
   );
-  yield* scheduler.register("automation-feed", drain);
   yield* forkParked(Effect.scoped(Effect.gen(function* () {
     yield* awaitStartupRecovery;
     const { commits } = yield* events.subscribeExodusCommits;
     yield* drain;
     return yield* PubSub.take(commits).pipe(Effect.andThen(drain), Effect.forever);
   })));
+  yield* forkParked(
+    Effect.sleep(Duration.millis(DUE_HINT_MAX_AGE_MS)).pipe(Effect.andThen(drain), Effect.forever),
+  );
 });
 
 export const layerObservationCollectors = Layer.effectDiscard(Effect.gen(function* () {
@@ -155,30 +162,49 @@ export const layerObservationCollectors = Layer.effectDiscard(Effect.gen(functio
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const last = Math.max(attempted.get(sub.subscriptionId) ?? -Infinity,
       cursor === null ? -Infinity : Date.parse(cursor.syncedAt));
+    let nextDueAt = Number.POSITIVE_INFINITY;
     switch (canonicalObservationSourceKind(sub.sourceKind)) {
       case kinds.hostPerception:
         yield* collectHost(sub, cursor);
+        nextDueAt = now + 5_000;
         break;
       case kinds.issue: {
         const config = issueCollectionConfig(sub);
-        if (config !== undefined && now - last >= resolveIssuePollIntervalMs(config)) {
-          attempted.set(sub.subscriptionId, now);
-          yield* collectForge(sub, cursor, drivers.issue, config);
+        if (config !== undefined) {
+          const interval = resolveIssuePollIntervalMs(config);
+          if (now - last >= interval) {
+            attempted.set(sub.subscriptionId, now);
+            yield* collectForge(sub, cursor, drivers.issue, config);
+            nextDueAt = now + interval;
+          } else {
+            nextDueAt = last + interval;
+          }
         }
         break;
       }
       case kinds.pullRequest: {
         const config = pullRequestCollectionConfig(sub);
-        if (config !== undefined && now - last >= resolvePullRequestPollIntervalMs(config)) {
-          attempted.set(sub.subscriptionId, now);
-          yield* collectForge(sub, cursor, drivers.pullRequest, config);
+        if (config !== undefined) {
+          const interval = resolvePullRequestPollIntervalMs(config);
+          if (now - last >= interval) {
+            attempted.set(sub.subscriptionId, now);
+            yield* collectForge(sub, cursor, drivers.pullRequest, config);
+            nextDueAt = now + interval;
+          } else {
+            nextDueAt = last + interval;
+          }
         }
         break;
       }
     }
+    return nextDueAt;
   });
 
+  const dueHint = yield* ObservationPollDueHint;
   const collectSubscriptions = Effect.fn("ObservationCollectors.collectSubscriptions")(function* () {
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    if (dueHint !== undefined && (yield* dueHint.isIdle(nowMs))) return;
+    const version = dueHint === undefined ? 0 : yield* dueHint.version;
     const active = yield* sql<{ subscriptionId: ObservationSubscriptionId }>`
       SELECT subscription_id AS subscriptionId FROM exodus_observation_subscriptions
       WHERE status = 'active' AND source_kind IN ${sql.in(polledKinds)}
@@ -187,23 +213,44 @@ export const layerObservationCollectors = Layer.effectDiscard(Effect.gen(functio
     `;
     const ids = new Set(active.map(({ subscriptionId }) => subscriptionId));
     for (const id of attempted.keys()) if (!ids.has(id)) attempted.delete(id);
-    yield* Effect.forEach(active, ({ subscriptionId }) => Effect.gen(function* () {
+    const nextDueAts = yield* Effect.forEach(active, ({ subscriptionId }) => Effect.gen(function* () {
       const sub = yield* sql.withTransaction(Effect.gen(function* () {
         const live = yield* readSubscriptionInTx(subscriptionId);
         return live?.status === "active" && (yield* hasActiveOwningBotInTx(live))
           ? live
           : undefined;
       })).pipe(NodeSqliteClient.readOnly);
-      if (sub !== undefined) yield* collect(sub);
+      return sub === undefined ? Number.POSITIVE_INFINITY : yield* collect(sub);
     }).pipe(
       Effect.catch((error) => Effect.logWarning("Observation subscription collection failed", {
         subscriptionId, error,
-      })),
-    ), { discard: true, concurrency: 4 });
+      }).pipe(Effect.as(Number.POSITIVE_INFINITY))),
+    ), { concurrency: 4 });
+    const nextDueAt = nextDueAts.reduce((earliest, dueAt) => Math.min(earliest, dueAt), Number.POSITIVE_INFINITY);
+    if (dueHint !== undefined) {
+      yield* dueHint.record(version, Number.isFinite(nextDueAt) ? nextDueAt : Number.POSITIVE_INFINITY, nowMs);
+    }
   });
+
+  const waitDueHint = yield* WorkflowWaitDueHint;
+  const collectWorkflowWaitsDue = Effect.fn("ObservationCollectors.collectWorkflowWaitsDue")(
+    function* () {
+      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      if (waitDueHint !== undefined && (yield* waitDueHint.isIdle(nowMs))) return;
+      const version = waitDueHint === undefined ? 0 : yield* waitDueHint.version;
+      const open = yield* collectWorkflowWaits();
+      if (waitDueHint !== undefined) {
+        yield* waitDueHint.record(
+          version,
+          open > 0 ? nowMs + 60_000 : Number.POSITIVE_INFINITY,
+          nowMs,
+        );
+      }
+    },
+  );
 
   // Clock collection and webhook ingress enter through their existing scheduler and request paths.
   yield* scheduler.register("observation-subscriptions", collectSubscriptions());
-  yield* scheduler.register("workflow-pull-request-observation", collectWorkflowWaits());
+  yield* scheduler.register("workflow-pull-request-observation", collectWorkflowWaitsDue());
   yield* registerAutomation();
 }));

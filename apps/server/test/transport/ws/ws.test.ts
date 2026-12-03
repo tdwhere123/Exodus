@@ -910,7 +910,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(NpmRelease.NpmRelease)({}),
   Layer.mock(SessionStore.SessionStore)({ cookieName: "config-test", legacyCookieName: undefined }),
   Layer.mock(SourceControlDiscovery.SourceControlDiscovery)({}),
-  Layer.succeed(SourceControlDrivers.SourceControlDrivers, []),
+  Layer.succeed(SourceControlDrivers.SourceControlDrivers, SourceControlDrivers.fromEntries([])),
   TestSourceControlHost.layer(),
   Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({}),
   Layer.mock(SourceControlSignIn.SourceControlSignIn)({}),

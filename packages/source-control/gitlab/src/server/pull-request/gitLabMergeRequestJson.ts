@@ -1,4 +1,8 @@
-import { trimOptionalString as trimmed } from "@exodus/source-control-core/server/pullRequestUtils";
+import {
+  pullRequestMergeabilityFromHost,
+  pullRequestStateFromHost,
+  trimOptionalString as trimmed,
+} from "@exodus/source-control-core/server/pullRequestUtils";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
@@ -267,29 +271,14 @@ function toActor(raw: Schema.Schema.Type<typeof RawUserSchema> | null | undefine
 function toState(
   raw: Pick<Schema.Schema.Type<typeof RawMergeRequestSchema>, "state" | "merged_at">,
 ): PullRequestState {
-  if (trimmed(raw.merged_at) !== null) return "merged";
-  switch (raw.state?.trim().toLowerCase()) {
-    case "merged":
-      return "merged";
-    case "closed":
-      return "closed";
-    default:
-      return "open";
-  }
+  return pullRequestStateFromHost({ state: raw.state, mergedAt: raw.merged_at });
 }
 
 function toMergeability(
   raw: Pick<Schema.Schema.Type<typeof RawMergeRequestSchema>, "has_conflicts" | "merge_status">,
 ): PullRequestMergeability {
   if (raw.has_conflicts === true) return "conflicting";
-  switch (raw.merge_status?.trim().toLowerCase()) {
-    case "can_be_merged":
-      return "mergeable";
-    case "cannot_be_merged":
-      return "conflicting";
-    default:
-      return "unknown";
-  }
+  return pullRequestMergeabilityFromHost(raw.merge_status);
 }
 
 function toLabels(

@@ -34,6 +34,8 @@ import {
   type PullRequestInfo,
 } from "./GitManagerPullRequestBranch.ts";
 
+// Product git-read owner: porcelain, merge, TTL, and invalidate. Broadcaster
+// publishes snapshots/streams; RPC getStatus still returns that published snapshot.
 const STATUS_RESULT_CACHE_TTL = Duration.seconds(1);
 const STATUS_RESULT_CACHE_CAPACITY = 2_048;
 const PR_LOOKUP_CACHE_TTL = Duration.seconds(60);

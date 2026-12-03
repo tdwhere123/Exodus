@@ -34,6 +34,7 @@ import {
   readSubscriptionInTx,
   upsertCursorInTx,
 } from "../../observation/truth/observationStore.ts";
+import { ObservationExecutionDueHint } from "../../platform/clock/SchedulerDueHints.ts";
 import { makeScheduledObservation } from "./scheduledObservation.ts";
 import {
   readInternalReceipt,
@@ -659,6 +660,8 @@ const collapseEligibleWakeGroup = Effect.fnUntraced(function* (
   `;
   if (updated !== undefined) {
     yield* appendObservationDeliveryInTx(survivor.wake.deliveryId);
+    const hint = yield* ObservationExecutionDueHint;
+    if (hint !== undefined) yield* hint.invalidate;
   }
   for (const duplicate of duplicates) {
     yield* settle(

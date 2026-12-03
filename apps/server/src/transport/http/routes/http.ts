@@ -429,21 +429,25 @@ export const layerAssetRoute = HttpRouter.add(
     if (asset.kind === "source-control-media") {
       const drivers = yield* SourceControlDrivers;
       const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
-      return yield* sourceControlMediaResponse(asset, request.headers, (kind) => {
-        const fetchMedia = drivers.find(({ driver }) => driver.kind === kind)?.instance.fetchMedia;
-        if (fetchMedia === undefined) return Effect.succeed(null);
-        return Effect.succeed({
-          fetchMedia,
-          resolveRepository: (cwd, providerKind) =>
-            identities.resolve(cwd).pipe(
-              Effect.map((identity) =>
-                identity?.provider === providerKind && identity.owner && identity.name
-                  ? `${identity.owner}/${identity.name}`
-                  : undefined,
-              ),
-            ),
-        });
-      }).pipe(
+      return yield* sourceControlMediaResponse(asset, request.headers, (kind) =>
+        drivers.get(kind).pipe(
+          Effect.map((entry) => {
+            const fetchMedia = entry?.instance.fetchMedia;
+            if (fetchMedia === undefined) return null;
+            return {
+              fetchMedia,
+              resolveRepository: (cwd, providerKind) =>
+                identities.resolve(cwd).pipe(
+                  Effect.map((identity) =>
+                    identity?.provider === providerKind && identity.owner && identity.name
+                      ? `${identity.owner}/${identity.name}`
+                      : undefined,
+                  ),
+                ),
+            };
+          }),
+        ),
+      ).pipe(
         Effect.tapError((cause) =>
           // The URL can carry a token in its query string, and the error keeps the request it
           // failed on; the host and the failure kind are enough to diagnose.

@@ -23,6 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
 import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
+import { ObservationExecutionDueHint } from "../../platform/clock/SchedulerDueHints.ts";
 import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
 import type { WorkService } from "../../work/item/workService.ts";
 import { reconcileDeterministicWorkflowReportsInTx } from "./automationReportDelivery.ts";
@@ -446,6 +447,10 @@ export function makeObservationExecution(
 
   const drain = Effect.fn("ObservationExecution.drain")(function* () {
     if (dependencies.work === undefined && dependencies.workflows === undefined) return;
+    const dueHint = yield* ObservationExecutionDueHint;
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    if (dueHint !== undefined && (yield* dueHint.isIdle(nowMs))) return;
+    const version = dueHint === undefined ? 0 : yield* dueHint.version;
     const sql = yield* SqlClient.SqlClient;
     const generation = yield* ObservationProcessGeneration;
     const due = yield* sql<{ deliveryId: string }>`
@@ -477,6 +482,22 @@ export function makeObservationExecution(
           }),
         ),
       );
+    }
+    if (dueHint !== undefined) {
+      const nowMono = monotonicNow();
+      const [next] = yield* sql<{ dueMonoMs: number | null }>`
+        SELECT MIN(due_mono_ms) AS dueMonoMs FROM exodus_observation_deliveries
+        WHERE status = 'pending' AND (
+          (${dependencies.work !== undefined ? 1 : 0} = 1 AND channel = 'worker_execution')
+          OR (${dependencies.workflows !== undefined ? 1 : 0} = 1 AND channel = 'deterministic_execution')
+        )
+      `;
+      const dueMonoMs = next?.dueMonoMs;
+      const dueAtMs =
+        dueMonoMs === null || dueMonoMs === undefined
+          ? Number.POSITIVE_INFINITY
+          : nowMs + Math.max(0, dueMonoMs - nowMono);
+      yield* dueHint.record(version, dueAtMs, nowMs);
     }
   });
   return { dispatch, drain };

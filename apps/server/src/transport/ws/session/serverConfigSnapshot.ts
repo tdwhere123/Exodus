@@ -124,10 +124,7 @@ export interface ServerConfigLoaderDeps {
     DirectEndpoints.DirectEndpoints["Service"],
     "resolve" | "resolveAvailable"
   >;
-  readonly featureFlags: Pick<
-    FeatureFlags.FeatureFlags["Service"],
-    "secretProviders" | "tanstackSource"
-  >;
+  readonly featureFlags: Pick<FeatureFlags.FeatureFlags["Service"], "secretProviders">;
 }
 
 export interface LoadServerConfigOptions {
@@ -225,7 +222,6 @@ export function makeServerConfigLoader(deps: ServerConfigLoaderDeps) {
       secretRequestReferences: true,
       featureFlags: {
         secretProviders: deps.featureFlags.secretProviders,
-        tanstackSource: deps.featureFlags.tanstackSource,
       },
       ...Option.match(scratchWorkspaceRoot, {
         onNone: () => ({}),

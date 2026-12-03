@@ -15,6 +15,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -525,6 +526,7 @@ const isCommandNotFound = (error: ProcessRunner.ProcessSpawnError): boolean =>
 
 /** @public */
 export const make = Effect.gen(function* PortDiscoveryMake() {
+  const layerScope = yield* Effect.scope;
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const fileSystem = yield* FileSystem.FileSystem;
   const hostPlatform = yield* HostProcess.Platform;
@@ -1002,7 +1004,20 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   const scheduledPoll = backgroundPolicy.shouldRunOpportunisticWork.pipe(
     Effect.flatMap((foreground) => (foreground ? pollIfRetained : Effect.void)),
   );
-  yield* Effect.forkScoped(scheduledPoll.pipe(Effect.repeat(Schedule.spaced(POLL_INTERVAL))));
+  const pollFiberRef = yield* Ref.make<Fiber.Fiber<void, never> | undefined>(undefined);
+  const startPoll = Effect.gen(function* () {
+    const existing = yield* Ref.get(pollFiberRef);
+    if (existing !== undefined) return;
+    const fiber = yield* scheduledPoll.pipe(
+      Effect.repeat(Schedule.spaced(POLL_INTERVAL)),
+      Effect.forkIn(layerScope),
+    );
+    yield* Ref.set(pollFiberRef, fiber);
+  });
+  const stopPoll = Effect.gen(function* () {
+    const fiber = yield* Ref.getAndSet(pollFiberRef, undefined);
+    if (fiber !== undefined) yield* Fiber.interrupt(fiber);
+  });
 
   const acquireRetention = Effect.fn("PortDiscovery.retain")(function* () {
     const wasIdle = yield* Ref.modify(stateRef, (state) => [
@@ -1010,6 +1025,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       { ...state, retainCount: state.retainCount + 1 },
     ]);
     if (wasIdle) {
+      yield* startPoll;
       yield* pollTick();
     }
   });
@@ -1020,6 +1036,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       return [retainCount === 0, { ...state, retainCount }];
     });
     if (!idle) return;
+    yield* stopPoll;
     yield* scanSemaphore.withPermits(1)(
       Effect.gen(function* () {
         yield* Ref.set(socketOwnersRef, new Map());

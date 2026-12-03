@@ -152,5 +152,6 @@ export function makeWorkflowWaitCollector(forge: WorkflowForge["Service"]) {
         runId: watch.runId, step: watch.name, error,
       })),
     ), { discard: true });
+    return watches.length;
   });
 }

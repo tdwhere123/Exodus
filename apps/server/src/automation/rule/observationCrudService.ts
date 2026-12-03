@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { ScheduleDueHint } from "../../observation/subscription/ScheduleDueHint.ts";
+import { ObservationPollDueHint } from "../../platform/clock/SchedulerDueHints.ts";
 import { notifyObservationCommitted } from "../../observation/truth/observationStore.ts";
 import {
   createRule,
@@ -91,6 +92,8 @@ const make = Effect.gen(function* () {
     );
     if (receipt.outcome.kind === "success") {
       const value = receipt.outcome.value;
+      const pollHint = yield* ObservationPollDueHint;
+      if (pollHint !== undefined) yield* pollHint.invalidate;
       if (
         (envelope.command === "observation.subscription.create" ||
           envelope.command === "observation.subscription.update" ||

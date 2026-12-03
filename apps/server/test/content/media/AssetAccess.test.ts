@@ -2107,22 +2107,25 @@ describe("AssetAccess", () => {
     }> = [];
     const url = "https://github.com/owner/repo/blob/main/docs/shot.png";
     const media = sourceControlDefinitions.mediaUrl(url)!;
-    const layerDrivers = Layer.succeed(BuiltInDrivers.SourceControlDrivers, [
-      {
-        driver: { kind: media.definition.kind, definition: media.definition },
-        instance: fakeSourceControlDriverInstance(media.definition.kind, {
-          pullRequests: null,
-          fetchMedia: (request) =>
-            Effect.sync(() => {
-              fetched.push(request);
-              return HttpClientResponse.fromWeb(
-                HttpClientRequest.get(request.url),
-                new Response("bytes", { status: 206, headers: { "content-length": "5" } }),
-              );
-            }),
-        }),
-      },
-    ]);
+    const layerDrivers = Layer.succeed(
+      BuiltInDrivers.SourceControlDrivers,
+      BuiltInDrivers.fromEntries([
+        {
+          driver: { kind: media.definition.kind, definition: media.definition },
+          instance: fakeSourceControlDriverInstance(media.definition.kind, {
+            pullRequests: null,
+            fetchMedia: (request) =>
+              Effect.sync(() => {
+                fetched.push(request);
+                return HttpClientResponse.fromWeb(
+                  HttpClientRequest.get(request.url),
+                  new Response("bytes", { status: 206, headers: { "content-length": "5" } }),
+                );
+              }),
+          }),
+        },
+      ]),
+    );
     // Clients that predate `repository` get the checkout's.
     const layerIdentities = Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
       resolve: () =>
@@ -2155,21 +2158,24 @@ describe("AssetAccess", () => {
 
       const drivers = yield* BuiltInDrivers.SourceControlDrivers;
       const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
-      const resolveHost = (kind: string) => {
-        const fetchMedia = drivers.find(({ driver }) => driver.kind === kind)?.instance.fetchMedia;
-        if (fetchMedia === undefined) return Effect.succeed(null);
-        return Effect.succeed({
-          fetchMedia,
-          resolveRepository: (cwd: string, providerKind: string) =>
-            identities.resolve(cwd).pipe(
-              Effect.map((identity) =>
-                identity?.provider === providerKind && identity.owner && identity.name
-                  ? `${identity.owner}/${identity.name}`
-                  : undefined,
-              ),
-            ),
-        });
-      };
+      const resolveHost = (kind: string) =>
+        drivers.get(kind as typeof media.definition.kind).pipe(
+          Effect.map((entry) => {
+            const fetchMedia = entry?.instance.fetchMedia;
+            if (fetchMedia === undefined) return null;
+            return {
+              fetchMedia,
+              resolveRepository: (cwd: string, providerKind: string) =>
+                identities.resolve(cwd).pipe(
+                  Effect.map((identity) =>
+                    identity?.provider === providerKind && identity.owner && identity.name
+                      ? `${identity.owner}/${identity.name}`
+                      : undefined,
+                  ),
+                ),
+            };
+          }),
+        );
 
       const response = yield* sourceControlMediaResponse(
         asset,

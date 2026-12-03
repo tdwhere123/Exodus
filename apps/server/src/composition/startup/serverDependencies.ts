@@ -152,7 +152,7 @@ import { layerProviderDrivers } from "../drivers/providerBuiltInDrivers.ts";
 import { terminalProviderEnvironment } from "../drivers/providerTerminalEnvironment.ts";
 import { layerSecretProviderDrivers } from "../drivers/secretProviderDefinitions.ts";
 import * as SourceControlBuiltInDrivers from "../drivers/sourceControlBuiltInDrivers.ts";
-import { BUILT_IN_SOURCE_CONTROL_DRIVER_LIST } from "../drivers/sourceControlDefinitions.ts";
+import { BUILT_IN_SOURCE_CONTROL_DRIVER_KINDS } from "../drivers/sourceControlDefinitions.ts";
 import type * as LegacyLayers from "../legacy/legacyLayers.ts";
 import * as AccessHostPorts from "../runtime/accessHostPorts.ts";
 import * as DatabaseStorage from "../runtime/maintenance/DatabaseStorage.ts";
@@ -260,7 +260,7 @@ const layerRepositoryIdentityResolver = Layer.effect(
     const registry = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
     return yield* RepositoryIdentityResolver.make({
       refine: Effect.fn(function* (identity: RepositoryIdentity) {
-        for (const { kind } of BUILT_IN_SOURCE_CONTROL_DRIVER_LIST) {
+        for (const kind of BUILT_IN_SOURCE_CONTROL_DRIVER_KINDS) {
           const provider = yield* registry.get(kind);
           if (provider.refineRepositoryIdentity === undefined) continue;
           const refined = yield* provider.refineRepositoryIdentity({

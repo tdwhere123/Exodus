@@ -7,6 +7,7 @@ import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerActivation from "../../../src/platform/lifecycle/serverActivation.ts";
+import { DUE_HINT_MAX_AGE_MS } from "../../../src/platform/clock/DueHint.ts";
 import * as Scheduler from "../../../src/platform/clock/Scheduler.ts";
 
 it.effect("keeps other sources running after a source defects", () =>
@@ -19,7 +20,7 @@ it.effect("keeps other sources running after a source defects", () =>
     );
     yield* scheduler.register("healthy", Queue.offer(receipts, "healthy").pipe(Effect.asVoid));
     for (let tick = 0; tick < 3; tick += 1) {
-      if (tick > 0) yield* TestClock.adjust("5 seconds");
+      if (tick > 0) yield* TestClock.adjust(`${DUE_HINT_MAX_AGE_MS} millis`);
       assert.deepEqual([yield* Queue.take(receipts), yield* Queue.take(receipts)].sort(), [
         "broken",
         "healthy",
@@ -45,12 +46,12 @@ it.effect("does not overlap slow work or hold up another source", () =>
     yield* scheduler.register("healthy", Queue.offer(receipts, undefined).pipe(Effect.asVoid));
     yield* Deferred.await(started);
     yield* Queue.take(receipts);
-    yield* TestClock.adjust("10 seconds");
+    yield* TestClock.adjust(`${DUE_HINT_MAX_AGE_MS} millis`);
     yield* Queue.take(receipts);
     yield* Queue.take(receipts);
     assert.equal(yield* Ref.get(runs), 1);
     yield* Deferred.succeed(release, undefined);
-    yield* TestClock.adjust("5 seconds");
+    yield* TestClock.adjust(`${DUE_HINT_MAX_AGE_MS} millis`);
     yield* Queue.take(receipts);
     assert.equal(yield* Ref.get(runs), 2);
   }).pipe(Effect.provide(Scheduler.layer)),
@@ -80,7 +81,7 @@ it.effect("unregisters closed sources and interrupts their in-flight work", () =
     const receipts = yield* Queue.unbounded<void>();
     yield* scheduler.register("remaining", Queue.offer(receipts, undefined).pipe(Effect.asVoid));
     yield* Queue.take(receipts);
-    yield* TestClock.adjust("5 seconds");
+    yield* TestClock.adjust(`${DUE_HINT_MAX_AGE_MS} millis`);
     yield* Queue.take(receipts);
     assert.equal(yield* Ref.get(runs), 1);
   }).pipe(Effect.provide(Scheduler.layer)),

@@ -5,12 +5,13 @@ import {
   type StandaloneIssueTrackerApi,
 } from "@exodus/source-control-core/server/IssueTracker";
 import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 
 export class IssueTrackerRegistry extends Context.Service<
   IssueTrackerRegistry,
   {
     /** Null for a kind with no implementation, which the service reports as unsupported. */
-    readonly get: (kind: IssueTrackerKind) => IssueTrackerApi | null;
+    readonly get: (kind: IssueTrackerKind) => Effect.Effect<IssueTrackerApi | null>;
     readonly kinds: ReadonlyArray<IssueTrackerKind>;
     /** The trackers a user connects with a credential of their own, in registration order. */
     readonly standalone: ReadonlyArray<StandaloneIssueTrackerApi>;
@@ -29,7 +30,7 @@ export function fromTrackers(
     byKind.set(tracker.kind, tracker);
   }
   return {
-    get: (kind) => byKind.get(kind) ?? null,
+    get: (kind) => Effect.succeed(byKind.get(kind) ?? null),
     kinds: trackers.map((tracker) => tracker.kind),
     standalone: trackers.filter(isStandaloneIssueTracker),
   };

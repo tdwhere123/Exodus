@@ -234,7 +234,7 @@ interface PendingHistoryRequest {
 }
 
 const initialState: ClientState = {
-  status: "starting",
+  status: "stopped",
   handle: Option.none(),
   hello: Option.none(),
   lastSampleAt: Option.none(),
@@ -714,7 +714,9 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     ),
   );
 
-  yield* Effect.gen(function* () {
+  const layerScope = yield* Effect.scope;
+  const supervisorStarted = yield* Ref.make(false);
+  const runSupervisor = Effect.gen(function* () {
     let failures: ReadonlyArray<number> = [];
     let restartAttempt = 0;
 
@@ -780,8 +782,46 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
             ),
           ),
     ),
-    Effect.forkScoped,
   );
+
+  const ensureSupervisor = Effect.fn("NativeTelemetryClient.ensureSupervisor")(function* () {
+    const claimed = yield* Ref.modify(supervisorStarted, (started) =>
+      started ? [false, true] : [true, true],
+    );
+    if (!claimed) return;
+    yield* Ref.update(state, (current) => ({
+      ...current,
+      status: "starting" as const,
+    }));
+    yield* publishHealth;
+    yield* runSupervisor.pipe(Effect.forkIn(layerScope));
+  });
+
+  const waitUntilCommandable = Effect.fn("NativeTelemetryClient.waitUntilCommandable")(function* () {
+    yield* ensureSupervisor();
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const { latest, changes } = yield* subscribeBeforeSnapshotWithoutMutex(
+          healthChanges,
+          currentHealth,
+        );
+        const current = yield* Ref.get(state);
+        if (canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) return;
+        if (current.status === "unavailable" || latest.status === "unavailable") return;
+        yield* changes.pipe(
+          Stream.mapEffect(() => Ref.get(state)),
+          Stream.takeUntil(
+            (stateNow) =>
+              canCommandNativeTelemetrySidecar(stateNow.status, Option.isSome(stateNow.handle)) ||
+              stateNow.status === "unavailable",
+          ),
+          Stream.runDrain,
+          Effect.timeoutOption(HANDSHAKE_TIMEOUT),
+          Effect.asVoid,
+        );
+      }),
+    );
+  });
 
   // Desktop power samples reach this even when the control state has not changed.
   const applyCollectionControl = Effect.fnUntraced(function* (
@@ -838,6 +878,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
         sampleIntervalMs: resolveNativeSampleIntervalMs(current.hostPower, liveSubscriberCount),
       };
     });
+    if (delta > 0) yield* ensureSupervisor();
   });
 
   const liveSnapshots = Stream.unwrap(
@@ -866,6 +907,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
   const readHistory: NativeTelemetryClient["Service"]["readHistory"] = Effect.fn(
     "NativeTelemetryClient.readHistory",
   )(function* (windowMs) {
+    yield* waitUntilCommandable();
     const current = yield* Ref.get(state);
     if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) {
       return yield* new NativeTelemetryUnavailable({
@@ -924,6 +966,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
   });
 
   const sampleNow: NativeTelemetryClient["Service"]["sampleNow"] = Effect.gen(function* () {
+    yield* waitUntilCommandable();
     const current = yield* Ref.get(state);
     if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) {
       return yield* new NativeTelemetryUnavailable({
@@ -979,6 +1022,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
   });
 
   const processTable: NativeTelemetryClient["Service"]["processTable"] = Effect.gen(function* () {
+    yield* waitUntilCommandable();
     const current = yield* Ref.get(state);
     if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) {
       return yield* new NativeTelemetryUnavailable({
@@ -1041,13 +1085,14 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     setHostPowerState,
     sampleNow,
     processTable,
-    retry: Ref.get(state).pipe(
-      Effect.flatMap((current) =>
-        !canRequestNativeTelemetryRetry(current.status, Option.isSome(current.handle))
-          ? Effect.succeed(false)
-          : Queue.offer(retryQueue, undefined).pipe(Effect.as(true)),
-      ),
-    ),
+    retry: Effect.gen(function* () {
+      if (!(yield* Ref.get(supervisorStarted))) return false;
+      const current = yield* Ref.get(state);
+      if (!canRequestNativeTelemetryRetry(current.status, Option.isSome(current.handle))) {
+        return false;
+      }
+      return yield* Queue.offer(retryQueue, undefined).pipe(Effect.as(true));
+    }),
     health,
     subscribeHealth: subscribeBeforeSnapshotWithoutMutex(healthChanges, health),
   });

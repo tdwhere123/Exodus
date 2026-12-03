@@ -38,7 +38,6 @@ import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
 import {
   IssueTrackerError,
-  isStandaloneIssueTracker,
   type IssueInvolvementFilter,
   type IssueTrackerApi,
   type StandaloneIssueTrackerApi,
@@ -214,8 +213,8 @@ const make = Effect.gen(function* () {
     binding: IssueTrackerProjectBinding | undefined,
   ): ReadonlyArray<ProjectTrackerBinding> => {
     if (binding === undefined) return [];
-    const api = registry.get(binding.tracker);
-    if (api === null || !isStandaloneIssueTracker(api)) return [];
+    const api = registry.standalone.find((tracker) => tracker.kind === binding.tracker);
+    if (api === undefined) return [];
     const host = api.standalone.host;
     const accountId = binding.accountId ?? null;
     return issueTrackerBindingScopes(binding).map((scope) => ({
@@ -293,31 +292,43 @@ const make = Effect.gen(function* () {
           );
         }),
       ),
-      Effect.map((bound) => {
-        const host = filter.host?.trim().toLowerCase();
-        const supported: SupportedProject[] = [];
-        const unimplemented = new Map<
-          string,
-          { tracker: IssueTrackerKind; projectIds: Set<ProjectId> }
-        >();
-        for (const candidate of bound.flat()) {
-          if (host !== undefined && candidate.host !== host && candidate.host !== filter.authority)
-            continue;
-          const api = registry.get(candidate.tracker);
-          if (api === null) {
-            const counted = unimplemented.get(candidate.host);
-            if (counted === undefined)
-              unimplemented.set(candidate.host, {
-                tracker: candidate.tracker,
-                projectIds: new Set([candidate.project.id]),
-              });
-            else counted.projectIds.add(candidate.project.id);
-            continue;
+      Effect.flatMap((bound) =>
+        Effect.gen(function* () {
+          const host = filter.host?.trim().toLowerCase();
+          const supported: SupportedProject[] = [];
+          const unimplemented = new Map<
+            string,
+            { tracker: IssueTrackerKind; projectIds: Set<ProjectId> }
+          >();
+          const candidates = bound.flat().filter(
+            (candidate) =>
+              host === undefined || candidate.host === host || candidate.host === filter.authority,
+          );
+          const uniqueTrackers = [...new Set(candidates.map((candidate) => candidate.tracker))];
+          const loaded = yield* Effect.forEach(
+            uniqueTrackers,
+            (tracker) =>
+              registry.get(tracker).pipe(Effect.map((api) => [tracker, api] as const)),
+            { concurrency: SCOPE_CONCURRENCY },
+          );
+          const byTracker = new Map(loaded);
+          for (const candidate of candidates) {
+            const api = byTracker.get(candidate.tracker) ?? null;
+            if (api === null) {
+              const counted = unimplemented.get(candidate.host);
+              if (counted === undefined)
+                unimplemented.set(candidate.host, {
+                  tracker: candidate.tracker,
+                  projectIds: new Set([candidate.project.id]),
+                });
+              else counted.projectIds.add(candidate.project.id);
+              continue;
+            }
+            supported.push({ ...candidate, api: asIssueTrackerAccount(api, candidate.accountId) });
           }
-          supported.push({ ...candidate, api: asIssueTrackerAccount(api, candidate.accountId) });
-        }
-        return { supported, unimplemented };
-      }),
+          return { supported, unimplemented };
+        }),
+      ),
     );
 
   /**

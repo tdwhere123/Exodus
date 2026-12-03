@@ -139,7 +139,7 @@ effectIt.effect(
         "/opt/homebrew/opt/openjdk@17",
         "__EXODUS_ENV_JAVA_HOME_END__",
         "__EXODUS_ENV_EXODUS_FEATURE_FLAGS_START__",
-        "tanstack_source",
+        "secret_providers",
         "__EXODUS_ENV_EXODUS_FEATURE_FLAGS_END__",
       ]);
       const missing: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
@@ -156,7 +156,7 @@ effectIt.effect(
 
       assert.equal(missing.JAVA_HOME, "/opt/homebrew/opt/openjdk@17");
       assert.equal(explicit.JAVA_HOME, "/custom/jdk");
-      assert.equal(missing.EXODUS_FEATURE_FLAGS, "tanstack_source");
+      assert.equal(missing.EXODUS_FEATURE_FLAGS, "secret_providers");
       assert.equal(explicit.EXODUS_FEATURE_FLAGS, "");
     }),
 );

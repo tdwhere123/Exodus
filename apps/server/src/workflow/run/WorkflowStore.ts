@@ -19,6 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { WorkflowMilestoneFactParticipant } from "../../observation/fact-sink/workflowAdmissionPort.ts";
 import * as MilestoneHub from "../../execution/engine/milestones/MilestoneHub.ts";
+import { WorkflowWaitDueHint } from "../../platform/clock/SchedulerDueHints.ts";
 
 export { WorkflowRun, WorkflowRunStatus, WorkflowStep };
 
@@ -439,6 +440,10 @@ export const make = Effect.gen(function* () {
   // healthy run, so a database that cannot take it is a defect of the process instead.
   const write = <A, E>(runId: string, effect: Effect.Effect<A, E>) =>
     effect.pipe(Effect.orDie, Effect.andThen(PubSub.publish(changes, runId)), Effect.asVoid);
+  const invalidateWaitDueHint = Effect.gen(function* () {
+    const hint = yield* WorkflowWaitDueHint;
+    if (hint !== undefined) yield* hint.invalidate;
+  });
   const inTx = <A, E>(effect: Effect.Effect<A, E>) => sql.withTransaction(effect).pipe(Effect.orDie);
   const waitColumns = sql`run_id, name, token, schema_json, request_json, watch_json, deadline, opened_at, woke_json`;
 
@@ -607,6 +612,7 @@ export const make = Effect.gen(function* () {
             RETURNING name, request_json, opened_at, woke_json
           `;
           yield* sql.afterCommit(PubSub.publish(changes, runId));
+          if (closed.length > 0) yield* invalidateWaitDueHint;
           if (rows.length === 0) return false;
           for (const wait of closed) {
             if (wait.request_json === null || wait.woke_json !== null) continue;
@@ -677,6 +683,7 @@ export const make = Effect.gen(function* () {
         RETURNING name
       `;
       yield* sql.afterCommit(PubSub.publish(changes, wait.runId));
+      if (opened.length > 0) yield* invalidateWaitDueHint;
       if (opened.length === 0 || wait.requestJson === null) return;
       yield* tell(wait.runId, `${wait.runId}:${wait.name}:${at}`, at, {
         type: "workflow.needs_input",
@@ -689,6 +696,7 @@ export const make = Effect.gen(function* () {
         runId,
         sql`DELETE FROM workflow_waits WHERE run_id = ${runId} AND name = ${name}`,
       );
+      yield* invalidateWaitDueHint;
     }),
     waitReopened: Effect.fn("WorkflowStore.waitReopened")(function* (runId, name, token) {
       yield* write(
@@ -698,6 +706,7 @@ export const make = Effect.gen(function* () {
           WHERE run_id = ${runId} AND name = ${name}
         `,
       );
+      yield* invalidateWaitDueHint;
     }),
     waitSignalled: Effect.fn("WorkflowStore.waitSignalled")(
       function* (runId, name, woke, signalId) {
@@ -720,6 +729,7 @@ export const make = Effect.gen(function* () {
           if (receipt.length === 0) return yield* Effect.fail("seen" as const);
         }
         if (taken.length === 0) return false;
+        yield* invalidateWaitDueHint;
         yield* questionClaimed(runId, name, woke, at);
         return true;
       },

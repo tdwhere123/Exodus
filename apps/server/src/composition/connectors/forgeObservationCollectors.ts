@@ -28,6 +28,7 @@ import {
   issueTrackerBindingScopes,
   type OrchestrationProjectShell,
   type PullRequestActivity,
+  type SourceControlProviderKind,
 } from "@exodus/contracts/workspace";
 import {
   NonNegativeInt,
@@ -410,13 +411,20 @@ export const makeForgeObservationCollectors = Effect.fn("ForgeObservation.makeCo
   const projects = yield* ProjectStoreV2;
   const repositories = yield* RepositoryIdentityResolver;
   // The server supplies the shared registry. Isolated runtimes can omit forge drivers.
-  const drivers = Option.getOrElse(yield* Effect.serviceOption(SourceControlDrivers), () => []);
+  const drivers = yield* Effect.serviceOption(SourceControlDrivers);
   const sqlOption = yield* Effect.serviceOption(SqlClient.SqlClient);
   const readPersistedBaselines = Option.isSome(sqlOption)
     ? makePersistedPullRequestBaselineReader(sqlOption.value)
     : undefined;
   const linearScope = yield* makeStandaloneIssueScope();
-  const driver = (kind: string) => drivers.find(({ driver }) => driver.kind === kind)?.instance;
+  const driver = (kind: string) =>
+    Option.match(drivers, {
+      onNone: () => Effect.undefined,
+      onSome: (registry) =>
+        registry.get(kind as SourceControlProviderKind).pipe(
+          Effect.map((entry) => entry?.instance),
+        ),
+    });
 
   const getProject = (id: ProjectId | null) => id === null
     ? Effect.succeed(null)
@@ -431,7 +439,7 @@ export const makeForgeObservationCollectors = Effect.fn("ForgeObservation.makeCo
       (target.host === null || same(binding.host, target.host)),
     );
     const [binding] = matches;
-    const active = driver(target.tracker);
+    const active = yield* driver(target.tracker);
     if (binding === undefined || matches.length !== 1 ||
         active?.issues === undefined || active.observationCredential === undefined) {
       return yield* Effect.fail(issueAuthError);
@@ -446,7 +454,7 @@ export const makeForgeObservationCollectors = Effect.fn("ForgeObservation.makeCo
     if (project === null) return yield* failure("auth_failed", "A live project is required for collection");
     const identity = yield* repositories.resolve(project.workspaceRoot, { refresh: true });
     const kind = identity?.provider;
-    const active = kind === undefined ? undefined : driver(kind);
+    const active = kind === undefined ? undefined : yield* driver(kind);
     if (active?.pullRequests == null || active.observationCredential === undefined ||
         !ownPullRequestRepositories(identity).some(({ key }) =>
           normalizePullRequestHost(key.host) === target.host &&

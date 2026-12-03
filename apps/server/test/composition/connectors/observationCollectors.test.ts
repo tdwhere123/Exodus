@@ -37,7 +37,10 @@ import * as TestClock from "effect/testing/TestClock";
 import { ServerSecretStore } from "../../../src/access/secrets/ServerSecretStore.ts";
 import { setDeletionBarrierInTx } from "../../../src/bot/lifecycle/lifecycleStore.ts";
 import { layerObservationCollectors } from "../../../src/composition/connectors/observationCollectors.ts";
-import { SourceControlDrivers } from "../../../src/composition/drivers/sourceControlBuiltInDrivers.ts";
+import {
+  fromEntries,
+  SourceControlDrivers,
+} from "../../../src/composition/drivers/sourceControlBuiltInDrivers.ts";
 import { layerSqliteMigrator } from "../../../src/composition/startup/migrations/Migrations.ts";
 import { PhysicalResourceProjection, type PhysicalResourceAdmissionProjectionSnapshot } from "../../../src/host/admission/PhysicalResourceProjection.ts";
 import { hostPerceptionSourceDefinition } from "../../../src/host/perception/hostTransitionCollector.ts";
@@ -295,7 +298,7 @@ function buildCollectorTestHarness(options?: {
       }),
   });
   const baseDeps = Layer.mergeAll(
-    Layer.succeed(SourceControlDrivers, [{ driver: github, instance }]),
+    Layer.succeed(SourceControlDrivers, fromEntries([{ driver: github, instance }])),
     Layer.mock(ProjectService)({}),
     Layer.succeed(ProjectStoreV2, {
       apply: () => Effect.die("Unexpected project write"),

@@ -52,9 +52,11 @@ import * as CompactionSink from "../../conversation/segment/compactionSink.ts";
 import * as BotHistoryService from "../../conversation/history/BotHistoryService.ts";
 import * as TimelineQuery from "../../conversation/timeline/timelineQuery.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as ResourceCleanupService from "../../execution/engine/reactions/ResourceCleanupService.ts";
 import * as UsageLimitRecoveryWorker from "../../execution/engine/reactions/UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../../platform/clock/Scheduler.ts";
 import * as DueHint from "../../platform/clock/DueHint.ts";
+import * as SchedulerDueHints from "../../platform/clock/SchedulerDueHints.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -681,7 +683,17 @@ const layerCoreRuntimeServices = Layer.mergeAll(
   ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
   ThreadCommandExecutor.layer,
 );
-const layerScheduleDueHint = Layer.sync(ScheduleDueHint, DueHint.make);
+const dueHintMake = () =>
+  Effect.sync(() => DueHint.make()).pipe(
+    Effect.tap((hint) => Effect.addFinalizer(() => Effect.sync(() => DueHint.drop(hint)))),
+  );
+
+const layerScheduleDueHint = Layer.mergeAll(
+  Layer.effect(ScheduleDueHint, dueHintMake()),
+  Layer.effect(SchedulerDueHints.ObservationPollDueHint, dueHintMake()),
+  Layer.effect(SchedulerDueHints.WorkflowWaitDueHint, dueHintMake()),
+  Layer.effect(SchedulerDueHints.ObservationExecutionDueHint, dueHintMake()),
+);
 const layerObservationStreamSinks = Layer.merge(
   ObservationFactSinkLive.layer,
   ObservationFeedLive.layer,
@@ -755,6 +767,7 @@ export const layerProduction = Layer.merge(
     layerExodusMain,
     BotService.layer.pipe(Layer.provide(layerPersonaDocuments)),
     RichContentService.layer,
+    ResourceCleanupService.layer,
   ),
   Layer.mergeAll(
     MilestoneDeepLink.layer,

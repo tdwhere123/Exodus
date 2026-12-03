@@ -36,6 +36,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { createFormalSource } from "../../source/reader/sourceStore.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
+import { ObservationExecutionDueHint } from "../../platform/clock/SchedulerDueHints.ts";
 import { sourceKindAliases } from "../subscription/sourceKindSupport.ts";
 
 class ObservationWriteConflict extends Schema.TaggedError<ObservationWriteConflict>()(
@@ -670,11 +671,14 @@ export const recordDeliveryInTx = Effect.fn("ObservationStore.recordDelivery")(f
       ${delivery.status}, ${delivery.executionRef}, ${delivery.reason}, ${delivery.createdAt}, ${delivery.updatedAt}
     ) ON CONFLICT(subscription_id, channel, coalesce_key) DO NOTHING RETURNING delivery_id
   `;
-  if (rows.length > 0)
+  if (rows.length > 0) {
     yield* appendObservationChangeInTx(
       { kind: "upsert", entity: { entity: "delivery", value: delivery } },
       delivery.updatedAt,
     );
+    const hint = yield* ObservationExecutionDueHint;
+    if (hint !== undefined) yield* hint.invalidate;
+  }
   return rows.length > 0;
 });
 

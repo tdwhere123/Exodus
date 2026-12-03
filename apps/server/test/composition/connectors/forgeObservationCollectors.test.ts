@@ -43,7 +43,10 @@ import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStor
 import * as IssueTrackerBindings from "../../../src/workspace/source-control/issue/IssueTrackerBindings.ts";
 import { RepositoryIdentityResolver } from "../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
 import { pullRequestReadScopeKey } from "../../../src/workspace/source-control/pull-request/core/pullRequestSyncKey.ts";
-import { SourceControlDrivers } from "../../../src/composition/drivers/sourceControlBuiltInDrivers.ts";
+import {
+  fromEntries,
+  SourceControlDrivers,
+} from "../../../src/composition/drivers/sourceControlBuiltInDrivers.ts";
 
 const at = "2026-11-27T00:00:00.000Z";
 const project = {
@@ -227,7 +230,7 @@ function collectors(options?: {
   } satisfies SourceControlDriverInstance;
 
   const baseDeps = Layer.mergeAll(
-    Layer.succeed(SourceControlDrivers, [{ driver: github, instance }]),
+    Layer.succeed(SourceControlDrivers, fromEntries([{ driver: github, instance }])),
     Layer.succeed(ProjectStoreV2, {
       apply: () => Effect.die("Unexpected project write"),
       get: () => Effect.die("Unexpected project row read"),
