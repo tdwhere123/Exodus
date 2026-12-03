@@ -617,7 +617,7 @@ export function preparePullRequestThread(
   return manager.preparePullRequestThread(input);
 }
 
-export function makeManager(input?: {
+export type MakeManagerInput = {
   providerScenario?: FakeProviderScenario;
   pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
   sourceControlProvider?: SourceControlProvider["Service"];
@@ -638,7 +638,12 @@ export function makeManager(input?: {
   >;
   /** Use the ambient `VcsStatusAuthority` instead of building a private instance. */
   useAmbientAuthority?: boolean;
-}) {
+};
+
+function makeManagerWithAuthority(
+  input: MakeManagerInput | undefined,
+  authorityLayer: Layer.Layer<VcsStatusAuthority.VcsStatusAuthority>,
+) {
   const { service: fakeProvider, calls: providerCalls } = createFakeSourceControlProvider(
     input?.providerScenario,
   );
@@ -754,15 +759,36 @@ export function makeManager(input?: {
     if (input?.seed !== undefined) {
       yield* input.seed.pipe(Effect.provideContext(stores), Effect.orDie);
     }
-    const constructed = GitManager.make.pipe(
-      Effect.provide(layerManager),
+    const manager = yield* GitManager.make.pipe(
+      Effect.provide(Layer.merge(layerManager, authorityLayer)),
       Effect.provideContext(stores),
     );
-    const manager = yield* input?.useAmbientAuthority
-      ? constructed
-      : constructed.pipe(Effect.provide(VcsStatusAuthority.layer));
     return { manager, providerCalls };
   });
+}
+
+function makeManagerPrivate(input?: MakeManagerInput) {
+  return makeManagerWithAuthority(input, VcsStatusAuthority.layer);
+}
+
+function makeManagerAmbient(input?: MakeManagerInput) {
+  return Effect.gen(function* () {
+    const authority = yield* VcsStatusAuthority.VcsStatusAuthority;
+    return yield* makeManagerWithAuthority(
+      input,
+      Layer.succeed(VcsStatusAuthority.VcsStatusAuthority, authority),
+    );
+  });
+}
+
+export function makeManager(
+  input: MakeManagerInput & { readonly useAmbientAuthority: true },
+): ReturnType<typeof makeManagerAmbient>;
+export function makeManager(input?: MakeManagerInput): ReturnType<typeof makeManagerPrivate>;
+export function makeManager(input?: MakeManagerInput) {
+  return input?.useAmbientAuthority === true
+    ? makeManagerAmbient(input)
+    : makeManagerPrivate(input);
 }
 
 export const asThreadId = (threadId: string) => threadId as ThreadId;

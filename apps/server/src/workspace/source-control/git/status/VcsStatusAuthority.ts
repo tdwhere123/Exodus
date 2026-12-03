@@ -193,16 +193,14 @@ export const make = Effect.gen(function* () {
 
   const cacheRef = yield* Ref.make(new Map<string, CachedVcsStatus>());
 
-  const getSnapshot: VcsStatusAuthority["Service"]["getSnapshot"] = Effect.fn(
-    "VcsStatusAuthority.getSnapshot",
-  )(function* (cwd, retain = neverRetain) {
-    return yield* Ref.modify(cacheRef, (cache) => {
+  const getSnapshot = (cwd: string, retain?: SnapshotRetain): Effect.Effect<SnapshotRead> =>
+    Ref.modify(cacheRef, (cache): [SnapshotRead, Map<string, CachedVcsStatus>] => {
+      const keep = retain ?? neverRetain;
       const cached = cache.get(cwd) ?? null;
-      if (!cached) return [{ snapshot: null, dropped: [] }, cache] as const;
-      const { next, dropped } = retainCachedStatus(cache, cwd, cached, retain);
-      return [{ snapshot: cached, dropped }, next] as const;
-    });
-  });
+      if (!cached) return [{ snapshot: null, dropped: [] }, cache];
+      const { next, dropped } = retainCachedStatus(cache, cwd, cached, keep);
+      return [{ snapshot: cached, dropped }, next];
+    }).pipe(Effect.withSpan("VcsStatusAuthority.getSnapshot"));
 
   const rememberLocal: VcsStatusAuthority["Service"]["rememberLocal"] = Effect.fn(
     "VcsStatusAuthority.rememberLocal",
