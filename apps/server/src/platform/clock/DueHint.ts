@@ -34,13 +34,23 @@ export const setCurrentSleepUntilMs = (ms: number): void => {
   currentSleepUntilMs = ms;
 };
 
-export const earliestDueAtMs = (nowMs: number, capMs: number = DUE_HINT_MAX_AGE_MS): number => {
+export const earliestDueAtMs = (
+  nowMs: number,
+  capMs: number = DUE_HINT_MAX_AGE_MS,
+  undispatchedRetryMs: number = 1_000,
+): number => {
   let earliest = nowMs + capMs;
   for (const hint of liveHints) {
     const dueAtMs = hint.peekDueAtMs();
-    // A reached deadline is already being worked; sleeping 0ms would spin the loop.
-    if (dueAtMs === null || dueAtMs <= nowMs) continue;
-    earliest = Math.min(earliest, dueAtMs);
+    // Consumed/in-flight work has no peek; sleeping 0ms on it would spin the loop.
+    if (dueAtMs === null) continue;
+    if (dueAtMs > nowMs) {
+      earliest = Math.min(earliest, dueAtMs);
+      continue;
+    }
+    // Still peeked and already due: this tick did not dispatch it (became due after
+    // consumePastDue / isIdle). Retry with a floor instead of dropping to the 10min cap.
+    earliest = Math.min(earliest, nowMs + undispatchedRetryMs);
   }
   return earliest;
 };

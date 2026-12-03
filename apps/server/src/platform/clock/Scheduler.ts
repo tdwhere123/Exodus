@@ -60,7 +60,8 @@ const make = Effect.gen(function* () {
             ),
       ),
       permit.withPermitsIfAvailable(1),
-      Effect.forkIn(scope),
+      // Start before tick returns so a crossed due is visible to earliestDueAtMs(afterMs).
+      Effect.forkIn(scope, { startImmediately: true }),
       Effect.asVoid,
     );
     const id = Symbol(name);
@@ -86,7 +87,11 @@ const make = Effect.gen(function* () {
         consumePastDue(nowMs);
         yield* tick;
         const afterMs = yield* Clock.currentTimeMillis;
-        const dueAtMs = earliestDueAtMs(afterMs, DUE_HINT_MAX_AGE_MS);
+        const dueAtMs = earliestDueAtMs(
+          afterMs,
+          DUE_HINT_MAX_AGE_MS,
+          SCHEDULER_FAILURE_BACKOFF_MIN_MS,
+        );
         setCurrentSleepUntilMs(dueAtMs);
         const delayMs = Math.max(0, dueAtMs - afterMs);
         yield* Queue.take(wakes).pipe(
