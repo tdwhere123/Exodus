@@ -12,10 +12,14 @@ import * as Semaphore from "effect/Semaphore";
 import { forkParked } from "../lifecycle/serverActivation.ts";
 import {
   bindDueWorkWake,
+  consumePastDue,
   DUE_HINT_MAX_AGE_MS,
   earliestDueAtMs,
   setCurrentSleepUntilMs,
 } from "./DueHint.ts";
+
+/** Floor for failed-source retries so a due-now hint cannot 0ms-spin the scheduler. */
+export const SCHEDULER_FAILURE_BACKOFF_MIN_MS = 1_000;
 
 export class Scheduler extends Context.Service<
   Scheduler,
@@ -44,7 +48,10 @@ const make = Effect.gen(function* () {
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.void
-          : Effect.logWarning("Scheduler source failed", { source: name, cause }),
+          : Effect.logWarning("Scheduler source failed", { source: name, cause }).pipe(
+              Effect.andThen(Effect.sleep(Duration.millis(SCHEDULER_FAILURE_BACKOFF_MIN_MS))),
+              Effect.andThen(Queue.offer(wakes, undefined).pipe(Effect.asVoid)),
+            ),
       ),
       permit.withPermitsIfAvailable(1),
       Effect.forkIn(scope),
@@ -69,11 +76,13 @@ const make = Effect.gen(function* () {
   yield* forkParked(
     Effect.forever(
       Effect.gen(function* () {
-        yield* tick;
         const nowMs = yield* Clock.currentTimeMillis;
-        const dueAtMs = earliestDueAtMs(nowMs, DUE_HINT_MAX_AGE_MS);
+        consumePastDue(nowMs);
+        yield* tick;
+        const afterMs = yield* Clock.currentTimeMillis;
+        const dueAtMs = earliestDueAtMs(afterMs, DUE_HINT_MAX_AGE_MS);
         setCurrentSleepUntilMs(dueAtMs);
-        const delayMs = Math.max(0, dueAtMs - nowMs);
+        const delayMs = Math.max(0, dueAtMs - afterMs);
         yield* Queue.take(wakes).pipe(
           Effect.timeout(Duration.millis(delayMs)),
           Effect.orElseSucceed(() => undefined),

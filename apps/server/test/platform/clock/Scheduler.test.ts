@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -7,6 +8,7 @@ import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerActivation from "../../../src/platform/lifecycle/serverActivation.ts";
+import * as DueHint from "../../../src/platform/clock/DueHint.ts";
 import { DUE_HINT_MAX_AGE_MS } from "../../../src/platform/clock/DueHint.ts";
 import * as Scheduler from "../../../src/platform/clock/Scheduler.ts";
 
@@ -109,3 +111,85 @@ it.effect("holds due work and the clock until startup recovery activates the ser
     assert.isAtLeast(yield* Ref.get(runs), 1);
   }),
 );
+
+it.effect("does not 0ms-spin on a consumed due while other sources still wake", () => {
+  const stale = DueHint.make();
+  const otherDue = DueHint.make();
+  return Effect.gen(function* () {
+    const scheduler = yield* Scheduler.Scheduler;
+    const now = yield* Clock.currentTimeMillis;
+    const started = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const slowRuns = yield* Ref.make(0);
+    const otherReceipts = yield* Queue.unbounded<void>();
+    yield* scheduler.register(
+      "slow",
+      Ref.update(slowRuns, (n) => n + 1).pipe(
+        Effect.andThen(Deferred.succeed(started, undefined)),
+        Effect.andThen(Deferred.await(release)),
+      ),
+    );
+    yield* scheduler.register("other", Queue.offer(otherReceipts, undefined).pipe(Effect.asVoid));
+    yield* Deferred.await(started);
+    yield* Queue.take(otherReceipts);
+    assert.equal(yield* Ref.get(slowRuns), 1);
+    yield* stale.record(0, now, now);
+    yield* otherDue.record(0, now + 1_000, now);
+    yield* TestClock.adjust("1 second");
+    yield* Queue.take(otherReceipts);
+    while ((yield* Queue.size(otherReceipts)) > 0) yield* Queue.take(otherReceipts);
+    assert.equal(yield* Ref.get(slowRuns), 1);
+    yield* TestClock.adjust("10 millis");
+    yield* TestClock.adjust("10 millis");
+    assert.equal(yield* Queue.size(otherReceipts), 0);
+    assert.equal(yield* Ref.get(slowRuns), 1);
+    yield* Deferred.succeed(release, undefined);
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        DueHint.drop(stale);
+        DueHint.drop(otherDue);
+      }),
+    ),
+    Effect.provide(Scheduler.layer),
+  );
+});
+
+it.effect("backs off a failing source without spinning other dues", () => {
+  const stale = DueHint.make();
+  const otherDue = DueHint.make();
+  return Effect.gen(function* () {
+    const scheduler = yield* Scheduler.Scheduler;
+    const now = yield* Clock.currentTimeMillis;
+    const failures = yield* Ref.make(0);
+    const otherReceipts = yield* Queue.unbounded<void>();
+    yield* scheduler.register(
+      "broken",
+      Ref.update(failures, (n) => n + 1).pipe(Effect.andThen(Effect.fail("fixture failure"))),
+    );
+    yield* scheduler.register("other", Queue.offer(otherReceipts, undefined).pipe(Effect.asVoid));
+    yield* Queue.take(otherReceipts);
+    assert.equal(yield* Ref.get(failures), 1);
+    yield* stale.record(0, now, now);
+    yield* otherDue.record(0, now + Scheduler.SCHEDULER_FAILURE_BACKOFF_MIN_MS, now);
+    yield* TestClock.adjust(`${Scheduler.SCHEDULER_FAILURE_BACKOFF_MIN_MS} millis`);
+    yield* Queue.take(otherReceipts);
+    assert.equal(yield* Ref.get(failures), 2);
+    yield* TestClock.adjust(`${Scheduler.SCHEDULER_FAILURE_BACKOFF_MIN_MS} millis`);
+    yield* Queue.take(otherReceipts);
+    assert.equal(yield* Ref.get(failures), 3);
+    while ((yield* Queue.size(otherReceipts)) > 0) yield* Queue.take(otherReceipts);
+    yield* TestClock.adjust("10 millis");
+    yield* TestClock.adjust("10 millis");
+    assert.equal(yield* Ref.get(failures), 3);
+    assert.equal(yield* Queue.size(otherReceipts), 0);
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        DueHint.drop(stale);
+        DueHint.drop(otherDue);
+      }),
+    ),
+    Effect.provide(Scheduler.layer),
+  );
+});

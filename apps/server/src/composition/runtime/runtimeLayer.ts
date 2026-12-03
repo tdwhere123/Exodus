@@ -767,7 +767,6 @@ export const layerProduction = Layer.merge(
     layerExodusMain,
     BotService.layer.pipe(Layer.provide(layerPersonaDocuments)),
     RichContentService.layer,
-    ResourceCleanupService.layer,
   ),
   Layer.mergeAll(
     MilestoneDeepLink.layer,
@@ -780,7 +779,8 @@ export const layerProduction = Layer.merge(
     WorktreeBranchSync.layer.pipe(
       Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
     ),
-    layer,
+    // provideMerge injects into EffectExecutor; a mergeAll sibling leaves the Reference no-op.
+    layer.pipe(Layer.provideMerge(ResourceCleanupService.layer)),
     layerThreadLaunchProvided,
     layerThreadManagementProvided,
     layerWorkflowsProvided,

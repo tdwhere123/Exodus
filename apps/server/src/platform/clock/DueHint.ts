@@ -7,12 +7,10 @@ export interface DueHint {
   readonly invalidate: Effect.Effect<void>;
   readonly version: Effect.Effect<number>;
   readonly isIdle: (nowMs: number) => Effect.Effect<boolean>;
-  readonly record: (
-    readVersion: number,
-    dueAtMs: number,
-    nowMs: number,
-  ) => Effect.Effect<void>;
+  readonly record: (readVersion: number, dueAtMs: number, nowMs: number) => Effect.Effect<void>;
   readonly peekDueAtMs: () => number | null;
+  /** Drops a reached deadline without bumping `version`, so an in-flight `record` still lands. */
+  readonly consumeIfDue: (nowMs: number) => void;
 }
 
 const liveHints = new Set<DueHint>();
@@ -33,10 +31,15 @@ export const earliestDueAtMs = (nowMs: number, capMs: number = DUE_HINT_MAX_AGE_
   let earliest = nowMs + capMs;
   for (const hint of liveHints) {
     const dueAtMs = hint.peekDueAtMs();
-    if (dueAtMs === null) continue;
+    // A reached deadline is already being worked; sleeping 0ms would spin the loop.
+    if (dueAtMs === null || dueAtMs <= nowMs) continue;
     earliest = Math.min(earliest, dueAtMs);
   }
   return earliest;
+};
+
+export const consumePastDue = (nowMs: number): void => {
+  for (const hint of liveHints) hint.consumeIfDue(nowMs);
 };
 
 /**
@@ -65,6 +68,9 @@ export const make = (): DueHint => {
         return dueAtMs < currentSleepUntilMs ? notifyDueWork : Effect.void;
       }),
     peekDueAtMs: () => hint?.dueAtMs ?? null,
+    consumeIfDue: (nowMs) => {
+      if (hint !== null && hint.dueAtMs <= nowMs) hint = null;
+    },
   };
   liveHints.add(dueHint);
   return dueHint;

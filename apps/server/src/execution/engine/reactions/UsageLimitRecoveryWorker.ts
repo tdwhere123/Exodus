@@ -142,10 +142,10 @@ const makeSweep = Effect.gen(function* () {
         ),
       );
     }
-    // A sweep that acted, or failed to, re-checks on the next tick.
-    if (acted) return;
-    const wakeAt = yield* projections.getLimitRecoveryWakeAt(now);
-    yield* due.record(readVersion, wakeAt ?? Infinity, nowMs);
+    const wakeAt = acted
+      ? nowMs + Scheduler.SCHEDULER_FAILURE_BACKOFF_MIN_MS
+      : ((yield* projections.getLimitRecoveryWakeAt(now)) ?? Infinity);
+    yield* due.record(readVersion, wakeAt, nowMs);
   });
 });
 
