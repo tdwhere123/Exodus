@@ -5,14 +5,12 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import { VcsProcessExitError } from "@exodus/contracts/workspace";
-import * as HostProcess from "@exodus/shared/HostProcess";
 import { isMissingExecutable } from "@exodus/source-control-core/server/discovery";
 import { splitNullSeparatedGitStdoutPaths } from "./GitVcsDriverCore.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 
 export const WORKSPACE_FILES_MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
-export const HEAD_MOVES_SCAN_LIMIT = 512;
 const GIT_CHECK_IGNORE_MAX_STDIN_BYTES = 256 * 1024;
 
 const WORKSPACE_GIT_HARDENED_CONFIG_ARGS = [
@@ -135,14 +133,10 @@ const gitCommand = Effect.fn("GitVcsDriver.gitCommand")(
     }),
 );
 
-export const excludedPathspecs = (excludePaths: ReadonlyArray<string> | undefined) =>
-  (excludePaths ?? []).map((relativePath) => `:(exclude,literal)${relativePath}`);
-
 export const makeGitVcsWorkspace = Effect.fn("makeGitVcsWorkspace")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const vcsProcess = yield* VcsProcess.VcsProcess;
-  const hostPlatform = yield* HostProcess.Platform;
   // Returns stdout, or null when there is no work tree. A non-repository exits 128 like a broken
   // one, so only Git's message (pinned to the C locale) or a missing cwd tells them apart.
   const probeWorkTree = Effect.fn("GitVcsDriver.probeWorkTree")(function* (
@@ -382,132 +376,6 @@ export const makeGitVcsWorkspace = Effect.fn("makeGitVcsWorkspace")(function* ()
       maxOutputBytes: 64 * 1024,
     }).pipe(Effect.asVoid);
 
-  const hasHeadCommit = (cwd: string, env?: NodeJS.ProcessEnv) =>
-    execute({
-      operation: "GitVcsDriver.checkpoints.hasHeadCommit",
-      cwd,
-      args: ["rev-parse", "--verify", "HEAD"],
-      allowNonZeroExit: true,
-      ...(env !== undefined ? { env } : {}),
-    }).pipe(Effect.map((result) => result.exitCode === 0));
-  const resolveGitCommonDir = Effect.fn("GitVcsDriver.resolveGitCommonDir")(function* (
-    cwd: string,
-  ) {
-    const result = yield* execute({
-      operation: "GitVcsDriver.checkpoints.resolveGitCommonDir",
-      cwd,
-      args: ["rev-parse", "--git-common-dir"],
-    });
-    const gitCommonDir = result.stdout.trim();
-    if (path.isAbsolute(gitCommonDir)) return gitCommonDir;
-    const physicalCwd = yield* fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => cwd));
-    return path.resolve(physicalCwd, gitCommonDir);
-  });
-  // --verify prints HEAD after the paths; --quiet leaves only paths for an unborn HEAD.
-  const resolveCaptureRepository = Effect.fn("GitVcsDriver.resolveCaptureRepository")(function* (
-    cwd: string,
-  ) {
-    const result = yield* execute({
-      operation: VcsProcess.CHECKPOINT_CAPTURE_OPERATION,
-      cwd,
-      args: [
-        "rev-parse",
-        "--path-format=absolute",
-        "--git-common-dir",
-        "--git-path",
-        "index",
-        "--show-toplevel",
-        "--show-prefix",
-        "--verify",
-        "--quiet",
-        "HEAD",
-      ],
-      allowNonZeroExit: true,
-    });
-    const headExists = result.exitCode === 0;
-    const headChecked = headExists || result.exitCode === 1;
-    const lines = result.stdout.split("\n");
-    const [gitCommonDir = "", indexPath = "", topLevel = "", prefix = "", head = ""] = lines;
-    if (headChecked && lines.length === (headExists ? 6 : 5) && lines.at(-1) === "") {
-      return {
-        gitCommonDir: gitCommonDir.trim(),
-        indexPath: indexPath.trim(),
-        topLevel: topLevel.trim(),
-        prefix,
-        headExists,
-        head: headExists ? head : undefined,
-      };
-    }
-    // Git before 2.31 echoes --path-format, and a path containing a newline spans lines.
-    // Separate commands read the paths as before and report a failure the same way.
-    const fallbackCommonDir = yield* resolveGitCommonDir(cwd);
-    const prefixResult = yield* execute({
-      operation: VcsProcess.CHECKPOINT_CAPTURE_OPERATION,
-      cwd,
-      args: ["rev-parse", "--show-prefix"],
-    });
-    return {
-      gitCommonDir: fallbackCommonDir,
-      indexPath: undefined,
-      topLevel: undefined,
-      prefix: prefixResult.stdout.replace(/\n$/, ""),
-      headExists: headChecked ? headExists : yield* hasHeadCommit(cwd),
-      head: undefined,
-    };
-  });
-  // $displaypath is relative to cwd, so "../" marks submodules outside a nested workspace.
-  const listSubmodules = Effect.fn("GitVcsDriver.listSubmodules")(function* (cwd: string) {
-    const result = yield* execute({
-      operation: "GitVcsDriver.checkpoints.listSubmodules",
-      cwd,
-      args: ["submodule", "foreach", "--quiet", 'printf "%s\\0" "$displaypath"'],
-    });
-    return result.stdout
-      .split("\0")
-      .filter((entry) => entry !== "" && !entry.startsWith("../"))
-      .map((entry) => path.join(cwd, entry));
-  });
-  const durableWrite = [
-    "-c",
-    "core.fsync=objects,reference",
-    "-c",
-    "core.fsyncMethod=fsync",
-    ...(hostPlatform === "darwin" || hostPlatform === "win32"
-      ? ["-c", "core.fsyncMethod=batch"]
-      : []),
-  ] as const;
-  const longPaths = hostPlatform === "win32" ? ["-c", "core.longpaths=true"] : [];
-  const readHeadMoves = (cwd: string) =>
-    execute({
-      operation: VcsProcess.CHECKPOINT_CAPTURE_OPERATION,
-      cwd,
-      args: [
-        "-c",
-        "log.showSignature=false",
-        "log",
-        "--walk-reflogs",
-        "-n",
-        String(HEAD_MOVES_SCAN_LIMIT),
-        "--date=unix",
-        "--format=%H %gd %gs",
-        "HEAD",
-        "--",
-      ],
-      allowNonZeroExit: true,
-    }).pipe(
-      Effect.map((result) =>
-        result.exitCode !== 0
-          ? []
-          : result.stdout.split("\n").flatMap((line) => {
-              const [, to, at, reason] = /^([0-9a-f]+) HEAD@\{(\d+)\} (.*)$/.exec(line) ?? [];
-              return to === undefined || at === undefined || reason === undefined
-                ? []
-                : [{ to, at, reason }];
-            }),
-      ),
-      Effect.orElseSucceed(() => []),
-    );
-
   return {
     fileSystem,
     path,
@@ -519,12 +387,6 @@ export const makeGitVcsWorkspace = Effect.fn("makeGitVcsWorkspace")(function* ()
     listRemotes,
     filterIgnoredPaths,
     initRepository,
-    hasHeadCommit,
-    resolveCaptureRepository,
-    listSubmodules,
-    durableWrite,
-    longPaths,
-    readHeadMoves,
   };
 });
 
