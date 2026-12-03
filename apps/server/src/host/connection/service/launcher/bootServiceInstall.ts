@@ -599,3 +599,130 @@ export const bootServiceUnitPath = Effect.fn("cloud.boot_service.unit_path")(fun
     defaultSystemdUnitDir(path, homeDir, (yield* HostProcess.Environment).XDG_CONFIG_HOME ?? "");
   return path.join(unitDir, BOOT_SERVICE_UNIT_FILE);
 });
+
+export class BootServiceUnsupportedError extends Schema.TaggedError<BootServiceUnsupportedError>()(
+  "BootServiceUnsupportedError",
+  { platform: Schema.String },
+) {
+  override get message(): string {
+    return `Background setup supports Linux with systemd, macOS with launchd, and Windows with Task Scheduler; this machine reports '${this.platform}'.`;
+  }
+}
+
+export class BootServiceInstallError extends Schema.TaggedError<BootServiceInstallError>()(
+  "BootServiceInstallError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "Could not set up the T3 Code background service.";
+  }
+}
+
+const BootServiceProblem = Schema.Literals([
+  "user-manager-unavailable",
+  "linger-unavailable",
+  "linger-disabled",
+  "service-disabled",
+  "service-stopped",
+  "restart-pending",
+]);
+export type BootServiceProblem = typeof BootServiceProblem.Type;
+
+export function formatBootServiceProblem(
+  problem: BootServiceProblem,
+  commands: { readonly install: string; readonly restart: string } = {
+    install: "exodus service install",
+    restart: "exodus service restart",
+  },
+): string {
+  switch (problem) {
+    case "user-manager-unavailable":
+      return "Cannot reach the systemd user manager. Run `systemctl --user status` in a login session for the service user. Install your distribution's systemd user-session support if it is missing; do not run T3 with sudo.";
+    case "linger-unavailable":
+      return 'Cannot check whether this user can run services after logout. Run `loginctl show-user "$(id -un)" --property=Linger` and check that systemd-logind is available.';
+    case "linger-disabled":
+      return 'Lingering is disabled. T3 Code will stop when your last login session ends and will not start at boot. Run `sudo loginctl enable-linger "$(id -un)"` on this machine, then retry the service command as your normal user.';
+    case "service-disabled":
+      return `The service is not enabled to start automatically. Run \`${commands.install}\` to repair it.`;
+    case "service-stopped":
+      return `The service is not running. Check the service log (on Linux, also \`systemctl --user status ${BOOT_SERVICE_UNIT_FILE}\`), then run \`${commands.install}\`.`;
+    case "restart-pending":
+      return `A newer version is installed but the service is still running the previous one. Run \`${commands.restart}\` to switch.`;
+  }
+}
+
+export class BootServicePrerequisiteError extends Schema.TaggedError<BootServicePrerequisiteError>()(
+  "BootServicePrerequisiteError",
+  { problem: BootServiceProblem, cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return `[${this.problem}] ${formatBootServiceProblem(this.problem)}`;
+  }
+}
+
+export class BootServiceUpdatePendingError extends Schema.TaggedError<BootServiceUpdatePendingError>()(
+  "BootServiceUpdatePendingError",
+  { recoveryCommand: Schema.optional(Schema.String) },
+) {
+  override get message(): string {
+    if (this.recoveryCommand !== undefined) {
+      return `A remote server update is still pending, but its service definition is missing. With the service stopped, run this on the server machine: ${this.recoveryCommand}\nWait for the update to finish or roll back, stop the foreground launcher with Ctrl-C, then retry the install.`;
+    }
+    return "A remote server update is still pending. Wait for it to finish, then retry.";
+  }
+}
+
+export class BootServiceDowngradeRefusedError extends Schema.TaggedError<BootServiceDowngradeRefusedError>()(
+  "BootServiceDowngradeRefusedError",
+  {
+    installedVersion: Schema.String,
+    targetVersion: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Refusing to replace t3@${this.installedVersion} with older t3@${this.targetVersion}. Run the command again with --allow-downgrade to continue.`;
+  }
+}
+
+export const formatBootServiceBaseDirOption = (baseDir: string) =>
+  `--base-dir '${baseDir.replaceAll("'", `'"'"'`)}'`;
+
+export class BootServiceOtherBaseDirError extends Schema.TaggedError<BootServiceOtherBaseDirError>()(
+  "BootServiceOtherBaseDirError",
+  {
+    installedBaseDir: Schema.String,
+    baseDir: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `The Exodus service on this machine serves ${this.installedBaseDir}, not ${this.baseDir}. Pass ${formatBootServiceBaseDirOption(this.installedBaseDir)} to manage it, or run \`exodus service uninstall ${formatBootServiceBaseDirOption(this.installedBaseDir)}\` first to move it; both data directories are kept.`;
+  }
+
+  // A refusal the user fixes by rerunning, so the CLI prints the message, not a stack trace.
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
+}
+
+export type BootServiceError =
+  | BootServiceUnsupportedError
+  | BootServiceBaseDirUnsupportedError
+  | BootServiceOtherBaseDirError
+  | BootServiceCommandError
+  | BootServiceInstallError
+  | BootServicePrerequisiteError
+  | BootServiceUpdatePendingError
+  | BootServiceDowngradeRefusedError;
+
+export interface BootServiceStatus {
+  readonly supported: boolean;
+  readonly installed: boolean;
+  readonly current: boolean;
+  readonly installedVersion?: string;
+  readonly installedBaseDir?: string;
+  /** Set when the installed unit serves a different T3 home than this CLI. */
+  readonly otherBaseDir?: string;
+  readonly problems?: ReadonlyArray<BootServiceProblem>;
+  readonly unitPath: string;
+  readonly logPath: string;
+}

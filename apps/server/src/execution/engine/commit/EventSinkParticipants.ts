@@ -5,6 +5,7 @@ import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 
 export interface CommandExecutionAssociation {
   readonly snapshotId: ExecutionSnapshotId;
@@ -16,7 +17,7 @@ interface TransactionParticipants {
   readonly onEventApplied: (
     sql: SqlClient.SqlClient,
     event: OrchestrationV2DomainEvent,
-  ) => Effect.Effect<void, unknown>;
+  ) => Effect.Effect<void, SqlError.SqlError>;
   readonly onCommandExecutionAssociate: (
     sql: SqlClient.SqlClient,
     execution: CommandExecutionAssociation,
