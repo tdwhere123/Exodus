@@ -636,6 +636,8 @@ export function makeManager(input?: {
     ProjectionStore.ProjectionStoreV2Error | ProjectStore.ProjectStoreV2Error,
     ProjectionStore.ProjectionStoreV2 | ProjectStore.ProjectStoreV2
   >;
+  /** Use the ambient `VcsStatusAuthority` instead of building a private instance. */
+  useAmbientAuthority?: boolean;
 }) {
   const { service: fakeProvider, calls: providerCalls } = createFakeSourceControlProvider(
     input?.providerScenario,
@@ -752,11 +754,13 @@ export function makeManager(input?: {
     if (input?.seed !== undefined) {
       yield* input.seed.pipe(Effect.provideContext(stores), Effect.orDie);
     }
-    const manager = yield* GitManager.make.pipe(
+    const constructed = GitManager.make.pipe(
       Effect.provide(layerManager),
-      Effect.provide(VcsStatusAuthority.layer),
       Effect.provideContext(stores),
     );
+    const manager = yield* input?.useAmbientAuthority
+      ? constructed
+      : constructed.pipe(Effect.provide(VcsStatusAuthority.layer));
     return { manager, providerCalls };
   });
 }

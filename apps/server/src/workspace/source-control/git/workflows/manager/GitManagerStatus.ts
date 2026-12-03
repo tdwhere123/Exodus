@@ -270,10 +270,6 @@ export const makeGitManagerStatus = Effect.fn("GitManager.makeStatus")(function*
   });
   yield* authority.registerLocalReader(true, (cwd) => readLocalStatus(cwd, true));
   yield* authority.registerLocalReader(false, (cwd) => readLocalStatus(cwd, false));
-  const invalidateLocalStatusResultCache = (cwd: string) =>
-    normalizeStatusCacheKey(cwd).pipe(
-      Effect.flatMap((cacheKey) => authority.invalidateLocalTtl(cacheKey)),
-    );
   const prLookupCacheKey = (
     cwd: string,
     details: {
@@ -573,10 +569,6 @@ export const makeGitManagerStatus = Effect.fn("GitManager.makeStatus")(function*
     } satisfies VcsStatusRemoteResult;
   });
   yield* authority.registerRemoteReader((cwd) => readRemoteStatus(cwd));
-  const invalidateRemoteStatusResultCache = (cwd: string) =>
-    normalizeStatusCacheKey(cwd).pipe(
-      Effect.flatMap((cacheKey) => authority.invalidateRemoteTtl(cacheKey)),
-    );
   const localStatus: GitManager["Service"]["localStatus"] = Effect.fn("localStatus")(
     function* (input, options) {
       if (yield* isProjectlessCwd(input.cwd)) return RuntimePolicy.NON_REPOSITORY_LOCAL_STATUS;
@@ -602,16 +594,21 @@ export const makeGitManagerStatus = Effect.fn("GitManager.makeStatus")(function*
   const invalidateLocalStatus: GitManager["Service"]["invalidateLocalStatus"] = Effect.fn(
     "invalidateLocalStatus",
   )(function* (cwd) {
-    yield* invalidateLocalStatusResultCache(cwd);
+    const cacheKey = yield* normalizeStatusCacheKey(cwd);
+    yield* authority.invalidateLocalTtl(cacheKey);
+    yield* authority.invalidateLocal(cacheKey);
   });
   const invalidateRemoteStatus: GitManager["Service"]["invalidateRemoteStatus"] = Effect.fn(
     "invalidateRemoteStatus",
   )(function* (cwd) {
-    yield* invalidateRemoteStatusResultCache(cwd);
+    const cacheKey = yield* normalizeStatusCacheKey(cwd);
+    yield* authority.invalidateRemoteTtl(cacheKey);
+    yield* authority.invalidateRemote(cacheKey);
   });
   const invalidateStatus = Effect.fn("GitManager.invalidateStatus")(function* (cwd: string) {
     const cacheKey = yield* normalizeStatusCacheKey(cwd);
     yield* authority.invalidateTtl(cacheKey);
+    yield* authority.invalidate(cacheKey);
     yield* bumpPrLookupEpoch(cwd);
   });
 
