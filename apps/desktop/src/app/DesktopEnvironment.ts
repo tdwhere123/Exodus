@@ -84,7 +84,7 @@ export class DesktopEnvironment extends Context.Service<
   }
 >()("@exodus/desktop/app/DesktopEnvironment") {}
 
-const APP_BASE_NAME = "T3 Code";
+const APP_BASE_NAME = "Exodus";
 
 function resolveDesktopAppStageLabel(input: {
   readonly isDevelopment: boolean;

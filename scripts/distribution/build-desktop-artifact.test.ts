@@ -42,6 +42,7 @@ import {
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
   resolveBuildOptions,
+  resolveDesktopProductName,
   stageWslRuntimeArchive,
   ancestorNodeModulesPaths,
   copyDirectoryPreservingSymlinks,
@@ -1883,4 +1884,47 @@ it.effect.skipIf(!symlinksSupported)("preserves relative links when replacing di
     assert.equal(yield* fs.readLink(path.join(output, app, "Current")), "New.plist");
     assert.equal(yield* fs.readFileString(path.join(output, app, "Current")), "rebuilt-app");
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("uses Exodus installer branding across Windows, macOS, and Linux packaging configs", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const repoRoot = yield* path.fromFileUrl(new URL("../..", import.meta.url));
+
+    assert.equal(resolveDesktopProductName("0.1.11"), "Exodus");
+    assert.equal(resolveDesktopProductName("0.1.12-nightly.20261026.1"), "Exodus (Nightly)");
+
+    for (const [platform, target] of [
+      ["win", "nsis"],
+      ["mac", "dmg"],
+      ["linux", "AppImage"],
+    ] as const) {
+      const stable = yield* createBuildConfig(
+        platform,
+        target,
+        "0.1.11",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      const serialized = JSON.stringify(stable);
+      assert.equal(stable.productName, "Exodus");
+      assert.equal(stable.artifactName, "Exodus-${version}-${arch}.${ext}");
+      assert.notMatch(serialized, /T3 Code|T3-Code|T3 Tools|t3\.codes/i);
+    }
+
+    const nsis = yield* fs.readFileString(
+      path.join(repoRoot, "apps/desktop/resources/installer.nsh"),
+    );
+    assert.notMatch(nsis, /T3 Code|T3StrRep/i);
+
+    const metainfo = yield* fs.readFileString(
+      path.join(repoRoot, "apps/desktop/resources/linux/com.exodus.exodus.metainfo.xml"),
+    );
+    assert.include(metainfo, "<name>Exodus</name>");
+    assert.include(metainfo, "<binary>exodus</binary>");
+    assert.notMatch(metainfo, /T3 Code|T3 Tools|t3\.codes|t3code|com\.t3tools/i);
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

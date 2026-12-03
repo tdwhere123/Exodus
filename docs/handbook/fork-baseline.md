@@ -44,11 +44,11 @@ stays the persisted expiry and the restart-reconciliation timestamp.
 `IdleCompactionSession.compact` expires against the same `nowMs`, not
 wall `DateTime.now`.
 
-| File                                                                  | Reason                                                    | Call boundary                                 | Regression tests                                                                      |
-| --------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `apps/server/src/execution/engine/policy/IdleCompaction.ts`           | Split civil window from process-local now                 | `idleCompactionWindow`, `idleCompactionNowMs` | `apps/server/test/execution/engine/policy/IdleCompaction.test.ts`                     |
-| `apps/server/src/execution/engine/reactions/IdleCompactionService.ts` | Pin first-observation origin; pass `nowMs` into compact   | `compactWhenDue`                              | same                                                                                  |
-| `apps/server/src/execution/engine/sessions/IdleCompactionSession.ts`  | Expiry owner uses monotonic `nowMs` instead of wall clock | `IdleCompactionSession.compact`               | `apps/server/test/execution/engine/sessions/IdleCompactionSession.test.ts`            |
+| File                                                                  | Reason                                                    | Call boundary                                 | Regression tests                                                           |
+| --------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------- |
+| `apps/server/src/execution/engine/policy/IdleCompaction.ts`           | Split civil window from process-local now                 | `idleCompactionWindow`, `idleCompactionNowMs` | `apps/server/test/execution/engine/policy/IdleCompaction.test.ts`          |
+| `apps/server/src/execution/engine/reactions/IdleCompactionService.ts` | Pin first-observation origin; pass `nowMs` into compact   | `compactWhenDue`                              | same                                                                       |
+| `apps/server/src/execution/engine/sessions/IdleCompactionSession.ts`  | Expiry owner uses monotonic `nowMs` instead of wall clock | `IdleCompactionSession.compact`               | `apps/server/test/execution/engine/sessions/IdleCompactionSession.test.ts` |
 
 ### Pi 1.7.0 runtime upgrade
 
@@ -334,8 +334,8 @@ Reproduce:
 on SHA `71e2c34f253069c41f5dc8d3d41f6823e18f120a`. cgroup hard-enforce,
 Windows/macOS **NOT_VERIFIED**.
 
-| File | Reason | Call boundary | Regression tests |
-| ---- | ------ | ------------- | ---------------- |
+| File                                                                    | Reason                                                                                | Call boundary                      | Regression tests                    |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------- | ----------------------------------- |
 | `apps/server/test/host/admission/resourceAdmission.measurement.test.ts` | Live-clock wait/start-end RSS/light-path record with reproduce command; no src change | `PhysicalResourceAdmission.handle` | same file + existing scenario tests |
 
 ### BE-03 — Host Relay SIGINT/SIGTERM drain
@@ -351,8 +351,8 @@ group signal, then checks no respawn. It is not a deterministic proof of no
 respawn under all callback orderings. `prependListener` does not close the
 native waitpid-before-parent SIGTERM window (**NOT_VERIFIED**).
 
-| File | Reason | Call boundary | Regression tests |
-| ---- | ------ | ------------- | ---------------- |
+| File                                                              | Reason                                       | Call boundary                             | Regression tests                                                                                                                         |
+| ----------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/server/src/host/connection/relay/ManagedEndpointRuntime.ts` | Prepend shutdown flag; set it on scope close | `superviseConnector`, `applyConfig(null)` | `ManagedEndpointRuntime.isolated-process.test.ts` (fake group-exit + Linux same-group SIGTERM smoke), existing unit SIGINT/SIGTERM cases |
 
 ### BE-02 — Retired native schedule leftover compatibility
@@ -365,22 +365,27 @@ DELETE. Recovery denies leftover `["scheduled-task",…]` wakes unless a matchin
 enabled row remains. No DROP migration; `001_EngineBaselineV2` is not squashed.
 A real upgraded user DB with leftover rows remains **NOT_VERIFIED**.
 
-| File | Reason | Call boundary | Regression tests |
-| ---- | ------ | ------------- | ---------------- |
+| File                                                         | Reason                                                                   | Call boundary                | Regression tests                                                                                                                              |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------ | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/server/src/automation/delivery/observationRecovery.ts` | Keep leftover-row `denied_auth` gate; comment SELECT vs DELETE ownership | `evaluateOfflinePendingWake` | `recovery.test.ts` leftover native scheduled-task case; `scheduledTasksLeftoverCompatibility.test.ts`; storageCleanup real-SQLite SELECT keep |
 
 ### BE-01 — EventSink live-tail bound and durable resync
 
-| File                                                   | Reason                                                                                                | Call boundary                                                                                          | Regression tests                                                                               |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `apps/server/src/platform/sqlite/LiveStreamBudget.ts`  | Per-subscriber overflow resyncs from last delivered sequence without failing the logical subscription | EventSink internal `stream`                                                                            | `LiveStreamBudget.test.ts`                                                                     |
-| `apps/server/src/execution/engine/commit/EventSink.ts` | Default `stream` uses bounded live tail + durable resync; `bounded: true` still fails for RPC         | `publishAll` stays on unbounded PubSub; commit path unchanged                                          | `EventSink.backpressure.test.ts`, `EventSink.test.ts`, FoundationPersistence live-stream cases |
-| `apps/server/src/execution/engine/commands/router/readFacade.ts` | `streamStoredEventsFrom` defaults to overflow-fail; internal watches may pass `bounded: false` | WS `threadStreams` stays default-true; `ProviderContinuationService` passes `bounded: false` | continuation overflow case in `EventSink.backpressure.test.ts` |
-| `apps/server/src/execution/engine/reactions/ProviderContinuationService.ts` | Wake-latch watch resyncs after overflow instead of ending on `run-watch-failed` | `releaseIfNeverStarted` | same |
+| File                                                                        | Reason                                                                                                | Call boundary                                                                                | Regression tests                                                                               |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `apps/server/src/platform/sqlite/LiveStreamBudget.ts`                       | Per-subscriber overflow resyncs from last delivered sequence without failing the logical subscription | EventSink internal `stream`                                                                  | `LiveStreamBudget.test.ts`                                                                     |
+| `apps/server/src/execution/engine/commit/EventSink.ts`                      | Default `stream` uses bounded live tail + durable resync; `bounded: true` still fails for RPC         | `publishAll` stays on unbounded PubSub; commit path unchanged                                | `EventSink.backpressure.test.ts`, `EventSink.test.ts`, FoundationPersistence live-stream cases |
+| `apps/server/src/execution/engine/commands/router/readFacade.ts`            | `streamStoredEventsFrom` defaults to overflow-fail; internal watches may pass `bounded: false`        | WS `threadStreams` stays default-true; `ProviderContinuationService` passes `bounded: false` | continuation overflow case in `EventSink.backpressure.test.ts`                                 |
+| `apps/server/src/execution/engine/reactions/ProviderContinuationService.ts` | Wake-latch watch resyncs after overflow instead of ending on `run-watch-failed`                       | `releaseIfNeverStarted`                                                                      | same                                                                                           |
 
 ### Brand icons & wordmark asset replacement
 
 Replaced inherited T3 Code application icons (`t3-black-*`, `black-*`, `blueprint-*`, `assets/nightly/*`, DMG backgrounds, mobile `T3Wordmark` / `T3Mark`, and single-letter `favicon.svg`) with deterministic `sharp`-rendered Exodus icons (`assets/{prod,dev}/exodus-{prod,dev}-*`): horizontal `0°` sculpted Liquid Obsidian (`production`) and `Ember` draft-grid (`development`) icons built from the canonical `L2 · Cursiva` `exodus` wordmark (`32px–1024px`), switching to the pointed-pen `ex` ligature at `16–32px` browser favicons and Android notification icons.
+
+### Windows Persona storage & desktop installer branding
+
+- **Windows Persona storage:** Added 64-bit Windows NT handle-relative persona storage (`PersonaWindowsNt.ts`, `PersonaWindowsDirectories.ts`) behind `PinnedPersonaDirectory` (`PersonaDirectories.ts`, `PersonaBlobs.ts`, `PersonaGc.ts`) using `ntdll.dll` / `kernel32.dll` via `ffi-rs`. Traversal pins every segment from the volume/UNC anchor via `RootDirectory` handles with `FILE_OPEN_REPARSE_POINT`, rejects symlinks, NTFS junctions, and non-disk devices, creates hard links via `FileLinkInformation`, and removes files or reparse points without following targets via `FileDispositionInformationEx` (with readonly-clear + `FileDispositionInformation` fallback). Native Windows kernel execution remains `NOT_VERIFIED` from Linux WSL2; Linux real-FS tests and simulated Windows NT boundary tests cover isolation and handle lifecycle.
+- **Desktop installer & packaging branding:** Replaced remaining T3 Code product/installer metadata across `apps/desktop/package.json` (`productName: "Exodus"`), `apps/desktop/resources/installer.nsh`, `apps/desktop/resources/linux/com.exodus.exodus.metainfo.xml`, `scripts/distribution/build-desktop-artifact.ts` (`Exodus-${version}-${arch}.${ext}`, `name: "exodus"`, `exodus-server`, `exodusCommitHash`, `exodusWebAuthn`, macOS/Linux protocols & usage descriptions), `scripts/distribution/release/*`, `.github/workflows/release*.yml`, `apps/desktop/src/**` (including all 10 desktop i18n catalogs), `apps/desktop/scripts/electron-launcher.mjs`, `apps/desktop/gnome-extension/metadata.json`, `apps/server/package.json`, and `apps/web/src/host/boot/bootError.ts`.
 
 ## Known limitations (B0)
 

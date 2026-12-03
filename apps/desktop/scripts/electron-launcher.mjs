@@ -13,7 +13,7 @@ const repoRoot = NodePath.resolve(desktopDir, "..", "..");
 const devBundleIdSuffix = NodePath.basename(repoRoot)
   .toLowerCase()
   .replaceAll(/[^a-z0-9]+/g, "");
-const APP_DISPLAY_NAME = isDevelopment ? "T3 Code (Dev)" : "T3 Code (Beta)";
+const APP_DISPLAY_NAME = isDevelopment ? "Exodus (Dev)" : "Exodus (Beta)";
 const APP_BUNDLE_ID = isDevelopment
   ? `com.exodus.exodus.dev.${devBundleIdSuffix || "local"}`
   : "com.exodus.exodus";
@@ -273,8 +273,8 @@ function resolveMacBundleInfoPlistStrings(executableName) {
     CFBundleExecutable: executableName,
     CFBundleIconFile: "icon.icns",
     NSScreenCaptureUsageDescription:
-      "T3 Code captures the active window when you use the snapshot shortcut.",
-    NSDocumentsFolderUsageDescription: "T3 Code reads project files you open in the desktop app.",
+      "Exodus captures the active window when you use the snapshot shortcut.",
+    NSDocumentsFolderUsageDescription: "Exodus reads project files you open in the desktop app.",
   };
 }
 
