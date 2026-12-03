@@ -48,8 +48,11 @@ interface ConditionalWriteDeps<NE, GE, AE, CE> {
   ) => Effect.Effect<unknown>;
 }
 
-const appendNormalizedEvents = Effect.fn("appendNormalizedEvents")(function* <NE, GE, AE, CE>(
-  input: ConditionalWriteDeps<NE, GE, AE, CE>,
+export const appendNormalizedEvents = Effect.fn("appendNormalizedEvents")(function* <NE, GE, AE>(
+  input: Pick<
+    ConditionalWriteDeps<NE, GE, AE, never>,
+    "normalizeEvents" | "guardUserInputCancellations" | "eventStore" | "applyStoredEvents"
+  >,
   events: ReadonlyArray<OrchestrationV2DomainEvent>,
   options?: {
     readonly commandId?: CommandId | undefined;

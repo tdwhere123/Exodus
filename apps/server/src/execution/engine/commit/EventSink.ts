@@ -30,7 +30,10 @@ import {
   EventSinkTransactionParticipants,
   type CommandExecutionAssociation,
 } from "./EventSinkParticipants.ts";
-import { makeEventSinkConditionalWrite } from "./EventSinkConditionalWrite.ts";
+import {
+  appendNormalizedEvents,
+  makeEventSinkConditionalWrite,
+} from "./EventSinkConditionalWrite.ts";
 import { makeEventSinkLive } from "./EventSinkLive.ts";
 import { CurrentProviderBatch, makeEventSinkProviderBatch } from "./EventSinkProviderBatch.ts";
 import { EventSinkStreamError, EventSinkV2Error, EventSinkWriteError } from "./EventSinkErrors.ts";
@@ -449,16 +452,19 @@ const layerBase: Layer.Layer<
           const events = input.updateDelegatedCompletionOnly
             ? yield* updateDelegatedCompletionOnly(input.events, () => true)
             : input.events;
-          const normalized = yield* normalizeEvents(
-            input.guardPendingUserInputCancellations === true
-              ? yield* guardUserInputCancellations(events)
-              : events,
+          const { storedEvents: committed, outcomes } = yield* appendNormalizedEvents(
+            {
+              normalizeEvents,
+              guardUserInputCancellations,
+              eventStore,
+              applyStoredEvents,
+            },
+            events,
+            {
+              commandId: input.commandId,
+              guardPendingUserInputCancellations: input.guardPendingUserInputCancellations,
+            },
           );
-          const committed = yield* eventStore.append({
-            ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
-            events: normalized,
-          });
-          const outcomes = yield* applyStoredEvents(committed);
           yield* effectOutbox.enqueue(input.effects);
           return { committed, outcomes };
         }).pipe(Effect.withTracerEnabled(false)),
@@ -747,6 +753,15 @@ const layerBase: Layer.Layer<
           }),
       );
 
+    const mapStreamError =
+      (input?: { readonly threadId?: ThreadId; readonly afterSequence?: number }) =>
+      (cause: unknown) =>
+        new EventSinkStreamError({
+          ...(input?.threadId === undefined ? {} : { threadId: input.threadId }),
+          ...(input?.afterSequence === undefined ? {} : { afterSequence: input.afterSequence }),
+          cause,
+        });
+
     return EventSinkV2.of({
       consumeProviderEvents: coordinator.consume,
       withProviderBatch,
@@ -776,38 +791,11 @@ const layerBase: Layer.Layer<
         commitProjectCommandEffect(input).pipe(mapWriteError(1, input.commandId)),
       commitRejectedProjectCommand: (input) =>
         commitRejectedProjectCommandEffect(input).pipe(mapWriteError(0, input.commandId)),
-      stream: (input) =>
-        stream(input).pipe(
-          Stream.mapError(
-            (cause) =>
-              new EventSinkStreamError({
-                ...(input?.threadId === undefined ? {} : { threadId: input.threadId }),
-                ...(input?.afterSequence === undefined
-                  ? {}
-                  : { afterSequence: input.afterSequence }),
-                cause,
-              }),
-          ),
-        ),
+      stream: (input) => stream(input).pipe(Stream.mapError(mapStreamError(input))),
       latestSequence: (input) =>
-        eventStore.latestSequence(input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new EventSinkStreamError({
-                ...(input?.threadId === undefined ? {} : { threadId: input.threadId }),
-                cause,
-              }),
-          ),
-        ),
+        eventStore.latestSequence(input).pipe(Effect.mapError(mapStreamError(input))),
       readByCommandId: (input) =>
-        eventStore.readByCommandId(input).pipe(
-          Stream.mapError(
-            (cause) =>
-              new EventSinkStreamError({
-                cause,
-              }),
-          ),
-        ),
+        eventStore.readByCommandId(input).pipe(Stream.mapError(mapStreamError())),
     } satisfies EventSinkV2Shape);
   }),
 );

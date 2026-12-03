@@ -631,10 +631,7 @@ const make = Effect.gen(function* () {
     "environment.cloud.startManagedCloudTunnelIfOriginConfirmed",
   )(function* (localOrigin: string, options?: { readonly requireConfirmedOrigin?: boolean }) {
     const requireConfirmedOrigin = options?.requireConfirmedOrigin ?? true;
-    const parsedOrigin = yield* Effect.try({
-      try: () => parseManagedEndpointLocalOrigin(localOrigin),
-      catch: () => new CloudLinkOriginInvalidError({ origin: "local" }),
-    });
+    const parsedOrigin = yield* parseLocalOrigin(localOrigin);
     return yield* endpointRuntime.withLinkStateLock(
       Effect.gen(function* () {
         const [runtimeBytes, markerBytes] = yield* Effect.all([
@@ -780,10 +777,7 @@ const make = Effect.gen(function* () {
 
   const reconcileDesiredCloudLinkWith = Effect.fn("environment.cloud.reconcileDesiredLinkWith")(
     function* (localOrigin: string) {
-      const parsedOrigin = yield* Effect.try({
-        try: () => parseManagedEndpointLocalOrigin(localOrigin),
-        catch: () => new CloudLinkOriginInvalidError({ origin: "local" }),
-      });
+      const parsedOrigin = yield* parseLocalOrigin(localOrigin);
       const token = yield* cliTokenManager.getExisting.pipe(
         Effect.flatMap(
           Option.match({
@@ -917,9 +911,12 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const registerManagedTunnelRecovery = Effect.fn(
-    "environment.cloud.registerManagedCloudTunnelRecovery",
-  )(function* (localOrigin: string, options?: { readonly retryRuntimeFailures?: boolean }) {
+  const parseLocalOrigin = (localOrigin: string) =>
+    Effect.try({
+      try: () => parseManagedEndpointLocalOrigin(localOrigin),
+      catch: () => new CloudLinkOriginInvalidError({ origin: "local" }),
+    });
+  const readManagedTunnelLink = Effect.fn("environment.cloud.readManagedTunnelLink")(function* () {
     const [runtimeConfig, relayUrl, cloudUserId, environmentCredential] = yield* Effect.all([
       secrets.get(CLOUD_ENDPOINT_RUNTIME_CONFIG),
       secrets.get(RELAY_URL_SECRET),
@@ -931,26 +928,37 @@ const make = Effect.gen(function* () {
       Option.isNone(relayUrl) ||
       Option.isNone(cloudUserId) ||
       Option.isNone(environmentCredential)
-    ) {
-      return { status: "not_linked" as const };
-    }
-
-    const config = Option.getOrNull(decodeRuntimeConfig(bytesToString(runtimeConfig.value)));
-    if (config?.providerKind !== "cloudflare_tunnel") {
-      return { status: "not_linked" as const };
-    }
-
-    const parsedOrigin = yield* Effect.try({
-      try: () => parseManagedEndpointLocalOrigin(localOrigin),
-      catch: () => new CloudLinkOriginInvalidError({ origin: "local" }),
+    )
+      return Option.none();
+    return Option.some({
+      runtimeBytes: runtimeConfig.value,
+      relayUrl: bytesToString(relayUrl.value),
+      cloudUserId: bytesToString(cloudUserId.value),
+      credential: bytesToString(environmentCredential.value),
     });
+  });
+
+  const registerManagedTunnelRecovery = Effect.fn(
+    "environment.cloud.registerManagedCloudTunnelRecovery",
+  )(function* (localOrigin: string, options?: { readonly retryRuntimeFailures?: boolean }) {
+    const linked = yield* readManagedTunnelLink();
+    if (Option.isNone(linked)) return { status: "not_linked" as const };
+    const {
+      runtimeBytes,
+      relayUrl: relayUrlValue,
+      cloudUserId: cloudUserIdValue,
+      credential,
+    } = linked.value;
+
+    const config = Option.getOrNull(decodeRuntimeConfig(bytesToString(runtimeBytes)));
+    if (config?.providerKind !== "cloudflare_tunnel") return { status: "not_linked" as const };
+
+    const parsedOrigin = yield* parseLocalOrigin(localOrigin);
     if (config.tunnelId === undefined) {
       return { status: "recovery_required" as const, config };
     }
     const origin = parsedOrigin.origin;
     const environmentId = yield* environment.getEnvironmentId;
-    const relayUrlValue = bytesToString(relayUrl.value);
-    const cloudUserIdValue = bytesToString(cloudUserId.value);
     const proof = yield* makeManagedTunnelRecoveryProof({
       action: "register",
       environmentId,
@@ -959,7 +967,6 @@ const make = Effect.gen(function* () {
       tunnelId: config.tunnelId,
       origin,
     });
-    const credential = bytesToString(environmentCredential.value);
     const registered = yield* relayClientRequest({
       url: `${relayUrlValue}/v1/environments/${encodeURIComponent(environmentId)}/tunnel/recovery`,
       token: credential,
@@ -990,7 +997,7 @@ const make = Effect.gen(function* () {
     const endpointRuntimeStatus = yield* activateManagedTunnelWithRetry(
       {
         config,
-        configJson: bytesToString(runtimeConfig.value),
+        configJson: bytesToString(runtimeBytes),
         origin,
       },
       options?.retryRuntimeFailures === true,
@@ -1005,22 +1012,16 @@ const make = Effect.gen(function* () {
     expectedConfig?: RelayManagedEndpointRuntimeConfig,
     options?: { readonly retryRuntimeFailures?: boolean },
   ) {
-    const [runtimeConfig, relayUrl, cloudUserId, environmentCredential] = yield* Effect.all([
-      secrets.get(CLOUD_ENDPOINT_RUNTIME_CONFIG),
-      secrets.get(RELAY_URL_SECRET),
-      secrets.get(CLOUD_LINKED_USER_ID),
-      secrets.get(RELAY_ENVIRONMENT_CREDENTIAL_SECRET),
-    ]);
-    if (
-      Option.isNone(runtimeConfig) ||
-      Option.isNone(relayUrl) ||
-      Option.isNone(cloudUserId) ||
-      Option.isNone(environmentCredential)
-    ) {
-      return false;
-    }
+    const linked = yield* readManagedTunnelLink();
+    if (Option.isNone(linked)) return false;
+    const {
+      runtimeBytes,
+      relayUrl: relayUrlValue,
+      cloudUserId: cloudUserIdValue,
+      credential,
+    } = linked.value;
     if (expectedConfig !== undefined) {
-      const current = Option.getOrNull(decodeRuntimeConfig(bytesToString(runtimeConfig.value)));
+      const current = Option.getOrNull(decodeRuntimeConfig(bytesToString(runtimeBytes)));
       if (
         current === null ||
         current.providerKind !== expectedConfig.providerKind ||
@@ -1032,14 +1033,9 @@ const make = Effect.gen(function* () {
       }
     }
 
-    const parsedOrigin = yield* Effect.try({
-      try: () => parseManagedEndpointLocalOrigin(localOrigin),
-      catch: () => new CloudLinkOriginInvalidError({ origin: "local" }),
-    });
+    const parsedOrigin = yield* parseLocalOrigin(localOrigin);
 
     const environmentId = yield* environment.getEnvironmentId;
-    const relayUrlValue = bytesToString(relayUrl.value);
-    const cloudUserIdValue = bytesToString(cloudUserId.value);
     const origin = parsedOrigin.origin;
     const proof = yield* makeManagedTunnelRecoveryProof({
       action: "recover",
@@ -1048,7 +1044,6 @@ const make = Effect.gen(function* () {
       relayUrl: relayUrlValue,
       origin,
     });
-    const credential = bytesToString(environmentCredential.value);
     const recovered = yield* relayClientRequest({
       url: `${relayUrlValue}/v1/environments/${encodeURIComponent(environmentId)}/tunnel`,
       token: credential,
@@ -1078,7 +1073,7 @@ const make = Effect.gen(function* () {
         const currentConfig = yield* secrets.get(CLOUD_ENDPOINT_RUNTIME_CONFIG);
         if (
           Option.isNone(currentConfig) ||
-          bytesToString(currentConfig.value) !== bytesToString(runtimeConfig.value)
+          bytesToString(currentConfig.value) !== bytesToString(runtimeBytes)
         ) {
           return false;
         }

@@ -558,6 +558,14 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     runner.run({ command, args, timeout: Duration.seconds(5) }).pipe(Effect.option);
   const succeeded = (result: Option.Option<ProcessRunner.ProcessRunOutput>) =>
     Option.isSome(result) && result.value.code === 0;
+  const probeSystemdService = () =>
+    Effect.all(
+      [
+        probe("systemctl", ["--user", "is-enabled", BOOT_SERVICE_UNIT_FILE]),
+        probe("systemctl", ["--user", "is-active", BOOT_SERVICE_UNIT_FILE]),
+      ],
+      { concurrency: "unbounded" },
+    );
   const lingerArgs = [
     "show-user",
     ...(uid === undefined ? [] : [String(uid)]),
@@ -578,13 +586,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       problems.push(lingering === "no" ? "linger-disabled" : "linger-unavailable");
     }
     if (includeService && succeeded(manager)) {
-      const [enabled, active] = yield* Effect.all(
-        [
-          probe("systemctl", ["--user", "is-enabled", BOOT_SERVICE_UNIT_FILE]),
-          probe("systemctl", ["--user", "is-active", BOOT_SERVICE_UNIT_FILE]),
-        ],
-        { concurrency: "unbounded" },
-      );
+      const [enabled, active] = yield* probeSystemdService();
       if (
         !succeeded(enabled) ||
         (Option.isSome(enabled) && enabled.value.stdout.trim() !== "enabled")
@@ -972,13 +974,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     const restore =
       manager.kind === "systemd"
         ? yield* Effect.map(
-            Effect.all(
-              [
-                probe("systemctl", ["--user", "is-enabled", BOOT_SERVICE_UNIT_FILE]),
-                probe("systemctl", ["--user", "is-active", BOOT_SERVICE_UNIT_FILE]),
-              ],
-              { concurrency: "unbounded" },
-            ),
+            probeSystemdService(),
             ([enabled, active]) => succeeded(active) || succeeded(enabled),
           )
         : manager.kind === "schtasks"

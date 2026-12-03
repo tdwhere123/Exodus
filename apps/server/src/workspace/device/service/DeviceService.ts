@@ -371,6 +371,13 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     return host;
   });
 
+  const hostConfigurationChanged = (host: DeviceHost.DeviceHost["Service"]) =>
+    new DeviceHostUnavailableError({
+      hostId: host.id,
+      hostLabel: host.label,
+      reason: "Host configuration changed. Retry the operation.",
+    });
+
   // Readiness phases replace the shown detail; this restores an incomplete listing's cause once ready.
   const discoveryDetails = new Map<DeviceHostId, string>();
 
@@ -448,12 +455,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
               }),
           ),
         );
-      if (hosts.get(host.id) !== host)
-        return yield* new DeviceHostUnavailableError({
-          hostId: host.id,
-          hostLabel: host.label,
-          reason: "Host configuration changed. Retry the operation.",
-        });
+      if (hosts.get(host.id) !== host) return yield* hostConfigurationChanged(host);
       const { state } = yield* SynchronizedRef.get(stateRef);
       if (state.hostStatuses[host.id]?.status !== "ready") {
         yield* setHostStatus(host.id, { status: "ready" });
@@ -806,12 +808,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       } else if (device.booted) {
         yield* ready.devices.attach(device);
       }
-      if (hosts.get(host.id) !== host)
-        return yield* new DeviceHostUnavailableError({
-          hostId: host.id,
-          hostLabel: host.label,
-          reason: "Host configuration changed. Retry the operation.",
-        });
+      if (hosts.get(host.id) !== host) return yield* hostConfigurationChanged(host);
       const openedAt = DateTime.formatIso(yield* DateTime.now);
       const session: DeviceSession = {
         threadId: input.threadId,
@@ -1118,12 +1115,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         const { configPath, agentDeviceId, boundSession, installDirectory } =
           yield* lifecycleLock.withPermit(
             Effect.gen(function* () {
-              if (hosts.get(host.id) !== host)
-                return yield* new DeviceHostUnavailableError({
-                  hostId: host.id,
-                  hostLabel: host.label,
-                  reason: "Host configuration changed. Retry the operation.",
-                });
+              if (hosts.get(host.id) !== host) return yield* hostConfigurationChanged(host);
               if (ready.devices.agentEndpoint) {
                 const endpoint = yield* ready.devices.agentEndpoint(input.deviceId);
                 return {
