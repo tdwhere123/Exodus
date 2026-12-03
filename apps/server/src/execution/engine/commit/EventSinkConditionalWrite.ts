@@ -48,6 +48,27 @@ interface ConditionalWriteDeps<NE, GE, AE, CE> {
   ) => Effect.Effect<unknown>;
 }
 
+const appendNormalizedEvents = Effect.fn("appendNormalizedEvents")(function* <NE, GE, AE, CE>(
+  input: ConditionalWriteDeps<NE, GE, AE, CE>,
+  events: ReadonlyArray<OrchestrationV2DomainEvent>,
+  options?: {
+    readonly commandId?: CommandId | undefined;
+    readonly guardPendingUserInputCancellations?: boolean | undefined;
+  },
+) {
+  const normalized = yield* input.normalizeEvents(
+    options?.guardPendingUserInputCancellations === true
+      ? yield* input.guardUserInputCancellations(events)
+      : events,
+  );
+  const storedEvents = yield* input.eventStore.append({
+    ...(options?.commandId === undefined ? {} : { commandId: options.commandId }),
+    events: normalized,
+  });
+  const outcomes = yield* input.applyStoredEvents(storedEvents);
+  return { storedEvents, outcomes };
+});
+
 const writeIfRunCurrentEffect = <NE, GE, AE, CE>(input: ConditionalWriteDeps<NE, GE, AE, CE>) =>
   Effect.fn("orchestrationV2.EventSink.writeIfRunCurrent")(function* (writeInput: {
     readonly guardPendingUserInputCancellations?: boolean;
@@ -115,16 +136,10 @@ const writeIfRunCurrentEffect = <NE, GE, AE, CE>(input: ConditionalWriteDeps<NE,
           }
         }
 
-        const normalized = yield* input.normalizeEvents(
-          writeInput.guardPendingUserInputCancellations === true
-            ? yield* input.guardUserInputCancellations(writeInput.events)
-            : writeInput.events,
-        );
-        const storedEvents = yield* input.eventStore.append({
-          ...(writeInput.commandId === undefined ? {} : { commandId: writeInput.commandId }),
-          events: normalized,
+        const { storedEvents, outcomes } = yield* appendNormalizedEvents(input, writeInput.events, {
+          commandId: writeInput.commandId,
+          guardPendingUserInputCancellations: writeInput.guardPendingUserInputCancellations,
         });
-        const outcomes = yield* input.applyStoredEvents(storedEvents);
         yield* input.effectOutbox.enqueue(writeInput.effects ?? []);
         return { committed: true as const, storedEvents, outcomes };
       }),
@@ -189,16 +204,10 @@ const writeIfProviderThreadOwnerEffect = <NE, GE, AE, CE>(
           };
         }
 
-        const normalized = yield* input.normalizeEvents(
-          writeInput.guardPendingUserInputCancellations === true
-            ? yield* input.guardUserInputCancellations(writeInput.events)
-            : writeInput.events,
-        );
-        const storedEvents = yield* input.eventStore.append({
-          ...(writeInput.commandId === undefined ? {} : { commandId: writeInput.commandId }),
-          events: normalized,
+        const { storedEvents, outcomes } = yield* appendNormalizedEvents(input, writeInput.events, {
+          commandId: writeInput.commandId,
+          guardPendingUserInputCancellations: writeInput.guardPendingUserInputCancellations,
         });
-        const outcomes = yield* input.applyStoredEvents(storedEvents);
         return { committed: true as const, storedEvents, outcomes };
       }),
       (result) =>
@@ -225,9 +234,7 @@ const writeIfStoredPayloadMatches = <NE, GE, AE, CE, E>(
         };
       }
 
-      const normalized = yield* input.normalizeEvents(events);
-      const storedEvents = yield* input.eventStore.append({ events: normalized });
-      const outcomes = yield* input.applyStoredEvents(storedEvents);
+      const { storedEvents, outcomes } = yield* appendNormalizedEvents(input, events);
       return { committed: true as const, storedEvents, outcomes };
     }),
     (result) =>

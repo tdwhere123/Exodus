@@ -94,6 +94,19 @@ export function consumeCloudReplayGuards(input: {
   ).pipe(Effect.map((created) => created.every(Boolean)));
 }
 
+const requireSecretUtf8 = <E>(
+  secrets: ServerSecretStore.ServerSecretStore["Service"],
+  name: string,
+  missing: E,
+) =>
+  secrets
+    .get(name)
+    .pipe(
+      Effect.flatMap((bytes) =>
+        Option.isSome(bytes) ? Effect.succeed(bytesToString(bytes.value)) : Effect.fail(missing),
+      ),
+    );
+
 export const makeCloudLinkInbound = Effect.fn("CloudLink.inbound")(function* <E>(input: {
   readonly secrets: ServerSecretStore.ServerSecretStore["Service"];
   readonly environment: ServerEnvironment.ServerEnvironment["Service"];
@@ -127,40 +140,61 @@ export const makeCloudLinkInbound = Effect.fn("CloudLink.inbound")(function* <E>
       ),
     );
 
+  const readCloudMintContext = Effect.fn("readCloudMintContext")(function* () {
+    const cloudMintPublicKey = yield* requireSecretUtf8(
+      input.secrets,
+      CLOUD_MINT_PUBLIC_KEY,
+      new EnvironmentAuth.ServerAuthCloudMintPublicKeyMissingError({}),
+    );
+    const relayIssuer = yield* input.secrets
+      .get(RELAY_ISSUER_SECRET)
+      .pipe(
+        Effect.flatMap((bytes) =>
+          Option.isSome(bytes)
+            ? Effect.succeed(bytesToString(bytes.value))
+            : requireSecretUtf8(
+                input.secrets,
+                RELAY_URL_SECRET,
+                new EnvironmentAuth.ServerAuthCloudRelayIssuerMissingError({}),
+              ),
+        ),
+      );
+    const environmentId = yield* input.environment.getEnvironmentId;
+    const linkedCloudUserId = yield* readInstalledCloudUserId;
+    const now = yield* DateTime.now;
+    return {
+      cloudMintPublicKey,
+      relayIssuer,
+      environmentId,
+      linkedCloudUserId,
+      now,
+      nowSeconds: Math.floor(now.epochMilliseconds / 1_000),
+    };
+  });
+
+  const consumeProofReplay = Effect.fn("consumeProofReplay")(function* (
+    request: "health" | "mint",
+    prefixes: { readonly jti: string; readonly nonce: string },
+    proof: { readonly jti: string; readonly nonce: string },
+    now: DateTime.Utc,
+  ) {
+    const consumedReplayGuards = yield* consumeCloudReplayGuards({
+      secrets: input.secrets,
+      names: [
+        yield* replayMarkerName(prefixes.jti, proof.jti),
+        yield* replayMarkerName(prefixes.nonce, proof.nonce),
+      ],
+      value: stringToBytes(DateTime.formatIso(now)),
+    });
+    if (!consumedReplayGuards) {
+      return yield* new CloudLinkProofReplayedError({ request });
+    }
+  });
+
   const answerHealthRequest = Effect.fn("environment.cloud.health")(
     function* (request: RelayCloudEnvironmentHealthRequest) {
-      const cloudMintPublicKey = yield* input.secrets
-        .get(CLOUD_MINT_PUBLIC_KEY)
-        .pipe(
-          Effect.flatMap((bytes) =>
-            Option.isSome(bytes)
-              ? Effect.succeed(bytesToString(bytes.value))
-              : Effect.fail(new EnvironmentAuth.ServerAuthCloudMintPublicKeyMissingError({})),
-          ),
-        );
-      const relayIssuer = yield* input.secrets
-        .get(RELAY_ISSUER_SECRET)
-        .pipe(
-          Effect.flatMap((bytes) =>
-            Option.isSome(bytes)
-              ? Effect.succeed(bytesToString(bytes.value))
-              : input.secrets
-                  .get(RELAY_URL_SECRET)
-                  .pipe(
-                    Effect.flatMap((fallbackBytes) =>
-                      Option.isSome(fallbackBytes)
-                        ? Effect.succeed(bytesToString(fallbackBytes.value))
-                        : Effect.fail(
-                            new EnvironmentAuth.ServerAuthCloudRelayIssuerMissingError({}),
-                          ),
-                    ),
-                  ),
-          ),
-        );
-      const environmentId = yield* input.environment.getEnvironmentId;
-      const linkedCloudUserId = yield* readInstalledCloudUserId;
-      const now = yield* DateTime.now;
-      const nowSeconds = Math.floor(now.epochMilliseconds / 1_000);
+      const { cloudMintPublicKey, relayIssuer, environmentId, linkedCloudUserId, now, nowSeconds } =
+        yield* readCloudMintContext();
       const proofOption = yield* verifyRelayJwt(RelayCloudEnvironmentHealthProofPayload, {
         publicKey: cloudMintPublicKey,
         token: request.proof,
@@ -178,17 +212,12 @@ export const makeCloudLinkInbound = Effect.fn("CloudLink.inbound")(function* <E>
         return yield* new CloudLinkProofRejectedError({ request: "health" });
       }
       const proof = proofOption.value;
-
-      const jtiSecretName = yield* replayMarkerName(CLOUD_HEALTH_JTI_PREFIX, proof.jti);
-      const nonceSecretName = yield* replayMarkerName(CLOUD_HEALTH_NONCE_PREFIX, proof.nonce);
-      const consumedReplayGuards = yield* consumeCloudReplayGuards({
-        secrets: input.secrets,
-        names: [jtiSecretName, nonceSecretName],
-        value: stringToBytes(DateTime.formatIso(now)),
-      });
-      if (!consumedReplayGuards) {
-        return yield* new CloudLinkProofReplayedError({ request: "health" });
-      }
+      yield* consumeProofReplay(
+        "health",
+        { jti: CLOUD_HEALTH_JTI_PREFIX, nonce: CLOUD_HEALTH_NONCE_PREFIX },
+        proof,
+        now,
+      );
 
       const descriptor = yield* input.environment.getDescriptor;
       const responseExpiresAt = DateTime.add(now, { minutes: 5 });
@@ -231,38 +260,8 @@ export const makeCloudLinkInbound = Effect.fn("CloudLink.inbound")(function* <E>
 
   const mintCredential = Effect.fn("environment.cloud.mintCredential")(
     function* (request: RelayCloudMintCredentialRequest) {
-      const cloudMintPublicKey = yield* input.secrets
-        .get(CLOUD_MINT_PUBLIC_KEY)
-        .pipe(
-          Effect.flatMap((bytes) =>
-            Option.isSome(bytes)
-              ? Effect.succeed(bytesToString(bytes.value))
-              : Effect.fail(new EnvironmentAuth.ServerAuthCloudMintPublicKeyMissingError({})),
-          ),
-        );
-      const relayIssuer = yield* input.secrets
-        .get(RELAY_ISSUER_SECRET)
-        .pipe(
-          Effect.flatMap((bytes) =>
-            Option.isSome(bytes)
-              ? Effect.succeed(bytesToString(bytes.value))
-              : input.secrets
-                  .get(RELAY_URL_SECRET)
-                  .pipe(
-                    Effect.flatMap((fallbackBytes) =>
-                      Option.isSome(fallbackBytes)
-                        ? Effect.succeed(bytesToString(fallbackBytes.value))
-                        : Effect.fail(
-                            new EnvironmentAuth.ServerAuthCloudRelayIssuerMissingError({}),
-                          ),
-                    ),
-                  ),
-          ),
-        );
-      const environmentId = yield* input.environment.getEnvironmentId;
-      const linkedCloudUserId = yield* readInstalledCloudUserId;
-      const now = yield* DateTime.now;
-      const nowSeconds = Math.floor(now.epochMilliseconds / 1_000);
+      const { cloudMintPublicKey, relayIssuer, environmentId, linkedCloudUserId, now, nowSeconds } =
+        yield* readCloudMintContext();
       const proofOption = yield* verifyRelayJwt(RelayCloudMintCredentialProofPayload, {
         publicKey: cloudMintPublicKey,
         token: request.proof,
@@ -281,17 +280,12 @@ export const makeCloudLinkInbound = Effect.fn("CloudLink.inbound")(function* <E>
         return yield* new CloudLinkProofRejectedError({ request: "mint" });
       }
       const proof = proofOption.value;
-
-      const jtiSecretName = yield* replayMarkerName(CLOUD_MINT_JTI_PREFIX, proof.jti);
-      const nonceSecretName = yield* replayMarkerName(CLOUD_MINT_NONCE_PREFIX, proof.nonce);
-      const consumedReplayGuards = yield* consumeCloudReplayGuards({
-        secrets: input.secrets,
-        names: [jtiSecretName, nonceSecretName],
-        value: stringToBytes(DateTime.formatIso(now)),
-      });
-      if (!consumedReplayGuards) {
-        return yield* new CloudLinkProofReplayedError({ request: "mint" });
-      }
+      yield* consumeProofReplay(
+        "mint",
+        { jti: CLOUD_MINT_JTI_PREFIX, nonce: CLOUD_MINT_NONCE_PREFIX },
+        proof,
+        now,
+      );
 
       const settings = yield* input.serverSettings.getSettings.pipe(
         Effect.catch(input.internalError("issue-credential")),

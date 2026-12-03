@@ -71,7 +71,6 @@ import {
   storageCleanupActivityAt,
   storageCleanupPullRequestMerged,
   storageCleanupThreadIdle,
-  threadIdle,
   worktreeCleanupEnabled,
   worktreeOwner,
   worktreeSettlementChain,

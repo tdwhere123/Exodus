@@ -254,6 +254,14 @@ export const make = Effect.gen(function* () {
     Effect.provideService(ProcessRunner.ProcessRunner, runner),
   );
   const configured = new Map<string, { config: DeviceHostConfig; scope: Scope.Closeable }>();
+  const registerHost = (
+    host: DeviceHostConfig,
+    instance: DeviceHost.DeviceHost["Service"],
+    hostScope: Scope.Closeable,
+  ) => {
+    hosts.set(host.id, instance);
+    configured.set(host.id, { config: host, scope: hostScope });
+  };
   const unchanged = (current: DeviceHostConfig, previous: DeviceHostConfig) =>
     current.kind === "ssh" && previous.kind === "ssh"
       ? current.label === previous.label &&
@@ -303,8 +311,7 @@ export const make = Effect.gen(function* () {
               Effect.provideService(Scope.Scope, hostScope),
               Effect.provide(simlockContext),
             );
-            hosts.set(host.id, instance);
-            configured.set(host.id, { config: host, scope: hostScope });
+            registerHost(host, instance, hostScope);
             // Ask the gateway now, so a refused token shows in Settings before anyone opens a device.
             if ((yield* settings.getSettings).enableDeviceSupport)
               yield* instance
@@ -322,8 +329,7 @@ export const make = Effect.gen(function* () {
               Effect.provideService(Scope.Scope, hostScope),
               Effect.provide(easContext),
             );
-            hosts.set(host.id, instance);
-            configured.set(host.id, { config: host, scope: hostScope });
+            registerHost(host, instance, hostScope);
             continue;
           }
           const instance = yield* SshDeviceHost.make(
@@ -347,8 +353,7 @@ export const make = Effect.gen(function* () {
                 .setHostStatus(host.id, { status, ...(detail ? { detail } : {}) })
                 .pipe(Effect.asVoid),
           ).pipe(Effect.provideService(Scope.Scope, hostScope), Effect.provide(hostContext));
-          hosts.set(host.id, instance);
-          configured.set(host.id, { config: host, scope: hostScope });
+          registerHost(host, instance, hostScope);
         }
         // Refresh again after removed scopes closed so a late status write from an old host cannot linger.
         if (added || removed.length > 0) yield* service.refreshHosts;

@@ -11,19 +11,20 @@ import * as LiveStreamBudget from "../../../platform/sqlite/LiveStreamBudget.ts"
 import { projectStoredEventForWire } from "../history/WireProjection.ts";
 import type * as EventStore from "../journal/EventStore.ts";
 
-export const makeEventSinkLive = (input: {
+export const makeEventSinkLive = Effect.fn("EventSink.live")(function* (input: {
   readonly eventStore: EventStore.EventStoreV2["Service"];
-  readonly liveEvents: PubSub.PubSub<OrchestrationV2StoredEvent>;
-  readonly liveEventsByType: Map<
+}) {
+  const liveEvents = yield* PubSub.unbounded<OrchestrationV2StoredEvent>();
+  const liveEventsByType = new Map<
     OrchestrationV2DomainEvent["type"],
     PubSub.PubSub<OrchestrationV2StoredEvent>
-  >;
-}) => {
+  >();
+
   const publishLiveEvents =
     /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
     Effect.fnUntraced(function* (events: ReadonlyArray<OrchestrationV2StoredEvent>) {
-      yield* PubSub.publishAll(input.liveEvents, events);
-      for (const [type, pubsub] of input.liveEventsByType) {
+      yield* PubSub.publishAll(liveEvents, events);
+      for (const [type, pubsub] of liveEventsByType) {
         yield* PubSub.publishAll(
           pubsub,
           events.filter((stored) => stored.event.type === type),
@@ -85,15 +86,15 @@ export const makeEventSinkLive = (input: {
       }).pipe(Stream.filter(matches));
     return Stream.unwrap(
       Effect.gen(function* () {
-        let pubsub = input.liveEvents;
+        let pubsub = liveEvents;
         if (streamInput?.eventType !== undefined) {
-          const existing = input.liveEventsByType.get(streamInput.eventType);
+          const existing = liveEventsByType.get(streamInput.eventType);
           if (existing !== undefined) {
             pubsub = existing;
           } else {
             const created = yield* PubSub.unbounded<OrchestrationV2StoredEvent>();
-            pubsub = input.liveEventsByType.get(streamInput.eventType) ?? created;
-            input.liveEventsByType.set(streamInput.eventType, pubsub);
+            pubsub = liveEventsByType.get(streamInput.eventType) ?? created;
+            liveEventsByType.set(streamInput.eventType, pubsub);
           }
         }
         const live = (fromSequence: number, project: typeof projectStoredEventForWire) => ({
@@ -118,4 +119,4 @@ export const makeEventSinkLive = (input: {
   };
 
   return { publishLiveEvents, stream };
-};
+});
