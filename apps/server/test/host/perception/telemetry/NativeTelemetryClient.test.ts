@@ -168,10 +168,12 @@ describe("NativeTelemetryClient.make", () => {
             return Effect.die("spawn should wait for a consumer" as never);
           }),
         ),
-        Effect.provide(SecureRandom.layerWebCrypto),
         Effect.provide(
-          ServerConfig.layerTest(process.cwd(), { prefix: "native-telemetry-lazy-" }).pipe(
-            Layer.provide(NodeServices.layer),
+          Layer.merge(
+            SecureRandom.layerWebCrypto,
+            ServerConfig.layerTest(process.cwd(), { prefix: "native-telemetry-lazy-" }).pipe(
+              Layer.provide(NodeServices.layer),
+            ),
           ),
         ),
       );

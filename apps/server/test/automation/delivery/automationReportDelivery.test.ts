@@ -820,8 +820,7 @@ it.effect(
         yield* sql`SELECT run_id FROM orchestration_v2_projection_runs WHERE thread_id = ${mainCaller.threadId}`,
       ).toHaveLength(0);
     }).pipe(
-      Effect.provide(WorkflowStore.layer),
-      Effect.provide(services),
+      Effect.provide(WorkflowStore.layer.pipe(Layer.provideMerge(services))),
       Effect.provideService(ObservationExecutionDueHint, hint),
     );
   },
