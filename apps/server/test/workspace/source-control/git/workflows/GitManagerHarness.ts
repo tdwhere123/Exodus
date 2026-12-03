@@ -42,6 +42,7 @@ import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts
 import * as ProjectSetupScriptRunner from "../../../../../src/workspace/project/worktrees/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../../../../../src/host/settings/serverSettings.ts";
 import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
+import * as VcsStatusAuthority from "../../../../../src/workspace/source-control/git/status/VcsStatusAuthority.ts";
 
 /** A change request the fake host reports. Omitted fields read as an open, undated request. */
 export type FakeChangeRequest = Omit<ChangeRequest, "provider" | "state" | "updatedAt"> & {
@@ -753,6 +754,7 @@ export function makeManager(input?: {
     }
     const manager = yield* GitManager.make.pipe(
       Effect.provide(layerManager),
+      Effect.provide(VcsStatusAuthority.layer),
       Effect.provideContext(stores),
     );
     return { manager, providerCalls };

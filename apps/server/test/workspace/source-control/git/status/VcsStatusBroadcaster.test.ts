@@ -30,6 +30,7 @@ import type { BackgroundScope } from "@exodus/contracts/execution";
 import { applyGitStatusStreamEvent } from "@exodus/shared/git";
 
 import * as VcsAutomaticFetchInterval from "../../../../../src/workspace/source-control/git/status/VcsAutomaticFetchInterval.ts";
+import * as VcsStatusAuthority from "../../../../../src/workspace/source-control/git/status/VcsStatusAuthority.ts";
 import * as VcsStatusBroadcaster from "../../../../../src/workspace/source-control/git/status/VcsStatusBroadcaster.ts";
 import * as BackgroundPolicy from "../../../../../src/host/perception/BackgroundPolicy.ts";
 import * as ServerConfig from "../../../../../src/platform/config/ServerConfig.ts";
@@ -416,6 +417,28 @@ describe("VcsStatusBroadcaster", () => {
       );
       assert.equal(state.localStatusCalls, reads + 1);
     }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
+  });
+
+  it.effect("subscription invalidation drops the published snapshot", () => {
+    const state = {
+      currentLocalStatus: baseLocalStatus,
+      currentRemoteStatus: baseRemoteStatus,
+      localStatusCalls: 0,
+      remoteStatusCalls: 0,
+      localInvalidationCalls: 0,
+      remoteInvalidationCalls: 0,
+    };
+    return Effect.gen(function* () {
+      const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+      yield* broadcaster.getStatus({ cwd: "/repo" });
+      const localCalls = state.localStatusCalls;
+      const remoteCalls = state.remoteStatusCalls;
+      const authority = yield* VcsStatusAuthority.VcsStatusAuthority;
+      yield* authority.invalidate("/repo");
+      yield* broadcaster.getStatus({ cwd: "/repo" });
+      assert.equal(state.localStatusCalls, localCalls + 1);
+      assert.equal(state.remoteStatusCalls, remoteCalls + 1);
+    }).pipe(Effect.provide(layerTestFor(state)));
   });
 
   it.effect("refreshes queued behind a running one share the next git status read", () => {
