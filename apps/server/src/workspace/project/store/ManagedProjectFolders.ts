@@ -71,7 +71,7 @@ export const scratchFolderRoot = (baseDir: string, path: Path.Path) =>
   path.resolve(baseDir, "scratch");
 
 /** Stable directory segment for one canonical Exodus home, so two homes never share a scratch root. */
-const scratchHomeScope = (canonicalHome: string) => {
+export const scratchHomeScope = (canonicalHome: string) => {
   let hash = 0xcbf29ce484222325n;
   for (let index = 0; index < canonicalHome.length; index += 1) {
     hash ^= BigInt(canonicalHome.charCodeAt(index));
@@ -272,8 +272,10 @@ const make = Effect.gen(function* () {
       (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative))
     );
   };
-  const claimScratchDirectory = (folder: string) =>
-    fileSystem.makeDirectory(folder, { recursive: true }).pipe(
+  const claimScratchDirectory = Effect.fn("ManagedProjectFolders.claimScratchDirectory")(function* (
+    folder: string,
+  ) {
+    const present = yield* fileSystem.makeDirectory(folder, { recursive: true }).pipe(
       Effect.as(true),
       Effect.catchIf(
         (error) => {
@@ -283,6 +285,23 @@ const make = Effect.gen(function* () {
         (error) => Effect.succeed(error.reason._tag === "AlreadyExists"),
       ),
     );
+    if (!present) return false;
+    const isDirectory = yield* fileSystem.stat(folder).pipe(
+      Effect.map((info) => info.type === "Directory"),
+      Effect.catch(() => Effect.succeed(false)),
+    );
+    if (!isDirectory) return false;
+    const nonce = yield* random.uuidV4().pipe(Effect.orElseSucceed(() => ""));
+    if (nonce.length === 0) return false;
+    const probe = path.join(folder, `.write-probe-${nonce}`);
+    const wrote = yield* fileSystem.makeDirectory(probe).pipe(
+      Effect.as(true),
+      Effect.catch(() => Effect.succeed(false)),
+    );
+    if (!wrote) return false;
+    yield* fileSystem.remove(probe).pipe(Effect.ignore);
+    return true;
+  });
   const scratchOutsideRepository = Effect.fn("ManagedProjectFolders.scratchOutsideRepository")(
     function* (repositoryRoot: string) {
       let outer = repositoryRoot;

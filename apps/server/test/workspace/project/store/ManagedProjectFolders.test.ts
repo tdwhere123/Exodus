@@ -235,6 +235,53 @@ it.effect("uses a private user directory when the checkout parent is not writabl
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
+it.effect(
+  "falls through to the private home when the first scratch directory already exists and is unusable",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sandbox = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-scratch-readonly-" });
+      const { checkout, baseDir } = yield* initCheckout(sandbox, "checkout");
+      const canonical = yield* fileSystem.realPath(baseDir);
+      const beside = path.join(
+        sandbox,
+        ".exodus-scratch",
+        ManagedProjectFolders.scratchHomeScope(canonical),
+      );
+      yield* fileSystem.makeDirectory(beside, { recursive: true });
+      yield* Effect.addFinalizer(() => fileSystem.chmod(beside, 0o755).pipe(Effect.ignore));
+      yield* fileSystem.chmod(beside, 0o555);
+      const privateHome = path.join(sandbox, "user-home");
+      yield* fileSystem.makeDirectory(privateHome);
+
+      const created = yield* Effect.gen(function* () {
+        const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const project = yield* scratch.ensureScratchProject;
+        const root = Option.getOrThrow(yield* scratch.scratchRoot);
+        return {
+          root,
+          isScratch: yield* scratch.isScratchProject(project.projectId),
+        };
+      }).pipe(
+        Effect.provide(layer(baseDir)),
+        Effect.provideService(HostProcess.HomeDirectory, privateHome),
+      );
+
+      const relative = path.relative(privateHome, created.root);
+      assert.isFalse(relative.startsWith("..") || path.isAbsolute(relative));
+      assert.equal(
+        relative.split(path.sep).slice(0, 2).join(path.sep),
+        path.join(".exodus", "no-project"),
+      );
+      assert.isFalse(created.root.startsWith(`${beside}${path.sep}`) || created.root === beside);
+      assert.isFalse(
+        created.root === checkout || created.root.startsWith(`${checkout}${path.sep}`),
+      );
+      assert.isTrue(created.isScratch);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
 it.effect("offers a Scratch folder when Git is not installed", () =>
   withScratch(
     ({ baseDir }) =>

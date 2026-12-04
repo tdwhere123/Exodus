@@ -221,6 +221,8 @@ export function PanelsLayoutSurface({
   const splitGroupRef = useGroupRef();
   const resourcesPanelRef = usePanelRef();
   const separatorRef = useRef<HTMLDivElement | null>(null);
+  const activityColumnRef = useRef<HTMLDivElement | null>(null);
+  const activityDropRefRef = useRef(activityDropRef);
   const splitSeparatorRef = useRef<HTMLDivElement | null>(null);
   const effectiveFrame = frame.revision >= appliedFrame.revision ? frame : appliedFrame;
   const resources = effectiveFrame.layout.resources;
@@ -240,6 +242,20 @@ export function PanelsLayoutSurface({
     enabled: showDockedResources,
     restore: () => resourcesPanelRef.current?.resize(engine.read().resources.preferredWidthPx),
   });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps the activity drop callback current without clearing the column
+  useLayoutEffect(() => {
+    activityDropRefRef.current = activityDropRef;
+    activityDropRefRef.current?.(activityColumnRef.current);
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- registers the activity column for the dock until this surface unmounts
+  useLayoutEffect(() => {
+    bindActivityColumn(activityColumnRef.current);
+    return () => {
+      activityDropRefRef.current?.(null);
+      bindActivityColumn(null);
+    };
+  }, []);
+
   const splitResizeRevisionRef = useSeparatorResize({
     engine,
     separatorRef: splitSeparatorRef,
@@ -372,10 +388,7 @@ export function PanelsLayoutSurface({
       >
         <Panel key="activity" id="activity" minSize={activityMinSize} data-ex-activity-panel="">
           <div
-            ref={(element) => {
-              activityDropRef?.(element);
-              bindActivityColumn(element);
-            }}
+            ref={activityColumnRef}
             data-ex-activity-column=""
             {...(rightDockReserve === null ? {} : { "data-right-dock": "open" })}
             style={

@@ -46,6 +46,38 @@ function GrowingComposer() {
   );
 }
 
+function BareColumn() {
+  const { placement } = useActivityRightDock(true);
+  return (
+    <div
+      ref={(node) => {
+        bindActivityColumn(node);
+      }}
+      data-testid="activity-column"
+      style={{ position: "relative", width: 1200, height: 760, overflow: "hidden" }}
+    >
+      <p data-testid="dock-height">{placement?.height ?? "closed"}</p>
+    </div>
+  );
+}
+
+function NarrowColumn() {
+  const { placement } = useActivityRightDock(true);
+  return (
+    <div
+      ref={(node) => {
+        bindActivityColumn(node);
+      }}
+      data-testid="activity-column"
+      style={{ position: "relative", width: 360, height: 760, overflow: "hidden" }}
+    >
+      <header data-slot="conversation-header" style={{ height: 48 }} />
+      <p data-testid="dock-width">{placement?.width ?? "closed"}</p>
+      <p data-testid="dock-right">{placement?.right ?? "closed"}</p>
+    </div>
+  );
+}
+
 function LateComposer() {
   const [showComposer, setShowComposer] = useState(false);
   return (
@@ -102,5 +134,27 @@ describe("activity right dock placement", () => {
       expect(Number(dockHeight(screen.container))).toBeLessThan(before - 100);
     });
     expect(column.clientHeight).toBe(height);
+  });
+
+  it("measures a wide column when neither the header nor the composer is mounted", async () => {
+    await using screen = await render(<BareColumn />);
+    await vi.waitFor(() => {
+      expect(dockHeight(screen.container)).not.toBe("closed");
+    });
+    expect(Number(dockHeight(screen.container))).toBeGreaterThan(0);
+  });
+
+  it("keeps a gap on a narrow column instead of covering it", async () => {
+    await using screen = await render(<NarrowColumn />);
+    await vi.waitFor(() => {
+      expect(screen.container.querySelector("[data-testid='dock-width']")?.textContent).not.toBe(
+        "closed",
+      );
+    });
+    const column = columnBox(screen.container);
+    const width = Number(screen.container.querySelector("[data-testid='dock-width']")?.textContent);
+    const right = Number(screen.container.querySelector("[data-testid='dock-right']")?.textContent);
+    expect(width).toBeGreaterThan(0);
+    expect(column.clientWidth - width - right).toBeGreaterThan(0);
   });
 });

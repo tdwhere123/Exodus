@@ -14,15 +14,17 @@
   box-sizing: border-box;
 }
 
-/* Linux desktop only. The floating window uses the existing floating radius; fullscreen stays square. */
-html[data-ex-window-radius="floating"],
-html[data-ex-window-radius="floating"] body {
-  background: transparent;
+/* Linux only. The shell is the document element; fullscreen drops the attribute. */
+html[data-ex-window-radius="floating"][data-exodus-shell]:not([data-slot="settings-theme-swatch"]) {
+  overflow: hidden;
+  border-radius: var(--ex-radius-floating);
+  background: transparent !important;
 }
 
-html[data-ex-window-radius="floating"]
-  [data-exodus-shell]:not([data-slot="settings-theme-swatch"]) {
-  border-radius: var(--ex-radius-floating);
+html[data-ex-window-radius="floating"] body,
+html[data-ex-window-radius="floating"] #root,
+html[data-ex-window-radius="floating"] #boot-shell {
+  background: transparent !important;
 }
 
 [data-exodus-shell] *,
