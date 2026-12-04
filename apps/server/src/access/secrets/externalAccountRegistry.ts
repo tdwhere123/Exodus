@@ -113,11 +113,11 @@ const make = Effect.gen(function* () {
   const create = Effect.fn("ExternalAccountRegistry.create")(function* (
     request: typeof ExternalAccountCreateRequest.Type,
   ) {
-    if (request.probeUrl !== undefined) {
-      yield* guardCredentialEndpoint(request.probeUrl, lookup).pipe(
-        Effect.mapError(() => rejected("url_rejected")),
-      );
-    }
+    const guardEndpoint = (url: string) =>
+      guardCredentialEndpoint(url, lookup).pipe(Effect.mapError(() => rejected("url_rejected")));
+    yield* guardEndpoint(request.authorizeUrl);
+    yield* guardEndpoint(request.tokenUrl);
+    if (request.probeUrl !== undefined) yield* guardEndpoint(request.probeUrl);
     const now = DateTime.formatIso(yield* DateTime.now);
     const scopes = yield* encodeScopes([...request.scopes]).pipe(
       Effect.mapError(() => rejected("invalid_request")),
@@ -129,10 +129,11 @@ const make = Effect.gen(function* () {
     const inserted = yield* query(sql<{ accountId: string }>`
       INSERT INTO exodus_external_accounts (
         account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
-        secret_generation, probe_url, created_at, updated_at, revoked_at
+        secret_generation, authorize_url, token_url, probe_url, created_at, updated_at, revoked_at
       ) VALUES (
         ${request.accountId}, ${request.connectorKind}, ${request.subject}, ${scopes},
-        ${credentialScopeKey}, 'pending', 1, ${request.probeUrl ?? null}, ${now}, ${now}, NULL
+        ${credentialScopeKey}, 'pending', 1, ${request.authorizeUrl}, ${request.tokenUrl},
+        ${request.probeUrl ?? null}, ${now}, ${now}, NULL
       )
       ON CONFLICT(account_id) DO NOTHING
       RETURNING account_id AS accountId

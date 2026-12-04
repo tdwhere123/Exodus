@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   ExternalAccountRegistry,
@@ -45,11 +46,11 @@ const tokenBody = (access: string, refresh: string, expires: number) =>
 
 const httpLayer = (posts: Ref.Ref<ReadonlyArray<string>>, release: Deferred.Deferred<void>) =>
   Layer.succeed(ExternalAccountHttp, {
-    postForm: (_url, body) =>
+    postForm: (request) =>
       Effect.gen(function* () {
-        yield* Ref.update(posts, (current) => [...current, body]);
-        if (body.includes("grant_type=refresh_token")) yield* Deferred.await(release);
-        const refresh = body.includes("grant_type=refresh_token");
+        yield* Ref.update(posts, (current) => [...current, request.body]);
+        if (request.body.includes("grant_type=refresh_token")) yield* Deferred.await(release);
+        const refresh = request.body.includes("grant_type=refresh_token");
         return {
           status: 200,
           bodyText: tokenBody(
@@ -100,11 +101,25 @@ it.effect("rejects a loopback token URL before storing a verifier", () =>
       release,
       Effect.gen(function* () {
         const accounts = yield* ExternalAccountRegistry;
+        const secrets = yield* ServerSecretStore;
+        const blockedCreate = yield* accounts
+          .create({
+            accountId: "mail-loop",
+            connectorKind: "mail",
+            subject: "ada@example.com",
+            scopes: ["mail.read"],
+            authorizeUrl: "https://example.com/authorize",
+            tokenUrl: "https://127.0.0.1/token",
+          })
+          .pipe(Effect.flip);
+        assert.equal(blockedCreate.reason, "url_rejected");
         yield* accounts.create({
           accountId: "mail-loop",
           connectorKind: "mail",
           subject: "ada@example.com",
           scopes: ["mail.read"],
+          authorizeUrl: "https://example.com/authorize",
+          tokenUrl: "https://example.com/token",
         });
         const blocked = yield* accounts
           .beginAuthorization({
@@ -118,6 +133,10 @@ it.effect("rejects a loopback token URL before storing a verifier", () =>
           .pipe(Effect.flip);
         assert.equal(blocked.reason, "url_rejected");
         assert.equal((yield* Ref.get(posts)).length, 0);
+        assert.equal(
+          (yield* secrets.get(externalAccountPendingSecretName("mail-loop")))._tag,
+          "None",
+        );
       }),
     );
   }),
@@ -140,6 +159,8 @@ it.effect("exchanges PKCE, single-flights refresh, and revoke leaves the profile
           connectorKind: "mail",
           subject: "ada@example.com",
           scopes: ["mail.read"],
+          authorizeUrl: "https://example.com/authorize",
+          tokenUrl: "https://example.com/token",
         });
         const fingerprint = externalAccountCredentialScopeKey("mail", "mail-main");
         assert.equal(created.credentialScopeKey, fingerprint);
@@ -261,6 +282,8 @@ it.effect("keeps token calls and probes on the configured https origin", () =>
         connectorKind: "mail",
         subject: "ada@example.com",
         scopes: ["mail.read"],
+        authorizeUrl: "https://auth.example/authorize",
+        tokenUrl: "https://auth.example/token",
       });
       const httpToken = yield* accounts
         .beginAuthorization({
@@ -280,6 +303,8 @@ it.effect("keeps token calls and probes on the configured https origin", () =>
         connectorKind: "mail",
         subject: "ada@example.com",
         scopes: ["mail.read"],
+        authorizeUrl: "https://auth.example/authorize",
+        tokenUrl: "https://auth.example/redirect-token",
         probeUrl: "https://api.example/me",
       });
       const begun = yield* accounts.beginAuthorization({
@@ -306,6 +331,8 @@ it.effect("keeps token calls and probes on the configured https origin", () =>
         connectorKind: "mail",
         subject: "ada@example.com",
         scopes: ["mail.read"],
+        authorizeUrl: "https://auth.example/authorize",
+        tokenUrl: "https://auth.example/token",
         probeUrl: "https://api.example/me",
       });
       const probeBegun = yield* accounts.beginAuthorization({
@@ -384,6 +411,8 @@ it.effect("deletes both ciphertexts when revoke is retried after a partial failu
         connectorKind: "mail",
         subject: "ada@example.com",
         scopes: ["mail.read"],
+        authorizeUrl: "https://auth.example/authorize",
+        tokenUrl: "https://auth.example/token",
       });
       yield* accounts.beginAuthorization({
         accountId: "mail-retry",
@@ -412,4 +441,407 @@ it.effect("deletes both ciphertexts when revoke is retried after a partial failu
       assert.equal((yield* secrets.get(pendingName))._tag, "None");
     }).pipe(Effect.provide(open));
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("fails closed when a credential destination is outside the account provider", () =>
+  Effect.gen(function* () {
+    const calls = yield* Ref.make<ReadonlyArray<string>>([]);
+    const hosts = yield* Ref.make<ReadonlyArray<string>>([]);
+    const exchange = Layer.succeed(OutboundHttpExchange, {
+      perform: (request) =>
+        Effect.gen(function* () {
+          yield* Ref.update(calls, (current) => [...current, request.url]);
+          if (request.method === "GET") {
+            return { status: 204, headers: {}, body: new Uint8Array() };
+          }
+          const expires = request.body?.includes("code=long") === true ? 7200 : 1;
+          return {
+            status: 200,
+            headers: {},
+            body: new TextEncoder().encode(tokenBody("access-1", "refresh-1", expires)),
+          };
+        }),
+    });
+    const dns = Layer.succeed(OutboundDnsLookup, {
+      resolve: (host: string) =>
+        Ref.update(hosts, (current) => [...current, host]).pipe(Effect.as(["1.1.1.1"])),
+    });
+    const config = ServerConfig.layerTest(process.cwd(), { prefix: "be14-provider-binding-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    );
+    const secrets = ServerSecretStoreLayer.layer.pipe(
+      Layer.provide(config),
+      Layer.provide(NodeServices.layer),
+    );
+    const runtime = externalAccountLayer.pipe(
+      Layer.provideMerge(
+        tokenLayer.pipe(Layer.provide(guardedHttpLayer), Layer.provide(exchange), Layer.provide(dns)),
+      ),
+      Layer.provide(dns),
+      Layer.provideMerge(secrets),
+      Layer.provideMerge(SqlitePersistence.layerMemory),
+      Layer.provide(NodeServices.layer),
+      Layer.provide(NodeCrypto.layer),
+    );
+    yield* Effect.gen(function* () {
+      const accounts = yield* ExternalAccountRegistry;
+      const store = yield* ServerSecretStore;
+      const tokens = yield* OAuthTokenManager;
+      const provider = {
+        authorizeUrl: "https://auth.example/authorize",
+        tokenUrl: "https://auth.example/token",
+        probeUrl: "https://api.example/me",
+      };
+      yield* accounts.create({
+        accountId: "mail-bind",
+        connectorKind: "mail",
+        subject: "ada@example.com",
+        scopes: ["mail.read"],
+        ...provider,
+      });
+      const outside = yield* accounts
+        .beginAuthorization({
+          accountId: "mail-bind",
+          authorizeUrl: provider.authorizeUrl,
+          tokenUrl: "https://evil.example/token",
+          clientId: "client",
+          redirectUri: "http://127.0.0.1/callback",
+          scopes: ["mail.read"],
+        })
+        .pipe(Effect.flip);
+      assert.equal(outside.reason, "url_rejected");
+      const sameOrigin = yield* accounts
+        .beginAuthorization({
+          accountId: "mail-bind",
+          authorizeUrl: provider.authorizeUrl,
+          tokenUrl: "https://auth.example/steal",
+          clientId: "client",
+          redirectUri: "http://127.0.0.1/callback",
+          scopes: ["mail.read"],
+        })
+        .pipe(Effect.flip);
+      assert.equal(sameOrigin.reason, "url_rejected");
+      assert.equal((yield* Ref.get(calls)).length, 0);
+      assert.equal((yield* Ref.get(hosts)).includes("evil.example"), false);
+      assert.equal(
+        (yield* store.get(externalAccountPendingSecretName("mail-bind")))._tag,
+        "None",
+      );
+
+      const begun = yield* accounts.beginAuthorization({
+        accountId: "mail-bind",
+        authorizeUrl: provider.authorizeUrl,
+        tokenUrl: provider.tokenUrl,
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      assert.equal(new URL(begun.authorizationUrl).origin, "https://auth.example");
+      const pendingName = externalAccountPendingSecretName("mail-bind");
+      const pending = yield* store.get(pendingName);
+      assert.equal(pending._tag, "Some");
+      if (pending._tag === "Some") {
+        const rewritten = JSON.parse(new TextDecoder().decode(pending.value)) as { tokenUrl: string };
+        rewritten.tokenUrl = "https://evil.example/token";
+        yield* store.set(pendingName, new TextEncoder().encode(JSON.stringify(rewritten)));
+      }
+      const tamperedPending = yield* accounts
+        .completeAuthorization({ accountId: "mail-bind", code: "short", state: begun.state })
+        .pipe(Effect.flip);
+      assert.equal(tamperedPending.reason, "url_rejected");
+      assert.equal((yield* Ref.get(calls)).length, 0);
+
+      const again = yield* accounts.beginAuthorization({
+        accountId: "mail-bind",
+        authorizeUrl: provider.authorizeUrl,
+        tokenUrl: provider.tokenUrl,
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      yield* accounts.completeAuthorization({
+        accountId: "mail-bind",
+        code: "short",
+        state: again.state,
+      });
+      const tokenName = externalAccountTokenSecretName("mail-bind");
+      const stored = yield* store.get(tokenName);
+      assert.equal(stored._tag, "Some");
+      if (stored._tag === "Some") {
+        const rewritten = JSON.parse(new TextDecoder().decode(stored.value)) as { tokenUrl: string };
+        rewritten.tokenUrl = "https://auth.example/steal";
+        yield* store.set(tokenName, new TextEncoder().encode(JSON.stringify(rewritten)));
+      }
+      const beforeRefresh = (yield* Ref.get(calls)).length;
+      const staleDestination = yield* tokens.accessToken("mail-bind").pipe(Effect.flip);
+      assert.equal(staleDestination.reason, "url_rejected");
+      assert.equal((yield* Ref.get(calls)).length, beforeRefresh);
+      assert.equal((yield* Ref.get(calls)).some((url) => url.endsWith("/steal")), false);
+
+      yield* accounts.create({
+        accountId: "mail-probe-bound",
+        connectorKind: "mail",
+        subject: "ada@example.com",
+        scopes: ["mail.read"],
+        ...provider,
+      });
+      const probeBegun = yield* accounts.beginAuthorization({
+        accountId: "mail-probe-bound",
+        authorizeUrl: provider.authorizeUrl,
+        tokenUrl: provider.tokenUrl,
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      yield* accounts.completeAuthorization({
+        accountId: "mail-probe-bound",
+        code: "long",
+        state: probeBegun.state,
+      });
+      const probed = yield* accounts.testConnection("mail-probe-bound");
+      assert.equal(probed.ok, true);
+      assert.equal((yield* Ref.get(calls)).includes(provider.probeUrl), true);
+      assert.equal((yield* Ref.get(calls)).some((url) => url.includes("evil.example")), false);
+    }).pipe(Effect.provide(runtime));
+  }),
+);
+
+it.effect("authorizes the same account again after the provider rejects the grant", () =>
+  Effect.gen(function* () {
+    const http = Layer.succeed(ExternalAccountHttp, {
+      postForm: (request) =>
+        Effect.succeed(
+          request.body.includes("grant_type=refresh_token")
+            ? { status: 400, bodyText: "invalid_grant" }
+            : {
+                status: 200,
+                bodyText: tokenBody(
+                  request.body.includes("code=again") ? "access-again" : "access-old",
+                  request.body.includes("code=again") ? "refresh-again" : "refresh-old",
+                  request.body.includes("code=again") ? 7200 : 1,
+                ),
+              },
+        ),
+      get: () => Effect.succeed({ status: 204, bodyText: "" }),
+    });
+    const dns = Layer.succeed(OutboundDnsLookup, {
+      resolve: () => Effect.succeed(["1.1.1.1"]),
+    });
+    const config = ServerConfig.layerTest(process.cwd(), { prefix: "be14-reauthorize-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    );
+    const secrets = ServerSecretStoreLayer.layer.pipe(
+      Layer.provide(config),
+      Layer.provide(NodeServices.layer),
+    );
+    const runtime = externalAccountLayer.pipe(
+      Layer.provideMerge(tokenLayer.pipe(Layer.provide(http), Layer.provide(dns))),
+      Layer.provide(dns),
+      Layer.provideMerge(secrets),
+      Layer.provideMerge(SqlitePersistence.layerMemory),
+      Layer.provide(NodeServices.layer),
+      Layer.provide(NodeCrypto.layer),
+    );
+    const provider = {
+      authorizeUrl: "https://auth.example/authorize",
+      tokenUrl: "https://auth.example/token",
+    };
+    yield* Effect.gen(function* () {
+      const accounts = yield* ExternalAccountRegistry;
+      const store = yield* ServerSecretStore;
+      const tokens = yield* OAuthTokenManager;
+      yield* accounts.create({
+        accountId: "mail-reauth",
+        connectorKind: "mail",
+        subject: "ada@example.com",
+        scopes: ["mail.read"],
+        ...provider,
+      });
+      const first = yield* accounts.beginAuthorization({
+        accountId: "mail-reauth",
+        ...provider,
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      yield* accounts.completeAuthorization({
+        accountId: "mail-reauth",
+        code: "first",
+        state: first.state,
+      });
+      const rejectedGrant = yield* tokens.accessToken("mail-reauth").pipe(Effect.flip);
+      assert.equal(rejectedGrant.reason, "token_rejected");
+      const waiting = yield* accounts.get("mail-reauth");
+      assert.equal(waiting?.status, "pending");
+      assert.equal(waiting?.revokedAt, null);
+      const tokenName = externalAccountTokenSecretName("mail-reauth");
+      assert.equal((yield* store.get(tokenName))._tag, "None");
+      assert.equal((yield* store.get(externalAccountPendingSecretName("mail-reauth")))._tag, "None");
+      const conflict = yield* accounts
+        .create({
+          accountId: "mail-reauth",
+          connectorKind: "mail",
+          subject: "ada@example.com",
+          scopes: ["mail.read"],
+          ...provider,
+        })
+        .pipe(Effect.flip);
+      assert.equal(conflict.reason, "conflict");
+      const second = yield* accounts.beginAuthorization({
+        accountId: "mail-reauth",
+        ...provider,
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      const restored = yield* accounts.completeAuthorization({
+        accountId: "mail-reauth",
+        code: "again",
+        state: second.state,
+      });
+      assert.equal(restored.status, "active");
+      assert.equal(yield* tokens.accessToken("mail-reauth"), "access-again");
+      const replacement = yield* store.get(tokenName);
+      assert.equal(replacement._tag, "Some");
+      if (replacement._tag === "Some") {
+        const text = new TextDecoder().decode(replacement.value);
+        assert.equal(text.includes("refresh-again"), true);
+        assert.equal(text.includes("refresh-old"), false);
+      }
+      const revoked = yield* accounts.revoke("mail-reauth");
+      assert.equal(revoked.status, "revoked");
+      const blocked = yield* accounts
+        .beginAuthorization({
+          accountId: "mail-reauth",
+          ...provider,
+          clientId: "client",
+          redirectUri: "http://127.0.0.1/callback",
+          scopes: ["mail.read"],
+        })
+        .pipe(Effect.flip);
+      assert.equal(blocked.reason, "revoked");
+    }).pipe(Effect.provide(runtime));
+  }),
+);
+
+it.effect("drops an old refresh that tries to write credentials after reauthorization", () =>
+  Effect.gen(function* () {
+    const http = Layer.effect(
+      ExternalAccountHttp,
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        let grants = 0;
+        return ExternalAccountHttp.of({
+          postForm: (request) =>
+            Effect.gen(function* () {
+              if (request.body.includes("grant_type=refresh_token")) {
+                yield* sql`
+                  UPDATE exodus_external_accounts
+                  SET status = 'pending', secret_generation = secret_generation + 1, revoked_at = NULL
+                  WHERE account_id = 'mail-stale' AND status <> 'revoked'
+                `;
+                return { status: 200, bodyText: tokenBody("stale-access", "stale-refresh", 3600) };
+              }
+              grants += 1;
+              return {
+                status: 200,
+                bodyText: tokenBody(
+                  grants === 1 ? "access-1" : "access-2",
+                  grants === 1 ? "refresh-1" : "refresh-2",
+                  grants === 1 ? 1 : 7200,
+                ),
+              };
+            }),
+          get: () => Effect.succeed({ status: 204, bodyText: "" }),
+        });
+      }),
+    );
+    const dns = Layer.succeed(OutboundDnsLookup, {
+      resolve: () => Effect.succeed(["1.1.1.1"]),
+    });
+    const config = ServerConfig.layerTest(process.cwd(), { prefix: "be14-stale-refresh-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    );
+    const secrets = ServerSecretStoreLayer.layer.pipe(
+      Layer.provide(config),
+      Layer.provide(NodeServices.layer),
+    );
+    const runtime = externalAccountLayer.pipe(
+      Layer.provideMerge(tokenLayer.pipe(Layer.provide(http), Layer.provide(dns))),
+      Layer.provide(dns),
+      Layer.provideMerge(secrets),
+      Layer.provideMerge(SqlitePersistence.layerMemory),
+      Layer.provide(NodeServices.layer),
+      Layer.provide(NodeCrypto.layer),
+    );
+    const provider = {
+      authorizeUrl: "https://auth.example/authorize",
+      tokenUrl: "https://auth.example/token",
+    };
+    yield* Effect.gen(function* () {
+      const accounts = yield* ExternalAccountRegistry;
+      const store = yield* ServerSecretStore;
+      const tokens = yield* OAuthTokenManager;
+      yield* accounts.create({
+        accountId: "mail-stale",
+        connectorKind: "mail",
+        subject: "ada@example.com",
+        scopes: ["mail.read"],
+        ...provider,
+      });
+      const begun = yield* accounts.beginAuthorization({
+        accountId: "mail-stale",
+        ...provider,
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      yield* accounts.completeAuthorization({
+        accountId: "mail-stale",
+        code: "first",
+        state: begun.state,
+      });
+      const dropped = yield* tokens.accessToken("mail-stale").pipe(Effect.flip);
+      assert.equal(dropped.reason, "token_rejected");
+      assert.equal((yield* accounts.get("mail-stale"))?.status, "pending");
+      const tokenName = externalAccountTokenSecretName("mail-stale");
+      assert.equal((yield* store.get(tokenName))._tag, "None");
+      yield* store.set(
+        tokenName,
+        new TextEncoder().encode(
+          JSON.stringify({
+            accessToken: "access-1",
+            refreshToken: "refresh-1",
+            expiresAtEpochMs: Date.now() + 3_600_000,
+            tokenType: "Bearer",
+            scopes: ["mail.read"],
+            tokenUrl: provider.tokenUrl,
+            clientId: "client",
+          }),
+        ),
+      );
+      const resurrected = yield* tokens.accessToken("mail-stale").pipe(Effect.flip);
+      assert.equal(resurrected.reason, "token_rejected");
+      const next = yield* accounts.beginAuthorization({
+        accountId: "mail-stale",
+        ...provider,
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      yield* accounts.completeAuthorization({
+        accountId: "mail-stale",
+        code: "second",
+        state: next.state,
+      });
+      assert.equal(yield* tokens.accessToken("mail-stale"), "access-2");
+      const stored = yield* store.get(tokenName);
+      assert.equal(stored._tag, "Some");
+      if (stored._tag === "Some") {
+        const text = new TextDecoder().decode(stored.value);
+        assert.equal(text.includes("stale-access"), false);
+        assert.equal(text.includes("access-2"), true);
+      }
+    }).pipe(Effect.provide(runtime));
+  }),
 );

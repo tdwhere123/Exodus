@@ -46,6 +46,8 @@ export const ExternalAccountCreateRequest = Schema.Struct({
   connectorKind: ConnectorKind,
   subject: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
   scopes: ScopeList,
+  authorizeUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
+  tokenUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
   probeUrl: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
 });
 export const ExternalAccountCreateResponse = Schema.Struct({

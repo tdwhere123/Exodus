@@ -39,7 +39,9 @@ import AutomationResumeFactSequence from "./domain/023_AutomationResumeFactSeque
 import SourceChangeSequence from "./domain/024_SourceChangeSequence.ts";
 import SpaceLayoutAndDraftProposals from "./domain/025_SpaceLayoutAndDraftProposals.ts";
 import DraftProposalApplyClaim from "./026_DraftProposalApplyClaim.ts";
-import ExternalAccounts from "./028_ExternalAccounts.ts";
+import ExternalAccounts, {
+  ensureExternalAccountProviderColumns,
+} from "./028_ExternalAccounts.ts";
 
 const migrationEntries = [
   [1, "EngineBaselineV2", EngineBaselineV2],
@@ -188,6 +190,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
     ([id]) => id > latest && (toMigrationInclusive === undefined || id <= toMigrationInclusive),
   );
   if (pending.length === 0) {
+    yield* ensureExternalAccountProviderColumns;
     yield* Effect.logDebug("Database schema is current");
     const newer = recorded.filter(({ id }) => id > migrationHead);
     if (newer.length > 0) {
@@ -219,6 +222,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
       ...(yield* apply.pipe(Effect.provideService(PersonaSeedStateDirectory, personaSeedStateDir))),
     );
   }
+  yield* ensureExternalAccountProviderColumns;
   yield* Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(
     Effect.annotateLogs({ migrations: executed.map(([id, name]) => `${id}_${name}`) }),
   );

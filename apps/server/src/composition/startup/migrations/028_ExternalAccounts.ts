@@ -12,6 +12,8 @@ export default Effect.gen(function* () {
       credential_scope_key TEXT NOT NULL UNIQUE CHECK (length(credential_scope_key) = 64),
       status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'revoked')),
       secret_generation INTEGER NOT NULL CHECK (secret_generation >= 1),
+      authorize_url TEXT NOT NULL CHECK (length(trim(authorize_url)) > 0),
+      token_url TEXT NOT NULL CHECK (length(trim(token_url)) > 0),
       probe_url TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
@@ -19,4 +21,21 @@ export default Effect.gen(function* () {
       CHECK (status <> 'revoked' OR revoked_at IS NOT NULL)
     ) STRICT
   `;
+});
+
+/** Columns added after the first 28 definition. A database that already recorded 28 still gains them. */
+export const ensureExternalAccountProviderColumns = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables = yield* sql<{ readonly name: string }>`
+    SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'exodus_external_accounts'
+  `;
+  if (tables.length === 0) return;
+  const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(exodus_external_accounts)`;
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has("authorize_url")) {
+    yield* sql`ALTER TABLE exodus_external_accounts ADD COLUMN authorize_url TEXT`;
+  }
+  if (!names.has("token_url")) {
+    yield* sql`ALTER TABLE exodus_external_accounts ADD COLUMN token_url TEXT`;
+  }
 });

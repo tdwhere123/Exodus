@@ -63,12 +63,19 @@ deadline, and the per-request dispatcher is closed on every exit.
 Credentialed token exchange, refresh, and Bearer probes use a separate
 policy: HTTPS only, bound to the configured provider origin, and no
 redirects, so `Authorization` and the token POST body never cross origins.
+The account row is that provider record. Authorize, token, and probe
+endpoints are stored together, and a destination that is not one of those
+endpoints fails closed. The credential HTTP wrapper takes the configured
+endpoint and the request URL as separate inputs.
 External accounts are migration 28 (`exodus_external_accounts`); id 27 stays
 unused on this branch. OAuth2 PKCE tokens live in `ServerSecretStore`,
 isolated from `GoogleProfileAuth`. Revoke marks the credential unusable
 immediately and deletes both ciphertexts on every attempt, including a retry
-after a partial delete. A real Google Cloud browser callback stays
-`NOT_VERIFIED`.
+after a partial delete. A provider rejection of an expired or withdrawn grant
+returns the same account to `pending` and bumps its secret generation, so
+that account id can be authorized again. An explicit revoke stays `revoked`.
+A refresh that still holds the previous generation cannot write the old
+credentials back. A real Google Cloud browser callback stays `NOT_VERIFIED`.
 
 | File | Reason | Call boundary | Regression tests |
 | --- | --- | --- | --- |
