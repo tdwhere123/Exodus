@@ -5,6 +5,7 @@ import {
 } from "@exodus/client-runtime/execution";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ClientSettings, ServerProvider, ServerSettings } from "@exodus/contracts/host";
 import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
@@ -213,16 +214,14 @@ export function mapModelsFromProviders(input: MapModelsInput): ModelsSettingsDat
     });
   }
 
-  const readyCount = providers.filter((p) => p.status === "connected").length;
-  const errorProvider = serverProviders.find((p) => p.status === "error");
+  const piProvider = serverProviders.find((provider) => provider.driver === PI_DRIVER_KIND);
   const runtimeStatus: RuntimeHealthStatus =
-    serverProviders.length === 0
+    !piProvider?.installed || !piProvider.enabled || piProvider.status === "disabled"
       ? "offline"
-      : errorProvider && readyCount === 0
+      : piProvider.status === "error" ||
+          (piProvider.status === "warning" && piProvider.auth.status !== "unauthenticated")
         ? "degraded"
-        : readyCount > 0
-          ? "healthy"
-          : "degraded";
+        : "healthy";
 
   const selection = input.serverSettings?.textGenerationModelSelection;
   const reasoningOption = selection?.options?.find((opt) => opt.id === "reasoningEffort");
@@ -230,9 +229,9 @@ export function mapModelsFromProviders(input: MapModelsInput): ModelsSettingsDat
 
   return {
     runtime: {
-      version: input.runtimeVersion?.trim() || "Pi",
+      version: input.runtimeVersion?.trim() || piProvider?.version?.trim() || "Pi",
       status: runtimeStatus,
-      ...(errorProvider?.message ? { detail: errorProvider.message } : {}),
+      ...(runtimeStatus !== "healthy" && piProvider?.message ? { detail: piProvider.message } : {}),
     },
     providers,
     availableModels,

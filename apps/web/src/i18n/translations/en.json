@@ -3670,13 +3670,12 @@
   "dde8a278dc40701a": "No default model (unready)",
   "2912067aa0ef0c57": "Recheck providers",
   "907da27b3fb4ec3b": "Your Bot will be saved as unready until you choose a model.",
-  "1b4fa45dbaca4b1d": "Provider settings",
+  "09f929a5fad84fcf": "Discovering models…",
+  "49be40eefa2db82e": "You’re signed in, but no models were discovered.",
   "6b0b5d414ab6169a": "Connect a provider to choose a model for your Bot.",
-  "0ea7d81b76b5b2fd": "No Pi model is ready yet. Connect a provider in settings or continue now to create an unready Bot and configure a model later.",
   "c3d98137e19ad045": "Create Bot without model (configure later)",
+  "1b4fa45dbaca4b1d": "Provider settings",
   "2e68c8a594b8528b": "Manage or add another provider",
-  "8d33fc1be9e7ed4f": "Preparing your study…",
-  "a729e3d2e50c428b": "Unable to load your workspace right now.",
   "83e4f2a18139a38a": [
     "Step ",
     {
@@ -3686,6 +3685,8 @@
     },
     " of 2"
   ],
+  "8d33fc1be9e7ed4f": "Preparing your study…",
+  "a729e3d2e50c428b": "Unable to load your workspace right now.",
   "8e44a3d6eaee4502": "Connect a model",
   "a5141c00da84cb0b": "Create your first neighbor",
   "0c1b1b0a6c00fc85": "Choose a default Pi model, or skip and connect one later.",

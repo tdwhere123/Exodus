@@ -48,7 +48,11 @@ interface FlowOwner {
 
 interface AuthObservation {
   readonly scope: string;
-  readonly phase: ProviderAuthState["phase"];
+  readonly state: ProviderAuthState;
+}
+
+interface AuthSettlement {
+  readonly scope: string;
   readonly flowId: string | null;
 }
 
@@ -168,6 +172,7 @@ export function useProviderAuthController({
   const piProvider = resolvePrimaryPiProvider(serverProviders);
   const instanceId = piProvider?.instanceId;
   const scope = environmentId && instanceId ? JSON.stringify([environmentId, instanceId]) : null;
+  const refreshScope = scope ?? JSON.stringify([environmentId, null]);
   const canAuthenticate = Boolean(scope && piProvider?.setup?.canAuthenticate);
   const { data: authState } = useEnvironmentQuery(
     environmentId && instanceId && canAuthenticate
@@ -191,10 +196,21 @@ export function useProviderAuthController({
     readonly busy: boolean;
     readonly error: string | null;
   }>({ scope: null, busy: false, error: null });
+  const [refreshState, setRefreshState] = useState<{
+    readonly scope: string;
+    readonly refreshing: boolean;
+    readonly error: string | null;
+  } | null>(null);
   const activeCommand = useRef<{ readonly scope: string } | null>(null);
+  const activeRefresh = useRef<{
+    readonly scope: string;
+    readonly promise: Promise<boolean>;
+  } | null>(null);
   const lastObservation = useRef<AuthObservation | null>(null);
-  const pendingSuccessReceipt = useRef<Pick<AuthObservation, "scope" | "flowId"> | null>(null);
+  const pendingSuccessObservation = useRef<AuthSettlement | null>(null);
+  const pendingSuccessReceipt = useRef<AuthSettlement | null>(null);
   const isCurrentScope = useStableCallback((target: string | null) => scope === target);
+  const isCurrentRefreshScope = useStableCallback((target: string) => refreshScope === target);
   const busy = commandState.scope === scope && commandState.busy;
   const error = commandState.scope === scope ? commandState.error : null;
   const activeFlow = projectProviderAuthFlow(scope, activeFlowOwner, authState);
@@ -209,18 +225,49 @@ export function useProviderAuthController({
     onError?.(message);
   };
 
-  const refreshCatalog = async (targetEnvironment: EnvironmentId, targetScope: string | null) => {
-    try {
-      authResultValue(await refreshProviders({ environmentId: targetEnvironment, input: {} }));
-      return true;
-    } catch {
-      reportError(targetScope, gt("Could not recheck providers. Try refreshing again."));
-      return false;
+  const refreshCatalog = async (
+    targetEnvironment: EnvironmentId,
+    targetInstance: ProviderInstanceId | undefined,
+    targetScope: string,
+    refreshModels: boolean,
+  ) => {
+    if (activeRefresh.current?.scope === targetScope) return activeRefresh.current.promise;
+    const refresh = {
+      scope: targetScope,
+      promise: refreshProviders({
+        environmentId: targetEnvironment,
+        input: targetInstance === undefined ? {} : { instanceId: targetInstance, refreshModels },
+      }).then(
+        (result) => result._tag === "Success",
+        () => false,
+      ),
+    };
+    activeRefresh.current = refresh;
+    setRefreshState({ scope: targetScope, refreshing: true, error: null });
+    const refreshed = await refresh.promise;
+    if (activeRefresh.current === refresh) {
+      activeRefresh.current = null;
+      const error = refreshed ? null : gt("Could not recheck providers. Try refreshing again.");
+      setRefreshState({ scope: targetScope, refreshing: false, error });
+      if (error && isCurrentRefreshScope(targetScope)) onError?.(error);
     }
+    return refreshed;
   };
 
-  const finishAuth = async (targetEnvironment: EnvironmentId, targetScope: string) => {
-    if ((await refreshCatalog(targetEnvironment, targetScope)) && isCurrentScope(targetScope)) {
+  const finishAuth = async (target: AuthTarget, refreshModels = true) => {
+    // A recheck already in flight may have started before credentials changed.
+    const previousRefresh = activeRefresh.current;
+    if (previousRefresh?.scope === target.scope) await previousRefresh.promise;
+    if (!isCurrentScope(target.scope)) return;
+    if (
+      (await refreshCatalog(
+        target.environmentId,
+        target.instanceId,
+        target.scope,
+        refreshModels,
+      )) &&
+      isCurrentScope(target.scope)
+    ) {
       onSaved?.();
     }
   };
@@ -231,42 +278,45 @@ export function useProviderAuthController({
       nextAuthState: ProviderAuthState | null | undefined,
       isBusy: boolean,
     ) => {
-      const previous = lastObservation.current;
-      if (previous && previous.scope !== nextScope) lastObservation.current = null;
-      if (!nextScope || !environmentId || !nextAuthState) return;
-      // Let a local command process its receipt before the subscription handles the same settlement.
-      if (nextAuthState.phase === "succeeded" && isBusy) return;
-      lastObservation.current = {
-        scope: nextScope,
-        phase: nextAuthState.phase,
-        flowId: nextAuthState.flowId,
-      };
+      if (lastObservation.current?.scope !== nextScope) lastObservation.current = null;
+      if (pendingSuccessObservation.current?.scope !== nextScope)
+        pendingSuccessObservation.current = null;
+      if (pendingSuccessReceipt.current?.scope !== nextScope) pendingSuccessReceipt.current = null;
+      if (!nextScope || !environmentId || !instanceId) return;
+      const previous = lastObservation.current?.state;
+      if (nextAuthState && nextAuthState !== previous) {
+        lastObservation.current = { scope: nextScope, state: nextAuthState };
+        if (nextAuthState.phase === "succeeded") {
+          // The terminal push can be the first render of this flow, and Pi clears its flowId.
+          pendingSuccessObservation.current = {
+            scope: nextScope,
+            flowId: nextAuthState.flowId ?? previous?.flowId ?? null,
+          };
+        } else if (
+          nextAuthState.phase === "failed" &&
+          !isBusy &&
+          error === null &&
+          previous?.flowId &&
+          previous.flowId === activeFlowOwner?.flowId
+        ) {
+          reportError(nextScope, gt("Provider sign-in failed. Try again."));
+        }
+      }
+      // Keep a push received during a command until its receipt can account for the same success.
+      const settlement = pendingSuccessObservation.current;
+      if (!settlement || isBusy) return;
+      pendingSuccessObservation.current = null;
       const receipt = pendingSuccessReceipt.current;
+      pendingSuccessReceipt.current = null;
       if (
-        nextAuthState.flowId &&
-        receipt?.scope === nextScope &&
-        receipt.flowId !== nextAuthState.flowId
+        receipt &&
+        (settlement.flowId === null ||
+          receipt.flowId === null ||
+          receipt.flowId === settlement.flowId)
       ) {
-        pendingSuccessReceipt.current = null;
-      }
-      if (previous?.scope !== nextScope) return;
-      if (
-        nextAuthState.phase === "failed" &&
-        !isBusy &&
-        error === null &&
-        previous.flowId &&
-        previous.flowId === activeFlowOwner?.flowId
-      ) {
-        reportError(nextScope, gt("Provider sign-in failed. Try again."));
-      }
-      if (nextAuthState.phase !== "succeeded" || previous.phase === "succeeded") return;
-      // Pi clears flowId on success. Recover it from the preceding live flow, when available.
-      const flowId = nextAuthState.flowId ?? previous.flowId;
-      if (receipt?.scope === nextScope && (flowId === null || receipt.flowId === flowId)) {
-        pendingSuccessReceipt.current = null;
         return;
       }
-      void finishAuth(environmentId, nextScope);
+      void finishAuth({ environmentId, instanceId, scope: nextScope });
     },
   );
 
@@ -331,12 +381,13 @@ export function useProviderAuthController({
     if (isCurrentScope(target.scope)) {
       pendingSuccessReceipt.current = { scope: target.scope, flowId };
     }
-    await finishAuth(target.environmentId, target.scope);
+    await finishAuth(target);
   };
 
   const saveCredentials: ProviderAuthActions["onSaveApiKey"] = (_providerId, methodId, values) =>
     runAction(
       async (target) => {
+        pendingSuccessReceipt.current = null;
         const started = authResultValue(
           await startAuth({
             environmentId: target.environmentId,
@@ -368,6 +419,7 @@ export function useProviderAuthController({
     activeFlow,
     onStartOAuth: async (providerId, methodId) => {
       await runAction(async (target) => {
+        pendingSuccessReceipt.current = null;
         const owner = { scope: target.scope, providerId, methodId, flowId: null };
         setActiveFlowOwner(owner);
         const state = authResultValue(
@@ -451,7 +503,7 @@ export function useProviderAuthController({
             );
           }
         }
-        await finishAuth(environmentId, target.scope);
+        await finishAuth(target, false);
       }, gt("Could not disconnect the provider.")),
     onOpenExternalUrl: (url) => void openExternalUrl(url),
   };
@@ -461,8 +513,10 @@ export function useProviderAuthController({
       ? projectProviderDirectory(piProvider, authState, serverSettings, clientSettings)
       : [],
     providerAuth: canAuthenticate ? providerAuth : undefined,
+    refreshing: refreshState?.scope === refreshScope && refreshState.refreshing,
+    refreshError: refreshState?.scope === refreshScope ? refreshState.error : null,
     onRefreshProviders: () => {
-      if (environmentId) void refreshCatalog(environmentId, scope);
+      if (environmentId) void refreshCatalog(environmentId, instanceId, refreshScope, true);
     },
   };
 }

@@ -4,8 +4,10 @@ import type { ServerProvider } from "@exodus/contracts/host";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
+import { useSyncExternalStore } from "react";
 
 import { useProviderAuthController } from "~/domains/settings/connected/useProviderAuthController";
+import { getI18nSnapshot, persistGTLocale, subscribeI18n } from "~/i18n/runtime";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import {
   newExodusRequestId,
@@ -26,15 +28,14 @@ const IDLE_PROVIDERS_ATOM = Atom.make<ReadonlyArray<ServerProvider> | null>(null
 
 export function ConnectedOnboardingFlow({
   environmentId,
-  providers,
   defaultStep,
   onOpenProviderSettings,
-  onRefreshProviders,
   onCompleted,
   showWordmark,
   className,
 }: ConnectedOnboardingFlowProps) {
   const gt = useGT();
+  const { locale } = useSyncExternalStore(subscribeI18n, getI18nSnapshot, getI18nSnapshot);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const targetEnvironmentId = environmentId === undefined ? primaryEnvironmentId : environmentId;
   const projection = useExodusDomainProjection(targetEnvironmentId);
@@ -44,7 +45,7 @@ export function ConnectedOnboardingFlow({
       ? IDLE_PROVIDERS_ATOM
       : serverEnvironment.providersValueAtom(targetEnvironmentId),
   );
-  const resolvedProviders = providers ?? liveProviders ?? EMPTY_SERVER_PROVIDERS;
+  const resolvedProviders = liveProviders ?? EMPTY_SERVER_PROVIDERS;
   const providerController = useProviderAuthController({
     environmentId: targetEnvironmentId,
     serverProviders: resolvedProviders,
@@ -91,6 +92,8 @@ export function ConnectedOnboardingFlow({
   return (
     <OnboardingFlow
       key={targetEnvironmentId}
+      locale={locale.startsWith("zh") ? "zh" : "en"}
+      onLocaleChange={persistGTLocale}
       status={flowStatus}
       errorMessage={projectionError}
       domainState={projection.state}
@@ -98,9 +101,11 @@ export function ConnectedOnboardingFlow({
       providers={resolvedProviders}
       providerDirectory={providerController.providerDirectory}
       providerAuth={providerController.providerAuth}
+      refreshingProviders={providerController.refreshing}
+      providerRefreshError={providerController.refreshError}
       defaultStep={defaultStep}
       onOpenProviderSettings={onOpenProviderSettings}
-      onRefreshProviders={onRefreshProviders ?? providerController.onRefreshProviders}
+      onRefreshProviders={providerController.onRefreshProviders}
       onCreateBot={handleCreateBot}
       onCompleted={onCompleted}
       showWordmark={showWordmark}

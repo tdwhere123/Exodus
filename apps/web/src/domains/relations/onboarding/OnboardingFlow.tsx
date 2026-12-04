@@ -22,6 +22,7 @@ import {
   X,
 } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
+import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import {
@@ -306,6 +307,8 @@ function OnboardingModelStep({
   providers,
   providerDirectory,
   providerAuth,
+  refreshingProviders,
+  providerRefreshError,
   readyModels,
   selectedModel,
   onSelectModel,
@@ -313,7 +316,10 @@ function OnboardingModelStep({
   onContinueWithoutModel,
   onOpenProviderSettings,
   onRefreshProviders,
-}: Pick<OnboardingFlowProps, "providerDirectory" | "providerAuth"> & {
+}: Pick<
+  OnboardingFlowProps,
+  "providerDirectory" | "providerAuth" | "refreshingProviders" | "providerRefreshError"
+> & {
   readonly providers: ReadonlyArray<OnboardingProviderSummary>;
   readonly readyModels: ReadonlyArray<OnboardingModelOption>;
   readonly selectedModel: OnboardingModelOption | null;
@@ -328,12 +334,15 @@ function OnboardingModelStep({
   const [manageProviders, setManageProviders] = useState(false);
   const hasModels = readyModels.length > 0;
   const hasDirectory = Boolean(providerDirectory?.length && providerAuth);
+  const hasConnectedProvider =
+    providerDirectory?.some((provider) => provider.connected) ||
+    providers.some((provider) => provider.authStatus === "authenticated");
 
   const recheckProviders = onRefreshProviders ? (
     <Button
       type="button"
-      variant={hasDirectory ? "ghost-muted" : "secondary"}
-      disabled={providerAuth?.busy}
+      variant="secondary"
+      disabled={refreshingProviders || providerAuth?.busy}
       onClick={onRefreshProviders}
     >
       <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
@@ -361,52 +370,44 @@ function OnboardingModelStep({
               </span>
             </div>
           ) : null}
-          <div data-slot="onboarding-actions">
-            <Button type="button" onClick={onContinue}>
-              <T>Continue</T>
-              <CaretRight size={14} weight="regular" aria-hidden="true" />
-            </Button>
-            {!hasDirectory && onOpenProviderSettings ? (
-              <Button type="button" variant="ghost-muted" onClick={onOpenProviderSettings}>
-                <Gear size={14} weight="regular" aria-hidden="true" />
-                <T>Provider settings</T>
-              </Button>
-            ) : null}
-          </div>
         </>
-      ) : hasDirectory ? (
-        <p data-slot="onboarding-provider-prompt">
-          <T>Connect a provider to choose a model for your Bot.</T>
+      ) : null}
+      {refreshingProviders ? (
+        <p data-slot="onboarding-provider-prompt" role="status">
+          <Spinner size="sm" aria-hidden="true" />
+          <T>Discovering models…</T>
         </p>
-      ) : (
-        <>
-          <div data-slot="onboarding-unready-callout">
-            <span data-slot="onboarding-callout-dot" aria-hidden="true" />
-            <span>
-              <T>
-                No Pi model is ready yet. Connect a provider in settings or continue now to create
-                an unready Bot and configure a model later.
-              </T>
-            </span>
-          </div>
-          <div data-slot="onboarding-actions">
-            {onOpenProviderSettings ? (
-              <Button type="button" variant="default" onClick={onOpenProviderSettings}>
-                <Gear size={14} weight="regular" aria-hidden="true" />
-                <T>Provider settings</T>
-              </Button>
-            ) : null}
-            {recheckProviders}
-            <Button
-              type="button"
-              variant={onOpenProviderSettings ? "ghost-muted" : "default"}
-              onClick={onContinueWithoutModel}
-            >
-              <T>Create Bot without model (configure later)</T>
-            </Button>
-          </div>
-        </>
-      )}
+      ) : !hasModels ? (
+        <p data-slot="onboarding-provider-prompt">
+          {hasConnectedProvider ? (
+            <T>You’re signed in, but no models were discovered.</T>
+          ) : (
+            <T>Connect a provider to choose a model for your Bot.</T>
+          )}
+        </p>
+      ) : null}
+      {providerRefreshError ? (
+        <div role="alert" data-slot="onboarding-error">
+          {providerRefreshError}
+        </div>
+      ) : null}
+      <div data-slot="onboarding-actions">
+        <Button
+          type="button"
+          size={hasModels ? "default" : "multiline"}
+          onClick={hasModels ? onContinue : onContinueWithoutModel}
+        >
+          {hasModels ? <T>Continue</T> : <T>Create Bot without model (configure later)</T>}
+          <CaretRight size={14} weight="regular" aria-hidden="true" />
+        </Button>
+        {!hasDirectory && onOpenProviderSettings ? (
+          <Button type="button" variant="secondary" onClick={onOpenProviderSettings}>
+            <Gear size={14} weight="regular" aria-hidden="true" />
+            <T>Provider settings</T>
+          </Button>
+        ) : null}
+        {!hasModels ? recheckProviders : null}
+      </div>
       {hasDirectory && providerDirectory && providerAuth ? (
         <>
           {hasModels ? (
@@ -436,14 +437,6 @@ function OnboardingModelStep({
               />
             ) : null}
           </div>
-          {!hasModels ? (
-            <div data-slot="onboarding-actions">
-              {recheckProviders}
-              <Button type="button" variant="ghost-muted" onClick={onContinueWithoutModel}>
-                <T>Create Bot without model (configure later)</T>
-              </Button>
-            </div>
-          ) : null}
         </>
       ) : null}
     </div>
@@ -451,6 +444,8 @@ function OnboardingModelStep({
 }
 
 export function OnboardingFlow({
+  locale = "en",
+  onLocaleChange,
   status = "ready",
   errorMessage = null,
   domainState,
@@ -459,6 +454,8 @@ export function OnboardingFlow({
   providers,
   providerDirectory,
   providerAuth,
+  refreshingProviders,
+  providerRefreshError,
   defaultStep = "model",
   step: controlledStep,
   onStepChange,
@@ -480,18 +477,42 @@ export function OnboardingFlow({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const inFlightRef = useRef(false);
+  const currentStep = controlledStep ?? internalStep;
+  const header = (
+    <header data-slot="onboarding-header">
+      {showWordmark ? <ExodusWordmark size="compact" /> : null}
+      {status === "ready" ? (
+        <span data-slot="onboarding-step-label">
+          <T>
+            Step <Var>{currentStep === "model" ? 1 : 2}</Var> of 2
+          </T>
+        </span>
+      ) : null}
+      {onLocaleChange ? (
+        <SegmentedControl
+          ariaLabel={gt("UI language")}
+          items={[
+            // oxlint-disable-next-line exodus/no-untranslated-copy -- Show the native language name in every locale.
+            { id: "zh", label: "中文" },
+            // oxlint-disable-next-line exodus/no-untranslated-copy -- Show the native language name in every locale.
+            { id: "en", label: "English" },
+          ]}
+          value={locale}
+          onValueChange={onLocaleChange}
+        />
+      ) : null}
+    </header>
+  );
 
   if (status === "loading" || status === "error") {
     return (
-      <section
-        aria-busy={status === "loading" ? "true" : undefined}
-        className={cn(className)}
-        data-slot="onboarding-flow"
-        data-status={status}
-        role={status === "error" ? "alert" : undefined}
-      >
-        <div data-slot="onboarding-state">
-          {showWordmark ? <ExodusWordmark size="compact" /> : null}
+      <section className={cn(className)} data-slot="onboarding-flow" data-status={status}>
+        {header}
+        <div
+          data-slot="onboarding-state"
+          aria-busy={status === "loading" ? "true" : undefined}
+          role={status === "error" ? "alert" : undefined}
+        >
           {status === "loading" ? (
             <>
               <Spinner size="md" tone="muted" />
@@ -523,7 +544,6 @@ export function OnboardingFlow({
     (domainState !== undefined ? selectIsOnboardingRequired(domainState) : true);
   if (!isRequired) return null;
 
-  const currentStep = controlledStep ?? internalStep;
   const goToStep = (nextStep: OnboardingStep) => {
     setSubmissionError(null);
     if (controlledStep === undefined) setInternalStep(nextStep);
@@ -593,14 +613,7 @@ export function OnboardingFlow({
       data-step={currentStep}
       data-unready-bot={selectedModel === null ? "true" : "false"}
     >
-      <header data-slot="onboarding-header">
-        {showWordmark ? <ExodusWordmark size="compact" /> : null}
-        <span data-slot="onboarding-step-label">
-          <T>
-            Step <Var>{currentStep === "model" ? 1 : 2}</Var> of 2
-          </T>
-        </span>
-      </header>
+      {header}
 
       <div data-slot="onboarding-center">
         <div data-slot="onboarding-stage">
@@ -629,6 +642,8 @@ export function OnboardingFlow({
             providers={resolvedCatalog.providers}
             providerDirectory={providerDirectory}
             providerAuth={providerAuth}
+            refreshingProviders={refreshingProviders}
+            providerRefreshError={providerRefreshError}
             readyModels={readyModels}
             selectedModel={selectedModel}
             onSelectModel={handleSelectModel}

@@ -48,8 +48,6 @@ import {
   useExodusDomainProjection,
   useExodusObservationProjection,
 } from "~/state/exodus";
-import { serverEnvironment } from "~/state/server";
-import { useAtomCommand } from "~/state/use-atom-command";
 import { IdentificationCard } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import { PopoverCreateHandle, PopoverTrigger } from "~/ui/overlays/popover";
@@ -153,9 +151,6 @@ export function ExodusAppWorkspace() {
     defaultSpaceStore.getSnapshot,
   );
   const { effectiveLayout, revision } = space;
-  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
-    reportFailure: false,
-  });
 
   const { theme, setTheme } = useTheme();
   const projects = useProjects();
@@ -443,9 +438,6 @@ export function ExodusAppWorkspace() {
             environmentId={environmentId}
             showWordmark={false}
             onOpenProviderSettings={() => setSettingsSection("models")}
-            onRefreshProviders={() => {
-              if (environmentId !== null) void refreshProviders({ environmentId, input: {} });
-            }}
             onCompleted={(_botId, conversationId) => {
               if (readPrimaryEnvironmentId() !== environmentId) return;
               setOnboardingDismissedEnvKey(currentEnvironmentKey);

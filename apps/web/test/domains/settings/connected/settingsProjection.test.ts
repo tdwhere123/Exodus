@@ -354,6 +354,60 @@ describe("settingsProjection", () => {
     expect(modelsData.providers[0]?.models?.[1]?.visible).toBe(false);
   });
 
+  it("uses the probed Pi version and treats missing upstream sign-in as healthy", () => {
+    const pi: ServerProvider = {
+      instanceId: ProviderInstanceId.make("work-pi"),
+      driver: ProviderDriverKind.make("pi"),
+      enabled: true,
+      installed: true,
+      version: " 1.8.0 ",
+      status: "warning",
+      message: "Sign in to discover models.",
+      auth: { status: "unauthenticated" },
+      checkedAt: "2026-12-04T00:00:00Z",
+      models: [],
+      slashCommands: [],
+      skills: [],
+    };
+    const other: ServerProvider = {
+      ...pi,
+      instanceId: ProviderInstanceId.make("other"),
+      driver: ProviderDriverKind.make("other"),
+      version: "2.0.0",
+      status: "ready",
+      auth: { status: "authenticated" },
+    };
+
+    expect(mapModelsFromProviders({ providers: [other, pi], runtimeVersion: " " }).runtime).toEqual(
+      {
+        status: "healthy",
+        version: "1.8.0",
+      },
+    );
+    expect(mapModelsFromProviders({ providers: [other] }).runtime).toEqual({
+      status: "offline",
+      version: "Pi",
+    });
+
+    const warning = { ...pi, auth: { status: "unknown" as const }, message: "Checking Pi CLI." };
+    expect(mapModelsFromProviders({ providers: [warning] }).runtime).toEqual({
+      status: "degraded",
+      version: "1.8.0",
+      detail: "Checking Pi CLI.",
+    });
+    const failed = { ...warning, status: "error" as const, message: "Pi CLI timed out." };
+    expect(mapModelsFromProviders({ providers: [other, failed] }).runtime).toMatchObject({
+      status: "degraded",
+      detail: "Pi CLI timed out.",
+    });
+    expect(mapModelsFromProviders({ providers: [{ ...pi, enabled: false }] }).runtime.status).toBe(
+      "offline",
+    );
+    expect(
+      mapModelsFromProviders({ providers: [{ ...pi, installed: false }] }).runtime.status,
+    ).toBe("offline");
+  });
+
   it("maps Spaces and ViewRegistry while preserving disableable flags", () => {
     const store = createSpaceStore({
       storage: null,

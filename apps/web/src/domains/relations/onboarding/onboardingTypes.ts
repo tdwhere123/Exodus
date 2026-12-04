@@ -82,6 +82,8 @@ export type OnboardingCreateReceiptResolution =
     };
 
 export interface OnboardingFlowProps {
+  readonly locale?: "zh" | "en" | undefined;
+  readonly onLocaleChange?: ((locale: "zh" | "en") => void) | undefined;
   readonly status?: OnboardingFlowStatus | undefined;
   readonly errorMessage?: string | null | undefined;
   readonly domainState?: DomainProjectionState | undefined;
@@ -90,6 +92,8 @@ export interface OnboardingFlowProps {
   readonly providers?: ReadonlyArray<ServerProvider> | undefined;
   readonly providerDirectory?: ReadonlyArray<UpstreamProviderAuthItem> | undefined;
   readonly providerAuth?: ProviderAuthActions | undefined;
+  readonly refreshingProviders?: boolean | undefined;
+  readonly providerRefreshError?: string | null | undefined;
   readonly defaultStep?: OnboardingStep | undefined;
   readonly step?: OnboardingStep | undefined;
   readonly onStepChange?: ((step: OnboardingStep) => void) | undefined;
@@ -107,10 +111,8 @@ export interface OnboardingFlowProps {
 
 export interface ConnectedOnboardingFlowProps {
   readonly environmentId?: EnvironmentId | null | undefined;
-  readonly providers?: ReadonlyArray<ServerProvider> | undefined;
   readonly defaultStep?: OnboardingStep | undefined;
   readonly onOpenProviderSettings?: (() => void) | undefined;
-  readonly onRefreshProviders?: (() => void) | undefined;
   readonly onCompleted?: OnboardingFlowProps["onCompleted"];
   readonly showWordmark?: boolean | undefined;
   readonly className?: string | undefined;

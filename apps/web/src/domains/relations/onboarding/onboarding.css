@@ -15,6 +15,7 @@
 
 [data-slot="onboarding-header"] {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -79,6 +80,10 @@
 }
 
 [data-slot="onboarding-provider-prompt"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   margin: 0;
   color: var(--ex-text-muted);
   font-size: var(--ex-text-ui);
@@ -258,7 +263,6 @@
   font-size: var(--ex-text-caption);
 }
 
-[data-slot="onboarding-unready-callout"],
 [data-slot="onboarding-unready-note"] {
   display: flex;
   align-items: flex-start;
