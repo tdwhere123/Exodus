@@ -107,10 +107,12 @@ const rebuildPersonaVersions = Effect.gen(function* () {
   `;
 });
 
-export const PersonaSeedStateDirectory = Context.Reference<string | undefined>(
+export class PersonaSeedStateDirectory extends Context.Service<
+  PersonaSeedStateDirectory,
+  string | undefined
+>()(
   "@exodus/server/composition/startup/migrations/020_PersonaSelfHabitsSeed/PersonaSeedStateDirectory",
-  { defaultValue: () => undefined },
-);
+) {}
 
 const personaSeedFiles = Effect.gen(function* () {
   const explicitStateDir = yield* PersonaSeedStateDirectory;

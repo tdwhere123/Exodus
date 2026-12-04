@@ -2,11 +2,14 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
+import { PersonaDocumentTooLargeError, PersonaIntegrityError } from "@exodus/contracts/bot";
 import {
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
 } from "@exodus/shared/databaseMigrationLog";
+import { PersonaStorageError } from "../../../bot/persona/storage/PersonaFiles.ts";
 import {
   registerDefaultSqliteMigrator,
   SqliteMigrator,
@@ -195,10 +198,21 @@ const verifyForeignKeys = Effect.gen(function* () {
   }
 });
 
+type MigrationStepFailure =
+  | Migrator.MigrationError
+  | SqlError.SqlError
+  | PersonaStorageError
+  | PersonaIntegrityError
+  | PersonaDocumentTooLargeError;
+
 type MigrationStep = readonly [
   id: number,
   name: string,
-  migration: Effect.Effect<void, unknown, SqlClient.SqlClient | PersonaSeedStateDirectory>,
+  migration: Effect.Effect<
+    void,
+    MigrationStepFailure,
+    SqlClient.SqlClient | PersonaSeedStateDirectory
+  >,
 ];
 
 const releasePreviewOriginConfirmation = Effect.fn("Migrations.releasePreviewOriginConfirmation")(
@@ -219,6 +233,25 @@ const releasePreviewOriginConfirmation = Effect.fn("Migrations.releasePreviewOri
   },
 );
 
+const prepareMigrationStep = (
+  migration: MigrationStep[2],
+  id: number,
+  name: string,
+  personaSeedStateDir: string | undefined,
+): Effect.Effect<void, Migrator.MigrationError, SqlClient.SqlClient> =>
+  migration.pipe(
+    Effect.provideService(PersonaSeedStateDirectory, personaSeedStateDir),
+    Effect.mapError((cause): Migrator.MigrationError =>
+      cause._tag === "MigrationError"
+        ? cause
+        : new Migrator.MigrationError({
+            cause,
+            kind: "Failed",
+            message: `Migration "${id}_${name}" failed`,
+          }),
+    ),
+  );
+
 const executePendingMigration = Effect.fn("Migrations.executePending")(function* (input: {
   readonly id: number;
   readonly name: string;
@@ -226,31 +259,33 @@ const executePendingMigration = Effect.fn("Migrations.executePending")(function*
   readonly latest: number;
   readonly personaSeedStateDir: string | undefined;
 }) {
+  const step = prepareMigrationStep(
+    input.migration,
+    input.id,
+    input.name,
+    input.personaSeedStateDir,
+  );
   // Effect skips an id at or below the highest recorded id. A forward gap has to commit itself.
   if (input.id <= input.latest) {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          yield* sql`
-            INSERT INTO effect_sql_migrations (migration_id, name)
-            VALUES (${input.id}, ${input.name})
-          `;
-          yield* input.migration;
-          yield* verifyForeignKeys;
-        }),
-      )
-      .pipe(Effect.provideService(PersonaSeedStateDirectory, input.personaSeedStateDir));
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`
+          INSERT INTO effect_sql_migrations (migration_id, name)
+          VALUES (${input.id}, ${input.name})
+        `;
+        yield* step;
+        yield* verifyForeignKeys;
+      }),
+    );
     return [[input.id, input.name] as const];
   }
   const apply = migrate({
     loader: Migrator.fromRecord({
-      [`${input.id}_${input.name}`]: input.migration.pipe(Effect.andThen(verifyForeignKeys)),
+      [`${input.id}_${input.name}`]: step.pipe(Effect.andThen(verifyForeignKeys)),
     }),
   });
-  return yield* apply.pipe(
-    Effect.provideService(PersonaSeedStateDirectory, input.personaSeedStateDir),
-  );
+  return yield* apply;
 });
 
 /** Applies `entries` in id order. `runMigrations` passes this build's list. A later combined
