@@ -162,9 +162,7 @@ function Message({
       data-author={item.type === "user_message" ? "user" : "assistant"}
       data-committed-turn={committed ? "" : undefined}
       data-selected={selected ? "true" : undefined}
-      aria-pressed={committed ? selected : undefined}
       aria-label={item.type === "user_message" ? gt("Your message") : gt("Assistant message")}
-      onClick={committed ? () => onSelectCommittedTurn(row) : undefined}
     >
       <TimelineMessageAttachments attachments={item.attachments} environmentId={environmentId} />
       {(liveText ?? (item.text || row.textPreview)) ? (
@@ -175,6 +173,18 @@ function Message({
           text={liveText ?? (item.text || row.textPreview)}
           isStreaming={streaming}
         />
+      ) : null}
+      {committed ? (
+        <div data-slot="conversation-timeline-message-actions">
+          <button
+            type="button"
+            data-slot="timeline-message-action"
+            aria-pressed={selected}
+            onClick={() => onSelectCommittedTurn(row)}
+          >
+            <T>Select turn</T>
+          </button>
+        </div>
       ) : null}
     </article>
   );

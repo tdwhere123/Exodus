@@ -12,7 +12,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import { GTProvider, initializeGT } from "gt-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -140,6 +140,96 @@ it("forks and chapters the selected committed turn from a narrow conversation", 
   await userEvent.type(screen.getByRole("textbox", { name: "New chapter title" }), "Here");
   await userEvent.click(screen.getByRole("button", { name: "Add chapter mark" }));
   expect(marked).toBe(TurnItemId.make("turn-earlier"));
+});
+
+function KeyboardNarrow({
+  onFork,
+  onChapter,
+}: {
+  readonly onFork: (turnId: string) => void;
+  readonly onChapter: (turnId: string | null) => void;
+}) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [selected, setSelected] = useState<TimelineWindowItem | null>(null);
+  const turn = (item: TimelineWindowItem) => (
+    <TimelineRow
+      row={{ kind: "item", key: item.turnItemId, item }}
+      environmentId={null}
+      onOpenAnchor={() => undefined}
+      onSelectCommittedTurn={setSelected}
+      selectedCommittedTurn={selected}
+    />
+  );
+  return (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div ref={hostRef} style={{ width: 400 }}>
+        {turn(earlier)}
+        {turn(later)}
+        <ConversationBranchHistory
+          conversationId={CONV_ID}
+          ruler={null}
+          loadedItems={[earlier, later]}
+          isViewingHistory={false}
+          hostRef={hostRef}
+          selectedTurn={selected}
+          onForkFromHere={(item) => onFork(item.turnItemId)}
+          onChapterCommand={(envelope) => {
+            const record = envelope as {
+              readonly turnItemId?: string | null;
+              readonly payload?: { readonly turnItemId?: string | null };
+            };
+            onChapter(record.payload?.turnItemId ?? record.turnItemId ?? null);
+          }}
+        />
+      </div>
+    </GTProvider>
+  );
+}
+
+it("selects the earlier turn from the keyboard and forks and chapters that turn", async () => {
+  let forked: string | null = null;
+  let marked: string | null = null;
+  await using screen = await render(
+    <KeyboardNarrow
+      onFork={(turnId) => (forked = turnId)}
+      onChapter={(turnId) => (marked = turnId)}
+    />,
+  );
+  const message = document.querySelector("[data-committed-turn]");
+  expect(message?.tagName).toBe("ARTICLE");
+  expect(message?.getAttribute("role")).toBeNull();
+  expect(message?.hasAttribute("aria-pressed")).toBe(false);
+  await userEvent.tab();
+  const select = document.activeElement;
+  expect(select?.getAttribute("data-slot")).toBe("timeline-message-action");
+  expect(select?.textContent).toBe("Select turn");
+  expect(select?.closest("article")?.textContent).toContain("Start the branch here.");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .poll(() => document.querySelector("[data-selected='true']")?.textContent ?? "")
+    .toContain("Start the branch here.");
+  expect(document.querySelector("[data-selected='true']")?.textContent).not.toContain(
+    "This turn comes after.",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Fork from here" }));
+  expect(forked).toBe(TurnItemId.make("turn-earlier"));
+  await userEvent.click(screen.getByRole("button", { name: "Chapter marks" }));
+  await userEvent.type(screen.getByRole("textbox", { name: "New chapter title" }), "Here");
+  await userEvent.click(screen.getByRole("button", { name: "Add chapter mark" }));
+  expect(marked).toBe(TurnItemId.make("turn-earlier"));
+});
+
+it("selects the earlier turn with Space", async () => {
+  await using screen = await render(
+    <KeyboardNarrow onFork={() => undefined} onChapter={() => undefined} />,
+  );
+  await userEvent.tab();
+  expect(document.activeElement?.textContent).toBe("Select turn");
+  await userEvent.keyboard(" ");
+  await expect
+    .poll(() => document.querySelector("[data-selected='true']")?.textContent ?? "")
+    .toContain("Start the branch here.");
+  expect(screen.container.querySelectorAll("[data-selected='true']")).toHaveLength(1);
 });
 
 it("does not fork or chapter the latest turn when nothing is selected", async () => {

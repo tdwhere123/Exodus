@@ -90,6 +90,8 @@
 [data-slot="conversation-timeline-message"]:hover
   [data-slot="conversation-timeline-message-actions"],
 [data-slot="conversation-timeline-message"]:focus-within
+  [data-slot="conversation-timeline-message-actions"],
+[data-slot="conversation-timeline-message"][data-selected="true"]
   [data-slot="conversation-timeline-message-actions"] {
   opacity: 1;
 }
