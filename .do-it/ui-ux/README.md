@@ -84,15 +84,13 @@
   - 用户在消息流中不贴头像；设置「关于我」默认类 Google 账号的姓名首字圆形字标，支持上传与同步。
 - **字体**：一期本地打包中文字体——`Inter Variable` + `Noto Sans SC` 可变字体 8105 字子集（`cn-font-split` 切片）+ `JetBrains Mono Variable`；引用与长文懒加载 `LXGW WenKai Lite`；零 CDN；Windows 低分屏效果须以对应平台的真实证据为准，未实测时保留 `NOT_VERIFIED`。
 - **核心依赖决策**：
-  - **保留顶配**：`@base-ui/react`、Tailwind v4、`@pierre/{diffs,trees,words}`、`@legendapp/list`、`@tiptap/*`、Ghostty WASM、Effect atoms、`gt-react`（仅中/英）；
-  - **新增高杠杆依赖**：**`motion`（`motion/react`）**（凹弧连接页签 `layoutId`、进化版分支轨道、伴侣小卡与弹簧抽屉）、**`@phosphor-icons/react`**、已选定的 `react-resizable-panels` 布局引擎（选型和适配器约束见 [space-architecture §6](space-architecture.md#6-布局液体吸附临时层与持久化)）；
-  - **明确不引入**：`radix-ui`、`jotai`、`gsap`、Module Federation、`xterm`、Bun 构建链。
+  - **保留顶配**：`@base-ui/react`、Tailwind v4、`@pierre/{diffs,trees,words}`、`@legendapp/list`、`@tiptap/*`（Composer + 富文本/Markdown 编辑）、Ghostty WASM、Effect atoms、`gt-react`（仅中/英）、`motion`（`motion/react`）、`@phosphor-icons/react`、`react-resizable-panels`（支持 v3 递归分屏与浮窗）；
+  - **本轮唯一新增轻量编辑依赖**：**`@codemirror/view`（及最小按需语言/状态包）**，用于取代 `ProjectFileEditor` 裸 `<textarea>`，体积显著小于 Monaco 且无需重型 LSP；
+  - **明确不引入**：`monaco-editor`、`dockview-react`、`radix-ui`、`jotai`、`gsap`、Module Federation、`xterm`、Bun 构建链；清理前端无用 `@clerk/*` 渲染路径（待独立专项 1 彻底移除）。
 
-## 5. 一期验证状态与后续复验
+## 5. 演进与验证状态
 
-布局选型已在 F0R1a 收口为 `react-resizable-panels`，结论见 [space-architecture §6](space-architecture.md#6-布局液体吸附临时层与持久化)。F0R3 高保真样板及后续 F1/F2 已完成；历史证据见 [acceptance](../plans/acceptance.md)，不再要求重新执行旧 Spike 或等待旧卡放行。
-
-当前真实运行覆盖以具体提交和平台为准。后续前端先经 FE-01–FE-05 完成底层架构与性能基线收敛，再经 FE-06–FE-08 重塑升级北极星样板、`ui/` 底座并实现真组件同源定标，最后按 FE-09–FE-18 完成模型连接/缺失能力闭环与全站旅程对标复验；缺少证据的范围仍标 `NOT_VERIFIED`。
+一期底座（`F0–F2`、`FE-01–FE-18`）与 Review v2 核心整改（`R01–R15`）已全部合入 `main`；历史证据见 [acceptance](../plans/acceptance.md)。本轮桌面端完整化（`FE-19–FE-29`）在既有 `ui/shell/space/domains/gallery` 架构上并行推进：先收口剩余既有后端能力接线（Files/Git/Forge/Preview/PR/Workflow/Room/Speech/Usage/Resources），再演进 Space v3（自由分屏/浮窗/悬浮 Composer/桌面多窗）、AI 观察打断接管、跨主机/环境观察工作台、通用编辑器与按需转换、备份恢复与多平台发行设置；每项变更须独立分离静态检查、视觉截图、真实交互与 `NOT_VERIFIED` 边界。
 
 ## 后续设计与工程的工作边界
 
