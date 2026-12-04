@@ -318,7 +318,7 @@ interface CatalogPluginDescriptor {
   readonly comingSoon?: boolean | undefined;
 }
 
-const PLANNED_VIEW_KINDS: ReadonlySet<string> = new Set(["workflow", "device"]);
+const PLANNED_VIEW_KINDS: ReadonlySet<string> = new Set(["workflow"]);
 
 function describeCatalogPlugin(
   kind: ResourceRefKind,
@@ -403,11 +403,10 @@ function describeCatalogPlugin(
       return {
         name: translate(msg("Mobile Devices")),
         description: translate(
-          msg("iOS Simulator and Android Emulator panel integration, currently in development."),
+          msg("Discover devices on configured hosts and open interactive sessions."),
         ),
         category: "runtime",
         icon: "device",
-        comingSoon: true,
       };
     default:
       return {

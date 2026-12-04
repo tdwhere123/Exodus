@@ -873,11 +873,7 @@ export function createDeviceStreamClient(
     }
   };
 
-  /**
-   * serve-sim can be locked to WebRTC (an Expo Simulator always is), and then
-   * refuses AVCC and MJPEG; serve-emu advertises WebRTC the same way. An
-   * unreadable answer keeps the default path.
-   */
+  // Both helpers advertise WebRTC here. A locked serve-sim refuses AVCC and MJPEG.
   const probeWebRtc = async (): Promise<WebRtcSettings | null> => {
     const probe = new AbortController();
     const timeout = setTimeout(() => probe.abort(), TRANSPORT_PROBE_TIMEOUT_MS);
@@ -1300,6 +1296,8 @@ export function createDeviceStreamClient(
         return fail(resolve(msg("This browser cannot receive the device's WebRTC stream.")));
       if (!target.videoOnly) connectAndroid(true);
       void readWebRtc(settings);
+    } else if (target.videoOnly) {
+      fail(resolve(msg("Read-only Android viewing requires a device host with WebRTC.")));
     } else if (useWebCodecs) connectAndroid();
     else
       fail(resolve(msg("This browser cannot decode the Android stream (WebCodecs unavailable).")));

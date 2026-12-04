@@ -179,7 +179,7 @@ describe("Settings rich interactive sections", () => {
     expect(html).not.toContain('opacity="0.2"');
   });
 
-  it("omits non-disableable core views and renders workflow & device in a Coming soon section without switches", () => {
+  it("omits non-disableable core views and renders workflow as coming soon and Device as an optional view", () => {
     const html = renderEn(
       <ViewPluginCatalog
         capabilities={[
@@ -210,7 +210,6 @@ describe("Settings rich interactive sections", () => {
             name: "Mobile Devices",
             enabled: false,
             disableable: true,
-            comingSoon: true,
             icon: "device",
           },
         ]}
@@ -226,7 +225,7 @@ describe("Settings rich interactive sections", () => {
     expect(html).toContain("In development");
     expect(html).toContain('data-coming-soon=""');
     expect(html).not.toContain('aria-label="Workflows"');
-    expect(html).not.toContain('aria-label="Mobile Devices"');
+    expect(html).toContain('aria-label="Mobile Devices"');
   });
 
   it("shows No Bots granted and hides Revoke when a folder has zero active Bot grants", () => {

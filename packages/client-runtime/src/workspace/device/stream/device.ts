@@ -1,11 +1,13 @@
 import type { DeviceToolVersions } from "@exodus/contracts/workspace";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import * as Stream from "effect/Stream";
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../../../host/connection/supervisor/registry.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "../../../transport/rpc/runtime.ts";
 import { mFallback, msg } from "gt-i18n";
@@ -42,6 +44,13 @@ export function createDeviceEnvironmentAtoms<R, E>(
     state: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:device:state",
       tag: WS_METHODS.subscribeDeviceState,
+      idleTtlMs: 0,
+      // The initial snapshot may already include changes queued before it was read.
+      transform: Stream.mapAccum(
+        () => -1,
+        (revision, state) =>
+          state.revision > revision ? [state.revision, [state]] : [revision, []],
+      ),
     }),
     configure: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:device:configure",
@@ -56,6 +65,10 @@ export function createDeviceEnvironmentAtoms<R, E>(
     easAccount: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:device:eas-account",
       tag: WS_METHODS.deviceEasAccount,
+    }),
+    simlockIdentity: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:device:simlock-identity",
+      tag: WS_METHODS.deviceSimlockIdentity,
     }),
     list: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:device:list",
@@ -86,6 +99,11 @@ export function createDeviceEnvironmentAtoms<R, E>(
       tag: WS_METHODS.deviceDetail,
       scheduler,
       concurrency,
+    }),
+    detailQuery: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:device:detail-query",
+      tag: WS_METHODS.deviceDetail,
+      idleTtlMs: 0,
     }),
     action: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:device:action",

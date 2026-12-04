@@ -231,6 +231,7 @@ export const EXODUS_VIEW_MANIFESTS: readonly AnyViewManifest[] = [
     persistenceKey: resourceRefIdentityKey,
     defaultEnabled: false,
     disableable: true,
+    widthHint: { preferredPx: 460, minPx: 320 },
     load: () => import("~/domains/environment/secondary/DeviceResourceView"),
   }),
 ];

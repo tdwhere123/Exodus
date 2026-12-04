@@ -1,5 +1,5 @@
 import { msg, T, useGT, useMessages } from "gt-react";
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
@@ -61,6 +61,7 @@ function renderHostStatus(status: HostConnectionStatus) {
 
 export interface DevicesSettingsSectionProps {
   readonly devices: DevicesSettingsData;
+  readonly deviceHostsSlot?: ReactNode;
   readonly onPairNewClient?: (() => void) | undefined;
   readonly onRevokeDevice?: ((deviceId: string) => void) | undefined;
   readonly onToggleConnectDeviceApproval?: ((enabled: boolean) => void) | undefined;
@@ -188,6 +189,7 @@ function KeyboardShortcutsReference() {
 }
 
 export function DevicesSettingsSection({
+  deviceHostsSlot,
   devices,
   onPairNewClient,
   onRevokeDevice,
@@ -340,6 +342,8 @@ export function DevicesSettingsSection({
         onPairNewClient={onPairNewClient}
         onRevokeDevice={onRevokeDevice}
       />
+
+      {deviceHostsSlot}
 
       <FormSection title={<T>Voice & dictation</T>}>
         <InsetGroup>

@@ -605,7 +605,7 @@ describe("Android WebRTC device streams", () => {
     vi.unstubAllGlobals();
   });
 
-  function setup() {
+  function setup({ videoOnly = false, webRtc = true } = {}) {
     vi.useFakeTimers();
     const sockets: Socket[] = [];
     class Socket {
@@ -668,7 +668,10 @@ describe("Android WebRTC device streams", () => {
     const fetch = vi.fn((url: string, _init?: RequestInit) =>
       Promise.resolve(
         url.includes("/api?")
-          ? Response.json({ serial: "emulator-5554", stream: { transport: "webrtc" } })
+          ? Response.json({
+              serial: "emulator-5554",
+              ...(webRtc ? { stream: { transport: "webrtc" } } : {}),
+            })
           : Response.json({ type: "answer", sdp: "answer-sdp" }),
       ),
     );
@@ -685,6 +688,7 @@ describe("Android WebRTC device streams", () => {
       {
         platform: "android",
         deviceId: "session-1",
+        videoOnly,
         access: {
           httpBase: "https://test/api/device-hub",
           wsBase: "wss://test/api/device-hub",
@@ -729,5 +733,28 @@ describe("Android WebRTC device streams", () => {
     expect(peers[0]?.close).not.toHaveBeenCalled();
     expect(events.onStatus).not.toHaveBeenCalled();
     client.stop();
+  });
+
+  it("admits read-only Android WebRTC without opening an input socket", async () => {
+    const { client, events, peers, videos, sockets, present } = setup({ videoOnly: true });
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    peers[0]?.ontrack?.({ streams: [{}], track: {} });
+    videos[0]?.callback?.();
+    expect(present).toHaveBeenCalledWith(videos[0], 400, 800);
+    expect(events.onStatus).toHaveBeenLastCalledWith("streaming", undefined);
+    expect(sockets).toHaveLength(0);
+    client.stop();
+  });
+
+  it("explains why a socket-only Android host cannot stream in read-only mode", async () => {
+    const { client, events, sockets } = setup({ videoOnly: true, webRtc: false });
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events.onStatus).toHaveBeenLastCalledWith(
+      "error",
+      expect.stringContaining("requires a device host with WebRTC"),
+    );
+    expect(sockets).toHaveLength(0);
   });
 });

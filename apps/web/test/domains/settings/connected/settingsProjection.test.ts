@@ -408,7 +408,7 @@ describe("settingsProjection", () => {
     ).toBe("offline");
   });
 
-  it("maps Spaces and ViewRegistry while omitting core views and tagging workflow/device as Coming soon", () => {
+  it("maps Spaces and ViewRegistry while omitting core views and tagging workflow as Coming soon", () => {
     const store = createSpaceStore({
       storage: null,
       persistDebounceMs: 0,
@@ -433,12 +433,21 @@ describe("settingsProjection", () => {
     const optionalIds = output.viewCapabilities
       .filter((cap) => !cap.comingSoon)
       .map((cap) => cap.id);
-    expect(optionalIds).toEqual(["file", "diff", "git", "terminal", "preview", "pr", "issue"]);
+    expect(optionalIds).toEqual([
+      "file",
+      "diff",
+      "git",
+      "terminal",
+      "preview",
+      "pr",
+      "issue",
+      "device",
+    ]);
 
     const comingSoonIds = output.viewCapabilities
       .filter((cap) => cap.comingSoon)
       .map((cap) => cap.id);
-    expect(comingSoonIds).toEqual(["workflow", "device"]);
+    expect(comingSoonIds).toEqual(["workflow"]);
   });
 
   it("maps HostResources pressure, process telemetry, usage completeness, and license metadata into Diagnostics", () => {

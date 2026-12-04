@@ -476,6 +476,7 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly onRefreshUsage?: (() => void) | undefined;
   /** Host, paired clients, and speech data and actions. */
   readonly devices: DevicesSettingsData;
+  readonly deviceHostsSlot?: ReactNode;
   readonly onPairNewClient?: () => void;
   readonly onRevokeDevice?: (deviceId: string) => void;
   readonly onToggleConnectDeviceApproval?: (enabled: boolean) => void;
