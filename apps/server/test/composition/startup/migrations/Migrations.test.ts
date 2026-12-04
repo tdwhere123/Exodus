@@ -73,6 +73,7 @@ const revisedWorkerDispatchTables = new Set([
   "exodus_observation_rules",
   "exodus_project_grant_requests",
   "exodus_automation_reports",
+  "exodus_work_origin_confirmations",
 ]);
 
 const unchangedSchema = (rows: ReadonlyArray<SchemaEntry>) =>
@@ -423,6 +424,7 @@ describe("runMigrations", () => {
         [21, "PersonaSelfHabitsBackfill"],
         [22, "PersonaSelfHabitsSeedBlobs"],
         [23, "AutomationResumeFactSequence"],
+        [24, "WorkOriginConfirmation"],
       ]);
       assert.isFalse(yield* hasPendingMigrations);
     }).pipe(Effect.provide(sqlite)),
@@ -2349,7 +2351,7 @@ describe("migration 019 worker dispatch and automation reports", () => {
     "upgrades pre-019 work items and enforces work, grant-request, and report constraints",
     () =>
       Effect.gen(function* () {
-        assert.strictEqual(BUILD_MIGRATION_HEAD, 23);
+        assert.strictEqual(BUILD_MIGRATION_HEAD, 24);
         assert.deepStrictEqual(migrationManifest.find(([id]) => id === 19)?.slice(0, 2), [
           19,
           "WorkerDispatchAndReports",
@@ -2918,6 +2920,7 @@ describe("migration 020 persona self-habits cognitive seed", () => {
           [21, "PersonaSelfHabitsBackfill"],
           [22, "PersonaSelfHabitsSeedBlobs"],
           [23, "AutomationResumeFactSequence"],
+          [24, "WorkOriginConfirmation"],
         ]);
 
         const seeded = yield* sql<{

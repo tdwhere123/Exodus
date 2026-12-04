@@ -88,7 +88,6 @@ const requireEntity = <A>(value: A | undefined): Effect.Effect<A, WorkStateError
     : Effect.succeed(value);
 
 const requireAttemptAndItem = Effect.fnUntraced(function* (attemptId: WorkAttemptId) {
-  // Helper avoids duplicating spans inside exported store operations that resolve the same target pair.
   const attempt = yield* requireEntity(yield* readWorkAttemptInTx(attemptId));
   const workItem = yield* requireEntity(yield* readWorkItemInTx(attempt.workItemId));
   return { attempt, workItem };
@@ -120,8 +119,9 @@ const insertWorkDeliveryRow = Effect.fn("ExodusWorkStore.insertDelivery")(functi
   delivery: WorkDeliveryProjection,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`
-    INSERT INTO exodus_work_deliveries (
+  const conflict = delivery.kind === "waiting_notice" ? sql`OR IGNORE` : sql``;
+  const [inserted] = yield* sql<{ readonly deliveryId: string }>`
+    INSERT ${conflict} INTO exodus_work_deliveries (
       delivery_id, work_item_id, attempt_id, target_conversation_id, target_binding_id, kind,
       result_source_id, result_source_revision, published_at, ui_delivered_at, user_viewed_at,
       observed_by_run_id, observed_at, version
@@ -131,8 +131,9 @@ const insertWorkDeliveryRow = Effect.fn("ExodusWorkStore.insertDelivery")(functi
       ${delivery.result?.sourceId ?? null}, ${delivery.result?.revision ?? null},
       ${delivery.publishedAt}, ${delivery.uiDeliveredAt}, ${delivery.userViewedAt},
       ${delivery.observedByRunId}, ${delivery.observedAt}, ${delivery.version}
-    )
+    ) RETURNING delivery_id AS deliveryId
   `;
+  return inserted !== undefined;
 });
 
 const updateWorkItemRow = Effect.fn("ExodusWorkStore.updateWorkItem")(function* (
@@ -199,7 +200,6 @@ const readOneRow = Effect.fnUntraced(function* <Row, Result, E>(
   query: Effect.Effect<ReadonlyArray<Row>, SqlError>,
   decode: (row: Row) => Effect.Effect<Result, E>,
 ) {
-  // Callers supply their own traced store operation span around this single-row helper.
   const [row] = yield* query;
   return row === undefined ? undefined : yield* decode(row);
 });
@@ -504,11 +504,12 @@ export const recordAttemptTerminalInTx = Effect.fn("ExodusWorkStore.recordAttemp
     yield* updateWorkAttemptRow(transition.attempt, existingAttempt.version);
     if (transition.workItemChanged)
       yield* updateWorkItemRow(transition.workItem, existingWorkItem.version);
-    if (transition.delivery !== null) yield* insertWorkDeliveryRow(transition.delivery);
+    const delivery = transition.delivery;
+    const insertedDelivery = delivery !== null && (yield* insertWorkDeliveryRow(delivery));
     const changes: ReadonlyArray<DomainProjectionChange> = [
       workAttemptChange(transition.attempt),
       ...(transition.workItemChanged ? [workItemChange(transition.workItem)] : []),
-      ...(transition.delivery === null ? [] : [workDeliveryChange(transition.delivery)]),
+      ...(delivery !== null && insertedDelivery ? [workDeliveryChange(delivery)] : []),
     ];
     return { ...transition, changes };
   },
@@ -668,7 +669,6 @@ const applyDeliveryUpdateInTx = Effect.fnUntraced(function* (
     WorkStateError
   >,
 ) {
-  // Callers supply their own traced store operation span around this shared delivery transaction helper.
   const existing = yield* requireEntity(yield* readWorkDeliveryInTx(deliveryId));
   const now = yield* resolveNow(timestamp);
   const { delivery, changed } = yield* transition(existing, now);

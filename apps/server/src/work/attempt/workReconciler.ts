@@ -1,11 +1,4 @@
-import {
-  CommandId,
-  EventId,
-  MessageId,
-  RunId,
-  ThreadId,
-  type WorkAttemptId,
-} from "@exodus/contracts/protocol/identity";
+import { EventId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
@@ -45,6 +38,15 @@ import {
 } from "../result/workResultPublication.ts";
 import { workerStopCommand } from "../item/workService.ts";
 import {
+  deliverWorkerOriginNotice,
+  flushOwedOriginConfirmation,
+  recordConfirmedOriginObligationInTx,
+  recordUnconfirmedOriginObligationInTx,
+  unconfirmedWorkerNoticeText,
+} from "./originConfirmation.ts";
+
+export { deliverWorkerOriginNotice, unconfirmedWorkerNoticeText } from "./originConfirmation.ts";
+import {
   attachAttemptRunIdInTx,
   markAttemptDispatchUnknownInTx,
   markWorkItemWaitingUserDecisionInTx,
@@ -69,46 +71,6 @@ type WorkerObservation = {
   readonly credential: Parameters<SourceAuthorization["Service"]["authorizeExecution"]>[0];
 };
 const encodeWorkerDeliveryJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
-
-export function unconfirmedWorkerNoticeText(reason: string): string {
-  const blocker = reason.trim().length > 0 ? reason.trim() : "Worker dispatch was not confirmed.";
-  const sentence = blocker.endsWith(".") ? blocker : `${blocker}.`;
-  return `${sentence} The outcome is unconfirmed. Retry is disabled until reconciliation.`;
-}
-
-export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOriginNotice")(function* (
-  dispatch: ThreadManagementService["Service"]["dispatch"],
-  input: {
-    readonly threadId: ThreadId;
-    readonly attemptId: WorkAttemptId;
-    readonly kind: "unconfirmed" | "confirmed";
-    readonly text: string;
-  },
-) {
-  const messageId = MessageId.make(
-    input.kind === "unconfirmed"
-      ? `worker-unconfirmed:${input.attemptId}`
-      : `worker-result:${input.attemptId}`,
-  );
-  yield* dispatch({
-    type: "message.dispatch",
-    commandId: CommandId.make(`server:${messageId}`),
-    threadId: input.threadId,
-    messageId,
-    text: input.text,
-    notification: {
-      source: { kind: "command" },
-      outcome: input.kind === "unconfirmed" ? "unknown" : "completed",
-      summary:
-        input.kind === "unconfirmed" ? "Worker outcome is unconfirmed" : "Worker result confirmed",
-      detail: input.text,
-    },
-    attachments: [],
-    dispatchMode: { type: "queue_after_active" },
-    createdBy: "agent",
-    creationSource: "server",
-  });
-});
 
 export function observableWorkerDelivery(
   deliveries: ReadonlyArray<WorkDeliveryProjection>,
@@ -187,6 +149,7 @@ export class WorkReconciler extends Context.Service<
       input: WorkerObservation,
       authorization: SourceAuthorization["Service"],
     ) => Effect.Effect<string | null, WorkerDispatchError>;
+    readonly settle: (threadId: ThreadId) => Effect.Effect<void, WorkerDispatchError>;
   }
 >()("@exodus/server/work/attempt/workReconciler") {}
 
@@ -255,47 +218,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const deliverConfirmedOriginResult = Effect.fn("WorkReconciler.deliverConfirmedResult")(
-    function* (before: WorkAttempt) {
-      const published = yield* readWorkAttemptByChildThreadInTx(before.childThreadId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
-      const resultMessages =
-        published?.result == null || published.runId === null
-          ? []
-          : yield* sql<{ readonly text: string | null }>`
-            SELECT json_extract(message.payload_json, '$.text') AS text
-            FROM exodus_source_refs AS source
-            JOIN orchestration_v2_projection_messages AS message
-              ON message.message_id = source.native_id AND message.thread_id = source.native_scope_id
-            WHERE source.source_id = ${published.result.sourceId}
-              AND source.revision = ${published.result.revision}
-              AND source.native_kind = 'thread_message' AND message.run_id = ${published.runId}
-          `;
-      const resultText = resultMessages[0]?.text?.trim();
-      if (
-        resultText === undefined ||
-        resultText.length === 0 ||
-        published?.phase !== "result_committed"
-      ) {
-        return;
-      }
-      const origin = yield* readBotOriginThread(before.workItemId);
-      if (origin === undefined) return;
-      yield* deliverWorkerOriginNotice(threads.dispatch, {
-        threadId: origin.threadId,
-        attemptId: before.attemptId,
-        kind: "confirmed",
-        text: resultText,
-      });
-    },
-  );
-
   const settle = Effect.fn("WorkReconciler.settle")(function* (threadId: ThreadId) {
-    const before = yield* readWorkAttemptByChildThreadInTx(threadId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-    );
-    const wasUnknown = before?.phase === "dispatch_unknown";
     const outcome = yield* commit(
       Effect.gen(function* () {
         const attempt = yield* readWorkAttemptByChildThreadInTx(threadId);
@@ -395,7 +318,7 @@ const make = Effect.gen(function* () {
         return { value: undefined, changes: [...attached.changes, ...settled.changes] };
       }),
     );
-    if (wasUnknown && before !== undefined) yield* deliverConfirmedOriginResult(before);
+    yield* flushOwedOriginConfirmation(threads.dispatch, threadId);
     if (outcome !== undefined) yield* threads.dispatch(workerStopCommand(outcome));
   });
 
@@ -529,7 +452,10 @@ const make = Effect.gen(function* () {
       attemptId: attempt.attemptId,
       kind: "unconfirmed",
       text: unconfirmedWorkerNoticeText(reason),
-    });
+    }).pipe(
+      Effect.tap(() => recordConfirmedOriginObligationInTx(attempt.attemptId)),
+      Effect.tapError(() => recordUnconfirmedOriginObligationInTx(attempt.attemptId)),
+    );
   });
 
   const isDetachedWorkerDispatchAuthorizedInTx = Effect.fn(
@@ -745,6 +671,10 @@ const make = Effect.gen(function* () {
       FROM exodus_work_attempts attempt
       JOIN exodus_execution_snapshots snapshot ON snapshot.snapshot_id = attempt.execution_snapshot_id
       WHERE attempt.phase <> 'result_committed' AND snapshot.run_id IS NOT NULL
+      UNION
+      SELECT attempt.child_thread_id AS threadId
+      FROM exodus_work_origin_confirmations owed
+      JOIN exodus_work_attempts attempt ON attempt.attempt_id = owed.attempt_id
     `;
       for (const row of unresolved) yield* settle(row.threadId);
     }).pipe(Effect.retry(Schedule.spaced("1 second"))),
@@ -768,8 +698,7 @@ const make = Effect.gen(function* () {
                     : event.payload.childThreadId;
                 if (childThreadId === null) return;
                 const attempt = yield* readWorkAttemptByChildThreadInTx(childThreadId);
-                if (attempt !== undefined && attempt.phase !== "result_committed")
-                  yield* settleConfirmed(attempt);
+                if (attempt !== undefined) yield* settleConfirmed(attempt);
               }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
             : Effect.void;
       return reconcile.pipe(
@@ -781,6 +710,8 @@ const make = Effect.gen(function* () {
   );
   return WorkReconciler.of({
     observe,
+    settle: (threadId) =>
+      settle(threadId).pipe(Effect.mapError((cause) => new WorkerDispatchError({ cause }))),
     dispatch: Effect.fn("WorkReconciler.runDispatch")((effect, willRetry) =>
       dispatch(effect, willRetry).pipe(
         Effect.mapError((cause) => new WorkerDispatchError({ cause })),

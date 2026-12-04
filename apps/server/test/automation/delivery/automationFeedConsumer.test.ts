@@ -154,7 +154,10 @@ it.effect("migrates legacy resume fences while preserving a bucket whose replay 
         AS eligible, max(sequence) AS head
       FROM exodus_observation_changes WHERE subscription_id = ${subscriptionId}
     `;
-    assert.deepEqual(yield* runMigrations(), [[23, "AutomationResumeFactSequence"]]);
+    assert.deepEqual(yield* runMigrations(), [
+      [23, "AutomationResumeFactSequence"],
+      [24, "WorkOriginConfirmation"],
+    ]);
     assert.deepEqual(yield* sql`
       SELECT rule_id AS id, resume_after_sequence AS fence FROM exodus_observation_rules ORDER BY id
     `, [
