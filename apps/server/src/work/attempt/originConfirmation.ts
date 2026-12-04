@@ -77,6 +77,7 @@ export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOrigin
     readonly threadId: ThreadId;
     readonly attemptId: WorkAttemptId;
     readonly kind: "unconfirmed" | "confirmed";
+    readonly workerOutcome?: WorkAttemptTerminalOutcome;
     readonly text: string;
   },
 ) {
@@ -85,6 +86,10 @@ export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOrigin
       ? `worker-unconfirmed:${input.attemptId}`
       : `worker-result:${input.attemptId}`,
   );
+  const workerOutcome = input.workerOutcome ?? "unknown";
+  // The envelope outcome is the Worker status. Sending the message is not itself "completed".
+  const outcome =
+    input.kind === "unconfirmed" || workerOutcome === "unknown" ? "unknown" : workerOutcome;
   yield* dispatch({
     type: "message.dispatch",
     commandId: CommandId.make(`server:${messageId}`),
@@ -93,9 +98,11 @@ export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOrigin
     text: input.text,
     notification: {
       source: { kind: "command" },
-      outcome: input.kind === "unconfirmed" ? "unknown" : "completed",
+      outcome,
       summary:
-        input.kind === "unconfirmed" ? "Worker outcome is unconfirmed" : "Worker result confirmed",
+        input.kind === "unconfirmed"
+          ? "Worker outcome is unconfirmed"
+          : `Worker outcome is ${workerOutcome}`,
       detail: input.text,
     },
     attachments: [],
@@ -105,7 +112,7 @@ export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOrigin
   });
 });
 
-const readBotOriginThread = Effect.fn("WorkOriginConfirmation.readBotOrigin")(function* (
+export const readBotOriginDelivery = Effect.fn("WorkOriginConfirmation.readBotOrigin")(function* (
   workItemId: WorkItem["workItemId"],
 ) {
   const work = yield* readWorkItemInTx(workItemId);
@@ -114,12 +121,13 @@ const readBotOriginThread = Effect.fn("WorkOriginConfirmation.readBotOrigin")(fu
     work.origin.conversationId === null ||
     work.origin.bindingId === null
   ) {
-    return;
+    return { status: "absent" as const };
   }
   return yield* readWorkerOrigin(work.origin).pipe(
+    Effect.map((binding) => ({ status: "ready" as const, threadId: binding.threadId })),
     Effect.catchTags({
-      target_invalidated: () => Effect.succeed(undefined),
-      permission_denied: () => Effect.succeed(undefined),
+      target_invalidated: () => Effect.succeed({ status: "absent" as const }),
+      permission_denied: () => Effect.succeed({ status: "unavailable" as const }),
     }),
   );
 });
@@ -152,8 +160,9 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
     SELECT kind FROM exodus_work_origin_confirmations WHERE attempt_id = ${attempt.attemptId}
   `;
   if (owed === undefined) return;
-  const origin = yield* readBotOriginThread(attempt.workItemId);
-  if (origin === undefined) {
+  const origin = yield* readBotOriginDelivery(attempt.workItemId);
+  if (origin.status === "unavailable") return;
+  if (origin.status === "absent") {
     yield* clearOriginObligationInTx(attempt.attemptId);
     return;
   }
@@ -172,6 +181,7 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
     threadId: origin.threadId,
     attemptId: attempt.attemptId,
     kind: "confirmed",
+    workerOutcome: attempt.terminalOutcome,
     text: confirmedWorkerFollowUpText({
       outcome: attempt.terminalOutcome,
       failureReason: attempt.failureReason,

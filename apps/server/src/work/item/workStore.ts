@@ -421,6 +421,8 @@ export const markAttemptDispatchUnknownInTx = Effect.fn("ExodusWorkStore.markDis
     const now = yield* resolveNow(input.now);
     const { attempt, changed } = yield* markAttemptDispatchUnknown(existing, now);
     if (changed) yield* updateWorkAttemptRow(attempt, existing.version);
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO exodus_work_origin_confirmations (attempt_id, kind, owed_at) VALUES (${input.attemptId}, 'unconfirmed', ${now}) ON CONFLICT (attempt_id) DO NOTHING`;
     const changes: DomainProjectionChange[] = changed ? [workAttemptChange(attempt)] : [];
     if (input.wait === true) {
       const work = yield* requireEntity(yield* readWorkItemInTx(existing.workItemId));
@@ -439,7 +441,6 @@ export const markAttemptDispatchUnknownInTx = Effect.fn("ExodusWorkStore.markDis
     return { attempt, changed, changes };
   },
 );
-
 export const attachAttemptRunIdInTx = Effect.fn("ExodusWorkStore.attachRunId")(function* (input: {
   readonly attemptId: WorkAttemptId;
   readonly runId: RunId;

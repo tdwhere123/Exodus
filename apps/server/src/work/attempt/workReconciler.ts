@@ -40,8 +40,8 @@ import { workerStopCommand } from "../item/workService.ts";
 import {
   deliverWorkerOriginNotice,
   flushOwedOriginConfirmation,
+  readBotOriginDelivery,
   recordConfirmedOriginObligationInTx,
-  recordUnconfirmedOriginObligationInTx,
   unconfirmedWorkerNoticeText,
 } from "./originConfirmation.ts";
 
@@ -193,28 +193,6 @@ const make = Effect.gen(function* () {
           Effect.map(({ value }) => value),
           Effect.provideService(SqlClient.SqlClient, sql),
         ),
-    );
-  });
-
-  const readBotOriginThread = Effect.fn("WorkReconciler.readBotOriginThread")(function* (
-    workItemId: WorkItem["workItemId"],
-  ) {
-    const work = yield* readWorkItemInTx(workItemId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-    );
-    if (
-      work?.origin.initiator.kind !== "bot" ||
-      work.origin.conversationId === null ||
-      work.origin.bindingId === null
-    ) {
-      return;
-    }
-    return yield* readWorkerOrigin(work.origin).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.catchTags({
-        target_invalidated: () => Effect.succeed(undefined),
-        permission_denied: () => Effect.succeed(undefined),
-      }),
     );
   });
 
@@ -445,17 +423,15 @@ const make = Effect.gen(function* () {
       }),
     );
     if (markedUnknown !== true) return;
-    const origin = yield* readBotOriginThread(attempt.workItemId);
-    if (origin === undefined) return;
+    const origin = yield* readBotOriginDelivery(attempt.workItemId);
+    if (origin.status !== "ready") return;
     yield* deliverWorkerOriginNotice(threads.dispatch, {
       threadId: origin.threadId,
       attemptId: attempt.attemptId,
       kind: "unconfirmed",
       text: unconfirmedWorkerNoticeText(reason),
-    }).pipe(
-      Effect.tap(() => recordConfirmedOriginObligationInTx(attempt.attemptId)),
-      Effect.tapError(() => recordUnconfirmedOriginObligationInTx(attempt.attemptId)),
-    );
+    });
+    yield* recordConfirmedOriginObligationInTx(attempt.attemptId);
   });
 
   const isDetachedWorkerDispatchAuthorizedInTx = Effect.fn(
@@ -671,13 +647,32 @@ const make = Effect.gen(function* () {
       FROM exodus_work_attempts attempt
       JOIN exodus_execution_snapshots snapshot ON snapshot.snapshot_id = attempt.execution_snapshot_id
       WHERE attempt.phase <> 'result_committed' AND snapshot.run_id IS NOT NULL
-      UNION
+    `;
+      for (const row of unresolved) {
+        yield* settle(row.threadId).pipe(
+          Effect.catch((cause) => Effect.logWarning("Worker Run reconciliation failed", cause)),
+        );
+      }
+    }).pipe(Effect.retry(Schedule.spaced("1 second"))),
+  );
+  const flushOwedConfirmations = Effect.gen(function* () {
+    const owed = yield* sql<{ readonly threadId: ThreadId }>`
       SELECT attempt.child_thread_id AS threadId
       FROM exodus_work_origin_confirmations owed
       JOIN exodus_work_attempts attempt ON attempt.attempt_id = owed.attempt_id
     `;
-      for (const row of unresolved) yield* settle(row.threadId);
-    }).pipe(Effect.retry(Schedule.spaced("1 second"))),
+    for (const row of owed) {
+      yield* flushOwedOriginConfirmation(threads.dispatch, row.threadId).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Worker origin confirmation retry failed", cause),
+        ),
+      );
+    }
+  }).pipe(
+    Effect.catch((cause) => Effect.logWarning("Worker origin confirmation retry failed", cause)),
+  );
+  yield* Effect.forkScoped(
+    Effect.forever(Effect.sleep("1 second").pipe(Effect.andThen(flushOwedConfirmations))),
   );
   yield* events.streamApplicationEvents({ afterSequence }).pipe(
     Stream.runForEach((stored) => {

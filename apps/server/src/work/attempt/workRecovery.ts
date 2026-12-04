@@ -20,7 +20,10 @@ import {
   workAttemptChange,
 } from "../item/workStore.ts";
 import { blockedEffectReason } from "../../execution/recovery/startupBarriers.ts";
-import { recordUnconfirmedOriginObligationInTx } from "./originConfirmation.ts";
+import {
+  recordConfirmedOriginObligationInTx,
+  recordUnconfirmedOriginObligationInTx,
+} from "./originConfirmation.ts";
 
 const reconcileAttempt = Effect.fn("WorkStartupRecovery.reconcileAttempt")(function* (
   attemptId: WorkAttemptId,
@@ -62,6 +65,9 @@ const reconcileAttempt = Effect.fn("WorkStartupRecovery.reconcileAttempt")(funct
   `;
   if (admission?.runId == null) {
     if (definitivelyFailed) {
+      if (attempt.phase === "dispatch_unknown") {
+        yield* recordConfirmedOriginObligationInTx(attemptId);
+      }
       return (yield* recordAttemptTerminalInTx({
         attemptId,
         outcome: "failed",

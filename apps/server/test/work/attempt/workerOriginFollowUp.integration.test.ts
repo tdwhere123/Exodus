@@ -5,6 +5,7 @@ import {
   BotId,
   ConversationId,
   MessageId,
+  ProjectId,
   RunId,
   ThreadId,
   WorkAttemptId,
@@ -17,6 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
+import type { ExodusDispatchEffect } from "../../../src/protocol/command/DispatchEffect.ts";
 import { workerContinuationSnapshotPrefix } from "../../../src/execution/binding/executionDispatch.ts";
 import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -26,6 +28,7 @@ import {
 } from "../../../src/work/attempt/workReconciler.ts";
 import { reconcileWorkOnStartup } from "../../../src/work/attempt/workRecovery.ts";
 import {
+  cancelBotDeletionWorkInTx,
   createWorkItemWithInitialAttemptInTx,
   readWorkAttemptInTx,
 } from "../../../src/work/item/workStore.ts";
@@ -48,6 +51,7 @@ type OriginNotice = {
   readonly dispatchMode: string | undefined;
   readonly createdBy: string | undefined;
   readonly creationSource: string | undefined;
+  readonly notificationOutcome: string | undefined;
 };
 
 const databaseLayer = OrchestrationEventStore.layer.pipe(
@@ -224,6 +228,7 @@ it.effect("keeps the confirmed follow-up until the Bot receives the continuation
           dispatchMode: command.dispatchMode.type,
           createdBy: command.createdBy,
           creationSource: command.creationSource,
+          notificationOutcome: command.notification?.outcome,
         });
         return Effect.void;
       },
@@ -236,10 +241,11 @@ it.effect("keeps the confirmed follow-up until the Bot receives the continuation
       notices.filter((notice) => notice.messageId.startsWith("worker-result:"));
     const waitUntil = (ready: () => boolean, label: string) =>
       Effect.gen(function* () {
-        for (let attempt = 0; attempt < 40; attempt++) {
+        for (let attempt = 0; attempt < 5; attempt++) {
           if (ready()) return;
-          yield* TestClock.adjust("25 millis");
+          yield* TestClock.adjust("1 second");
         }
+        if (ready()) return;
         return yield* Effect.die(`${label}: ${JSON.stringify(notices)}`);
       });
 
@@ -348,6 +354,7 @@ it.effect("keeps the confirmed follow-up until the Bot receives the continuation
         confirmed()[0]?.text,
         "Continuation finished cleanly. The outcome is confirmed: completed.",
       );
+      assert.equal(confirmed()[0]?.notificationOutcome, "completed");
       assert.equal(yield* obligationKind(worker.attemptId), null);
       yield* reconciler.settle(worker.childThreadId);
       assert.equal(confirmed().length, 1);
@@ -371,6 +378,7 @@ it.effect(
             dispatchMode: command.dispatchMode.type,
             createdBy: command.createdBy,
             creationSource: command.creationSource,
+            notificationOutcome: command.notification?.outcome,
           });
           return Effect.void;
         },
@@ -410,8 +418,8 @@ it.effect(
         yield* Effect.gen(function* () {
           const delivered = () =>
             notices.filter((notice) => notice.messageId.endsWith(worker.attemptId));
-          for (let attempt = 0; attempt < 40 && delivered().length < 2; attempt++) {
-            yield* TestClock.adjust("25 millis");
+          for (let attempt = 0; attempt < 5 && delivered().length < 2; attempt++) {
+            yield* TestClock.adjust("1 second");
           }
           assert.deepEqual(
             delivered().map((notice) => notice.text),
@@ -420,8 +428,248 @@ it.effect(
               `The outcome is confirmed: ${status}.`,
             ],
           );
+          assert.deepEqual(
+            delivered().map((notice) => notice.notificationOutcome),
+            ["unknown", status],
+          );
           assert.equal(yield* obligationKind(worker.attemptId), null);
         }).pipe(Effect.provide(reconcilerLayer));
       }
     }).pipe(Effect.provide(databaseLayer)),
+);
+
+const workerEffect = (worker: {
+  readonly attemptId: WorkAttemptId;
+  readonly childThreadId: ThreadId;
+  readonly snapshotId: ExecutionSnapshotId;
+}): {
+  readonly id: string;
+  readonly threadId: ThreadId;
+  readonly request: ExodusDispatchEffect;
+} => ({
+  id: `effect-live-${worker.attemptId}`,
+  threadId: worker.childThreadId,
+  request: {
+    type: "exodus.native.dispatch",
+    snapshotId: worker.snapshotId,
+    create: {
+      type: "thread.create",
+      projectId: ProjectId.make("project-follow-up"),
+      title: "Follow up",
+      modelSelection: { instanceId: "pi", model: "local/baseline" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "agent",
+      creationSource: "server",
+    },
+    message: {
+      type: "message.dispatch",
+      messageId: MessageId.make(`prompt-${worker.attemptId}`),
+      text: "Do the work",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "agent",
+      creationSource: "server",
+      worker: { attemptId: worker.attemptId, launchMode: "idle_standalone" },
+    },
+  },
+});
+
+it.effect(
+  "keeps the origin obligation across a failed dispatch restart before and after the notice is accepted",
+  () =>
+    Effect.gen(function* () {
+      yield* seedPlatform;
+      const worker = yield* admitUnknownWorker("live");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        CREATE TRIGGER block_origin_insert BEFORE INSERT ON exodus_work_origin_confirmations
+        BEGIN
+          SELECT RAISE(ABORT, 'obligation insert blocked');
+        END
+      `;
+      const notices: OriginNotice[] = [];
+      const threads = Layer.mock(ThreadManagementService)({
+        dispatch: (command) => {
+          if (command.type !== "message.dispatch") return Effect.void;
+          const messageId = String(command.messageId);
+          if (!messageId.startsWith("worker-unconfirmed:")) {
+            return Effect.fail(new Error("socket hang up"));
+          }
+          notices.push({
+            messageId,
+            text: command.text,
+            threadId: command.threadId,
+            dispatchMode: command.dispatchMode.type,
+            createdBy: command.createdBy,
+            creationSource: command.creationSource,
+            notificationOutcome: command.notification?.outcome,
+          });
+          return Effect.void;
+        },
+      });
+      const reconcilerLayer = workReconcilerLayer.pipe(
+        Layer.provide(threads),
+        Layer.provide(OrchestrationEventStore.layer),
+      );
+      const blocked = yield* Effect.gen(function* () {
+        const reconciler = yield* WorkReconciler;
+        return yield* reconciler.dispatch(workerEffect(worker), false).pipe(Effect.exit);
+      }).pipe(Effect.provide(reconcilerLayer));
+      assert.equal(blocked._tag, "Failure");
+      assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "accepted");
+      assert.equal(yield* obligationKind(worker.attemptId), null);
+      assert.equal(notices.length, 0);
+      yield* sql`DROP TRIGGER block_origin_insert`;
+      yield* sql`
+        CREATE TRIGGER block_origin_advance BEFORE UPDATE ON exodus_work_origin_confirmations
+        WHEN NEW.kind = 'confirmed'
+        BEGIN
+          SELECT RAISE(ABORT, 'advance blocked');
+        END
+      `;
+      const accepted = yield* Effect.gen(function* () {
+        const reconciler = yield* WorkReconciler;
+        return yield* reconciler.dispatch(workerEffect(worker), false).pipe(Effect.exit);
+      }).pipe(Effect.provide(reconcilerLayer));
+      assert.equal(accepted._tag, "Failure");
+      assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "dispatch_unknown");
+      assert.equal(yield* obligationKind(worker.attemptId), "unconfirmed");
+      assert.equal(notices.length, 1);
+      assert.equal(notices[0]?.notificationOutcome, "unknown");
+      yield* sql`DROP TRIGGER block_origin_advance`;
+      yield* Effect.gen(function* () {
+        const delivered = () =>
+          notices.filter((notice) => notice.messageId.endsWith(worker.attemptId));
+        for (let attempt = 0; attempt < 5 && delivered().length < 2; attempt++) {
+          yield* TestClock.adjust("1 second");
+        }
+        assert.equal(delivered().length, 2);
+        assert.equal(yield* obligationKind(worker.attemptId), "confirmed");
+      }).pipe(Effect.provide(reconcilerLayer));
+    }).pipe(Effect.provide(databaseLayer)),
+);
+
+it.effect(
+  "retries a failed origin notice while the app stays open and keeps it when the origin is temporarily unreadable",
+  () =>
+    Effect.gen(function* () {
+      yield* seedPlatform;
+      const worker = yield* admitUnknownWorker("retry");
+      yield* reconcileWorkOnStartup();
+      assert.equal(yield* obligationKind(worker.attemptId), "unconfirmed");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        UPDATE exodus_execution_bindings SET project_id = 'project-denied'
+        WHERE binding_id = ${origin.bindingId}
+      `;
+      const notices: OriginNotice[] = [];
+      let failNext = false;
+      const threads = Layer.mock(ThreadManagementService)({
+        dispatch: (command) => {
+          if (command.type !== "message.dispatch") return Effect.void;
+          if (failNext) {
+            failNext = false;
+            return Effect.fail(new Error("origin thread unavailable"));
+          }
+          notices.push({
+            messageId: String(command.messageId),
+            text: command.text,
+            threadId: command.threadId,
+            dispatchMode: command.dispatchMode.type,
+            createdBy: command.createdBy,
+            creationSource: command.creationSource,
+            notificationOutcome: command.notification?.outcome,
+          });
+          return Effect.void;
+        },
+      });
+      const reconcilerLayer = workReconcilerLayer.pipe(
+        Layer.provide(threads),
+        Layer.provide(OrchestrationEventStore.layer),
+      );
+      yield* Effect.gen(function* () {
+        yield* TestClock.adjust("1 second");
+        assert.equal(notices.length, 0);
+        assert.equal(yield* obligationKind(worker.attemptId), "unconfirmed");
+        yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL WHERE binding_id = ${origin.bindingId}`;
+        failNext = true;
+        yield* TestClock.adjust("1 second");
+        assert.equal(notices.length, 0);
+        assert.equal(yield* obligationKind(worker.attemptId), "unconfirmed");
+        yield* TestClock.adjust("1 second");
+        assert.equal(notices.length, 1);
+        assert.equal(
+          notices[0]?.text,
+          "Native Worker dispatch could not be confirmed. The outcome is unconfirmed. Retry is disabled until reconciliation.",
+        );
+        assert.equal(yield* obligationKind(worker.attemptId), "confirmed");
+      }).pipe(Effect.provide(reconcilerLayer));
+    }).pipe(Effect.provide(databaseLayer)),
+);
+
+it.effect(
+  "sends the confirmed failure after startup recovery rewrites an unconfirmed attempt",
+  () =>
+    Effect.gen(function* () {
+      yield* seedPlatform;
+      const worker = yield* admitUnknownWorker("rewritten");
+      yield* reconcileWorkOnStartup();
+      assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "dispatch_unknown");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        UPDATE orchestration_v2_effect_outbox
+        SET status = 'failed', outcome_code = 'failed', last_error = 'worker process exited'
+        WHERE effect_id = ${`effect-${"rewritten"}`}
+      `;
+      yield* reconcileWorkOnStartup();
+      const committed = yield* readWorkAttemptInTx(worker.attemptId);
+      assert.equal(committed?.phase, "result_committed");
+      assert.equal(committed?.terminalOutcome, "failed");
+      assert.equal(yield* obligationKind(worker.attemptId), "confirmed");
+      const notices: OriginNotice[] = [];
+      const threads = Layer.mock(ThreadManagementService)({
+        dispatch: (command) => {
+          if (command.type !== "message.dispatch") return Effect.void;
+          notices.push({
+            messageId: String(command.messageId),
+            text: command.text,
+            threadId: command.threadId,
+            dispatchMode: command.dispatchMode.type,
+            createdBy: command.createdBy,
+            creationSource: command.creationSource,
+            notificationOutcome: command.notification?.outcome,
+          });
+          return Effect.void;
+        },
+      });
+      yield* Effect.gen(function* () {
+        for (let attempt = 0; attempt < 5 && notices.length < 1; attempt++) {
+          yield* TestClock.adjust("1 second");
+        }
+        assert.equal(notices.length, 1);
+        assert.equal(notices[0]?.notificationOutcome, "failed");
+        assert.equal(notices[0]?.text, "worker process exited. The outcome is confirmed: failed.");
+        assert.equal(yield* obligationKind(worker.attemptId), null);
+      }).pipe(
+        Effect.provide(
+          workReconcilerLayer.pipe(
+            Layer.provide(threads),
+            Layer.provide(OrchestrationEventStore.layer),
+          ),
+        ),
+      );
+    }).pipe(Effect.provide(databaseLayer)),
+);
+
+it.effect("writes the origin obligation when bot deletion marks a started attempt unknown", () =>
+  Effect.gen(function* () {
+    yield* seedPlatform;
+    const worker = yield* admitUnknownWorker("deletion");
+    yield* cancelBotDeletionWorkInTx(botId, t1);
+    assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "dispatch_unknown");
+    assert.equal(yield* obligationKind(worker.attemptId), "unconfirmed");
+  }).pipe(Effect.provide(databaseLayer)),
 );

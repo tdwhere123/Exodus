@@ -102,12 +102,15 @@ it.effect(
         threadId,
         attemptId,
         kind: "confirmed",
+        workerOutcome: "failed",
         text: confirmedText,
       });
       const afterResult = yield* projections.getThreadRecords(threadId, ["messages", "runs"]);
       const result = afterResult.messages.find(
         (message) => message.id === MessageId.make(`worker-result:${attemptId}`),
       );
+      assert.equal(result?.notification?.outcome, "failed");
+      assert.equal(result?.notification?.summary, "Worker outcome is failed");
       const stillUnconfirmed = afterResult.messages.find((message) => message.id === notice?.id);
       assert.equal(stillUnconfirmed?.text, unconfirmedText);
       assert.equal(result?.text, confirmedText);

@@ -36,7 +36,7 @@ import PersonaSelfHabitsSeed, { PersonaSeedStateDirectory } from "./020_PersonaS
 import PersonaSelfHabitsBackfill from "./021_PersonaSelfHabitsBackfill.ts";
 import PersonaSelfHabitsSeedBlobs from "./022_PersonaSelfHabitsSeedBlobs.ts";
 import AutomationResumeFactSequence from "./domain/023_AutomationResumeFactSequence.ts";
-import WorkOriginConfirmation from "./024_WorkOriginConfirmation.ts";
+import WorkOriginConfirmation from "./027_WorkOriginConfirmation.ts";
 
 const migrationEntries = [
   [1, "EngineBaselineV2", EngineBaselineV2],
@@ -51,7 +51,7 @@ const migrationEntries = [
   [21, "PersonaSelfHabitsBackfill", PersonaSelfHabitsBackfill],
   [22, "PersonaSelfHabitsSeedBlobs", PersonaSelfHabitsSeedBlobs],
   [23, "AutomationResumeFactSequence", AutomationResumeFactSequence],
-  [24, "WorkOriginConfirmation", WorkOriginConfirmation],
+  [27, "WorkOriginConfirmation", WorkOriginConfirmation],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

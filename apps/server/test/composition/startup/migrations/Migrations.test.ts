@@ -424,9 +424,84 @@ describe("runMigrations", () => {
         [21, "PersonaSelfHabitsBackfill"],
         [22, "PersonaSelfHabitsSeedBlobs"],
         [23, "AutomationResumeFactSequence"],
-        [24, "WorkOriginConfirmation"],
+        [27, "WorkOriginConfirmation"],
       ]);
       assert.isFalse(yield* hasPendingMigrations);
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("upgrades a main database to the origin confirmation table", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      assert.deepStrictEqual(
+        yield* runMigrations({ toMigrationInclusive: 23 }),
+        migrationManifest.slice(0, -1),
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT name FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'`,
+        [],
+      );
+      assert.deepStrictEqual(yield* runMigrations(), [[27, "WorkOriginConfirmation"]]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT name FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'`,
+        [{ name: "exodus_work_origin_confirmations" }],
+      );
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("creates the origin confirmation table after the other lineage's 24–26", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* runMigrations({ toMigrationInclusive: 23 });
+      yield* sql`ALTER TABLE exodus_source_refs ADD COLUMN change_seq INTEGER NOT NULL DEFAULT 0`;
+      yield* sql`
+        CREATE TABLE exodus_source_change_counter (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          next_seq INTEGER NOT NULL
+        ) STRICT
+      `;
+      yield* sql`
+        CREATE TABLE exodus_space_layout (
+          scope_key TEXT PRIMARY KEY,
+          revision INTEGER NOT NULL,
+          document_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        ) STRICT
+      `;
+      yield* sql`
+        CREATE TABLE exodus_draft_proposals (
+          proposal_id TEXT PRIMARY KEY,
+          status TEXT NOT NULL
+        ) STRICT
+      `;
+      yield* sql`
+        INSERT INTO effect_sql_migrations (migration_id, name) VALUES
+          (24, 'SourceChangeSequence'),
+          (25, 'SpaceLayoutAndDraftProposals'),
+          (26, 'DraftProposalApplyClaim')
+      `;
+      assert.deepStrictEqual(yield* runMigrations(), [[27, "WorkOriginConfirmation"]]);
+      const names = yield* sql<{ name: string }>`
+        SELECT name FROM sqlite_master
+        WHERE name IN (
+          'exodus_source_change_counter',
+          'exodus_space_layout',
+          'exodus_draft_proposals',
+          'exodus_work_origin_confirmations'
+        )
+        ORDER BY name
+      `;
+      assert.deepStrictEqual(
+        names.map((row) => row.name),
+        [
+          "exodus_draft_proposals",
+          "exodus_source_change_counter",
+          "exodus_space_layout",
+          "exodus_work_origin_confirmations",
+        ],
+      );
     }).pipe(Effect.provide(sqlite)),
   );
 
@@ -2351,7 +2426,7 @@ describe("migration 019 worker dispatch and automation reports", () => {
     "upgrades pre-019 work items and enforces work, grant-request, and report constraints",
     () =>
       Effect.gen(function* () {
-        assert.strictEqual(BUILD_MIGRATION_HEAD, 24);
+        assert.strictEqual(BUILD_MIGRATION_HEAD, 27);
         assert.deepStrictEqual(migrationManifest.find(([id]) => id === 19)?.slice(0, 2), [
           19,
           "WorkerDispatchAndReports",
@@ -2920,7 +2995,7 @@ describe("migration 020 persona self-habits cognitive seed", () => {
           [21, "PersonaSelfHabitsBackfill"],
           [22, "PersonaSelfHabitsSeedBlobs"],
           [23, "AutomationResumeFactSequence"],
-          [24, "WorkOriginConfirmation"],
+          [27, "WorkOriginConfirmation"],
         ]);
 
         const seeded = yield* sql<{
