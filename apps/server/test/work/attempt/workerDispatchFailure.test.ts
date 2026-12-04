@@ -6,7 +6,6 @@ import {
   ConversationId,
   DeliveryId,
   ProjectId,
-  RunId,
   ThreadId,
   WorkAttemptId,
   WorkItemId,
@@ -18,10 +17,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import { OrchestratorCommandPreviouslyRejectedError } from "../../../src/execution/engine/commands/router/errors.ts";
 import { RuntimePolicyResolveError } from "../../../src/execution/engine/projects/RuntimePolicy.ts";
-import {
-  dispatchFailureAction,
-  observableWorkerDelivery,
-} from "../../../src/work/attempt/workReconciler.ts";
+import { dispatchFailureAction } from "../../../src/work/attempt/workReconciler.ts";
 import {
   createWorkItemWithInitialAttemptInTx,
   listWorkDeliveriesForItemInTx,
@@ -29,7 +25,6 @@ import {
   readWorkAttemptInTx,
   readWorkItemInTx,
   recordAttemptTerminalInTx,
-  recordDeliveryObservedByRunInTx,
 } from "../../../src/work/item/workStore.ts";
 
 const providerInstanceId = "pi" as never;
@@ -235,6 +230,7 @@ it.effect(
       const notices = yield* listWorkDeliveriesForItemInTx(retryableId);
       assert.equal(unconfirmed?.phase, "dispatch_unknown");
       assert.isNull(unconfirmed?.terminalOutcome ?? null);
+      assert.isNull(unconfirmed?.failureReason ?? null);
       assert.equal(unconfirmedItem?.status, "waiting");
       if (unconfirmedItem?.status === "waiting") {
         assert.equal(unconfirmedItem.waitingReason, "unknown_outcome");
@@ -242,16 +238,6 @@ it.effect(
       assert.equal(notices.length, 1);
       assert.equal(notices[0]?.kind, "waiting_notice");
       assert.equal(notices[0]?.attemptId, retryableAttempt);
-      const readable = observableWorkerDelivery(notices, retryableAttempt, origin.bindingId);
-      assert.equal(readable?.deliveryId, notices[0]?.deliveryId);
-      const parentRunId = RunId.make("run-parent");
-      yield* recordDeliveryObservedByRunInTx({
-        deliveryId: readable!.deliveryId,
-        runId: parentRunId,
-        observedAt: "2026-11-26T00:02:01.000Z",
-      });
-      const consumed = yield* listWorkDeliveriesForItemInTx(retryableId);
-      assert.equal(consumed[0]?.observedByRunId, parentRunId);
-      assert.equal(consumed[0]?.kind, "waiting_notice");
+      assert.isNull(notices[0]?.observedByRunId ?? null);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

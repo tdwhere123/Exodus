@@ -14,10 +14,11 @@ import * as DateTime from "effect/DateTime";
 import { GTProvider, initializeGT } from "gt-react";
 import { useRef, useState } from "react";
 import { expect, it } from "vite-plus/test";
-import { cdp, userEvent } from "vite-plus/test/browser";
+import { commands, userEvent } from "vite-plus/test/browser";
 
 import { ConversationBranchHistory } from "~/domains/conversation/history/ConversationBranchHistory";
 import { TimelineRow } from "~/domains/conversation/timeline/TimelineRow";
+import "~/domains/conversation/timeline/timeline.css";
 
 import { render } from "../../../render";
 
@@ -220,33 +221,38 @@ it("selects the earlier turn from the keyboard and forks and chapters that turn"
 });
 
 it("shows Select turn without hover and a click selects the earlier turn", async () => {
-  const session = cdp();
-  await session.send("Emulation.setEmulatedMedia", {
-    features: [{ name: "hover", value: "none" }],
-  });
-  try {
-    let forked: string | null = null;
-    await using screen = await render(
-      <KeyboardNarrow onFork={(turnId) => (forked = turnId)} onChapter={() => undefined} />,
-    );
-    const button = document.querySelector(
-      "[data-slot='timeline-message-action']",
-    ) as HTMLButtonElement | null;
-    expect(button?.textContent).toBe("Select turn");
-    expect(getComputedStyle(button!).opacity).toBe("1");
-    const message = button?.closest("article");
-    expect(message?.textContent).toContain("Start the branch here.");
-    await userEvent.click(message!.querySelector("p, [data-slot='chat-markdown']") ?? message!);
-    expect(document.querySelector("[data-selected='true']")).toBeNull();
-    await userEvent.click(button!);
-    await expect
-      .poll(() => document.querySelector("[data-selected='true']")?.textContent ?? "")
-      .toContain("Start the branch here.");
-    await userEvent.click(screen.getByRole("button", { name: "Fork from here" }));
-    expect(forked).toBe(TurnItemId.make("turn-earlier"));
-  } finally {
-    await session.send("Emulation.setEmulatedMedia", { features: [] });
-  }
+  let forked: string | null = null;
+  await using screen = await render(
+    <KeyboardNarrow onFork={(turnId) => (forked = turnId)} onChapter={() => undefined} />,
+  );
+  const actions = document.querySelector(
+    "[data-slot='conversation-timeline-message-actions']",
+  ) as HTMLElement | null;
+  const button = actions?.querySelector(
+    "[data-slot='timeline-message-action']",
+  ) as HTMLButtonElement | null;
+  expect(button?.textContent).toBe("Select turn");
+  expect(actions).not.toBeNull();
+  expect(actions!.matches(":hover")).toBe(false);
+  expect(actions!.matches(":focus-within")).toBe(false);
+  expect(actions!.closest("[data-selected='true']")).toBeNull();
+  const visible = await commands.noHoverActionVisibility(actions!.outerHTML);
+  expect(visible?.hoverNone).toBe(true);
+  expect(visible?.hovered).toBe(false);
+  expect(visible?.focused).toBe(false);
+  expect(visible?.selected).toBe(false);
+  expect(visible?.display).toBe("flex");
+  expect(visible?.opacity).toBe("1");
+  const message = actions?.closest("article");
+  expect(message?.textContent).toContain("Start the branch here.");
+  await userEvent.click(message!.querySelector("p, [data-slot='chat-markdown']") ?? message!);
+  expect(document.querySelector("[data-selected='true']")).toBeNull();
+  await userEvent.click(button!);
+  await expect
+    .poll(() => document.querySelector("[data-selected='true']")?.textContent ?? "")
+    .toContain("Start the branch here.");
+  await userEvent.click(screen.getByRole("button", { name: "Fork from here" }));
+  expect(forked).toBe(TurnItemId.make("turn-earlier"));
 });
 
 it("selects the earlier turn with Space", async () => {

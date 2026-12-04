@@ -9,6 +9,14 @@ declare module "vite-plus/test/browser" {
     /** Defined in vite.config.ts. Moves Playwright's mouse off the page. */
     resetPointer: () => Promise<void>;
     panelPointer: (action: "down" | "move" | "up", offsetX?: number) => Promise<void>;
+    noHoverActionVisibility: (markup: string) => Promise<{
+      hoverNone: boolean;
+      opacity: string;
+      display: string;
+      hovered: boolean;
+      focused: boolean;
+      selected: boolean;
+    } | null>;
   }
 }
 

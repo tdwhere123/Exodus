@@ -1,4 +1,11 @@
-import { EventId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import {
+  CommandId,
+  EventId,
+  MessageId,
+  RunId,
+  ThreadId,
+  type WorkAttemptId,
+} from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
@@ -62,6 +69,46 @@ type WorkerObservation = {
   readonly credential: Parameters<SourceAuthorization["Service"]["authorizeExecution"]>[0];
 };
 const encodeWorkerDeliveryJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+
+export function unconfirmedWorkerNoticeText(reason: string): string {
+  const blocker = reason.trim().length > 0 ? reason.trim() : "Worker dispatch was not confirmed.";
+  const sentence = blocker.endsWith(".") ? blocker : `${blocker}.`;
+  return `${sentence} The outcome is unconfirmed. Retry is disabled until reconciliation.`;
+}
+
+export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOriginNotice")(function* (
+  dispatch: ThreadManagementService["Service"]["dispatch"],
+  input: {
+    readonly threadId: ThreadId;
+    readonly attemptId: WorkAttemptId;
+    readonly kind: "unconfirmed" | "confirmed";
+    readonly text: string;
+  },
+) {
+  const messageId = MessageId.make(
+    input.kind === "unconfirmed"
+      ? `worker-unconfirmed:${input.attemptId}`
+      : `worker-result:${input.attemptId}`,
+  );
+  yield* dispatch({
+    type: "message.dispatch",
+    commandId: CommandId.make(`server:${messageId}`),
+    threadId: input.threadId,
+    messageId,
+    text: input.text,
+    notification: {
+      source: { kind: "command" },
+      outcome: input.kind === "unconfirmed" ? "unknown" : "completed",
+      summary:
+        input.kind === "unconfirmed" ? "Worker outcome is unconfirmed" : "Worker result confirmed",
+      detail: input.text,
+    },
+    attachments: [],
+    dispatchMode: { type: "queue_after_active" },
+    createdBy: "agent",
+    creationSource: "server",
+  });
+});
 
 export function observableWorkerDelivery(
   deliveries: ReadonlyArray<WorkDeliveryProjection>,
@@ -186,7 +233,69 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const readBotOriginThread = Effect.fn("WorkReconciler.readBotOriginThread")(function* (
+    workItemId: WorkItem["workItemId"],
+  ) {
+    const work = yield* readWorkItemInTx(workItemId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    if (
+      work?.origin.initiator.kind !== "bot" ||
+      work.origin.conversationId === null ||
+      work.origin.bindingId === null
+    ) {
+      return;
+    }
+    return yield* readWorkerOrigin(work.origin).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.catchTags({
+        target_invalidated: () => Effect.succeed(undefined),
+        permission_denied: () => Effect.succeed(undefined),
+      }),
+    );
+  });
+
+  const deliverConfirmedOriginResult = Effect.fn("WorkReconciler.deliverConfirmedResult")(
+    function* (before: WorkAttempt) {
+      const published = yield* readWorkAttemptByChildThreadInTx(before.childThreadId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+      const resultMessages =
+        published?.result == null || published.runId === null
+          ? []
+          : yield* sql<{ readonly text: string | null }>`
+            SELECT json_extract(message.payload_json, '$.text') AS text
+            FROM exodus_source_refs AS source
+            JOIN orchestration_v2_projection_messages AS message
+              ON message.message_id = source.native_id AND message.thread_id = source.native_scope_id
+            WHERE source.source_id = ${published.result.sourceId}
+              AND source.revision = ${published.result.revision}
+              AND source.native_kind = 'thread_message' AND message.run_id = ${published.runId}
+          `;
+      const resultText = resultMessages[0]?.text?.trim();
+      if (
+        resultText === undefined ||
+        resultText.length === 0 ||
+        published?.phase !== "result_committed"
+      ) {
+        return;
+      }
+      const origin = yield* readBotOriginThread(before.workItemId);
+      if (origin === undefined) return;
+      yield* deliverWorkerOriginNotice(threads.dispatch, {
+        threadId: origin.threadId,
+        attemptId: before.attemptId,
+        kind: "confirmed",
+        text: resultText,
+      });
+    },
+  );
+
   const settle = Effect.fn("WorkReconciler.settle")(function* (threadId: ThreadId) {
+    const before = yield* readWorkAttemptByChildThreadInTx(threadId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    const wasUnknown = before?.phase === "dispatch_unknown";
     const outcome = yield* commit(
       Effect.gen(function* () {
         const attempt = yield* readWorkAttemptByChildThreadInTx(threadId);
@@ -286,6 +395,7 @@ const make = Effect.gen(function* () {
         return { value: undefined, changes: [...attached.changes, ...settled.changes] };
       }),
     );
+    if (wasUnknown && before !== undefined) yield* deliverConfirmedOriginResult(before);
     if (outcome !== undefined) yield* threads.dispatch(workerStopCommand(outcome));
   });
 
@@ -335,11 +445,13 @@ const make = Effect.gen(function* () {
             ) {
               return denied;
             }
+            const blocker = attempt.failureReason ?? "Worker dispatch was not confirmed.";
             const value = yield* encodeWorkerDeliveryJson({
+              status: "unconfirmed",
               author: null,
-              outcome: attempt.terminalOutcome,
-              blocker: attempt.failureReason,
-              text: null,
+              outcome: null,
+              blocker,
+              text: `${blocker} Retry is disabled until reconciliation.`,
             });
             if (delivery.observedByRunId !== null) return { value, changes: [] };
             const { changes } = yield* recordDeliveryObservedByRunInTx({
@@ -391,11 +503,11 @@ const make = Effect.gen(function* () {
     outcome: "failed" | "unknown",
     reason: string,
   ) {
-    yield* commit(
+    const markedUnknown = yield* commit(
       Effect.gen(function* () {
         const live = yield* readWorkAttemptByChildThreadInTx(attempt.childThreadId);
         if (live === undefined || live.phase === "result_committed" || live.runId !== null) {
-          return { value: undefined, changes: [] };
+          return { value: false, changes: [] };
         }
         const { changes } =
           outcome === "unknown"
@@ -406,9 +518,18 @@ const make = Effect.gen(function* () {
                 result: null,
                 failureReason: reason,
               });
-        return { value: undefined, changes };
+        return { value: outcome === "unknown", changes };
       }),
     );
+    if (markedUnknown !== true) return;
+    const origin = yield* readBotOriginThread(attempt.workItemId);
+    if (origin === undefined) return;
+    yield* deliverWorkerOriginNotice(threads.dispatch, {
+      threadId: origin.threadId,
+      attemptId: attempt.attemptId,
+      kind: "unconfirmed",
+      text: unconfirmedWorkerNoticeText(reason),
+    });
   });
 
   const isDetachedWorkerDispatchAuthorizedInTx = Effect.fn(

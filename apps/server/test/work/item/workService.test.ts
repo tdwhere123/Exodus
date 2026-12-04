@@ -344,10 +344,22 @@ it.effect(
       const admittedRequest = yield* decodeDispatchRequest(outboxEffect!.payloadJson);
       let admittedCwd: string | null = null;
       let dispatchMode: "succeed" | "reject" | "unconfirmed" = "succeed";
+      const originNotices: Array<{ readonly text?: string; readonly messageId?: string }> = [];
       const hostThreads = Layer.mock(ThreadManagementService)({
         getThreadRecords: () => Effect.succeed({ runs: [{ rootNodeId: "node-root-1" }] }),
-        dispatch: () =>
+        dispatch: (command: {
+          readonly type?: string;
+          readonly messageId?: string;
+          readonly text?: string;
+        }) =>
           Effect.gen(function* () {
+            if (
+              command.type === "message.dispatch" &&
+              String(command.messageId ?? "").startsWith("worker-unconfirmed:")
+            ) {
+              originNotices.push(command);
+              return;
+            }
             if (dispatchMode === "reject") {
               return yield* new RuntimePolicyResolveError({
                 projectId: ProjectId.make("exodus-isolated-worker:rejected"),
@@ -433,6 +445,9 @@ it.effect(
         terminalOutcome: null,
         failureReason: null,
       });
+      expect(originNotices.map((notice) => notice.text)).toEqual([
+        "Native Worker dispatch could not be confirmed. The outcome is unconfirmed. Retry is disabled until reconciliation.",
+      ]);
       expect(yield* readWorkItemInTx(unconfirmedDecoded.workItem.workItemId)).toMatchObject({
         status: "waiting",
         waitingReason: "unknown_outcome",
