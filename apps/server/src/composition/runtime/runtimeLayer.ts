@@ -794,6 +794,5 @@ export const layerProduction = Layer.merge(
         ),
       ),
     ),
-    EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
   ),
 ).pipe(withRuntimeInfrastructure);

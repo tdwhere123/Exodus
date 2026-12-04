@@ -18,6 +18,12 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
+import {
+  releaseHeapAttribution,
+  retainHeapAttribution,
+} from "../../../host/diagnostics/metrics/HeapAttribution.ts";
+import { offerDropping } from "../../../platform/observability/boundedQueue.ts";
+
 import type * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import type * as PairingGrantStore from "../../../access/session/store/PairingGrantStore.ts";
 import type * as SessionStore from "../../../access/session/store/SessionStore.ts";
@@ -52,10 +58,12 @@ export interface SubscribeServerConfigInput {
 const bufferStreamsBeforeSnapshot = Effect.fnUntraced(function* <A, E, R>(
   sources: ReadonlyArray<Stream.Stream<A, E, R>>,
 ) {
-  const liveBuffer = yield* Queue.unbounded<A>();
+  const liveBuffer = yield* Queue.dropping<A>(256);
   for (const source of sources) {
     yield* Effect.forkScoped(
-      Stream.runForEach(source, (item) => Queue.offer(liveBuffer, item)),
+      Stream.runForEach(source, (item) =>
+        offerDropping(liveBuffer, item, "ws.subscription-buffer"),
+      ),
       { startImmediately: true },
     );
   }
@@ -447,8 +455,12 @@ export function subscribeResourceTelemetryStream(
   resourceTelemetry: Pick<ResourceTelemetry.ResourceTelemetry["Service"], "subscribe">,
 ) {
   return Stream.unwrap(
-    Effect.map(resourceTelemetry.subscribe, ({ latest, changes }) =>
-      Stream.concat(Stream.make(latest), changes),
-    ),
+    Effect.gen(function* () {
+      // `Stream.unwrap` supplies the scope, so the sampler lives until this stream ends.
+      yield* retainHeapAttribution;
+      yield* Effect.addFinalizer(() => releaseHeapAttribution);
+      const { latest, changes } = yield* resourceTelemetry.subscribe;
+      return Stream.concat(Stream.make(latest), changes);
+    }),
   );
 }

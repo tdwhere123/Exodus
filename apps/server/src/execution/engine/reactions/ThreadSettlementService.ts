@@ -21,7 +21,7 @@ import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Schedule from "effect/Schedule";
+import { registerIdle } from "../../../platform/clock/scheduledWork.ts";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -326,20 +326,16 @@ export const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  // A shell merge or close sends no event, and the branch lookup caches an open pull request for
-  // a minute, so these threads' next lookup reads the host fresh.
+  // Shell merge/close sends no event; the branch lookup caches an open pull request for a minute.
   const shellClosedThreads = new Set<ThreadId>();
-  // Each summary read can be a host CLI process (one `az` per read on Azure DevOps), so a quiet
-  // open pull request is read on the sync reactor's quiet cadence rather than every sweep.
+  // A quiet open pull request is read on the sync reactor's cadence, not every sweep.
   const quietOpenReadAt = new Map<string, number>();
   const quietReadKey = (reference: {
     readonly projectId: string;
     readonly repository: string;
     readonly number: number;
   }) => `${reference.projectId}\0${reference.repository.toLowerCase()}\0${reference.number}`;
-  // A host can finish a merge minutes after the app's merge action and its refresh, and Azure's
-  // updatedAt never moves while open, so pull requests stay on the fast cadence for a while after.
-  // Sweeps that started before the pause fail the same check, so their reads record nothing.
+  // Host merges can finish later, and Azure's updatedAt stays put, so keep the fast cadence briefly.
   let quietPausedAtMs = Number.NEGATIVE_INFINITY;
   const pauseQuietReads = Effect.fn("ThreadSettlementServiceV2.pauseQuietReads")(function* () {
     quietPausedAtMs = DateTime.toEpochMillis(yield* DateTime.now);
@@ -350,6 +346,8 @@ export const make = Effect.gen(function* () {
   // Repeated thread.settled retains settledAt; run the action only once per settlement.
   const settleActionRunAt = new Map<ThreadId, number>();
   const noPullRequestRechecks = makeNoPullRequestRechecks();
+  let activeTargets = 1;
+  let noteActive: Effect.Effect<void> = Effect.void;
 
   const sweep = Effect.fn("ThreadSettlementServiceV2.sweep")(function* (
     mergedPullRequest: PullRequestService.PullRequestMergeEvent | null,
@@ -360,7 +358,7 @@ export const make = Effect.gen(function* () {
     const settings = yield* settingsService.getSettings;
     const automaticSettlementEnabled = autoSettlementConfigured(settings);
     const threads = yield* projections.getSettlementCandidates(threadId);
-    if (threads.length === 0) return;
+    if ((threadId === undefined && (activeTargets = threads.length), threads.length) === 0) return;
     const projectShells = yield* projectStore.listShells();
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     const projects = new Map(projectShells.map((project) => [project.id, project]));
@@ -747,9 +745,10 @@ export const make = Effect.gen(function* () {
   });
   const enqueueFullSweep = () =>
     Effect.suspend(() => {
-      if (fullSweepPending) return Effect.void;
+      const wake = activeTargets > 0 ? Effect.void : noteActive;
+      if (fullSweepPending) return wake;
       fullSweepPending = true;
-      return fullSweeps.enqueue(undefined);
+      return fullSweeps.enqueue(undefined).pipe(Effect.andThen(wake));
     });
   const threadSweeps = yield* FiberSet.make<void>();
   const threadSweepSlots = yield* Semaphore.make(8);
@@ -771,11 +770,12 @@ export const make = Effect.gen(function* () {
     );
   const enqueueThread = (threadId: ThreadId) =>
     Effect.suspend(() => {
+      const wake = activeTargets > 0 ? Effect.void : noteActive;
       const state = threadSweepStates.get(threadId);
       if (state === "running") threadSweepStates.set(threadId, "rerun");
-      if (state !== undefined) return Effect.void;
+      if (state !== undefined) return wake;
       threadSweepStates.set(threadId, "queued");
-      return sweepThread(threadId).pipe(FiberSet.run(threadSweeps), Effect.asVoid);
+      return sweepThread(threadId).pipe(FiberSet.run(threadSweeps), Effect.andThen(wake), Effect.asVoid);
     });
 
   // Skip settle scripts in shared checkouts where other threads may still work.
@@ -898,17 +898,17 @@ export const make = Effect.gen(function* () {
   const start: ThreadSettlementServiceV2["Service"]["start"] = Effect.fn(
     "ThreadSettlementServiceV2.start",
   )(function* () {
+    const idle = yield* registerIdle({
+      name: "thread-settlement",
+      intervalMs: 60_000,
+      sweep: enqueueFullSweep().pipe(Effect.andThen(fullSweeps.drain), Effect.as(activeTargets > 0)),
+    });
+    noteActive = idle.noteActive;
     const settingsChanges = yield* settingsService.subscribeChanges;
     const mergedPullRequests = yield* pullRequests.subscribeMerges;
     const events = orchestrator.streamDomainEvents;
     const initialSettings = yield* settingsService.getSettings.pipe(Effect.orDie);
     let lastSettlementSettings = autoSettlementSettingsKey(initialSettings);
-    yield* forkParked(
-      Effect.gen(function* () {
-        yield* enqueueFullSweep();
-        yield* fullSweeps.drain;
-      }).pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.asVoid),
-    );
     yield* forkParked(
       Stream.runForEach(settingsChanges, (settings) => {
         const key = autoSettlementSettingsKey(settings);

@@ -67,3 +67,39 @@ it.effect("names the span that grew the heap in a spike, not an older open or en
     assert.equal(old.attributes.get("memory.heap_growth_bytes"), 160 * MB);
   }),
 );
+
+it.effect("does not read the heap until a diagnostic hold is taken", () =>
+  Effect.gen(function* () {
+    let reads = 0;
+    const inner = Tracer.make({
+      span: (options) => new Tracer.NativeSpan(options),
+    });
+    const attribution = yield* HeapAttribution.make(inner, () => {
+      reads += 1;
+      return 0;
+    });
+    attribution.tracer.span({
+      name: "idle",
+      parent: Option.none(),
+      annotations: Context.empty(),
+      links: [],
+      startTime: 0n,
+      kind: "internal",
+      root: false,
+      sampled: true,
+    });
+    assert.equal(reads, 0);
+    yield* attribution.run;
+    attribution.tracer.span({
+      name: "held",
+      parent: Option.none(),
+      annotations: Context.empty(),
+      links: [],
+      startTime: 0n,
+      kind: "internal",
+      root: false,
+      sampled: true,
+    });
+    assert.equal(reads, 1);
+  }),
+);

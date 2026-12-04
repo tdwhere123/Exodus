@@ -18,7 +18,6 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import type { PlatformError } from "effect/PlatformError";
-import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -32,6 +31,7 @@ import * as ProjectionStore from "../../../execution/engine/projection/Projectio
 import * as ProviderSessionManager from "../../../execution/engine/sessions/ProviderSessionManager.ts";
 import * as WorktreeBranchSync from "../../../execution/engine/threads/WorktreeBranchSync.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
+import { HOUR_MS, registerInterval } from "../../../platform/clock/scheduledWork.ts";
 import * as Settings from "../../../host/settings/serverSettings.ts";
 import * as TerminalManager from "../../../workspace/terminal/Manager.ts";
 import * as GitVcsDriver from "../../../workspace/source-control/git/driver/GitVcsDriver.ts";
@@ -539,13 +539,11 @@ const make = Effect.gen(function* () {
     const changes = yield* settingsService.subscribeChanges;
     const events = engine.streamDomainEvents;
     let lastSettings = yield* settingsService.getSettings.pipe(Effect.orDie);
-    yield* forkParked(
-      requestSweep.pipe(
-        Effect.andThen(worker.drain),
-        Effect.repeat(Schedule.spaced("1 hour")),
-        Effect.asVoid,
-      ),
-    );
+    yield* registerInterval({
+      name: "storage-cleanup",
+      intervalMs: HOUR_MS,
+      run: requestSweep.pipe(Effect.andThen(worker.drain), Effect.asVoid),
+    });
     yield* forkParked(
       Stream.runForEach(changes, (settings) => {
         if (

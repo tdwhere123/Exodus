@@ -9,7 +9,8 @@ import {
 import * as Base64Url from "effect/encoding/Base64Url";
 
 export const DEFAULT_HISTORY_LINE_LIMIT = 5_000;
-export const DEFAULT_HISTORY_BYTE_LIMIT = 8 * 1024 * 1024;
+export const DEFAULT_HISTORY_BYTE_LIMIT = 2 * 1024 * 1024;
+export const DEFAULT_INACTIVE_HISTORY_POOL_BYTES = 48 * 1024 * 1024;
 // eCryptfs permits 143-byte names.
 export const MAX_HISTORY_FILENAME_BYTES = 143;
 const MAX_HISTORY_CHUNK_LENGTH = 16 * 1024;
@@ -244,6 +245,10 @@ export class BoundedTerminalHistory {
         fileBytes: (append ? previous.fileBytes : 0) + Buffer.byteLength(output),
       },
     };
+  }
+
+  retainedBytes(): number {
+    return this.byteLength;
   }
 
   value(): string {
@@ -638,4 +643,32 @@ export function hashedHistoryThreadPart(threadId: string): string {
 
 export function joinHistoryFileName(threadPart: string, terminalPart: string | null): string {
   return terminalPart === null ? `${threadPart}.log` : `${threadPart}_${terminalPart}.log`;
+}
+
+export interface InactiveHistorySession {
+  readonly key: string;
+  readonly updatedAt: string;
+  readonly retainedBytes: number;
+}
+
+/** Oldest inactive sessions past the count cap or the shared byte pool. */
+export function inactiveHistoryEvictions(input: {
+  readonly sessions: ReadonlyArray<InactiveHistorySession>;
+  readonly maxCount: number;
+  readonly poolBytes: number;
+}): ReadonlyArray<string> {
+  const ordered = [...input.sessions].sort(
+    (left, right) =>
+      left.updatedAt.localeCompare(right.updatedAt) || left.key.localeCompare(right.key),
+  );
+  const victims: Array<string> = [];
+  let count = ordered.length;
+  let bytes = ordered.reduce((sum, session) => sum + session.retainedBytes, 0);
+  for (const session of ordered) {
+    if (count <= input.maxCount && bytes <= input.poolBytes) break;
+    victims.push(session.key);
+    count -= 1;
+    bytes -= session.retainedBytes;
+  }
+  return victims;
 }

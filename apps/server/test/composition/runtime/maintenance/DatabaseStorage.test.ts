@@ -15,6 +15,7 @@ import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as ProjectionMaintenance from "../../../../src/execution/engine/projection/ProjectionMaintenance.ts";
 import * as DatabaseMaintenance from "../../../../src/composition/runtime/maintenance/DatabaseMaintenance.ts";
 import * as DatabaseStorage from "../../../../src/composition/runtime/maintenance/DatabaseStorage.ts";
+import * as Scheduler from "../../../../src/platform/clock/Scheduler.ts";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 
 const freePages = Effect.map(
@@ -81,6 +82,7 @@ const compactionLayer = (
       }),
     ),
     Layer.provide(Sqlite.layerMemory),
+    Layer.provide(Scheduler.layer),
   );
 
 const minute = 60_000;

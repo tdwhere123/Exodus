@@ -7,6 +7,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as ServerSecretStore from "../../../../platform/secrets/ServerSecretStoreTag.ts";
+import { hasCloudPublicConfig, relayOriginFromEnvironment } from "./publicConfig.ts";
 
 export const CLOUD_MINT_PUBLIC_KEY = "cloud-mint-ed25519-public-key";
 export const CLOUD_ENDPOINT_RUNTIME_CONFIG = "cloud-endpoint-runtime-config";
@@ -85,6 +86,13 @@ const readSecretString = (name: string) =>
     ),
     Effect.orElseSucceed(() => null),
   );
+
+/** True when a relay URL is configured in the environment, the public cloud build, or the secret store. */
+export const cloudRuntimeConfigured = Effect.gen(function* () {
+  if (hasCloudPublicConfig || relayOriginFromEnvironment()) return true;
+  const url = yield* readSecretString(RELAY_URL_SECRET);
+  return url !== null;
+});
 
 export const readRelayConnection = Effect.all([
   readSecretString(RELAY_URL_SECRET),

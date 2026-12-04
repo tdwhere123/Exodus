@@ -17,7 +17,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -25,8 +24,8 @@ import * as Persistable from "effect/persistence/Persistable";
 import * as PersistedCache from "effect/persistence/PersistedCache";
 import * as Persistence from "effect/persistence/Persistence";
 import * as ServerConfig from "../../../../platform/config/ServerConfig.ts";
+import { HOUR_MS, registerInterval } from "../../../../platform/clock/scheduledWork.ts";
 import { detachStackFrame } from "../../git/worktrees/detachStackFrame.ts";
-import { forkParked } from "../../../../platform/lifecycle/serverActivation.ts";
 
 const CONCURRENT_READS = 512;
 const MAX_REVISION_SCOPES = 2_048;
@@ -253,14 +252,15 @@ export const layer = Layer.unwrap(
       Layer.provide(
         // Memoize cleanup acquisition with the store; Layer.tap runs per consumer.
         Layer.effectDiscard(
-          forkParked(
-            pruneExpiredEntryFiles(directory).pipe(
+          registerInterval({
+            name: "pull-request-cache-prune",
+            intervalMs: HOUR_MS,
+            run: pruneExpiredEntryFiles(directory).pipe(
               Effect.catch((cause) =>
                 Effect.logWarning("Failed to prune PR cache files", { cause }),
               ),
-              Effect.repeat(Schedule.spaced(Duration.hours(1))),
             ),
-          ),
+          }),
         ).pipe(
           Layer.provideMerge(KeyValueStore.layerFileSystem(directory)),
           Layer.catch(() =>
