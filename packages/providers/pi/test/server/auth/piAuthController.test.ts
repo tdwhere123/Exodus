@@ -12,6 +12,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
@@ -73,6 +74,68 @@ const makeIsolatedHarness = Effect.fn("piAuth.test.makeIsolatedHarness")(functio
     getRefreshCount: Ref.get(refreshes),
   };
 });
+
+it.effect(
+  "distinguishes missing auth files from corrupt files and recovers the live catalog after read failures",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const secret = "credential-from-corrupt-fixture";
+      let failure: "PermissionDenied" | "Unknown" | undefined;
+      const failingFs: FileSystem.FileSystem = {
+        ...fs,
+        readFileString: (file, encoding) =>
+          failure !== undefined && file.endsWith("auth.json")
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: failure,
+                  module: "FileSystem",
+                  method: "readFileString",
+                  description: secret,
+                }),
+              )
+            : fs.readFileString(file, encoding),
+      };
+      const { controller, agentDir } = yield* makeIsolatedHarness().pipe(
+        Effect.provideService(FileSystem.FileSystem, failingFs),
+      );
+      const states = yield* Queue.unbounded<ProviderAuthState>();
+      yield* controller.subscribe("owner").pipe(
+        Stream.runForEach((state) => Queue.offer(states, state)),
+        Effect.forkScoped,
+      );
+      const initial = yield* Queue.take(states);
+      assert.equal(initial.catalogStatus, "ready");
+      assert.isFalse(initial.methods?.some((method) => method.canRemove));
+      yield* savePiApiKey(agentDir, "anthropic", secret);
+
+      const refresh = controller.refreshMethods!;
+      for (const kind of ["PermissionDenied", "Unknown"] as const) {
+        failure = kind;
+        yield* refresh;
+        const unavailable = yield* Queue.take(states);
+        assert.equal(unavailable.catalogStatus, "unavailable");
+        assert.isUndefined(unavailable.methods);
+        assert.notInclude(JSON.stringify(unavailable), secret);
+
+        failure = undefined;
+        yield* refresh;
+        const restored = yield* Queue.take(states);
+        assert.equal(restored.catalogStatus, "ready");
+        assert.isTrue(restored.methods?.some((method) => method.canRemove));
+        assert.notInclude(JSON.stringify(restored), secret);
+      }
+
+      const modelsPath = path.join(agentDir, "models.json");
+      yield* fs.writeFileString(modelsPath, `{"apiKey":"${secret}"`);
+      yield* refresh;
+      const malformed = yield* Queue.take(states);
+      assert.equal(malformed.catalogStatus, "unavailable");
+      assert.isUndefined(malformed.methods);
+      assert.notInclude(JSON.stringify(malformed), secret);
+    }).pipe(Effect.provide(baseTestLayer)),
+);
 
 describe("PiAuthController flows", () => {
   it.effect("handles API key save, stopSessions abort semantics, and custom endpoint CRUD", () =>

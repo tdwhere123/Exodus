@@ -48,18 +48,21 @@ function formatPrettyJson(value: unknown): string {
 
 function parseJsonRecord(raw: string): Record<string, unknown> | null {
   const trimmed = stripBom(raw).trim();
-  if (trimmed.length === 0) return {};
   const decoded = decodeUnknownJsonOption(trimmed);
-  if (Option.isNone(decoded) || !Predicate.isObject(decoded.value)) return null;
-  return decoded.value as Record<string, unknown>;
+  if (Option.isNone(decoded) || !isJsonRecord(decoded.value)) return null;
+  return decoded.value;
+}
+
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return Predicate.isObject(value) && !Array.isArray(value);
 }
 
 function toAuthRecord(parsed: Record<string, unknown>): PiAuthFileRecord | null {
   const result: PiAuthFileRecord = {};
   for (const [providerId, entry] of Object.entries(parsed)) {
-    if (!Predicate.isObject(entry)) return null;
+    if (!isJsonRecord(entry)) return null;
     Object.defineProperty(result, providerId, {
-      value: entry as Record<string, unknown>,
+      value: entry,
       enumerable: true,
       writable: true,
       configurable: true,
@@ -103,9 +106,9 @@ function extractCustomModel(raw: unknown): PiCustomModelEntry | null {
   };
 }
 
-function extractModelsSummary(record: Record<string, unknown>): ReadonlyArray<PiCustomProviderEntry> {
-  const providers = record.providers;
-  if (!Predicate.isObject(providers)) return [];
+function extractModelsSummary(
+  providers: Record<string, unknown>,
+): ReadonlyArray<PiCustomProviderEntry> {
   const summary: Array<PiCustomProviderEntry> = [];
   for (const [providerId, rawConfig] of Object.entries(providers)) {
     if (!isValidPiProviderId(providerId) || !Predicate.isObject(rawConfig)) continue;
@@ -141,10 +144,10 @@ const readFileIfExists = Effect.fn("PiAuthStorage.readFileIfExists")(function* (
       () => Effect.undefined,
     ),
     Effect.mapError(
-      (cause) =>
+      () =>
         new PiAuthStorageError({
           operation: "read",
-          detail: sanitizeAuthErrorDetail(cause),
+          detail: "Could not read Pi authentication configuration.",
         }),
     ),
   );
@@ -215,26 +218,22 @@ export const writePiAuthFile = Effect.fn("PiAuthStorage.writePiAuthFile")(functi
 export const readPiAuthMetadata = Effect.fn("PiAuthStorage.readPiAuthMetadata")(function* (
   agentDir: string,
 ) {
-  const path = yield* Path.Path;
-  const raw = yield* readFileIfExists(path.join(agentDir, "auth.json")).pipe(
-    Effect.orElseSucceed(() => undefined),
-  );
-  if (raw === undefined) return [] as ReadonlyArray<PiStoredCredentialMeta>;
-  const parsed = parseJsonRecord(raw);
-  const record = parsed === null ? null : toAuthRecord(parsed);
-  return record === null ? [] : extractAuthMetadata(record);
+  return extractAuthMetadata(yield* readPiAuthFile(agentDir));
 });
 
 export const readPiModelsSummary = Effect.fn("PiAuthStorage.readPiModelsSummary")(function* (
   agentDir: string,
 ) {
   const path = yield* Path.Path;
-  const raw = yield* readFileIfExists(path.join(agentDir, "models.json")).pipe(
-    Effect.orElseSucceed(() => undefined),
-  );
-  if (raw === undefined) return [] as ReadonlyArray<PiCustomProviderEntry>;
-  const parsed = parseJsonRecord(raw);
-  return parsed === null ? [] : extractModelsSummary(parsed);
+  const parsed = yield* readPiModelsFile(path.join(agentDir, "models.json"));
+  const providers = yield* validateModelsProviders(parsed);
+  if (Object.values(providers).some((provider) => !isJsonRecord(provider))) {
+    return yield* new PiAuthStorageError({
+      operation: "readModels",
+      detail: "Existing Pi models.json provider entry is malformed.",
+    });
+  }
+  return extractModelsSummary(providers);
 });
 
 function requireValidProviderId(
@@ -257,7 +256,7 @@ function validateModelsProviders(
   if (
     Object.hasOwn(parsed, "providers") &&
     parsed.providers !== undefined &&
-    !Predicate.isObject(parsed.providers)
+    !isJsonRecord(parsed.providers)
   ) {
     return Effect.fail(
       new PiAuthStorageError({
@@ -266,11 +265,7 @@ function validateModelsProviders(
       }),
     );
   }
-  return Effect.succeed(
-    Predicate.isObject(parsed.providers)
-      ? ({ ...(parsed.providers as Record<string, unknown>) } as Record<string, unknown>)
-      : {},
-  );
+  return Effect.succeed(isJsonRecord(parsed.providers) ? { ...parsed.providers } : {});
 }
 
 export const readPiModelsProviderIds = Effect.fn("PiAuthStorage.readPiModelsProviderIds")(
@@ -323,7 +318,7 @@ export const clearAllPiCredentials = Effect.fn("PiAuthStorage.clearAllPiCredenti
   yield* writePiAuthFile(agentDir, {});
 });
 
-const readModelsJsonForUpdate = Effect.fn("PiAuthStorage.readModelsJsonForUpdate")(function* (
+const readPiModelsFile = Effect.fn("PiAuthStorage.readPiModelsFile")(function* (
   modelsPath: string,
 ) {
   const raw = yield* readFileIfExists(modelsPath);
@@ -347,7 +342,7 @@ export const upsertPiCustomEndpoint = Effect.fn("PiAuthStorage.upsertPiCustomEnd
   const modelsPath = path.join(agentDir, "models.json");
   yield* ensureSecureAgentDir(agentDir);
   const [root, authRecord] = yield* Effect.all([
-    readModelsJsonForUpdate(modelsPath),
+    readPiModelsFile(modelsPath),
     readPiAuthFile(agentDir),
   ]);
   const existingProviders = yield* validateModelsProviders(root);

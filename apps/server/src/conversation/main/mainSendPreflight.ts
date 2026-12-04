@@ -1,8 +1,6 @@
 import {
-  DEFAULT_NO_PROJECT_TOOL_IDS,
   ExecutionSnapshotId,
   ExplicitPiModelSelection,
-  ToolId,
   type OrchestrationV2AppThread,
   type RuntimeMode,
   type ExecutionSnapshot,
@@ -20,17 +18,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import {
-  CreateBotsToolName,
-  personaSelfWriteCeilingId,
-  UpdateSelfAgreementToolName,
-  UpdateSelfHabitsToolName,
-} from "@exodus/contracts/bot";
-import {
-  BotHistoryToolNames,
-  type MainSendCommand,
-  type MainSendPayload,
-} from "@exodus/contracts/conversation";
+import type { MainSendCommand, MainSendPayload } from "@exodus/contracts/conversation";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -41,7 +29,6 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import { hasUnsafeHandoffReplay } from "../handoff/handoffEvidence.ts";
-import { StartWorkerToolName } from "../../access/tool-policy/toolExposurePolicy.ts";
 
 import { isActiveRun } from "../../execution/engine/policy/CommandPolicy.ts";
 import { isProjectionStoreThreadNotFoundError } from "../../execution/engine/projection/errors.ts";
@@ -80,16 +67,6 @@ type PositiveIntValue = typeof PositiveInt.Type;
 const decodeExplicitSelection = Schema.decodeUnknownEffect(ExplicitPiModelSelection);
 const isMainCommandError = Schema.is(MainCommandError);
 
-const PROJECT_DEFAULT_TOOL_IDS: ReadonlyArray<ToolId> = [
-  ToolId.make("read"),
-  ToolId.make("write"),
-  ToolId.make("edit"),
-  ToolId.make("grep"),
-  ToolId.make("find"),
-  ToolId.make("ls"),
-  ToolId.make("bash"),
-];
-
 export interface AmbientRuntimeServices {
   readonly sql: Option.Option<SqlClient.SqlClient>;
   readonly admission: CommandAdmission["Service"];
@@ -123,22 +100,6 @@ export interface PreparedMainSend {
   readonly allowedSkillIds: ReadonlyArray<SkillId>;
   readonly steeredTargetSnapshot: ExecutionSnapshot | undefined;
   readonly heldQueueDisposition: MainSendPayload["heldQueueDisposition"];
-}
-
-export function resolveMainAllowedToolIds(
-  projectId: ProjectId | null,
-  isMainBot: boolean,
-): ReadonlyArray<ToolId> {
-  const baseTools: ReadonlyArray<ToolId> = [
-    ...DEFAULT_NO_PROJECT_TOOL_IDS,
-    ToolId.make("mcp__exodus__tool_search"),
-    ToolId.make(personaSelfWriteCeilingId(UpdateSelfAgreementToolName)),
-    ToolId.make(personaSelfWriteCeilingId(UpdateSelfHabitsToolName)),
-    ...BotHistoryToolNames.map((name) => ToolId.make(name)),
-    ToolId.make(StartWorkerToolName),
-    ...(isMainBot ? [ToolId.make(CreateBotsToolName)] : []),
-  ];
-  return [...new Set(projectId === null ? baseTools : [...PROJECT_DEFAULT_TOOL_IDS, ...baseTools])];
 }
 
 function buildProspectiveMainThread(input: {

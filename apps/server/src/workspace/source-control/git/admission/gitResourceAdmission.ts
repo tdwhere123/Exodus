@@ -1,5 +1,6 @@
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import { GitCommandError } from "@exodus/contracts/workspace";
+import { managedBwrapArgs } from "@exodus/shared/host/managedBwrap";
 import { resolveSpawnCommand, runsGitWithoutConsole } from "@exodus/shared/shell";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -57,12 +58,10 @@ const bootstrap = [
   'printf "%s" "$$" > "$2/pid" || exit 125',
   'remaining=200; while [ ! -f "$2/go" ]; do',
   '  [ "$remaining" -gt 0 ] && [ -d "$2" ] || exit 125',
-  '  remaining=$((remaining - 1)); sleep 0.1',
-  'done',
-  'shift 2',
-  'exec /usr/bin/bwrap --die-with-parent --unshare-user --disable-userns --unshare-pid ' +
-    '--unshare-cgroup --cap-drop ALL --bind / / --dev-bind /dev --proc /proc ' +
-    '--ro-bind /sys /sys --ro-bind /sys/fs/cgroup /sys/fs/cgroup -- "$@"',
+  "  remaining=$((remaining - 1)); sleep 0.1",
+  "done",
+  "shift 2",
+  `exec /usr/bin/bwrap ${managedBwrapArgs.join(" ")} -- "$@"`,
 ].join("\n");
 
 type Broker = PhysicalResourceAdmission["Service"];

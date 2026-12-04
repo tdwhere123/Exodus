@@ -7,20 +7,13 @@ import {
   type Bot,
 } from "@exodus/contracts/protocol/identity";
 import {
-  DEFAULT_NO_PROJECT_TOOL_IDS,
   ExecutionSnapshotId,
   ExplicitPiModelSelection,
-  ToolId,
+  type ToolId,
   type OrchestrationV2HeldQueueDisposition,
   type SkillId,
 } from "@exodus/contracts/execution";
-import {
-  CreateBotsToolName,
-  UpdateSelfAgreementToolName,
-  UpdateSelfHabitsToolName,
-  personaSelfWriteCeilingId,
-} from "@exodus/contracts/bot";
-import { BotHistoryToolNames, type ForkProjection } from "@exodus/contracts/conversation";
+import type { ForkProjection } from "@exodus/contracts/conversation";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -37,7 +30,7 @@ import { ProviderInstanceRegistry } from "../../execution/provider/registry/Prov
 import type { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness.ts";
 import { readBotSkillConfigs, resolveBotSkills } from "../../bot/identity/botSkills.ts";
-import { StartWorkerToolName } from "../../access/tool-policy/toolExposurePolicy.ts";
+import { resolveFrozenToolIds } from "../../execution/binding/frozenToolAdmission.ts";
 import {
   executionDispatchSelection,
   resolveExecutionWorkspace,
@@ -60,29 +53,6 @@ export interface ForkSendDependencies {
   readonly managedFolders: ManagedProjectFolders["Service"] | undefined;
   readonly fileSystem: FileSystem.FileSystem;
   readonly skillCatalog: ReadonlyArray<CatalogSkill>;
-}
-
-const PROJECT_DEFAULT_TOOL_IDS: ReadonlyArray<ToolId> = [
-  ToolId.make("read"),
-  ToolId.make("write"),
-  ToolId.make("edit"),
-  ToolId.make("grep"),
-  ToolId.make("find"),
-  ToolId.make("ls"),
-  ToolId.make("bash"),
-];
-
-function resolveForkAllowedToolIds(projectId: ProjectId | null): ReadonlyArray<ToolId> {
-  const base: ReadonlyArray<ToolId> = [
-    ...DEFAULT_NO_PROJECT_TOOL_IDS,
-    ToolId.make("mcp__exodus__tool_search"),
-    ToolId.make(personaSelfWriteCeilingId(UpdateSelfAgreementToolName)),
-    ToolId.make(personaSelfWriteCeilingId(UpdateSelfHabitsToolName)),
-    ...BotHistoryToolNames.map((name) => ToolId.make(name)),
-    ToolId.make(StartWorkerToolName),
-  ];
-  const candidate = projectId === null ? base : [...PROJECT_DEFAULT_TOOL_IDS, ...base];
-  return [...new Set(candidate)].filter((tool) => tool !== CreateBotsToolName);
 }
 
 export const allocateForkScratch = Effect.fn("ExodusForkSend.allocateScratch")(function* (
@@ -219,7 +189,7 @@ export const resolveForkSendContext = Effect.fn("ExodusForkSend.resolveContext")
   return {
     modelSelection,
     allowedSkillIds,
-    allowedToolIds: resolveForkAllowedToolIds(projectId),
+    allowedToolIds: yield* resolveFrozenToolIds({ kind: "bot_fork", grantedProjectId: projectId }),
     snapshotId,
     threadProjectId,
     hasNativeThread: nativeThread !== undefined,

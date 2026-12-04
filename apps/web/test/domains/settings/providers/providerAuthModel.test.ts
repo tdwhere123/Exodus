@@ -37,6 +37,40 @@ function makeServerProvider(overrides?: {
 }
 
 describe("providerAuthModel", () => {
+  it("keeps credential status unknown during a catalog failure and restores it on recovery", () => {
+    const serverProvider = makeServerProvider({
+      models: [{ slug: "anthropic/fixture", name: "Fixture", subProvider: "anthropic" }],
+    });
+    const methods = [
+      {
+        id: "api-key:anthropic",
+        name: "Anthropic API key",
+        description: "stale-credential-metadata",
+        type: "credentials" as const,
+        canRemove: true,
+      },
+    ];
+    const projectAnthropic = (catalogStatus: "ready" | "unavailable") =>
+      buildUpstreamProviderAuthItems({
+        serverProvider,
+        authState: { phase: "idle", catalogStatus, methods },
+      }).find((provider) => provider.id === "anthropic");
+    const unavailable = projectAnthropic("unavailable");
+    expect(unavailable).toMatchObject({
+      status: "error",
+      connected: false,
+      removableMethodIds: [],
+      modelCount: 1,
+    });
+    expect(
+      unavailable?.methods.find((method) => method.methodId === "api-key:anthropic")?.configured,
+    ).toBeUndefined();
+    expect(JSON.stringify(unavailable)).not.toContain("stale-credential-metadata");
+    expect(projectAnthropic("ready")).toMatchObject({
+      status: "connected",
+      removableMethodIds: ["api-key:anthropic"],
+    });
+  });
   it("returns curated primary and more providers in zero-credential initial state", () => {
     const items = buildUpstreamProviderAuthItems({
       serverProvider: makeServerProvider({ models: [] }),

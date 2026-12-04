@@ -49,7 +49,7 @@ import {
   failAuthSetup,
   launchOAuthFlow,
   publishAuthBroadcast,
-  readPiAuthMethods,
+  readPiAuthCatalog,
   registerFlowFinalizer,
   requireOwnedAuthFlow,
   respondOAuthInteraction,
@@ -195,7 +195,12 @@ const startAuthFlow = Effect.fn("PiAuthController.start")(function* (
   yield* closeActiveFlow(ctx, yield* Ref.getAndSet(ctx.activeFlowRef, null));
   const flow = yield* createFlowRecord(ctx, ownerSessionId, stopSessions, spec, onCredentialsChanged);
   yield* Ref.set(ctx.activeFlowRef, flow);
-  const initialState = projectFlowForOwner(ctx.instanceId, ownerSessionId, yield* readPiAuthMethods(ctx), flow);
+  const initialState = projectFlowForOwner(
+    ctx.instanceId,
+    ownerSessionId,
+    yield* readPiAuthCatalog(ctx),
+    flow,
+  );
   yield* publishAuthBroadcast(ctx, ownerSessionId, initialState);
   if (spec.kind !== "oauth") {
     yield* Deferred.succeed(flow.firstInteractionDeferred, undefined).pipe(Effect.ignore);
@@ -204,7 +209,7 @@ const startAuthFlow = Effect.fn("PiAuthController.start")(function* (
   yield* launchOAuthFlow(ctx, flow);
   yield* Deferred.await(flow.firstInteractionDeferred).pipe(Effect.timeoutOption("15 seconds"), Effect.asVoid);
   const latestFlow = yield* Ref.get(ctx.activeFlowRef);
-  const latestMethods = yield* readPiAuthMethods(ctx);
+  const latestCatalog = yield* readPiAuthCatalog(ctx);
   if (latestFlow !== flow) {
     const settled = yield* Deferred.poll(flow.settledDeferred);
     if (Option.isSome(settled)) {
@@ -214,9 +219,9 @@ const startAuthFlow = Effect.fn("PiAuthController.start")(function* (
       }
       return settledState;
     }
-    return makeIdleAuthState(ctx.instanceId, latestMethods);
+    return makeIdleAuthState(ctx.instanceId, latestCatalog);
   }
-  return projectFlowForOwner(ctx.instanceId, ownerSessionId, latestMethods, latestFlow);
+  return projectFlowForOwner(ctx.instanceId, ownerSessionId, latestCatalog, latestFlow);
 });
 
 const respondCredentialSubmission = Effect.fn("PiAuthController.respondCredentials")(function* (
@@ -260,7 +265,7 @@ const respondCredentialSubmission = Effect.fn("PiAuthController.respondCredentia
   }
   yield* Ref.update(ctx.activeFlowRef, (cur) => (cur === flow ? null : cur));
   const succeeded: ProviderAuthState = {
-    ...makeIdleAuthState(ctx.instanceId, yield* readPiAuthMethods(ctx), message),
+    ...makeIdleAuthState(ctx.instanceId, yield* readPiAuthCatalog(ctx), message),
     phase: "succeeded",
   };
   yield* Deferred.succeed(flow.settledDeferred, succeeded).pipe(Effect.ignore);
@@ -318,7 +323,7 @@ const removeAuthMethod = Effect.fn("PiAuthController.removeMethod")(function* (
   });
   const nextState = makeIdleAuthState(
     ctx.instanceId,
-    yield* readPiAuthMethods(ctx),
+    yield* readPiAuthCatalog(ctx),
     target.kind === "custom_endpoint"
       ? `Removed custom endpoint "${target.providerId}".`
       : `Removed credentials for ${target.providerId}.`,
@@ -340,7 +345,11 @@ const logoutAuth = Effect.fn("PiAuthController.logout")(function* (
     closeExistingFlow: true,
     mutation: clearAllPiCredentials(ctx.agentDir),
   });
-  const nextState = makeIdleAuthState(ctx.instanceId, yield* readPiAuthMethods(ctx), "Signed out of Pi credentials.");
+  const nextState = makeIdleAuthState(
+    ctx.instanceId,
+    yield* readPiAuthCatalog(ctx),
+    "Signed out of Pi credentials.",
+  );
   yield* publishAuthBroadcast(ctx, null, nextState);
   return nextState;
 });
@@ -349,19 +358,23 @@ const invalidateAuth = Effect.fn("PiAuthController.invalidate")(function* (ctx: 
   yield* closeActiveFlow(ctx, yield* Ref.getAndSet(ctx.activeFlowRef, null));
   yield* ctx.accessGate.closeAll;
   yield* ctx.snapshot.refresh;
-  yield* publishAuthBroadcast(ctx, null, makeIdleAuthState(ctx.instanceId, yield* readPiAuthMethods(ctx)));
+  yield* publishAuthBroadcast(
+    ctx,
+    null,
+    makeIdleAuthState(ctx.instanceId, yield* readPiAuthCatalog(ctx)),
+  );
 });
 
 const refreshAuthMethods = Effect.fn("PiAuthController.refreshMethods")(function* (
   ctx: PiAuthRuntimeContext,
 ) {
   yield* ctx.snapshot.refresh;
-  const methods = yield* readPiAuthMethods(ctx);
+  const catalog = yield* readPiAuthCatalog(ctx);
   const active = yield* Ref.get(ctx.activeFlowRef);
   yield* publishAuthBroadcast(
     ctx,
     active?.ownerSessionId ?? null,
-    projectFlowForOwner(ctx.instanceId, active?.ownerSessionId ?? "", methods, active),
+    projectFlowForOwner(ctx.instanceId, active?.ownerSessionId ?? "", catalog, active),
   );
 });
 
@@ -370,16 +383,23 @@ const openAuthSubscription = Effect.fn("PiAuthController.subscribe")(function* (
   ownerSessionId: string,
 ) {
   const subscription = yield* PubSub.subscribe(ctx.changesPubSub);
-  const [methods, active] = yield* Effect.all([readPiAuthMethods(ctx), Ref.get(ctx.activeFlowRef)]);
-  const initial = projectFlowForOwner(ctx.instanceId, ownerSessionId, methods, active);
+  const [catalog, active] = yield* Effect.all([readPiAuthCatalog(ctx), Ref.get(ctx.activeFlowRef)]);
+  const initial = projectFlowForOwner(ctx.instanceId, ownerSessionId, catalog, active);
   return Stream.concat(
     Stream.succeed(initial),
     Stream.fromSubscription(subscription).pipe(
-      Stream.map((broadcast): ProviderAuthState =>
-        broadcast.ownerSessionId === null || broadcast.ownerSessionId === ownerSessionId
-          ? broadcast.state
-          : makeIdleAuthState(ctx.instanceId, broadcast.state.methods ?? [], null),
-      ),
+      Stream.map((broadcast): ProviderAuthState => {
+        if (broadcast.ownerSessionId === null || broadcast.ownerSessionId === ownerSessionId) {
+          return broadcast.state;
+        }
+        const { methods, catalogStatus } = broadcast.state;
+        return makeIdleAuthState(
+          ctx.instanceId,
+          catalogStatus === "unavailable"
+            ? { catalogStatus }
+            : { catalogStatus: "ready", methods: methods ?? [] },
+        );
+      }),
     ),
   ).pipe(Stream.changesWith((a, b) => Equal.equals(a, b)));
 });

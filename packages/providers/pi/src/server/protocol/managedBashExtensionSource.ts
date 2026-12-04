@@ -3,6 +3,7 @@ import {
   SUBPROCESS_LEGACY_EXACT_KEYS,
   SUBPROCESS_MODEL_ENV_KEYS,
 } from "@exodus/shared/host/env";
+import { managedBwrapArgs } from "@exodus/shared/host/managedBwrap";
 
 /** Managed bash tool registration and cgroup bootstrap snippet injected into the Pi MCP extension. */
 export const MANAGED_BASH_EXTENSION_SOURCE =
@@ -69,9 +70,7 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
               const script = 'dir="$1"; cmd="$2"; shift 2; ' +
                 'printf "%s" "$$" > "$dir/cgroup.procs" || exit 125; ' +
                 'printf R >&3; exec 3>&-; IFS= read -r gate && [ "$gate" = go ] || exit 125; ' +
-                'exec /usr/bin/bwrap --die-with-parent --unshare-user --disable-userns --unshare-pid ' +
-                '--unshare-cgroup --cap-drop ALL --bind / / --dev-bind /dev /dev --proc /proc ' +
-                '--ro-bind /sys /sys --ro-bind /sys/fs/cgroup /sys/fs/cgroup "$@" -- /bin/bash -c "$cmd" </dev/null';
+                'exec /usr/bin/bwrap ${managedBwrapArgs.join(" ")} "$@" -- /bin/bash -c "$cmd" </dev/null';
               const env = scrubManagedBashEnv(options.env ?? process.env);
               const maskArgs = buildProtectedHomeMaskArgs(env.HOME);
               child = NodeChild.spawn("/bin/sh", ["-c", script, "exodus-bash", launch.directory, command, ...maskArgs], {

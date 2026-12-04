@@ -391,6 +391,10 @@
       "types": "./src/host/process/subprocessEnvironment.ts",
       "import": "./src/host/process/subprocessEnvironment.ts"
     },
+    "./host/managedBwrap": {
+      "types": "./src/host/process/managedBwrap.ts",
+      "import": "./src/host/process/managedBwrap.ts"
+    },
     "./testing/gitRepositoryEnv": {
       "types": "./test/testing/gitRepositoryEnv.ts",
       "import": "./test/testing/gitRepositoryEnv.ts"

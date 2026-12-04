@@ -174,7 +174,19 @@ const makePiCheckProvider = (input: {
       checkPiProviderStatus(input.config, input.processEnv, input.probeCwd, input.compatibility),
     ),
     Effect.map(input.stampIdentity),
-    Effect.flatMap((snapshot) => enrichPiSnapshotWithAuthFiles(snapshot, input.agentDir)),
+    Effect.flatMap((snapshot) =>
+      enrichPiSnapshotWithAuthFiles(snapshot, input.agentDir).pipe(
+        Effect.orElseSucceed(
+          () =>
+            ({
+              ...snapshot,
+              status: "error",
+              auth: { status: "unknown" },
+              message: "Could not read Pi authentication configuration.",
+            }) satisfies ServerProvider,
+        ),
+      ),
+    ),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner),
     Effect.provideService(FileSystem.FileSystem, input.fileSystem),
     Effect.provideService(Path.Path, input.pathService),

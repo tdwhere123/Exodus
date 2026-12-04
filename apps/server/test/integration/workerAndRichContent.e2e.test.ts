@@ -44,7 +44,6 @@ import {
 import { insertView } from "../../src/content/rich/richContentStore.ts";
 import { RichContentService } from "../../src/content/rich/richContentService.ts";
 import { readExecutionSnapshot } from "../../src/execution/binding/executionSnapshots.ts";
-import { workerToolPolicy } from "../../src/work/attempt/workerToolPolicy.ts";
 import {
   admissionEffectCommandId,
   workerDelegationCommandId,
@@ -538,10 +537,6 @@ it.effect(
       if (workerRes.outcome.kind !== "success") return;
       const started = decodeStartWorkerResult(workerRes.outcome.value);
 
-      // Projectless Worker tool policy strictly strips shell/edit/schedule tools down to tool_search.
-      expect(workerToolPolicy(null, [ToolId.make("bash"), ToolId.make("tool_search")])).toEqual([
-        ToolId.make("tool_search"),
-      ]);
       const snap = yield* readExecutionSnapshot({
         snapshotId: started.attempt.executionSnapshotId!,
       });

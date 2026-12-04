@@ -51,7 +51,7 @@ import {
   prepareIsolatedWorkerWorkspace,
   prepareProjectWorkerWorkspace,
 } from "./workerWorkspacePreparation.ts";
-import { workerToolPolicy } from "./workerToolPolicy.ts";
+import { resolveFrozenToolIds } from "../../execution/binding/frozenToolAdmission.ts";
 
 export interface WorkBotParticipantShape {
   readonly readBotById: (
@@ -334,7 +334,12 @@ const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWith
       t3ThreadId: childThreadId,
       modelSelection: preparedEnv.modelSelection,
       workspaceIdentity: preparedEnv.workspaceIdentity,
-      allowedToolIds: workerToolPolicy(payload.projectId, payload.allowedToolIds),
+      allowedToolIds: yield* resolveFrozenToolIds({
+        kind: "ephemeral_worker",
+        grantedProjectId: payload.projectId,
+        hasConversation: origin !== null,
+        requestedToolIds: payload.allowedToolIds,
+      }),
       toolPolicyRevision: Revision.make(1),
       createdAt: DateTime.formatIso(now),
       ...(payload.explicitSources === undefined

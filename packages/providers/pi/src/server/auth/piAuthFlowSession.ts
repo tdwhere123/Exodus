@@ -28,6 +28,7 @@ import {
   makeIdleAuthState,
   projectFlowForOwner,
   recordSubmittedCallbackSecrets,
+  type PiAuthCatalog,
   type PiFlowBodyState,
   type PiPendingPromptHandle,
 } from "./authForms.ts";
@@ -101,14 +102,22 @@ const mapSetupError = (
     ? cause
     : failAuthSetup(ctx, operation, sanitizeAuthErrorDetail(cause, secrets));
 
-export const readPiAuthMethods = Effect.fn("PiAuthController.readMethods")(function* (
+export const readPiAuthCatalog = Effect.fn("PiAuthController.readCatalog")(function* (
   ctx: PiAuthRuntimeContext,
-) {
-  const [credentials, customProviders] = yield* Effect.all([
+): Effect.fn.Return<PiAuthCatalog> {
+  return yield* Effect.all([
     readPiAuthMetadata(ctx.agentDir),
     readPiModelsSummary(ctx.agentDir),
-  ]).pipe(Effect.provideContext(ctx.services));
-  return buildPiAuthMethods(credentials, customProviders);
+  ]).pipe(
+    Effect.provideContext(ctx.services),
+    Effect.match({
+      onFailure: (): PiAuthCatalog => ({ catalogStatus: "unavailable" }),
+      onSuccess: ([credentials, customProviders]): PiAuthCatalog => ({
+        catalogStatus: "ready",
+        methods: buildPiAuthMethods(credentials, customProviders),
+      }),
+    }),
+  );
 });
 
 export const publishAuthBroadcast = Effect.fn("PiAuthController.publishBroadcast")(function* (
@@ -119,29 +128,30 @@ export const publishAuthBroadcast = Effect.fn("PiAuthController.publishBroadcast
   yield* PubSub.publish(ctx.changesPubSub, { ownerSessionId, state });
 });
 
-export const registerFlowFinalizer = Effect.fn("PiAuthController.registerFlowFinalizer")(
-  function* (ctx: PiAuthRuntimeContext, flow: PiActiveFlow) {
-    yield* Scope.addFinalizer(
-      flow.flowScope,
-      Effect.gen(function* () {
-        flow.pendingPrompt?.reject(new Error("Sign-in cancelled."));
-        flow.pendingPrompt = null;
-        if (flow.eventsQueue !== null) yield* Queue.shutdown(flow.eventsQueue).pipe(Effect.ignore);
-        yield* Ref.update(ctx.activeFlowRef, (cur) => (cur === flow ? null : cur));
-        yield* Deferred.succeed(flow.firstInteractionDeferred, undefined).pipe(Effect.ignore);
-        if (!(yield* Deferred.isDone(flow.settledDeferred))) {
-          flow.cancelled = true;
-          const methods = yield* readPiAuthMethods(ctx).pipe(Effect.orElseSucceed(() => []));
-          const cancelledState: ProviderAuthState = {
-            ...makeIdleAuthState(ctx.instanceId, methods, "Sign-in cancelled."),
-            phase: "cancelled",
-          };
-          yield* Deferred.succeed(flow.settledDeferred, cancelledState).pipe(Effect.ignore);
-        }
-      }),
-    );
-  },
-);
+export const registerFlowFinalizer = Effect.fn("PiAuthController.registerFlowFinalizer")(function* (
+  ctx: PiAuthRuntimeContext,
+  flow: PiActiveFlow,
+) {
+  yield* Scope.addFinalizer(
+    flow.flowScope,
+    Effect.gen(function* () {
+      flow.pendingPrompt?.reject(new Error("Sign-in cancelled."));
+      flow.pendingPrompt = null;
+      if (flow.eventsQueue !== null) yield* Queue.shutdown(flow.eventsQueue).pipe(Effect.ignore);
+      yield* Ref.update(ctx.activeFlowRef, (cur) => (cur === flow ? null : cur));
+      yield* Deferred.succeed(flow.firstInteractionDeferred, undefined).pipe(Effect.ignore);
+      if (!(yield* Deferred.isDone(flow.settledDeferred))) {
+        flow.cancelled = true;
+        const catalog = yield* readPiAuthCatalog(ctx);
+        const cancelledState: ProviderAuthState = {
+          ...makeIdleAuthState(ctx.instanceId, catalog, "Sign-in cancelled."),
+          phase: "cancelled",
+        };
+        yield* Deferred.succeed(flow.settledDeferred, cancelledState).pipe(Effect.ignore);
+      }
+    }),
+  );
+});
 
 export const closeActiveFlow = Effect.fn("PiAuthController.closeActiveFlow")(function* (
   _ctx: PiAuthRuntimeContext,
@@ -279,8 +289,12 @@ const applyOAuthUiEvent = Effect.fn("PiAuthController.applyOAuthUiEvent")(functi
   const outcome = applyOAuthUiEventToFlow(flow, event, expiresAt);
   if (outcome.firstInteraction) yield* Deferred.succeed(flow.firstInteractionDeferred, undefined).pipe(Effect.ignore);
   if (!outcome.broadcast) return;
-  const methods = yield* readPiAuthMethods(ctx);
-  yield* publishAuthBroadcast(ctx, flow.ownerSessionId, projectFlowForOwner(ctx.instanceId, flow.ownerSessionId, methods, flow));
+  const catalog = yield* readPiAuthCatalog(ctx);
+  yield* publishAuthBroadcast(
+    ctx,
+    flow.ownerSessionId,
+    projectFlowForOwner(ctx.instanceId, flow.ownerSessionId, catalog, flow),
+  );
 });
 
 const completeOAuthRun = Effect.fn("PiAuthController.completeOAuthRun")(function* (
@@ -292,13 +306,13 @@ const completeOAuthRun = Effect.fn("PiAuthController.completeOAuthRun")(function
     yield* ctx.snapshot.refresh;
     yield* flow.onCredentialsChanged;
   }
-  const methods = yield* readPiAuthMethods(ctx);
+  const catalog = yield* readPiAuthCatalog(ctx);
   const message =
     error === undefined
       ? `Signed in to ${flow.methodSpec.providerId}.`
       : sanitizeAuthErrorDetail(error.message, Array.from(flow.submittedSecrets));
   const state: ProviderAuthState = {
-    ...makeIdleAuthState(ctx.instanceId, methods, message),
+    ...makeIdleAuthState(ctx.instanceId, catalog, message),
     phase: error === undefined ? "succeeded" : error.cancelled ? "cancelled" : "failed",
   };
   const wasActive = yield* Ref.modify(ctx.activeFlowRef, (cur) => (cur === flow ? ([true, null] as const) : ([false, cur] as const)));
@@ -388,7 +402,7 @@ export const cancelActiveAuthFlow = Effect.fn("PiAuthController.cancel")(functio
   yield* Ref.update(ctx.activeFlowRef, (cur) => (cur === flow ? null : cur));
   yield* closeActiveFlow(ctx, flow);
   const cancelled: ProviderAuthState = {
-    ...makeIdleAuthState(ctx.instanceId, yield* readPiAuthMethods(ctx), "Sign-in cancelled."),
+    ...makeIdleAuthState(ctx.instanceId, yield* readPiAuthCatalog(ctx), "Sign-in cancelled."),
     phase: "cancelled",
   };
   yield* publishAuthBroadcast(ctx, ownerSessionId, cancelled);
@@ -406,7 +420,7 @@ const awaitOAuthSettlement = Effect.fn("PiAuthController.awaitSettlement")(funct
   yield* publishAuthBroadcast(
     ctx,
     ownerSessionId,
-    projectFlowForOwner(ctx.instanceId, ownerSessionId, yield* readPiAuthMethods(ctx), flow),
+    projectFlowForOwner(ctx.instanceId, ownerSessionId, yield* readPiAuthCatalog(ctx), flow),
   );
   const settled = yield* Deferred.await(flow.settledDeferred).pipe(Effect.timeoutOption(timeout));
   if (Option.isSome(settled)) {
@@ -419,7 +433,12 @@ const awaitOAuthSettlement = Effect.fn("PiAuthController.awaitSettlement")(funct
     }
     return settled.value;
   }
-  return projectFlowForOwner(ctx.instanceId, ownerSessionId, yield* readPiAuthMethods(ctx), yield* Ref.get(ctx.activeFlowRef));
+  return projectFlowForOwner(
+    ctx.instanceId,
+    ownerSessionId,
+    yield* readPiAuthCatalog(ctx),
+    yield* Ref.get(ctx.activeFlowRef),
+  );
 });
 
 export const respondOAuthInteraction = Effect.fn("PiAuthController.respondOAuth")(function* (
@@ -429,8 +448,9 @@ export const respondOAuthInteraction = Effect.fn("PiAuthController.respondOAuth"
   req: ProviderAuthRespondInput,
 ) {
   if (req.response.type === "browser") {
-    if (req.response.action === "decline") return yield* cancelActiveAuthFlow(ctx, ownerSessionId, req.flowId);
-    return projectFlowForOwner(ctx.instanceId, ownerSessionId, yield* readPiAuthMethods(ctx), flow);
+    if (req.response.action === "decline")
+      return yield* cancelActiveAuthFlow(ctx, ownerSessionId, req.flowId);
+    return projectFlowForOwner(ctx.instanceId, ownerSessionId, yield* readPiAuthCatalog(ctx), flow);
   }
   const pending = flow.pendingPrompt;
   if (!pending) return yield* failAuthSetup(ctx, "respond", "This sign-in flow is not awaiting prompt input.");

@@ -1,7 +1,6 @@
 import {
   ProviderSetupError,
   type ProviderAuthInteraction,
-  type ProviderAuthMethod,
   type ProviderAuthRespondInput,
   type ProviderAuthState,
 } from "@exodus/contracts/execution";
@@ -27,8 +26,10 @@ export interface PiPendingPromptHandle {
 
 export type PiFlowBodyState = Omit<
   ProviderAuthState,
-  "instanceId" | "methods" | "credentialOwner"
+  "instanceId" | "methods" | "catalogStatus" | "credentialOwner"
 >;
+
+export type PiAuthCatalog = Pick<ProviderAuthState, "methods" | "catalogStatus">;
 
 export interface PiFlowOwnerSnapshot {
   readonly ownerSessionId: string;
@@ -37,7 +38,7 @@ export interface PiFlowOwnerSnapshot {
 
 export function makeIdleAuthState(
   instanceId: ProviderInstanceId,
-  methods: ReadonlyArray<ProviderAuthMethod>,
+  catalog: PiAuthCatalog,
   message: string | null = null,
 ): ProviderAuthState {
   return {
@@ -47,7 +48,7 @@ export function makeIdleAuthState(
     authorizationUrl: null,
     expiresAt: null,
     message,
-    methods,
+    ...catalog,
     interaction: null,
     credentialOwner: "provider",
   };
@@ -56,13 +57,13 @@ export function makeIdleAuthState(
 export function projectFlowForOwner(
   instanceId: ProviderInstanceId,
   ownerSessionId: string,
-  methods: ReadonlyArray<ProviderAuthMethod>,
+  catalog: PiAuthCatalog,
   flow: PiFlowOwnerSnapshot | null,
 ): ProviderAuthState {
   if (flow !== null && flow.ownerSessionId === ownerSessionId) {
-    return { instanceId, ...flow.state, methods, credentialOwner: "provider" };
+    return { instanceId, ...flow.state, ...catalog, credentialOwner: "provider" };
   }
-  return makeIdleAuthState(instanceId, methods);
+  return makeIdleAuthState(instanceId, catalog);
 }
 
 function makeCredentialsInteraction(

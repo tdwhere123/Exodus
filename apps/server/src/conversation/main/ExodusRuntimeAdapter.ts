@@ -46,6 +46,7 @@ import { ProviderInstanceRegistry } from "../../execution/provider/registry/Prov
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { WorkspaceFolders } from "../../workspace/files/fs/WorkspaceFolders.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
+import { resolveFrozenToolIds } from "../../execution/binding/frozenToolAdmission.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
 import { hasUnsafeHandoffReplay, persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
 import {
@@ -63,7 +64,6 @@ import {
   cleanupMainScratchFolder,
   type PreparedMainSend,
   prepareMainSend,
-  resolveMainAllowedToolIds,
 } from "./mainSendPreflight.ts";
 import {
   hasActiveProjectGrantInTx,
@@ -354,7 +354,11 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
           t3ThreadId: prep.targetThreadId,
           workspaceIdentity: prep.workspaceIdentity,
           modelSelection: prep.modelSelection,
-          allowedToolIds: resolveMainAllowedToolIds(prep.targetProjectId, bot.isMain),
+          allowedToolIds: yield* resolveFrozenToolIds({
+            kind: "bot_main",
+            grantedProjectId: prep.targetProjectId,
+            isMainBot: bot.isMain,
+          }),
           toolPolicyRevision: 1 as Revision,
           allowedSkillIds: [...prep.allowedSkillIds],
           createdAt: nowIso,

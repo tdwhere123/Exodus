@@ -224,6 +224,7 @@ export interface ProviderAuthActionResult {
 export interface ProviderAuthActions {
   readonly busy?: boolean | undefined;
   readonly error?: string | null | undefined;
+  readonly catalogUnavailable?: boolean | undefined;
   readonly activeFlow?: ProviderAuthActiveFlow | null | undefined;
   readonly onStartOAuth: (providerId: string, methodId: string) => void | Promise<void>;
   readonly onCompleteOAuthCallback: (
@@ -262,7 +263,10 @@ export interface BuildUpstreamProviderAuthItemsInput {
     | Pick<ServerProvider, "instanceId" | "models" | "subProviders" | "status" | "auth">
     | null
     | undefined;
-  readonly authState?: Pick<ProviderAuthState, "methods" | "phase"> | null | undefined;
+  readonly authState?:
+    | Pick<ProviderAuthState, "methods" | "phase" | "catalogStatus">
+    | null
+    | undefined;
   readonly hiddenModelSlugs?: ReadonlySet<string> | ReadonlyArray<string> | undefined;
   readonly favoriteModelSlugs?: ReadonlySet<string> | ReadonlyArray<string> | undefined;
   readonly customModelsByProvider?:
@@ -589,7 +593,8 @@ export function buildUpstreamProviderAuthItems(
   const translate = input.translate ?? m;
   const serverModels = input.serverProvider?.models ?? [];
   const serverSubProviders = input.serverProvider?.subProviders ?? [];
-  const serverMethods = input.authState?.methods ?? [];
+  const catalogUnavailable = input.authState?.catalogStatus === "unavailable";
+  const serverMethods = catalogUnavailable ? [] : (input.authState?.methods ?? []);
   const instanceId = input.serverProvider?.instanceId;
   const hiddenSet = toStringSet(input.hiddenModelSlugs);
   const favoriteSet = toStringSet(input.favoriteModelSlugs);
@@ -690,7 +695,7 @@ export function buildUpstreamProviderAuthItems(
             .map((a) => subProviderByName.get(a.toLowerCase())?.unavailableReason)
             .find(Boolean)
         : undefined;
-    const connected = removableMethodIds.length > 0 || models.length > 0;
+    const connected = !catalogUnavailable && (removableMethodIds.length > 0 || models.length > 0);
     const authKindLabel = resolveAuthKindLabel(configured, translate);
     const accountLabel = extractAccountLabel(configured);
     const item: UpstreamProviderAuthItem = {
@@ -698,13 +703,19 @@ export function buildUpstreamProviderAuthItems(
       name: spec.name,
       markId: spec.markId,
       tier: spec.tier,
-      status: connected ? "connected" : unavailableReason ? "needs_auth" : "disconnected",
+      status: catalogUnavailable
+        ? "error"
+        : connected
+          ? "connected"
+          : unavailableReason
+            ? "needs_auth"
+            : "disconnected",
       connected,
       modelCount: models.length,
       models,
       ...(authKindLabel ? { authKindLabel } : {}),
       ...(accountLabel ? { accountLabel } : {}),
-      ...(unavailableReason ? { unavailableReason } : {}),
+      ...(!catalogUnavailable && unavailableReason ? { unavailableReason } : {}),
       methods: spec.methods.map((option) => {
         const serverMethod = methodById.get(option.methodId);
         return serverMethod

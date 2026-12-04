@@ -21,6 +21,28 @@ const baseTestLayer = Layer.mergeAll(
 );
 
 describe("authStorage", () => {
+  it.effect.each([
+    { file: "auth.json", read: readPiAuthMetadata },
+    { file: "models.json", read: readPiModelsSummary },
+  ])("rejects malformed $file metadata and treats an absent file as empty", ({ file, read }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const agentDir = yield* fs.makeTempDirectoryScoped({ prefix: "pi-auth-metadata-" });
+      assert.deepStrictEqual(yield* read(agentDir), []);
+      const secret = "redacted-test-credential";
+      for (const malformed of [`{"key":"${secret}"`, "", "[]"]) {
+        yield* fs.writeFileString(path.join(agentDir, file), malformed);
+        const result: Effect.Effect<
+          ReadonlyArray<unknown>,
+          Effect.Error<ReturnType<typeof read>>
+        > = read(agentDir);
+        const error = yield* Effect.flip(result);
+        assert.include(error.detail, "malformed");
+        assert.notInclude(JSON.stringify(error), secret);
+      }
+    }).pipe(Effect.provide(baseTestLayer)),
+  );
   it.effect(
     "writes isolated auth.json with 0600 permissions and credential-blind models.json",
     () =>

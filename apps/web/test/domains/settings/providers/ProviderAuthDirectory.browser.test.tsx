@@ -48,13 +48,9 @@ function localized(ui: ReactNode) {
   );
 }
 
-function settings(auth: ProviderAuthActions) {
+function settings(auth: ProviderAuthActions, items = directory) {
   return localized(
-    <ProvidersModelsSection
-      models={emptyModels}
-      providerDirectory={directory}
-      providerAuth={auth}
-    />,
+    <ProvidersModelsSection models={emptyModels} providerDirectory={items} providerAuth={auth} />,
   );
 }
 
@@ -75,6 +71,27 @@ const browserFlow: ProviderAuthActiveFlow = {
 };
 
 describe("provider authentication in Settings", () => {
+  it("shows a catalog error, disables credential forms, and recovers to valid empty", async () => {
+    const unavailable = buildUpstreamProviderAuthItems({
+      authState: { phase: "idle", catalogStatus: "unavailable" },
+    });
+    await using screen = await render(
+      settings(authActions({ catalogUnavailable: true }), unavailable),
+      { router: false },
+    );
+    const alert = screen.getByRole("alert");
+    const anthropic = screen.getByTestId("provider-row-anthropic");
+    await expect
+      .element(alert)
+      .toHaveTextContent("Could not read provider authentication settings.");
+    await anthropic.getByRole("button", { name: /Anthropic/ }).click();
+    const apiKeyMethod = anthropic.getByTestId("provider-method-anthropic-api-key");
+    await expect.element(apiKeyMethod).not.toBeInTheDocument();
+
+    await screen.rerender(settings(authActions()));
+    await expect.element(alert).not.toBeInTheDocument();
+    await expect.element(apiKeyMethod).toBeVisible();
+  });
   it("submits an Anthropic API key and clears the input while the host is still saving", async () => {
     const receipt = Promise.withResolvers<{ ok: true }>();
     const onSaveApiKey = vi.fn(() => receipt.promise);

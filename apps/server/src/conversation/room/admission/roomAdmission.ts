@@ -35,8 +35,12 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { CommandAdmission } from "../../../execution/binding/CommandAdmission.ts";
 import { readBotSkillConfigs } from "../../../bot/identity/botSkills.ts";
-import { resolveMainAllowedToolIds } from "../../main/mainSendPreflight.ts";
-import { fingerprintRequest, isCommandReceiptFor, readReceipt } from "../../../protocol/command/CommandReceipts.ts";
+import { resolveFrozenToolIds } from "../../../execution/binding/frozenToolAdmission.ts";
+import {
+  fingerprintRequest,
+  isCommandReceiptFor,
+  readReceipt,
+} from "../../../protocol/command/CommandReceipts.ts";
 import { executionDispatchSelection } from "../../../execution/binding/executionStart.ts";
 import { mainMessageDigest } from "../../../source/reader/mainMessageSources.ts";
 import { readRoomByIdInTx } from "../crud/roomStore.ts";
@@ -271,7 +275,10 @@ export const prepareRoomDeliveryWrite = Effect.fn("RoomAdmission.prepareDelivery
         workspaceIdentity,
         modelSelection,
         allowedSkillIds,
-        allowedToolIds: resolveMainAllowedToolIds(target.projectId, false),
+        allowedToolIds: yield* resolveFrozenToolIds({
+          kind: "room_member",
+          grantedProjectId: target.projectId,
+        }),
         toolPolicyRevision: revision,
         explicitSources: sources,
         createdAt: now,

@@ -19,7 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { listActiveSourceDisclosuresInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
 import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
-import { workerToolPolicy } from "../../work/attempt/workerToolPolicy.ts";
+import { resolveFrozenToolIds } from "../../execution/binding/frozenToolAdmission.ts";
 import { readSubscriptionInTx } from "../../observation/truth/observationStore.ts";
 import { isSupportedObservationSourceKind, unsupportedSourceKindError } from "../../observation/subscription/sourceKindSupport.ts";
 
@@ -269,7 +269,10 @@ export const automationScopeInTx = Effect.fn("AutomationGrants.readScope")(funct
   return {
     projectGranted,
     liveSourceRead,
-    effectiveToolIds: workerToolPolicy(projectId, undefined),
+    effectiveToolIds: yield* resolveFrozenToolIds({
+      kind: "ephemeral_worker",
+      grantedProjectId: projectGranted ? projectId : null,
+    }),
     intervalMs:
       subscription.schedule?.type === "interval"
         ? subscription.schedule.everyMs

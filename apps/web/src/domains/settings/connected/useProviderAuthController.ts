@@ -129,7 +129,7 @@ function authResultValue<A>(result: AtomCommandResult<A, unknown>): A {
 
 function projectProviderDirectory(
   provider: ServerProvider,
-  authState: ProviderAuthState | null,
+  authState: Pick<ProviderAuthState, "catalogStatus" | "methods" | "phase"> | null,
   serverSettings: ProviderAuthControllerOptions["serverSettings"],
   clientSettings: ProviderAuthControllerOptions["clientSettings"],
   translate: MessageResolver,
@@ -179,11 +179,16 @@ export function useProviderAuthController({
   const scope = environmentId && instanceId ? JSON.stringify([environmentId, instanceId]) : null;
   const refreshScope = scope ?? JSON.stringify([environmentId, null]);
   const canAuthenticate = Boolean(scope && piProvider?.setup?.canAuthenticate);
-  const { data: authState } = useEnvironmentQuery(
+  const {
+    data: authState,
+    failure: authReadFailure,
+    refresh: refreshAuthState,
+  } = useEnvironmentQuery(
     environmentId && instanceId && canAuthenticate
       ? serverEnvironment.providerAuthState({ environmentId, input: { instanceId } })
       : null,
   );
+  const catalogUnavailable = authState?.catalogStatus === "unavailable" || authReadFailure !== null;
   const startAuth = useAtomCommand(serverEnvironment.startProviderAuth, QUIET_AUTH_COMMAND);
   const respondAuth = useAtomCommand(serverEnvironment.respondProviderAuth, QUIET_AUTH_COMMAND);
   const completeAuth = useAtomCommand(serverEnvironment.completeProviderAuth, QUIET_AUTH_COMMAND);
@@ -421,6 +426,7 @@ export function useProviderAuthController({
   const providerAuth: ProviderAuthActions = {
     busy,
     error,
+    catalogUnavailable,
     activeFlow,
     onStartOAuth: async (providerId, methodId) => {
       await runAction(async (target) => {
@@ -515,12 +521,19 @@ export function useProviderAuthController({
 
   return {
     providerDirectory: piProvider
-      ? projectProviderDirectory(piProvider, authState, serverSettings, clientSettings, translate)
+      ? projectProviderDirectory(
+          piProvider,
+          catalogUnavailable ? { catalogStatus: "unavailable", phase: "idle" } : authState,
+          serverSettings,
+          clientSettings,
+          translate,
+        )
       : [],
     providerAuth: canAuthenticate ? providerAuth : undefined,
     refreshing: refreshState?.scope === refreshScope && refreshState.refreshing,
     refreshError: refreshState?.scope === refreshScope ? refreshState.error : null,
     onRefreshProviders: () => {
+      if (canAuthenticate) refreshAuthState();
       if (environmentId) void refreshCatalog(environmentId, instanceId, refreshScope, true);
     },
   };

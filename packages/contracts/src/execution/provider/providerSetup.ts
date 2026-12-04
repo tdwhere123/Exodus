@@ -130,6 +130,7 @@ export const ProviderAuthState = Schema.Struct({
   methods: Schema.optionalKey(
     ForwardCompatibleArray(ProviderAuthMethod).check(Schema.isMaxLength(32)),
   ),
+  catalogStatus: ForwardCompatibleOptional(Schema.Literals(["ready", "unavailable"])),
   interaction: ForwardCompatibleOptional(Schema.NullOr(ProviderAuthInteraction)),
   credentialOwner: ForwardCompatibleOptional(Schema.Literals(["provider", "t3"])),
 });

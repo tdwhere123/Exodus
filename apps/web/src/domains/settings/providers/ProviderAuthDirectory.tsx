@@ -175,14 +175,24 @@ function ProviderDirectoryRow({
           ) : null}
           {renderProviderStatus(item.status)}
           <span data-slot="provider-row-cue">
-            {expanded ? <T>Close</T> : item.connected ? <T>Manage</T> : <T>Connect</T>}
+            {expanded ? (
+              <T>Close</T>
+            ) : auth?.catalogUnavailable ? (
+              <T>View</T>
+            ) : item.connected ? (
+              <T>Manage</T>
+            ) : (
+              <T>Connect</T>
+            )}
           </span>
         </span>
       </button>
 
       <RevealDisclosure open={expanded} id={panelId}>
         <div data-slot="provider-row-body">
-          {auth ? <ProviderInlineSetupTray provider={item} auth={auth} open={expanded} /> : null}
+          {auth && (!auth.catalogUnavailable || ownsActiveFlow(item, auth)) ? (
+            <ProviderInlineSetupTray provider={item} auth={auth} open={expanded} />
+          ) : null}
 
           {showModelsSection ? (
             <div data-slot="provider-directory-models" data-has-tray={auth ? "" : undefined}>
@@ -287,6 +297,11 @@ export function ProviderAuthDirectory({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const hasSearchFilter = normalizedQuery.length > 0;
+  const catalogFailure = auth?.catalogUnavailable ? (
+    <p role="alert" data-slot="provider-directory-empty">
+      <T>Could not read provider authentication settings.</T>
+    </p>
+  ) : null;
 
   const projected = items.map((item) => {
     const filteredModels = item.models.filter((entry) =>
@@ -351,6 +366,7 @@ export function ProviderAuthDirectory({
     const matching = projected.filter((entry) => entry.matchesSearch);
     return (
       <div data-slot="provider-directory" data-mode={mode}>
+        {catalogFailure}
         {matching.length > 0 ? (
           matching.map(renderRow)
         ) : (
@@ -367,6 +383,7 @@ export function ProviderAuthDirectory({
 
   return (
     <div data-slot="provider-directory" data-mode={mode}>
+      {catalogFailure}
       {mainEntries.map(renderRow)}
 
       {moreEntries.length > 0 ? (
