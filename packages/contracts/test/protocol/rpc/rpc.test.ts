@@ -25,6 +25,7 @@ import {
   RejectAutomationProposalPayload,
 } from "../../../src/automation/rule/commands.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "../../../src/execution/engine/orchestrationV2.ts";
+import { WORKSPACE_COLLAB_METHODS } from "../../../src/workspace/files/collaboration.ts";
 import { WS_METHODS, WsRpcGroup } from "../../../src/protocol/rpc/rpc.ts";
 
 describe("WebSocket RPC contracts", () => {
@@ -114,6 +115,7 @@ describe("WebSocket RPC contracts", () => {
       ...Object.values(EXODUS_USAGE_QUERY_METHODS),
       ...Object.values(EXODUS_LIFECYCLE_QUERY_METHODS),
       ...Object.values(EXODUS_MILESTONE_DEEP_LINK_METHODS),
+      ...Object.values(WORKSPACE_COLLAB_METHODS),
     ];
 
     expect(new Set(WsRpcGroup.requests.keys())).toEqual(new Set(expectedMethods));

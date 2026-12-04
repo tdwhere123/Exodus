@@ -8,6 +8,7 @@ import {
   OrchestrationRpcGroup,
   ProjectWorkspaceRpcGroup,
   SystemDevicePreviewRpcGroup,
+  WorkspaceCollaborationRpcGroup,
 } from "@exodus/contracts/protocol/rpc";
 import {
   CLIENT_CAPABILITIES_QUERY_PARAM,
@@ -26,6 +27,8 @@ import { RpcInstrumentation } from "../../../host/diagnostics/tracing/RpcInstrum
 export const ServerCollaborationRpcGroup = CollaborationRpcGroup.middleware(RpcInstrumentation);
 export const ServerProjectWorkspaceRpcGroup =
   ProjectWorkspaceRpcGroup.middleware(RpcInstrumentation);
+export const ServerWorkspaceCollaborationRpcGroup =
+  WorkspaceCollaborationRpcGroup.middleware(RpcInstrumentation);
 export const ServerGitTerminalRpcGroup = GitTerminalRpcGroup.middleware(RpcInstrumentation);
 export const ServerSystemDevicePreviewRpcGroup =
   SystemDevicePreviewRpcGroup.middleware(RpcInstrumentation);
@@ -39,6 +42,7 @@ export const ServerExodusQueryRpcGroup =
 export const SERVER_WS_DOMAIN_RPC_GROUPS = [
   ServerCollaborationRpcGroup,
   ServerProjectWorkspaceRpcGroup,
+  ServerWorkspaceCollaborationRpcGroup,
   ServerGitTerminalRpcGroup,
   ServerSystemDevicePreviewRpcGroup,
   ServerAccountRpcGroup,

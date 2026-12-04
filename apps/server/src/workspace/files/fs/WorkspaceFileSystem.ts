@@ -2,6 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 
+import * as Clock from "effect/Clock";
 import type {
   FilesystemEntryMetadata,
   FilesystemGetMetadataInput,
@@ -12,6 +13,12 @@ import type {
   ProjectWriteFileResult,
 } from "@exodus/contracts/workspace";
 import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
+import {
+  commitWorkspaceWrite,
+  readContentRevision,
+  WorkspaceFileConflictError,
+} from "./fileContentRevision.ts";
+import { noteSelfWrite, type SelfWriteOrigin } from "../leases/selfWriteLog.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { isNetworkPath } from "@exodus/shared/path";
 import * as Context from "effect/Context";
@@ -125,10 +132,11 @@ export class WorkspaceFileSystem extends Context.Service<
     >;
     /** Writes inside a known workspace only. */
     readonly writeFile: (
-      input: ProjectWriteFileInput,
+      input: ProjectWriteFileInput & { readonly origin?: SelfWriteOrigin },
     ) => Effect.Effect<
       ProjectWriteFileResult,
       | WorkspaceFileSystemError
+      | WorkspaceFileConflictError
       | WorkspacePaths.WorkspacePathOutsideRootError
       | KnownWorkspaces.UnknownWorkspaceError
     >;
@@ -528,7 +536,27 @@ export const make = Effect.gen(function* () {
               new TextDecoder("utf-8", { fatal: true }).decode(fileBytes, { stream: truncated }),
             catch: binaryFileError,
           });
-          return { relativePath: target.relativePath, contents, byteLength: stat.size, truncated };
+          const revision = yield* Effect.tryPromise({
+            try: () => readContentRevision(realTargetPath),
+            catch: (cause) =>
+              new WorkspaceFileSystemOperationError({
+                workspaceRoot: input.cwd,
+                relativePath: input.relativePath,
+                resolvedPath: realTargetPath,
+                operationPath: realTargetPath,
+                operation: "stat",
+                cause,
+              }),
+          });
+          return {
+            relativePath: target.relativePath,
+            contents,
+            byteLength: stat.size,
+            truncated,
+            ...(revision === undefined
+              ? {}
+              : { digest: revision.digest, mtimeNs: revision.mtimeNs, byteSize: revision.byteSize }),
+          };
         }),
       (handle) =>
         handle === null
@@ -690,9 +718,23 @@ export const make = Effect.gen(function* () {
     yield* knownWorkspaces.assertContains(input.cwd);
     const { relativePath, realTargetPath, realWorkspaceRoot } = yield* resolveWriteTarget(input);
     const platform = yield* HostProcess.Platform;
-    const written = yield* Effect.tryPromise({
+    const committed = yield* Effect.tryPromise({
       try: () =>
-        writeFromVerifiedParent(realWorkspaceRoot, realTargetPath, input.contents, platform === "linux"),
+        commitWorkspaceWrite({
+          absolutePath: realTargetPath,
+          relativePath,
+          contents: input.contents,
+          expectedDigest: input.expectedDigest,
+          expectedMtimeNs: input.expectedMtimeNs,
+          forceOverwrite: input.forceOverwrite,
+          write: (contents) =>
+            writeFromVerifiedParent(
+              realWorkspaceRoot,
+              realTargetPath,
+              contents,
+              platform === "linux",
+            ),
+        }),
       catch: (cause) =>
         new WorkspaceFileSystemOperationError({
           workspaceRoot: input.cwd,
@@ -703,7 +745,7 @@ export const make = Effect.gen(function* () {
           cause,
         }),
     });
-    if (written === null) {
+    if (committed.kind === "rejected") {
       return yield* new WorkspaceFilePathEscapeError({
         workspaceRoot: input.cwd,
         relativePath: input.relativePath,
@@ -711,13 +753,28 @@ export const make = Effect.gen(function* () {
         resolvedPath: realTargetPath,
       });
     }
+    if (committed.kind === "conflict") return yield* committed.conflict;
     // Editor autosave overwrites existing files, which leaves the indexed paths unchanged, and
     // fff's watcher applies the new contents on its own. A forced rescan re-walks the whole
     // workspace, and the save would wait for it.
-    if (written === "created") {
+    if (committed.created) {
       yield* workspaceEntries.refresh(input.cwd);
     }
-    return { relativePath };
+    noteSelfWrite({
+      cwd: input.cwd,
+      relativePath,
+      digest: committed.revision.digest,
+      mtimeNs: committed.revision.mtimeNs,
+      byteSize: committed.revision.byteSize,
+      origin: input.origin ?? "user",
+      atMs: yield* Clock.currentTimeMillis,
+    });
+    return {
+      relativePath,
+      digest: committed.revision.digest,
+      mtimeNs: committed.revision.mtimeNs,
+      byteSize: committed.revision.byteSize,
+    };
   });
 
   return WorkspaceFileSystem.of({ getMetadata, readFile, writeFile });

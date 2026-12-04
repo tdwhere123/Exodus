@@ -16,6 +16,7 @@ import {
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import {
+  WORKSPACE_COLLAB_METHODS,
   WS_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
@@ -85,6 +86,10 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeTerminalMetadata
   | typeof WS_METHODS.subscribePreviewEvents
   | typeof WS_METHODS.subscribeDiscoveredLocalServers
+  | typeof WORKSPACE_COLLAB_METHODS.subscribeWriterLeases
+  | typeof WORKSPACE_COLLAB_METHODS.subscribeDraftProposals
+  | typeof WORKSPACE_COLLAB_METHODS.subscribeSpaceLayout
+  | typeof WORKSPACE_COLLAB_METHODS.subscribeDeviceControl
   | typeof WS_METHODS.subscribeDeviceState
   | typeof WS_METHODS.subscribeResourceTelemetry
   | typeof WS_METHODS.pullRequestsSubscribeRefreshes

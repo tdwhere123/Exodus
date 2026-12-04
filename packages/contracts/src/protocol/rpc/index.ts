@@ -36,6 +36,8 @@ export {
   OrchestrationRpcGroup,
   ProjectWorkspaceRpcGroup,
   RpcScopeAuthorization,
+  WORKSPACE_COLLAB_METHODS,
+  WorkspaceCollaborationRpcGroup,
   SystemDevicePreviewRpcGroup,
   WS_DOMAIN_RPC_GROUPS,
   WS_METHODS,

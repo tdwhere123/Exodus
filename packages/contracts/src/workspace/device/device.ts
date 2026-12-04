@@ -608,6 +608,20 @@ export class DeviceOperationError extends Schema.TaggedError<DeviceOperationErro
   }
 }
 
+export class DeviceControlInterrupted extends Schema.TaggedError<DeviceControlInterrupted>()(
+  "DeviceControlInterrupted",
+  {
+    deviceId: Schema.String,
+    reason: Schema.Literals(["human-takeover", "occupied", "released"]),
+  },
+) {
+  override get message(): string {
+    return this.reason === "occupied"
+      ? "Someone else is controlling this device."
+      : "Device control was interrupted.";
+  }
+}
+
 export class DeviceActionUnavailableError extends Schema.TaggedError<DeviceActionUnavailableError>()(
   "DeviceActionUnavailableError",
   {
@@ -630,6 +644,7 @@ export const DeviceError = Schema.Union([
   DeviceBootError,
   DeviceOperationError,
   DeviceActionUnavailableError,
+  DeviceControlInterrupted,
 ]);
 export type DeviceError = typeof DeviceError.Type;
 

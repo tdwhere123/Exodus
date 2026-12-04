@@ -5,6 +5,7 @@ import {
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
 } from "@exodus/contracts/access";
+import type { DeviceError } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -106,6 +107,7 @@ const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
   upstreamUrl: string,
   protocols: ReadonlyArray<string> = [],
   headers: Readonly<Record<string, string>> = {},
+  claimControl?: Effect.Effect<void, DeviceError>,
 ) {
   const transport = NodeHttpServerRequest.toIncomingMessage(request).socket;
   const client = yield* request.upgrade;
@@ -120,7 +122,7 @@ const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
       const writeToUpstream = yield* upstream.writer;
       return yield* Effect.raceFirst(
         pumpFrames(upstream, writeToClient),
-        pumpFrames(client, writeToUpstream),
+        pumpFrames(client, writeToUpstream, claimControl),
       );
     }),
   ).pipe(
@@ -132,10 +134,19 @@ const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
 
 const pumpFrames =
   /* Frame pumping runs continuously; a span per frame stream adds no diagnostic value. */
-  Effect.fnUntraced(function* (source: Socket.Socket, sink: Socket.Writer) {
+  Effect.fnUntraced(function* (
+    source: Socket.Socket,
+    sink: Socket.Writer,
+    beforeWrite?: Effect.Effect<void, DeviceError>,
+  ) {
     const { pull } = yield* source.reader;
     while (true) {
-      yield* sink.writeAll(yield* pull);
+      const frame = yield* pull;
+      if (beforeWrite !== undefined) {
+        const claimed = yield* Effect.result(beforeWrite);
+        if (claimed._tag === "Failure") continue;
+      }
+      yield* sink.writeAll(frame);
     }
   });
 
@@ -248,6 +259,17 @@ const handler = Effect.gen(function* () {
     return HttpServerResponse.text("Not Found", { status: 404 });
   }
   const upstreamUrl = routed?.url ?? `${ready.hub.origin}${hubPath}${search}`;
+  const deviceId = upstreamSearch.get("device");
+  const claimControl =
+    upgrade && controlsDevice && deviceId !== null && devices.takeControl !== undefined
+      ? devices
+          .takeControl({
+            viewerId: session.sessionId,
+            hostId: ready.hostId,
+            deviceId,
+          })
+          .pipe(Effect.asVoid)
+      : undefined;
   if (upgrade) {
     return yield* Effect.raceFirst(
       proxyWebSocket(
@@ -255,6 +277,7 @@ const handler = Effect.gen(function* () {
         upstreamUrl.replace(/^http/, "ws"),
         routed?.protocols,
         routed?.headers,
+        claimControl,
       ),
       invalidated.pipe(Effect.as(HttpServerResponse.empty())),
     );

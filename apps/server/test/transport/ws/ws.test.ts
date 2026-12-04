@@ -98,6 +98,9 @@ import { CommandDispatcher } from "../../../src/protocol/command/CommandDispatch
 import * as CommandOutputHub from "../../../src/execution/engine/sessions/CommandOutputHub.ts";
 import * as ThreadViewers from "../../../src/execution/engine/live/ThreadViewers.ts";
 import * as DeviceService from "../../../src/workspace/device/service/DeviceService.ts";
+import * as DraftProposalStore from "../../../src/workspace/files/leases/draftProposalStore.ts";
+import * as ResourceWriterLease from "../../../src/workspace/files/leases/resourceWriterLease.ts";
+import * as SpaceLayoutStore from "../../../src/host/settings/spaceLayout.ts";
 import * as DocumentText from "../../../src/content/attachment/DocumentText.ts";
 import * as DirectEndpoints from "../../../src/host/connection/endpoints/DirectEndpoints.ts";
 import * as EnvironmentAuth from "../../../src/access/session/EnvironmentAuth.ts";
@@ -850,6 +853,9 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(CommandDispatcher)({}),
   ThreadViewers.layer,
   Layer.mock(DeviceService.DeviceService)({}),
+  Layer.mock(ResourceWriterLease.ResourceWriterLease)({ snapshot: () => ({ leases: [] }) }),
+  Layer.mock(DraftProposalStore.DraftProposalStore)({}),
+  Layer.mock(SpaceLayoutStore.SpaceLayoutStore)({}),
   Layer.mock(EnvironmentTheme.EnvironmentThemeService)({}),
   Layer.mock(GitWorkflowService.GitWorkflowService)({}),
   Layer.mock(HostResources.HostResources)({}),
