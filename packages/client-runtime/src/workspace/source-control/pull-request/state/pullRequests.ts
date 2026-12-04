@@ -13,7 +13,6 @@ import {
   PullRequestChangeBreakdown,
   PullRequestFilesViewedResult,
   PullRequestLinkedThreadsResult,
-  PullRequestOperationError,
   PullRequestSummary,
   type PullRequestActor,
   type PullRequestActionInput,
@@ -25,7 +24,6 @@ import {
   type PullRequestDiffInput,
   type PullRequestListEntry,
   type PullRequestRef,
-  type PullRequestMergeMethod,
   type PullRequestLabel,
   type PullRequestLabelCandidateList,
   type PullRequestState,
@@ -50,6 +48,10 @@ import {
   queryPersistenceKey,
   type QueryAnswerHandler,
 } from "../../../../transport/rpc/runtime.ts";
+import {
+  preparePullRequestMutations,
+  pullRequestReference,
+} from "./pullRequestMutationPreparation.ts";
 import { createPullRequestRouter } from "./pullRequestRouting.ts";
 import * as PullRequestDiffLoader from "./pullRequestDiffHttp.ts";
 import type { EnvironmentRegistry } from "../../../../host/connection/supervisor/registry.ts";
@@ -358,17 +360,6 @@ function settleEdit(
       AsyncResult.map((value) => reader.edit(value, [edit], pending) as never),
     );
   }
-}
-
-function pullRequestReference(input: PullRequestRef): PullRequestRef {
-  const { projectId, host, repository, number, expectedAccountId } = input;
-  return {
-    projectId,
-    ...(host === undefined ? {} : { host }),
-    repository,
-    number,
-    ...(expectedAccountId === undefined ? {} : { expectedAccountId }),
-  };
 }
 
 /** What an action changes, left out where only the host knows, as when a queue takes a merge. */
@@ -830,7 +821,10 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     E
   >,
   onAnswer: PullRequestAnswerHandlers = {},
+  { showPendingEdits = true }: { readonly showPendingEdits?: boolean } = {},
 ) {
+  const presentEdit: typeof showWhileInFlight = (command, editOf) =>
+    showPendingEdits ? showWhileInFlight(command, editOf) : command;
   const refreshes = createPullRequestRefreshAtomFamily(runtime);
   const sessions = createEnvironmentSessionAtoms(runtime);
   const linkedThreadSignals = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
@@ -1093,52 +1087,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     return yield* loader.load(prepared.value, input);
   });
 
-  const runAction = Effect.fn("PullRequests.runAction")(function* (
-    input: PullRequestActionInput & {
-      readonly resolveMergeMethod?: (detail: PullRequestDetail) => PullRequestMergeMethod;
-    },
-  ) {
-    const { resolveMergeMethod, ...actionInput } = input;
-    let preparedInput = actionInput;
-    if (actionInput.action === "merge" && resolveMergeMethod !== undefined) {
-      const { projectId, host, repository, number } = actionInput;
-      const reference = { projectId, host, repository, number, allowStale: false };
-      const detail = yield* routedRequest(WS_METHODS.pullRequestsDetail, reference);
-      if (
-        detail.state !== "open" ||
-        detail.isDraft ||
-        !detail.capabilities.actions.includes("merge") ||
-        !detail.viewerPermissions.actions.includes("merge")
-      ) {
-        return yield* new PullRequestOperationError({
-          operation: "runAction",
-          detail: "This pull request cannot be merged.",
-        });
-      }
-      if (detail.capabilities.stackActions) {
-        const stack = yield* routedRequest(WS_METHODS.pullRequestsStack, reference);
-        if (stack !== null) {
-          return yield* new PullRequestOperationError({
-            operation: "runAction",
-            detail: "Open this pull request to merge its stack.",
-          });
-        }
-      }
-      const mergeMethod = yield* Effect.try({
-        try: () => resolveMergeMethod(detail),
-        catch: (cause) =>
-          new PullRequestOperationError({
-            operation: "runAction",
-            detail: cause instanceof Error ? cause.message : "Could not choose a merge method.",
-          }),
-      });
-      preparedInput = { ...actionInput, mergeMethod };
-    }
-    return yield* routedRequest(WS_METHODS.pullRequestsRunAction, {
-      ...preparedInput,
-      replyWithSummary: true,
-    });
-  });
+  const { runAction, submitReview } = preparePullRequestMutations(routedRequest);
   const actionReplyReaders = (registry: AtomRegistry.AtomRegistry) =>
     Array.from(registry.getNodes().keys()).flatMap((atom) => {
       const patch = typeof atom === "string" ? undefined : actionReplyPatches.get(atom);
@@ -1290,7 +1239,12 @@ export function createPullRequestEnvironmentAtoms<R, E>(
       concurrency: {
         mode: "singleFlight",
         key: ({ environmentId, input }) =>
-          JSON.stringify([environmentId, input.threadId, input.cursor]),
+          JSON.stringify([
+            environmentId,
+            pullRequestReference(input),
+            input.threadId,
+            input.cursor,
+          ]),
       },
     }),
     diff: createEnvironmentQueryAtomFamily(runtime, {
@@ -1357,7 +1311,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
           JSON.stringify([environmentId, input.projectId, input.repository, input.number]),
       },
     }),
-    runAction: showWhileInFlight(
+    runAction: presentEdit(
       createEnvironmentRpcCommand(runtime, {
         tag: WS_METHODS.pullRequestsRunAction,
         label: "environment-data:pull-requests:run-action",
@@ -1386,7 +1340,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
       }),
       (_registry, { input }) => actionEdit(input),
     ),
-    update: showWhileInFlight(
+    update: presentEdit(
       createEnvironmentRpcCommand(runtime, {
         label: "environment-data:pull-requests:update",
         tag: WS_METHODS.pullRequestsUpdate,
@@ -1424,7 +1378,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     submitReview: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:pull-requests:submit-review",
       tag: WS_METHODS.pullRequestsSubmitReview,
-      execute: (input) => routedRequest(WS_METHODS.pullRequestsSubmitReview, input),
+      execute: submitReview,
       scheduler: commandScheduler,
       concurrency: serialPerEnvironment,
     }),
@@ -1533,7 +1487,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
         }),
     }),
     labelCandidates,
-    setLabels: showWhileInFlight(
+    setLabels: presentEdit(
       createEnvironmentRpcCommand(runtime, {
         label: "environment-data:pull-requests:set-labels",
         tag: WS_METHODS.pullRequestsSetLabels,

@@ -76,7 +76,9 @@ function resolveCurrentIssueDetail(
 ): IssueDetail | null {
   const detail = query.data;
   if (query.error !== null || query.failure !== null || detail === null) return null;
-  return detail.key === resource.key &&
+  return detail.projectId === resource.projectId &&
+    (resource.host === undefined || detail.host.toLowerCase() === resource.host.toLowerCase()) &&
+    detail.key === resource.key &&
     detail.scope.toLowerCase() === resource.scope.toLowerCase() &&
     detail.tracker === resource.tracker
     ? detail

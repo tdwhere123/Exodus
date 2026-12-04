@@ -464,6 +464,7 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly onToggleViewCapability?: (capabilityId: string, enabled: boolean) => void;
   /** Projects and folder access data and actions. */
   readonly projects: ProjectsSettingsData;
+  readonly issueTrackersSlot?: ReactNode;
   readonly onAddProjectFolder?: () => void;
   readonly onToggleProjectBotGrant?: (projectId: string, botId: string, granted: boolean) => void;
   readonly onRevokeProjectFolder?: (projectId: string) => void;

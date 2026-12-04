@@ -33,6 +33,7 @@ import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
 import { PullRequestReadOnlyView } from "./PullRequestReadOnlyView";
+import { PullRequestWorkbench } from "./pull-request/PullRequestWorkbench";
 import {
   pullRequestTargetKey,
   resolveCurrentPullRequestDetail,
@@ -416,6 +417,7 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
 
   const queryInput: PullRequestRef = {
     projectId: activeResource.projectId,
+    allowStale: false,
     ...(activeResource.host !== undefined ? { host: activeResource.host } : {}),
     repository: activeResource.repository,
     number: activeResource.number,
@@ -431,9 +433,11 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
     resolveMessages,
   );
 
-  const hasCurrentDetail =
-    currentMode === "detail" &&
-    resolveCurrentPullRequestDetail(liveDetailQuery, activeResource) !== null;
+  const liveDetail =
+    currentMode === "detail"
+      ? resolveCurrentPullRequestDetail(liveDetailQuery, activeResource)
+      : null;
+  const hasCurrentDetail = liveDetail !== null;
 
   const liveChecksQuery = useEnvironmentQuery(
     useLiveDetailQueries && hasCurrentDetail
@@ -449,7 +453,10 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
     useLiveDetailQueries && hasCurrentDetail
       ? pullRequestEnvironment.diff({
           environmentId,
-          input: queryInput,
+          input: {
+            ...queryInput,
+            ...(liveDetail?.headSha === undefined ? {} : { cacheHeadSha: liveDetail.headSha }),
+          },
         })
       : null,
     resolveMessages,
@@ -594,6 +601,19 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
       onOpenFile={handleOpenFile}
       onOpenDiff={handleOpenDiff}
       onReferenceInChat={handleReferenceInChat}
+      workbench={
+        useLiveDetailQueries && liveDetail && model.detail ? (
+          <PullRequestWorkbench
+            environmentId={environmentId}
+            reference={queryInput}
+            detail={liveDetail}
+            files={model.detail.changedFiles}
+            patch={diffQuery.isSuccess && !diffQuery.isPending ? diffQuery.data?.patch : undefined}
+            refreshing={liveDetailQuery.isPending}
+            refresh={handleRefresh}
+          />
+        ) : undefined
+      }
     />
   );
 }

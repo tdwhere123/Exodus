@@ -10,20 +10,25 @@ import {
 } from "@exodus/client-runtime/host/connection";
 import type { RpcSession, WsRpcProtocolClient } from "@exodus/client-runtime/transport/rpc";
 import { PullRequestDiffLoader } from "@exodus/client-runtime/workspace/source-control";
+import { AuthSourceControlWriteScope, type AuthSessionState } from "@exodus/contracts/access";
 import { ConversationId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { PrResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import type {
+  PullRequestActivity,
+  PullRequestCommentInput,
   PullRequestChecks,
   PullRequestDetail,
   PullRequestDiffResult,
   PullRequestRef,
 } from "@exodus/contracts/workspace";
+import { PullRequestOperationError } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { AtomRegistry } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import { useState } from "react";
@@ -47,6 +52,10 @@ vi.mock("~/connection/runtime", async () => {
   const { Atom } = await import("effect/reactivity");
   return { connectionAtomRuntime: Atom.runtime(suspend(makeConnectionFixtureLayer)) };
 });
+vi.mock("~/state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/environments")>()),
+  useEnvironment: () => ({ connection: { phase: "connected" } }),
+}));
 
 initializeGT({ defaultLocale: "en", locales: ["en"] });
 
@@ -88,25 +97,24 @@ function makeDetail(overrides?: Partial<PullRequestDetail>): PullRequestDetail {
   return {
     provider: "github",
     capabilities: {
-      comments: false,
-      reviews: false,
+      comment: connectionFixture.canWrite,
+      diff: true,
+      search: false,
+      mergeMethods: [],
+      review: { inlineComment: false, reply: false, resolve: false, verdicts: [] },
       actions: [],
-      reviewers: false,
+      reviewers: { request: false, listCandidates: false },
       labels: false,
-      edit: false,
-      threadResolution: false,
       reactions: false,
       stackActions: false,
     },
     viewerPermissions: {
-      comment: false,
-      review: false,
+      comment: connectionFixture.canWrite,
+      verdicts: [],
       actions: [],
-      edit: false,
       labels: false,
-      reviewers: false,
-      threadResolution: false,
-      reactions: false,
+      requestReviewers: false,
+      resolve: false,
     },
     projectId: PROJECT_ID,
     projectTitle: "Exodus",
@@ -119,7 +127,7 @@ function makeDetail(overrides?: Partial<PullRequestDetail>): PullRequestDetail {
     author: { login: "lin", name: "Lin", avatarUrl: null },
     state: "open",
     isDraft: false,
-    mergeability: "clean",
+    mergeability: "mergeable",
     additions: 64,
     deletions: 12,
     changedFiles: 2,
@@ -149,9 +157,9 @@ function makeDetail(overrides?: Partial<PullRequestDetail>): PullRequestDetail {
       },
     ],
     mergeCapabilities: {
-      methods: ["squash"],
-      defaultMethod: "squash",
-      autoMerge: false,
+      merge: false,
+      squash: true,
+      rebase: false,
     },
     ...overrides,
   } as PullRequestDetail;
@@ -177,6 +185,16 @@ function fixtureName(environmentId: EnvironmentId, input: PullRequestRef) {
 }
 
 const connectionFixture = {
+  canWrite: false,
+  activity: (): PullRequestActivity => ({
+    comments: [],
+    commentCount: 0,
+    commentsTruncated: false,
+    reviewThreads: [],
+    commits: [],
+  }),
+  comment: (_input: PullRequestCommentInput): Effect.Effect<void, PullRequestOperationError> =>
+    Effect.void,
   detail: (environmentId: EnvironmentId, input: PullRequestRef) =>
     Promise.resolve(
       makeDetail({
@@ -214,6 +232,9 @@ const makeSupervisor = Effect.fn("PullRequestViewTest.makeSupervisor")(function*
         ],
       } satisfies PullRequestChecks),
     [WS_METHODS.pullRequestsSubscribeRefreshes]: () => Stream.never,
+    [WS_METHODS.pullRequestsActivity]: () => Effect.sync(() => connectionFixture.activity()),
+    [WS_METHODS.pullRequestsComment]: (input: PullRequestCommentInput) =>
+      connectionFixture.comment(input),
   } as unknown as WsRpcProtocolClient;
   const session: RpcSession = {
     client,
@@ -250,7 +271,7 @@ const makeSupervisor = Effect.fn("PullRequestViewTest.makeSupervisor")(function*
 });
 
 function makeConnectionFixtureLayer() {
-  return Layer.merge(
+  return Layer.mergeAll(
     Layer.effect(
       EnvironmentRegistry.EnvironmentRegistry,
       Effect.gen(function* () {
@@ -286,10 +307,111 @@ function makeConnectionFixtureLayer() {
         });
       },
     }),
+    Layer.succeed(
+      HttpClient.HttpClient,
+      HttpClient.make((request) =>
+        Effect.sync(() => {
+          const scopes = connectionFixture.canWrite ? [AuthSourceControlWriteScope] : [];
+          return HttpClientResponse.fromWeb(
+            request,
+            Response.json({
+              authenticated: true,
+              scopes,
+              permissions: scopes,
+              auth: {
+                policy: "remote-reachable",
+                bootstrapMethods: [],
+                sessionMethods: [],
+                sessionCookieName: "test",
+              },
+            } satisfies AuthSessionState),
+          );
+        }),
+      ),
+    ),
   );
 }
 
 describe("PullRequestResourceView browser interactions", () => {
+  it("keeps the draft after a forge denial and shows a successful comment from refreshed activity", async () => {
+    connectionFixture.canWrite = true;
+    using _reset = {
+      [Symbol.dispose]: () => {
+        connectionFixture.canWrite = false;
+      },
+    };
+    let posted: PullRequestActivity["comments"] = [];
+    using read = vi.spyOn(connectionFixture, "activity").mockImplementation(() => ({
+      comments: posted,
+      commentCount: posted.length,
+      commentsTruncated: false,
+      reviewThreads: [],
+      commits: [],
+    }));
+    using write = vi
+      .spyOn(connectionFixture, "comment")
+      .mockImplementationOnce(() =>
+        Effect.fail(
+          new PullRequestOperationError({
+            operation: "comment",
+            detail: "Comment permission denied by the forge.",
+          }),
+        ),
+      )
+      .mockImplementationOnce((input) =>
+        Effect.sync(() => {
+          posted = [
+            {
+              id: "comment-1",
+              kind: "issue-comment",
+              author: null,
+              body: input.body,
+              createdAt: "2026-12-04T10:00:00.000Z",
+              path: null,
+              url: null,
+              reviewState: null,
+            },
+          ];
+        }),
+      );
+    const registry = AtomRegistry.make();
+    using _cleanup = { [Symbol.dispose]: () => registry.dispose() };
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <ConnectedPullRequestView
+            resource={PR_42}
+            environmentId={ENV_ID}
+            container="resources"
+            visible
+          />
+        </GTProvider>
+      </RegistryContext.Provider>,
+    );
+    const draft = screen.getByRole("textbox", { name: "Post comment" });
+    const post = screen.getByRole("button", { name: "Post comment" });
+    await draft.fill("Review comments belong to the forge.");
+    await post.click();
+    await expect
+      .element(
+        screen.getByText(
+          "Pull request operation comment failed: Comment permission denied by the forge.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+    await expect.element(draft).toHaveValue("Review comments belong to the forge.");
+    await post.click();
+    await expect
+      .element(screen.getByText("Review comments belong to the forge.", { exact: true }))
+      .toBeVisible();
+    await expect.element(draft).toHaveValue("");
+    await expect
+      .element(screen.getByText("This forge does not support review thread replies."))
+      .toBeVisible();
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(read.mock.calls.length).toBeGreaterThanOrEqual(3);
+  });
   it("opens a changed file and adds a structured PR reference to the active draft without sending", async () => {
     const interactionStore = createInteractionTargetStore({ storage: null });
     interactionStore.setExplicitTarget({ conversationId: CONV_ID }, "user-select");
@@ -422,7 +544,7 @@ describe("PullRequestResourceView browser interactions", () => {
     const load = vi.fn(prManifest.load);
     const store = createSpaceStore({
       storage: null,
-      viewManifests: [{ ...prManifest, load }],
+      viewManifests: [{ ...prManifest, defaultEnabled: false, load }],
     });
     using _cleanupStore = { [Symbol.dispose]: () => store.dispose() };
     const registry = AtomRegistry.make();

@@ -1,9 +1,11 @@
+import { AuthSourceControlWriteScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { IssueResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type {
   IssueComment,
   IssueDetail,
   IssueListResult,
+  IssueReactionContent,
   IssueRef,
 } from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
@@ -22,9 +24,10 @@ import {
   makePullRequestBrowserResource,
   type ViewProps,
 } from "~/space/viewRegistry";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery, type EnvironmentQueryView } from "~/state/query";
 import { issueEnvironment } from "~/state/sourceControl";
+import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
   ArrowSquareOut,
@@ -47,7 +50,10 @@ import { Button } from "~/ui/primitives/button";
 import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 import { extractIssueFailure, formatIssueTime, IssueBrowserPanel } from "./IssueBrowserPanel";
+import { IssueEditing } from "./issue/IssueEditing";
+import { IssueRelationships } from "./issue/IssueRelationships";
 import { issueTargetKey, resolveIssueDetailStatus } from "./issueModel";
+import { useWorkbenchMutation, WorkbenchReactions } from "./WorkbenchControls";
 import "./secondary-views.css";
 
 export interface IssueViewQueryOverride {
@@ -89,6 +95,8 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
 
   const environmentId =
     props.environmentId !== undefined ? props.environmentId : primaryEnvironmentId;
+  const canWrite = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
+  const connected = useEnvironment(environmentId)?.connection.phase === "connected";
   const interactionStore = props.interactionStore ?? defaultInteractionTargetStore;
   const spaceStore = props.spaceStore ?? defaultSpaceStore;
 
@@ -117,6 +125,7 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
   const [updatingState, setUpdatingState] = useState(false);
   const [olderCommentsState, setOlderCommentsState] = useState<{
     readonly targetKey: string;
+    readonly detailReadAt: number;
     readonly comments: ReadonlyArray<IssueComment>;
     readonly nextCursor: string | null;
   } | null>(null);
@@ -156,6 +165,11 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
     label: gt("Load older comments"),
     reportFailure: false,
   });
+  const reactCmd = useAtomCommand(issueEnvironment.react, { reportFailure: false });
+  const fieldMutation = useWorkbenchMutation(() => {
+    liveDetailQuery.refresh();
+    setOlderCommentsState(null);
+  });
 
   const handleSwitchToPullRequests = () => {
     spaceStore.openResourceInTemporaryLayer(
@@ -188,9 +202,18 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
   });
   const detail = resolved.detail;
   const targetKey = issueTargetKey(environmentId, activeResource);
+  const writesDisabled =
+    !connected ||
+    detailQuery.isPending ||
+    updatingState ||
+    submittingComment ||
+    fieldMutation.pending;
 
   const activeOlderComments =
-    olderCommentsState?.targetKey === targetKey ? olderCommentsState : null;
+    olderCommentsState?.targetKey === targetKey &&
+    olderCommentsState.detailReadAt === detailQuery.dataUpdatedAt
+      ? olderCommentsState
+      : null;
   const allComments: ReadonlyArray<IssueComment> = detail
     ? [
         ...(activeOlderComments?.comments ?? []),
@@ -226,7 +249,7 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
   };
 
   const handleChangeState = async (stateName: string) => {
-    if (!detail || environmentId === null || updatingState) return;
+    if (!detail || environmentId === null || !canChangeState || writesDisabled) return;
     setUpdatingState(true);
     setActionError(null);
     try {
@@ -236,6 +259,7 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
       });
       if (AsyncResult.isSuccess(result)) {
         detailQuery.refresh();
+        setOlderCommentsState(null);
       } else {
         setActionError(extractIssueFailure(result, gt("Could not update issue state.")));
       }
@@ -247,7 +271,7 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
   const handleSubmitComment = async (event: FormEvent) => {
     event.preventDefault();
     const trimmed = commentText.trim();
-    if (!trimmed || !detail || environmentId === null || submittingComment) return;
+    if (!trimmed || !detail || environmentId === null || !canComment || writesDisabled) return;
     setSubmittingComment(true);
     setActionError(null);
     try {
@@ -258,6 +282,7 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
       if (AsyncResult.isSuccess(result)) {
         setCommentText("");
         detailQuery.refresh();
+        setOlderCommentsState(null);
       } else {
         setActionError(extractIssueFailure(result, gt("Could not post comment.")));
       }
@@ -284,6 +309,7 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
         ];
         setOlderCommentsState({
           targetKey,
+          detailReadAt: detailQuery.dataUpdatedAt,
           comments: merged,
           nextCursor: result.value.nextCursor,
         });
@@ -296,11 +322,34 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
   };
 
   const canChangeState = Boolean(
-    detail && detail.writable && detail.viewerPermissions.setState && detail.states.length > 1,
+    canWrite &&
+    detail &&
+    detail.writable &&
+    detail.viewerPermissions.setState &&
+    detail.states.length > 1,
   );
   const canComment = Boolean(
-    detail && detail.writable && detail.capabilities.comment && detail.viewerPermissions.comment,
+    canWrite &&
+    detail &&
+    detail.writable &&
+    detail.capabilities.comment &&
+    detail.viewerPermissions.comment,
   );
+  const canReact = canWrite && detail?.writable === true && detail.capabilities.reactions;
+  const toggleReaction = (content: IssueReactionContent, reacted: boolean, subjectId?: string) => {
+    if (!canReact || writesDisabled || environmentId === null) return;
+    void fieldMutation.run(() =>
+      reactCmd({
+        environmentId,
+        input: {
+          ...detailRef,
+          content,
+          reacted,
+          ...(subjectId === undefined ? {} : { subjectId }),
+        },
+      }),
+    );
+  };
 
   return (
     <TooltipProvider>
@@ -340,7 +389,7 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
                         type="button"
                         data-slot="pr-state-pill"
                         data-pr-state={detail.state.category === "closed" ? "closed" : "open"}
-                        disabled={updatingState}
+                        disabled={writesDisabled}
                         aria-label={gt("Change issue state")}
                       />
                     }
@@ -352,7 +401,7 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
                     {detail.states.map((stateOption) => (
                       <MenuItem
                         key={stateOption.name}
-                        disabled={stateOption.name === detail.state.name}
+                        disabled={writesDisabled || stateOption.name === detail.state.name}
                         onClick={() => void handleChangeState(stateOption.name)}
                       >
                         <span className="flex-1">{stateOption.name}</span>
@@ -498,6 +547,43 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
               </div>
             ) : null}
 
+            {fieldMutation.error && (
+              <p data-slot="sc-action-error" role="alert">
+                {fieldMutation.error}
+              </p>
+            )}
+            {useLiveDetail && environmentId !== null && (
+              <>
+                <IssueEditing
+                  key={targetKey}
+                  detail={detail}
+                  reference={detailRef}
+                  environmentId={environmentId}
+                  canWrite={canWrite}
+                  disabled={writesDisabled}
+                  mutate={fieldMutation.run}
+                />
+                <IssueRelationships
+                  key={targetKey}
+                  environmentId={environmentId}
+                  reference={{
+                    tracker: detail.tracker,
+                    host: detail.host,
+                    scope: detail.scope,
+                    key: detail.key,
+                  }}
+                  spaceStore={spaceStore}
+                />
+              </>
+            )}
+            {detail.capabilities.reactions && detail.reactions !== undefined && (
+              <WorkbenchReactions
+                reactions={detail.reactions}
+                disabled={writesDisabled}
+                onToggle={canReact ? toggleReaction : undefined}
+              />
+            )}
+
             {detail.linkedPullRequests.length > 0 ? (
               <section data-slot="issue-linked-prs" aria-label={gt("Linked pull requests")}>
                 <div data-slot="pr-files-header">
@@ -581,6 +667,29 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
                           headingLevelOffset={3}
                         />
                       </div>
+                      {detail.capabilities.reactions && comment.reactions !== undefined && (
+                        <WorkbenchReactions
+                          reactions={comment.reactions}
+                          disabled={writesDisabled}
+                          {...(detail.tracker === "azure-devops"
+                            ? {
+                                available: [
+                                  "thumbs-up",
+                                  "thumbs-down",
+                                  "laugh",
+                                  "hooray",
+                                  "confused",
+                                  "heart",
+                                ] as const,
+                              }
+                            : {})}
+                          onToggle={
+                            canReact
+                              ? (content, reacted) => toggleReaction(content, reacted, comment.id)
+                              : undefined
+                          }
+                        />
+                      )}
                     </article>
                   ))}
                 </div>
@@ -602,13 +711,13 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
                     onChange={(event) => setCommentText(event.currentTarget.value)}
                     placeholder={gt("Write a comment…")}
                     aria-label={gt("Add comment")}
-                    disabled={submittingComment}
+                    disabled={writesDisabled}
                   />
                   <div data-slot="issue-create-actions">
                     <Button
                       type="submit"
                       size="xs"
-                      disabled={submittingComment || commentText.trim().length === 0}
+                      disabled={writesDisabled || commentText.trim().length === 0}
                     >
                       {submittingComment ? <T>Posting…</T> : <T>Comment</T>}
                     </Button>

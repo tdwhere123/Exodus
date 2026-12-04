@@ -1,6 +1,6 @@
 import type { PrResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { T, useGT, useLocale } from "gt-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import {
@@ -55,6 +55,7 @@ export interface PullRequestReadOnlyViewProps {
   readonly onOpenFile?: ((path: string) => void) | undefined;
   readonly onOpenDiff?: ((path?: string) => void) | undefined;
   readonly onReferenceInChat?: (() => void) | undefined;
+  readonly workbench?: ReactNode;
 }
 
 function formatUpdatedAt(timestamp: string, locale: string): string {
@@ -615,6 +616,7 @@ export function PullRequestReadOnlyView(props: PullRequestReadOnlyViewProps) {
               onOpenFile={onOpenFile}
               onOpenDiff={onOpenDiff}
             />
+            {props.workbench}
           </div>
         ) : (
           <PullRequestStatePanel

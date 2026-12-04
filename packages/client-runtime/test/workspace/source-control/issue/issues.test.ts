@@ -4,6 +4,13 @@ import * as NodeV8 from "node:v8";
 import * as NodeVM from "node:vm";
 import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
+  AuthSettingsWriteScope,
+  AuthSourceControlWriteScope,
+  type AuthSessionState,
+} from "@exodus/contracts/access";
+import {
+  IssueOperationError,
+  IssueTrackerConnectionError,
   IssueTrackerKind,
   type IssueComment,
   type IssueCommentsPage,
@@ -11,6 +18,10 @@ import {
   type IssueListEntry,
   type IssueListInput,
   type IssueListResult,
+  type IssueTrackerBindProjectInput,
+  type IssueTrackerConnection,
+  type IssueTrackerConnectInput,
+  type IssueUpdateInput,
 } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -28,6 +39,7 @@ import {
   mergeIssueListPage,
   type IssueListTarget,
 } from "../../../../src/workspace/source-control/issue/issues.ts";
+import { createIssueTrackerEnvironmentAtoms } from "../../../../src/workspace/source-control/issue/issueTrackers.ts";
 
 function entry(overrides: Partial<IssueListEntry> & { key: string }): IssueListEntry {
   return {
@@ -365,6 +377,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import { HttpClient, HttpClientResponse } from "effect/http";
 
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -378,6 +391,7 @@ import type * as RpcSession from "../../../../src/transport/rpc/session.ts";
 import type { QueryPersistence } from "../../../../src/transport/rpc/queryPersistence.ts";
 import {
   createEnvironmentQueryAtomFamily,
+  runAtomCommand,
   type QueryAnswerHandler,
 } from "../../../../src/transport/rpc/runtime.ts";
 
@@ -433,7 +447,16 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
     target: QUERY_ENVIRONMENT,
     state: supervisorState,
     session: supervisorSession,
-    prepared: yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(Option.none()),
+    prepared: yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(
+      Option.some({
+        environmentId: QUERY_ENVIRONMENT.environmentId,
+        label: QUERY_ENVIRONMENT.label,
+        httpBaseUrl: QUERY_ENVIRONMENT.httpBaseUrl,
+        socketUrl: QUERY_ENVIRONMENT.wsBaseUrl,
+        httpAuthorization: null,
+        target: QUERY_ENVIRONMENT,
+      }),
+    ),
     connect: Effect.void,
     disconnect: Effect.void,
     retryNow: Effect.void,
@@ -455,7 +478,31 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
     stateChanges: () => SubscriptionRef.changes(supervisorState),
   } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
   const runtime = Atom.runtime(
-    Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
+    Layer.merge(
+      Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.sync(() => {
+            const scopes = [AuthSettingsWriteScope, AuthSourceControlWriteScope];
+            return HttpClientResponse.fromWeb(
+              request,
+              Response.json({
+                authenticated: true,
+                scopes,
+                permissions: scopes,
+                auth: {
+                  policy: "remote-reachable",
+                  bootstrapMethods: [],
+                  sessionMethods: [],
+                  sessionCookieName: "test",
+                },
+              } satisfies AuthSessionState),
+            );
+          }),
+        ),
+      ),
+    ),
   );
   const family = createEnvironmentQueryAtomFamily(runtime, {
     label: "test.environment-query",
@@ -545,5 +592,187 @@ effectIt.effect("keeps manual Issues refresh intent through an overlapping write
     yield* readEnvironmentQuery(registry, issues.list(target));
     listings.refreshEnvironment(registry, target.environmentId);
     expect(yield* Queue.take(requests)).toEqual({ state: "all" });
+  }),
+);
+
+effectIt.effect(
+  "reconciles tracker connection and project binding through reads and reconnect",
+  () =>
+    Effect.gen(function* () {
+      const tracker = IssueTrackerKind.make("linear");
+      const projectId = ProjectId.make("project-1");
+      const environmentId = QUERY_ENVIRONMENT.environmentId;
+      let account: IssueTrackerConnection = {
+        tracker,
+        host: "linear.example",
+        displayName: "Linear",
+        scopeNoun: "team",
+        credential: { label: "API key", helpUrl: null },
+        connected: false,
+        account: null,
+        detail: null,
+        scopes: [],
+      };
+      let binding: IssueTrackerBindProjectInput["binding"] = null;
+      let listReads = 0;
+      const rpcSession = {
+        client: {
+          [WS_METHODS.issueTrackersList]: () =>
+            Effect.sync(() => ({
+              trackers: [account],
+              bindings: binding === null ? {} : { [projectId]: binding },
+            })),
+          [WS_METHODS.issueTrackersConnect]: ({ token }: IssueTrackerConnectInput) =>
+            token !== "fixture-approved"
+              ? Effect.fail(
+                  new IssueTrackerConnectionError({
+                    tracker,
+                    reason: "rejected",
+                    detail: "Rejected credential.",
+                  }),
+                )
+              : Effect.sync(
+                  () =>
+                    (account = {
+                      ...account,
+                      connected: true,
+                      account: "fixture",
+                      scopes: [{ key: "ENG", name: "Engineering" }],
+                    }),
+                ),
+          [WS_METHODS.issueTrackersBindProject]: (input: IssueTrackerBindProjectInput) =>
+            Effect.sync(() => {
+              binding = input.binding;
+            }),
+          [WS_METHODS.issuesList]: () =>
+            Effect.sync(() => {
+              listReads += 1;
+              return {
+                viewers: {},
+                trackers: [],
+                entries: [],
+                errors: [],
+                nextCursors: {},
+                scopes: binding
+                  ? [{ projectId, tracker, host: account.host, scope: binding.scope }]
+                  : [],
+              };
+            }),
+        },
+      } as unknown as RpcSession.RpcSession;
+      const { runtime, supervisorState } = yield* makeEnvironmentQueryHarness(Effect.void, {
+        rpcSession,
+      });
+      const trackers = createIssueTrackerEnvironmentAtoms(runtime);
+      const issues = createIssueEnvironmentAtoms(runtime);
+      const connections = trackers.connections({ environmentId, input: {} });
+      const list = issues.list({ environmentId, input: { state: "all", projectId } });
+      const registry = yield* mountEnvironmentQuery(connections);
+      yield* Effect.acquireRelease(
+        Effect.sync(() => registry.mount(list)),
+        (unmount) => Effect.sync(unmount),
+      );
+      const connect = (token: string) =>
+        Effect.promise(() =>
+          runAtomCommand(
+            registry,
+            trackers.connect,
+            { environmentId, input: { tracker, token } },
+            { reportFailure: false },
+          ),
+        );
+      expect((yield* readEnvironmentQuery(registry, connections)).trackers[0]?.connected).toBe(
+        false,
+      );
+      expect((yield* readEnvironmentQuery(registry, list)).scopes).toEqual([]);
+      expect((yield* connect("fixture-rejected"))._tag).toBe("Failure");
+      expect((yield* readEnvironmentQuery(registry, connections)).trackers[0]?.connected).toBe(
+        false,
+      );
+      expect((yield* connect("fixture-approved"))._tag).toBe("Success");
+      expect((yield* readEnvironmentQuery(registry, connections)).trackers[0]?.account).toBe(
+        "fixture",
+      );
+
+      const beforeBinding = listReads;
+      const bind = yield* Effect.promise(() =>
+        runAtomCommand(registry, trackers.bindProject, {
+          environmentId,
+          input: { projectId, binding: { tracker, scope: "ENG" } },
+        }),
+      );
+      expect(bind._tag).toBe("Success");
+      expect((yield* readEnvironmentQuery(registry, list)).scopes?.[0]?.scope).toBe("ENG");
+      expect(listReads).toBeGreaterThan(beforeBinding);
+
+      yield* SubscriptionRef.set(supervisorState, queryConnectionState({ phase: "offline" }));
+      yield* AtomRegistry.toStream(registry, list).pipe(
+        Stream.filter((value) => value._tag === "Failure" && !value.waiting),
+        Stream.runHead,
+      );
+      yield* SubscriptionRef.set(supervisorState, queryConnectionState({ generation: 2 }));
+      const recovered = yield* AtomRegistry.toStream(registry, connections).pipe(
+        Stream.filter(
+          (value) =>
+            AsyncResult.isSuccess(value) &&
+            !value.waiting &&
+            value.value.bindings[projectId]?.scope === "ENG",
+        ),
+        Stream.runHead,
+      );
+      expect(Option.isSome(recovered)).toBe(true);
+    }),
+);
+
+effectIt.effect("refreshes the affected issue only after the tracker accepts its edit", () =>
+  Effect.gen(function* () {
+    const { projectId, key, tracker, scope, host } = entry({ key: "42" });
+    const reference = { projectId, key, tracker, scope, host };
+    const environmentId = QUERY_ENVIRONMENT.environmentId;
+    let title = "Original";
+    const rpcSession = {
+      client: {
+        [WS_METHODS.issuesDetail]: () => Effect.sync(() => ({ ...reference, title })),
+        [WS_METHODS.issuesUpdate]: (input: IssueUpdateInput) =>
+          input.title === "denied"
+            ? Effect.fail(
+                new IssueOperationError({
+                  operation: "update",
+                  detail: "Tracker refused the edit.",
+                }),
+              )
+            : Effect.sync(() => {
+                title = input.title ?? title;
+              }),
+      },
+    } as unknown as RpcSession.RpcSession;
+    const { runtime } = yield* makeEnvironmentQueryHarness(Effect.void, { rpcSession });
+    const issues = createIssueEnvironmentAtoms(runtime);
+    const atom = issues.detail({ environmentId, input: reference });
+    const registry = yield* mountEnvironmentQuery(atom);
+    const update = (nextTitle: string) =>
+      Effect.promise(() =>
+        runAtomCommand(
+          registry,
+          issues.update,
+          {
+            environmentId,
+            input: { ...reference, title: nextTitle },
+          },
+          { reportFailure: false },
+        ),
+      );
+    expect((yield* readEnvironmentQuery(registry, atom)).title).toBe("Original");
+    expect((yield* update("denied"))._tag).toBe("Failure");
+    expect((yield* readEnvironmentQuery(registry, atom)).title).toBe("Original");
+    expect((yield* update("Accepted"))._tag).toBe("Success");
+    const reread = yield* AtomRegistry.toStream(registry, atom).pipe(
+      Stream.filter(
+        (value) =>
+          AsyncResult.isSuccess(value) && !value.waiting && value.value.title === "Accepted",
+      ),
+      Stream.runHead,
+    );
+    expect(Option.isSome(reread)).toBe(true);
   }),
 );

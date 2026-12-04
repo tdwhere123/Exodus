@@ -211,7 +211,12 @@ function SettingsPane({
     case "spaces":
       return <SpacesSettingsSection {...settings} />;
     case "projects":
-      return <ProjectsSettingsSection {...settings} />;
+      return (
+        <>
+          <ProjectsSettingsSection {...settings} />
+          {settings.issueTrackersSlot}
+        </>
+      );
     case "usage":
       return <UsageSettingsSection {...settings} />;
     case "devices":

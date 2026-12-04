@@ -12,6 +12,8 @@ import {
   SourceControlProviderKind,
   type PullRequestListInput,
   type PullRequestListEntry,
+  type PullRequestRef,
+  type PullRequestSubmitReviewInput,
 } from "@exodus/contracts/workspace";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { expect, it } from "@effect/vitest";
@@ -38,7 +40,10 @@ import {
   type SupervisorConnectionState,
 } from "../../../../../src/host/connection/model/model.ts";
 import * as EnvironmentRegistry from "../../../../../src/host/connection/supervisor/registry.ts";
-import { SshConnectionProfile, type ConnectionCatalogEntry } from "../../../../../src/host/connection/model/catalog.ts";
+import {
+  SshConnectionProfile,
+  type ConnectionCatalogEntry,
+} from "../../../../../src/host/connection/model/catalog.ts";
 import * as ConnectionProfileStore from "../../../../../src/host/connection/storage/profileStore.ts";
 import * as EnvironmentSupervisor from "../../../../../src/host/connection/supervisor/supervisor.ts";
 import type { WsRpcProtocolClient } from "../../../../../src/transport/rpc/protocol.ts";
@@ -2267,6 +2272,42 @@ it.effect("denies a routed write when only the origin has source-control permiss
     );
     expect(error._tag).toBe("EnvironmentAuthorizationError");
     expect(writes).toBe(0);
+  }),
+);
+
+it.effect("refuses a review for an older head before submitting to the forge", () =>
+  Effect.gen(function* () {
+    const input = {
+      projectId: ProjectId.make("project-1"),
+      repository: "acme/web",
+      number: 5,
+      verdict: "comment",
+      body: "Reviewed the current diff.",
+      comments: [],
+    } satisfies PullRequestSubmitReviewInput;
+    const read = vi.fn((_input: PullRequestRef) => Effect.succeed({ headSha: "current" }));
+    const submit = vi.fn((_input: PullRequestSubmitReviewInput) => Effect.void);
+    const client = {
+      [WS_METHODS.pullRequestsDetail]: read,
+      [WS_METHODS.pullRequestsSubmitReview]: submit,
+    } as unknown as WsRpcProtocolClient;
+    const { atoms, registry } = yield* makeTestRuntime(client);
+    const target = { environmentId: TARGET.environmentId, input };
+    const failure = yield* atoms.submitReview
+      .run(registry, {
+        ...target,
+        input: { ...input, expectedHeadSha: "older" },
+      })
+      .pipe(Effect.flip);
+    expect(failure).toMatchObject({ _tag: "PullRequestOperationError", operation: "submitReview" });
+    expect(submit).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ allowStale: false, number: 5 }));
+
+    yield* atoms.submitReview.run(registry, {
+      ...target,
+      input: { ...input, expectedHeadSha: "current" },
+    });
+    expect(submit).toHaveBeenCalledExactlyOnceWith(input);
   }),
 );
 

@@ -58,6 +58,7 @@ import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { DEFAULT_EXODUS_THEME_ID } from "~/ui/theme";
 import { SettingsSurface } from "../SettingsSurface";
+import { IssueTrackerSettingsSection } from "../sections/IssueTrackerSettingsSection";
 import type {
   AppearanceSettingsData,
   PairedDeviceItem,
@@ -649,6 +650,11 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
           }
         }}
         projects={mappedProjects}
+        issueTrackersSlot={
+          resolvedEnvId === null ? null : (
+            <IssueTrackerSettingsSection environmentId={resolvedEnvId} />
+          )
+        }
         onAddProjectFolder={actions.handleAddProjectFolder}
         onToggleProjectBotGrant={actions.handleToggleProjectBotGrant}
         onRevokeProjectFolder={actions.handleRevokeProjectFolder}

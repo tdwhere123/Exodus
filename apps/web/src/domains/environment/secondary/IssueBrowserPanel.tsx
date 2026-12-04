@@ -1,4 +1,5 @@
 import { mergeIssueListPage } from "@exodus/client-runtime/workspace/source-control";
+import { AuthSourceControlWriteScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { IssueResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type {
@@ -6,13 +7,16 @@ import type {
   IssueListResult,
   IssueListState,
   IssueScopeRef,
+  IssueTemplate,
 } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useState, type FormEvent } from "react";
 
+import { useEnvironment } from "~/state/environments";
 import { useEnvironmentQuery, type EnvironmentQueryView } from "~/state/query";
+import { useEnvironmentScope } from "~/state/session";
 import { issueEnvironment } from "~/state/sourceControl";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Bug, Cloud, GitPullRequest, MagnifyingGlass, Plus, WarningCircle, X } from "~/ui/icons";
@@ -21,6 +25,11 @@ import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
+import { IssueTemplates } from "./issue/IssueTemplates";
+
+function scopeKey(scope: IssueScopeRef): string {
+  return JSON.stringify([scope.projectId, scope.tracker, scope.host, scope.scope]);
+}
 
 export function formatIssueTime(timestamp: string, locale: string): string {
   const instant = Date.parse(timestamp);
@@ -56,7 +65,7 @@ function resolveAvailableCreateScopes(data: IssueListResult | null): ReadonlyArr
   const scopes: IssueScopeRef[] = [];
   const seen = new Set<string>();
   const addScope = (scope: IssueScopeRef) => {
-    const key = `${scope.projectId}:${scope.tracker}:${scope.host ?? ""}:${scope.scope}`;
+    const key = scopeKey(scope);
     if (seen.has(key)) return;
     seen.add(key);
     scopes.push(scope);
@@ -93,6 +102,8 @@ export function IssueBrowserPanel({
   const gt = useGT();
   const locale = useLocale();
   const resolveMessages = useMessages();
+  const canWrite = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
+  const connected = useEnvironment(environmentId)?.connection.phase === "connected";
 
   const [stateFilter, setStateFilter] = useState<IssueListState>("open");
   const [searchQuery, setSearchQuery] = useState("");
@@ -105,12 +116,16 @@ export function IssueBrowserPanel({
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newBody, setNewBody] = useState("");
-  const [selectedScopeIndex, setSelectedScopeIndex] = useState(0);
+  const [selectedScopeKey, setSelectedScopeKey] = useState("");
+  const [appliedTemplate, setAppliedTemplate] = useState<{
+    readonly scope: string;
+    readonly template: IssueTemplate;
+  } | null>(null);
   const [creating, setCreating] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const trimmedQuery = searchQuery.trim();
-  const listKey = `${resource.projectId}:${stateFilter}:${trimmedQuery}`;
+  const listKey = `${environmentId}:${resource.projectId}:${stateFilter}:${trimmedQuery}`;
 
   const liveListQuery = useEnvironmentQuery(
     listQueryOverride === undefined && environmentId !== null
@@ -137,21 +152,54 @@ export function IssueBrowserPanel({
 
   const listQuery = listQueryOverride ?? liveListQuery;
   const data = listQuery.data;
-  const heldExtra = extraPages?.key === listKey ? extraPages : null;
+  const pageKey = `${listKey}:${listQuery.dataUpdatedAt}`;
+  const heldExtra = extraPages?.key === pageKey ? extraPages : null;
   const entries = heldExtra
     ? mergeIssueListPage(data?.entries ?? [], heldExtra.entries)
     : (data?.entries ?? []);
   const activeCursors = heldExtra ? heldExtra.nextCursors : (data?.nextCursors ?? {});
   const hasMore = Object.keys(activeCursors).length > 0;
 
-  const createScopes = resolveAvailableCreateScopes(data);
-  const canCreate =
-    environmentId !== null &&
-    createScopes.length > 0 &&
-    (data?.trackers.some(
-      (tracker) => tracker.configured && tracker.capabilities?.create !== false,
-    ) ??
-      true);
+  const trackerFor = (scope: IssueScopeRef) =>
+    data?.trackers.find(
+      (tracker) =>
+        tracker.tracker === scope.tracker &&
+        (scope.host === undefined || tracker.host.toLowerCase() === scope.host.toLowerCase()),
+    );
+  const createScopes = resolveAvailableCreateScopes(data).filter((scope) => {
+    const tracker = trackerFor(scope);
+    return tracker?.configured === true && tracker.capabilities?.create === true;
+  });
+  const canCreate = environmentId !== null && canWrite && createScopes.length > 0;
+  const targetScope =
+    createScopes.find((scope) => scopeKey(scope) === selectedScopeKey) ??
+    (selectedScopeKey === "" ? createScopes[0] : undefined);
+  const showTemplates =
+    showCreateForm &&
+    canCreate &&
+    targetScope !== undefined &&
+    trackerFor(targetScope)?.capabilities?.templates === true;
+  const templatesQuery = useEnvironmentQuery(
+    showTemplates && environmentId !== null && targetScope !== undefined
+      ? issueEnvironment.templates({ environmentId, input: targetScope })
+      : null,
+    resolveMessages,
+  );
+  const template =
+    targetScope && appliedTemplate?.scope === scopeKey(targetScope)
+      ? appliedTemplate.template
+      : undefined;
+  const creationDisabled =
+    creating ||
+    !connected ||
+    !listQuery.isSuccess ||
+    listQuery.isPending ||
+    targetScope === undefined ||
+    (showTemplates &&
+      (!templatesQuery.isSuccess ||
+        templatesQuery.isPending ||
+        (templatesQuery.data?.blankIssuesEnabled === false &&
+          !templatesQuery.data.templates.some((entry) => entry.key === template?.key))));
 
   const unconfiguredTrackers =
     data !== null &&
@@ -193,7 +241,7 @@ export function IssueBrowserPanel({
       });
       if (AsyncResult.isSuccess(result)) {
         setExtraPages({
-          key: listKey,
+          key: pageKey,
           entries: mergeIssueListPage(heldExtra?.entries ?? [], result.value.entries),
           nextCursors: result.value.nextCursors,
         });
@@ -208,8 +256,8 @@ export function IssueBrowserPanel({
   const handleCreateIssue = async (event: FormEvent) => {
     event.preventDefault();
     const trimmedTitle = newTitle.trim();
-    const targetScope = createScopes[selectedScopeIndex] ?? createScopes[0];
-    if (!trimmedTitle || !targetScope || environmentId === null || creating) return;
+    if (!trimmedTitle || !targetScope || environmentId === null || !canCreate || creationDisabled)
+      return;
     setCreating(true);
     setActionError(null);
     try {
@@ -222,13 +270,18 @@ export function IssueBrowserPanel({
           scope: targetScope.scope,
           title: trimmedTitle,
           body: newBody,
-          labels: [],
-          assignees: [],
+          labels:
+            trackerFor(targetScope)?.capabilities?.labels === true ? (template?.labels ?? []) : [],
+          assignees:
+            trackerFor(targetScope)?.capabilities?.assignees === true
+              ? (template?.assignees ?? [])
+              : [],
         },
       });
       if (AsyncResult.isSuccess(result)) {
         setNewTitle("");
         setNewBody("");
+        setAppliedTemplate(null);
         setShowCreateForm(false);
         listQuery.refresh();
         onSelectIssue({
@@ -335,7 +388,7 @@ export function IssueBrowserPanel({
 
       {showCreateForm && canCreate ? (
         <form data-slot="issue-create-form" onSubmit={(event) => void handleCreateIssue(event)}>
-          {createScopes.length > 1 ? (
+          {createScopes.length > 1 || targetScope === undefined ? (
             <div data-slot="issue-create-scope-row">
               <label data-slot="issue-create-scope-label" htmlFor="exodus-new-issue-scope">
                 <T>Tracker scope</T>
@@ -343,19 +396,37 @@ export function IssueBrowserPanel({
               <select
                 id="exodus-new-issue-scope"
                 data-slot="issue-create-scope-select"
-                value={selectedScopeIndex}
-                onChange={(event) => setSelectedScopeIndex(Number(event.currentTarget.value))}
+                value={targetScope === undefined ? "" : scopeKey(targetScope)}
+                onChange={(event) => {
+                  setSelectedScopeKey(event.currentTarget.value);
+                  setAppliedTemplate(null);
+                }}
                 disabled={creating}
               >
-                {createScopes.map((scope, index) => (
+                {targetScope === undefined && (
+                  <option value="">{gt("Select a tracker scope")}</option>
+                )}
+                {createScopes.map((scope) => (
                   <option
-                    key={`${scope.tracker}:${scope.scope}`}
-                    value={index}
+                    key={scopeKey(scope)}
+                    value={scopeKey(scope)}
                   >{`${scope.tracker} · ${scope.scope}`}</option>
                 ))}
               </select>
             </div>
           ) : null}
+          {showTemplates && targetScope && (
+            <IssueTemplates
+              key={scopeKey(targetScope)}
+              query={templatesQuery}
+              disabled={creating}
+              onSelect={(selection) => {
+                setNewTitle(selection.title);
+                setNewBody(selection.body);
+                setAppliedTemplate({ scope: scopeKey(targetScope), template: selection });
+              }}
+            />
+          )}
           <Input
             size="compact"
             value={newTitle}
@@ -383,7 +454,11 @@ export function IssueBrowserPanel({
             >
               <T>Cancel</T>
             </Button>
-            <Button type="submit" size="xs" disabled={creating || newTitle.trim().length === 0}>
+            <Button
+              type="submit"
+              size="xs"
+              disabled={creationDisabled || newTitle.trim().length === 0}
+            >
               {creating ? <T>Creating…</T> : <T>Create issue</T>}
             </Button>
           </div>
@@ -432,9 +507,17 @@ export function IssueBrowserPanel({
           <p data-slot="pr-state-desc">
             {data.trackers[0]?.detail ??
               gt(
-                "Connect a Git host or standalone issue tracker (such as Linear or Jira) to view and file issues for this project.",
+                "Connect an issue tracker and bind a scope to this project in Settings → Projects & worktrees → Issue trackers.",
               )}
           </p>
+          {data.trackers[0]?.detail && (
+            <p data-slot="pr-state-desc">
+              <T>
+                Manage tracker connections and project bindings in Settings → Projects &amp;
+                worktrees → Issue trackers.
+              </T>
+            </p>
+          )}
         </div>
       ) : entries.length === 0 ? (
         <div data-slot="pr-state-panel" role="status">

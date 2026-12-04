@@ -30,6 +30,7 @@ import {
 import type { EnvironmentRegistry } from "../../../host/connection/supervisor/registry.ts";
 import * as EnvironmentSupervisor from "../../../host/connection/supervisor/supervisor.ts";
 import { request } from "../../../transport/rpc/client.ts";
+import { issueListRefresh } from "./issueTrackers.ts";
 
 /** One row's identity across list pages and detail reads; hosts compare case-insensitively. */
 export function issueEntryKey(
@@ -170,7 +171,7 @@ export function createIssueEnvironmentAtoms<R, E>(
     mode: "serial",
     key: ({ environmentId }: { readonly environmentId: string }) => environmentId,
   } as const;
-  const detail = createEnvironmentRpcQueryAtomFamily(runtime, {
+  const detailQuery = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:issues:detail",
     tag: WS_METHODS.issuesDetail,
     staleTimeMs: 30_000,
@@ -182,10 +183,16 @@ export function createIssueEnvironmentAtoms<R, E>(
     scope,
     key,
   });
+  const detail = (target: { readonly environmentId: EnvironmentId; readonly input: IssueRef }) =>
+    detailQuery({ ...target, input: detailRef(target.input) });
   const refreshDetail = (
     { environmentId, input }: { readonly environmentId: EnvironmentId; readonly input: IssueRef },
     registry: AtomRegistry.AtomRegistry,
-  ) => Effect.sync(() => registry.refresh(detail({ environmentId, input: detailRef(input) })));
+  ) =>
+    Effect.sync(() => {
+      registry.refresh(detail({ environmentId, input }));
+      registry.update(issueListRefresh(environmentId), (revision) => revision + 1);
+    });
   const linkedThreadSignals = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "environment-data:issues:linked-thread-refreshes",
     tag: WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes,
@@ -198,6 +205,7 @@ export function createIssueEnvironmentAtoms<R, E>(
   const list = createEnvironmentQueryAtomFamily(runtime, {
     label: "environment-data:issues:list",
     staleTimeMs: 30_000,
+    refreshTrigger: ({ environmentId }: IssueListTarget) => issueListRefresh(environmentId),
     execute: Effect.fnUntraced(function* (
       input: IssueListInput,
     ): Effect.fn.Return<
@@ -271,7 +279,7 @@ export function createIssueEnvironmentAtoms<R, E>(
       concurrency: {
         mode: "singleFlight",
         key: ({ environmentId, input }) =>
-          JSON.stringify([environmentId, input.projectId, input.scope, input.key, input.cursor]),
+          JSON.stringify([environmentId, detailRef(input), input.cursor]),
       },
     }),
     /** Read when the composer opens: what a scope offers a new issue changes with a commit. */
@@ -291,6 +299,10 @@ export function createIssueEnvironmentAtoms<R, E>(
       tag: WS_METHODS.issuesCreate,
       scheduler: commandScheduler,
       concurrency: serialPerEnvironment,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() =>
+          registry.update(issueListRefresh(environmentId), (revision) => revision + 1),
+        ),
     }),
     comment: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:issues:comment",

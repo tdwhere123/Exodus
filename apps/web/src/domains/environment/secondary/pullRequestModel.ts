@@ -30,6 +30,7 @@ export interface PullRequestReadOnlyChangedFile {
   readonly status: PullRequestChangedFileStatus;
   readonly additions: number;
   readonly deletions: number;
+  readonly revision?: string | undefined;
 }
 
 export interface PullRequestReadOnlyDetail {
@@ -208,6 +209,7 @@ export function mapPullRequestDiffFiles(
           ? { oldPath: fileDiff.prevName }
           : {}),
         status: mapFileDiffStatus(fileDiff),
+        ...(fileDiff.newObjectId === undefined ? {} : { revision: fileDiff.newObjectId }),
         additions: counts.additions,
         deletions: counts.deletions,
       });
@@ -291,7 +293,8 @@ export function resolveCurrentPullRequestDetail(
 ): PullRequestDetail | null {
   const detail = query.data;
   if (query.error !== null || query.failure !== null || detail === null) return null;
-  return detail.number === resource.number &&
+  return detail.projectId === resource.projectId &&
+    detail.number === resource.number &&
     detail.repository.toLowerCase() === resource.repository.toLowerCase()
     ? detail
     : null;

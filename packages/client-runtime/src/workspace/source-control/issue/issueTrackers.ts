@@ -7,7 +7,7 @@ import {
   type IssueTrackerProjectBinding,
 } from "@exodus/contracts/workspace";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
-import type { ProjectId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 import { mFallback, msg } from "gt-i18n";
@@ -19,7 +19,10 @@ import {
   createEnvironmentRpcQueryAtomFamily,
 } from "../../../transport/rpc/runtime.ts";
 import type { EnvironmentRegistry } from "../../../host/connection/supervisor/registry.ts";
-import * as Persistence from "../../../host/connection/storage/persistence.ts";
+
+export const issueListRefresh = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(0).pipe(Atom.withLabel(`issues:list-refresh:${environmentId}`)),
+);
 
 /**
  * Standalone issue trackers (Linear, Jira) per environment: which are connected, as whom, which
@@ -27,7 +30,7 @@ import * as Persistence from "../../../host/connection/storage/persistence.ts";
  * every mutation refreshes that query, so the settings page never shows a stale status.
  */
 export function createIssueTrackerEnvironmentAtoms<R, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry | Persistence.EnvironmentCacheStore | R, E>,
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   const commandScheduler = createAtomCommandScheduler();
   const connections = createEnvironmentRpcQueryAtomFamily(runtime, {
@@ -52,6 +55,10 @@ export function createIssueTrackerEnvironmentAtoms<R, E>(
       concurrency: serialPerEnvironment,
       onSettled: (target, registry) =>
         Effect.sync(() => registry.refresh(refresh(target.environmentId))),
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() =>
+          registry.update(issueListRefresh(environmentId), (revision) => revision + 1),
+        ),
     }),
     bindProject: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:issue-trackers:bind-project",
@@ -60,6 +67,10 @@ export function createIssueTrackerEnvironmentAtoms<R, E>(
       concurrency: serialPerEnvironment,
       onSettled: (target, registry) =>
         Effect.sync(() => registry.refresh(refresh(target.environmentId))),
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() =>
+          registry.update(issueListRefresh(environmentId), (revision) => revision + 1),
+        ),
     }),
   };
 }

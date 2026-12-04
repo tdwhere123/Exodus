@@ -1142,7 +1142,7 @@
       "packages/client-runtime/src/legacy-ade/thread-controls/commands.ts": 1129,
       "packages/client-runtime/src/workspace/device/stream/stream.ts": 1493,
       "packages/client-runtime/src/workspace/source-control/forge/githubEmojiAliases.ts": 1917,
-      "packages/client-runtime/src/workspace/source-control/pull-request/state/pullRequests.ts": 1581,
+      "packages/client-runtime/src/workspace/source-control/pull-request/state/pullRequests.ts": 1535,
       "packages/providers/core/src/server/adapter/ProviderAdapter.ts": 865,
       "packages/providers/core/src/server/maintenance/maintenanceResolver.ts": 1442,
       "packages/source-control/azure-devops/src/server/issue/AzureDevOpsIssueTracker.ts": 1042,

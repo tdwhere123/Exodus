@@ -207,8 +207,14 @@ describe("pullRequestModel", () => {
   it("maps diff files from patch and appends unique omitted file stats", () => {
     const files = mapPullRequestDiffFiles(SAMPLE_DIFF_RESULT, "test-pr-42");
     expect(files).toEqual([
-      { path: "src/added.ts", status: "added", additions: 2, deletions: 0 },
-      { path: "src/edited.ts", status: "modified", additions: 1, deletions: 1 },
+      { path: "src/added.ts", status: "added", additions: 2, deletions: 0, revision: "1111111" },
+      {
+        path: "src/edited.ts",
+        status: "modified",
+        additions: 1,
+        deletions: 1,
+        revision: "3333333",
+      },
       { path: "assets/large.json", status: "modified", additions: 120, deletions: 4 },
     ]);
   });
