@@ -790,3 +790,11 @@ export {
   withSettingsSecrets,
 } from "./settings/settingsSecretValue.ts";
 export type { SettingsSecretSlot } from "./settings/settingsSecretValue.ts";
+
+export {
+  GoogleProfile,
+  GoogleProfileAuthError,
+  GoogleSignInInput,
+  GoogleSignInResult,
+  GoogleSignOutResult,
+} from "./connection/googleProfile.ts";

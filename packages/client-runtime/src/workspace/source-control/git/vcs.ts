@@ -349,6 +349,38 @@ export function createVcsEnvironmentAtoms<R, E>(
       concurrency: vcsCommandConcurrency,
       onSettled: invalidateRefs,
     }),
+    stageFiles: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:git:stage-files",
+      tag: WS_METHODS.gitStageFiles,
+      scheduler: vcsCommandScheduler,
+      concurrency: vcsCommandConcurrency,
+    }),
+    unstageFiles: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:git:unstage-files",
+      tag: WS_METHODS.gitUnstageFiles,
+      scheduler: vcsCommandScheduler,
+      concurrency: vcsCommandConcurrency,
+    }),
+    discardFiles: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:git:discard-files",
+      tag: WS_METHODS.gitDiscardFiles,
+      scheduler: vcsCommandScheduler,
+      concurrency: vcsCommandConcurrency,
+    }),
+    cherryPick: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:git:cherry-pick",
+      tag: WS_METHODS.gitCherryPick,
+      scheduler: vcsCommandScheduler,
+      concurrency: vcsCommandConcurrency,
+      onSettled: invalidateRefs,
+    }),
+    mergeBranch: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:git:merge-branch",
+      tag: WS_METHODS.gitMergeBranch,
+      scheduler: vcsCommandScheduler,
+      concurrency: vcsCommandConcurrency,
+      onSettled: invalidateRefs,
+    }),
     refreshStatus: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:refresh-status",
       tag: WS_METHODS.vcsRefreshStatus,

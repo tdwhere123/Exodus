@@ -28,6 +28,7 @@ export {
 } from "./exodusRpc.ts";
 
 export {
+  AccountRpcGroup,
   AuthorizedExodusCommandRpcGroup,
   AuthorizedExodusQueryRpcGroup,
   CollaborationRpcGroup,

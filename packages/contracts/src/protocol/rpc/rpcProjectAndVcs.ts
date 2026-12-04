@@ -32,6 +32,12 @@ import {
   GitPreparePullRequestThreadResult,
   GitPullRequestRefInput,
   GitResolvePullRequestResult,
+  GitIndexFilesInput,
+  GitDiscardFilesInput,
+  GitCherryPickInput,
+  GitCherryPickResult,
+  GitMergeBranchInput,
+  GitMergeBranchResult,
   GitRunStackedActionInput,
   VcsBranchStatus,
   VcsCreateRefInput,
@@ -367,6 +373,36 @@ const WsVcsPullRpc = Rpc.make(WS_METHODS.vcsPull, {
   error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
 });
 
+const WsGitStageFilesRpc = Rpc.make(WS_METHODS.gitStageFiles, {
+  payload: GitIndexFilesInput,
+  success: Schema.Void,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsGitUnstageFilesRpc = Rpc.make(WS_METHODS.gitUnstageFiles, {
+  payload: GitIndexFilesInput,
+  success: Schema.Void,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsGitDiscardFilesRpc = Rpc.make(WS_METHODS.gitDiscardFiles, {
+  payload: GitDiscardFilesInput,
+  success: Schema.Void,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsGitCherryPickRpc = Rpc.make(WS_METHODS.gitCherryPick, {
+  payload: GitCherryPickInput,
+  success: GitCherryPickResult,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsGitMergeBranchRpc = Rpc.make(WS_METHODS.gitMergeBranch, {
+  payload: GitMergeBranchInput,
+  success: GitMergeBranchResult,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
 const WsVcsRefreshStatusRpc = Rpc.make(WS_METHODS.vcsRefreshStatus, {
   payload: Schema.Struct({
     ...VcsStatusInput.fields,
@@ -507,6 +543,11 @@ export const gitAndReviewRpcs = [
   WsSubscribeWorktreeSetupRpc,
   WsWorktreeSetupCancelRpc,
   WsVcsPullRpc,
+  WsGitStageFilesRpc,
+  WsGitUnstageFilesRpc,
+  WsGitDiscardFilesRpc,
+  WsGitCherryPickRpc,
+  WsGitMergeBranchRpc,
   WsVcsRefreshStatusRpc,
   WsGitRunStackedActionRpc,
   WsGitResolvePullRequestRpc,

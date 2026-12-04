@@ -658,6 +658,9 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     }
 
     let opened = yield* openStaticFile(filePath);
+    if (!opened && staticRelativePath === "third-party-licenses.json") {
+      return HttpServerResponse.text("Not Found", { status: 404 });
+    }
     if (!opened) {
       filePath = path.resolve(staticRoot, "index.html");
       opened = yield* openStaticFile(filePath);

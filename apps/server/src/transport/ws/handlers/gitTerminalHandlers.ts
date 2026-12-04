@@ -30,8 +30,55 @@ import {
   subscribeTerminalMetadataStream,
 } from "../streams/subscriptionBridges.ts";
 
+function gitWorktreeEditHandlers(
+  gitWorkflow: GitWorkflowService.GitWorkflowService["Service"],
+  refreshGitStatus: (cwd: string, options?: { readonly localOnly: boolean }) => Effect.Effect<void>,
+) {
+  return {
+    [WS_METHODS.vcsPull]: (input) =>
+      gitWorkflow.pullCurrentBranch(input.cwd).pipe(
+        Effect.matchCauseEffect({
+          onFailure: (cause) => Effect.failCause(cause),
+          onSuccess: (result) =>
+            refreshGitStatus(input.cwd).pipe(Effect.ignore({ log: true }), Effect.as(result)),
+        }),
+      ),
+    [WS_METHODS.gitStageFiles]: (input) =>
+      gitWorkflow
+        .stageFiles(input)
+        .pipe(Effect.ensuring(refreshGitStatus(input.cwd, { localOnly: true }))),
+    [WS_METHODS.gitUnstageFiles]: (input) =>
+      gitWorkflow
+        .unstageFiles(input)
+        .pipe(Effect.ensuring(refreshGitStatus(input.cwd, { localOnly: true }))),
+    [WS_METHODS.gitDiscardFiles]: (input) =>
+      gitWorkflow
+        .discardFiles(input)
+        .pipe(Effect.ensuring(refreshGitStatus(input.cwd, { localOnly: true }))),
+    [WS_METHODS.gitCherryPick]: (input) =>
+      gitWorkflow
+        .cherryPick(input)
+        .pipe(Effect.ensuring(refreshGitStatus(input.cwd, { localOnly: true }))),
+    [WS_METHODS.gitMergeBranch]: (input) =>
+      gitWorkflow
+        .mergeBranch(input)
+        .pipe(Effect.ensuring(refreshGitStatus(input.cwd, { localOnly: true }))),
+  } satisfies Pick<
+    RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerGitTerminalRpcGroup>>,
+    | typeof WS_METHODS.vcsPull
+    | typeof WS_METHODS.gitStageFiles
+    | typeof WS_METHODS.gitUnstageFiles
+    | typeof WS_METHODS.gitDiscardFiles
+    | typeof WS_METHODS.gitCherryPick
+    | typeof WS_METHODS.gitMergeBranch
+  >;
+}
+
 export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(function* (deps: {
-  readonly refreshGitStatus: (cwd: string) => Effect.Effect<void>;
+  readonly refreshGitStatus: (
+    cwd: string,
+    options?: { readonly localOnly: boolean },
+  ) => Effect.Effect<void>;
 }) {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
@@ -51,6 +98,8 @@ export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(func
   const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const repositoryIdentityResolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
+  const assertIdle = (operation: string, cwd: string) =>
+    assertCheckoutIdle(operation, cwd, gitWorkflow.repositoryRoot);
   const review = yield* ReviewService.ReviewService;
   const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
   const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
@@ -58,7 +107,7 @@ export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(func
   const prepareTerminalLaunch = yield* makePrepareTerminalLaunch(threadManagement.getThreadShell);
   const taskFolders = yield* TaskFolders.TaskFolders;
 
-  const handlers = {
+  return {
     [WS_METHODS.subscribeVcsBranch]: (input) => vcsStatusBroadcaster.streamBranchStatus(input),
     [WS_METHODS.vcsRefreshBranch]: (input) =>
       vcsStatusBroadcaster.refreshBranchStatus(input).pipe(Effect.asVoid),
@@ -68,14 +117,7 @@ export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(func
       worktreeSetupTracker.cancel(input.threadId).pipe(Effect.map((cancelled) => ({ cancelled }))),
     [WS_METHODS.vcsRefreshStatus]: (input) =>
       vcsStatusBroadcaster.refreshStatus(input.cwd, { localOnly: input.localOnly ?? false }),
-    [WS_METHODS.vcsPull]: (input) =>
-      gitWorkflow.pullCurrentBranch(input.cwd).pipe(
-        Effect.matchCauseEffect({
-          onFailure: (cause) => Effect.failCause(cause),
-          onSuccess: (result) =>
-            deps.refreshGitStatus(input.cwd).pipe(Effect.ignore({ log: true }), Effect.as(result)),
-        }),
-      ),
+    ...gitWorktreeEditHandlers(gitWorkflow, deps.refreshGitStatus),
     [WS_METHODS.gitRunStackedAction]: (input) =>
       streamGitStackedAction(input, {
         gitWorkflow,
@@ -109,7 +151,7 @@ export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(func
     [WS_METHODS.gitResolvePullRequest]: (input) => gitWorkflow.resolvePullRequest(input),
     [WS_METHODS.gitPreparePullRequestThread]: (input) =>
       (input.mode === "local"
-        ? assertCheckoutIdle("GitWorkflowService.preparePullRequestThread", input.cwd)
+        ? assertIdle("GitWorkflowService.preparePullRequestThread", input.cwd)
         : Effect.void
       ).pipe(
         Effect.andThen(gitWorkflow.preparePullRequestThread(input)),
@@ -157,10 +199,7 @@ export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(func
         ),
       ),
     [WS_METHODS.vcsCreateRef]: (input) =>
-      (input.switchRef
-        ? assertCheckoutIdle("GitWorkflowService.createRef", input.cwd)
-        : Effect.void
-      ).pipe(
+      (input.switchRef ? assertIdle("GitWorkflowService.createRef", input.cwd) : Effect.void).pipe(
         Effect.andThen(gitWorkflow.createRef(input)),
         Effect.tap(() =>
           input.switchRef
@@ -169,7 +208,7 @@ export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(func
         ),
       ),
     [WS_METHODS.vcsSwitchRef]: (input) =>
-      assertCheckoutIdle("GitWorkflowService.switchRef", input.cwd).pipe(
+      assertIdle("GitWorkflowService.switchRef", input.cwd).pipe(
         Effect.andThen(gitWorkflow.switchRef(input)),
         Effect.tap(() => vcsStatusBroadcaster.refreshAfterCheckout(input.cwd)),
       ),
@@ -203,6 +242,4 @@ export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(func
     [WS_METHODS.subscribeTerminalMetadata]: (_input) =>
       subscribeTerminalMetadataStream(terminalManager),
   } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerGitTerminalRpcGroup>>;
-
-  return handlers;
 });

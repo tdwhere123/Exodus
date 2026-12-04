@@ -1,4 +1,5 @@
 import { PullRequestMutationSync } from "../../workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
+import * as GoogleProfileAuth from "../../host/connection/auth/GoogleProfileAuth.ts";
 import type { RepositoryIdentity } from "@exodus/contracts/host";
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
@@ -588,6 +589,7 @@ export const makeRuntimeDependencies = (input: {
     Layer.provideMerge(ServerSecretStore.layer),
     Layer.provideMerge(
       Layer.mergeAll(
+        GoogleProfileAuth.layer().pipe(Layer.provide(ServerSecretStore.layer)),
         CloudCliTokenManager.layer.pipe(
           Layer.provide(ServerSecretStore.layer),
           Layer.provide(ExternalLauncher.layer),

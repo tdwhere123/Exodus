@@ -130,12 +130,53 @@ export const VcsPullInput = Schema.Struct({
 });
 export type VcsPullInput = typeof VcsPullInput.Type;
 
+export const GitIndexFilesInput = Schema.Struct({
+  cwd: TrimmedNonEmptyStringSchema,
+  filePaths: Schema.optional(Schema.Array(GitFilePath)),
+});
+export type GitIndexFilesInput = typeof GitIndexFilesInput.Type;
+
+export const GitDiscardFilesInput = Schema.Struct({
+  cwd: TrimmedNonEmptyStringSchema,
+  filePaths: Schema.Array(GitFilePath).check(Schema.isMinLength(1)),
+});
+export type GitDiscardFilesInput = typeof GitDiscardFilesInput.Type;
+
+export const GitCherryPickInput = Schema.Struct({
+  cwd: TrimmedNonEmptyStringSchema,
+  commitSha: TrimmedNonEmptyStringSchema,
+});
+export type GitCherryPickInput = typeof GitCherryPickInput.Type;
+
+export const GitCherryPickResult = Schema.Struct({
+  commitSha: TrimmedNonEmptyStringSchema,
+  subject: Schema.String,
+});
+export type GitCherryPickResult = typeof GitCherryPickResult.Type;
+
+export const GitMergeBranchInput = Schema.Struct({
+  cwd: TrimmedNonEmptyStringSchema,
+  sourceBranch: TrimmedNonEmptyStringSchema,
+  targetBranch: Schema.optional(TrimmedNonEmptyStringSchema),
+});
+export type GitMergeBranchInput = typeof GitMergeBranchInput.Type;
+
+export const GitMergeBranchResult = Schema.Struct({
+  mergedBranch: TrimmedNonEmptyStringSchema,
+  targetBranch: TrimmedNonEmptyStringSchema,
+  commitSha: TrimmedNonEmptyStringSchema,
+  alreadyUpToDate: Schema.Boolean,
+});
+export type GitMergeBranchResult = typeof GitMergeBranchResult.Type;
+
 export const GitRunStackedActionInput = Schema.Struct({
   actionId: TrimmedNonEmptyStringSchema,
   cwd: TrimmedNonEmptyStringSchema,
   action: GitStackedAction,
   commitMessage: Schema.optional(TrimmedNonEmptyStringSchema.check(Schema.isMaxLength(10_000))),
   featureBranch: Schema.optional(Schema.Boolean),
+  amend: Schema.optional(Schema.Boolean),
+  useStagedOnly: Schema.optional(Schema.Boolean),
   filePaths: Schema.optional(Schema.Array(GitFilePath).check(Schema.isMinLength(1))),
   threadId: Schema.optional(ThreadId),
   projectId: Schema.optional(ProjectId),
@@ -236,6 +277,14 @@ const VcsStatusLocalShape = {
         path: GitFilePath,
         insertions: NonNegativeInt,
         deletions: NonNegativeInt,
+        staged: Schema.optional(Schema.Boolean),
+        unstaged: Schema.optional(Schema.Boolean),
+        untracked: Schema.optional(Schema.Boolean),
+        conflicted: Schema.optional(Schema.Boolean),
+        status: Schema.optional(
+          Schema.Literals(["modified", "added", "deleted", "renamed", "untracked", "conflicted"]),
+        ),
+        oldPath: Schema.optional(GitFilePath),
       }),
     ),
     insertions: NonNegativeInt,
@@ -418,10 +467,12 @@ export class GitManagerError extends Schema.TaggedError<GitManagerError>()("GitM
   cwd: Schema.String,
   detail: Schema.String,
   completedSteps: Schema.optionalKey(Schema.Array(Schema.String)),
-  pullRequest: Schema.optionalKey(Schema.Struct({
-    number: Schema.optionalKey(Schema.Int),
-    url: Schema.optionalKey(Schema.String),
-  })),
+  pullRequest: Schema.optionalKey(
+    Schema.Struct({
+      number: Schema.optionalKey(Schema.Int),
+      url: Schema.optionalKey(Schema.String),
+    }),
+  ),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {

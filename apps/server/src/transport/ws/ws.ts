@@ -1,3 +1,4 @@
+import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@exodus/contracts/host";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
@@ -46,9 +47,13 @@ import * as GitVcsDriver from "../../workspace/source-control/git/driver/GitVcsD
 import * as VcsDriverRegistry from "../../workspace/source-control/git/driver/VcsDriverRegistry.ts";
 import * as VcsProjectConfig from "../../workspace/source-control/git/driver/VcsProjectConfig.ts";
 import * as VcsStatusBroadcaster from "../../workspace/source-control/git/status/VcsStatusBroadcaster.ts";
-import { resolveOpenDiscoveryForConfig, withLateConfigDiscovery } from "./session/environmentDiscovery.ts";
+import {
+  resolveOpenDiscoveryForConfig,
+  withLateConfigDiscovery,
+} from "./session/environmentDiscovery.ts";
 import { makeCollaborationHandlers } from "./handlers/collaborationHandlers.ts";
 import { makeExodusQueryHandlers } from "./handlers/exodusQueryHandlers.ts";
+import * as GoogleProfileAuth from "../../host/connection/auth/GoogleProfileAuth.ts";
 import { makeGitTerminalHandlers } from "./handlers/gitTerminalHandlers.ts";
 import {
   makeExodusCommandHandlers,
@@ -64,6 +69,7 @@ import {
   ServerOrchestrationRpcGroup,
   ServerProjectWorkspaceRpcGroup,
   ServerSystemDevicePreviewRpcGroup,
+  ServerAccountRpcGroup,
   ServerWsRpcGroup,
   assembleWsRpcHandlers,
   bindWsRpcHandlers,
@@ -80,6 +86,15 @@ export {
   withLateConfigDiscovery,
 };
 
+const makeGoogleAccountHandlers = Effect.fn("ws.handlers.googleAccount")(function* () {
+  const googleProfile = yield* GoogleProfileAuth.GoogleProfileAuth;
+  return {
+    [WS_METHODS.accountGetGoogleProfile]: () => googleProfile.getProfile(),
+    [WS_METHODS.accountStartGoogleSignIn]: googleProfile.startSignIn,
+    [WS_METHODS.accountSignOutGoogle]: () => googleProfile.signOut(),
+  };
+});
+
 export const layerWsRpc = (
   currentSession: EnvironmentAuth.AuthenticatedSession,
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
@@ -89,9 +104,9 @@ export const layerWsRpc = (
   Layer.effectContext(
     Effect.gen(function* () {
       const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
-      const refreshGitStatus = (cwd: string) =>
+      const refreshGitStatus = (cwd: string, options?: { readonly localOnly: boolean }) =>
         vcsStatusBroadcaster
-          .refreshStatus(cwd)
+          .refreshStatus(cwd, options)
           .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
       const exodusCommandHandlers = yield* makeExodusCommandHandlers({ currentSession });
@@ -115,6 +130,7 @@ export const layerWsRpc = (
         bindWsRpcHandlers(ServerProjectWorkspaceRpcGroup, projectWorkspaceHandlers),
         bindWsRpcHandlers(ServerGitTerminalRpcGroup, gitTerminalHandlers),
         bindWsRpcHandlers(ServerSystemDevicePreviewRpcGroup, systemDevicePreviewHandlers),
+        bindWsRpcHandlers(ServerAccountRpcGroup, yield* makeGoogleAccountHandlers()),
         bindWsRpcHandlers(ServerOrchestrationRpcGroup, orchestrationHandlers),
         bindWsRpcHandlers(ServerExodusCommandRpcGroup, exodusCommandHandlers),
         bindWsRpcHandlers(ServerExodusQueryRpcGroup, exodusQueryHandlers),

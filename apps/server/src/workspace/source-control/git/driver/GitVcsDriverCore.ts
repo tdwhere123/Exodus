@@ -34,6 +34,7 @@ import { makeGitVcsReview } from "./core/GitVcsReview.ts";
 import { makeGitVcsReviewIndex } from "./core/GitVcsReviewIndex.ts";
 import { makeGitVcsStatus } from "./core/GitVcsStatus.ts";
 import { makeGitVcsStatusRemote } from "./core/GitVcsStatusRemote.ts";
+import { makeGitVcsWorktreeEdits } from "./GitVcsWorktreeEdits.ts";
 import { makeGitVcsWorktree } from "./core/GitVcsWorktree.ts";
 
 export {
@@ -153,6 +154,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     resolveRepositoryPaths: (cwd) => resolveRepositoryPaths(cwd),
   });
 
+  const worktreeEdits = makeGitVcsWorktreeEdits({ exec, fileSystem, path });
   const checkout = makeGitVcsCheckout({
     exec,
     retryWhileConfigLocked: (effect) => retryWhileConfigLocked(effect),
@@ -412,6 +414,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     statusDetailsRemote: status.statusDetailsRemote,
     readLocalStatusRefSnapshot: refs.readLocalStatusRefSnapshot,
     readRefSnapshot: refs.readRefSnapshot,
+    stageFiles: worktreeEdits.stageFiles,
+    unstageFiles: worktreeEdits.unstageFiles,
+    discardFiles: worktreeEdits.discardFiles,
+    cherryPick: Effect.fn("GitVcsDriver.cherryPickWithListRefsInvalidation")((input) =>
+      withListRefsInvalidation(input.cwd, worktreeEdits.cherryPick(input)),
+    ),
+    mergeBranch: Effect.fn("GitVcsDriver.mergeBranchWithListRefsInvalidation")((input) =>
+      withListRefsInvalidation(input.cwd, worktreeEdits.mergeBranch(input)),
+    ),
     prepareCommitContext: patch.prepareCommitContext,
     commit: Effect.fnUntraced(function* (cwd, subject, body, options) {
       return yield* withListRefsInvalidation(cwd, patch.commit(cwd, subject, body, options));

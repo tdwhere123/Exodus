@@ -71,6 +71,12 @@ export {
   GitPullRequestMaterializationError,
   GitPullRequestRefInput,
   GitResolvePullRequestResult,
+  GitIndexFilesInput,
+  GitDiscardFilesInput,
+  GitCherryPickInput,
+  GitCherryPickResult,
+  GitMergeBranchInput,
+  GitMergeBranchResult,
   GitRunStackedActionInput,
   GitRunStackedActionResult,
   GitRunStackedActionToastRunAction,
@@ -195,9 +201,7 @@ export {
   ThreadIssueLinkSource,
 } from "./issue/issue.ts";
 
-export type {
-  IssueError,
-} from "./issue/issue.ts";
+export type { IssueError } from "./issue/issue.ts";
 
 export {
   PullRequestActivity,
@@ -220,9 +224,7 @@ export {
   PullRequestThreadCommentsResult,
 } from "./pull-request/pullRequestChecksAndReview.ts";
 
-export type {
-  PullRequestConversationThread,
-} from "./pull-request/pullRequestChecksAndReview.ts";
+export type { PullRequestConversationThread } from "./pull-request/pullRequestChecksAndReview.ts";
 
 export {
   PullRequestAction,

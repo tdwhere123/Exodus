@@ -52,7 +52,6 @@ const PORCELAIN_V2_FIELDS_BEFORE_PATH: Record<string, number> = {
   "2": 9,
   u: 10,
   "?": 1,
-  "!": 1,
 };
 
 function parsePorcelainPath(record: string): string | null {
@@ -60,6 +59,29 @@ function parsePorcelainPath(record: string): string | null {
   if (fieldsBeforePath === undefined) return null;
   const filePath = record.split(" ").slice(fieldsBeforePath).join(" ");
   return filePath.length > 0 ? filePath : null;
+}
+
+type WorkingTreeFile = GitVcsDriver.GitStatusDetails["workingTree"]["files"][number];
+type WorkingTreeFileFlags = Omit<WorkingTreeFile, "path" | "insertions" | "deletions">;
+
+function workingTreeFileFlags(record: string, oldPath?: string): WorkingTreeFileFlags {
+  const xy = record.slice(2, 4);
+  const untracked = record.startsWith("? ");
+  const conflicted = record.startsWith("u ");
+  let status: NonNullable<WorkingTreeFile["status"]> = "modified";
+  if (conflicted) status = "conflicted";
+  else if (untracked) status = "untracked";
+  else if (xy.includes("R")) status = "renamed";
+  else if (xy.includes("D")) status = "deleted";
+  else if (xy.includes("A") || xy.includes("C")) status = "added";
+  return {
+    staged: !untracked && xy[0] !== "." && xy[0] !== "?",
+    unstaged: untracked || xy[1] !== ".",
+    untracked,
+    conflicted,
+    status,
+    ...(status === "renamed" && oldPath ? { oldPath } : {}),
+  };
 }
 const UNTRACKED_FILES_SHOWN_CONFIG_VALUES = new Set(["normal", "all", "true", "yes", "on", "1"]);
 function untrackedFilesHiddenByConfig(value: string | null): boolean {
@@ -533,7 +555,7 @@ export const makeGitVcsStatus = Effect.fn("makeGitVcsStatus")(function* (deps: G
     let behindCount = 0;
     let aheadOfDefaultCount = 0;
     let hasWorkingTreeChanges = false;
-    const changedFilesWithoutNumstat = new Set<string>();
+    const fileFlags = new Map<string, WorkingTreeFileFlags>();
     const untrackedRoots: string[] = [];
 
     const statusRecords = statusStdout.split("\0");
@@ -567,19 +589,27 @@ export const makeGitVcsStatus = Effect.fn("makeGitVcsStatus")(function* (deps: G
         }
         continue;
       }
-      if (line.length > 0 && !line.startsWith("#")) {
-        hasWorkingTreeChanges = true;
-        const pathValue = parsePorcelainPath(line);
-        if (pathValue) {
-          changedFilesWithoutNumstat.add(pathValue);
-          if (line.startsWith("? ")) untrackedRoots.push(pathValue);
-        }
-        // A rename record is followed by its original path as a separate record. Listing it
-        // keeps the deletion selectable when committing only some files.
-        if (line.startsWith("2 ")) {
-          const originalPath = statusRecords[++index];
-          if (originalPath) changedFilesWithoutNumstat.add(originalPath);
-        }
+      const pathValue = parsePorcelainPath(line);
+      const oldPath = line.startsWith("2 ") ? statusRecords[++index] : undefined;
+      if (!pathValue) continue;
+      hasWorkingTreeChanges = true;
+      const flags = workingTreeFileFlags(line, oldPath);
+      const previous = fileFlags.get(pathValue);
+      if (flags.untracked) untrackedRoots.push(pathValue);
+      // A staged deletion can share its path with an untracked replacement.
+      fileFlags.set(
+        pathValue,
+        previous && flags.untracked ? { ...previous, unstaged: true, untracked: true } : flags,
+      );
+      // Keep the source of a rename selectable for existing partial-commit callers.
+      if (flags.oldPath && !fileFlags.has(flags.oldPath)) {
+        fileFlags.set(flags.oldPath, {
+          staged: line[2] === "R",
+          unstaged: line[3] === "R",
+          untracked: false,
+          conflicted: false,
+          status: "deleted",
+        });
       }
     }
 
@@ -646,15 +676,20 @@ export const makeGitVcsStatus = Effect.fn("makeGitVcsStatus")(function* (deps: G
 
     let insertions = 0;
     let deletions = 0;
-    const files = Array.from(fileStatMap.entries()).map(([filePath, stat]) => {
+    const files: WorkingTreeFile[] = Array.from(fileStatMap.entries()).map(([filePath, stat]) => {
       insertions += stat.insertions;
       deletions += stat.deletions;
-      return { path: filePath, insertions: stat.insertions, deletions: stat.deletions };
+      return {
+        path: filePath,
+        insertions: stat.insertions,
+        deletions: stat.deletions,
+        ...fileFlags.get(filePath),
+      };
     });
 
-    for (const filePath of changedFilesWithoutNumstat) {
+    for (const [filePath, flags] of fileFlags) {
       if (fileStatMap.has(filePath)) continue;
-      files.push({ path: filePath, insertions: 0, deletions: 0 });
+      files.push({ path: filePath, insertions: 0, deletions: 0, ...flags });
     }
     files.sort((a, b) => a.path.localeCompare(b.path));
 

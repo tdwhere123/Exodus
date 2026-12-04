@@ -15,10 +15,7 @@ import { resolveHostCliCommand } from "../../../platform/lifecycle/invocation.ts
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as ProjectionMaintenance from "../../../execution/engine/projection/ProjectionMaintenance.ts";
 import * as DatabaseMaintenance from "../../../host/diagnostics/maintenancePorts.ts";
-import {
-  DatabaseStorage,
-  ServerRestart,
-} from "../../../host/diagnostics/maintenancePorts.ts";
+import { DatabaseStorage, ServerRestart } from "../../../host/diagnostics/maintenancePorts.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 
 export { DatabaseStorage, ServerRestart };
@@ -88,6 +85,7 @@ const make = Effect.gen(function* () {
     if (!doctorTargetsThisDatabase) return;
     const { databaseBytes, reclaimableBytes, incrementalVacuum } = yield* readPages;
     const next: DatabaseStorageStatus = {
+      databasePath: config.dbPath,
       databaseBytes,
       reclaimableBytes,
       incrementalVacuumEnabled: incrementalVacuum,

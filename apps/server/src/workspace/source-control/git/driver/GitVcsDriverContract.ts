@@ -4,7 +4,13 @@ import * as Schema from "effect/Schema";
 import type { ChildProcessSpawner } from "effect/process";
 
 import type {
+  GitCherryPickInput,
+  GitCherryPickResult,
   GitCommandError,
+  GitDiscardFilesInput,
+  GitIndexFilesInput,
+  GitMergeBranchInput,
+  GitMergeBranchResult,
   ReviewBranchCommitsInput,
   ReviewBranchCommitsResult,
   ReviewDiffFileContentsInput,
@@ -161,6 +167,8 @@ export interface GitCommitProgress {
 
 export interface GitCommitOptions {
   readonly timeoutMs?: number;
+  readonly amend?: boolean;
+  readonly requireStagedChanges?: boolean;
   readonly progress?: GitCommitProgress;
   readonly stage?: {
     readonly filePaths?: readonly string[];
@@ -321,9 +329,12 @@ export interface GitRemoteStatusOptions {
  * slow status fetch land. Its status read waits for a running fetch instead of using the last
  * fetched references after five seconds. The fetch keeps its own safety limit.
  */
-export const AwaitStatusFetch = Context.Reference<boolean>("@exodus/server/workspace/source-control/git/driver/GitVcsDriverContract/AwaitStatusFetch", {
-  defaultValue: () => false,
-});
+export const AwaitStatusFetch = Context.Reference<boolean>(
+  "@exodus/server/workspace/source-control/git/driver/GitVcsDriverContract/AwaitStatusFetch",
+  {
+    defaultValue: () => false,
+  },
+);
 
 /** Set by background discovery so its Git commands run in their own small lane, not the user's. */
 export const BackgroundGitWork = Context.Reference<boolean>(
@@ -351,10 +362,23 @@ export class GitVcsDriver extends Context.Service<
     readonly readLocalStatusRefSnapshot: (cwd: string) => Effect.Effect<string | null>;
     /** Includes worktree paths. Accepts an existing local status ref snapshot to avoid re-reading refs. */
     readonly readRefSnapshot: (cwd: string, refs?: string) => Effect.Effect<string | null>;
+    readonly stageFiles: (input: GitIndexFilesInput) => Effect.Effect<void, GitCommandError>;
+    readonly unstageFiles: (input: GitIndexFilesInput) => Effect.Effect<void, GitCommandError>;
+    readonly discardFiles: (input: GitDiscardFilesInput) => Effect.Effect<void, GitCommandError>;
+    readonly cherryPick: (
+      input: GitCherryPickInput,
+    ) => Effect.Effect<GitCherryPickResult, GitCommandError>;
+    readonly mergeBranch: (
+      input: GitMergeBranchInput,
+    ) => Effect.Effect<GitMergeBranchResult, GitCommandError>;
     readonly prepareCommitContext: (
       cwd: string,
       filePaths?: readonly string[],
-      options?: { readonly includePatch?: boolean },
+      options?: {
+        readonly includePatch?: boolean;
+        readonly useStagedOnly?: boolean;
+        readonly amend?: boolean;
+      },
     ) => Effect.Effect<GitPreparedCommitContext | null, GitCommandError>;
     readonly commit: (
       cwd: string,

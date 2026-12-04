@@ -57,6 +57,114 @@ it.layer(layerGitManagerTest)("GitManager stacked actions", (it) => {
     }),
   );
 
+  it.effect("commits only index contents and fails cleanly when the index is empty", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTempDir("git-staged-commit-");
+      yield* initRepo(cwd);
+      const file = NodePath.join(cwd, "README.md");
+      NodeFS.writeFileSync(file, "staged version\n");
+      yield* runGit(cwd, ["add", "README.md"]);
+      NodeFS.writeFileSync(file, "worktree version\n");
+      NodeFS.writeFileSync(NodePath.join(cwd, "untracked.txt"), "still untracked\n");
+
+      let generatedPatch = "";
+      const { manager } = yield* makeManager({
+        textGeneration: {
+          generateCommitMessage: ({ stagedPatch }) => {
+            generatedPatch = stagedPatch;
+            return Effect.succeed({ subject: "Index only", body: "" });
+          },
+        },
+      });
+      const result = yield* manager.runStackedAction({
+        actionId: "staged-only",
+        cwd,
+        action: "commit",
+        useStagedOnly: true,
+      });
+      expect(result.commit.status).toBe("created");
+      expect(generatedPatch).toContain("+staged version");
+      expect(generatedPatch).not.toContain("worktree version");
+      expect((yield* runGit(cwd, ["show", "HEAD:README.md"])).stdout.trim()).toBe("staged version");
+      expect((yield* runGit(cwd, ["status", "--porcelain"])).stdout.trim()).toContain(
+        "?? untracked.txt",
+      );
+      expect(NodeFS.readFileSync(file, "utf8")).toBe("worktree version\n");
+
+      const error = yield* manager
+        .runStackedAction({
+          actionId: "empty-index",
+          cwd,
+          action: "commit",
+          useStagedOnly: true,
+          commitMessage: "Nothing staged",
+        })
+        .pipe(Effect.flip);
+      expect(error.message).toContain("no staged changes");
+    }),
+  );
+
+  it.effect("amends the staged tree or only the message and rejects amend on an unborn HEAD", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTempDir("git-amend-");
+      yield* initRepo(cwd);
+      yield* runGit(cwd, ["commit", "--allow-empty", "-m", "Commit to amend"]);
+      const previous = (yield* runGit(cwd, ["rev-parse", "HEAD"])).stdout.trim();
+      const parent = (yield* runGit(cwd, ["rev-parse", "HEAD^"])).stdout.trim();
+      const file = NodePath.join(cwd, "README.md");
+      NodeFS.writeFileSync(file, "staged for amend\n");
+      yield* runGit(cwd, ["add", "README.md"]);
+      NodeFS.writeFileSync(file, "worktree after staging\n");
+
+      const { manager } = yield* makeManager();
+      const amend = {
+        cwd,
+        action: "commit",
+        amend: true,
+        useStagedOnly: true,
+      } as const;
+      const result = yield* manager.runStackedAction({
+        ...amend,
+        actionId: "amend-tree",
+        commitMessage: "Amended tree",
+      });
+      expect(result.commit.status).toBe("created");
+      expect((yield* runGit(cwd, ["rev-parse", "HEAD"])).stdout.trim()).not.toBe(previous);
+      expect((yield* runGit(cwd, ["rev-parse", "HEAD^"])).stdout.trim()).toBe(parent);
+      expect((yield* runGit(cwd, ["show", "HEAD:README.md"])).stdout.trim()).toBe(
+        "staged for amend",
+      );
+
+      const messageOnly = yield* manager.runStackedAction({
+        ...amend,
+        actionId: "amend-message",
+        commitMessage: "Amended message",
+      });
+      expect(messageOnly.commit.status).toBe("created");
+      expect((yield* runGit(cwd, ["log", "-1", "--format=%s"])).stdout.trim()).toBe(
+        "Amended message",
+      );
+      expect((yield* runGit(cwd, ["show", "HEAD:README.md"])).stdout.trim()).toBe(
+        "staged for amend",
+      );
+      expect(NodeFS.readFileSync(file, "utf8")).toBe("worktree after staging\n");
+
+      const unborn = yield* makeTempDir("git-unborn-amend-");
+      yield* runGit(unborn, ["init", "-b", "main"]);
+      NodeFS.writeFileSync(NodePath.join(unborn, "draft.txt"), "draft");
+      const error = yield* manager
+        .runStackedAction({
+          ...amend,
+          cwd: unborn,
+          actionId: "amend-unborn",
+          commitMessage: "Cannot amend",
+        })
+        .pipe(Effect.flip);
+      expect(error.message).toContain("existing HEAD commit");
+      expect((yield* runGit(unborn, ["ls-files"])).stdout.trim()).toBe("");
+    }),
+  );
+
   it.effect("creates a commit when working tree is dirty", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");

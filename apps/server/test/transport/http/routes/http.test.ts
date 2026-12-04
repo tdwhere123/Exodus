@@ -375,6 +375,24 @@ it.layer(
     }),
   );
 
+  it.effect("serves the production license manifest as JSON and returns 404 when missing", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-static-licenses-" });
+      yield* fs.writeFileString(path.join(staticDir, "index.html"), "<html>App</html>");
+      const request = yield* makeStaticRequest(staticDir);
+      const url = "/third-party-licenses.json";
+      expect((yield* request(url)).status).toBe(404);
+      const manifest = '{"entries":[]}';
+      yield* fs.writeFileString(path.join(staticDir, url.slice(1)), manifest);
+      const response = yield* request(url);
+      expect(response.status).toBe(200);
+      expect(response.headers["content-type"]).toContain("application/json");
+      expect(yield* response.text).toBe(manifest);
+    }),
+  );
+
   it.effect("serves changed HTML when deployments preserve its size and timestamp", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

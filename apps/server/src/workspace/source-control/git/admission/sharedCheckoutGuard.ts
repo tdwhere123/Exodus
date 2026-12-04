@@ -1,9 +1,8 @@
-import { GitCommandError } from "@exodus/contracts/workspace";
+import { GitCommandError, type GitManagerServiceError } from "@exodus/contracts/workspace";
 import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 
-import * as GitWorkflowService from "../workflows/GitWorkflowService.ts";
 import * as RuntimePolicy from "../../../project/store/WorkspaceRuntimePolicy.ts";
 import { WorkspaceThreadCommands } from "../../../project/store/workspaceThreadPorts.ts";
 import * as ProjectService from "../../../project/store/ProjectService.ts";
@@ -41,13 +40,14 @@ function describeBusyCheckout(titles: ReadonlyArray<string>): string {
 export const assertCheckoutIdle = Effect.fn("sharedCheckoutGuard.assertCheckoutIdle")(function* (
   operation: string,
   cwd: string,
+  repositoryRoot: (cwd: string) => Effect.Effect<string | null, GitManagerServiceError>,
+  knownRoot?: string,
 ) {
   if (yield* RuntimePolicy.isProjectlessCwd(cwd)) return;
-  const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
   const projectService = yield* ProjectService.ProjectService;
   const threadManagement = yield* WorkspaceThreadCommands;
   // `git checkout` from a subdirectory moves the whole checkout; records may hold either spelling.
-  const root = yield* gitWorkflow.repositoryRoot(cwd).pipe(Effect.orElseSucceed(() => null));
+  const root = knownRoot ?? (yield* repositoryRoot(cwd).pipe(Effect.orElseSucceed(() => null)));
   const checkoutPaths = [...new Set([cwd, ...(root === null ? [] : [root])])];
   const rawProjects = yield* projectService.snapshot.pipe(
     Effect.map((snapshot) => snapshot.projects),
@@ -67,7 +67,7 @@ export const assertCheckoutIdle = Effect.fn("sharedCheckoutGuard.assertCheckoutI
         workspaceRoot.startsWith(`${root}/`),
     ),
     (project) =>
-      gitWorkflow.repositoryRoot(project.workspaceRoot).pipe(
+      repositoryRoot(project.workspaceRoot).pipe(
         Effect.map((projectRoot) => (projectRoot === root ? [project] : [])),
         Effect.orElseSucceed(() => []),
       ),

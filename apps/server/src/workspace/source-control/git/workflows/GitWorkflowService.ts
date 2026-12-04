@@ -29,11 +29,15 @@ import {
   type VcsStatusResult,
 } from "@exodus/contracts/workspace";
 
+import { assertCheckoutIdle } from "../admission/sharedCheckoutGuard.ts";
 import * as GitManager from "./GitManager.ts";
 import * as RuntimePolicy from "../../../project/store/WorkspaceRuntimePolicy.ts";
 import * as GitVcsDriver from "../driver/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../driver/VcsDriverRegistry.ts";
 import { withWorkspaceLease } from "../../../files/leases/workspaceLease.ts";
+
+type CheckoutGuardServices = Effect.Services<ReturnType<typeof assertCheckoutIdle>>;
+type GitDriver = GitVcsDriver.GitVcsDriver["Service"];
 
 export class GitWorkflowService extends Context.Service<
   GitWorkflowService,
@@ -79,6 +83,25 @@ export class GitWorkflowService extends Context.Service<
     /** The checkout's own HEAD file, inside a linked worktree's admin directory when there is one. */
     readonly headPath: (cwd: string) => Effect.Effect<string | null, never>;
     readonly pullCurrentBranch: (cwd: string) => Effect.Effect<VcsPullResult, GitCommandError>;
+    readonly stageFiles: GitDriver["stageFiles"];
+    readonly unstageFiles: GitDriver["unstageFiles"];
+    readonly discardFiles: (
+      input: Parameters<GitDriver["discardFiles"]>[0],
+    ) => Effect.Effect<void, GitCommandError, CheckoutGuardServices>;
+    readonly cherryPick: (
+      input: Parameters<GitDriver["cherryPick"]>[0],
+    ) => Effect.Effect<
+      import("@exodus/contracts/workspace").GitCherryPickResult,
+      GitCommandError,
+      CheckoutGuardServices
+    >;
+    readonly mergeBranch: (
+      input: Parameters<GitDriver["mergeBranch"]>[0],
+    ) => Effect.Effect<
+      import("@exodus/contracts/workspace").GitMergeBranchResult,
+      GitCommandError,
+      CheckoutGuardServices
+    >;
     readonly runStackedAction: (
       input: GitRunStackedActionInput,
       options?: GitManager.GitRunStackedActionOptions,
@@ -301,22 +324,35 @@ export const make = Effect.gen(function* () {
     (input: Input) =>
       ensureGit(operation, input.cwd).pipe(Effect.andThen(run(input)));
 
+  const repositoryRoot = Effect.fn("GitWorkflowService.repositoryRoot")(function* (cwd: string) {
+    if (yield* isProjectlessCwd(cwd)) return null;
+    return yield* registry.detect({ cwd }).pipe(
+      Effect.map((handle) => (handle?.kind === "git" ? handle.repository.rootPath : null)),
+      Effect.mapError(
+        (cause) =>
+          new GitManagerError({
+            operation: "GitWorkflowService.repositoryRoot",
+            cwd,
+            detail: "Failed to detect a VCS repository for this Git workflow.",
+            cause,
+          }),
+      ),
+    );
+  });
+
+  const mutateCheckout = <A, R>(
+    operation: string,
+    cwd: string,
+    mutate: (root: string) => Effect.Effect<A, GitCommandError, R>,
+  ) =>
+    ensureGitCommand(operation, cwd).pipe(
+      Effect.flatMap(({ repository: { rootPath } }) =>
+        withCheckoutLease(rootPath, mutate(rootPath)),
+      ),
+    );
+
   return GitWorkflowService.of({
-    repositoryRoot: Effect.fn("GitWorkflowService.repositoryRoot")(function* (cwd) {
-      if (yield* isProjectlessCwd(cwd)) return null;
-      return yield* registry.detect({ cwd }).pipe(
-        Effect.map((handle) => (handle?.kind === "git" ? handle.repository.rootPath : null)),
-        Effect.mapError(
-          (cause) =>
-            new GitManagerError({
-              operation: "GitWorkflowService.repositoryRoot",
-              cwd,
-              detail: "Failed to detect a VCS repository for this Git workflow.",
-              cause,
-            }),
-        ),
-      );
-    }),
+    repositoryRoot,
     hasCommit: Effect.fn("GitWorkflowService.hasCommit")(function (input) {
       return ensureGitCommand("GitWorkflowService.hasCommit", input.cwd).pipe(
         Effect.andThen(
@@ -446,6 +482,37 @@ export const make = Effect.gen(function* () {
         Effect.andThen(git.pullCurrentBranch(cwd)),
       );
     }),
+    stageFiles: Effect.fn("GitWorkflowService.stageFiles")((input) =>
+      mutateCheckout("GitWorkflowService.stageFiles", input.cwd, (cwd) =>
+        git.stageFiles({ ...input, cwd }),
+      ),
+    ),
+    unstageFiles: Effect.fn("GitWorkflowService.unstageFiles")((input) =>
+      mutateCheckout("GitWorkflowService.unstageFiles", input.cwd, (cwd) =>
+        git.unstageFiles({ ...input, cwd }),
+      ),
+    ),
+    discardFiles: Effect.fn("GitWorkflowService.discardFiles")((input) =>
+      mutateCheckout("GitWorkflowService.discardFiles", input.cwd, (cwd) =>
+        assertCheckoutIdle("GitWorkflowService.discardFiles", input.cwd, repositoryRoot, cwd).pipe(
+          Effect.andThen(git.discardFiles({ ...input, cwd })),
+        ),
+      ),
+    ),
+    cherryPick: Effect.fn("GitWorkflowService.cherryPick")((input) =>
+      mutateCheckout("GitWorkflowService.cherryPick", input.cwd, (cwd) =>
+        assertCheckoutIdle("GitWorkflowService.cherryPick", input.cwd, repositoryRoot, cwd).pipe(
+          Effect.andThen(git.cherryPick({ ...input, cwd })),
+        ),
+      ),
+    ),
+    mergeBranch: Effect.fn("GitWorkflowService.mergeBranch")((input) =>
+      mutateCheckout("GitWorkflowService.mergeBranch", input.cwd, (cwd) =>
+        assertCheckoutIdle("GitWorkflowService.mergeBranch", input.cwd, repositoryRoot, cwd).pipe(
+          Effect.andThen(git.mergeBranch({ ...input, cwd })),
+        ),
+      ),
+    ),
     runStackedAction: Effect.fn("GitWorkflowService.runStackedAction")(function (input, options) {
       return ensureGit("GitWorkflowService.runStackedAction", input.cwd).pipe(
         Effect.flatMap((handle) =>

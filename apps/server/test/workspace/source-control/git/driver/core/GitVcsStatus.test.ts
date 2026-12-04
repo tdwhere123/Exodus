@@ -503,6 +503,11 @@ it.layer(layerTest)("GitVcsDriver status integration", (it) => {
           path: "HEAD",
           insertions: 1,
           deletions: 0,
+          staged: false,
+          unstaged: true,
+          untracked: false,
+          conflicted: false,
+          status: "modified",
         });
       }),
     );
@@ -523,9 +528,37 @@ it.layer(layerTest)("GitVcsDriver status integration", (it) => {
         const status = yield* driver.statusDetails(cwd);
 
         assert.deepEqual(status.workingTree.files, [
-          { path: "café notes.md", insertions: 1, deletions: 0 },
-          { path: "src/new.ts", insertions: 1, deletions: 0 },
-          { path: "src/old.ts", insertions: 0, deletions: 0 },
+          {
+            path: "café notes.md",
+            insertions: 1,
+            deletions: 0,
+            staged: false,
+            unstaged: true,
+            untracked: false,
+            conflicted: false,
+            status: "modified",
+          },
+          {
+            path: "src/new.ts",
+            insertions: 1,
+            deletions: 0,
+            staged: true,
+            unstaged: true,
+            untracked: false,
+            conflicted: false,
+            status: "renamed",
+            oldPath: "src/old.ts",
+          },
+          {
+            path: "src/old.ts",
+            insertions: 0,
+            deletions: 0,
+            staged: true,
+            unstaged: false,
+            untracked: false,
+            conflicted: false,
+            status: "deleted",
+          },
         ]);
         yield* driver.commit(cwd, "Commit selection", "", {
           stage: { filePaths: status.workingTree.files.map((file) => file.path) },
@@ -553,9 +586,36 @@ it.layer(layerTest)("GitVcsDriver status integration", (it) => {
         const status = yield* driver.statusDetails(nestedCwd);
 
         assert.deepEqual(status.workingTree.files, [
-          { path: "nested/new.txt", insertions: 0, deletions: 0 },
-          { path: "nested/tracked.txt", insertions: 1, deletions: 0 },
-          { path: "README.md", insertions: 1, deletions: 0 },
+          {
+            path: "nested/new.txt",
+            insertions: 0,
+            deletions: 0,
+            staged: false,
+            unstaged: true,
+            untracked: true,
+            conflicted: false,
+            status: "untracked",
+          },
+          {
+            path: "nested/tracked.txt",
+            insertions: 1,
+            deletions: 0,
+            staged: false,
+            unstaged: true,
+            untracked: false,
+            conflicted: false,
+            status: "modified",
+          },
+          {
+            path: "README.md",
+            insertions: 1,
+            deletions: 0,
+            staged: false,
+            unstaged: true,
+            untracked: false,
+            conflicted: false,
+            status: "modified",
+          },
         ]);
         // The root is what the paths above are relative to, not the nested cwd, and it keeps
         // the trailing space so the resolved editor target is the file that exists.
@@ -584,8 +644,26 @@ it.layer(layerTest)("GitVcsDriver status integration", (it) => {
         const status = yield* driver.statusDetails(nestedCwd);
 
         assert.deepEqual(status.workingTree.files, [
-          { path: "nested/new.txt", insertions: 0, deletions: 0 },
-          { path: "nested/tracked.txt", insertions: 1, deletions: 0 },
+          {
+            path: "nested/new.txt",
+            insertions: 0,
+            deletions: 0,
+            staged: false,
+            unstaged: true,
+            untracked: true,
+            conflicted: false,
+            status: "untracked",
+          },
+          {
+            path: "nested/tracked.txt",
+            insertions: 1,
+            deletions: 0,
+            staged: false,
+            unstaged: true,
+            untracked: false,
+            conflicted: false,
+            status: "modified",
+          },
         ]);
         assert.equal(
           NodeFS.realpathSync.native(status.workingTree.rootPath!),
@@ -784,7 +862,16 @@ it.layer(layerTest)("GitVcsDriver status integration", (it) => {
 
         assert.equal(status.isRepo, true);
         assert.deepStrictEqual(status.workingTree.files, [
-          { path: "initial.ts", insertions: 1, deletions: 0 },
+          {
+            path: "initial.ts",
+            insertions: 1,
+            deletions: 0,
+            staged: true,
+            unstaged: true,
+            untracked: false,
+            conflicted: false,
+            status: "added",
+          },
         ]);
       }),
     );

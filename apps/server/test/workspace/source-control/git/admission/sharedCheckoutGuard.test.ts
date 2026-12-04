@@ -6,7 +6,10 @@ import * as Layer from "effect/Layer";
 
 import * as ProjectService from "../../../../../src/workspace/project/store/ProjectService.ts";
 import * as GitWorkflowService from "../../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
-import { assertCheckoutIdle, busyThreadsInCheckout } from "../../../../../src/workspace/source-control/git/admission/sharedCheckoutGuard.ts";
+import {
+  assertCheckoutIdle as guardCheckout,
+  busyThreadsInCheckout,
+} from "../../../../../src/workspace/source-control/git/admission/sharedCheckoutGuard.ts";
 
 const projectId = ProjectId.make("project-a");
 const otherProjectId = ProjectId.make("project-b");
@@ -63,6 +66,10 @@ describe("busyThreadsInCheckout", () => {
 });
 
 describe("assertCheckoutIdle", () => {
+  const assertCheckoutIdle = (operation: string, cwd: string) =>
+    GitWorkflowService.GitWorkflowService.pipe(
+      Effect.flatMap(({ repositoryRoot }) => guardCheckout(operation, cwd, repositoryRoot)),
+    );
   const guardLayer = (input: {
     readonly repositoryRoot: string;
     readonly threads: ReadonlyArray<ReturnType<typeof thread>>;

@@ -19,7 +19,11 @@ import * as References from "effect/References";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 
-import { rpcRequestDuration, rpcRequestsTotal, withMetrics } from "../../../platform/observability/Metrics.ts";
+import {
+  rpcRequestDuration,
+  rpcRequestsTotal,
+  withMetrics,
+} from "../../../platform/observability/Metrics.ts";
 
 type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
@@ -227,6 +231,14 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeResourceTelemetry]: "server",
   [WS_METHODS.vcsRefreshStatus]: "vcs",
   [WS_METHODS.vcsPull]: "git",
+  [WS_METHODS.gitStageFiles]: "git",
+  [WS_METHODS.gitUnstageFiles]: "git",
+  [WS_METHODS.gitDiscardFiles]: "git",
+  [WS_METHODS.gitCherryPick]: "git",
+  [WS_METHODS.gitMergeBranch]: "git",
+  [WS_METHODS.accountGetGoogleProfile]: "auth",
+  [WS_METHODS.accountStartGoogleSignIn]: "auth",
+  [WS_METHODS.accountSignOutGoogle]: "auth",
   [WS_METHODS.gitRunStackedAction]: "vcs",
   [WS_METHODS.gitResolvePullRequest]: "git",
   [WS_METHODS.gitPreparePullRequestThread]: "git",

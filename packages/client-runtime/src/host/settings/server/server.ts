@@ -54,6 +54,7 @@ import {
   type EnvironmentRpcInput,
 } from "../../../transport/rpc/client.ts";
 import type { RpcSession } from "../../../transport/rpc/session.ts";
+import { createGoogleProfileCommands } from "./googleProfile.ts";
 import { reuseUnchanged } from "./serverConfigProjection.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
@@ -1023,6 +1024,7 @@ export function createServerEnvironmentAtoms<R, E>(
 
   return {
     configValueAtom,
+    ...createGoogleProfileCommands(runtime),
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",
       tag: WS_METHODS.serverRunStorageCleanup,

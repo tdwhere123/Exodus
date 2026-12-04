@@ -46,6 +46,7 @@ import * as WorkspacePreviewRevisions from "../../../../src/content/media/Worksp
 import * as EnvironmentAuth from "../../../../src/access/session/EnvironmentAuth.ts";
 import * as PairingGrantStore from "../../../../src/access/session/store/PairingGrantStore.ts";
 import * as RpcAuthorization from "../../../../src/access/session/RpcAuthorization.ts";
+import { GoogleProfileAuth } from "../../../../src/host/connection/auth/GoogleProfileAuth.ts";
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
 import * as SessionStore from "../../../../src/access/session/store/SessionStore.ts";
 import * as BackgroundPolicy from "../../../../src/host/perception/BackgroundPolicy.ts";
@@ -154,6 +155,7 @@ import { makeGitTerminalHandlers } from "../../../../src/transport/ws/handlers/g
 import { layerWsRpc } from "../../../../src/transport/ws/ws.ts";
 
 const layerBaseMocks = Layer.mergeAll(
+  Layer.mock(GoogleProfileAuth)({}),
   Layer.mock(AssetFavicon)({}),
   Layer.mock(AssetTurnItems)({}),
   Layer.mock(AssetWorkspace)({}),

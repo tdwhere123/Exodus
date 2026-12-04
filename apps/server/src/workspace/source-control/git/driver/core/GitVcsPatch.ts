@@ -327,8 +327,28 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
       : undefined;
   });
 
+  const requireHeadForAmend = Effect.fn("GitVcsDriver.requireHeadForAmend")(function* (
+    cwd: string,
+  ) {
+    const head = yield* executeGit(
+      "GitVcsDriver.requireHeadForAmend",
+      cwd,
+      ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+      { allowNonZeroExit: true },
+    );
+    if (head.exitCode !== 0) {
+      return yield* new GitCommandError({
+        operation: "GitVcsDriver.commit",
+        command: "git commit",
+        cwd,
+        detail: "An existing HEAD commit is required to amend.",
+      });
+    }
+  });
+
   const prepareCommitContext: GitVcsDriver.GitVcsDriver["Service"]["prepareCommitContext"] =
     Effect.fn("prepareCommitContext")(function* (cwd, filePaths, options) {
+      if (options?.amend) yield* requireHeadForAmend(cwd);
       return yield* Effect.scoped(
         Effect.gen(function* () {
           const [indexValue = "", objectsValue = ""] = (yield* runGitStdout(
@@ -387,7 +407,9 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
               { env },
             );
           }
-          yield* stageCommitChanges(cwd, filePaths, env);
+          if (!options?.useStagedOnly || filePaths !== undefined) {
+            yield* stageCommitChanges(cwd, filePaths, env);
+          }
 
           const stagedSummary = yield* runGitStdoutWithOptions(
             "GitVcsDriver.prepareCommitContext.stagedSummary",
@@ -397,6 +419,7 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
             { env, maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES },
           ).pipe(Effect.map((stdout) => stdout.trim()));
           if (stagedSummary.length === 0) {
+            if (options?.useStagedOnly && filePaths === undefined) return null;
             // Like git commit, a merge resolved to HEAD's tree still records its merge commit.
             const mergeHeadPath = yield* runGitStdout(
               "GitVcsDriver.prepareCommitContext.mergeHead",
@@ -465,7 +488,8 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
       "--no-ext-diff",
       "--no-textconv",
     ];
-    if (options?.stage?.unverified) {
+    if (options?.amend) yield* requireHeadForAmend(cwd);
+    if (options?.stage?.unverified && !options.amend) {
       const indexMatchesHead =
         (yield* executeGit("GitVcsDriver.commit.indexChanges", cwd, [...diffCached, "--quiet"], {
           allowNonZeroExit: true,
@@ -501,29 +525,31 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
       : (yield* executeGit("GitVcsDriver.commit.stagedChanges", cwd, [...diffCached, "--quiet"], {
           allowNonZeroExit: true,
         })).exitCode !== 0;
-    if (!hasStagedChanges) {
+    if (!hasStagedChanges && (!options?.amend || options.requireStagedChanges)) {
       // Like git commit, a merge resolved to HEAD's tree still records its merge commit.
       const mergeHeadPath = yield* runGitStdout("GitVcsDriver.commit.mergeHead", cwd, [
         "rev-parse",
         "--git-path",
         "MERGE_HEAD",
       ]);
-      const merging = yield* fileSystem.realPath(cwd).pipe(
-        Effect.orElseSucceed(() => cwd),
-        Effect.flatMap((physicalCwd) =>
-          fileSystem.exists(path.resolve(physicalCwd, mergeHeadPath.trim())),
-        ),
-        Effect.mapError(
-          (cause) =>
-            new GitCommandError({
-              operation: "GitVcsDriver.commit.mergeHead",
-              command: "git commit",
-              cwd,
-              detail: "Could not check whether a merge is in progress.",
-              cause,
-            }),
-        ),
-      );
+      const merging =
+        !options?.requireStagedChanges &&
+        (yield* fileSystem.realPath(cwd).pipe(
+          Effect.orElseSucceed(() => cwd),
+          Effect.flatMap((physicalCwd) =>
+            fileSystem.exists(path.resolve(physicalCwd, mergeHeadPath.trim())),
+          ),
+          Effect.mapError(
+            (cause) =>
+              new GitCommandError({
+                operation: "GitVcsDriver.commit.mergeHead",
+                command: "git commit",
+                cwd,
+                detail: "Could not check whether a merge is in progress.",
+                cause,
+              }),
+          ),
+        ));
       if (!merging) {
         return yield* new GitVcsDriver.GitNothingToCommitError({
           operation: "GitVcsDriver.commit",
@@ -532,7 +558,7 @@ export const makeGitVcsPatch = (deps: GitVcsPatchDeps) => {
         });
       }
     }
-    const args = ["commit", "-m", subject];
+    const args = ["commit", ...(options?.amend ? ["--amend"] : []), "-m", subject];
     const trimmedBody = body.trim();
     if (trimmedBody.length > 0) {
       args.push("-m", trimmedBody);

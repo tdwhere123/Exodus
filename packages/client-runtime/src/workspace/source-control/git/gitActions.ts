@@ -45,7 +45,7 @@ export type DefaultBranchConfirmableAction =
 
 export type GitActionRequestInput = Pick<
   GitRunStackedActionInput,
-  "action" | "commitMessage" | "featureBranch" | "filePaths"
+  "action" | "commitMessage" | "featureBranch" | "filePaths" | "amend" | "useStagedOnly"
 >;
 
 function changeRequestTerminologyFor(gitStatus: VcsStatusResult | null): ChangeRequestTerminology {

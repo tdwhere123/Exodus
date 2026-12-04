@@ -12,6 +12,7 @@ import { gitAndReviewRpcs, projectWorkspaceRpcs, sourceControlRpcs } from "./rpc
 import {
   WsServerRefreshProvidersRpc,
   WsSubscribeServerConfigRpc,
+  accountRpcs,
   serverRpcs,
 } from "./rpcServer.ts";
 
@@ -36,6 +37,8 @@ export const GitTerminalRpcGroup = RpcGroup.make(...gitAndReviewRpcs, ...termina
   RpcScopeAuthorization,
 );
 
+export const AccountRpcGroup = RpcGroup.make(...accountRpcs).middleware(RpcScopeAuthorization);
+
 export const SystemDevicePreviewRpcGroup = RpcGroup.make(
   ...serverRpcs,
   ...previewAndDeviceRpcs,
@@ -55,6 +58,7 @@ export const WS_DOMAIN_RPC_GROUPS = [
   ProjectWorkspaceRpcGroup,
   GitTerminalRpcGroup,
   SystemDevicePreviewRpcGroup,
+  AccountRpcGroup,
   OrchestrationRpcGroup,
   AuthorizedExodusCommandRpcGroup,
   AuthorizedExodusQueryRpcGroup,

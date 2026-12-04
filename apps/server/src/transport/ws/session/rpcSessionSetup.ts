@@ -1,5 +1,6 @@
 import type { AuthEnvironmentScope, EnvironmentAuthorizationError } from "@exodus/contracts/access";
 import {
+  AccountRpcGroup,
   AuthorizedExodusCommandRpcGroup,
   AuthorizedExodusQueryRpcGroup,
   CollaborationRpcGroup,
@@ -28,6 +29,7 @@ export const ServerProjectWorkspaceRpcGroup =
 export const ServerGitTerminalRpcGroup = GitTerminalRpcGroup.middleware(RpcInstrumentation);
 export const ServerSystemDevicePreviewRpcGroup =
   SystemDevicePreviewRpcGroup.middleware(RpcInstrumentation);
+export const ServerAccountRpcGroup = AccountRpcGroup.middleware(RpcInstrumentation);
 export const ServerOrchestrationRpcGroup = OrchestrationRpcGroup.middleware(RpcInstrumentation);
 export const ServerExodusCommandRpcGroup =
   AuthorizedExodusCommandRpcGroup.middleware(RpcInstrumentation);
@@ -39,6 +41,7 @@ export const SERVER_WS_DOMAIN_RPC_GROUPS = [
   ServerProjectWorkspaceRpcGroup,
   ServerGitTerminalRpcGroup,
   ServerSystemDevicePreviewRpcGroup,
+  ServerAccountRpcGroup,
   ServerOrchestrationRpcGroup,
   ServerExodusCommandRpcGroup,
   ServerExodusQueryRpcGroup,

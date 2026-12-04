@@ -6,6 +6,13 @@ import {
   AuthAccessStreamEvent,
   EnvironmentAuthorizationError,
 } from "../../access/session/auth.ts";
+import {
+  GoogleProfile,
+  GoogleProfileAuthError,
+  GoogleSignInInput,
+  GoogleSignInResult,
+  GoogleSignOutResult,
+} from "../../host/connection/googleProfile.ts";
 import { ClientActivityReportInput } from "../../execution/engine/background.ts";
 import { IsoDateTime, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
 import { KeybindingsConfigError } from "../../content/attachment/keybindings.ts";
@@ -252,6 +259,26 @@ const WsServerGetStorageCleanupReportRpc = Rpc.make(WS_METHODS.serverGetStorageC
   error: EnvironmentAuthorizationError,
 });
 
+const GoogleAccountRpcError = Schema.Union([GoogleProfileAuthError, EnvironmentAuthorizationError]);
+
+const WsAccountGetGoogleProfileRpc = Rpc.make(WS_METHODS.accountGetGoogleProfile, {
+  payload: Schema.Struct({}),
+  success: GoogleProfile,
+  error: GoogleAccountRpcError,
+});
+
+const WsAccountStartGoogleSignInRpc = Rpc.make(WS_METHODS.accountStartGoogleSignIn, {
+  payload: GoogleSignInInput,
+  success: GoogleSignInResult,
+  error: GoogleAccountRpcError,
+});
+
+const WsAccountSignOutGoogleRpc = Rpc.make(WS_METHODS.accountSignOutGoogle, {
+  payload: Schema.Struct({}),
+  success: GoogleSignOutResult,
+  error: GoogleAccountRpcError,
+});
+
 const WsServerGetDatabaseStorageRpc = Rpc.make(WS_METHODS.serverGetDatabaseStorage, {
   payload: Schema.Struct({}),
   success: Schema.NullOr(DatabaseStorageStatus),
@@ -422,6 +449,12 @@ const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTel
   error: EnvironmentAuthorizationError,
   stream: true,
 });
+
+export const accountRpcs = [
+  WsAccountGetGoogleProfileRpc,
+  WsAccountStartGoogleSignInRpc,
+  WsAccountSignOutGoogleRpc,
+] as const;
 
 export const serverRpcs = [
   WsServerProbeRpc,

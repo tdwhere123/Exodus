@@ -79,6 +79,7 @@ it.effect(
       const loadServerConfig = makeServerConfigLoader({
         config: {
           cwd: "/repo",
+          dbPath: "/cfg/state.sqlite",
           keybindingsConfigPath: "/cfg/keybindings.json",
           logsDir: "/cfg/logs",
           otlpTracesUrl: "http://localhost:4318/v1/traces",
@@ -170,6 +171,7 @@ it.effect(
       });
       assert.equal(targetResolveCalls, 1);
       assert.equal(fullResolveCalls, 1);
+      assert.equal(full.databasePath, "/cfg/state.sqlite");
       assert.equal(full.remoteOpenTargets?.length, 1);
       assert.equal(full.directEndpoints?.length, 1);
     }),

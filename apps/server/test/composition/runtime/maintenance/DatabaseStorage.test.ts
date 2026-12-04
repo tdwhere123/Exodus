@@ -185,7 +185,11 @@ it.effect(
         const shownFailure = storage.status.pipe(
           Stream.filter((status) => status !== null),
           Stream.runHead,
-          Effect.map((status) => Option.getOrThrow(status)?.reclaimFailure),
+          Effect.map((status) => {
+            const snapshot = Option.getOrThrow(status);
+            assert.equal(snapshot?.databasePath, config.dbPath);
+            return snapshot?.reclaimFailure;
+          }),
         );
         assert.equal(yield* shownFailure, "an earlier failure");
         yield* storage.requestReclaim;

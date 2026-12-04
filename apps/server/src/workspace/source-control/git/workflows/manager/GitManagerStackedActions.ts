@@ -7,6 +7,7 @@ import {
   GitCommandError,
   GitManagerError,
   GitRunStackedActionResult,
+  type GitRunStackedActionInput,
   GitStackedAction,
   type GitManagerServiceError,
 } from "@exodus/contracts/workspace";
@@ -283,61 +284,62 @@ export const makeGitManagerStackedActions = (deps: GitManagerStackedActionsDeps)
         };
       }),
     );
-  const resolveCommitAndBranchSuggestion = Effect.fn("resolveCommitAndBranchSuggestion")(
-    function* (input: {
+  type CommitSelection = Pick<GitRunStackedActionInput, "filePaths" | "amend" | "useStagedOnly">;
+  const resolveCommitAndBranchSuggestion = Effect.fn("resolveCommitAndBranchSuggestion")(function* (
+    input: CommitSelection & {
       cwd: string;
       branch: string | null;
       commitMessage?: string;
       includeBranch?: boolean;
-      filePaths?: readonly string[];
       settings: SourceControlTextGenerationSettings;
-    }) {
-      const customCommit = parseCustomCommitMessage(input.commitMessage ?? "");
-      const context = yield* gitCore.prepareCommitContext(input.cwd, input.filePaths, {
-        includePatch: customCommit === null,
-      });
-      if (!context) {
-        return null;
-      }
-
-      if (customCommit) {
-        return {
-          subject: customCommit.subject,
-          body: customCommit.body,
-          ...(input.includeBranch
-            ? { branch: sanitizeFeatureBranchName(customCommit.subject) }
-            : {}),
-          commitMessage: formatCommitMessage(customCommit.subject, customCommit.body),
-        };
-      }
-
-      const policy = yield* resolveStylePolicy(input.cwd, input.settings);
-
-      const generated = yield* textGeneration
-        .generateCommitMessage({
-          cwd: input.cwd,
-          branch: input.branch,
-          stagedSummary: limitContext(context.stagedSummary, 8_000),
-          stagedPatch: limitContext(context.stagedPatch, 50_000),
-          ...(input.includeBranch ? { includeBranch: true } : {}),
-          ...(policy ? { policy } : {}),
-          modelSelection: input.settings.modelSelection,
-          projectId: input.settings.projectId,
-        })
-        .pipe(
-          Effect.map((result) =>
-            sanitizeCommitMessage(result, policy?.kind === "conventional_commits"),
-          ),
-        );
-
-      return {
-        subject: generated.subject,
-        body: generated.body,
-        ...(generated.branch !== undefined ? { branch: generated.branch } : {}),
-        commitMessage: formatCommitMessage(generated.subject, generated.body),
-      };
     },
-  );
+  ) {
+    const customCommit = parseCustomCommitMessage(input.commitMessage ?? "");
+    const context = yield* gitCore.prepareCommitContext(input.cwd, input.filePaths, {
+      includePatch: customCommit === null,
+      ...(input.useStagedOnly ? { useStagedOnly: true } : {}),
+      ...(input.amend ? { amend: true } : {}),
+    });
+    if (!context && !(input.amend && customCommit)) {
+      return null;
+    }
+
+    if (customCommit) {
+      return {
+        subject: customCommit.subject,
+        body: customCommit.body,
+        ...(input.includeBranch ? { branch: sanitizeFeatureBranchName(customCommit.subject) } : {}),
+        commitMessage: formatCommitMessage(customCommit.subject, customCommit.body),
+      };
+    }
+
+    if (!context) return null;
+    const policy = yield* resolveStylePolicy(input.cwd, input.settings);
+
+    const generated = yield* textGeneration
+      .generateCommitMessage({
+        cwd: input.cwd,
+        branch: input.branch,
+        stagedSummary: limitContext(context.stagedSummary, 8_000),
+        stagedPatch: limitContext(context.stagedPatch, 50_000),
+        ...(input.includeBranch ? { includeBranch: true } : {}),
+        ...(policy ? { policy } : {}),
+        modelSelection: input.settings.modelSelection,
+        projectId: input.settings.projectId,
+      })
+      .pipe(
+        Effect.map((result) =>
+          sanitizeCommitMessage(result, policy?.kind === "conventional_commits"),
+        ),
+      );
+
+    return {
+      subject: generated.subject,
+      body: generated.body,
+      ...(generated.branch !== undefined ? { branch: generated.branch } : {}),
+      commitMessage: formatCommitMessage(generated.subject, generated.body),
+    };
+  });
 
   const runCommitStep = Effect.fn("runCommitStep")(function* (
     settings: SourceControlTextGenerationSettings,
@@ -346,7 +348,7 @@ export const makeGitManagerStackedActions = (deps: GitManagerStackedActionsDeps)
     branch: string | null,
     commitMessage?: string,
     preResolvedSuggestion?: CommitAndBranchSuggestion,
-    filePaths?: readonly string[],
+    selection: CommitSelection = {},
     progressReporter?: GitActionProgressReporter,
     actionId?: string,
   ) {
@@ -360,6 +362,20 @@ export const makeGitManagerStackedActions = (deps: GitManagerStackedActionsDeps)
           } as GitActionProgressEvent)
         : Effect.void;
 
+    const { filePaths, amend } = selection;
+    const stagedOnly = selection.useStagedOnly === true && filePaths === undefined;
+    const noChanges = () =>
+      stagedOnly || amend
+        ? Effect.fail(
+            new GitManagerError({
+              operation: "runCommitStep",
+              cwd,
+              detail: stagedOnly
+                ? "There are no staged changes to commit."
+                : "There are no changes to amend. Supply a commit message to amend the message only.",
+            }),
+          )
+        : Effect.succeed({ status: "skipped_no_changes" as const });
     const customCommit = parseCustomCommitMessage(commitMessage ?? "");
     let suggestion: CommitAndBranchSuggestion | null | undefined =
       preResolvedSuggestion ??
@@ -380,12 +396,12 @@ export const makeGitManagerStackedActions = (deps: GitManagerStackedActionsDeps)
         cwd,
         branch,
         ...(commitMessage ? { commitMessage } : {}),
-        ...(filePaths ? { filePaths } : {}),
+        ...selection,
         settings,
       });
     }
     if (!suggestion) {
-      return { status: "skipped_no_changes" as const };
+      return yield* noChanges();
     }
 
     yield* emit({
@@ -441,15 +457,20 @@ export const makeGitManagerStackedActions = (deps: GitManagerStackedActionsDeps)
     const committed = yield* gitCore
       .commit(cwd, suggestion.subject, suggestion.body, {
         timeoutMs: COMMIT_TIMEOUT_MS,
-        stage: {
-          ...(filePaths ? { filePaths } : {}),
-          ...(!preResolvedSuggestion && customCommit ? { unverified: true } : {}),
-        },
+        ...(amend ? { amend: true } : {}),
+        ...(stagedOnly
+          ? { requireStagedChanges: !amend || customCommit === null }
+          : {
+              stage: {
+                ...(filePaths ? { filePaths } : {}),
+                ...(!preResolvedSuggestion && customCommit ? { unverified: true } : {}),
+              },
+            }),
         ...(commitProgress ? { progress: commitProgress } : {}),
       })
       .pipe(Effect.catchTags({ GitNothingToCommitError: () => Effect.succeed(null) }));
     if (!committed) {
-      return { status: "skipped_no_changes" as const };
+      return yield* noChanges();
     }
     const { commitSha } = committed;
     if (currentHookName !== null) {
@@ -472,13 +493,13 @@ export const makeGitManagerStackedActions = (deps: GitManagerStackedActionsDeps)
     cwd: string,
     branch: string | null,
     commitMessage?: string,
-    filePaths?: readonly string[],
+    selection: CommitSelection = {},
   ) {
     const suggestion = yield* resolveCommitAndBranchSuggestion({
       cwd,
       branch,
       ...(commitMessage ? { commitMessage } : {}),
-      ...(filePaths ? { filePaths } : {}),
+      ...selection,
       includeBranch: true,
       settings,
     });
@@ -557,6 +578,11 @@ export const makeGitManagerStackedActions = (deps: GitManagerStackedActionsDeps)
           });
         }
 
+        const selection: CommitSelection = {
+          ...(input.filePaths ? { filePaths: input.filePaths } : {}),
+          ...(input.amend ? { amend: true } : {}),
+          ...(input.useStagedOnly ? { useStagedOnly: true } : {}),
+        };
         let branchStep: { status: "created" | "skipped_not_requested"; name?: string };
         let commitMessageForStep = input.commitMessage;
         let preResolvedCommitSuggestion: CommitAndBranchSuggestion | undefined = undefined;
@@ -604,7 +630,7 @@ export const makeGitManagerStackedActions = (deps: GitManagerStackedActionsDeps)
             input.cwd,
             initialStatus.branch,
             input.commitMessage,
-            input.filePaths,
+            selection,
           );
           branchStep = result.branchStep;
           commitMessageForStep = result.resolvedCommitMessage;
@@ -636,7 +662,7 @@ export const makeGitManagerStackedActions = (deps: GitManagerStackedActionsDeps)
                   currentBranch,
                   commitMessageForStep,
                   preResolvedCommitSuggestion,
-                  input.filePaths,
+                  selection,
                   options?.progressReporter,
                   progress.actionId,
                 ),

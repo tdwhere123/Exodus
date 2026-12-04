@@ -89,6 +89,7 @@ export interface ServerConfigLoaderDeps {
   readonly config: Pick<
     ServerConfig.ServerConfig["Service"],
     | "cwd"
+    | "dbPath"
     | "keybindingsConfigPath"
     | "logsDir"
     | "otlpTracesUrl"
@@ -201,6 +202,7 @@ export function makeServerConfigLoader(deps: ServerConfigLoaderDeps) {
       environment,
       auth,
       cwd: deps.config.cwd,
+      databasePath: deps.config.dbPath,
       hostname: yield* HostProcess.Hostname,
       keybindingsConfigPath: deps.config.keybindingsConfigPath,
       keybindings: keybindingsConfig.keybindings,
