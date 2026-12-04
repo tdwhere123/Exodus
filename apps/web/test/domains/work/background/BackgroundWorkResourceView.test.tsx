@@ -319,7 +319,8 @@ describe("BackgroundWorkResourceView and BackgroundWorkWorkspace", () => {
     expect(html).toContain('data-section="running"');
     expect(html).toContain('data-section="completed"');
     expect(html).toContain("Reconcile nightly deploy");
-    expect(html).toContain("Verifying outcome...");
+    expect(html).not.toContain("Verifying outcome...");
+    expect(html).toContain("Failed");
     expect(html).not.toContain(">Retry</button>");
     expect(html).toContain("Index repository");
     expect(html).toContain("Low available host memory headroom");

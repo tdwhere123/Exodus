@@ -2,6 +2,7 @@ import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 
 import {
   publishActivityDockReserve,
+  readActivityCardHost,
   readActivityColumn,
   subscribeActivityColumn,
 } from "~/space/layout/activityColumn";
@@ -36,8 +37,10 @@ export function resolveActivityDockPlacement(input: {
 export function useActivityRightDock(open: boolean): {
   readonly placement: FloatingDetailsCardPlacement | null;
   readonly portalContainer: HTMLElement | null;
+  readonly flowContainer: HTMLElement | null;
 } {
   const container = useSyncExternalStore(subscribeActivityColumn, readActivityColumn, () => null);
+  const flowHost = useSyncExternalStore(subscribeActivityColumn, readActivityCardHost, () => null);
   const [measured, setMeasured] = useState<FloatingDetailsCardPlacement | null>(null);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the activity column is a DOM node in another React root; this keeps the dock placement in step with its size and with the header and composer inside it
@@ -50,9 +53,13 @@ export function useActivityRightDock(open: boolean): {
       const rect = container.getBoundingClientRect();
       const header = container.querySelector("[data-slot='conversation-header']");
       const composer = container.querySelector("[data-slot='conversation-timeline-composer']");
+      // Docking removes the in-flow card, so its current height is not part of the header inset.
+      const host = container.querySelector("[data-ex-activity-card-host]");
+      const hostShift =
+        host instanceof HTMLElement && host.childElementCount > 0 ? host.offsetHeight : 0;
       const topInset =
         header instanceof HTMLElement
-          ? Math.max(0, header.getBoundingClientRect().bottom - rect.top)
+          ? Math.max(0, header.getBoundingClientRect().bottom - rect.top - hostShift)
           : 0;
       const blockedBottomY =
         composer instanceof HTMLElement ? composer.getBoundingClientRect().top - rect.top : null;
@@ -101,5 +108,9 @@ export function useActivityRightDock(open: boolean): {
   }, [container, open]);
 
   const placement = open && container ? measured : null;
-  return { placement, portalContainer: placement ? container : null };
+  return {
+    placement,
+    portalContainer: placement ? container : null,
+    flowContainer: open && placement === null ? flowHost : null,
+  };
 }

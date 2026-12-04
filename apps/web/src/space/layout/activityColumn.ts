@@ -1,4 +1,5 @@
 let column: HTMLElement | null = null;
+let cardHost: HTMLElement | null = null;
 let reserve: string | null = null;
 const listeners = new Set<() => void>();
 
@@ -10,6 +11,13 @@ function notify() {
 export function bindActivityColumn(element: HTMLElement | null) {
   if (column === element) return;
   column = element;
+  notify();
+}
+
+/** In-flow mount for the existing card when the column cannot dock beside the conversation. */
+export function bindActivityCardHost(element: HTMLElement | null) {
+  if (cardHost === element) return;
+  cardHost = element;
   notify();
 }
 
@@ -28,6 +36,10 @@ export function subscribeActivityColumn(listener: () => void) {
 
 export function readActivityColumn() {
   return column;
+}
+
+export function readActivityCardHost() {
+  return cardHost;
 }
 
 export function readActivityDockReserve() {

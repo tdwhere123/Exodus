@@ -31,6 +31,7 @@ import {
   useExodusReducedMotion,
 } from "~/ui/motion/motionTokens";
 import {
+  bindActivityCardHost,
   bindActivityColumn,
   readActivityDockReserve,
   subscribeActivityColumn,
@@ -222,6 +223,7 @@ export function PanelsLayoutSurface({
   const resourcesPanelRef = usePanelRef();
   const separatorRef = useRef<HTMLDivElement | null>(null);
   const activityColumnRef = useRef<HTMLDivElement | null>(null);
+  const activityCardHostRef = useRef<HTMLDivElement | null>(null);
   const activityDropRefRef = useRef(activityDropRef);
   const splitSeparatorRef = useRef<HTMLDivElement | null>(null);
   const effectiveFrame = frame.revision >= appliedFrame.revision ? frame : appliedFrame;
@@ -250,9 +252,11 @@ export function PanelsLayoutSurface({
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- registers the activity column for the dock until this surface unmounts
   useLayoutEffect(() => {
     bindActivityColumn(activityColumnRef.current);
+    bindActivityCardHost(activityCardHostRef.current);
     return () => {
       activityDropRefRef.current?.(null);
       bindActivityColumn(null);
+      bindActivityCardHost(null);
     };
   }, []);
 
@@ -398,6 +402,7 @@ export function PanelsLayoutSurface({
             }
           >
             {activityHeader}
+            <div ref={activityCardHostRef} data-ex-activity-card-host="" />
             <LayoutOutletContainer
               slot="activity"
               outletName="activity"

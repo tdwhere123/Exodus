@@ -1,0 +1,161 @@
+import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import { useState } from "react";
+import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+
+import { projectAttention } from "~/domains/work/attention/attentionController";
+import { ConnectedInboxControllerView } from "~/domains/work/inbox/ConnectedInboxHost";
+import { useActivityRightDock } from "~/domains/work/inbox/activityRightDock";
+import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
+import { createPanelsLayoutEngineInstance, PanelsLayoutSurface } from "~/space/PanelsLayoutEngine";
+import {
+  createDefaultSpaceLayout,
+  type LayoutFrame,
+  type LayoutOutletSlot,
+} from "~/space/spaceLayout";
+import { readActivityDockReserve } from "~/space/layout/activityColumn";
+import { resolveExodusThemeAttributes } from "~/ui/theme";
+import "~/space/space.css";
+
+import { emptyObservation } from "../attention/attentionFixtures";
+import { render } from "../../../render";
+
+vi.mock("~/state/exodus", () => ({
+  newExodusRequestId: () => "decision-from-inbox",
+}));
+vi.mock("~/domains/work/attention/useAttentionController", () => ({
+  useAttentionController: vi.fn(),
+}));
+
+function mountConversation(slot: LayoutOutletSlot, element: HTMLElement | null) {
+  if (slot !== "activity" || element === null || element.childElementCount > 0) return;
+  element.innerHTML = `
+    <div data-slot="conversation-header">Conversation</div>
+    <p data-conversation-message="">The message stream stays visible.</p>
+    <form data-slot="conversation-timeline-composer" style="position:absolute;inset-inline:0;bottom:0">
+      <textarea aria-label="Draft"></textarea>
+      <button type="button">Send</button>
+    </form>
+  `;
+}
+
+function ShellCards() {
+  const [width, setWidth] = useState(360);
+  const [slot, setSlot] = useState<RightDockSlot>(null);
+  const [engine] = useState(() => createPanelsLayoutEngineInstance());
+  const dock = useActivityRightDock(slot !== null);
+  const projection = projectAttention({
+    domainState: emptyDomainProjectionState,
+    observationState: emptyObservation,
+    workflowQuestions: [],
+  });
+  const frame: LayoutFrame = {
+    revision: 1,
+    resourcePresentation: "dock",
+    layout: {
+      ...createDefaultSpaceLayout(),
+      resources: { ...createDefaultSpaceLayout().resources, collapsed: true },
+    },
+  };
+  return (
+    <div
+      {...resolveExodusThemeAttributes()}
+      style={{ width, height: 720, display: "flex", flexDirection: "column" }}
+    >
+      <button type="button" onClick={() => setWidth(360)}>
+        Narrow
+      </button>
+      <button type="button" onClick={() => setWidth(1200)}>
+        Wide
+      </button>
+      <ConnectedInboxControllerView
+        activeSlot={slot}
+        onActiveSlotChange={setSlot}
+        projection={projection}
+        dispatch={async () => true}
+        onOpenResource={() => undefined}
+        onViewAllActivity={() => undefined}
+        companionContent={<p>Companion body</p>}
+        dock={{
+          placement: dock.placement,
+          portalContainer: dock.placement ? dock.portalContainer : dock.flowContainer,
+          mode: "docked",
+        }}
+        renderAnchor={(inbox) => (
+          <>
+            {inbox}
+            <button
+              type="button"
+              aria-label="Companion Card"
+              onClick={() => setSlot((current) => (current === "companion" ? null : "companion"))}
+            >
+              Companion
+            </button>
+          </>
+        )}
+      />
+      <div style={{ flex: "1 1 auto", minHeight: 0 }}>
+        <PanelsLayoutSurface
+          engine={engine}
+          frame={frame}
+          availableWidthPx={width}
+          bindOutlet={mountConversation}
+        />
+      </div>
+    </div>
+  );
+}
+
+function draftAndStreamStay() {
+  const message = document.querySelector("[data-conversation-message]");
+  const draft = document.querySelector("textarea[aria-label='Draft']");
+  const send = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Send",
+  );
+  const card = document.querySelector("[data-slot='floating-details-card']");
+  expect(message).not.toBeNull();
+  expect(draft).not.toBeNull();
+  expect(send).not.toBeNull();
+  expect(card?.contains(message)).not.toBe(true);
+  expect(card?.contains(draft)).not.toBe(true);
+  expect(card?.contains(send ?? null)).not.toBe(true);
+}
+
+it("opens Inbox and Companion below the dock threshold without covering the conversation", async () => {
+  await using screen = await render(<ShellCards />);
+  await userEvent.click(screen.getByRole("button", { name: "Inbox" }));
+  await expect.element(screen.getByText("Nothing waiting for you")).toBeVisible();
+  draftAndStreamStay();
+  expect(
+    document
+      .querySelector("[data-ex-activity-card-host]")
+      ?.contains(document.querySelector("[data-slot='floating-details-card']")),
+  ).toBe(true);
+  expect(readActivityDockReserve()).toBeNull();
+
+  await userEvent.click(screen.getByRole("button", { name: "Wide" }));
+  await expect
+    .poll(() => document.querySelector("[data-ex-activity-column]")?.clientWidth ?? 0)
+    .toBeGreaterThan(800);
+  await expect.poll(() => readActivityDockReserve()).not.toBeNull();
+  await expect.element(screen.getByText("Nothing waiting for you")).toBeVisible();
+  draftAndStreamStay();
+  expect(
+    document
+      .querySelector("[data-ex-activity-card-host]")
+      ?.contains(document.querySelector("[data-slot='floating-details-card']")),
+  ).not.toBe(true);
+
+  await userEvent.click(screen.getByRole("button", { name: "Narrow" }));
+  await expect.poll(() => readActivityDockReserve()).toBeNull();
+  await expect.element(screen.getByText("Nothing waiting for you")).toBeVisible();
+  draftAndStreamStay();
+
+  await userEvent.click(screen.getByRole("button", { name: "Companion Card" }));
+  await expect.element(screen.getByText("Companion body")).toBeVisible();
+  draftAndStreamStay();
+  await userEvent.click(screen.getByRole("button", { name: "Wide" }));
+  await expect.poll(() => readActivityDockReserve()).not.toBeNull();
+  await expect.element(screen.getByText("Companion body")).toBeVisible();
+  draftAndStreamStay();
+});

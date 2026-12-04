@@ -139,7 +139,9 @@ export function FloatingDetailsCard({
 }: FloatingDetailsCardProps) {
   const mode: FloatingDetailsMode = modeOverride ?? (placement ? "docked" : "popover");
   const [contentElement, setContentElement] = useState<HTMLDivElement | null>(null);
-  const cardWidth = placement?.width ?? width ?? FLOATING_DETAILS_CARD_WIDTH;
+  const cardWidth =
+    placement?.width ??
+    (mode === "docked" && placement === null ? undefined : (width ?? FLOATING_DETAILS_CARD_WIDTH));
   const measurementKey = `${mode}:${cardWidth}:${contentKey}`;
   const [measurements, setMeasurements] = useState({
     key: measurementKey,

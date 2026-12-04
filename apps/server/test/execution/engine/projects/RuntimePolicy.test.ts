@@ -28,10 +28,12 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import { seedMainBot } from "../../../access/session/Authorization.testkit.ts";
+import { DispatchExecutionSnapshot } from "../../../../src/execution/binding/executionSnapshots.ts";
 import {
   resolveExecutionWorkspace,
   validateExecutionStart,
 } from "../../../../src/execution/binding/executionStart.ts";
+import { dispatchFailureAction } from "../../../../src/work/attempt/workReconciler.ts";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as ProviderInstanceRegistry from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
@@ -549,15 +551,91 @@ it.effect(
         yield* RuntimePolicy.filterProjectScoped([promotedDir], (cwd) => ({ cwd })),
         [],
       );
-      assert.equal(
-        (yield* Effect.flip(
-          policy.resolve({
-            thread: { ...boundThread, worktreePath: promotedDir },
-            modelSelection,
-          }),
-        ))._tag,
-        "RuntimePolicyResolveError",
+      const refused = yield* Effect.flip(
+        policy.resolve({
+          thread: { ...boundThread, worktreePath: promotedDir },
+          modelSelection,
+        }),
       );
+      assert.equal(refused._tag, "RuntimePolicyResolveError");
+      assert.equal(refused.reason, "enumeration");
+      assert.equal(dispatchFailureAction(refused, true).action, "retry");
+      yield* sql`ALTER TABLE unavailable_projects RENAME TO projection_projects`;
+      const recovered = yield* policy.resolve({
+        thread: { ...boundThread, worktreePath: promotedDir },
+        modelSelection,
+      });
+      assert.equal(recovered.cwd, yield* fs.realPath(promotedDir));
+
+      const isolatedDir = yield* fs.makeTempDirectoryScoped();
+      const isolatedCwd = yield* fs.realPath(isolatedDir);
+      const [binding] = yield* sql<{
+        readonly bindingId: string;
+        readonly conversationId: string;
+      }>`
+        SELECT binding_id AS bindingId, conversation_id AS conversationId
+        FROM exodus_execution_bindings LIMIT 1
+      `;
+      const snapshot = Schema.decodeSync(ExecutionSnapshot)({
+        ...frozenSnapshot,
+        snapshotId: "snapshot-isolated",
+        bindingId: binding!.bindingId,
+        bindingGeneration: 1,
+        conversationId: binding!.conversationId,
+        projectId: null,
+        t3ThreadId: "thread:isolated-worker",
+        workspaceIdentity: {
+          cwd: isolatedCwd,
+          cwdSource: "override",
+          trackedRoots: [],
+          extraRoots: [],
+        },
+      });
+      yield* sql`
+        INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json)
+        VALUES (${snapshot.snapshotId}, ${JSON.stringify(snapshot)})
+      `;
+      const admitted = yield* policy
+        .resolve({
+          thread: {
+            ...makeThread({ now, worktreePath: null }),
+            id: ThreadId.make("thread:isolated-worker"),
+            projectId: ProjectId.make("exodus-isolated-worker:attempt-1"),
+          },
+          modelSelection,
+        })
+        .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshot.snapshotId));
+      assert.equal(admitted.cwd, isolatedCwd);
+      assert.equal(admitted.workspaceResolution?.cwdSource, "override");
+      yield* sql`ALTER TABLE exodus_execution_snapshots RENAME TO unavailable_snapshots`;
+      const snapshotRead = yield* Effect.flip(
+        policy
+          .resolve({
+            thread: {
+              ...makeThread({ now, worktreePath: null }),
+              id: ThreadId.make("thread:isolated-worker"),
+              projectId: ProjectId.make("exodus-isolated-worker:attempt-1"),
+            },
+            modelSelection,
+          })
+          .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshot.snapshotId)),
+      );
+      assert.equal(snapshotRead.reason, "snapshot_read");
+      assert.equal(dispatchFailureAction(snapshotRead, true).action, "retry");
+      assert.notEqual(String(snapshotRead.cause).includes("Missing isolated worker cwd."), true);
+      yield* sql`ALTER TABLE unavailable_snapshots RENAME TO exodus_execution_snapshots`;
+      const missingRecord = yield* Effect.flip(
+        policy.resolve({
+          thread: {
+            ...makeThread({ now, worktreePath: null }),
+            id: ThreadId.make("thread:isolated-worker"),
+            projectId: ProjectId.make("exodus-isolated-worker:attempt-1"),
+          },
+          modelSelection,
+        }),
+      );
+      assert.equal(missingRecord.reason, "missing_record");
+      assert.equal(dispatchFailureAction(missingRecord, true).action, "fail");
     }).pipe(
       Effect.scoped,
       Effect.provide(

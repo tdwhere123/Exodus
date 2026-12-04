@@ -143,6 +143,7 @@ export default function ContactsView({
     environmentId: targetEnvironmentId,
     query: chatQuery,
     conversationIds: chatConversationIds,
+    activeConversationId: activeTarget?.conversationId ?? null,
   });
 
   const providers =
@@ -314,6 +315,7 @@ export default function ContactsView({
       searchQuery={chatQuery}
       onSearchQueryChange={setChatQuery}
       chatHits={chatHits}
+      chatSearchStatus={chatSearch.status}
       onSelectChatHit={(id) => {
         const hit = chatHits.find((candidate) => candidate.id === id);
         if (!hit || targetEnvironmentId === null) return;

@@ -107,6 +107,8 @@ export interface ConversationBranchHistoryProps {
   readonly onChapterCommand?: (envelope: ChapterMarkCommandEnvelope) => void | Promise<unknown>;
   readonly onOpenSearch?: () => void;
   readonly onForkFromHere?: ((item: TimelineWindowItem) => void) | undefined;
+  readonly selectedTurn?: TimelineWindowItem | null;
+  readonly onSelectCommittedTurn?: ((item: TimelineWindowItem) => void) | undefined;
 }
 
 let fallbackRequestCounter = 0;
@@ -199,6 +201,8 @@ export function ConversationBranchHistory({
   onBackToLatest: _onBackToLatest,
   onChapterCommand,
   onForkFromHere,
+  selectedTurn = null,
+  onSelectCommittedTurn,
 }: ConversationBranchHistoryProps) {
   const gt = useGT();
   const resolveMessage = useMessages();
@@ -245,27 +249,29 @@ export function ConversationBranchHistory({
     resolveVisibleRailRangeForDisplayOrder(projection, visibleDisplayOrderRange ?? null);
   const railHidden = hostWidth !== null && hostWidth < HIDE_BELOW_HOST_WIDTH;
   const showRailActions = loadedItems.length > 0;
+  const committedTurn = (item: TimelineWindowItem | null | undefined) =>
+    item != null &&
+    item.runId !== null &&
+    (item.item.type === "user_message" || item.item.type === "assistant_message")
+      ? item
+      : null;
+  const selectedChapterItem = committedTurn(selectedTurn) ?? committedTurn(selectedForkItem);
   const creationContext = resolveChapterCreationContext(
     chapterTarget ??
-      (selectedForkItem
+      (selectedChapterItem
         ? {
-            bindingId: selectedForkItem.bindingId,
-            turnItemId: selectedForkItem.turnItemId,
-            anchoredAtIso: selectedForkItem.createdAt,
-            excerptText: selectedForkItem.textPreview,
+            bindingId: selectedChapterItem.bindingId,
+            turnItemId: selectedChapterItem.turnItemId,
+            anchoredAtIso: selectedChapterItem.createdAt,
+            excerptText: selectedChapterItem.textPreview,
           }
         : null),
     loadedItems,
   );
   const forkTarget =
-    selectedForkItem ??
-    [...loadedItems]
-      .reverse()
-      .find(
-        (item) =>
-          item.runId !== null &&
-          (item.item.type === "user_message" || item.item.type === "assistant_message"),
-      ) ??
+    committedTurn(selectedTurn) ??
+    committedTurn(selectedForkItem) ??
+    [...loadedItems].reverse().find((item) => committedTurn(item) !== null) ??
     null;
   const fallbackChapterTitle = gt("Chapter");
   const defaultTitlePreview = creationContext
@@ -563,7 +569,10 @@ export function ConversationBranchHistory({
                     candidate.turnItemId === target.turnItemId &&
                     candidate.bindingId === target.bindingId,
                 );
-                if (item) setSelectedForkItem(item);
+                if (item) {
+                  setSelectedForkItem(item);
+                  onSelectCommittedTurn?.(item);
+                }
               }
               dispatchHistoryRailSelection(turn, projection, {
                 ...(onJumpToAnchor ? { onJumpToAnchor } : {}),
@@ -576,9 +585,36 @@ export function ConversationBranchHistory({
       </div>
 
       {railHidden ? (
-        <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-          {chapterPopoverContent}
-        </Popover>
+        <div data-slot="history-narrow-actions">
+          {onForkFromHere && forkTarget ? (
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              data-slot="history-fork-trigger"
+              data-narrow=""
+              aria-label={gt("Fork from here")}
+              onClick={() => onForkFromHere(forkTarget)}
+            >
+              <GitFork aria-hidden />
+            </Button>
+          ) : null}
+          <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
+            <PopoverTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  data-slot="chapter-popover-trigger"
+                  data-narrow=""
+                  aria-label={gt("Chapter marks")}
+                />
+              }
+            >
+              <Tag aria-hidden />
+            </PopoverTrigger>
+            {chapterPopoverContent}
+          </Popover>
+        </div>
       ) : null}
     </div>
   );

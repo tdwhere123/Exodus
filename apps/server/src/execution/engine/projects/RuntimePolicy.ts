@@ -37,11 +37,21 @@ export {
   whenProjectScoped,
 } from "../../../workspace/project/store/WorkspaceRuntimePolicy.ts";
 
+export const RuntimePolicyFailureReason = Schema.Literals([
+  "missing_record",
+  "rejected",
+  "storage",
+  "enumeration",
+  "snapshot_read",
+]);
+export type RuntimePolicyFailureReason = typeof RuntimePolicyFailureReason.Type;
+
 export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyResolveError>()(
   "RuntimePolicyResolveError",
   {
     projectId: ProjectId,
     providerInstanceId: ProviderInstanceId,
+    reason: RuntimePolicyFailureReason,
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -131,53 +141,77 @@ export function isolatedWorkerWorkspaceCwd(input: {
   return cwd.length > 0 ? cwd : null;
 }
 
+type AdmittedIsolatedLookup =
+  | { readonly _tag: "skip" }
+  | { readonly _tag: "cwd"; readonly cwd: string }
+  | { readonly _tag: "missing" }
+  | { readonly _tag: "read_failed"; readonly cause: unknown };
+
 const readAdmittedIsolatedCwd = Effect.fn("RuntimePolicyV2.readAdmittedIsolatedCwd")(function* (
   projectId: ProjectId,
-) {
-  if (isolatedWorkerAttemptId(projectId) === undefined) return null;
+): Effect.fn.Return<AdmittedIsolatedLookup> {
+  if (isolatedWorkerAttemptId(projectId) === undefined) return { _tag: "skip" };
   const snapshotId = yield* DispatchExecutionSnapshot;
-  if (snapshotId === undefined) return null;
+  if (snapshotId === undefined) return { _tag: "missing" };
   const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-  if (Option.isNone(sql)) return null;
+  if (Option.isNone(sql)) return { _tag: "read_failed", cause: "Sql client unavailable." };
   const snapshot = yield* readExecutionSnapshot({ snapshotId }).pipe(
     Effect.provideService(SqlClient.SqlClient, sql.value),
-    Effect.orElseSucceed(() => undefined),
+    Effect.map((value) => ({ ok: true as const, value })),
+    Effect.catch((cause) => Effect.succeed({ ok: false as const, cause })),
   );
-  const cwd = snapshot?.workspaceIdentity.cwd;
-  return typeof cwd === "string" && cwd.trim().length > 0 ? cwd : null;
+  if (!snapshot.ok) return { _tag: "read_failed", cause: snapshot.cause };
+  const cwd = snapshot.value?.workspaceIdentity.cwd;
+  return typeof cwd === "string" && cwd.trim().length > 0
+    ? { _tag: "cwd", cwd: cwd.trim() }
+    : { _tag: "missing" };
 });
 
 const resolveCwd = Effect.fn("RuntimePolicyV2.resolveCwd")(function* (
   projects: ProjectStore.ProjectStoreV2["Service"],
   input: Parameters<RuntimePolicyV2Shape["resolve"]>[0],
 ) {
-  const admittedCwd = yield* readAdmittedIsolatedCwd(input.thread.projectId);
+  const providerInstanceId = input.modelSelection.instanceId;
+  const admitted = yield* readAdmittedIsolatedCwd(input.thread.projectId);
+  if (admitted._tag === "read_failed") {
+    return yield* new RuntimePolicyResolveError({
+      projectId: input.thread.projectId,
+      providerInstanceId,
+      reason: "snapshot_read",
+      cause: admitted.cause,
+    });
+  }
   const isolatedCwd = isolatedWorkerWorkspaceCwd({
     projectId: input.thread.projectId,
     threadWorktreePath: input.thread.worktreePath,
-    admittedCwd,
+    admittedCwd: admitted._tag === "cwd" ? admitted.cwd : null,
   });
   if (isolatedCwd !== null) return isolatedCwd;
   const { projectId } = input.thread;
   if (isolatedWorkerAttemptId(projectId) !== undefined) {
     return yield* new RuntimePolicyResolveError({
       projectId,
-      providerInstanceId: input.modelSelection.instanceId,
+      providerInstanceId,
+      reason: "missing_record",
       cause: "Missing isolated worker cwd.",
     });
   }
-  const providerInstanceId = input.modelSelection.instanceId;
-  const project = yield* projects
-    .get(projectId)
-    .pipe(
-      Effect.mapError(
-        (cause) => new RuntimePolicyResolveError({ projectId, providerInstanceId, cause }),
-      ),
-    );
+  const project = yield* projects.get(projectId).pipe(
+    Effect.mapError(
+      (cause) =>
+        new RuntimePolicyResolveError({
+          projectId,
+          providerInstanceId,
+          reason: "storage",
+          cause,
+        }),
+    ),
+  );
   if (Option.isNone(project)) {
     return yield* new RuntimePolicyResolveError({
       projectId,
       providerInstanceId,
+      reason: "missing_record",
       cause: "Project not found.",
     });
   }
@@ -217,6 +251,7 @@ export const layerFromProjectStore: Layer.Layer<
           return yield* new RuntimePolicyResolveError({
             projectId: input.thread.projectId,
             providerInstanceId: input.modelSelection.instanceId,
+            reason: "enumeration",
             cause: "Active project enumeration failed.",
           });
         }

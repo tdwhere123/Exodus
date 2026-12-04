@@ -463,7 +463,7 @@ describe("ConnectedConversationWorkspace", () => {
     const html = render(mainId);
     expect(html).toContain('data-testid="main-header"');
     expect(html).toContain(`data-bot="${botId}"`);
-    expect(html).not.toContain('data-testid="search-bar"');
+    expect(html).toContain('data-testid="search-bar"');
     expect(html).toContain('data-testid="branch-rail" data-has-ruler="true"');
     expect(html).toContain(
       `data-testid="composer" data-conversation-id="${mainId}" data-has-top-slot="false"`,
@@ -472,7 +472,7 @@ describe("ConnectedConversationWorkspace", () => {
     expect(
       (mocked.headerProps.at(-1) as { readonly onOpenSearch?: unknown }).onOpenSearch,
     ).toBeUndefined();
-    expect(mocked.searchProps).toHaveLength(0);
+    expect(mocked.searchProps).toHaveLength(1);
     expect((mocked.branchRailProps.at(-1) as { readonly ruler?: unknown }).ruler).toBe(sampleRuler);
 
     const emptyHtml = renderToStaticMarkup(
@@ -485,7 +485,7 @@ describe("ConnectedConversationWorkspace", () => {
     expect(emptyHtml).toContain("Mira");
   });
 
-  it("composes a Room with header, view-bound composer, and no conversation search, inline companion, or branch rail", () => {
+  it("composes a Room with header, find bar, view-bound composer, and no inline companion or branch rail", () => {
     mocked.controlsRoomMessages = [roomHistoryMessage()];
     mocked.controlsResolveRoomBotName = () => "Mira";
 
@@ -496,10 +496,10 @@ describe("ConnectedConversationWorkspace", () => {
     expect(html).toContain(
       `data-testid="composer" data-conversation-id="${roomConversationId}" data-has-top-slot="false"`,
     );
-    expect(html).not.toContain('data-testid="search-bar"');
+    expect(html).toContain('data-testid="search-bar"');
     expect(html).not.toContain('data-testid="branch-rail"');
     expect(html).not.toContain('data-testid="main-header"');
-    expect(mocked.searchProps).toHaveLength(0);
+    expect(mocked.searchProps).toHaveLength(1);
   });
 
   it("mounts a Fork inside the fork layer with loaded Fork timeline items and a view-bound composer", () => {
@@ -507,7 +507,7 @@ describe("ConnectedConversationWorkspace", () => {
     const html = render(forkId);
     expect(html).toContain(`data-testid="fork-layer" data-fork="${forkId}" data-fork-items="1"`);
     expect(html).toContain(`data-testid="timeline" data-conversation="${forkId}"`);
-    expect(html).not.toContain('data-testid="search-bar"');
+    expect(html).toContain('data-testid="search-bar"');
     expect(html).toContain(`data-testid="composer" data-conversation-id="${forkId}"`);
     expect(
       (

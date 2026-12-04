@@ -63,34 +63,37 @@ type WorkerObservation = {
 };
 const encodeWorkerDeliveryJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
-export function definiteWorkerDispatchFailure(cause: unknown): string | null {
+const terminalPolicyReasons = new Set(["missing_record", "rejected"]);
+
+export type DispatchFailureAction =
+  | { readonly action: "fail"; readonly reason: string }
+  | { readonly action: "retry" }
+  | { readonly action: "unknown" };
+
+function terminalPolicyReason(value: unknown): string | null {
+  if (typeof value !== "object" || value === null || !("reason" in value)) return null;
+  const reason = (value as { readonly reason?: unknown }).reason;
+  if (typeof reason !== "string" || !terminalPolicyReasons.has(reason)) return null;
+  const cause = (value as { readonly cause?: unknown }).cause;
+  const detail =
+    typeof cause === "string" ? cause : "Worker dispatch was rejected by runtime policy.";
+  return detail.endsWith(".") ? detail : `${detail}.`;
+}
+
+/** A missing record or an explicit rejection is final. A lookup failure stays retryable. */
+export function dispatchFailureAction(cause: unknown, willRetry: boolean): DispatchFailureAction {
   const seen = new Set<unknown>();
   const queue: unknown[] = [cause];
-  let rejectedByPolicy = false;
   while (queue.length > 0) {
     const current = queue.shift();
     if (current === null || current === undefined || seen.has(current)) continue;
-    if (typeof current === "string") {
-      if (current.includes("Missing isolated worker cwd")) return "Missing isolated worker cwd.";
-      continue;
-    }
     if (typeof current !== "object") continue;
     seen.add(current);
-    const record = current as {
-      readonly _tag?: unknown;
-      readonly cause?: unknown;
-      readonly message?: unknown;
-    };
-    if (record._tag === "RuntimePolicyResolveError") rejectedByPolicy = true;
-    if (
-      typeof record.message === "string" &&
-      record.message.includes("Missing isolated worker cwd")
-    ) {
-      return "Missing isolated worker cwd.";
-    }
-    if ("cause" in record) queue.push(record.cause);
+    const terminal = terminalPolicyReason(current);
+    if (terminal !== null) return { action: "fail", reason: terminal };
+    if ("cause" in current) queue.push((current as { readonly cause?: unknown }).cause);
   }
-  return rejectedByPolicy ? "Worker dispatch was rejected by runtime policy." : null;
+  return willRetry ? { action: "retry" } : { action: "unknown" };
 }
 
 class WorkerDispatchError extends Schema.TaggedError<
@@ -450,12 +453,12 @@ const make = Effect.gen(function* () {
         Effect.catch((cause) =>
           Effect.gen(function* () {
             if (yield* settleConfirmed(attempt)) return;
-            const definite = definiteWorkerDispatchFailure(cause);
-            if (definite !== null) {
-              yield* failedDispatch(attempt, "failed", definite);
+            const action = dispatchFailureAction(cause, willRetry);
+            if (action.action === "fail") {
+              yield* failedDispatch(attempt, "failed", action.reason);
               return;
             }
-            if (!willRetry) {
+            if (action.action === "unknown") {
               yield* failedDispatch(
                 attempt,
                 "unknown",

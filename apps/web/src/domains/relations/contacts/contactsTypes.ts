@@ -86,7 +86,9 @@ export interface ContactsRailProps {
     readonly id: string;
     readonly title: string;
     readonly snippet: string;
+    readonly scope: "current" | "other";
   }[];
+  readonly chatSearchStatus?: "idle" | "pending" | "ready" | "limited" | "error";
   readonly onSelectChatHit?: (id: string) => void;
   readonly footerSlot?: ReactNode;
 }

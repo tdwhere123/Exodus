@@ -77,6 +77,7 @@ interface TimelineRowProps {
     | undefined;
   readonly onMarkChapterHere?: ((item: TimelineWindowItem) => void) | undefined;
   readonly onForkFromHere?: ((item: TimelineWindowItem) => void) | undefined;
+  readonly onSelectCommittedTurn?: ((item: TimelineWindowItem) => void) | undefined;
 }
 
 function ToolTraceRow({
@@ -125,10 +126,12 @@ function Message({
   row,
   latestKey,
   environmentId,
+  onSelectCommittedTurn,
 }: {
   readonly row: TimelineWindowItem;
   readonly latestKey: string | undefined;
   readonly environmentId: EnvironmentId | null;
+  readonly onSelectCommittedTurn: TimelineRowProps["onSelectCommittedTurn"];
 }) {
   const item = row.item;
   const gt = useGT();
@@ -140,12 +143,19 @@ function Message({
   );
   if (item.type !== "user_message" && item.type !== "assistant_message") return null;
 
+  const committed =
+    onSelectCommittedTurn !== undefined &&
+    row.runId !== null &&
+    item.status === "completed" &&
+    !streaming;
   return (
     <article
       data-slot="conversation-timeline-message"
       data-timeline-latest={latestKey}
       data-author={item.type === "user_message" ? "user" : "assistant"}
+      data-committed-turn={committed ? "" : undefined}
       aria-label={item.type === "user_message" ? gt("Your message") : gt("Assistant message")}
+      onClick={committed ? () => onSelectCommittedTurn(row) : undefined}
     >
       <TimelineMessageAttachments attachments={item.attachments} environmentId={environmentId} />
       {(liveText ?? (item.text || row.textPreview)) ? (
@@ -179,6 +189,7 @@ export function TimelineRow({
   onRespondRuntimeRequest,
   onRespondApproval,
   onRespondUserInput,
+  onSelectCommittedTurn,
 }: TimelineRowProps) {
   const gt = useGT();
   switch (row.kind) {
@@ -311,7 +322,12 @@ export function TimelineRow({
       return (
         <>
           {turn.type === "user_message" || turn.type === "assistant_message" ? (
-            <Message row={item} latestKey={latestKey} environmentId={environmentId} />
+            <Message
+              row={item}
+              latestKey={latestKey}
+              environmentId={environmentId}
+              onSelectCommittedTurn={onSelectCommittedTurn}
+            />
           ) : turn.type === "approval_request" || turn.type === "user_input_request" ? (
             <TimelineRuntimeRequestCard
               row={item}

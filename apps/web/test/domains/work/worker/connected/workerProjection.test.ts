@@ -149,11 +149,11 @@ describe("workerProjection", () => {
     expect(resourceItem?.waitingResourceNotice).toContain("1.0 GB free of 16 GB");
 
     const unknownItem = projected.find((item) => item.id === unknownWorkId);
-    expect(unknownItem?.status).toBe("unknown");
+    expect(unknownItem?.status).toBe("failed");
     expect(unknownItem?.group).toBe("needs_you");
     expect(unknownItem?.canCancel).toBe(true);
     expect(unknownItem?.canRetry).toBe(false);
-    expect(unknownItem?.unknownOutcomeNotice).toContain("Verifying outcome...");
+    expect(unknownItem?.unknownOutcomeNotice).toBeUndefined();
     expect(buildRetryWorkerEnvelope(unknownItem!.workItem, RequestId.make("req-retry"))).toBeNull();
     expect(
       buildCancelWorkerEnvelope(unknownItem!.workItem, RequestId.make("req-cancel")).command,

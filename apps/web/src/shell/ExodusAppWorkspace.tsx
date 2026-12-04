@@ -396,7 +396,9 @@ export function ExodusAppWorkspace() {
               alignOffset: 10,
               popoverSideOffset: 17,
               placement: activityDock.placement,
-              portalContainer: activityDock.portalContainer,
+              portalContainer: activityDock.placement
+                ? activityDock.portalContainer
+                : activityDock.flowContainer,
               mode: "docked",
             }}
             renderAnchor={(inboxAnchor) => (
