@@ -107,6 +107,7 @@ describe("EXODUS_VIEW_MANIFESTS", () => {
       "preview",
       "pr",
       "issue",
+      "workflow",
       "activity-feed",
       "background-work",
       "automation",

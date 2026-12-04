@@ -266,6 +266,7 @@ export function createViewRegistry(
   };
 }
 
+export const WORKFLOW_WORKBENCH_RUN_ID = "__workbench__";
 export const PROJECT_FILES_ROOT_PATH = "__project_root__";
 const PR_BROWSER_REPOSITORY = "__all__";
 const ISSUE_BROWSER_SCOPE = "__all__";
@@ -386,7 +387,9 @@ export function describeResourceTitle(ref: ResourceRef, translate: MessageResolv
     case "issue":
       return isIssueBrowserResource(ref) ? translate(msg("Issues")) : `${ref.scope} ${ref.key}`;
     case "workflow":
-      return ref.workflow ?? ref.runId;
+      return ref.runId === WORKFLOW_WORKBENCH_RUN_ID
+        ? translate(msg("Workflows"))
+        : (ref.workflow ?? ref.runId);
     case "device":
       return translate(msg("Device {id}", { id: ref.deviceId }));
     case "observation":

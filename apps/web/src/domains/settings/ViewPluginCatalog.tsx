@@ -39,7 +39,7 @@ export interface ViewPluginCatalogProps {
   readonly onToggleViewCapability?: ((capabilityId: string, enabled: boolean) => void) | undefined;
 }
 
-const PLANNED_PLUGIN_IDS: ReadonlySet<string> = new Set(["workflow", "device"]);
+const PLANNED_PLUGIN_IDS: ReadonlySet<string> = new Set(["device"]);
 
 const iconByKind: Readonly<Record<ViewCapabilityIconId, Icon>> = {
   git: GitBranch,
@@ -161,12 +161,7 @@ function resolveDefaultDescription(capability: ViewCapabilityToggle): ReactNode 
     return <T>Live interactive dev-server and web preview inside the workspace.</T>;
   }
   if (normalized.includes("workflow")) {
-    return (
-      <T>
-        Durable workflows currently run through agent and automation orchestration. User-facing
-        inspection and management is in development.
-      </T>
-    );
+    return <T>Inspect workflow runs, answer pending questions, and manage host definitions.</T>;
   }
   if (normalized.includes("device")) {
     return <T>iOS Simulator and Android Emulator panel integration, currently in development.</T>;

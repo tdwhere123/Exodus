@@ -213,7 +213,7 @@ export const EXODUS_VIEW_MANIFESTS: readonly AnyViewManifest[] = [
     domain: "environment",
     title: (ref, translate) => describeResourceTitle(ref, translate),
     icon: FlowArrow,
-    containers: ["resources", "activity"],
+    containers: ["resources", "activity", "focus"],
     identityKey: resourceRefIdentityKey,
     persistenceKey: resourceRefIdentityKey,
     widthHint: { preferredPx: 620, minPx: 500 },

@@ -179,7 +179,7 @@ describe("Settings rich interactive sections", () => {
     expect(html).not.toContain('opacity="0.2"');
   });
 
-  it("omits non-disableable core views and renders workflow & device in a Coming soon section without switches", () => {
+  it("offers a Workflow switch and renders Device in Coming soon", () => {
     const html = renderEn(
       <ViewPluginCatalog
         capabilities={[
@@ -202,7 +202,6 @@ describe("Settings rich interactive sections", () => {
             name: "Workflows",
             enabled: false,
             disableable: true,
-            comingSoon: true,
             icon: "workflow",
           },
           {
@@ -225,7 +224,7 @@ describe("Settings rich interactive sections", () => {
     expect(html).toContain("Mobile Devices");
     expect(html).toContain("In development");
     expect(html).toContain('data-coming-soon=""');
-    expect(html).not.toContain('aria-label="Workflows"');
+    expect(html).toContain('aria-label="Workflows"');
     expect(html).not.toContain('aria-label="Mobile Devices"');
   });
 

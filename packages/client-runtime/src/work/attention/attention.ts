@@ -15,6 +15,8 @@ import type {
 import type { ObservationDelivery } from "@exodus/contracts/observation";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { WorkWaitingReason } from "@exodus/contracts/work";
+import type { WorkflowQuestion } from "@exodus/contracts/workflow";
+import { readWorkflowQuestion } from "../../workflow/run/workflows.ts";
 
 import { selectPendingProjectGrantRequests } from "../../access/project-grants/selectors.ts";
 import { buildObservationNotificationFeed } from "../../observation/awareness/feeds.ts";
@@ -56,6 +58,7 @@ export interface ThreadAttentionInput {
 export type PendingAttentionKind =
   | "runtime_approval"
   | "runtime_user_input"
+  | "workflow_question"
   | "work_waiting"
   | "automation_approval"
   | "project_grant_required";
@@ -70,6 +73,7 @@ export interface PendingAttentionItem {
   readonly threadId: ThreadId | null;
   readonly runtimeRequestId?: RuntimeRequestId;
   readonly projectGrantRequestId?: ProjectGrantRequestId;
+  readonly workflowQuestion?: WorkflowQuestion;
   readonly waitingReason: WorkWaitingReason | null;
   readonly title: string;
   readonly detail: string | null;
@@ -99,6 +103,7 @@ export interface ActivityFeedItem {
 const ATTENTION_KIND_PRIORITY: Record<PendingAttentionKind, number> = {
   runtime_approval: 0,
   runtime_user_input: 1,
+  workflow_question: 1,
   project_grant_required: 2,
   automation_approval: 3,
   work_waiting: 4,
@@ -358,6 +363,7 @@ export function pendingAttentionItems(input: {
   readonly domainState: DomainProjectionState;
   readonly observationState?: ObservationProjectionState;
   readonly threads?: Iterable<ThreadAttentionInput>;
+  readonly workflowQuestions?: ReadonlyArray<WorkflowQuestion>;
   readonly botId?: BotId;
   readonly projectId?: ProjectId;
   readonly resolve?: MFunctionType;
@@ -368,11 +374,31 @@ export function pendingAttentionItems(input: {
   const runtimeWorkItemIds = new Set(
     runtime.flatMap((item) => (item.workItemId === null ? [] : [item.workItemId])),
   );
-  const items = [
+  const items: PendingAttentionItem[] = [
     ...runtime,
     ...collectDomainAttentionItems(input.domainState, input, resolve, runtimeWorkItemIds),
     ...collectAutomationAttentionItems(observationState, input, resolve),
   ];
+  if (input.botId === undefined && input.projectId === undefined) {
+    for (const question of input.workflowQuestions ?? []) {
+      const { title, body } = readWorkflowQuestion(question);
+      items.push({
+        id: `workflow-question:${JSON.stringify([question.runId, question.name, question.askedAt])}`,
+        kind: "workflow_question",
+        botId: null,
+        projectId: null,
+        workItemId: null,
+        ruleId: null,
+        threadId: null,
+        workflowQuestion: question,
+        waitingReason: null,
+        title,
+        detail: body,
+        occurredAt: question.askedAt,
+        target: { kind: "workflow", runId: question.runId },
+      });
+    }
+  }
 
   items.sort(
     (left, right) =>

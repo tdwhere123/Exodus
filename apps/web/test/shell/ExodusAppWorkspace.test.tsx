@@ -305,6 +305,14 @@ describe("ExodusAppWorkspace default shell cutover", () => {
       const snapshot = store.getSnapshot();
       const unboundPool = buildWorkspaceViewPool(store.registry, snapshot, null, m, []);
       expect(unboundPool.some(({ kind }) => kind === "git")).toBe(false);
+      expect(unboundPool.some(({ kind }) => kind === "workflow")).toBe(false);
+      expect(store.setViewKindEnabled("workflow", true)).toBe(true);
+      expect(buildWorkspaceViewPool(store.registry, store.getSnapshot(), null, m)).toContainEqual(
+        expect.objectContaining({
+          kind: "workflow",
+          resource: { kind: "workflow", runId: "__workbench__" },
+        }),
+      );
 
       // Single registered project: opens Git / PR / Issue directly for that project, terminal prompts bind.
       const openedSingle: unknown[] = [];

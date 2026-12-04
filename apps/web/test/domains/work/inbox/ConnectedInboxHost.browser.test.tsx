@@ -48,6 +48,47 @@ function InboxHarness(
   );
 }
 
+it("routes workflow questions from Attention and Inbox to the exact run and question", async () => {
+  const dispatch = vi.fn(async () => true);
+  const question = {
+    runId: "release-3",
+    name: "approve-release",
+    request: { title: "Ship the release?", choices: ["Ship release", "Hold release"] },
+    askedAt: timestamp,
+    thread: null,
+  };
+  const present = (waiting: boolean) => {
+    const projection = projectAttention({
+      domainState: emptyDomainProjectionState,
+      observationState: emptyObservation,
+      workflowQuestions: waiting ? [question] : [],
+    });
+    return (
+      <>
+        <InboxHarness
+          initialSlot="inbox"
+          projection={projection}
+          dispatch={dispatch}
+          onOpenResource={vi.fn()}
+          onViewAllActivity={vi.fn()}
+        />
+        <AttentionWorkspace pendingItems={projection.card.pendingItems} dispatch={dispatch} />
+      </>
+    );
+  };
+  await using screen = await render(present(true));
+  const choices = screen.getByRole("button", { name: "Ship release" });
+  expect(choices.elements()).toHaveLength(2);
+  await choices.first().click();
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+    channel: "workflow",
+    input: { runId: "release-3", name: "approve-release", choice: "Ship release" },
+  });
+  expect(choices.elements()).toHaveLength(2);
+  await screen.rerender(present(false));
+  await expect.poll(() => choices.elements().length).toBe(0);
+});
+
 it("switches one dock between Companion and Inbox without dispatching on hover or open", async () => {
   const dispatch = vi.fn(async () => true);
   const work = workItem("running");

@@ -318,7 +318,7 @@ interface CatalogPluginDescriptor {
   readonly comingSoon?: boolean | undefined;
 }
 
-const PLANNED_VIEW_KINDS: ReadonlySet<string> = new Set(["workflow", "device"]);
+const PLANNED_VIEW_KINDS: ReadonlySet<string> = new Set(["device"]);
 
 function describeCatalogPlugin(
   kind: ResourceRefKind,
@@ -391,13 +391,10 @@ function describeCatalogPlugin(
       return {
         name: translate(msg("Workflows")),
         description: translate(
-          msg(
-            "Durable workflows currently run through agent and automation orchestration. User-facing inspection and management is in development.",
-          ),
+          msg("Inspect workflow runs, answer pending questions, and manage host definitions."),
         ),
         category: "workflow",
         icon: "workflow",
-        comingSoon: true,
       };
     case "device":
       return {
