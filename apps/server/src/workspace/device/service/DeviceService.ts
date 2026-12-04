@@ -490,6 +490,26 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     }
     return { hostId: located.value.hostId, deviceId: located.value.id };
   });
+  // The list and the control slot are separate. A device that has gone offline is absent from
+  // the list, and release must still clear the slot that is blocking the next viewer.
+  const releasedControlDevice = Effect.fn("DeviceService.releasedControlDevice")(function* (input: {
+    readonly hostId?: DeviceHostId | undefined;
+    readonly deviceId: DeviceId;
+  }) {
+    if (input.hostId !== undefined) return { hostId: input.hostId, deviceId: input.deviceId };
+    const held = control.snapshot().devices.flatMap((entry) =>
+      entry.deviceId === input.deviceId && entry.controllerId !== null && entry.hostId !== undefined
+        ? [entry.hostId]
+        : [],
+    );
+    if (held.length > 1) {
+      return yield* new DeviceHostAmbiguousError({
+        deviceId: input.deviceId,
+        hosts: held.map((id) => ({ id })),
+      });
+    }
+    return { hostId: held[0] ?? LOCAL_DEVICE_HOST_ID, deviceId: input.deviceId };
+  });
 
   // Sessions live in memory, so this removes every launcher a previous run left behind.
   yield* pruneLaunchers;
@@ -675,7 +695,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         readonly deviceId: DeviceId;
         readonly hostId?: DeviceHostId | undefined;
       }) {
-        const device = yield* resolvedControlDevice(input);
+        const device = yield* releasedControlDevice(input);
         return yield* control.release({
           viewerId: input.viewerId,
           hostId: device.hostId,

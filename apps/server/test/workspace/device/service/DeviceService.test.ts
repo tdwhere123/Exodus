@@ -3179,4 +3179,91 @@ describe("locating a device id across hosts", () => {
       Effect.scoped,
     ),
   );
+
+  it.effect("releases a held device after it leaves the list, then lets a new viewer take it", () =>
+    Effect.gen(function* () {
+      const { service, settings, devices } = yield* fixture();
+      yield* Ref.update(settings, (current) => ({ ...current, enableDeviceSupport: true }));
+      const phone = {
+        id: "iPhone",
+        name: "iPhone",
+        platform: "ios" as const,
+        version: "test",
+        booted: true,
+        physical: false,
+      };
+      devices.push(phone);
+      yield* service.list;
+      const deviceId = DeviceId.make("iPhone");
+      yield* service.takeControl({
+        viewerId: "person",
+        hostId: LOCAL_DEVICE_HOST_ID,
+        deviceId,
+      });
+      devices.splice(0, devices.length);
+      yield* service.list;
+      expect((yield* service.state).devices.some((device) => device.id === "iPhone")).toBe(false);
+      const released = yield* service.releaseControl({
+        viewerId: "person",
+        hostId: LOCAL_DEVICE_HOST_ID,
+        deviceId,
+      });
+      expect(
+        released.devices.find((entry) => entry.deviceId === deviceId)?.controllerId,
+      ).toBeNull();
+      devices.push(phone);
+      yield* service.list;
+      const taken = yield* service.takeControl({
+        viewerId: "other",
+        hostId: LOCAL_DEVICE_HOST_ID,
+        deviceId,
+      });
+      expect(taken.devices.find((entry) => entry.deviceId === deviceId)?.controllerId).toBe(
+        "other",
+      );
+    }),
+  );
+
+  it.effect("releases the one held slot when the host is omitted, and rejects several", () =>
+    withTwoHosts((service) =>
+      Effect.gen(function* () {
+        const deviceId = DeviceId.make("Pixel_10");
+        yield* service.takeControl({
+          viewerId: "person",
+          hostId: LOCAL_DEVICE_HOST_ID,
+          deviceId,
+        });
+        const released = yield* service.releaseControl({ viewerId: "person", deviceId });
+        expect(
+          released.devices.find((entry) => entry.hostId === LOCAL_DEVICE_HOST_ID)?.controllerId,
+        ).toBeNull();
+        yield* service.takeControl({ viewerId: "person", hostId: LOCAL_DEVICE_HOST_ID, deviceId });
+        yield* service.takeControl({ viewerId: "person", hostId: macMini.id, deviceId });
+        const ambiguous = yield* service
+          .releaseControl({ viewerId: "person", deviceId })
+          .pipe(Effect.flip);
+        expect(ambiguous).toMatchObject({ _tag: "DeviceHostAmbiguousError", deviceId });
+        const stillHeld = yield* service.releaseControl({
+          viewerId: "nobody",
+          hostId: LOCAL_DEVICE_HOST_ID,
+          deviceId,
+        });
+        expect(
+          stillHeld.devices.find((entry) => entry.hostId === LOCAL_DEVICE_HOST_ID)?.controllerId,
+        ).toBe("person");
+        expect(stillHeld.devices.find((entry) => entry.hostId === macMini.id)?.controllerId).toBe(
+          "person",
+        );
+        const one = yield* service.releaseControl({
+          viewerId: "person",
+          hostId: macMini.id,
+          deviceId,
+        });
+        expect(one.devices.find((entry) => entry.hostId === macMini.id)?.controllerId).toBeNull();
+        expect(
+          one.devices.find((entry) => entry.hostId === LOCAL_DEVICE_HOST_ID)?.controllerId,
+        ).toBe("person");
+      }),
+    ),
+  );
 });

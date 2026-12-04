@@ -9,11 +9,16 @@ import * as Layer from "effect/Layer";
 import { HttpRouter, HttpServer } from "effect/http";
 import * as Socket from "effect/socket/Socket";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
-import { AuthSessionId } from "@exodus/contracts/protocol/identity";
-import { LOCAL_DEVICE_HOST_ID } from "@exodus/contracts/workspace";
+import { AuthSessionId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { DeviceId, DeviceOperationError, LOCAL_DEVICE_HOST_ID } from "@exodus/contracts/workspace";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as EnvironmentAuth from "../../../../src/access/session/EnvironmentAuth.ts";
 import * as SessionStore from "../../../../src/access/session/store/SessionStore.ts";
+import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
+import * as DeviceHost from "../../../../src/workspace/device/hosts/DeviceHost.ts";
 import * as DeviceService from "../../../../src/workspace/device/service/DeviceService.ts";
 import * as DeviceHubProxy from "../../../../src/transport/http/routes/DeviceHubProxy.ts";
 
@@ -105,6 +110,197 @@ it.effect("preserves binary input and admission frames through the real socket p
     yield* Deferred.succeed(invalidated, undefined);
     yield* Effect.promise(() => Promise.all([closed, upstreamClosed.promise]));
   }),
+);
+
+it.effect(
+  "forwards human input only after a failed launcher close is confirmed",
+  () =>
+    Effect.gen(function* () {
+      const hub = yield* Effect.acquireRelease(
+        Effect.sync(() => new NodeWS.WebSocketServer({ port: 0 })),
+        (server) =>
+          Effect.promise(
+            () =>
+              new Promise<void>((resolve) => {
+                for (const client of server.clients) client.terminate();
+                server.close(() => resolve());
+              }),
+          ),
+      );
+      if (!hub.address())
+        yield* Effect.promise(() => new Promise<void>((resolve) => hub.once("listening", resolve)));
+      const address = hub.address();
+      if (typeof address !== "object" || !address) throw new Error("Missing hub port");
+      const fromClient: number[][] = [];
+      const delivered = Promise.withResolvers<void>();
+      hub.on("connection", (socket) => {
+        socket.send(Uint8Array.of(0x83));
+        socket.on("message", (data) => {
+          const bytes = Array.from(data as Buffer);
+          fromClient.push(bytes);
+          if (bytes[0] === 0x03) delivered.resolve();
+        });
+      });
+      let failRelease = true;
+      const phone = {
+        id: "Phone",
+        name: "Phone",
+        platform: "ios" as const,
+        version: "test",
+        booted: true,
+        physical: false,
+      };
+      const ready: DeviceHost.DeviceHostReady = {
+        nodePath: process.execPath,
+        hub: { origin: `http://127.0.0.1:${address.port}` },
+        devices: {
+          list: Effect.succeed({ devices: [phone], detail: undefined }),
+          boot: (device) => Effect.succeed(device.id),
+          attach: () => Effect.void,
+          shutdown: () => Effect.void,
+          screenshot: () => Effect.succeed(new Uint8Array()),
+        },
+        run: () => Effect.succeed({ code: 0, stdout: " V....D libx264", stderr: "" }),
+        helpers: { serveSimAxSettings: null, serveSimCli: null },
+      };
+      const host: DeviceHost.DeviceHost["Service"] = {
+        id: LOCAL_DEVICE_HOST_ID,
+        label: "This machine",
+        summary: Effect.succeed({
+          id: LOCAL_DEVICE_HOST_ID,
+          kind: "local",
+          label: "This machine",
+          platforms: [
+            { platform: "ios", available: true },
+            { platform: "android", available: true },
+          ],
+          hubInstalled: true,
+          agentDeviceInstalled: true,
+        }),
+        platformAvailability: (platform) => Effect.succeed({ platform, available: true }),
+        ensureReady: () => Effect.succeed(ready),
+        ensureAgentReady: () =>
+          Effect.succeed({
+            ...ready,
+            agentDevice: { baseUrl: "http://agent.test", token: "test", entryPath: "/agent" },
+          }),
+        current: Effect.succeed(ready),
+        stopAgent: Effect.void,
+        stop: Effect.void,
+      };
+      const service = yield* DeviceService.makeWithHosts(
+        new Map([[host.id, host]]),
+        undefined,
+        () => Effect.succeed("/host.json"),
+        undefined,
+        {
+          bind: ({ session }) => Effect.succeed(session),
+          prune: () => Effect.void,
+          release: () =>
+            failRelease
+              ? Effect.fail(
+                  new DeviceOperationError({
+                    operation: "agent-device.close",
+                    reason: "command_failed",
+                    cause: "close failed",
+                  }),
+                )
+              : Effect.void,
+        },
+      ).pipe(
+        Effect.provide(NodeCrypto.layer),
+        Effect.provide(
+          ServerSettings.layerTest({
+            enableDeviceSupport: true,
+            enableAgentDeviceAccess: true,
+          }),
+        ),
+      );
+      yield* service.configure({ enabled: true, agentAccessEnabled: true });
+      const threadId = ThreadId.make("handoff-input");
+      const session = yield* service.open({ threadId, deviceId: DeviceId.make("Phone"), platform: "ios" });
+      expect(
+        Option.isSome(
+          yield* service.agentLauncher({
+            threadId,
+            hostId: session.hostId,
+            deviceId: session.deviceId,
+            targetArgs: [],
+          }),
+        ),
+      ).toBe(true);
+      const pending = yield* Deferred.make<void>();
+      yield* Effect.forkChild(
+        service.controlChanges().pipe(
+          Stream.runForEach((event) =>
+            event.devices.some(
+              (device) =>
+                device.hostId === LOCAL_DEVICE_HOST_ID &&
+                device.deviceId === "Phone" &&
+                device.handoff === "pending",
+            )
+              ? Deferred.succeed(pending, undefined).pipe(Effect.ignore)
+              : Effect.void,
+          ),
+        ),
+      );
+      const invalidated = yield* Deferred.make<void>();
+      const services = yield* Layer.build(
+        HttpRouter.serve(DeviceHubProxy.layer, { disableListenLog: true }).pipe(
+          Layer.provideMerge(NodeHttpServer.layerTest),
+          Layer.provide(
+            Layer.mock(SessionStore.SessionStore, {
+              cookieName: "test",
+              legacyCookieName: undefined,
+              awaitInvalidation: () => Deferred.await(invalidated),
+            }),
+          ),
+          Layer.provide(
+            Layer.succeed(EnvironmentAuth.EnvironmentAuth, {
+              authenticateWebSocketUpgrade: () =>
+                Effect.succeed({
+                  sessionId: AuthSessionId.make("test"),
+                  subject: "test",
+                  method: "bearer-access-token",
+                  scopes: [AuthOrchestrationOperateScope],
+                }),
+            } as unknown as EnvironmentAuth.EnvironmentAuth["Service"]),
+          ),
+          Layer.provide(Layer.succeed(DeviceService.DeviceService, service)),
+        ),
+      );
+      const origin = HttpServer.formatAddress(
+        Context.get(services, HttpServer.HttpServer).address,
+      ).replace(/^http/, "ws");
+      const client = yield* Effect.acquireRelease(
+        Effect.sync(
+          () =>
+            new WebSocket(
+              `${origin}/api/device-hub/vendor/serve-sim/helper/ws?device=Phone&wsTicket=test`,
+            ),
+        ),
+        (socket) => Effect.sync(() => socket.close()),
+      );
+      client.binaryType = "arraybuffer";
+      const admitted = Promise.withResolvers<void>();
+      client.addEventListener("error", () => admitted.reject(new Error("Proxy failed")));
+      client.addEventListener("message", () => admitted.resolve());
+      yield* Effect.promise(() => admitted.promise);
+      client.send(Uint8Array.of(0x03, 1));
+      yield* Deferred.await(pending);
+      expect(fromClient).toEqual([]);
+      failRelease = false;
+      const confirmed = yield* service.takeControl({
+        viewerId: "test",
+        hostId: LOCAL_DEVICE_HOST_ID,
+        deviceId: DeviceId.make("Phone"),
+      });
+      expect(
+        confirmed.devices.find((device) => device.deviceId === "Phone")?.handoff,
+      ).toBeUndefined();
+      yield* Effect.promise(() => delivered.promise);
+      expect(fromClient).toEqual([[0x03, 1]]);
+    }),
 );
 
 it.live("closes an upstream socket that is still connecting without an unhandled error", () =>

@@ -5,7 +5,12 @@ import {
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
 } from "@exodus/contracts/access";
-import { DeviceNotFoundError, type DeviceError } from "@exodus/contracts/workspace";
+import {
+  DeviceNotFoundError,
+  type DeviceControlSnapshot,
+  type DeviceError,
+} from "@exodus/contracts/workspace";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -131,6 +136,18 @@ const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
   );
   return HttpServerResponse.empty();
 });
+
+const admitsInput = (
+  snapshot: DeviceControlSnapshot,
+  hostId: string,
+  deviceId: string,
+  viewerId: string,
+) => {
+  const entry = snapshot.devices.find(
+    (device) => device.hostId === hostId && device.deviceId === deviceId,
+  );
+  return entry?.controllerId === viewerId && entry.handoff !== "pending";
+};
 
 const pumpFrames =
   /* Frame pumping runs continuously; a span per frame stream adds no diagnostic value. */
@@ -260,27 +277,40 @@ const handler = Effect.gen(function* () {
   }
   const upstreamUrl = routed?.url ?? `${ready.hub.origin}${hubPath}${search}`;
   const deviceId = upstreamSearch.get("device");
+  const hostId = ready.hostId;
+  const viewerId = session.sessionId;
+  // One claim per socket. A pending launcher handoff stays on the control stream until a later
+  // take confirms the close; input frames wait for that entry and are not written before it.
+  const gate = yield* Deferred.make<void, DeviceError>();
+  let claimed = false;
   const claimControl =
     upgrade && controlsDevice && deviceId !== null && devices.takeControl !== undefined
-      ? devices
-          .takeControl({
-            viewerId: session.sessionId,
-            hostId: ready.hostId,
-            deviceId,
-          })
-          .pipe(
-            Effect.catchTags({
-              DeviceHostAmbiguousError: (error) =>
-                Effect.fail(
-                  new DeviceNotFoundError({ hostId: ready.hostId, deviceId: error.deviceId }),
+      ? Effect.gen(function* () {
+          if (!claimed) {
+            claimed = true;
+            yield* Deferred.into(
+              devices.takeControl({ viewerId, hostId, deviceId }).pipe(
+                Effect.catchTags({
+                  DeviceHostAmbiguousError: (error) =>
+                    Effect.fail(new DeviceNotFoundError({ hostId, deviceId: error.deviceId })),
+                  DeviceOnOtherHostError: (error) =>
+                    Effect.fail(new DeviceNotFoundError({ hostId, deviceId: error.deviceId })),
+                }),
+                Effect.flatMap((snapshot) =>
+                  admitsInput(snapshot, hostId, deviceId, viewerId)
+                    ? Effect.void
+                    : devices.controlChanges().pipe(
+                        Stream.filter((next) => admitsInput(next, hostId, deviceId, viewerId)),
+                        Stream.take(1),
+                        Stream.runDrain,
+                      ),
                 ),
-              DeviceOnOtherHostError: (error) =>
-                Effect.fail(
-                  new DeviceNotFoundError({ hostId: ready.hostId, deviceId: error.deviceId }),
-                ),
-            }),
-            Effect.asVoid,
-          )
+              ),
+              gate,
+            );
+          }
+          yield* Deferred.await(gate);
+        })
       : undefined;
   if (upgrade) {
     return yield* Effect.raceFirst(
