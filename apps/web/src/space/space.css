@@ -110,8 +110,17 @@
   background-color: var(--ex-canvas);
 }
 
-[data-exodus-shell] [data-ex-activity-column][data-right-dock="open"] [data-slot="conversation-timeline-stage"] {
+[data-exodus-shell]
+  [data-ex-activity-column][data-right-dock="open"]
+  [data-slot="conversation-timeline-stage"] {
   padding-inline-end: var(--ex-right-dock-reserve);
+}
+
+/* The composer is absolute, so stage padding does not move its centered lane. */
+[data-exodus-shell]
+  [data-ex-activity-column][data-right-dock="open"]
+  [data-slot="conversation-timeline-composer"] {
+  inset-inline-end: var(--ex-right-dock-reserve);
 }
 
 [data-exodus-shell] [data-ex-activity-tabs] {

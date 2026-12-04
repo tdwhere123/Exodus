@@ -8,6 +8,8 @@ import {
   subscribeActivityColumn,
 } from "~/space/layout/activityColumn";
 import { CENTER_ACTIVITY_MIN_WIDTH_PX } from "~/space/layout/layoutSizing";
+import "~/domains/conversation/timeline/timeline.css";
+import "~/domains/interaction/composer/composer.css";
 import "~/space/space.css";
 
 import { render } from "../../../render";
@@ -94,8 +96,12 @@ function OpenColumn({ width }: { readonly width: number }) {
         <div
           data-slot="conversation-timeline-stage"
           data-testid="timeline"
-          style={{ boxSizing: "border-box", width: "100%", height: 400 }}
-        />
+          style={{ boxSizing: "border-box", width: "100%", height: "100%" }}
+        >
+          <div data-slot="conversation-timeline-composer">
+            <div data-slot="exodus-composer" data-testid="composer" style={{ height: 48 }} />
+          </div>
+        </div>
         <p data-testid="dock-width">{placement?.width ?? "closed"}</p>
       </div>
     </div>
@@ -195,6 +201,11 @@ describe("activity right dock placement", () => {
     expect(timelineContentWidth(wide.container)).toBeGreaterThanOrEqual(
       CENTER_ACTIVITY_MIN_WIDTH_PX,
     );
+    const composer = wide.container.querySelector("[data-testid='composer']");
+    if (!(composer instanceof HTMLElement)) throw new Error("composer is missing");
+    expect(getComputedStyle(composer).maxWidth).toBe("740px");
+    const reservedBandLeft = wideColumn.getBoundingClientRect().right - 328;
+    expect(composer.getBoundingClientRect().right).toBeLessThanOrEqual(reservedBandLeft + 0.5);
 
     await using narrow = await render(<OpenColumn width={360} />);
     await vi.waitFor(() => {
