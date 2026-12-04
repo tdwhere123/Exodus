@@ -128,12 +128,13 @@ describe("Contacts rail", () => {
     expect(full).toContain("Model not ready");
     expect(full).toContain('data-slot="room-coordinator-mark"');
     const compact = render({ ...props, collapsed: true });
+    expect(compact).toContain('data-collapsed="true"');
     expect(compact).toContain('aria-label="Study');
     expect(compact).toContain('aria-label="Create Room"');
     expect(compact).toContain('aria-label="Create Bot"');
-    expect(compact).not.toContain('data-relation="contact-copy"');
-    expect(compact).not.toContain('data-relation="contact-group-toggle"');
-    expect(compact).not.toContain('data-slot="expandable-search"');
+    expect(compact).toContain('data-relation="contact-copy" aria-hidden="true"');
+    expect(compact).toContain('data-relation="contact-group-header" aria-hidden="true"');
+    expect(compact).toContain('data-relation="contacts-search" aria-hidden="true"');
   });
 
   it("never renders the hover contact-inspect button and frames portraits with optical PortraitStage", () => {
@@ -210,10 +211,18 @@ describe("Contacts rail", () => {
     });
 
     expect(html).toContain('data-relation="contact-archived-toggle"');
+    expect(html).toContain('aria-expanded="false"');
     expect(html).toContain("Archived (1)");
-    expect(html).toContain('data-attention="archived"');
+    expect(html).not.toContain('data-attention="archived"');
     expect(html).toContain('data-relation="contacts-footer"');
     expect(html).toContain("Settings");
+
+    const searchedArchived = render({
+      bots: [bot, archived],
+      searchQuery: "ArchiveBot",
+    });
+    expect(searchedArchived).toContain('data-attention="archived"');
+    expect(searchedArchived).toContain("ArchiveBot");
   });
 
   it("exposes right-click context menu actions per bot lifecycle without adding hover inspect buttons", () => {

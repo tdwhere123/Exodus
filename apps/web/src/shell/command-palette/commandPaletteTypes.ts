@@ -292,5 +292,6 @@ export interface ConnectedExodusCommandPaletteProps extends CommandPaletteAction
   readonly optionalViews?: readonly CommandPaletteOptionalViewInput[] | undefined;
   readonly extraCommands?: readonly CommandPaletteCustomCommandInput[] | undefined;
   readonly shortcutEnabled?: boolean | undefined;
+  readonly onBeforeNavigate?: (() => void) | undefined;
   readonly className?: string | undefined;
 }

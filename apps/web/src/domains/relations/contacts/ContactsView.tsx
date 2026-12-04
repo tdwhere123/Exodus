@@ -1,4 +1,6 @@
 import type { BotPresenceJumpTarget } from "@exodus/client-runtime/bot";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type {
   BotId,
   ConversationId,
@@ -62,6 +64,42 @@ function resolveDefaultJumpConversationId(target: BotPresenceJumpTarget): Conver
   }
 }
 
+function buildLatestMessagePreviewByConversationId(
+  domainState: DomainProjectionState,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+): Readonly<Record<string, string>> {
+  const threadById = new Map(threads.map((thread) => [thread.id, thread]));
+  const previews: Record<string, string> = {};
+
+  for (const current of Object.values(domainState.currentBindings)) {
+    const binding = domainState.bindings[current.bindingId];
+    if (!binding?.conversationId) continue;
+    const text = threadById
+      .get(binding.threadId)
+      ?.source.latestVisibleMessage?.text.replace(/\s+/g, " ")
+      .trim();
+    if (text) {
+      previews[binding.conversationId] = text;
+    }
+  }
+
+  const latestTimestampByConversationId = new Map<string, string>();
+  for (const binding of Object.values(domainState.bindings)) {
+    if (!binding.conversationId || previews[binding.conversationId]) continue;
+    const latestMessage = threadById.get(binding.threadId)?.source.latestVisibleMessage;
+    const text = latestMessage?.text.replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    const updatedAt = String(latestMessage?.updatedAt ?? binding.updatedAt ?? "");
+    const previousTimestamp = latestTimestampByConversationId.get(binding.conversationId);
+    if (previousTimestamp === undefined || updatedAt > previousTimestamp) {
+      latestTimestampByConversationId.set(binding.conversationId, updatedAt);
+      previews[binding.conversationId] = text;
+    }
+  }
+
+  return previews;
+}
+
 export default function ContactsView({
   environmentId,
   collapsed = false,
@@ -105,6 +143,11 @@ export default function ContactsView({
       ? []
       : allThreadShells.filter((thread) => thread.environmentId === targetEnvironmentId);
 
+  const latestMessagePreviewByConversationId = buildLatestMessagePreviewByConversationId(
+    domain.state,
+    threads,
+  );
+
   const projected = mapDomainProjectionToContacts({
     domainState: domain.state,
     observationState: observation.state,
@@ -113,6 +156,7 @@ export default function ContactsView({
     physicalResourceWait: physicalResource.waitSummary,
     physicalResourceAdmission: physicalResource.admission.state,
     projects,
+    latestMessagePreviewByConversationId,
     resolve: resolveMessage,
   });
 
@@ -207,6 +251,8 @@ export default function ContactsView({
     const conversationId = resolveDefaultJumpConversationId(target);
     if (conversationId) {
       selectConversation(conversationId);
+    } else if (target.kind === "pending_attention") {
+      onOpenResource?.({ kind: "attention" });
     } else if (
       target.kind === "lifecycle_anomaly" &&
       (target.target === "bot_config" || target.target === "model_settings")

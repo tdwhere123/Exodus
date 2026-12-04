@@ -1,9 +1,9 @@
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 
-// Inter-component layer: a crisp frosted settle from the rail side, no overshoot.
-const CARD_TRANSITION = { duration: 0.19, ease: [0.22, 0.61, 0.36, 1] } as const;
-const CARD_HIDDEN = { opacity: 0, x: 10, scale: 0.96 } as const;
-const CARD_SHOWN = { opacity: 1, x: 0, scale: 1 } as const;
+import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
+
+// Inter-component layer: a crisp frosted settle from the rail side, gliding smoothly across nodes.
+const CARD_ENTER_EXIT_OFFSET = { opacity: 0, x: 10, scale: 0.96 } as const;
 
 export function BranchRailPreviewCard({
   role,
@@ -22,6 +22,8 @@ export function BranchRailPreviewCard({
   readonly landmarkLabel: string | undefined;
   readonly top: number;
 }) {
+  const reducedMotion = useReducedMotion() === true;
+
   return (
     <motion.div
       aria-hidden
@@ -29,11 +31,15 @@ export function BranchRailPreviewCard({
       data-branch-part="preview"
       data-ex-glass="dropdown"
       className="rounded-xl"
-      style={{ top }}
-      initial={CARD_HIDDEN}
-      animate={CARD_SHOWN}
-      exit={CARD_HIDDEN}
-      transition={CARD_TRANSITION}
+      style={{ top: 0 }}
+      initial={
+        reducedMotion
+          ? { opacity: 1, x: 0, scale: 1, y: top }
+          : { ...CARD_ENTER_EXIT_OFFSET, y: top }
+      }
+      animate={{ opacity: 1, x: 0, scale: 1, y: top }}
+      exit={reducedMotion ? { opacity: 0, y: top } : { ...CARD_ENTER_EXIT_OFFSET, y: top }}
+      transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
     >
       <div data-branch-part="preview-head">
         <span aria-hidden data-branch-part="preview-dot" data-role={role} />

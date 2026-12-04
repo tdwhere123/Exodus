@@ -7,11 +7,14 @@ import {
   CaretDown,
   CaretRight,
   CaretUpDown,
+  Check,
   Clock,
   DotsThree,
   FolderSimple,
   GitFork,
   IdentificationCard,
+  Lock,
+  MinusCircle,
   Wrench,
 } from "~/ui/icons";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/collapsible";
@@ -131,6 +134,8 @@ function CompanionDetails({
   onSelectModel,
   onSelectProject,
   onBindProject,
+  projectOptions,
+  onChooseProject,
   onOpenWorker,
   onSelectSkill,
   onOpenPersona,
@@ -173,8 +178,10 @@ function CompanionDetails({
       <CompanionModelAndProject
         bot={bot}
         onBindProject={onBindProject}
+        onChooseProject={onChooseProject}
         onSelectModel={onSelectModel}
         onSelectProject={onSelectProject}
+        projectOptions={projectOptions}
       />
 
       {bot.runningWorkers.length > 0 ? (
@@ -258,10 +265,18 @@ function CompanionModelAndProject({
   onSelectModel,
   onSelectProject,
   onBindProject,
-}: Pick<CompanionCardProps, "onSelectModel" | "onSelectProject" | "onBindProject"> & {
+  projectOptions,
+  onChooseProject,
+}: Pick<
+  CompanionCardProps,
+  "onSelectModel" | "onSelectProject" | "onBindProject" | "projectOptions" | "onChooseProject"
+> & {
   readonly bot: CompanionBotModel;
 }) {
+  const gt = useGT();
   const selectProject = bot.project ? onSelectProject : (onBindProject ?? onSelectProject);
+  const hasProjectDropdown =
+    Boolean(onChooseProject) && ((projectOptions?.length ?? 0) > 0 || bot.project !== null);
   return (
     <FloatingDetailsSection>
       <FloatingDetailsControl
@@ -270,6 +285,7 @@ function CompanionModelAndProject({
         onClick={onSelectModel}
         part="row"
         render={onSelectModel ? undefined : <div />}
+        title={onSelectModel ? gt("Change model in settings") : undefined}
       >
         <ProviderMark id={resolveProviderMarkId(bot.modelId ?? bot.modelLabel)} size={15} />
         <span data-slot="companion-row-label">
@@ -279,8 +295,76 @@ function CompanionModelAndProject({
           ) : null}
         </span>
         <ContextRing usage={bot.contextUsage} />
+        {onSelectModel ? (
+          <CaretRight
+            aria-hidden="true"
+            data-slot="companion-trailing-icon"
+            size={14}
+            weight="regular"
+          />
+        ) : null}
       </FloatingDetailsControl>
-      {bot.project || selectProject ? (
+      {hasProjectDropdown && onChooseProject ? (
+        <Menu>
+          <MenuTrigger
+            render={
+              <FloatingDetailsControl
+                data-bound={Boolean(bot.project)}
+                data-slot="companion-project-row"
+                part="row"
+                tone={bot.project ? "default" : "muted"}
+              />
+            }
+          >
+            <FolderSimple aria-hidden="true" size={15} weight="regular" />
+            <span data-slot="companion-row-label">{bot.project?.name ?? <T>Bind project</T>}</span>
+            <CaretUpDown
+              aria-hidden="true"
+              data-slot="companion-trailing-icon"
+              size={14}
+              weight="regular"
+            />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            {(projectOptions ?? []).map((option) => (
+              <MenuItem
+                key={option.id}
+                disabled={option.active}
+                onClick={() => onChooseProject(option.id)}
+              >
+                <FolderSimple aria-hidden="true" size={14} weight="regular" />
+                <MenuItemLabel>{option.name}</MenuItemLabel>
+                {option.active ? (
+                  <Check aria-hidden="true" size={13} weight="bold" />
+                ) : option.needsGrant ? (
+                  <Lock aria-label={gt("Requires project access")} size={13} weight="regular" />
+                ) : null}
+              </MenuItem>
+            ))}
+            {bot.project !== null ? (
+              <>
+                {(projectOptions?.length ?? 0) > 0 ? <MenuSeparator /> : null}
+                <MenuItem onClick={() => onChooseProject(null)}>
+                  <MinusCircle aria-hidden="true" size={14} weight="regular" />
+                  <MenuItemLabel>
+                    <T>Detach project</T>
+                  </MenuItemLabel>
+                </MenuItem>
+              </>
+            ) : null}
+            {selectProject ? (
+              <>
+                <MenuSeparator />
+                <MenuItem onClick={selectProject}>
+                  <MenuItemLabel>
+                    <T>Project permissions…</T>
+                  </MenuItemLabel>
+                </MenuItem>
+              </>
+            ) : null}
+          </MenuPopup>
+        </Menu>
+      ) : bot.project || selectProject ? (
         <FloatingDetailsControl
           className={selectProject ? undefined : "cursor-default"}
           data-bound={Boolean(bot.project)}
@@ -292,8 +376,8 @@ function CompanionModelAndProject({
         >
           <FolderSimple aria-hidden="true" size={15} weight="regular" />
           <span data-slot="companion-row-label">{bot.project?.name ?? <T>Bind project</T>}</span>
-          {bot.project && selectProject ? (
-            <CaretUpDown
+          {selectProject ? (
+            <CaretRight
               aria-hidden="true"
               data-slot="companion-trailing-icon"
               size={14}

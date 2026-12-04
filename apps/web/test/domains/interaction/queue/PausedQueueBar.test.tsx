@@ -169,9 +169,8 @@ it("collapses multiple pending rows and excludes a run that has started", () => 
     />,
   );
   expect(html).toContain('aria-expanded="false"');
-  expect(html).toContain('hidden=""');
   expect(html).toContain("Queued messages (2)");
-  expect(html).toContain("Next queued message");
+  expect(html).not.toContain("Next queued message");
   expect(html).not.toContain("Started message");
   expect(
     render(<QueuedItemsDrawer {...drawerProps} state={{ ...state, queuedItems: [started] }} />),
@@ -232,6 +231,30 @@ it("hides promote if the active run cannot steer, enables Fork actions, and requ
     text: "Second queued item",
   };
   const multiState = { ...state, queuedItems: [queuedItem, second] };
+  const singleUnsupported = render(
+    <ComposerQueueSection
+      queueState={state}
+      queueAuthoritative
+      inFlight={false}
+      queueFailure={undefined}
+      pendingRunIds={undefined}
+      itemFailures={new Map()}
+      openQuestionCount={0}
+      activeDispositionPrompt={null}
+      createRequestId={() => RequestId.make("queue-action")}
+      onDispatchAction={vi.fn()}
+      onDisposition={vi.fn()}
+      onCancelDisposition={vi.fn()}
+    />,
+  );
+  expect(singleUnsupported).not.toContain('data-slot="queue-reorder-up"');
+  expect(singleUnsupported).not.toContain('data-slot="queue-reorder-down"');
+  expect(singleUnsupported).toContain(">Edit</button>");
+  expect(singleUnsupported).toContain(">Steer</button>");
+  expect(singleUnsupported).toContain(">Cancel queued item</button>");
+  expect(singleUnsupported).toContain(">Resume</button>");
+  expect(singleUnsupported).toContain(">Clear</button>");
+
   const unsupported = render(
     <ComposerQueueSection
       queueState={multiState}
@@ -250,13 +273,11 @@ it("hides promote if the active run cannot steer, enables Fork actions, and requ
   );
   expect(unsupported).not.toContain('data-slot="queue-reorder-up"');
   expect(unsupported).not.toContain('data-slot="queue-reorder-down"');
-  expect(unsupported).toContain(">Edit</button>");
-  expect(unsupported).toContain(">Steer</button>");
-  expect(unsupported).toContain(">Cancel queued item</button>");
+  expect(unsupported).toContain("Queued messages (2)");
   expect(unsupported).toContain(">Resume</button>");
   expect(unsupported).toContain(">Clear</button>");
   const multi = render(
-    <QueuedItemsDrawer {...drawerProps} state={multiState} onReorder={vi.fn()} />,
+    <QueuedItemsDrawer {...drawerProps} state={multiState} onReorder={vi.fn()} defaultExpanded />,
   );
   expect(multi).toContain('data-slot="queue-reorder-up"');
   expect(multi).toContain('data-slot="queue-reorder-down"');

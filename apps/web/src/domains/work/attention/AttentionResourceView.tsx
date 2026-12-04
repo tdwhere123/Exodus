@@ -1,5 +1,6 @@
 import { T } from "gt-react";
 
+import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
 import { Skeleton } from "~/ui/layout/skeleton";
@@ -67,7 +68,15 @@ export default function AttentionResourceView(props: ViewProps<"attention">) {
       status={status}
       pendingItems={projection.card.pendingItems}
       dispatch={dispatch}
-      onOpenSource={(row) => defaultSpaceStore.openResourceInTemporaryLayer(row.item.target)}
+      onOpenSource={(row) => {
+        if (row.item.target.kind === "conversation") {
+          defaultInteractionTargetStore.setExplicitTarget(
+            { conversationId: row.item.target.conversationId },
+            "user-select",
+          );
+        }
+        defaultSpaceStore.openResourceInTemporaryLayer(row.item.target);
+      }}
     />
   );
 }

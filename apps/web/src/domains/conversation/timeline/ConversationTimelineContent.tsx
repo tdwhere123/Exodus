@@ -18,12 +18,14 @@ import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import * as DateTime from "effect/DateTime";
 import { T, useGT } from "gt-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { use, useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/markdownHostContext";
 import { useLegendListRef } from "~/ui/hooks/useLegendListRef";
 import { ArrowDown, WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
+import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
 import { InlineButton } from "~/ui/primitives/button";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
@@ -95,6 +97,7 @@ export interface TimelineSlotControls {
   readonly returnToLatest: () => void;
   readonly isViewingHistory: boolean;
   readonly items: readonly TimelineWindowItem[];
+  readonly visibleDisplayOrderRange: { readonly start: number; readonly end: number } | null;
   readonly roomMessages?: readonly RoomMessage[] | undefined;
   readonly roomId?: RoomId | undefined;
   readonly resolveRoomBotName?: ((botId: BotId) => string | undefined) | undefined;
@@ -156,6 +159,33 @@ const noProjectName = () => undefined;
 const viewabilityConfig = { itemVisiblePercentThreshold: 0 };
 const feedRowKey = (row: FeedRow) => row.key;
 
+function rowDisplayOrderRange(
+  row: FeedRow,
+): { readonly start: number; readonly end: number } | null {
+  switch (row.kind) {
+    case "item":
+      return { start: row.item.displayOrder, end: row.item.displayOrder };
+    case "changes":
+      return { start: row.changes.item.displayOrder, end: row.changes.item.displayOrder };
+    case "handoff":
+      return row.item ? { start: row.item.displayOrder, end: row.item.displayOrder } : null;
+    case "trace": {
+      const first = row.items[0];
+      const last = row.items.at(-1);
+      return first && last ? { start: first.displayOrder, end: last.displayOrder } : null;
+    }
+    case "fork-anchor":
+      return { start: row.anchor.displayOrder, end: row.anchor.displayOrder };
+    case "worker-group": {
+      const orders = row.anchors.map((anchor) => anchor.displayOrder);
+      return orders.length > 0 ? { start: Math.min(...orders), end: Math.max(...orders) } : null;
+    }
+    case "room":
+    case "unread":
+      return null;
+  }
+}
+
 function viewportAtEnd(viewport: HTMLElement) {
   return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 2;
 }
@@ -204,6 +234,7 @@ function MountedTimeline({
   onOpenHistoryLink,
 }: ConversationTimelineContentProps) {
   const gt = useGT();
+  const reducedMotion = useReducedMotion() === true;
   const markdownHost = use(MarkdownHostContext);
   const committed = readState?.cursor ?? null;
   const history = useTimelineWindow({
@@ -222,6 +253,10 @@ function MountedTimeline({
   const highlightedRoomKey = roomJump?.key ?? null;
   const scrollVersion = source.kind === "room" ? roomScrollVersion : history.scrollVersion;
   const [position, setPosition] = useState({ version: 0, atEnd: true });
+  const [visibleDisplayOrderRange, setVisibleDisplayOrderRange] = useState<{
+    readonly start: number;
+    readonly end: number;
+  } | null>(null);
   const atEnd = position.version === scrollVersion ? position.atEnd : true;
   const baseWindow = history.window;
   const liveItems = source.kind === "native" ? source.liveItems : undefined;
@@ -451,6 +486,7 @@ function MountedTimeline({
     returnToLatest,
     isViewingHistory,
     items,
+    visibleDisplayOrderRange,
     ...(source.kind === "room"
       ? { roomId: source.roomId, roomMessages, resolveRoomBotName: source.resolveBotName }
       : {}),
@@ -523,9 +559,11 @@ function MountedTimeline({
                 </span>
               </div>
             ) : sourceStatus === "unbound" ? (
-              <p data-slot="conversation-timeline-state" role="status">
-                <T>This conversation does not have an active session yet.</T>
-              </p>
+              (emptyState ?? (
+                <p data-slot="conversation-timeline-state" role="status">
+                  <T>This conversation does not have an active session yet.</T>
+                </p>
+              ))
             ) : (
               sourceStatus === "valid-empty" &&
               (emptyState ?? (
@@ -552,7 +590,24 @@ function MountedTimeline({
               maintainScrollAtEndThreshold={0}
               maintainVisibleContentPosition
               viewabilityConfig={viewabilityConfig}
-              onViewableItemsChanged={measureViewport}
+              onViewableItemsChanged={(info) => {
+                measureViewport();
+                let start = Number.POSITIVE_INFINITY;
+                let end = Number.NEGATIVE_INFINITY;
+                for (const token of info.viewableItems) {
+                  const range = rowDisplayOrderRange(token.item as FeedRow);
+                  if (!range) continue;
+                  if (range.start < start) start = range.start;
+                  if (range.end > end) end = range.end;
+                }
+                const nextRange =
+                  Number.isFinite(start) && Number.isFinite(end) ? { start, end } : null;
+                setVisibleDisplayOrderRange((previous) =>
+                  previous?.start === nextRange?.start && previous?.end === nextRange?.end
+                    ? previous
+                    : nextRange,
+                );
+              }}
               onScroll={measureViewport}
               ListHeaderComponent={
                 timeline.hasOlder ? (
@@ -615,17 +670,25 @@ function MountedTimeline({
             />
           )}
           {renderBranchRail?.(controls)}
-          {isViewingHistory && (
-            <button
-              data-slot="conversation-timeline-return"
-              type="button"
-              disabled={history.pending === "latest" || !visible}
-              onClick={returnToLatest}
-            >
-              <ArrowDown size={15} aria-hidden="true" />
-              <T>Return to latest</T>
-            </button>
-          )}
+          <AnimatePresence>
+            {isViewingHistory ? (
+              <motion.button
+                key="timeline-return-to-latest"
+                data-slot="conversation-timeline-return"
+                data-ex-glass="dropdown"
+                type="button"
+                disabled={history.pending === "latest" || !visible}
+                onClick={returnToLatest}
+                initial={reducedMotion ? false : { opacity: 0, y: 8, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
+                transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
+              >
+                <ArrowDown size={15} aria-hidden="true" />
+                <T>Return to latest</T>
+              </motion.button>
+            ) : null}
+          </AnimatePresence>
         </div>
         {composerNode !== null ? (
           <>

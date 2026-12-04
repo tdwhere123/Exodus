@@ -300,7 +300,7 @@ describe("workerProjection", () => {
     });
   });
 
-  it("inserts Worker outcome citations into the active draft without mutating activeTarget", () => {
+  it("attaches structured Worker selection chips into the active draft without mutating activeTarget or overwriting text", () => {
     const store = createInteractionTargetStore({ storage: null });
     const otherConv = ConversationId.make("conv-other");
     store.setExplicitTarget({ conversationId: CONV_MAIN }, "user-select");
@@ -315,9 +315,12 @@ describe("workerProjection", () => {
     expect(result.inserted).toBe(true);
     expect(result.conversationId).toBe(CONV_MAIN);
     expect(store.getActiveTarget()).toEqual({ conversationId: CONV_MAIN });
-    expect(store.getDraft(CONV_MAIN)?.text).toBe(
-      "Please review:\nWorker: Sort regression suite (work-7): All 8 assertions passed.",
-    );
+    expect(store.getDraft(CONV_MAIN)?.text).toBe("Please review:");
+    expect(store.getDraft(CONV_MAIN)?.selection).toEqual({
+      resource: { kind: "background-work", filter: { workItemId: WorkItemId.make("work-7") } },
+      label: "Sort regression suite",
+      excerpt: "All 8 assertions passed.",
+    });
     expect(store.getDraft(otherConv)).toBeUndefined();
 
     const emptyStore = createInteractionTargetStore({ storage: null });

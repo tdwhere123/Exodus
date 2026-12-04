@@ -245,7 +245,7 @@ describe("ConversationBranchHistory", () => {
     expect(emptyHtml).not.toContain('data-slot="chapter-popover-trigger"');
   });
 
-  it("shows frosted Back to latest pill only when viewing anchored history", () => {
+  it("defers return-to-latest to the unified timeline pill without duplicating history-back-to-latest", () => {
     const onBackToLatest = vi.fn();
     const html = render(
       <ConversationBranchHistory
@@ -257,9 +257,7 @@ describe("ConversationBranchHistory", () => {
       />,
     );
 
-    expect(html).toContain('data-slot="history-back-to-latest"');
-    expect(html).toContain('data-ex-glass="dropdown"');
-    expect(html).toContain("Back to latest");
+    expect(html).not.toContain('data-slot="history-back-to-latest"');
 
     const liveHtml = render(
       <ConversationBranchHistory

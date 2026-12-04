@@ -2,20 +2,27 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { emptyObservationProjectionState } from "@exodus/client-runtime/observation";
-import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import {
+  currentBindingKey,
+  emptyDomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
 import {
   type RichViewActionEnvelope,
   RichComponentId,
   RichViewId,
 } from "@exodus/contracts/content";
 import {
+  BindingId,
   BotId,
   ConversationId,
   EntityVersion,
   EnvironmentId,
   IsoDateTime,
+  PositiveInt,
   ProjectId,
+  Revision,
   RoomId,
+  ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { DeviceHostId, DeviceId, IssueTrackerKind } from "@exodus/contracts/workspace";
 import { Atom } from "effect/reactivity";
@@ -225,7 +232,7 @@ describe("ExodusAppWorkspace default shell cutover", () => {
     const html = renderEn(<ExodusAppWorkspace />);
     expect(html).toContain('data-testid="exodus-shell"');
     expect(html).toContain('data-exodus-theme="ember"');
-    expect(html).toContain('aria-label="Workbench" aria-pressed="false"');
+    expect(html).not.toContain('aria-label="Workbench"');
   });
 
   it("offers enabled workbench views using the active project and concrete secondary references", () => {
@@ -301,25 +308,90 @@ describe("ExodusAppWorkspace default shell cutover", () => {
 
     const html = renderEn(<ExodusAppWorkspace />);
     expect(html).toContain('data-testid="exodus-shell"');
+    expect(html).toContain('data-overlay-mode=""');
     expect(html).toContain('data-slot="onboarding-title"');
     expect(html).toContain("Connect a model");
     expect(html.match(/data-slot="exodus-wordmark"/g)).toHaveLength(1);
+    expect(html).not.toContain('aria-label="Workbench"');
+    expect(html).not.toContain('aria-label="Companion Card"');
   });
 
   it.each(["main", "room"] as const)(
-    "shows the Companion Card control for a selected %s conversation",
+    "shows the Companion Card control for a selected %s conversation and Workbench when a project is bound",
     (kind) => {
       const conversationId = ConversationId.make("selected-conversation");
+      const botId = BotId.make("xi");
+      const roomId = RoomId.make("studio");
+      const projectId = ProjectId.make("proj-bound");
       const now = IsoDateTime.make("2026-01-01T00:00:00.000Z");
-      const identity =
-        kind === "main"
-          ? { kind, botId: BotId.make("xi") }
-          : { kind, roomId: RoomId.make("studio") };
+      const identity = kind === "main" ? { kind, botId } : { kind, roomId };
+      const bindingId = BindingId.make("bind-selected");
       mocked.environmentId = EnvironmentId.make("env-1");
       mocked.domainProjection = {
         status: "ready",
         state: {
           ...emptyDomainProjectionState,
+          bots: {
+            [botId]: {
+              botId,
+              name: "Xi",
+              avatar: null,
+              identityColor: "mint",
+              defaultModel: null,
+              lifecycle: "active",
+              isMain: true,
+              version: EntityVersion.make(1),
+              deletionBarrierAt: null,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+          rooms:
+            kind === "room"
+              ? {
+                  [roomId]: {
+                    roomId,
+                    conversationId,
+                    name: "Studio",
+                    projectId,
+                    coordinatorBotId: botId,
+                    nextSeq: 1,
+                    revision: Revision.make(1),
+                    createdAt: now,
+                    updatedAt: now,
+                  },
+                }
+              : {},
+          bindings:
+            kind === "main"
+              ? {
+                  [bindingId]: {
+                    bindingId,
+                    kind: "bot_main",
+                    generation: PositiveInt.make(1),
+                    conversationId,
+                    botId,
+                    projectId,
+                    threadId: ThreadId.make("thread-selected"),
+                    status: "valid",
+                    invalidationReason: null,
+                    version: EntityVersion.make(1),
+                    createdAt: now,
+                    updatedAt: now,
+                  },
+                }
+              : {},
+          currentBindings:
+            kind === "main"
+              ? {
+                  [currentBindingKey({ kind: "conversation", conversationId })]: {
+                    scope: { kind: "conversation", conversationId },
+                    bindingId,
+                    version: EntityVersion.make(1),
+                    updatedAt: now,
+                  },
+                }
+              : {},
           conversations: {
             [conversationId]: {
               ...identity,

@@ -31,11 +31,13 @@ export function LoadingNote({ label }: { label: ReactNode }) {
 export function PersonaSection({
   kind,
   document,
+  readOnly = false,
   onResetPersona,
   onRevertPersona,
 }: {
   kind: PersonaDocumentKind;
   document: PersonaDocument;
+  readOnly?: boolean;
 } & Pick<BotModalSettingsProps, "onResetPersona" | "onRevertPersona">) {
   const [confirm, setConfirm] = useState(false);
   const gt = useGT();
@@ -126,7 +128,7 @@ export function PersonaSection({
         <Button
           variant="secondary"
           size="compact"
-          disabled={!document.hasPrevious}
+          disabled={readOnly || !document.hasPrevious}
           onClick={() => onRevertPersona(kind, document.revision)}
         >
           <T>Revert to previous</T>
@@ -139,6 +141,7 @@ export function PersonaSection({
             <Button
               variant="destructive"
               size="compact"
+              disabled={readOnly}
               onClick={() => {
                 setConfirm(false);
                 onResetPersona(kind, document.revision);
@@ -154,7 +157,7 @@ export function PersonaSection({
           <Button
             size="compact"
             variant="ghost"
-            disabled={!document.body}
+            disabled={readOnly || !document.body}
             onClick={() => setConfirm(true)}
           >
             <T>Reset to empty</T>

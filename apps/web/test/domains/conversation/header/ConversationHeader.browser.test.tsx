@@ -199,7 +199,11 @@ describe("ConversationHeader interactive flows", () => {
       { router: false },
     );
 
-    expect(screen.container.querySelector('[data-slot="conversation-header-project"]')).toBeNull();
+    const projectlessTrigger = screen.container.querySelector(
+      '[data-slot="conversation-header-project"]',
+    );
+    expect(projectlessTrigger).not.toBeNull();
+    expect(projectlessTrigger?.getAttribute("data-projectless")).toBe("true");
     expect(screen.container.querySelector('[data-slot="conversation-header-search"]')).toBeNull();
     expect(screen.container.querySelector('[data-slot="conversation-header-menu"]')).toBeNull();
 

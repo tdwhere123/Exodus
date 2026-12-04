@@ -333,6 +333,37 @@ export function ConversationHeader({
                 <span data-slot="conversation-header-project-name">{currentProjectTitle}</span>
               </span>
             )
+          ) : projection !== null && isMainSubject ? (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <button
+                    type="button"
+                    data-slot="conversation-header-project"
+                    data-projectless="true"
+                    aria-label={gt("Attach project or manage segments")}
+                  />
+                }
+              >
+                <FolderSimple size={13} aria-hidden="true" />
+                <span data-slot="conversation-header-project-name">
+                  <T>Attach project</T>
+                </span>
+                <CaretDown size={11} aria-hidden="true" />
+              </MenuTrigger>
+              <MenuPopup align="start" side="bottom">
+                <HeaderSegmentMenuItems
+                  projection={projection}
+                  actionPending={actionPending}
+                  insideProjectCapsule={false}
+                  onSelectProject={handleSelectProject}
+                  onReturnToProjectless={handleReturnToProjectless}
+                  onOpenNewSegment={handleOpenNewSegment}
+                  onRestoreSegment={handleRestoreSegment}
+                  onOpenRestartDialog={handleOpenRestartDialog}
+                />
+              </MenuPopup>
+            </Menu>
           ) : null}
 
           {contextSlot ? <div data-slot="conversation-header-context">{contextSlot}</div> : null}

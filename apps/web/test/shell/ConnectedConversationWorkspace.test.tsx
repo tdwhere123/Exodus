@@ -78,6 +78,7 @@ function currentControls(): TimelineSlotControls {
     canOpenAnchor: true,
     returnToLatest: vi.fn(),
     isViewingHistory: false,
+    visibleDisplayOrderRange: null,
     items: mocked.controlsItems,
     ...(mocked.controlsRoomMessages === undefined
       ? {}
@@ -721,11 +722,42 @@ describe("ConnectedConversationWorkspace", () => {
       path: "README.md",
     });
 
-    // Fork receives provider-derived modelOptions
-    render(forkId);
+    // Fork receives provider-derived modelOptions and toggles companion in-place without calling onOpenBotCompanion
+    const onToggleCompanion = vi.fn();
+    onOpenBotCompanion.mockClear();
+    renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <WorkspaceContactActions
+          value={{
+            onCreate: vi.fn(),
+            onOpenBotCompanion,
+            onOpenRoomCompanion,
+            onOpenRoomConfig: vi.fn(),
+            companionOpen: true,
+            onToggleCompanion,
+          }}
+        >
+          <ConnectedConversationWorkspace
+            resource={{ kind: "conversation", conversationId: forkId }}
+            container="activity"
+            visible
+          />
+        </WorkspaceContactActions>
+      </GTProvider>,
+    );
     const forkProps = mocked.forkLayerProps.at(-1) as {
       readonly modelOptions?: readonly { readonly label: string }[];
+      readonly onToggleCompanion?: () => void;
     };
     expect(forkProps.modelOptions?.map((option) => option.label)).toEqual(["Claude Sonnet 4"]);
+    forkProps.onToggleCompanion?.();
+    expect(onToggleCompanion).toHaveBeenCalledTimes(1);
+    expect(onOpenBotCompanion).not.toHaveBeenCalled();
+
+    // Branch rail receives assistantAuthorLabel for Main conversations
+    const mainRailProps = mocked.branchRailProps.at(0) as
+      | { readonly assistantAuthorLabel?: string }
+      | undefined;
+    expect(mainRailProps?.assistantAuthorLabel).toBe("Mira");
   });
 });

@@ -1,37 +1,24 @@
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { BotId, EnvironmentId, RoomId } from "@exodus/contracts/protocol/identity";
-import { T, msg, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import type * as React from "react";
 import { useState } from "react";
 
-import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { RoomCompanionCard } from "~/domains/relations/companion/RoomCompanionCard";
-import { m } from "~/i18n/messages";
-import { useProjects } from "~/state/entities";
+import { useProjects, useQuietThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
 } from "~/state/exodus";
-import {
-  Crown,
-  DotsThree,
-  FolderSimple,
-  Gear,
-  MinusCircle,
-  PencilSimple,
-  Plus,
-  Warning,
-  WarningCircle,
-} from "~/ui/icons";
+import { Warning, WarningCircle } from "~/ui/icons";
 import { FloatingDetailsCard } from "~/ui/overlays/FloatingDetailsCard";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/ui/overlays/menu";
-import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import { Button } from "~/ui/primitives/button";
 
 import { RoomManageDialog } from "./RoomManageDialog";
+export { RoomManageDialog };
 import {
   buildAddRoomMemberPlan,
   buildChangeRoomCoordinatorPlan,
@@ -40,6 +27,7 @@ import {
   classifyRoomCommandDispatchResult,
   projectRoomManagementState,
 } from "./roomManagementController";
+import { deriveRoomMemberThreadsFromShells } from "./roomManagementProjection";
 import type {
   AnyRoomManagementEnvelope,
   RoomManageIntent,
@@ -72,7 +60,7 @@ export function ConnectedRoomCompanionCard({
   environmentId,
   state: stateOverride,
   projects: projectsOverride,
-  memberThreads = {},
+  memberThreads: memberThreadsOverride,
   onDispatchCommand,
   onConfigureMember,
   onSelectMember,
@@ -80,21 +68,29 @@ export function ConnectedRoomCompanionCard({
   onOpenManageDialog,
 }: ConnectedRoomCompanionCardProps) {
   const gt = useGT();
+  const resolveMessage = useMessages();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const resolvedEnvironmentId = environmentId ?? primaryEnvironmentId;
   const domainStatus = useExodusDomainProjection(resolvedEnvironmentId);
   const storeProjects = useProjects();
+  const allThreadShells = useQuietThreadShells();
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
 
   const [manageDialogOpen, setManageDialogOpen] = useState(false);
   const [manageIntent, setManageIntent] = useState<RoomManageIntent>("manage");
   const [manageTargetBotId, setManageTargetBotId] = useState<BotId | null>(null);
-  const [addPopoverOpen, setAddPopoverOpen] = useState(false);
   const [inlineError, setInlineError] = useState<string | null>(null);
 
   const resolvedState =
     stateOverride !== undefined ? stateOverride : resolvedEnvironmentId ? domainStatus.state : null;
   const resolvedProjects = projectsOverride ?? storeProjects;
+  const envThreadShells =
+    resolvedEnvironmentId === null
+      ? []
+      : allThreadShells.filter((shell) => shell.environmentId === resolvedEnvironmentId);
+  const memberThreads =
+    memberThreadsOverride ??
+    deriveRoomMemberThreadsFromShells(resolvedState, roomId, envThreadShells);
   const defaultDispatch = (envelope: AnyRoomManagementEnvelope) =>
     resolvedEnvironmentId
       ? dispatchCommand(resolvedEnvironmentId, envelope)
@@ -129,7 +125,7 @@ export function ConnectedRoomCompanionCard({
       setInlineError(outcome.message);
       return false;
     } catch (error) {
-      setInlineError(errorDisplayMessage(error, m) ?? m(msg("Room update failed.")));
+      setInlineError(errorDisplayMessage(error, resolveMessage) ?? gt("Room update failed."));
       return false;
     }
   }
@@ -146,10 +142,7 @@ export function ConnectedRoomCompanionCard({
       setInlineError(plan.message);
       return;
     }
-    const accepted = await dispatchInlineEnvelope(plan.envelope);
-    if (accepted) {
-      setAddPopoverOpen(false);
-    }
+    await dispatchInlineEnvelope(plan.envelope);
   }
 
   async function handleSetCoordinator(botId: string | null) {
@@ -214,8 +207,13 @@ export function ConnectedRoomCompanionCard({
         room={projected.companionModel}
         availableBots={projected.availableBots}
         onManageRoom={() => openManage("manage")}
+        onRenameRoom={() => openManage("rename")}
         onSelectProject={() => openManage("mount_project")}
         onMountProject={() => openManage("mount_project")}
+        {...(projected.projectId !== null
+          ? { onUnmountProject: () => void handleUnmountProject() }
+          : {})}
+        onChangeCoordinator={() => openManage("change_coordinator")}
         {...(onSelectMember
           ? { onSelectMember: (botId: string) => onSelectMember(botId as BotId) }
           : {})}
@@ -229,126 +227,33 @@ export function ConnectedRoomCompanionCard({
         {...(onOpenWorker ? { onOpenWorker } : {})}
       />
 
-      <div data-slot="connected-room-companion-footer">
-        <div data-slot="connected-room-companion-actions">
-          <div data-slot="connected-room-companion-inline-add">
-            {projected.availableBots.length > 0 ? (
-              <Popover open={addPopoverOpen} onOpenChange={setAddPopoverOpen}>
-                <PopoverTrigger
-                  render={
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="secondary"
-                      aria-label={gt("Add member to Room")}
-                    >
-                      <Plus size={12} aria-hidden="true" />
-                      <T>Add member</T>
-                    </Button>
-                  }
-                />
-                <PopoverPopup>
-                  <div data-slot="connected-room-member-picker">
-                    {projected.availableBots.map((bot) => (
-                      <button
-                        key={bot.id}
-                        type="button"
-                        data-slot="connected-room-member-row"
-                        onClick={() => void handleAddMember(bot.id)}
-                      >
-                        <span data-slot="connected-room-member-identity">
-                          <NeighborAvatar
-                            variant="headshot"
-                            size={18}
-                            avatar={bot.portraitSrc ?? null}
-                            name={bot.displayName}
-                            decorative
-                          />
-                          <span data-slot="connected-room-member-name">{bot.displayName}</span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </PopoverPopup>
-              </Popover>
-            ) : null}
-
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost-muted"
-              onClick={() => openManage("rename")}
-            >
-              <PencilSimple size={12} aria-hidden="true" />
-              <T>Rename Room</T>
-            </Button>
-          </div>
-
-          <Menu>
-            <MenuTrigger
-              render={
+      {projected.projectGrantBlocker || inlineError ? (
+        <div data-slot="connected-room-companion-footer">
+          {projected.projectGrantBlocker ? (
+            <div data-slot="connected-room-callout" data-tone="warning" role="alert">
+              <Warning size={14} aria-hidden="true" />
+              <div data-slot="connected-room-callout-body">
+                <span>{projected.projectGrantBlocker.message}</span>
                 <Button
                   type="button"
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  aria-label={gt("Room management menu")}
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => openManage("mount_project")}
                 >
-                  <DotsThree size={16} aria-hidden="true" />
+                  <T>Review project access</T>
                 </Button>
-              }
-            />
-            <MenuPopup align="end">
-              <MenuItem onClick={() => openManage("rename")}>
-                <PencilSimple size={14} aria-hidden="true" />
-                <T>Rename Room</T>
-              </MenuItem>
-              <MenuItem onClick={() => openManage("mount_project")}>
-                <FolderSimple size={14} aria-hidden="true" />
-                {projected.projectId !== null ? <T>Change project</T> : <T>Mount project</T>}
-              </MenuItem>
-              {projected.projectId !== null ? (
-                <MenuItem onClick={() => void handleUnmountProject()}>
-                  <MinusCircle size={14} aria-hidden="true" />
-                  <T>Unmount project</T>
-                </MenuItem>
-              ) : null}
-              <MenuItem onClick={() => openManage("change_coordinator")}>
-                <Crown size={14} aria-hidden="true" />
-                <T>Change Coordinator</T>
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem onClick={() => openManage("manage")}>
-                <Gear size={14} aria-hidden="true" />
-                <T>Manage Room</T>
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
-        </div>
-
-        {projected.projectGrantBlocker ? (
-          <div data-slot="connected-room-callout" data-tone="warning" role="alert">
-            <Warning size={14} aria-hidden="true" />
-            <div data-slot="connected-room-callout-body">
-              <span>{projected.projectGrantBlocker.message}</span>
-              <Button
-                type="button"
-                size="xs"
-                variant="secondary"
-                onClick={() => openManage("mount_project")}
-              >
-                <T>Review project access</T>
-              </Button>
+              </div>
             </div>
-          </div>
-        ) : null}
+          ) : null}
 
-        {inlineError ? (
-          <div data-slot="connected-room-callout" data-tone="error" role="alert">
-            <WarningCircle size={14} aria-hidden="true" />
-            <div data-slot="connected-room-callout-body">{inlineError}</div>
-          </div>
-        ) : null}
-      </div>
+          {inlineError ? (
+            <div data-slot="connected-room-callout" data-tone="error" role="alert">
+              <WarningCircle size={14} aria-hidden="true" />
+              <div data-slot="connected-room-callout-body">{inlineError}</div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {!onOpenManageDialog ? (
         <RoomManageDialog

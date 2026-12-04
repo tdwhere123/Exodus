@@ -347,8 +347,11 @@
   cursor: pointer;
   transition:
     background-color var(--ex-duration-micro) var(--ex-ease-crisp),
-    color var(--ex-duration-micro) var(--ex-ease-crisp),
-    transform var(--ex-duration-micro) var(--ex-ease-crisp);
+    color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="timeline-request-receipt-toggle"] > svg {
+  transition: transform var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
 [data-slot="timeline-request-receipt-toggle"]:hover {
@@ -1044,19 +1047,26 @@
 
 [data-slot="conversation-timeline-return"] {
   position: absolute;
-  z-index: 1;
+  z-index: 25;
   inset-inline-end: 1rem;
   inset-block-end: 1rem;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  padding: 0.5rem 0.75rem;
-  border: 0;
+  padding: 0.45rem 0.8rem 0.45rem 0.65rem;
+  border: 1px solid var(--ex-glass-border, var(--ex-border));
   border-radius: var(--ex-radius-pill);
   background: var(--ex-surface);
   color: var(--ex-text);
+  font-size: var(--ex-text-caption);
+  font-weight: var(--ex-weight-medium);
+  line-height: var(--ex-leading-caption);
   box-shadow: var(--ex-card-ring-shadow);
   cursor: pointer;
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    transform var(--ex-duration-micro) var(--ex-ease-crisp),
+    box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
 [data-slot="conversation-timeline-stage"][data-has-composer="true"]
@@ -1064,8 +1074,12 @@
   inset-block-end: 7.5rem;
 }
 
-[data-slot="conversation-timeline-return"]:hover {
+[data-slot="conversation-timeline-return"]:hover:not(:disabled) {
   background: var(--ex-surface-subtle);
+}
+
+[data-slot="conversation-timeline-return"]:active:not(:disabled) {
+  transform: scale(var(--ex-press-scale));
 }
 
 [data-slot="conversation-timeline-return"]:focus-visible {
@@ -1146,12 +1160,15 @@
   [data-slot="timeline-runtime-custom-trigger"],
   [data-slot="timeline-link-access-option"],
   [data-slot="timeline-request-receipt-toggle"],
+  [data-slot="timeline-request-receipt-toggle"] > svg,
+  [data-slot="conversation-timeline-return"],
   [data-slot="timeline-secret-request-link"],
   [data-slot="timeline-secret-mode-tab"],
   [data-slot="timeline-secret-visibility-btn"] {
     transition: none;
   }
 
+  [data-slot="conversation-timeline-return"]:active:not(:disabled),
   [data-slot="timeline-runtime-step-dot"]:active:not(:disabled),
   [data-slot="timeline-runtime-step-btn"]:active:not(:disabled),
   [data-slot="timeline-runtime-option"]:active:not(:has(:disabled)),

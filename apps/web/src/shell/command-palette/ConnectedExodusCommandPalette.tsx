@@ -122,6 +122,7 @@ export function ConnectedExodusCommandPalette({
   optionalViews: optionalViewsProp,
   extraCommands,
   shortcutEnabled = true,
+  onBeforeNavigate,
   className,
   ...handlers
 }: ConnectedExodusCommandPaletteProps) {
@@ -224,21 +225,24 @@ export function ConnectedExodusCommandPalette({
       };
     }),
     ...selectObservationSubscriptions(observation.state).map(
-      (subscription): CommandPaletteAutomationInput => ({
-        id: subscription.subscriptionId,
-        kind: "subscription",
-        title: `${subscription.sourceKind}: ${subscription.targetKey}`,
-        subtitle: translate(msg("Subscription ({status})", { status: subscription.status })),
-        statusLabel:
+      (subscription): CommandPaletteAutomationInput => {
+        const statusLabel =
           subscription.status === "paused"
             ? translate(msg("Paused"))
             : subscription.status === "revoked"
               ? translate(msg("Revoked"))
-              : translate(msg("Active")),
-        statusTone: "secondary",
-        subscriptionId: subscription.subscriptionId,
-        keywords: [subscription.sourceKind, subscription.targetKey],
-      }),
+              : translate(msg("Active"));
+        return {
+          id: subscription.subscriptionId,
+          kind: "subscription",
+          title: `${subscription.sourceKind}: ${subscription.targetKey}`,
+          subtitle: translate(msg("Subscription · {status}", { status: statusLabel })),
+          statusLabel,
+          statusTone: "secondary",
+          subscriptionId: subscription.subscriptionId,
+          keywords: [subscription.sourceKind, subscription.targetKey],
+        };
+      },
     ),
   ];
 
@@ -287,14 +291,17 @@ export function ConnectedExodusCommandPalette({
       activeSpaceName={activeSpaceName}
       className={className}
       onSelectConversation={(conversationId, context) => {
+        onBeforeNavigate?.();
         interactionStore.setExplicitTarget({ conversationId }, "command");
         handlers.onSelectConversation?.(conversationId, context);
       }}
       onSwitchSpace={(spaceId) => {
+        onBeforeNavigate?.();
         spaceStore.switchSpace(spaceId);
         handlers.onSwitchSpace?.(spaceId);
       }}
       onCreateSpace={() => {
+        onBeforeNavigate?.();
         if (handlers.onCreateSpace) {
           handlers.onCreateSpace();
           return;
@@ -304,9 +311,24 @@ export function ConnectedExodusCommandPalette({
           mode: "default",
         });
       }}
-      onCreateBot={handlers.onCreateBot}
-      onCreateRoom={handlers.onCreateRoom}
+      onCreateBot={
+        handlers.onCreateBot
+          ? () => {
+              onBeforeNavigate?.();
+              handlers.onCreateBot?.();
+            }
+          : undefined
+      }
+      onCreateRoom={
+        handlers.onCreateRoom
+          ? () => {
+              onBeforeNavigate?.();
+              handlers.onCreateRoom?.();
+            }
+          : undefined
+      }
       onFocusOpenResource={(resource) => {
+        onBeforeNavigate?.();
         spaceStore.activateView(resource.container, resource.identityKey, resource.paneIndex);
         if (resource.container === "resources") {
           spaceStore.setResourcesCollapsed(false);
@@ -314,6 +336,7 @@ export function ConnectedExodusCommandPalette({
         handlers.onFocusOpenResource?.(resource);
       }}
       onOpenView={(resource, kind) => {
+        onBeforeNavigate?.();
         if (handlers.onOpenView) {
           handlers.onOpenView(resource, kind);
           return;
@@ -321,8 +344,20 @@ export function ConnectedExodusCommandPalette({
         openWorkspaceResource(spaceStore, resource);
       }}
       onOpenAutomation={(automation) => {
+        onBeforeNavigate?.();
         if (handlers.onOpenAutomation) {
           handlers.onOpenAutomation(automation);
+          return;
+        }
+        if (
+          automation.automationKind === "subscription" &&
+          automation.subscriptionId !== undefined &&
+          spaceStore.registry.isEnabled("activity-feed")
+        ) {
+          spaceStore.openResourceInTemporaryLayer({
+            kind: "activity-feed",
+            filter: { subscriptionId: automation.subscriptionId },
+          });
           return;
         }
         if (spaceStore.registry.isEnabled("automation")) {
@@ -336,7 +371,14 @@ export function ConnectedExodusCommandPalette({
       }}
       onOpenSettings={handlers.onOpenSettings}
       onSwitchTheme={handlers.onSwitchTheme}
-      onExecuteCustomCommand={handlers.onExecuteCustomCommand}
+      onExecuteCustomCommand={
+        handlers.onExecuteCustomCommand
+          ? (commandId) => {
+              onBeforeNavigate?.();
+              handlers.onExecuteCustomCommand?.(commandId);
+            }
+          : undefined
+      }
     />
   );
 }

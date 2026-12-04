@@ -60,7 +60,8 @@ export interface WorkerDelegationSurfaceProps {
   readonly elapsedLabel?: string | undefined;
   readonly nowMs?: number | undefined;
   readonly interactionStore?:
-    | Pick<InteractionTargetStore, "getActiveTarget" | "getDraft" | "setDraftText">
+    | (Pick<InteractionTargetStore, "getActiveTarget" | "getDraft" | "setDraftText"> &
+        Partial<Pick<InteractionTargetStore, "setDraftSelection">>)
     | undefined;
   readonly spaceStore?: Pick<SpaceStore, "openResourceInTemporaryLayer"> | undefined;
   readonly dispatchCommand?: DispatchWorkerCommand | undefined;
@@ -151,10 +152,13 @@ export function WorkerDelegationSurface(props: WorkerDelegationSurfaceProps) {
       return;
     }
     if (delegation.workItem.projectId) {
-      spaceStore.openResourceInTemporaryLayer({
-        kind: "git",
-        projectId: delegation.workItem.projectId,
-      });
+      spaceStore.openResourceInTemporaryLayer(
+        {
+          kind: "git",
+          projectId: delegation.workItem.projectId,
+        },
+        ...(delegation.workspaceCopyLabel ? [{ label: delegation.workspaceCopyLabel }] : []),
+      );
     }
   };
 
@@ -185,7 +189,8 @@ export interface ConnectedWorkerDelegationProps {
   readonly defaultExpanded?: boolean | undefined;
   readonly elapsedLabel?: string | undefined;
   readonly interactionStore?:
-    | Pick<InteractionTargetStore, "getActiveTarget" | "getDraft" | "setDraftText">
+    | (Pick<InteractionTargetStore, "getActiveTarget" | "getDraft" | "setDraftText"> &
+        Partial<Pick<InteractionTargetStore, "setDraftSelection">>)
     | undefined;
   readonly spaceStore?: Pick<SpaceStore, "openResourceInTemporaryLayer"> | undefined;
   readonly onInspectWorker?: ((workItemId: WorkItemId) => void) | undefined;

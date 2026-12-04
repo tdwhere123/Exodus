@@ -1,7 +1,7 @@
-import type { PiModelSelection } from "@exodus/contracts/protocol/identity";
+import type { PiModelSelection, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 
 import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 import {
@@ -10,10 +10,13 @@ import {
   Check,
   File,
   FolderSimple,
+  Gear,
   GitFork,
   GitPullRequest,
   Lightning,
+  MagnifyingGlass,
   Robot,
+  Star,
   Stop,
   TerminalWindow,
   UsersThree,
@@ -31,6 +34,8 @@ import type { ComposerTriggerCandidate } from "./composerTriggers";
 import type {
   ComposerEffortDisplayMode,
   ComposerModelEffortOption,
+  ComposerModelFavorite,
+  ComposerModelOption,
   ComposerModelSummary,
   ComposerSendState,
   ComposerTargetBinding,
@@ -188,17 +193,26 @@ function triggerCandidateLabel(candidate: ComposerTriggerCandidate): string {
 }
 
 export function ComposerMentionPopover({
+  open = true,
+  anchorRef,
   candidates,
   highlightedIndex,
   onSelectMention,
 }: {
+  readonly open?: boolean;
+  readonly anchorRef?: RefObject<HTMLElement | null> | undefined;
   readonly candidates: readonly ComposerTriggerCandidate[];
   readonly highlightedIndex: number;
   readonly onSelectMention: (index: number) => void;
 }) {
   const gt = useGT();
-  return (
-    <div data-slot="composer-mention-popover" role="listbox" aria-label={gt("Mentions")}>
+  const list = (
+    <div
+      data-slot="composer-mention-popover"
+      data-floating={anchorRef ? "true" : undefined}
+      role="listbox"
+      aria-label={gt("Mentions")}
+    >
       {candidates.map((candidate, index) => (
         <button
           key={triggerCandidateKey(candidate)}
@@ -234,6 +248,29 @@ export function ComposerMentionPopover({
       ))}
     </div>
   );
+
+  if (!anchorRef || typeof document === "undefined") {
+    return open ? list : null;
+  }
+
+  return (
+    <Popover open={open} modal={false}>
+      <PopoverPopup
+        anchor={anchorRef}
+        side="top"
+        align="start"
+        sideOffset={8}
+        padding="none"
+        initialFocus={false}
+        finalFocus={false}
+        collisionAvoidance={{ side: "flip", align: "shift" }}
+        data-ex-glass="dropdown"
+        data-slot="composer-mention-popup"
+      >
+        {list}
+      </PopoverPopup>
+    </Popover>
+  );
 }
 
 function resolveComposerEffortDisplay(
@@ -265,22 +302,40 @@ function resolveComposerEffortDisplay(
   return { kind: "label" as const, label };
 }
 
+function matchesModelSearch(option: ComposerModelOption, normalizedQuery: string): boolean {
+  if (normalizedQuery.length === 0) return true;
+  return (
+    option.label.toLowerCase().includes(normalizedQuery) ||
+    option.model.toLowerCase().includes(normalizedQuery) ||
+    (option.providerLabel?.toLowerCase().includes(normalizedQuery) ?? false) ||
+    (option.subProvider?.toLowerCase().includes(normalizedQuery) ?? false)
+  );
+}
+
 export function ComposerModelPicker({
   target,
   summary,
   effortDisplay = "label",
+  favorites = [],
   disabled,
   onSelectModel,
+  onToggleFavorite,
+  onManageModels,
 }: {
   readonly target: ComposerTargetBinding;
   readonly summary: ComposerModelSummary;
   readonly effortDisplay?: ComposerEffortDisplayMode | undefined;
+  readonly favorites?: readonly ComposerModelFavorite[] | undefined;
   readonly disabled: boolean;
   readonly onSelectModel: (selection: PiModelSelection) => void;
+  readonly onToggleFavorite?: ((instanceId: ProviderInstanceId, model: string) => void) | undefined;
+  readonly onManageModels?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const reducedMotion = useReducedMotion() === true;
   const [open, setOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
 
   const options = summary.options ?? [];
   const activeOption = options.find(
@@ -288,20 +343,123 @@ export function ComposerModelPicker({
       option.model === summary.selection?.model &&
       option.instanceId === summary.selection?.instanceId,
   );
-  const effortLevels = activeOption?.effortLevels ?? summary.effortLevels ?? [];
+  const effortLevels =
+    summary.selection !== null ? (activeOption?.effortLevels ?? summary.effortLevels ?? []) : [];
   const currentEffort = summary.effortLabel ?? summary.selection?.effort ?? null;
   const effectiveEffortDisplay = summary.effortDisplay ?? effortDisplay;
   const effortLabelText = gt("Effort");
-  const effortPresentation = resolveComposerEffortDisplay(
-    effortLevels,
-    currentEffort,
-    effectiveEffortDisplay,
-    effortLabelText,
-  );
+  const effortPresentation =
+    summary.selection !== null
+      ? resolveComposerEffortDisplay(
+          effortLevels,
+          currentEffort,
+          effectiveEffortDisplay,
+          effortLabelText,
+        )
+      : null;
   const activeBrand = resolveProviderMarkId(summary.selection?.model ?? summary.modelLabel);
 
+  const favoriteKeySet = new Set(favorites.map((fav) => `${fav.provider}:${fav.model}`));
+  const isFavorite = (option: ComposerModelOption) =>
+    favoriteKeySet.has(`${option.instanceId}:${option.model}`);
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredOptions = options.filter((option) => matchesModelSearch(option, normalizedQuery));
+  const favoritedOptions = filteredOptions.filter(isFavorite);
+  const regularOptions = filteredOptions.filter((option) => !isFavorite(option));
+  const orderedVisibleOptions = [...favoritedOptions, ...regularOptions];
+  const clampedHighlightedIndex =
+    orderedVisibleOptions.length === 0
+      ? -1
+      : Math.min(highlightedIndex, orderedVisibleOptions.length - 1);
+
+  const selectOption = (option: ComposerModelOption) => {
+    const next = buildComposerScopeModelSelection(summary.selection, {
+      instanceId: option.instanceId,
+      model: option.model,
+    });
+    if (next) onSelectModel(next);
+  };
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (!nextOpen) {
+      setSearchQuery("");
+      setHighlightedIndex(0);
+    }
+  };
+
+  const renderOptionRow = (option: ComposerModelOption, flatIndex: number) => {
+    const selected =
+      summary.selection?.model === option.model &&
+      summary.selection?.instanceId === option.instanceId;
+    const highlighted = flatIndex === clampedHighlightedIndex;
+    const starred = isFavorite(option);
+    const hasEffort = (option.effortLevels?.length ?? 0) > 0;
+    return (
+      <div
+        key={`${option.instanceId}:${option.model}`}
+        data-slot="composer-model-row"
+        data-highlighted={highlighted ? "true" : undefined}
+      >
+        <button
+          type="button"
+          role="menuitemradio"
+          aria-checked={selected}
+          data-slot="composer-model-option"
+          data-highlighted={highlighted ? "true" : undefined}
+          onMouseEnter={() => setHighlightedIndex(flatIndex)}
+          onClick={() => selectOption(option)}
+        >
+          <span data-slot="composer-model-option-lead">
+            <ProviderMark id={resolveProviderMarkId(option.model)} size={14} />
+            <span data-slot="composer-model-option-name">{option.label}</span>
+          </span>
+          <span data-slot="composer-model-option-trail">
+            {option.supportsFastMode ? (
+              <Lightning
+                size={12}
+                weight="fill"
+                aria-label={gt("Fast mode supported")}
+                data-slot="composer-model-capability"
+              />
+            ) : null}
+            {hasEffort ? (
+              <span
+                data-slot="composer-model-capability-tag"
+                aria-label={gt("Supports reasoning effort")}
+              >
+                <EffortGlyph count={3} filled={2} size="xs" />
+              </span>
+            ) : null}
+            {selected ? <Check size={12.5} weight="bold" /> : null}
+          </span>
+        </button>
+        {onToggleFavorite ? (
+          <button
+            type="button"
+            data-slot="composer-model-star"
+            data-starred={starred ? "true" : undefined}
+            aria-label={
+              starred
+                ? gt("Remove {model} from favorites", { model: option.label })
+                : gt("Add {model} to favorites", { model: option.label })
+            }
+            aria-pressed={starred}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleFavorite(option.instanceId, option.model);
+            }}
+          >
+            <Star size={12} weight={starred ? "fill" : "regular"} aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+    );
+  };
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger
         aria-label={gt("Choose model and effort")}
         className=""
@@ -337,47 +495,90 @@ export function ComposerModelPicker({
         <CaretDown size={10} data-slot="composer-model-chevron" data-open={open || undefined} />
       </PopoverTrigger>
       <PopoverPopup align="end" padding="none" side="top" sideOffset={8}>
-        <div data-slot="composer-model-popover">
-          {options.length > 0 ? (
-            <div data-slot="composer-model-list">
-              <div className="sr-only">
-                <T>Model</T>
-              </div>
-              {options.map((option) => {
-                const selected =
-                  summary.selection?.model === option.model &&
-                  summary.selection?.instanceId === option.instanceId;
-                return (
-                  <button
-                    key={`${option.instanceId}:${option.model}`}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={selected}
-                    data-slot="composer-model-option"
-                    onClick={() => {
-                      const next = buildComposerScopeModelSelection(summary.selection, {
-                        instanceId: option.instanceId,
-                        model: option.model,
-                      });
-                      if (next) onSelectModel(next);
-                    }}
-                  >
-                    <span data-slot="composer-model-option-lead">
-                      <ProviderMark id={resolveProviderMarkId(option.model)} size={14} />
-                      <span data-slot="composer-model-option-name">{option.label}</span>
-                    </span>
-                    {selected ? <Check size={12.5} weight="bold" /> : null}
-                  </button>
+        <div
+          data-slot="composer-model-popover"
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown") {
+              event.preventDefault();
+              if (orderedVisibleOptions.length > 0) {
+                setHighlightedIndex((prev) => (prev + 1) % orderedVisibleOptions.length);
+              }
+            } else if (event.key === "ArrowUp") {
+              event.preventDefault();
+              if (orderedVisibleOptions.length > 0) {
+                setHighlightedIndex(
+                  (prev) =>
+                    (prev - 1 + orderedVisibleOptions.length) % orderedVisibleOptions.length,
                 );
-              })}
-            </div>
+              }
+            } else if (event.key === "Enter") {
+              const targetOption =
+                clampedHighlightedIndex >= 0
+                  ? orderedVisibleOptions[clampedHighlightedIndex]
+                  : undefined;
+              if (targetOption) {
+                event.preventDefault();
+                selectOption(targetOption);
+              }
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              handleOpenChange(false);
+            }
+          }}
+        >
+          {options.length > 0 ? (
+            <>
+              <div data-slot="composer-model-search">
+                <MagnifyingGlass size={13} aria-hidden="true" />
+                <input
+                  type="search"
+                  data-slot="composer-model-search-input"
+                  value={searchQuery}
+                  onChange={(event) => {
+                    setSearchQuery(event.currentTarget.value);
+                    setHighlightedIndex(0);
+                  }}
+                  placeholder={gt("Search models…")}
+                  aria-label={gt("Search models")}
+                />
+              </div>
+              <div data-slot="composer-model-list" role="menu" aria-label={gt("Models")}>
+                <div className="sr-only">
+                  <T>Model</T>
+                </div>
+                {orderedVisibleOptions.length === 0 ? (
+                  <div data-slot="composer-model-empty">
+                    <T>No matching models.</T>
+                  </div>
+                ) : (
+                  <>
+                    {favoritedOptions.length > 0 ? (
+                      <>
+                        <div data-slot="composer-model-group-label">
+                          <T>Favorites</T>
+                        </div>
+                        {favoritedOptions.map((option, index) => renderOptionRow(option, index))}
+                        {regularOptions.length > 0 ? (
+                          <div data-slot="composer-model-group-label">
+                            <T>All models</T>
+                          </div>
+                        ) : null}
+                      </>
+                    ) : null}
+                    {regularOptions.map((option, index) =>
+                      renderOptionRow(option, favoritedOptions.length + index),
+                    )}
+                  </>
+                )}
+              </div>
+            </>
           ) : (
             <div data-slot="composer-model-empty">
               <T>No selectable models reported by connected providers.</T>
             </div>
           )}
           <AnimatePresence initial={false}>
-            {effortLevels.length > 0 ? (
+            {summary.selection !== null && effortLevels.length > 0 ? (
               <motion.div
                 key="composer-effort-tray"
                 data-slot="composer-model-effort-collapse"
@@ -403,12 +604,29 @@ export function ComposerModelPicker({
               </motion.div>
             ) : null}
           </AnimatePresence>
-          <div data-slot="composer-model-scope">
-            {target.kind === "fork" ? (
-              <T>Applies only to this Fork.</T>
-            ) : (
-              <T>Updates Bot default model.</T>
-            )}
+          <div data-slot="composer-model-footer">
+            <div data-slot="composer-model-scope">
+              {target.kind === "fork" ? (
+                <T>Applies only to this Fork.</T>
+              ) : (
+                <T>Updates Bot default model.</T>
+              )}
+            </div>
+            {onManageModels ? (
+              <button
+                type="button"
+                data-slot="composer-model-manage"
+                onClick={() => {
+                  handleOpenChange(false);
+                  onManageModels();
+                }}
+              >
+                <Gear size={12} aria-hidden="true" />
+                <span>
+                  <T>Manage models…</T>
+                </span>
+              </button>
+            ) : null}
           </div>
         </div>
       </PopoverPopup>

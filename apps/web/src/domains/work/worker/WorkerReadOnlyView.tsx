@@ -538,6 +538,25 @@ export function WorkerReadOnlyView({
                 )}
               </ul>
             )}
+            {!traceSlot && !steps?.length && requests.length === 0 && !hasResult && (
+              <p data-slot="worker-caption" role="status">
+                {status === "waiting_resource" ? (
+                  <T>Waiting for host resources before starting…</T>
+                ) : status === "waiting_approval" ? (
+                  <T>Waiting for approval to proceed…</T>
+                ) : status === "waiting_question" ? (
+                  <T>Waiting for an answer before continuing…</T>
+                ) : status === "running" ? (
+                  <T>Worker is running. Waiting for the first step…</T>
+                ) : status === "unknown" ? (
+                  <T>Worker outcome is unknown. Check status before retrying.</T>
+                ) : status === "failed" || status === "cancelled" ? (
+                  <T>No execution steps were recorded before this run stopped.</T>
+                ) : (
+                  <T>No execution steps recorded yet.</T>
+                )}
+              </p>
+            )}
             {hasResult && result?.summary && (
               <div data-slot="worker-result-prose">
                 <ChatMarkdown text={result.summary} cwd={undefined} theme={appearance} />

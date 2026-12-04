@@ -6,8 +6,10 @@ import type {
   RuntimeRequestId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
+import { FileResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -55,7 +57,8 @@ export interface WorkerLayerSurfaceProps {
   readonly appearance?: "light" | "dark" | undefined;
   readonly nowMs?: number | undefined;
   readonly interactionStore?:
-    | Pick<InteractionTargetStore, "getActiveTarget" | "getDraft" | "setDraftText">
+    | (Pick<InteractionTargetStore, "getActiveTarget" | "getDraft" | "setDraftText"> &
+        Partial<Pick<InteractionTargetStore, "setDraftSelection">>)
     | undefined;
   readonly spaceStore?:
     | Pick<SpaceStore, "popTemporaryLayer" | "openResourceInTemporaryLayer">
@@ -240,13 +243,37 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
           return;
         }
         if (projected.delegation.workItem.projectId) {
-          spaceStore.openResourceInTemporaryLayer({
-            kind: "git",
-            projectId: projected.delegation.workItem.projectId,
-          });
+          spaceStore.openResourceInTemporaryLayer(
+            {
+              kind: "git",
+              projectId: projected.delegation.workItem.projectId,
+            },
+            ...(projected.identity.workspaceCopyLabel
+              ? [{ label: projected.identity.workspaceCopyLabel }]
+              : []),
+          );
         }
       }
     : undefined;
+
+  const isFileResourceRef = Schema.is(FileResourceRef);
+  const handleOpenArtifact = (artifactId: string) => {
+    if (props.onOpenArtifact) {
+      props.onOpenArtifact(artifactId);
+      return;
+    }
+    const artifact = projected.result?.artifacts?.find((entry) => entry.id === artifactId);
+    const label = artifact?.label ?? artifactId;
+    const projectId = projected.delegation.workItem.projectId;
+    if (projectId !== null) {
+      const candidate = { kind: "file" as const, projectId, path: label };
+      if (isFileResourceRef(candidate) && spaceStore.openResourceInTemporaryLayer(candidate)) {
+        return;
+      }
+    }
+    setActionError(null);
+    setActionStatus(gt("Artifact reference: {label}", { label }));
+  };
 
   const requestsWithSubmitting = projected.requests.map((request) =>
     submittingRequestIds.has(request.id) ? { ...request, submitting: true } : request,
@@ -306,7 +333,7 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
         : {})}
       {...(projected.result ? { result: projected.result } : {})}
       {...(handleOpenWorkspaceCopy ? { onOpenWorkspaceCopy: handleOpenWorkspaceCopy } : {})}
-      {...(props.onOpenArtifact ? { onOpenArtifact: props.onOpenArtifact } : {})}
+      onOpenArtifact={handleOpenArtifact}
       onBringIntoConversation={handleBringIntoConversation}
     />
   );
@@ -316,7 +343,8 @@ export interface ConnectedWorkerLayerViewProps {
   readonly workItemId: WorkItemId;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly interactionStore?:
-    | Pick<InteractionTargetStore, "getActiveTarget" | "getDraft" | "setDraftText">
+    | (Pick<InteractionTargetStore, "getActiveTarget" | "getDraft" | "setDraftText"> &
+        Partial<Pick<InteractionTargetStore, "setDraftSelection">>)
     | undefined;
   readonly spaceStore?:
     | Pick<SpaceStore, "popTemporaryLayer" | "openResourceInTemporaryLayer">

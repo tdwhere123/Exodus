@@ -142,6 +142,8 @@ export type DraftPortrait =
 
 export interface CreateBotModalProps extends ModalControls {
   models: readonly ConfigOption[];
+  isSubmitting?: boolean;
+  errorMessage?: string | null;
   onCreate: (draft: { name: string; portrait: DraftPortrait; modelId: string | null }) => void;
 }
 

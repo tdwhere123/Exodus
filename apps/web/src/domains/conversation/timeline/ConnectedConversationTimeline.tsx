@@ -1,10 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { selectBotById } from "@exodus/client-runtime/bot";
 import {
+  selectActiveRoomMembers,
   selectConversationReadCursor,
   selectConversationReadState,
   selectForkById,
   selectMainBindingForBot,
+  selectRoomById,
   selectRoomTimelineMessages,
   selectSegmentBindingsForConversation,
 } from "@exodus/client-runtime/conversation";
@@ -19,6 +21,8 @@ import type {
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 
+import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import { RoomAvatarStack } from "~/domains/relations/avatar/RoomAvatarStack";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useProjects } from "~/state/entities";
 import {
@@ -150,10 +154,67 @@ export function ConnectedConversationTimeline({
               };
   const mainBot =
     conversation?.kind === "main" ? selectBotById(projection.state, conversation.botId) : undefined;
+  const room =
+    conversation?.kind === "room" ? selectRoomById(projection.state, conversation.roomId) : null;
+  const forkBot =
+    conversation?.kind === "fork" ? selectBotById(projection.state, conversation.botId) : undefined;
+  const defaultEmptyState = mainBot ? (
+    <ConversationEmptyState
+      kind="main"
+      botName={mainBot.name}
+      portrait={
+        <NeighborAvatar
+          variant="half-body"
+          size={156}
+          avatar={mainBot.avatar ?? null}
+          name={mainBot.name}
+          decorative
+        />
+      }
+    />
+  ) : room ? (
+    <ConversationEmptyState
+      kind="room"
+      botName={room.name}
+      portrait={
+        <RoomAvatarStack
+          members={selectActiveRoomMembers(projection.state, room.roomId).map((member) => {
+            const bot = selectBotById(projection.state, member.botId);
+            return {
+              id: member.botId,
+              name: bot?.name ?? member.botId,
+              avatar: bot?.avatar ?? null,
+            };
+          })}
+          coordinatorId={room.coordinatorBotId}
+          size={40}
+          maxVisible={4}
+          surface="canvas"
+          decorative
+        />
+      }
+    />
+  ) : fork ? (
+    <ConversationEmptyState
+      kind="fork"
+      botName={fork.title || forkBot?.name || ""}
+      portrait={
+        forkBot ? (
+          <NeighborAvatar
+            variant="half-body"
+            size={132}
+            avatar={forkBot.avatar ?? null}
+            name={forkBot.name}
+            decorative
+          />
+        ) : undefined
+      }
+    />
+  ) : undefined;
 
   return (
     <ConversationTimelineContent
-      {...(mainBot ? { emptyState: <ConversationEmptyState botName={mainBot.name} /> } : {})}
+      {...(defaultEmptyState !== undefined ? { emptyState: defaultEmptyState } : {})}
       {...slots}
       onRespondRuntimeRequest={slots.onRespondRuntimeRequest ?? responder.respondToRuntimeRequest}
       conversationId={conversationId}

@@ -88,6 +88,13 @@ export interface CompanionProjectBinding {
   readonly pathHint?: string;
 }
 
+export interface CompanionProjectOption {
+  readonly id: string;
+  readonly name: string;
+  readonly active: boolean;
+  readonly needsGrant: boolean;
+}
+
 export interface CompanionPersonaSummary {
   readonly summary: string;
   readonly revisionLabel?: string;
@@ -121,6 +128,8 @@ export interface CompanionCardProps {
   readonly onSelectModel?: (() => void) | undefined;
   readonly onSelectProject?: (() => void) | undefined;
   readonly onBindProject?: (() => void) | undefined;
+  readonly projectOptions?: ReadonlyArray<CompanionProjectOption> | undefined;
+  readonly onChooseProject?: ((projectId: string | null) => void) | undefined;
   readonly onOpenWorker?: ((workerId: string) => void) | undefined;
   readonly onSelectSkill?: ((skillId: string) => void) | undefined;
   readonly onOpenPersona?: (() => void) | undefined;
@@ -151,8 +160,11 @@ export interface RoomCompanionCardProps {
   readonly room: RoomCompanionModel;
   readonly availableBots?: readonly ContactIdentity[];
   readonly onManageRoom?: () => void;
+  readonly onRenameRoom?: () => void;
   readonly onSelectProject?: () => void;
   readonly onMountProject?: () => void;
+  readonly onUnmountProject?: () => void;
+  readonly onChangeCoordinator?: () => void;
   readonly onSelectMember?: (botId: string) => void;
   readonly onStopMember?: (botId: string) => void;
   readonly onAddMember?: (botId: string) => void;

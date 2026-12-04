@@ -166,6 +166,11 @@
     box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
+/* During pointer scrub rAF drives --ex-node-k directly; avoid fighting a 200ms CSS transition. */
+[data-exodus-shell] [data-branch-rail][data-scrubbing="true"] [data-branch-dot] {
+  transition: box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
 [data-exodus-shell] [data-branch-node][data-current] [data-branch-dot] {
   transform: scale(
     calc(

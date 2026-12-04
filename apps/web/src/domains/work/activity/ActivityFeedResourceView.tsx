@@ -19,7 +19,9 @@ import {
   useExodusObservationProjection,
   useExodusPhysicalResource,
 } from "~/state/exodus";
+import { updateClientSettings, useClientSettings } from "~/state/settings/clientSettings";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { X } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { ActivityFeedWorkspace, type ActivityFeedWorkspaceStatus } from "./ActivityFeedWorkspace";
 import { defaultActivityAlertPreferencesStore, projectActivityFeed } from "./activityProjection";
@@ -58,6 +60,9 @@ export default function ActivityFeedResourceView({
     defaultActivityAlertPreferencesStore.getSnapshot,
     defaultActivityAlertPreferencesStore.getSnapshot,
   );
+  const notificationMode = useClientSettings((settings) => settings.notificationMode);
+  const systemNotificationsEnabled =
+    notificationMode === "notifications" || notificationMode === "notifications-and-sound";
 
   const runObservationSnapshot = useAtomCommand(exodusStreams.observationSnapshot, {
     reportFailure: false,
@@ -220,18 +225,31 @@ export default function ActivityFeedResourceView({
       {inspectFailure?.environmentId === environmentId ? (
         <div data-slot="activity-inspect-notice" className="shrink-0" role="alert">
           <span>{gt("Could not verify access to this source. Try again.")}</span>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => void handleInspectTarget(inspectFailure.target, inspectFailure.context)}
-          >
-            {gt("Retry")}
-          </Button>
+          <div className="inline-flex items-center gap-1">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                void handleInspectTarget(inspectFailure.target, inspectFailure.context)
+              }
+            >
+              {gt("Retry")}
+            </Button>
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={gt("Dismiss")}
+              onClick={() => setInspectFailure(null)}
+            >
+              <X size={13} aria-hidden="true" />
+            </Button>
+          </div>
         </div>
       ) : null}
       <ActivityFeedWorkspace
         className="flex-1"
         alertPreferences={alertPreferences}
+        systemNotificationsEnabled={systemNotificationsEnabled}
         emptyDescription={
           environmentId === null
             ? gt("Connect an environment to view background work, automations, and events.")
@@ -239,9 +257,15 @@ export default function ActivityFeedResourceView({
         }
         errorMessage={errorMessage}
         inspectNotice={inspectNotice}
-        onChangeAlertIntensity={(sourceId, intensity) =>
-          defaultActivityAlertPreferencesStore.setIntensity(sourceId, intensity)
-        }
+        onChangeAlertIntensity={(sourceId, intensity) => {
+          defaultActivityAlertPreferencesStore.setIntensity(sourceId, intensity);
+          if (intensity === "system_notification" && !systemNotificationsEnabled) {
+            void updateClientSettings({
+              notificationMode:
+                notificationMode === "sound" ? "notifications-and-sound" : "notifications",
+            });
+          }
+        }}
         onDismissInspectNotice={() => setInspectNotice(null)}
         onInspectTarget={(target, context) => void handleInspectTarget(target, context)}
         onRefreshAll={environmentId === null ? undefined : handleRefreshAll}

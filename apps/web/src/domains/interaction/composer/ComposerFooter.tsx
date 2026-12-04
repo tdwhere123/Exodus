@@ -1,9 +1,15 @@
-import type { ConversationId, PiModelSelection } from "@exodus/contracts/protocol/identity";
+import type {
+  ConversationId,
+  PiModelSelection,
+  ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useRef, type ReactNode } from "react";
 
 import { ArrowUp, Paperclip } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
+import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 
 import type { InteractionTargetStore } from "../target/interactionTargetStore";
@@ -15,6 +21,7 @@ import { ComposerModelPicker, ComposerStopButton } from "./ComposerControls";
 import { insertComposerDraftTranscript } from "./composerSendState";
 import type {
   ComposerEffortDisplayMode,
+  ComposerModelFavorite,
   ComposerModelSummary,
   ComposerSendState,
   ComposerTargetBinding,
@@ -31,6 +38,11 @@ export interface ComposerFooterProps {
   readonly showStopAsPrimary: boolean;
   readonly modelSummary?: ComposerModelSummary | undefined;
   readonly effortDisplay?: ComposerEffortDisplayMode | undefined;
+  readonly modelFavorites?: readonly ComposerModelFavorite[] | undefined;
+  readonly onToggleModelFavorite?:
+    | ((instanceId: ProviderInstanceId, model: string) => void)
+    | undefined;
+  readonly onManageModels?: (() => void) | undefined;
   readonly modelPickerSlot?: ReactNode;
   readonly leftToolbarSlot?: ReactNode;
   readonly voiceControl?: Omit<VoiceDictationControlProps, "onInsertTranscript"> | undefined;
@@ -53,6 +65,9 @@ export function ComposerFooter({
   showStopAsPrimary,
   modelSummary,
   effortDisplay,
+  modelFavorites,
+  onToggleModelFavorite,
+  onManageModels,
   modelPickerSlot,
   leftToolbarSlot,
   voiceControl,
@@ -64,6 +79,7 @@ export function ComposerFooter({
   onTranscriptInserted,
 }: ComposerFooterProps) {
   const gt = useGT();
+  const reducedMotion = useReducedMotion() === true;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const showAttachControl = onAttachFiles !== undefined || conversationId !== null;
   const showModelControl =
@@ -131,8 +147,11 @@ export function ComposerFooter({
             target={target}
             summary={modelSummary}
             effortDisplay={effortDisplay}
+            favorites={modelFavorites}
             disabled={isInputDisabled}
             onSelectModel={onSelectModel}
+            onToggleFavorite={onToggleModelFavorite}
+            onManageModels={onManageModels}
           />
         ) : null}
 
@@ -152,23 +171,43 @@ export function ComposerFooter({
 
         {showDedicatedStop ? <ComposerStopButton onStop={onStop} /> : null}
 
-        {showStopAsPrimary ? (
-          <ComposerStopButton onStop={onStop} />
-        ) : (
-          <button
-            type="button"
-            data-slot="composer-send-button"
-            aria-label={sendState.phase === "sending" ? gt("Sending…") : gt("Send")}
-            disabled={!canSubmit}
-            onClick={onSend}
-          >
-            {sendState.phase === "sending" ? (
-              <Spinner size="xs" />
+        <div data-slot="composer-primary-action-slot">
+          <AnimatePresence mode="popLayout" initial={false}>
+            {showStopAsPrimary ? (
+              <motion.div
+                key="composer-primary-stop"
+                initial={reducedMotion ? false : { opacity: 0, scale: 0.85 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
+                transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
+              >
+                <ComposerStopButton onStop={onStop} />
+              </motion.div>
             ) : (
-              <ArrowUp size={16} weight="bold" />
+              <motion.div
+                key="composer-primary-send"
+                initial={reducedMotion ? false : { opacity: 0, scale: 0.85 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
+                transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
+              >
+                <button
+                  type="button"
+                  data-slot="composer-send-button"
+                  aria-label={sendState.phase === "sending" ? gt("Sending…") : gt("Send")}
+                  disabled={!canSubmit}
+                  onClick={onSend}
+                >
+                  {sendState.phase === "sending" ? (
+                    <Spinner size="xs" />
+                  ) : (
+                    <ArrowUp size={16} weight="bold" />
+                  )}
+                </button>
+              </motion.div>
             )}
-          </button>
-        )}
+          </AnimatePresence>
+        </div>
       </div>
     </div>
   );

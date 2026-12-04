@@ -129,15 +129,22 @@ it("renders loading, unbound, empty, and error states with the surrounding slots
   expect(loading).toContain("Composer slot");
   expect(loading).not.toContain("No messages yet.");
 
-  const unbound = markup(
+  const unboundWithWelcome = markup(
     { kind: "unbound" },
     { emptyState: <ConversationEmptyState botName="Mira" /> },
   );
-  expect(unbound).toContain('data-timeline-state="unbound"');
-  expect(unbound).toContain('data-timeline-source-status="unbound"');
-  expect(unbound).toContain("active session");
-  expect(unbound).not.toContain("No messages yet.");
-  expect(unbound).not.toContain('data-slot="conversation-empty"');
+  expect(unboundWithWelcome).toContain('data-timeline-state="unbound"');
+  expect(unboundWithWelcome).toContain('data-timeline-source-status="unbound"');
+  expect(unboundWithWelcome).toContain('data-slot="conversation-empty"');
+  expect(unboundWithWelcome).toContain("Mira");
+  expect(unboundWithWelcome).not.toContain("active session");
+  expect(unboundWithWelcome).not.toContain("No messages yet.");
+
+  const unboundFallback = markup({ kind: "unbound" });
+  expect(unboundFallback).toContain('data-timeline-state="unbound"');
+  expect(unboundFallback).toContain('data-timeline-source-status="unbound"');
+  expect(unboundFallback).toContain("active session");
+  expect(unboundFallback).not.toContain("No messages yet.");
 
   const nativeLoading = markup(
     {
@@ -197,6 +204,22 @@ it("renders the first-meeting empty stage with a custom portrait slot or fallbac
   );
   expect(withFallback).toContain('data-slot="conversation-empty-monogram"');
   expect(withFallback).toContain(">M<");
+
+  const roomWelcome = markup(
+    { kind: "room", messages: [] },
+    { emptyState: <ConversationEmptyState kind="room" botName="Design Studio" /> },
+  );
+  expect(roomWelcome).toContain('data-slot="conversation-empty"');
+  expect(roomWelcome).toContain('data-empty-kind="room"');
+  expect(roomWelcome).toContain("Design Studio");
+
+  const forkWelcome = markup(
+    { kind: "unbound" },
+    { emptyState: <ConversationEmptyState kind="fork" botName="Alt rollout" /> },
+  );
+  expect(forkWelcome).toContain('data-slot="conversation-empty"');
+  expect(forkWelcome).toContain('data-empty-kind="fork"');
+  expect(forkWelcome).toContain("Alt rollout");
 });
 
 it("hands every slot render function the same timeline controls", () => {

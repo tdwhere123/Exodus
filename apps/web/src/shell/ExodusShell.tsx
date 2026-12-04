@@ -3,12 +3,13 @@ import "./shell.css";
 
 import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
-import { MotionConfig } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useSyncExternalStore } from "react";
 
 import type { ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
 import { ExodusFontPreloads } from "~/ui/ExodusFontPreloads";
 import { ArrowCounterClockwise, ExodusIconProvider, PushPin, X } from "~/ui/icons";
+import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
 import { TooltipProvider } from "~/ui/overlays/tooltip";
 import {
   DEFAULT_EXODUS_THEME_ID,
@@ -38,6 +39,7 @@ export interface ExodusShellProps {
   readonly settingsOpen?: boolean;
   readonly onSettingsOpenChange?: (open: boolean) => void;
   readonly renderSettingsOverlay?: () => ReactNode;
+  readonly onboardingMode?: boolean;
   readonly pendingOverlayOpen?: boolean;
   readonly onPendingOverlayOpenChange?: (open: boolean) => void;
   readonly renderPendingOverlay?: () => ReactNode;
@@ -53,27 +55,46 @@ interface ShellOverlayHostProps {
 
 function ShellOverlayHost({ open, title, onClose, children }: ShellOverlayHostProps) {
   const gt = useGT();
-  if (!open) return null;
+  const reducedMotion = useReducedMotion() === true;
+  const transition = reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION;
   return (
-    <div
-      data-ex-overlay-backdrop=""
-      role="presentation"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-    >
-      <div data-ex-glass="dropdown" data-ex-overlay-dialog="" role="dialog" aria-label={title}>
-        <div data-ex-overlay-header="">
-          <span>{title}</span>
-          <button type="button" data-ex-icon-btn="" aria-label={gt("Close")} onClick={onClose}>
-            <X size={14} weight="regular" aria-hidden="true" />
-          </button>
-        </div>
-        <div data-ex-overlay-body="">{children}</div>
-      </div>
-    </div>
+    <AnimatePresence>
+      {open ? (
+        <motion.div
+          key="shell-overlay-host"
+          data-ex-overlay-backdrop=""
+          role="presentation"
+          initial={reducedMotion ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={transition}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              onClose();
+            }
+          }}
+        >
+          <motion.div
+            data-ex-glass="dropdown"
+            data-ex-overlay-dialog=""
+            role="dialog"
+            aria-label={title}
+            initial={reducedMotion ? false : { opacity: 0, scale: 0.97, y: 6 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 6 }}
+            transition={transition}
+          >
+            <div data-ex-overlay-header="">
+              <span>{title}</span>
+              <button type="button" data-ex-icon-btn="" aria-label={gt("Close")} onClick={onClose}>
+                <X size={14} weight="regular" aria-hidden="true" />
+              </button>
+            </div>
+            <div data-ex-overlay-body="">{children}</div>
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 }
 
@@ -88,18 +109,21 @@ export function ExodusShell({
   pendingCount = 0,
   onOpenPending,
   onOpenSettings,
-  commandPaletteOpen = false,
+  commandPaletteOpen: _commandPaletteOpen = false,
   onCommandPaletteOpenChange: _onCommandPaletteOpenChange,
   renderCommandPalette,
   settingsOpen = false,
   onSettingsOpenChange,
   renderSettingsOverlay,
+  onboardingMode = false,
   pendingOverlayOpen = false,
   onPendingOverlayOpenChange,
   renderPendingOverlay,
   children,
 }: ExodusShellProps) {
   const gt = useGT();
+  const reducedMotion = useReducedMotion() === true;
+  const overlayTransition = reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION;
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 
   const activeTempLayer = snapshot.temporaryStack.at(-1);
@@ -127,7 +151,7 @@ export function ExodusShell({
   };
 
   return (
-    <MotionConfig reducedMotion="user">
+    <>
       <ExodusFontPreloads />
       <ExodusIconProvider>
         <TooltipProvider>
@@ -138,12 +162,12 @@ export function ExodusShell({
               pendingCount={pendingCount}
               onOpenPending={handleOpenPending}
               wordmarkVariant={wordmarkVariant}
-              overlayMode={settingsOverlay !== null}
+              overlayMode={settingsOverlay !== null || onboardingMode}
               trailingSlot={topBarTrailingSlot}
               windowControlsSlot={windowControlsSlot}
             />
 
-            {snapshot.temporaryStack.length > 0 ? (
+            {!onboardingMode && snapshot.temporaryStack.length > 0 ? (
               <div data-ex-temp-layer-bar="" data-testid="shell-temporary-layer-bar">
                 <div data-ex-temp-layer-meta="">
                   <span>
@@ -185,11 +209,22 @@ export function ExodusShell({
                   )}
                 />
               )}
-              {settingsOverlay !== null ? (
-                <div data-ex-stage-overlay="fullscreen">{settingsOverlay}</div>
-              ) : null}
+              <AnimatePresence>
+                {settingsOverlay !== null ? (
+                  <motion.div
+                    key="settings-overlay"
+                    data-ex-stage-overlay="fullscreen"
+                    initial={reducedMotion ? false : { opacity: 0, scale: 0.99 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.99 }}
+                    transition={overlayTransition}
+                  >
+                    {settingsOverlay}
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
 
-              {commandPaletteOpen ? (renderCommandPalette?.() ?? null) : null}
+              {renderCommandPalette?.() ?? null}
 
               <ShellOverlayHost
                 open={pendingOverlayOpen}
@@ -202,6 +237,6 @@ export function ExodusShell({
           </div>
         </TooltipProvider>
       </ExodusIconProvider>
-    </MotionConfig>
+    </>
   );
 }

@@ -137,6 +137,20 @@ button[data-slot="conversation-header-project"] {
   cursor: pointer;
 }
 
+button[data-slot="conversation-header-project"][data-projectless="true"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--ex-border);
+  opacity: 0.85;
+}
+
+button[data-slot="conversation-header-project"][data-projectless="true"]:hover,
+button[data-slot="conversation-header-project"][data-projectless="true"][aria-expanded="true"] {
+  background: var(--ex-hover-fill);
+  box-shadow: inset 0 0 0 1px transparent;
+  color: var(--ex-text);
+  opacity: 1;
+}
+
 button[data-slot="conversation-header-project"]:hover,
 [data-slot="conversation-header-project"][aria-expanded="true"] {
   background: var(--ex-hover-fill-strong);

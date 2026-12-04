@@ -1,3 +1,4 @@
+import { isMacPlatform } from "@exodus/shared/keybindings";
 import { msg } from "gt-react";
 
 import { SETTINGS_SECTION_IDS, type SettingsSectionId } from "~/domains/settings/settingsTypes";
@@ -421,7 +422,10 @@ function buildDefaultGlobalCommands(
       title: translate(msg("Open Settings")),
       subtitle: translate(msg("Configure appearance, models, spaces, and devices")),
       keywords: ["settings", "preferences", "configure", "设置"],
-      shortcut: ["⌘", ","],
+      shortcut: [
+        isMacPlatform(typeof navigator !== "undefined" ? navigator.platform : "") ? "⌘" : "Ctrl",
+        ",",
+      ],
       iconKind: "settings",
       action: { kind: "open-settings" },
     },

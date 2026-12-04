@@ -1,12 +1,15 @@
 import { T, useGT } from "gt-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId, useState, type ReactNode } from "react";
 import { getNeighborAvatarById } from "~/assets/avatars/avatarCatalog";
-import { UserCircle, WarningCircle } from "~/ui/icons";
+import { WarningCircle } from "~/ui/icons";
 import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
 import { Alert, AlertDescription } from "~/ui/layout/alert";
+import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
+import { PortraitStage } from "~/ui/motion/PortraitStage";
 import { Input } from "~/ui/primitives/input";
 import { Switch } from "~/ui/primitives/switch";
 import {
@@ -27,7 +30,7 @@ export function BotConfigModal({ open, onOpenChange, ...props }: BotConfigModalP
       wide
       heading={gt("Configure {name}", { name: props.bot.displayName })}
     >
-      {open && <BotSettings key={props.bot.id} {...props} />}
+      <BotSettings key={props.bot.id} {...props} />
     </RelationDialog>
   );
 }
@@ -36,8 +39,9 @@ type Section = NonNullable<BotModalSettingsProps["initialSection"]>;
 
 function BotSettings(props: BotModalSettingsProps) {
   const gt = useGT();
+  const reducedMotion = useReducedMotion() === true;
   const [section, setSection] = useState<Section>(props.initialSection ?? "general");
-  const isReadOnlyAccess =
+  const isReadOnly =
     props.bot.archived || props.bot.lifecycle === "deleting" || props.bot.lifecycle === "deleted";
   const sections: Record<Section, string> = {
     general: gt("General"),
@@ -60,80 +64,102 @@ function BotSettings(props: BotModalSettingsProps) {
           </button>
         ))}
       </nav>
-      <div data-relation="relation-body" key={section}>
-        {section === "general" && <General {...props} />}
-        {section === "access" && (
-          <FormSection title={<T>Project access</T>}>
-            {isReadOnlyAccess && (
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          data-relation="relation-body"
+          key={section}
+          initial={reducedMotion ? false : { opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+          transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
+        >
+          {section === "general" && <General {...props} readOnly={isReadOnly} />}
+          {section === "access" && (
+            <FormSection title={<T>Project access</T>}>
+              {isReadOnly && (
+                <p data-relation="relation-note">
+                  <T>Restore this Bot to change project access.</T>
+                </p>
+              )}
+              {props.projects.length ? (
+                <InsetGroup>
+                  {props.projects.map((p) => (
+                    <ToggleRow
+                      key={p.id}
+                      name={p.name}
+                      description={p.pathHint}
+                      checked={p.granted}
+                      disabled={isReadOnly}
+                      onChange={(granted) => props.onToggleProjectGrant(p.id, granted)}
+                    />
+                  ))}
+                </InsetGroup>
+              ) : (
+                <p data-relation="relation-note">
+                  <T>No registered projects</T>
+                </p>
+              )}
+            </FormSection>
+          )}
+          {section === "skills" && (
+            <>
+              {isReadOnly && (
+                <p data-relation="relation-note">
+                  <T>Restore this Bot to change skill settings.</T>
+                </p>
+              )}
               <p data-relation="relation-note">
-                <T>Restore this Bot to change project access.</T>
+                <T>Skills filter capabilities without adding permissions.</T>
               </p>
-            )}
-            {props.projects.length ? (
-              <InsetGroup>
-                {props.projects.map((p) => (
-                  <ToggleRow
-                    key={p.id}
-                    name={p.name}
-                    description={p.pathHint}
-                    checked={p.granted}
-                    disabled={isReadOnlyAccess}
-                    onChange={(granted) => props.onToggleProjectGrant(p.id, granted)}
-                  />
-                ))}
-              </InsetGroup>
-            ) : (
-              <p data-relation="relation-note">
-                <T>No registered projects</T>
-              </p>
-            )}
-          </FormSection>
-        )}
-        {section === "skills" && (
-          <>
-            <p data-relation="relation-note">
-              <T>Skills filter capabilities without adding permissions.</T>
-            </p>
-            <SkillGroup
-              title={<T>Pi Global Skills</T>}
-              snapshot={props.globalSkills}
-              onToggleSkill={props.onToggleSkill}
-            />
-            <SkillGroup
-              title={<T>Current Project Skills</T>}
-              snapshot={props.projectSkills}
-              onToggleSkill={props.onToggleSkill}
-            />
-          </>
-        )}
-        {section === "persona" && (
-          <>
-            <p data-relation="relation-note">
-              <T>
-                Managed autonomously by this Bot through conversation. View history, revert, or
-                reset here.
-              </T>
-            </p>
-            {props.personaLoading && <LoadingNote label={<T>Loading persona…</T>} />}
-            {props.personaError && (
-              <Alert variant="error">
-                <WarningCircle size={16} aria-hidden="true" />
-                <AlertDescription>{props.personaError}</AlertDescription>
-              </Alert>
-            )}
-            {(["self_agreement", "self_habits"] as const).map((kind) => (
-              <PersonaSection
-                key={kind + props.persona[kind].revision}
-                kind={kind}
-                document={props.persona[kind]}
-                onResetPersona={props.onResetPersona}
-                onRevertPersona={props.onRevertPersona}
+              <SkillGroup
+                title={<T>Pi Global Skills</T>}
+                snapshot={props.globalSkills}
+                disabled={isReadOnly}
+                onToggleSkill={props.onToggleSkill}
               />
-            ))}
-          </>
-        )}
-        {section === "more" && <LifecycleSection {...props} />}
-      </div>
+              <SkillGroup
+                title={<T>Current Project Skills</T>}
+                snapshot={props.projectSkills}
+                disabled={isReadOnly}
+                onToggleSkill={props.onToggleSkill}
+              />
+            </>
+          )}
+          {section === "persona" && (
+            <>
+              {isReadOnly && (
+                <p data-relation="relation-note">
+                  <T>Restore this Bot to revert or reset persona documents.</T>
+                </p>
+              )}
+              <p data-relation="relation-note">
+                <T>
+                  Managed autonomously by this Bot through conversation. View history, revert, or
+                  reset here.
+                </T>
+              </p>
+              {props.personaLoading && <LoadingNote label={<T>Loading persona…</T>} />}
+              {props.personaError && (
+                <Alert variant="error">
+                  <WarningCircle size={16} aria-hidden="true" />
+                  <AlertDescription>{props.personaError}</AlertDescription>
+                </Alert>
+              )}
+              {(["self_agreement", "self_habits"] as const).map((kind) => (
+                <PersonaSection
+                  key={kind + props.persona[kind].revision}
+                  kind={kind}
+                  document={props.persona[kind]}
+                  readOnly={isReadOnly}
+                  onResetPersona={props.onResetPersona}
+                  onRevertPersona={props.onRevertPersona}
+                />
+              ))}
+            </>
+          )}
+          {section === "more" && <LifecycleSection {...props} />}
+        </motion.div>
+      </AnimatePresence>
       <AutosaveStatus
         status={props.saveStatus ?? "idle"}
         {...(props.saveError && { errorMessage: props.saveError })}
@@ -146,16 +172,17 @@ function General({
   bot,
   models,
   efforts,
+  readOnly,
   onNameChange,
   onPickAvatar,
   onUploadAvatar,
   onSelectModel,
   onSelectEffort,
-}: BotModalSettingsProps) {
+}: BotModalSettingsProps & { readonly readOnly: boolean }) {
   const gt = useGT();
   const nameId = useId();
   const portrait =
-    bot.portraitSrc ?? (bot.avatarId && getNeighborAvatarById(bot.avatarId)?.headshot.src);
+    bot.portraitSrc ?? (bot.avatarId && getNeighborAvatarById(bot.avatarId)?.headshot.src) ?? null;
   return (
     <FormSection
       title={<T>General</T>}
@@ -165,9 +192,21 @@ function General({
         </span>
       }
     >
+      {readOnly && (
+        <p data-relation="relation-note">
+          <T>This Bot is read-only while archived or deleting. Restore it in More to edit.</T>
+        </p>
+      )}
       <div data-relation="config-identity">
         <span data-ex-avatar-stage="" data-relation="config-portrait">
-          {portrait ? <img src={portrait} alt={bot.displayName} /> : <UserCircle />}
+          <PortraitStage
+            src={portrait}
+            alt={bot.displayName}
+            variant="headshot"
+            size={48}
+            shape="soft-round"
+            fallbackLabel={bot.displayName}
+          />
         </span>
         <div data-relation="relation-field">
           <label htmlFor={nameId}>
@@ -177,10 +216,12 @@ function General({
             key={bot.displayName}
             id={nameId}
             defaultValue={bot.displayName}
+            disabled={readOnly}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
             }}
             onBlur={(e) => {
+              if (readOnly) return;
               const next = e.target.value.trim();
               e.target.value = next || bot.displayName;
               if (next && next !== bot.displayName) onNameChange(next);
@@ -188,12 +229,18 @@ function General({
           />
         </div>
       </div>
-      <PortraitPicker selected={bot.avatarId} onPick={onPickAvatar} onUpload={onUploadAvatar} />
+      <PortraitPicker
+        selected={bot.avatarId}
+        disabled={readOnly}
+        onPick={onPickAvatar}
+        onUpload={onUploadAvatar}
+      />
       <div data-relation="config-model">
         <OptionPicker
           label={gt("Default model")}
           options={models}
           value={bot.modelId}
+          disabled={readOnly}
           onChange={onSelectModel}
           emptyLabel={gt("No default model")}
         />
@@ -201,6 +248,7 @@ function General({
           label={gt("Reasoning effort")}
           options={efforts}
           value={bot.effortId}
+          disabled={readOnly}
           onChange={onSelectEffort}
           emptyLabel={gt("Model default")}
         />
@@ -272,10 +320,12 @@ function skillRowDescription(
 function SkillGroup({
   title,
   snapshot,
+  disabled = false,
   onToggleSkill,
 }: {
   title: ReactNode;
   snapshot: SkillsSnapshot;
+  disabled?: boolean;
   onToggleSkill: BotModalSettingsProps["onToggleSkill"];
 }) {
   const gt = useGT();
@@ -311,6 +361,7 @@ function SkillGroup({
                 name={skill.name}
                 {...(description === undefined ? {} : { description })}
                 checked={skill.enabled}
+                disabled={disabled}
                 onChange={(enabled) => onToggleSkill(skill.id, enabled)}
               />
             );

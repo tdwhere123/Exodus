@@ -30,6 +30,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import {
+  deriveComposerModelSummary,
   deriveComposerTargetBinding,
   deriveMentionBotsFromProjection,
 } from "~/domains/interaction/composer/composerProjection";
@@ -106,6 +107,8 @@ vi.mock("~/state/settings/clientSettings", () => ({
     const settings = { effortDisplay: "label" as const };
     return selector ? selector(settings) : settings;
   },
+  useEnvironmentModelPreferences: () => ({ favoriteModels: [] }),
+  useToggleEnvironmentModelFavorite: () => vi.fn(),
 }));
 
 vi.mock("~/state/queries", () => ({
@@ -601,5 +604,98 @@ describe("ConnectedExodusComposer projection wiring", () => {
     );
     expect(store.getDraft(roomConvId)?.roomRecipientBotIds).toBeUndefined();
     expect(store.getDraft(roomConvId)?.text).toBe("Review these notes");
+  });
+
+  it("filters unready providers from ComposerModelPicker options and renders read-only banner for archived Bots", () => {
+    const readyProvider = {
+      instanceId: PROVIDER_MAIN,
+      driver: "pi",
+      provider: "pi",
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-11-30T10:00:00.000Z",
+      models: [
+        {
+          slug: "claude-sonnet-4",
+          name: "Claude Sonnet 4",
+          isCustom: false,
+          capabilities: null,
+        },
+      ],
+      slashCommands: [],
+      skills: [],
+    } as unknown as ServerProvider;
+    const unreadyProvider = {
+      ...readyProvider,
+      provider: "unready-provider",
+      status: "disabled",
+      enabled: false,
+      models: [
+        {
+          slug: "hidden-model",
+          name: "Hidden Model",
+          isCustom: false,
+          capabilities: null,
+        },
+      ],
+    } as unknown as ServerProvider;
+
+    const now = "2026-11-30T10:00:00.000Z";
+    const envId = EnvironmentId.make("env-archived");
+    const store = createInteractionTargetStore({ storage: null });
+    store.setExplicitTarget({ conversationId: CONV_MAIN }, "user-select");
+    mockedConnectedState.environmentId = envId;
+    mockedConnectedState.providersByEnvironment = new Map([
+      [envId, [readyProvider, unreadyProvider]],
+    ]);
+    mockedConnectedState.domainState = {
+      ...emptyDomainProjectionState,
+      bots: {
+        [BOT_ALPHA]: {
+          botId: BOT_ALPHA,
+          name: "Archived Helper",
+          avatar: null,
+          identityColor: "mint",
+          defaultModel: null,
+          lifecycle: "archived",
+          isMain: false,
+          version: EntityVersion.make(1),
+          deletionBarrierAt: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      conversations: {
+        [CONV_MAIN]: {
+          conversationId: CONV_MAIN,
+          kind: "main",
+          botId: BOT_ALPHA,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+    };
+    const summary = deriveComposerModelSummary(
+      mockedConnectedState.domainState,
+      deriveComposerTargetBinding({
+        domainState: mockedConnectedState.domainState,
+        activeTarget: { conversationId: CONV_MAIN },
+        projects: [],
+      }),
+      [readyProvider, unreadyProvider],
+    );
+    expect(summary?.options?.some((option) => option.model === "hidden-model")).toBe(false);
+    expect(summary?.options?.some((option) => option.model === "claude-sonnet-4")).toBe(true);
+
+    const archivedHtml = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedExodusComposer store={store} conversationId={CONV_MAIN} />
+      </GTProvider>,
+    );
+    expect(archivedHtml).toContain("This Bot is archived. Restore it in Bot settings to continue");
   });
 });

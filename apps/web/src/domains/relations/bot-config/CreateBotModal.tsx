@@ -1,7 +1,10 @@
 import { T, useGT } from "gt-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { NEIGHBOR_AVATARS, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
-import { UploadSimple } from "~/ui/icons";
+import { UploadSimple, WarningCircle } from "~/ui/icons";
+import { Alert, AlertDescription } from "~/ui/layout/alert";
+import { Spinner } from "~/ui/layout/spinner";
+import { PortraitStage } from "~/ui/motion/PortraitStage";
 import { Dialog, DialogHeader, DialogPopup, DialogTitle } from "~/ui/overlays/dialog";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
@@ -46,17 +49,19 @@ export function RelationDialog({
 
 export function PortraitPicker({
   selected,
+  disabled = false,
   onPick,
   onUpload,
 }: {
   selected: NeighborAvatarId | null;
+  disabled?: boolean;
   onPick: (id: NeighborAvatarId) => void;
   onUpload?: ((file: File) => void) | undefined;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const gt = useGT();
   return (
-    <fieldset data-relation="portrait-picker">
+    <fieldset data-relation="portrait-picker" disabled={disabled}>
       <legend>
         <T>Portrait</T>
       </legend>
@@ -66,6 +71,7 @@ export function PortraitPicker({
             type="button"
             data-ex-avatar-stage=""
             key={avatar.id}
+            disabled={disabled}
             aria-label={gt("{name} portrait", { name: avatar.displayName })}
             aria-pressed={selected === avatar.id}
             onClick={() => onPick(avatar.id)}
@@ -81,6 +87,7 @@ export function PortraitPicker({
             type="file"
             ref={fileInput}
             accept="image/*"
+            disabled={disabled}
             onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               if (file) onUpload(file);
@@ -91,6 +98,7 @@ export function PortraitPicker({
             type="button"
             variant="secondary"
             size="compact"
+            disabled={disabled}
             onClick={() => fileInput.current?.click()}
           >
             <UploadSimple size={14} weight="regular" aria-hidden="true" />
@@ -106,12 +114,14 @@ export function OptionPicker({
   label,
   options,
   value,
+  disabled = false,
   onChange,
   emptyLabel,
 }: {
   label: string;
   options: readonly ConfigOption[];
   value: string | null;
+  disabled?: boolean;
   onChange: (id: string | null) => void;
   emptyLabel: string;
 }) {
@@ -126,8 +136,13 @@ export function OptionPicker({
   return (
     <div data-relation="relation-field">
       <label htmlFor={id}>{label}</label>
-      <Select<string | null> items={items} value={value} onValueChange={onChange}>
-        <SelectTrigger id={id} size="sm">
+      <Select<string | null>
+        items={items}
+        value={value}
+        disabled={disabled}
+        onValueChange={onChange}
+      >
+        <SelectTrigger id={id} size="sm" disabled={disabled}>
           <SelectValue placeholder={emptyLabel} />
         </SelectTrigger>
         <SelectPopup alignItemWithTrigger={false}>
@@ -145,18 +160,21 @@ export function OptionPicker({
 export function CreationActions({
   onCancel,
   disabled,
+  submitting = false,
   label,
 }: {
   onCancel: () => void;
   disabled: boolean;
+  submitting?: boolean;
   label: ReactNode;
 }) {
   return (
     <footer data-relation="relation-actions">
-      <Button type="button" variant="ghost" onClick={onCancel}>
+      <Button type="button" variant="ghost" disabled={submitting} onClick={onCancel}>
         <T>Cancel</T>
       </Button>
-      <Button type="submit" disabled={disabled}>
+      <Button type="submit" disabled={disabled || submitting}>
+        {submitting ? <Spinner size="xs" /> : null}
         {label}
       </Button>
     </footer>
@@ -164,30 +182,53 @@ export function CreationActions({
 }
 
 export function CreateBotModal({ open, onOpenChange, ...props }: CreateBotModalProps) {
+  const [generation, setGeneration] = useState(0);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setGeneration((g) => g + 1);
+  }
   return (
     <RelationDialog open={open} onOpenChange={onOpenChange} heading={<T>Create Bot</T>}>
-      {open && <CreateBotForm {...props} onCancel={() => onOpenChange(false)} />}
+      <CreateBotForm key={generation} {...props} onCancel={() => onOpenChange(false)} />
     </RelationDialog>
   );
 }
 
 function CreateBotForm({
   models,
+  isSubmitting = false,
+  errorMessage = null,
   onCreate,
   onCancel,
-}: Pick<CreateBotModalProps, "models" | "onCreate"> & { onCancel: () => void }) {
+}: Pick<CreateBotModalProps, "models" | "isSubmitting" | "errorMessage" | "onCreate"> & {
+  onCancel: () => void;
+}) {
   const gt = useGT();
   const [name, setName] = useState("");
   const [portrait, setPortrait] = useState<DraftPortrait>({ kind: "neighbor", id: "xi" });
+  const [uploadPreviewUrl, setUploadPreviewUrl] = useState<string | null>(null);
   const [modelId, setModelId] = useState<string | null>(null);
   const nameId = useId();
   const currentModel = models.some((model) => model.id === modelId) ? modelId : null;
+
+  const handleUploadPortrait = (file: File) => {
+    setPortrait({ kind: "upload", file });
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string" && reader.result.length > 0) {
+        setUploadPreviewUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   return (
     <form
       data-relation="relation-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (name.trim())
+        if (!isSubmitting && name.trim())
           onCreate({
             name: name.trim(),
             portrait,
@@ -198,22 +239,43 @@ function CreateBotForm({
       <div data-relation="relation-body">
         <PortraitPicker
           selected={portrait.kind === "neighbor" ? portrait.id : null}
-          onPick={(id) => setPortrait({ kind: "neighbor", id })}
-          onUpload={(file) => setPortrait({ kind: "upload", file })}
+          disabled={isSubmitting}
+          onPick={(id) => {
+            setPortrait({ kind: "neighbor", id });
+            setUploadPreviewUrl(null);
+          }}
+          onUpload={handleUploadPortrait}
         />
         {portrait.kind === "upload" && (
-          <span data-relation="relation-note">{portrait.file.name}</span>
+          <div data-relation="config-identity">
+            <PortraitStage
+              src={uploadPreviewUrl}
+              alt={portrait.file.name}
+              variant="headshot"
+              size={40}
+              shape="soft-round"
+              fallbackLabel={name.trim() || portrait.file.name}
+            />
+            <span data-relation="relation-note">{portrait.file.name}</span>
+          </div>
         )}
         <div data-relation="relation-field">
           <label htmlFor={nameId}>
             <T>Name</T>
           </label>
-          <Input id={nameId} required value={name} onChange={(e) => setName(e.target.value)} />
+          <Input
+            id={nameId}
+            required
+            disabled={isSubmitting}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
         </div>
         <OptionPicker
           label={gt("Default model")}
           options={models}
           value={currentModel}
+          disabled={isSubmitting}
           onChange={setModelId}
           emptyLabel={gt("No default model")}
         />
@@ -222,8 +284,19 @@ function CreateBotForm({
             <T>You can save this Bot now. Choose a model before chatting.</T>
           </p>
         )}
+        {errorMessage ? (
+          <Alert variant="error">
+            <WarningCircle size={16} aria-hidden="true" />
+            <AlertDescription>{errorMessage}</AlertDescription>
+          </Alert>
+        ) : null}
       </div>
-      <CreationActions onCancel={onCancel} disabled={!name.trim()} label={<T>Create Bot</T>} />
+      <CreationActions
+        onCancel={onCancel}
+        disabled={!name.trim()}
+        submitting={isSubmitting}
+        label={isSubmitting ? <T>Creating Bot…</T> : <T>Create Bot</T>}
+      />
     </form>
   );
 }

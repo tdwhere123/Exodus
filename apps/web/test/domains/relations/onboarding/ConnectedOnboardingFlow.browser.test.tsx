@@ -189,7 +189,7 @@ describe("connected onboarding", () => {
     await expect.element(screen.getByText("Discovering models…")).not.toBeInTheDocument();
     await screen.getByRole("button", { name: "Continue", exact: true }).click();
     await expect
-      .element(screen.getByRole("heading", { name: "Create your first neighbor" }))
+      .element(screen.getByRole("heading", { name: "Create your first Bot" }))
       .toBeVisible();
   });
 
@@ -221,7 +221,7 @@ describe("connected onboarding", () => {
     await expect.element(recheck).toBeEnabled();
     await screen.getByRole("button", { name: skipModelLabel }).click();
     await expect
-      .element(screen.getByRole("heading", { name: "Create your first neighbor" }))
+      .element(screen.getByRole("heading", { name: "Create your first Bot" }))
       .toBeVisible();
   });
 

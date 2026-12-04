@@ -154,7 +154,10 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
     expect(capturedStackProps?.workers).toHaveLength(1);
     capturedStackProps!.workers[0]!.onQuickAction?.();
     expect(store.getActiveTarget()).toEqual({ conversationId: CONV_MAIN });
-    expect(store.getDraft(CONV_MAIN)?.text).toContain("Worker: Verify sorting (work-inline)");
+    expect(store.getDraft(CONV_MAIN)?.selection).toMatchObject({
+      resource: { kind: "background-work", filter: { workItemId: workId } },
+      label: "Verify sorting",
+    });
 
     capturedStackProps!.workers[0]!.onOpenWorker();
     expect(inspected).toEqual([workId]);
@@ -231,7 +234,10 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
     expect(html).toContain("Bring into conversation");
     capturedReadOnlyProps!.onBringIntoConversation?.();
     expect(store.getActiveTarget()).toEqual({ conversationId: CONV_MAIN });
-    expect(store.getDraft(CONV_MAIN)?.text).toContain("Worker: Verify sorting (work-done)");
+    expect(store.getDraft(CONV_MAIN)?.selection).toMatchObject({
+      resource: { kind: "background-work", filter: { workItemId: workId } },
+      label: "Verify sorting",
+    });
     expect(commands).toHaveLength(2);
   });
 

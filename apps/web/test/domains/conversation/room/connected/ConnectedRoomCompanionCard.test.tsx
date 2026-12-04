@@ -124,6 +124,7 @@ vi.mock("~/state/environments", () => ({
 
 vi.mock("~/state/entities", () => ({
   useProjects: () => [],
+  useQuietThreadShells: () => [],
 }));
 
 vi.mock("~/state/exodus", () => ({
@@ -284,8 +285,9 @@ describe("ConnectedRoomCompanionCard and ConnectedRoomHeader", () => {
     expect(html).toContain("Add member");
     expect(html).toContain("Rename Room");
     expect(html).toContain("Mount project");
-    expect(html).toContain("Change Coordinator");
-    expect(html).toContain("Manage Room");
+    expect(html).toContain("Change coordinator");
+    expect(html).toContain("Configure Room");
+    expect(html).not.toContain('data-slot="connected-room-companion-footer"');
     expect(html).toContain("Set as coordinator");
     expect(html).toContain("Remove from Room");
     expect(html).not.toMatch(/\btitle=/);

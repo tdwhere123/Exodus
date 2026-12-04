@@ -505,4 +505,103 @@ describe("contactsProjection", () => {
     expect(room.running).toBe(true);
     expect(result.conversationIdByRoomId.get(roomId)).toBe(roomConvId);
   });
+
+  it("wires latestMessagePreviewByConversationId for Bots and surfaces Room blockingReason from pending attention", () => {
+    const botId = BotId.make("bot-lin");
+    const botConvId = ConversationId.make("conv-lin");
+    const roomId = RoomId.make("room-ops");
+    const roomConvId = ConversationId.make("conv-room-ops");
+    const projectId = ProjectId.make("proj-ops");
+
+    const domainState: DomainProjectionState = {
+      ...emptyDomainProjectionState,
+      bots: {
+        [botId]: {
+          botId,
+          name: "Lin",
+          avatar: null,
+          identityColor: "mint",
+          defaultModel: {
+            instanceId: PROVIDER_ID,
+            model: "claude-sonnet-4",
+            effort: null,
+          },
+          lifecycle: "active",
+          isMain: true,
+          version: EntityVersion.make(1),
+          deletionBarrierAt: null,
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+      },
+      rooms: {
+        [roomId]: {
+          roomId,
+          conversationId: roomConvId,
+          name: "Ops Room",
+          projectId,
+          coordinatorBotId: botId,
+          nextSeq: 1,
+          revision: Revision.make(1),
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+      },
+      roomMembers: {
+        [roomMemberKey(roomId, botId)]: {
+          roomId,
+          botId,
+          status: "active",
+          revision: Revision.make(1),
+          joinedAt: NOW,
+          removedAt: null,
+          updatedAt: NOW,
+        },
+      },
+      conversations: {
+        [botConvId]: {
+          conversationId: botConvId,
+          kind: "main",
+          botId,
+          version: EntityVersion.make(1),
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+        [roomConvId]: {
+          conversationId: roomConvId,
+          kind: "room",
+          roomId,
+          version: EntityVersion.make(1),
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+      },
+      projectGrantRequests: {
+        [ProjectGrantRequestId.make("pgr-room-1")]: {
+          requestId: ProjectGrantRequestId.make("pgr-room-1"),
+          targetKind: "worker_dispatch",
+          botId,
+          projectId,
+          conversationId: roomConvId,
+          workItemId: null,
+          status: "pending",
+          reason: "Grant repo access for Ops Room",
+          decidedAt: null,
+          version: EntityVersion.make(1),
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+      },
+    };
+
+    const result = mapDomainProjectionToContacts({
+      domainState,
+      observationState: emptyObservationProjectionState,
+      providers: readyProviders,
+      latestMessagePreviewByConversationId: { [botConvId]: "Deployed the latest build." },
+    });
+
+    expect(result.activeBots[0]?.latestMessagePreview).toBe("Deployed the latest build.");
+    expect(result.rooms[0]?.blockingReason).toBe("Lin awaits project permission");
+  });
 });

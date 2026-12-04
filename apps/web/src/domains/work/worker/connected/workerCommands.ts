@@ -58,17 +58,29 @@ function appendDraftText(existingText: string, citation: string): string {
 }
 
 /**
- * Appends a Worker outcome citation strictly into the currently active target's draft.
+ * Attaches a structured Worker selection chip into the currently active target's draft
+ * (falling back to draft text only for minimal mock stores without `setDraftSelection`).
  * Never alters `activeTarget`, active Bot/Room, or working directory, and never auto-sends.
  */
 export function bringWorkerIntoConversationDraft(
-  store: Pick<InteractionTargetStore, "getActiveTarget" | "getDraft" | "setDraftText">,
+  store: Pick<InteractionTargetStore, "getActiveTarget" | "getDraft" | "setDraftText"> &
+    Partial<Pick<InteractionTargetStore, "setDraftSelection">>,
   input: WorkerDraftCitationInput,
 ): WorkerDraftInsertResult {
   const citation = formatWorkerOutcomeCitation(input);
   const target = store.getActiveTarget();
   if (!target) {
     return { inserted: false, conversationId: null, citation };
+  }
+  if (typeof store.setDraftSelection === "function") {
+    const label = input.title.trim() || `Worker (${input.workItemId})`;
+    const excerpt = input.summary?.trim();
+    store.setDraftSelection(target.conversationId, {
+      resource: { kind: "background-work", filter: { workItemId: input.workItemId } },
+      label,
+      excerpt: excerpt || citation,
+    });
+    return { inserted: true, conversationId: target.conversationId, citation };
   }
   const existingText = store.getDraft(target.conversationId)?.text ?? "";
   const nextText = appendDraftText(existingText, citation);

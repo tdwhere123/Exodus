@@ -56,7 +56,7 @@ describe("RoomCompanionCard interactive member management", () => {
     linRow.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 80, clientY: 40 }),
     );
-    await userEvent.click(page.getByRole("menuitem", { name: "Clear coordinator" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Change coordinator" }));
     expect(onSetCoordinator).toHaveBeenCalledWith(null);
   });
 });

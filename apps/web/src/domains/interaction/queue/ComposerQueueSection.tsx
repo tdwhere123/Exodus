@@ -1,6 +1,8 @@
 import type { RequestId, RunId } from "@exodus/contracts/protocol/identity";
 import { useState } from "react";
 
+import { ComposerBanner, type ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
+
 import type {
   ComposerSendDispositionPromptState,
   ExodusComposerProps,
@@ -122,20 +124,7 @@ export function useComposerQueueController(input: {
   };
 }
 
-export function ComposerQueueSection({
-  queueState,
-  queueAuthoritative,
-  inFlight,
-  queueFailure,
-  pendingRunIds,
-  itemFailures,
-  openQuestionCount,
-  activeDispositionPrompt,
-  createRequestId,
-  onDispatchAction,
-  onDisposition,
-  onCancelDisposition,
-}: {
+export interface ComposerQueueBannerItemsInput {
   readonly queueState: ConversationQueueState;
   readonly queueAuthoritative: boolean;
   readonly inFlight: boolean;
@@ -148,61 +137,96 @@ export function ComposerQueueSection({
   readonly onDispatchAction: (action: QueueDispatchAction | null, runId?: RunId) => Promise<void>;
   readonly onDisposition: (choice: QueuedSendDisposition) => void;
   readonly onCancelDisposition: () => void;
-}) {
-  return (
-    <>
-      <ResourceWaitBanner resourceWait={queueState.resourceWait} />
-      {queueAuthoritative ? (
-        <>
-          <PausedQueueBar
-            pausedQueue={queueState.pausedQueue}
-            inFlight={inFlight}
-            {...(queueFailure === undefined ? {} : { failure: queueFailure })}
-            onResume={(expectedPauseVersion) =>
-              void onDispatchAction(
-                resumePausedQueue(queueState, createRequestId(), expectedPauseVersion),
-              )
-            }
-            onClear={(expectedPauseVersion) =>
-              void onDispatchAction(
-                clearPausedQueue(queueState, createRequestId(), expectedPauseVersion),
-              )
-            }
-            {...(activeDispositionPrompt !== null
-              ? {
-                  dispositionPromptOpen: true as const,
-                  dispositionPauseVersion: activeDispositionPrompt.pauseVersion,
-                  onDisposition,
-                  onCancelDisposition,
-                }
-              : { dispositionPromptOpen: false as const })}
-          />
-          <QueuedItemsDrawer
-            state={queueState}
-            openQuestionCount={openQuestionCount}
-            {...(pendingRunIds === undefined ? {} : { pendingRunIds })}
-            failures={itemFailures}
-            onEdit={(editTarget) =>
-              void onDispatchAction(
-                editQueuedItem(queueState, createRequestId(), editTarget),
-                editTarget.runId,
-              )
-            }
-            onCancel={(cancelTarget) =>
-              void onDispatchAction(
-                cancelQueuedItem(queueState, createRequestId(), cancelTarget),
-                cancelTarget.runId,
-              )
-            }
-            onPromoteToSteer={(steerTarget) =>
-              void onDispatchAction(
-                promoteQueuedItemToSteer(queueState, createRequestId(), steerTarget),
-                steerTarget.runId,
-              )
-            }
-          />
-        </>
-      ) : null}
-    </>
-  );
+}
+
+export function buildComposerQueueBannerItems({
+  queueState,
+  queueAuthoritative,
+  inFlight,
+  queueFailure,
+  pendingRunIds,
+  itemFailures,
+  openQuestionCount,
+  activeDispositionPrompt,
+  createRequestId,
+  onDispatchAction,
+  onDisposition,
+  onCancelDisposition,
+}: ComposerQueueBannerItemsInput): readonly ComposerBannerStackItem[] {
+  const items: ComposerBannerStackItem[] = [];
+  if (
+    queueState.resourceWait?.status === "constrained" ||
+    queueState.resourceWait?.status === "stale"
+  ) {
+    items.push({
+      id: "composer-queue-resource-wait",
+      content: <ResourceWaitBanner resourceWait={queueState.resourceWait} />,
+    });
+  }
+  if (queueAuthoritative && queueState.pausedQueue.isPaused) {
+    items.push({
+      id: "composer-queue-paused",
+      content: (
+        <PausedQueueBar
+          pausedQueue={queueState.pausedQueue}
+          inFlight={inFlight}
+          {...(queueFailure === undefined ? {} : { failure: queueFailure })}
+          onResume={(expectedPauseVersion) =>
+            void onDispatchAction(
+              resumePausedQueue(queueState, createRequestId(), expectedPauseVersion),
+            )
+          }
+          onClear={(expectedPauseVersion) =>
+            void onDispatchAction(
+              clearPausedQueue(queueState, createRequestId(), expectedPauseVersion),
+            )
+          }
+          {...(activeDispositionPrompt !== null
+            ? {
+                dispositionPromptOpen: true as const,
+                dispositionPauseVersion: activeDispositionPrompt.pauseVersion,
+                onDisposition,
+                onCancelDisposition,
+              }
+            : { dispositionPromptOpen: false as const })}
+        />
+      ),
+    });
+  }
+  if (queueAuthoritative && queueState.queuedItems.some((item) => item.status === "queued")) {
+    items.push({
+      id: "composer-queue-items",
+      content: (
+        <QueuedItemsDrawer
+          state={queueState}
+          openQuestionCount={openQuestionCount}
+          {...(pendingRunIds === undefined ? {} : { pendingRunIds })}
+          failures={itemFailures}
+          onEdit={(editTarget) =>
+            void onDispatchAction(
+              editQueuedItem(queueState, createRequestId(), editTarget),
+              editTarget.runId,
+            )
+          }
+          onCancel={(cancelTarget) =>
+            void onDispatchAction(
+              cancelQueuedItem(queueState, createRequestId(), cancelTarget),
+              cancelTarget.runId,
+            )
+          }
+          onPromoteToSteer={(steerTarget) =>
+            void onDispatchAction(
+              promoteQueuedItemToSteer(queueState, createRequestId(), steerTarget),
+              steerTarget.runId,
+            )
+          }
+        />
+      ),
+    });
+  }
+  return items;
+}
+
+export function ComposerQueueSection(props: ComposerQueueBannerItemsInput) {
+  return <ComposerBanner.Stack items={buildComposerQueueBannerItems(props)} />;
 }

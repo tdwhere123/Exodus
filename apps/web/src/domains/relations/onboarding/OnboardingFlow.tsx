@@ -555,7 +555,7 @@ export function OnboardingFlow({
   const selectedModel = resolveSelectedModel(modelChoice, readyModels);
   const activeNeighbor =
     portrait.kind === "neighbor" ? getNeighborAvatarById(portrait.id) : undefined;
-  const previewName = name.trim() || activeNeighbor?.displayName || gt("Neighbor");
+  const previewName = name.trim() || activeNeighbor?.displayName || gt("Bot");
   const trimmedName = name.trim();
   const canSubmit = trimmedName.length > 0 && !isSubmitting;
 
@@ -628,7 +628,7 @@ export function OnboardingFlow({
 
         <div data-slot="onboarding-heading-group">
           <h1 data-slot="onboarding-title">
-            {currentStep === "model" ? <T>Connect a model</T> : <T>Create your first neighbor</T>}
+            {currentStep === "model" ? <T>Connect a model</T> : <T>Create your first Bot</T>}
           </h1>
           {currentStep === "model" && readyModels.length > 0 ? (
             <p data-slot="onboarding-subtitle">
@@ -681,7 +681,7 @@ export function OnboardingFlow({
                 required
                 value={name}
                 disabled={isSubmitting}
-                placeholder={gt("Neighbor name")}
+                placeholder={gt("Bot name")}
                 onChange={(event) => {
                   setName(event.target.value);
                   if (submissionError) setSubmissionError(null);
@@ -727,7 +727,7 @@ export function OnboardingFlow({
                 {isSubmitting ? (
                   <>
                     <Spinner size="sm" />
-                    <T>Creating neighbor…</T>
+                    <T>Creating Bot…</T>
                   </>
                 ) : (
                   <T>Create Bot</T>

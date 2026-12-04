@@ -7,7 +7,10 @@ import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
 import { ComposerDraftChips } from "../controls/attachments/ComposerDraftChips";
-import { ComposerQueueSection, useComposerQueueController } from "../queue/ComposerQueueSection";
+import {
+  buildComposerQueueBannerItems,
+  useComposerQueueController,
+} from "../queue/ComposerQueueSection";
 import { isQueueStateAuthoritative, stopActiveRun } from "../queue/queueController";
 import type { QueuedSendDisposition } from "../queue/queueTypes";
 import { ComposerSendRecovery } from "../send/ComposerSendRecovery";
@@ -58,6 +61,10 @@ export function ExodusComposer({
   resourceWait = null,
   modelSummary,
   effortDisplay,
+  modelFavorites,
+  onToggleModelFavorite,
+  onManageModels,
+  onCursorOffsetChange,
   modelPickerSlot,
   topSlot,
   extraBanners = [],
@@ -91,6 +98,7 @@ export function ExodusComposer({
 }: ExodusComposerProps) {
   const gt = useGT();
   const inputId = useId();
+  const hostRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const effectiveQueueState = queueStateProp ?? createDefaultQueueState(target, resourceWait);
   const queueAuthoritative = isQueueStateAuthoritative(effectiveQueueState);
@@ -253,6 +261,7 @@ export function ExodusComposer({
       candidate,
     });
     setCursorState({ conversationId, offset: updated.cursor });
+    onCursorOffsetChange?.(updated.cursor);
     setHighlightedMentionIndex(0);
     if (dispositionPrompt !== null) setDispositionPrompt(null);
     if (candidate.kind === "file") onSelectMentionFile?.(candidate);
@@ -290,6 +299,21 @@ export function ExodusComposer({
   const showTargetStrip = showTargetStripProp ?? target?.kind !== "main";
   const showInlineStatus =
     !showTargetStrip && sendState.phase !== "idle" && sendState.phase !== "accepted_running";
+  const queueBanners = buildComposerQueueBannerItems({
+    queueState: effectiveQueueState,
+    queueAuthoritative,
+    inFlight: queueCtrl.inFlight || sendState.phase === "sending",
+    queueFailure: queueCtrl.queueFailure,
+    pendingRunIds: queueCtrl.pendingRunIds,
+    itemFailures: queueCtrl.itemFailures,
+    openQuestionCount,
+    activeDispositionPrompt,
+    createRequestId,
+    onDispatchAction: queueCtrl.dispatchAction,
+    onDisposition: (choice) => handleSend(choice),
+    onCancelDisposition: () => setDispositionPrompt(null),
+  });
+  const stackedBanners = [...extraBanners, ...queueBanners];
 
   return (
     <ComposerSurface.Shell {...(className === undefined ? {} : { className })}>
@@ -314,23 +338,9 @@ export function ExodusComposer({
         }}
       >
         {topSlot == null ? null : <div inert={sendUncertain}>{topSlot}</div>}
-        <ComposerBanner.Stack items={extraBanners} />
-        <ComposerQueueSection
-          queueState={effectiveQueueState}
-          queueAuthoritative={queueAuthoritative}
-          inFlight={queueCtrl.inFlight || sendState.phase === "sending"}
-          queueFailure={queueCtrl.queueFailure}
-          pendingRunIds={queueCtrl.pendingRunIds}
-          itemFailures={queueCtrl.itemFailures}
-          openQuestionCount={openQuestionCount}
-          activeDispositionPrompt={activeDispositionPrompt}
-          createRequestId={createRequestId}
-          onDispatchAction={queueCtrl.dispatchAction}
-          onDisposition={(choice) => handleSend(choice)}
-          onCancelDisposition={() => setDispositionPrompt(null)}
-        />
+        <ComposerBanner.Stack items={stackedBanners} />
 
-        <ComposerSurface.Host>
+        <ComposerSurface.Host ref={hostRef}>
           <ComposerSurface.Main>
             {showTargetStrip ? (
               <ComposerTargetStrip target={target} sendState={sendState} />
@@ -395,11 +405,14 @@ export function ExodusComposer({
               }}
               onChange={(event) => {
                 if (conversationId === null) return;
+                const nextOffset =
+                  event.currentTarget.selectionStart ?? event.currentTarget.value.length;
                 store.setDraftText(conversationId, event.currentTarget.value);
                 setCursorState({
                   conversationId,
-                  offset: event.currentTarget.selectionStart ?? event.currentTarget.value.length,
+                  offset: nextOffset,
                 });
+                onCursorOffsetChange?.(nextOffset);
                 setDismissedTriggerKey(null);
                 setHighlightedMentionIndex(0);
                 if (dispositionPrompt !== null) setDispositionPrompt(null);
@@ -409,10 +422,12 @@ export function ExodusComposer({
               }}
               onSelect={(event) => {
                 if (conversationId === null) return;
+                const nextOffset = event.currentTarget.selectionStart ?? text.length;
                 setCursorState({
                   conversationId,
-                  offset: event.currentTarget.selectionStart ?? text.length,
+                  offset: nextOffset,
                 });
+                onCursorOffsetChange?.(nextOffset);
               }}
               onCompositionStart={() => setComposing(true)}
               onCompositionEnd={() => setComposing(false)}
@@ -444,13 +459,13 @@ export function ExodusComposer({
               }}
             />
 
-            {mentionOpen ? (
-              <ComposerMentionPopover
-                candidates={triggerCandidates}
-                highlightedIndex={highlightedMentionIndex}
-                onSelectMention={handleSelectMention}
-              />
-            ) : null}
+            <ComposerMentionPopover
+              open={mentionOpen}
+              anchorRef={hostRef}
+              candidates={triggerCandidates}
+              highlightedIndex={highlightedMentionIndex}
+              onSelectMention={handleSelectMention}
+            />
 
             {readOnlyReason ? (
               <div data-slot="composer-readonly-note" role="status">
@@ -469,6 +484,9 @@ export function ExodusComposer({
               showStopAsPrimary={eligibility.showStopAsPrimary}
               {...(modelSummary === undefined ? {} : { modelSummary })}
               {...(effortDisplay === undefined ? {} : { effortDisplay })}
+              {...(modelFavorites === undefined ? {} : { modelFavorites })}
+              {...(onToggleModelFavorite === undefined ? {} : { onToggleModelFavorite })}
+              {...(onManageModels === undefined ? {} : { onManageModels })}
               {...(modelPickerSlot === undefined ? {} : { modelPickerSlot })}
               {...(leftToolbarSlot === undefined ? {} : { leftToolbarSlot })}
               {...(voiceControl === undefined ? {} : { voiceControl })}

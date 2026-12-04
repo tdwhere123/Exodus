@@ -180,6 +180,22 @@ describe("BotConfigModal", () => {
     });
     expect(archivedHtml).toContain("Restore this Bot to change project access.");
     expect(archivedHtml).toContain("disabled");
+
+    const archivedGeneral = renderModal({
+      initialSection: "general",
+      bot: { ...makeProps().bot, archived: true },
+    });
+    expect(archivedGeneral).toContain(
+      "This Bot is read-only while archived or deleting. Restore it in More to edit.",
+    );
+    expect(archivedGeneral).toContain('disabled=""');
+
+    const archivedPersona = renderModal({
+      initialSection: "persona",
+      bot: { ...makeProps().bot, archived: true },
+    });
+    expect(archivedPersona).toContain('disabled="">Revert to previous</button>');
+    expect(archivedPersona).toContain('disabled="">Reset to empty</button>');
   });
 
   it("renders all 5 SkillsSnapshot states cleanly (loading, stale, empty, unavailable, ready)", () => {

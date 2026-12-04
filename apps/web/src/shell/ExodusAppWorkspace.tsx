@@ -11,7 +11,7 @@ import { BotBatchCreateResultCard } from "@exodus/contracts/bot";
 import { WorkItemId, type BotId, type RoomId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Schema from "effect/Schema";
-import { msg } from "gt-react";
+import { useGT } from "gt-react";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { createForkAnchorL1Registration } from "~/domains/conversation/fork/connected/ConnectedForkAnchorCard";
@@ -27,18 +27,15 @@ import {
 import { ConnectedRoomCompanionCard } from "~/domains/conversation/room/connected/ConnectedRoomCompanionCard";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
-import { ConnectedBotConfigModal } from "~/domains/relations/bot-config/ConnectedBotConfigModal";
 import type { BotConfigModalProps } from "~/domains/relations/bot-config/botConfigTypes";
 import { ConnectedBotBatchCreateCard } from "~/domains/relations/onboarding/BotBatchCreateCard";
 import { ConnectedOnboardingFlow } from "~/domains/relations/onboarding/ConnectedOnboardingFlow";
 import { ConnectedSettingsOverlay } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import type { SettingsSectionId } from "~/domains/settings/settingsTypes";
 import { registerAutomationReportL1Card } from "~/domains/work/automation/connected/AutomationReportCardL1";
-import { ConnectedAutomationEditorModal } from "~/domains/work/automation/connected/ConnectedAutomationEditorModal";
 import { ConnectedInboxHost } from "~/domains/work/inbox/ConnectedInboxHost";
 import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
 import { useTheme } from "~/appearance/useTheme";
-import { m } from "~/i18n/messages";
 import { registerExodusViewManifests } from "~/space/exodusViewManifests";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { useProjects } from "~/state/entities";
@@ -54,11 +51,11 @@ import { PopoverCreateHandle, PopoverTrigger } from "~/ui/overlays/popover";
 
 import { ExodusShell } from "./ExodusShell";
 import { WorkbenchToggle } from "./ShellTopBar";
-import { WorkspaceBotAutomations } from "./workspace/WorkspaceBotAutomations";
 import { WorkspaceBotCompanion } from "./workspace/WorkspaceBotCompanion";
 import {
   WorkspaceContactActions,
   WorkspaceCreationDialogs,
+  WorkspaceSecondaryModals,
   type WorkspaceCreationKind,
 } from "./workspace/WorkspaceCreationDialogs";
 import { ConnectedExodusCommandPalette } from "./command-palette/ConnectedExodusCommandPalette";
@@ -121,6 +118,8 @@ export function registerDefaultExodusWorkspaceResources(
   registerDefaultL1RichCards(richContentRegistry);
 }
 
+registerDefaultExodusWorkspaceResources();
+
 export function resolveDefaultBotConversationId(domainState: DomainProjectionState) {
   const mainBot = selectMainBot(domainState);
   const candidates = [
@@ -138,8 +137,7 @@ export function resolveDefaultBotConversationId(domainState: DomainProjectionSta
 }
 
 export function ExodusAppWorkspace() {
-  registerDefaultExodusWorkspaceResources();
-
+  const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   const domainProjection = useExodusDomainProjection(environmentId);
   const observationProjection = useExodusObservationProjection(environmentId);
@@ -163,16 +161,31 @@ export function ExodusAppWorkspace() {
     botId: BotId;
     initialSection: NonNullable<BotConfigModalProps["initialSection"]>;
   } | null>(null);
+  const [roomManageDialog, setRoomManageDialog] = useState<{
+    readonly open: boolean;
+    readonly roomId: RoomId | null;
+  }>({ open: false, roomId: null });
   const [creationDialog, setCreationDialog] = useState<WorkspaceCreationKind | null>(null);
-  const [automationModalBotId, setAutomationModalBotId] = useState<BotId | null>(null);
+  const [automationModalState, setAutomationModalState] = useState<{
+    readonly open: boolean;
+    readonly botId: BotId | null;
+  }>({ open: false, botId: null });
   const companionAnchor = useRef<HTMLButtonElement>(null);
   const autoSelectedEnvKeyRef = useRef<string | null>(null);
+
+  const currentEnvironmentKey = environmentId ?? "__none__";
+  const showOnboarding =
+    domainProjection.status === "ready" &&
+    selectIsOnboardingRequired(domainProjection.state) &&
+    onboardingDismissedEnvKey !== currentEnvironmentKey;
 
   useCommandPaletteShortcut({
     open: commandPaletteOpen,
     onOpenChange: setCommandPaletteOpen,
+    enabled: !showOnboarding,
   });
   useWorkspaceSettingsShortcut(() => {
+    if (showOnboarding) return;
     setCommandPaletteOpen(false);
     setSettingsSection((current) => current ?? DEFAULT_SETTINGS_SECTION);
   });
@@ -290,7 +303,7 @@ export function ExodusAppWorkspace() {
           onOpenPersonaHistory={openPersona}
           onCreateFork={() => handleCreateFork()}
           onCreateAutomation={(botId) => {
-            setAutomationModalBotId(botId);
+            setAutomationModalState({ open: true, botId });
             setRightDockSlot(null);
           }}
           onInspectAutomationRule={(ruleId) => {
@@ -306,12 +319,10 @@ export function ExodusAppWorkspace() {
 
   const observationState = observationProjection.state;
   const pendingCount = pendingAttentionItems({ domainState, observationState }).length;
-
-  const currentEnvironmentKey = environmentId ?? "__none__";
-  const showOnboarding =
-    domainProjection.status === "ready" &&
-    selectIsOnboardingRequired(domainProjection.state) &&
-    onboardingDismissedEnvKey !== currentEnvironmentKey;
+  const hasOpenResources = effectiveLayout.resources.panes.some((pane) => pane.views.length > 0);
+  const showWorkbenchToggle = projectId !== null || hasOpenResources;
+  const toggleCompanion = () =>
+    setRightDockSlot((current) => (current === "companion" ? null : "companion"));
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- selects the first available Bot's Main conversation once per environment when ready with no active target
   useEffect(() => {
@@ -344,13 +355,23 @@ export function ExodusAppWorkspace() {
           if (selectBot(botId)) setRightDockSlot("companion");
         },
         onOpenRoomCompanion: openRoomCompanion,
-        onOpenRoomConfig: openRoomCompanion,
+        onOpenRoomConfig: (roomId) => {
+          setRoomManageDialog({ open: true, roomId });
+          setRightDockSlot(null);
+        },
+        companionOpen: rightDockSlot === "companion",
+        onToggleCompanion: toggleCompanion,
+        onOpenModelSettings: () => {
+          setSettingsSection("models");
+          setRightDockSlot(null);
+        },
       }}
     >
       <ExodusShell
         theme={theme}
         activeConversationId={activeConversationId}
         pendingCount={pendingCount}
+        onboardingMode={showOnboarding}
         onOpenPending={() => setRightDockSlot((current) => (current === "inbox" ? null : "inbox"))}
         onSettingsOpenChange={(open) => setSettingsSection(open ? DEFAULT_SETTINGS_SECTION : null)}
         addableViews={addableViews}
@@ -373,28 +394,28 @@ export function ExodusAppWorkspace() {
                     ref={companionAnchor}
                     type="button"
                     data-ex-topbar-btn=""
-                    aria-label={m(msg("Companion Card"))}
+                    aria-label={gt("Companion Card")}
                     aria-pressed={rightDockSlot === "companion"}
-                    onClick={() =>
-                      setRightDockSlot(rightDockSlot === "companion" ? null : "companion")
-                    }
+                    onClick={toggleCompanion}
                   >
                     <IdentificationCard size={16} aria-hidden="true" />
                   </PopoverTrigger>
                 ) : null}
-                <WorkbenchToggle
-                  open={!effectiveLayout.resources.collapsed}
-                  onToggle={() => toggleWorkspaceResources(defaultSpaceStore, viewPool)}
-                />
+                {showWorkbenchToggle ? (
+                  <WorkbenchToggle
+                    open={!effectiveLayout.resources.collapsed}
+                    onToggle={() => toggleWorkspaceResources(defaultSpaceStore, viewPool)}
+                  />
+                ) : null}
               </>
             )}
           />
         }
-        commandPaletteOpen={commandPaletteOpen}
+        commandPaletteOpen={commandPaletteOpen && !showOnboarding}
         onCommandPaletteOpenChange={setCommandPaletteOpen}
         renderCommandPalette={() => (
           <ConnectedExodusCommandPalette
-            open={commandPaletteOpen}
+            open={commandPaletteOpen && !showOnboarding}
             onOpenChange={setCommandPaletteOpen}
             environmentId={environmentId}
             spaceStore={defaultSpaceStore}
@@ -403,11 +424,11 @@ export function ExodusAppWorkspace() {
             shortcutEnabled={false}
             optionalViews={optionalViews}
             extraCommands={extraCommands}
+            onBeforeNavigate={() => setSettingsSection(null)}
             onExecuteCustomCommand={onExecuteCustomCommand}
             onCreateBot={() => setCreationDialog("bot")}
             onCreateRoom={() => setCreationDialog("room")}
             onOpenView={(resource) => openResource(resource)}
-            onFocusOpenResource={() => setSettingsSection(null)}
             onOpenSettings={(section) => setSettingsSection(section ?? DEFAULT_SETTINGS_SECTION)}
             onSwitchTheme={(nextTheme) => setTheme(nextTheme ?? resolveNextExodusTheme(theme))}
             onSelectConversation={() => defaultSpaceStore.activateView("activity", null)}
@@ -453,36 +474,20 @@ export function ExodusAppWorkspace() {
         ) : undefined}
       </ExodusShell>
       <WorkspaceCreationDialogs open={creationDialog} onOpenChange={setCreationDialog} />
-      <ConnectedBotConfigModal
-        open={botConfigModal !== null}
-        onOpenChange={(open) => {
-          if (!open) setBotConfigModal(null);
-        }}
+      <WorkspaceSecondaryModals
         environmentId={environmentId}
-        botId={botConfigModal?.botId ?? null}
-        initialSection={botConfigModal?.initialSection}
-        automationsSlot={
-          botConfigModal && (
-            <WorkspaceBotAutomations
-              botId={botConfigModal.botId}
-              environmentId={environmentId}
-              onNavigate={() => setBotConfigModal(null)}
-            />
-          )
+        domainState={domainState}
+        observationState={observationState}
+        botConfigModal={botConfigModal}
+        onCloseBotConfig={() => setBotConfigModal(null)}
+        onOpenBotConfig={openBotConfig}
+        roomManageDialog={roomManageDialog}
+        onCloseRoomManage={() => setRoomManageDialog((current) => ({ ...current, open: false }))}
+        automationModal={automationModalState}
+        onCloseAutomationModal={() =>
+          setAutomationModalState((current) => ({ ...current, open: false }))
         }
       />
-      {automationModalBotId !== null ? (
-        <ConnectedAutomationEditorModal
-          open
-          onOpenChange={(open) => {
-            if (!open) setAutomationModalBotId(null);
-          }}
-          defaultKind="rule"
-          defaultResponsibleBotId={automationModalBotId}
-          domainState={domainState}
-          observationState={observationState}
-        />
-      ) : null}
     </WorkspaceContactActions>
   );
 }

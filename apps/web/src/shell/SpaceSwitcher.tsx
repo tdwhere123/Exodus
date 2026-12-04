@@ -13,7 +13,17 @@ import {
   Plus,
   Trash,
 } from "~/ui/icons";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "~/ui/overlays/alert-dialog";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
+import { Button } from "~/ui/primitives/button";
 import type { SpaceStore, SpaceStoreSnapshot } from "../space/spaceStore";
 
 interface SpaceSwitcherProps {
@@ -70,6 +80,10 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
   const [open, setOpen] = useState(false);
   const switcherId = useId();
   const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [pendingDeleteSpace, setPendingDeleteSpace] = useState<{
+    readonly id: string;
+    readonly name: string;
+  } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const { activeSpace, spaces } = snapshot;
@@ -238,7 +252,8 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
                           data-ex-icon-btn=""
                           aria-label={gt("Delete {name}", { name: space.name })}
                           onClick={() => {
-                            store.deleteSpace(space.id);
+                            closeMenu();
+                            setPendingDeleteSpace({ id: space.id, name: space.name });
                           }}
                         >
                           <Trash size={12} weight="regular" aria-hidden="true" />
@@ -299,6 +314,44 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
           </div>
         </PopoverPopup>
       </Popover>
+
+      <AlertDialog
+        open={pendingDeleteSpace !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPendingDeleteSpace(null);
+        }}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {gt("Delete {name}?", { name: pendingDeleteSpace?.name ?? "" })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              <T>
+                This removes the saved Space layout. Your conversations and projects will not be
+                deleted.
+              </T>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button type="button" variant="outline" />}>
+              <T>Cancel</T>
+            </AlertDialogClose>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => {
+                if (pendingDeleteSpace !== null) {
+                  store.deleteSpace(pendingDeleteSpace.id);
+                }
+                setPendingDeleteSpace(null);
+              }}
+            >
+              <T>Delete Space</T>
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import type { ObservationProjectionState } from "@exodus/client-runtime/observation";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type {
   ConversationId,
   EnvironmentId,
@@ -5,16 +7,19 @@ import type {
   BotId,
   RoomId,
 } from "@exodus/contracts/protocol/identity";
-import { msg } from "gt-react";
+import { msg, useGT } from "gt-react";
 import { createContext, useState, type Dispatch, type SetStateAction } from "react";
 
+import { RoomManageDialog } from "~/domains/conversation/room/connected/ConnectedRoomCompanionCard";
 import { CreateRoomModal } from "~/domains/conversation/room/connected/CreateRoomModal";
 import {
+  ConnectedBotConfigModal,
   formatBotConfigFailureCause,
   formatCommandReceiptError,
 } from "~/domains/relations/bot-config/ConnectedBotConfigModal";
 import { CreateBotModal } from "~/domains/relations/bot-config/CreateBotModal";
 import type {
+  BotConfigModalProps,
   ConfigOption,
   CreateBotModalProps,
 } from "~/domains/relations/bot-config/botConfigTypes";
@@ -23,11 +28,13 @@ import {
   deriveOnboardingModelsFromProviders,
   type OnboardingPortraitDraft,
 } from "~/domains/relations/onboarding/OnboardingFlow";
+import { ConnectedAutomationEditorModal } from "~/domains/work/automation/connected/ConnectedAutomationEditorModal";
 import { m } from "~/i18n/messages";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
 import { newExodusRequestId, useExodusDispatchCommand } from "~/state/exodus";
 import { toastManager } from "~/ui/layout/toast";
 
+import { WorkspaceBotAutomations } from "./WorkspaceBotAutomations";
 import { captureWorkspaceFocus, focusWorkspaceConversation } from "./useExodusWorkspaceActions";
 
 type CreateBotDraft = Parameters<CreateBotModalProps["onCreate"]>[0];
@@ -121,6 +128,9 @@ export const WorkspaceContactActions = createContext<{
   readonly onOpenBotCompanion: (botId: BotId) => void;
   readonly onOpenRoomCompanion: (roomId: RoomId) => void;
   readonly onOpenRoomConfig: (roomId: RoomId) => void;
+  readonly companionOpen?: boolean;
+  readonly onToggleCompanion?: () => void;
+  readonly onOpenModelSettings?: () => void;
 } | null>(null);
 
 export function WorkspaceCreationDialogs({
@@ -130,10 +140,12 @@ export function WorkspaceCreationDialogs({
   readonly open: WorkspaceCreationKind | null;
   readonly onOpenChange: Dispatch<SetStateAction<WorkspaceCreationKind | null>>;
 }) {
+  const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   const providersByEnvironment = useEnvironmentProviders();
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const [creatingBot, setCreatingBot] = useState(false);
+  const [createBotError, setCreateBotError] = useState<string | null>(null);
 
   const providers = environmentId === null ? [] : (providersByEnvironment.get(environmentId) ?? []);
   const catalog = deriveOnboardingModelsFromProviders(providers);
@@ -149,6 +161,7 @@ export function WorkspaceCreationDialogs({
     if (creatingBot) return;
     const canFocus = captureWorkspaceFocus(environmentId);
     setCreatingBot(true);
+    setCreateBotError(null);
     const outcome = await submitCreateBotDraft({
       environmentId,
       draft,
@@ -157,13 +170,15 @@ export function WorkspaceCreationDialogs({
     });
     setCreatingBot(false);
     if (!outcome.ok) {
+      setCreateBotError(outcome.error);
       toastManager.add({
         type: "error",
-        title: m(msg("Could not create Bot")),
+        title: gt("Could not create Bot"),
         description: outcome.error,
       });
       return;
     }
+    setCreateBotError(null);
     onOpenChange((current) => (current === "bot" ? null : current));
     if (canFocus()) focusWorkspaceConversation(outcome.conversationId);
   };
@@ -172,9 +187,12 @@ export function WorkspaceCreationDialogs({
     <>
       <CreateBotModal
         open={open === "bot"}
-        onOpenChange={(visible) =>
-          onOpenChange((current) => (visible ? "bot" : current === "bot" ? null : current))
-        }
+        isSubmitting={creatingBot}
+        errorMessage={createBotError}
+        onOpenChange={(visible) => {
+          if (!visible) setCreateBotError(null);
+          onOpenChange((current) => (visible ? "bot" : current === "bot" ? null : current));
+        }}
         models={modelOptions}
         onCreate={(draft) => {
           void handleCreateBot(draft);
@@ -201,6 +219,83 @@ export function WorkspaceCreationDialogs({
           }
           return result;
         }}
+      />
+    </>
+  );
+}
+
+export function WorkspaceSecondaryModals({
+  environmentId,
+  domainState,
+  observationState,
+  botConfigModal,
+  onCloseBotConfig,
+  onOpenBotConfig,
+  roomManageDialog,
+  onCloseRoomManage,
+  automationModal,
+  onCloseAutomationModal,
+}: {
+  readonly environmentId: EnvironmentId | null;
+  readonly domainState: DomainProjectionState;
+  readonly observationState: ObservationProjectionState;
+  readonly botConfigModal: {
+    readonly botId: BotId;
+    readonly initialSection: NonNullable<BotConfigModalProps["initialSection"]>;
+  } | null;
+  readonly onCloseBotConfig: () => void;
+  readonly onOpenBotConfig: (
+    botId: BotId,
+    section?: NonNullable<BotConfigModalProps["initialSection"]>,
+  ) => void;
+  readonly roomManageDialog: { readonly open: boolean; readonly roomId: RoomId | null };
+  readonly onCloseRoomManage: () => void;
+  readonly automationModal: { readonly open: boolean; readonly botId: BotId | null };
+  readonly onCloseAutomationModal: () => void;
+}) {
+  return (
+    <>
+      <ConnectedBotConfigModal
+        open={botConfigModal !== null}
+        onOpenChange={(open) => {
+          if (!open) onCloseBotConfig();
+        }}
+        environmentId={environmentId}
+        botId={botConfigModal?.botId ?? null}
+        initialSection={botConfigModal?.initialSection}
+        automationsSlot={
+          botConfigModal && (
+            <WorkspaceBotAutomations
+              botId={botConfigModal.botId}
+              environmentId={environmentId}
+              onNavigate={onCloseBotConfig}
+            />
+          )
+        }
+      />
+      {roomManageDialog.roomId !== null ? (
+        <RoomManageDialog
+          open={roomManageDialog.open}
+          onOpenChange={(open) => {
+            if (!open) onCloseRoomManage();
+          }}
+          roomId={roomManageDialog.roomId}
+          initialIntent="manage"
+          environmentId={environmentId}
+          onConfigureMember={onOpenBotConfig}
+        />
+      ) : null}
+      <ConnectedAutomationEditorModal
+        open={automationModal.open}
+        onOpenChange={(open) => {
+          if (!open) onCloseAutomationModal();
+        }}
+        defaultKind="rule"
+        {...(automationModal.botId !== null
+          ? { defaultResponsibleBotId: automationModal.botId }
+          : {})}
+        domainState={domainState}
+        observationState={observationState}
       />
     </>
   );

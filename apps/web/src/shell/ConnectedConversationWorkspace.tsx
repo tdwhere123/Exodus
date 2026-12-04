@@ -230,11 +230,13 @@ function TimelineComposerMount({
   readonly conversationId: ConversationId;
   readonly notifyUserSent: () => void;
 }) {
+  const contactActions = use(WorkspaceContactActions);
   return (
     <ConnectedExodusComposer
       environmentId={environmentId}
       conversationId={conversationId}
       onSendAccepted={notifyUserSent}
+      onManageModels={contactActions?.onOpenModelSettings}
     />
   );
 }
@@ -326,8 +328,11 @@ function ForkWorkspace({
           onBack={() => {
             if (fork !== null) selectConversation(fork.originConversationId);
           }}
+          companionOpen={contactActions?.companionOpen ?? false}
           onToggleCompanion={
-            contactActions && fork ? () => contactActions.onOpenBotCompanion(fork.botId) : undefined
+            contactActions?.onToggleCompanion
+              ? () => contactActions.onToggleCompanion?.()
+              : undefined
           }
           onContinuationCreated={(result) => selectConversation(result.fork.forkConversationId)}
           timelineSlot={timeline}
@@ -371,8 +376,15 @@ function WorkspaceHeader({
             <MagnifyingGlass aria-hidden />
           </Button>
         }
+        companionOpen={contactActions?.companionOpen ?? false}
         onCompanionOpenChange={(open) => {
-          if (open) contactActions?.onOpenRoomCompanion(conversation.roomId);
+          const isOpen = contactActions?.companionOpen ?? false;
+          if (open === isOpen) return;
+          if (contactActions?.onToggleCompanion) {
+            contactActions.onToggleCompanion();
+          } else if (open) {
+            contactActions?.onOpenRoomCompanion(conversation.roomId);
+          }
         }}
       />
     );
@@ -383,7 +395,11 @@ function WorkspaceHeader({
       environmentId={environmentId}
       botId={conversation.botId}
       onOpenCompanion={
-        contactActions ? () => contactActions.onOpenBotCompanion(conversation.botId) : undefined
+        contactActions?.onToggleCompanion
+          ? () => contactActions.onToggleCompanion?.()
+          : contactActions
+            ? () => contactActions.onOpenBotCompanion(conversation.botId)
+            : undefined
       }
     />
   );
@@ -463,6 +479,8 @@ function TimelineWorkspace({
                 loadedItems={controls.items}
                 projectionState={domainState}
                 isViewingHistory={controls.isViewingHistory}
+                visibleDisplayOrderRange={controls.visibleDisplayOrderRange}
+                {...(mainBot?.name ? { assistantAuthorLabel: mainBot.name } : {})}
                 chapterTarget={chapterMarks.chapterTarget}
                 popoverOpen={chapterMarks.popoverOpen}
                 onPopoverOpenChange={chapterMarks.onPopoverOpenChange}

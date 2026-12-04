@@ -1,15 +1,16 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { selectIsOnboardingRequired } from "@exodus/client-runtime/bot";
 import type { ServerProvider } from "@exodus/contracts/host";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { useSyncExternalStore } from "react";
+import { use, useSyncExternalStore } from "react";
 
 import { useProviderAuthController } from "~/domains/settings/connected/useProviderAuthController";
 import { getI18nSnapshot, persistGTLocale, subscribeI18n } from "~/i18n/runtime";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import {
+  exodusStreams,
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
@@ -35,6 +36,7 @@ export function ConnectedOnboardingFlow({
   className,
 }: ConnectedOnboardingFlowProps) {
   const gt = useGT();
+  const registry = use(RegistryContext);
   const { locale } = useSyncExternalStore(subscribeI18n, getI18nSnapshot, getI18nSnapshot);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const targetEnvironmentId = environmentId === undefined ? primaryEnvironmentId : environmentId;
@@ -89,6 +91,15 @@ export function ConnectedOnboardingFlow({
     return result.value;
   };
 
+  const handleRetry = () => {
+    if (targetEnvironmentId !== null) {
+      registry.refresh(
+        exodusStreams.domainProjection({ environmentId: targetEnvironmentId, input: {} }),
+      );
+    }
+    void providerController.onRefreshProviders();
+  };
+
   return (
     <OnboardingFlow
       key={targetEnvironmentId}
@@ -104,6 +115,7 @@ export function ConnectedOnboardingFlow({
       refreshingProviders={providerController.refreshing}
       providerRefreshError={providerController.refreshError}
       defaultStep={defaultStep}
+      onRetry={handleRetry}
       onOpenProviderSettings={onOpenProviderSettings}
       onRefreshProviders={providerController.onRefreshProviders}
       onCreateBot={handleCreateBot}

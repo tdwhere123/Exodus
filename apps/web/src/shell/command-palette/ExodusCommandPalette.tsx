@@ -1,4 +1,5 @@
 import type { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
+import { isMacPlatform } from "@exodus/shared/keybindings";
 import { T, useGT, useMessages } from "gt-react";
 import { createElement, useEffect, useState } from "react";
 
@@ -212,6 +213,11 @@ export function ExodusCommandPaletteBody({
 }) {
   const gt = useGT();
   const translate = useMessages();
+  const primaryModifierKey = isMacPlatform(
+    typeof navigator !== "undefined" ? navigator.platform : "",
+  )
+    ? "⌘"
+    : "Ctrl";
   const searchResult = searchCommandPalette(dataSource, query, { translate });
   const autocompleteItems = searchResult.entries.map((entry) => entry.id);
 
@@ -275,7 +281,7 @@ export function ExodusCommandPaletteBody({
             <span data-slot="command-palette-footer-space">{activeSpaceName}</span>
           ) : (
             <KbdGroup>
-              <Kbd>⌘</Kbd>
+              <Kbd>{primaryModifierKey}</Kbd>
               <Kbd>K</Kbd>
             </KbdGroup>
           )}

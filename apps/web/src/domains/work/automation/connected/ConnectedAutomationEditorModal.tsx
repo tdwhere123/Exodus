@@ -316,7 +316,7 @@ function AutomationEditorFormBody({
                       size="sm"
                       value={workflowName}
                       onValueChange={setWorkflowName}
-                      placeholder="deterministic_workflow"
+                      placeholder={t(msg("Enter workflow name"))}
                       disabled={submitting || editingRule !== null}
                     />
                   }

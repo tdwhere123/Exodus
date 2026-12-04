@@ -5,13 +5,14 @@ import { useRef, useState } from "react";
 
 import { RoomHeader } from "~/domains/conversation/room/RoomHeader";
 import { RoomAvatarStack } from "~/domains/relations/avatar/RoomAvatarStack";
-import { useProjects } from "~/state/entities";
+import { useProjects, useQuietThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useExodusDispatchCommand, useExodusDomainProjection } from "~/state/exodus";
 
 import { ConnectedRoomCompanionCard } from "./ConnectedRoomCompanionCard";
 import { RoomManageDialog } from "./RoomManageDialog";
 import { projectRoomManagementState } from "./roomManagementController";
+import { deriveRoomMemberThreadsFromShells } from "./roomManagementProjection";
 import type {
   AnyRoomManagementEnvelope,
   RoomManageIntent,
@@ -40,7 +41,7 @@ export function ConnectedRoomHeader({
   environmentId,
   state: stateOverride,
   projects: projectsOverride,
-  memberThreads = {},
+  memberThreads: memberThreadsOverride,
   onDispatchCommand,
   companionOpen: controlledCompanionOpen,
   onCompanionOpenChange,
@@ -54,6 +55,7 @@ export function ConnectedRoomHeader({
   const resolvedEnvironmentId = environmentId ?? primaryEnvironmentId;
   const domainStatus = useExodusDomainProjection(resolvedEnvironmentId);
   const storeProjects = useProjects();
+  const allThreadShells = useQuietThreadShells();
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
 
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
@@ -66,6 +68,13 @@ export function ConnectedRoomHeader({
   const resolvedState =
     stateOverride !== undefined ? stateOverride : resolvedEnvironmentId ? domainStatus.state : null;
   const resolvedProjects = projectsOverride ?? storeProjects;
+  const envThreadShells =
+    resolvedEnvironmentId === null
+      ? []
+      : allThreadShells.filter((shell) => shell.environmentId === resolvedEnvironmentId);
+  const memberThreads =
+    memberThreadsOverride ??
+    deriveRoomMemberThreadsFromShells(resolvedState, roomId, envThreadShells);
   const defaultDispatch = (envelope: AnyRoomManagementEnvelope) =>
     resolvedEnvironmentId
       ? dispatchCommand(resolvedEnvironmentId, envelope)

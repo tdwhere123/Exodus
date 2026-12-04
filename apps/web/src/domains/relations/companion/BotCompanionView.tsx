@@ -1,16 +1,25 @@
+import { makeGrantBotProjectEnvelope } from "@exodus/client-runtime/access";
 import {
   makePauseAutomationRuleEnvelope,
   makeResumeAutomationRuleEnvelope,
 } from "@exodus/client-runtime/automation";
 import { selectBotById } from "@exodus/client-runtime/bot";
-import { selectMainConversationForBot } from "@exodus/client-runtime/conversation";
+import {
+  makeSegmentSwitchProjectEnvelope,
+  selectMainActiveProjectGrant,
+  selectMainBindingForBot,
+  selectMainConversationForBot,
+} from "@exodus/client-runtime/conversation";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
+import { grantKey } from "@exodus/client-runtime/protocol/projection";
 import type {
   BotId,
   ConversationId,
   EnvironmentId,
   ObservationRuleId,
+  ProjectId,
 } from "@exodus/contracts/protocol/identity";
-import { useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import {
@@ -27,6 +36,17 @@ import {
   useExodusDomainProjection,
   useExodusObservationProjection,
 } from "~/state/exodus";
+import { toastManager } from "~/ui/layout/toast";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "~/ui/overlays/alert-dialog";
+import { Button } from "~/ui/primitives/button";
 import { NeighborAvatar } from "../avatar/NeighborAvatar";
 import { CompanionCard } from "./CompanionCard";
 import {
@@ -38,6 +58,7 @@ import type {
   BotContextUsage,
   CompanionCardStatus,
   CompanionPersonaSummary,
+  CompanionProjectOption,
 } from "./companionTypes";
 
 export interface BotCompanionViewProps {
@@ -101,6 +122,11 @@ export function BotCompanionView({
   const providersByEnvironment = useEnvironmentProviders();
   const allProjects = useProjects();
   const [pendingToggleIds, setPendingToggleIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [grantPromptProject, setGrantPromptProject] = useState<{
+    readonly id: ProjectId;
+    readonly name: string;
+  } | null>(null);
+  const [projectSwitching, setProjectSwitching] = useState(false);
 
   const providers =
     targetEnvironmentId === null ? undefined : providersByEnvironment.get(targetEnvironmentId);
@@ -221,6 +247,157 @@ export function BotCompanionView({
 
   const mainConversation =
     botId === null ? null : selectMainConversationForBot(domain.state, botId);
+  const currentMainBinding =
+    botId === null
+      ? null
+      : selectMainBindingForBot(domain.state, botId, (id) => scratchIds.has(id));
+  const formatReceiptError = (
+    error: { readonly _tag: string; readonly message?: string },
+    fallback: string,
+  ): string =>
+    typeof error.message === "string" && error.message.trim().length > 0 ? error.message : fallback;
+  const canSwitchProjects =
+    targetEnvironmentId !== null &&
+    botId !== null &&
+    rawBot !== undefined &&
+    rawBot.lifecycle === "active";
+  const projectOptions: ReadonlyArray<CompanionProjectOption> = canSwitchProjects
+    ? projects.map((project) => ({
+        id: project.id,
+        name: project.title,
+        active: mappedBot?.project?.id === project.id,
+        needsGrant: selectMainActiveProjectGrant(domain.state, botId, project.id) === null,
+      }))
+    : [];
+
+  const switchToProject = async (nextProjectId: ProjectId | null) => {
+    if (!canSwitchProjects || targetEnvironmentId === null || botId === null || projectSwitching) {
+      return;
+    }
+    setProjectSwitching(true);
+    try {
+      const envelope = makeSegmentSwitchProjectEnvelope({
+        requestId: newExodusRequestId(),
+        botId,
+        projectId: nextProjectId,
+        expectedVersion: currentMainBinding?.version ?? null,
+      });
+      const result = await dispatchCommand(targetEnvironmentId, envelope);
+      if (result._tag === "Failure") {
+        toastManager.add({
+          type: "error",
+          title: gt("Could not update project binding"),
+          description:
+            errorDisplayMessage(result.cause, resolveMessage) ??
+            gt("Could not update project binding."),
+        });
+      } else if (result.value.outcome.kind === "error") {
+        toastManager.add({
+          type: "error",
+          title: gt("Could not update project binding"),
+          description: formatReceiptError(
+            result.value.outcome.error,
+            gt("Could not update project binding."),
+          ),
+        });
+      }
+    } finally {
+      setProjectSwitching(false);
+    }
+  };
+
+  const handleChooseProject = (nextProjectId: string | null) => {
+    if (!canSwitchProjects || botId === null) return;
+    if (nextProjectId === null) {
+      void switchToProject(null);
+      return;
+    }
+    const targetProject = projects.find((project) => project.id === nextProjectId);
+    if (!targetProject) return;
+    const hasGrant = selectMainActiveProjectGrant(domain.state, botId, targetProject.id) !== null;
+    if (!hasGrant) {
+      setGrantPromptProject({ id: targetProject.id, name: targetProject.title });
+      return;
+    }
+    void switchToProject(targetProject.id);
+  };
+
+  const handleConfirmGrantAndBind = async () => {
+    if (
+      grantPromptProject === null ||
+      targetEnvironmentId === null ||
+      botId === null ||
+      projectSwitching
+    ) {
+      return;
+    }
+    setProjectSwitching(true);
+    try {
+      const existingGrant = domain.state.grants[grantKey(botId, grantPromptProject.id)];
+      const grantResult = await dispatchCommand(
+        targetEnvironmentId,
+        makeGrantBotProjectEnvelope({
+          requestId: newExodusRequestId(),
+          expectedVersion: existingGrant?.revision ?? null,
+          botId,
+          projectId: grantPromptProject.id,
+          reason: gt("Granted from Companion Card"),
+        }),
+      );
+      if (grantResult._tag === "Failure") {
+        toastManager.add({
+          type: "error",
+          title: gt("Could not grant project access"),
+          description:
+            errorDisplayMessage(grantResult.cause, resolveMessage) ??
+            gt("Could not grant project access."),
+        });
+        return;
+      }
+      if (grantResult.value.outcome.kind === "error") {
+        toastManager.add({
+          type: "error",
+          title: gt("Could not grant project access"),
+          description: formatReceiptError(
+            grantResult.value.outcome.error,
+            gt("Could not grant project access."),
+          ),
+        });
+        return;
+      }
+      const targetId = grantPromptProject.id;
+      setGrantPromptProject(null);
+      const switchResult = await dispatchCommand(
+        targetEnvironmentId,
+        makeSegmentSwitchProjectEnvelope({
+          requestId: newExodusRequestId(),
+          botId,
+          projectId: targetId,
+          expectedVersion: currentMainBinding?.version ?? null,
+        }),
+      );
+      if (switchResult._tag === "Failure") {
+        toastManager.add({
+          type: "error",
+          title: gt("Could not attach project"),
+          description:
+            errorDisplayMessage(switchResult.cause, resolveMessage) ??
+            gt("Could not attach project."),
+        });
+      } else if (switchResult.value.outcome.kind === "error") {
+        toastManager.add({
+          type: "error",
+          title: gt("Could not attach project"),
+          description: formatReceiptError(
+            switchResult.value.outcome.error,
+            gt("Could not attach project."),
+          ),
+        });
+      }
+    } finally {
+      setProjectSwitching(false);
+    }
+  };
 
   const automationsSlot =
     status === "ready" && botId !== null && companionBot !== null ? (
@@ -265,29 +442,66 @@ export function BotCompanionView({
     ) : undefined;
 
   return (
-    <CompanionCard
-      bot={companionBot}
-      status={status}
-      {...(errorMessage ? { errorMessage } : {})}
-      automationsSlot={automationsSlot}
-      defaultSkillsExpanded={defaultSkillsExpanded}
-      {...(botId && onManageBot ? { onManageBot: () => onManageBot(botId) } : {})}
-      {...(botId && onSelectModel ? { onSelectModel: () => onSelectModel(botId) } : {})}
-      {...(botId && onSelectProject ? { onSelectProject: () => onSelectProject(botId) } : {})}
-      {...(botId && onBindProject ? { onBindProject: () => onBindProject(botId) } : {})}
-      onOpenWorker={onOpenWorker}
-      onSelectSkill={onSelectSkill}
-      {...(botId && onOpenPersona ? { onOpenPersona: () => onOpenPersona(botId) } : {})}
-      {...(botId && onOpenPersonaHistory
-        ? { onOpenPersonaHistory: () => onOpenPersonaHistory(botId) }
-        : {})}
-      {...(botId && onCreateFork ? { onCreateFork: () => onCreateFork(botId) } : {})}
-      {...(botId && onResetConversationView
-        ? { onResetConversationView: () => onResetConversationView(botId) }
-        : {})}
-      {...(onRetry ? { onRetry } : {})}
-      className={className}
-    />
+    <>
+      <CompanionCard
+        bot={companionBot}
+        status={status}
+        {...(errorMessage ? { errorMessage } : {})}
+        automationsSlot={automationsSlot}
+        defaultSkillsExpanded={defaultSkillsExpanded}
+        {...(botId && onManageBot ? { onManageBot: () => onManageBot(botId) } : {})}
+        {...(botId && onSelectModel ? { onSelectModel: () => onSelectModel(botId) } : {})}
+        {...(botId && onSelectProject ? { onSelectProject: () => onSelectProject(botId) } : {})}
+        {...(botId && onBindProject ? { onBindProject: () => onBindProject(botId) } : {})}
+        {...(canSwitchProjects ? { projectOptions, onChooseProject: handleChooseProject } : {})}
+        onOpenWorker={onOpenWorker}
+        onSelectSkill={onSelectSkill}
+        {...(botId && onOpenPersona ? { onOpenPersona: () => onOpenPersona(botId) } : {})}
+        {...(botId && onOpenPersonaHistory
+          ? { onOpenPersonaHistory: () => onOpenPersonaHistory(botId) }
+          : {})}
+        {...(botId && onCreateFork ? { onCreateFork: () => onCreateFork(botId) } : {})}
+        {...(botId && onResetConversationView
+          ? { onResetConversationView: () => onResetConversationView(botId) }
+          : {})}
+        {...(onRetry ? { onRetry } : {})}
+        className={className}
+      />
+      <AlertDialog
+        open={grantPromptProject !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !projectSwitching) setGrantPromptProject(null);
+        }}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {gt("Grant access to {project}?", {
+                project: grantPromptProject?.name ?? "",
+              })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {gt("{bot} does not have permission for {project} yet. Grant access and attach it?", {
+                bot: rawBot?.name ?? gt("This Bot"),
+                project: grantPromptProject?.name ?? "",
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button type="button" variant="outline" />}>
+              <T>Cancel</T>
+            </AlertDialogClose>
+            <Button
+              type="button"
+              disabled={projectSwitching}
+              onClick={() => void handleConfirmGrantAndBind()}
+            >
+              <T>Grant and attach</T>
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    </>
   );
 }
 

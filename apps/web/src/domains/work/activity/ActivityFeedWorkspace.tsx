@@ -50,6 +50,7 @@ export interface ActivityFeedWorkspaceProps {
   readonly defaultCategory?: ActivityFeedCategory | undefined;
   readonly onCategoryChange?: ((category: ActivityFeedCategory) => void) | undefined;
   readonly alertPreferences?: ActivitySourceAlertPreferences | undefined;
+  readonly systemNotificationsEnabled?: boolean | undefined;
   readonly onChangeAlertIntensity?:
     | ((sourceId: string, intensity: ActivitySourceAlertIntensity) => void)
     | undefined;
@@ -78,12 +79,14 @@ const SKELETON_ROW_IDS = ["sk-1", "sk-2", "sk-3", "sk-4"] as const;
 function AlertIntensityPopover({
   projection,
   alertPreferences,
+  systemNotificationsEnabled,
   onChangeAlertIntensity,
   onResetAlertPreferences,
   defaultOpen,
 }: {
   readonly projection: ProjectedActivityFeed;
   readonly alertPreferences: ActivitySourceAlertPreferences;
+  readonly systemNotificationsEnabled?: boolean | undefined;
   readonly onChangeAlertIntensity:
     | ((sourceId: string, intensity: ActivitySourceAlertIntensity) => void)
     | undefined;
@@ -98,7 +101,13 @@ function AlertIntensityPopover({
   }> = [
     { value: "silent", label: gt("Silent (default)") },
     { value: "highlight", label: gt("Highlight") },
-    { value: "system_notification", label: gt("System notification (off by default)") },
+    {
+      value: "system_notification",
+      label:
+        systemNotificationsEnabled === true
+          ? gt("System notification")
+          : gt("System notification (off by default)"),
+    },
   ];
   const hasCustomIntensity = projection.alertSources.some(
     (source) => resolveActivityAlertIntensity(alertPreferences, source.sourceId) !== "silent",
@@ -142,10 +151,17 @@ function AlertIntensityPopover({
             ) : null}
           </div>
           <p data-slot="activity-alert-popover-description">
-            <T>
-              Every source defaults to silent. System notifications stay off unless enabled per
-              source.
-            </T>
+            {systemNotificationsEnabled === false ? (
+              <T>
+                Every source defaults to silent. Selecting System notification enables desktop
+                notifications in Settings.
+              </T>
+            ) : (
+              <T>
+                Every source defaults to silent. System notifications stay off unless enabled per
+                source.
+              </T>
+            )}
           </p>
           <div data-slot="activity-alert-source-list">
             {projection.alertSources.map((source) => {
@@ -450,6 +466,7 @@ export function ActivityFeedWorkspace({
   defaultCategory = "all",
   onCategoryChange,
   alertPreferences = DEFAULT_ACTIVITY_ALERT_PREFERENCES,
+  systemNotificationsEnabled,
   onChangeAlertIntensity,
   onResetAlertPreferences,
   defaultAlertPopoverOpen = false,
@@ -532,6 +549,7 @@ export function ActivityFeedWorkspace({
               ) : null}
               <AlertIntensityPopover
                 alertPreferences={alertPreferences}
+                systemNotificationsEnabled={systemNotificationsEnabled}
                 defaultOpen={defaultAlertPopoverOpen}
                 onChangeAlertIntensity={onChangeAlertIntensity}
                 onResetAlertPreferences={onResetAlertPreferences}

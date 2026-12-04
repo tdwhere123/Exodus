@@ -193,14 +193,40 @@ export function ConnectedBotConfigModal({
   onUploadAvatar,
 }: ConnectedBotConfigModalProps) {
   const gt = useGT();
-  const domainProjection = useExodusDomainProjection(open ? environmentId : null);
+  const [retainedTarget, setRetainedTarget] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly botId: BotId;
+    readonly initialSection?: BotConfigModalProps["initialSection"];
+  } | null>(null);
+
+  if (
+    open &&
+    environmentId !== null &&
+    botId !== null &&
+    (retainedTarget?.environmentId !== environmentId ||
+      retainedTarget?.botId !== botId ||
+      retainedTarget?.initialSection !== initialSection)
+  ) {
+    setRetainedTarget({
+      environmentId,
+      botId,
+      ...(initialSection === undefined ? {} : { initialSection }),
+    });
+  }
+
+  const effectiveEnvId = open ? environmentId : (retainedTarget?.environmentId ?? null);
+  const effectiveBotId = open ? botId : (retainedTarget?.botId ?? null);
+  const effectiveInitialSection = open ? initialSection : retainedTarget?.initialSection;
+
+  const domainProjection = useExodusDomainProjection(effectiveEnvId);
   const providersByEnvironment = useEnvironmentProviders();
   const allProjects = useProjects();
 
-  if (!open || environmentId === null || botId === null) return null;
+  if (effectiveEnvId === null || effectiveBotId === null) return null;
 
-  const bot = selectBotById(domainProjection.state, botId);
+  const bot = selectBotById(domainProjection.state, effectiveBotId);
   if (bot === undefined) {
+    if (!open) return null;
     const isLoading = domainProjection.status === "loading" || domainProjection.status === "idle";
     return (
       <RelationDialog open={open} onOpenChange={onOpenChange} wide heading={gt("Bot settings")}>
@@ -222,33 +248,35 @@ export function ConnectedBotConfigModal({
     );
   }
 
-  const providers = providersOverride ?? providersByEnvironment.get(environmentId) ?? [];
+  const providers = providersOverride ?? providersByEnvironment.get(effectiveEnvId) ?? [];
   const envProjects =
     projectsOverride ??
-    allProjects.filter((p) => p.environmentId === environmentId && p.isScratch !== true);
+    allProjects.filter((p) => p.environmentId === effectiveEnvId && p.isScratch !== true);
   const scratchIds = new Set(
     allProjects
-      .filter((p) => p.environmentId === environmentId && p.isScratch === true)
+      .filter((p) => p.environmentId === effectiveEnvId && p.isScratch === true)
       .map((p) => p.id),
   );
   const resolvedProjectId =
     activeProjectId !== undefined
       ? activeProjectId
-      : (selectMainBindingForBot(domainProjection.state, botId, (id) => scratchIds.has(id))
+      : (selectMainBindingForBot(domainProjection.state, effectiveBotId, (id) => scratchIds.has(id))
           ?.projectId ?? null);
 
   return (
     <ConnectedBotConfigSession
-      key={`${environmentId}:${botId}`}
+      key={`${effectiveEnvId}:${effectiveBotId}`}
       open={open}
       onOpenChange={onOpenChange}
-      environmentId={environmentId}
+      environmentId={effectiveEnvId}
       bot={bot}
       domainState={domainProjection.state}
       providers={providers}
       projects={envProjects}
       activeProjectId={resolvedProjectId}
-      {...(initialSection === undefined ? {} : { initialSection })}
+      {...(effectiveInitialSection === undefined
+        ? {}
+        : { initialSection: effectiveInitialSection })}
       {...(automationsSlot === undefined ? {} : { automationsSlot })}
       {...(onUploadAvatar === undefined ? {} : { onUploadAvatar })}
     />

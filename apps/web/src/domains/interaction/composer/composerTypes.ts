@@ -178,7 +178,15 @@ export interface ComposerModelOption {
   readonly instanceId: ProviderInstanceId;
   readonly model: string;
   readonly label: string;
+  readonly providerLabel?: string | undefined;
+  readonly subProvider?: string | undefined;
+  readonly supportsFastMode?: boolean | undefined;
   readonly effortLevels?: readonly ComposerModelEffortOption[];
+}
+
+export interface ComposerModelFavorite {
+  readonly provider: string;
+  readonly model: string;
 }
 
 export type ComposerEffortDisplayMode = "label" | "dots" | "bars";
@@ -214,6 +222,12 @@ export interface ExodusComposerProps {
   readonly resourceWait?: PhysicalResourceWaitSummary | null | undefined;
   readonly modelSummary?: ComposerModelSummary | undefined;
   readonly effortDisplay?: ComposerEffortDisplayMode | undefined;
+  readonly modelFavorites?: readonly ComposerModelFavorite[] | undefined;
+  readonly onToggleModelFavorite?:
+    | ((instanceId: ProviderInstanceId, model: string) => void)
+    | undefined;
+  readonly onManageModels?: (() => void) | undefined;
+  readonly onCursorOffsetChange?: ((offset: number) => void) | undefined;
   readonly modelPickerSlot?: ReactNode;
   readonly topSlot?: ReactNode;
   readonly extraBanners?: readonly ComposerBannerStackItem[] | undefined;
@@ -269,5 +283,6 @@ export interface ConnectedExodusComposerProps {
   readonly onAttachFiles?: (() => void) | undefined;
   readonly onSelectMentionFile?: ((candidate: FileMentionCandidate) => void) | undefined;
   readonly onSendAccepted?: (() => void) | undefined;
+  readonly onManageModels?: (() => void) | undefined;
   readonly className?: string | undefined;
 }

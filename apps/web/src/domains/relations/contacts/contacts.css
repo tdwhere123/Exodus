@@ -25,7 +25,20 @@
   display: flex;
   align-items: center;
   min-width: 0;
+  max-height: 44px;
   padding: 2px 5px 8px;
+  opacity: 1;
+  overflow: hidden;
+  transition:
+    opacity var(--ex-duration-panel) var(--ex-ease-smooth),
+    max-height var(--ex-duration-panel) var(--ex-ease-smooth),
+    padding var(--ex-duration-panel) var(--ex-ease-smooth);
+}
+[data-relation="contacts-rail"][data-collapsed="true"] [data-relation="contacts-search"] {
+  max-height: 0;
+  padding-block: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 [data-relation="contact-group"] + [data-relation="contact-group"] {
   margin-block-start: 14px;
@@ -39,18 +52,36 @@
 }
 [data-relation="contact-group"] header {
   justify-content: space-between;
+  max-height: 32px;
   padding: 0 5px;
+  opacity: 1;
+  overflow: hidden;
+  transition:
+    opacity var(--ex-duration-panel) var(--ex-ease-smooth),
+    max-height var(--ex-duration-panel) var(--ex-ease-smooth);
+}
+[data-relation="contacts-rail"][data-collapsed="true"] [data-relation="contact-group"] header {
+  max-height: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 [data-relation="contact-group-toggle"],
 [data-relation="contact-add"] {
   color: var(--ex-text-muted);
   border-radius: var(--ex-radius-control);
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp),
+    transform var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 [data-relation="contact-group-toggle"] {
   gap: 5px;
   font-weight: var(--ex-weight-medium);
   font-size: var(--ex-text-caption);
   padding: 5px 2px;
+}
+[data-relation="contact-group-toggle"] svg {
+  transition: transform 150ms var(--ex-ease-crisp);
 }
 [data-relation="contact-group-toggle"][aria-expanded="false"] svg {
   transform: rotate(-90deg);
@@ -60,6 +91,9 @@
   place-items: center;
   width: 24px;
   height: 24px;
+}
+[data-relation="contact-add"]:active {
+  transform: scale(var(--ex-press-scale));
 }
 [data-relation="contact-entry"] {
   position: relative;
@@ -72,6 +106,14 @@
   padding: 6px 8px;
   text-align: start;
   border-radius: var(--ex-radius-row);
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    transform var(--ex-duration-micro) var(--ex-ease-crisp),
+    gap var(--ex-duration-panel) var(--ex-ease-smooth),
+    padding var(--ex-duration-panel) var(--ex-ease-smooth);
+}
+[data-relation="contact-row"]:active {
+  transform: scale(var(--ex-press-scale));
 }
 [data-relation="contacts-rail"] button:hover {
   background: var(--ex-hover-fill);
@@ -150,6 +192,17 @@
   min-width: 0;
   flex: 1;
   display: grid;
+  opacity: 1;
+  overflow: hidden;
+  transition:
+    opacity var(--ex-duration-panel) var(--ex-ease-smooth),
+    max-width var(--ex-duration-panel) var(--ex-ease-smooth);
+}
+[data-relation="contacts-rail"][data-collapsed="true"] [data-relation="contact-copy"] {
+  flex: 0 0 0;
+  max-width: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 [data-relation="contact-name"] {
   gap: 4px;
@@ -212,6 +265,12 @@
   font-size: var(--ex-text-micro);
   font-weight: var(--ex-weight-regular);
   border-radius: var(--ex-radius-control);
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+[data-relation="contact-archived-toggle"] svg {
+  transition: transform 150ms var(--ex-ease-crisp);
 }
 [data-relation="contact-archived-toggle"][aria-expanded="false"] svg {
   transform: rotate(-90deg);
@@ -267,8 +326,26 @@
 }
 [data-relation="contacts-rail"][data-collapsed="true"] [data-relation="contact-row"] {
   min-height: 46px;
+  gap: 0;
   padding: 4px 2px;
   justify-content: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-relation="contacts-search"],
+  [data-relation="contact-group"] header,
+  [data-relation="contact-group-toggle"],
+  [data-relation="contact-group-toggle"] svg,
+  [data-relation="contact-add"],
+  [data-relation="contact-row"],
+  [data-relation="contact-copy"],
+  [data-relation="contact-archived-toggle"],
+  [data-relation="contact-archived-toggle"] svg {
+    transition: none;
+  }
+  [data-relation="contact-row"]:active,
+  [data-relation="contact-add"]:active {
+    transform: none;
+  }
 }
 [data-relation="contacts-rail"][data-collapsed="true"] [data-relation="contact-indicator"] {
   position: absolute;

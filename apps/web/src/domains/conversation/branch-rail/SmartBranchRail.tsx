@@ -1,7 +1,7 @@
 import "./branch-rail.css";
 
 import { useGT } from "gt-react";
-import { AnimatePresence, MotionConfig } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import {
   useEffect,
   useLayoutEffect,
@@ -92,6 +92,7 @@ export function SmartBranchRail({
   const [viewportHeight, setViewportHeight] = useState(0);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [rovingId, setRovingId] = useState<string | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
 
   const turns = items.filter(isBranchRailTurn);
   const excerpts = new Map(
@@ -162,7 +163,13 @@ export function SmartBranchRail({
       if (timeline) forwardWheelToTimeline(event, timeline);
     };
     root.addEventListener("wheel", onWheel, { passive: false });
-    return () => root.removeEventListener("wheel", onWheel);
+    return () => {
+      root.removeEventListener("wheel", onWheel);
+      if (pointerFrame.current.frame !== 0) {
+        cancelAnimationFrame(pointerFrame.current.frame);
+        pointerFrame.current.frame = 0;
+      }
+    };
   }, [timelineRef]);
 
   const writeProximity = () => {
@@ -183,6 +190,8 @@ export function SmartBranchRail({
   };
 
   const trackPointer = (clientX: number | null, clientY: number | null) => {
+    const isActive = clientX !== null && clientY !== null;
+    if (scrubbing !== isActive) setScrubbing(isActive);
     pointerFrame.current.clientX = clientX;
     pointerFrame.current.clientY = clientY;
     if (pointerFrame.current.frame === 0) {
@@ -216,116 +225,115 @@ export function SmartBranchRail({
   };
 
   return (
-    <MotionConfig reducedMotion="user">
-      <nav
-        ref={rootRef}
-        aria-label={gt("Conversation branches")}
-        hidden={hidden}
-        className={className}
-        data-branch-rail=""
-        data-slot="smart-branch-rail"
-        style={{ width: layout.width }}
+    <nav
+      ref={rootRef}
+      aria-label={gt("Conversation branches")}
+      hidden={hidden}
+      className={className}
+      data-branch-rail=""
+      data-scrubbing={scrubbing ? "true" : undefined}
+      data-slot="smart-branch-rail"
+      style={{ width: layout.width }}
+    >
+      <div
+        ref={viewportRef}
+        data-branch-part="rail-viewport"
+        onPointerMove={(event) => trackPointer(event.clientX, event.clientY)}
+        onPointerLeave={() => trackPointer(null, null)}
       >
         <div
-          ref={viewportRef}
-          data-branch-part="rail-viewport"
-          onPointerMove={(event) => trackPointer(event.clientX, event.clientY)}
-          onPointerLeave={() => trackPointer(null, null)}
+          ref={contentRef}
+          data-branch-part="rail-content"
+          style={{ height: layout.height, transform: `translate3d(0, ${-offset}px, 0)` }}
         >
-          <div
-            ref={contentRef}
-            data-branch-part="rail-content"
-            style={{ height: layout.height, transform: `translate3d(0, ${-offset}px, 0)` }}
-          >
-            {windowNodes.length > 0 ? (
-              <span
-                aria-hidden
-                data-branch-part="rail-window"
-                style={{
-                  height: windowBottom - windowTop + 16,
-                  transform: `translate3d(0, ${windowTop - 8}px, 0)`,
-                }}
-              />
-            ) : null}
-            <svg
+          {windowNodes.length > 0 ? (
+            <span
               aria-hidden
-              data-branch-part="rail-edges"
-              width={layout.width}
-              height={layout.height}
-            >
-              <g data-branch-part="rail-paths">
-                {layout.edges.map((edge) => (
-                  <path
-                    key={edge.id}
-                    d={edge.d}
-                    pathLength={1}
-                    data-lit={edge.lit || undefined}
-                    data-fork={edge.fork || undefined}
-                  />
-                ))}
-              </g>
-              {layout.nodes.map(({ turn, x, y }) =>
-                turn.landmark ? (
-                  <g key={turn.id} data-branch-landmark={turn.landmark.kind}>
-                    <line x1={x + 5} x2={x + 8} y1={y} y2={y} />
-                    {turn.landmark.kind === "chapter" && <circle cx={x + 10} cy={y} r={0.8} />}
-                  </g>
-                ) : null,
-              )}
-            </svg>
-            {layout.nodes.map(({ turn, x, y, lit }) => {
-              const current = currentNode?.turn.id === turn.id;
-              return (
-                <button
-                  key={turn.id}
-                  type="button"
-                  data-branch-node=""
-                  data-turn-id={turn.id}
-                  data-role={turn.role}
-                  data-x={x}
-                  data-y={y}
-                  data-lit={lit || undefined}
-                  data-current={current || undefined}
-                  aria-current={current ? "location" : undefined}
-                  aria-description={turn.landmark?.label}
-                  aria-label={gt("{author} at {time}: {excerpt}", {
-                    author: turn.authorLabel,
-                    time: turn.timestamp,
-                    excerpt: excerpts.get(turn.id) ?? "",
-                  })}
-                  tabIndex={turn.id === tabStopId ? 0 : -1}
-                  style={{ left: x, top: y }}
-                  onPointerEnter={() => setPreviewId(turn.id)}
-                  onPointerLeave={() => setPreviewId((open) => (open === turn.id ? null : open))}
-                  onFocus={() => {
-                    setRovingId(turn.id);
-                    setPreviewId(turn.id);
-                  }}
-                  onBlur={() => setPreviewId((open) => (open === turn.id ? null : open))}
-                  onClick={() => onSelectTurn(turn)}
-                  onKeyDown={(event) => onNodeKeyDown(event, turn.id)}
-                >
-                  <span data-branch-dot="" />
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        <AnimatePresence>
-          {previewNode ? (
-            <BranchRailPreviewCard
-              key={previewNode.turn.id}
-              role={previewNode.turn.role}
-              authorLabel={previewNode.turn.authorLabel}
-              excerpt={excerpts.get(previewNode.turn.id) ?? ""}
-              timestamp={previewNode.turn.timestamp}
-              branchLabel={previewNode.turn.branchLabel}
-              landmarkLabel={previewNode.turn.landmark?.label}
-              top={previewNode.y - offset}
+              data-branch-part="rail-window"
+              style={{
+                height: windowBottom - windowTop + 16,
+                transform: `translate3d(0, ${windowTop - 8}px, 0)`,
+              }}
             />
           ) : null}
-        </AnimatePresence>
-      </nav>
-    </MotionConfig>
+          <svg
+            aria-hidden
+            data-branch-part="rail-edges"
+            width={layout.width}
+            height={layout.height}
+          >
+            <g data-branch-part="rail-paths">
+              {layout.edges.map((edge) => (
+                <path
+                  key={edge.id}
+                  d={edge.d}
+                  pathLength={1}
+                  data-lit={edge.lit || undefined}
+                  data-fork={edge.fork || undefined}
+                />
+              ))}
+            </g>
+            {layout.nodes.map(({ turn, x, y }) =>
+              turn.landmark ? (
+                <g key={turn.id} data-branch-landmark={turn.landmark.kind}>
+                  <line x1={x + 5} x2={x + 8} y1={y} y2={y} />
+                  {turn.landmark.kind === "chapter" && <circle cx={x + 10} cy={y} r={0.8} />}
+                </g>
+              ) : null,
+            )}
+          </svg>
+          {layout.nodes.map(({ turn, x, y, lit }) => {
+            const current = currentNode?.turn.id === turn.id;
+            return (
+              <button
+                key={turn.id}
+                type="button"
+                data-branch-node=""
+                data-turn-id={turn.id}
+                data-role={turn.role}
+                data-x={x}
+                data-y={y}
+                data-lit={lit || undefined}
+                data-current={current || undefined}
+                aria-current={current ? "location" : undefined}
+                aria-description={turn.landmark?.label}
+                aria-label={gt("{author} at {time}: {excerpt}", {
+                  author: turn.authorLabel,
+                  time: turn.timestamp,
+                  excerpt: excerpts.get(turn.id) ?? "",
+                })}
+                tabIndex={turn.id === tabStopId ? 0 : -1}
+                style={{ left: x, top: y }}
+                onPointerEnter={() => setPreviewId(turn.id)}
+                onPointerLeave={() => setPreviewId((open) => (open === turn.id ? null : open))}
+                onFocus={() => {
+                  setRovingId(turn.id);
+                  setPreviewId(turn.id);
+                }}
+                onBlur={() => setPreviewId((open) => (open === turn.id ? null : open))}
+                onClick={() => onSelectTurn(turn)}
+                onKeyDown={(event) => onNodeKeyDown(event, turn.id)}
+              >
+                <span data-branch-dot="" />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <AnimatePresence>
+        {previewNode ? (
+          <BranchRailPreviewCard
+            key="branch-rail-preview"
+            role={previewNode.turn.role}
+            authorLabel={previewNode.turn.authorLabel}
+            excerpt={excerpts.get(previewNode.turn.id) ?? ""}
+            timestamp={previewNode.turn.timestamp}
+            branchLabel={previewNode.turn.branchLabel}
+            landmarkLabel={previewNode.turn.landmark?.label}
+            top={previewNode.y - offset}
+          />
+        ) : null}
+      </AnimatePresence>
+    </nav>
   );
 }

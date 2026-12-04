@@ -168,7 +168,7 @@ function renderEn(node: ReactNode) {
 }
 
 describe("ConversationHeader", () => {
-  it("hides the project pill when projectless and keeps Main right-side actions serene without search or overflow menu buttons", () => {
+  it("exposes an Attach project trigger when projectless while keeping Main right-side actions serene without search or overflow menu buttons", () => {
     const html = renderEn(
       <ConversationHeader
         botId={BOT_ID}
@@ -183,7 +183,9 @@ describe("ConversationHeader", () => {
     expect(html).toContain('data-slot="conversation-header"');
     expect(html).toContain('data-slot="conversation-header-subject"');
     expect(html).toContain("Lin");
-    expect(html).not.toContain('data-slot="conversation-header-project"');
+    expect(html).toContain('data-slot="conversation-header-project"');
+    expect(html).toContain('data-projectless="true"');
+    expect(html).toContain("Attach project");
     expect(html).not.toContain('data-slot="conversation-header-search"');
     expect(html).not.toContain('data-slot="conversation-header-menu"');
     expect(html).toContain('data-slot="conversation-header-companion"');

@@ -18,6 +18,7 @@ import {
   selectWorkItemsForBot,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
+import { pendingAttentionItems, type PendingAttentionItem } from "@exodus/client-runtime/work";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { BotId, ConversationId, ProjectId, RoomId } from "@exodus/contracts/protocol/identity";
 import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
@@ -32,11 +33,24 @@ export interface ContactsProjectLike {
   readonly title: string;
 }
 
+export interface ContactsThreadInput extends BotPresenceThreadInput {
+  readonly latestVisibleMessage?: {
+    readonly text: string;
+    readonly updatedAt?: unknown;
+  } | null;
+  readonly source?: {
+    readonly latestVisibleMessage?: {
+      readonly text: string;
+      readonly updatedAt?: unknown;
+    } | null;
+  };
+}
+
 export interface MapDomainProjectionToContactsInput {
   readonly domainState: DomainProjectionState;
   readonly observationState?: ObservationProjectionState | undefined;
   readonly providers?: ReadonlyArray<ServerProvider> | null | undefined;
-  readonly threads?: Iterable<BotPresenceThreadInput> | undefined;
+  readonly threads?: Iterable<ContactsThreadInput> | undefined;
   readonly physicalResourceWait?: PhysicalResourceWaitSummary | null | undefined;
   readonly physicalResourceAdmission?:
     | Pick<PhysicalResourceAdmissionProjectionSnapshotSchema, "operations">
@@ -143,10 +157,61 @@ function resolveBotResultPreview(
     : resolve(msg("{count} new outcomes", { count: newOutcomes.count }));
 }
 
+function deriveThreadMessagePreviewByConversationId(
+  domainState: DomainProjectionState,
+  threads: Iterable<ContactsThreadInput> | undefined,
+): ReadonlyMap<ConversationId, string> {
+  const previews = new Map<ConversationId, string>();
+  if (threads === undefined) return previews;
+  const threadById = new Map<string, ContactsThreadInput>();
+  for (const thread of threads) {
+    threadById.set(thread.id, thread);
+  }
+  for (const current of Object.values(domainState.currentBindings)) {
+    const binding = domainState.bindings[current.bindingId];
+    if (!binding?.conversationId) continue;
+    const thread = threadById.get(binding.threadId);
+    const text = (thread?.latestVisibleMessage ?? thread?.source?.latestVisibleMessage)?.text
+      .replace(/\s+/g, " ")
+      .trim();
+    if (text) {
+      previews.set(binding.conversationId, text);
+    }
+  }
+  return previews;
+}
+
+function resolveRoomBlockingReason(
+  domainState: DomainProjectionState,
+  room: ReturnType<typeof selectRooms>[number],
+  attentionItems: ReadonlyArray<PendingAttentionItem>,
+  resolve: MessageResolver,
+): string | null {
+  for (const item of attentionItems) {
+    if (item.target.kind === "conversation" && item.target.conversationId === room.conversationId) {
+      return item.title.trim() || resolve(msg("Waiting for you"));
+    }
+    if (item.workItemId !== null) {
+      const workItem = domainState.workItems[item.workItemId];
+      if (workItem?.origin.conversationId === room.conversationId) {
+        return item.title.trim() || resolve(msg("Waiting for you"));
+      }
+    }
+    if (item.projectGrantRequestId !== undefined) {
+      const request = domainState.projectGrantRequests[item.projectGrantRequestId];
+      if (request?.conversationId === room.conversationId) {
+        return item.title.trim() || resolve(msg("Waiting for you"));
+      }
+    }
+  }
+  return null;
+}
+
 function mapBotPresenceToContact(
   domainState: DomainProjectionState,
   summary: BotPresenceSummary,
   input: MapDomainProjectionToContactsInput,
+  fallbackPreviews: ReadonlyMap<ConversationId, string>,
   resolve: MessageResolver,
 ): BotContact {
   const { bot, dimensions } = summary;
@@ -169,7 +234,9 @@ function mapBotPresenceToContact(
   const resultPreview = resolveBotResultPreview(domainState, summary, resolve);
   const latestMessagePreview =
     conversationId !== null
-      ? (input.latestMessagePreviewByConversationId?.[conversationId] ?? null)
+      ? (input.latestMessagePreviewByConversationId?.[conversationId] ??
+        fallbackPreviews.get(conversationId) ??
+        null)
       : null;
 
   return {
@@ -197,6 +264,7 @@ function mapRoomToContact(
   domainState: DomainProjectionState,
   room: ReturnType<typeof selectRooms>[number],
   projectById: ReadonlyMap<ProjectId, ContactsProjectLike>,
+  attentionItems: ReadonlyArray<PendingAttentionItem>,
   input: MapDomainProjectionToContactsInput,
   resolve: MessageResolver,
 ): RoomContact {
@@ -241,6 +309,7 @@ function mapRoomToContact(
     }
   }
 
+  const blockingReason = resolveRoomBlockingReason(domainState, room, attentionItems, resolve);
   const projectName = room.projectId ? projectById.get(room.projectId)?.title : undefined;
   return {
     id: room.roomId,
@@ -250,7 +319,7 @@ function mapRoomToContact(
     coordinatorId: coordinator?.isValid ? coordinator.botId : null,
     projectId: room.projectId,
     ...(projectName ? { projectName } : {}),
-    blockingReason: null,
+    blockingReason,
     ...(failedReason ? { failedReason } : {}),
     unreadCount,
     latestMessagePreview,
@@ -263,11 +332,23 @@ export function mapDomainProjectionToContacts(
 ): MappedContactsProjection {
   const resolve = input.resolve ?? m;
   const mainBotId = selectMainBot(input.domainState)?.botId ?? null;
+  const threadsList = input.threads ? [...input.threads] : undefined;
+  const fallbackPreviews = deriveThreadMessagePreviewByConversationId(
+    input.domainState,
+    threadsList,
+  );
+  const attentionItems = pendingAttentionItems({
+    domainState: input.domainState,
+    ...(input.observationState === undefined ? {} : { observationState: input.observationState }),
+    ...(threadsList === undefined ? {} : { threads: threadsList }),
+    resolve,
+  });
   const summaries = selectAllBotsPresence({
     domainState: input.domainState,
     ...(input.observationState === undefined ? {} : { observationState: input.observationState }),
     ...(input.providers === undefined ? {} : { providers: input.providers }),
-    ...(input.threads === undefined ? {} : { threads: input.threads }),
+    ...(threadsList === undefined ? {} : { threads: threadsList }),
+    attentionItems,
     ...(input.physicalResourceWait === undefined
       ? {}
       : { physicalResourceWait: input.physicalResourceWait }),
@@ -284,7 +365,13 @@ export function mapDomainProjectionToContacts(
   const conversationIdByBotId = new Map<BotId, ConversationId>();
 
   for (const summary of summaries) {
-    const contact = mapBotPresenceToContact(input.domainState, summary, input, resolve);
+    const contact = mapBotPresenceToContact(
+      input.domainState,
+      summary,
+      input,
+      fallbackPreviews,
+      resolve,
+    );
     (summary.bot.lifecycle === "active" ? activeBots : archivedBots).push(contact);
     const mainConv = selectMainConversationForBot(input.domainState, summary.bot.botId);
     if (mainConv !== null) {
@@ -306,7 +393,7 @@ export function mapDomainProjectionToContacts(
   const rooms = selectRooms(input.domainState).map((room) => {
     roomIdByConversationId.set(room.conversationId, room.roomId);
     conversationIdByRoomId.set(room.roomId, room.conversationId);
-    return mapRoomToContact(input.domainState, room, projectById, input, resolve);
+    return mapRoomToContact(input.domainState, room, projectById, attentionItems, input, resolve);
   });
 
   return {

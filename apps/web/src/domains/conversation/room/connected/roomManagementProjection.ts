@@ -6,6 +6,7 @@ import {
   selectRoomById,
   selectRoomDeliveriesByMember,
 } from "@exodus/client-runtime/conversation";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { selectWorkItemsByOriginConversation } from "@exodus/client-runtime/work";
 import type {
@@ -43,6 +44,54 @@ import type {
 
 const ACTIVE_DELIVERY_STATUSES = new Set(["accepted", "dispatching", "native_accepted"]);
 const ACTIVE_WORK_ITEM_STATUSES = new Set(["open", "running", "waiting"]);
+const RUNNING_THREAD_STATUSES = new Set(["preparing", "starting", "running"]);
+
+export function deriveRoomMemberThreadsFromShells(
+  state: DomainProjectionState | null,
+  roomId: RoomId,
+  threadShells: ReadonlyArray<EnvironmentThreadShell>,
+): Readonly<Record<string, RoomMemberThreadInput>> {
+  if (!state || threadShells.length === 0) return {};
+  const room = selectRoomById(state, roomId);
+  if (!room) return {};
+  const threadById = new Map(threadShells.map((shell) => [shell.id, shell]));
+  const result: Record<string, RoomMemberThreadInput> = {};
+
+  for (const binding of Object.values(state.bindings)) {
+    if (binding.kind !== "room_member" || binding.conversationId !== room.conversationId) {
+      continue;
+    }
+    const shell = threadById.get(binding.threadId);
+    if (!shell) continue;
+    const isRunning =
+      shell.source.activeRunId !== null ||
+      shell.runtime?.activeRunId != null ||
+      RUNNING_THREAD_STATUSES.has(shell.source.status) ||
+      (shell.runtime?.status !== undefined && RUNNING_THREAD_STATUSES.has(shell.runtime.status));
+    const previous = result[binding.botId];
+    if (!previous || isRunning) {
+      result[binding.botId] = {
+        threadId: shell.id,
+        isRunning,
+        latestRunId: shell.source.activeRunId ?? shell.source.latestRunId,
+        lastError: shell.source.lastError ?? shell.runtime?.lastError ?? null,
+      };
+    }
+  }
+
+  return result;
+}
+
+function formatWorkerElapsedLabel(startedAt: string | null | undefined): string {
+  if (!startedAt) return "";
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000));
+  if (!Number.isFinite(elapsedSeconds)) return "";
+  if (elapsedSeconds < 60) return `${elapsedSeconds}s`;
+  const minutes = Math.floor(elapsedSeconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours}h`;
+}
 
 function toRoomMemberPortraitFields(avatar: string | null | undefined, name: string) {
   const portrait = resolveNeighborPortrait(avatar, "headshot");
@@ -393,6 +442,26 @@ export function projectRoomManagementState(
         })
       : null;
 
+  const runningWorkers = selectWorkItemsByOriginConversation(state, room.conversationId)
+    .filter((workItem) => ACTIVE_WORK_ITEM_STATUSES.has(workItem.status))
+    .map((workItem) => {
+      const owner = selectBotById(state, workItem.responsibleBotId);
+      const portrait = resolveNeighborPortrait(owner?.avatar, "headshot");
+      const currentAttempt =
+        workItem.currentAttemptId !== null
+          ? state.workAttempts[workItem.currentAttemptId]
+          : undefined;
+      return {
+        id: workItem.workItemId,
+        title: workItem.title ?? workItem.goal,
+        elapsedLabel: formatWorkerElapsedLabel(currentAttempt?.createdAt ?? workItem.createdAt),
+        state: workItem.status === "waiting" ? ("waiting" as const) : ("running" as const),
+        responsibleBotId: workItem.responsibleBotId,
+        ...(owner ? { responsibleBotName: owner.name } : {}),
+        ...(portrait.src ? { responsibleBotPortraitSrc: portrait.src } : {}),
+      };
+    });
+
   return {
     room,
     roomId,
@@ -427,7 +496,7 @@ export function projectRoomManagementState(
                 : {}),
             }
           : null,
-      runningWorkers: [],
+      runningWorkers,
     },
   };
 }

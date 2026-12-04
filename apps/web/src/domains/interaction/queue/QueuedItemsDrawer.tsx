@@ -3,6 +3,7 @@ import { T, useGT } from "gt-react";
 import { useId, useState } from "react";
 
 import { ArrowDown, ArrowUp, Paperclip, Queue } from "~/ui/icons";
+import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { Button } from "~/ui/primitives/button";
 import { Textarea } from "~/ui/primitives/textarea";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
@@ -33,6 +34,7 @@ interface QueuedItemsDrawerProps {
   readonly onCancel: (target: Parameters<typeof cancelQueuedItem>[2]) => void;
   readonly onPromoteToSteer: (target: Parameters<typeof promoteQueuedItemToSteer>[2]) => void;
   readonly onReorder?: ((target: QueueReorderTarget) => void) | undefined;
+  readonly defaultExpanded?: boolean | undefined;
 }
 
 function QueuedItemRow({
@@ -204,7 +206,7 @@ export function QueuedItemsDrawer(props: QueuedItemsDrawerProps) {
 function QueueDrawerContent(props: QueuedItemsDrawerProps) {
   const gt = useGT();
   const listId = useId();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(props.defaultExpanded ?? false);
   const items = isQueueStateAuthoritative(props.state)
     ? props.state.queuedItems.filter((item) => item.status === "queued")
     : [];
@@ -230,7 +232,7 @@ function QueueDrawerContent(props: QueuedItemsDrawerProps) {
             </ComposerBanner.Content>
           </ComposerBanner.Row>
         )}
-        <div id={listId} hidden={collapsible && !expanded}>
+        <RevealDisclosure id={listId} open={!collapsible || expanded}>
           <ComposerBanner.Scroll>
             <ComposerBanner.Children render={<ul />} aria-label={gt("Queued messages")}>
               {items.map((item, index) => (
@@ -244,7 +246,7 @@ function QueueDrawerContent(props: QueuedItemsDrawerProps) {
               ))}
             </ComposerBanner.Children>
           </ComposerBanner.Scroll>
-        </div>
+        </RevealDisclosure>
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
   );

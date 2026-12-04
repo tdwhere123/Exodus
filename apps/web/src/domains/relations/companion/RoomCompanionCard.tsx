@@ -1,6 +1,15 @@
 import { T, useGT } from "gt-react";
 import { useId, useState, type MouseEvent } from "react";
-import { Crown, DotsThree, FolderSimple, Gear, MinusCircle, Plus, Stop } from "~/ui/icons";
+import {
+  Crown,
+  DotsThree,
+  FolderSimple,
+  Gear,
+  MinusCircle,
+  PencilSimple,
+  Plus,
+  Stop,
+} from "~/ui/icons";
 import {
   FloatingDetailsControl,
   FloatingDetailsDivider,
@@ -170,7 +179,7 @@ function RoomMemberRow({
                 <Crown size={14} aria-hidden="true" />
                 <MenuItemLabel>
                   {capabilities.coordinatorAction === "clear" ? (
-                    <T>Clear coordinator</T>
+                    <T>Change coordinator</T>
                   ) : (
                     <T>Set as coordinator</T>
                   )}
@@ -207,8 +216,11 @@ export function RoomCompanionCard({
   room,
   availableBots,
   onManageRoom,
+  onRenameRoom,
   onSelectProject,
   onMountProject,
+  onUnmountProject,
+  onChangeCoordinator,
   onSelectMember,
   onStopMember,
   onAddMember,
@@ -220,6 +232,9 @@ export function RoomCompanionCard({
   const gt = useGT();
   const membersHeadingId = useId();
   const projectAction = room.project ? onSelectProject : onMountProject;
+  const hasOverflowMenu = Boolean(
+    onRenameRoom || projectAction || onUnmountProject || onChangeCoordinator,
+  );
   const states = {
     idle: gt("Idle"),
     running: gt("Running"),
@@ -259,7 +274,7 @@ export function RoomCompanionCard({
                 <T>Configure</T>
               </FloatingDetailsControl>
             )}
-            {projectAction && (
+            {hasOverflowMenu && (
               <Menu>
                 <MenuTrigger
                   render={
@@ -269,12 +284,38 @@ export function RoomCompanionCard({
                   <DotsThree size={15} weight="regular" aria-hidden="true" />
                 </MenuTrigger>
                 <MenuPopup align="end">
-                  <MenuItem onClick={projectAction}>
-                    <FolderSimple size={14} weight="regular" aria-hidden="true" />
-                    <MenuItemLabel>
-                      {room.project ? <T>Select project</T> : <T>Mount project</T>}
-                    </MenuItemLabel>
-                  </MenuItem>
+                  {onRenameRoom ? (
+                    <MenuItem onClick={onRenameRoom}>
+                      <PencilSimple size={14} weight="regular" aria-hidden="true" />
+                      <MenuItemLabel>
+                        <T>Rename Room</T>
+                      </MenuItemLabel>
+                    </MenuItem>
+                  ) : null}
+                  {projectAction ? (
+                    <MenuItem onClick={projectAction}>
+                      <FolderSimple size={14} weight="regular" aria-hidden="true" />
+                      <MenuItemLabel>
+                        {room.project ? <T>Select project</T> : <T>Mount project</T>}
+                      </MenuItemLabel>
+                    </MenuItem>
+                  ) : null}
+                  {room.project && onUnmountProject ? (
+                    <MenuItem onClick={onUnmountProject}>
+                      <MinusCircle size={14} weight="regular" aria-hidden="true" />
+                      <MenuItemLabel>
+                        <T>Unmount project</T>
+                      </MenuItemLabel>
+                    </MenuItem>
+                  ) : null}
+                  {onChangeCoordinator ? (
+                    <MenuItem onClick={onChangeCoordinator}>
+                      <Crown size={14} weight="regular" aria-hidden="true" />
+                      <MenuItemLabel>
+                        <T>Change coordinator</T>
+                      </MenuItemLabel>
+                    </MenuItem>
+                  ) : null}
                 </MenuPopup>
               </Menu>
             )}

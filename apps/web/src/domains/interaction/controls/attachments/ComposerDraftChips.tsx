@@ -1,8 +1,10 @@
 import type { ChatAttachmentId } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
 import { Code, File, Image, X } from "~/ui/icons";
+import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
 import { Button } from "~/ui/primitives/button";
 
 import { formatSelectionChipLabel } from "../../composer/composerSendState";
@@ -67,68 +69,84 @@ export function ComposerDraftChips({
   readonly onRetryAttachment: ((id: ChatAttachmentId) => void) | undefined;
 }) {
   const gt = useGT();
+  const reducedMotion = useReducedMotion() === true;
   if (draft === undefined) return null;
   const { conversationId, selection, attachments } = draft;
   if (selection == null && attachments.length === 0) return null;
   const selectionLabel = selection == null ? null : formatSelectionChipLabel(selection);
+  const chipTransition = reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION;
 
   return (
     <div data-slot="composer-chips">
-      {selectionLabel !== null && (
-        <button
-          type="button"
-          data-slot="composer-selection-chip"
-          aria-label={gt("Remove selection {label}", { label: selectionLabel })}
-          disabled={disabled}
-          onClick={() => store.setDraftSelection(conversationId, null)}
-        >
-          <Code size={12} />
-          <span data-slot="composer-chip-text">{selectionLabel}</span>
-          <X size={11} />
-        </button>
-      )}
-      {attachments.map(({ id, mimeType, name }) => {
-        const upload = uploads.get(id);
-        const isImage = /^image\//i.test(mimeType);
-        return (
-          <div key={id} className="inline-flex items-center gap-1">
-            <button
-              type="button"
-              data-slot="composer-attachment-chip"
-              data-attachment-kind={isImage ? "image" : "file"}
-              aria-label={gt("Remove attachment {name}", { name })}
-              disabled={disabled}
-              onClick={() => store.removeDraftAttachment(conversationId, id)}
+      <AnimatePresence initial={false}>
+        {selectionLabel !== null && (
+          <motion.button
+            key="composer-selection-chip"
+            type="button"
+            data-slot="composer-selection-chip"
+            aria-label={gt("Remove selection {label}", { label: selectionLabel })}
+            disabled={disabled}
+            initial={reducedMotion ? false : { opacity: 0, scale: 0.92 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.92 }}
+            transition={chipTransition}
+            onClick={() => store.setDraftSelection(conversationId, null)}
+          >
+            <Code size={12} />
+            <span data-slot="composer-chip-text">{selectionLabel}</span>
+            <X size={11} />
+          </motion.button>
+        )}
+        {attachments.map(({ id, mimeType, name }) => {
+          const upload = uploads.get(id);
+          const isImage = /^image\//i.test(mimeType);
+          return (
+            <motion.div
+              key={id}
+              className="inline-flex items-center gap-1"
+              initial={reducedMotion ? false : { opacity: 0, scale: 0.92 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.92 }}
+              transition={chipTransition}
             >
-              {isImage && upload !== undefined ? (
-                <span data-slot="composer-attachment-thumb">
-                  <ComposerImageThumbnail
-                    file={upload.file}
-                    alt={name}
-                    className="size-full rounded object-cover"
-                    fallback={<Image size={12} />}
-                  />
-                </span>
-              ) : isImage ? (
-                <Image size={12} />
-              ) : (
-                <File size={12} />
-              )}
-              <span data-slot="composer-chip-text">{name}</span>
-              <X size={11} />
-            </button>
-            <AttachmentUploadFeedback
-              upload={upload}
-              environmentId={environmentId}
-              onRetry={
-                disabled || onRetryAttachment === undefined
-                  ? undefined
-                  : () => onRetryAttachment(id)
-              }
-            />
-          </div>
-        );
-      })}
+              <button
+                type="button"
+                data-slot="composer-attachment-chip"
+                data-attachment-kind={isImage ? "image" : "file"}
+                aria-label={gt("Remove attachment {name}", { name })}
+                disabled={disabled}
+                onClick={() => store.removeDraftAttachment(conversationId, id)}
+              >
+                {isImage && upload !== undefined ? (
+                  <span data-slot="composer-attachment-thumb">
+                    <ComposerImageThumbnail
+                      file={upload.file}
+                      alt={name}
+                      className="size-full rounded object-cover"
+                      fallback={<Image size={12} />}
+                    />
+                  </span>
+                ) : isImage ? (
+                  <Image size={12} />
+                ) : (
+                  <File size={12} />
+                )}
+                <span data-slot="composer-chip-text">{name}</span>
+                <X size={11} />
+              </button>
+              <AttachmentUploadFeedback
+                upload={upload}
+                environmentId={environmentId}
+                onRetry={
+                  disabled || onRetryAttachment === undefined
+                    ? undefined
+                    : () => onRetryAttachment(id)
+                }
+              />
+            </motion.div>
+          );
+        })}
+      </AnimatePresence>
     </div>
   );
 }

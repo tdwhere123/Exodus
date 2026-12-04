@@ -322,20 +322,41 @@ function extractEffortLevels(
   return [];
 }
 
+function isProviderSelectableForComposer(provider: ServerProvider): boolean {
+  if (!provider.enabled || !provider.installed) return false;
+  if (provider.availability === "unavailable") return false;
+  if (provider.auth.status === "unauthenticated") return false;
+  return (
+    provider.status === "ready" || provider.status === "warning" || provider.modelsRetained === true
+  );
+}
+
+function modelSupportsFastMode(model: ServerProvider["models"][number]): boolean {
+  const descriptors = model.capabilities?.optionDescriptors ?? [];
+  return descriptors.some(
+    (descriptor) =>
+      descriptor.id === "fastMode" || descriptor.id === "serviceTier" || descriptor.id === "fast",
+  );
+}
+
 function buildComposerModelOptions(
   providers: ReadonlyArray<ServerProvider> | undefined,
 ): readonly ComposerModelOption[] {
   if (!providers || providers.length === 0) return [];
   const options: ComposerModelOption[] = [];
   for (const provider of providers) {
-    if (!provider.enabled) continue;
+    if (!isProviderSelectableForComposer(provider)) continue;
     for (const model of provider.models) {
       if (model.supportsTextGeneration === false) continue;
       const effortLevels = extractEffortLevels(model);
+      const supportsFastMode = modelSupportsFastMode(model);
       options.push({
         instanceId: provider.instanceId,
         model: model.slug,
         label: model.shortName ?? model.name,
+        ...(provider.displayName ? { providerLabel: provider.displayName } : {}),
+        ...(model.subProvider ? { subProvider: model.subProvider } : {}),
+        ...(supportsFastMode ? { supportsFastMode: true } : {}),
         ...(effortLevels.length > 0 ? { effortLevels } : {}),
       });
     }
@@ -361,7 +382,6 @@ export function deriveComposerModelSummary(
     return {
       selection: null,
       modelLabel: fallbackModelLabel ?? options[0]?.label ?? "",
-      ...(options[0]?.effortLevels ? { effortLevels: options[0].effortLevels } : {}),
       ...(effortDisplay === undefined ? {} : { effortDisplay }),
       ...(options.length > 0 ? { options } : {}),
     };

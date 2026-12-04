@@ -38,6 +38,13 @@ import {
 } from "~/ui/layout/empty";
 import { Skeleton } from "~/ui/layout/skeleton";
 import { Button } from "~/ui/primitives/button";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/ui/primitives/select";
 
 import type { DispatchWorkerCommand } from "../worker/connected/ConnectedWorkerDelegation";
 import { WorkerLayerSurface } from "../worker/connected/ConnectedWorkerLayerView";
@@ -74,7 +81,8 @@ export interface BackgroundWorkWorkspaceProps {
     | undefined;
   readonly nowMs?: number | undefined;
   readonly interactionStore?:
-    | Pick<InteractionTargetStore, "getActiveTarget" | "getDraft" | "setDraftText">
+    | (Pick<InteractionTargetStore, "getActiveTarget" | "getDraft" | "setDraftText"> &
+        Partial<Pick<InteractionTargetStore, "setDraftSelection">>)
     | undefined;
   readonly spaceStore?:
     | Pick<SpaceStore, "popTemporaryLayer" | "openResourceInTemporaryLayer">
@@ -98,6 +106,7 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
     props.initialFilter?.workItemId ?? null,
   );
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const interactionStore = props.interactionStore ?? defaultInteractionTargetStore;
   const spaceStore = props.spaceStore ?? defaultSpaceStore;
@@ -181,19 +190,41 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
     );
   };
 
-  const handleCancel = (item: ProjectedWorkerDelegation) => {
+  const handleCancel = async (item: ProjectedWorkerDelegation) => {
     if (!props.dispatchCommand || !item.canCancel) return;
-    void props.dispatchCommand(buildCancelWorkerEnvelope(item.workItem, createRequestId()));
+    setActionError(null);
+    try {
+      const ok = await props.dispatchCommand(
+        buildCancelWorkerEnvelope(item.workItem, createRequestId()),
+      );
+      if (ok === false) {
+        setActionError(gt("Could not stop {title}. Try again.", { title: item.row.title }));
+      }
+    } catch {
+      setActionError(gt("Could not stop {title}. Try again.", { title: item.row.title }));
+    }
   };
 
-  const handleRetry = (item: ProjectedWorkerDelegation) => {
+  const handleRetry = async (item: ProjectedWorkerDelegation) => {
     if (!props.dispatchCommand) return;
     const envelope = buildRetryWorkerEnvelope(item.workItem, createRequestId());
     if (!envelope) return;
-    void props.dispatchCommand(envelope);
+    setActionError(null);
+    try {
+      const ok = await props.dispatchCommand(envelope);
+      if (ok === false) {
+        setActionError(gt("Could not retry {title}. Try again.", { title: item.row.title }));
+      }
+    } catch {
+      setActionError(gt("Could not retry {title}. Try again.", { title: item.row.title }));
+    }
   };
 
   const hasActiveFilters = dispatcherFilter !== "all" || botFilter !== "all";
+  const botSelectItems: ReadonlyArray<{ readonly value: BotId | "all"; readonly label: string }> = [
+    { value: "all", label: gt("All Bots") },
+    ...grouped.bots.map((bot) => ({ value: bot.botId, label: bot.name })),
+  ];
   const dispatcherOptions: ReadonlyArray<{
     readonly value: BackgroundWorkDispatcherFilter;
     readonly label: string;
@@ -237,24 +268,34 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
               </button>
             ))}
           </div>
-          <label data-slot="background-work-bot-filter" htmlFor={botSelectId}>
-            <span>
+          <div data-slot="background-work-bot-filter">
+            <label htmlFor={botSelectId}>
               <T>Responsible Bot</T>
-            </span>
-            <select
-              id={botSelectId}
-              data-slot="background-work-bot-select"
+            </label>
+            <Select<BotId | "all">
+              items={[...botSelectItems]}
               value={botFilter}
-              onChange={(event) => setBotFilter(event.currentTarget.value as BotId | "all")}
+              onValueChange={(value) => {
+                if (value !== null) setBotFilter(value);
+              }}
             >
-              <option value="all">{gt("All Bots")}</option>
-              {grouped.bots.map((bot) => (
-                <option key={bot.botId} value={bot.botId}>
-                  {bot.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              <SelectTrigger
+                id={botSelectId}
+                data-slot="background-work-bot-select"
+                aria-label={gt("Responsible Bot")}
+                size="compact"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {botSelectItems.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
           {hasActiveFilters && (
             <Button
               size="compact"
@@ -272,6 +313,12 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
           <p data-slot="background-work-feedback" role="status">
             {feedback}
           </p>
+        )}
+        {actionError && (
+          <Alert variant="error" role="alert">
+            <WarningCircle size={15} aria-hidden="true" />
+            <AlertDescription>{actionError}</AlertDescription>
+          </Alert>
         )}
       </header>
 

@@ -1,13 +1,20 @@
+import { selectBotById } from "@exodus/client-runtime/bot";
+import { selectForkById } from "@exodus/client-runtime/conversation";
+import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
 import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import { detectComposerTrigger } from "@exodus/shared/composerTrigger";
-import { T, useGT } from "gt-react";
-import { useSyncExternalStore } from "react";
+import { T, useGT, useMessages } from "gt-react";
+import { useState, useSyncExternalStore } from "react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { ConnectedRoomRecipientBar } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
-import { useClientSettings } from "~/state/settings/clientSettings";
+import {
+  useClientSettings,
+  useEnvironmentModelPreferences,
+  useToggleEnvironmentModelFavorite,
+} from "~/state/settings/clientSettings";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
 import {
@@ -20,6 +27,7 @@ import { useComposerPathSearch } from "~/state/queries";
 import { useEnvironmentThread } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { WarningCircle } from "~/ui/icons";
+import { toastManager } from "~/ui/layout/toast";
 import { ComposerBanner, type ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
 
 import { extractStructuredMentions } from "../controls/composerMentions";
@@ -98,9 +106,11 @@ export function ConnectedExodusComposer({
   onAttachFiles,
   onSelectMentionFile,
   onSendAccepted,
+  onManageModels,
   className,
 }: ConnectedExodusComposerProps) {
   const gt = useGT();
+  const resolveMessage = useMessages();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const resolvedEnvironmentId =
     environmentIdProp === undefined ? primaryEnvironmentId : environmentIdProp;
@@ -114,7 +124,13 @@ export function ConnectedExodusComposer({
     reportFailure: false,
   });
   const effortDisplay = useClientSettings((settings) => settings.effortDisplay);
+  const modelPreferences = useEnvironmentModelPreferences(resolvedEnvironmentId);
+  const toggleModelFavorite = useToggleEnvironmentModelFavorite(resolvedEnvironmentId);
   const activeTarget = useActiveInteractionTarget(store);
+  const [cursorState, setCursorState] = useState<{
+    readonly conversationId: string;
+    readonly offset: number;
+  } | null>(null);
 
   const resolvedActiveTarget =
     conversationId !== undefined
@@ -154,7 +170,11 @@ export function ConnectedExodusComposer({
     if (draftConversationId === null) return null;
     const text = store.getDraft(draftConversationId)?.text ?? "";
     if (text.length === 0) return null;
-    const trigger = detectComposerTrigger(text, text.length);
+    const activeOffset =
+      cursorState?.conversationId === draftConversationId
+        ? Math.min(cursorState.offset, text.length)
+        : text.length;
+    const trigger = detectComposerTrigger(text, activeOffset);
     return trigger?.kind === "path" ? trigger.query : null;
   };
   const pathTriggerQuery = useSyncExternalStore(
@@ -352,6 +372,78 @@ export function ConnectedExodusComposer({
     return dispatchCommand(resolvedEnvironmentId, action);
   };
 
+  const readOnlyReason = (() => {
+    if (target === null) return null;
+    if (target.kind === "main") {
+      const bot = selectBotById(domainState, target.botId);
+      if (bot?.lifecycle === "archived") {
+        return gt("This Bot is archived. Restore it in Bot settings to continue.");
+      }
+      if (bot?.lifecycle === "deleting" || bot?.lifecycle === "deleted") {
+        return gt("This Bot is being deleted and is read-only.");
+      }
+      return null;
+    }
+    if (target.kind === "fork") {
+      const fork = selectForkById(domainState, target.forkConversationId);
+      if (fork?.status === "archived") {
+        return gt("This Fork is archived and read-only.");
+      }
+      if (fork?.status === "failed") {
+        return gt("This Fork failed and can no longer receive messages.");
+      }
+      const bot = selectBotById(domainState, target.botId);
+      if (bot?.lifecycle === "archived") {
+        return gt("This Bot is archived. Restore it in Bot settings to continue.");
+      }
+      if (bot?.lifecycle === "deleting" || bot?.lifecycle === "deleted") {
+        return gt("This Bot is being deleted and is read-only.");
+      }
+      return null;
+    }
+    return null;
+  })();
+
+  const handleUpdateModel = async (
+    _selection: Parameters<NonNullable<Parameters<typeof ExodusComposer>[0]["onUpdateModel"]>>[0],
+    envelope: Parameters<NonNullable<Parameters<typeof ExodusComposer>[0]["onUpdateModel"]>>[1],
+  ) => {
+    if (envelope === null || resolvedEnvironmentId === null) {
+      return undefined;
+    }
+    try {
+      const result = await dispatchCommand(resolvedEnvironmentId, envelope);
+      if (result._tag === "Failure") {
+        toastManager.add({
+          type: "error",
+          title: gt("Could not update model"),
+          description:
+            errorDisplayMessage(result.cause, resolveMessage) ??
+            gt("Could not update model. Try again."),
+        });
+      } else if (result.value.outcome.kind === "error") {
+        const err = result.value.outcome.error;
+        toastManager.add({
+          type: "error",
+          title: gt("Could not update model"),
+          description:
+            "message" in err && typeof err.message === "string" && err.message.trim().length > 0
+              ? err.message
+              : gt("Could not update model. Try again."),
+        });
+      }
+      return result;
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: gt("Could not update model"),
+        description:
+          errorDisplayMessage(error, resolveMessage) ?? gt("Could not update model. Try again."),
+      });
+      return undefined;
+    }
+  };
+
   return (
     <ExodusComposer
       target={target}
@@ -368,8 +460,23 @@ export function ConnectedExodusComposer({
       store={store}
       queueState={queueState}
       resourceWait={resourceWaitSummary}
+      readOnlyReason={readOnlyReason}
       {...(modelSummary === undefined ? {} : { modelSummary })}
       effortDisplay={effortDisplay}
+      modelFavorites={modelPreferences.favorites}
+      onToggleModelFavorite={
+        resolvedEnvironmentId !== null
+          ? (instanceId, model) => {
+              void toggleModelFavorite(instanceId, model);
+            }
+          : undefined
+      }
+      {...(onManageModels === undefined ? {} : { onManageModels })}
+      onCursorOffsetChange={(offset) => {
+        if (draftConversationId !== null) {
+          setCursorState({ conversationId: draftConversationId, offset });
+        }
+      }}
       {...(modelPickerSlot === undefined ? {} : { modelPickerSlot })}
       {...(showTargetStrip === undefined ? {} : { showTargetStrip })}
       {...(resolvedTopSlot === undefined ? {} : { topSlot: resolvedTopSlot })}
@@ -384,12 +491,7 @@ export function ConnectedExodusComposer({
       openQuestionCount={openQuestionCount}
       onDispatchEnvelope={handleDispatchEnvelope}
       onDispatchQueueAction={handleDispatchQueueAction}
-      onUpdateModel={(_selection, envelope) => {
-        if (envelope !== null && resolvedEnvironmentId !== null) {
-          return dispatchCommand(resolvedEnvironmentId, envelope);
-        }
-        return undefined;
-      }}
+      onUpdateModel={handleUpdateModel}
       {...(onAttachFiles === undefined ? {} : { onAttachFiles })}
       {...(onSelectMentionFile === undefined ? {} : { onSelectMentionFile })}
       {...(onSendAccepted === undefined ? {} : { onSendAccepted })}

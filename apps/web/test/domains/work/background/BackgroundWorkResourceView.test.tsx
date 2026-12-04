@@ -388,7 +388,10 @@ describe("BackgroundWorkResourceView and BackgroundWorkWorkspace", () => {
     expect(completedSection?.items).toHaveLength(1);
     completedSection!.onBringIntoConversation(completedSection!.items[0]!);
     expect(store.getActiveTarget()).toEqual({ conversationId: CONV_MAIN });
-    expect(store.getDraft(CONV_MAIN)?.text).toContain("Worker: Audit release notes (work-done)");
+    expect(store.getDraft(CONV_MAIN)?.selection).toMatchObject({
+      resource: { kind: "background-work", filter: { workItemId: WorkItemId.make("work-done") } },
+      label: "Audit release notes",
+    });
     expect(commands).toHaveLength(0);
 
     // Cancel works directly on waiting unknown_outcome Worker too

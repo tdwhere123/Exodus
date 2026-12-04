@@ -12,6 +12,7 @@ import {
 } from "~/ui/icons";
 import { ExpandableSearch } from "~/ui/motion/ExpandableSearch";
 import { PortraitStage } from "~/ui/motion/PortraitStage";
+import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import {
@@ -94,38 +95,52 @@ function ContactGroup({
   const [open, setOpen] = useState(true);
   const listId = useId();
   const headingId = useId();
+  const collapsedHeadingId = useId();
   const isExpanded = forceOpen || open;
-  const add = onCreate && (
+  const headerAdd = onCreate && (
+    <button
+      type="button"
+      data-relation="contact-add"
+      aria-label={createLabel}
+      tabIndex={collapsed ? -1 : undefined}
+      onClick={onCreate}
+    >
+      <Plus size={14} />
+    </button>
+  );
+  const compactAdd = onCreate && (
     <button type="button" data-relation="contact-add" aria-label={createLabel} onClick={onCreate}>
       <Plus size={14} />
     </button>
   );
   return (
-    <section aria-labelledby={headingId} data-relation="contact-group">
+    <section
+      aria-labelledby={collapsed ? collapsedHeadingId : headingId}
+      data-relation="contact-group"
+    >
       {collapsed && (
-        <span id={headingId} className="sr-only">
+        <span id={collapsedHeadingId} className="sr-only">
           {name}
         </span>
       )}
-      {!collapsed && (
-        <header>
-          <button
-            type="button"
-            data-relation="contact-group-toggle"
-            aria-expanded={isExpanded}
-            aria-controls={listId}
-            onClick={() => setOpen(!open)}
-          >
-            <span id={headingId}>{name}</span>
-            <CaretDown size={11} />
-          </button>
-          {add}
-        </header>
-      )}
-      <div id={listId} hidden={!collapsed && !isExpanded}>
+      <header data-relation="contact-group-header" aria-hidden={collapsed || undefined}>
+        <button
+          type="button"
+          data-relation="contact-group-toggle"
+          aria-expanded={isExpanded}
+          aria-controls={listId}
+          tabIndex={collapsed ? -1 : undefined}
+          onClick={() => setOpen(!open)}
+        >
+          <span id={headingId}>{name}</span>
+          <CaretDown size={11} />
+        </button>
+        {headerAdd}
+      </header>
+      <RevealDisclosure id={listId} open={collapsed || isExpanded}>
         {children}
-      </div>
-      {collapsed && add}
+      </RevealDisclosure>
+      {collapsed && compactAdd}
     </section>
   );
 }
@@ -206,15 +221,13 @@ function ContactRow({
       ) : (
         <ContactPortrait contact={contact} />
       )}
-      {!collapsed && (
-        <span data-relation="contact-copy">
-          <span data-relation="contact-name">
-            {contact.displayName}
-            {pinned && <PushPin aria-label={gt("Main Bot")} size={11} weight="regular" />}
-          </span>
-          <span data-relation="contact-preview">{preview}</span>
+      <span data-relation="contact-copy" aria-hidden={collapsed || undefined}>
+        <span data-relation="contact-name">
+          {contact.displayName}
+          {pinned && <PushPin aria-label={gt("Main Bot")} size={11} weight="regular" />}
         </span>
-      )}
+        <span data-relation="contact-preview">{preview}</span>
+      </span>
       {indicatorLabel && (
         <span aria-label={indicatorLabel} data-relation="contact-indicator" role="img">
           {attention === "unread" ? (
@@ -361,16 +374,14 @@ export function ContactsRail({
       data-collapsed={collapsed}
       data-has-footer={footerSlot ? "" : undefined}
     >
-      {!collapsed && (
-        <div data-relation="contacts-search">
-          <ExpandableSearch
-            value={currentQuery}
-            onValueChange={handleQueryChange}
-            ariaLabel={gt("Search neighbors and rooms")}
-            placeholder={gt("Search neighbors or rooms")}
-          />
-        </div>
-      )}
+      <div data-relation="contacts-search" aria-hidden={collapsed || undefined}>
+        <ExpandableSearch
+          value={currentQuery}
+          onValueChange={handleQueryChange}
+          ariaLabel={gt("Search neighbors and rooms")}
+          placeholder={gt("Search neighbors or rooms")}
+        />
+      </div>
       <div data-relation="contacts-scroll">
         {noMatches ? (
           <p data-relation="contact-empty" data-empty-search="">
@@ -400,9 +411,9 @@ export function ContactsRail({
                         <span>{gt("Archived ({count})", { count: archivedBots.length })}</span>
                         <CaretDown size={11} aria-hidden="true" />
                       </button>
-                      <div id={archivedListId} hidden={!archivedOpen}>
+                      <RevealDisclosure id={archivedListId} open={archivedOpen}>
                         {archivedBots.map(renderBotRow)}
-                      </div>
+                      </RevealDisclosure>
                     </div>
                   ) : !collapsed || activeBots.length === 0 ? (
                     archivedBots.map(renderBotRow)
