@@ -642,7 +642,9 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
   const binding = yield* insertWorkerBinding(prepared, payload.origin.conversationId, payload, now);
   const pinnedDisclosures = yield* validateAndPinWorkerSources({
     sources: payload.explicitSources ?? [],
-    ...(actor.kind === "automation" ? { automationDeliveryId: actor.deliveryId } : {}),
+    ...(actor.kind === "automation"
+      ? { automationAdmission: { deliveryId: actor.deliveryId, attemptId: prepared.attemptId } }
+      : {}),
     origin,
     binding: {
       bindingId: binding.bindingId,

@@ -350,11 +350,10 @@ export const setRuleStatus = Effect.fn("ObservationCrud.setRuleStatus")(function
     if (!authorized || grant?.revision !== current.grantRevision) {
       return yield* Effect.fail(denied);
     }
-    // Execution compares replayed event positions in the projection sequence space.
     const sql = yield* SqlClient.SqlClient;
     const [cursor] = yield* sql<{ head: number }>`
-      SELECT coalesce(max(sequence), 0) AS head FROM orchestration_events
-      WHERE aggregate_kind = 'exodus_observation'
+      SELECT coalesce(max(sequence), 0) AS head FROM exodus_observation_changes
+      WHERE subscription_id = ${current.subscriptionId}
     `;
     resumeAfterSequence = NonNegativeInt.make(cursor?.head ?? 0);
   }

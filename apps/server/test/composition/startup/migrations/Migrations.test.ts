@@ -422,6 +422,7 @@ describe("runMigrations", () => {
         [20, "PersonaSelfHabitsSeed"],
         [21, "PersonaSelfHabitsBackfill"],
         [22, "PersonaSelfHabitsSeedBlobs"],
+        [23, "AutomationResumeFactSequence"],
       ]);
       assert.isFalse(yield* hasPendingMigrations);
     }).pipe(Effect.provide(sqlite)),
@@ -2344,7 +2345,7 @@ describe("migration 019 worker dispatch and automation reports", () => {
     "upgrades pre-019 work items and enforces work, grant-request, and report constraints",
     () =>
       Effect.gen(function* () {
-        assert.strictEqual(BUILD_MIGRATION_HEAD, 22);
+        assert.strictEqual(BUILD_MIGRATION_HEAD, 23);
         assert.deepStrictEqual(migrationManifest.find(([id]) => id === 19)?.slice(0, 2), [
           19,
           "WorkerDispatchAndReports",
@@ -2912,6 +2913,7 @@ describe("migration 020 persona self-habits cognitive seed", () => {
         assert.deepStrictEqual(yield* runMigrations(), [
           [21, "PersonaSelfHabitsBackfill"],
           [22, "PersonaSelfHabitsSeedBlobs"],
+          [23, "AutomationResumeFactSequence"],
         ]);
 
         const seeded = yield* sql<{

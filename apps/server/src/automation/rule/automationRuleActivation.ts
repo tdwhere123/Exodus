@@ -1,10 +1,11 @@
-import type {
-  ProjectId,
-  AutomationGrantId,
-  BotId,
-  ConversationId,
-  ObservationRuleId,
-  ObservationSubscriptionId,
+import {
+  RoomId,
+  type ProjectId,
+  type AutomationGrantId,
+  type BotId,
+  type ConversationId,
+  type ObservationRuleId,
+  type ObservationSubscriptionId,
 } from "@exodus/contracts/protocol/identity";
 import {
   AutomationGrant,
@@ -18,6 +19,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { listActiveSourceDisclosuresInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
+import { hasLiveRoomSourceMembershipInTx } from "../../access/disclosure/roomSourceAuthorization.ts";
 import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
 import { resolveFrozenToolIds } from "../../execution/binding/frozenToolAdmission.ts";
 import { readSubscriptionInTx } from "../../observation/truth/observationStore.ts";
@@ -259,6 +261,8 @@ export const automationScopeInTx = Effect.fn("AutomationGrants.readScope")(funct
       subscription.ownerId === projectId &&
       projectGranted) ||
       (subscription.ownerKind === "bot_private" && subscription.ownerId === botId) ||
+      (subscription.ownerKind === "room" &&
+        (yield* hasLiveRoomSourceMembershipInTx(RoomId.make(subscription.ownerId), botId))) ||
       (subscription.ownerKind === "user_private" &&
         (yield* hasPrivateObservationRead(
           subscription.subscriptionId,

@@ -81,7 +81,7 @@ function admissionRefusal(error: CommandError): ObservationClaimRefusal {
 
 export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.queue")(function* (
   event: ObservationEvent,
-  projectionSequence: number | null,
+  factSequence: number,
   group: string,
   offlineBatch?: string,
   expiresAt?: number,
@@ -95,12 +95,7 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
   for (const rule of rules) {
     if (rule.status !== "active" && rule.status !== "paused") continue;
     if (rule.createdAt > event.receivedAt) continue;
-    if (
-      rule.resumeAfterSequence !== null &&
-      (projectionSequence === null || projectionSequence <= rule.resumeAfterSequence)
-    ) {
-      continue;
-    }
+    if (rule.resumeAfterSequence !== null && factSequence <= rule.resumeAfterSequence) continue;
     const channel =
       rule.executorKind === "deterministic_workflow"
         ? "deterministic_execution"
