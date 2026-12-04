@@ -25,7 +25,7 @@ export function useActivityRightDock(open: boolean): {
   const container = useSyncExternalStore(subscribeActivityColumn, readActivityColumn, () => null);
   const [measured, setMeasured] = useState<FloatingDetailsCardPlacement | null>(null);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the activity column is a DOM node in another React root; this keeps the dock placement in step with its size
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the activity column is a DOM node in another React root; this keeps the dock placement in step with its size and with the header and composer inside it
   useLayoutEffect(() => {
     if (!container || !open) {
       publishActivityDockReserve(null);
@@ -55,9 +55,32 @@ export function useActivityRightDock(open: boolean): {
           : `${next.width + FLOATING_DETAILS_CARD_GAP + FLOATING_DETAILS_CLEARANCE}px`,
       );
     };
-    const stop = observeResize(container, measure);
+    let header: HTMLElement | null = null;
+    let composer: HTMLElement | null = null;
+    let stopResize = () => {};
+    const syncTargets = () => {
+      const nextHeader = container.querySelector("[data-slot='conversation-header']");
+      const nextComposer = container.querySelector("[data-slot='conversation-timeline-composer']");
+      const headerElement = nextHeader instanceof HTMLElement ? nextHeader : null;
+      const composerElement = nextComposer instanceof HTMLElement ? nextComposer : null;
+      if (headerElement === header && composerElement === composer) return;
+      header = headerElement;
+      composer = composerElement;
+      stopResize();
+      const targets = [container, header, composer].filter(
+        (element): element is HTMLElement => element !== null,
+      );
+      stopResize = observeResize(targets, measure);
+      measure();
+    };
+    syncTargets();
+    // A multiline draft changes the composer height without resizing the column, and the
+    // composer can mount after the dock is already open.
+    const mutations = new MutationObserver(syncTargets);
+    mutations.observe(container, { childList: true, subtree: true });
     return () => {
-      stop();
+      mutations.disconnect();
+      stopResize();
       publishActivityDockReserve(null);
     };
   }, [container, open]);
