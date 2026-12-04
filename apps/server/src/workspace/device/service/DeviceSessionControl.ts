@@ -38,10 +38,11 @@ export interface DeviceSessionControl {
   readonly agentMayBind: (deviceId: string, epoch: number) => boolean;
   readonly snapshot: () => DeviceControlSnapshot;
   readonly changes: Stream.Stream<DeviceControlSnapshot>;
-  /** The next seize of this device stays pending until launcher close is confirmed. */
-  readonly armLauncherHandoff: (deviceId: string) => void;
-  readonly disarmLauncherHandoff: (deviceId: string) => void;
-  readonly settleLauncherHandoff: (deviceId: string, pending: boolean) => void;
+  /** The next seize of this device stays pending until that seize's close is confirmed. */
+  readonly armLauncherHandoff: (deviceId: string) => number;
+  readonly disarmLauncherHandoff: (deviceId: string, token: number) => void;
+  /** Applies only when `epoch` is still this device's slot. Returns whether it did. */
+  readonly settleLauncherHandoff: (deviceId: string, epoch: number, pending: boolean) => boolean;
   /** Publishes the current slots again after a launcher handoff changes. */
   readonly republish: () => Effect.Effect<void>;
 }
@@ -49,7 +50,8 @@ export interface DeviceSessionControl {
 /** One human controller per device. Observers do not call take. AI runs while the slot is empty. */
 export const makeDeviceSessionControl = Effect.gen(function* () {
   const slots = new Map<string, ControlSlot>();
-  const launcherHandoffArmed = new Set<string>();
+  const armTokens = new Map<string, number>();
+  const launcherHandoffArmed = new Map<string, number>();
   const inflight = new Map<string, Set<AgentOp>>();
   const handoffs = new Map<string, ReadonlyArray<Deferred.Deferred<void>>>();
   const changes = yield* PubSub.unbounded<DeviceControlSnapshot>();
@@ -194,17 +196,20 @@ export const makeDeviceSessionControl = Effect.gen(function* () {
     snapshot,
     changes: Stream.fromPubSub(changes),
     armLauncherHandoff: (deviceId) => {
-      launcherHandoffArmed.add(deviceId);
+      const token = (armTokens.get(deviceId) ?? 0) + 1;
+      armTokens.set(deviceId, token);
+      launcherHandoffArmed.set(deviceId, token);
+      return token;
     },
-    disarmLauncherHandoff: (deviceId) => {
-      launcherHandoffArmed.delete(deviceId);
+    disarmLauncherHandoff: (deviceId, token) => {
+      if (launcherHandoffArmed.get(deviceId) === token) launcherHandoffArmed.delete(deviceId);
     },
-    settleLauncherHandoff: (deviceId, pending) => {
-      launcherHandoffArmed.delete(deviceId);
+    settleLauncherHandoff: (deviceId, epoch, pending) => {
       const slot = slots.get(deviceId);
-      if (slot === undefined) return;
+      if (slot === undefined || slot.epoch !== epoch) return false;
       if (pending) slot.handoff = "pending";
       else delete slot.handoff;
+      return true;
     },
     republish: () => PubSub.publish(changes, snapshot()),
   };

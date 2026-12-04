@@ -211,6 +211,7 @@ const make = Effect.gen(function* () {
   const changes = yield* PubSub.unbounded<DraftProposalSnapshot>();
   /** Proposals whose Apply has claimed the row and not yet finished the write. */
   const liveClaims = new Set<string>();
+  let revision = 0;
 
   const loadAll = Effect.gen(function* () {
     const rows = yield* sql<DraftRow>`
@@ -252,15 +253,18 @@ const make = Effect.gen(function* () {
     from: DraftRow["status"],
     to: DraftRow["status"],
     claimDigest: string | null,
+    expectedUpdatedAt?: string,
   ) {
-    const now = DateTime.formatIso(yield* DateTime.now);
+    revision += 1;
+    const now = `${DateTime.formatIso(yield* DateTime.now)}#${revision}`;
     const rows = yield* sql<{ proposalId: string }>`
       UPDATE exodus_draft_proposals
       SET status = ${to}, claim_digest = ${claimDigest}, updated_at = ${now}
       WHERE proposal_id = ${proposalId} AND environment_id = ${environmentId} AND status = ${from}
+        AND (${expectedUpdatedAt ?? null} IS NULL OR updated_at = ${expectedUpdatedAt ?? null})
       RETURNING proposal_id AS proposalId
     `;
-    return rows.length > 0;
+    return rows.length > 0 ? now : undefined;
   });
 
   /** Bytes of a claimed file, or undefined when they cannot be verified. */
@@ -285,13 +289,16 @@ const make = Effect.gen(function* () {
     ) {
       return row;
     }
+    const observedAt = row.updatedAt;
     const digest = yield* observedDigest(row.cwd, row.relativePath);
     if (digest === undefined) return row;
     const next =
       digest === row.claimDigest ? "applied" : digest === row.baseDigest ? "pending" : "stale";
-    const moved = yield* transition(row.proposalId, "applying", next, null).pipe(Effect.option);
-    if (Option.isNone(moved) || !moved.value) return row;
-    return { ...row, status: next, claimDigest: null };
+    const moved = yield* transition(row.proposalId, "applying", next, null, observedAt).pipe(
+      Effect.option,
+    );
+    if (Option.isNone(moved) || moved.value === undefined) return row;
+    return { ...row, status: next, claimDigest: null, updatedAt: moved.value };
   });
 
   const recoverApplying = Effect.fn("DraftProposalStore.recoverApplying")(function* () {
@@ -371,7 +378,10 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.option),
     );
     if (current === undefined || current.digest !== row.baseDigest) {
-      const marked = yield* saved(transition(proposalId, "pending", "stale", null), proposalId);
+      const marked = yield* saved(
+        transition(proposalId, "pending", "stale", null, row.updatedAt),
+        proposalId,
+      );
       if (!marked) return yield* reject(proposalId, "not_pending");
       yield* saved(publish, proposalId);
       return yield* reject(proposalId, "stale");
@@ -385,15 +395,17 @@ const make = Effect.gen(function* () {
     const nextContents =
       row.content ?? (row.patch === null ? undefined : applyUnifiedPatch(previous.contents, row.patch));
     if (nextContents === undefined) return yield* reject(proposalId, "write_failed");
-    const claimed = yield* saved(
-      transition(proposalId, "pending", "applying", contentDigest(nextContents)),
+    const claimDigest = contentDigest(nextContents);
+    const claimedAt = yield* saved(
+      transition(proposalId, "pending", "applying", claimDigest, row.updatedAt),
       proposalId,
     );
-    if (!claimed) return yield* reject(proposalId, "not_pending");
+    if (claimedAt === undefined) return yield* reject(proposalId, "not_pending");
     const claimedRow: DraftRow = {
       ...row,
       status: "applying",
-      claimDigest: contentDigest(nextContents),
+      claimDigest,
+      updatedAt: claimedAt,
     };
     liveClaims.add(proposalId);
     return yield* Effect.gen(function* () {
@@ -417,7 +429,13 @@ const make = Effect.gen(function* () {
         if (settled.status === "stale") return yield* reject(proposalId, "stale");
         return yield* reject(proposalId, "write_failed");
       }
-      const committed = yield* transition(proposalId, "applying", "applied", null).pipe(Effect.exit);
+      const committed = yield* transition(
+        proposalId,
+        "applying",
+        "applied",
+        null,
+        claimedRow.updatedAt,
+      ).pipe(Effect.exit);
       if (Exit.isSuccess(committed) && committed.value) return yield* finish(proposalId);
       const settled = yield* reconcileClaim(claimedRow);
       yield* saved(publish, proposalId);
@@ -449,7 +467,10 @@ const make = Effect.gen(function* () {
     }
     if (row.status !== "pending") return yield* reject(input.proposalId, "not_pending");
     if (input.decision === "reject") {
-      const rejected = yield* saved(transition(input.proposalId, "pending", "rejected", null), input.proposalId);
+      const rejected = yield* saved(
+        transition(input.proposalId, "pending", "rejected", null, row.updatedAt),
+        input.proposalId,
+      );
       if (!rejected) return yield* reject(input.proposalId, "not_pending");
       return yield* finish(input.proposalId);
     }

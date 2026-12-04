@@ -315,7 +315,11 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
 
   const releaseLaunchers = (
     sessions: ReadonlyArray<DeviceSession>,
-    options?: { readonly includeHostSession?: boolean },
+    options?: {
+      readonly includeHostSession?: boolean;
+      /** When this returns true, the close finished for an older takeover and the record stays. */
+      readonly retain?: () => boolean;
+    },
   ) =>
     launcherLock.withPermit(
       Effect.forEach(
@@ -331,6 +335,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
             if (!launcher || !launchers?.release) return;
             if (!options?.includeHostSession && hostSessionLaunchers.has(name)) return;
             yield* launchers.release(launcher);
+            if (options?.retain?.()) return;
             hostSessionLaunchers.delete(name);
             boundLaunchers.delete(name);
           }),
@@ -603,14 +608,15 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         readonly deviceId: string;
         readonly hostId?: string | undefined;
       }) {
-        control.armLauncherHandoff(input.deviceId);
-        yield* control.take(input).pipe(
+        const token = control.armLauncherHandoff(input.deviceId);
+        const taken = yield* control.take(input).pipe(
           Effect.tapError(() =>
             Effect.sync(() => {
-              control.disarmLauncherHandoff(input.deviceId);
+              control.disarmLauncherHandoff(input.deviceId, token);
             }),
           ),
         );
+        const epoch = taken.devices.find((device) => device.deviceId === input.deviceId)?.epoch;
         const { state } = yield* SynchronizedRef.get(stateRef);
         const released = yield* releaseLaunchers(
           state.sessions.filter(
@@ -618,16 +624,25 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
               session.deviceId === input.deviceId &&
               (input.hostId === undefined || session.hostId === input.hostId),
           ),
-          { includeHostSession: true },
+          {
+            includeHostSession: true,
+            retain: () =>
+              control.snapshot().devices.find((device) => device.deviceId === input.deviceId)
+                ?.epoch !== epoch,
+          },
         ).pipe(Effect.exit);
-        if (Exit.isFailure(released)) {
-          control.settleLauncherHandoff(input.deviceId, true);
-          yield* control.republish();
-          return { ...control.snapshot(), handoff: "pending" as const };
-        }
-        control.settleLauncherHandoff(input.deviceId, false);
-        yield* control.republish();
-        return control.snapshot();
+        const stillCurrent =
+          epoch !== undefined &&
+          control.settleLauncherHandoff(input.deviceId, epoch, Exit.isFailure(released));
+        if (stillCurrent) yield* control.republish();
+        if (stillCurrent) return control.snapshot();
+        return {
+          devices: taken.devices.map((device) =>
+            device.deviceId === input.deviceId
+              ? { ...device, handoff: "pending" as const }
+              : device,
+          ),
+        };
       }),
       releaseControl: control.release,
       controlChanges: () =>

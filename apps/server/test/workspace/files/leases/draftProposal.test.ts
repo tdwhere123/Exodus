@@ -683,6 +683,120 @@ it.effect("reconciles an unresolved claim on the same store without marking an u
   }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
 );
 
+it.effect("a stale recovery cannot clear a claim a newer apply already holds", () =>
+  Effect.gen(function* () {
+    const recoveryEntered = yield* Deferred.make<void>();
+    const recoveryProceed = yield* Deferred.make<void>();
+    const writeEntered = yield* Deferred.make<void>();
+    const writeProceed = yield* Deferred.make<void>();
+    yield* Effect.addFinalizer(() =>
+      Effect.all(
+        [Deferred.succeed(recoveryProceed, undefined), Deferred.succeed(writeProceed, undefined)],
+        { discard: true },
+      ).pipe(Effect.ignore),
+    );
+    let contained = false;
+    const pauseRecovery = Layer.effect(
+      WorkspaceFileSystem.WorkspaceFileSystem,
+      Effect.gen(function* () {
+        const real = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        return WorkspaceFileSystem.WorkspaceFileSystem.of({
+          getMetadata: (input) => real.getMetadata(input),
+          readFile: (input) => real.readFile(input),
+          containWriteTarget: (input) =>
+            Effect.gen(function* () {
+              if (!contained) {
+                contained = true;
+                yield* Deferred.succeed(recoveryEntered, undefined);
+                yield* Deferred.await(recoveryProceed);
+              }
+              return yield* real.containWriteTarget(input);
+            }),
+          writeFile: (input) =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(writeEntered, undefined);
+              yield* Deferred.await(writeProceed);
+              return yield* real.writeFile(input);
+            }),
+        });
+      }),
+    );
+    return yield* Effect.gen(function* () {
+      const drafts = yield* DraftProposalStore.DraftProposalStore;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sql = yield* SqlClient.SqlClient;
+      const cwd = yield* allowWorkspace;
+      yield* fs.writeFileString(path.join(cwd, "note.txt"), "base\n");
+      yield* fs.writeFileString(path.join(cwd, "next.txt"), "draft\n");
+      const baseDigest = yield* fileDigest(cwd, "note.txt");
+      const claim = yield* fileDigest(cwd, "next.txt");
+      yield* sql`
+        INSERT INTO exodus_draft_proposals (
+          proposal_id, environment_id, resource_kind, project_id, relative_path, cwd, document_id,
+          base_digest, patch, content, author_kind, author_bot_id, author_label, status, claim_digest,
+          created_at, updated_at
+        ) VALUES (
+          'proposal-stale-recovery', 'env-be11', 'workspace_file', 'project-be11', 'note.txt', ${cwd},
+          NULL, ${baseDigest}, NULL, 'draft\n', 'user', NULL, 'Ada', 'applying', ${claim},
+          '2026-12-04T00:00:00.000Z', '2026-12-04T00:00:00.000Z'
+        )
+      `;
+      const recovering = yield* Effect.forkChild(
+        drafts
+          .review({ proposalId: "proposal-stale-recovery", decision: "reject" })
+          .pipe(Effect.exit),
+      );
+      yield* Deferred.await(recoveryEntered);
+      const applying = yield* Effect.forkChild(
+        drafts
+          .review({ proposalId: "proposal-stale-recovery", decision: "apply" })
+          .pipe(Effect.exit),
+      );
+      yield* Deferred.await(writeEntered);
+      const [held] = yield* sql<{ status: string; claimDigest: string | null }>`
+        SELECT status, claim_digest AS claimDigest
+        FROM exodus_draft_proposals WHERE proposal_id = 'proposal-stale-recovery'
+      `;
+      expect(held?.status).toBe("applying");
+      expect(held?.claimDigest).toBe(claim);
+      expect(yield* fs.readFileString(path.join(cwd, "note.txt"))).toBe("base\n");
+      yield* Deferred.succeed(recoveryProceed, undefined);
+      const recovered = yield* Fiber.join(recovering);
+      expect(Exit.isFailure(recovered)).toBe(true);
+      if (Exit.isFailure(recovered)) {
+        expect(Cause.squash(recovered.cause)).toMatchObject({ reason: "write_failed" });
+      }
+      const [after] = yield* sql<{ status: string; claimDigest: string | null }>`
+        SELECT status, claim_digest AS claimDigest
+        FROM exodus_draft_proposals WHERE proposal_id = 'proposal-stale-recovery'
+      `;
+      expect(after?.status).toBe("applying");
+      expect(after?.claimDigest).toBe(claim);
+      const rejecting = yield* drafts
+        .review({ proposalId: "proposal-stale-recovery", decision: "reject" })
+        .pipe(Effect.exit);
+      expect(Exit.isFailure(rejecting)).toBe(true);
+      if (Exit.isFailure(rejecting)) {
+        expect(Cause.squash(rejecting.cause)).toMatchObject({ reason: "not_pending" });
+      }
+      expect(yield* fs.readFileString(path.join(cwd, "note.txt"))).toBe("base\n");
+      yield* Deferred.succeed(writeProceed, undefined);
+      const applied = yield* Fiber.join(applying);
+      expect(Exit.isSuccess(applied)).toBe(true);
+      expect(yield* fs.readFileString(path.join(cwd, "note.txt"))).toBe("draft\n");
+      const [row] = yield* sql<{ status: string }>`
+        SELECT status FROM exodus_draft_proposals WHERE proposal_id = 'proposal-stale-recovery'
+      `;
+      expect(row?.status).toBe("applied");
+    }).pipe(
+      Effect.provide(DraftProposalStore.layer),
+      Effect.provide(pauseRecovery),
+      Effect.provide(persistence),
+    );
+  }),
+);
+
 it.effect("a second reject does not reopen a claim whose write is still in progress", () =>
   Effect.gen(function* () {
     const entered = yield* Deferred.make<void>();
