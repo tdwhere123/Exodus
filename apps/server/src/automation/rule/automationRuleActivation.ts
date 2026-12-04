@@ -21,12 +21,18 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { listActiveSourceDisclosuresInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
 import { hasLiveRoomSourceMembershipInTx } from "../../access/disclosure/roomSourceAuthorization.ts";
 import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
-import { resolveFrozenToolIds } from "../../execution/binding/frozenToolAdmission.ts";
+import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
 import { readSubscriptionInTx } from "../../observation/truth/observationStore.ts";
-import { isSupportedObservationSourceKind, unsupportedSourceKindError } from "../../observation/subscription/sourceKindSupport.ts";
+import {
+  isSupportedObservationSourceKind,
+  unsupportedSourceKindError,
+} from "../../observation/subscription/sourceKindSupport.ts";
 
 const decodeGrant = Schema.decodeUnknownEffect(
-  Schema.Struct({ ...AutomationGrant.fields, ceiling: Schema.fromJsonString(AutomationGrantCeiling) }),
+  Schema.Struct({
+    ...AutomationGrant.fields,
+    ceiling: Schema.fromJsonString(AutomationGrantCeiling),
+  }),
 );
 const encodeExactSelectors = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Array(Schema.Tuple([Schema.String, Schema.NullOr(Schema.Number)]))),
@@ -70,7 +76,10 @@ export const validateReportTargetConversationInTx = Effect.fn(
     WHERE conversation_id = ${conversationId}
     LIMIT 1
   `;
-  if (conversation === undefined || (conversation.kind !== "main" && conversation.kind !== "room")) {
+  if (
+    conversation === undefined ||
+    (conversation.kind !== "main" && conversation.kind !== "room")
+  ) {
     return yield* Effect.fail(invalidated);
   }
   if (conversation.kind === "main") {

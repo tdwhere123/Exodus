@@ -185,7 +185,7 @@ it.live(
         ).pipe(
           Layer.provide(
             Layer.mergeAll(
-              Layer.succeed(HtmlPreviewBrowser, {
+              Layer.mock(HtmlPreviewBrowser)({
                 installed: Effect.succeedNone,
                 noSandbox: false,
               }),

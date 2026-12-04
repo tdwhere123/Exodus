@@ -35,7 +35,8 @@ describe("authStorage", () => {
         yield* fs.writeFileString(path.join(agentDir, file), malformed);
         const result: Effect.Effect<
           ReadonlyArray<unknown>,
-          Effect.Error<ReturnType<typeof read>>
+          Effect.Error<ReturnType<typeof read>>,
+          Effect.Services<ReturnType<typeof read>>
         > = read(agentDir);
         const error = yield* Effect.flip(result);
         assert.include(error.detail, "malformed");

@@ -30,7 +30,7 @@ import { ProviderInstanceRegistry } from "../../execution/provider/registry/Prov
 import type { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness.ts";
 import { readBotSkillConfigs, resolveBotSkills } from "../../bot/identity/botSkills.ts";
-import { resolveFrozenToolIds } from "../../execution/binding/frozenToolAdmission.ts";
+import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
 import {
   executionDispatchSelection,
   resolveExecutionWorkspace,

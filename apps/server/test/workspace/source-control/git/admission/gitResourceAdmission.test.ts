@@ -75,7 +75,7 @@ it.live.each([{ allow: true }, { allow: false }])(
       const payloadReceipt = path.join(cwd, "payload-started");
       const requests: ResourceRequest[] = [];
       // The real bootstrap and child run here. The broker replaces the delegated kernel cgroup with a fixture file.
-      const broker = PhysicalResourceAdmission.of({
+      const brokerLayer = Layer.mock(PhysicalResourceAdmission)({
         snapshot: yield* makeEmptyAdmissionSnapshot(),
         handle: (request) =>
           Effect.gen(function* () {
@@ -100,6 +100,7 @@ it.live.each([{ allow: true }, { allow: false }])(
             }
           }),
       });
+      const broker = yield* PhysicalResourceAdmission.pipe(Effect.provide(brokerLayer));
       const state = yield* Effect.scoped(
         Effect.gen(function* () {
           const launch = yield* prepareManagedLaunch(broker, fs, path, {

@@ -60,7 +60,7 @@ import {
   prepareIsolatedWorkerWorkspace,
   prepareProjectWorkerWorkspace,
 } from "./workerWorkspacePreparation.ts";
-import { resolveFrozenToolIds } from "../../execution/binding/frozenToolAdmission.ts";
+import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
 import { workerCompletionInstructions } from "../result/workCompletion.ts";
 
 export interface WorkBotParticipantShape {
