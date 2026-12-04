@@ -287,10 +287,6 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   const boundLaunchers = new Map<string, string>();
   /** Launchers on a session the host leases to every thread; the host ends it, not a retiring thread. */
   const hostSessionLaunchers = new Set<string>();
-  /** Devices whose bound launcher has not confirmed close. Takeover stays incomplete for these. */
-  const unconfirmedLauncherRelease = new Set<string>();
-  const withLauncherHandoff = (shot: DeviceControlSnapshot): DeviceControlSnapshot =>
-    unconfirmedLauncherRelease.size === 0 ? shot : { ...shot, handoff: "pending" };
   // Binding and pruning read sessions under the lock, so neither acts on a session list the other has outdated.
   // A retired session's agent-device session ends before its launcher goes, and a reopen of the same
   // device waits for the lock, so the close cannot end the reopened session.
@@ -607,7 +603,14 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         readonly deviceId: string;
         readonly hostId?: string | undefined;
       }) {
-        const snapshot = yield* control.take(input);
+        control.armLauncherHandoff(input.deviceId);
+        yield* control.take(input).pipe(
+          Effect.tapError(() =>
+            Effect.sync(() => {
+              control.disarmLauncherHandoff(input.deviceId);
+            }),
+          ),
+        );
         const { state } = yield* SynchronizedRef.get(stateRef);
         const released = yield* releaseLaunchers(
           state.sessions.filter(
@@ -618,18 +621,17 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           { includeHostSession: true },
         ).pipe(Effect.exit);
         if (Exit.isFailure(released)) {
-          unconfirmedLauncherRelease.add(input.deviceId);
-          return { ...snapshot, handoff: "pending" as const };
+          control.settleLauncherHandoff(input.deviceId, true);
+          yield* control.republish();
+          return { ...control.snapshot(), handoff: "pending" as const };
         }
-        unconfirmedLauncherRelease.delete(input.deviceId);
-        return withLauncherHandoff(snapshot);
+        control.settleLauncherHandoff(input.deviceId, false);
+        yield* control.republish();
+        return control.snapshot();
       }),
       releaseControl: control.release,
       controlChanges: () =>
-        Stream.concat(
-          Stream.make(withLauncherHandoff(control.snapshot())),
-          control.changes.pipe(Stream.map(withLauncherHandoff)),
-        ),
+        Stream.concat(Stream.make(control.snapshot()), control.changes),
       screenshot,
       locateDevice,
       locateSession,

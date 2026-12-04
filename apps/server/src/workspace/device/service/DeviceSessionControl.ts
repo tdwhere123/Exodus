@@ -10,6 +10,7 @@ interface ControlSlot {
   controllerId: string | null;
   hostId?: string;
   epoch: number;
+  handoff?: "pending";
 }
 
 interface AgentOp {
@@ -37,11 +38,18 @@ export interface DeviceSessionControl {
   readonly agentMayBind: (deviceId: string, epoch: number) => boolean;
   readonly snapshot: () => DeviceControlSnapshot;
   readonly changes: Stream.Stream<DeviceControlSnapshot>;
+  /** The next seize of this device stays pending until launcher close is confirmed. */
+  readonly armLauncherHandoff: (deviceId: string) => void;
+  readonly disarmLauncherHandoff: (deviceId: string) => void;
+  readonly settleLauncherHandoff: (deviceId: string, pending: boolean) => void;
+  /** Publishes the current slots again after a launcher handoff changes. */
+  readonly republish: () => Effect.Effect<void>;
 }
 
 /** One human controller per device. Observers do not call take. AI runs while the slot is empty. */
 export const makeDeviceSessionControl = Effect.gen(function* () {
   const slots = new Map<string, ControlSlot>();
+  const launcherHandoffArmed = new Set<string>();
   const inflight = new Map<string, Set<AgentOp>>();
   const handoffs = new Map<string, ReadonlyArray<Deferred.Deferred<void>>>();
   const changes = yield* PubSub.unbounded<DeviceControlSnapshot>();
@@ -52,6 +60,7 @@ export const makeDeviceSessionControl = Effect.gen(function* () {
       ...(slot.hostId === undefined ? {} : { hostId: slot.hostId }),
       controllerId: slot.controllerId,
       epoch: slot.epoch,
+      ...(slot.handoff === undefined ? {} : { handoff: slot.handoff }),
     })),
   });
 
@@ -91,6 +100,7 @@ export const makeDeviceSessionControl = Effect.gen(function* () {
           controllerId: input.viewerId,
           ...(input.hostId === undefined ? {} : { hostId: input.hostId }),
           epoch: (current?.epoch ?? 0) + 1,
+          ...(launcherHandoffArmed.has(input.deviceId) ? { handoff: "pending" as const } : {}),
         });
       }
       if (waiting.length > 0) handoffs.set(input.deviceId, waiting);
@@ -183,5 +193,19 @@ export const makeDeviceSessionControl = Effect.gen(function* () {
     agentMayBind,
     snapshot,
     changes: Stream.fromPubSub(changes),
+    armLauncherHandoff: (deviceId) => {
+      launcherHandoffArmed.add(deviceId);
+    },
+    disarmLauncherHandoff: (deviceId) => {
+      launcherHandoffArmed.delete(deviceId);
+    },
+    settleLauncherHandoff: (deviceId, pending) => {
+      launcherHandoffArmed.delete(deviceId);
+      const slot = slots.get(deviceId);
+      if (slot === undefined) return;
+      if (pending) slot.handoff = "pending";
+      else delete slot.handoff;
+    },
+    republish: () => PubSub.publish(changes, snapshot()),
   };
 });

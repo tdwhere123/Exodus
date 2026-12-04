@@ -5,6 +5,7 @@ import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { DraftProposalRejectedError } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
@@ -680,4 +681,81 @@ it.effect("reconciles an unresolved claim on the same store without marking an u
     expect(yield* fs.readFileString(path.join(cwd, "human.txt"))).toBe("human\n");
     expect(yield* proposalStatus(drafts, "proposal-conflict")).toBe("stale");
   }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+);
+
+it.effect("a second reject does not reopen a claim whose write is still in progress", () =>
+  Effect.gen(function* () {
+    const entered = yield* Deferred.make<void>();
+    const proceed = yield* Deferred.make<void>();
+    yield* Effect.addFinalizer(() => Deferred.succeed(proceed, undefined).pipe(Effect.ignore));
+    const pauseWrite = Layer.effect(
+      WorkspaceFileSystem.WorkspaceFileSystem,
+      Effect.gen(function* () {
+        const real = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        return WorkspaceFileSystem.WorkspaceFileSystem.of({
+          getMetadata: (input) => real.getMetadata(input),
+          readFile: (input) => real.readFile(input),
+          containWriteTarget: (input) => real.containWriteTarget(input),
+          writeFile: (input) =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(entered, undefined);
+              yield* Deferred.await(proceed);
+              return yield* real.writeFile(input);
+            }),
+        });
+      }),
+    );
+    return yield* Effect.gen(function* () {
+      const drafts = yield* DraftProposalStore.DraftProposalStore;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sql = yield* SqlClient.SqlClient;
+      const cwd = yield* allowWorkspace;
+      const file = path.join(cwd, "note.txt");
+      yield* fs.writeFileString(file, "base\n");
+      const proposal = yield* drafts.submit({
+        resource: resource(cwd),
+        baseDigest: yield* fileDigest(cwd, "note.txt"),
+        content: "draft\n",
+        authorKind: "user",
+        authorLabel: "Ada",
+      });
+      const applying = yield* Effect.forkChild(
+        drafts.review({ proposalId: proposal.proposalId, decision: "apply" }).pipe(Effect.exit),
+      );
+      yield* Deferred.await(entered);
+      const rejecting = yield* Effect.forkChild(
+        drafts.review({ proposalId: proposal.proposalId, decision: "reject" }).pipe(Effect.exit),
+      );
+      for (let attempt = 0; attempt < 30 && rejecting.pollUnsafe() === undefined; attempt++) {
+        yield* Effect.yieldNow;
+      }
+      const polled = rejecting.pollUnsafe();
+      expect(polled !== undefined && Exit.isSuccess(polled)).toBe(true);
+      const rejected = polled !== undefined && Exit.isSuccess(polled) ? polled.value : undefined;
+      expect(rejected !== undefined && Exit.isFailure(rejected)).toBe(true);
+      if (rejected !== undefined && Exit.isFailure(rejected)) {
+        expect(Cause.squash(rejected.cause)).toMatchObject({ reason: "not_pending" });
+      }
+      const [held] = yield* sql<{ status: string }>`
+        SELECT status FROM exodus_draft_proposals WHERE proposal_id = ${proposal.proposalId}
+      `;
+      expect(held?.status).toBe("applying");
+      expect(yield* fs.readFileString(file)).toBe("base\n");
+      yield* Deferred.succeed(proceed, undefined);
+      const applied = yield* Fiber.join(applying);
+      expect(Exit.isSuccess(applied)).toBe(true);
+      expect(yield* fs.readFileString(file)).toBe("draft\n");
+      const [row] = yield* sql<{ status: string }>`
+        SELECT status FROM exodus_draft_proposals WHERE proposal_id = ${proposal.proposalId}
+      `;
+      expect(row?.status).toBe("applied");
+      const finishedReject = yield* Fiber.join(rejecting);
+      expect(Exit.isFailure(finishedReject)).toBe(true);
+    }).pipe(
+      Effect.provide(DraftProposalStore.layer),
+      Effect.provide(pauseWrite),
+      Effect.provide(persistence),
+    );
+  }),
 );

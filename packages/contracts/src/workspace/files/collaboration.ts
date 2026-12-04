@@ -185,6 +185,8 @@ export const DeviceControlEntry = Schema.Struct({
   hostId: Schema.optional(DeviceHostId),
   controllerId: Schema.NullOr(Schema.String),
   epoch: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** Set on this device until its launcher close is confirmed. Other devices stay unchanged. */
+  handoff: Schema.optional(Schema.Literals(["pending"])),
 });
 export type DeviceControlEntry = typeof DeviceControlEntry.Type;
 

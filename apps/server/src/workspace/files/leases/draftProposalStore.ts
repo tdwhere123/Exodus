@@ -209,6 +209,8 @@ const make = Effect.gen(function* () {
   const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
   const environmentId = yield* environment.getEnvironmentId;
   const changes = yield* PubSub.unbounded<DraftProposalSnapshot>();
+  /** Proposals whose Apply has claimed the row and not yet finished the write. */
+  const liveClaims = new Set<string>();
 
   const loadAll = Effect.gen(function* () {
     const rows = yield* sql<DraftRow>`
@@ -393,42 +395,52 @@ const make = Effect.gen(function* () {
       status: "applying",
       claimDigest: contentDigest(nextContents),
     };
-    const written = yield* files
-      .writeFile({
-        cwd: row.cwd,
-        relativePath: contained.relativePath,
-        contents: nextContents,
-        expectedDigest: row.baseDigest,
-        origin: "managed",
-      })
-      .pipe(
-        Effect.as("written" as const),
-        Effect.catchTag("WorkspaceFileConflictError", () => Effect.succeed("conflict" as const)),
-        Effect.catch(() => Effect.succeed("failed" as const)),
-      );
-    if (written !== "written") {
+    liveClaims.add(proposalId);
+    return yield* Effect.gen(function* () {
+      const written = yield* files
+        .writeFile({
+          cwd: row.cwd,
+          relativePath: contained.relativePath,
+          contents: nextContents,
+          expectedDigest: row.baseDigest,
+          origin: "managed",
+        })
+        .pipe(
+          Effect.as("written" as const),
+          Effect.catchTag("WorkspaceFileConflictError", () => Effect.succeed("conflict" as const)),
+          Effect.catch(() => Effect.succeed("failed" as const)),
+        );
+      if (written !== "written") {
+        const settled = yield* reconcileClaim(claimedRow);
+        yield* saved(publish, proposalId);
+        if (settled.status === "applied") return yield* finish(proposalId);
+        if (settled.status === "stale") return yield* reject(proposalId, "stale");
+        return yield* reject(proposalId, "write_failed");
+      }
+      const committed = yield* transition(proposalId, "applying", "applied", null).pipe(Effect.exit);
+      if (Exit.isSuccess(committed) && committed.value) return yield* finish(proposalId);
       const settled = yield* reconcileClaim(claimedRow);
       yield* saved(publish, proposalId);
       if (settled.status === "applied") return yield* finish(proposalId);
       if (settled.status === "stale") return yield* reject(proposalId, "stale");
+      if (Exit.isSuccess(committed) && !committed.value && settled.status === "applying") {
+        return yield* reject(proposalId, "not_pending");
+      }
       return yield* reject(proposalId, "write_failed");
-    }
-    const committed = yield* transition(proposalId, "applying", "applied", null).pipe(Effect.exit);
-    if (Exit.isSuccess(committed) && committed.value) return yield* finish(proposalId);
-    const settled = yield* reconcileClaim(claimedRow);
-    yield* saved(publish, proposalId);
-    if (settled.status === "applied") return yield* finish(proposalId);
-    if (settled.status === "stale") return yield* reject(proposalId, "stale");
-    if (Exit.isSuccess(committed) && !committed.value && settled.status === "applying") {
-      return yield* reject(proposalId, "not_pending");
-    }
-    return yield* reject(proposalId, "write_failed");
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          liveClaims.delete(proposalId);
+        }),
+      ),
+    );
   });
 
   const review = Effect.fn("DraftProposalStore.review")(function* (input: DraftProposalReviewInput) {
     let row = yield* saved(loadProposal(input.proposalId), input.proposalId);
     if (row === undefined) return yield* reject(input.proposalId, "not_found");
     if (row.status === "applying") {
+      if (liveClaims.has(input.proposalId)) return yield* reject(input.proposalId, "not_pending");
       row = yield* reconcileClaim(row);
       yield* saved(publish, input.proposalId);
       if (row.status === "applied") return yield* finish(input.proposalId);

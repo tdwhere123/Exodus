@@ -1504,6 +1504,137 @@ it.effect("a bound launcher that fails to release leaves the handoff incomplete 
   }),
 );
 
+it.effect("subscribers see a pending launcher handoff before close, then the failure and the retry", () =>
+  Effect.gen(function* () {
+    const bound = new Set<string>();
+    const entered = yield* Deferred.make<void>();
+    const proceed = yield* Deferred.make<void>();
+    yield* Effect.addFinalizer(() => Deferred.succeed(proceed, undefined).pipe(Effect.ignore));
+    let hold = true;
+    const { service, settings } = yield* fixture(
+      Effect.void,
+      undefined,
+      false,
+      undefined,
+      false,
+      undefined,
+      {
+        launchers: {
+          bind: ({ session }) =>
+            Effect.sync(() => {
+              bound.add(session);
+              return session;
+            }),
+          prune: () => Effect.void,
+          release: (launcher) =>
+            Effect.gen(function* () {
+              if (!hold) {
+                bound.delete(launcher);
+                return;
+              }
+              yield* Deferred.succeed(entered, undefined);
+              yield* Deferred.await(proceed);
+              return yield* new DeviceOperationError({
+                operation: "agent-device.close",
+                reason: "command_failed",
+                cause: "close failed",
+              });
+            }),
+        },
+      },
+    );
+    yield* Ref.update(settings, (current) => ({ ...current, enableDeviceSupport: true }));
+    yield* service.configure({ enabled: true });
+    const threadId = ThreadId.make("launcher-handoff-events");
+    const session = yield* service.open({
+      threadId,
+      deviceId: "Pixel_API_35",
+      platform: "android",
+    });
+    const seen: Array<{
+      readonly handoff?: "pending";
+      readonly devices: ReadonlyArray<{
+        readonly deviceId: string;
+        readonly controllerId: string | null;
+        readonly handoff?: "pending";
+      }>;
+    }> = [];
+    yield* Effect.forkChild(
+      service.controlChanges().pipe(
+        Stream.tap((event) =>
+          Effect.sync(() => {
+            seen.push(event);
+          }),
+        ),
+        Stream.runDrain,
+      ),
+    );
+    const until = (ready: () => boolean) =>
+      Effect.gen(function* () {
+        for (let attempt = 0; attempt < 40; attempt++) {
+          if (ready()) return;
+          yield* Effect.yieldNow;
+        }
+        expect(ready()).toBe(true);
+      });
+    yield* until(() => seen.length > 0);
+    expect(Option.isSome(yield* service.agentLauncher({
+      threadId,
+      hostId: session.hostId,
+      deviceId: session.deviceId,
+      targetArgs: [],
+    }))).toBe(true);
+    const taking = yield* Effect.forkChild(
+      service.takeControl({
+        viewerId: "person",
+        deviceId: session.deviceId,
+        hostId: session.hostId,
+      }),
+    );
+    yield* Deferred.await(entered);
+    const controlled = () =>
+      seen.filter((event) =>
+        event.devices.some(
+          (device) => device.deviceId === session.deviceId && device.controllerId === "person",
+        ),
+      );
+    yield* until(() => controlled().length > 0);
+    for (const event of controlled()) {
+      const device = event.devices.find((item) => item.deviceId === session.deviceId);
+      expect(device?.handoff).toBe("pending");
+      expect(event.handoff).toBeUndefined();
+    }
+    const beforeFailure = seen.length;
+    yield* Deferred.succeed(proceed, undefined);
+    const failed = yield* Fiber.join(taking);
+    expect(failed.handoff).toBe("pending");
+    yield* until(() => seen.length > beforeFailure);
+    const failure = seen.at(-1);
+    const failedDevice = failure?.devices.find((item) => item.deviceId === session.deviceId);
+    expect(failedDevice?.controllerId).toBe("person");
+    expect(failedDevice?.handoff).toBe("pending");
+    expect(failure?.handoff).toBeUndefined();
+    expect(bound.size).toBe(1);
+    hold = false;
+    const beforeRetry = seen.length;
+    const retried = yield* service.takeControl({
+      viewerId: "person",
+      deviceId: session.deviceId,
+      hostId: session.hostId,
+    });
+    expect(retried.handoff).toBeUndefined();
+    yield* until(() => seen.length > beforeRetry);
+    const confirmed = seen.at(-1);
+    const confirmedDevice = confirmed?.devices.find((item) => item.deviceId === session.deviceId);
+    expect(confirmedDevice?.controllerId).toBe("person");
+    expect(confirmedDevice?.handoff).toBeUndefined();
+    expect(confirmed?.handoff).toBeUndefined();
+    expect(bound.size).toBe(0);
+    const other = confirmed?.devices.find((item) => item.deviceId !== session.deviceId);
+    expect(other?.handoff).toBeUndefined();
+  }),
+);
+
 it.effect("leaves a session its host leases to every thread open when one thread closes", () =>
   Effect.gen(function* () {
     const deviceId = DeviceId.make("33333333-3333-3333-3333-333333333333");
