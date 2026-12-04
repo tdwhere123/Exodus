@@ -218,6 +218,7 @@ it.live("publishes and persists real Pi models when xAI device sign-in commits c
     );
     assert.equal((yield* readProviderStatusCache(filePath))?.auth.status, "unauthenticated");
   }).pipe(
+    Effect.scoped,
     Effect.provide(
       ServerConfig.layerTest(process.cwd(), { prefix: "exodus-pi-oauth-" }).pipe(
         Layer.provideMerge(liveLayer),
