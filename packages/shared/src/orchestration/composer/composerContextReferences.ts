@@ -396,7 +396,6 @@ export function projectComposerContextForProvider(input: {
   records: ReadonlyArray<ComposerContextRecord>;
 }): string {
   const occurrences = collectComposerContextReferences(input.text);
-  if (occurrences.length === 0) return expandAssistantCitationsForProvider(input.text);
   const recordsById = new Map<ComposerContextId, ComposerContextRecord | undefined>();
   for (const record of input.records) {
     recordsById.set(record.contextId, recordsById.has(record.contextId) ? undefined : record);
@@ -422,6 +421,16 @@ export function projectComposerContextForProvider(input: {
       record,
     );
     entries.push(entry);
+  }
+  // The conversation Composer stores selection chips and file mentions alongside display text.
+  for (const record of recordsById.values()) {
+    if (
+      record !== undefined &&
+      (record.kind === "selection" || record.kind === "mention") &&
+      !seen.has(record.contextId)
+    ) {
+      entries.push(formatEnvelopeEntry(record.kind, record.contextId, record));
+    }
   }
   if (entries.length === 0) return body;
   return `${body}\n\n<${CONTEXT_ENVELOPE_TAG} version="1">\n${entries.join("\n")}\n</${CONTEXT_ENVELOPE_TAG}>`;

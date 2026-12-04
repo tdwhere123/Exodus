@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS, type ServerProvider } from "@exodus/contracts/host";
+import { OrchestrationMessageContext } from "@exodus/contracts/content";
 import {
   MessageId,
   ProviderDriverKind,
@@ -25,6 +26,7 @@ import {
   ForkSendMessageCommand,
   ForkUpdateModelOverrideCommand,
   ForkUserCommands,
+  MainSendCommand,
 } from "@exodus/contracts/conversation";
 import { CreateBotsToolName } from "@exodus/contracts/bot";
 import { ExecutionSnapshotId, SkillId, ToolId } from "@exodus/contracts/execution";
@@ -81,6 +83,9 @@ import { readExecutionSnapshot } from "../../../src/execution/binding/executionS
 import { ExecutionSkillCatalog } from "../../../src/execution/binding/skillResolution.ts";
 import * as TimelineQuery from "../../../src/conversation/timeline/timelineQuery.ts";
 import * as ForkServiceModule from "../../../src/conversation/fork/forkService.ts";
+import * as MainRuntime from "../../../src/conversation/main/ExodusRuntimeAdapter.ts";
+import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { projectComposerContextForProvider } from "@exodus/shared/composerContextReferences";
 
 const decodeModel = Schema.decodeUnknownSync(PiModelSelection);
 
@@ -202,9 +207,127 @@ const forkServicesLayer = Layer.mergeAll(
   }),
 ).pipe(Layer.provideMerge(layerReaderDatabase));
 
-const forkTestLayer = ForkServiceModule.layer.pipe(
+const mainRuntimeTestLayer = MainRuntime.layer.pipe(
+  Layer.provide(
+    Layer.merge(
+      layerNoScratchProjects,
+      Layer.mock(ThreadManagementService)({
+        getThreadProjection: () =>
+          Effect.fail({ _tag: "ThreadManagementThreadNotFoundError" } as never),
+      }),
+    ),
+  ),
+);
+const forkTestLayer = Layer.merge(ForkServiceModule.layer, mainRuntimeTestLayer).pipe(
   Layer.provide(Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed(readyProviders) })),
   Layer.provideMerge(forkServicesLayer),
+);
+
+it.effect(
+  "admits identical structured Main and Fork input and rejects it after grant revocation",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const forks = yield* ForkServiceModule.ForkService;
+      const main = yield* MainRuntime.ExodusRuntimeAdapter;
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      yield* seedMainOrigin({ projectId: projectA, cwd });
+      const created = yield* forks.createSummaryContinuation({
+        originConversationId: mainCaller.conversationId,
+        originBindingId: mainCaller.bindingId,
+        targetProjectId: projectA,
+        title: "Selection context",
+      });
+      if (created.result.kind !== "created") throw new Error("Expected created fork");
+      const forkConversationId = created.result.fork.forkConversationId;
+      const choice = {
+        version: 1,
+        kind: "selection",
+        contextId: "selection-parser",
+        label: "parser.ts",
+        payload: {
+          resource: { kind: "file", projectId: projectA, path: "src/parser.ts" },
+          excerpt: "const parser = 42;",
+          range: { startLine: 7, endLine: 7 },
+        },
+      };
+      const mention = {
+        version: 1,
+        kind: "mention",
+        contextId: "mention-lexer",
+        label: "lexer.ts",
+        path: "src/lexer.ts",
+      };
+      const attachment = {
+        type: "file",
+        id: "attachment-log",
+        name: "run.log",
+        mimeType: "text/plain",
+        sizeBytes: 5,
+      };
+      const decodeContext = Schema.decodeUnknownEffect(OrchestrationMessageContext);
+      for (const [index, { text, records, attachments, path }] of [
+        { text: "Explain these lines", records: [choice], attachments: [], path: "src/parser.ts" },
+        { text: choice.payload.excerpt, records: [choice], attachments: [], path: "src/parser.ts" },
+        { text: "Review lexer.ts", records: [mention], attachments: [], path: "src/lexer.ts" },
+        {
+          text: "Compare the log",
+          records: [choice],
+          attachments: [attachment],
+          path: "src/parser.ts",
+        },
+      ].entries()) {
+        const composerContext = yield* decodeContext({ version: 1, records });
+        const mainSend = yield* main.admitMainSend({
+          command: MainSendCommand,
+          requestId: RequestId.make(`compare-main-${index}`),
+          expectedVersion: EntityVersion.make(1),
+          payload: { botId, text, attachments, composerContext },
+        });
+        const forkSend = yield* forks.sendMessage({
+          requestId: RequestId.make(`compare-fork-${index}`),
+          forkConversationId,
+          text,
+          attachments,
+          composerContext,
+        });
+        if (forkSend.result.kind !== "accepted") throw new Error("Expected accepted Fork send");
+        const messageIds = [mainSend.result.messageId, forkSend.result.messageId];
+        for (const messageId of messageIds) {
+          const [outbox] = yield* sql<{ readonly payloadJson: string }>`
+          SELECT payload_json AS payloadJson FROM orchestration_v2_effect_outbox
+          WHERE effect_type = 'exodus.native.dispatch'
+            AND json_extract(payload_json, '$.message.messageId') = ${messageId}
+        `;
+          const message = JSON.parse(outbox!.payloadJson).message;
+          expect(message).toMatchObject({ text, attachments, context: composerContext });
+          expect(
+            projectComposerContextForProvider({
+              text: message.text,
+              records: message.context.records,
+            }),
+          ).toContain(path);
+        }
+      }
+      yield* revokeProject("revoke-comparison");
+      const composerContext = yield* decodeContext({ version: 1, records: [choice] });
+      const mainDenied = yield* Effect.flip(
+        main.admitMainSend({
+          command: MainSendCommand,
+          requestId: RequestId.make("denied-main-selection"),
+          expectedVersion: EntityVersion.make(1),
+          payload: { botId, text: "Explain the selection", composerContext },
+        }),
+      );
+      expect(mainDenied.commandError._tag).toBe("permission_denied");
+      const denied = yield* forks.sendMessage({
+        forkConversationId,
+        text: "Explain the selection",
+        composerContext,
+      });
+      expect(denied.result.kind).toBe("project_grant_required");
+    }).pipe(Effect.provide(forkTestLayer)),
 );
 
 function digestText(text: string): string {

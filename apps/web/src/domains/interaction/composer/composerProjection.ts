@@ -1,4 +1,8 @@
-import { selectActiveBots, selectBotById } from "@exodus/client-runtime/bot";
+import {
+  selectActiveBots,
+  selectAvailableSkillsForBot,
+  selectBotById,
+} from "@exodus/client-runtime/bot";
 import {
   selectForkById,
   selectForkEffectiveModel,
@@ -28,6 +32,7 @@ import {
   projectRoomRecipientMembership,
   resolveEffectiveRoomRecipients,
 } from "./composerRoomRecipients";
+import type { ComposerSkillSource } from "./composerTriggers";
 import type {
   ComposerModelEffortOption,
   ComposerModelOption,
@@ -39,6 +44,59 @@ import type {
 export type ComposerProjectLike = Pick<EnvironmentProject, "id" | "title"> & {
   readonly isScratch?: boolean | undefined;
 };
+
+export function resolveComposerSkillTargets(
+  state: DomainProjectionState,
+  target: ComposerTargetBinding | null,
+  roomRecipientBotIds: readonly BotId[],
+) {
+  if (target === null) return [];
+  const botIds = target.kind === "room" ? roomRecipientBotIds : [target.botId];
+  return botIds.map((botId) => ({
+    botId,
+    modelSelection:
+      target.kind === "fork"
+        ? selectForkEffectiveModel(state, target.forkConversationId)
+        : (selectBotById(state, botId)?.defaultModel ?? null),
+  }));
+}
+
+export function deriveComposerSkills(input: {
+  readonly state: DomainProjectionState;
+  readonly target: ComposerTargetBinding | null;
+  readonly providers: readonly ServerProvider[];
+  readonly cwd: string | null;
+  readonly roomRecipientBotIds: readonly BotId[];
+}): readonly ComposerSkillSource[] {
+  const { state, target, providers, cwd, roomRecipientBotIds } = input;
+  if (target === null) return [];
+  const catalogs = resolveComposerSkillTargets(state, target, roomRecipientBotIds).map(
+    ({ botId, modelSelection }) => {
+      const catalog = selectAvailableSkillsForBot({
+        state,
+        botId,
+        providers,
+        projectId: target.projectId,
+        cwd,
+        modelSelection,
+      });
+      return catalog.freshness === "fresh"
+        ? catalog.entries.filter((entry) => entry.effective && entry.userInvocable !== false)
+        : [];
+    },
+  );
+  const [first = [], ...others] = catalogs;
+  // One inline skill token is sent to every Room recipient. Offer only the shared effective skill.
+  return first
+    .filter((entry) =>
+      others.every((entries) => entries.some((other) => other.skillId === entry.skillId)),
+    )
+    .map((entry) => ({
+      name: entry.name,
+      label: entry.displayName,
+      description: entry.shortDescription ?? entry.description,
+    }));
+}
 
 function resolveProjectName(
   projects: readonly ComposerProjectLike[],

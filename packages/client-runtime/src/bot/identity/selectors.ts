@@ -1,4 +1,4 @@
-import type { ProjectId, Bot, BotId } from "@exodus/contracts/protocol/identity";
+import type { ProjectId, Bot, BotId, PiModelSelection } from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type {
   AvailableSkillEntry,
@@ -102,15 +102,15 @@ export function selectAvailableSkillsForBot(input: {
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly projectId: ProjectId | null;
   readonly cwd?: string | null;
+  readonly modelSelection?: PiModelSelection | null;
 }): {
   readonly freshness: SkillCatalogFreshness;
   readonly entries: ReadonlyArray<AvailableSkillEntry>;
   readonly allowedSkillIds: ReadonlyArray<SkillId>;
 } {
   const bot = selectBotById(input.state, input.botId);
-  const provider = input.providers.find(
-    (candidate) => candidate.instanceId === bot?.defaultModel?.instanceId,
-  );
+  const model = input.modelSelection === undefined ? bot?.defaultModel : input.modelSelection;
+  const provider = input.providers.find((candidate) => candidate.instanceId === model?.instanceId);
   // @effect-diagnostics-next-line globalDate:off
   const catalog = readBotSkillCatalog(provider, input.projectId, input.cwd, Date.now());
   return {

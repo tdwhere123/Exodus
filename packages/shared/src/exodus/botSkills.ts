@@ -21,6 +21,7 @@ export interface DiscoveredBotSkill {
   readonly description?: string;
   readonly displayName?: string;
   readonly shortDescription?: string;
+  readonly userInvocable?: boolean;
   readonly providerEnabled?: boolean;
 }
 
@@ -56,6 +57,7 @@ function mapProviderSkill(
     ...(skill.description === undefined ? {} : { description: skill.description }),
     ...(skill.displayName === undefined ? {} : { displayName: skill.displayName }),
     ...(skill.shortDescription === undefined ? {} : { shortDescription: skill.shortDescription }),
+    ...(skill.userInvocable === undefined ? {} : { userInvocable: skill.userInvocable }),
   };
 }
 
@@ -166,6 +168,7 @@ export function resolveBotSkills(input: {
       ...(item.description === undefined ? {} : { description: item.description }),
       ...(item.displayName === undefined ? {} : { displayName: item.displayName }),
       ...(item.shortDescription === undefined ? {} : { shortDescription: item.shortDescription }),
+      ...(item.userInvocable === undefined ? {} : { userInvocable: item.userInvocable }),
       providerEnabled,
       enabled,
       effective,

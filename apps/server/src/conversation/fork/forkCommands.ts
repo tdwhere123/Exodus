@@ -112,10 +112,7 @@ const mapWriteErrors = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) 
     ),
   );
 
-function toForkOutcome<A>(
-  value: A,
-  changes: ReadonlyArray<DomainProjectionChange> = [],
-) {
+function toForkOutcome<A>(value: A, changes: ReadonlyArray<DomainProjectionChange> = []) {
   return Effect.succeed({
     value,
     changes,
@@ -500,10 +497,7 @@ export const handleUpdateForkModelOverride = (
       });
       return updated === undefined
         ? yield* Effect.fail(internalFault)
-        : yield* toForkOutcome(
-            { kind: "updated" as const, fork: updated.fork },
-            updated.changes,
-          );
+        : yield* toForkOutcome({ kind: "updated" as const, fork: updated.fork }, updated.changes);
     }),
   );
 
@@ -571,6 +565,7 @@ export const handleForkSendMessage = (
         binding: loaded.binding,
         text: payload.text,
         attachments: payload.attachments ?? [],
+        composerContext: payload.composerContext,
         explicitSources: payload.explicitSources ?? [],
         heldQueueDisposition: payload.heldQueueDisposition,
         context,

@@ -76,6 +76,7 @@ export type TimelineSource =
       readonly roomId?: RoomId | undefined;
       readonly messages: readonly RoomMessage[];
       readonly resolveBotName?: ((botId: BotId) => string | undefined) | undefined;
+      readonly renderContent?: ((message: RoomMessage) => ReactNode) | undefined;
       readonly searchTransport?: TimelineSearchTransport | undefined;
     }
   | {
@@ -656,6 +657,7 @@ function MountedTimeline({
                       onJumpToDiff={onJumpToDiff}
                       onOpenFile={onOpenFile}
                       renderRichContentSlot={renderRichContentSlot}
+                      renderRoomContent={source.kind === "room" ? source.renderContent : undefined}
                       renderWorkerDelegationSlot={renderWorkerDelegationSlot}
                       onOpenForkLayer={onOpenForkLayer}
                       onRespondRuntimeRequest={onRespondRuntimeRequest}

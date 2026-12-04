@@ -16,7 +16,8 @@ import {
   EXODUS_TIMELINE_QUERY_METHODS,
   ExodusTimelineRpcGroup,
 } from "@exodus/contracts/protocol/rpc";
-import { CompactionId } from "@exodus/contracts/conversation";
+import { CompactionId, RoomMessage } from "@exodus/contracts/conversation";
+import type { ChatAttachment } from "@exodus/contracts/content";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -68,6 +69,8 @@ function seedTurnItem(
     readonly text: string;
     readonly minuteOffset: number;
     readonly role?: "user" | "assistant";
+    readonly messageId?: string;
+    readonly attachments?: readonly ChatAttachment[];
   },
 ) {
   const timestamp = isoAt(input.minuteOffset);
@@ -90,8 +93,9 @@ function seedTurnItem(
           startedAt: timestamp,
           completedAt: timestamp,
           updatedAt: timestamp,
-          messageId: `msg-${input.turnItemId}`,
+          messageId: input.messageId ?? `msg-${input.turnItemId}`,
           text: input.text,
+          attachments: input.attachments,
           streaming: false,
         }
       : {
@@ -113,9 +117,9 @@ function seedTurnItem(
           startedAt: timestamp,
           completedAt: timestamp,
           updatedAt: timestamp,
-          messageId: `msg-${input.turnItemId}`,
+          messageId: input.messageId ?? `msg-${input.turnItemId}`,
           text: input.text,
-          attachments: [],
+          attachments: input.attachments ?? [],
         },
   );
   return Effect.gen(function* () {
@@ -347,6 +351,181 @@ function scopeLayerForTest(scopes: ReadonlyArray<AuthEnvironmentScope>) {
 }
 
 describe("Exodus cross-binding timeline queries", () => {
+  it.effect(
+    "replays the Room delivery's claimed attachments and native cards subject to live membership",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const timeline = yield* TimelineQuery.TimelineQuery;
+        const {
+          result: { bot },
+        } = yield* createBotInTx({ name: "Room author", identityColor: "blue" }, undefined);
+        const {
+          result: { room },
+        } = yield* createRoomInTx({
+          name: "Room content",
+          coordinatorBotId: bot.botId,
+          memberBotIds: [],
+        });
+        const binding = BindingId.make("binding-room-content");
+        const threadId = ThreadId.make("thread-room-content");
+        const runId = "run-room-content";
+        const roomMessageId = RoomMessage.fields.messageId.make("room-content-message");
+        const botMessageId = RoomMessage.fields.messageId.make("room-content-reply");
+        const nativeMessageId = "room-delivery:command";
+        const claimed = {
+          type: "file",
+          id: "claimed-file",
+          name: "report.txt",
+          mimeType: "text/plain",
+          sizeBytes: 8,
+        } as const;
+        const uploaded = { ...claimed, id: "upload-file" };
+        const assistant = {
+          type: "image",
+          id: "assistant-chart",
+          name: "chart.png",
+          mimeType: "image/png",
+          sizeBytes: 24,
+        } as const;
+        yield* sql`
+        INSERT INTO exodus_execution_bindings (
+          binding_id, conversation_id, bot_id, kind, generation, cwd, thread_id, status, version, created_at, updated_at
+        ) VALUES (${binding}, ${room.conversationId}, ${bot.botId}, 'room_member', 1, '/room', ${threadId}, 'valid', 1, ${isoAt(0)}, ${isoAt(0)})
+      `;
+        yield* seedTurnItem(sql, {
+          threadId,
+          runId,
+          turnItemId: "room-native-user",
+          messageId: nativeMessageId,
+          ordinal: 1,
+          text: "",
+          attachments: [claimed],
+          minuteOffset: 0,
+        });
+        yield* seedTurnItem(sql, {
+          threadId,
+          runId,
+          turnItemId: "room-native-bot",
+          ordinal: 2,
+          text: "",
+          attachments: [assistant],
+          minuteOffset: 1,
+          role: "assistant",
+        });
+        for (const [offset, fields] of [
+          {
+            type: "dynamic_tool",
+            toolName: "exodus_ui",
+            input: {},
+            output: { viewId: "view-room" },
+          },
+          {
+            type: "dynamic_tool",
+            toolName: "html_render",
+            input: {},
+            output: {
+              htmlRender: { attachmentId: "room-html", title: "Room preview", height: 240 },
+            },
+          },
+          {
+            type: "secret_request",
+            label: "Test secret",
+            reason: "Room test",
+            secretStatus: "pending",
+          },
+          { type: "link_request", reason: "Room test", linkStatus: "pending" },
+        ].entries()) {
+          const itemId = `room-item-${offset}`;
+          yield* sql`
+          INSERT INTO orchestration_v2_projection_turn_items (
+            turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json, inline_work_output
+          ) VALUES (${itemId}, ${threadId}, ${runId}, ${offset + 3}, ${fields.type}, 'completed', ${isoAt(offset)}, ${JSON.stringify(
+            {
+              id: itemId,
+              threadId,
+              runId,
+              ordinal: offset + 3,
+              status: "completed",
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              title: null,
+              startedAt: isoAt(offset),
+              completedAt: isoAt(offset),
+              updatedAt: isoAt(offset),
+              ...fields,
+            },
+          )}, 0)
+        `;
+        }
+        for (const [id, author, seq] of [
+          [roomMessageId, "user", 1],
+          [botMessageId, "bot", 2],
+        ] as const) {
+          const authorBot = author === "bot" ? bot.botId : null;
+          const sourceId = SourceId.make(id);
+          yield* sql`
+          INSERT INTO exodus_source_refs (
+            source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+            author_kind, author_bot_id, revision, digest, publication_status, created_at
+          ) VALUES (${sourceId}, 'room', ${room.roomId}, 'room_message', ${room.roomId}, ${id},
+            ${author}, ${authorBot}, 1, 'digest', 'committed', ${isoAt(0)})
+        `;
+          yield* sql`
+          INSERT INTO exodus_room_messages (
+            message_id, room_id, seq, author_kind, author_bot_id, source_id, revision, publication_status,
+            mentions_json, body_text, native_thread_id, native_run_id, native_message_id, created_at, updated_at
+          ) VALUES (${id}, ${room.roomId}, ${seq}, ${author}, ${authorBot}, ${sourceId}, 1, 'committed',
+            '[]', '', ${authorBot ? threadId : null}, ${authorBot ? runId : null},
+            ${authorBot ? "msg-room-native-bot" : null}, ${isoAt(0)}, ${isoAt(0)})
+        `;
+        }
+        yield* sql`
+        INSERT INTO exodus_recipient_deliveries (
+          delivery_id, room_id, message_id, message_revision, recipient_bot_id, binding_id, binding_generation,
+          command_id, status, frozen_input_json, native_thread_id, native_run_id, version, created_at, updated_at
+        ) VALUES ('room-content-delivery', ${room.roomId}, ${roomMessageId}, 1, ${bot.botId}, ${binding}, 1,
+          ${nativeMessageId}, 'native_accepted', ${JSON.stringify({ inputs: { attachments: [uploaded] } })},
+          ${threadId}, ${runId}, 1, ${isoAt(0)}, ${isoAt(0)})
+      `;
+        const user = yield* timeline.windowAround({
+          conversationId: room.conversationId,
+          roomMessageId,
+        });
+        expect(user.roomAttachments).toEqual([claimed]);
+        expect(user.roomAttachmentsReady).toBe(true);
+        expect(user.items.map(({ item }) => item.type)).toEqual([
+          "dynamic_tool",
+          "dynamic_tool",
+          "secret_request",
+          "link_request",
+        ]);
+        expect(
+          user.items.every((row) => row.threadId === threadId && row.bindingId === binding),
+        ).toBe(true);
+        const reply = yield* timeline.windowAround({
+          conversationId: room.conversationId,
+          roomMessageId: botMessageId,
+        });
+        expect(reply.items.map(({ item }) => item)).toMatchObject([
+          { type: "assistant_message", attachments: [assistant] },
+        ]);
+
+        yield* sql`UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'access revoked' WHERE binding_id = ${binding}`;
+        const revoked = yield* timeline.windowAround({
+          conversationId: room.conversationId,
+          roomMessageId,
+        });
+        expect(revoked.items).toEqual([]);
+        expect(revoked.roomAttachmentsReady).toBe(false);
+        expect(
+          yield* Effect.flip(timeline.windowAround({ conversationId: CONV_MAIN, roomMessageId })),
+        ).toMatchObject({ _tag: "conversation_not_found" });
+      }).pipe(Effect.provide(baseLayers)),
+  );
   it.effect("blocks private timelines as soon as the deletion barrier commits", () =>
     Effect.gen(function* () {
       yield* seedMultiSegmentFixture;

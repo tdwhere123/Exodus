@@ -219,6 +219,7 @@ export const AvailableSkillEntry = Schema.Struct({
   description: Schema.optionalKey(TrimmedNonEmptyString),
   displayName: Schema.optionalKey(TrimmedNonEmptyString),
   shortDescription: Schema.optionalKey(TrimmedNonEmptyString),
+  userInvocable: Schema.optionalKey(Schema.Boolean),
   providerEnabled: Schema.Boolean,
   enabled: Schema.Boolean,
   effective: Schema.Boolean,

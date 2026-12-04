@@ -522,19 +522,27 @@ function filterVisibleEntriesByThread(
  */
 export const readVisibleThreadTurnItemsInTx = Effect.fn(
   "ProjectionStore.readVisibleThreadTurnItemsInTx",
-)(function* (sql: SqlClient.SqlClient, threadIds: ReadonlyArray<ThreadId>) {
+)(function* (
+  sql: SqlClient.SqlClient,
+  threadIds: ReadonlyArray<ThreadId>,
+  runIds?: ReadonlyArray<RunId>,
+) {
   const uniqueThreadIds = [...new Set(threadIds)];
-  if (uniqueThreadIds.length === 0) return [] as ReadonlyArray<VisibleThreadTurnEntry>;
+  if (uniqueThreadIds.length === 0 || runIds?.length === 0)
+    return [] as ReadonlyArray<VisibleThreadTurnEntry>;
   const encodedThreadIds = encodeIdList(uniqueThreadIds);
+  const encodedRuns = runIds === undefined ? null : encodeIdList(runIds);
   const runRows = yield* sql<MultiThreadRunRow>`
     SELECT thread_id, run_id, status
     FROM orchestration_v2_projection_runs
     WHERE thread_id IN (SELECT value FROM json_each(${encodedThreadIds}))
+    ${encodedRuns === null ? sql`` : sql`AND run_id IN (SELECT value FROM json_each(${encodedRuns}))`}
   `;
   const attemptRows = yield* sql<MultiThreadAttemptRow>`
     SELECT thread_id, run_id, root_node_id, status
     FROM orchestration_v2_projection_run_attempts
     WHERE thread_id IN (SELECT value FROM json_each(${encodedThreadIds}))
+    ${encodedRuns === null ? sql`` : sql`AND run_id IN (SELECT value FROM json_each(${encodedRuns}))`}
   `;
   const itemRows = yield* sql<MultiThreadTurnItemRow>`
     SELECT
@@ -565,6 +573,7 @@ export const readVisibleThreadTurnItemsInTx = Effect.fn(
       ON run.run_id = item.run_id
     WHERE item.thread_id IN (SELECT value FROM json_each(${encodedThreadIds}))
       AND thread.deleted_at IS NULL
+      ${encodedRuns === null ? sql`` : sql`AND item.run_id IN (SELECT value FROM json_each(${encodedRuns}))`}
     ORDER BY item.thread_id ASC, item.ordinal ASC, item.turn_item_id ASC
   `;
   return filterVisibleEntriesByThread(uniqueThreadIds, runRows, attemptRows, itemRows);

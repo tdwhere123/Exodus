@@ -1,5 +1,6 @@
 import type {
   ForkAnchorL1,
+  RoomMessage,
   TimelineWindowItem,
   WorkerDispatchAnchorL1,
 } from "@exodus/contracts/conversation";
@@ -25,12 +26,8 @@ import { TurnChangeCapsule } from "../handoff/TurnChangeCapsule";
 import ChatMarkdown from "../markdown/blocks/ChatMarkdown";
 import { ConnectedRoomDeliveryStrip } from "../room/delivery/ConnectedRoomDeliveryStrip";
 import { TurnToolTraceGroup } from "../trace/TurnToolTraceGroup";
-import { ConnectedTimelineLinkRequestCard } from "./requests/ConnectedTimelineLinkRequestCard";
-import { TimelineLinkRequestCard } from "./requests/TimelineLinkRequestCard";
-import {
-  ConnectedTimelineSecretRequestCard,
-  TimelineSecretRequestCard,
-} from "./requests/TimelineSecretRequestCard";
+import { TimelineMessageAttachments } from "./TimelineMessageAttachments";
+import { TimelinePrivateRequestCard } from "./requests/TimelinePrivateRequestCard";
 import {
   mergeRuntimeRequestStatus,
   TimelineRuntimeRequestCard,
@@ -66,6 +63,7 @@ interface TimelineRowProps {
   readonly onJumpToDiff?: ((target: TimelineDiffTarget) => void) | undefined;
   readonly onOpenFile?: ((target: TimelineFileTarget) => void) | undefined;
   readonly renderRichContentSlot?: ((item: TimelineWindowItem) => ReactNode) | undefined;
+  readonly renderRoomContent?: ((message: RoomMessage) => ReactNode) | undefined;
   readonly renderWorkerDelegationSlot?:
     | ((group: TimelineWorkerDelegationGroup) => ReactNode)
     | undefined;
@@ -159,13 +157,16 @@ function Message({
       data-author={item.type === "user_message" ? "user" : "assistant"}
       aria-label={item.type === "user_message" ? gt("Your message") : gt("Assistant message")}
     >
-      <ChatMarkdown
-        cwd={undefined}
-        threadRef={ref ?? undefined}
-        environmentId={environmentId ?? undefined}
-        text={liveText ?? (item.text || row.textPreview)}
-        isStreaming={streaming}
-      />
+      <TimelineMessageAttachments attachments={item.attachments} environmentId={environmentId} />
+      {(liveText ?? (item.text || row.textPreview)) ? (
+        <ChatMarkdown
+          cwd={undefined}
+          threadRef={ref ?? undefined}
+          environmentId={environmentId ?? undefined}
+          text={liveText ?? (item.text || row.textPreview)}
+          isStreaming={streaming}
+        />
+      ) : null}
       {canMarkChapter || canForkHere ? (
         <div data-slot="conversation-timeline-message-actions">
           {canMarkChapter ? (
@@ -212,6 +213,7 @@ export function TimelineRow({
   onJumpToDiff,
   onOpenFile,
   renderRichContentSlot,
+  renderRoomContent,
   renderWorkerDelegationSlot,
   onOpenForkLayer,
   onRespondRuntimeRequest,
@@ -314,12 +316,15 @@ export function TimelineRow({
                 ) : null}
               </header>
             ) : null}
-            <ChatMarkdown
-              cwd={undefined}
-              text={message.bodyText}
-              environmentId={environmentId ?? undefined}
-              isStreaming={message.publicationStatus === "publishing"}
-            />
+            {message.bodyText ? (
+              <ChatMarkdown
+                cwd={undefined}
+                text={message.bodyText}
+                environmentId={environmentId ?? undefined}
+                isStreaming={message.publicationStatus === "publishing"}
+              />
+            ) : null}
+            {renderRoomContent?.(message)}
           </article>
           {message.author.kind === "user" && environmentId !== null && (
             <ConnectedRoomDeliveryStrip
@@ -345,7 +350,6 @@ export function TimelineRow({
     case "item": {
       const { item } = row;
       const turn = item.item;
-      const requestVisibility = turn.threadId === item.threadId ? "local" : "inherited";
       return (
         <>
           {turn.type === "user_message" || turn.type === "assistant_message" ? (
@@ -367,30 +371,8 @@ export function TimelineRow({
               onRespondApproval={onRespondApproval}
               onRespondUserInput={onRespondUserInput}
             />
-          ) : turn.type === "secret_request" ? (
-            environmentId === null ? (
-              <TimelineSecretRequestCard item={turn} visibility={requestVisibility} />
-            ) : (
-              <ConnectedTimelineSecretRequestCard
-                item={turn}
-                environmentId={environmentId}
-                visibility={requestVisibility}
-              />
-            )
-          ) : turn.type === "link_request" ? (
-            environmentId === null ? (
-              <TimelineLinkRequestCard
-                item={turn}
-                visibility={requestVisibility}
-                linkedEnvironmentsOffered={false}
-              />
-            ) : (
-              <ConnectedTimelineLinkRequestCard
-                item={turn}
-                environmentId={environmentId}
-                visibility={requestVisibility}
-              />
-            )
+          ) : turn.type === "secret_request" || turn.type === "link_request" ? (
+            <TimelinePrivateRequestCard row={item} environmentId={environmentId} />
           ) : (
             item.textPreview && <p data-slot="conversation-timeline-notice">{item.textPreview}</p>
           )}

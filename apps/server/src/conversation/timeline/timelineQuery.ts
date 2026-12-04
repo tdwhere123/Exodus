@@ -19,6 +19,8 @@ import { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
 import { EXODUS_TIMELINE_QUERY_METHODS } from "@exodus/contracts/protocol/rpc";
 import type { InternalFault } from "@exodus/contracts/protocol/command";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
+import { htmlRenderFromToolItem } from "@exodus/shared/toolOutput";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -47,6 +49,7 @@ import {
   validateIsoTimeBounds,
 } from "./earlyHistorySearch.ts";
 import { computeRulerBuckets } from "./rulerBuckets.ts";
+import { readRoomTimelineContentInTx } from "../room/timeline/roomTimelineContent.ts";
 import { decodeTimelineWindowCursor, encodeTimelineWindowCursor } from "./timelineCursor.ts";
 
 const DEFAULT_RULER_BUCKETS = 64;
@@ -311,7 +314,7 @@ function sliceWindowByCursor(
 
 const resolveWindowSliceInTx = Effect.fn("ExodusTimelineQuery.resolveWindowSlice")(function* (
   sql: SqlClient.SqlClient,
-  request: TimelineWindowAroundRequest,
+  request: Exclude<TimelineWindowAroundRequest, { roomMessageId: unknown }>,
   entries: ReadonlyArray<ConversationTimelineEntry>,
   resolvedAnchors: ReadonlyArray<TimelineAnchorL1>,
 ) {
@@ -392,6 +395,48 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
     });
   }
   return items;
+});
+
+const readRoomMessageWindowInTx = Effect.fn("ExodusTimelineQuery.readRoomMessageWindow")(function* (
+  sql: SqlClient.SqlClient,
+  request: Extract<TimelineWindowAroundRequest, { roomMessageId: unknown }>,
+) {
+  const { conversationId } = request;
+  const { entries, uploadedAttachments } = yield* readRoomTimelineContentInTx(sql, request);
+  const materialized = yield* materializeWindowItemsInTx(sql, entries);
+  const nativeMessage = materialized.find(({ item }) => item.type === "user_message");
+  const roomAttachments =
+    nativeMessage?.item.type === "user_message"
+      ? nativeMessage.item.attachments
+      : uploadedAttachments;
+  const roomAttachmentsReady = nativeMessage?.item.type === "user_message";
+  const items = materialized.filter(({ item }) =>
+    item.type === "assistant_message"
+      ? Boolean(item.attachments?.length)
+      : item.type === "dynamic_tool"
+        ? resolveExodusMcpToolId(item.toolName) === "exodus_ui" ||
+          htmlRenderFromToolItem(item) !== undefined
+        : item.type === "secret_request" || item.type === "link_request",
+  );
+  return {
+    conversationId,
+    snapshotVersion: yield* readTimelineSnapshotVersionInTx(
+      sql,
+      conversationId,
+      entries.map(({ threadId }) => threadId),
+    ),
+    totalVisibleTurns: items.length,
+    anchor: null,
+    targetDisplayOrder: 0,
+    items,
+    roomAttachments,
+    roomAttachmentsReady,
+    anchorsInWindow: [],
+    olderCursor: null,
+    newerCursor: null,
+    hasOlder: false,
+    hasNewer: false,
+  } satisfies TimelineWindowAroundResponse;
 });
 
 function buildWindowResponse(input: {
@@ -541,6 +586,13 @@ const make = Effect.gen(function* () {
   const windowAround = Effect.fn("ExodusTimelineQuery.windowAround")(function* (
     request: TimelineWindowAroundRequest,
   ) {
+    if ("roomMessageId" in request) {
+      return yield* mapUnexpectedToInternalFault(
+        sql
+          .withTransaction(readRoomMessageWindowInTx(sql, request))
+          .pipe(NodeSqliteClient.readOnly, Effect.provideService(SqlClient.SqlClient, sql)),
+      );
+    }
     return yield* mapUnexpectedToInternalFault(
       sql
         .withTransaction(

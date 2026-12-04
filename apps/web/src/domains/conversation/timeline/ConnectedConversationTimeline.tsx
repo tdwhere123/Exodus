@@ -32,6 +32,7 @@ import {
 } from "~/state/exodus";
 import { environmentThreadDetails, useEnvironmentThread } from "~/state/threads";
 
+import { createRoomTimelineContentRenderer } from "../room/delivery/RoomTimelineContent";
 import { ConversationEmptyState } from "./ConversationEmptyState";
 import {
   ConversationTimelineContent,
@@ -127,6 +128,16 @@ export function ConnectedConversationTimeline({
               roomId: conversation.roomId,
               messages: selectRoomTimelineMessages(projection.state, conversation.roomId),
               resolveBotName: (botId) => projection.state.bots[botId]?.name,
+              renderContent: visible
+                ? createRoomTimelineContentRenderer({
+                    state: projection.state,
+                    roomId: conversation.roomId,
+                    conversationId,
+                    environmentId,
+                    readWindow: queries.windowAround,
+                    renderRichContent: slots.renderRichContentSlot,
+                  })
+                : undefined,
               searchTransport: queries.searchTransport,
             }
           : activeBinding === null && bindings.length === 0

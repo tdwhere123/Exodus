@@ -1,4 +1,4 @@
-import type { ChatAttachment } from "@exodus/contracts/content";
+import type { ChatAttachment, OrchestrationMessageContext } from "@exodus/contracts/content";
 import type {
   ProjectId,
   RunId,
@@ -48,7 +48,11 @@ type ForkQueueControlInput = {
 };
 
 export const makeForkStopRunEnvelope = ({
-  requestId, forkConversationId, runId, expectedVersion, reason,
+  requestId,
+  forkConversationId,
+  runId,
+  expectedVersion,
+  reason,
 }: ForkStopRunPayload & { readonly requestId: string }) =>
   makeCommandEnvelope<typeof ForkStopRunCommand>({
     requestId,
@@ -62,7 +66,9 @@ export const makeForkStopRunEnvelope = ({
   });
 
 export const makeForkResumeQueueEnvelope = ({
-  requestId, forkConversationId, expectedPauseVersion,
+  requestId,
+  forkConversationId,
+  expectedPauseVersion,
 }: ForkQueueControlInput) =>
   makeCommandEnvelope<typeof ForkResumeQueueCommand>({
     requestId,
@@ -71,7 +77,9 @@ export const makeForkResumeQueueEnvelope = ({
   });
 
 export const makeForkClearQueueEnvelope = ({
-  requestId, forkConversationId, expectedPauseVersion,
+  requestId,
+  forkConversationId,
+  expectedPauseVersion,
 }: ForkQueueControlInput) =>
   makeCommandEnvelope<typeof ForkClearQueueCommand>({
     requestId,
@@ -150,6 +158,7 @@ export const makeSendForkMessageEnvelope = (input: {
   readonly forkConversationId: ConversationId;
   readonly text: string;
   readonly attachments?: ReadonlyArray<ChatAttachment>;
+  readonly composerContext?: OrchestrationMessageContext;
   readonly explicitSources?: ReadonlyArray<SourceRevisionRef>;
   readonly heldQueueDisposition?: MainHeldQueueDisposition;
 }): CommandEnvelope<typeof ForkSendMessageCommand> =>
@@ -160,6 +169,7 @@ export const makeSendForkMessageEnvelope = (input: {
       forkConversationId: input.forkConversationId,
       text: input.text,
       ...(input.attachments === undefined ? {} : { attachments: [...input.attachments] }),
+      ...(input.composerContext === undefined ? {} : { composerContext: input.composerContext }),
       ...(input.explicitSources === undefined
         ? {}
         : { explicitSources: [...input.explicitSources] }),

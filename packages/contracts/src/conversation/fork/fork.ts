@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ChatAttachment } from "../../content/attachment/chatAttachment.ts";
+import { OrchestrationMessageContext } from "../../content/attachment/composerContext.ts";
 import {
   IsoDateTime,
   MessageId as NativeMessageId,
@@ -153,6 +154,7 @@ export const ForkSendMessagePayload = strictCommandStruct({
   forkConversationId: ConversationId,
   text: Schema.String,
   attachments: Schema.optionalKey(Schema.Array(ChatAttachment)),
+  composerContext: Schema.optionalKey(OrchestrationMessageContext),
   explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
   heldQueueDisposition: Schema.optionalKey(OrchestrationV2HeldQueueDisposition),
 });
