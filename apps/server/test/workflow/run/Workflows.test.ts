@@ -27,9 +27,22 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import { daily, every, Tick, webhook, WebhookRequest } from "../../../src/workflow/definition/triggers.ts";
+import {
+  daily,
+  every,
+  Tick,
+  webhook,
+  WebhookRequest,
+} from "../../../src/workflow/definition/triggers.ts";
 import { issues, pullRequests } from "../../../src/workflow/observation/forgeApi.ts";
-import { cancel, runs, signal, signalAll, start, store } from "../../../src/workflow/step/stepServices.ts";
+import {
+  cancel,
+  runs,
+  signal,
+  signalAll,
+  start,
+  store,
+} from "../../../src/workflow/step/stepServices.ts";
 import {
   type InRun,
   engineTag,
@@ -50,6 +63,8 @@ import {
 } from "../../../src/workflow/step/WorkflowAgents.ts";
 import WorkflowsMigration from "../../../src/composition/startup/migrations/002_WorkflowsBaseline.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
+import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
+import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import * as WorkflowEngine from "../../../src/workflow/run/WorkflowEngine.ts";
 import {
@@ -1030,8 +1045,8 @@ const harness = Effect.fnUntraced(function* (store?: typeof WorkflowStore.layer,
     ...family,
     ...control,
   ];
-  const engineOf = (registered: typeof all) =>
-    WorkflowEngine.layer(registered, store).pipe(
+  const engineOf = (registered: typeof all) => {
+    const base = WorkflowEngine.layer(registered, store).pipe(
       Layer.provide(Layer.succeed(WorkflowAgents, agents.service)),
       Layer.provide(Layer.succeed(WorkflowForge, forge.service)),
       Layer.provide(
@@ -1040,9 +1055,15 @@ const harness = Effect.fnUntraced(function* (store?: typeof WorkflowStore.layer,
             Effect.succeedSome({ id: ProjectId.make("project-1"), deletedAt: null } as never),
         }),
       ),
-      Layer.provideMerge(database),
-      Layer.provide(NodeCrypto.layer),
     );
+    return (
+      migrated
+        ? base.pipe(
+            Layer.provide(ObservationFactSinkLive.layer.pipe(Layer.provide(EventStore.layer))),
+          )
+        : base
+    ).pipe(Layer.provideMerge(database), Layer.provide(NodeCrypto.layer));
+  };
   // The engine polls its message store, backs off between retries and bounds its shutdown, all
   // on the clock, so time runs for as long as a server is up, shutdown included. A test closes
   // `clock` to hold time still until it has seen what it waits for.
@@ -2433,23 +2454,35 @@ it.effect.each(["paused", "deleted"] as const)(
           const [hook] = yield* workflows.hooks;
           assert.equal(hook?.workflow, "inbound");
           const [hookId, token] = hook!.path.split("/").slice(-2).map(decodeURIComponent);
-          const deliver = (deliveryId: string) => workflows.deliver({
-            hookId: hookId!,
-            token: token!,
-            request: { method: "POST", headers: { "x-delivery": deliveryId }, query: "", body: "{}" },
-          });
+          const deliver = (deliveryId: string) =>
+            workflows.deliver({
+              hookId: hookId!,
+              token: token!,
+              request: {
+                method: "POST",
+                headers: { "x-delivery": deliveryId },
+                query: "",
+                body: "{}",
+              },
+            });
           const initial = Option.getOrThrow(yield* deliver("active"));
           yield* workflows.waitFor(initial.runId, status("completed"));
           const disabled = yield* sql`
             UPDATE exodus_observation_subscriptions SET status = ${subscriptionStatus}, version = version + 1
             WHERE source_kind IN ('schedule', 'webhook') RETURNING source_kind
           `;
-          assert.sameDeepMembers([...disabled], [{ source_kind: "schedule" }, { source_kind: "webhook" }]);
+          assert.sameDeepMembers(
+            [...disabled],
+            [{ source_kind: "schedule" }, { source_kind: "webhook" }],
+          );
 
           yield* TestClock.adjust("61 minutes");
           yield* workflows.sweep;
           assert.isTrue(Option.isNone(yield* deliver("inactive")));
-          assert.deepStrictEqual((yield* workflows.list()).map(({ runId }) => runId), [initial.runId]);
+          assert.deepStrictEqual(
+            (yield* workflows.list()).map(({ runId }) => runId),
+            [initial.runId],
+          );
         }),
         triggered.filter(({ name }) => name === "nightly" || name === "inbound"),
       );

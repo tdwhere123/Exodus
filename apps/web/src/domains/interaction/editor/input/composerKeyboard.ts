@@ -60,22 +60,18 @@ export function composerKeyboard(
     handleKeyDown: (view, event) => {
       // In a right-to-left line the start is on the right.
       const backArrow = caretLineDirection(view.state) === "rtl" ? "ArrowRight" : "ArrowLeft";
-      const boundary = event.metaKey
-        ? event.key === "ArrowLeft" || event.key === "ArrowRight"
-          ? "lineboundary"
-          : event.key === "ArrowUp" || event.key === "ArrowDown"
-            ? "documentboundary"
-            : null
-        : event.key === "Home" || event.key === "End"
-          ? "lineboundary"
-          : null;
-      if (
-        isMacPlatform(navigator.platform) &&
-        boundary &&
-        !event.altKey &&
-        !event.ctrlKey &&
-        !event.isComposing
-      ) {
+      const mac = isMacPlatform(navigator.platform);
+      const boundary =
+        mac && event.metaKey
+          ? event.key === "ArrowLeft" || event.key === "ArrowRight"
+            ? "lineboundary"
+            : event.key === "ArrowUp" || event.key === "ArrowDown"
+              ? "documentboundary"
+              : null
+          : !event.metaKey && (event.key === "Home" || event.key === "End")
+            ? "lineboundary"
+            : null;
+      if (boundary && !event.altKey && !event.ctrlKey && !event.isComposing) {
         if (readCallbacks().isNavigationShortcut?.(event)) {
           return false;
         }

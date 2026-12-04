@@ -22,7 +22,7 @@ import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 import { layerWebhookObservationConnector } from "../../../src/composition/connectors/webhookObservationConnector.ts";
 import { traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
 import * as Scheduler from "../../../src/platform/clock/Scheduler.ts";
-import { makeTriggerAccounting } from "../../../src/workflow/step/stepServices.ts";
+import { makeTriggerAccounting } from "../../../src/workflow/observation/triggerAccounting.ts";
 import * as WorkflowStore from "../../../src/workflow/run/WorkflowStore.ts";
 import {
   grantProject,

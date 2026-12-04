@@ -143,10 +143,10 @@ describe("Domain Crates gallery exhibit", () => {
     await expect.element(mirrored).toHaveTextContent("@Bot");
     await userEvent.click(primary);
     await userEvent.keyboard("{End} review");
-    await expect.element(mirrored).toHaveTextContent("review");
+    await expect.element(mirrored).toHaveTextContent("@Bot review");
     await userEvent.click(mirrored);
     await userEvent.keyboard("{End} together");
-    await expect.element(primary).toHaveTextContent("review together");
+    await expect.element(primary).toHaveTextContent("@Bot review together");
     await userEvent.click(screen.getByRole("button", { name: "Insert Bot mention" }).first());
     const reviewer = '[data-bot-id="gallery-reviewer"]';
     await expect

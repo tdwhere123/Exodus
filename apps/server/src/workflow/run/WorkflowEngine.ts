@@ -30,7 +30,6 @@ import { DurableDeferred, WorkflowEngine } from "effect/workflow";
 
 import { ObservationChangeFeed } from "@exodus/observation-core/feed";
 import { AuthorizedObservationWorkflow } from "../../observation/fact-sink/workflowAdmissionPort.ts";
-import { isMissedFixedTimeRun } from "../../host/perception/scheduleClockPrimitives.ts";
 import { checkOutput } from "../../execution/engine/policy/messages/runOutput.ts";
 import {
   END_STEP,
@@ -51,9 +50,11 @@ import {
   layerEngineLink,
   layerKeyValues,
   layerRunAgents,
-  makeTriggerAccounting,
-  scheduleCursorCoverage,
 } from "../step/stepServices.ts";
+import {
+  makeScheduleTriggerSweep,
+  makeTriggerAccounting,
+} from "../observation/triggerAccounting.ts";
 import { WorkflowAgents } from "../step/WorkflowAgents.ts";
 import {
   type Issue,
@@ -105,8 +106,6 @@ const DELIVERY_HEADERS = [
   "idempotency-key",
 ];
 const CANCEL_WAITS = Duration.seconds(30);
-// Times of day are the server's own, as they are for scheduled tasks.
-const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
 
 const make = Effect.fn("WorkflowEngine.make")(function* (
   registered: ReadonlyArray<readonly [WorkflowDefinition, EngineWorkflow]>,
@@ -190,16 +189,26 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     yield* send(wait, value);
   });
 
-  const { checkChildStartInTx, claimBroadcast, restrictRunScope } = yield* makeWorkflowCausality(sql, store);
+  const { checkChildStartInTx, claimBroadcast, restrictRunScope } = yield* makeWorkflowCausality(
+    sql,
+    store,
+  );
 
   const start = Effect.fn("Workflows.start")(function* (
     ...[name, input, options]: Parameters<Workflows["Service"]["start"]>
   ) {
     const authorization = yield* AuthorizedObservationWorkflow;
-    const admit = authorization?.name === name && authorization.version === options.version &&
-      authorization.key === options.idempotencyKey ? authorization.claimInTx : undefined;
+    const admit =
+      authorization?.name === name &&
+      authorization.version === options.version &&
+      authorization.key === options.idempotencyKey
+        ? authorization.claimInTx
+        : undefined;
     const admitting = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-      (admit === undefined && options.parent === undefined ? effect : sql.withTransaction(effect)).pipe(
+      (admit === undefined && options.parent === undefined
+        ? effect
+        : sql.withTransaction(effect)
+      ).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.provideService(SqlClient.SafeIntegers, false),
         Effect.mapError(observationError),
@@ -320,61 +329,12 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
       ),
     ),
   );
-  /** Start what each schedule is due for, once, however long ago that was. */
-  const fireSchedules = Effect.gen(function* () {
-    const now = yield* localNow;
-    for (const definition of latestDefinitions) {
-      for (const trigger of definition.triggers) {
-        if (trigger.kind !== "schedule") continue;
-        const id = `${definition.name}/${trigger.id}`;
-        const due = yield* store.triggerNext(id);
-        const missedFixed =
-          due !== undefined &&
-          isMissedFixedTimeRun(trigger.schedule, DateTime.makeUnsafe(due), now);
-        if (due !== undefined && DateTime.isLessThan(now, DateTime.makeUnsafe(due))) continue;
-        const cursor = scheduleCursorCoverage(trigger.schedule, now, due, missedFixed);
-        if (cursor === undefined) continue;
-        const recorded = yield* observations.recordPolled(
-          definition.name,
-          trigger,
-          cursor.coverage,
-          due === undefined
-            ? undefined
-            : {
-                key: due,
-                occurredAt: due,
-                title: "Workflow schedule due",
-                payload: { scheduledAt: due },
-              },
-        );
-        if (!recorded) continue;
-        if (due !== undefined) {
-          if (!missedFixed) {
-            // The key is the time it was due, so a crash before the next line starts no second run.
-            const started = yield* start(
-              definition.name,
-              { scheduledAt: due },
-              { idempotencyKey: `trigger:${id}:${due}` },
-            ).pipe(
-              Effect.as(true),
-              Effect.catch((error) =>
-                Effect.as(
-                  Effect.logWarning("A scheduled workflow run did not start", {
-                    trigger: id,
-                    error,
-                  }),
-                  false,
-                ),
-              ),
-            );
-            // Not moved past a time it has not started: the next sweep tries that one again.
-            if (!started) continue;
-          }
-        }
-        yield* store.triggerSet(id, cursor.nextUtc, cursor.coverage);
-      }
-    }
-  }).pipe(Effect.withSpan("Workflows.fireSchedules"));
+  const fireSchedules = makeScheduleTriggerSweep({
+    store,
+    definitions: latestDefinitions,
+    recordPolled: observations.recordPolled,
+    start,
+  });
 
   // Trackers and hosts count requests, and nothing here is in that much of a hurry.
   const lookedAt = new Map<string, number>();
@@ -434,7 +394,8 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
                 );
               }
               if (analysis.fresh.length === 0) {
-                if (!(yield* observations.record(definition.name, trigger, analysis.emptyCoverage))) return;
+                if (!(yield* observations.record(definition.name, trigger, analysis.emptyCoverage)))
+                  return;
                 yield* store.triggerSet(id, since, analysis.emptyCoverage);
                 return;
               }
@@ -493,7 +454,10 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   }).pipe(Effect.withSpan("Workflows.fireOpened"));
 
   const fireWatches = yield* makePullRequestWaitSweep({
-    store, forge, wake, feed: yield* Effect.serviceOption(ObservationChangeFeed),
+    store,
+    forge,
+    wake,
+    feed: yield* Effect.serviceOption(ObservationChangeFeed),
   });
 
   const hooks = yield* Effect.forEach(
@@ -555,13 +519,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         )
         .pipe(Effect.mapError(observationError));
       if (!recorded) return Option.none();
-      return Option.some(
-        yield* start(
-          hook.workflow,
-          delivery.request,
-          { idempotencyKey },
-        ),
-      );
+      return Option.some(yield* start(hook.workflow, delivery.request, { idempotencyKey }));
     },
   );
 
@@ -578,7 +536,9 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     const definition = definitionByTag.get(row.engine_tag);
     if (definition?.agent?.target.kind === "main") {
       const steps = yield* store.steps(runId);
-      const step = steps.find((candidate) => candidate.kind === "agent" && candidate.status !== "completed");
+      const step = steps.find(
+        (candidate) => candidate.kind === "agent" && candidate.status !== "completed",
+      );
       const problem = workflowTargetProblem(definition, step?.name);
       if (problem !== undefined) return yield* problem;
     }
@@ -623,8 +583,12 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     const engine = byTag.get(row.engine_tag);
     if (engine === undefined) return;
     const result = yield* withEngine(engine.poll(row.run_id));
-    if (Option.isNone(result) && row.status === "running" && row.input_json !== null &&
-        row.idempotency_key.startsWith("observation:")) {
+    if (
+      Option.isNone(result) &&
+      row.status === "running" &&
+      row.input_json !== null &&
+      row.idempotency_key.startsWith("observation:")
+    ) {
       const deliveryId = row.idempotency_key.slice("observation:".length);
       const [admitted] = yield* sql`
         SELECT 1 FROM exodus_observation_deliveries
@@ -632,10 +596,15 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
           AND status = 'admitted' AND execution_ref = ${row.run_id}
       `.pipe(Effect.orDie);
       if (admitted !== undefined) {
-        yield* withEngine(engine.execute({
-          idempotencyKey: row.idempotency_key,
-          input: WorkflowStore.jsonValue(row.input_json),
-        }, { discard: true }));
+        yield* withEngine(
+          engine.execute(
+            {
+              idempotencyKey: row.idempotency_key,
+              input: WorkflowStore.jsonValue(row.input_json),
+            },
+            { discard: true },
+          ),
+        );
       }
       return;
     }
@@ -898,7 +867,8 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     signalAll,
     start,
     ended,
-    runScope: (runId) => Effect.flatMap(observations.runScope(runId), (scope) => restrictRunScope(runId, scope)),
+    runScope: (runId) =>
+      Effect.flatMap(observations.runScope(runId), (scope) => restrictRunScope(runId, scope)),
     cancel: (runId, reason) => cancel(runId, reason),
     list: Effect.fn("WorkflowEngine.list")(function* (filter) {
       return (yield* store.runsWhere(filter)).map((row) => ({
