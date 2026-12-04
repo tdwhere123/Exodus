@@ -78,6 +78,7 @@ it.effect("recovers restart coverage from virtual source metadata", () =>
       [hostKind, "latest_snapshot"],
       [pollKind, "latest_snapshot"],
       [pushKind, "history_gap"],
+      [ObservationSourceKind.make("virtual.unknown"), "history_gap"],
     ] as const;
     for (const [sourceKind] of cases) {
       const subscription = yield* createSubscriptionInTx({

@@ -29,7 +29,7 @@ it.effect("applies the same startup coverage policy to legacy and namespaced sou
       [builtins.workflow, "history_gap"],
       ["host_perception", "history_gap"],
       [builtins.hostPerception, "history_gap"],
-      ["connector.retired-feed", "latest_snapshot"],
+      ["connector.retired-feed", "history_gap"],
     ] as const;
     for (const [sourceKind] of cases) {
       const subscription = yield* createSubscriptionInTx({
@@ -73,6 +73,9 @@ it.effect("applies the same startup coverage policy to legacy and namespaced sou
         coverageMode,
         version: EntityVersion.make(coverageMode === "history_gap" ? 2 : 1),
       });
+      if (sourceKind === "connector.retired-feed") {
+        assert.equal(cursor?.gapReason, "Source continuity across process loss is unverified.");
+      }
     }
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

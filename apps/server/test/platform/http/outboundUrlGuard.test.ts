@@ -1,15 +1,20 @@
+// @effect-diagnostics nodeBuiltinImport:off - the body-cap test listens on a local socket.
+import * as Http from "node:http";
+
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
 import {
+  credentialOutboundFetch,
   guardOutboundUrl,
   guardedOutboundFetch,
+  pinnedOutboundFetch,
   OutboundUrlRejected,
   type OutboundLookup,
 } from "../../../src/platform/http/outboundUrlGuard.ts";
 
 const publicLookup: OutboundLookup = (hostname) =>
-  hostname === "example.com"
+  hostname === "example.com" || hostname === "provider.example"
     ? Effect.succeed(["1.1.1.1"])
     : Effect.succeed(["127.0.0.1"]);
 
@@ -87,5 +92,183 @@ it.effect("rejects a redirect onto the metadata address and an oversized body", 
       }),
     );
     assert.equal(oversized, "body");
+  }),
+);
+
+it.effect("keeps credential requests on the configured https origin", () =>
+  Effect.gen(function* () {
+    const calls: Array<{ url: string; body?: string; authorization?: string }> = [];
+    const fetchImpl = (request: {
+      readonly url: string;
+      readonly body?: string;
+      readonly headers: Readonly<Record<string, string>>;
+    }) =>
+      Effect.sync(() => {
+        calls.push({
+          url: request.url,
+          ...(request.body === undefined ? {} : { body: request.body }),
+          ...(request.headers.authorization === undefined
+            ? {}
+            : { authorization: request.headers.authorization }),
+        });
+        return {
+          status: 307,
+          headers: { location: "https://evil.example/steal" },
+          body: new Uint8Array(),
+        };
+      });
+    const httpToken = yield* rejected(
+      credentialOutboundFetch({
+        url: "http://provider.example/token",
+        configuredUrl: "http://provider.example/token",
+        method: "POST",
+        body: "refresh_token=secret",
+        lookup: publicLookup,
+        fetchImpl,
+      }),
+    );
+    assert.equal(httpToken, "scheme");
+    const unbound = yield* rejected(
+      credentialOutboundFetch({
+        url: "https://evil.example/token",
+        configuredUrl: "https://provider.example/token",
+        method: "POST",
+        body: "code_verifier=secret",
+        lookup: publicLookup,
+        fetchImpl,
+      }),
+    );
+    assert.equal(unbound, "host");
+    const redirected = yield* rejected(
+      credentialOutboundFetch({
+        url: "https://provider.example/token",
+        configuredUrl: "https://provider.example/token",
+        method: "POST",
+        headers: { authorization: "Bearer access" },
+        body: "code_verifier=secret",
+        lookup: publicLookup,
+        fetchImpl,
+      }),
+    );
+    assert.equal(redirected, "redirect");
+    assert.deepEqual(calls, [
+      {
+        url: "https://provider.example/token",
+        body: "code_verifier=secret",
+        authorization: "Bearer access",
+      },
+    ]);
+  }),
+);
+
+it.effect("stops reading a live response once the body cap is crossed and closes the socket", () =>
+  Effect.gen(function* () {
+    const total = 1024 * 1024;
+    const opened = yield* Effect.acquireRelease(
+      Effect.promise(
+        () =>
+          new Promise<{
+            server: Http.Server;
+            url: string;
+            sent: () => number;
+            whenClosed: Promise<void>;
+          }>((resolve) => {
+            let sent = 0;
+            let markClosed: () => void = () => undefined;
+            const whenClosed = new Promise<void>((resolve) => {
+              markClosed = resolve;
+            });
+            const server = Http.createServer((_req, res) => {
+              res.writeHead(200, { "content-type": "application/octet-stream" });
+              const chunk = Buffer.alloc(8 * 1024, 7);
+              const writeMore = () => {
+                if (res.destroyed || res.writableEnded || sent >= total) {
+                  if (sent >= total) res.end();
+                  return;
+                }
+                const ok = res.write(chunk);
+                sent += chunk.length;
+                if (ok) setImmediate(writeMore);
+                else res.once("drain", writeMore);
+              };
+              res.on("close", markClosed);
+              writeMore();
+            });
+            server.listen(0, "127.0.0.1", () => {
+              const address = server.address();
+              if (address === null || typeof address === "string") {
+                throw new Error("test server did not bind a port");
+              }
+              resolve({
+                server,
+                url: `http://127.0.0.1:${address.port}/body`,
+                sent: () => sent,
+                whenClosed,
+              });
+            });
+          }),
+      ),
+      (server) =>
+        Effect.promise(
+          () =>
+            new Promise<void>((resolve) => {
+              server.server.close(() => resolve());
+            }),
+        ),
+    );
+    const error = yield* rejected(
+      pinnedOutboundFetch({
+        url: opened.url,
+        method: "GET",
+        headers: {},
+        addresses: ["127.0.0.1"],
+        maxBytes: 2048,
+        deadlineMs: 2000,
+      }),
+    );
+    assert.equal(error, "body");
+    assert.isBelow(opened.sent(), total);
+    assert.isBelow(opened.sent(), 128 * 1024);
+    yield* Effect.promise(() => opened.whenClosed).pipe(Effect.timeout("1 second"));
+  }),
+);
+
+it.effect("stops a credential-sized read when the deadline passes", () =>
+  Effect.gen(function* () {
+    const opened = yield* Effect.acquireRelease(
+      Effect.promise(
+        () =>
+          new Promise<{ server: Http.Server; url: string }>((resolve) => {
+            const server = Http.createServer((_req, res) => {
+              res.writeHead(200, { "content-type": "application/octet-stream" });
+            });
+            server.listen(0, "127.0.0.1", () => {
+              const address = server.address();
+              if (address === null || typeof address === "string") {
+                throw new Error("test server did not bind a port");
+              }
+              resolve({ server, url: `http://127.0.0.1:${address.port}/wait` });
+            });
+          }),
+      ),
+      (server) =>
+        Effect.promise(
+          () =>
+            new Promise<void>((resolve) => {
+              server.server.close(() => resolve());
+            }),
+        ),
+    );
+    const error = yield* rejected(
+      pinnedOutboundFetch({
+        url: opened.url,
+        method: "GET",
+        headers: {},
+        addresses: ["127.0.0.1"],
+        maxBytes: 1024,
+        deadlineMs: 50,
+      }),
+    );
+    assert.equal(error, "deadline");
   }),
 );

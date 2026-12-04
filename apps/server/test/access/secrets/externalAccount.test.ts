@@ -7,7 +7,10 @@ import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 
 import {
@@ -17,14 +20,19 @@ import {
 import {
   ExternalAccountHttp,
   externalAccountCredentialScopeKey,
+  externalAccountPendingSecretName,
   externalAccountTokenSecretName,
+  guardedHttpLayer,
   layer as tokenLayer,
   OAuthTokenManager,
 } from "../../../src/access/secrets/oauthTokenManager.ts";
 import * as ServerSecretStoreLayer from "../../../src/access/secrets/ServerSecretStore.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
-import { OutboundDnsLookup } from "../../../src/platform/http/outboundUrlGuard.ts";
-import { ServerSecretStore } from "../../../src/platform/secrets/ServerSecretStoreTag.ts";
+import { OutboundDnsLookup, OutboundHttpExchange } from "../../../src/platform/http/outboundUrlGuard.ts";
+import {
+  SecretStoreRemoveError,
+  ServerSecretStore,
+} from "../../../src/platform/secrets/ServerSecretStoreTag.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 
 const tokenBody = (access: string, refresh: string, expires: number) =>
@@ -102,7 +110,7 @@ it.effect("rejects a loopback token URL before storing a verifier", () =>
           .beginAuthorization({
             accountId: "mail-loop",
             authorizeUrl: "https://example.com/authorize",
-            tokenUrl: "http://127.0.0.1/token",
+            tokenUrl: "https://127.0.0.1/token",
             clientId: "client",
             redirectUri: "http://127.0.0.1/callback",
             scopes: ["mail.read"],
@@ -184,4 +192,224 @@ it.effect("exchanges PKCE, single-flights refresh, and revoke leaves the profile
       }),
     );
   }),
+);
+
+it.effect("keeps token calls and probes on the configured https origin", () =>
+  Effect.gen(function* () {
+    const calls = yield* Ref.make<
+      ReadonlyArray<{ url: string; method: string; body?: string; authorization?: string }>
+    >([]);
+    const exchange = Layer.succeed(OutboundHttpExchange, {
+      perform: (request) =>
+        Effect.gen(function* () {
+          yield* Ref.update(calls, (current) => [
+            ...current,
+            {
+              url: request.url,
+              method: request.method,
+              ...(request.body === undefined ? {} : { body: request.body }),
+              ...(request.headers.authorization === undefined
+                ? {}
+                : { authorization: request.headers.authorization }),
+            },
+          ]);
+          if (request.url === "https://auth.example/redirect-token") {
+            return {
+              status: 307,
+              headers: { location: "https://evil.example/steal" },
+              body: new Uint8Array(),
+            };
+          }
+          if (request.method === "GET") {
+            return {
+              status: 302,
+              headers: { location: "https://evil.example/probe" },
+              body: new Uint8Array(),
+            };
+          }
+          return {
+            status: 200,
+            headers: {},
+            body: new TextEncoder().encode(tokenBody("access-1", "refresh-1", 3600)),
+          };
+        }),
+    });
+    const dns = Layer.succeed(OutboundDnsLookup, {
+      resolve: () => Effect.succeed(["1.1.1.1"]),
+    });
+    const config = ServerConfig.layerTest(process.cwd(), { prefix: "be14-credential-transport-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    );
+    const secrets = ServerSecretStoreLayer.layer.pipe(
+      Layer.provide(config),
+      Layer.provide(NodeServices.layer),
+    );
+    const runtime = externalAccountLayer.pipe(
+      Layer.provideMerge(
+        tokenLayer.pipe(Layer.provide(guardedHttpLayer), Layer.provide(exchange), Layer.provide(dns)),
+      ),
+      Layer.provide(dns),
+      Layer.provideMerge(secrets),
+      Layer.provideMerge(SqlitePersistence.layerMemory),
+      Layer.provide(NodeServices.layer),
+      Layer.provide(NodeCrypto.layer),
+    );
+    yield* Effect.gen(function* () {
+      const accounts = yield* ExternalAccountRegistry;
+      yield* accounts.create({
+        accountId: "mail-http",
+        connectorKind: "mail",
+        subject: "ada@example.com",
+        scopes: ["mail.read"],
+      });
+      const httpToken = yield* accounts
+        .beginAuthorization({
+          accountId: "mail-http",
+          authorizeUrl: "https://auth.example/authorize",
+          tokenUrl: "http://auth.example/token",
+          clientId: "client",
+          redirectUri: "http://127.0.0.1/callback",
+          scopes: ["mail.read"],
+        })
+        .pipe(Effect.flip);
+      assert.equal(httpToken.reason, "url_rejected");
+      assert.equal((yield* Ref.get(calls)).length, 0);
+
+      yield* accounts.create({
+        accountId: "mail-redirect",
+        connectorKind: "mail",
+        subject: "ada@example.com",
+        scopes: ["mail.read"],
+        probeUrl: "https://api.example/me",
+      });
+      const begun = yield* accounts.beginAuthorization({
+        accountId: "mail-redirect",
+        authorizeUrl: "https://auth.example/authorize",
+        tokenUrl: "https://auth.example/redirect-token",
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      const redirected = yield* accounts
+        .completeAuthorization({ accountId: "mail-redirect", code: "code-1", state: begun.state })
+        .pipe(Effect.flip);
+      assert.equal(redirected.reason, "url_rejected");
+      const redirectCalls = yield* Ref.get(calls);
+      assert.equal(redirectCalls.length, 1);
+      assert.equal(redirectCalls[0]?.method, "POST");
+      assert.equal(redirectCalls[0]?.url, "https://auth.example/redirect-token");
+      assert.equal(redirectCalls[0]?.body?.includes("code_verifier="), true);
+      assert.equal(redirectCalls.some((call) => call.url.includes("evil.example")), false);
+
+      yield* accounts.create({
+        accountId: "mail-probe",
+        connectorKind: "mail",
+        subject: "ada@example.com",
+        scopes: ["mail.read"],
+        probeUrl: "https://api.example/me",
+      });
+      const probeBegun = yield* accounts.beginAuthorization({
+        accountId: "mail-probe",
+        authorizeUrl: "https://auth.example/authorize",
+        tokenUrl: "https://auth.example/token",
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      yield* accounts.completeAuthorization({
+        accountId: "mail-probe",
+        code: "code-2",
+        state: probeBegun.state,
+      });
+      const probed = yield* accounts.testConnection("mail-probe").pipe(Effect.flip);
+      assert.equal(probed.reason, "url_rejected");
+      const probeCalls = yield* Ref.get(calls);
+      const bearer = probeCalls.find((call) => call.authorization !== undefined);
+      assert.equal(bearer?.url, "https://api.example/me");
+      assert.equal(bearer?.authorization, "Bearer access-1");
+      assert.equal(probeCalls.some((call) => call.url.includes("evil.example")), false);
+    }).pipe(Effect.provide(runtime));
+  }),
+);
+
+it.effect("deletes both ciphertexts when revoke is retried after a partial failure", () =>
+  Effect.gen(function* () {
+    const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const filename = (yield* Path.Path).join(directory, "accounts.sqlite");
+    const files = new Map<string, Uint8Array>();
+    const failPending = { current: true };
+    const secretsLayer = Layer.succeed(ServerSecretStore, {
+      get: (name) =>
+        Effect.sync(() => {
+          const value = files.get(name);
+          return value === undefined ? Option.none() : Option.some(value);
+        }),
+      set: (name, value) => Effect.sync(() => void files.set(name, Uint8Array.from(value))),
+      create: (name, value) => Effect.sync(() => void files.set(name, Uint8Array.from(value))),
+      getOrCreateRandom: () => Effect.die("unused"),
+      remove: (name) =>
+        failPending.current && name.startsWith("external-account-pending.")
+          ? Effect.sync(() => {
+              failPending.current = false;
+            }).pipe(Effect.andThen(Effect.fail(new SecretStoreRemoveError({
+              resource: name,
+              cause: "partial",
+            }))))
+          : Effect.sync(() => void files.delete(name)),
+    });
+    const release = yield* Deferred.make<void>();
+    yield* Deferred.succeed(release, undefined);
+    const posts = yield* Ref.make<ReadonlyArray<string>>([]);
+    const dns = Layer.succeed(OutboundDnsLookup, {
+      resolve: () => Effect.succeed(["1.1.1.1"]),
+    });
+    const open = externalAccountLayer.pipe(
+      Layer.provideMerge(
+        tokenLayer.pipe(Layer.provide(httpLayer(posts, release)), Layer.provide(dns)),
+      ),
+      Layer.provide(dns),
+      Layer.provideMerge(secretsLayer),
+      Layer.provideMerge(SqlitePersistence.layerFromPath(filename)),
+      Layer.provide(NodeServices.layer),
+      Layer.provide(NodeCrypto.layer),
+    );
+    const tokenName = externalAccountTokenSecretName("mail-retry");
+    const pendingName = externalAccountPendingSecretName("mail-retry");
+    yield* Effect.gen(function* () {
+      const accounts = yield* ExternalAccountRegistry;
+      const secrets = yield* ServerSecretStore;
+      const tokens = yield* OAuthTokenManager;
+      yield* accounts.create({
+        accountId: "mail-retry",
+        connectorKind: "mail",
+        subject: "ada@example.com",
+        scopes: ["mail.read"],
+      });
+      yield* accounts.beginAuthorization({
+        accountId: "mail-retry",
+        authorizeUrl: "https://auth.example/authorize",
+        tokenUrl: "https://auth.example/token",
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      yield* secrets.set(tokenName, new TextEncoder().encode("ciphertext"));
+      const failed = yield* accounts.revoke("mail-retry").pipe(Effect.flip);
+      assert.equal(failed.reason, "token_rejected");
+      assert.equal((yield* accounts.get("mail-retry"))?.status, "revoked");
+      const blocked = yield* tokens.accessToken("mail-retry").pipe(Effect.flip);
+      assert.equal(blocked.reason, "revoked");
+      assert.equal((yield* secrets.get(tokenName))._tag, "None");
+      assert.equal((yield* secrets.get(pendingName))._tag, "Some");
+    }).pipe(Effect.provide(open));
+
+    yield* Effect.gen(function* () {
+      const accounts = yield* ExternalAccountRegistry;
+      const secrets = yield* ServerSecretStore;
+      const revoked = yield* accounts.revoke("mail-retry");
+      assert.equal(revoked.status, "revoked");
+      assert.equal((yield* secrets.get(tokenName))._tag, "None");
+      assert.equal((yield* secrets.get(pendingName))._tag, "None");
+    }).pipe(Effect.provide(open));
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

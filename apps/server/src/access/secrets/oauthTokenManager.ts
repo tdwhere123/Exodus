@@ -19,9 +19,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { SqlError } from "effect/sql/SqlError";
 
 import {
-  guardOutboundUrl,
-  guardedOutboundFetch,
+  credentialOutboundFetch,
+  guardCredentialEndpoint,
   OutboundDnsLookup,
+  OutboundHttpExchange,
   OutboundUrlRejected,
 } from "../../platform/http/outboundUrlGuard.ts";
 import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
@@ -96,15 +97,20 @@ const isOutboundRejection = Schema.is(OutboundUrlRejected);
 const asRejectedUrl = (error: unknown) =>
   isOutboundRejection(error) ? rejected("url_rejected") : rejected("connection_failed");
 
-const makeGuardedHttp = (lookup: (typeof OutboundDnsLookup)["Service"]["resolve"]) =>
+const makeGuardedHttp = (
+  lookup: (typeof OutboundDnsLookup)["Service"]["resolve"],
+  perform: (typeof OutboundHttpExchange)["Service"]["perform"],
+) =>
   ExternalAccountHttp.of({
     postForm: Effect.fn("ExternalAccountHttp.postForm")(function* (url: string, body: string) {
-      const response = yield* guardedOutboundFetch({
+      const response = yield* credentialOutboundFetch({
         url,
+        configuredUrl: url,
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body,
         lookup,
+        fetchImpl: perform,
       }).pipe(Effect.mapError(asRejectedUrl));
       return { status: response.status, bodyText: new TextDecoder().decode(response.body) };
     }),
@@ -112,9 +118,14 @@ const makeGuardedHttp = (lookup: (typeof OutboundDnsLookup)["Service"]["resolve"
       url: string,
       headers: Readonly<Record<string, string>>,
     ) {
-      const response = yield* guardedOutboundFetch({ url, method: "GET", headers, lookup }).pipe(
-        Effect.mapError(asRejectedUrl),
-      );
+      const response = yield* credentialOutboundFetch({
+        url,
+        configuredUrl: url,
+        method: "GET",
+        headers,
+        lookup,
+        fetchImpl: perform,
+      }).pipe(Effect.mapError(asRejectedUrl));
       return { status: response.status, bodyText: new TextDecoder().decode(response.body) };
     }),
   });
@@ -145,8 +156,8 @@ const make = Effect.gen(function* () {
     new Map<string, Deferred.Deferred<string, ExternalAccountRejected>>(),
   );
 
-  const requirePublicUrl = (url: string) =>
-    guardOutboundUrl(url, lookup).pipe(Effect.mapError(() => rejected("url_rejected")));
+  const requireCredentialUrl = (url: string) =>
+    guardCredentialEndpoint(url, lookup).pipe(Effect.mapError(() => rejected("url_rejected")));
 
   const writeNamed = (name: string, text: string) =>
     secrets.set(name, new TextEncoder().encode(text)).pipe(
@@ -227,7 +238,7 @@ const make = Effect.gen(function* () {
     tokenUrl: string,
     body: URLSearchParams,
   ) {
-    yield* requirePublicUrl(tokenUrl);
+    yield* requireCredentialUrl(tokenUrl);
     const response = yield* http.postForm(tokenUrl, body.toString());
     if (response.status === 400 || response.status === 401) return yield* rejected("token_rejected");
     if (response.status < 200 || response.status >= 300) return yield* rejected("connection_failed");
@@ -241,8 +252,8 @@ const make = Effect.gen(function* () {
   ) {
     const gate = yield* readGate(request.accountId);
     if (gate.status === "revoked") return yield* rejected("revoked");
-    yield* requirePublicUrl(request.authorizeUrl);
-    yield* requirePublicUrl(request.tokenUrl);
+    yield* requireCredentialUrl(request.authorizeUrl);
+    yield* requireCredentialUrl(request.tokenUrl);
     const verifier = NodeCrypto.randomBytes(32).toString("base64url");
     const challenge = NodeCrypto.createHash("sha256").update(verifier).digest("base64url");
     const state = NodeCrypto.randomBytes(16).toString("base64url");
@@ -389,7 +400,7 @@ const make = Effect.gen(function* () {
     if (row === undefined) return yield* rejected("not_found");
     const token = yield* accessToken(accountId);
     if (row.probeUrl === null) return { ok: true, status: null };
-    yield* requirePublicUrl(row.probeUrl);
+    yield* requireCredentialUrl(row.probeUrl);
     const response = yield* http.get(row.probeUrl, { authorization: `Bearer ${token}` });
     return { ok: response.status >= 200 && response.status < 300, status: response.status };
   });
@@ -407,7 +418,8 @@ export const guardedHttpLayer = Layer.effect(
   ExternalAccountHttp,
   Effect.gen(function* () {
     const lookup = (yield* OutboundDnsLookup).resolve;
-    return makeGuardedHttp(lookup);
+    const exchange = yield* OutboundHttpExchange;
+    return makeGuardedHttp(lookup, exchange.perform);
   }),
 );
 

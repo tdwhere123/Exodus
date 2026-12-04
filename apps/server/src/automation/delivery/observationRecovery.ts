@@ -112,11 +112,12 @@ const reconcileExternalCursors = Effect.fn("ObservationRecovery.reconcileExterna
     let changed = false;
     for (const candidate of candidates) {
       const definition = lookupSourceDefinition(candidate.sourceKind, definitions);
-      if (definition === undefined || excludesExternalRestartGap(definition)) continue;
+      if (definition !== undefined && excludesExternalRestartGap(definition)) continue;
       const missing = candidate.cursorVersion === null;
       const stale = candidate.lastSyncAt !== null && candidate.lastSyncAt < startedAt;
       if (!missing && !stale) continue;
       if (
+        definition !== undefined &&
         !missing &&
         latestSnapshotSurvivesRestart(definition) &&
         candidate.coverageMode === "latest_snapshot"
@@ -696,9 +697,9 @@ export const reconcileObservationSubscriptionsOnStartup = Effect.fn(
   `;
   const preExistingExternalSubscriptionIds = new Set(
     active.flatMap(({ subscriptionId, sourceKind }) => {
-      if (!isSupportedObservationSourceKind(sourceKind, registry)) return [];
       const definition = lookupSourceDefinition(sourceKind, definitions);
-      if (definition === undefined || excludesExternalRestartGap(definition)) return [];
+      // A missing definition is unverified. It still enters recovery so the cursor becomes history_gap.
+      if (definition !== undefined && excludesExternalRestartGap(definition)) return [];
       return [subscriptionId];
     }),
   );

@@ -54,18 +54,29 @@ wall `DateTime.now`.
 
 Poll and push collectors dispatch by canonical source kind from a driver
 registry. Restart coverage and trust follow source-definition metadata.
-Correlation hints are written in the fact transaction with `authorizing`
-forced false. Outbound HTTP refuses private, loopback, and metadata
-addresses, including redirect hops. External accounts keep OAuth2 PKCE
-tokens in `ServerSecretStore`, isolated from `GoogleProfileAuth`. A real
-Google Cloud browser callback stays `NOT_VERIFIED`.
+An active source with no registered definition records `history_gap` on
+restart; an unverified source is not treated as continuous. Correlation
+hints are written in the fact transaction with `authorizing` forced false.
+Outbound HTTP refuses private, loopback, and metadata addresses, including
+redirect hops. The response cap is applied while the body is read, with a
+deadline, and the per-request dispatcher is closed on every exit.
+Credentialed token exchange, refresh, and Bearer probes use a separate
+policy: HTTPS only, bound to the configured provider origin, and no
+redirects, so `Authorization` and the token POST body never cross origins.
+External accounts are migration 28 (`exodus_external_accounts`); id 27 stays
+unused on this branch. OAuth2 PKCE tokens live in `ServerSecretStore`,
+isolated from `GoogleProfileAuth`. Revoke marks the credential unusable
+immediately and deletes both ciphertexts on every attempt, including a retry
+after a partial delete. A real Google Cloud browser callback stays
+`NOT_VERIFIED`.
 
 | File | Reason | Call boundary | Regression tests |
 | --- | --- | --- | --- |
 | `apps/server/src/composition/connectors/observationCollectors.ts` | Registry dispatch replaces the source-kind switch | `selectObservationCollector` | `apps/server/test/observation/collectorDispatch.test.ts` |
-| `apps/server/src/automation/delivery/observationRecovery.ts` | Restart gaps follow coverage metadata | `reconcileObservationSubscriptionsOnStartup` | `apps/server/test/automation/delivery/observationRecovery.test.ts` |
-| `apps/server/src/platform/http/outboundUrlGuard.ts` | Shared SSRF guard | `guardOutboundUrl`, `guardedOutboundFetch` | `apps/server/test/platform/http/outboundUrlGuard.test.ts` |
-| `apps/server/src/access/secrets/oauthTokenManager.ts` | PKCE, single-flight refresh, revoke | `OAuthTokenManager` | `apps/server/test/access/secrets/externalAccount.test.ts` |
+| `apps/server/src/automation/delivery/observationRecovery.ts` | Restart gaps follow coverage metadata; a missing definition records `history_gap` | `reconcileObservationSubscriptionsOnStartup` | `apps/server/test/automation/delivery/observationRecovery.test.ts` |
+| `apps/server/src/platform/http/outboundUrlGuard.ts` | Shared SSRF guard, streaming body cap, credential transport | `guardOutboundUrl`, `pinnedOutboundFetch`, `credentialOutboundFetch` | `apps/server/test/platform/http/outboundUrlGuard.test.ts` |
+| `apps/server/src/access/secrets/oauthTokenManager.ts` | PKCE, single-flight refresh, retryable revoke | `OAuthTokenManager` | `apps/server/test/access/secrets/externalAccount.test.ts` |
+| `apps/server/src/composition/startup/migrations/028_ExternalAccounts.ts` | External accounts occupy id 28 | `migrationManifest` | `apps/server/test/composition/startup/migrations/Migrations.test.ts` |
 
 ### Pi 1.8.0 runtime upgrade
 

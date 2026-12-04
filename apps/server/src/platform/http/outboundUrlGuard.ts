@@ -4,12 +4,14 @@ import * as NodeNet from "node:net";
 
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 const requireUndici = NodeModule.createRequire(import.meta.url);
 
 export const DEFAULT_MAX_OUTBOUND_REDIRECTS = 5;
 export const DEFAULT_MAX_OUTBOUND_BYTES = 1_048_576;
+export const DEFAULT_OUTBOUND_DEADLINE_MS = 10_000;
 
 const blockedAddresses = new NodeNet.BlockList();
 blockedAddresses.addSubnet("0.0.0.0", 8, "ipv4");
@@ -36,7 +38,16 @@ const blockedHostNames = new Set([
 export class OutboundUrlRejected extends Schema.TaggedError<OutboundUrlRejected>()(
   "OutboundUrlRejected",
   {
-    reason: Schema.Literals(["scheme", "credentials", "host", "address", "dns", "redirect", "body"]),
+    reason: Schema.Literals([
+      "scheme",
+      "credentials",
+      "host",
+      "address",
+      "dns",
+      "redirect",
+      "body",
+      "deadline",
+    ]),
   },
 ) {
   override get message(): string {
@@ -156,6 +167,7 @@ export interface GuardedHttpRequest {
   readonly body?: string;
   readonly maxRedirects?: number;
   readonly maxBytes?: number;
+  readonly deadlineMs?: number;
   readonly lookup: OutboundLookup;
   readonly fetchImpl?: (request: {
     readonly url: string;
@@ -163,6 +175,8 @@ export interface GuardedHttpRequest {
     readonly headers: Readonly<Record<string, string>>;
     readonly body?: string;
     readonly addresses: ReadonlyArray<string>;
+    readonly maxBytes: number;
+    readonly deadlineMs: number;
   }) => Effect.Effect<
     { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly body: Uint8Array },
     OutboundUrlRejected
@@ -176,6 +190,8 @@ const headerMap = (headers: Headers) => {
   });
   return record;
 };
+
+const isOutboundRejection = Schema.is(OutboundUrlRejected);
 
 const readBoundedBody = (body: Uint8Array, maxBytes: number) =>
   body.byteLength > maxBytes
@@ -209,20 +225,60 @@ function pinnedLookup(hostname: string, addresses: ReadonlyArray<string>) {
   };
 }
 
-const undiciFetch = (
-  request: {
-    readonly url: string;
-    readonly method: "GET" | "POST";
-    readonly headers: Readonly<Record<string, string>>;
-    readonly body?: string;
-    readonly addresses: ReadonlyArray<string>;
-  },
-  hostname: string,
-) =>
+const readCappedBody = async (
+  stream: ReadableStream<Uint8Array> | null,
+  maxBytes: number,
+  signal: AbortSignal,
+) => {
+  if (stream === null) return new Uint8Array();
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      if (signal.aborted) throw new OutboundUrlRejected({ reason: "deadline" });
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (total + value.byteLength > maxBytes) {
+        await reader.cancel();
+        throw new OutboundUrlRejected({ reason: "body" });
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+};
+
+export interface PinnedOutboundRequest {
+  readonly url: string;
+  readonly method: "GET" | "POST";
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body?: string;
+  readonly addresses: ReadonlyArray<string>;
+  readonly maxBytes?: number;
+  readonly deadlineMs?: number;
+}
+
+/**
+ * Reads the response as a stream and closes the per-request dispatcher on every exit.
+ * The byte cap is applied before a chunk is retained.
+ */
+export const pinnedOutboundFetch = (request: PinnedOutboundRequest) =>
   Effect.tryPromise({
     try: async () => {
       const undici = requireUndici("undici") as {
-        Agent: new (options: { connect: { lookup: ReturnType<typeof pinnedLookup> } }) => unknown;
+        Agent: new (options: {
+          connect: { lookup: ReturnType<typeof pinnedLookup> };
+        }) => { close: () => Promise<void> };
         fetch: (
           url: string,
           init: {
@@ -230,28 +286,68 @@ const undiciFetch = (
             headers: Readonly<Record<string, string>>;
             body?: string;
             redirect: "manual";
-            dispatcher: unknown;
+            dispatcher: { close: () => Promise<void> };
+            signal: AbortSignal;
           },
-        ) => Promise<{ status: number; headers: Headers; arrayBuffer: () => Promise<ArrayBuffer> }>;
+        ) => Promise<{
+          status: number;
+          headers: Headers;
+          body: ReadableStream<Uint8Array> | null;
+        }>;
       };
+      const hostname = new URL(request.url).hostname;
       const dispatcher = new undici.Agent({
         connect: { lookup: pinnedLookup(hostname, request.addresses) },
       });
-      const response = await undici.fetch(request.url, {
-        method: request.method,
-        headers: request.headers,
-        ...(request.body === undefined ? {} : { body: request.body }),
-        redirect: "manual",
-        dispatcher,
-      });
-      return {
-        status: response.status,
-        headers: headerMap(response.headers),
-        body: new Uint8Array(await response.arrayBuffer()),
-      };
+      const deadline = AbortSignal.timeout(request.deadlineMs ?? DEFAULT_OUTBOUND_DEADLINE_MS);
+      const stop = new AbortController();
+      const signal = AbortSignal.any([deadline, stop.signal]);
+      try {
+        const response = await undici.fetch(request.url, {
+          method: request.method,
+          headers: request.headers,
+          ...(request.body === undefined ? {} : { body: request.body }),
+          redirect: "manual",
+          dispatcher,
+          signal,
+        });
+        const body = await readCappedBody(
+          response.body,
+          request.maxBytes ?? DEFAULT_MAX_OUTBOUND_BYTES,
+          signal,
+        );
+        return { status: response.status, headers: headerMap(response.headers), body };
+      } catch (error) {
+        if (isOutboundRejection(error)) throw error;
+        if (deadline.aborted) throw new OutboundUrlRejected({ reason: "deadline" });
+        throw error;
+      } finally {
+        stop.abort();
+        await dispatcher.close().catch(() => undefined);
+      }
     },
-    catch: () => new OutboundUrlRejected({ reason: "dns" }),
+    catch: (error) =>
+      isOutboundRejection(error) ? error : new OutboundUrlRejected({ reason: "dns" }),
   });
+
+export class OutboundHttpExchange extends Context.Service<
+  OutboundHttpExchange,
+  { readonly perform: NonNullable<GuardedHttpRequest["fetchImpl"]> }
+>()("@exodus/server/platform/http/outboundUrlGuard/OutboundHttpExchange") {}
+
+export const layerPinnedExchange = Layer.succeed(OutboundHttpExchange, {
+  perform: Effect.fn("OutboundHttpExchange.perform")(function* (request) {
+    return yield* pinnedOutboundFetch({
+      url: request.url,
+      method: request.method,
+      headers: request.headers,
+      ...(request.body === undefined ? {} : { body: request.body }),
+      addresses: request.addresses,
+      maxBytes: request.maxBytes,
+      deadlineMs: request.deadlineMs,
+    });
+  }),
+});
 
 export const guardedOutboundFetch = Effect.fn("OutboundUrlGuard.fetch")(function* (
   request: GuardedHttpRequest,
@@ -270,16 +366,23 @@ export const guardedOutboundFetch = Effect.fn("OutboundUrlGuard.fetch")(function
     const headers = request.headers ?? {};
     const response =
       request.fetchImpl === undefined
-        ? yield* undiciFetch(
-            { url: current, method, headers, ...(body === undefined ? {} : { body }), addresses: guarded.addresses },
-            guarded.url.hostname,
-          )
+        ? yield* pinnedOutboundFetch({
+            url: current,
+            method,
+            headers,
+            ...(body === undefined ? {} : { body }),
+            addresses: guarded.addresses,
+            maxBytes,
+            deadlineMs: request.deadlineMs ?? DEFAULT_OUTBOUND_DEADLINE_MS,
+          })
         : yield* request.fetchImpl({
             url: current,
             method,
             headers,
             ...(body === undefined ? {} : { body }),
             addresses: guarded.addresses,
+            maxBytes,
+            deadlineMs: request.deadlineMs ?? DEFAULT_OUTBOUND_DEADLINE_MS,
           });
     yield* readBoundedBody(response.body, maxBytes);
     if (response.status >= 300 && response.status < 400) {
@@ -303,4 +406,38 @@ export const guardedOutboundFetch = Effect.fn("OutboundUrlGuard.fetch")(function
     } satisfies GuardedHttpResult;
   }
   return yield* new OutboundUrlRejected({ reason: "redirect" });
+});
+
+/** HTTPS plus the shared address check. Credential calls use this before any token or probe leaves the process. */
+export const guardCredentialEndpoint = Effect.fn("OutboundUrlGuard.credentialEndpoint")(function* (
+  input: string,
+  lookup: OutboundLookup,
+) {
+  const url = yield* parseUrl(input, undefined, "host");
+  if (url.protocol !== "https:") return yield* new OutboundUrlRejected({ reason: "scheme" });
+  return yield* guardOutboundUrl(input, lookup);
+});
+
+/**
+ * Credential-bearing requests stay on the configured provider origin.
+ * They do not follow redirects, so Authorization and a token POST body cannot move to another origin.
+ */
+export const credentialOutboundFetch = Effect.fn("OutboundUrlGuard.credentialFetch")(function* (
+  request: GuardedHttpRequest & { readonly configuredUrl: string },
+) {
+  const configured = yield* guardCredentialEndpoint(request.configuredUrl, request.lookup);
+  const target = yield* parseUrl(request.url, undefined, "host");
+  if (target.protocol !== "https:") return yield* new OutboundUrlRejected({ reason: "scheme" });
+  if (target.origin !== configured.url.origin) return yield* new OutboundUrlRejected({ reason: "host" });
+  return yield* guardedOutboundFetch({
+    url: request.url,
+    ...(request.method === undefined ? {} : { method: request.method }),
+    ...(request.headers === undefined ? {} : { headers: request.headers }),
+    ...(request.body === undefined ? {} : { body: request.body }),
+    maxRedirects: 0,
+    ...(request.maxBytes === undefined ? {} : { maxBytes: request.maxBytes }),
+    ...(request.deadlineMs === undefined ? {} : { deadlineMs: request.deadlineMs }),
+    lookup: request.lookup,
+    ...(request.fetchImpl === undefined ? {} : { fetchImpl: request.fetchImpl }),
+  });
 });

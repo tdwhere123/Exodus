@@ -14,7 +14,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { SqlError } from "effect/sql/SqlError";
 
 import {
-  guardOutboundUrl,
+  guardCredentialEndpoint,
+  layerPinnedExchange,
   nodeOutboundLookup,
   OutboundDnsLookup,
 } from "../../platform/http/outboundUrlGuard.ts";
@@ -113,7 +114,7 @@ const make = Effect.gen(function* () {
     request: typeof ExternalAccountCreateRequest.Type,
   ) {
     if (request.probeUrl !== undefined) {
-      yield* guardOutboundUrl(request.probeUrl, lookup).pipe(
+      yield* guardCredentialEndpoint(request.probeUrl, lookup).pipe(
         Effect.mapError(() => rejected("url_rejected")),
       );
     }
@@ -159,7 +160,7 @@ const make = Effect.gen(function* () {
   const revoke = Effect.fn("ExternalAccountRegistry.revoke")(function* (accountId: string) {
     const existing = Option.getOrUndefined(yield* readAccount(accountId));
     if (existing === undefined) return yield* rejected("not_found");
-    if (existing.status !== "revoked") yield* tokens.clearSecrets(accountId);
+    yield* tokens.clearSecrets(accountId);
     const account = Option.getOrUndefined(yield* readAccount(accountId));
     if (account === undefined) return yield* rejected("not_found");
     return account;
@@ -188,6 +189,8 @@ const make = Effect.gen(function* () {
 export const layer = Layer.effect(ExternalAccountRegistry, make);
 
 export const layerConnected = layer.pipe(
-  Layer.provide(oauthTokenLayer.pipe(Layer.provide(guardedHttpLayer))),
+  Layer.provide(
+    oauthTokenLayer.pipe(Layer.provide(guardedHttpLayer), Layer.provide(layerPinnedExchange)),
+  ),
   Layer.provide(Layer.succeed(OutboundDnsLookup, { resolve: nodeOutboundLookup })),
 );
