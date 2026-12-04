@@ -5,8 +5,11 @@ import { Schema } from "effect";
 import { Tool } from "effect/ai";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 
+import { resolveFrozenToolIds } from "../../../src/execution/context/frozenToolAdmission.ts";
+import { ServerSettingsService } from "../../../src/host/settings/serverSettings.ts";
 import { ExodusToolkit } from "../../../src/transport/mcp/exodus/tools.ts";
 import {
   buildToolCatalog,
@@ -654,4 +657,127 @@ describe("toolExposurePolicy", () => {
       resolveToolExposureTier(customCatalog, projectlessMain, "custom_worker_blocked_core"),
     ).toBe("direct");
   });
+
+  it.effect(
+    "accounts for every registered MCP tool in resolveFrozenToolIds without leaking legacy ADE tools",
+    () =>
+      Effect.gen(function* () {
+        const linksEnabledLayer = Layer.mock(ServerSettingsService)({
+          getSettings: Effect.succeed({ linkedEnvironmentsEnabled: true } as never),
+        });
+        const grantedMainIds = yield* resolveFrozenToolIds({
+          kind: "bot_main",
+          grantedProjectId: projectId,
+          isMainBot: true,
+        }).pipe(Effect.provide(linksEnabledLayer));
+        const projectlessMainIds = yield* resolveFrozenToolIds({
+          kind: "bot_main",
+          grantedProjectId: null,
+          isMainBot: true,
+        }).pipe(Effect.provide(linksEnabledLayer));
+        const grantedWorkerIds = yield* resolveFrozenToolIds({
+          kind: "ephemeral_worker",
+          grantedProjectId: projectId,
+          hasConversation: false,
+        }).pipe(Effect.provide(linksEnabledLayer));
+
+        const grantedMainSession = makeSession({
+          kind: "bot_main",
+          projectId,
+          hasActiveProjectGrant: true,
+          isMainBot: true,
+          allowedToolIds: new Set(grantedMainIds),
+        });
+        const projectlessMainSession = makeSession({
+          kind: "bot_main",
+          projectId: null,
+          hasActiveProjectGrant: false,
+          isMainBot: true,
+          allowedToolIds: new Set(projectlessMainIds),
+        });
+        const grantedWorkerSession = makeSession({
+          kind: "ephemeral_worker",
+          projectId,
+          hasActiveProjectGrant: true,
+          isMainBot: false,
+          allowedToolIds: new Set(grantedWorkerIds),
+        });
+
+        const explicitlyExcludedLegacyOrAdmin = new Set([
+          "orchestrator_capabilities",
+          "delegate_task",
+          "task_status",
+          "task_cancel",
+          "exodus_background_wait",
+          "create_threads",
+          "exodus_thread_launch",
+          "exodus_thread_list",
+          "exodus_thread_read",
+          "exodus_thread_update",
+          "exodus_thread_send",
+          "exodus_thread_wait",
+          "exodus_thread_interrupt",
+          "exodus_thread_organize",
+          "exodus_queue",
+          "exodus_thread_configure",
+          "exodus_thread_transfer",
+          "exodus_thread_search",
+          "exodus_workflow",
+          "exodus_project_create",
+          "exodus_project_update",
+          "exodus_project_delete",
+          "exodus_project_clone",
+        ]);
+
+        // Every registered MCP tool must be either admitted to a granted Main Bot or explicitly excluded.
+        for (const toolName of ALL_REGISTERED_TOOLS) {
+          const callable = isToolCallableByPolicy(PRODUCTION_CATALOG, grantedMainSession, toolName);
+          if (explicitlyExcludedLegacyOrAdmin.has(toolName)) {
+            expect(callable, `legacy/admin tool ${toolName} must stay forbidden`).toBe(false);
+          } else {
+            expect(
+              callable,
+              `Phase 1 tool ${toolName} must be reachable via resolveFrozenToolIds`,
+            ).toBe(true);
+          }
+        }
+
+        // Projectless Main cannot reach project or linked-env tools.
+        for (const denied of [
+          "pull_request_list",
+          "list_issues",
+          "preview_snapshot",
+          "device_list",
+          "exodus_worktree_status",
+          "exodus_environment_link",
+        ]) {
+          expect(isToolCallableByPolicy(PRODUCTION_CATALOG, projectlessMainSession, denied)).toBe(
+            false,
+          );
+        }
+
+        // Workers cannot reach persona, history, bot management, user-direct messaging, or destructive PR/Issue writes.
+        for (const denied of [
+          "update_self_agreement",
+          "update_self_habits",
+          "exodus_history_search",
+          "exodus_create_bots",
+          "exodus_start_worker",
+          "send_to_user",
+          "pull_request_merge",
+          "create_issue",
+          "delegate_task",
+        ]) {
+          expect(isToolCallableByPolicy(PRODUCTION_CATALOG, grantedWorkerSession, denied)).toBe(
+            false,
+          );
+        }
+        expect(
+          isToolCallableByPolicy(PRODUCTION_CATALOG, grantedWorkerSession, "pull_request_read"),
+        ).toBe(true);
+        expect(
+          isToolCallableByPolicy(PRODUCTION_CATALOG, grantedWorkerSession, "exodus_submit_output"),
+        ).toBe(true);
+      }),
+  );
 });

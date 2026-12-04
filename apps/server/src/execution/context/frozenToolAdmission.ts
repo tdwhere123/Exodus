@@ -24,13 +24,84 @@ const nativeProjectTools = ["read", "write", "edit", "grep", "find", "ls", "bash
   ToolId.make(id),
 );
 const presentationTools = [mcp(HTML_RENDER_TOOL_NAME), mcp("html_preview")];
+const workerBaseMcpTools = [mcp("request_secret"), mcp("exodus_submit_output")];
+const conversationCoreAndAttachmentTools = [
+  mcp("send_to_user"),
+  mcp("exodus_pending_request"),
+  mcp("exodus_attachment_prepare_upload"),
+  mcp("exodus_attachment_discard"),
+  mcp("exodus_thread_send_attachments"),
+  mcp("exodus_theme_read"),
+  mcp("exodus_theme_set"),
+  mcp("exodus_environment_read"),
+  mcp("exodus_environment_preferences_update"),
+];
 const conversationTools = [
   mcp(UpdateSelfAgreementToolName),
   mcp(UpdateSelfHabitsToolName),
   ...BotHistoryToolNames.map(mcp),
   mcp(StartWorkerToolName),
+  ...conversationCoreAndAttachmentTools,
 ];
-const linkedEnvironmentTools = [mcp("exodus_environment_links"), mcp("exodus_environment_link")];
+const workerProjectReadTools = [
+  "pull_request_read",
+  "pull_request_list",
+  "ci_logs",
+  "read_pull_request_guide",
+  "list_issues",
+  "read_issue",
+  "preview_status",
+  "preview_snapshot",
+  "exodus_preview_list",
+  "device_list",
+  "device_screenshot",
+  "exodus_worktree_status",
+  "exodus_worktree_list",
+  "exodus_project_list",
+  "exodus_project_read",
+].map(mcp);
+const conversationProjectTools = [
+  ...workerProjectReadTools,
+  ...[
+    "pull_request_create",
+    "pull_request_update",
+    "pull_request_respond",
+    "pull_request_review",
+    "pull_request_merge",
+    "ci_rerun",
+    "link_pull_request",
+    "link_pull_requests",
+    "unlink_pull_request",
+    "unlink_pull_requests",
+    "list_thread_pull_requests",
+    "write_pull_request_guides",
+    "create_issue",
+    "comment_on_issue",
+    "set_issue_state",
+    "link_issue",
+    "unlink_issue",
+    "list_thread_issues",
+    "preview_open",
+    "preview_dialog",
+    "preview_navigate",
+    "preview_resize",
+    "preview_set_appearance",
+    "preview_act",
+    "preview_evaluate",
+    "preview_wait_for",
+    "preview_recording_start",
+    "preview_recording_stop",
+    "exodus_preview_close",
+    "device_open",
+    "device_close",
+    "exodus_worktree_handoff",
+  ].map(mcp),
+];
+const linkedEnvironmentTools = [
+  mcp("exodus_environment_links"),
+  mcp("exodus_environment_link"),
+  mcp("exodus_environment_unlink"),
+];
 
 export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(function* (input: {
   readonly kind: ExecutionCallerContext["kind"];
@@ -41,13 +112,16 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   readonly requestedToolIds?: ReadonlyArray<ToolId> | undefined;
 }) {
   const worker = input.kind === "ephemeral_worker";
-  const tools = [...discoveryTools, ...presentationTools, mcp("request_secret")];
+  const tools = [...discoveryTools, ...presentationTools, ...workerBaseMcpTools];
   if (!worker || input.hasConversation === true) tools.push(mcp("exodus_ui"));
   if (!worker) tools.push(...conversationTools);
   if (input.kind === "bot_main" && input.isMainBot === true) tools.push(mcp(CreateBotsToolName));
   if (input.grantedProjectId !== null) {
     tools.push(...nativeProjectTools);
-    if (!worker) {
+    if (worker) {
+      tools.push(...workerProjectReadTools);
+    } else {
+      tools.push(...conversationProjectTools);
       const settings = Option.getOrUndefined(yield* Effect.serviceOption(ServerSettingsService));
       const linksEnabled = yield* (
         settings?.getSettings.pipe(
