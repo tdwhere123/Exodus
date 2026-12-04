@@ -291,6 +291,15 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
         aliases: [],
       }));
     }
+    if (patch.speechTranslateToEnglish !== undefined) {
+      clientPatch.speechTranslateToEnglish = patch.speechTranslateToEnglish;
+    }
+    if (patch.speechCorrectionWord !== undefined) {
+      clientPatch.speechCorrectionWord = patch.speechCorrectionWord;
+    }
+    if (patch.speechPostProcessingPrompt !== undefined) {
+      clientPatch.speechPostProcessingPrompt = patch.speechPostProcessingPrompt;
+    }
     if (patch.speechModelId !== undefined) serverPatch.speechModelId = patch.speechModelId;
     if (patch.speechAcceleration !== undefined) {
       serverPatch.speechAcceleration = patch.speechAcceleration;

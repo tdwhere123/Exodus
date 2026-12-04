@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ReactNode } from "react";
 
 import type {
@@ -365,6 +366,14 @@ export interface SpeechSettingsPatch {
   readonly speechAcceleration?: "auto" | "cpu" | undefined;
   readonly speechRemoveFillerWords?: boolean | undefined;
   readonly speechCustomWords?: ReadonlyArray<string> | undefined;
+  readonly speechTranslateToEnglish?: boolean | undefined;
+  readonly speechCorrectionWord?: string | undefined;
+  readonly speechPostProcessingPrompt?:
+    | {
+        readonly mode: "default" | "custom";
+        readonly customInstructions: string;
+      }
+    | undefined;
 }
 
 export interface DevicesSettingsData {
@@ -476,6 +485,8 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly onRefreshUsage?: (() => void) | undefined;
   /** Host, paired clients, and speech data and actions. */
   readonly devices: DevicesSettingsData;
+  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly environmentLabel?: string | undefined;
   readonly deviceHostsSlot?: ReactNode;
   readonly onPairNewClient?: () => void;
   readonly onRevokeDevice?: (deviceId: string) => void;

@@ -934,6 +934,7 @@
         "apps/web/src/domains/interaction/target/interactionTargetStore.ts",
         "apps/web/src/domains/interaction/target/useInteractionTarget.ts",
         "apps/web/src/domains/interaction/voice/VoiceDictationControl.tsx",
+        "apps/web/src/domains/interaction/voice/voiceSettings.tsx",
         "apps/web/src/domains/relations/avatar/NeighborAvatar.tsx",
         "apps/web/src/domains/relations/avatar/RoomAvatarStack.tsx",
         "apps/web/src/domains/relations/bot-config/BotConfigModal.tsx",

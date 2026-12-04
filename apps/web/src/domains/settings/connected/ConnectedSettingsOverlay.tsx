@@ -665,6 +665,8 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         onChangeUsageWindow={handleChangeUsageWindow}
         onRefreshUsage={() => void usageState.refresh(usageWindow)}
         devices={devices}
+        environmentId={resolvedEnvId}
+        environmentLabel={activeEnv?.label}
         deviceHostsSlot={
           resolvedEnvId ? (
             <DeviceHostsSettingsSection

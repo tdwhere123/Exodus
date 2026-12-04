@@ -25,6 +25,10 @@ export {
   getEnvironmentSpeechModels,
   getCloudSpeechKeys,
   getCloudSpeechModels,
+  linkEnvironmentSpeechModels,
+  postProcessEnvironmentSpeech,
+  prepareEnvironmentSpeechModel,
+  removeEnvironmentSpeechModel,
   requireCloudSpeechKey,
   setCloudSpeechKey,
   transcribeCloudPcm,
@@ -33,6 +37,8 @@ export {
   installEnvironmentSpeechModel,
   selectEnvironmentSpeechModel,
   transcribeEnvironmentPcm,
+  updateEnvironmentSpeechAcceleration,
+  updateEnvironmentSpeechUnloadTimeout,
 } from "./media/voice/environment.ts";
 export { openSpeechStream } from "./media/voice/stream.ts";
 export {

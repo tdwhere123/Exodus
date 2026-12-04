@@ -1,30 +1,23 @@
-import { msg, T, useGT, useMessages } from "gt-react";
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { T, useGT } from "gt-react";
+import { useId, type ReactNode } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
-import { Plus, X } from "~/ui/icons";
+import { Plus } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
-import { Input } from "~/ui/primitives/input";
 import { Kbd, KbdGroup } from "~/ui/primitives/kbd";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "~/ui/primitives/select";
 import { Switch } from "~/ui/primitives/switch";
 import type {
   BackgroundActivityProfilePreference,
   DevicesSettingsData,
   HostConnectionStatus,
   SpeechSettingsPatch,
-  VoiceShortcutModePreference,
 } from "../settingsTypes";
+import { VoiceSettingsSection } from "./VoiceSettingsSection";
 import "../settings.css";
 
 function isApplePlatform(): boolean {
@@ -68,6 +61,8 @@ export interface DevicesSettingsSectionProps {
   readonly onChangeBackgroundActivityProfile?:
     | ((profile: BackgroundActivityProfilePreference) => void)
     | undefined;
+  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly environmentLabel?: string | undefined;
   readonly onToggleSpeech?: (enabled: boolean) => void;
   readonly onChangeSpeechSettings?: ((patch: SpeechSettingsPatch) => void) | undefined;
 }
@@ -132,17 +127,6 @@ function PairedClients({
   );
 }
 
-const SPEECH_LANGUAGE_OPTIONS = [
-  { value: "auto", label: msg("Auto-detect") },
-  { value: "en", label: msg("English") },
-  { value: "zh", label: msg("中文") },
-  { value: "ja", label: msg("日本語") },
-  { value: "ko", label: msg("한국어") },
-  { value: "es", label: msg("Español") },
-  { value: "fr", label: msg("Français") },
-  { value: "de", label: msg("Deutsch") },
-] as const;
-
 function KeyboardShortcutsReference() {
   const gt = useGT();
   const isApple = isApplePlatform();
@@ -191,6 +175,8 @@ function KeyboardShortcutsReference() {
 export function DevicesSettingsSection({
   deviceHostsSlot,
   devices,
+  environmentId,
+  environmentLabel,
   onPairNewClient,
   onRevokeDevice,
   onToggleConnectDeviceApproval,
@@ -199,55 +185,13 @@ export function DevicesSettingsSection({
   onChangeSpeechSettings,
 }: DevicesSettingsSectionProps) {
   const gt = useGT();
-  const translate = useMessages();
-  const speechSwitchId = useId();
   const approvalSwitchId = useId();
-  const fillerSwitchId = useId();
-
-  const [audioInputs, setAudioInputs] = useState<
-    ReadonlyArray<{ readonly deviceId: string; readonly label: string }>
-  >([]);
-  const [newCustomWord, setNewCustomWord] = useState("");
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- queries available browser audio input devices once on mount when mediaDevices is available
-  useEffect(() => {
-    if (
-      typeof navigator === "undefined" ||
-      typeof navigator.mediaDevices?.enumerateDevices !== "function"
-    ) {
-      return;
-    }
-    let cancelled = false;
-    void navigator.mediaDevices
-      .enumerateDevices()
-      .then((list) => {
-        if (cancelled) return;
-        const mics = list
-          .filter((entry) => entry.kind === "audioinput" && entry.deviceId)
-          .map((entry, idx) => ({
-            deviceId: entry.deviceId,
-            label: entry.label?.trim() || gt("Microphone {index}", { index: String(idx + 1) }),
-          }));
-        setAudioInputs(mics);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [gt]);
 
   const showHostPolicies =
     devices.requireConnectDeviceApproval !== undefined ||
     devices.backgroundActivityProfile !== undefined ||
     onToggleConnectDeviceApproval !== undefined ||
     onChangeBackgroundActivityProfile !== undefined;
-
-  const showExtendedSpeech =
-    onChangeSpeechSettings !== undefined ||
-    devices.voiceShortcutMode !== undefined ||
-    devices.speechModelId !== undefined ||
-    devices.speechRemoveFillerWords !== undefined ||
-    devices.speechCustomWords !== undefined;
 
   const activityProfileItems: ReadonlyArray<
     SegmentedControlItem<BackgroundActivityProfilePreference>
@@ -260,29 +204,6 @@ export function DevicesSettingsSection({
       disabled: !onChangeBackgroundActivityProfile,
     },
   ];
-
-  const shortcutModeItems: ReadonlyArray<SegmentedControlItem<VoiceShortcutModePreference>> = [
-    { id: "auto", label: <T>Auto</T>, disabled: !onChangeSpeechSettings },
-    { id: "hold", label: <T>Hold</T>, disabled: !onChangeSpeechSettings },
-    { id: "toggle", label: <T>Toggle</T>, disabled: !onChangeSpeechSettings },
-  ];
-
-  const currentSpeechLang = devices.speechLanguage ?? "auto";
-  const speechLangOption = SPEECH_LANGUAGE_OPTIONS.find((opt) => opt.value === currentSpeechLang);
-  const currentMic = devices.voiceMicrophone ?? "";
-  const customWords = devices.speechCustomWords ?? [];
-
-  const handleAddCustomWord = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmed = newCustomWord.trim();
-    if (!trimmed || !onChangeSpeechSettings) return;
-    if (customWords.some((word) => word.toLowerCase() === trimmed.toLowerCase())) {
-      setNewCustomWord("");
-      return;
-    }
-    onChangeSpeechSettings({ speechCustomWords: [...customWords, trimmed] });
-    setNewCustomWord("");
-  };
 
   return (
     <>
@@ -345,206 +266,13 @@ export function DevicesSettingsSection({
 
       {deviceHostsSlot}
 
-      <FormSection title={<T>Voice & dictation</T>}>
-        <InsetGroup>
-          <FormRow
-            label={<T>Dictation</T>}
-            description={<T>Transcribe voice input directly into the message composer.</T>}
-            htmlFor={speechSwitchId}
-            control={
-              <>
-                {!showExtendedSpeech && devices.speechLanguage ? (
-                  <span data-slot="settings-mono-value">{devices.speechLanguage}</span>
-                ) : null}
-                <Switch
-                  id={speechSwitchId}
-                  disabled={!onToggleSpeech && !onChangeSpeechSettings}
-                  checked={devices.speechEnabled}
-                  onCheckedChange={(checked) => {
-                    onToggleSpeech?.(checked);
-                    if (!onToggleSpeech) {
-                      onChangeSpeechSettings?.({ speechEnabled: checked });
-                    }
-                  }}
-                />
-              </>
-            }
-          />
-          {showExtendedSpeech ? (
-            <>
-              <FormRow
-                label={<T>Microphone</T>}
-                control={
-                  <Select
-                    value={currentMic || "__default__"}
-                    disabled={!onChangeSpeechSettings}
-                    onValueChange={(value) => {
-                      if (typeof value !== "string") return;
-                      onChangeSpeechSettings?.({
-                        voiceMicrophone: value === "__default__" ? "" : value,
-                      });
-                    }}
-                  >
-                    <SelectTrigger
-                      size="sm"
-                      data-slot="settings-select-trigger"
-                      aria-label={gt("Microphone")}
-                    >
-                      <SelectValue>
-                        {currentMic
-                          ? (audioInputs.find((mic) => mic.deviceId === currentMic)?.label ??
-                            currentMic)
-                          : gt("System default")}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectPopup>
-                      <SelectItem value="__default__">
-                        <T>System default</T>
-                      </SelectItem>
-                      {audioInputs.map((mic) => (
-                        <SelectItem key={mic.deviceId} value={mic.deviceId}>
-                          {mic.label}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                }
-              />
-              <FormRow
-                label={<T>Speech language</T>}
-                control={
-                  <Select
-                    value={currentSpeechLang}
-                    disabled={!onChangeSpeechSettings}
-                    onValueChange={(value) => {
-                      if (typeof value === "string") {
-                        onChangeSpeechSettings?.({ speechLanguage: value });
-                      }
-                    }}
-                  >
-                    <SelectTrigger
-                      size="sm"
-                      data-slot="settings-select-trigger"
-                      aria-label={gt("Speech language")}
-                    >
-                      <SelectValue>
-                        {speechLangOption ? translate(speechLangOption.label) : currentSpeechLang}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectPopup>
-                      {SPEECH_LANGUAGE_OPTIONS.map((opt) => (
-                        <SelectItem key={opt.value} value={opt.value}>
-                          {translate(opt.label)}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                }
-              />
-              {devices.speechModelId !== undefined ? (
-                <FormRow
-                  label={<T>Dictation engine</T>}
-                  description={<span data-slot="settings-mono-value">{devices.speechModelId}</span>}
-                  control={
-                    <SegmentedControl
-                      ariaLabel={gt("Dictation acceleration")}
-                      items={[
-                        { id: "auto", label: <T>Auto</T>, disabled: !onChangeSpeechSettings },
-                        { id: "cpu", label: <T>CPU</T>, disabled: !onChangeSpeechSettings },
-                      ]}
-                      value={devices.speechAcceleration === "cpu" ? "cpu" : "auto"}
-                      onValueChange={(speechAcceleration) =>
-                        onChangeSpeechSettings?.({ speechAcceleration })
-                      }
-                    />
-                  }
-                />
-              ) : null}
-              <FormRow
-                label={<T>Voice shortcut mode</T>}
-                control={
-                  <SegmentedControl
-                    ariaLabel={gt("Voice shortcut mode")}
-                    items={shortcutModeItems}
-                    value={devices.voiceShortcutMode ?? "auto"}
-                    onValueChange={(voiceShortcutMode) =>
-                      onChangeSpeechSettings?.({ voiceShortcutMode })
-                    }
-                  />
-                }
-              />
-              <FormRow
-                label={<T>Remove filler words</T>}
-                description={<T>Trim hesitation sounds from transcribed dictation.</T>}
-                htmlFor={fillerSwitchId}
-                control={
-                  <Switch
-                    id={fillerSwitchId}
-                    disabled={!onChangeSpeechSettings}
-                    checked={devices.speechRemoveFillerWords ?? true}
-                    onCheckedChange={(speechRemoveFillerWords) =>
-                      onChangeSpeechSettings?.({ speechRemoveFillerWords })
-                    }
-                  />
-                }
-              />
-              <FormRow
-                label={<T>Custom vocabulary</T>}
-                description={
-                  <T>Names and technical terms recognized accurately during dictation.</T>
-                }
-                layout="stacked"
-                control={
-                  <div data-slot="speech-custom-words">
-                    {customWords.length > 0 ? (
-                      <div data-slot="speech-word-chips">
-                        {customWords.map((word) => (
-                          <span key={word} data-slot="speech-word-chip">
-                            <span>{word}</span>
-                            {onChangeSpeechSettings ? (
-                              <button
-                                type="button"
-                                data-slot="speech-word-remove"
-                                aria-label={gt("Remove {word}", { word })}
-                                onClick={() =>
-                                  onChangeSpeechSettings({
-                                    speechCustomWords: customWords.filter((item) => item !== word),
-                                  })
-                                }
-                              >
-                                <X size={11} weight="regular" aria-hidden="true" />
-                              </button>
-                            ) : null}
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-                    {onChangeSpeechSettings ? (
-                      <form data-slot="settings-inline-form" onSubmit={handleAddCustomWord}>
-                        <Input
-                          size="compact"
-                          value={newCustomWord}
-                          aria-label={gt("Add custom word")}
-                          placeholder={gt("Add term (e.g. Exodus, Effect)")}
-                          onValueChange={setNewCustomWord}
-                        />
-                        <Button
-                          type="submit"
-                          size="xs"
-                          variant="secondary"
-                          disabled={!newCustomWord.trim()}
-                        >
-                          <T>Add</T>
-                        </Button>
-                      </form>
-                    ) : null}
-                  </div>
-                }
-              />
-            </>
-          ) : null}
-        </InsetGroup>
-      </FormSection>
+      <VoiceSettingsSection
+        devices={devices}
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        onToggleSpeech={onToggleSpeech}
+        onChangeSpeechSettings={onChangeSpeechSettings}
+      />
 
       <KeyboardShortcutsReference />
     </>
