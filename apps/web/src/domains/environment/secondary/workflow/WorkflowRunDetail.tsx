@@ -1,0 +1,228 @@
+import { readWorkflowQuestion } from "@exodus/client-runtime/workflow";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { WorkflowQuestion, WorkflowRunStatus, WorkflowStep } from "@exodus/contracts/workflow";
+import { T, Var, useMessages } from "gt-react";
+import type { Json } from "effect/Schema";
+import { useState } from "react";
+
+import { useEnvironmentQuery } from "~/state/query";
+import { serverEnvironment } from "~/state/server";
+import { useEnvironmentScope } from "~/state/session";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { Badge } from "~/ui/primitives/badge";
+import { Button } from "~/ui/primitives/button";
+import { useWorkbenchMutation, WorkbenchQueryFeedback } from "../WorkbenchControls";
+import { WorkflowConfirmation } from "./WorkflowConfirmation";
+
+const statusBadges = {
+  running: { variant: "info", label: <T>Running</T> },
+  waiting: { variant: "warning", label: <T>Waiting</T> },
+  paused: { variant: "warning", label: <T>Paused</T> },
+  completed: { variant: "success", label: <T>Completed</T> },
+  stopped: { variant: "secondary", label: <T>Stopped</T> },
+  skipped: { variant: "secondary", label: <T>Skipped</T> },
+  cancelled: { variant: "secondary", label: <T>Cancelled</T> },
+  failed: { variant: "error", label: <T>Failed</T> },
+} as const;
+
+export function WorkflowRunStatusBadge({
+  status,
+}: {
+  readonly status: WorkflowRunStatus | WorkflowStep["status"];
+}) {
+  const badge = statusBadges[status];
+  return <Badge variant={badge.variant}>{badge.label}</Badge>;
+}
+
+function ResultValue({ value }: { readonly value: Json }) {
+  return (
+    <pre className="max-h-72 overflow-auto whitespace-pre-wrap wrap-anywhere text-sm">
+      {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
+    </pre>
+  );
+}
+
+function WorkflowStepDetails({ step }: { readonly step: WorkflowStep }) {
+  return (
+    <li data-slot="secondary-resource-card">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="font-medium">{step.name}</h4>
+        <WorkflowRunStatusBadge status={step.status} />
+        {step.attempts > 1 && (
+          <T>
+            <Var>{step.attempts}</Var> attempts
+          </T>
+        )}
+      </div>
+      {step.detail !== null && <p className="whitespace-pre-wrap wrap-anywhere">{step.detail}</p>}
+      {step.result !== null && <ResultValue value={step.result} />}
+      {step.said !== null && <p className="whitespace-pre-wrap wrap-anywhere">{step.said}</p>}
+    </li>
+  );
+}
+
+function WorkflowQuestionCard({
+  question,
+  disabled,
+  onAnswer,
+}: {
+  readonly question: WorkflowQuestion;
+  readonly disabled: boolean;
+  readonly onAnswer: (choice: string) => Promise<boolean>;
+}) {
+  const [submitted, setSubmitted] = useState(false);
+  const prompt = readWorkflowQuestion(question);
+  return (
+    <section data-slot="secondary-resource-card">
+      <h3 className="font-medium">{prompt.title}</h3>
+      {prompt.body && <p className="whitespace-pre-wrap wrap-anywhere">{prompt.body}</p>}
+      <div className="flex flex-wrap gap-2">
+        {prompt.choices.length === 0 && (
+          <p>
+            <T>No answer choices are available.</T>
+          </p>
+        )}
+        {[...new Set(prompt.choices)].map((choice) => (
+          <Button
+            key={choice}
+            size="compact"
+            variant="secondary"
+            disabled={disabled || submitted}
+            onClick={async () => {
+              if (await onAnswer(choice)) setSubmitted(true);
+            }}
+          >
+            {choice}
+          </Button>
+        ))}
+      </div>
+      {submitted && (
+        <p role="status">
+          <T>Waiting for the workflow to update…</T>
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function WorkflowRunDetail({
+  environmentId,
+  runId,
+  questions,
+  connected,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly runId: string;
+  readonly questions: ReadonlyArray<WorkflowQuestion>;
+  readonly connected: boolean;
+}) {
+  const resolve = useMessages();
+  const target = { environmentId, input: { runId } };
+  const detail = useEnvironmentQuery(serverEnvironment.workflowRun(target), resolve);
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const resume = useAtomCommand(serverEnvironment.resumeWorkflowRun, { reportFailure: false });
+  const cancel = useAtomCommand(serverEnvironment.cancelWorkflowRun, { reportFailure: false });
+  const answer = useAtomCommand(serverEnvironment.answerWorkflowQuestion, { reportFailure: false });
+  const mutation = useWorkbenchMutation(detail.refresh);
+
+  if (!detail.isSuccess || detail.data === null) {
+    return <WorkbenchQueryFeedback query={detail} />;
+  }
+
+  const { run, steps } = detail.data;
+  const disabled = !connected || !canOperate || detail.isPending || mutation.pending;
+  return (
+    <section className="space-y-3 border-t border-(--ex-border) pt-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="font-semibold wrap-anywhere">{run.title || run.workflow}</h2>
+        <WorkflowRunStatusBadge status={run.status} />
+      </div>
+      <p className="text-sm wrap-anywhere text-(color:--ex-text-muted)">
+        <T>
+          <Var>{run.workflow}</Var> · Version <Var>{run.version}</Var> · Run <Var>{run.runId}</Var>
+        </T>
+      </p>
+      {run.retired && (
+        <p>
+          <T>This workflow version is no longer registered.</T>
+        </p>
+      )}
+      {run.detail !== null && <p className="whitespace-pre-wrap wrap-anywhere">{run.detail}</p>}
+      {run.resumesAt !== null && (
+        <p>
+          <T>
+            Scheduled resume <Var>{new Date(run.resumesAt).toLocaleString()}</Var>
+          </T>
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {run.status === "paused" && !run.retired && run.endedAt === null && (
+          <Button
+            size="compact"
+            disabled={disabled}
+            onClick={() => void mutation.run(() => resume(target))}
+          >
+            <T>Resume run</T>
+          </Button>
+        )}
+        {run.endedAt === null && (
+          <WorkflowConfirmation
+            label={<T>Cancel run</T>}
+            description={
+              <T>
+                Cancel run <Var>{run.runId}</Var>?
+              </T>
+            }
+            destructive
+            disabled={disabled}
+            onConfirm={() => void mutation.run(() => cancel(target))}
+          />
+        )}
+      </div>
+      {mutation.error && <p role="alert">{mutation.error}</p>}
+      {mutation.pending && (
+        <p role="status">
+          <T>Waiting for the server…</T>
+        </p>
+      )}
+      {questions.map((question) => (
+        <WorkflowQuestionCard
+          key={JSON.stringify([question.name, question.askedAt])}
+          question={question}
+          disabled={disabled}
+          onAnswer={(choice) =>
+            mutation.run(() =>
+              answer({
+                environmentId,
+                input: { runId, name: question.name, choice },
+              }),
+            )
+          }
+        />
+      ))}
+      {run.result !== null && (
+        <section data-slot="secondary-resource-card">
+          <h3 className="font-medium">
+            <T>Result</T>
+          </h3>
+          <ResultValue value={run.result} />
+        </section>
+      )}
+      <h3 className="font-medium">
+        <T>Steps</T>
+      </h3>
+      {steps.length === 0 ? (
+        <p>
+          <T>No steps recorded.</T>
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {steps.map((step) => (
+            <WorkflowStepDetails key={step.name} step={step} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

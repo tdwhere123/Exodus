@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { derivePendingThreadRequests } from "@exodus/client-runtime/execution";
 import { selectThreadBindingIndex } from "@exodus/client-runtime/protocol/projection";
 import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2RuntimeRequest,
@@ -20,13 +21,16 @@ import { Atom } from "effect/reactivity";
 import { useLocale, useMessages } from "gt-react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
 import {
   useExodusDispatchCommand,
   useExodusDomainProjection,
   useExodusObservationProjection,
 } from "~/state/exodus";
 import { environmentShell } from "~/state/shell";
+import { useEnvironmentQuery } from "~/state/query";
+import { serverEnvironment } from "~/state/server";
+import { useEnvironmentScope } from "~/state/session";
 import { environmentThreadDetails } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
@@ -185,6 +189,17 @@ export function useAttentionController(environmentId?: EnvironmentId | null, vis
   );
   const locale = useLocale();
   const resolve = useMessages();
+  const workflows = useEnvironmentQuery(
+    target === null ? null : serverEnvironment.workflowsLive({ environmentId: target, input: {} }),
+    resolve,
+  );
+  const workflowQuestions = workflows.isSuccess ? workflows.data?.questions : undefined;
+  const canOperateWorkflows = useEnvironmentScope(target, AuthOrchestrationOperateScope);
+  const workflowsConnected = useEnvironment(target)?.connection.phase === "connected";
+  const canAnswerWorkflowQuestions = canOperateWorkflows && workflowsConnected;
+  const answerWorkflow = useAtomCommand(serverEnvironment.answerWorkflowQuestion, {
+    reportFailure: false,
+  });
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
   const dispatchOrchestration = useAtomCommand(respondToThreadRequest, { reportFailure: false });
 
@@ -198,6 +213,8 @@ export function useAttentionController(environmentId?: EnvironmentId | null, vis
     domainState: domain.state,
     observationState: observation.state,
     threads,
+    ...(workflowQuestions === undefined ? {} : { workflowQuestions }),
+    canAnswerWorkflowQuestions,
     locale,
     resolve,
   });
@@ -216,6 +233,18 @@ export function useAttentionController(environmentId?: EnvironmentId | null, vis
 
   const dispatch: DispatchAttentionCommand = async (command) => {
     if (target === null || status !== "ready") return false;
+    if (command.channel === "workflow") {
+      if (
+        !canAnswerWorkflowQuestions ||
+        !workflowQuestions?.some(
+          ({ runId, name }) => runId === command.input.runId && name === command.input.name,
+        )
+      )
+        return false;
+      return (
+        (await answerWorkflow({ environmentId: target, input: command.input }))._tag === "Success"
+      );
+    }
     if (command.channel === "orchestration") {
       const result = await dispatchOrchestration({
         environmentId: target,

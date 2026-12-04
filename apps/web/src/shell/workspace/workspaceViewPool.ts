@@ -23,6 +23,7 @@ import {
   makeIssueBrowserResource,
   makePullRequestBrowserResource,
   PROJECT_FILES_ROOT_PATH,
+  WORKFLOW_WORKBENCH_RUN_ID,
   type ViewRegistry,
 } from "~/space/viewRegistry";
 import { FolderSimple } from "~/ui/icons";
@@ -124,6 +125,7 @@ function defaultResourceForKind(
         }
       );
     case "workflow":
+      return { kind, runId: WORKFLOW_WORKBENCH_RUN_ID };
     case "device":
       return recent.find((ref) => ref.kind === kind);
     case "pr":

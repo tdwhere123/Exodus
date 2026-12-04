@@ -61,7 +61,7 @@ describe("Secondary optional resource views", () => {
       </GTProvider>,
     );
     expect(workflowMarkup).toContain("nightly-audit");
-    expect(workflowMarkup).toContain("run-99");
+    expect(workflowMarkup).toContain("Connect to an environment to view workflows.");
 
     const deviceMarkup = renderToStaticMarkup(
       <GTProvider locale="en" translations={{ en: {} }}>

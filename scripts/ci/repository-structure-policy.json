@@ -1138,7 +1138,7 @@
       "packages/client-runtime/src/host/connection/relay/managedRelay.ts": 1119,
       "packages/client-runtime/src/host/connection/supervisor/registry.ts": 1196,
       "packages/client-runtime/src/host/connection/supervisor/supervisor.ts": 1341,
-      "packages/client-runtime/src/host/settings/server/server.ts": 1408,
+      "packages/client-runtime/src/host/settings/server/server.ts": 1321,
       "packages/client-runtime/src/legacy-ade/thread-controls/commands.ts": 1129,
       "packages/client-runtime/src/workspace/device/stream/stream.ts": 1493,
       "packages/client-runtime/src/workspace/source-control/forge/githubEmojiAliases.ts": 1917,

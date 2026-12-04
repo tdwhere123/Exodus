@@ -8,6 +8,7 @@ import {
   selectAutomationGrants,
 } from "@exodus/client-runtime/automation";
 import type { ObservationProjectionState } from "@exodus/client-runtime/observation";
+import { readWorkflowQuestion } from "@exodus/client-runtime/workflow";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import {
   activityFeedItems,
@@ -22,6 +23,7 @@ import {
 import type { AutomationGrant } from "@exodus/contracts/automation";
 import type { ProjectGrantRequest } from "@exodus/contracts/access";
 import type { ObservationRule } from "@exodus/contracts/observation";
+import type { WorkflowAnswerInput, WorkflowQuestion } from "@exodus/contracts/workflow";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
@@ -53,6 +55,11 @@ type PendingProposalRule = ObservationRule & {
 
 export type AttentionActionContext =
   | {
+      readonly kind: "workflow-question";
+      readonly question: WorkflowQuestion;
+      readonly canAnswer: boolean;
+    }
+  | {
       readonly kind: "approval";
       readonly request: ThreadPendingApproval;
       readonly attempt: WorkAttemptProjection | null;
@@ -78,11 +85,13 @@ export interface AttentionRow extends InboxPendingItem {
 
 export type AttentionResponse =
   | WorkRuntimeRequestResponse
+  | { readonly kind: "workflow-answer"; readonly choice: string }
   | { readonly kind: "approve" | "deny" | "retry" | "cancel" }
   | { readonly kind: "confirm-automation"; readonly grant: AutomationGrant };
 
 export type AttentionCommand =
   | { readonly channel: "exodus"; readonly envelope: CommandEnvelope }
+  | { readonly channel: "workflow"; readonly input: typeof WorkflowAnswerInput.Type }
   | {
       readonly channel: "orchestration";
       readonly envelope: Extract<OrchestrationV2Command, { type: "runtime-request.respond" }>;
@@ -95,6 +104,7 @@ const activityTarget = { kind: "activity-feed", filter: {} } satisfies ResourceR
 const pendingKinds: Record<PendingAttentionItem["kind"], InboxPendingKind> = {
   runtime_approval: "approval",
   runtime_user_input: "question",
+  workflow_question: "question",
   project_grant_required: "project-access",
   automation_approval: "approval",
   work_waiting: "decision",
@@ -107,6 +117,8 @@ function getAction(
   observation: ObservationProjectionState,
 ): AttentionActionContext | null {
   switch (item.kind) {
+    case "workflow_question":
+      return null;
     case "runtime_approval":
     case "runtime_user_input": {
       const attempt =
@@ -169,6 +181,8 @@ export function projectAttention({
   domainState,
   observationState,
   threads = [],
+  workflowQuestions = [],
+  canAnswerWorkflowQuestions = true,
   resolve = m,
   locale,
   now = Date.now(),
@@ -176,6 +190,8 @@ export function projectAttention({
   readonly domainState: DomainProjectionState;
   readonly observationState: ObservationProjectionState;
   readonly threads?: ReadonlyArray<AttentionThread>;
+  readonly workflowQuestions?: ReadonlyArray<WorkflowQuestion>;
+  readonly canAnswerWorkflowQuestions?: boolean;
   readonly resolve?: MessageResolver;
   readonly locale?: string;
   readonly now?: number;
@@ -190,19 +206,31 @@ export function projectAttention({
     domainState,
     observationState,
     threads,
+    workflowQuestions,
     resolve,
   }).map((item): AttentionRow => {
     const thread = item.threadId === null ? undefined : threadsById.get(item.threadId);
-    const action = getAction(item, thread, domainState, observationState);
+    const action = item.workflowQuestion
+      ? {
+          kind: "workflow-question" as const,
+          question: item.workflowQuestion,
+          canAnswer: canAnswerWorkflowQuestions,
+        }
+      : getAction(item, thread, domainState, observationState);
     const sourceItemId = item.runtimeRequestId && thread?.sourceItemIds?.get(item.runtimeRequestId);
     return {
       id: item.id,
       kind: pendingKinds[item.kind],
       summary: item.title,
-      sourceLabel: botName(
-        item.botId,
-        item.kind === "automation_approval" ? resolve(msg("Automation")) : resolve(msg("Exodus")),
-      ),
+      sourceLabel:
+        item.kind === "workflow_question"
+          ? resolve(msg("Workflow"))
+          : botName(
+              item.botId,
+              item.kind === "automation_approval"
+                ? resolve(msg("Automation"))
+                : resolve(msg("Exodus")),
+            ),
       timestampLabel: timestamp.format(new Date(item.occurredAt)),
       item,
       action,
@@ -267,6 +295,14 @@ export function buildAttentionCommand(
   const { action, item } = row;
   if (!action) return null;
   switch (action.kind) {
+    case "workflow-question": {
+      const { runId, name } = action.question;
+      return action.canAnswer &&
+        response.kind === "workflow-answer" &&
+        readWorkflowQuestion(action.question).choices.includes(response.choice)
+        ? { channel: "workflow", input: { runId, name, choice: response.choice } }
+        : null;
+    }
     case "approval":
     case "question": {
       if (response.kind !== (action.kind === "approval" ? "approval" : "user_input")) return null;

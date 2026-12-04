@@ -8,6 +8,7 @@ import {
   type PendingUserInputDraftAnswer,
 } from "@exodus/client-runtime/execution";
 import type { WorkRuntimeRequestResponse } from "@exodus/contracts/work";
+import { readWorkflowQuestion } from "@exodus/client-runtime/workflow";
 import { T, useGT, Var } from "gt-react";
 import { useId, useRef, useState, type RefObject } from "react";
 
@@ -89,6 +90,7 @@ export function AttentionItemActions({
       {action?.kind === "question" && (
         <QuestionForm request={action.request} disabled={disabled} submit={submit} />
       )}
+      {action?.kind === "workflow-question" && row.item.detail && <p>{row.item.detail}</p>}
       <div data-slot="attention-buttons">
         {action && <DecisionButtons action={action} disabled={disabled} submit={submit} />}
         {onOpenSource && row.item.target.kind !== "attention" && (
@@ -104,7 +106,11 @@ export function AttentionItemActions({
       )}
       {status === "committed" && (
         <p role="status">
-          <T>Confirmed. Waiting for the update…</T>
+          {action?.kind === "workflow-question" ? (
+            <T>Waiting for the workflow to update…</T>
+          ) : (
+            <T>Confirmed. Waiting for the update…</T>
+          )}
         </p>
       )}
       {status === "error" && (
@@ -131,6 +137,26 @@ function DecisionButtons({
   switch (action.kind) {
     case "question":
       return null;
+    case "workflow-question": {
+      const choices = [...new Set(readWorkflowQuestion(action.question).choices)];
+      return choices.length === 0 ? (
+        <p>
+          <T>No answer choices are available.</T>
+        </p>
+      ) : (
+        choices.map((choice) => (
+          <Button
+            key={choice}
+            disabled={disabled || !action.canAnswer}
+            size="compact"
+            variant="secondary"
+            onClick={() => submit({ kind: "workflow-answer", choice })}
+          >
+            {choice}
+          </Button>
+        ))
+      );
+    }
     case "approval":
       return action.request.options?.length ? (
         action.request.options.map((option, index) => (
