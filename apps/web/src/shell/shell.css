@@ -14,6 +14,17 @@
   box-sizing: border-box;
 }
 
+/* Linux desktop only. The floating window uses the existing floating radius; fullscreen stays square. */
+html[data-ex-window-radius="floating"],
+html[data-ex-window-radius="floating"] body {
+  background: transparent;
+}
+
+html[data-ex-window-radius="floating"]
+  [data-exodus-shell]:not([data-slot="settings-theme-swatch"]) {
+  border-radius: var(--ex-radius-floating);
+}
+
 [data-exodus-shell] *,
 [data-exodus-shell] *::before,
 [data-exodus-shell] *::after {

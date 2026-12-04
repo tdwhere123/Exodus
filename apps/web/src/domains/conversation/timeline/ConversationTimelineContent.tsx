@@ -63,6 +63,7 @@ import "./timeline.css";
 export type TimelineNativeThreadState =
   | { readonly kind: "unbound" }
   | { readonly kind: "loading" }
+  | { readonly kind: "absent" }
   | { readonly kind: "error"; readonly message?: string | undefined }
   | { readonly kind: "ready" };
 
@@ -438,7 +439,9 @@ function MountedTimeline({
   const activeThreadError = activeThreadState?.kind === "error";
   const activeThreadLoading = nativeHasActiveBinding && activeThreadState?.kind === "loading";
   const nativeReady =
-    source.kind !== "native" || (nativeHasActiveBinding && activeThreadState?.kind === "ready");
+    source.kind !== "native" ||
+    (nativeHasActiveBinding &&
+      (activeThreadState?.kind === "ready" || activeThreadState?.kind === "absent"));
   const historyError = source.kind === "native" && history.failed !== null;
   const historyLoading = source.kind === "native" && !history.settled && !historyError;
   const hasError = source.kind === "error" || historyError || activeThreadError;

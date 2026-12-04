@@ -114,7 +114,7 @@ const requireRoot = Effect.gen(function* () {
   return Option.getOrThrow(yield* scratch.scratchRoot);
 });
 
-it.effect("offers nothing, and says why once, when the data dir sits inside a Git checkout", () => {
+it.effect("places scratch beside the checkout when the data dir sits inside Git", () => {
   const warnings: string[] = [];
   const logger = Logger.make(({ logLevel, message }) => {
     if (logLevel === "Warn") warnings.push(String(message));
@@ -122,28 +122,26 @@ it.effect("offers nothing, and says why once, when the data dir sits inside a Gi
   return Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const checkout = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-scratch-repo-" });
+    const sandbox = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-scratch-repo-" });
+    const checkout = path.join(sandbox, "checkout");
+    yield* fileSystem.makeDirectory(checkout);
     yield* git(checkout, ["init", "--quiet"]);
-    const baseDir = path.join(checkout, ".t3");
+    const baseDir = path.join(checkout, ".exodus");
     yield* fileSystem.makeDirectory(baseDir);
-    const repositoryRoot = (yield* git(baseDir, ["rev-parse", "--show-toplevel"])).stdout.trim();
     yield* Effect.gen(function* () {
       const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
-      assert.isTrue(Option.isNone(yield* scratch.scratchRoot));
-      assert.isFalse(yield* scratch.isScratchProject(ProjectId.make("project:any")));
-      const failure = yield* Effect.flip(scratch.ensureScratchProject);
-      assert.equal(failure._tag, "ScratchUnavailableError");
-      assert.include(failure.message, baseDir);
-      // The root prefixes the data dir, so it must appear on its own.
-      assert.include(failure.message.replaceAll(baseDir, ""), repositoryRoot);
-      yield* Effect.flip(scratch.ensureScratchProject);
+      const root = Option.getOrThrow(yield* scratch.scratchRoot);
+      assert.equal(path.basename(root), ".exodus-scratch");
+      assert.equal(path.dirname(root), sandbox);
+      const created = yield* scratch.ensureScratchProject;
+      assert.isTrue(yield* scratch.isScratchProject(created.projectId));
+      assert.isFalse(root === checkout || root.startsWith(`${checkout}${path.sep}`));
     }).pipe(
       Effect.provide(
         Layer.mergeAll(layer(baseDir), Logger.layer([logger], { mergeWithExisting: false })),
       ),
     );
-    assert.equal(warnings.length, 1);
-    assert.include(warnings[0], baseDir);
+    assert.equal(warnings.length, 0);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 });
 

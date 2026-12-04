@@ -1,8 +1,15 @@
+import { ExplicitPiModelSelection } from "@exodus/contracts/execution";
 import type {
   CommandEnvelope,
   CommandError,
   CommandReceipt,
 } from "@exodus/contracts/protocol/command";
+import {
+  CommandId,
+  type BotId,
+  type ProjectId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import {
   MainUpdateModelCommand,
   SegmentUserCommands,
@@ -12,11 +19,17 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
-import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+import { readBotById } from "../../bot/identity/botStore.ts";
+import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness.ts";
+import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
+import { executionDispatchSelection } from "../../execution/binding/executionStart.ts";
+import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
+import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
+import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { applyUpdateMainModelCommand } from "../main/mainCommands.ts";
 import { readReceipt } from "../../protocol/command/CommandReceipts.ts";
 import {
@@ -25,6 +38,15 @@ import {
   type SegmentWorkspace,
   writeSegmentCommandInTx,
 } from "./segmentCommands.ts";
+
+const decodeExplicitSelection = Schema.decodeUnknownEffect(ExplicitPiModelSelection);
+
+interface EmptyThreadPlan {
+  readonly threadId: ThreadId;
+  readonly projectId: ProjectId;
+  readonly cwd: string;
+  readonly botId: BotId;
+}
 
 const commands = new Set<string>([...SegmentUserCommands, MainUpdateModelCommand]);
 export const isSegmentCommand = (command: string): command is SegmentDispatchCommandTag =>
@@ -37,7 +59,7 @@ const prepareWorkspace = Effect.fn("SegmentService.prepareWorkspace")(function* 
   fileSystem: FileSystem.FileSystem | undefined,
   managedFolders: ManagedProjectFolders["Service"] | undefined,
 ) {
-  if (!decision.grant) return { workspace: undefined, scratch: null };
+  if (!decision.grant) return { workspace: undefined, scratch: null, orchestration: undefined };
   const { existing, projectId, project, command } = decision;
   if (fileSystem === undefined) return yield* Effect.fail(unavailable);
   if (project !== undefined) {
@@ -45,16 +67,24 @@ const prepareWorkspace = Effect.fn("SegmentService.prepareWorkspace")(function* 
     if (workspace.type !== "Directory") return yield* Effect.fail(unavailable);
   }
   if (command.command === "segment.restart" && command.payload.mode === "with_summary") {
-    return { workspace: undefined, scratch: null };
+    return { workspace: undefined, scratch: null, orchestration: undefined };
   }
   if (existing !== undefined) {
     const stat = yield* fileSystem.stat(existing.cwd).pipe(Effect.mapError(() => unavailable));
     if (stat.type !== "Directory") return yield* Effect.fail(unavailable);
-    return { workspace: existing, scratch: null };
+    return { workspace: existing, scratch: null, orchestration: undefined };
   }
   const threadId = freshSegmentThreadId();
-  if (project !== undefined)
-    return { workspace: { projectId, cwd: project.cwd, threadId }, scratch: null };
+  if (project !== undefined) {
+    return {
+      workspace: { projectId, cwd: project.cwd, threadId },
+      scratch: null,
+      orchestration:
+        projectId === null
+          ? undefined
+          : { threadId, projectId, cwd: project.cwd, botId: decision.botId },
+    };
+  }
   if (managedFolders === undefined) return yield* Effect.fail(unavailable);
   const scratch = yield* managedFolders.ensureScratchProject.pipe(
     Effect.mapError(() => unavailable),
@@ -67,12 +97,63 @@ const prepareWorkspace = Effect.fn("SegmentService.prepareWorkspace")(function* 
     })
     .pipe(Effect.mapError(() => unavailable));
   const cwd = yield* Effect.fromOption(folder).pipe(Effect.mapError(() => unavailable));
-  return { workspace: { projectId, cwd, threadId } satisfies SegmentWorkspace, scratch: cwd };
+  return {
+    workspace: { projectId, cwd, threadId } satisfies SegmentWorkspace,
+    scratch: cwd,
+    orchestration: {
+      threadId,
+      projectId: scratch.projectId,
+      cwd,
+      botId: decision.botId,
+    },
+  };
 });
 
-export type SegmentDispatchCommandTag =
-  | SegmentCommand["command"]
-  | typeof MainUpdateModelCommand;
+const openEmptyOrchestrationThread = Effect.fn("SegmentService.openEmptyThread")(function* (
+  sql: SqlClient.SqlClient,
+  plan: EmptyThreadPlan,
+) {
+  const threads = yield* Effect.serviceOption(ThreadManagementService);
+  const registry = yield* Effect.serviceOption(ProviderRegistry);
+  if (Option.isNone(threads) || Option.isNone(registry)) return;
+  const [row] = yield* sql<{ readonly present: number }>`
+    SELECT 1 AS present FROM orchestration_v2_projection_threads
+    WHERE thread_id = ${plan.threadId} LIMIT 1
+  `;
+  if (row !== undefined) return;
+  const bot = yield* readBotById(plan.botId);
+  if (bot === undefined) return;
+  const providers = yield* registry.value.getProviders;
+  const readiness = evaluateBotModelReadiness(bot, providers, plan.cwd);
+  if (readiness.status !== "ready") return;
+  const model = yield* decodeExplicitSelection(readiness.model).pipe(Effect.option);
+  if (Option.isNone(model)) return;
+  yield* threads.value
+    .dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`segment-thread:${plan.threadId}`),
+      threadId: plan.threadId,
+      projectId: plan.projectId,
+      title: bot.name,
+      modelSelection: executionDispatchSelection(model.value),
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: plan.cwd,
+      createdBy: "user",
+      creationSource: "web",
+    })
+    .pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not open an empty conversation for the new binding.", {
+          threadId: plan.threadId,
+          error: String(error),
+        }),
+      ),
+    );
+});
+
+export type SegmentDispatchCommandTag = SegmentCommand["command"] | typeof MainUpdateModelCommand;
 
 export const makeSegmentDispatch = Effect.fn("SegmentService.makeDispatch")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -104,12 +185,34 @@ export const makeSegmentDispatch = Effect.fn("SegmentService.makeDispatch")(func
     return yield* Effect.acquireUseRelease(
       Effect.result(prepareWorkspace(inspected.success, fileSystem, managedFolders)),
       (prepared) =>
-        admission.admit(
-          envelope,
-          Result.isFailure(prepared)
-            ? Effect.fail(prepared.failure)
-            : writeSegmentCommandInTx(envelope, prepared.success.workspace, authorization),
-        ),
+        admission
+          .admit(
+            envelope,
+            Result.isFailure(prepared)
+              ? Effect.fail(prepared.failure)
+              : writeSegmentCommandInTx(envelope, prepared.success.workspace, authorization),
+          )
+          .pipe(
+            Effect.tap((receipt) => {
+              if (Result.isFailure(prepared) || prepared.success.orchestration === undefined) {
+                return Effect.void;
+              }
+              if (receipt.outcome.kind !== "success") return Effect.void;
+              const value = receipt.outcome.value;
+              if (
+                typeof value !== "object" ||
+                value === null ||
+                !("action" in value) ||
+                (value.action !== "created" && value.action !== "restarted")
+              ) {
+                return Effect.void;
+              }
+              return openEmptyOrchestrationThread(sql, prepared.success.orchestration).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.ignore,
+              );
+            }),
+          ),
       (prepared) =>
         Effect.gen(function* () {
           if (Result.isFailure(prepared) || fileSystem === undefined) return;

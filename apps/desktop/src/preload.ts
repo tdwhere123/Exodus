@@ -47,6 +47,19 @@ function onWindowFullscreenStateChange(listener: (fullscreen: boolean) => void):
   return () => ipcRenderer.removeListener(IpcChannels.WINDOW_FULLSCREEN_STATE_CHANNEL, handler);
 }
 
+if (clientPlatform === "linux") {
+  const syncWindowRadius = (edgeToEdge: boolean) => {
+    const root = document.documentElement;
+    if (!root) return;
+    if (edgeToEdge) root.removeAttribute("data-ex-window-radius");
+    else root.dataset.exWindowRadius = "floating";
+  };
+  window.addEventListener("DOMContentLoaded", () => syncWindowRadius(getWindowFullscreenState()), {
+    once: true,
+  });
+  onWindowFullscreenStateChange(syncWindowRadius);
+}
+
 if (clientPlatform === "darwin") {
   let fullscreen = false;
   const syncMacosTitlebarGeometry = () => {

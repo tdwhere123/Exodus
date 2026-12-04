@@ -60,7 +60,9 @@ interface LiveItemsAtomMeta {
 const liveItemsMetaByMap = new WeakMap<TimelineLiveItems, LiveItemsAtomMeta>();
 
 function isHistoricalSegmentSettled(state: EnvironmentThreadState): boolean {
-  if (state.status === "deleted" || Option.isSome(state.error)) return true;
+  if (state.status === "deleted" || state.status === "absent" || Option.isSome(state.error)) {
+    return true;
+  }
   if (state.status !== "live") return false;
   return !Option.exists(
     state.data,

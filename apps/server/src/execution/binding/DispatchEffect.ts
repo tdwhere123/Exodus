@@ -36,11 +36,22 @@ export const dispatchNative = Effect.fn("ExodusDispatchEffect.dispatchNative")(f
   // Exodus reconciles the native receipt under its dispatch lock before executing either command.
   // The creation key belongs to the binding's stable native target, not the delivery.
   if (request.create !== null) {
+    // A binding can open its empty thread before the first message. Creating it again is the
+    // same thread, so the message still has to land.
     yield* native({
       ...request.create,
       threadId,
       commandId: nativeCreateCommandId(threadId),
-    });
+    }).pipe(
+      Effect.catchIf(
+        (error) =>
+          typeof error === "object" &&
+          error !== null &&
+          "_tag" in error &&
+          error._tag === "OrchestratorThreadAlreadyExistsError",
+        () => Effect.void,
+      ),
+    );
   }
   const { worker: _worker, ...message } = request.message;
   return yield* native({

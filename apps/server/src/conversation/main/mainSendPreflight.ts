@@ -324,7 +324,7 @@ const allocateMainWorkspaceLocation = Effect.fn("ExodusMainPreflight.allocateWor
     Effect.mapError((cause) =>
       mainError(
         "configuration_unavailable",
-        { _tag: "configuration_unavailable" },
+        { _tag: "configuration_unavailable", message: cause.message },
         {
           detail: cause.message,
         },
@@ -345,7 +345,7 @@ const allocateMainWorkspaceLocation = Effect.fn("ExodusMainPreflight.allocateWor
       Effect.mapError((cause) =>
         mainError(
           "configuration_unavailable",
-          { _tag: "configuration_unavailable" },
+          { _tag: "configuration_unavailable", message: cause.message },
           {
             detail: cause.message,
           },

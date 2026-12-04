@@ -41,7 +41,10 @@ import {
   type PreparedConnection,
   type SupervisorConnectionState,
 } from "../../../../../src/host/connection/model/model.ts";
-import { recordServerClock, toServerClock } from "../../../../../src/host/settings/formatting/clock.ts";
+import {
+  recordServerClock,
+  toServerClock,
+} from "../../../../../src/host/settings/formatting/clock.ts";
 import * as ConnectionWakeups from "../../../../../src/host/connection/supervisor/wakeups.ts";
 import * as EnvironmentSupervisor from "../../../../../src/host/connection/supervisor/supervisor.ts";
 import * as Persistence from "../../../../../src/host/connection/storage/persistence.ts";
@@ -51,8 +54,15 @@ import {
   decodeOrDiscardOrchestrationCache,
 } from "../../../../../src/execution/engine/shell/cache/orchestrationCache.ts";
 import * as RpcSession from "../../../../../src/transport/rpc/session.ts";
-import { v2Now, v2Projection, v2ThreadId } from "../../../../testkit/orchestrationV2TestFixtures.ts";
-import { onThreadRequestsResolved, type ThreadRequestsResolved } from "../../../../../src/execution/engine/runtime/threadRequests.ts";
+import {
+  v2Now,
+  v2Projection,
+  v2ThreadId,
+} from "../../../../testkit/orchestrationV2TestFixtures.ts";
+import {
+  onThreadRequestsResolved,
+  type ThreadRequestsResolved,
+} from "../../../../../src/execution/engine/runtime/threadRequests.ts";
 import { EMPTY_THREAD_HISTORY_META } from "../../../../../src/execution/engine/projection/thread/threadHistoryMerge.ts";
 import * as ThreadHistoryController from "../../../../../src/execution/engine/projection/thread/threadHistoryController.ts";
 import {
@@ -803,7 +813,7 @@ describe("EnvironmentThreads", () => {
       yield* Effect.scoped(
         Effect.gen(function* () {
           const first = yield* makeHarness({ httpSnapshot: { _tag: "missing" }, resumeCache });
-          yield* awaitThreadState(first.observed, (value) => value.status === "deleted");
+          yield* awaitThreadState(first.observed, (value) => value.status === "absent");
         }),
       );
       const resumed = yield* makeHarness({
@@ -831,7 +841,7 @@ describe("EnvironmentThreads", () => {
           },
         ],
       });
-      yield* awaitThreadState(harness.observed, (value) => value.status === "deleted");
+      yield* awaitThreadState(harness.observed, (value) => value.status === "absent");
       yield* TestClock.adjust("250 millis");
       yield* TestClock.adjust("500 millis");
       const state = yield* awaitThreadState(harness.observed, (value) => value.status === "live");
@@ -847,7 +857,7 @@ describe("EnvironmentThreads", () => {
       socketSnapshots: true,
       httpSnapshot: { _tag: "missing" },
       failure: new Error("Thread not found"),
-      status: "deleted",
+      status: "absent",
       loads: [0, 1],
     },
     // A defect never retries on its own, so the socket-only open resubscribes once.
@@ -856,7 +866,7 @@ describe("EnvironmentThreads", () => {
       socketSnapshots: true,
       httpSnapshot: { _tag: "missing" },
       failure: TEST_DEFECT,
-      status: "deleted",
+      status: "absent",
       loads: [0, 1],
     },
     // Authorization failures are never retried, so the error must show at once.
@@ -899,7 +909,8 @@ describe("EnvironmentThreads", () => {
         yield* TestClock.adjust("250 millis");
         const settled = yield* awaitThreadState(
           harness.observed,
-          (value) => value.status === "deleted" || Option.isSome(value.error),
+          (value) =>
+            value.status === "deleted" || value.status === "absent" || Option.isSome(value.error),
         );
         expect(settled.status).toBe(status);
         expect(yield* Ref.get(harness.loaderCalls)).toBe(after);
@@ -948,9 +959,9 @@ describe("EnvironmentThreads", () => {
       yield* harness.replaceSession;
       const settled = yield* awaitThreadState(
         harness.observed,
-        (value) => value.status === "deleted",
+        (value) => value.status === "absent",
       );
-      expect(settled.status).toBe("deleted");
+      expect(settled.status).toBe("absent");
       expect(yield* Ref.get(harness.loaderCalls)).toBe(1);
     }),
   );

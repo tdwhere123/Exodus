@@ -61,6 +61,9 @@ function toTimelineNativeThreadState(
   if (state.status === "deleted") {
     return { kind: "error" };
   }
+  if (state.status === "absent") {
+    return { kind: "absent" };
+  }
   if (state.status === "live" && Option.isSome(state.data)) {
     return { kind: "ready" };
   }

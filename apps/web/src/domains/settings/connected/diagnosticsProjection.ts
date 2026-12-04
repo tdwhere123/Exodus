@@ -302,8 +302,7 @@ export function mapDiagnosticsFromResources(input: MapDiagnosticsInput): Diagnos
         : formatBytes(sqliteBytes)
       : UNKNOWN_METRIC;
   const cacheSizeLabel = cleanupBytes !== null ? formatBytes(cleanupBytes) : UNKNOWN_METRIC;
-  const logsSizeLabel =
-    logsBytes !== null ? formatBytes(logsBytes) : (logsDirectoryPath ?? UNKNOWN_METRIC);
+  const logsSizeLabel = logsBytes !== null ? formatBytes(logsBytes) : UNKNOWN_METRIC;
 
   const diagnosticsSummaryText = buildDiagnosticsSummaryText({
     appDisplayName,

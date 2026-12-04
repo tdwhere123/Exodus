@@ -112,6 +112,8 @@ export function SendStatusPill({ state }: { readonly state: ComposerSendState })
         <T>Loading conversation state…</T>
       ) : state.reason === "thread_unavailable" ? (
         <T>Conversation state unavailable. Try again after reconnecting.</T>
+      ) : state.reason === "configuration_unavailable" ? (
+        <T>Could not prepare a workspace for this conversation.</T>
       ) : (
         <T>Not sent. Draft preserved.</T>
       )}

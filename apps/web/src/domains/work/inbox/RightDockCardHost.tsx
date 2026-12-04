@@ -20,6 +20,7 @@ export interface RightDockCardHostProps {
   readonly onOpenChange?: (open: boolean) => void;
   readonly mode?: FloatingDetailsMode;
   readonly placement?: FloatingDetailsCardPlacement | null;
+  readonly portalContainer?: HTMLElement | null;
   readonly anchor?: RefObject<Element | null>;
   readonly handle?: ReturnType<typeof PopoverCreateHandle>;
   readonly width?: number;

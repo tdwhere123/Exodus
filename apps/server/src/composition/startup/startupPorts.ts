@@ -1,11 +1,16 @@
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import { HtmlPreviewBrowser } from "../../content/artifact/HtmlRender.ts";
 import { HtmlProjectFiles } from "../../content/artifact/projectFiles.ts";
-import { AssetFavicon, AssetTurnItems, AssetWorkspace } from "../../content/media/assetWorkspace.ts";
+import {
+  AssetFavicon,
+  AssetTurnItems,
+  AssetWorkspace,
+} from "../../content/media/assetWorkspace.ts";
 import { SpeechTextGeneration } from "../../content/media/speech/lexicon/postProcessing.ts";
 import { OrchestratorV2 } from "../../execution/engine/commands/router/Orchestrator.ts";
 import * as ProviderRegistry from "../../execution/provider/registry/ProviderRegistry.ts";
@@ -75,9 +80,10 @@ export const layerHtmlPreviewBrowser = Layer.effect(
       "--base-dir",
       config.baseDir,
     ]);
-    const services = yield* Effect.context<
-      Effect.Services<ReturnType<typeof PreviewBrowserHost.diagnoseLaunchFailure>>
-    >();
+    const services =
+      yield* Effect.context<
+        Effect.Services<ReturnType<typeof PreviewBrowserHost.diagnoseLaunchFailure>>
+      >();
     const diagnoseLaunchFailure = Effect.fn("HtmlPreviewBrowser.diagnoseLaunchFailure")(
       (input: { readonly executable: string; readonly output: string }) =>
         PreviewBrowserHost.diagnoseLaunchFailure({ ...input, setupCommand }).pipe(
@@ -100,8 +106,11 @@ export const layerHtmlProjectFiles = Layer.effect(
     const path = yield* Path.Path;
     const projects = yield* ProjectStore.ProjectStoreV2;
     const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+    const probedScratch = yield* folders.scratchRoot;
     return {
-      scratchRoot: ManagedProjectFolders.scratchFolderRoot(config.baseDir, path),
+      scratchRoot: Option.getOrElse(probedScratch, () =>
+        ManagedProjectFolders.scratchFolderRoot(config.baseDir, path),
+      ),
       isScratchProject: folders.isScratchProject,
       getProject: projects.get,
     };

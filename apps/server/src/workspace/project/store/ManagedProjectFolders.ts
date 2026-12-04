@@ -37,7 +37,7 @@ export class ScratchUnavailableError extends Schema.TaggedError<ScratchUnavailab
     if (this.repositoryRoot === undefined) {
       return "Threads without a project are not available on this environment.";
     }
-    return `Threads without a project are off because the Exodus home ${this.baseDir} is inside the Git repository ${this.repositoryRoot}. If that repository was created by mistake, move ${this.repositoryRoot}/.git out of the way; otherwise point EXODUS_HOME (or --base-dir) at a folder outside it. Then restart Exodus.`;
+    return `Threads without a project are unavailable because a workspace could not be placed outside the Git repository ${this.repositoryRoot}.`;
   }
 }
 
@@ -252,21 +252,49 @@ const make = Effect.gen(function* () {
     }
   });
 
-  // Scratch inside a checkout would inherit its git status and checkpoints; require a data dir outside work trees.
+  // A scratch folder inside a checkout inherits that checkout's git status. A Bot is not
+  // bound to one project, so a home that sits inside a repo still gets a workspace
+  // beside the outermost repository. Nothing here moves or deletes a .git directory.
+  const withinRoot = (root: string, candidate: string) => {
+    const relative = path.relative(root, candidate);
+    return (
+      relative === "" ||
+      (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative))
+    );
+  };
+  const scratchBesideRepository = Effect.fn("ManagedProjectFolders.scratchBesideRepository")(
+    function* (repositoryRoot: string) {
+      let outer = repositoryRoot;
+      for (;;) {
+        const parent = path.dirname(outer);
+        if (parent === outer) break;
+        const parentRoot = yield* gitWorkflow
+          .repositoryRoot(parent)
+          .pipe(Effect.catchIf(isGitMissing, () => Effect.succeed(null)));
+        if (parentRoot === null) break;
+        outer = parentRoot;
+      }
+      const parent = path.dirname(outer);
+      const outside = parent === outer ? null : path.resolve(parent, ".exodus-scratch");
+      if (outside === null || withinRoot(outer, outside)) {
+        const unavailable = new ScratchUnavailableError({
+          baseDir: config.baseDir,
+          repositoryRoot: outer,
+        });
+        return yield* Effect.logWarning(unavailable.message).pipe(
+          Effect.as(Result.fail(unavailable)),
+        );
+      }
+      return Result.succeed(outside);
+    },
+  );
   const [probe, invalidate] = yield* Effect.cachedInvalidateWithTTL(
     gitWorkflow.repositoryRoot(config.baseDir).pipe(
       Effect.catchIf(isGitMissing, () => Effect.succeed(null)),
-      Effect.flatMap(
-        (repositoryRoot): Effect.Effect<Result.Result<string, ScratchUnavailableError>> => {
-          if (repositoryRoot === null) {
-            return Effect.succeed(Result.succeed(scratchFolderRoot(config.baseDir, path)));
-          }
-          const unavailable = new ScratchUnavailableError({
-            baseDir: config.baseDir,
-            repositoryRoot,
-          });
-          return Effect.logWarning(unavailable.message).pipe(Effect.as(Result.fail(unavailable)));
-        },
+      Effect.flatMap((repositoryRoot) =>
+        repositoryRoot === null
+          ? Effect.succeed(Result.succeed(scratchFolderRoot(config.baseDir, path)))
+          : scratchBesideRepository(repositoryRoot),
       ),
     ),
     // A failed git check (say, a timeout on a busy machine) is not an answer; ask again next time.

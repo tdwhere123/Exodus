@@ -51,7 +51,16 @@ export function classifyComposerSendReceipt(
     if (error._tag === "unknown_outcome") {
       return { kind: "unknown", accepted: false, requestId: error.requestId };
     }
-    return { kind: "error", accepted: false, reason: error._tag };
+    const message =
+      "message" in error && typeof error.message === "string" && error.message.length > 0
+        ? error.message
+        : undefined;
+    return {
+      kind: "error",
+      accepted: false,
+      reason: error._tag,
+      ...(message === undefined ? {} : { message }),
+    };
   }
 
   const acceptedKind = isAcceptedQueuedSend(context) ? "accepted_queued" : "accepted_running";
@@ -124,9 +133,19 @@ export function classifyComposerDispatchResult(
 
   const failure = Cause.squash(result.cause);
   if (isCommandError(failure)) {
-    return failure._tag === "unknown_outcome"
-      ? { kind: "unknown", accepted: false, requestId: failure.requestId }
-      : { kind: "error", accepted: false, reason: failure._tag };
+    if (failure._tag === "unknown_outcome") {
+      return { kind: "unknown", accepted: false, requestId: failure.requestId };
+    }
+    const message =
+      "message" in failure && typeof failure.message === "string" && failure.message.length > 0
+        ? failure.message
+        : undefined;
+    return {
+      kind: "error",
+      accepted: false,
+      reason: failure._tag,
+      ...(message === undefined ? {} : { message }),
+    };
   }
   if (
     typeof failure === "object" &&

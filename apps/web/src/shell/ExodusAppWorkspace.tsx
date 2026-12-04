@@ -27,6 +27,7 @@ import { ConnectedOnboardingFlow } from "~/domains/relations/onboarding/Connecte
 import { ConnectedSettingsOverlay } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import type { SettingsSectionId } from "~/domains/settings/settingsTypes";
 import { registerAutomationReportL1Card } from "~/domains/work/automation/connected/AutomationReportCardL1";
+import { useActivityRightDock } from "~/domains/work/inbox/activityRightDock";
 import { ConnectedInboxHost } from "~/domains/work/inbox/ConnectedInboxHost";
 import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
 import { useTheme } from "~/appearance/useTheme";
@@ -322,6 +323,9 @@ export function ExodusAppWorkspace() {
   const showWorkbenchToggle = projectId !== null || hasOpenResources;
   const toggleCompanion = () =>
     setRightDockSlot((current) => (current === "companion" ? null : "companion"));
+  const dockOpen =
+    rightDockSlot !== null && (rightDockSlot !== "companion" || companionContent !== null);
+  const activityDock = useActivityRightDock(dockOpen);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- selects the first available Bot's Main conversation once per environment when ready with no active target
   useEffect(() => {
@@ -389,6 +393,8 @@ export function ExodusAppWorkspace() {
               handle: rightDockHandle,
               alignOffset: 10,
               popoverSideOffset: 17,
+              placement: activityDock.placement,
+              portalContainer: activityDock.portalContainer,
             }}
             renderAnchor={(inboxAnchor) => (
               <>

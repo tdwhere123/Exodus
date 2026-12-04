@@ -1,6 +1,14 @@
 import { useGT } from "gt-react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
   Group,
@@ -22,6 +30,11 @@ import {
   PANEL_TRANSITION,
   useExodusReducedMotion,
 } from "~/ui/motion/motionTokens";
+import {
+  bindActivityColumn,
+  readActivityDockReserve,
+  subscribeActivityColumn,
+} from "./layout/activityColumn";
 import { useSeparatorResize } from "./layout/useSeparatorResize";
 import {
   CENTER_ACTIVITY_MIN_WIDTH_PX,
@@ -197,6 +210,11 @@ export function PanelsLayoutSurface({
   onCloseSheet,
 }: PanelsLayoutSurfaceProps) {
   const gt = useGT();
+  const rightDockReserve = useSyncExternalStore(
+    subscribeActivityColumn,
+    readActivityDockReserve,
+    () => null,
+  );
   const reducedMotion = useExodusReducedMotion();
   const [appliedFrame, setAppliedFrame] = useState<LayoutFrame>(frame);
   const groupRef = useGroupRef();
@@ -353,7 +371,19 @@ export function PanelsLayoutSurface({
         onLayoutChanged={handleLayoutChanged}
       >
         <Panel key="activity" id="activity" minSize={activityMinSize} data-ex-activity-panel="">
-          <div ref={activityDropRef} data-ex-activity-column="">
+          <div
+            ref={(element) => {
+              activityDropRef?.(element);
+              bindActivityColumn(element);
+            }}
+            data-ex-activity-column=""
+            {...(rightDockReserve === null ? {} : { "data-right-dock": "open" })}
+            style={
+              rightDockReserve === null
+                ? undefined
+                : ({ "--ex-right-dock-reserve": rightDockReserve } as CSSProperties)
+            }
+          >
             {activityHeader}
             <LayoutOutletContainer
               slot="activity"

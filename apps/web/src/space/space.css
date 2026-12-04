@@ -110,6 +110,10 @@
   background-color: var(--ex-canvas);
 }
 
+[data-exodus-shell] [data-ex-activity-column][data-right-dock="open"] [data-slot="conversation-timeline-stage"] {
+  padding-inline-end: var(--ex-right-dock-reserve);
+}
+
 [data-exodus-shell] [data-ex-activity-tabs] {
   display: flex;
   align-items: stretch;

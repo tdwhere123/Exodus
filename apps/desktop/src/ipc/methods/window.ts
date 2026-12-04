@@ -134,8 +134,13 @@ export const getWindowFullscreenState = DesktopIpc.makeSyncIpcMethod({
   result: Schema.Boolean,
   handler: Effect.fn("desktop.ipc.window.getWindowFullscreenState")(function* () {
     const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const window = yield* electronWindow.currentMainOrFirst;
-    return Option.isSome(window) && window.value.isFullScreen();
+    return (
+      Option.isSome(window) &&
+      (window.value.isFullScreen() ||
+        (environment.platform === "linux" && window.value.isMaximized()))
+    );
   }),
 });
 

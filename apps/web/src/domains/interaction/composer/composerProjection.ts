@@ -270,6 +270,9 @@ function resolveThreadLoadState(input: {
     if (input.threadState.status === "deleted") {
       return { loadState: { status: "error" }, thread: undefined };
     }
+    if (input.threadState.status === "absent") {
+      return { loadState: { status: "no_thread" }, thread: undefined };
+    }
     if (Option.isSome(input.threadState.data)) {
       return { loadState: { status: "ready" }, thread: input.threadState.data.value };
     }

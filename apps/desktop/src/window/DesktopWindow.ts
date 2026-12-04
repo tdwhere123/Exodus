@@ -355,7 +355,9 @@ function syncWindowAppearance(
       return;
     }
 
-    window.setBackgroundColor(getInitialWindowBackgroundColor(shouldUseDarkColors));
+    window.setBackgroundColor(
+      platform === "linux" ? "#00000000" : getInitialWindowBackgroundColor(shouldUseDarkColors),
+    );
     const { titleBarOverlay } = getWindowTitleBarOptions(shouldUseDarkColors, platform);
     if (hasTitleBarOverlay && typeof titleBarOverlay === "object") {
       window.setTitleBarOverlay(titleBarOverlay);
@@ -484,7 +486,11 @@ export const make = Effect.gen(function* () {
       show: false,
       autoHideMenuBar: true,
       ...(environment.platform === "darwin" ? { disableAutoHideCursor: true } : {}),
-      backgroundColor: getInitialWindowBackgroundColor(shouldUseDarkColors),
+      ...(environment.platform === "linux" ? { transparent: true } : {}),
+      backgroundColor:
+        environment.platform === "linux"
+          ? "#00000000"
+          : getInitialWindowBackgroundColor(shouldUseDarkColors),
       ...iconOption,
       title: environment.displayName,
       ...getWindowTitleBarOptions(shouldUseDarkColors, environment.platform),
@@ -877,6 +883,20 @@ export const make = Effect.gen(function* () {
         syncMacosWindowButtons(window);
         window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, false);
       });
+    }
+
+    if (environment.platform === "linux") {
+      const publishEdgeToEdge = () => {
+        if (window.isDestroyed()) return;
+        window.webContents.send(
+          WINDOW_FULLSCREEN_STATE_CHANNEL,
+          window.isFullScreen() || window.isMaximized(),
+        );
+      };
+      window.on("enter-full-screen", publishEdgeToEdge);
+      window.on("leave-full-screen", publishEdgeToEdge);
+      window.on("maximize", publishEdgeToEdge);
+      window.on("unmaximize", publishEdgeToEdge);
     }
 
     let developmentLoadRetryIndex = 0;
