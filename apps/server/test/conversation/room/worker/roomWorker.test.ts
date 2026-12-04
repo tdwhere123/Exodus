@@ -20,6 +20,7 @@ import {
   Revision,
   RoomId,
   SourceId,
+  WorkAttemptId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -37,6 +38,7 @@ import { ManagedProjectFolders } from "../../../../src/workspace/project/store/M
 import { ProviderInstanceRegistry } from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
+import * as EffectOutboxV2 from "../../../../src/execution/engine/journal/EffectOutbox.ts";
 import { makeCommandDispatch } from "../../../../src/composition/runtime/CommandDispatch.ts";
 import { layerWorkBotParticipant } from "../../../../src/composition/runtime/botLifecycleParticipants.ts";
 import {
@@ -110,6 +112,7 @@ const baseLayer = Layer.mergeAll(
 
 const testLayer = baseLayer.pipe(
   Layer.provide(layerWorkBotParticipant),
+  Layer.provideMerge(EffectOutboxV2.layer),
   Layer.provideMerge(authTestLayer),
   Layer.provideMerge(NodeServices.layer),
 );
@@ -276,7 +279,7 @@ const startRoomWorkerItem = Effect.fn("RoomWorkerTest.startItem")(function* (inp
   }
   const value = receipt.outcome.value as {
     readonly workItem: { readonly workItemId: WorkItemId };
-    readonly attempt: { readonly childThreadId: ThreadId };
+    readonly attempt: { readonly attemptId: WorkAttemptId; readonly childThreadId: ThreadId };
   };
   return value;
 });
@@ -325,12 +328,17 @@ const simulateWorkerCompleted = Effect.fn("RoomWorkerTest.completeWorker")(funct
   return sourceId;
 });
 
-const canReview = Effect.fn("RoomWorkerTest.canReview")(function* (threadId: ThreadId, sourceId: SourceId) {
+const canReview = Effect.fn("RoomWorkerTest.canReview")(function* (
+  threadId: ThreadId,
+  sourceId: SourceId,
+) {
   const auth = yield* SourceAuthorization;
   const caller = yield* auth.readLiveCallerByThread(threadId);
   const source = yield* lookupFormalSource(sourceId);
   if (source === undefined) return yield* Effect.die("Expected a formal Worker result");
-  return caller !== undefined && (yield* auth.authorizeSourceRead(caller, source)).decision === "allow";
+  return (
+    caller !== undefined && (yield* auth.authorizeSourceRead(caller, source)).decision === "allow"
+  );
 });
 
 it.effect(
@@ -350,12 +358,16 @@ it.effect(
         resultText: "Found clean module boundaries in Alpha repo.",
       });
 
-      yield* reconcileRoomRecoveries({ roomId: fixture.room.roomId }).pipe(Effect.provide(EventStore.layer));
+      yield* reconcileRoomRecoveries({ roomId: fixture.room.roomId }).pipe(
+        Effect.provide(EventStore.layer),
+      );
       expect(yield* sql`SELECT message_id FROM exodus_room_messages`).toEqual([]);
       expect(yield* lookupFormalSource(workerSourceId)).toMatchObject({
         owner: { kind: "restricted_work", workItemId: workItem.workItemId },
         author: {
-          kind: "worker", attemptId: attempt.attemptId, responsibleBotId: BOT_WORKER,
+          kind: "worker",
+          attemptId: attempt.attemptId,
+          responsibleBotId: BOT_WORKER,
           dispatchedByBotId: BOT_WORKER,
         },
       });
@@ -407,42 +419,44 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect("blocks Room result review when the responsible member is removed or loses its grant", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const rooms = yield* RoomCrudService.RoomCrudService;
-    const dispatch = yield* makeCommandDispatch(operatorPrincipal);
-    const fixture = yield* seedRoomWorkerFixture();
+it.effect(
+  "blocks Room result review when the responsible member is removed or loses its grant",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const rooms = yield* RoomCrudService.RoomCrudService;
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+      const fixture = yield* seedRoomWorkerFixture();
 
-    // Grant-revoked case
-    const firstWorker = yield* startRoomWorkerItem({
-      ...fixture,
-      requestId: "req-start-worker-grant-revoked",
-    });
-    const firstSource = yield* simulateWorkerCompleted({
-      workItemId: firstWorker.workItem.workItemId,
-      childThreadId: firstWorker.attempt.childThreadId,
-      resultText: "Worker output after grant revocation",
-    });
-    const revokeReceipt = yield* dispatch({
-      command: RevokeBotProjectCommand,
-      requestId: RequestId.make("req-revoke-worker-grant"),
-      expectedVersion: Revision.make(1),
-      payload: {
-        botId: BOT_WORKER,
-        projectId: PROJECT_A,
-        reason: "Revoke grant before Room posting",
-      },
-    } satisfies CommandEnvelope);
-    expect(revokeReceipt.outcome.kind, JSON.stringify(revokeReceipt.outcome)).toBe("success");
+      // Grant-revoked case
+      const firstWorker = yield* startRoomWorkerItem({
+        ...fixture,
+        requestId: "req-start-worker-grant-revoked",
+      });
+      const firstSource = yield* simulateWorkerCompleted({
+        workItemId: firstWorker.workItem.workItemId,
+        childThreadId: firstWorker.attempt.childThreadId,
+        resultText: "Worker output after grant revocation",
+      });
+      const revokeReceipt = yield* dispatch({
+        command: RevokeBotProjectCommand,
+        requestId: RequestId.make("req-revoke-worker-grant"),
+        expectedVersion: Revision.make(1),
+        payload: {
+          botId: BOT_WORKER,
+          projectId: PROJECT_A,
+          reason: "Revoke grant before Room posting",
+        },
+      } satisfies CommandEnvelope);
+      expect(revokeReceipt.outcome.kind, JSON.stringify(revokeReceipt.outcome)).toBe("success");
 
-    expect(yield* canReview(fixture.roomThreadId, firstSource)).toBe(false);
+      expect(yield* canReview(fixture.roomThreadId, firstSource)).toBe(false);
 
-    // Re-grant and establish a fresh valid binding for second check, then remove responsible Bot from Room.
-    yield* grantProject(BOT_WORKER, PROJECT_A, "req-regrant-worker-a");
-    const refreshedBindingId = BindingId.make("binding-room-worker-origin-2");
-    const refreshedThreadId = ThreadId.make("thread-room-worker-origin-2");
-    yield* sql`
+      // Re-grant and establish a fresh valid binding for second check, then remove responsible Bot from Room.
+      yield* grantProject(BOT_WORKER, PROJECT_A, "req-regrant-worker-a");
+      const refreshedBindingId = BindingId.make("binding-room-worker-origin-2");
+      const refreshedThreadId = ThreadId.make("thread-room-worker-origin-2");
+      yield* sql`
       INSERT INTO exodus_execution_bindings (
         binding_id, conversation_id, bot_id, kind, generation, project_id, cwd, thread_id,
         status, version, created_at, updated_at
@@ -451,29 +465,29 @@ it.effect("blocks Room result review when the responsible member is removed or l
         ${PROJECT_A}, '/workspace', ${refreshedThreadId}, 'valid', 1, ${timestamp}, ${timestamp}
       )
     `;
-    const secondWorker = yield* startRoomWorkerItem({
-      room: fixture.room,
-      roomBindingId: refreshedBindingId,
-      roomThreadId: refreshedThreadId,
-      parentRunId: RunId.make("run-room-worker-parent-2"),
-      bindingGeneration: 2,
-      requestId: "req-start-worker-member-removed",
-    });
-    const secondSource = yield* simulateWorkerCompleted({
-      workItemId: secondWorker.workItem.workItemId,
-      childThreadId: secondWorker.attempt.childThreadId,
-      resultText: "Worker output after member removal",
-    });
-    yield* rooms.removeMember({
-      roomId: fixture.room.roomId,
-      botId: BOT_WORKER,
-      expectedRevision: fixture.room.revision,
-    });
-    expect(yield* canReview(refreshedThreadId, secondSource)).toBe(false);
-    expect(
-      yield* sql`SELECT COUNT(*) AS count FROM exodus_room_messages WHERE room_id = ${fixture.room.roomId}`,
-    ).toEqual([{ count: 0 }]);
-  }).pipe(Effect.provide(testLayer)),
+      const secondWorker = yield* startRoomWorkerItem({
+        room: fixture.room,
+        roomBindingId: refreshedBindingId,
+        roomThreadId: refreshedThreadId,
+        parentRunId: RunId.make("run-room-worker-parent-2"),
+        bindingGeneration: 2,
+        requestId: "req-start-worker-member-removed",
+      });
+      const secondSource = yield* simulateWorkerCompleted({
+        workItemId: secondWorker.workItem.workItemId,
+        childThreadId: secondWorker.attempt.childThreadId,
+        resultText: "Worker output after member removal",
+      });
+      yield* rooms.removeMember({
+        roomId: fixture.room.roomId,
+        botId: BOT_WORKER,
+        expectedRevision: fixture.room.revision,
+      });
+      expect(yield* canReview(refreshedThreadId, secondSource)).toBe(false);
+      expect(
+        yield* sql`SELECT COUNT(*) AS count FROM exodus_room_messages WHERE room_id = ${fixture.room.roomId}`,
+      ).toEqual([{ count: 0 }]);
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect("keeps a projectless Worker result restricted after the Room is mounted", () =>

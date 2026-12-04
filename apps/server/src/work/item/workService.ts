@@ -42,8 +42,14 @@ import {
   type PendingWorkerDispatchPayload,
 } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
-import { CommandAdmission, type PreconditionError } from "../../execution/binding/CommandAdmission.ts";
-import { requireActiveBot, requireExpectedVersion } from "../../protocol/command/CommandPreconditions.ts";
+import {
+  CommandAdmission,
+  type PreconditionError,
+} from "../../execution/binding/CommandAdmission.ts";
+import {
+  requireActiveBot,
+  requireExpectedVersion,
+} from "../../protocol/command/CommandPreconditions.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import {
   fingerprintRequest,
@@ -51,6 +57,7 @@ import {
   readInternalReceipt,
   readReceipt,
 } from "../../protocol/command/CommandReceipts.ts";
+import { readFrozenWorkerPrompt } from "../result/workCompletion.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import {
   WorkBotParticipant,
@@ -60,7 +67,6 @@ import {
   invalidateWorkerBindingInTx,
   prepareWorkerAttempt,
   prepareWorkerAttemptForGrantResume,
-  readFrozenWorkerPrompt,
   readWorkerOrigin,
   requireWorkflowAncestorBotsInTx,
   resolveOriginWorkOrigin,
@@ -151,7 +157,9 @@ const withWorkflowAncestorBots = (
   options?: StartWorkerOptions,
 ): StartWorkerActor => {
   if (actor.kind !== "workflow_step") return actor;
-  const merged = [...new Set([...(actor.ancestorBotIds ?? []), ...(options?.ancestorBotIds ?? [])])];
+  const merged = [
+    ...new Set([...(actor.ancestorBotIds ?? []), ...(options?.ancestorBotIds ?? [])]),
+  ];
   return merged.length === 0
     ? { kind: actor.kind, runId: actor.runId, stepName: actor.stepName }
     : { kind: actor.kind, runId: actor.runId, stepName: actor.stepName, ancestorBotIds: merged };
@@ -179,9 +187,7 @@ export class WorkService extends Context.Service<
       request: ProjectGrantRequest,
       pendingPayload: PendingWorkerDispatchPayload,
     ) => Effect.Effect<PreparedWorkItemApprovalResume, PreconditionError>;
-    readonly admitResumedWorkerInTx: (
-      resume: PreparedWorkItemApprovalResume,
-    ) => Effect.Effect<
+    readonly admitResumedWorkerInTx: (resume: PreparedWorkItemApprovalResume) => Effect.Effect<
       {
         readonly attemptId: WorkAttempt["attemptId"];
         readonly value: {
@@ -191,7 +197,9 @@ export class WorkService extends Context.Service<
           readonly childThreadId: WorkAttempt["childThreadId"];
         };
         readonly changes: ReadonlyArray<DomainProjectionChange>;
-        readonly effects: Effect.Success<ReturnType<typeof admitResumedWorkerAttemptInTx>>["effects"];
+        readonly effects: Effect.Success<
+          ReturnType<typeof admitResumedWorkerAttemptInTx>
+        >["effects"];
       },
       PreconditionError | SqlError,
       SqlClient.SqlClient
@@ -246,7 +254,9 @@ const make = Effect.gen(function* () {
   ) {
     if (payload.projectId === null) return yield* Effect.fail(invalidated);
     const origin =
-      payload.origin.conversationId === null ? null : yield* readWorkerOrigin(payload.origin, actor);
+      payload.origin.conversationId === null
+        ? null
+        : yield* readWorkerOrigin(payload.origin, actor);
     yield* requireActiveBot(payload.responsibleBotId, preflight.botVersion);
     yield* requireWorkflowAncestorBotsInTx(actor, payload.projectId);
     const parent = yield* resolveParent(origin, actor, preflight.parent?.runId ?? null, false);
@@ -527,10 +537,12 @@ const make = Effect.gen(function* () {
             Effect.mapError(() => internalFault),
           );
     const modelSelection = payload.modelSelection ?? frozen?.modelSelection;
-    const prompt = payload.prompt ?? (yield* readFrozenWorkerPrompt(previous, item, frozen?.workerRequiredArtifacts).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.mapError(() => internalFault),
-    ));
+    const prompt =
+      payload.prompt ??
+      (yield* readFrozenWorkerPrompt(previous, item, frozen?.workerRequiredArtifacts).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(() => internalFault),
+      ));
     if (!prompt) return yield* Effect.fail(unavailable);
     const retryStartPayload: StartWorkerPayload = {
       origin: item.origin,
@@ -567,7 +579,8 @@ const make = Effect.gen(function* () {
         if (
           currentItem === undefined ||
           currentItem.currentAttemptId !== previous.attemptId ||
-          (currentItem.status === "waiting" && currentItem.waitingReason === "project_grant_approval")
+          (currentItem.status === "waiting" &&
+            currentItem.waitingReason === "project_grant_approval")
         ) {
           return yield* Effect.fail(invalidated);
         }

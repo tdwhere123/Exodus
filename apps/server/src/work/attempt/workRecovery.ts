@@ -121,7 +121,7 @@ const reconcileAttempt = Effect.fn("WorkStartupRecovery.reconcileAttempt")(funct
   const result =
     status === "completed"
       ? yield* settleWorkerResultInTx(attempt.childThreadId, attached.workItem, run.id, now)
-      : { outcome: status, result: null };
+      : { outcome: status as "failed" | "cancelled" | "interrupted", result: null };
   const terminal = yield* recordAttemptTerminalInTx({
     attemptId,
     ...result,

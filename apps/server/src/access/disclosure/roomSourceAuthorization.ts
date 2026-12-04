@@ -3,12 +3,17 @@ import { THIN_OBSERVATION_WAKE_MAX_REFS } from "@exodus/contracts/observation";
 import type {
   BotId,
   ObservationDeliveryId,
+  ProjectId,
   RoomId,
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
 import type { SourceRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+
+// New resources can outlive the Room delivery binding that originally made them visible.
+export const requiresRoomMembership = (source: SourceRef) =>
+  source.locator.kind === "environment_event" || source.metadata !== undefined;
 
 export const hasLiveRoomSourceMembershipInTx = Effect.fn(
   "SourceAuthorization.hasLiveRoomSourceMembership",
@@ -23,6 +28,21 @@ export const hasLiveRoomSourceMembershipInTx = Effect.fn(
       AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
   `;
   return member !== undefined;
+});
+
+export const hasLiveRoomWorkMembershipInTx = Effect.fn(
+  "SourceAuthorization.hasLiveRoomWorkMembership",
+)(function* (roomId: RoomId, botId: BotId, projectId: ProjectId | null) {
+  const sql = yield* SqlClient.SqlClient;
+  const [liveRoom] = yield* sql`
+    SELECT 1 FROM exodus_rooms AS room
+    JOIN exodus_room_members AS member ON member.room_id = room.room_id
+    JOIN exodus_bots AS bot ON bot.bot_id = member.bot_id
+    WHERE room.room_id = ${roomId} AND room.project_id IS ${projectId}
+      AND member.bot_id = ${botId} AND member.status = 'active'
+      AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
+  `;
+  return liveRoom !== undefined;
 });
 
 export const hasRoomConversationSourceReadInTx = Effect.fn(

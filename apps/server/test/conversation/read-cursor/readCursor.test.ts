@@ -58,12 +58,18 @@ import {
   type VerifiedHumanPrincipal,
 } from "../../../src/access/session/HumanPrincipal.ts";
 import { createBotInTx } from "../../../src/bot/identity/botStore.ts";
-import { LifecycleService, layer as lifecycleLayer } from "../../../src/bot/lifecycle/lifecycleService.ts";
+import {
+  LifecycleService,
+  layer as lifecycleLayer,
+} from "../../../src/bot/lifecycle/lifecycleService.ts";
 import { readDeletionJobInTx } from "../../../src/bot/lifecycle/lifecycleStore.ts";
 import * as Persona from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { layerBotLifecycleParticipants } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
-import { layerRichContentSources, layerSnapshotPersonaVersions } from "../../../src/composition/runtime/runtimePorts.ts";
+import {
+  layerRichContentSources,
+  layerSnapshotPersonaVersions,
+} from "../../../src/composition/runtime/runtimePorts.ts";
 import * as Migrations from "../../../src/composition/startup/migrations/Migrations.ts";
 import { RichContentService } from "../../../src/content/rich/richContentService.ts";
 import * as ConversationReadCursorObserver from "../../../src/conversation/read-cursor/readCursorObserver.ts";
@@ -77,8 +83,10 @@ import {
   readConversationReadStateInTx,
 } from "../../../src/conversation/read-cursor/readCursorStore.ts";
 import { createRoomInTx } from "../../../src/conversation/room/crud/roomStore.ts";
-import { beginRoomReply, commitRoomReply } from "../../../src/conversation/room/timeline/roomReplyPublisher.ts";
-import { discloseRoomWorkerResult } from "../../../src/conversation/room/worker/roomWorkerDisclosure.ts";
+import {
+  beginRoomReply,
+  commitRoomReply,
+} from "../../../src/conversation/room/timeline/roomReplyPublisher.ts";
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import * as ThreadCommandExecutor from "../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import { makeDeleteProjectThread } from "../../../src/execution/engine/commands/thread/ThreadDeletion.ts";
@@ -341,37 +349,39 @@ const seedNativeThread = Effect.fn("ReadCursorTest.seedNativeThread")(function* 
   const now = DateTime.makeUnsafe(T0);
   const instanceId = ProviderInstanceId.make("pi");
   yield* sink.write({
-    events: [{
-      id: EventId.make(`created:${threadId}`),
-      type: "thread.created",
-      threadId,
-      occurredAt: now,
-      payload: {
-        id: threadId,
-        title,
-        projectId,
-        createdBy: "user",
-        creationSource: "web",
-        providerInstanceId: instanceId,
-        modelSelection: { instanceId, model: TrimmedNonEmptyString.make("local/fixture") },
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        activeProviderThreadId: null,
-        lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
-        forkedFrom: null,
-        createdAt: now,
-        updatedAt: now,
-        archivedAt: null,
-        deletedAt: null,
-        settledOverride: null,
-        settledAt: null,
-        snoozedUntil: null,
-        snoozedAt: null,
-        lastVisitedAt: null,
+    events: [
+      {
+        id: EventId.make(`created:${threadId}`),
+        type: "thread.created",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: threadId,
+          title,
+          projectId,
+          createdBy: "user",
+          creationSource: "web",
+          providerInstanceId: instanceId,
+          modelSelection: { instanceId, model: TrimmedNonEmptyString.make("local/fixture") },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: null,
+          lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          deletedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          snoozedUntil: null,
+          snoozedAt: null,
+          lastVisitedAt: null,
+        },
       },
-    }],
+    ],
   });
 });
 
@@ -384,22 +394,40 @@ const seedFinalizedReply = Effect.fn("ReadCursorTest.seedFinalizedReply")(functi
   const sink = yield* EventSink.EventSinkV2;
   const runId = RunId.make(`run-${reply}`);
   const { messageId } = yield* seedTimelineItem({
-    threadId, runId, runOrdinal: ordinal, turnItemId: reply, ordinal, timestamp,
-    role: "assistant", status: "completed", streaming: false,
+    threadId,
+    runId,
+    runOrdinal: ordinal,
+    turnItemId: reply,
+    ordinal,
+    timestamp,
+    role: "assistant",
+    status: "completed",
+    streaming: false,
   });
   const now = DateTime.makeUnsafe(timestamp);
   yield* sink.write({
-    events: [{
-      id: EventId.make(`finalized:${reply}`),
-      type: "message.updated",
-      threadId,
-      occurredAt: now,
-      payload: {
-        id: messageId, threadId, runId, nodeId: null, role: "assistant", text: reply,
-        attachments: [], streaming: false, createdAt: now, updatedAt: now,
-        createdBy: "agent", creationSource: "provider",
+    events: [
+      {
+        id: EventId.make(`finalized:${reply}`),
+        type: "message.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: messageId,
+          threadId,
+          runId,
+          nodeId: null,
+          role: "assistant",
+          text: reply,
+          attachments: [],
+          streaming: false,
+          createdAt: now,
+          updatedAt: now,
+          createdBy: "agent",
+          creationSource: "provider",
+        },
       },
-    }],
+    ],
   });
 });
 
@@ -870,51 +898,34 @@ describe("conversation read cursor", () => {
         `;
         assert.deepStrictEqual(rowCompacted, { committedSeq: 3, readAheadJson: "[]" });
 
-        // Worker disclosure into Room emits conversation_read_state delta for seq 4.
-        const workItemId = WorkItemId.make("wi-rc-1");
-        const workSourceId = SourceId.make("src-wi-rc-1");
-        const workMsgId = NativeMessageId.make("native-msg-wi-rc-1");
-        yield* sql`
-          INSERT INTO orchestration_v2_projection_messages (
-            message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
-          ) VALUES (
-            ${workMsgId}, ${THREAD_WORK}, 'run-work-1', NULL, 'assistant', 0,
-            ${T3}, ${T3}, '{"text":"Worker disclosure summary"}'
-          )
-        `;
-        yield* sql`
-          INSERT INTO exodus_source_refs (
-            source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-            author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
-          ) VALUES (
-            ${workSourceId}, 'restricted_work', ${workItemId}, 'thread_message', ${THREAD_WORK}, ${workMsgId},
-            'bot', ${BOT_SECOND}, 1, 'd-wi', 'committed', ${T3}, NULL
-          )
-        `;
-        yield* sql`
-          INSERT INTO exodus_work_items (
-            work_item_id, title, goal, completion_condition, origin_conversation_id, origin_binding_id,
-            origin_message_id, origin_initiator_kind, origin_initiator_bot_id, origin_delivery_id,
-            workflow_run_id, workflow_step_name, origin_audience_json, responsible_bot_id, project_id,
-            status, waiting_reason, current_attempt_id, result_source_id, result_source_revision,
-            artifacts_json, version, created_at, updated_at
-          ) VALUES (
-            ${workItemId}, 'Inspect', 'Summarize', 'Done', ${CONV_ROOM}, ${BIND_ROOM_2},
-            ${replyBeta.message.messageId}, 'bot', ${BOT_SECOND}, NULL,
-            NULL, NULL, ${JSON.stringify({ kind: "room", roomId: ROOM_ID })}, ${BOT_SECOND}, NULL,
-            'completed', NULL, NULL, ${workSourceId}, 1, '[]', 1, ${T3}, ${T3}
-          )
-        `;
-        const disclosed = yield* discloseRoomWorkerResult({
-          workItemId,
-          requestId: RequestId.make("req-disclose-rc"),
+        // Bot-reviewed Room reply after Worker review emits conversation_read_state delta for seq 4.
+        const replyWorkerReport = yield* beginRoomReply({
+          roomId: ROOM_ID,
+          botId: BOT_SECOND,
+          bindingId: BIND_ROOM_2,
+          bindingGeneration: POS_ONE,
+          nativeThreadId: THREAD_ROOM_2,
+          nativeRunId: RunId.make("run-room-worker-report"),
+          nativeMessageId: NativeMessageId.make("native-room-worker-report"),
+          bodyText: "Reviewed Worker summary",
+          requestId: RequestId.make("req-begin-worker-report"),
         });
-        assert.strictEqual(disclosed.kind, "disclosed");
+        assert.strictEqual(replyWorkerReport.kind, "published");
+        if (replyWorkerReport.kind !== "published") return;
+        const committedWorkerReport = yield* commitRoomReply({
+          roomId: ROOM_ID,
+          messageId: replyWorkerReport.message.messageId,
+          botId: BOT_SECOND,
+          bindingId: BIND_ROOM_2,
+          bindingGeneration: POS_ONE,
+          bodyText: "Reviewed Worker summary",
+          requestId: RequestId.make("req-commit-worker-report"),
+        });
+        assert.strictEqual(committedWorkerReport.kind, "committed");
         const afterWorker = yield* readConversationReadStateInTx(sql, CONV_ROOM);
         assert.strictEqual(afterWorker!.unreadCount, 1);
         assert.strictEqual(
-          afterWorker!.firstUnreadAnchor?.kind === "room_seq" &&
-            afterWorker!.firstUnreadAnchor.seq,
+          afterWorker!.firstUnreadAnchor?.kind === "room_seq" && afterWorker!.firstUnreadAnchor.seq,
           4,
         );
       }).pipe(Effect.scoped, Effect.provide(Layer.fresh(memoryDbLayer))),
@@ -1193,7 +1204,9 @@ describe("conversation read cursor", () => {
           WHERE bot_id = ${BOT_ARCHIVED}
         `;
         const deletingSnapshotPages = yield* readConversationReadStatesPageInTx(sql, undefined, 50);
-        const deletingSnapshotIds = new Set(deletingSnapshotPages.map((item) => item.conversationId));
+        const deletingSnapshotIds = new Set(
+          deletingSnapshotPages.map((item) => item.conversationId),
+        );
         assert.isFalse(deletingSnapshotIds.has(CONV_ARCHIVED_BOT));
 
         // Idempotent second global markAllRead advances 0 conversations.
@@ -1330,7 +1343,11 @@ describe("conversation read cursor", () => {
           WHERE binding_id = ${BIND_MAIN_1}
         `;
         yield* seedNativeThread(THREAD_MAIN_1, projectId, "Old project segment");
-        yield* seedNativeThread(THREAD_MAIN_2, ProjectId.make("other-project"), "Continuing segment");
+        yield* seedNativeThread(
+          THREAD_MAIN_2,
+          ProjectId.make("other-project"),
+          "Continuing segment",
+        );
         yield* seedFinalizedReply(THREAD_MAIN_1, "old reply", 1, T1);
         yield* seedFinalizedReply(THREAD_MAIN_1, "another old reply", 2, T2);
         yield* seedFinalizedReply(THREAD_MAIN_2, "continuing reply", 1, T3);
@@ -1340,20 +1357,23 @@ describe("conversation read cursor", () => {
         const subscribe = yield* makeProjectionSubscription();
         let client = emptyDomainProjectionState;
         const fiber = yield* subscribe({ after: null }).pipe(
-          Stream.mapEffect((item) => Effect.gen(function* () {
-            client = applyDomainProjectionStreamItem(client, item);
-            if (item.kind === "synchronized") yield* Deferred.succeed(synchronized, undefined);
-            const change = item.kind === "delta" ? item.delta.event.change : undefined;
-            if (
-              change?.kind !== "upsert" ||
-              change.entity.entity !== "conversation_read_state" ||
-              change.entity.value.conversationId !== CONV_MAIN
-            ) return false;
-            const state = change.entity.value;
-            assert.deepEqual(client.conversationReadStates[CONV_MAIN], state);
-            if (state.unreadCount === 1) yield* Deferred.succeed(deletionSeen, undefined);
-            return state.unreadCount === 2;
-          })),
+          Stream.mapEffect((item) =>
+            Effect.gen(function* () {
+              client = applyDomainProjectionStreamItem(client, item);
+              if (item.kind === "synchronized") yield* Deferred.succeed(synchronized, undefined);
+              const change = item.kind === "delta" ? item.delta.event.change : undefined;
+              if (
+                change?.kind !== "upsert" ||
+                change.entity.entity !== "conversation_read_state" ||
+                change.entity.value.conversationId !== CONV_MAIN
+              )
+                return false;
+              const state = change.entity.value;
+              assert.deepEqual(client.conversationReadStates[CONV_MAIN], state);
+              if (state.unreadCount === 1) yield* Deferred.succeed(deletionSeen, undefined);
+              return state.unreadCount === 2;
+            }),
+          ),
           Stream.takeUntil(Boolean),
           Stream.runDrain,
           Effect.forkScoped,
@@ -1430,8 +1450,10 @@ describe("conversation read cursor", () => {
             }
             if (isMainReadDelta(item)) {
               seenCount += 1;
-              if (seenCount === 1) return Effect.asVoid(Deferred.succeed(firstDeltaSeen, undefined));
-              if (seenCount === 2) return Effect.asVoid(Deferred.succeed(secondDeltaSeen, undefined));
+              if (seenCount === 1)
+                return Effect.asVoid(Deferred.succeed(firstDeltaSeen, undefined));
+              if (seenCount === 2)
+                return Effect.asVoid(Deferred.succeed(secondDeltaSeen, undefined));
             }
             return Effect.void;
           }),
@@ -1600,263 +1622,258 @@ describe("conversation read cursor", () => {
       }).pipe(Effect.scoped, Effect.provide(Layer.fresh(memoryDbLayer))),
   );
 
-  it.effect(
-    "treats backward non-assistant anchors behind read-ahead as idempotent no-ops",
-    () =>
-      Effect.gen(function* () {
-        const sql = yield* seedBaseTopology();
-        const streamTurn = (yield* seedTimelineItem({
+  it.effect("treats backward non-assistant anchors behind read-ahead as idempotent no-ops", () =>
+    Effect.gen(function* () {
+      const sql = yield* seedBaseTopology();
+      const streamTurn = (yield* seedTimelineItem({
+        threadId: THREAD_MAIN_1,
+        runId: "run-na-1",
+        runOrdinal: 1,
+        turnItemId: "item-na-stream",
+        ordinal: 1,
+        role: "assistant",
+        status: "running",
+        streaming: true,
+        timestamp: T0,
+      })).turnItemId;
+      const userTurn = (yield* seedTimelineItem({
+        threadId: THREAD_MAIN_1,
+        runId: "run-na-2",
+        runOrdinal: 2,
+        turnItemId: "item-na-user",
+        ordinal: 2,
+        role: "user",
+        status: "completed",
+        streaming: false,
+        timestamp: T1,
+      })).turnItemId;
+      const botTurn = (yield* seedTimelineItem({
+        threadId: THREAD_MAIN_1,
+        runId: "run-na-2",
+        runOrdinal: 2,
+        turnItemId: "item-na-bot",
+        ordinal: 3,
+        role: "assistant",
+        status: "completed",
+        streaming: false,
+        timestamp: T2,
+      })).turnItemId;
+
+      const ahead = yield* dispatchMarkRead({
+        requestId: "req-na-ahead",
+        conversationId: CONV_MAIN,
+        anchor: { kind: "timeline_item", bindingId: BIND_MAIN_1, turnItemId: botTurn },
+        deviceSource: "device-primary",
+      });
+      assert.strictEqual(ahead.outcome.kind, "success");
+      if (ahead.outcome.kind !== "success") return;
+      assert.isTrue(ahead.outcome.value.advanced);
+      assert.strictEqual(ahead.outcome.value.readState.unreadCount, 0);
+
+      const [cursorBefore] = yield* sql<{
+        readonly cursorVersion: number;
+        readonly lastDeviceSource: string | null;
+        readonly readAheadAnchorsJson: string;
+      }>`
+          SELECT cursor_version AS cursorVersion,
+                 last_device_source AS lastDeviceSource,
+                 read_ahead_anchors_json AS readAheadAnchorsJson
+          FROM exodus_conversation_read_cursors
+          WHERE conversation_id = ${CONV_MAIN}
+        `;
+
+      const backwardUser = yield* dispatchMarkRead({
+        requestId: "req-na-backward-user",
+        conversationId: CONV_MAIN,
+        anchor: { kind: "timeline_item", bindingId: BIND_MAIN_1, turnItemId: userTurn },
+        deviceSource: "device-secondary",
+      });
+      assert.strictEqual(backwardUser.outcome.kind, "success");
+      if (backwardUser.outcome.kind === "success") {
+        assert.isFalse(backwardUser.outcome.value.advanced);
+        assert.strictEqual(
+          backwardUser.outcome.value.readState.version,
+          ahead.outcome.value.readState.version,
+        );
+        assert.strictEqual(backwardUser.outcome.value.readState.lastDeviceSource, "device-primary");
+      }
+
+      const [cursorAfter] = yield* sql<{
+        readonly cursorVersion: number;
+        readonly lastDeviceSource: string | null;
+        readonly readAheadAnchorsJson: string;
+      }>`
+          SELECT cursor_version AS cursorVersion,
+                 last_device_source AS lastDeviceSource,
+                 read_ahead_anchors_json AS readAheadAnchorsJson
+          FROM exodus_conversation_read_cursors
+          WHERE conversation_id = ${CONV_MAIN}
+        `;
+      assert.deepStrictEqual(cursorAfter, cursorBefore);
+
+      // Advancing from a higher non-assistant anchor to a later finalized reply preserves
+      // the non-assistant anchor so marking an earlier non-assistant entry stays idempotent.
+      const entries = [
+        {
+          displayOrder: 0,
+          effectiveTimeMs: 1,
+          conversationId: CONV_MAIN,
+          bindingId: BIND_MAIN_1,
+          bindingGeneration: POS_ONE,
           threadId: THREAD_MAIN_1,
-          runId: "run-na-1",
-          runOrdinal: 1,
-          turnItemId: "item-na-stream",
+          projectId: null,
+          turnItemId: streamTurn,
+          runId: RunId.make("run-na-1"),
+          messageId: null,
+          itemType: "assistant_message" as const,
+          itemStatus: "running" as const,
+          messageStreaming: true,
           ordinal: 1,
-          role: "assistant",
-          status: "running",
-          streaming: true,
-          timestamp: T0,
-        })).turnItemId;
-        const userTurn = (yield* seedTimelineItem({
+          updatedAt: T0,
+          createdAt: T0,
+        },
+        {
+          displayOrder: 1,
+          effectiveTimeMs: 2,
+          conversationId: CONV_MAIN,
+          bindingId: BIND_MAIN_1,
+          bindingGeneration: POS_ONE,
           threadId: THREAD_MAIN_1,
-          runId: "run-na-2",
-          runOrdinal: 2,
-          turnItemId: "item-na-user",
+          projectId: null,
+          turnItemId: userTurn,
+          runId: RunId.make("run-na-2"),
+          messageId: null,
+          itemType: "user_message" as const,
+          itemStatus: "completed" as const,
+          messageStreaming: false,
           ordinal: 2,
-          role: "user",
-          status: "completed",
-          streaming: false,
-          timestamp: T1,
-        })).turnItemId;
-        const botTurn = (yield* seedTimelineItem({
+          updatedAt: T1,
+          createdAt: T1,
+        },
+        {
+          displayOrder: 2,
+          effectiveTimeMs: 3,
+          conversationId: CONV_MAIN,
+          bindingId: BIND_MAIN_1,
+          bindingGeneration: POS_ONE,
           threadId: THREAD_MAIN_1,
-          runId: "run-na-2",
-          runOrdinal: 2,
-          turnItemId: "item-na-bot",
+          projectId: null,
+          turnItemId: TurnItemId.make("item-na-user-2"),
+          runId: RunId.make("run-na-3"),
+          messageId: null,
+          itemType: "user_message" as const,
+          itemStatus: "completed" as const,
+          messageStreaming: false,
           ordinal: 3,
-          role: "assistant",
-          status: "completed",
-          streaming: false,
-          timestamp: T2,
-        })).turnItemId;
-
-        const ahead = yield* dispatchMarkRead({
-          requestId: "req-na-ahead",
+          updatedAt: T2,
+          createdAt: T2,
+        },
+        {
+          displayOrder: 3,
+          effectiveTimeMs: 4,
           conversationId: CONV_MAIN,
-          anchor: { kind: "timeline_item", bindingId: BIND_MAIN_1, turnItemId: botTurn },
-          deviceSource: "device-primary",
-        });
-        assert.strictEqual(ahead.outcome.kind, "success");
-        if (ahead.outcome.kind !== "success") return;
-        assert.isTrue(ahead.outcome.value.advanced);
-        assert.strictEqual(ahead.outcome.value.readState.unreadCount, 0);
-
-        const [cursorBefore] = yield* sql<{
-          readonly cursorVersion: number;
-          readonly lastDeviceSource: string | null;
-          readonly readAheadAnchorsJson: string;
-        }>`
-          SELECT cursor_version AS cursorVersion,
-                 last_device_source AS lastDeviceSource,
-                 read_ahead_anchors_json AS readAheadAnchorsJson
-          FROM exodus_conversation_read_cursors
-          WHERE conversation_id = ${CONV_MAIN}
-        `;
-
-        const backwardUser = yield* dispatchMarkRead({
-          requestId: "req-na-backward-user",
+          bindingId: BIND_MAIN_1,
+          bindingGeneration: POS_ONE,
+          threadId: THREAD_MAIN_1,
+          projectId: null,
+          turnItemId: botTurn,
+          runId: RunId.make("run-na-3"),
+          messageId: null,
+          itemType: "assistant_message" as const,
+          itemStatus: "completed" as const,
+          messageStreaming: false,
+          ordinal: 4,
+          updatedAt: T3,
+          createdAt: T3,
+        },
+      ];
+      const step1 = advanceTimelineReadState({
+        conversation: {
           conversationId: CONV_MAIN,
-          anchor: { kind: "timeline_item", bindingId: BIND_MAIN_1, turnItemId: userTurn },
-          deviceSource: "device-secondary",
-        });
-        assert.strictEqual(backwardUser.outcome.kind, "success");
-        if (backwardUser.outcome.kind === "success") {
-          assert.isFalse(backwardUser.outcome.value.advanced);
-          assert.strictEqual(
-            backwardUser.outcome.value.readState.version,
-            ahead.outcome.value.readState.version,
-          );
-          assert.strictEqual(
-            backwardUser.outcome.value.readState.lastDeviceSource,
-            "device-primary",
-          );
-        }
-
-        const [cursorAfter] = yield* sql<{
-          readonly cursorVersion: number;
-          readonly lastDeviceSource: string | null;
-          readonly readAheadAnchorsJson: string;
-        }>`
-          SELECT cursor_version AS cursorVersion,
-                 last_device_source AS lastDeviceSource,
-                 read_ahead_anchors_json AS readAheadAnchorsJson
-          FROM exodus_conversation_read_cursors
-          WHERE conversation_id = ${CONV_MAIN}
-        `;
-        assert.deepStrictEqual(cursorAfter, cursorBefore);
-
-        // Advancing from a higher non-assistant anchor to a later finalized reply preserves
-        // the non-assistant anchor so marking an earlier non-assistant entry stays idempotent.
-        const entries = [
-          {
-            displayOrder: 0,
-            effectiveTimeMs: 1,
-            conversationId: CONV_MAIN,
-            bindingId: BIND_MAIN_1,
-            bindingGeneration: POS_ONE,
-            threadId: THREAD_MAIN_1,
-            projectId: null,
-            turnItemId: streamTurn,
-            runId: RunId.make("run-na-1"),
-            messageId: null,
-            itemType: "assistant_message" as const,
-            itemStatus: "running" as const,
-            messageStreaming: true,
-            ordinal: 1,
-            updatedAt: T0,
-            createdAt: T0,
-          },
-          {
-            displayOrder: 1,
-            effectiveTimeMs: 2,
-            conversationId: CONV_MAIN,
-            bindingId: BIND_MAIN_1,
-            bindingGeneration: POS_ONE,
-            threadId: THREAD_MAIN_1,
-            projectId: null,
-            turnItemId: userTurn,
-            runId: RunId.make("run-na-2"),
-            messageId: null,
-            itemType: "user_message" as const,
-            itemStatus: "completed" as const,
-            messageStreaming: false,
-            ordinal: 2,
-            updatedAt: T1,
-            createdAt: T1,
-          },
-          {
-            displayOrder: 2,
-            effectiveTimeMs: 3,
-            conversationId: CONV_MAIN,
-            bindingId: BIND_MAIN_1,
-            bindingGeneration: POS_ONE,
-            threadId: THREAD_MAIN_1,
-            projectId: null,
-            turnItemId: TurnItemId.make("item-na-user-2"),
-            runId: RunId.make("run-na-3"),
-            messageId: null,
-            itemType: "user_message" as const,
-            itemStatus: "completed" as const,
-            messageStreaming: false,
-            ordinal: 3,
-            updatedAt: T2,
-            createdAt: T2,
-          },
-          {
-            displayOrder: 3,
-            effectiveTimeMs: 4,
-            conversationId: CONV_MAIN,
-            bindingId: BIND_MAIN_1,
-            bindingGeneration: POS_ONE,
-            threadId: THREAD_MAIN_1,
-            projectId: null,
-            turnItemId: botTurn,
-            runId: RunId.make("run-na-3"),
-            messageId: null,
-            itemType: "assistant_message" as const,
-            itemStatus: "completed" as const,
-            messageStreaming: false,
-            ordinal: 4,
-            updatedAt: T3,
-            createdAt: T3,
-          },
-        ];
-        const step1 = advanceTimelineReadState({
-          conversation: {
-            conversationId: CONV_MAIN,
-            kind: "main",
-            roomId: null,
-            updatedAt: IsoDateTime.make(T0),
-          },
-          cursorRow: undefined,
-          timelineSequence: 1,
-          entries,
-          anchor: {
-            kind: "timeline_item",
-            bindingId: BIND_MAIN_1,
-            turnItemId: TurnItemId.make("item-na-user-2"),
-          },
-          deviceSource: null,
-          now: IsoDateTime.make(T2),
-        });
-        assert.strictEqual(step1.kind, "ok");
-        if (step1.kind !== "ok") return;
-        const step2 = advanceTimelineReadState({
-          conversation: {
-            conversationId: CONV_MAIN,
-            kind: "main",
-            roomId: null,
-            updatedAt: IsoDateTime.make(T0),
-          },
-          cursorRow: {
-            conversationId: CONV_MAIN,
-            conversationKind: "main",
-            anchorBindingId: null,
-            anchorTurnItemId: null,
-            anchorMessageId: null,
-            anchorEffectiveTimeMs: null,
-            readAheadAnchors: step1.value.readAheadAnchors,
-            roomId: null,
-            roomCommittedSeq: null,
-            roomMessageId: null,
-            roomReadAheadSeqs: [],
-            lastDeviceSource: null,
-            cursorVersion: step1.value.cursorVersion,
-            markedAt: step1.value.markedAt,
-            updatedAt: step1.value.updatedAt,
-          },
-          entries,
-          timelineSequence: 1,
-          anchor: { kind: "timeline_item", bindingId: BIND_MAIN_1, turnItemId: botTurn },
-          deviceSource: null,
-          now: IsoDateTime.make(T3),
-        });
-        assert.strictEqual(step2.kind, "ok");
-        if (step2.kind !== "ok") return;
-        const step3 = advanceTimelineReadState({
-          conversation: {
-            conversationId: CONV_MAIN,
-            kind: "main",
-            roomId: null,
-            updatedAt: IsoDateTime.make(T0),
-          },
-          cursorRow: {
-            conversationId: CONV_MAIN,
-            conversationKind: "main",
-            anchorBindingId: null,
-            anchorTurnItemId: null,
-            anchorMessageId: null,
-            anchorEffectiveTimeMs: null,
-            readAheadAnchors: step2.value.readAheadAnchors,
-            roomId: null,
-            roomCommittedSeq: null,
-            roomMessageId: null,
-            roomReadAheadSeqs: [],
-            lastDeviceSource: null,
-            cursorVersion: step2.value.cursorVersion,
-            markedAt: step2.value.markedAt,
-            updatedAt: step2.value.updatedAt,
-          },
-          entries,
-          timelineSequence: 1,
-          anchor: { kind: "timeline_item", bindingId: BIND_MAIN_1, turnItemId: userTurn },
-          deviceSource: null,
-          now: IsoDateTime.make(T4),
-        });
-        assert.strictEqual(step3.kind, "ok");
-        if (step3.kind === "ok") {
-          assert.isFalse(step3.value.advanced);
-        }
-      }).pipe(Effect.scoped, Effect.provide(Layer.fresh(memoryDbLayer))),
+          kind: "main",
+          roomId: null,
+          updatedAt: IsoDateTime.make(T0),
+        },
+        cursorRow: undefined,
+        timelineSequence: 1,
+        entries,
+        anchor: {
+          kind: "timeline_item",
+          bindingId: BIND_MAIN_1,
+          turnItemId: TurnItemId.make("item-na-user-2"),
+        },
+        deviceSource: null,
+        now: IsoDateTime.make(T2),
+      });
+      assert.strictEqual(step1.kind, "ok");
+      if (step1.kind !== "ok") return;
+      const step2 = advanceTimelineReadState({
+        conversation: {
+          conversationId: CONV_MAIN,
+          kind: "main",
+          roomId: null,
+          updatedAt: IsoDateTime.make(T0),
+        },
+        cursorRow: {
+          conversationId: CONV_MAIN,
+          conversationKind: "main",
+          anchorBindingId: null,
+          anchorTurnItemId: null,
+          anchorMessageId: null,
+          anchorEffectiveTimeMs: null,
+          readAheadAnchors: step1.value.readAheadAnchors,
+          roomId: null,
+          roomCommittedSeq: null,
+          roomMessageId: null,
+          roomReadAheadSeqs: [],
+          lastDeviceSource: null,
+          cursorVersion: step1.value.cursorVersion,
+          markedAt: step1.value.markedAt,
+          updatedAt: step1.value.updatedAt,
+        },
+        entries,
+        timelineSequence: 1,
+        anchor: { kind: "timeline_item", bindingId: BIND_MAIN_1, turnItemId: botTurn },
+        deviceSource: null,
+        now: IsoDateTime.make(T3),
+      });
+      assert.strictEqual(step2.kind, "ok");
+      if (step2.kind !== "ok") return;
+      const step3 = advanceTimelineReadState({
+        conversation: {
+          conversationId: CONV_MAIN,
+          kind: "main",
+          roomId: null,
+          updatedAt: IsoDateTime.make(T0),
+        },
+        cursorRow: {
+          conversationId: CONV_MAIN,
+          conversationKind: "main",
+          anchorBindingId: null,
+          anchorTurnItemId: null,
+          anchorMessageId: null,
+          anchorEffectiveTimeMs: null,
+          readAheadAnchors: step2.value.readAheadAnchors,
+          roomId: null,
+          roomCommittedSeq: null,
+          roomMessageId: null,
+          roomReadAheadSeqs: [],
+          lastDeviceSource: null,
+          cursorVersion: step2.value.cursorVersion,
+          markedAt: step2.value.markedAt,
+          updatedAt: step2.value.updatedAt,
+        },
+        entries,
+        timelineSequence: 1,
+        anchor: { kind: "timeline_item", bindingId: BIND_MAIN_1, turnItemId: userTurn },
+        deviceSource: null,
+        now: IsoDateTime.make(T4),
+      });
+      assert.strictEqual(step3.kind, "ok");
+      if (step3.kind === "ok") {
+        assert.isFalse(step3.value.advanced);
+      }
+    }).pipe(Effect.scoped, Effect.provide(Layer.fresh(memoryDbLayer))),
   );
 
   it.effect(
@@ -1864,7 +1881,9 @@ describe("conversation read cursor", () => {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-read-cursor-boot-"));
+          const dir = NodeFS.mkdtempSync(
+            NodePath.join(NodeOS.tmpdir(), "exodus-read-cursor-boot-"),
+          );
           const dbPath = NodePath.join(dir, "state.sqlite");
           const makeBareFileDbLayer = () =>
             admissionLayer.pipe(

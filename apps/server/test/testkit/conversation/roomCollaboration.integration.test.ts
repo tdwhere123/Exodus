@@ -46,7 +46,7 @@ import { StartWorkerToolName } from "../../../src/transport/mcp/exodus/tools.ts"
 import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";
 import { listRoomTimelineMessages } from "../../../src/conversation/room/timeline/roomHistoryQuery.ts";
 import { readRoomDelivery } from "../../../src/conversation/room/delivery/roomDeliveryControl.ts";
-import { discloseRoomWorkerResult } from "../../../src/conversation/room/worker/roomWorkerDisclosure.ts";
+import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { lookupFormalSource, openSourceReader } from "../../../src/source/reader/SourceReader.ts";
 import { readWorkItemInTx } from "../../../src/work/item/workStore.ts";
 import { initializeMcp, mcpRequest } from "../access/executionHttpTestkit.ts";
@@ -1011,21 +1011,23 @@ it.live(
           }),
         );
         expect(completedWork.result).not.toBeNull();
-        expect(yield* discloseRoomWorkerResult({ workItemId: workItemId! })).toEqual({
-          kind: "restricted",
-          disclosedToRoom: false,
-          reason: "room_project_mount_changed",
-          roomId: room.roomId,
-          workItemId: workItemId!,
+        const completedSource = yield* lookupFormalSource(completedWork.result!.sourceId);
+        expect(completedSource).toMatchObject({
+          owner: { kind: "restricted_work", workItemId: workItemId! },
+          author: { kind: "worker", responsibleBotId: birch },
         });
+        const roomAuth = yield* SourceAuthorization;
+        const unmountedCaller = yield* roomAuth.readLiveCallerByThread(birchBinding!.threadId);
+        if (unmountedCaller !== undefined && completedSource !== undefined) {
+          expect(
+            (yield* roomAuth.authorizeSourceRead(unmountedCaller, completedSource)).decision,
+          ).toBe("deny");
+        }
         // Result never enters Room messages and emits zero Bot wakes.
         const finalTimeline = yield* listRoomTimelineMessages({ roomId: room.roomId });
         expect(
           finalTimeline.some((m) => m.bodyText.includes("PROJA_RESTRICTED_WORKER_RESULT")),
         ).toBe(false);
-        expect(yield* lookupFormalSource(completedWork.result!.sourceId)).toMatchObject({
-          owner: { kind: "restricted_work", workItemId: workItemId! },
-        });
         expect(pi.endpoint.requests).toHaveLength(requestsBeforeUnmount);
       }).pipe(Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),

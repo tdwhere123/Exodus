@@ -27,7 +27,10 @@ import type {
   SourceReadAuthorizationOptions,
 } from "../../access/disclosure/SourceAuthorization.ts";
 import { verifyLiveSourceDisclosureInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
-import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
+import {
+  readExecutionSnapshot,
+  type ExecutionSnapshotAdmission,
+} from "../../execution/binding/executionSnapshots.ts";
 import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
 import { mainMessageDigest } from "../../source/reader/mainMessageSources.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
@@ -195,7 +198,10 @@ const verifyDependencySourceAccess = Effect.fn("WorkResultPublication.verifyDepe
     }
     switch (source.owner.kind) {
       case "user_private": {
-        if (workItem.origin.audience.kind === "room" || workItem.origin.audience.kind === "project") {
+        if (
+          workItem.origin.audience.kind === "room" ||
+          workItem.origin.audience.kind === "project"
+        ) {
           return false;
         }
         const pinned = disclosures.find((entry) =>
@@ -312,6 +318,73 @@ export const verifyWorkerSnapshotAccessInTx = Effect.fn(
 
 // Call inside the transaction that settles the Attempt. Projection upserts retain the
 // row's original insertion order across streaming updates and wall-clock changes.
+const verifyAndPublishWorkerArtifactInTx = Effect.fn("WorkResultPublication.verifyArtifact")(
+  function* (input: {
+    readonly workItem: WorkItem;
+    readonly attempt: WorkAttempt;
+    readonly snapshot: ExecutionSnapshotAdmission | undefined;
+    readonly owner: {
+      readonly kind: "restricted_work";
+      readonly workItemId: WorkItem["workItemId"];
+    };
+    readonly author: SourceAuthor;
+    readonly now: string;
+    readonly path: string;
+    readonly expectedDigest: string | undefined;
+  }) {
+    const sql = yield* SqlClient.SqlClient;
+    const filesystem = yield* Effect.serviceOption(WorkspaceFileSystem);
+    const { workItem, attempt, snapshot, owner, author, now, path, expectedDigest } = input;
+    const projectId = workItem.projectId;
+    if (
+      projectId === null ||
+      snapshot?.projectId !== projectId ||
+      Option.isNone(filesystem) ||
+      !(yield* hasActiveProjectGrant(workItem.responsibleBotId, projectId))
+    ) {
+      return null;
+    }
+    const [binding] = yield* sql`
+      SELECT 1 FROM exodus_execution_bindings AS binding
+      JOIN projection_projects AS project ON project.project_id = binding.project_id
+      WHERE binding.binding_id = ${attempt.bindingId} AND binding.status = 'valid'
+        AND binding.cwd = ${snapshot.workspaceIdentity.cwd}
+        AND project.archived_at IS NULL AND project.deleted_at IS NULL
+    `;
+    if (binding === undefined) return null;
+    const file = yield* filesystem.value
+      .readFile({
+        cwd: snapshot.workspaceIdentity.cwd,
+        relativePath: path,
+        allowMissing: true,
+      })
+      .pipe(Effect.option);
+    if (Option.isNone(file) || file.value.exists === false || file.value.truncated) return null;
+    const digest = mainMessageDigest(file.value.contents);
+    if (expectedDigest !== undefined && expectedDigest !== digest) return null;
+    const artifactId = `${attempt.attemptId}:${path}`;
+    const sourceId = SourceId.make(`worker-artifact:${artifactId}`);
+    const revision = Revision.make(1);
+    yield* createFormalSource({
+      sourceId,
+      revision,
+      digest,
+      owner,
+      author,
+      locator: { kind: "work_artifact", workItemId: workItem.workItemId, artifactId },
+      metadata: {
+        resourceKind: "artifact",
+        mimeType: "text/plain",
+        byteSize: file.value.byteLength,
+        location: { kind: "project_relative", projectId, relativePath: path },
+      },
+      publicationStatus: "committed",
+      createdAt: now,
+    });
+    return { sourceId, revision };
+  },
+);
+
 export const settleWorkerResultInTx = Effect.fn("WorkResultPublication.settle")(function* (
   threadId: ThreadId,
   workItem: WorkItem,
@@ -328,13 +401,15 @@ export const settleWorkerResultInTx = Effect.fn("WorkResultPublication.settle")(
     `;
   const unpublished = {
     result: null,
+    artifacts: [] as const,
     outcome: "failed" as const,
     failureReason: "Worker ended without a publishable result.",
   };
   if (message === undefined) return unpublished;
   const attempt = yield* readWorkAttemptByChildThreadInTx(threadId);
   if (
-    attempt === undefined || attempt.workItemId !== workItem.workItemId ||
+    attempt === undefined ||
+    attempt.workItemId !== workItem.workItemId ||
     !(yield* verifyWorkerSnapshotAccessInTx({
       workItem,
       attempt,
@@ -347,47 +422,28 @@ export const settleWorkerResultInTx = Effect.fn("WorkResultPublication.settle")(
     kind: "worker",
     attemptId: attempt.attemptId,
     responsibleBotId: workItem.responsibleBotId,
-    dispatchedByBotId: workItem.origin.initiator.kind === "bot" ? workItem.origin.initiator.botId : null,
+    dispatchedByBotId:
+      workItem.origin.initiator.kind === "bot" ? workItem.origin.initiator.botId : null,
   };
-  const snapshot = attempt.executionSnapshotId === null ? undefined :
-    yield* readExecutionSnapshot({ snapshotId: attempt.executionSnapshotId });
+  const snapshot =
+    attempt.executionSnapshotId === null
+      ? undefined
+      : yield* readExecutionSnapshot({ snapshotId: attempt.executionSnapshotId });
   const owner = { kind: "restricted_work", workItemId: workItem.workItemId } as const;
-  const filesystem = yield* Effect.serviceOption(WorkspaceFileSystem);
   const assessment = yield* assessWorkerCompletion({
     text: message.text,
     required: snapshot?.workerRequiredArtifacts ?? [],
-    verifyArtifact: Effect.fn("WorkResultPublication.verifyArtifact")(function* (path, expectedDigest) {
-      const projectId = workItem.projectId;
-      if (projectId === null || snapshot?.projectId !== projectId || Option.isNone(filesystem) ||
-        !(yield* hasActiveProjectGrant(workItem.responsibleBotId, projectId))) return null;
-      const [binding] = yield* sql`
-        SELECT 1 FROM exodus_execution_bindings AS binding
-        JOIN projection_projects AS project ON project.project_id = binding.project_id
-        WHERE binding.binding_id = ${attempt.bindingId} AND binding.status = 'valid'
-          AND binding.cwd = ${snapshot.workspaceIdentity.cwd}
-          AND project.archived_at IS NULL AND project.deleted_at IS NULL
-      `;
-      if (binding === undefined) return null;
-      const file = yield* filesystem.value.readFile({
-        cwd: snapshot.workspaceIdentity.cwd, relativePath: path, allowMissing: true,
-      }).pipe(Effect.option);
-      if (Option.isNone(file) || file.value.exists === false || file.value.truncated) return null;
-      const digest = mainMessageDigest(file.value.contents);
-      if (expectedDigest !== undefined && expectedDigest !== digest) return null;
-      const artifactId = `${attempt.attemptId}:${path}`;
-      const sourceId = SourceId.make(`worker-artifact:${artifactId}`);
-      const revision = Revision.make(1);
-      yield* createFormalSource({
-        sourceId, revision, digest, owner, author,
-        locator: { kind: "work_artifact", workItemId: workItem.workItemId, artifactId },
-        metadata: {
-          resourceKind: "artifact", mimeType: "text/plain", byteSize: file.value.byteLength,
-          location: { kind: "project_relative", projectId, relativePath: path },
-        },
-        publicationStatus: "committed", createdAt: now,
-      });
-      return { sourceId, revision };
-    }),
+    verifyArtifact: (path, expectedDigest) =>
+      verifyAndPublishWorkerArtifactInTx({
+        workItem,
+        attempt,
+        snapshot,
+        owner,
+        author,
+        now,
+        path,
+        expectedDigest,
+      }),
   });
   const sourceId = SourceId.make(`worker-result:${message.id}`);
   const revision = Revision.make(1);
@@ -443,7 +499,10 @@ export const settleWorkerResultInTx = Effect.fn("WorkResultPublication.settle")(
 });
 
 export const publishCompletedWorkResultInTx = Effect.fn("WorkResultPublication.publish")(function* (
-  threadId: ThreadId, workItem: WorkItem, runId: RunId, now: string,
+  threadId: ThreadId,
+  workItem: WorkItem,
+  runId: RunId,
+  now: string,
 ) {
   return (yield* settleWorkerResultInTx(threadId, workItem, runId, now)).result;
 });
@@ -506,7 +565,11 @@ export const validateAndPinWorkerSources = Effect.fn("WorkResultPublication.vali
         LIMIT 1
       `;
       if (row === undefined) return yield* Effect.fail(denied);
-      if (row.ruleId !== null && automationRuleId !== undefined && row.ruleId !== automationRuleId) {
+      if (
+        row.ruleId !== null &&
+        automationRuleId !== undefined &&
+        row.ruleId !== automationRuleId
+      ) {
         return yield* Effect.fail(denied);
       }
       pinnedById.set(prePinned.disclosureId, prePinned);

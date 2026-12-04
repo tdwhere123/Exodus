@@ -61,6 +61,8 @@ type WorkerObservation = {
   readonly resultRunId: RunId;
   readonly credential: Parameters<SourceAuthorization["Service"]["authorizeExecution"]>[0];
 };
+const encodeWorkerDeliveryJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+
 class WorkerDispatchError extends Schema.TaggedError<
   WorkerDispatchError,
   { readonly brand: unique symbol }
@@ -260,9 +262,12 @@ const make = Effect.gen(function* () {
           if (attempt?.result == null) return denied;
           const caller = yield* authorization.readLiveCallerByThread(credential.threadId);
           const source = yield* lookupFormalSource(attempt.result.sourceId);
-          if (caller === undefined || source === undefined ||
+          if (
+            caller === undefined ||
+            source === undefined ||
             source.revision !== attempt.result.revision ||
-            (yield* authorization.authorizeSourceRead(caller, source)).decision !== "allow") {
+            (yield* authorization.authorizeSourceRead(caller, source)).decision !== "allow"
+          ) {
             return denied;
           }
           const [published] = yield* sql<{ text: string }>`
@@ -282,7 +287,7 @@ const make = Effect.gen(function* () {
               delivery.kind === "result_published",
           );
           if (delivery === undefined) return denied;
-          const value = JSON.stringify({
+          const value = yield* encodeWorkerDeliveryJson({
             author: source.author,
             outcome: attempt.terminalOutcome,
             blocker: attempt.failureReason,
@@ -545,8 +550,10 @@ const make = Effect.gen(function* () {
         event.type === "run.updated" || event.type === "run.created"
           ? settle(event.threadId)
           : event.type === "runtime-request.updated" ||
-              (event.type === "subagent.updated" && event.payload.origin === "app_owned" &&
-                (event.payload.completionWake === "always" || event.payload.completionWake === "never"))
+              (event.type === "subagent.updated" &&
+                event.payload.origin === "app_owned" &&
+                (event.payload.completionWake === "always" ||
+                  event.payload.completionWake === "never"))
             ? Effect.gen(function* () {
                 const childThreadId =
                   event.type === "runtime-request.updated"

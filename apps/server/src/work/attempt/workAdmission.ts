@@ -1,5 +1,4 @@
 import {
-  MessageId,
   PositiveInt,
   ProjectId,
   ThreadId,
@@ -21,7 +20,6 @@ import { type SkillId } from "@exodus/contracts/execution";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type {
   StartWorkerPayload,
-  WorkAttempt,
   WorkItem,
   WorkLaunchMode,
   WorkOrigin,
@@ -61,7 +59,11 @@ import {
   prepareProjectWorkerWorkspace,
 } from "./workerWorkspacePreparation.ts";
 import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
-import { workerCompletionInstructions } from "../result/workCompletion.ts";
+import {
+  workerGoalSuffix,
+  workerPromptMessageId,
+  workerReportSuffix,
+} from "../result/workCompletion.ts";
 
 export interface WorkBotParticipantShape {
   readonly readBotById: (
@@ -415,60 +417,6 @@ const insertWorkerBinding = Effect.fn("WorkerAdmission.insertBinding")(function*
               invalidation_reason AS invalidationReason, created_at AS createdAt, updated_at AS updatedAt
   `;
   return yield* decodeBinding(record).pipe(Effect.orDie);
-});
-
-function workerGoalSuffix(brief: Pick<WorkItem, "goal" | "completionCondition">) {
-  return `\n\nGoal: ${brief.goal}\nCompletion condition: ${brief.completionCondition}`;
-}
-
-function workerReportSuffix(requiredArtifacts: StartWorkerPayload["requiredArtifacts"]) {
-  return (
-    workerCompletionInstructions +
-    (requiredArtifacts === undefined
-      ? ""
-      : `\nRequired project artifacts: ${JSON.stringify(requiredArtifacts)}`)
-  );
-}
-
-function workerPromptMessageId(
-  attemptId: WorkAttemptId,
-  launchMode: WorkLaunchMode,
-  snapshotId: ExecutionSnapshotAdmission["snapshotId"],
-) {
-  return launchMode === "idle_standalone"
-    ? MessageId.make(`worker-prompt-${attemptId}`)
-    : derive.delegatedTaskMessage({ commandId: workerDelegationCommandId(snapshotId) });
-}
-
-export const readFrozenWorkerPrompt = Effect.fn("WorkerAdmission.readFrozenPrompt")(function* (
-  attempt: WorkAttempt,
-  item: WorkItem,
-  requiredArtifacts: StartWorkerPayload["requiredArtifacts"],
-) {
-  if (attempt.executionSnapshotId === null) return undefined;
-  const sql = yield* SqlClient.SqlClient;
-  const messageId = workerPromptMessageId(
-    attempt.attemptId,
-    attempt.launchMode,
-    attempt.executionSnapshotId,
-  );
-  const [row] = yield* sql<{ readonly text: string | null }>`
-    SELECT COALESCE(
-      (SELECT json_extract(payload_json, '$.message.text')
-       FROM orchestration_v2_effect_outbox
-       WHERE thread_id = ${attempt.childThreadId} AND effect_type = 'exodus.native.dispatch'
-         AND json_valid(payload_json) AND json_extract(payload_json, '$.snapshotId') = ${attempt.executionSnapshotId}
-         AND json_extract(payload_json, '$.message.worker.attemptId') = ${attempt.attemptId}),
-      (SELECT json_extract(payload_json, '$.text') FROM orchestration_v2_projection_messages
-       WHERE thread_id = ${attempt.childThreadId} AND message_id = ${messageId} AND role = 'user')
-    ) AS text
-  `;
-  const suffix = workerGoalSuffix(item);
-  const text = row?.text;
-  const currentSuffix = suffix + workerReportSuffix(requiredArtifacts);
-  if (text?.endsWith(currentSuffix)) return text.slice(0, -currentSuffix.length);
-  if (text?.endsWith(suffix)) return text.slice(0, -suffix.length);
-  return undefined;
 });
 
 function planWorkerDispatch(

@@ -32,8 +32,10 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { SourceAccessLookupPort, defaultSourceAccessLookupPort } from "./sourceAccessPorts.ts";
 import {
+  hasLiveRoomWorkMembershipInTx,
   hasRoomConversationSourceReadInTx,
   hasRoomAutomationSourceReadInTx,
+  requiresRoomMembership,
   type RoomAutomationWorkerAdmission,
 } from "./roomSourceAuthorization.ts";
 import {
@@ -247,22 +249,17 @@ const authorizeWorkerRoomSource = Effect.fn("SourceAuthorization.authorizeWorker
   ) {
     const live = requireLiveCaller(yield* loadLiveCallerByBinding(identity.bindingId), identity);
     if (!live.ok) return live.decision;
-    const { caller } = live;
     if (
       live.hasConversation ||
-      !(yield* hasRoomAutomationSourceReadInTx(caller, source, options?.automationAdmission))
+      !(yield* hasRoomAutomationSourceReadInTx(live.caller, source, options?.automationAdmission))
     ) {
       return deny("room_membership_denied");
     }
-    return caller.projectId === null
+    return live.caller.projectId === null
       ? allowExodus
-      : yield* authorizeProjectScope(caller, caller.projectId);
+      : yield* authorizeProjectScope(live.caller, live.caller.projectId);
   },
 );
-
-// New resources can outlive the Room delivery binding that originally made them visible.
-const requiresRoomMembership = (source: SourceRef) =>
-  source.locator.kind === "environment_event" || source.metadata !== undefined;
 
 const authorizeUserPrivateSource = Effect.fn(
   "ExodusSourceAuthorization.authorizeUserPrivateSource",
@@ -314,21 +311,15 @@ const authorizeRestrictedWorkSource = Effect.fn(
         const roomDecision = yield* authorizeRoomSource(caller, audience.roomId, true);
         if (
           roomDecision.decision === "deny" ||
-          (work.projectId !== null && caller.projectId !== work.projectId)
+          (work.projectId !== null && caller.projectId !== work.projectId) ||
+          !(yield* hasLiveRoomWorkMembershipInTx(
+            audience.roomId,
+            work.responsibleBotId,
+            work.projectId,
+          )) ||
+          (work.projectId !== null &&
+            (yield* authorizeGrant(work.responsibleBotId, work.projectId)).decision === "deny")
         ) {
-          return denied;
-        }
-        const sql = yield* SqlClient.SqlClient;
-        const [liveRoom] = yield* sql`
-          SELECT 1 FROM exodus_rooms AS room
-          JOIN exodus_room_members AS member ON member.room_id = room.room_id
-          JOIN exodus_bots AS bot ON bot.bot_id = member.bot_id
-          WHERE room.room_id = ${audience.roomId} AND room.project_id IS ${work.projectId}
-            AND member.bot_id = ${work.responsibleBotId} AND member.status = 'active'
-            AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
-        `;
-        if (liveRoom === undefined || (work.projectId !== null &&
-          (yield* authorizeGrant(work.responsibleBotId, work.projectId)).decision === "deny")) {
           return denied;
         }
       } else {
