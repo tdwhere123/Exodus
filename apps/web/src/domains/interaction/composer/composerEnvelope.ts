@@ -361,6 +361,7 @@ function buildTargetSendEnvelope(
       forkConversationId: input.target.forkConversationId,
       text,
       ...(attachments.length > 0 ? { attachments } : {}),
+      ...(mergedContext !== undefined ? { composerContext: mergedContext } : {}),
       ...(input.explicitSources !== undefined ? { explicitSources: input.explicitSources } : {}),
       ...(heldQueueDisposition !== undefined ? { heldQueueDisposition } : {}),
     });

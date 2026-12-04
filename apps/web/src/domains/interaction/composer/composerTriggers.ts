@@ -72,7 +72,6 @@ const DEFAULT_SLASH_COMMAND_SPECS = [
   { command: "model", label: "/model", description: msg("Switch model or effort") },
   { command: "plan", label: "/plan", description: msg("Draft a plan first") },
   { command: "default", label: "/default", description: msg("Return to default mode") },
-  { command: "side", label: "/side", description: msg("Ask a side question") },
 ] as const;
 
 function getDefaultComposerSlashCommands(): ReadonlyArray<ComposerSlashCommandSource> {
@@ -89,28 +88,6 @@ function matchesQuery(fields: ReadonlyArray<string | undefined>, query: string):
   return fields.some((field) => field?.normalize("NFC").toLowerCase().includes(normalized));
 }
 
-export function deriveComposerSkillsFromProviders(
-  providers: ReadonlyArray<ServerProvider> | undefined,
-): readonly ComposerSkillSource[] {
-  if (!providers || providers.length === 0) return [];
-  const seen = new Set<string>();
-  const skills: ComposerSkillSource[] = [];
-  for (const provider of providers) {
-    if (!provider.enabled) continue;
-    for (const skill of provider.skills ?? []) {
-      if (!skill.enabled || skill.userInvocable === false) continue;
-      if (seen.has(skill.name)) continue;
-      seen.add(skill.name);
-      skills.push({
-        name: skill.name,
-        ...(skill.displayName === undefined ? {} : { label: skill.displayName }),
-        description: skill.shortDescription ?? skill.description,
-      });
-    }
-  }
-  return skills;
-}
-
 export function deriveComposerSlashCommandsFromProviders(
   providers: ReadonlyArray<ServerProvider> | undefined,
 ): readonly ComposerSlashCommandSource[] {
@@ -122,7 +99,7 @@ export function deriveComposerSlashCommandsFromProviders(
     if (!provider.enabled) continue;
     for (const command of provider.slashCommands ?? []) {
       const normalized = command.name.replace(/^\//, "").trim();
-      if (!normalized || byCommand.has(normalized)) continue;
+      if (!normalized || normalized === "side" || byCommand.has(normalized)) continue;
       byCommand.set(normalized, {
         command: normalized,
         label: `/${normalized}`,

@@ -40,9 +40,11 @@ import { useBrowserVoiceControl } from "../voice/useBrowserVoiceControl";
 import { ExodusComposer } from "./ExodusComposerView";
 import {
   deriveComposerModelSummary,
+  deriveComposerSkills,
   deriveComposerTargetBinding,
   deriveConversationQueueStateFromThread,
   deriveMentionBotsFromProjection,
+  resolveComposerSkillTargets,
   resolveComposerThreadId,
 } from "./composerProjection";
 import {
@@ -50,11 +52,9 @@ import {
   resolveEffectiveRoomRecipients,
   toggleRoomDraftRecipient,
 } from "./composerRoomRecipients";
-import {
-  deriveComposerSkillsFromProviders,
-  deriveComposerSlashCommandsFromProviders,
-} from "./composerTriggers";
+import { deriveComposerSlashCommandsFromProviders } from "./composerTriggers";
 import type { ComposerDispatchResult, ConnectedExodusComposerProps } from "./composerTypes";
+import { useComposerSkillCatalogs } from "./useComposerSkillCatalogs";
 
 const dispatchQueueOrchestrationCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "composer.dispatchQueueOrchestrationCommand",
@@ -166,7 +166,7 @@ export function ConnectedExodusComposer({
       ? targetOverride?.kind === "room"
       : draftConversationId !== null &&
         domainState.conversations[draftConversationId]?.kind === "room";
-  const readPathTriggerQuery = () => {
+  const readTrigger = () => {
     if (draftConversationId === null) return null;
     const text = store.getDraft(draftConversationId)?.text ?? "";
     if (text.length === 0) return null;
@@ -174,13 +174,22 @@ export function ConnectedExodusComposer({
       cursorState?.conversationId === draftConversationId
         ? Math.min(cursorState.offset, text.length)
         : text.length;
-    const trigger = detectComposerTrigger(text, activeOffset);
+    return detectComposerTrigger(text, activeOffset);
+  };
+  const readPathTriggerQuery = () => {
+    const trigger = readTrigger();
     return trigger?.kind === "path" ? trigger.query : null;
   };
+  const readSkillTriggerOpen = () => readTrigger()?.kind === "skill";
   const pathTriggerQuery = useSyncExternalStore(
     store.subscribe,
     readPathTriggerQuery,
     readPathTriggerQuery,
+  );
+  const skillTriggerOpen = useSyncExternalStore(
+    store.subscribe,
+    readSkillTriggerOpen,
+    readSkillTriggerOpen,
   );
   const readRoomDraftRoutingKey = () => {
     if (!isRoomConversation || draftConversationId === null) return "";
@@ -218,9 +227,7 @@ export function ConnectedExodusComposer({
         });
 
   const roomMembership =
-    topSlot === undefined && target?.kind === "room"
-      ? projectRoomRecipientMembership(domainState, target.roomId)
-      : null;
+    target?.kind === "room" ? projectRoomRecipientMembership(domainState, target.roomId) : null;
   const roomRecipientIds =
     roomRecipientBotIds ??
     roomDraftRouting.roomRecipientBotIds ??
@@ -304,7 +311,29 @@ export function ConnectedExodusComposer({
     effortDisplay,
   );
   const mentionBots = deriveMentionBotsFromProjection(domainState, target);
-  const derivedSkills = skills ?? deriveComposerSkillsFromProviders(serverProviders);
+  const skillCwd =
+    target?.projectId == null
+      ? null
+      : ((threadState.data._tag === "Some" ? threadState.data.value.thread.worktreePath : null) ??
+        boundProject?.workspaceRoot ??
+        null);
+  const skillRecipientIds = roomRouting?.recipientBotIds ?? [];
+  useComposerSkillCatalogs(
+    resolvedEnvironmentId,
+    skills === undefined && skillTriggerOpen ? skillCwd : null,
+    resolveComposerSkillTargets(domainState, target, skillRecipientIds).flatMap(
+      ({ modelSelection }) => (modelSelection === null ? [] : [modelSelection.instanceId]),
+    ),
+  );
+  const derivedSkills =
+    skills ??
+    deriveComposerSkills({
+      state: domainState,
+      target,
+      providers: serverProviders,
+      cwd: skillCwd,
+      roomRecipientBotIds: skillRecipientIds,
+    });
   const derivedSlashCommands =
     slashCommands ?? deriveComposerSlashCommandsFromProviders(serverProviders);
 

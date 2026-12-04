@@ -6,6 +6,7 @@ import type {
 } from "@exodus/contracts/protocol/command";
 import { MessageId, ReceiptId, RequestId } from "@exodus/contracts/protocol/identity";
 import { RoomMessage } from "@exodus/contracts/conversation";
+import { projectComposerContextForProvider } from "@exodus/shared/composerContextReferences";
 
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -133,6 +134,76 @@ describe("composerSendState envelope builders", () => {
     if (built.envelope.command !== "fork.sendMessage") return;
     expect(built.envelope.payload.forkConversationId).toBe(CONV_FORK);
     expect(built.envelope.payload.text).toBe("Check fork isolation");
+  });
+
+  const selection = {
+    resource: { kind: "file" as const, projectId: PROJECT_ONE, path: "src/parse.ts" },
+    label: "parse.ts",
+    excerpt: "export const parse = () => 42;",
+    range: { startLine: 3, endLine: 3 },
+  };
+
+  it.each([
+    ["text with selection", { text: "Explain these lines", selection }, "selection"],
+    ["selection only", { text: "", selection }, "selection"],
+    ["file mention", { text: "Review [lexer.ts](src/lexer.ts)" }, "mention"],
+    [
+      "attachment with selection",
+      {
+        text: "Compare these",
+        selection,
+        attachments: [
+          { attachmentId: "att-log", name: "run.log", mimeType: "text/plain", sizeBytes: 9 },
+        ],
+      },
+      "selection",
+    ],
+  ] as const)("preserves the same Main and Fork execution context for %s", (_name, input, kind) => {
+    const main = buildComposerSendEnvelope({
+      ...input,
+      requestId: REQ_1,
+      target: MAIN_TARGET,
+      queueState: createDefaultQueueState(MAIN_TARGET),
+    });
+    const fork = buildComposerSendEnvelope({
+      ...input,
+      requestId: REQ_1,
+      target: FORK_TARGET,
+      queueState: createDefaultQueueState(FORK_TARGET),
+    });
+    if (
+      main.kind !== "ready" ||
+      main.envelope.command !== "main.send" ||
+      fork.kind !== "ready" ||
+      fork.envelope.command !== "fork.sendMessage"
+    )
+      throw new Error("Both composer targets must admit the draft");
+    const { text, attachments, composerContext } = main.envelope.payload;
+    expect({
+      text: fork.envelope.payload.text,
+      attachments: fork.envelope.payload.attachments,
+      composerContext: fork.envelope.payload.composerContext,
+    }).toEqual({ text, attachments, composerContext });
+    expect(composerContext?.records).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind })]),
+    );
+    const providerText = projectComposerContextForProvider({
+      text,
+      records: composerContext?.records ?? [],
+    });
+    if ("selection" in input) {
+      expect(composerContext?.records.find((record) => record.kind === "selection")).toMatchObject({
+        payload: {
+          resource: selection.resource,
+          excerpt: selection.excerpt,
+          range: selection.range,
+        },
+      });
+      expect(providerText).toContain(selection.resource.path);
+      expect(providerText).toContain(selection.excerpt);
+    } else {
+      expect(providerText).toContain("path: src/lexer.ts");
+    }
   });
 
   it("builds a Room send envelope with deduplicated structured mentions and explicit recipients", () => {

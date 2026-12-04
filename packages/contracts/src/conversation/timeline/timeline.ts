@@ -12,6 +12,7 @@ import {
   TurnItemId,
 } from "../../protocol/identity/baseSchemas.ts";
 import { OrchestrationV2RuntimeRequest } from "../../execution/engine/v2/v2RunRecords.ts";
+import { ChatAttachment } from "../../content/attachment/chatAttachment.ts";
 import { OrchestrationV2TurnItem } from "../../execution/engine/v2/v2TurnItems.ts";
 import {
   defineCommandDescriptor,
@@ -25,6 +26,7 @@ import {
   BotId,
   ConversationId,
   EntityVersion,
+  MessageId,
   WorkItemId,
 } from "../../protocol/identity/ids.ts";
 import { CompactionId, HandoffId } from "../segment/segments.ts";
@@ -206,6 +208,10 @@ export type TimelineRulerResponse = typeof TimelineRulerResponse.Type;
 export const TimelineWindowAroundRequest = Schema.Union([
   Schema.Struct({
     conversationId: ConversationId,
+    roomMessageId: MessageId,
+  }),
+  Schema.Struct({
+    conversationId: ConversationId,
     anchorId: AnchorId,
     beforeCount: Schema.optionalKey(NonNegativeInt),
     afterCount: Schema.optionalKey(NonNegativeInt),
@@ -250,6 +256,8 @@ export const TimelineWindowAroundResponse = Schema.Struct({
   anchor: Schema.NullOr(TimelineAnchorL1),
   targetDisplayOrder: NonNegativeInt,
   items: Schema.Array(TimelineWindowItem),
+  roomAttachments: Schema.optionalKey(Schema.Array(ChatAttachment)),
+  roomAttachmentsReady: Schema.optionalKey(Schema.Boolean),
   anchorsInWindow: Schema.Array(TimelineAnchorL1),
   olderCursor: Schema.NullOr(TimelineWindowCursor),
   newerCursor: Schema.NullOr(TimelineWindowCursor),

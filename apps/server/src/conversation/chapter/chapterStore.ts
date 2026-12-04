@@ -393,7 +393,7 @@ const readConversationBindingsInTx = Effect.fn("ExodusChapterStore.readBindings"
   }));
 });
 
-function buildCrossBindingTimelineEntries(
+export function buildCrossBindingTimelineEntries(
   conversationId: ConversationId,
   bindings: ReadonlyArray<ConversationBindingMeta>,
   visibleRows: ReadonlyArray<VisibleThreadTurnEntry>,

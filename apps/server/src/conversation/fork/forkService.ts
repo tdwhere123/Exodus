@@ -11,7 +11,7 @@ import {
   type PiModelSelection,
   type RequestId,
 } from "@exodus/contracts/protocol/identity";
-import type { ChatAttachment } from "@exodus/contracts/content";
+import type { ChatAttachment, OrchestrationMessageContext } from "@exodus/contracts/content";
 import type {
   CommandEnvelope,
   CommandError,
@@ -529,6 +529,7 @@ const make = Effect.gen(function* () {
         forkConversationId: input.forkConversationId,
         text: input.text,
         ...(input.attachments === undefined ? {} : { attachments: [...input.attachments] }),
+        ...(input.composerContext === undefined ? {} : { composerContext: input.composerContext }),
         ...(input.explicitSources === undefined
           ? {}
           : { explicitSources: [...input.explicitSources] }),
@@ -703,6 +704,7 @@ export class ForkService extends Context.Service<
       readonly forkConversationId: ConversationId;
       readonly text: string;
       readonly attachments?: ReadonlyArray<ChatAttachment>;
+      readonly composerContext?: OrchestrationMessageContext;
       readonly explicitSources?: ReadonlyArray<SourceRevisionRef>;
       readonly heldQueueDisposition?: MainHeldQueueDisposition;
     }) => Effect.Effect<

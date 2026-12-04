@@ -1,4 +1,4 @@
-import type { ChatAttachment } from "@exodus/contracts/content";
+import type { ChatAttachment, OrchestrationMessageContext } from "@exodus/contracts/content";
 import {
   MessageId,
   Revision,
@@ -203,6 +203,7 @@ export function buildForkSendDispatch(input: {
   readonly binding: ForkBindingRow;
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
+  readonly composerContext: OrchestrationMessageContext | undefined;
   readonly explicitSources: ReadonlyArray<SourceRevisionRef>;
   readonly heldQueueDisposition: OrchestrationV2HeldQueueDisposition | undefined;
   readonly context: {
@@ -259,6 +260,7 @@ export function buildForkSendDispatch(input: {
           messageId,
           text: input.text,
           attachments: [...input.attachments],
+          ...(input.composerContext === undefined ? {} : { context: input.composerContext }),
           modelSelection: dispatchSelection,
           dispatchMode: { type: "start_immediately" as const },
           ...(input.heldQueueDisposition === undefined
