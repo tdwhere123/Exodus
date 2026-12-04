@@ -1,9 +1,13 @@
 import { assert, it } from "@effect/vitest";
 import {
+  BotId,
   CommandId,
   ContextTransferId,
+  EnvironmentId,
   EventId,
   MessageId,
+  RunAttemptId,
+  RunId,
   NodeId,
   ProjectId,
   ProviderDriverKind,
@@ -19,6 +23,7 @@ import {
   RoomId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import { WriterTakeoverStopError } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -32,7 +37,16 @@ import * as Stream from "effect/Stream";
 import * as EventStore from "../../../../../src/execution/engine/journal/EventStore.ts";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
+import * as ServerConfig from "../../../../../src/platform/config/ServerConfig.ts";
+import * as ServerEnvironment from "../../../../../src/platform/identity/ServerEnvironmentTag.ts";
+import * as KnownWorkspaces from "../../../../../src/workspace/files/fs/KnownWorkspaces.ts";
+import * as WorkspaceEntries from "../../../../../src/workspace/files/fs/WorkspaceEntries.ts";
+import * as WorkspaceFileSystem from "../../../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
+import * as WorkspacePaths from "../../../../../src/workspace/files/fs/WorkspacePaths.ts";
+import * as ResourceWriterLease from "../../../../../src/workspace/files/leases/resourceWriterLease.ts";
 import * as BindingFixture from "../../../../access/session/Authorization.testkit.ts";
 import * as ServerSettings from "../../../../../src/host/settings/serverSettings.ts";
 import { CodexProviderCapabilitiesV2 } from "../../../../testkit/execution/testProviderCapabilities.ts";
@@ -529,6 +543,184 @@ it.effect("writer takeover stops a run whose queue is already paused and keeps t
       ["interrupted"],
     );
   }).pipe(Effect.provide(layerTest)),
+);
+
+const liveRunStatus = new Set(["preparing", "queued", "starting", "running", "waiting"]);
+
+const pausedTakeoverLayer = ResourceWriterLease.layer.pipe(
+  Layer.provide(
+    WorkspaceFileSystem.layer.pipe(
+      Layer.provide(
+        Layer.effect(
+          KnownWorkspaces.KnownWorkspaces,
+          Effect.succeed(
+            KnownWorkspaces.KnownWorkspaces.of({
+              contains: () => Effect.succeed(false),
+              assertContains: (cwd) => Effect.fail(new KnownWorkspaces.UnknownWorkspaceError({ cwd })),
+            }),
+          ),
+        ),
+      ),
+      Layer.provide(WorkspacePaths.layer),
+      Layer.provide(WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer))),
+      Layer.provide(ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "takeover-lease-" })),
+    ),
+  ),
+  Layer.provide(
+    Layer.succeed(ServerEnvironment.ServerEnvironment, {
+      getEnvironmentId: Effect.succeed(EnvironmentId.make("env-takeover")),
+      getDescriptor: Effect.die("unused"),
+    }),
+  ),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  Layer.provideMerge(layerTest),
+);
+
+it.effect("writer takeover of a paused running queue stops the run and releases the lease", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const leases = yield* ResourceWriterLease.ResourceWriterLease;
+    const threadId = ThreadId.make("thread:writer-takeover-live");
+    yield* createTestThread(threadId);
+    yield* send(threadId, "running", "start_immediately");
+    const before = yield* orchestrator.getThreadProjection(threadId);
+    const run = before.runs[0]!;
+    assert.equal(liveRunStatus.has(run.status), true);
+    const version = 1;
+    yield* projections.apply({
+      id: EventId.make("event:writer-takeover-live-pause"),
+      type: "thread.queue-pause-updated",
+      threadId,
+      occurredAt: yield* DateTime.now,
+      payload: {
+        version,
+        hold: {
+          reason: "user_stop",
+          runId: run.id,
+          interruptCommandId: CommandId.make("pause-live-writer"),
+          steerClear: { status: "reconciled", messageIds: [] },
+        },
+      },
+    });
+    const paused = yield* orchestrator.getThreadProjection(threadId);
+    assert.equal(paused.thread.queuePause?.version, version);
+    assert.equal(liveRunStatus.has(paused.runs[0]!.status), true);
+    const projectId = ProjectId.make("project:thread-stop");
+    yield* leases.noteFileTool({
+      phase: "start",
+      toolName: "write",
+      args: { path: "note.txt" },
+      cwd: "/workspace",
+      projectId,
+      threadId,
+      runId: run.id,
+      attemptId: run.activeAttemptId!,
+    });
+    const stopped = yield* leases.interrupt(
+      {
+        botId: BotId.make("bot-takeover"),
+        resource: { kind: "workspace_file", projectId, relativePath: "note.txt", cwd: "/workspace" },
+      },
+      (target) =>
+        orchestrator
+          .dispatch({
+            type: "run.interrupt",
+            commandId: CommandId.make("stop:writer-takeover-live"),
+            threadId,
+            runId: target.runId,
+            reason: "writer-takeover",
+            expectedVersion: target.expectedVersion,
+          })
+          .pipe(
+            Effect.mapError(
+              () => new WriterTakeoverStopError({ message: "The writer run could not be stopped." }),
+            ),
+          ),
+    );
+    assert.equal(stopped.released, true);
+    const after = yield* orchestrator.getThreadProjection(threadId);
+    assert.deepEqual(
+      after.runs.map((item) => item.status),
+      ["interrupted"],
+    );
+    assert.equal(after.thread.queuePause?.version, version);
+    assert.equal(after.thread.queuePause?.hold?.reason, "user_stop");
+    assert.deepEqual(leases.snapshot().leases, []);
+  }).pipe(Effect.provide(pausedTakeoverLayer)),
+);
+
+it.effect("a writer takeover that cannot stop the running queue keeps the lease", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const leases = yield* ResourceWriterLease.ResourceWriterLease;
+    const threadId = ThreadId.make("thread:writer-takeover-unstops");
+    yield* createTestThread(threadId);
+    yield* send(threadId, "running", "start_immediately");
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+    assert.equal(liveRunStatus.has(run.status), true);
+    yield* projections.apply({
+      id: EventId.make("event:writer-takeover-unstops-pause"),
+      type: "thread.queue-pause-updated",
+      threadId,
+      occurredAt: yield* DateTime.now,
+      payload: {
+        version: 1,
+        hold: {
+          reason: "user_stop",
+          runId: run.id,
+          interruptCommandId: CommandId.make("pause-unstops-writer"),
+          steerClear: { status: "reconciled", messageIds: [] },
+        },
+      },
+    });
+    const projectId = ProjectId.make("project:thread-stop");
+    yield* leases.noteFileTool({
+      phase: "start",
+      toolName: "write",
+      args: { path: "note.txt" },
+      cwd: "/workspace",
+      projectId,
+      threadId,
+      runId: run.id,
+      attemptId: RunAttemptId.make("attempt-does-not-match"),
+    });
+    const failed = yield* leases
+      .interrupt(
+        {
+          botId: BotId.make("bot-takeover"),
+          resource: { kind: "workspace_file", projectId, relativePath: "note.txt", cwd: "/workspace" },
+        },
+        (target) =>
+          orchestrator
+            .dispatch({
+              type: "run.interrupt",
+              commandId: CommandId.make("stop:writer-takeover-unstops"),
+              threadId,
+              runId: target.runId,
+              reason: "writer-takeover",
+              expectedVersion: target.expectedVersion,
+            })
+            .pipe(
+              Effect.mapError(
+                () => new WriterTakeoverStopError({ message: "The writer run could not be stopped." }),
+              ),
+            ),
+      )
+      .pipe(Effect.exit);
+    assert.equal(Exit.isFailure(failed), true);
+    if (Exit.isFailure(failed)) {
+      assert.equal(Cause.squash(failed.cause) instanceof WriterTakeoverStopError, true);
+    }
+    const after = yield* orchestrator.getThreadProjection(threadId);
+    assert.equal(liveRunStatus.has(after.runs[0]!.status), true);
+    assert.equal(after.thread.queuePause?.version, 1);
+    assert.deepEqual(
+      leases.snapshot().leases.map((lease) => lease.runId),
+      [run.id],
+    );
+  }).pipe(Effect.provide(pausedTakeoverLayer)),
 );
 
 it.effect.each(["run.interrupt", "thread.stop"] as const)(

@@ -555,6 +555,8 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         targetArgs,
         ...target
       }) {
+        const admitted = control.agentEpoch(target.deviceId);
+        if (admitted === undefined) return Option.none();
         yield* control.runAgent(target.deviceId, Effect.void);
         if (!launchers)
           return yield* new DeviceHostUnavailableError({
@@ -568,6 +570,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         ).pipe(Effect.provideService(Digest.Digest, digest));
         return yield* launcherLock.withPermit(
           Effect.gen(function* () {
+            if (!control.agentMayBind(target.deviceId, admitted)) return Option.none();
             const { state } = yield* SynchronizedRef.get(stateRef);
             if (
               !state.sessions.some(

@@ -12,7 +12,6 @@ import {
 } from "@exodus/contracts/execution";
 import type { CommandId, RunId } from "@exodus/contracts/protocol/identity";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -41,41 +40,51 @@ import {
 import { WORKSPACE_PREPARATION_INPUT } from "../thread/threadLifecycle.ts";
 import type { makeBackgroundSettle } from "./backgroundSettle.ts";
 
-const settledRunDetail = (value: unknown, seen = new Set<unknown>()): string => {
-  if (typeof value === "string") return value;
-  if (value === null || typeof value !== "object" || seen.has(value)) return "";
-  seen.add(value);
-  const record = value as { readonly message?: unknown; readonly cause?: unknown };
-  return `${typeof record.message === "string" ? record.message : ""} ${settledRunDetail(record.cause, seen)}`;
-};
+const terminalRunStatus = (status: string): boolean =>
+  status === "completed" ||
+  status === "interrupted" ||
+  status === "failed" ||
+  status === "cancelled" ||
+  status === "rolled_back";
 
-const settleRunInterrupt = Effect.fn("Orchestrator.settleRunInterrupt")(function* <A>(
+const settleRunInterrupt = Effect.fn("Orchestrator.settleRunInterrupt")(function* (
   command: Extract<OrchestrationV2Command, { readonly type: "run.interrupt" }>,
-  pause: { readonly hold?: unknown } | null | undefined,
+  projection: {
+    readonly thread: { readonly queuePause?: OrchestrationV2QueuePause | null };
+    readonly runs: ReadonlyArray<{ readonly id: RunId; readonly status: string }>;
+  },
   terminate: Effect.Effect<
-    A,
+    | {
+        readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+        readonly runId?: RunId;
+        readonly reason: string;
+      }
+    | undefined,
     OrchestratorDispatchError | OrchestratorProjectionError | OrchestratorProviderAdapterError
   >,
 ) {
-    if (pause?.hold != null && command.reason !== "writer-takeover") {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "The thread already has an active user-stop pause.",
-      });
-    }
-    const terminated = yield* Effect.exit(terminate);
-    if (Exit.isFailure(terminated)) {
-      const detail = `${Cause.pretty(terminated.cause)} ${settledRunDetail(Cause.squash(terminated.cause))}`;
-      const settled =
-        command.reason === "writer-takeover" &&
-        pause?.hold != null &&
-        (detail.includes("already stopping or stopped") || detail.includes("is not interruptible"));
-      if (!settled) return yield* Effect.failCause(terminated.cause);
-      return { effects: [] as A, keepPause: true };
-    }
-    return { effects: terminated.value, keepPause: pause?.hold != null };
-  });
+  const pause = projection.thread.queuePause;
+  const run = projection.runs.find((candidate) => candidate.id === command.runId);
+  if (pause?.hold != null && command.reason !== "writer-takeover") {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "The thread already has an active user-stop pause.",
+    });
+  }
+  // A terminal run has already stopped. A missing run is not that state: termination reports it.
+  if (
+    command.reason === "writer-takeover" &&
+    pause?.hold != null &&
+    run !== undefined &&
+    terminalRunStatus(run.status)
+  ) {
+    return { effects: undefined, keepPause: true };
+  }
+  const terminated = yield* Effect.exit(terminate);
+  if (Exit.isFailure(terminated)) return yield* Effect.failCause(terminated.cause);
+  return { effects: terminated.value, keepPause: pause?.hold != null };
+});
 
 /** Stop ended this task, so its result is not delivered to the parent agent. */
 export function cancelledAppOwnedTask(
@@ -718,7 +727,7 @@ export function makeRunInterruptCommands({
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
     stopThreadBackground = false,
   ) {
-    const projection = yield* loadCommandProjection(projectionStore, command, ["turnItems"], {
+    const projection = yield* loadCommandProjection(projectionStore, command, ["runs", "turnItems"], {
       turnItemTypes: ["user_message"],
       turnItemRunIds: [command.runId],
       turnItemStatuses: ["pending"],
@@ -726,7 +735,7 @@ export function makeRunInterruptCommands({
     const pause = projection.thread.queuePause;
     const interrupted = yield* settleRunInterrupt(
       command,
-      pause,
+      projection,
       dispatchRunTermination(command, events, effects, stopThreadBackground),
     );
     if (interrupted.keepPause) return interrupted.effects;

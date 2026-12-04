@@ -3,7 +3,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { DraftProposalRejectedError } from "@exodus/contracts/workspace";
+import * as Cause from "effect/Cause";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -192,7 +196,17 @@ it.effect("applies a patch-only draft through compare-and-swap", () =>
   }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
 );
 
-it.effect("restores the file when the proposal update does not commit", () =>
+const openFreshDraftStore = Effect.gen(function* () {
+  const scope = yield* Effect.scope;
+  const built = yield* Layer.buildWithMemoMap(
+    DraftProposalStore.layer,
+    Layer.makeMemoMapUnsafe(),
+    scope,
+  );
+  return Context.get(built, DraftProposalStore.DraftProposalStore);
+});
+
+it.effect("recovers a claimed draft after a crash between the write and the status commit", () =>
   Effect.gen(function* () {
     const drafts = yield* DraftProposalStore.DraftProposalStore;
     const fs = yield* FileSystem.FileSystem;
@@ -200,7 +214,8 @@ it.effect("restores the file when the proposal update does not commit", () =>
     const sql = yield* SqlClient.SqlClient;
     const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
     const cwd = yield* allowWorkspace;
-    yield* fs.writeFileString(path.join(cwd, "note.txt"), "base\n");
+    const file = path.join(cwd, "note.txt");
+    yield* fs.writeFileString(file, "base\n");
     const read = yield* workspace.readFile({ cwd, relativePath: "note.txt" });
     const proposal = yield* drafts.submit({
       resource: {
@@ -226,11 +241,24 @@ it.effect("restores the file when the proposal update does not commit", () =>
       .review({ proposalId: proposal.proposalId, decision: "apply" })
       .pipe(Effect.flip);
     expect(rejected.reason).toBe("write_failed");
-    expect(yield* fs.readFileString(path.join(cwd, "note.txt"))).toBe("base\n");
+    expect(yield* fs.readFileString(file)).toBe("draft\n");
+    const [claimed] = yield* sql<{ status: string; claimDigest: string | null }>`
+      SELECT status, claim_digest AS claimDigest
+      FROM exodus_draft_proposals WHERE proposal_id = ${proposal.proposalId}
+    `;
+    expect(claimed?.status).toBe("applying");
+    expect(claimed?.claimDigest).toMatch(/^[a-f0-9]{64}$/);
+    yield* sql`DROP TRIGGER draft_apply_abort`;
+    const restarted = yield* openFreshDraftStore;
     const [row] = yield* sql<{ status: string }>`
       SELECT status FROM exodus_draft_proposals WHERE proposal_id = ${proposal.proposalId}
     `;
-    expect(row?.status).toBe("pending");
+    expect(row?.status).toBe("applied");
+    expect(yield* fs.readFileString(file)).toBe("draft\n");
+    const snapshot = Option.getOrUndefined(yield* Stream.runHead(restarted.subscribe()));
+    expect(snapshot?.proposals.find((item) => item.proposalId === proposal.proposalId)?.status).toBe(
+      "applied",
+    );
   }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
 );
 
@@ -263,5 +291,226 @@ it.effect("a stored escaping path fails review without reading the outside file"
       SELECT status FROM exodus_draft_proposals WHERE proposal_id = 'proposal-escape'
     `;
     expect(row?.status).toBe("pending");
+  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+);
+
+const resource = (cwd: string, relativePath = "note.txt") => ({
+  kind: "workspace_file" as const,
+  projectId: ProjectId.make("project-be11"),
+  relativePath,
+  cwd,
+});
+
+const fileDigest = (cwd: string, relativePath: string) =>
+  Effect.gen(function* () {
+    const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+    return (yield* workspace.readFile({ cwd, relativePath })).digest ?? "";
+  });
+
+it.effect("recovery keeps a later human edit and returns an unwritten claim to pending", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const sql = yield* SqlClient.SqlClient;
+    const cwd = yield* allowWorkspace;
+    yield* fs.writeFileString(path.join(cwd, "base.txt"), "base\n");
+    yield* fs.writeFileString(path.join(cwd, "human.txt"), "base\n");
+    yield* fs.writeFileString(path.join(cwd, "scratch.txt"), "draft\n");
+    const baseDigest = yield* fileDigest(cwd, "base.txt");
+    const claim = yield* fileDigest(cwd, "scratch.txt");
+    yield* fs.writeFileString(path.join(cwd, "human.txt"), "human\n");
+    const insert = (proposalId: string, relativePath: string) => sql`
+      INSERT INTO exodus_draft_proposals (
+        proposal_id, environment_id, resource_kind, project_id, relative_path, cwd, document_id,
+        base_digest, patch, content, author_kind, author_bot_id, author_label, status, claim_digest,
+        created_at, updated_at
+      ) VALUES (
+        ${proposalId}, 'env-be11', 'workspace_file', 'project-be11', ${relativePath}, ${cwd},
+        NULL, ${baseDigest}, NULL, 'draft\n', 'user', NULL, 'Ada', 'applying', ${claim},
+        '2026-12-04T00:00:00.000Z', '2026-12-04T00:00:00.000Z'
+      )
+    `;
+    yield* insert("proposal-base", "base.txt");
+    yield* insert("proposal-human", "human.txt");
+    yield* openFreshDraftStore;
+    const [base] = yield* sql<{ status: string }>`
+      SELECT status FROM exodus_draft_proposals WHERE proposal_id = 'proposal-base'
+    `;
+    const [human] = yield* sql<{ status: string }>`
+      SELECT status FROM exodus_draft_proposals WHERE proposal_id = 'proposal-human'
+    `;
+    expect(base?.status).toBe("pending");
+    expect(human?.status).toBe("stale");
+    expect(yield* fs.readFileString(path.join(cwd, "base.txt"))).toBe("base\n");
+    expect(yield* fs.readFileString(path.join(cwd, "human.txt"))).toBe("human\n");
+  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+);
+
+it.effect("one of two concurrent reviews claims the draft and the other does not write", () =>
+  Effect.gen(function* () {
+    const drafts = yield* DraftProposalStore.DraftProposalStore;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const sql = yield* SqlClient.SqlClient;
+    const cwd = yield* allowWorkspace;
+    const file = path.join(cwd, "note.txt");
+    yield* fs.writeFileString(file, "base\n");
+    const proposal = yield* drafts.submit({
+      resource: resource(cwd),
+      baseDigest: yield* fileDigest(cwd, "note.txt"),
+      content: "draft\n",
+      authorKind: "user",
+      authorLabel: "Ada",
+    });
+    const review = (decision: "apply" | "reject") =>
+      drafts.review({ proposalId: proposal.proposalId, decision }).pipe(Effect.exit);
+    const applyFiber = yield* Effect.forkChild(review("apply"));
+    const rejectFiber = yield* Effect.forkChild(review("reject"));
+    const applied = yield* Fiber.join(applyFiber);
+    const rejected = yield* Fiber.join(rejectFiber);
+    const [row] = yield* sql<{ status: string }>`
+      SELECT status FROM exodus_draft_proposals WHERE proposal_id = ${proposal.proposalId}
+    `;
+    const text = yield* fs.readFileString(file);
+    if (Exit.isSuccess(applied)) {
+      expect(Exit.isFailure(rejected)).toBe(true);
+      if (Exit.isFailure(rejected)) expect(rejected.cause).toBeDefined();
+      expect(row?.status).toBe("applied");
+      expect(text).toBe("draft\n");
+    } else {
+      expect(Exit.isSuccess(rejected)).toBe(true);
+      expect(row?.status).toBe("rejected");
+      expect(text).toBe("base\n");
+    }
+    const loser = Exit.isSuccess(applied) ? rejected : applied;
+    expect(Exit.isFailure(loser)).toBe(true);
+    if (Exit.isFailure(loser)) {
+      expect(Cause.squash(loser.cause)).toMatchObject({ reason: "not_pending" });
+    }
+  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+);
+
+it.effect("two applies together leave a single applied draft", () =>
+  Effect.gen(function* () {
+    const drafts = yield* DraftProposalStore.DraftProposalStore;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const cwd = yield* allowWorkspace;
+    const file = path.join(cwd, "note.txt");
+    yield* fs.writeFileString(file, "base\n");
+    const proposal = yield* drafts.submit({
+      resource: resource(cwd),
+      baseDigest: yield* fileDigest(cwd, "note.txt"),
+      content: "draft\n",
+      authorKind: "bot",
+      authorLabel: "Ada",
+    });
+    const review = drafts.review({ proposalId: proposal.proposalId, decision: "apply" }).pipe(Effect.exit);
+    const firstFiber = yield* Effect.forkChild(review);
+    const secondFiber = yield* Effect.forkChild(review);
+    const first = yield* Fiber.join(firstFiber);
+    const second = yield* Fiber.join(secondFiber);
+    const wins = [first, second].filter(Exit.isSuccess);
+    const losses = [first, second].filter(Exit.isFailure);
+    expect(wins).toHaveLength(1);
+    expect(losses).toHaveLength(1);
+    expect(Cause.squash(losses[0]!.cause)).toMatchObject({ reason: "not_pending" });
+    expect(yield* fs.readFileString(file)).toBe("draft\n");
+  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+);
+
+const applyPatch = (source: string, patch: string) =>
+  Effect.gen(function* () {
+    const drafts = yield* DraftProposalStore.DraftProposalStore;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const cwd = yield* allowWorkspace;
+    const file = path.join(cwd, "note.txt");
+    yield* fs.writeFileString(file, source);
+    const proposal = yield* drafts.submit({
+      resource: resource(cwd),
+      baseDigest: yield* fileDigest(cwd, "note.txt"),
+      patch,
+      authorKind: "bot",
+      authorLabel: "Ada",
+    });
+    return {
+      file,
+      result: yield* drafts.review({ proposalId: proposal.proposalId, decision: "apply" }).pipe(Effect.exit),
+      text: yield* fs.readFileString(file),
+    };
+  });
+
+it.effect("adds and removes a trailing newline exactly", () =>
+  Effect.gen(function* () {
+    const added = yield* applyPatch(
+      "hello",
+      ["--- a/note.txt", "+++ b/note.txt", "@@ -1 +1 @@", "-hello", "\\ No newline at end of file", "+hello"].join(
+        "\n",
+      ),
+    );
+    expect(Exit.isSuccess(added.result)).toBe(true);
+    expect(added.text).toBe("hello\n");
+    const removed = yield* applyPatch(
+      "hello\n",
+      ["--- a/note.txt", "+++ b/note.txt", "@@ -1 +1 @@", "-hello", "+hello", "\\ No newline at end of file"].join(
+        "\n",
+      ),
+    );
+    expect(Exit.isSuccess(removed.result)).toBe(true);
+    expect(removed.text).toBe("hello");
+  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+);
+
+it.effect("rejects a multi-file patch, a bad hunk count, and a patch that does not match", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const multi = yield* applyPatch(
+      "base\n",
+      [
+        "--- a/one",
+        "+++ b/one",
+        "@@ -1 +1 @@",
+        "-base",
+        "+next",
+        "--- a/two",
+        "+++ b/two",
+        "@@ -1 +1 @@",
+        "-c",
+        "+d",
+      ].join("\n"),
+    );
+    expect(Exit.isFailure(multi.result)).toBe(true);
+    if (Exit.isFailure(multi.result)) {
+      expect(Cause.squash(multi.result.cause)).toMatchObject({ reason: "write_failed" });
+    }
+    expect(multi.text).toBe("base\n");
+    const counted = yield* applyPatch(
+      "only\n",
+      ["--- a/note.txt", "+++ b/note.txt", "@@ -1,2 +1,1 @@", "-only", "+new"].join("\n"),
+    );
+    expect(Exit.isFailure(counted.result)).toBe(true);
+    expect(counted.text).toBe("only\n");
+    const mismatched = yield* applyPatch(
+      "base\n",
+      ["--- a/note.txt", "+++ b/note.txt", "@@ -1 +1 @@", "-other", "+new"].join("\n"),
+    );
+    expect(Exit.isFailure(mismatched.result)).toBe(true);
+    if (Exit.isFailure(mismatched.result)) {
+      expect(Cause.squash(mismatched.result.cause)).toMatchObject({ reason: "write_failed" });
+    }
+    expect(mismatched.text).toBe("base\n");
+    expect(yield* fs.readFileString(multi.file)).toBe("base\n");
+  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+);
+
+it.effect("applies a deleted line that starts with ---", () =>
+  Effect.gen(function* () {
+    const applied = yield* applyPatch(
+      "keep\n--- gone\n",
+      ["--- a/note.txt", "+++ b/note.txt", "@@ -1,2 +1,1 @@", " keep", "---- gone"].join("\n"),
+    );
+    expect(Exit.isSuccess(applied.result)).toBe(true);
+    expect(applied.text).toBe("keep\n");
   }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
 );

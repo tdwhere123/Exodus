@@ -184,6 +184,8 @@ export type DeviceControlEntry = typeof DeviceControlEntry.Type;
 
 export const DeviceControlSnapshot = Schema.Struct({
   devices: Schema.Array(DeviceControlEntry),
+  /** Set when human control was recorded but in-flight agent work is not confirmed finished. */
+  handoff: Schema.optional(Schema.Literals(["pending"])),
 });
 export type DeviceControlSnapshot = typeof DeviceControlSnapshot.Type;
 

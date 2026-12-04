@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
@@ -37,7 +37,8 @@ interface DraftRow {
   readonly authorKind: "bot" | "user";
   readonly authorBotId: string | null;
   readonly authorLabel: string;
-  readonly status: DraftProposal["status"];
+  readonly status: DraftProposal["status"] | "applying";
+  readonly claimDigest?: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -52,63 +53,123 @@ const splitFile = (source: string): { readonly lines: string[]; readonly trailin
 const joinFile = (lines: ReadonlyArray<string>, trailingNewline: boolean): string =>
   lines.length === 0 ? (trailingNewline ? "\n" : "") : `${lines.join("\n")}${trailingNewline ? "\n" : ""}`;
 
-/** Apply one unified diff. Undefined when the hunk context does not match the file. */
-const applyUnifiedPatch = (source: string, patch: string): string | undefined => {
-  const patchLines = patch.replaceAll("\r\n", "\n").split("\n");
-  const hunks: Array<{ readonly start: number; readonly lines: ReadonlyArray<string> }> = [];
+interface PatchLine {
+  readonly kind: " " | "+" | "-";
+  readonly text: string;
+  noNewline: boolean;
+}
+
+interface PatchHunk {
+  readonly start: number;
+  readonly lines: ReadonlyArray<PatchLine>;
+}
+
+const countOf = (value: string | undefined): number => (value === undefined ? 1 : Number(value));
+
+/** One file's hunks, or undefined for a multi-file, miscounted, or malformed patch. */
+const parseUnifiedPatch = (patch: string): ReadonlyArray<PatchHunk> | undefined => {
+  const patchLines = patch.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n");
+  if (patchLines.at(-1) === "") patchLines.pop();
+  const hunks: PatchHunk[] = [];
   let index = 0;
+  let diffFiles = 0;
+  let minusFiles = 0;
   while (index < patchLines.length) {
     const header = patchLines[index] ?? "";
+    if (header.startsWith("diff ")) {
+      diffFiles += 1;
+      if (diffFiles > 1) return undefined;
+      index += 1;
+      continue;
+    }
+    if (header.startsWith("--- ")) {
+      minusFiles += 1;
+      if (minusFiles > 1) return undefined;
+      index += 1;
+      continue;
+    }
     if (!header.startsWith("@@")) {
       index += 1;
       continue;
     }
-    const match = /^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@/.exec(header);
-    if (match === null) return undefined;
-    const lines: string[] = [];
+    const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(header);
+    if (match === null || match[1] === undefined || match[3] === undefined) return undefined;
+    const oldCount = countOf(match[2]);
+    const newCount = countOf(match[4]);
+    const lines: PatchLine[] = [];
+    let oldSeen = 0;
+    let newSeen = 0;
     index += 1;
-    while (index < patchLines.length && !(patchLines[index] ?? "").startsWith("@@")) {
-      const line = patchLines[index] ?? "";
+    while (index < patchLines.length) {
+      const body = patchLines[index] ?? "";
+      if (body.startsWith("\\")) {
+        const previous = lines.at(-1);
+        if (previous === undefined) return undefined;
+        previous.noNewline = true;
+        index += 1;
+        continue;
+      }
+      if (oldSeen >= oldCount && newSeen >= newCount) break;
+      const prefix = body[0];
+      if (prefix !== " " && prefix !== "+" && prefix !== "-") return undefined;
+      const text = body.slice(1);
+      lines.push({ kind: prefix, text, noNewline: false });
+      if (prefix !== "+") oldSeen += 1;
+      if (prefix !== "-") newSeen += 1;
       index += 1;
-      if (line.length === 0) continue;
-      if (line.startsWith("--- ") || line.startsWith("+++ ") || line.startsWith("diff ")) break;
-      lines.push(line);
     }
-    hunks.push({ start: Math.max(Number(match[1]) - 1, 0), lines });
+    if (oldSeen !== oldCount || newSeen !== newCount) return undefined;
+    const start = Number(match[1]);
+    hunks.push({ start: start === 0 ? 0 : start - 1, lines });
   }
-  if (hunks.length === 0) return undefined;
+  return hunks.length === 0 ? undefined : hunks;
+};
 
+/** Apply one unified diff. Undefined when the patch is unsupported or does not match. */
+const applyUnifiedPatch = (source: string, patch: string): string | undefined => {
+  const hunks = parseUnifiedPatch(patch);
+  if (hunks === undefined) return undefined;
   const file = splitFile(source);
   const output: string[] = [];
   let cursor = 0;
   let trailingNewline = file.trailingNewline;
   for (const hunk of hunks) {
-    if (hunk.start < cursor) return undefined;
+    if (hunk.start < cursor || hunk.start > file.lines.length) return undefined;
     output.push(...file.lines.slice(cursor, hunk.start));
     let at = hunk.start;
-    for (const raw of hunk.lines) {
-      if (raw.startsWith("\\")) {
-        trailingNewline = false;
+    let sawResult = false;
+    let resultNoNewline = false;
+    for (const line of hunk.lines) {
+      if (line.kind === "+") {
+        output.push(line.text);
+        sawResult = true;
+        resultNoNewline = line.noNewline;
         continue;
       }
-      const prefix = raw[0];
-      const text = raw.slice(1);
-      if (prefix === "+") {
-        output.push(text);
-        continue;
-      }
-      if (prefix !== "-" && prefix !== " ") return undefined;
-      if (file.lines[at] !== text) return undefined;
-      if (prefix === " ") output.push(text);
+      if (file.lines[at] !== line.text) return undefined;
       at += 1;
+      if (line.kind === " ") {
+        output.push(line.text);
+        sawResult = true;
+        resultNoNewline = line.noNewline;
+      }
     }
     cursor = at;
+    if (cursor === file.lines.length) {
+      trailingNewline = sawResult ? !resultNoNewline : output.length > 0 && trailingNewline;
+    }
   }
   output.push(...file.lines.slice(cursor));
   return joinFile(output, trailingNewline);
 };
 
-const proposalFromRow = (row: DraftRow): DraftProposal => ({
+const contentDigest = (contents: string): string => createHash("sha256").update(contents).digest("hex");
+
+const isPublicDraft = (
+  row: DraftRow,
+): row is DraftRow & { readonly status: DraftProposal["status"] } => row.status !== "applying";
+
+const proposalFromRow = (row: DraftRow & { readonly status: DraftProposal["status"] }): DraftProposal => ({
   proposalId: row.proposalId,
   resource:
     row.resourceKind === "workspace_file"
@@ -160,7 +221,7 @@ const make = Effect.gen(function* () {
       WHERE environment_id = ${environmentId}
       ORDER BY created_at ASC
     `;
-    return { proposals: rows.map(proposalFromRow) } satisfies DraftProposalSnapshot;
+    return { proposals: rows.filter(isPublicDraft).map(proposalFromRow) } satisfies DraftProposalSnapshot;
   });
 
   const publish = loadAll.pipe(
@@ -184,6 +245,53 @@ const make = Effect.gen(function* () {
     files.containWriteTarget({ cwd, relativePath }).pipe(
       Effect.mapError(() => reject(proposalId, "write_failed")),
     );
+
+  const transition = Effect.fn("DraftProposalStore.transition")(function* (
+    proposalId: string,
+    from: DraftRow["status"],
+    to: DraftRow["status"],
+    claimDigest: string | null,
+  ) {
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const rows = yield* sql<{ proposalId: string }>`
+      UPDATE exodus_draft_proposals
+      SET status = ${to}, claim_digest = ${claimDigest}, updated_at = ${now}
+      WHERE proposal_id = ${proposalId} AND environment_id = ${environmentId} AND status = ${from}
+      RETURNING proposal_id AS proposalId
+    `;
+    return rows.length > 0;
+  });
+
+  const recoverApplying = Effect.fn("DraftProposalStore.recoverApplying")(function* () {
+    const rows = yield* sql<DraftRow>`
+      SELECT proposal_id AS proposalId, resource_kind AS resourceKind, project_id AS projectId,
+        relative_path AS relativePath, cwd, document_id AS documentId, base_digest AS baseDigest,
+        patch, content, author_kind AS authorKind, author_bot_id AS authorBotId,
+        author_label AS authorLabel, status, claim_digest AS claimDigest,
+        created_at AS createdAt, updated_at AS updatedAt
+      FROM exodus_draft_proposals
+      WHERE environment_id = ${environmentId} AND status = 'applying'
+    `;
+    for (const row of rows) {
+      const claim = row.claimDigest ?? "";
+      const cwd = row.cwd ?? "";
+      const relativePath = row.relativePath ?? "";
+      const contained = yield* files.containWriteTarget({ cwd, relativePath }).pipe(Effect.option);
+      const digest = Option.isNone(contained)
+        ? undefined
+        : Option.getOrUndefined(
+            yield* Effect.tryPromise({
+              try: () => readContentRevision(contained.value.realTargetPath),
+              catch: (cause) => new ContentRevisionReadError({ cause }),
+            }).pipe(Effect.option),
+          )?.digest;
+      const next =
+        digest === claim ? "applied" : digest !== undefined && digest === row.baseDigest ? "pending" : "stale";
+      yield* transition(row.proposalId, "applying", next, null);
+    }
+  });
+
+  yield* saved(recoverApplying());
 
   const finish = Effect.fn("DraftProposalStore.finish")(function* (proposalId: string) {
     yield* saved(publish, proposalId);
@@ -221,130 +329,86 @@ const make = Effect.gen(function* () {
     return yield* finish(proposalId);
   });
 
-  const review = Effect.fn("DraftProposalStore.review")(function* (input: DraftProposalReviewInput) {
-    const loaded = yield* saved(sql.withTransaction(
-      Effect.gen(function* () {
-        const [row] = yield* sql<DraftRow>`
-          SELECT proposal_id AS proposalId, resource_kind AS resourceKind, project_id AS projectId,
-            relative_path AS relativePath, cwd, document_id AS documentId, base_digest AS baseDigest,
-            patch, content, author_kind AS authorKind, author_bot_id AS authorBotId,
-            author_label AS authorLabel, status, created_at AS createdAt, updated_at AS updatedAt
-          FROM exodus_draft_proposals
-          WHERE proposal_id = ${input.proposalId} AND environment_id = ${environmentId}
-        `;
-        if (row === undefined) return { _tag: "fail" as const, error: reject(input.proposalId, "not_found") };
-        if (row.status !== "pending") {
-          return { _tag: "fail" as const, error: reject(input.proposalId, "not_pending") };
-        }
-        if (input.decision === "reject") {
-          const now = DateTime.formatIso(yield* DateTime.now);
-          yield* sql`
-            UPDATE exodus_draft_proposals SET status = 'rejected', updated_at = ${now}
-            WHERE proposal_id = ${input.proposalId} AND status = 'pending'
-          `;
-          return { _tag: "rejected" as const };
-        }
-        if (row.resourceKind !== "workspace_file" || row.cwd === null || row.relativePath === null) {
-          return { _tag: "fail" as const, error: reject(input.proposalId, "unsupported") };
-        }
-        return { _tag: "apply" as const, row };
-      }),
-    ), input.proposalId);
-    if (loaded._tag === "fail") return yield* loaded.error;
-    if (loaded._tag === "rejected") return yield* finish(input.proposalId);
+  const loadProposal = Effect.fn("DraftProposalStore.loadProposal")(function* (proposalId: string) {
+    const [row] = yield* sql<DraftRow>`
+      SELECT proposal_id AS proposalId, resource_kind AS resourceKind, project_id AS projectId,
+        relative_path AS relativePath, cwd, document_id AS documentId, base_digest AS baseDigest,
+        patch, content, author_kind AS authorKind, author_bot_id AS authorBotId,
+        author_label AS authorLabel, status, created_at AS createdAt, updated_at AS updatedAt
+      FROM exodus_draft_proposals
+      WHERE proposal_id = ${proposalId} AND environment_id = ${environmentId}
+    `;
+    return row;
+  });
 
-    const row = loaded.row;
-    const cwd = row.cwd ?? "";
-    const storedPath = row.relativePath ?? "";
-    const contained = yield* contain(cwd, storedPath, input.proposalId);
+  const applyPending = Effect.fn("DraftProposalStore.applyPending")(function* (row: DraftRow) {
+    const proposalId = row.proposalId;
+    if (row.resourceKind !== "workspace_file" || row.cwd === null || row.relativePath === null) {
+      return yield* reject(proposalId, "unsupported");
+    }
+    const contained = yield* contain(row.cwd, row.relativePath, proposalId);
     const current = Option.getOrUndefined(
       yield* Effect.tryPromise({
         try: () => readContentRevision(contained.realTargetPath),
         catch: (cause) => new ContentRevisionReadError({ cause }),
       }).pipe(Effect.option),
     );
-    const mark = (status: DraftProposal["status"]) =>
-      saved(sql.withTransaction(
-        Effect.gen(function* () {
-          const now = DateTime.formatIso(yield* DateTime.now);
-          yield* sql`
-            UPDATE exodus_draft_proposals SET status = ${status}, updated_at = ${now}
-            WHERE proposal_id = ${input.proposalId} AND status = 'pending'
-          `;
-        }),
-      ), input.proposalId);
     if (current === undefined || current.digest !== row.baseDigest) {
-      yield* mark("stale");
-      yield* saved(publish, input.proposalId);
-      return yield* reject(input.proposalId, "stale");
+      const marked = yield* saved(transition(proposalId, "pending", "stale", null), proposalId);
+      if (!marked) return yield* reject(proposalId, "not_pending");
+      yield* saved(publish, proposalId);
+      return yield* reject(proposalId, "stale");
     }
-    const previous = yield* files.readFile({ cwd, relativePath: contained.relativePath }).pipe(
-      Effect.mapError(() => reject(input.proposalId, "write_failed")),
+    const previous = yield* files.readFile({ cwd: row.cwd, relativePath: contained.relativePath }).pipe(
+      Effect.mapError(() => reject(proposalId, "write_failed")),
     );
     if (previous.truncated || previous.contents === undefined) {
-      return yield* reject(input.proposalId, "write_failed");
+      return yield* reject(proposalId, "write_failed");
     }
     const nextContents =
-      row.content ??
-      (row.patch === null ? undefined : applyUnifiedPatch(previous.contents, row.patch));
-    if (nextContents === undefined) return yield* reject(input.proposalId, "write_failed");
+      row.content ?? (row.patch === null ? undefined : applyUnifiedPatch(previous.contents, row.patch));
+    if (nextContents === undefined) return yield* reject(proposalId, "write_failed");
+    const claimed = yield* saved(
+      transition(proposalId, "pending", "applying", contentDigest(nextContents)),
+      proposalId,
+    );
+    if (!claimed) return yield* reject(proposalId, "not_pending");
     const written = yield* files
       .writeFile({
-        cwd,
+        cwd: row.cwd,
         relativePath: contained.relativePath,
         contents: nextContents,
         expectedDigest: row.baseDigest,
         origin: "managed",
       })
       .pipe(
-        Effect.map((result) => ({ _tag: "applied" as const, digest: result.digest })),
-        Effect.catchTag("WorkspaceFileConflictError", () => Effect.succeed({ _tag: "stale" as const })),
-        Effect.mapError(() => reject(input.proposalId, "write_failed")),
+        Effect.as("written" as const),
+        Effect.catchTag("WorkspaceFileConflictError", () => Effect.succeed("conflict" as const)),
+        Effect.mapError(() => reject(proposalId, "write_failed")),
       );
-    if (written._tag === "stale") {
-      yield* mark("stale");
-      yield* saved(publish, input.proposalId);
-      return yield* reject(input.proposalId, "stale");
+    if (written === "conflict") {
+      yield* saved(transition(proposalId, "applying", "stale", null), proposalId);
+      yield* saved(publish, proposalId);
+      return yield* reject(proposalId, "stale");
     }
-    const marked = yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const now = DateTime.formatIso(yield* DateTime.now);
-        const rows = yield* sql<{ proposalId: string }>`
-          UPDATE exodus_draft_proposals SET status = 'applied', updated_at = ${now}
-          WHERE proposal_id = ${input.proposalId} AND environment_id = ${environmentId}
-            AND status = 'pending'
-          RETURNING proposal_id AS proposalId
-        `;
-        if (rows.length === 0) return "lost" as const;
-        return "applied" as const;
-      }),
-    ).pipe(Effect.exit);
-    if (Exit.isFailure(marked) || (Exit.isSuccess(marked) && marked.value === "lost")) {
-      const nextDigest =
-        written.digest ??
-        Option.getOrUndefined(
-          yield* Effect.tryPromise({
-            try: () => readContentRevision(contained.realTargetPath),
-            catch: (cause) => new ContentRevisionReadError({ cause }),
-          }).pipe(Effect.option),
-        )?.digest;
-      if (nextDigest !== undefined) {
-        yield* files
-          .writeFile({
-            cwd,
-            relativePath: contained.relativePath,
-            contents: previous.contents,
-            expectedDigest: nextDigest,
-            origin: "managed",
-          })
-          .pipe(Effect.mapError(() => reject(input.proposalId, "write_failed")));
-      }
-      return yield* reject(
-        input.proposalId,
-        Exit.isSuccess(marked) ? "not_pending" : "write_failed",
-      );
+    const committed = yield* saved(transition(proposalId, "applying", "applied", null), proposalId).pipe(
+      Effect.exit,
+    );
+    if (Exit.isFailure(committed)) return yield* reject(proposalId, "write_failed");
+    if (!committed.value) return yield* reject(proposalId, "not_pending");
+    return yield* finish(proposalId);
+  });
+
+  const review = Effect.fn("DraftProposalStore.review")(function* (input: DraftProposalReviewInput) {
+    const row = yield* saved(loadProposal(input.proposalId), input.proposalId);
+    if (row === undefined) return yield* reject(input.proposalId, "not_found");
+    if (row.status !== "pending") return yield* reject(input.proposalId, "not_pending");
+    if (input.decision === "reject") {
+      const rejected = yield* saved(transition(input.proposalId, "pending", "rejected", null), input.proposalId);
+      if (!rejected) return yield* reject(input.proposalId, "not_pending");
+      return yield* finish(input.proposalId);
     }
-    return yield* finish(input.proposalId);
+    return yield* applyPending(row);
   });
 
   return DraftProposalStore.of({

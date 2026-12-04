@@ -178,6 +178,7 @@ const fixture = Effect.fn("fixture")(function* (
     readonly routesStreams?: boolean;
     readonly onClose?: Effect.Effect<"ok" | "missing" | "reject" | "http_error" | "malformed">;
     readonly onPlatformAvailability?: Effect.Effect<void>;
+    readonly launchers?: Parameters<typeof DeviceService.makeWithHosts>[4];
   } = {},
 ) {
   const settings = yield* Ref.make(DEFAULT_SERVER_SETTINGS);
@@ -382,6 +383,7 @@ const fixture = Effect.fn("fixture")(function* (
     undefined,
     () => Effect.succeed("/host.json"),
     installTool,
+    options.launchers,
   ).pipe(
     Effect.provide(NodeCrypto.layer),
     Effect.provideService(DeviceHost.DeviceHost, host),
@@ -1374,6 +1376,65 @@ it.effect.each(["shutdown", "close"] as const)(
       yield* Fiber.await(retiring);
       expect(launchers).toEqual(new Set());
     }).pipe(Effect.provide(ServerSettings.layerTest({ enableDeviceSupport: true }))),
+);
+
+it.effect("a launcher bind that arrives after take does not stay bound", () =>
+  Effect.gen(function* () {
+    const bound = new Set<string>();
+    let pause: { entered: Deferred.Deferred<void>; proceed: Deferred.Deferred<void> } | null = null;
+    const { service, settings } = yield* fixture(
+      Effect.void,
+      undefined,
+      false,
+      undefined,
+      false,
+      undefined,
+      {
+        launchers: {
+          bind: ({ session }) =>
+            Effect.gen(function* () {
+              if (pause) {
+                yield* Deferred.succeed(pause.entered, undefined);
+                yield* Deferred.await(pause.proceed);
+              }
+              bound.add(session);
+              return session;
+            }),
+          prune: () => Effect.void,
+          release: (launcher) =>
+            Effect.sync(() => {
+              bound.delete(launcher);
+            }),
+        },
+      },
+    );
+    yield* Ref.update(settings, (current) => ({ ...current, enableDeviceSupport: true }));
+    yield* service.configure({ enabled: true });
+    const threadId = ThreadId.make("launcher-after-take");
+    const session = yield* service.open({ threadId, deviceId: "Pixel_API_35", platform: "android" });
+    const target = {
+      threadId,
+      hostId: session.hostId,
+      deviceId: session.deviceId,
+      targetArgs: [] as string[],
+    };
+    pause = { entered: yield* Deferred.make<void>(), proceed: yield* Deferred.make<void>() };
+    yield* Effect.addFinalizer(() => Deferred.succeed(pause!.proceed, undefined).pipe(Effect.ignore));
+    const binding = yield* Effect.forkChild(service.agentLauncher(target));
+    yield* Deferred.await(pause.entered);
+    const taking = yield* Effect.forkChild(
+      service.takeControl({ viewerId: "person", deviceId: session.deviceId, hostId: session.hostId }),
+    );
+    yield* Effect.promise(() => Promise.resolve());
+    expect(taking.pollUnsafe()).toBeUndefined();
+    const late = yield* Effect.forkChild(service.agentLauncher(target));
+    yield* Deferred.succeed(pause.proceed, undefined);
+    yield* Fiber.join(binding);
+    const taken = yield* Fiber.join(taking);
+    expect(taken.handoff).toBeUndefined();
+    expect(yield* Fiber.join(late)).toEqual(Option.none());
+    expect(bound.size).toBe(0);
+  }),
 );
 
 it.effect("leaves a session its host leases to every thread open when one thread closes", () =>

@@ -48,6 +48,17 @@ const holdUntilTake = (control: DeviceSessionControl, deviceId: string, entered:
 
 type DeviceSessionControl = Effect.Effect.Success<typeof makeDeviceSessionControl>;
 
+const untilController = (control: DeviceSessionControl, deviceId: string) =>
+  Effect.gen(function* () {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      if (control.snapshot().devices.some((device) => device.deviceId === deviceId && device.controllerId === "person")) {
+        return;
+      }
+      yield* Effect.yieldNow;
+    }
+    expect(control.snapshot().devices[0]?.controllerId).toBe("person");
+  });
+
 const joinOrTimeout = <A, E>(fiber: Fiber.Fiber<A, E>) =>
   Effect.exit(Fiber.join(fiber)).pipe(
     Effect.timeout("2 seconds"),
@@ -102,5 +113,72 @@ it.effect("take covers an agent between the owner check and registration", () =>
     if (outcome !== "timed-out" && outcome._tag === "Failure") {
       expect(Cause.squash(outcome.cause)).toMatchObject({ reason: "human-takeover" });
     }
+  }),
+);
+
+const delayedCleanup = (
+  control: DeviceSessionControl,
+  deviceId: string,
+  started: Deferred.Deferred<void>,
+  releaseCleanup: Deferred.Deferred<void>,
+  cleaned: Deferred.Deferred<void>,
+) =>
+  control.runAgent(
+    deviceId,
+    Effect.gen(function* () {
+      yield* Deferred.succeed(started, undefined);
+      return yield* Effect.never;
+    }).pipe(
+      Effect.ensuring(
+        Effect.gen(function* () {
+          yield* Deferred.await(releaseCleanup);
+          yield* Deferred.succeed(cleaned, undefined);
+        }),
+      ),
+    ),
+  );
+
+it.effect("take succeeds only after delayed agent cleanup finishes", () =>
+  Effect.gen(function* () {
+    const control = yield* makeDeviceSessionControl;
+    const started = yield* Deferred.make<void>();
+    const releaseCleanup = yield* Deferred.make<void>();
+    const cleaned = yield* Deferred.make<void>();
+    yield* Effect.addFinalizer(() => Deferred.succeed(releaseCleanup, undefined).pipe(Effect.ignore));
+    yield* Effect.forkChild(delayedCleanup(control, "phone", started, releaseCleanup, cleaned));
+    yield* Deferred.await(started);
+    const takeFiber = yield* Effect.forkChild(control.take({ viewerId: "person", deviceId: "phone" }));
+    yield* untilController(control, "phone");
+    expect(takeFiber.pollUnsafe()).toBeUndefined();
+    yield* Deferred.succeed(releaseCleanup, undefined);
+    yield* Deferred.await(cleaned);
+    const taken = yield* Fiber.join(takeFiber);
+    expect(taken.handoff).toBeUndefined();
+    expect(taken.devices).toEqual([{ deviceId: "phone", controllerId: "person", epoch: 1 }]);
+  }),
+);
+
+it.effect("a second take by the same viewer waits for the handoff", () =>
+  Effect.gen(function* () {
+    const control = yield* makeDeviceSessionControl;
+    const started = yield* Deferred.make<void>();
+    const releaseCleanup = yield* Deferred.make<void>();
+    const cleaned = yield* Deferred.make<void>();
+    yield* Effect.addFinalizer(() => Deferred.succeed(releaseCleanup, undefined).pipe(Effect.ignore));
+    yield* Effect.forkChild(delayedCleanup(control, "phone", started, releaseCleanup, cleaned));
+    yield* Deferred.await(started);
+    const first = yield* Effect.forkChild(control.take({ viewerId: "person", deviceId: "phone" }));
+    yield* untilController(control, "phone");
+    const second = yield* Effect.forkChild(control.take({ viewerId: "person", deviceId: "phone" }));
+    yield* Effect.promise(() => Promise.resolve());
+    expect(first.pollUnsafe()).toBeUndefined();
+    expect(second.pollUnsafe()).toBeUndefined();
+    yield* Deferred.succeed(releaseCleanup, undefined);
+    yield* Deferred.await(cleaned);
+    const taken = yield* Fiber.join(first);
+    const again = yield* Fiber.join(second);
+    expect(taken.handoff).toBeUndefined();
+    expect(again.handoff).toBeUndefined();
+    expect(again.devices).toEqual(taken.devices);
   }),
 );
