@@ -222,10 +222,8 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
           }),
         catch: (error) => protocolError(String(error)),
       });
-      const launch = protectedLaunch?.(rpcLaunch) ?? {
-        env: rpcLaunch.env,
-        ...(yield* resolvePiLaunchCommand(binary, rpcLaunch.args)),
-      };
+      const launch =
+        protectedLaunch?.(rpcLaunch) ?? (yield* resolvePiLaunchCommand(binary, rpcLaunch));
       if (input.maintenanceOperationId === undefined) {
         delete launch.env.EXODUS_PI_MAINTENANCE_OPERATION_ID;
       } else {
@@ -294,14 +292,15 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
     });
     return yield* Effect.scoped(
       Effect.gen(function* () {
-        const forkConnection = yield* makePiRpcConnection({
-          ...(yield* resolvePiLaunchCommand(binary, [
-            ...forkLaunch.args,
-            strictNativeFork ? "--session" : "--fork",
-            sourceFile,
-          ])),
-          cwd,
+        const sessionOption = strictNativeFork ? "--session" : "--fork";
+        const forkArgs = [...forkLaunch.args, sessionOption, sourceFile];
+        const launch = yield* resolvePiLaunchCommand(binary, {
+          args: forkArgs,
           env: forkLaunch.env,
+        });
+        const forkConnection = yield* makePiRpcConnection({
+          ...launch,
+          cwd,
         });
         yield* Stream.fromQueue(forkConnection.events).pipe(
           Stream.runDrain,

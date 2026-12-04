@@ -94,7 +94,9 @@ function parseRecord(parsed: unknown, state: typeof PiScanState.Type): readonly 
     typeof cost === "number" && Number.isFinite(cost) && cost > 0 ? cost : null;
   const hasPartialCounters =
     incomplete &&
-    [usage.input, usage.output, usage.cacheRead, usage.cacheWrite, usage.reasoning].some(isReported);
+    [usage.input, usage.output, usage.cacheRead, usage.cacheWrite, usage.reasoning].some(
+      isReported,
+    );
   if (totalTokens(totals) === 0 && reportedCostUsd === null && !hasPartialCounters) return [];
   return [
     {
@@ -213,7 +215,7 @@ export const resolvePiInstanceEnvironment = Effect.fn("resolvePiInstanceEnvironm
   const baseEnvironment = Object.fromEntries(
     Object.entries(hostEnvironment).filter(([key]) => {
       const name = key.toUpperCase();
-      return name !== PI_AGENT_DIR && name !== PI_SESSION_DIR;
+      return name !== PI_AGENT_DIR && name !== PI_SESSION_DIR && name !== "ELECTRON_RUN_AS_NODE";
     }),
   );
   const environment = yield* mergeProviderInstanceEnvironment(instanceEnvironment, baseEnvironment);

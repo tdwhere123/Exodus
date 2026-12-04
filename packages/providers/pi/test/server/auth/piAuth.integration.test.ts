@@ -95,27 +95,22 @@ const runPiAuthCheckCli = Effect.fn("piAuth.integration.runPiAuthCheckCli")(func
   providerId: string,
 ) {
   const path = yield* Path.Path;
-  const launch = yield* resolvePiLaunchCommand("pi", [
-    "auth",
-    "check",
-    "--provider",
-    providerId,
-    "--json",
-    "--no-refresh",
-  ]);
-  const env: NodeJS.ProcessEnv = {
-    ...(ambientPath === undefined ? {} : { PATH: ambientPath }),
-    HOME: isolatedHome,
-    XDG_CONFIG_HOME: path.join(isolatedHome, ".config"),
-    PI_CODING_AGENT_DIR: agentDir,
-    PI_CODING_AGENT_SESSION_DIR: path.join(agentDir, "sessions"),
-    MISE_OFFLINE: "1",
-  };
-  const spawnCommand = yield* resolveSpawnCommand(launch.command, launch.args, { env });
+  const launch = yield* resolvePiLaunchCommand("pi", {
+    args: ["auth", "check", "--provider", providerId, "--json", "--no-refresh"],
+    env: {
+      ...(ambientPath === undefined ? {} : { PATH: ambientPath }),
+      HOME: isolatedHome,
+      XDG_CONFIG_HOME: path.join(isolatedHome, ".config"),
+      PI_CODING_AGENT_DIR: agentDir,
+      PI_CODING_AGENT_SESSION_DIR: path.join(agentDir, "sessions"),
+      MISE_OFFLINE: "1",
+    },
+  });
+  const spawnCommand = yield* resolveSpawnCommand(launch.command, launch.args, { env: launch.env });
   const result = yield* spawnAndCollect(
     launch.command,
     ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-      env,
+      env: launch.env,
       extendEnv: false,
       shell: spawnCommand.shell,
     }),
@@ -191,7 +186,11 @@ describe("Pi provider auth & custom endpoints real boundary", () => {
         assert.strictEqual(preAuthJson.reason, "credentials_not_configured");
 
         // Save an OpenAI API key via ProviderAuthController -> verify real `pi` CLI & snapshot pick it up.
-        const openaiFlow = yield* firstInstance.auth!.start("owner-live", Effect.void, "api-key:openai");
+        const openaiFlow = yield* firstInstance.auth!.start(
+          "owner-live",
+          Effect.void,
+          "api-key:openai",
+        );
         assert.strictEqual(openaiFlow.phase, "waiting");
         assert.strictEqual(openaiFlow.interaction?.type, "credentials");
 
@@ -289,41 +288,43 @@ describe("Pi provider auth & custom endpoints real boundary", () => {
     ),
   );
 
-  it.live("runs ModelRuntime OAuth boundary cleanly against isolated agentDir and rejects non-OAuth provider", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "pi-model-runtime-oauth-" });
-        const agentDir = path.join(root, "agent");
-        const probeCwd = path.join(root, "probe");
-        yield* fs.makeDirectory(probeCwd, { recursive: true });
+  it.live(
+    "runs ModelRuntime OAuth boundary cleanly against isolated agentDir and rejects non-OAuth provider",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "pi-model-runtime-oauth-" });
+          const agentDir = path.join(root, "agent");
+          const probeCwd = path.join(root, "probe");
+          yield* fs.makeDirectory(probeCwd, { recursive: true });
 
-        const error = yield* Effect.flip(
-          runPiModelRuntimeOAuth({
-            agentDir,
-            probeCwd,
-            providerId: "deepseek",
-            variant: "browser",
-            onEvent: () => {},
-            onBeforeCommit: Effect.void,
-          }),
-        );
-        assert.include(error.detail, "does not support OAuth sign-in");
-        assert.isFalse(error.cancelled);
-        assert.isFalse(yield* fs.exists(path.join(agentDir, "auth.json")));
-        const dirStat = yield* fs.stat(agentDir);
-        if (dirStat.mode !== undefined) {
-          assert.strictEqual(dirStat.mode & 0o777, 0o700);
-        }
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            NodeServices.layer,
-            Layer.succeed(HostProcess.Platform, HostProcess.Platform.defaultValue()),
+          const error = yield* Effect.flip(
+            runPiModelRuntimeOAuth({
+              agentDir,
+              probeCwd,
+              providerId: "deepseek",
+              variant: "browser",
+              onEvent: () => {},
+              onBeforeCommit: Effect.void,
+            }),
+          );
+          assert.include(error.detail, "does not support OAuth sign-in");
+          assert.isFalse(error.cancelled);
+          assert.isFalse(yield* fs.exists(path.join(agentDir, "auth.json")));
+          const dirStat = yield* fs.stat(agentDir);
+          if (dirStat.mode !== undefined) {
+            assert.strictEqual(dirStat.mode & 0o777, 0o700);
+          }
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              NodeServices.layer,
+              Layer.succeed(HostProcess.Platform, HostProcess.Platform.defaultValue()),
+            ),
           ),
         ),
       ),
-    ),
   );
 });

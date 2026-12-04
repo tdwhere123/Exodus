@@ -35,7 +35,10 @@ import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLa
 import * as ModelManifest from "../catalog/ModelManifest.ts";
 import { applyProviderCompatibility } from "../installation/providerCompatibility.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
-import { refreshPathFromLoginShell, refreshWindowsPath } from "../../../platform/process/os-jank.ts";
+import {
+  refreshPathFromLoginShell,
+  refreshWindowsPath,
+} from "../../../platform/process/os-jank.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import {
@@ -272,7 +275,13 @@ export const mergeProviderSnapshot = (
   previousProvider: ServerProvider | undefined,
   nextProvider: ServerProvider,
 ): ServerProvider => {
-  if (!previousProvider) {
+  if (
+    !previousProvider ||
+    (nextProvider.driver === ProviderDriverKind.make("pi") &&
+      previousProvider.version !== null &&
+      nextProvider.version !== null &&
+      previousProvider.version !== nextProvider.version)
+  ) {
     return nextProvider;
   }
   const models = mergeProviderModels(nextProvider, previousProvider.models, nextProvider.models);
@@ -371,15 +380,6 @@ export const layer = Layer.effect(
     const bootInstances = yield* instanceRegistry.listInstances;
     const bootSources = bootInstances.map(buildSnapshotSource);
     const fallbackProviders = yield* loadProviders(bootSources);
-    const fallbackByInstance = new Map<ProviderInstanceId, ServerProvider>();
-    for (let index = 0; index < fallbackProviders.length; index++) {
-      const provider = fallbackProviders[index];
-      const source = bootSources[index];
-      if (provider === undefined || source === undefined) {
-        continue;
-      }
-      fallbackByInstance.set(source.instanceId, provider);
-    }
     // Read after the snapshots: a snapshot read as awaiting is the pre-check placeholder.
     const awaitingBootInstances = new Set<ProviderInstance>();
     for (const instance of bootInstances) {
@@ -392,18 +392,16 @@ export const layer = Layer.effect(
       bootSources,
       (source, index) =>
         Effect.gen(function* () {
+          const fallbackProvider = fallbackProviders[index];
+          if (fallbackProvider === undefined) return undefined;
+          // A completed check is seeded by the boot upsert instead, which persists it.
+          const instance = bootInstances[index]!;
+          const placeholder = awaitingBootInstances.has(instance) ? fallbackProvider : undefined;
+          if (instance.snapshot.hydrateCachedStatus === false) return placeholder;
           const filePath = yield* resolveProviderStatusCachePath({
             cacheDir: config.providerStatusCacheDir,
             instanceId: source.instanceId,
           }).pipe(Effect.provideService(Path.Path, path));
-          const fallbackProvider = fallbackByInstance.get(source.instanceId);
-          if (fallbackProvider === undefined) {
-            return undefined;
-          }
-          // A completed check is seeded by the boot upsert instead, which persists it.
-          const placeholder = awaitingBootInstances.has(bootInstances[index]!)
-            ? fallbackProvider
-            : undefined;
           return yield* readProviderStatusCache(filePath).pipe(
             Effect.provideService(FileSystem.FileSystem, fileSystem),
             Effect.flatMap((cachedProvider) => {

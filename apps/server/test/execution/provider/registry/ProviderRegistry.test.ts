@@ -1113,6 +1113,14 @@ it.layer(
         );
       });
 
+      it("discards the previous Pi inventory when a new version cannot discover models", () => {
+        const upgraded = { ...failedProvider, version: "1.8.0" };
+        assert.deepStrictEqual(
+          ProviderRegistry.mergeProviderSnapshot(cachedProvider, upgraded),
+          upgraded,
+        );
+      });
+
       it.effect(
         "persists Pi inventory removals across failed refreshes and registry restarts",
         () =>

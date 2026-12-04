@@ -49,16 +49,30 @@ export function usesPinnedPiRuntime(binary: string): boolean {
   return binary === "" || binary === "pi";
 }
 
-export function resolvePiLaunchCommand(
-  binary: string,
-  args: readonly string[],
-): Effect.Effect<{ command: string; args: readonly string[] }, PiExecutableResolutionError> {
+interface PiLaunch {
+  readonly args: readonly string[];
+  readonly env: NodeJS.ProcessEnv;
+}
+
+const resolvePiNodeLauncher = Effect.gen(function* () {
+  // A Node single-executable runs its embedded server again when invoked as a child.
+  const command = (yield* HostProcess.IsExecutable) ? "node" : yield* HostProcess.ExecutablePath;
+  const electron = process.versions.electron !== undefined;
+  return ({ args, env }: PiLaunch) => ({
+    command,
+    args,
+    env: electron ? { ...env, ELECTRON_RUN_AS_NODE: "1" } : env,
+  });
+});
+
+export function resolvePiLaunchCommand(binary: string, launch: PiLaunch) {
   return usesPinnedPiRuntime(binary)
-    ? Effect.map(resolvePinnedPiExecutable, (entry) => ({
-        command: "node",
-        args: [entry, ...args],
-      }))
-    : Effect.succeed({ command: binary, args });
+    ? Effect.map(
+        Effect.all([resolvePinnedPiExecutable, resolvePiNodeLauncher]),
+        ([entry, launchWithNode]) =>
+          launchWithNode({ args: [entry, ...launch.args], env: launch.env }),
+      )
+    : Effect.succeed({ ...launch, command: binary });
 }
 
 export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(function* (input: {
@@ -99,11 +113,12 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
     entryHash: piPin.sha256,
     hashes: piPin.executionGuardInputs,
   });
-  return (launch: { readonly args: readonly string[]; readonly env: NodeJS.ProcessEnv }) => {
+  const launchWithNode = yield* resolvePiNodeLauncher;
+  return (launch: PiLaunch) => {
     const env: NodeJS.ProcessEnv = { ...launch.env, [PI_EXECUTION_GUARD_ENV]: context };
     // Preloads supplied by an instance must never run before the transport guard.
     delete env.NODE_OPTIONS;
     delete env.NODE_PATH;
-    return { command: "node", args: ["--import", preload, entry, ...launch.args], env };
+    return launchWithNode({ args: ["--import", preload, entry, ...launch.args], env });
   };
 });

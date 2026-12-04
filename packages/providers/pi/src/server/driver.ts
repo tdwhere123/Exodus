@@ -10,7 +10,11 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
-import { piUsageReader, resolvePiAgentDirectories, resolvePiInstanceEnvironment } from "./execution/usage.ts";
+import {
+  piUsageReader,
+  resolvePiAgentDirectories,
+  resolvePiInstanceEnvironment,
+} from "./execution/usage.ts";
 import { buildPiSubProviders, sanitizeEndpointOrigin } from "./auth/authCatalog.ts";
 import { readPiAuthMetadata, readPiModelsSummary } from "./auth/authStorage.ts";
 import { makePiAuthController } from "./auth/piAuthController.ts";
@@ -123,7 +127,9 @@ const enrichPiSnapshotWithAuthFiles = Effect.fn("PiDriver.enrichSnapshotAuth")(f
     readPiAuthMetadata(agentDir),
     readPiModelsSummary(agentDir),
   ]);
-  const unavailableActive = snapshot.subProviders?.find((entry) => entry.unavailableReason !== undefined)?.name;
+  const unavailableActive = snapshot.subProviders?.find(
+    (entry) => entry.unavailableReason !== undefined,
+  )?.name;
   const subProviders = buildPiSubProviders({
     discoveredModels: snapshot.auth.status === "authenticated" ? snapshot.models : [],
     storedCredentials,
@@ -323,7 +329,7 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
       displayName,
       accentColor,
       enabled,
-      snapshot,
+      snapshot: { ...snapshot, hydrateCachedStatus: false },
       snapshotForCwd: (workspaceCwd) =>
         !effectiveConfig.enabled
           ? snapshot.getSnapshot

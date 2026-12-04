@@ -157,9 +157,8 @@ const makePiDiscoveryConnection = Effect.fnUntraced(function* (
     shortLived: true,
   });
   const connection = yield* makePiRpcConnection({
-    ...(yield* resolvePiLaunchCommand(piSettings.binaryPath, launch.args)),
+    ...(yield* resolvePiLaunchCommand(piSettings.binaryPath, launch)),
     cwd,
-    env: launch.env,
   });
   yield* Stream.fromQueue(connection.events).pipe(
     Stream.runDrain,
@@ -330,26 +329,35 @@ export const discoverPiCommandsForCwd = Effect.fn("discoverPiCommandsForCwd")(
   },
 );
 
-export const runPiVersionCommand = Effect.fn("PiProviderStatus.runPiVersionCommand")(function* (
+const runPiProbeCommand = Effect.fn("PiProviderStatus.runPiProbeCommand")(function* (
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv,
+  args: readonly string[],
   cwd?: string,
 ) {
-  const launch = yield* resolvePiLaunchCommand(piSettings.binaryPath, ["--version"]);
-  const probeEnv = providerProbeEnvironment(environment);
+  const launch = yield* resolvePiLaunchCommand(piSettings.binaryPath, {
+    args,
+    env: providerProbeEnvironment(environment),
+  });
   const spawnCommand = yield* resolveSpawnCommand(launch.command, launch.args, {
-    env: probeEnv,
+    env: launch.env,
   });
   return yield* spawnAndCollect(
     launch.command,
     ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-      env: probeEnv,
+      env: launch.env,
       extendEnv: false,
       shell: spawnCommand.shell,
       ...(cwd === undefined ? {} : { cwd }),
     }),
   );
 });
+
+export const runPiVersionCommand = (
+  piSettings: PiSettings,
+  environment: NodeJS.ProcessEnv,
+  cwd?: string,
+) => runPiProbeCommand(piSettings, environment, ["--version"], cwd);
 
 function failedVersionProbe(error: Effect.Error<ReturnType<typeof runPiVersionCommand>>) {
   const unresolved = error._tag === "PiExecutableResolutionError";
@@ -401,7 +409,7 @@ const describeUnavailablePiModel = Effect.fn("PiProviderStatus.describeUnavailab
     if (launchArgs.includes("--api-key")) {
       return unavailable;
     }
-    const output = yield* resolvePiLaunchCommand(piSettings.binaryPath, [
+    const output = yield* runPiProbeCommand(piSettings, environment, [
       "auth",
       "check",
       "--provider",
@@ -409,22 +417,6 @@ const describeUnavailablePiModel = Effect.fn("PiProviderStatus.describeUnavailab
       "--json",
       "--no-refresh",
     ]).pipe(
-      Effect.flatMap(
-        Effect.fnUntraced(function* (launch) {
-          const probeEnv = providerProbeEnvironment(environment);
-          const spawnCommand = yield* resolveSpawnCommand(launch.command, launch.args, {
-            env: probeEnv,
-          });
-          return yield* spawnAndCollect(
-            launch.command,
-            ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-              env: probeEnv,
-              extendEnv: false,
-              shell: spawnCommand.shell,
-            }),
-          );
-        }),
-      ),
       Effect.timeout(resolveProviderProbeTimeoutMs("pi", DEFAULT_TIMEOUT_MS, environment)),
       Effect.option,
     );
@@ -510,6 +502,11 @@ export const buildInitialPiProviderSnapshot = Effect.fn(
   });
 });
 
+type PiResultDetails = Omit<
+  Parameters<typeof makePiStatusDraft>[0],
+  "enabled" | "checkedAt" | "probe"
+>;
+
 export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function* (
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv = process.env,
@@ -518,7 +515,6 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
 ): Effect.fn.Return<ServerProviderDraft, never, ChildProcessSpawner.ChildProcessSpawner> {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const fallbackModels = piModelsFromSettings(piSettings.customModels);
-  type PiResultDetails = Omit<Parameters<typeof makePiStatusDraft>[0], "enabled" | "checkedAt" | "probe">;
   const makePiProviderResult = (
     probe: Parameters<typeof buildServerProvider>[0]["probe"],
     details: PiResultDetails = { models: fallbackModels },
@@ -559,23 +555,16 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
 
   const versionOutput = versionResult.success.value;
   const version = parseCliVersionResult(versionOutput);
-  if (versionOutput.code !== 0) {
-    return makePiProviderResult({
-      installed: true,
-      version,
-      status: "error",
-      auth: { status: "unknown" },
-      message: "Pi CLI is installed but failed to run.",
-    });
-  }
-
   if (version === null) {
     return makePiProviderResult({
       installed: true,
       version: null,
       status: "error",
       auth: { status: "unknown" },
-      message: "Exodus could not determine the Pi version. Update Pi, then refresh its status.",
+      message:
+        versionOutput.code !== 0
+          ? "Pi CLI is installed but failed to run."
+          : "Exodus could not determine the Pi version. Update Pi, then refresh its status.",
     });
   }
 
@@ -664,7 +653,10 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
           discovery.unavailableActiveModel,
           agentDir,
         );
-  const subProviders = buildPiSubProvidersFromDiscovery(discovery.models, discovery.unavailableActiveModel);
+  const subProviders = buildPiSubProvidersFromDiscovery(
+    discovery.models,
+    discovery.unavailableActiveModel,
+  );
   const auth = {
     status: discovery.authenticated ? ("authenticated" as const) : ("unauthenticated" as const),
     type: "pi",
@@ -672,8 +664,19 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
   };
   return {
     ...makePiProviderResult(
-      { installed: true, version, status: discovery.authenticated ? "ready" : "warning", auth, ...(message === undefined ? {} : { message }) },
-      { models, slashCommands: discovery.slashCommands, skills: discovery.skills, ...(subProviders === undefined ? {} : { subProviders }) },
+      {
+        installed: true,
+        version,
+        status: discovery.authenticated ? "ready" : "warning",
+        auth,
+        ...(message === undefined ? {} : { message }),
+      },
+      {
+        models,
+        slashCommands: discovery.slashCommands,
+        skills: discovery.skills,
+        ...(subProviders === undefined ? {} : { subProviders }),
+      },
     ),
     ...(discovery.textGenerationUnavailable ? { supportsTextGeneration: false } : {}),
   };

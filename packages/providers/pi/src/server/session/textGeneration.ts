@@ -12,7 +12,7 @@ import {
   noCompatibilityPolicy,
   type ProviderCompatibilityLookup,
 } from "@exodus/provider-core/server/compatibility";
-import { parseGenericCliVersion } from "@exodus/provider-core/server/snapshotProbe";
+import { parseCliVersionResult } from "@exodus/provider-core/server/snapshotProbe";
 import type { PiSettings } from "../../settings.ts";
 
 import {
@@ -56,10 +56,7 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
           Effect.timeoutOption(4_000),
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         );
-        const version =
-          Option.isSome(output) && output.value.code === 0
-            ? parseGenericCliVersion(`${output.value.stdout}\n${output.value.stderr}`)
-            : null;
+        const version = Option.isSome(output) ? parseCliVersionResult(output.value) : null;
         const broken =
           version === null
             ? "Exodus could not determine the Pi version. Update Pi and try again."
@@ -92,9 +89,8 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
         disableTools: true,
       });
       const connection = yield* makePiRpcConnection({
-        ...(yield* resolvePiLaunchCommand(piSettings.binaryPath, launch.args)),
+        ...(yield* resolvePiLaunchCommand(piSettings.binaryPath, launch)),
         cwd,
-        env: launch.env,
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 
       if (modelSelection.model !== "default") {

@@ -5,6 +5,7 @@ import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessE
 
 import {
   resolveProviderProbeTimeoutMs,
+  parseCliVersionResult,
   parseGenericCliVersion,
   providerProbeEnvironment,
   providerModelsFromSettings,
@@ -25,6 +26,19 @@ it("passes only ordinary environment variables to a background probe", () => {
     PATH: "/fixture/bin",
     OPENAI_API_KEY: "configured-provider-key",
     MISE_OFFLINE: "1",
+  });
+});
+
+describe("parseCliVersionResult", () => {
+  const warning = "Warning: Node.js v24.22.1 is deprecated.";
+
+  it("reads Pi's stdout version alongside runtime warnings", () => {
+    expect(parseCliVersionResult({ code: 0, stdout: "1.8.0\n", stderr: warning })).toBe("1.8.0");
+  });
+
+  it("does not report version numbers found in diagnostics", () => {
+    expect(parseCliVersionResult({ code: 0, stdout: "", stderr: warning })).toBeNull();
+    expect(parseCliVersionResult({ code: 1, stdout: "1.8.0\n", stderr: warning })).toBeNull();
   });
 });
 

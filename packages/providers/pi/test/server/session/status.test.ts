@@ -147,7 +147,11 @@ const piDiscoverySpawner = (
     ChildProcessSpawner.make((command) => {
       if (!ChildProcess.isStandardCommand(command)) return Effect.die("Unexpected pipeline");
       options.onSpawn?.(command);
-      const args = command.command === "node" ? command.args.slice(1) : command.args;
+      const [entry] = command.args;
+      const args =
+        typeof entry === "string" && entry.endsWith("cli.js")
+          ? command.args.slice(1)
+          : command.args;
       if (args.includes("--version")) {
         return Effect.succeed(processHandle({ stdout: `pi ${options.version ?? "0.84.3"}\n` }));
       }
@@ -405,11 +409,64 @@ describe("PiProvider", () => {
       assert.isTrue(launches.some(({ args }) => args.includes("--mode")));
       assert.isTrue(launches.some(({ args }) => args[1] === "auth"));
       for (const { command, args, options } of launches) {
-        assert.equal(command, "node");
+        assert.equal(command, process.execPath);
         assert.match(String(args[0] ?? ""), /[/\\]dist[/\\]bundle[/\\]cli\.js$/);
         assert.isFalse(options.extendEnv);
         assert.deepEqual(options.env, { PATH: "/fixture/bin", MISE_OFFLINE: "1" });
       }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("uses the Electron executable and Node-mode environment for every bundled probe", () =>
+    Effect.gen(function* () {
+      const launches: ChildProcess.StandardCommand[] = [];
+      const execPath = "/fixture/Exodus";
+      const spawner = yield* piDiscoverySpawner(
+        { models: [{ provider: "xai", id: "grok-4.3" }] },
+        undefined,
+        Effect.void,
+        {
+          state: { model: { provider: "openai", id: "gpt-5" } },
+          authCheck: '{"reason":"credentials_not_configured"}',
+          onSpawn: (launch) => launches.push(launch),
+        },
+      );
+      const runStatus = (binaryPath: string) =>
+        checkPiProviderStatus({ ...settings, binaryPath }, { PATH: "" }).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(HostProcess.Platform, "linux"),
+          Effect.provideService(HostProcess.ExecutablePath, execPath),
+        );
+
+      yield* Effect.acquireUseRelease(
+        Effect.sync(() =>
+          vi.stubGlobal(
+            "process",
+            Object.create(process, {
+              versions: { value: { ...process.versions, electron: "44.10.1" } },
+            }),
+          ),
+        ),
+        () =>
+          Effect.gen(function* () {
+            yield* runStatus("pi");
+            assert.isTrue(launches.some(({ args }) => args.includes("--version")));
+            assert.isTrue(launches.some(({ args }) => args.includes("--mode")));
+            assert.isTrue(launches.some(({ args }) => args[1] === "auth"));
+            for (const launch of launches.splice(0)) {
+              assert.equal(launch.command, execPath);
+              assert.equal(launch.options.env?.ELECTRON_RUN_AS_NODE, "1");
+            }
+
+            yield* runStatus("/fixture/custom-pi");
+            assert.isTrue(launches.some(({ args }) => args[0] === "auth"));
+            for (const launch of launches) {
+              assert.equal(launch.command, "/fixture/custom-pi");
+              assert.isUndefined(launch.options.env?.ELECTRON_RUN_AS_NODE);
+            }
+          }),
+        () => Effect.sync(() => vi.unstubAllGlobals()),
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
