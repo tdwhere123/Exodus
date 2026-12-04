@@ -17,7 +17,6 @@ import { T, useGT } from "gt-react";
 import { Fragment, type ReactNode } from "react";
 
 import { useAssistantMessageText } from "~/state/entities";
-import { GitFork, Tag } from "~/ui/icons";
 import { InlineButton } from "~/ui/primitives/button";
 
 import { ConnectedForkAnchorCard } from "../fork/connected/ConnectedForkAnchorCard";
@@ -37,7 +36,6 @@ import {
 } from "./TimelineRuntimeRequestCard";
 import {
   timelineItemKey,
-  timelineReadAnchor,
   type TimelineAnchorTarget,
   type TimelineDiffTarget,
   type TimelineDisplayRow,
@@ -79,6 +77,8 @@ interface TimelineRowProps {
     | undefined;
   readonly onMarkChapterHere?: ((item: TimelineWindowItem) => void) | undefined;
   readonly onForkFromHere?: ((item: TimelineWindowItem) => void) | undefined;
+  readonly onSelectCommittedTurn?: ((item: TimelineWindowItem) => void) | undefined;
+  readonly selectedCommittedTurn?: TimelineWindowItem | null;
 }
 
 function ToolTraceRow({
@@ -127,14 +127,14 @@ function Message({
   row,
   latestKey,
   environmentId,
-  onMarkChapterHere,
-  onForkFromHere,
+  onSelectCommittedTurn,
+  selectedCommittedTurn,
 }: {
   readonly row: TimelineWindowItem;
   readonly latestKey: string | undefined;
   readonly environmentId: EnvironmentId | null;
-  readonly onMarkChapterHere: TimelineRowProps["onMarkChapterHere"];
-  readonly onForkFromHere: TimelineRowProps["onForkFromHere"];
+  readonly onSelectCommittedTurn: TimelineRowProps["onSelectCommittedTurn"];
+  readonly selectedCommittedTurn: TimelineRowProps["selectedCommittedTurn"];
 }) {
   const item = row.item;
   const gt = useGT();
@@ -146,15 +146,22 @@ function Message({
   );
   if (item.type !== "user_message" && item.type !== "assistant_message") return null;
 
-  const isCommitted = timelineReadAnchor(row) !== null;
-  const canMarkChapter = isCommitted && onMarkChapterHere !== undefined;
-  const canForkHere = isCommitted && onForkFromHere !== undefined && row.runId !== null;
-
+  const committed =
+    onSelectCommittedTurn !== undefined &&
+    row.runId !== null &&
+    item.status === "completed" &&
+    !streaming;
+  const selected =
+    selectedCommittedTurn != null &&
+    selectedCommittedTurn.turnItemId === row.turnItemId &&
+    selectedCommittedTurn.bindingId === row.bindingId;
   return (
     <article
       data-slot="conversation-timeline-message"
       data-timeline-latest={latestKey}
       data-author={item.type === "user_message" ? "user" : "assistant"}
+      data-committed-turn={committed ? "" : undefined}
+      data-selected={selected ? "true" : undefined}
       aria-label={item.type === "user_message" ? gt("Your message") : gt("Assistant message")}
     >
       <TimelineMessageAttachments attachments={item.attachments} environmentId={environmentId} />
@@ -167,34 +174,16 @@ function Message({
           isStreaming={streaming}
         />
       ) : null}
-      {canMarkChapter || canForkHere ? (
+      {committed ? (
         <div data-slot="conversation-timeline-message-actions">
-          {canMarkChapter ? (
-            <button
-              type="button"
-              data-slot="timeline-message-action"
-              data-action="mark-chapter"
-              onClick={() => onMarkChapterHere(row)}
-            >
-              <Tag size={12} aria-hidden="true" />
-              <span>
-                <T>Mark chapter here</T>
-              </span>
-            </button>
-          ) : null}
-          {canForkHere ? (
-            <button
-              type="button"
-              data-slot="timeline-message-action"
-              data-action="fork-here"
-              onClick={() => onForkFromHere(row)}
-            >
-              <GitFork size={12} aria-hidden="true" />
-              <span>
-                <T>Fork from here</T>
-              </span>
-            </button>
-          ) : null}
+          <button
+            type="button"
+            data-slot="timeline-message-action"
+            aria-pressed={selected}
+            onClick={() => onSelectCommittedTurn(row)}
+          >
+            <T>Select turn</T>
+          </button>
         </div>
       ) : null}
     </article>
@@ -219,8 +208,8 @@ export function TimelineRow({
   onRespondRuntimeRequest,
   onRespondApproval,
   onRespondUserInput,
-  onMarkChapterHere,
-  onForkFromHere,
+  onSelectCommittedTurn,
+  selectedCommittedTurn,
 }: TimelineRowProps) {
   const gt = useGT();
   switch (row.kind) {
@@ -357,8 +346,8 @@ export function TimelineRow({
               row={item}
               latestKey={latestKey}
               environmentId={environmentId}
-              onMarkChapterHere={onMarkChapterHere}
-              onForkFromHere={onForkFromHere}
+              onSelectCommittedTurn={onSelectCommittedTurn}
+              selectedCommittedTurn={selectedCommittedTurn}
             />
           ) : turn.type === "approval_request" || turn.type === "user_input_request" ? (
             <TimelineRuntimeRequestCard

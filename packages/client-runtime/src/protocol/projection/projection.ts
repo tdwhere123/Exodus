@@ -65,9 +65,14 @@ export function selectUnviewedWorkDeliveriesForBot(
 ): ReadonlyArray<UnviewedWorkDelivery> {
   const result: UnviewedWorkDelivery[] = [];
   for (const delivery of Object.values(state.workDeliveries)) {
-    if (delivery.kind !== "result_published" || isUserViewed(delivery)) continue;
     const workItem = state.workItems[delivery.workItemId];
     if (workItem === undefined || workItem.responsibleBotId !== botId) continue;
+    const notifiesBot =
+      delivery.kind === "result_published" ||
+      (delivery.kind === "waiting_notice" &&
+        workItem.status === "waiting" &&
+        workItem.waitingReason === "unknown_outcome");
+    if (!notifiesBot || isUserViewed(delivery)) continue;
     result.push({ workItem, delivery });
   }
   result.sort(
@@ -99,7 +104,10 @@ export function selectThreadBindingIndex(
     }
   }
 
-  const index = new Map<ThreadId, { readonly priority: number; readonly context: ThreadBindingContext }>();
+  const index = new Map<
+    ThreadId,
+    { readonly priority: number; readonly context: ThreadBindingContext }
+  >();
 
   const upsert = (priority: number, context: ThreadBindingContext) => {
     const existing = index.get(context.threadId);

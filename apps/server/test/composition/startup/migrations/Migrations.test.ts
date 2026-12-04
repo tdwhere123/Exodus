@@ -18,12 +18,24 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { PERSONA_DIRECTORY } from "../../../../src/bot/persona/storage/PersonaFiles.ts";
 import {
+  DraftProposalApplyClaim,
+  SourceChangeSequence,
+  SpaceLayoutAndDraftProposals,
+} from "./closeoutLineageMigrations.ts";
+import WorkOriginConfirmation from "../../../../src/composition/startup/migrations/engine/027_WorkOriginConfirmation.ts";
+import {
   BUILD_MIGRATION_HEAD,
   hasPendingMigrations,
+  migrationEntries,
   migrationHistoryConflicts,
   migrationManifest,
+  pendingMigrationIds,
+  runMigrationEntries,
   runMigrations,
 } from "../../../../src/composition/startup/migrations/Migrations.ts";
+import { SERVICE_LAUNCHER_PROTOCOL } from "../../../../src/host/connection/service/launcher/serviceProtocol.ts";
+import { runServicePreflight } from "../../../../src/host/connection/service/preflight/servicePreflight.ts";
+import { externalAccountProviderRepairPending } from "../../../../src/platform/sqlite/databaseMigrationHead.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import { batch, ledger } from "../../../observation/truth/observationLedger.testkit.ts";
 import preSquashSchema from "../../../testkit/sqlite/pre-squash-sqlite-schema.json" with { type: "json" };
@@ -73,6 +85,7 @@ const revisedWorkerDispatchTables = new Set([
   "exodus_observation_rules",
   "exodus_project_grant_requests",
   "exodus_automation_reports",
+  "exodus_work_origin_confirmations",
 ]);
 
 const unchangedSchema = (rows: ReadonlyArray<SchemaEntry>) =>
@@ -96,6 +109,17 @@ const unchangedSchema = (rows: ReadonlyArray<SchemaEntry>) =>
             name !== "exodus_observation_coverage_append_change")),
     ),
   );
+
+const combinedMigrationEntries = [
+  ...migrationEntries.filter(([id]) => id < 24),
+  [24, "SourceChangeSequence", SourceChangeSequence] as const,
+  [25, "SpaceLayoutAndDraftProposals", SpaceLayoutAndDraftProposals] as const,
+  [26, "DraftProposalApplyClaim", DraftProposalApplyClaim] as const,
+  ...migrationEntries.filter(([id]) => id > 26),
+];
+const combinedManifest = combinedMigrationEntries.map(([id, name]) => [id, name] as const);
+const asRecorded = (history: ReadonlyArray<readonly [number, string]>) =>
+  history.map(([id, name]) => ({ id, name }));
 
 const readHistory = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -430,10 +454,350 @@ describe("runMigrations", () => {
         [24, "SourceChangeSequence"],
         [25, "SpaceLayoutAndDraftProposals"],
         [26, "DraftProposalApplyClaim"],
+        [27, "WorkOriginConfirmation"],
         [28, "ExternalAccounts"],
       ]);
       assert.isFalse(yield* hasPendingMigrations);
     }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("upgrades a main database to the origin confirmation table", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      assert.deepStrictEqual(
+        yield* runMigrations({ toMigrationInclusive: 23 }),
+        migrationManifest.filter(([id]) => id <= 23),
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT name FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'`,
+        [],
+      );
+      assert.deepStrictEqual(yield* runMigrations(), [
+        [24, "SourceChangeSequence"],
+        [25, "SpaceLayoutAndDraftProposals"],
+        [26, "DraftProposalApplyClaim"],
+        [27, "WorkOriginConfirmation"],
+        [28, "ExternalAccounts"],
+      ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT name FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'`,
+        [{ name: "exodus_work_origin_confirmations" }],
+      );
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("creates the origin confirmation table after the other lineage's 24–26", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* runMigrations({ toMigrationInclusive: 23 });
+      yield* sql`ALTER TABLE exodus_source_refs ADD COLUMN change_seq INTEGER NOT NULL DEFAULT 0`;
+      yield* sql`
+        CREATE TABLE exodus_source_change_counter (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          next_seq INTEGER NOT NULL
+        ) STRICT
+      `;
+      yield* sql`
+        CREATE TABLE exodus_space_layout (
+          scope_key TEXT PRIMARY KEY,
+          revision INTEGER NOT NULL,
+          document_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        ) STRICT
+      `;
+      yield* sql`
+        CREATE TABLE exodus_draft_proposals (
+          proposal_id TEXT PRIMARY KEY,
+          status TEXT NOT NULL
+        ) STRICT
+      `;
+      yield* sql`
+        INSERT INTO effect_sql_migrations (migration_id, name) VALUES
+          (24, 'SourceChangeSequence'),
+          (25, 'SpaceLayoutAndDraftProposals'),
+          (26, 'DraftProposalApplyClaim')
+      `;
+      assert.deepStrictEqual(yield* runMigrations(), [
+        [27, "WorkOriginConfirmation"],
+        [28, "ExternalAccounts"],
+      ]);
+      const names = yield* sql<{ name: string }>`
+        SELECT name FROM sqlite_master
+        WHERE name IN (
+          'exodus_source_change_counter',
+          'exodus_space_layout',
+          'exodus_draft_proposals',
+          'exodus_work_origin_confirmations'
+        )
+        ORDER BY name
+      `;
+      assert.deepStrictEqual(
+        names.map((row) => row.name),
+        [
+          "exodus_draft_proposals",
+          "exodus_source_change_counter",
+          "exodus_space_layout",
+          "exodus_work_origin_confirmations",
+        ],
+      );
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  const lineageTables = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const names = yield* sql<{ name: string }>`
+      SELECT name FROM sqlite_master
+      WHERE name IN (
+        'exodus_source_change_counter',
+        'exodus_space_layout',
+        'exodus_draft_proposals',
+        'exodus_work_origin_confirmations'
+      )
+      ORDER BY name
+    `;
+    return names.map((row) => row.name);
+  });
+
+  const installPreviewOriginConfirmation = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      CREATE TABLE exodus_work_origin_confirmations (
+        attempt_id TEXT PRIMARY KEY REFERENCES exodus_work_attempts(attempt_id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('unconfirmed', 'confirmed')),
+        owed_at TEXT NOT NULL
+      ) STRICT, WITHOUT ROWID
+    `;
+    yield* sql`
+      INSERT INTO effect_sql_migrations (migration_id, name)
+      VALUES (24, 'WorkOriginConfirmation')
+    `;
+  });
+
+  it.effect("opens a database that already applied 27 with the combined 24–26 manifest", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* runMigrations({ toMigrationInclusive: 23 });
+      yield* runMigrationEntries([[27, "WorkOriginConfirmation", WorkOriginConfirmation]]);
+      assert.isTrue(yield* hasPendingMigrations);
+      const recorded = asRecorded(yield* readHistory);
+      assert.deepStrictEqual(migrationHistoryConflicts(recorded), []);
+      assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 28]);
+      const confirmationSql = yield* sql<{ sql: string }>`
+        SELECT sql FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'
+      `;
+      assert.deepStrictEqual(yield* runMigrations(), [
+        [24, "SourceChangeSequence"],
+        [25, "SpaceLayoutAndDraftProposals"],
+        [26, "DraftProposalApplyClaim"],
+        [28, "ExternalAccounts"],
+      ]);
+      assert.deepStrictEqual(yield* lineageTables, [
+        "exodus_draft_proposals",
+        "exodus_source_change_counter",
+        "exodus_space_layout",
+        "exodus_work_origin_confirmations",
+      ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT name FROM sqlite_master WHERE name = 'exodus_external_accounts'`,
+        [{ name: "exodus_external_accounts" }],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT sql FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'`,
+        confirmationSql,
+      );
+      const columns = yield* sql<{ name: string }>`PRAGMA table_info(exodus_draft_proposals)`;
+      assert.isTrue(columns.some(({ name }) => name === "claim_digest"));
+      const sourceColumns = yield* sql<{ name: string }>`PRAGMA table_info(exodus_source_refs)`;
+      assert.isTrue(sourceColumns.some(({ name }) => name === "change_seq"));
+      const history = yield* readHistory;
+      assert.deepStrictEqual(
+        history.filter(([id]) => id >= 24),
+        [
+          [24, "SourceChangeSequence"],
+          [25, "SpaceLayoutAndDraftProposals"],
+          [26, "DraftProposalApplyClaim"],
+          [27, "WorkOriginConfirmation"],
+          [28, "ExternalAccounts"],
+        ],
+      );
+      assert.isFalse(yield* hasPendingMigrations);
+      assert.deepStrictEqual(yield* runMigrations(), []);
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect(
+    "moves a preview WorkOriginConfirmation at id 24 onto 27 before the combined manifest",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA foreign_keys = ON`;
+        yield* runMigrations({ toMigrationInclusive: 23 });
+        yield* installPreviewOriginConfirmation;
+        assert.deepStrictEqual(
+          migrationHistoryConflicts(asRecorded(yield* readHistory), combinedManifest),
+          [],
+        );
+        assert.deepStrictEqual(yield* runMigrations(), [
+          [24, "SourceChangeSequence"],
+          [25, "SpaceLayoutAndDraftProposals"],
+          [26, "DraftProposalApplyClaim"],
+          [27, "WorkOriginConfirmation"],
+          [28, "ExternalAccounts"],
+        ]);
+        assert.deepStrictEqual(
+          (yield* readHistory).filter(([id]) => id >= 24),
+          [
+            [24, "SourceChangeSequence"],
+            [25, "SpaceLayoutAndDraftProposals"],
+            [26, "DraftProposalApplyClaim"],
+            [27, "WorkOriginConfirmation"],
+            [28, "ExternalAccounts"],
+          ],
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT name FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'`,
+          [{ name: "exodus_work_origin_confirmations" }],
+        );
+        assert.deepStrictEqual(yield* runMigrations(), []);
+        assert.deepStrictEqual(
+          (yield* readHistory).filter(([id]) => id >= 24),
+          [
+            [24, "SourceChangeSequence"],
+            [25, "SpaceLayoutAndDraftProposals"],
+            [26, "DraftProposalApplyClaim"],
+            [27, "WorkOriginConfirmation"],
+            [28, "ExternalAccounts"],
+          ],
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT name FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'`,
+          [{ name: "exodus_work_origin_confirmations" }],
+        );
+      }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("opens a preview id 24 database directly with the combined manifest", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* runMigrations({ toMigrationInclusive: 23 });
+      yield* installPreviewOriginConfirmation;
+      assert.deepStrictEqual(yield* runMigrationEntries(combinedMigrationEntries), [
+        [24, "SourceChangeSequence"],
+        [25, "SpaceLayoutAndDraftProposals"],
+        [26, "DraftProposalApplyClaim"],
+        [27, "WorkOriginConfirmation"],
+        [28, "ExternalAccounts"],
+      ]);
+      assert.deepStrictEqual(yield* lineageTables, [
+        "exodus_draft_proposals",
+        "exodus_source_change_counter",
+        "exodus_space_layout",
+        "exodus_work_origin_confirmations",
+      ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT name FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'`,
+        [{ name: "exodus_work_origin_confirmations" }],
+      );
+      assert.deepStrictEqual(yield* runMigrationEntries(combinedMigrationEntries), []);
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("rejects a different migration recorded at id 24", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* runMigrations({ toMigrationInclusive: 23 });
+      yield* sql`
+        INSERT INTO effect_sql_migrations (migration_id, name)
+        VALUES (24, 'NotTheOtherLineage')
+      `;
+      const before = yield* readHistory;
+      const error = yield* Effect.flip(runMigrations());
+      assert.include(error.message, "24_SourceChangeSequence (recorded: NotTheOtherLineage)");
+      assert.deepStrictEqual(yield* readHistory, before);
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("startup and preflight notice a copied profile missing provider URL columns", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-account-repair-" });
+      const source = path.join(dir, "earlier.sqlite");
+      const copy = path.join(dir, "copied.sqlite");
+      const open = (filename: string) => NodeSqliteClient.layer({ filename });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA journal_mode = DELETE`;
+        yield* sql`PRAGMA foreign_keys = ON`;
+        yield* runMigrations();
+        yield* sql`DROP TABLE exodus_external_accounts`;
+        yield* sql`
+          CREATE TABLE exodus_external_accounts (
+            account_id TEXT PRIMARY KEY CHECK (length(trim(account_id)) > 0),
+            connector_kind TEXT NOT NULL,
+            subject TEXT NOT NULL,
+            scopes_json TEXT NOT NULL,
+            credential_scope_key TEXT NOT NULL UNIQUE,
+            status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'revoked')),
+            secret_generation INTEGER NOT NULL CHECK (secret_generation >= 1),
+            probe_url TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            revoked_at TEXT,
+            CHECK (status <> 'revoked' OR revoked_at IS NOT NULL)
+          ) STRICT
+        `;
+        yield* sql`
+          INSERT INTO exodus_external_accounts (
+            account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
+            secret_generation, probe_url, created_at, updated_at, revoked_at
+          ) VALUES (
+            'mail-old', 'mail', 'ada@example.com', '["mail.read"]', ${"a".repeat(64)},
+            'pending', 1, NULL, '2026-12-05T00:00:00.000Z', '2026-12-05T00:00:00.000Z', NULL
+          )
+        `;
+        yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`;
+      }).pipe(Effect.provide(open(source)));
+      yield* fs.copy(source, copy);
+
+      assert.isTrue(externalAccountProviderRepairPending(copy));
+      assert.deepStrictEqual(
+        runServicePreflight({
+          databasePath: copy,
+          launcherProtocol: SERVICE_LAUNCHER_PROTOCOL,
+        }).status,
+        "ready",
+      );
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        assert.isTrue(yield* hasPendingMigrations);
+        assert.deepStrictEqual(yield* runMigrations(), []);
+        assert.isFalse(yield* hasPendingMigrations);
+        const columns = yield* sql<{ name: string }>`PRAGMA table_info(exodus_external_accounts)`;
+        assert.isTrue(columns.some(({ name }) => name === "authorize_url"));
+        assert.isTrue(columns.some(({ name }) => name === "token_url"));
+        assert.deepStrictEqual(
+          yield* sql<{ accountId: string; authorizeUrl: string | null }>`
+            SELECT account_id AS accountId, authorize_url AS authorizeUrl
+            FROM exodus_external_accounts
+          `,
+          [{ accountId: "mail-old", authorizeUrl: null }],
+        );
+      }).pipe(Effect.provide(open(copy)));
+      assert.isFalse(externalAccountProviderRepairPending(copy));
+      assert.deepStrictEqual(
+        runServicePreflight({
+          databasePath: copy,
+          launcherProtocol: SERVICE_LAUNCHER_PROTOCOL,
+        }).status,
+        "ready",
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("recreates the final catalog of the surviving schema", () =>
@@ -2929,6 +3293,7 @@ describe("migration 020 persona self-habits cognitive seed", () => {
           [24, "SourceChangeSequence"],
           [25, "SpaceLayoutAndDraftProposals"],
           [26, "DraftProposalApplyClaim"],
+          [27, "WorkOriginConfirmation"],
           [28, "ExternalAccounts"],
         ]);
 

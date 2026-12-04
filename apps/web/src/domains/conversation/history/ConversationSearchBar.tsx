@@ -1,5 +1,7 @@
 import "./history.css";
 
+export { conversationSearchOpenAnchor } from "./conversationSearchLogic";
+
 import { makeTimelineSearchRequest } from "@exodus/client-runtime/conversation/timeline";
 import type {
   RoomMessage,

@@ -35,6 +35,10 @@ import {
   ServerSecretStore,
 } from "../../../src/platform/secrets/ServerSecretStoreTag.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
+import {
+  hasPendingMigrations,
+  runMigrations,
+} from "../../../src/composition/startup/migrations/Migrations.ts";
 
 const tokenBody = (access: string, refresh: string, expires: number) =>
   JSON.stringify({
@@ -190,12 +194,14 @@ it.effect("exchanges PKCE, single-flights refresh, and revoke leaves the profile
         );
         const first = yield* Effect.forkChild(tokens.accessToken("mail-main"));
         const second = yield* Effect.forkChild(tokens.accessToken("mail-main"));
-        yield* Effect.yieldNow;
-        yield* Effect.yieldNow;
-        assert.equal(
-          (yield* Ref.get(posts)).filter((body) => body.includes("grant_type=refresh_token")).length,
-          1,
-        );
+        let refreshPosts = 0;
+        for (let turn = 0; turn < 30 && refreshPosts < 1; turn++) {
+          yield* Effect.yieldNow;
+          refreshPosts = (yield* Ref.get(posts)).filter((body) =>
+            body.includes("grant_type=refresh_token"),
+          ).length;
+        }
+        assert.equal(refreshPosts, 1);
         yield* Deferred.succeed(release, undefined);
         const left = yield* Fiber.join(first);
         const right = yield* Fiber.join(second);
@@ -724,124 +730,280 @@ it.effect("authorizes the same account again after the provider rejects the gran
   }),
 );
 
-it.effect("drops an old refresh that tries to write credentials after reauthorization", () =>
+const overlapRuntime = (
+  http: Layer.Layer<ExternalAccountHttp>,
+  prefix: string,
+) => {
+  const dns = Layer.succeed(OutboundDnsLookup, {
+    resolve: () => Effect.succeed(["1.1.1.1"]),
+  });
+  const config = ServerConfig.layerTest(process.cwd(), { prefix }).pipe(
+    Layer.provide(NodeServices.layer),
+  );
+  const secrets = ServerSecretStoreLayer.layer.pipe(
+    Layer.provide(config),
+    Layer.provide(NodeServices.layer),
+  );
+  return externalAccountLayer.pipe(
+    Layer.provideMerge(tokenLayer.pipe(Layer.provide(http), Layer.provide(dns))),
+    Layer.provide(dns),
+    Layer.provideMerge(secrets),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+    Layer.provide(NodeServices.layer),
+    Layer.provide(NodeCrypto.layer),
+  );
+};
+
+const providerEndpoints = {
+  authorizeUrl: "https://auth.example/authorize",
+  tokenUrl: "https://auth.example/token",
+  probeUrl: "https://api.example/me",
+};
+
+const authorize = (accounts: ExternalAccountRegistry["Service"], accountId: string) =>
   Effect.gen(function* () {
-    const http = Layer.effect(
-      ExternalAccountHttp,
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        let grants = 0;
-        return ExternalAccountHttp.of({
-          postForm: (request) =>
-            Effect.gen(function* () {
-              if (request.body.includes("grant_type=refresh_token")) {
-                yield* sql`
-                  UPDATE exodus_external_accounts
-                  SET status = 'pending', secret_generation = secret_generation + 1, revoked_at = NULL
-                  WHERE account_id = 'mail-stale' AND status <> 'revoked'
-                `;
-                return { status: 200, bodyText: tokenBody("stale-access", "stale-refresh", 3600) };
-              }
-              grants += 1;
-              return {
-                status: 200,
-                bodyText: tokenBody(
-                  grants === 1 ? "access-1" : "access-2",
-                  grants === 1 ? "refresh-1" : "refresh-2",
-                  grants === 1 ? 1 : 7200,
-                ),
-              };
-            }),
-          get: () => Effect.succeed({ status: 204, bodyText: "" }),
-        });
-      }),
-    );
-    const dns = Layer.succeed(OutboundDnsLookup, {
-      resolve: () => Effect.succeed(["1.1.1.1"]),
+    const begun = yield* accounts.beginAuthorization({
+      accountId,
+      authorizeUrl: providerEndpoints.authorizeUrl,
+      tokenUrl: providerEndpoints.tokenUrl,
+      clientId: "client",
+      redirectUri: "http://127.0.0.1/callback",
+      scopes: ["mail.read"],
     });
-    const config = ServerConfig.layerTest(process.cwd(), { prefix: "be14-stale-refresh-" }).pipe(
-      Layer.provide(NodeServices.layer),
-    );
-    const secrets = ServerSecretStoreLayer.layer.pipe(
-      Layer.provide(config),
-      Layer.provide(NodeServices.layer),
-    );
-    const runtime = externalAccountLayer.pipe(
-      Layer.provideMerge(tokenLayer.pipe(Layer.provide(http), Layer.provide(dns))),
-      Layer.provide(dns),
-      Layer.provideMerge(secrets),
-      Layer.provideMerge(SqlitePersistence.layerMemory),
-      Layer.provide(NodeServices.layer),
-      Layer.provide(NodeCrypto.layer),
-    );
-    const provider = {
-      authorizeUrl: "https://auth.example/authorize",
-      tokenUrl: "https://auth.example/token",
-    };
+    return yield* accounts.completeAuthorization({
+      accountId,
+      code: "grant",
+      state: begun.state,
+    });
+  });
+
+it.effect("keeps a newer grant when an older refresh finishes after reconnect", () =>
+  Effect.gen(function* () {
+    const refreshEntered = yield* Deferred.make<void>();
+    const releaseRefresh = yield* Deferred.make<void>();
+    let grants = 0;
+    const http = Layer.succeed(ExternalAccountHttp, {
+      postForm: (request) =>
+        Effect.gen(function* () {
+          if (request.body.includes("grant_type=refresh_token")) {
+            yield* Deferred.succeed(refreshEntered, undefined);
+            yield* Deferred.await(releaseRefresh);
+            return { status: 200, bodyText: tokenBody("stale-access", "stale-refresh", 3600) };
+          }
+          grants += 1;
+          return {
+            status: 200,
+            bodyText: tokenBody(
+              grants === 1 ? "access-1" : "access-grant",
+              grants === 1 ? "refresh-1" : "refresh-grant",
+              grants === 1 ? 1 : 7200,
+            ),
+          };
+        }),
+      get: () => Effect.succeed({ status: 204, bodyText: "" }),
+    });
     yield* Effect.gen(function* () {
       const accounts = yield* ExternalAccountRegistry;
       const store = yield* ServerSecretStore;
       const tokens = yield* OAuthTokenManager;
+      const sql = yield* SqlClient.SqlClient;
+      const accountId = "mail-overlap";
       yield* accounts.create({
-        accountId: "mail-stale",
+        accountId,
         connectorKind: "mail",
         subject: "ada@example.com",
         scopes: ["mail.read"],
-        ...provider,
+        ...providerEndpoints,
       });
-      const begun = yield* accounts.beginAuthorization({
-        accountId: "mail-stale",
-        ...provider,
-        clientId: "client",
-        redirectUri: "http://127.0.0.1/callback",
-        scopes: ["mail.read"],
-      });
-      yield* accounts.completeAuthorization({
-        accountId: "mail-stale",
-        code: "first",
-        state: begun.state,
-      });
-      const dropped = yield* tokens.accessToken("mail-stale").pipe(Effect.flip);
+      yield* authorize(accounts, accountId);
+      const generation = yield* sql<{ secretGeneration: number }>`
+        SELECT secret_generation AS secretGeneration
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      assert.equal(generation[0]?.secretGeneration, 3);
+      const refresh = yield* Effect.forkChild(tokens.accessToken(accountId));
+      yield* Deferred.await(refreshEntered);
+      const duringRefresh = yield* sql<{ status: string; secretGeneration: number }>`
+        SELECT status, secret_generation AS secretGeneration
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      assert.deepStrictEqual(duringRefresh, [{ status: "active", secretGeneration: 3 }]);
+      const restored = yield* authorize(accounts, accountId);
+      assert.equal(restored.status, "active");
+      yield* Deferred.succeed(releaseRefresh, undefined);
+      const dropped = yield* Fiber.join(refresh).pipe(Effect.flip);
       assert.equal(dropped.reason, "token_rejected");
-      assert.equal((yield* accounts.get("mail-stale"))?.status, "pending");
-      const tokenName = externalAccountTokenSecretName("mail-stale");
-      assert.equal((yield* store.get(tokenName))._tag, "None");
-      yield* store.set(
-        tokenName,
-        new TextEncoder().encode(
-          JSON.stringify({
-            accessToken: "access-1",
-            refreshToken: "refresh-1",
-            expiresAtEpochMs: Date.now() + 3_600_000,
-            tokenType: "Bearer",
-            scopes: ["mail.read"],
-            tokenUrl: provider.tokenUrl,
-            clientId: "client",
-          }),
-        ),
-      );
-      const resurrected = yield* tokens.accessToken("mail-stale").pipe(Effect.flip);
-      assert.equal(resurrected.reason, "token_rejected");
-      const next = yield* accounts.beginAuthorization({
-        accountId: "mail-stale",
-        ...provider,
-        clientId: "client",
-        redirectUri: "http://127.0.0.1/callback",
-        scopes: ["mail.read"],
-      });
-      yield* accounts.completeAuthorization({
-        accountId: "mail-stale",
-        code: "second",
-        state: next.state,
-      });
-      assert.equal(yield* tokens.accessToken("mail-stale"), "access-2");
-      const stored = yield* store.get(tokenName);
+      assert.equal((yield* accounts.get(accountId))?.status, "active");
+      assert.equal(yield* tokens.accessToken(accountId), "access-grant");
+      const stored = yield* store.get(externalAccountTokenSecretName(accountId));
       assert.equal(stored._tag, "Some");
       if (stored._tag === "Some") {
         const text = new TextDecoder().decode(stored.value);
+        assert.equal(text.includes("access-grant"), true);
         assert.equal(text.includes("stale-access"), false);
-        assert.equal(text.includes("access-2"), true);
       }
-    }).pipe(Effect.provide(runtime));
+    }).pipe(Effect.provide(overlapRuntime(http, "be14-overlap-refresh-")));
+  }),
+);
+
+it.effect("a rejected refresh does not clear a reconnect that started while it was in flight", () =>
+  Effect.gen(function* () {
+    const refreshEntered = yield* Deferred.make<void>();
+    const releaseRefresh = yield* Deferred.make<void>();
+    let grants = 0;
+    const http = Layer.succeed(ExternalAccountHttp, {
+      postForm: (request) =>
+        Effect.gen(function* () {
+          if (request.body.includes("grant_type=refresh_token")) {
+            yield* Deferred.succeed(refreshEntered, undefined);
+            yield* Deferred.await(releaseRefresh);
+            return { status: 401, bodyText: "rejected" };
+          }
+          grants += 1;
+          return {
+            status: 200,
+            bodyText: tokenBody(
+              grants === 1 ? "access-1" : "access-grant",
+              grants === 1 ? "refresh-1" : "refresh-grant",
+              grants === 1 ? 1 : 7200,
+            ),
+          };
+        }),
+      get: () => Effect.succeed({ status: 204, bodyText: "" }),
+    });
+    yield* Effect.gen(function* () {
+      const accounts = yield* ExternalAccountRegistry;
+      const store = yield* ServerSecretStore;
+      const tokens = yield* OAuthTokenManager;
+      const sql = yield* SqlClient.SqlClient;
+      const accountId = "mail-rejected";
+      yield* accounts.create({
+        accountId,
+        connectorKind: "mail",
+        subject: "ada@example.com",
+        scopes: ["mail.read"],
+        ...providerEndpoints,
+      });
+      yield* authorize(accounts, accountId);
+      const refresh = yield* Effect.forkChild(tokens.accessToken(accountId));
+      yield* Deferred.await(refreshEntered);
+      const duringRefresh = yield* sql<{ status: string; secretGeneration: number }>`
+        SELECT status, secret_generation AS secretGeneration
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      assert.deepStrictEqual(duringRefresh, [{ status: "active", secretGeneration: 3 }]);
+      const begun = yield* accounts.beginAuthorization({
+        accountId,
+        authorizeUrl: providerEndpoints.authorizeUrl,
+        tokenUrl: providerEndpoints.tokenUrl,
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      const pendingName = externalAccountPendingSecretName(accountId);
+      assert.equal((yield* store.get(pendingName))._tag, "Some");
+      assert.deepStrictEqual(
+        yield* sql<{ status: string; secretGeneration: number }>`
+          SELECT status, secret_generation AS secretGeneration
+          FROM exodus_external_accounts WHERE account_id = ${accountId}
+        `,
+        [{ status: "active", secretGeneration: 4 }],
+      );
+      yield* Deferred.succeed(releaseRefresh, undefined);
+      const dropped = yield* Fiber.join(refresh).pipe(Effect.flip);
+      assert.equal(dropped.reason, "token_rejected");
+      assert.equal((yield* store.get(pendingName))._tag, "Some");
+      assert.deepStrictEqual(
+        yield* sql<{ status: string; secretGeneration: number }>`
+          SELECT status, secret_generation AS secretGeneration
+          FROM exodus_external_accounts WHERE account_id = ${accountId}
+        `,
+        [{ status: "active", secretGeneration: 4 }],
+      );
+      const restored = yield* accounts.completeAuthorization({
+        accountId,
+        code: "grant",
+        state: begun.state,
+      });
+      assert.equal(restored.status, "active");
+      assert.equal(yield* tokens.accessToken(accountId), "access-grant");
+      const stored = yield* store.get(externalAccountTokenSecretName(accountId));
+      assert.equal(stored._tag, "Some");
+      if (stored._tag === "Some") {
+        assert.equal(new TextDecoder().decode(stored.value).includes("refresh-grant"), true);
+      }
+    }).pipe(Effect.provide(overlapRuntime(http, "be14-overlap-rejected-")));
+  }),
+);
+
+it.effect("backfills provider URLs onto the same account and then authorizes it", () =>
+  Effect.gen(function* () {
+    const posts = yield* Ref.make<ReadonlyArray<string>>([]);
+    const release = yield* Deferred.make<void>();
+    yield* Deferred.succeed(release, undefined);
+    yield* withRuntime(
+      posts,
+      release,
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const accounts = yield* ExternalAccountRegistry;
+        const tokens = yield* OAuthTokenManager;
+        const accountId = "mail-backfill";
+        yield* sql`DROP TABLE exodus_external_accounts`;
+        yield* sql`
+          CREATE TABLE exodus_external_accounts (
+            account_id TEXT PRIMARY KEY CHECK (length(trim(account_id)) > 0),
+            connector_kind TEXT NOT NULL,
+            subject TEXT NOT NULL,
+            scopes_json TEXT NOT NULL,
+            credential_scope_key TEXT NOT NULL UNIQUE,
+            status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'revoked')),
+            secret_generation INTEGER NOT NULL,
+            probe_url TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            revoked_at TEXT
+          ) STRICT
+        `;
+        const now = "2026-12-05T00:00:00.000Z";
+        yield* sql`
+          INSERT INTO exodus_external_accounts (
+            account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
+            secret_generation, probe_url, created_at, updated_at, revoked_at
+          ) VALUES (
+            ${accountId}, 'mail', 'ada@example.com', '["mail.read"]', ${"b".repeat(64)},
+            'pending', 1, NULL, ${now}, ${now}, NULL
+          )
+        `;
+        assert.isTrue(yield* hasPendingMigrations);
+        assert.deepStrictEqual(yield* runMigrations(), []);
+        assert.isFalse(yield* hasPendingMigrations);
+        const rebound = yield* accounts.create({
+          accountId,
+          connectorKind: "mail",
+          subject: "ada@example.com",
+          scopes: ["mail.read"],
+          ...providerEndpoints,
+        });
+        assert.equal(rebound.accountId, accountId);
+        assert.equal(rebound.status, "pending");
+        const conflict = yield* accounts
+          .create({
+            accountId,
+            connectorKind: "mail",
+            subject: "ada@example.com",
+            scopes: ["mail.read"],
+            ...providerEndpoints,
+          })
+          .pipe(Effect.flip);
+        assert.equal(conflict.reason, "conflict");
+        const restored = yield* authorize(accounts, accountId);
+        assert.equal(restored.status, "active");
+        assert.equal(yield* tokens.accessToken(accountId), "access-2");
+        const probed = yield* accounts.testConnection(accountId);
+        assert.equal(probed.ok, true);
+        assert.equal(probed.status, 204);
+      }),
+    );
   }),
 );

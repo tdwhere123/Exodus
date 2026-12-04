@@ -273,7 +273,7 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
     expect(commands.map((command) => command.command)).toEqual(["work.cancel"]);
   });
 
-  it("renders Verifying outcome... on unknown_outcome, blocks blind retry, and allows cancel", () => {
+  it("keeps an unconfirmed dispatch distinct from failure, blocks blind retry, and allows cancel", () => {
     const workId = WorkItemId.make("work-unknown");
     const commands: CommandEnvelope[] = [];
     const state: DomainProjectionState = {
@@ -302,7 +302,8 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
     );
 
     expect(html).toContain('data-slot="worker-unknown-outcome-notice"');
-    expect(html).toContain("Verifying outcome...");
+    expect(html).toContain("before allowing retry");
+    expect(html).not.toContain(">Failed<");
     expect(html).not.toContain(">Retry</button>");
     expect(html).toContain("Cancel Worker");
     expect(capturedReadOnlyProps?.onRetry).toBeUndefined();

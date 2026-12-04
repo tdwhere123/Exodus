@@ -159,6 +159,7 @@ it.effect("migrates legacy resume fences while preserving a bucket whose replay 
       [24, "SourceChangeSequence"],
       [25, "SpaceLayoutAndDraftProposals"],
       [26, "DraftProposalApplyClaim"],
+      [27, "WorkOriginConfirmation"],
       [28, "ExternalAccounts"],
     ]);
     assert.deepEqual(yield* sql`

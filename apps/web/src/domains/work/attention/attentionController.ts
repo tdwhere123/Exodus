@@ -170,8 +170,8 @@ function getAction(
       const attempt = selectCurrentWorkAttempt(domain, work.workItemId);
       const canRetry =
         !!attempt &&
-        (attempt.phase === "result_committed" ||
-          (work.waitingReason === "unknown_outcome" && attempt.phase === "dispatch_unknown"));
+        attempt.phase === "result_committed" &&
+        work.waitingReason !== "unknown_outcome";
       return { kind: "work", work, canRetry };
     }
   }

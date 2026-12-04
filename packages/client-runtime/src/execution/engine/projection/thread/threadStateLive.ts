@@ -27,10 +27,7 @@ import * as Persistence from "../../../../host/connection/storage/persistence.ts
 import { runCachePersistence } from "../../shell/cache/cachePersistence.ts";
 import * as ManagedRelay from "../../../../host/connection/relay/managedRelay.ts";
 import { applyOrchestrationV2ProjectionEvent } from "../orchestrationV2Projection.ts";
-import {
-  EMPTY_THREAD_HISTORY_META,
-  type ThreadHistoryMeta,
-} from "./threadHistoryMerge.ts";
+import { EMPTY_THREAD_HISTORY_META, type ThreadHistoryMeta } from "./threadHistoryMerge.ts";
 import * as ThreadSnapshotLoader from "../threadSnapshotHttp.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import { makeThreadRequestsResolvedAnnouncer } from "../../runtime/threadRequests.ts";
@@ -230,8 +227,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
   yield* runCachePersistence(persistence, persist).pipe(Effect.forkScoped);
 
+  const preservedStatus = (status: EnvironmentThreadState["status"]) =>
+    status === "deleted" || status === "absent";
   const setConnecting = SubscriptionRef.update(state, (current) =>
-    current.status === "deleted" || Option.isSome(current.error)
+    preservedStatus(current.status) || Option.isSome(current.error)
       ? current
       : {
           ...current,
@@ -240,7 +239,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         },
   );
   const setReady = SubscriptionRef.update(state, (current) =>
-    current.status === "live" || current.status === "deleted" || Option.isSome(current.error)
+    current.status === "live" || preservedStatus(current.status) || Option.isSome(current.error)
       ? current
       : {
           ...current,
@@ -252,7 +251,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     yield* Ref.set(awaitingCompletion, false);
     yield* SubscriptionRef.update(state, (current) => ({
       ...current,
-      status: current.status === "deleted" ? current.status : statusWithoutLiveData(current.data),
+      status: preservedStatus(current.status)
+        ? current.status
+        : statusWithoutLiveData(current.data),
     }));
   });
   const setStreamError = (message: string) =>
@@ -320,6 +321,17 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       ...current,
       history: patch(current.history),
     }));
+
+  const setAbsent = SubscriptionRef.update(state, (current) =>
+    current.status === "deleted"
+      ? current
+      : {
+          ...current,
+          data: Option.none(),
+          status: "absent" as const,
+          error: Option.none(),
+        },
+  );
 
   const setDeleted = Effect.fn("EnvironmentThreadState.setDeleted")(function* () {
     yield* Ref.set(awaitingCompletion, false);
@@ -659,7 +671,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     streamAttempt,
     receiveItems,
     setThread,
-    setDeleted,
+    setAbsent,
     remember,
     setStreamError,
   });

@@ -1,6 +1,14 @@
 import { useGT } from "gt-react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
   Group,
@@ -22,6 +30,12 @@ import {
   PANEL_TRANSITION,
   useExodusReducedMotion,
 } from "~/ui/motion/motionTokens";
+import {
+  bindActivityCardHost,
+  bindActivityColumn,
+  readActivityDockReserve,
+  subscribeActivityColumn,
+} from "./layout/activityColumn";
 import { useSeparatorResize } from "./layout/useSeparatorResize";
 import {
   CENTER_ACTIVITY_MIN_WIDTH_PX,
@@ -197,12 +211,20 @@ export function PanelsLayoutSurface({
   onCloseSheet,
 }: PanelsLayoutSurfaceProps) {
   const gt = useGT();
+  const rightDockReserve = useSyncExternalStore(
+    subscribeActivityColumn,
+    readActivityDockReserve,
+    () => null,
+  );
   const reducedMotion = useExodusReducedMotion();
   const [appliedFrame, setAppliedFrame] = useState<LayoutFrame>(frame);
   const groupRef = useGroupRef();
   const splitGroupRef = useGroupRef();
   const resourcesPanelRef = usePanelRef();
   const separatorRef = useRef<HTMLDivElement | null>(null);
+  const activityColumnRef = useRef<HTMLDivElement | null>(null);
+  const activityCardHostRef = useRef<HTMLDivElement | null>(null);
+  const activityDropRefRef = useRef(activityDropRef);
   const splitSeparatorRef = useRef<HTMLDivElement | null>(null);
   const effectiveFrame = frame.revision >= appliedFrame.revision ? frame : appliedFrame;
   const resources = effectiveFrame.layout.resources;
@@ -222,6 +244,22 @@ export function PanelsLayoutSurface({
     enabled: showDockedResources,
     restore: () => resourcesPanelRef.current?.resize(engine.read().resources.preferredWidthPx),
   });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps the activity drop callback current without clearing the column
+  useLayoutEffect(() => {
+    activityDropRefRef.current = activityDropRef;
+    activityDropRefRef.current?.(activityColumnRef.current);
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- registers the activity column for the dock until this surface unmounts
+  useLayoutEffect(() => {
+    bindActivityColumn(activityColumnRef.current);
+    bindActivityCardHost(activityCardHostRef.current);
+    return () => {
+      activityDropRefRef.current?.(null);
+      bindActivityColumn(null);
+      bindActivityCardHost(null);
+    };
+  }, []);
+
   const splitResizeRevisionRef = useSeparatorResize({
     engine,
     separatorRef: splitSeparatorRef,
@@ -353,8 +391,18 @@ export function PanelsLayoutSurface({
         onLayoutChanged={handleLayoutChanged}
       >
         <Panel key="activity" id="activity" minSize={activityMinSize} data-ex-activity-panel="">
-          <div ref={activityDropRef} data-ex-activity-column="">
+          <div
+            ref={activityColumnRef}
+            data-ex-activity-column=""
+            {...(rightDockReserve === null ? {} : { "data-right-dock": "open" })}
+            style={
+              rightDockReserve === null
+                ? undefined
+                : ({ "--ex-right-dock-reserve": rightDockReserve } as CSSProperties)
+            }
+          >
             {activityHeader}
+            <div ref={activityCardHostRef} data-ex-activity-card-host="" />
             <LayoutOutletContainer
               slot="activity"
               outletName="activity"

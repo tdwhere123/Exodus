@@ -526,7 +526,11 @@ function resolveJumpTargets(
     const { status, workItemId } = item;
     if (status === "waiting" && item.waitingReason === "failed") {
       targets.push({ kind: "failed_work", workItemId });
-    } else if (status === "open" || status === "running" || status === "waiting") {
+    } else if (
+      status === "open" ||
+      status === "running" ||
+      (status === "waiting" && item.waitingReason !== "unknown_outcome")
+    ) {
       backgroundTargets.push({ kind: "background_work", workItemId });
     }
   }

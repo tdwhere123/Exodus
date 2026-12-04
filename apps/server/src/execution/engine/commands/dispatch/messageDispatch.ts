@@ -42,6 +42,7 @@ import {
   planMessageQueue,
 } from "./messageDispatchPlanning.ts";
 import { makeMessageAdmission, type AdmittedMessage } from "./messageAdmission.ts";
+import { admitMissingWorkerWorktree } from "./workerWorktreeAdmission.ts";
 import { makeMessageRunStart } from "../queue/messageRunStart.ts";
 import {
   admitQueuedMergeBack,
@@ -287,9 +288,9 @@ export function makeMessageDispatchCommands(
     projection: OrchestrationV2ThreadProjection,
   ) {
     const emitEvent = emit(events, command);
+    projection = yield* admitMissingWorkerWorktree(projection, command.threadId, emitEvent);
     if (projection.thread.lastVisitedAt === null && !isNativeMaintenanceCommand(command)) {
       const now = yield* DateTime.now;
-      // Backdate the first dispatch watermark so same-millisecond completions still count as unread.
       const event = yield* emitEvent({
         type: "thread.metadata-updated",
         threadId: command.threadId,

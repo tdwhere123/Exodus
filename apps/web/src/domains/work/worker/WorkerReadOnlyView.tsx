@@ -335,10 +335,7 @@ function WorkerTopBanners({
         </Alert>
       )}
       {banners.unknownOutcomeNotice && (
-        <Alert variant="info" data-slot="worker-unknown-outcome-notice">
-          <AlertTitle>
-            <T>Verifying outcome...</T>
-          </AlertTitle>
+        <Alert variant="subtle" data-slot="worker-unknown-outcome-notice">
           <AlertDescription>{banners.unknownOutcomeNotice}</AlertDescription>
           {banners.showCancelAction && onCancel && (
             <AlertAction>

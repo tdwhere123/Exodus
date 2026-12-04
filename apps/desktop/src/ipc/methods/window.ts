@@ -134,8 +134,13 @@ export const getWindowFullscreenState = DesktopIpc.makeSyncIpcMethod({
   result: Schema.Boolean,
   handler: Effect.fn("desktop.ipc.window.getWindowFullscreenState")(function* () {
     const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const window = yield* electronWindow.currentMainOrFirst;
-    return Option.isSome(window) && window.value.isFullScreen();
+    return (
+      Option.isSome(window) &&
+      (window.value.isFullScreen() ||
+        (environment.platform === "linux" && window.value.isMaximized()))
+    );
   }),
 });
 
@@ -473,6 +478,34 @@ export const pasteAsText = DesktopIpc.makeIpcMethod({
     ) {
       focused.paste();
     }
+  }),
+});
+
+const WindowCommand = Schema.Literals(["query", "minimize", "toggleMaximize", "close"]);
+
+export const windowCommand = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.WINDOW_COMMAND_CHANNEL,
+  payload: WindowCommand,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.command")(function* (command, event) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const window = yield* electronWindow.main;
+    if (
+      event === undefined ||
+      Option.isNone(window) ||
+      window.value.isDestroyed() ||
+      window.value.webContents.id !== event.sender.id
+    ) {
+      return false;
+    }
+    const browser = window.value;
+    if (command === "minimize") browser.minimize();
+    else if (command === "close") browser.close();
+    else if (command === "toggleMaximize") {
+      if (browser.isMaximized()) browser.unmaximize();
+      else browser.maximize();
+    }
+    return browser.isDestroyed() ? false : browser.isMaximized();
   }),
 });
 

@@ -397,9 +397,9 @@ it("renders inline worker delegation slots, runtime approval/question cards, and
     </GTProvider>,
   );
 
-  expect(html.match(/data-slot="conversation-timeline-message-actions"/g)).toHaveLength(1);
-  expect(html).toContain("Mark chapter here");
-  expect(html).toContain("Fork from here");
+  expect(html).not.toContain('data-slot="conversation-timeline-message-actions"');
+  expect(html).not.toContain("Mark chapter here");
+  expect(html).not.toContain("Fork from here");
   expect(html).toContain('data-slot="timeline-runtime-request" data-request-kind="approval"');
   expect(html).toContain("Approve");
   expect(html).toContain("Deny");

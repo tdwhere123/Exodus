@@ -47,6 +47,19 @@ function onWindowFullscreenStateChange(listener: (fullscreen: boolean) => void):
   return () => ipcRenderer.removeListener(IpcChannels.WINDOW_FULLSCREEN_STATE_CHANNEL, handler);
 }
 
+if (clientPlatform === "linux") {
+  const syncWindowRadius = (edgeToEdge: boolean) => {
+    const root = document.documentElement;
+    if (!root) return;
+    if (edgeToEdge) root.removeAttribute("data-ex-window-radius");
+    else root.dataset.exWindowRadius = "floating";
+  };
+  window.addEventListener("DOMContentLoaded", () => syncWindowRadius(getWindowFullscreenState()), {
+    once: true,
+  });
+  onWindowFullscreenStateChange(syncWindowRadius);
+}
+
 if (clientPlatform === "darwin") {
   let fullscreen = false;
   const syncMacosTitlebarGeometry = () => {
@@ -156,6 +169,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     return () => ipcRenderer.removeListener(IpcChannels.TRACKPAD_SCROLL_END_CHANNEL, handler);
   },
   revealWindow: () => ipcRenderer.invoke(IpcChannels.REVEAL_WINDOW_CHANNEL),
+  windowCommand: (command) => ipcRenderer.invoke(IpcChannels.WINDOW_COMMAND_CHANNEL, command),
   getPrimaryPasteEnabled: () => primaryPasteEnabled,
   getSystemLocale: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);

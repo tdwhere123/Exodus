@@ -252,17 +252,19 @@ const make = Effect.gen(function* () {
     yield* removeNamed(externalAccountPendingSecretName(accountId));
   });
 
-  // Provider rejection is not a user revoke: the row stays authorizable and the old generation cannot store.
   const requireReauthorization = Effect.fn("OAuthTokenManager.reauthorize")(function* (
     accountId: string,
+    generation: number,
   ) {
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
-    yield* query(sql`
+    const updated = yield* query(sql<{ accountId: string }>`
       UPDATE exodus_external_accounts
       SET status = 'pending', secret_generation = secret_generation + 1,
           revoked_at = NULL, updated_at = ${updatedAt}
-      WHERE account_id = ${accountId} AND status <> 'revoked'
+      WHERE account_id = ${accountId} AND status <> 'revoked' AND secret_generation = ${generation}
+      RETURNING account_id AS accountId
     `);
+    if (updated.length === 0) return;
     yield* removeNamed(externalAccountTokenSecretName(accountId));
     yield* removeNamed(externalAccountPendingSecretName(accountId));
   });
@@ -277,7 +279,6 @@ const make = Effect.gen(function* () {
   ) {
       const gate = yield* readAccount(accountId);
       if (gate.status !== "active" || gate.secretGeneration !== generation) {
-        yield* removeNamed(externalAccountTokenSecretName(accountId));
         return yield* rejectStaleWrite(gate.status);
       }
       yield* writeNamed(
@@ -286,7 +287,6 @@ const make = Effect.gen(function* () {
       );
       const after = yield* readAccount(accountId);
       if (after.status !== "active" || after.secretGeneration !== generation) {
-        yield* removeNamed(externalAccountTokenSecretName(accountId));
         return yield* rejectStaleWrite(after.status);
       }
       return token.accessToken;
@@ -325,6 +325,14 @@ const make = Effect.gen(function* () {
     }
     yield* requireCredentialUrl(account.authorizeUrl);
     yield* requireCredentialUrl(account.tokenUrl);
+    const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    const bumped = yield* query(sql<{ secretGeneration: number }>`
+      UPDATE exodus_external_accounts
+      SET secret_generation = secret_generation + 1, updated_at = ${updatedAt}
+      WHERE account_id = ${request.accountId} AND status <> 'revoked'
+      RETURNING secret_generation AS secretGeneration
+    `);
+    if (bumped.length === 0) return yield* rejected("revoked");
     const verifier = NodeCrypto.randomBytes(32).toString("base64url");
     const challenge = NodeCrypto.createHash("sha256").update(verifier).digest("base64url");
     const state = NodeCrypto.randomBytes(16).toString("base64url");
@@ -375,20 +383,16 @@ const make = Effect.gen(function* () {
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
     const [activated] = yield* query(sql<{ secretGeneration: number }>`
       UPDATE exodus_external_accounts
-      SET status = 'active', updated_at = ${updatedAt}, revoked_at = NULL
+      SET status = 'active', secret_generation = secret_generation + 1, updated_at = ${updatedAt}, revoked_at = NULL
       WHERE account_id = ${request.accountId} AND status <> 'revoked'
       RETURNING secret_generation AS secretGeneration
     `);
     if (activated === undefined) return yield* rejected("revoked");
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     yield* storeToken(request.accountId, activated.secretGeneration, {
-      accessToken: parsed.access_token,
-      refreshToken: parsed.refresh_token,
-      expiresAtEpochMs: now + parsed.expires_in * 1000,
-      tokenType: parsed.token_type ?? "Bearer",
-      scopes: pending.scopes,
-      tokenUrl: pending.tokenUrl,
-      clientId: pending.clientId,
+      accessToken: parsed.access_token, refreshToken: parsed.refresh_token,
+      expiresAtEpochMs: now + parsed.expires_in * 1000, tokenType: parsed.token_type ?? "Bearer",
+      scopes: pending.scopes, tokenUrl: pending.tokenUrl, clientId: pending.clientId,
     });
     yield* removeNamed(externalAccountPendingSecretName(request.accountId));
     return yield* Effect.void;
@@ -410,18 +414,14 @@ const make = Effect.gen(function* () {
       ).pipe(
         Effect.catchIf(
           (error) => error.reason === "token_rejected",
-          (error) => requireReauthorization(accountId).pipe(Effect.andThen(Effect.fail(error))),
+          (error) => requireReauthorization(accountId, generation).pipe(Effect.andThen(Effect.fail(error))),
         ),
       );
       const now = DateTime.toEpochMillis(yield* DateTime.now);
       return yield* storeToken(accountId, generation, {
-        accessToken: parsed.access_token,
-        refreshToken: parsed.refresh_token ?? current.refreshToken,
-        expiresAtEpochMs: now + parsed.expires_in * 1000,
-        tokenType: parsed.token_type ?? current.tokenType,
-        scopes: current.scopes,
-        tokenUrl: current.tokenUrl,
-        clientId: current.clientId,
+        accessToken: parsed.access_token, refreshToken: parsed.refresh_token ?? current.refreshToken,
+        expiresAtEpochMs: now + parsed.expires_in * 1000, tokenType: parsed.token_type ?? current.tokenType,
+        scopes: current.scopes, tokenUrl: current.tokenUrl, clientId: current.clientId,
       });
   });
 

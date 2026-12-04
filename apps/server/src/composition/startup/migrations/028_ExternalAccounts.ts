@@ -23,6 +23,18 @@ export default Effect.gen(function* () {
   `;
 });
 
+/** True when migration 28 was recorded before provider URL columns existed. */
+export const hasMissingExternalAccountProviderColumns = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables = yield* sql<{ readonly name: string }>`
+    SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'exodus_external_accounts'
+  `;
+  if (tables.length === 0) return false;
+  const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(exodus_external_accounts)`;
+  const names = new Set(columns.map((column) => column.name));
+  return !names.has("authorize_url") || !names.has("token_url");
+});
+
 /** Columns added after the first 28 definition. A database that already recorded 28 still gains them. */
 export const ensureExternalAccountProviderColumns = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

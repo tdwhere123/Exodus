@@ -170,13 +170,13 @@ export function ExodusShell({
               windowControlsSlot={windowControlsSlot}
             />
 
-            {!onboardingMode && snapshot.temporaryStack.length > 0 ? (
+            {!onboardingMode && settingsOverlay === null && snapshot.temporaryStack.length > 0 ? (
               <div data-ex-temp-layer-bar="" data-testid="shell-temporary-layer-bar">
                 <div data-ex-temp-layer-meta="">
+                  <strong>{activeTempLayer?.label ?? <T>Temporary view</T>}</strong>
                   <span>
-                    <T>Temporary layer</T>
+                    <T>Not saved in this Space</T>
                   </span>
-                  {activeTempLayer?.label ? <strong>{activeTempLayer.label}</strong> : null}
                 </div>
                 <div data-ex-temp-layer-actions="">
                   <button

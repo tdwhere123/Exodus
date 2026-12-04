@@ -13,6 +13,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { observeResize } from "../dom/observeResize";
 import { cn } from "../cn";
@@ -99,6 +100,7 @@ export interface FloatingDetailsCardProps {
   readonly onOpenChange?: (open: boolean) => void;
   readonly mode?: FloatingDetailsMode;
   readonly placement?: FloatingDetailsCardPlacement | null;
+  readonly portalContainer?: HTMLElement | null;
   readonly anchor?: RefObject<Element | null>;
   readonly handle?: ReturnType<typeof PopoverCreateHandle>;
   readonly topInset?: number;
@@ -120,6 +122,7 @@ export function FloatingDetailsCard({
   onOpenChange,
   mode: modeOverride,
   placement = null,
+  portalContainer = null,
   anchor,
   handle,
   topInset = 0,
@@ -136,7 +139,9 @@ export function FloatingDetailsCard({
 }: FloatingDetailsCardProps) {
   const mode: FloatingDetailsMode = modeOverride ?? (placement ? "docked" : "popover");
   const [contentElement, setContentElement] = useState<HTMLDivElement | null>(null);
-  const cardWidth = placement?.width ?? width ?? FLOATING_DETAILS_CARD_WIDTH;
+  const cardWidth =
+    placement?.width ??
+    (mode === "docked" && placement === null ? undefined : (width ?? FLOATING_DETAILS_CARD_WIDTH));
   const measurementKey = `${mode}:${cardWidth}:${contentKey}`;
   const [measurements, setMeasurements] = useState({
     key: measurementKey,
@@ -206,7 +211,7 @@ export function FloatingDetailsCard({
     </div>
   );
 
-  const docked = (
+  const dockedNode = (
     <FloatingDetailsDock
       open={mode === "docked" && open}
       ariaLabel={ariaLabel}
@@ -218,6 +223,8 @@ export function FloatingDetailsCard({
       {card}
     </FloatingDetailsDock>
   );
+  const docked =
+    mode === "docked" && portalContainer ? createPortal(dockedNode, portalContainer) : dockedNode;
 
   if (mode === "docked" && !anchor) return docked;
 

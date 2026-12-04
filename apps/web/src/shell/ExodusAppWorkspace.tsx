@@ -27,6 +27,7 @@ import { ConnectedOnboardingFlow } from "~/domains/relations/onboarding/Connecte
 import { ConnectedSettingsOverlay } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import type { SettingsSectionId } from "~/domains/settings/settingsTypes";
 import { registerAutomationReportL1Card } from "~/domains/work/automation/connected/AutomationReportCardL1";
+import { bindActivityDock, useActivityRightDock } from "~/domains/work/inbox/ConnectedInboxHost";
 import { ConnectedInboxHost } from "~/domains/work/inbox/ConnectedInboxHost";
 import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
 import { useTheme } from "~/appearance/useTheme";
@@ -42,6 +43,7 @@ import {
 import { IdentificationCard } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import { PopoverCreateHandle, PopoverTrigger } from "~/ui/overlays/popover";
+import { LinuxWindowControls, linuxDesktopWindow } from "./LinuxWindowControls";
 
 import { ExodusShell } from "./ExodusShell";
 import { WorkbenchToggle } from "./ShellTopBar";
@@ -322,6 +324,9 @@ export function ExodusAppWorkspace() {
   const showWorkbenchToggle = projectId !== null || hasOpenResources;
   const toggleCompanion = () =>
     setRightDockSlot((current) => (current === "companion" ? null : "companion"));
+  const dockOpen =
+    rightDockSlot !== null && (rightDockSlot !== "companion" || companionContent !== null);
+  const activityDock = useActivityRightDock(dockOpen);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- selects the first available Bot's Main conversation once per environment when ready with no active target
   useEffect(() => {
@@ -368,6 +373,7 @@ export function ExodusAppWorkspace() {
     >
       <ExodusShell
         theme={theme}
+        windowControlsSlot={linuxDesktopWindow() ? <LinuxWindowControls /> : undefined}
         activeConversationId={activeConversationId}
         pendingCount={pendingCount}
         onboardingMode={showOnboarding}
@@ -384,12 +390,7 @@ export function ExodusAppWorkspace() {
             companionContent={companionContent}
             environmentId={environmentId}
             onOpenResource={openWorkspaceInboxTarget}
-            dock={{
-              anchor: rightDockAnchor,
-              handle: rightDockHandle,
-              alignOffset: 10,
-              popoverSideOffset: 17,
-            }}
+            dock={bindActivityDock(activityDock, rightDockAnchor, rightDockHandle)}
             renderAnchor={(inboxAnchor) => (
               <>
                 {inboxAnchor}

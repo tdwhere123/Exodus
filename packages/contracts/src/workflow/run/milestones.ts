@@ -78,7 +78,14 @@ export const MilestoneEvent = Schema.Union([
     ...MilestoneEnvelope.fields,
     type: Schema.Literal("pr.watch_wake"),
     pullRequests: Schema.Array(ThreadPullRequestKey),
-    outcome: Schema.Literals(["completed", "failed", "cancelled", "updated", "unknown"]),
+    outcome: Schema.Literals([
+      "completed",
+      "failed",
+      "interrupted",
+      "cancelled",
+      "updated",
+      "unknown",
+    ]),
     summary: Schema.String,
     /** The watch ended with this wake, as a merge, a close or a read failure ends it. */
     watchEnded: Schema.Boolean,

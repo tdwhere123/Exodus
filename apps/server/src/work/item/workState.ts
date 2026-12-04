@@ -57,31 +57,17 @@ function isActiveWorkAttemptPhase(phase: WorkAttemptRecord["phase"]): boolean {
   return phase !== "result_committed";
 }
 
+const workItemStatusTransitions: Record<WorkItem["status"], ReadonlySet<WorkItem["status"]>> = {
+  open: new Set(["running", "completed", "waiting", "cancelled", "rejected"]),
+  running: new Set(["completed", "waiting", "cancelled"]),
+  waiting: new Set(["open", "running", "completed", "cancelled", "rejected"]),
+  completed: new Set(),
+  cancelled: new Set(),
+  rejected: new Set(),
+};
+
 function canTransitionWorkItemStatus(from: WorkItem["status"], to: WorkItem["status"]): boolean {
-  switch (from) {
-    case "open":
-      return (
-        to === "running" ||
-        to === "completed" ||
-        to === "waiting" ||
-        to === "cancelled" ||
-        to === "rejected"
-      );
-    case "running":
-      return to === "completed" || to === "waiting" || to === "cancelled";
-    case "waiting":
-      return (
-        to === "open" ||
-        to === "running" ||
-        to === "completed" ||
-        to === "cancelled" ||
-        to === "rejected"
-      );
-    case "completed":
-    case "cancelled":
-    case "rejected":
-      return false;
-  }
+  return workItemStatusTransitions[from].has(to);
 }
 
 function validateVersion(
@@ -711,14 +697,27 @@ export function waitForUnknownDispatch(
   workItem: WorkItem,
   attemptId: WorkAttemptId,
   now: IsoDateTime,
+  deliveryId: DeliveryId,
 ) {
   if (
     workItem.currentAttemptId !== attemptId ||
     isTerminalWorkItemStatus(workItem.status) ||
     (workItem.status === "waiting" && workItem.waitingReason === "unknown_outcome")
-  )
-    return workItem;
-  return withWaitingWorkItemStatus(workItem, "unknown_outcome", now);
+  ) {
+    return { workItem, delivery: null };
+  }
+  const next = withWaitingWorkItemStatus(workItem, "unknown_outcome", now);
+  return {
+    workItem: next,
+    delivery: makeDeliveryRecord({
+      deliveryId,
+      workItem: next,
+      attemptId,
+      kind: "waiting_notice",
+      result: null,
+      publishedAt: now,
+    }),
+  };
 }
 
 export const markDeliveryUiDelivered = Effect.fn("ExodusWorkState.markUiDelivered")(function* (

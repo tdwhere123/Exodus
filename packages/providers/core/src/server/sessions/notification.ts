@@ -48,6 +48,8 @@ function outcomeVerb(kind: BackgroundWork["kind"], outcome: NotificationOutcome)
       return "failed";
     case "cancelled":
       return "was stopped";
+    case "interrupted":
+      return "was interrupted";
     case "updated":
       return kind === "monitor" ? "reported new output" : "updated";
     case "completed":
@@ -58,6 +60,7 @@ function outcomeVerb(kind: BackgroundWork["kind"], outcome: NotificationOutcome)
 
 function combinedOutcome(outcomes: ReadonlyArray<NotificationOutcome>): NotificationOutcome {
   if (outcomes.includes("failed")) return "failed";
+  if (outcomes.includes("interrupted")) return "interrupted";
   if (outcomes.includes("cancelled")) return "cancelled";
   if (outcomes.length > 0 && outcomes.every((outcome) => outcome === "completed")) {
     return "completed";

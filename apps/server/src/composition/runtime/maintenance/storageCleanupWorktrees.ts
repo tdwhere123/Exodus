@@ -19,6 +19,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as HostProcess from "@exodus/shared/HostProcess";
@@ -26,7 +27,7 @@ import {
   isFilesystemRoot,
   managedWorktreesDirectories,
 } from "../../../workspace/files/leases/worktreesDirectory.ts";
-import { scratchFolderRoot } from "../../../workspace/project/store/ManagedProjectFolders.ts";
+import * as ManagedProjectFolders from "../../../workspace/project/store/ManagedProjectFolders.ts";
 import type * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
 import type * as ProjectionStore from "../../../execution/engine/projection/ProjectionStore.ts";
 import type * as ProviderSessionManager from "../../../execution/engine/sessions/ProviderSessionManager.ts";
@@ -155,9 +156,12 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
       );
       if (root !== null && !isFilesystemRoot(root, path)) roots.push(root);
     }
-    const scratchRoot = yield* fs
-      .realPath(scratchFolderRoot(config.baseDir, path))
-      .pipe(Effect.orElseSucceed(() => null));
+    const folders = yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders);
+    const located = Option.isNone(folders) ? Option.none() : yield* folders.value.scratchRoot;
+    const scratchPath = Option.getOrElse(located, () =>
+      ManagedProjectFolders.scratchFolderRoot(config.baseDir, path),
+    );
+    const scratchRoot = yield* fs.realPath(scratchPath).pipe(Effect.orElseSucceed(() => null));
     // Nothing can bring a scratch folder's files back, so these hold whatever the retention says.
     const scratchKeepReason = Effect.fn("StorageCleanup.scratchKeepReason")(function* (
       folder: string,

@@ -138,7 +138,25 @@ const make = Effect.gen(function* () {
       ON CONFLICT(account_id) DO NOTHING
       RETURNING account_id AS accountId
     `);
-    if (inserted.length === 0) return yield* rejected("conflict");
+    if (inserted.length === 0) {
+      const probeUrl = request.probeUrl ?? null;
+      const repaired = yield* query(sql<{ accountId: string }>`
+        UPDATE exodus_external_accounts
+        SET authorize_url = ${request.authorizeUrl},
+            token_url = ${request.tokenUrl},
+            probe_url = CASE WHEN ${probeUrl} IS NULL THEN probe_url ELSE ${probeUrl} END,
+            updated_at = ${now}
+        WHERE account_id = ${request.accountId}
+          AND (
+            authorize_url IS NULL
+            OR token_url IS NULL
+            OR length(trim(authorize_url)) = 0
+            OR length(trim(token_url)) = 0
+          )
+        RETURNING account_id AS accountId
+      `);
+      if (repaired.length === 0) return yield* rejected("conflict");
+    }
     const account = Option.getOrUndefined(yield* readAccount(request.accountId));
     if (account === undefined) return yield* rejected("invalid_request");
     return account;

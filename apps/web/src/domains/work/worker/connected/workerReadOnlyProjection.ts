@@ -297,12 +297,15 @@ export function projectWorkerReadOnlyView(input: {
       : artifact.sourceId,
   }));
 
+  const failureReason = currentAttempt?.failureReason?.trim() || undefined;
   const result: WorkerResult | undefined =
-    delegation.status === "completed" || (delegation.status === "failed" && workItem.result !== null)
+    delegation.status === "completed" ||
+    (delegation.status === "failed" && (workItem.result !== null || failureReason !== undefined))
       ? {
           summary:
+            (delegation.status === "failed" ? failureReason : undefined) ||
             latestAssistantSummary?.replace(/\n*```work-result\s*\n[\s\S]*?\n```\s*$/, "").trim() ||
-            currentAttempt?.failureReason ||
+            failureReason ||
             (workItem.result
               ? resolve(
                   msg("Completed · Result reference `{sourceId}`", {

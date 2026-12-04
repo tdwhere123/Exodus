@@ -14,6 +14,19 @@
   box-sizing: border-box;
 }
 
+/* Linux only. The shell is the document element; fullscreen drops the attribute. */
+html[data-ex-window-radius="floating"][data-exodus-shell]:not([data-slot="settings-theme-swatch"]) {
+  overflow: hidden;
+  border-radius: var(--ex-radius-floating);
+  background: transparent !important;
+}
+
+html[data-ex-window-radius="floating"] body,
+html[data-ex-window-radius="floating"] #root,
+html[data-ex-window-radius="floating"] #boot-shell {
+  background: transparent !important;
+}
+
 [data-exodus-shell] *,
 [data-exodus-shell] *::before,
 [data-exodus-shell] *::after {

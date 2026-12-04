@@ -19,9 +19,19 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import * as DateTime from "effect/DateTime";
 import { T, useGT } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { use, useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
+import {
+  use,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 
 import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/markdownHostContext";
+import { observeResize } from "~/ui/dom/observeResize";
 import { useLegendListRef } from "~/ui/hooks/useLegendListRef";
 import { ArrowDown, WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
@@ -63,6 +73,7 @@ import "./timeline.css";
 export type TimelineNativeThreadState =
   | { readonly kind: "unbound" }
   | { readonly kind: "loading" }
+  | { readonly kind: "absent" }
   | { readonly kind: "error"; readonly message?: string | undefined }
   | { readonly kind: "ready" };
 
@@ -137,6 +148,8 @@ export interface TimelineSlotProps {
     | undefined;
   readonly onMarkChapterHere?: ((item: TimelineWindowItem) => void) | undefined;
   readonly onForkFromHere?: ((item: TimelineWindowItem) => void) | undefined;
+  readonly onSelectCommittedTurn?: ((item: TimelineWindowItem) => void) | undefined;
+  readonly selectedCommittedTurn?: TimelineWindowItem | null;
   readonly onJumpToDiff?: ((target: TimelineDiffTarget) => void) | undefined;
   readonly onOpenFile?: ((target: TimelineFileTarget) => void) | undefined;
   readonly onOpenAnchor?: ((target: TimelineAnchorTarget) => void) | undefined;
@@ -229,6 +242,8 @@ function MountedTimeline({
   onRespondUserInput,
   onMarkChapterHere,
   onForkFromHere,
+  onSelectCommittedTurn,
+  selectedCommittedTurn,
   onJumpToDiff,
   onOpenFile,
   onOpenAnchor,
@@ -438,7 +453,9 @@ function MountedTimeline({
   const activeThreadError = activeThreadState?.kind === "error";
   const activeThreadLoading = nativeHasActiveBinding && activeThreadState?.kind === "loading";
   const nativeReady =
-    source.kind !== "native" || (nativeHasActiveBinding && activeThreadState?.kind === "ready");
+    source.kind !== "native" ||
+    (nativeHasActiveBinding &&
+      (activeThreadState?.kind === "ready" || activeThreadState?.kind === "absent"));
   const historyError = source.kind === "native" && history.failed !== null;
   const historyLoading = source.kind === "native" && !history.settled && !historyError;
   const hasError = source.kind === "error" || historyError || activeThreadError;
@@ -504,6 +521,22 @@ function MountedTimeline({
   const runtimeRequestStatusById =
     source.kind === "native" ? source.runtimeRequestStatusById : undefined;
   const composerNode = renderComposer?.(controls) ?? null;
+  const stageRef = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- publishes the live composer height for the return control
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const composer =
+      composerNode === null
+        ? null
+        : stage.querySelector<HTMLElement>("[data-slot='conversation-timeline-composer']");
+    const apply = () => {
+      stage.style.setProperty("--ex-timeline-composer-block", `${composer?.offsetHeight ?? 0}px`);
+    };
+    apply();
+    if (!composer) return;
+    return observeResize(composer, apply);
+  }, [composerNode]);
   const openHistoryLink = onOpenHistoryLink
     ? (target: HistoryLinkTarget) => onOpenHistoryLink(target, openAnchor)
     : undefined;
@@ -547,6 +580,7 @@ function MountedTimeline({
         </p>
       )}
       <div
+        ref={stageRef}
         data-slot="conversation-timeline-stage"
         data-has-composer={composerNode !== null ? "true" : undefined}
       >
@@ -665,6 +699,8 @@ function MountedTimeline({
                       onRespondUserInput={onRespondUserInput}
                       onMarkChapterHere={onMarkChapterHere}
                       onForkFromHere={onForkFromHere}
+                      onSelectCommittedTurn={onSelectCommittedTurn}
+                      selectedCommittedTurn={selectedCommittedTurn ?? null}
                     />
                   )}
                 </div>

@@ -390,6 +390,7 @@ describe("forkController eligibility and envelopes", () => {
     expect(nativeSameProject.kind).toBe("envelope");
     if (nativeSameProject.kind === "envelope") {
       expect(nativeSameProject.envelope.command).toBe(ForkCreateNativeCommand);
+      expect(nativeSameProject.envelope.payload.originCutRunId).toBe(RUN_DONE);
     }
   });
 

@@ -41,6 +41,7 @@ import {
   OrchestratorDispatchError,
   OrchestratorThreadAboveModeLimitError,
 } from "../../../../../src/execution/engine/commands/router/errors.ts";
+import { RuntimePolicyResolveError } from "../../../../../src/execution/engine/projects/RuntimePolicy.ts";
 
 const commandId = CommandId.make("cmd:plan-test");
 const threadId = ThreadId.make("thread:plan-test");
@@ -376,6 +377,50 @@ describe("commands/dispatchPlan", () => {
         interactionMode: "default",
       });
       assert.isFalse(shouldRecordRejectedCommandReceipt(modeRefusal));
+
+      const policyLookup = (
+        reason: "storage" | "enumeration" | "snapshot_read" | "missing_record",
+      ) =>
+        new RuntimePolicyResolveError({
+          projectId: ProjectId.make("project:plan"),
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          reason,
+          cause:
+            reason === "missing_record"
+              ? "Isolated worker snapshot was not found."
+              : "Active project enumeration failed.",
+        });
+      const wrappedLookup = (reason: "storage" | "enumeration" | "snapshot_read") =>
+        new OrchestratorDispatchError({
+          commandId,
+          commandType: "message.dispatch",
+          cause: new OrchestratorDispatchError({
+            commandId,
+            commandType: "message.dispatch",
+            cause: policyLookup(reason),
+          }),
+        });
+      assert.isFalse(shouldRecordRejectedCommandReceipt(wrappedLookup("storage")));
+      assert.isFalse(shouldRecordRejectedCommandReceipt(wrappedLookup("enumeration")));
+      assert.isFalse(shouldRecordRejectedCommandReceipt(wrappedLookup("snapshot_read")));
+      assert.isTrue(
+        shouldRecordRejectedCommandReceipt(
+          new OrchestratorDispatchError({
+            commandId,
+            commandType: "message.dispatch",
+            cause: policyLookup("missing_record"),
+          }),
+        ),
+      );
+      assert.isTrue(
+        shouldRecordRejectedCommandReceipt(
+          new OrchestratorDispatchError({
+            commandId,
+            commandType: "message.dispatch",
+            cause: "already running",
+          }),
+        ),
+      );
 
       const dispatchError = new OrchestratorDispatchError({
         commandId,

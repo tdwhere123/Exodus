@@ -11,6 +11,7 @@ import type {
 } from "../attention/attentionController";
 import { useAttentionController } from "../attention/useAttentionController";
 import { InboxAnchor } from "./InboxAnchor";
+export { bindActivityDock, useActivityRightDock } from "./activityRightDock";
 import { InboxCard, type InboxCardStatus } from "./InboxCard";
 import { RightDockCardHost, type RightDockCardHostProps } from "./RightDockCardHost";
 import type { InboxTab, RightDockSlot } from "./inboxTypes";
@@ -58,6 +59,7 @@ export function ConnectedInboxControllerView({
   const anchor = useRef<HTMLButtonElement>(null);
   const [inboxHandle] = useState(() => PopoverCreateHandle());
   const handle = dock?.handle ?? inboxHandle;
+  const dockedNow = useRef(false);
 
   function open(target: ResourceRef | undefined) {
     if (target && onOpenResource(target) !== false) onActiveSlotChange(null);
@@ -65,6 +67,8 @@ export function ConnectedInboxControllerView({
 
   const rows = new Map(projection.card.pendingItems.map((row) => [row.id, row]));
   const docked = dock?.mode === "docked" || (dock?.mode === undefined && !!dock?.placement);
+  // oxlint-disable-next-line react/refs -- the closing popover still holds the previous callback when the window grows into the dock
+  dockedNow.current = docked;
   const anchorProps = {
     ...projection.anchor,
     open: activeSlot === "inbox",
@@ -90,7 +94,9 @@ export function ConnectedInboxControllerView({
         activeSlot={activeSlot}
         companionContent={companionContent}
         onOpenChange={(open) => {
-          if (!open) onActiveSlotChange(null);
+          // Growing the window switches the open card from the anchored popover to the dock.
+          // That controlled close must not clear the slot the user still has open.
+          if (!open && !docked && !dockedNow.current) onActiveSlotChange(null);
         }}
         inboxContent={
           <InboxCard

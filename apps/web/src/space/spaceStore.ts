@@ -29,6 +29,7 @@ import {
 import {
   allowsViewContainer,
   createViewRegistry,
+  describeResourceTitle,
   resolvePreferredResourcesWidth,
   type AnyViewManifest,
   type ContainerKind,
@@ -283,7 +284,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
             resolvePreferredResourcesWidth(view, registry, current.resources.preferredWidthPx),
           )
         : placeViewInActivityLayout(current, view);
-    pushTemporaryLayer(next, presentation, label);
+    pushTemporaryLayer(next, presentation, label ?? describeResourceTitle(resource, m));
     return true;
   };
 

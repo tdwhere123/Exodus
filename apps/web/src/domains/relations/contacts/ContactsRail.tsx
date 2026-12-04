@@ -23,6 +23,7 @@ import {
   type BotMenuHandlers,
   type ContactContextMenuState,
 } from "./ContactOverlays";
+import { ContactChatHits } from "./ContactChatHits";
 import {
   contactAttention,
   contactLifecycle,
@@ -313,6 +314,9 @@ export function ContactsRail({
   onOpenRoomConfig,
   onOpenRoomCompanion,
   onJumpPresenceTarget,
+  chatHits = [],
+  chatSearchStatus = "idle",
+  onSelectChatHit,
   footerSlot,
 }: ContactsRailProps) {
   const gt = useGT();
@@ -335,7 +339,14 @@ export function ContactsRail({
   };
   const activeBots = filtered.bots.filter((bot) => !isArchived(bot));
   const archivedBots = filtered.bots.filter(isArchived);
-  const noMatches = hasQuery && filtered.bots.length === 0 && filtered.rooms.length === 0;
+  const chatBlocking = chatSearchStatus === "pending" || chatSearchStatus === "error";
+  const noMatches =
+    hasQuery &&
+    !chatBlocking &&
+    filtered.bots.length === 0 &&
+    filtered.rooms.length === 0 &&
+    chatHits.length === 0;
+
   const botHandlers: BotMenuHandlers = {
     ...(onRenameBot ? { onRenameBot } : {}),
     ...(onOpenCompanion ? { onOpenCompanion } : {}),
@@ -376,13 +387,20 @@ export function ContactsRail({
     >
       <div data-relation="contacts-search" aria-hidden={collapsed || undefined}>
         <ExpandableSearch
+          still
           value={currentQuery}
           onValueChange={handleQueryChange}
           ariaLabel={gt("Search neighbors and rooms")}
-          placeholder={gt("Search neighbors or rooms")}
+          placeholder={gt("Search thread content")}
         />
       </div>
       <div data-relation="contacts-scroll">
+        <ContactChatHits
+          hasQuery={hasQuery}
+          hits={chatHits}
+          status={chatSearchStatus}
+          onSelect={onSelectChatHit}
+        />
         {noMatches ? (
           <p data-relation="contact-empty" data-empty-search="">
             <T>No matching neighbors or rooms</T>

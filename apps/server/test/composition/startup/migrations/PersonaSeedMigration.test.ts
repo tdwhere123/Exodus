@@ -85,6 +85,12 @@ it.layer(NodeServices.layer)("persona seed migration on disk", (it) => {
           [20, "PersonaSelfHabitsSeed"],
           [21, "PersonaSelfHabitsBackfill"],
           [22, "PersonaSelfHabitsSeedBlobs"],
+          [23, "AutomationResumeFactSequence"],
+          [24, "SourceChangeSequence"],
+          [25, "SpaceLayoutAndDraftProposals"],
+          [26, "DraftProposalApplyClaim"],
+          [27, "WorkOriginConfirmation"],
+          [28, "ExternalAccounts"],
         ]);
         const seed = yield* database(readSeed);
         assert.equal(seed.currentRevision, 1);
@@ -141,6 +147,12 @@ it.layer(NodeServices.layer)("persona seed migration on disk", (it) => {
         assert.isFalse(yield* fs.exists(seedPath));
         assert.deepStrictEqual(yield* database(runMigrations({ personaSeedStateDir: stateDir })), [
           [22, "PersonaSelfHabitsSeedBlobs"],
+          [23, "AutomationResumeFactSequence"],
+          [24, "SourceChangeSequence"],
+          [25, "SpaceLayoutAndDraftProposals"],
+          [26, "DraftProposalApplyClaim"],
+          [27, "WorkOriginConfirmation"],
+          [28, "ExternalAccounts"],
         ]);
         assert.equal(yield* fs.readFileString(seedPath), originalSeed);
         assert.equal(yield* fs.readFileString(path.join(root, relativePath)), body.content);

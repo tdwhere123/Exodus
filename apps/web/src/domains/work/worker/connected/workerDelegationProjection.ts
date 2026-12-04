@@ -387,7 +387,10 @@ export function projectWorkerDelegations(
 
     const canCancel =
       workItem.status === "open" || workItem.status === "running" || workItem.status === "waiting";
-    const canRetry = status !== "unknown" && canRetryWorker(workItem);
+    const dispatchUnconfirmed =
+      (workItem.status === "waiting" && workItem.waitingReason === "unknown_outcome") ||
+      currentAttempt?.phase === "dispatch_unknown";
+    const canRetry = !dispatchUnconfirmed && status !== "unknown" && canRetryWorker(workItem);
 
     const workspaceCopyLabel =
       threadDetail?.workspaceCopyLabel ??
@@ -401,7 +404,7 @@ export function projectWorkerDelegations(
     );
     const detail =
       status === "unknown"
-        ? resolve(msg("Verifying outcome..."))
+        ? (currentAttempt?.failureReason ?? undefined)
         : status === "waiting_resource"
           ? waitingResourceNotice
           : hasNewOutcome && status === "completed"

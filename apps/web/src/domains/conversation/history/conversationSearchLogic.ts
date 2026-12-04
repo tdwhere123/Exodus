@@ -306,6 +306,34 @@ export function buildSearchHitJumpRequest(
   });
 }
 
+export function conversationSearchOpenAnchor(
+  openAnchor: (
+    target:
+      | { readonly anchorId: AnchorId }
+      | { readonly bindingId: BindingId; readonly turnItemId: TurnItemId }
+      | { readonly roomMessageKey: string },
+  ) => void,
+) {
+  return {
+    onSelectLoadedHit(hit: ConversationSearchHit) {
+      openAnchor(
+        hit.roomMessageKey !== undefined
+          ? { roomMessageKey: hit.roomMessageKey }
+          : { bindingId: hit.bindingId, turnItemId: hit.turnItemId },
+      );
+    },
+    onJumpToRoomHit(roomMessageKey: string) {
+      openAnchor({ roomMessageKey });
+    },
+    onJumpToRemoteHit(request: TimelineWindowAroundRequest) {
+      if ("anchorId" in request) openAnchor({ anchorId: request.anchorId });
+      else if ("turnItemId" in request) {
+        openAnchor({ bindingId: request.bindingId, turnItemId: request.turnItemId });
+      }
+    },
+  };
+}
+
 export function dispatchSearchHitSelection(
   hit: ConversationSearchHit,
   handlers: {

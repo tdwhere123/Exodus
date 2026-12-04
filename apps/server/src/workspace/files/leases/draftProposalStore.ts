@@ -468,7 +468,7 @@ const make = Effect.gen(function* () {
       if (row.status === "stale") return yield* reject(input.proposalId, "stale");
       if (row.status === "applying") return yield* reject(input.proposalId, "write_failed");
     }
-    if (row.status !== "pending") return yield* reject(input.proposalId, "not_pending");
+    if (row === undefined || row.status !== "pending") return yield* reject(input.proposalId, "not_pending");
     if (input.decision === "reject") {
       const rejected = yield* saved(
         transition(input.proposalId, "pending", "rejected", null, row.claimRevision),

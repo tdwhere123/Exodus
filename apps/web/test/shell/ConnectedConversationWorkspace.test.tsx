@@ -459,11 +459,11 @@ describe("ConnectedConversationWorkspace", () => {
     expect(lastTimelineProps().onMarkChapterHere).toBeUndefined();
   });
 
-  it("composes a Main conversation with serene header, wired search transport, shared ruler, portrait empty state, and view-bound composer", () => {
+  it("composes a Main conversation with serene header, shared ruler, portrait empty state, and view-bound composer", () => {
     const html = render(mainId);
     expect(html).toContain('data-testid="main-header"');
     expect(html).toContain(`data-bot="${botId}"`);
-    expect(html).toContain('data-testid="search-bar" data-open="false" data-has-transport="true"');
+    expect(html).toContain('data-testid="search-bar"');
     expect(html).toContain('data-testid="branch-rail" data-has-ruler="true"');
     expect(html).toContain(
       `data-testid="composer" data-conversation-id="${mainId}" data-has-top-slot="false"`,
@@ -472,9 +472,25 @@ describe("ConnectedConversationWorkspace", () => {
     expect(
       (mocked.headerProps.at(-1) as { readonly onOpenSearch?: unknown }).onOpenSearch,
     ).toBeUndefined();
-    expect(
-      (mocked.searchProps.at(-1) as { readonly searchTransport?: unknown }).searchTransport,
-    ).toBe(sampleSearchTransport);
+    expect(mocked.searchProps).toHaveLength(1);
+    const search = mocked.searchProps.at(-1) as {
+      readonly onJumpToRemoteHit?: (request: {
+        readonly bindingId: BindingId;
+        readonly turnItemId: TimelineWindowItem["turnItemId"];
+      }) => void;
+      readonly onJumpToRoomHit?: (roomMessageKey: string) => void;
+    };
+    const openAnchor = mocked.lastControls!.openAnchor;
+    search.onJumpToRemoteHit?.({
+      bindingId: sampleForkReply.bindingId,
+      turnItemId: sampleForkReply.turnItemId,
+    });
+    expect(openAnchor).toHaveBeenCalledWith({
+      bindingId: sampleForkReply.bindingId,
+      turnItemId: sampleForkReply.turnItemId,
+    });
+    search.onJumpToRoomHit?.(JSON.stringify([roomId, 4]));
+    expect(openAnchor).toHaveBeenCalledWith({ roomMessageKey: JSON.stringify([roomId, 4]) });
     expect((mocked.branchRailProps.at(-1) as { readonly ruler?: unknown }).ruler).toBe(sampleRuler);
 
     const emptyHtml = renderToStaticMarkup(
@@ -487,39 +503,29 @@ describe("ConnectedConversationWorkspace", () => {
     expect(emptyHtml).toContain("Mira");
   });
 
-  it("composes a Room with header, Room search + jump wiring, view-bound composer, and no inline companion or branch rail", () => {
+  it("composes a Room with header, find bar, view-bound composer, and no inline companion or branch rail", () => {
     mocked.controlsRoomMessages = [roomHistoryMessage()];
     mocked.controlsResolveRoomBotName = () => "Mira";
 
     const html = render(roomConversationId);
     expect(html).toContain(
-      'data-testid="room-header" data-inline-companion="false" data-has-trailing="true"',
+      'data-testid="room-header" data-inline-companion="false" data-has-trailing="false"',
     );
     expect(html).toContain(
       `data-testid="composer" data-conversation-id="${roomConversationId}" data-has-top-slot="false"`,
     );
-    expect(html).toContain(
-      'data-testid="search-bar" data-open="false" data-has-transport="true" data-room-count="1"',
-    );
+    expect(html).toContain('data-testid="search-bar"');
     expect(html).not.toContain('data-testid="branch-rail"');
     expect(html).not.toContain('data-testid="main-header"');
-
-    const searchProps = mocked.searchProps.at(-1) as {
-      readonly roomId?: string;
-      readonly onJumpToRoomHit?: (key: string) => void;
-    };
-    const key = JSON.stringify([roomId, 1]);
-    expect(searchProps.roomId).toBe(roomId);
-    searchProps.onJumpToRoomHit?.(key);
-    expect(mocked.lastControls?.openAnchor).toHaveBeenCalledWith({ roomMessageKey: key });
+    expect(mocked.searchProps).toHaveLength(1);
   });
 
-  it("mounts a Fork inside the fork layer with search bar, loaded Fork timeline items, and view-bound composer", () => {
+  it("mounts a Fork inside the fork layer with loaded Fork timeline items and a view-bound composer", () => {
     mocked.controlsItems = [sampleForkReply];
     const html = render(forkId);
     expect(html).toContain(`data-testid="fork-layer" data-fork="${forkId}" data-fork-items="1"`);
     expect(html).toContain(`data-testid="timeline" data-conversation="${forkId}"`);
-    expect(html).toContain('data-testid="search-bar" data-open="false" data-has-transport="true"');
+    expect(html).toContain('data-testid="search-bar"');
     expect(html).toContain(`data-testid="composer" data-conversation-id="${forkId}"`);
     expect(
       (

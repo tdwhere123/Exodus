@@ -572,6 +572,8 @@ describe("settingsProjection", () => {
     });
 
     expect(diagnostics.sqlitePath).toBe("—");
+    expect(diagnostics.logsDirectoryPath).toBe("/var/log/exodus");
+    expect(diagnostics.logsSizeLabel).toBe("—");
     const licensesDetail =
       diagnostics.extraMetrics?.find((row) => row.id === "app-version-and-licenses")?.detail ?? "";
     expect(licensesDetail).toContain("/third-party-licenses.json");

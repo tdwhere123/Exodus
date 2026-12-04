@@ -20,6 +20,7 @@ export interface RightDockCardHostProps {
   readonly onOpenChange?: (open: boolean) => void;
   readonly mode?: FloatingDetailsMode;
   readonly placement?: FloatingDetailsCardPlacement | null;
+  readonly portalContainer?: HTMLElement | null;
   readonly anchor?: RefObject<Element | null>;
   readonly handle?: ReturnType<typeof PopoverCreateHandle>;
   readonly width?: number;
@@ -45,12 +46,13 @@ export function RightDockCardHost({
   width = RIGHT_DOCK_DEFAULT_WIDTH,
   mode,
   placement,
+  portalContainer,
   companionAriaLabel,
   inboxAriaLabel,
   ...frameProps
 }: RightDockCardHostProps) {
   const gt = useGT();
-  const isOpen = activeSlot !== null;
+  const isOpen = activeSlot !== null && (placement != null || portalContainer != null);
   // Retain the last open slot while the card closes so Popover/Dock exit animations keep the
   // card content intact instead of collapsing to empty mid-exit.
   const [retainedSlot, setRetainedSlot] = useState<Exclude<RightDockSlot, null> | null>(activeSlot);
@@ -68,6 +70,7 @@ export function RightDockCardHost({
       {...frameProps}
       {...(mode !== undefined ? { mode } : {})}
       {...(placement !== undefined ? { placement } : {})}
+      {...(portalContainer !== undefined ? { portalContainer } : {})}
       ariaLabel={ariaLabel}
       contentKey={animateBodySwap ? (displaySlot ?? "closed") : "right-dock"}
       open={isOpen}
