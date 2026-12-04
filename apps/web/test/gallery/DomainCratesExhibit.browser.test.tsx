@@ -130,7 +130,7 @@ describe("Domain Crates gallery exhibit", () => {
     }
   });
 
-  it("shares and restores rich drafts, and connects preview and device controls", async () => {
+  it("shares and restores rich drafts and connects preview controls", async () => {
     await page.viewport(1440, 900);
     await using screen = await render(<GalleryPage initialState="interactive" />, {
       router: false,
@@ -161,8 +161,6 @@ describe("Domain Crates gallery exhibit", () => {
       .toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Toggle browser preview" }));
     await expect.element(screen.getByText("Browser preview hidden")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Float sample device" }));
-    await expect.element(screen.getByRole("button", { name: "Dock sample device" })).toBeVisible();
 
     const submittedText = mirrored.element().textContent;
     await userEvent.click(screen.getByTestId("gallery-state-empty"));
@@ -178,5 +176,17 @@ describe("Domain Crates gallery exhibit", () => {
       .toBeVisible();
     await expect.element(screen.getByRole("heading", { name: "Git 与文件" })).toBeVisible();
     await expect.element(screen.getByLabelText("主草稿")).toHaveTextContent("@助手");
+  });
+
+  it("closes and reopens the sample device view", async () => {
+    await page.viewport(1440, 900);
+    await using screen = await render(<GalleryPage initialState="interactive" />, {
+      router: false,
+    });
+    await selectDomainCrates(screen);
+    await screen.getByRole("button", { name: "Close view" }).click();
+    await expect.element(screen.getByText("Sample device view")).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Open sample device view" }).click();
+    await expect.element(screen.getByText("Sample device view")).toBeVisible();
   });
 });

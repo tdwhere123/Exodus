@@ -162,7 +162,7 @@ export function DomainEnvironmentExhibit({ state }: { readonly state: ExhibitSta
   };
   const ready = state === "normal" || state === "interactive";
   const [previewVisible, setPreviewVisible] = useState(true);
-  const [deviceState, setDeviceState] = useState<"docked" | "floating" | "off">("docked");
+  const [deviceVisible, setDeviceVisible] = useState(true);
   return (
     <>
       <div data-ex-domain-terminal="">
@@ -214,45 +214,24 @@ export function DomainEnvironmentExhibit({ state }: { readonly state: ExhibitSta
           ),
         }}
       />
-      {deviceState === "off" ? (
-        <Button size="sm" variant="secondary" onClick={() => setDeviceState("docked")}>
-          <T>Restart sample device</T>
-        </Button>
+      {deviceVisible ? (
+        <DeviceContainerView resource={DEVICE_RESOURCE} onClose={() => setDeviceVisible(false)}>
+          <div role={state === "error" ? "alert" : "status"}>
+            {state === "loading" ? (
+              <T>Connecting to device state…</T>
+            ) : state === "empty" ? (
+              <T>No device selected.</T>
+            ) : state === "error" ? (
+              <T>Device unavailable.</T>
+            ) : (
+              <T>Sample device view</T>
+            )}
+          </div>
+        </DeviceContainerView>
       ) : (
-        <DeviceContainerView
-          resource={DEVICE_RESOURCE}
-          visible
-          onClose={() => setDeviceState("off")}
-          onPowerOff={() => setDeviceState("off")}
-          onFloat={() => setDeviceState(deviceState === "floating" ? "docked" : "floating")}
-          adapter={{
-            renderWorkspace: ({ onFloat, onPowerOff }) =>
-              !ready ? (
-                <div role={state === "error" ? "alert" : "status"}>
-                  {state === "loading" ? (
-                    <T>Pairing device…</T>
-                  ) : state === "empty" ? (
-                    <T>No device selected.</T>
-                  ) : (
-                    <T>Device unavailable.</T>
-                  )}
-                </div>
-              ) : (
-                <div data-ex-gallery-action-row="">
-                  <Button size="sm" variant="secondary" onClick={onFloat}>
-                    {deviceState === "floating" ? (
-                      <T>Dock sample device</T>
-                    ) : (
-                      <T>Float sample device</T>
-                    )}
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={onPowerOff}>
-                    <T>Power off sample device</T>
-                  </Button>
-                </div>
-              ),
-          }}
-        />
+        <Button size="sm" variant="secondary" onClick={() => setDeviceVisible(true)}>
+          <T>Open sample device view</T>
+        </Button>
       )}
       <PullRequestExhibit state={state} />
     </>

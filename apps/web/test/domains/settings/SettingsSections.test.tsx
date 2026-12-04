@@ -179,7 +179,7 @@ describe("Settings rich interactive sections", () => {
     expect(html).not.toContain('opacity="0.2"');
   });
 
-  it("offers a Workflow switch and renders Device in Coming soon", () => {
+  it("omits non-disableable core views, offers switches for Workflow and Device, and renders explicit coming-soon plugins", () => {
     const html = renderEn(
       <ViewPluginCatalog
         capabilities={[
@@ -209,8 +209,14 @@ describe("Settings rich interactive sections", () => {
             name: "Mobile Devices",
             enabled: false,
             disableable: true,
-            comingSoon: true,
             icon: "device",
+          },
+          {
+            id: "planned-preview",
+            name: "Planned Lab",
+            enabled: false,
+            disableable: true,
+            comingSoon: true,
           },
         ]}
         onToggleViewCapability={() => {}}
@@ -225,7 +231,8 @@ describe("Settings rich interactive sections", () => {
     expect(html).toContain("In development");
     expect(html).toContain('data-coming-soon=""');
     expect(html).toContain('aria-label="Workflows"');
-    expect(html).not.toContain('aria-label="Mobile Devices"');
+    expect(html).toContain('aria-label="Mobile Devices"');
+    expect(html).not.toContain('aria-label="Planned Lab"');
   });
 
   it("shows No Bots granted and hides Revoke when a folder has zero active Bot grants", () => {

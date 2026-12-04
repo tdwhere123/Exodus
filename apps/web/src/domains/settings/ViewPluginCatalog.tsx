@@ -39,7 +39,7 @@ export interface ViewPluginCatalogProps {
   readonly onToggleViewCapability?: ((capabilityId: string, enabled: boolean) => void) | undefined;
 }
 
-const PLANNED_PLUGIN_IDS: ReadonlySet<string> = new Set(["device"]);
+const PLANNED_PLUGIN_IDS: ReadonlySet<string> = new Set();
 
 const iconByKind: Readonly<Record<ViewCapabilityIconId, Icon>> = {
   git: GitBranch,
@@ -164,7 +164,7 @@ function resolveDefaultDescription(capability: ViewCapabilityToggle): ReactNode 
     return <T>Inspect workflow runs, answer pending questions, and manage host definitions.</T>;
   }
   if (normalized.includes("device")) {
-    return <T>iOS Simulator and Android Emulator panel integration, currently in development.</T>;
+    return <T>Discover devices on configured hosts and open interactive sessions.</T>;
   }
   return <T>Optional panel that loads on demand in your spaces.</T>;
 }

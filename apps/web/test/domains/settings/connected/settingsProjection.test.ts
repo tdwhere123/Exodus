@@ -408,7 +408,7 @@ describe("settingsProjection", () => {
     ).toBe("offline");
   });
 
-  it("lists Workflow as optional and keeps Device in Coming soon", () => {
+  it("lists both Workflow and Device as optional views disabled by default with no coming-soon views", () => {
     const store = createSpaceStore({
       storage: null,
       persistDebounceMs: 0,
@@ -442,13 +442,15 @@ describe("settingsProjection", () => {
       "pr",
       "issue",
       "workflow",
+      "device",
     ]);
     expect(output.viewCapabilities.find((cap) => cap.id === "workflow")?.enabled).toBe(false);
+    expect(output.viewCapabilities.find((cap) => cap.id === "device")?.enabled).toBe(false);
 
     const comingSoonIds = output.viewCapabilities
       .filter((cap) => cap.comingSoon)
       .map((cap) => cap.id);
-    expect(comingSoonIds).toEqual(["device"]);
+    expect(comingSoonIds).toEqual([]);
   });
 
   it("maps HostResources pressure, process telemetry, usage completeness, and license metadata into Diagnostics", () => {

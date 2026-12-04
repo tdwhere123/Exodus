@@ -58,6 +58,7 @@ import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { DEFAULT_EXODUS_THEME_ID } from "~/ui/theme";
 import { SettingsSurface } from "../SettingsSurface";
+import { DeviceHostsSettingsSection } from "../sections/DeviceHostsSettingsSection";
 import { IssueTrackerSettingsSection } from "../sections/IssueTrackerSettingsSection";
 import type {
   AppearanceSettingsData,
@@ -664,6 +665,15 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         onChangeUsageWindow={handleChangeUsageWindow}
         onRefreshUsage={() => void usageState.refresh(usageWindow)}
         devices={devices}
+        deviceHostsSlot={
+          resolvedEnvId ? (
+            <DeviceHostsSettingsSection
+              environmentId={resolvedEnvId}
+              store={store}
+              onOpenView={props.onClose}
+            />
+          ) : null
+        }
         onPairNewClient={() => actions.setPairClientOpen(true)}
         onRevokeDevice={actions.handleRevokeDevice}
         onToggleConnectDeviceApproval={prefs.handleToggleConnectDeviceApproval}
