@@ -21,7 +21,7 @@
   min-height: 0;
   height: 100%;
   background-color: var(--ex-rail);
-  transition: width var(--ex-duration-panel) var(--ex-ease-smooth);
+  transition: width var(--ex-duration-panel) var(--ex-ease-spatial);
   overflow: hidden;
 }
 
@@ -79,6 +79,14 @@
   flex-direction: column;
   overflow: hidden;
   background: var(--ex-rail);
+  transition:
+    opacity var(--ex-duration-panel) var(--ex-ease-spatial),
+    transform var(--ex-duration-panel) var(--ex-ease-spatial);
+
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.99);
+  }
 }
 
 [data-exodus-shell] [data-ex-panel-group],
@@ -110,6 +118,11 @@
   border-bottom: 1px solid var(--ex-border);
   background-color: var(--ex-panel-strip-bg);
   flex: 0 0 auto;
+  transition: opacity var(--ex-duration-card) var(--ex-ease-smooth);
+
+  @starting-style {
+    opacity: 0;
+  }
 }
 
 [data-exodus-shell] [data-ex-panel-separator] {
@@ -118,7 +131,13 @@
   flex: 0 0 1px;
   background-color: var(--ex-border);
   cursor: col-resize;
-  transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    opacity var(--ex-duration-panel) var(--ex-ease-spatial);
+
+  @starting-style {
+    opacity: 0;
+  }
 }
 
 [data-exodus-shell] [data-ex-split-separator] {
@@ -481,6 +500,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   [data-exodus-shell] [data-ex-nav-rail],
+  [data-exodus-shell] [data-ex-stage-overlay],
+  [data-exodus-shell] [data-ex-activity-tabs],
   [data-exodus-shell] [data-ex-panel-separator],
   [data-exodus-shell] [data-ex-panel-separator]::after,
   [data-exodus-shell] [data-ex-split-separator],
@@ -489,4 +510,19 @@
   [data-exodus-shell] [data-ex-button] {
     transition: none;
   }
+}
+
+:is(:root[data-ex-reduced-motion="true"], [data-ex-reduced-motion="true"])
+  :is(
+    [data-ex-nav-rail],
+    [data-ex-stage-overlay],
+    [data-ex-activity-tabs],
+    [data-ex-panel-separator],
+    [data-ex-panel-separator]::after,
+    [data-ex-split-separator],
+    [data-ex-split-separator]::after,
+    [data-ex-icon-btn],
+    [data-ex-button]
+  ) {
+  transition: none;
 }

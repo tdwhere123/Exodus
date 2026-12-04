@@ -1,7 +1,8 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
-import { observeResize } from "../dom/observeResize";
 import { cn } from "../cn";
+import { observeResize } from "../dom/observeResize";
+import { useExodusReducedMotion } from "../motion/motionTokens";
 
 export function AnimatedWidth({
   children,
@@ -10,6 +11,7 @@ export function AnimatedWidth({
   readonly children: ReactNode;
   readonly className?: string;
 }) {
+  const reducedMotion = useExodusReducedMotion();
   const contentRef = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState<number | null>(null);
 
@@ -27,7 +29,8 @@ export function AnimatedWidth({
     <span
       data-slot="animated-width"
       className={cn(
-        "inline-block overflow-hidden transition-[width] duration-150 ease-out motion-reduce:transition-none",
+        "inline-block overflow-hidden transition-[width] duration-(--ex-duration-micro) ease-(--ex-ease-crisp) motion-reduce:transition-none",
+        reducedMotion && "transition-none",
         className,
       )}
       style={width === null ? undefined : { width }}

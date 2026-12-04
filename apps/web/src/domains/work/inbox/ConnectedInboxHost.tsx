@@ -88,7 +88,7 @@ export function ConnectedInboxControllerView({
         {...(docked
           ? {}
           : { handle, anchor: activeSlot === "companion" ? (dock?.anchor ?? anchor) : anchor })}
-        animateBodySwap={false}
+        animateBodySwap={true}
         activeSlot={activeSlot}
         companionContent={companionContent}
         onOpenChange={(open) => {

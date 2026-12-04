@@ -22,6 +22,7 @@ import {
   WarningCircle,
   X,
 } from "../icons";
+import { RevealDisclosure } from "../motion/RevealDisclosure";
 import { Button, buttonVariants, type ButtonVariant } from "../primitives/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../overlays/tooltip";
 import { Spinner } from "./spinner";
@@ -244,13 +245,7 @@ function CopyErrorButton({ text }: { text: string }) {
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button
-            size="icon-micro"
-            variant="ghost-muted"
-            aria-label={label}
-            className="rounded-(--ex-radius-control)"
-            onClick={handleCopy}
-          />
+          <Button size="icon-micro" variant="ghost-muted" aria-label={label} onClick={handleCopy} />
         }
       >
         {isCopied ? (
@@ -358,7 +353,9 @@ function ToastDescriptionAndExpandable({
           </button>
         </>
       )}
-      {open ? <div className={toastExpandablePanelClassName}>{expandableContent}</div> : null}
+      <RevealDisclosure open={open}>
+        <div className={toastExpandablePanelClassName}>{expandableContent}</div>
+      </RevealDisclosure>
     </>
   );
 }
@@ -569,13 +566,15 @@ function ToastCardSlot({ manager, toast, hideCollapsedContent = false }: ToastCa
           >
             {copyErrorText !== null ? <CopyErrorButton text={copyErrorText} /> : null}
             {extraActions.map(({ id, props: { className, ...props } }) => (
-              <Button
+              <button
                 {...props}
-                className={className}
+                className={cn(
+                  buttonVariants({ size: "xs", variant: secondaryActionVariant }),
+                  className,
+                )}
+                data-slot="button"
                 key={id}
-                size="xs"
                 type="button"
-                variant={secondaryActionVariant}
               />
             ))}
             {hasAction ? (

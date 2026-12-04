@@ -1,9 +1,13 @@
 import { GTProvider } from "gt-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../render";
+import { applyReducedMotionPreference } from "~/appearance/themeRuntime";
+import { observeVisibleAnimation } from "~/ui/dom/visibleAnimation";
+import { ActivityShimmer } from "~/ui/motion/ActivityShimmer";
+import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import {
   FIND_ACTIVE_HIGHLIGHT_NAME,
   FIND_HIGHLIGHT_NAME,
@@ -17,6 +21,8 @@ import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "~/ui/layout/t
 import { AnchoredToastProvider, ToastProvider, toastManager } from "~/ui/layout/toast";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
+import { resolveExodusThemeAttributes } from "~/ui/theme";
+import "~/ui/crate.css";
 
 function FindHarness({ onClose }: { readonly onClose: () => void }) {
   const [query, setQuery] = useState("surface");
@@ -160,5 +166,90 @@ describe("UI crates interactive browser behavior", () => {
 
     toastManager.add({ type: "success", title: "Saved cleanly" });
     await expect.element(page.getByText("Saved cleanly")).toBeVisible();
+  });
+
+  it("applies in-app reduced motion to useExodusReducedMotion, ActivityShimmer static ink, and observeVisibleAnimation", async () => {
+    function ReducedMotionHarness() {
+      const reduced = useExodusReducedMotion();
+      const spinnerRef = useRef<HTMLDivElement>(null);
+      useEffect(() => observeVisibleAnimation(spinnerRef.current), []);
+      return (
+        <div {...resolveExodusThemeAttributes()}>
+          <span data-testid="reduced-state">{reduced ? "reduced" : "normal"}</span>
+          <ActivityShimmer active>
+            <span data-testid="shimmer-text">Thinking</span>
+          </ActivityShimmer>
+          <div ref={spinnerRef} data-testid="observed-spinner" style={{ width: 16, height: 16 }} />
+        </div>
+      );
+    }
+
+    try {
+      applyReducedMotionPreference(false);
+      await using screen = await render(<ReducedMotionHarness />);
+      await expect.element(screen.getByTestId("reduced-state")).toHaveTextContent("normal");
+
+      const spinner = screen.getByTestId("observed-spinner").element() as HTMLElement;
+      await expect
+        .poll(() => spinner.style.getPropertyValue("--visible-animation-state"))
+        .toBe("running");
+
+      applyReducedMotionPreference(true);
+      await expect.element(screen.getByTestId("reduced-state")).toHaveTextContent("reduced");
+      await expect
+        .poll(() => spinner.style.getPropertyValue("--visible-animation-state"))
+        .toBe("paused");
+
+      const shimmer = screen.container.querySelector<HTMLElement>('[data-slot="activity-shimmer"]');
+      expect(shimmer).not.toBeNull();
+      const computed = getComputedStyle(shimmer!);
+      expect(computed.animationName).toBe("none");
+      expect(computed.color).toBe("rgb(34, 30, 25)");
+      expect(computed.webkitTextFillColor).toBe("rgb(34, 30, 25)");
+    } finally {
+      applyReducedMotionPreference(false);
+    }
+  });
+
+  it("animates FloatingDetailsCard body swap inside AnimatedHeight and clears outgoing body", async () => {
+    function BodySwapHarness() {
+      const [slot, setSlot] = useState<"companion" | "inbox">("companion");
+      return (
+        <GTProvider locale="en" translations={{}}>
+          <button
+            type="button"
+            onClick={() => setSlot((current) => (current === "companion" ? "inbox" : "companion"))}
+          >
+            Swap body
+          </button>
+          <FloatingDetailsCard open mode="docked" contentKey={slot} ariaLabel="Shared dock">
+            {slot === "companion" ? (
+              <div data-testid="body-companion" style={{ height: 60 }}>
+                Companion pane
+              </div>
+            ) : (
+              <div data-testid="body-inbox" style={{ height: 140 }}>
+                Inbox pane
+              </div>
+            )}
+          </FloatingDetailsCard>
+        </GTProvider>
+      );
+    }
+
+    await using screen = await render(<BodySwapHarness />);
+    expect(screen.container.querySelector('[data-slot="animated-height"]')).not.toBeNull();
+    await expect.element(screen.getByTestId("body-companion")).toBeVisible();
+
+    await screen.getByRole("button", { name: "Swap body" }).click();
+    await expect.element(screen.getByTestId("body-inbox")).toBeVisible();
+    await expect
+      .poll(() => screen.container.querySelector('[data-testid="body-companion"]'))
+      .toBeNull();
+    expect(
+      screen.container
+        .querySelector('[data-slot="floating-details-body"]')
+        ?.getAttribute("data-content-key"),
+    ).toBe("inbox");
   });
 });

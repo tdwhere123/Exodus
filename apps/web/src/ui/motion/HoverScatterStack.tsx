@@ -1,9 +1,9 @@
 import { useGT } from "gt-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { Children, isValidElement, useState, type FocusEvent, type ReactNode } from "react";
 
 import { cn } from "../cn";
-import { INSTANT_TRANSITION, SCATTER_TRANSITION } from "./motionTokens";
+import { INSTANT_TRANSITION, SCATTER_TRANSITION, useExodusReducedMotion } from "./motionTokens";
 import "./motion.css";
 
 export interface HoverScatterStackProps {
@@ -41,7 +41,7 @@ export function HoverScatterStack({
   className,
 }: HoverScatterStackProps) {
   const gt = useGT();
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
   const [engaged, setEngaged] = useState(false);
 
   const { visible, overflowCount } = partitionScatterStackItems(items, maxVisible);

@@ -1,8 +1,8 @@
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { useId, type KeyboardEvent, type ReactNode } from "react";
 
 import { cn } from "../cn";
-import { INSTANT_TRANSITION } from "../motion/motionTokens";
+import { INSTANT_TRANSITION, SPRING_RING, useExodusReducedMotion } from "../motion/motionTokens";
 import { resolveRovingIndex } from "./tabOverflow";
 import "./navigation.css";
 
@@ -33,7 +33,7 @@ export function SegmentedControl<T extends string>({
   className,
 }: SegmentedControlProps<T>) {
   const groupId = useId();
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
   const enabled = items.filter((item) => !item.disabled);
   const focusTarget = enabled.some((item) => item.id === value) ? value : enabled[0]?.id;
 
@@ -81,11 +81,7 @@ export function SegmentedControl<T extends string>({
                 aria-hidden="true"
                 layoutId={`segmented-thumb-${groupId}`}
                 data-slot="segmented-control-thumb"
-                transition={
-                  reducedMotion
-                    ? INSTANT_TRANSITION
-                    : { type: "spring", stiffness: 520, damping: 38, mass: 0.8 }
-                }
+                transition={reducedMotion ? INSTANT_TRANSITION : SPRING_RING}
               />
             ) : null}
             {item.icon ? (

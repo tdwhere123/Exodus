@@ -1,17 +1,32 @@
-import type { Transition } from "motion/react";
+import { useReducedMotionConfig, type Transition } from "motion/react";
+import { useSyncExternalStore } from "react";
 
-export const EXODUS_EASE_CRISP = [0.22, 0.61, 0.36, 1] as const;
+export const EXODUS_EASE_CRISP = [0.22, 1, 0.36, 1] as const;
 
-export const EXODUS_EASE_SMOOTH = [0.32, 0.72, 0, 1] as const;
+export const EXODUS_EASE_SMOOTH = [0.16, 1, 0.3, 1] as const;
+
+export const EXODUS_EASE_SPATIAL = [0.32, 0.72, 0, 1] as const;
+
+export const EXODUS_EASE_EXIT = [0.4, 0, 1, 1] as const;
 
 export const CRISP_TRANSITION = {
-  duration: 0.16,
+  duration: 0.15,
   ease: EXODUS_EASE_CRISP,
 } as const satisfies Transition;
 
-export const PANEL_TRANSITION = {
+export const CARD_TRANSITION = {
   duration: 0.22,
   ease: EXODUS_EASE_SMOOTH,
+} as const satisfies Transition;
+
+export const CARD_EXIT_TRANSITION = {
+  duration: 0.16,
+  ease: EXODUS_EASE_EXIT,
+} as const satisfies Transition;
+
+export const PANEL_TRANSITION = {
+  duration: 0.26,
+  ease: EXODUS_EASE_SPATIAL,
 } as const satisfies Transition;
 
 export const SPRING_SNAP = {
@@ -38,3 +53,77 @@ export const SCATTER_TRANSITION = {
 export const INSTANT_TRANSITION = {
   duration: 0,
 } as const satisfies Transition;
+
+const reducedMotionListeners = new Set<() => void>();
+let stopReducedMotionObservers: (() => void) | null = null;
+
+function readDomReducedMotion(): boolean {
+  if (typeof document !== "undefined") {
+    if (document.documentElement.getAttribute("data-ex-reduced-motion") === "true") {
+      return true;
+    }
+  }
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  return false;
+}
+
+function emitReducedMotionChange(): void {
+  for (const listener of reducedMotionListeners) listener();
+}
+
+function ensureReducedMotionObservers(): void {
+  if (stopReducedMotionObservers !== null) return;
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+
+  const mediaQuery =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
+  mediaQuery?.addEventListener("change", emitReducedMotionChange);
+
+  let observer: MutationObserver | null = null;
+  if (typeof MutationObserver !== "undefined") {
+    observer = new MutationObserver(emitReducedMotionChange);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-ex-reduced-motion"],
+    });
+  }
+
+  stopReducedMotionObservers = () => {
+    mediaQuery?.removeEventListener("change", emitReducedMotionChange);
+    observer?.disconnect();
+  };
+}
+
+function subscribeDomReducedMotion(listener: () => void): () => void {
+  reducedMotionListeners.add(listener);
+  ensureReducedMotionObservers();
+  return () => {
+    reducedMotionListeners.delete(listener);
+    if (reducedMotionListeners.size === 0) {
+      stopReducedMotionObservers?.();
+      stopReducedMotionObservers = null;
+    }
+  };
+}
+
+function getDomReducedMotionServerSnapshot(): boolean {
+  return false;
+}
+
+/**
+ * Resolves reduced motion from all three authorities: the active MotionConfig,
+ * the in-app `data-ex-reduced-motion="true"` toggle, and OS `prefers-reduced-motion`.
+ */
+export function useExodusReducedMotion(): boolean {
+  const configReduced = useReducedMotionConfig();
+  const domReduced = useSyncExternalStore(
+    subscribeDomReducedMotion,
+    readDomReducedMotion,
+    getDomReducedMotionServerSnapshot,
+  );
+  return configReduced === true || domReduced;
+}

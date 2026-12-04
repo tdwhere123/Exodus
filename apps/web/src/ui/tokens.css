@@ -260,11 +260,13 @@
   --ex-field-radius: 10.5px;
 
   --ex-ease-crisp: cubic-bezier(0.22, 1, 0.36, 1);
-  --ex-ease-smooth: cubic-bezier(0.32, 0.72, 0, 1);
-  --ex-ease-exit: cubic-bezier(0.32, 0.72, 0, 1);
-  --ex-duration-micro: 140ms;
-  --ex-duration-card: 200ms;
-  --ex-duration-panel: 220ms;
+  --ex-ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+  --ex-ease-spatial: cubic-bezier(0.32, 0.72, 0, 1);
+  --ex-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ex-duration-micro: 150ms;
+  --ex-duration-card: 220ms;
+  --ex-duration-card-exit: 160ms;
+  --ex-duration-panel: 260ms;
   --ex-press-scale: 0.97;
 
   --background: var(--ex-canvas);
@@ -525,6 +527,7 @@
   [data-exodus-shell] {
     --ex-duration-micro: 0ms;
     --ex-duration-card: 0ms;
+    --ex-duration-card-exit: 0ms;
     --ex-duration-panel: 0ms;
     --ex-press-scale: 1;
   }
@@ -535,6 +538,7 @@
 [data-exodus-shell][data-ex-reduced-motion="true"] {
   --ex-duration-micro: 0ms;
   --ex-duration-card: 0ms;
+  --ex-duration-card-exit: 0ms;
   --ex-duration-panel: 0ms;
   --ex-press-scale: 1;
 }
@@ -542,8 +546,12 @@
 :root[data-ex-reduced-motion="true"] *,
 :root[data-ex-reduced-motion="true"] *::before,
 :root[data-ex-reduced-motion="true"] *::after {
+  animation-delay: 0s !important;
   animation-duration: 0.01ms !important;
-  transition-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-delay: 0s !important;
+  transition-duration: 0s !important;
+  scroll-behavior: auto !important;
 }
 
 [data-exodus-shell] ::selection {

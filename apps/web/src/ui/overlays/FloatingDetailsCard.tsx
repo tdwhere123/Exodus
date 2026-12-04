@@ -1,7 +1,7 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { T, useGT, Var } from "gt-react";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   useId,
   useLayoutEffect,
@@ -18,7 +18,14 @@ import { observeResize } from "../dom/observeResize";
 import { cn } from "../cn";
 import { CaretDown, CaretUp } from "../icons";
 import { ScrollArea } from "../layout/scroll-area";
+import {
+  CARD_EXIT_TRANSITION,
+  CARD_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "../motion/motionTokens";
 import { Button } from "../primitives/button";
+import { AnimatedHeight } from "../surfaces/AnimatedHeight";
 import { Popover, PopoverCreateHandle, PopoverPopup } from "./popover";
 
 export const FLOATING_DETAILS_CARD_GAP = 12;
@@ -144,6 +151,7 @@ export function FloatingDetailsCard({
   useLayoutEffect(() => {
     const element = contentElement;
     if (!element || density === "essential") return;
+    let frameId: number | null = null;
     const measure = () => {
       const frame = element.closest<HTMLElement>("[data-slot='floating-details-card']");
       const next = element.offsetHeight + (frame ? frame.offsetHeight - frame.clientHeight : 0);
@@ -154,8 +162,19 @@ export function FloatingDetailsCard({
           : { key: measurementKey, heights: { ...heights, [density]: next } };
       });
     };
+    const scheduleMeasure = () => {
+      if (frameId !== null) window.cancelAnimationFrame(frameId);
+      frameId = window.requestAnimationFrame(() => {
+        frameId = null;
+        measure();
+      });
+    };
     measure();
-    return observeResize(element, measure);
+    const stopObserving = observeResize(element, scheduleMeasure);
+    return () => {
+      stopObserving();
+      if (frameId !== null) window.cancelAnimationFrame(frameId);
+    };
   }, [contentElement, density, measurementKey]);
 
   const content = typeof children === "function" ? children({ mode, density }) : children;
@@ -231,12 +250,9 @@ export function FloatingDetailsCard({
   );
 }
 
-// Inter-component layer: glides crisply in from the right margin, no overshoot.
-const DOCK_TRANSITION = { duration: 0.21, ease: [0.22, 0.61, 0.36, 1] } as const;
-const DOCK_HIDDEN = { opacity: 0, x: 14, scale: 0.975 } as const;
+// L2 overlay layer: glides crisply in from the right margin with zero overshoot.
+const DOCK_HIDDEN = { opacity: 0, x: 12, scale: 0.97 } as const;
 const DOCK_SHOWN = { opacity: 1, x: 0, scale: 1 } as const;
-// In-component layer: swapping bodies (companion <-> inbox) cross-fades inside a still frame.
-const BODY_SWAP_TRANSITION = { duration: 0.14, ease: [0.22, 0.61, 0.36, 1] } as const;
 
 function FloatingDetailsBody({
   contentKey,
@@ -247,8 +263,9 @@ function FloatingDetailsBody({
   readonly onElementChange: Dispatch<SetStateAction<HTMLDivElement | null>>;
   readonly children: ReactNode;
 }) {
+  const reducedMotion = useExodusReducedMotion();
   return (
-    <MotionConfig reducedMotion="user">
+    <AnimatedHeight>
       <div className="relative">
         <AnimatePresence initial={false} mode="popLayout">
           <motion.div
@@ -259,10 +276,17 @@ function FloatingDetailsBody({
               return () => onElementChange((current) => (current === element ? null : current));
             }}
             className="p-1.5"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={BODY_SWAP_TRANSITION}
+            initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+            animate={{
+              opacity: 1,
+              y: 0,
+              transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION,
+            }}
+            exit={
+              reducedMotion
+                ? { opacity: 0, transition: INSTANT_TRANSITION }
+                : { opacity: 0, y: -4, transition: CARD_EXIT_TRANSITION }
+            }
             data-content-key={contentKey}
             data-slot="floating-details-body"
           >
@@ -270,7 +294,7 @@ function FloatingDetailsBody({
           </motion.div>
         </AnimatePresence>
       </div>
-    </MotionConfig>
+    </AnimatedHeight>
   );
 }
 
@@ -291,43 +315,48 @@ function FloatingDetailsDock({
   readonly className: string | undefined;
   readonly children: ReactNode;
 }) {
+  const reducedMotion = useExodusReducedMotion();
   return (
-    <MotionConfig reducedMotion="user">
-      <AnimatePresence initial={false}>
-        {open ? (
-          <motion.aside
-            key="floating-details-dock"
-            aria-label={ariaLabel}
-            className={cn(
-              "z-20",
-              placement && "absolute",
-              topInset > 0 &&
-                "transition-[top] duration-150 ease-out motion-reduce:transition-none",
-              className,
-            )}
-            style={
-              placement
-                ? {
-                    right: placement.right,
-                    top: placement.y,
-                    width: placement.width,
-                    maxHeight: placement.height,
-                  }
-                : {}
-            }
-            initial={DOCK_HIDDEN}
-            animate={DOCK_SHOWN}
-            exit={DOCK_HIDDEN}
-            transition={DOCK_TRANSITION}
-            data-density={density}
-            data-floating-details-panel="docked"
-            data-slot="floating-details-dock"
-          >
-            {children}
-          </motion.aside>
-        ) : null}
-      </AnimatePresence>
-    </MotionConfig>
+    <AnimatePresence initial={false}>
+      {open ? (
+        <motion.aside
+          key="floating-details-dock"
+          aria-label={ariaLabel}
+          className={cn(
+            "z-20",
+            placement && "absolute",
+            topInset > 0 &&
+              "transition-[top] duration-(--ex-duration-micro) ease-(--ex-ease-crisp) motion-reduce:transition-none",
+            className,
+          )}
+          style={
+            placement
+              ? {
+                  right: placement.right,
+                  top: placement.y,
+                  width: placement.width,
+                  maxHeight: placement.height,
+                }
+              : {}
+          }
+          initial={reducedMotion ? false : DOCK_HIDDEN}
+          animate={{
+            ...DOCK_SHOWN,
+            transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION,
+          }}
+          exit={
+            reducedMotion
+              ? { opacity: 0, transition: INSTANT_TRANSITION }
+              : { ...DOCK_HIDDEN, transition: CARD_EXIT_TRANSITION }
+          }
+          data-density={density}
+          data-floating-details-panel="docked"
+          data-slot="floating-details-dock"
+        >
+          {children}
+        </motion.aside>
+      ) : null}
+    </AnimatePresence>
   );
 }
 

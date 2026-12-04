@@ -1,7 +1,7 @@
 import "./connected-panel.css";
 
 import { useGT } from "gt-react";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -11,6 +11,13 @@ import {
 
 import { cn } from "~/ui/cn";
 import { PushPin } from "~/ui/icons";
+import {
+  CARD_EXIT_TRANSITION,
+  CARD_TRANSITION,
+  INSTANT_TRANSITION,
+  PANEL_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 
 import {
   type ConnectedAddableView,
@@ -50,10 +57,6 @@ export interface ConnectedRightPanelProps {
   readonly children: ReactNode;
 }
 
-// Spatial layer: the sheet glides on the panel curve and leaves the same way.
-const SHEET_TRANSITION = { duration: 0.24, ease: [0.32, 0.72, 0, 1] } as const;
-const SCRIM_TRANSITION = { duration: 0.2, ease: [0.32, 0.72, 0, 1] } as const;
-
 export function ConnectedRightPanel({
   tabs,
   activeTabId,
@@ -75,6 +78,7 @@ export function ConnectedRightPanel({
   children,
 }: ConnectedRightPanelProps) {
   const gt = useGT();
+  const reducedMotion = useExodusReducedMotion();
   const idBase = useId();
   const panelId = `${idBase}-panel`;
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
@@ -127,73 +131,80 @@ export function ConnectedRightPanel({
   if (presentation === "sheet") {
     const close = () => onSheetOpenChange?.(false);
     return (
-      <MotionConfig reducedMotion="user">
-        <AnimatePresence>
-          {sheetOpen ? (
-            <motion.div
-              key="scrim"
-              aria-hidden
-              data-connected="sheet-scrim"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={SCRIM_TRANSITION}
-              onClick={close}
-            />
-          ) : null}
-          {sheetOpen ? (
-            <motion.section
-              key="sheet"
-              aria-label={ariaLabel}
-              data-connected="sheet"
-              className={cn("rounded-t-2xl", className)}
-              data-slot="connected-right-panel"
-              data-presentation="sheet"
-              initial={{ y: "100%" }}
-              animate={{ y: 0 }}
-              exit={{ y: "100%" }}
-              transition={SHEET_TRANSITION}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") close();
-              }}
-            >
-              <header data-connected="sheet-head" data-ex-glass="surface">
-                <button
-                  type="button"
-                  data-connected="sheet-handle"
-                  aria-label={gt("Collapse panel")}
-                  onClick={close}
-                >
-                  <span aria-hidden />
-                </button>
-                <div data-connected="sheet-tabs">
-                  {tabBar}
-                  {trailing}
-                </div>
-              </header>
-              {tabPanel("sheet-body")}
-            </motion.section>
-          ) : null}
-        </AnimatePresence>
-      </MotionConfig>
+      <AnimatePresence>
+        {sheetOpen ? (
+          <motion.div
+            key="scrim"
+            aria-hidden
+            data-connected="sheet-scrim"
+            initial={reducedMotion ? false : { opacity: 0 }}
+            animate={{
+              opacity: 1,
+              transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION,
+            }}
+            exit={{
+              opacity: 0,
+              transition: reducedMotion ? INSTANT_TRANSITION : CARD_EXIT_TRANSITION,
+            }}
+            onClick={close}
+          />
+        ) : null}
+        {sheetOpen ? (
+          <motion.section
+            key="sheet"
+            aria-label={ariaLabel}
+            data-connected="sheet"
+            className={cn("rounded-t-2xl", className)}
+            data-slot="connected-right-panel"
+            data-presentation="sheet"
+            initial={reducedMotion ? false : { y: "100%" }}
+            animate={{
+              y: 0,
+              transition: reducedMotion ? INSTANT_TRANSITION : PANEL_TRANSITION,
+            }}
+            exit={
+              reducedMotion
+                ? { opacity: 0, transition: INSTANT_TRANSITION }
+                : { y: "100%", transition: CARD_EXIT_TRANSITION }
+            }
+            onKeyDown={(event) => {
+              if (event.key === "Escape") close();
+            }}
+          >
+            <header data-connected="sheet-head" data-ex-glass="surface">
+              <button
+                type="button"
+                data-connected="sheet-handle"
+                aria-label={gt("Collapse panel")}
+                onClick={close}
+              >
+                <span aria-hidden />
+              </button>
+              <div data-connected="sheet-tabs">
+                {tabBar}
+                {trailing}
+              </div>
+            </header>
+            {tabPanel("sheet-body")}
+          </motion.section>
+        ) : null}
+      </AnimatePresence>
     );
   }
 
   return (
-    <MotionConfig reducedMotion="user">
-      <section
-        aria-label={ariaLabel}
-        data-connected="panel"
-        className={className}
-        data-slot="connected-right-panel"
-        data-presentation="docked"
-      >
-        <div data-connected="strip">
-          {tabBar}
-          {trailing}
-        </div>
-        {tabPanel("card")}
-      </section>
-    </MotionConfig>
+    <section
+      aria-label={ariaLabel}
+      data-connected="panel"
+      className={className}
+      data-slot="connected-right-panel"
+      data-presentation="docked"
+    >
+      <div data-connected="strip">
+        {tabBar}
+        {trailing}
+      </div>
+      {tabPanel("card")}
+    </section>
   );
 }

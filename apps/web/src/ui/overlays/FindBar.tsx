@@ -169,7 +169,7 @@ export function FindBar(props: FindBarProps) {
     <div
       data-slot="find-bar"
       className={cn(
-        "z-40 w-70 max-w-full transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none",
+        "z-40 w-70 max-w-full transition-[opacity,transform] duration-(--ex-duration-micro) ease-(--ex-ease-crisp) starting:-translate-y-1 starting:opacity-0 motion-reduce:transition-none",
         props.className,
       )}
     >

@@ -18,7 +18,8 @@ import {
   ConnectedInboxControllerView,
   type ConnectedInboxControllerViewProps,
 } from "~/domains/work/inbox/ConnectedInboxHost";
-import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
+import { InboxCard } from "~/domains/work/inbox/InboxCard";
+import type { InboxPendingItem, RightDockSlot } from "~/domains/work/inbox/inboxTypes";
 
 vi.mock("~/state/exodus", () => ({
   newExodusRequestId: () => RequestId.make("decision-from-inbox"),
@@ -76,11 +77,11 @@ it("switches one dock between Companion and Inbox without dispatching on hover o
   expect(dispatch).not.toHaveBeenCalled();
   await anchor.click();
   expect(screen.container.querySelectorAll('[data-slot="floating-details-card"]')).toHaveLength(1);
-  expect(screen.container.querySelector('[data-testid="companion"]')).toBeNull();
   await expect.element(screen.getByRole("region", { name: "Activity" })).toBeInTheDocument();
+  await expect.poll(() => screen.container.querySelector('[data-testid="companion"]')).toBeNull();
   await screen.getByRole("button", { name: "Return to companion" }).click();
-  expect(screen.container.querySelector('[data-slot="inbox-card"]')).toBeNull();
   await expect.element(companion).toBeInTheDocument();
+  await expect.poll(() => screen.container.querySelector('[data-slot="inbox-card"]')).toBeNull();
   await anchor.click();
   await screen.getByRole("button", { name: "View all activity" }).click();
   expect(viewAll).toHaveBeenCalledOnce();
@@ -145,7 +146,70 @@ it.each(["Approve", "Deny"])(
         },
       }),
     );
-    expect(decisions.elements()).toHaveLength(0);
-    expect(screen.container.querySelectorAll('[data-slot="inbox-anchor-dot"]')).toHaveLength(0);
+    await expect.poll(() => decisions.elements().length).toBe(0);
+    await expect
+      .poll(() => screen.container.querySelectorAll('[data-slot="inbox-anchor-dot"]').length)
+      .toBe(0);
   },
 );
+
+it("folds dismissed pending rows in place and transitions cleanly between Inbox tabs", async () => {
+  const initialPending: ReadonlyArray<InboxPendingItem> = [
+    {
+      id: "pending-a",
+      kind: "approval",
+      summary: "Approve staging deployment",
+      sourceLabel: "Lin",
+      timestampLabel: "Just now",
+    },
+    {
+      id: "pending-b",
+      kind: "question",
+      summary: "Confirm branch name",
+      sourceLabel: "Kai",
+      timestampLabel: "2m ago",
+    },
+  ];
+
+  function CardHarness() {
+    const [items, setItems] = useState(initialPending);
+    return (
+      <InboxCard
+        activityEntries={[
+          {
+            id: "act-1",
+            summary: "Completed schema check",
+            sourceLabel: "Lin",
+            timestampLabel: "5m ago",
+            tone: "completed",
+          },
+        ]}
+        pendingItems={items}
+        runningTasks={[]}
+        onDismissItem={(id) => setItems((current) => current.filter((item) => item.id !== id))}
+      />
+    );
+  }
+
+  await using screen = await render(<CardHarness />);
+  expect(screen.container.querySelectorAll('[data-slot="inbox-pending-row-shell"]')).toHaveLength(
+    2,
+  );
+
+  await screen.getByRole("button", { name: "Deny" }).click();
+  await expect
+    .poll(() => screen.container.querySelectorAll('[data-slot="inbox-pending-row-shell"]').length)
+    .toBe(1);
+  await expect.element(screen.getByText("Confirm branch name")).toBeVisible();
+
+  await screen.getByRole("button", { name: "Dismiss" }).click();
+  await expect
+    .poll(() => screen.container.querySelectorAll('[data-slot="inbox-pending-row-shell"]').length)
+    .toBe(0);
+  await expect.element(screen.getByText("Nothing waiting for you")).toBeVisible();
+
+  await screen.getByRole("tab", { name: "Activity" }).click();
+  await expect.element(screen.getByText("Completed schema check")).toBeVisible();
+  expect(screen.container.querySelector('[data-slot="inbox-tab-viewport"]')).not.toBeNull();
+  expect(screen.container.querySelector('[data-slot="animated-height"]')).not.toBeNull();
+});

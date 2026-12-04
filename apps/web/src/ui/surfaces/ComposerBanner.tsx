@@ -1,11 +1,17 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "../cn";
 import { CaretDown, X } from "../icons";
 import { ScrollArea } from "../layout/scroll-area";
+import {
+  CARD_EXIT_TRANSITION,
+  CARD_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "../motion/motionTokens";
 import { Button } from "../primitives/button";
 
 export type ComposerBannerVariant = "default" | "error" | "info" | "success" | "warning";
@@ -232,7 +238,10 @@ function ToggleIcon({ expanded }: { expanded: boolean }) {
     >
       <CaretDown
         aria-hidden
-        className={cn("size-3.5 transition-transform", !expanded && "rotate-180")}
+        className={cn(
+          "size-3.5 transition-transform duration-(--ex-duration-micro) ease-(--ex-ease-crisp)",
+          !expanded && "rotate-180",
+        )}
       />
     </Button>
   );
@@ -251,8 +260,6 @@ export interface ComposerBannerStackItem {
   readonly content: ReactNode;
 }
 
-// Critically damped: the drawer settles cleanly without overshoot inside the inter-component window.
-const BANNER_DRAWER_TRANSITION = { type: "spring", duration: 0.22, bounce: 0 } as const;
 const BANNER_DRAWER_HIDDEN = { opacity: 0, y: 12, scale: 0.99 } as const;
 const BANNER_DRAWER_SHOWN = { opacity: 1, y: 0, scale: 1 } as const;
 
@@ -265,29 +272,34 @@ function Stack({
   className,
   ...props
 }: Omit<ComponentProps<"div">, "children"> & { items: readonly ComposerBannerStackItem[] }) {
+  const reducedMotion = useExodusReducedMotion();
   return (
-    <MotionConfig reducedMotion="user">
-      <div
-        data-slot="composer-banner-stack"
-        className={cn("relative flex w-full flex-col empty:hidden", className)}
-        {...props}
-      >
-        <AnimatePresence initial={false}>
-          {items.map((item) => (
-            <motion.div
-              key={item.id}
-              data-slot="composer-banner-stack-item"
-              initial={BANNER_DRAWER_HIDDEN}
-              animate={BANNER_DRAWER_SHOWN}
-              exit={BANNER_DRAWER_HIDDEN}
-              transition={BANNER_DRAWER_TRANSITION}
-            >
-              {item.content}
-            </motion.div>
-          ))}
-        </AnimatePresence>
-      </div>
-    </MotionConfig>
+    <div
+      data-slot="composer-banner-stack"
+      className={cn("relative flex w-full flex-col empty:hidden", className)}
+      {...props}
+    >
+      <AnimatePresence initial={false}>
+        {items.map((item) => (
+          <motion.div
+            key={item.id}
+            data-slot="composer-banner-stack-item"
+            initial={reducedMotion ? false : BANNER_DRAWER_HIDDEN}
+            animate={{
+              ...BANNER_DRAWER_SHOWN,
+              transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION,
+            }}
+            exit={
+              reducedMotion
+                ? { opacity: 0, transition: INSTANT_TRANSITION }
+                : { ...BANNER_DRAWER_HIDDEN, transition: CARD_EXIT_TRANSITION }
+            }
+          >
+            {item.content}
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
   );
 }
 

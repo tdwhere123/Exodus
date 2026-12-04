@@ -23,12 +23,14 @@
   inline-size: max-content;
   border: 1px solid transparent;
   border-radius: var(--ex-radius-pill);
+  transform-origin: center;
   transition:
-    grid-template-columns 140ms var(--ex-ease-crisp),
-    background-color 140ms var(--ex-ease-crisp),
-    border-color 140ms var(--ex-ease-crisp),
-    color 140ms var(--ex-ease-crisp),
-    transform 140ms var(--ex-ease-crisp);
+    grid-template-columns var(--ex-duration-card) var(--ex-ease-smooth),
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    border-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp),
+    transform var(--ex-duration-micro) var(--ex-ease-crisp),
+    box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
 [data-slot="inbox-anchor"]:is(:hover, :focus-visible, [data-preview-expanded="true"]) {
@@ -38,11 +40,24 @@
 [data-slot="inbox-anchor"]:is(:hover, :focus-visible, [data-preview-expanded="true"])
   [data-slot="inbox-anchor-face"] {
   --inbox-label-opacity: 1;
+  --inbox-label-shift: 0px;
 
   grid-template-columns: minmax(0, 1fr) 26px;
   border-color: transparent;
   background: var(--ex-hover-fill);
   color: var(--ex-text);
+}
+
+/* Subtle hover-intent grace so casual pointer sweep across the topbar stays calm. */
+[data-slot="inbox-anchor"]:hover:not(:focus-visible, [data-preview-expanded="true"])
+  [data-slot="inbox-anchor-face"] {
+  transition:
+    grid-template-columns 240ms var(--ex-ease-smooth) 55ms,
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    border-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp),
+    transform var(--ex-duration-micro) var(--ex-ease-crisp),
+    box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
 [data-slot="inbox-anchor"][data-open="true"] [data-slot="inbox-anchor-face"] {
@@ -96,7 +111,17 @@
   min-inline-size: 0;
   overflow: hidden;
   opacity: var(--inbox-label-opacity, 0);
-  transition: opacity 140ms var(--ex-ease-crisp);
+  transform: translateX(var(--inbox-label-shift, 4px));
+  transition:
+    opacity var(--ex-duration-card-exit) var(--ex-ease-exit),
+    transform var(--ex-duration-card-exit) var(--ex-ease-exit);
+}
+
+[data-slot="inbox-anchor"]:is(:hover, :focus-visible, [data-preview-expanded="true"])
+  [data-slot="inbox-anchor-label-track"] {
+  transition:
+    opacity var(--ex-duration-card) var(--ex-ease-smooth) 65ms,
+    transform var(--ex-duration-card) var(--ex-ease-smooth) 55ms;
 }
 
 [data-slot="inbox-anchor-label"] {
@@ -163,6 +188,27 @@
   flex: 1 1 0;
 }
 
+[data-slot="inbox-tab-viewport"] {
+  position: relative;
+  min-width: 0;
+}
+
+[data-slot="inbox-tab-content"],
+[data-slot="inbox-pending-list"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+[data-slot="inbox-pending-row-shell"] {
+  min-width: 0;
+}
+
+[data-slot="inbox-pending-row-shell"][data-exiting="true"] {
+  pointer-events: none;
+}
+
 :is(
   [data-slot="inbox-panel"],
   [data-slot="inbox-pending-row"],
@@ -180,13 +226,20 @@
 :is([data-slot="inbox-pending-row"], [data-slot="inbox-activity-row"]) {
   padding: 8px var(--inbox-row-padding);
   border-radius: var(--ex-radius-row);
+  transition: background-color var(--inbox-control-duration) var(--ex-ease-crisp);
 }
 
 [data-slot="inbox-pending-row"] {
   gap: 6px;
 }
 
-[data-slot="inbox-pending-row"] + [data-slot="inbox-pending-row"] {
+[data-slot="inbox-pending-row"]:hover {
+  background: var(--ex-hover-fill);
+}
+
+[data-slot="inbox-pending-row-shell"]
+  + [data-slot="inbox-pending-row-shell"]
+  [data-slot="inbox-pending-row"] {
   border-block-start: 1px solid var(--ex-border);
 }
 
@@ -336,7 +389,9 @@ button:is(
   cursor: pointer;
   transition:
     background-color var(--inbox-control-duration) var(--ex-ease-crisp),
-    opacity var(--inbox-control-duration) var(--ex-ease-crisp);
+    color var(--inbox-control-duration) var(--ex-ease-crisp),
+    opacity var(--inbox-control-duration) var(--ex-ease-crisp),
+    transform var(--inbox-control-duration) var(--ex-ease-crisp);
 
   &:not([data-variant="primary"]):not([data-variant="secondary"]):hover {
     background: var(--ex-hover-fill);
@@ -351,6 +406,10 @@ button:is(
     outline: 2px solid var(--ex-focus-ring);
     outline-offset: -2px;
   }
+}
+
+:is([data-slot="inbox-action-btn"], [data-slot="inbox-return-button"]):not(:disabled):active {
+  transform: scale(var(--ex-press-scale));
 }
 
 [data-slot="inbox-action-btn"][data-variant="primary"] {
@@ -399,11 +458,40 @@ button:is(
     --inbox-control-duration: 0ms;
   }
 
-  :is([data-slot="inbox-anchor-face"], [data-slot="inbox-anchor-label-track"]) {
+  :is(
+    [data-slot="inbox-anchor-face"],
+    [data-slot="inbox-anchor-label-track"],
+    [data-slot="inbox-pending-row"],
+    [data-slot="inbox-activity-row"]
+  ) {
     transition: none;
   }
 
-  [data-slot="inbox-anchor"]:active [data-slot="inbox-anchor-face"] {
+  [data-slot="inbox-anchor-label-track"] {
     transform: none;
   }
+
+  [data-slot="inbox-anchor"]:active [data-slot="inbox-anchor-face"],
+  :is([data-slot="inbox-action-btn"], [data-slot="inbox-return-button"]):active {
+    transform: none;
+  }
+}
+
+:is(:root[data-ex-reduced-motion="true"], [data-ex-reduced-motion="true"])
+  [data-slot="inbox-card"] {
+  --inbox-control-duration: 0ms;
+}
+
+:is(:root[data-ex-reduced-motion="true"], [data-ex-reduced-motion="true"])
+  [data-slot="inbox-anchor-label-track"] {
+  transform: none;
+}
+
+:is(:root[data-ex-reduced-motion="true"], [data-ex-reduced-motion="true"])
+  :is(
+    [data-slot="inbox-anchor"]:active [data-slot="inbox-anchor-face"],
+    [data-slot="inbox-action-btn"]:active,
+    [data-slot="inbox-return-button"]:active
+  ) {
+  transform: none;
 }

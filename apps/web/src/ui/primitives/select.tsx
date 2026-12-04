@@ -53,7 +53,9 @@ function SelectTrigger({
     >
       {children}
       <SelectPrimitive.Icon data-slot="select-icon">
-        {icon ?? <CaretDown aria-hidden className="-me-0.5 size-3.5 opacity-75" />}
+        {icon ?? (
+          <CaretDown aria-hidden data-slot="select-caret" className="-me-0.5 size-3.5 opacity-75" />
+        )}
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );

@@ -1,4 +1,5 @@
 import { useGT } from "gt-react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -13,6 +14,14 @@ import {
   usePanelRef,
 } from "react-resizable-panels";
 
+import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
+import {
+  CARD_EXIT_TRANSITION,
+  CARD_TRANSITION,
+  INSTANT_TRANSITION,
+  PANEL_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import { useSeparatorResize } from "./layout/useSeparatorResize";
 import {
   CENTER_ACTIVITY_MIN_WIDTH_PX,
@@ -137,6 +146,7 @@ function LayoutOutletContainer({
   bindOutlet,
   tabPanelId,
 }: LayoutOutletContainerProps) {
+  const isPresent = useIsPresent();
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const latestBindRef = useRef(bindOutlet);
 
@@ -145,15 +155,15 @@ function LayoutOutletContainer({
     latestBindRef.current = bindOutlet;
   });
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- binds outlet DOM host on mount and evacuates keep-alive portals before unmount
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- binds outlet DOM host on mount and evacuates keep-alive portals before unmount or exit
   useLayoutEffect(() => {
     const el = nodeRef.current;
-    if (!el) return;
+    if (!isPresent || !el) return;
     latestBindRef.current(slot, el);
     return () => {
       latestBindRef.current(slot, null);
     };
-  }, [slot]);
+  }, [isPresent, slot]);
 
   return (
     <div
@@ -187,6 +197,7 @@ export function PanelsLayoutSurface({
   onCloseSheet,
 }: PanelsLayoutSurfaceProps) {
   const gt = useGT();
+  const reducedMotion = useExodusReducedMotion();
   const [appliedFrame, setAppliedFrame] = useState<LayoutFrame>(frame);
   const groupRef = useGroupRef();
   const splitGroupRef = useGroupRef();
@@ -321,7 +332,7 @@ export function PanelsLayoutSurface({
     <div data-connected="panel">
       <div data-connected="strip">{header}</div>
       <div data-connected="card" className="rounded-tl-xl">
-        {subheader}
+        <RevealDisclosure open={subheader != null}>{subheader}</RevealDisclosure>
         <LayoutOutletContainer
           slot={slot}
           outletName={slot}
@@ -372,7 +383,15 @@ export function PanelsLayoutSurface({
             maxSize={resourcesMaxSize}
             data-ex-resources-panel=""
           >
-            <div data-ex-resources-column="">
+            <motion.div
+              data-ex-resources-column=""
+              initial={reducedMotion ? false : { opacity: 0, x: 20 }}
+              animate={{
+                opacity: 1,
+                x: 0,
+                transition: reducedMotion ? INSTANT_TRANSITION : PANEL_TRANSITION,
+              }}
+            >
               {hasSplitPanes ? (
                 <Group
                   key={`split-${splitOrientation}`}
@@ -407,83 +426,123 @@ export function PanelsLayoutSurface({
                 renderDockedPane("resources", resourcesHeader, resourcesPane0Subheader)
               )}
               {resourcesOverlay}
-            </div>
+            </motion.div>
           </Panel>
         ) : null}
       </Group>
 
-      {showSheetResources ? (
-        <div
-          data-ex-sheet-backdrop=""
-          role="presentation"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) {
-              onCloseSheet?.();
-            }
-          }}
-        >
-          <div
-            data-ex-sheet-panel=""
-            role="dialog"
-            aria-modal="false"
-            aria-label={gt("Resource panel")}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") onCloseSheet?.();
+      <AnimatePresence initial={false}>
+        {showSheetResources ? (
+          <motion.div
+            key="sheet-backdrop"
+            data-ex-sheet-backdrop=""
+            role="presentation"
+            initial={reducedMotion ? false : { opacity: 0 }}
+            animate={{
+              opacity: 1,
+              transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION,
+            }}
+            exit={{
+              opacity: 0,
+              pointerEvents: "none",
+              transition: reducedMotion ? INSTANT_TRANSITION : CARD_EXIT_TRANSITION,
+            }}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) {
+                onCloseSheet?.();
+              }
             }}
           >
-            <button
-              type="button"
-              data-connected="sheet-handle"
-              aria-label={gt("Collapse panel")}
-              onClick={() => onCloseSheet?.()}
+            <motion.div
+              data-ex-sheet-panel=""
+              role="dialog"
+              aria-modal="false"
+              aria-label={gt("Resource panel")}
+              initial={reducedMotion ? false : { y: "100%", opacity: 0.92 }}
+              animate={{
+                y: 0,
+                opacity: 1,
+                transition: reducedMotion ? INSTANT_TRANSITION : PANEL_TRANSITION,
+              }}
+              exit={
+                reducedMotion
+                  ? { opacity: 0, transition: INSTANT_TRANSITION }
+                  : { y: "100%", opacity: 0.92, transition: CARD_EXIT_TRANSITION }
+              }
+              onKeyDown={(event) => {
+                if (event.key === "Escape") onCloseSheet?.();
+              }}
             >
-              <span aria-hidden="true" />
-            </button>
-            <div data-ex-sheet-pane="" style={{ flexGrow: hasSplitPanes ? splitRatio : 1 }}>
-              <div data-connected="sheet-tabs">{sheetHeader}</div>
-              {sheetSubheader}
+              <button
+                type="button"
+                data-connected="sheet-handle"
+                aria-label={gt("Collapse panel")}
+                onClick={() => onCloseSheet?.()}
+              >
+                <span aria-hidden="true" />
+              </button>
+              <div data-ex-sheet-pane="" style={{ flexGrow: hasSplitPanes ? splitRatio : 1 }}>
+                <div data-connected="sheet-tabs">{sheetHeader}</div>
+                <RevealDisclosure open={sheetSubheader != null}>{sheetSubheader}</RevealDisclosure>
+                <LayoutOutletContainer
+                  slot="resources"
+                  outletName="sheet"
+                  bindOutlet={bindOutlet}
+                  tabPanelId={pane0PanelId}
+                />
+              </div>
+              {hasSplitPanes ? (
+                <div data-ex-sheet-pane="" style={{ flexGrow: 1 - splitRatio }}>
+                  <div data-connected="sheet-tabs">{sheetPane1Header}</div>
+                  <RevealDisclosure open={sheetPane1Subheader != null}>
+                    {sheetPane1Subheader}
+                  </RevealDisclosure>
+                  <LayoutOutletContainer
+                    slot="resources-pane-1"
+                    outletName="resources-pane-1"
+                    bindOutlet={bindOutlet}
+                    tabPanelId={pane1PanelId}
+                  />
+                </div>
+              ) : null}
+            </motion.div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+
+      <AnimatePresence initial={false}>
+        {showFocusOverlay ? (
+          <motion.div
+            key="focus-stage"
+            data-ex-focus-stage=""
+            data-connected="panel"
+            role="region"
+            aria-label={gt("Focused resource view")}
+            initial={reducedMotion ? false : { opacity: 0, scale: 0.985 }}
+            animate={{
+              opacity: 1,
+              scale: 1,
+              transition: reducedMotion ? INSTANT_TRANSITION : PANEL_TRANSITION,
+            }}
+            exit={
+              reducedMotion
+                ? { opacity: 0, transition: INSTANT_TRANSITION }
+                : { opacity: 0, scale: 0.985, transition: CARD_EXIT_TRANSITION }
+            }
+          >
+            <div data-connected="strip">{focusHeader}</div>
+            <div data-connected="focus-body">
+              <RevealDisclosure open={focusSubheader != null}>{focusSubheader}</RevealDisclosure>
               <LayoutOutletContainer
                 slot="resources"
-                outletName="sheet"
+                outletName="focus"
                 bindOutlet={bindOutlet}
                 tabPanelId={pane0PanelId}
               />
             </div>
-            {hasSplitPanes ? (
-              <div data-ex-sheet-pane="" style={{ flexGrow: 1 - splitRatio }}>
-                <div data-connected="sheet-tabs">{sheetPane1Header}</div>
-                {sheetPane1Subheader}
-                <LayoutOutletContainer
-                  slot="resources-pane-1"
-                  outletName="resources-pane-1"
-                  bindOutlet={bindOutlet}
-                  tabPanelId={pane1PanelId}
-                />
-              </div>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-
-      {showFocusOverlay ? (
-        <div
-          data-ex-focus-stage=""
-          data-connected="panel"
-          role="region"
-          aria-label={gt("Focused resource view")}
-        >
-          <div data-connected="strip">{focusHeader}</div>
-          <div data-connected="focus-body">
-            {focusSubheader}
-            <LayoutOutletContainer
-              slot="resources"
-              outletName="focus"
-              bindOutlet={bindOutlet}
-              tabPanelId={pane0PanelId}
-            />
-          </div>
-        </div>
-      ) : null}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </>
   );
 }

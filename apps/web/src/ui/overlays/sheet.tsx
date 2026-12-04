@@ -33,7 +33,7 @@ function SheetBackdrop({
   return (
     <SheetPrimitive.Backdrop
       className={cn(
-        "fixed inset-0 z-50 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0",
+        "fixed inset-0 z-50 data-ending-style:opacity-0 data-starting-style:opacity-0",
         instant && "transition-none!",
         className,
       )}

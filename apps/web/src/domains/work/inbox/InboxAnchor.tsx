@@ -1,8 +1,10 @@
 import { T, useGT, Var } from "gt-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { ComponentPropsWithRef, Ref } from "react";
 
 import { cn } from "~/ui/cn";
 import { Tray } from "~/ui/icons";
+import { INSTANT_TRANSITION, SPRING_RING, useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { resolveInboxAnchorIndicator } from "./inboxTypes";
 import "./inbox.css";
 
@@ -28,9 +30,11 @@ export function InboxAnchor({
   buttonProps,
 }: InboxAnchorProps) {
   const gt = useGT();
+  const reducedMotion = useExodusReducedMotion();
   const safePending = Math.max(0, Math.floor(pendingCount));
   const safeRunning = Math.max(0, Math.floor(runningCount));
   const indicator = resolveInboxAnchorIndicator(safePending, safeRunning);
+  const badgeTransition = reducedMotion ? INSTANT_TRANSITION : SPRING_RING;
 
   const ariaLabel =
     indicator === "pending"
@@ -71,8 +75,28 @@ export function InboxAnchor({
         </span>
         <span data-slot="inbox-anchor-icon-wrap">
           <Tray size={15} weight="regular" />
-          {indicator === "pending" ? <span data-slot="inbox-anchor-dot" /> : null}
-          {indicator === "running" ? <span data-slot="inbox-anchor-ring" /> : null}
+          <AnimatePresence initial={false}>
+            {indicator === "pending" ? (
+              <motion.span
+                key="pending"
+                data-slot="inbox-anchor-dot"
+                initial={reducedMotion ? false : { opacity: 0, scale: 0.45 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.45 }}
+                transition={badgeTransition}
+              />
+            ) : null}
+            {indicator === "running" ? (
+              <motion.span
+                key="running"
+                data-slot="inbox-anchor-ring"
+                initial={reducedMotion ? false : { opacity: 0, scale: 0.55 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.55 }}
+                transition={badgeTransition}
+              />
+            ) : null}
+          </AnimatePresence>
         </span>
       </span>
     </button>

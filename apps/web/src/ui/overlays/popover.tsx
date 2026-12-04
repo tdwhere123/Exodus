@@ -90,9 +90,12 @@ function PopoverPopup({
         collisionPadding={variant === "panel" ? 0 : undefined}
         className={cn(
           "h-(--positioner-height) max-h-(--available-height) w-(--positioner-width) max-w-(--available-width)",
-          !keepMounted && "transition-transform data-instant:transition-none",
-          variant === "panel" &&
-            "transition-[top] duration-150 ease-out data-instant:transition-[top] motion-reduce:transition-none motion-reduce:data-instant:transition-none",
+          variant === "panel"
+            ? !keepMounted
+              ? "transition-[transform,top] duration-(--ex-duration-card) ease-(--ex-ease-smooth) data-instant:transition-[top] motion-reduce:transition-none motion-reduce:data-instant:transition-none"
+              : "transition-[top] duration-(--ex-duration-card) ease-(--ex-ease-smooth) data-instant:transition-[top] motion-reduce:transition-none motion-reduce:data-instant:transition-none"
+            : !keepMounted &&
+                "transition-transform duration-(--ex-duration-micro) ease-(--ex-ease-crisp) data-instant:transition-none motion-reduce:transition-none",
         )}
         data-slot="popover-positioner"
         render={renderClosingPositioner}

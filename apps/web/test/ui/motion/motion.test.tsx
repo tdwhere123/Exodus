@@ -6,9 +6,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { ExpandableSearch, resolveExpandableSearchEscape } from "~/ui/motion/ExpandableSearch";
 import { HoverScatterStack, partitionScatterStackItems } from "~/ui/motion/HoverScatterStack";
 import {
+  CARD_EXIT_TRANSITION,
+  CARD_TRANSITION,
   CRISP_TRANSITION,
   EXODUS_EASE_CRISP,
+  EXODUS_EASE_EXIT,
   EXODUS_EASE_SMOOTH,
+  EXODUS_EASE_SPATIAL,
   PANEL_TRANSITION,
   SCATTER_TRANSITION,
   SPRING_RING,
@@ -39,14 +43,53 @@ function renderEn(node: ReactNode) {
 const noop = () => {};
 
 describe("motionTokens", () => {
-  it("exports calibrated easing curves and transitions", () => {
-    expect(EXODUS_EASE_CRISP).toHaveLength(4);
-    expect(EXODUS_EASE_SMOOTH).toHaveLength(4);
-    expect(CRISP_TRANSITION.duration).toBeGreaterThan(0);
-    expect(PANEL_TRANSITION.duration).toBeGreaterThan(CRISP_TRANSITION.duration);
+  it("exports calibrated 4-tier easing curves and transitions matching tokens.css 1:1", async () => {
+    // @effect-diagnostics nodeBuiltinImport:off - verifies 1:1 CSS/JS motion token parity on disk.
+    const { readFileSync } = await import("node:fs");
+    const tokensCss = readFileSync(new URL("../../../src/ui/tokens.css", import.meta.url), "utf8");
+    const motionCss = readFileSync(
+      new URL("../../../src/ui/motion/motion.css", import.meta.url),
+      "utf8",
+    );
+
+    expect(EXODUS_EASE_CRISP).toEqual([0.22, 1, 0.36, 1]);
+    expect(EXODUS_EASE_SMOOTH).toEqual([0.16, 1, 0.3, 1]);
+    expect(EXODUS_EASE_SPATIAL).toEqual([0.32, 0.72, 0, 1]);
+    expect(EXODUS_EASE_EXIT).toEqual([0.4, 0, 1, 1]);
+
+    expect(CRISP_TRANSITION.duration).toBe(0.15);
+    expect(CARD_TRANSITION.duration).toBe(0.22);
+    expect(CARD_EXIT_TRANSITION.duration).toBe(0.16);
+    expect(PANEL_TRANSITION.duration).toBe(0.26);
     expect(SPRING_SNAP.type).toBe("spring");
     expect(SPRING_RING.type).toBe("spring");
     expect(SCATTER_TRANSITION.type).toBe("spring");
+
+    expect(tokensCss).toContain(`--ex-ease-crisp: cubic-bezier(${EXODUS_EASE_CRISP.join(", ")});`);
+    expect(tokensCss).toContain(
+      `--ex-ease-smooth: cubic-bezier(${EXODUS_EASE_SMOOTH.join(", ")});`,
+    );
+    expect(tokensCss).toContain(
+      `--ex-ease-spatial: cubic-bezier(${EXODUS_EASE_SPATIAL.join(", ")});`,
+    );
+    expect(tokensCss).toContain(`--ex-ease-exit: cubic-bezier(${EXODUS_EASE_EXIT.join(", ")});`);
+    expect(tokensCss).toContain(
+      `--ex-duration-micro: ${Math.round(CRISP_TRANSITION.duration * 1000)}ms;`,
+    );
+    expect(tokensCss).toContain(
+      `--ex-duration-card: ${Math.round(CARD_TRANSITION.duration * 1000)}ms;`,
+    );
+    expect(tokensCss).toContain(
+      `--ex-duration-card-exit: ${Math.round(CARD_EXIT_TRANSITION.duration * 1000)}ms;`,
+    );
+    expect(tokensCss).toContain(
+      `--ex-duration-panel: ${Math.round(PANEL_TRANSITION.duration * 1000)}ms;`,
+    );
+
+    // ActivityShimmer restores readable ink under both OS and in-app reduced motion.
+    expect(motionCss).toMatch(
+      /:root\[data-ex-reduced-motion="true"\]\s*\[data-slot="activity-shimmer"\][\s\S]*?\{[^}]*animation:\s*none;[^}]*-webkit-text-fill-color:\s*currentcolor;[^}]*color:\s*var\(--ex-text\);/s,
+    );
   });
 });
 

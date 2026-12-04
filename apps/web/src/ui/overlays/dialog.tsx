@@ -17,7 +17,7 @@ import { ScrollArea } from "../layout/scroll-area";
 import { Button, type ButtonVariant } from "../primitives/button";
 
 export const DIALOG_BACKDROP_CLASS =
-  "fixed inset-0 z-50 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0";
+  "fixed inset-0 z-50 data-ending-style:opacity-0 data-starting-style:opacity-0";
 export const DIALOG_MEDIA_BACKDROP_CLASS = DIALOG_BACKDROP_CLASS;
 export const DIALOG_POPUP_CLASS =
   "relative flex min-h-0 w-full min-w-0 flex-col rounded-2xl border outline-none will-change-transform";

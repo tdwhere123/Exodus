@@ -39,7 +39,7 @@
   white-space: nowrap;
   cursor: pointer;
   outline: none;
-  transition: color 140ms var(--ex-ease-crisp);
+  transition: color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
 [data-slot="segmented-control-thumb"] {

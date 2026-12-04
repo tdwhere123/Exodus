@@ -1,10 +1,10 @@
 import { useGT } from "gt-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 
 import { cn } from "../cn";
 import { MagnifyingGlass, X } from "../icons";
-import { INSTANT_TRANSITION, SPRING_SNAP } from "./motionTokens";
+import { INSTANT_TRANSITION, SPRING_SNAP, useExodusReducedMotion } from "./motionTokens";
 import "./motion.css";
 
 export interface ExpandableSearchProps {
@@ -41,7 +41,7 @@ export function ExpandableSearch({
   className,
 }: ExpandableSearchProps) {
   const gt = useGT();
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
   const [internalExpanded, setInternalExpanded] = useState(value.length > 0);
   const inputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);

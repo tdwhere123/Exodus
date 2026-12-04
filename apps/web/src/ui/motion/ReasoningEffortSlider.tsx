@@ -1,4 +1,4 @@
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import { cn } from "../cn";
-import { CRISP_TRANSITION, INSTANT_TRANSITION } from "./motionTokens";
+import { CRISP_TRANSITION, INSTANT_TRANSITION, useExodusReducedMotion } from "./motionTokens";
 import "./reasoning-effort-slider.css";
 
 export interface ReasoningEffortStop<TId extends string = string> {
@@ -141,7 +141,7 @@ export function ReasoningEffortSlider<TId extends string = string>({
   const [pressed, setPressed] = useState(false);
   const [stretch, setStretch] = useState(0);
 
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- clears any pending pointer-velocity stretch decay timer on unmount
   useEffect(

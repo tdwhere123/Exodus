@@ -133,8 +133,9 @@ describe("theme", () => {
     expect(NodeFS.existsSync(NodePath.join(fontsDir, "lxgw-wenkai-lite/OFL.txt"))).toBe(true);
   });
 
-  it("defines the six typography steps and three motion durations", () => {
+  it("defines the six typography steps and four-tier motion tokens", () => {
     const tokensCss = NodeFS.readFileSync(NodePath.join(uiDir, "tokens.css"), "utf8");
+    const crateCss = NodeFS.readFileSync(NodePath.join(uiDir, "crate.css"), "utf8");
     const typography = {
       display: ["20px", "1.3"],
       title: ["16px", "1.4"],
@@ -147,9 +148,35 @@ describe("theme", () => {
       expect(tokensCss).toContain(`--ex-text-${step}: ${size};`);
       expect(tokensCss).toContain(`--ex-leading-${step}: ${leading};`);
     }
-    expect(tokensCss).toContain("--ex-duration-micro: 140ms;");
-    expect(tokensCss).toContain("--ex-duration-card: 200ms;");
-    expect(tokensCss).toContain("--ex-duration-panel: 220ms;");
+    for (const css of [tokensCss, crateCss]) {
+      expect(css).toContain("--ex-duration-micro: 150ms;");
+      expect(css).toContain("--ex-duration-card: 220ms;");
+      expect(css).toContain("--ex-duration-card-exit: 160ms;");
+      expect(css).toContain("--ex-duration-panel: 260ms;");
+      expect(css).toContain("--ex-ease-crisp: cubic-bezier(0.22, 1, 0.36, 1);");
+      expect(css).toContain("--ex-ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);");
+      expect(css).toContain("--ex-ease-spatial: cubic-bezier(0.32, 0.72, 0, 1);");
+      expect(css).toContain("--ex-ease-exit: cubic-bezier(0.4, 0, 1, 1);");
+    }
+    // Prevents infinite keyframes from strobing under in-app reduced motion.
+    expect(tokensCss).toContain("animation-iteration-count: 1 !important;");
+    expect(crateCss).not.toContain('data-visible-animation="running"');
+    for (const slot of [
+      "menu-popup",
+      "select-popup",
+      "command-dialog-popup",
+      "dialog-popup",
+      "alert-dialog-popup",
+      "popover-popup",
+      "tooltip-popup",
+      "toast-root",
+      "toast-popup",
+    ]) {
+      expect(crateCss).toContain(`[data-slot="${slot}"][data-starting-style]`);
+      expect(crateCss).toContain(`[data-slot="${slot}"][data-ending-style]`);
+    }
+    expect(crateCss).toContain('[data-slot="sheet-popup"][data-side="right"][data-starting-style]');
+    expect(crateCss).toContain('[data-slot="sheet-popup"][data-side="right"][data-ending-style]');
     for (const weight of ["400", "500", "600"]) {
       expect(tokensCss).toMatch(new RegExp(`--ex-weight-\\w+: ${weight};`, "u"));
     }

@@ -1,9 +1,10 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { cn } from "../cn";
 import { observeResize } from "../dom/observeResize";
-import "../cn";
+import { useExodusReducedMotion } from "../motion/motionTokens";
 
-const HEIGHT_TRANSITION_FALLBACK_MS = 250;
+const HEIGHT_TRANSITION_FALLBACK_MS = 260;
 
 export function AnimatedHeight({
   children,
@@ -12,6 +13,7 @@ export function AnimatedHeight({
   readonly children: ReactNode;
   readonly holdHeight?: boolean;
 }) {
+  const reducedMotion = useExodusReducedMotion();
   const contentRef = useRef<HTMLDivElement>(null);
   const [heightState, setHeightState] = useState<{
     readonly height: number | null;
@@ -47,7 +49,7 @@ export function AnimatedHeight({
         if (currentState.height === nextHeight) return currentState;
         return {
           height: nextHeight,
-          isClipping: currentState.height !== null,
+          isClipping: !reducedMotion && currentState.height !== null,
         };
       });
     };
@@ -61,9 +63,8 @@ export function AnimatedHeight({
         secondFrameId = null;
       }
     };
-    const updateHeightAfterPaint = () => {
+    const scheduleUpdateHeight = () => {
       cancelPendingFrames();
-      updateHeight();
       firstFrameId = window.requestAnimationFrame(() => {
         firstFrameId = null;
         updateHeight();
@@ -74,18 +75,22 @@ export function AnimatedHeight({
       });
     };
 
-    updateHeightAfterPaint();
-    const stopObserving = observeResize(element, updateHeightAfterPaint);
+    updateHeight();
+    scheduleUpdateHeight();
+    const stopObserving = observeResize(element, scheduleUpdateHeight);
     return () => {
       stopObserving();
       cancelPendingFrames();
     };
-  }, [holdHeight]);
+  }, [holdHeight, reducedMotion]);
 
   return (
     <div
       data-slot="animated-height"
-      className="transition-[height] duration-200 ease-out motion-reduce:transition-none"
+      className={cn(
+        "transition-[height] duration-(--ex-duration-card) ease-(--ex-ease-smooth) motion-reduce:transition-none",
+        reducedMotion && "transition-none",
+      )}
       style={
         heightState.height === null
           ? undefined

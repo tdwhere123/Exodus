@@ -1,0 +1,191 @@
+import { useState } from "react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import { render } from "../render";
+import { applyReducedMotionPreference } from "~/appearance/themeRuntime";
+import { createPanelsLayoutEngineInstance, PanelsLayoutSurface } from "~/space/PanelsLayoutEngine";
+import {
+  createDefaultSpaceLayout,
+  type LayoutFrame,
+  type LayoutOutletSlot,
+  type ResourcePresentation,
+} from "~/space/spaceLayout";
+import { resolveExodusThemeAttributes } from "~/ui/theme";
+import "~/space/space.css";
+
+function LayoutHarness({
+  initialPresentation = "dock",
+  initialCollapsed = true,
+  initialSubheader = false,
+  onBindOutlet,
+}: {
+  readonly initialPresentation?: ResourcePresentation;
+  readonly initialCollapsed?: boolean;
+  readonly initialSubheader?: boolean;
+  readonly onBindOutlet: (slot: LayoutOutletSlot, el: HTMLElement | null) => void;
+}) {
+  const [engine] = useState(() => createPanelsLayoutEngineInstance());
+  const [revision, setRevision] = useState(1);
+  const [collapsed, setCollapsed] = useState(initialCollapsed);
+  const [presentation, setPresentation] = useState<ResourcePresentation>(initialPresentation);
+  const [showSubheader, setShowSubheader] = useState(initialSubheader);
+
+  const baseLayout = createDefaultSpaceLayout();
+  const frame: LayoutFrame = {
+    revision,
+    resourcePresentation: presentation,
+    layout: {
+      ...baseLayout,
+      resources: {
+        ...baseLayout.resources,
+        collapsed,
+      },
+    },
+  };
+
+  return (
+    <div
+      {...resolveExodusThemeAttributes()}
+      style={{
+        width: 1000,
+        height: 600,
+        position: "relative",
+        display: "flex",
+        flexDirection: "column",
+      }}
+    >
+      <div style={{ display: "flex", gap: 6 }}>
+        <button
+          type="button"
+          onClick={() => {
+            setCollapsed((current) => !current);
+            setRevision((rev) => rev + 1);
+          }}
+        >
+          Toggle resources
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setCollapsed(false);
+            setPresentation("sheet");
+            setRevision((rev) => rev + 1);
+          }}
+        >
+          Show sheet
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setCollapsed(false);
+            setPresentation("dock");
+            setRevision((rev) => rev + 1);
+          }}
+        >
+          Show dock
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setCollapsed(false);
+            setPresentation("focus");
+            setRevision((rev) => rev + 1);
+          }}
+        >
+          Show focus
+        </button>
+        <button type="button" onClick={() => setShowSubheader((current) => !current)}>
+          Toggle subheader
+        </button>
+      </div>
+      <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
+        <PanelsLayoutSurface
+          engine={engine}
+          frame={frame}
+          availableWidthPx={1000}
+          bindOutlet={onBindOutlet}
+          resourcesHeader={<div>Resources header</div>}
+          resourcesPane0Subheader={
+            showSubheader ? <div data-testid="sub-bar">Open files</div> : null
+          }
+          sheetHeader={<div>Sheet header</div>}
+          focusHeader={<div>Focus header</div>}
+          onCloseSheet={() => {
+            setCollapsed(true);
+            setRevision((rev) => rev + 1);
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+describe("PanelsLayoutEngine spatial transitions", () => {
+  it("animates docked panel, sheet, focus stage, and subheader while handing off keep-alive outlets cleanly", async () => {
+    await page.viewport(1200, 800);
+    const activeOutlets = new Map<LayoutOutletSlot, HTMLElement | null>();
+    const onBindOutlet = vi.fn((slot: LayoutOutletSlot, el: HTMLElement | null) => {
+      activeOutlets.set(slot, el);
+    });
+
+    await using screen = await render(<LayoutHarness onBindOutlet={onBindOutlet} />);
+    expect(screen.container.querySelector("[data-ex-resources-column]")).toBeNull();
+    expect(activeOutlets.get("activity")).not.toBeNull();
+
+    // Open docked resources panel and toggle subheader reveal.
+    await screen.getByRole("button", { name: "Toggle resources" }).click();
+    await expect
+      .poll(() => screen.container.querySelector("[data-ex-resources-column]"))
+      .not.toBeNull();
+    expect(activeOutlets.get("resources")?.getAttribute("data-ex-outlet")).toBe("resources");
+
+    await screen.getByRole("button", { name: "Toggle subheader" }).click();
+    await expect.element(screen.getByTestId("sub-bar")).toBeVisible();
+    expect(screen.container.querySelector('[data-slot="reveal-disclosure"]')).not.toBeNull();
+
+    // Switch to narrow sheet presentation and back to dock: exiting sheet must NOT clobber dock outlet!
+    await screen.getByRole("button", { name: "Show sheet" }).click();
+    await expect.element(screen.getByRole("dialog", { name: "Resource panel" })).toBeVisible();
+    await expect
+      .poll(() => activeOutlets.get("resources")?.getAttribute("data-ex-outlet"))
+      .toBe("sheet");
+
+    await screen.getByRole("button", { name: "Show dock" }).click();
+    await expect.poll(() => screen.container.querySelector("[data-ex-sheet-panel]")).toBeNull();
+    expect(activeOutlets.get("resources")?.getAttribute("data-ex-outlet")).toBe("resources");
+
+    // Enter focus stage and exit cleanly.
+    await screen.getByRole("button", { name: "Show focus" }).click();
+    await expect
+      .element(screen.getByRole("region", { name: "Focused resource view" }))
+      .toBeVisible();
+    await expect
+      .poll(() => activeOutlets.get("resources")?.getAttribute("data-ex-outlet"))
+      .toBe("focus");
+
+    await screen.getByRole("button", { name: "Show dock" }).click();
+    await expect.poll(() => screen.container.querySelector("[data-ex-focus-stage]")).toBeNull();
+    expect(activeOutlets.get("resources")?.getAttribute("data-ex-outlet")).toBe("resources");
+  });
+
+  it("closes sheet immediately without leaving stale overlays when reduced motion is enabled", async () => {
+    await page.viewport(1200, 800);
+    const onBindOutlet = vi.fn();
+    try {
+      applyReducedMotionPreference(true);
+      await using screen = await render(
+        <LayoutHarness
+          initialPresentation="sheet"
+          initialCollapsed={false}
+          onBindOutlet={onBindOutlet}
+        />,
+      );
+      await expect.element(screen.getByRole("dialog", { name: "Resource panel" })).toBeVisible();
+      await screen.getByRole("button", { name: "Collapse panel" }).click();
+      await expect.poll(() => screen.container.querySelector("[data-ex-sheet-panel]")).toBeNull();
+    } finally {
+      applyReducedMotionPreference(false);
+    }
+  });
+});

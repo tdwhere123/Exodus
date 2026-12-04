@@ -1,9 +1,17 @@
 import { T, useGT } from "gt-react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { useState, type ReactNode } from "react";
 
 import { CaretLeft, X } from "~/ui/icons";
 import { Skeleton } from "~/ui/layout/skeleton";
 import { ThinkingDots } from "~/ui/motion/ActivityShimmer";
+import {
+  CARD_EXIT_TRANSITION,
+  CARD_TRANSITION,
+  EXODUS_EASE_SMOOTH,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import {
   FloatingDetailsControl,
@@ -11,6 +19,7 @@ import {
   FloatingDetailsSection,
 } from "~/ui/overlays/FloatingDetailsCard";
 import { Button } from "~/ui/primitives/button";
+import { AnimatedHeight } from "~/ui/surfaces/AnimatedHeight";
 import type {
   InboxActivityEntry,
   InboxPendingItem,
@@ -59,10 +68,12 @@ export function InboxCard({
   ...content
 }: InboxCardProps) {
   const gt = useGT();
+  const reducedMotion = useExodusReducedMotion();
   const [internalTab, setInternalTab] = useState<InboxTab>(defaultTab);
   const currentTab = activeTab ?? internalTab;
   const needsYou = gt("Needs you");
   const activity = gt("Activity");
+  const slideOffset = currentTab === "activity" ? 8 : -8;
 
   function selectTab(nextTab: InboxTab) {
     if (activeTab === undefined) setInternalTab(nextTab);
@@ -94,14 +105,36 @@ export function InboxCard({
         data-tab-panel={currentTab}
         role="region"
       >
-        <InboxPanel {...content} status={status} tab={currentTab} />
-        {currentTab === "activity" && onViewAllActivity && (
-          <footer data-slot="inbox-activity-footer">
-            <Button onClick={onViewAllActivity} size="compact" variant="ghost-muted">
-              <T>View all activity</T>
-            </Button>
-          </footer>
-        )}
+        <AnimatedHeight>
+          <div data-slot="inbox-tab-viewport">
+            <AnimatePresence initial={false} mode="popLayout">
+              <motion.div
+                key={`${status}:${currentTab}`}
+                data-slot="inbox-tab-content"
+                initial={reducedMotion ? false : { opacity: 0, x: slideOffset }}
+                animate={{
+                  opacity: 1,
+                  x: 0,
+                  transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION,
+                }}
+                exit={
+                  reducedMotion
+                    ? { opacity: 0, transition: INSTANT_TRANSITION }
+                    : { opacity: 0, x: slideOffset, transition: CARD_EXIT_TRANSITION }
+                }
+              >
+                <InboxPanel {...content} status={status} tab={currentTab} />
+                {currentTab === "activity" && onViewAllActivity && (
+                  <footer data-slot="inbox-activity-footer">
+                    <Button onClick={onViewAllActivity} size="compact" variant="ghost-muted">
+                      <T>View all activity</T>
+                    </Button>
+                  </footer>
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </AnimatedHeight>
       </div>
     </div>
   );
@@ -207,19 +240,64 @@ function InboxPanel({
     );
   }
 
-  return pendingItems.length > 0 ? (
-    pendingItems.map((item) => (
-      <PendingRow
-        item={item}
-        key={item.id}
-        onApproveItem={onApproveItem}
-        onDismissItem={onDismissItem}
-        onReviewItem={onReviewItem}
-        renderPendingActions={renderPendingActions}
-      />
-    ))
-  ) : (
-    <InboxState heading={<T>Nothing waiting for you</T>} />
+  return (
+    <PendingList
+      onApproveItem={onApproveItem}
+      onDismissItem={onDismissItem}
+      onReviewItem={onReviewItem}
+      pendingItems={pendingItems}
+      renderPendingActions={renderPendingActions}
+    />
+  );
+}
+
+const ROW_FOLD_EXIT_TRANSITION = {
+  duration: 0.2,
+  ease: EXODUS_EASE_SMOOTH,
+} as const;
+
+function PendingList({
+  pendingItems,
+  onApproveItem,
+  onReviewItem,
+  onDismissItem,
+  renderPendingActions,
+}: InboxItemActions & Pick<InboxCardProps, "pendingItems">) {
+  const reducedMotion = useExodusReducedMotion();
+  return (
+    <div data-slot="inbox-pending-list">
+      <AnimatePresence initial={false}>
+        {pendingItems.map((item) => (
+          <PendingRow
+            item={item}
+            key={item.id}
+            onApproveItem={onApproveItem}
+            onDismissItem={onDismissItem}
+            onReviewItem={onReviewItem}
+            renderPendingActions={renderPendingActions}
+          />
+        ))}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {pendingItems.length === 0 ? (
+          <motion.div
+            key="inbox-pending-empty"
+            initial={reducedMotion ? false : { opacity: 0, y: 4 }}
+            animate={{
+              opacity: 1,
+              y: 0,
+              transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION,
+            }}
+            exit={{
+              opacity: 0,
+              transition: reducedMotion ? INSTANT_TRANSITION : CARD_EXIT_TRANSITION,
+            }}
+          >
+            <InboxState heading={<T>Nothing waiting for you</T>} />
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </div>
   );
 }
 
@@ -269,21 +347,47 @@ function PendingRow({
   renderPendingActions,
   ...actions
 }: InboxItemActions & { readonly item: InboxPendingItem }) {
+  const reducedMotion = useExodusReducedMotion();
+  const isPresent = useIsPresent();
   return (
-    <div data-kind={item.kind} data-slot="inbox-pending-row">
-      <div data-slot="inbox-pending-head">
-        <span aria-hidden="true" data-slot="inbox-pending-dot" />
-        <div data-slot="inbox-pending-copy">
-          <span data-slot="inbox-row-summary">{item.summary}</span>
-          <InboxRowMeta source={item.sourceLabel} timestamp={item.timestampLabel} />
+    <motion.div
+      aria-hidden={isPresent ? undefined : true}
+      data-exiting={isPresent ? undefined : "true"}
+      data-kind={item.kind}
+      data-slot="inbox-pending-row-shell"
+      initial={reducedMotion ? false : { opacity: 0, height: 0, overflow: "hidden" }}
+      animate={{
+        opacity: 1,
+        height: "auto",
+        transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION,
+        transitionEnd: { overflow: "visible" },
+      }}
+      exit={
+        reducedMotion
+          ? { opacity: 0, height: 0, overflow: "hidden", transition: INSTANT_TRANSITION }
+          : {
+              opacity: 0,
+              height: 0,
+              overflow: "hidden",
+              transition: ROW_FOLD_EXIT_TRANSITION,
+            }
+      }
+    >
+      <div data-kind={item.kind} data-slot="inbox-pending-row">
+        <div data-slot="inbox-pending-head">
+          <span aria-hidden="true" data-slot="inbox-pending-dot" />
+          <div data-slot="inbox-pending-copy">
+            <span data-slot="inbox-row-summary">{item.summary}</span>
+            <InboxRowMeta source={item.sourceLabel} timestamp={item.timestampLabel} />
+          </div>
         </div>
+        {renderPendingActions ? (
+          renderPendingActions(item.id)
+        ) : (
+          <PendingActions {...actions} item={item} />
+        )}
       </div>
-      {renderPendingActions ? (
-        renderPendingActions(item.id)
-      ) : (
-        <PendingActions {...actions} item={item} />
-      )}
-    </div>
+    </motion.div>
   );
 }
 

@@ -319,6 +319,8 @@
   :is(.ex-activity-shimmer, [data-slot="activity-shimmer"]) {
     animation: none;
     background: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
     -webkit-text-fill-color: currentcolor;
     color: var(--ex-text);
   }
@@ -331,6 +333,28 @@
   }
 }
 
+:root[data-ex-reduced-motion="true"] .ex-activity-shimmer,
+:root[data-ex-reduced-motion="true"] [data-slot="activity-shimmer"],
+[data-ex-reduced-motion="true"] .ex-activity-shimmer,
+[data-ex-reduced-motion="true"] [data-slot="activity-shimmer"] {
+  animation: none;
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: currentcolor;
+  color: var(--ex-text);
+}
+
+:root[data-ex-reduced-motion="true"] .ex-thinking-dots > span,
+:root[data-ex-reduced-motion="true"] [data-slot="thinking-dots"] > span,
+[data-ex-reduced-motion="true"] .ex-thinking-dots > span,
+[data-ex-reduced-motion="true"] [data-slot="thinking-dots"] > span {
+  animation: none;
+  opacity: 0.75;
+  transform: none;
+  will-change: auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-slot="reveal-disclosure"] {
     will-change: auto;
@@ -341,4 +365,18 @@
   [data-slot="expandable-search-clear"] {
     transition: none;
   }
+}
+
+:is(:root[data-ex-reduced-motion="true"], [data-ex-reduced-motion="true"])
+  [data-slot="reveal-disclosure"] {
+  will-change: auto;
+}
+
+:is(:root[data-ex-reduced-motion="true"], [data-ex-reduced-motion="true"])
+  :is(
+    [data-slot="expandable-search-trigger"],
+    [data-slot="expandable-search-field"],
+    [data-slot="expandable-search-clear"]
+  ) {
+  transition: none;
 }

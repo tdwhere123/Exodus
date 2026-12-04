@@ -78,6 +78,7 @@ let cachedCustomThemesRaw: string | null = null;
 let cachedCustomThemesParsed: ReadonlyArray<CustomExodusTheme> = [];
 let lastDesktopTheme: ResolvedAppearance | null = null;
 let lastSyncedDocumentTheme: ExodusThemeId | null = null;
+let lastSyncedReducedMotion: boolean | null = null;
 let stopObservers: (() => void) | null = null;
 let appStarted = false;
 
@@ -213,6 +214,14 @@ function readDocumentThemeId(): ExodusThemeId | null {
   if (typeof document === "undefined") return null;
   const raw = document.documentElement.getAttribute("data-exodus-theme");
   return raw !== null && isExodusThemeId(raw) ? raw : null;
+}
+
+function readDocumentReducedMotion(): boolean | null {
+  if (typeof document === "undefined") return null;
+  const raw = document.documentElement.getAttribute("data-ex-reduced-motion");
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  return null;
 }
 
 function loadPersistedPresetTheme(storage?: Storage): ExodusThemeId | null {
@@ -386,8 +395,9 @@ function syncReducedMotionDom(
   for (const shell of shells) {
     shell.setAttribute("data-ex-reduced-motion", flag);
   }
-  if (notify && isLiveDocumentTarget(root, options)) {
-    emitChange();
+  if (isLiveDocumentTarget(root, options)) {
+    lastSyncedReducedMotion = reducedMotion;
+    if (notify) emitChange();
   }
 }
 
@@ -570,14 +580,22 @@ function ensureObservers(): void {
   let observer: MutationObserver | null = null;
   if (typeof MutationObserver !== "undefined") {
     observer = new MutationObserver(() => {
-      const current = readCurrentThemeId();
-      if (current === lastSyncedDocumentTheme) return;
-      syncDocumentAppearance(current);
-      emitChange();
+      let changed = false;
+      const currentTheme = readCurrentThemeId();
+      if (currentTheme !== lastSyncedDocumentTheme) {
+        syncDocumentAppearance(currentTheme);
+        changed = true;
+      }
+      const currentReducedMotion = readDocumentReducedMotion();
+      if (currentReducedMotion !== null && currentReducedMotion !== lastSyncedReducedMotion) {
+        lastSyncedReducedMotion = currentReducedMotion;
+        changed = true;
+      }
+      if (changed) emitChange();
     });
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["data-exodus-theme"],
+      attributeFilter: ["data-exodus-theme", "data-ex-reduced-motion"],
     });
   }
 
@@ -623,13 +641,14 @@ export function getAppearanceRuntimeSnapshot(): AppearanceRuntimeSnapshot {
   const persisted = loadPersistedExodusThemeState();
   const theme = readDocumentThemeId() ?? persisted.presetThemeId;
   const resolvedTheme = resolveExodusAppearance(theme);
+  const reducedMotion = readDocumentReducedMotion() ?? persisted.reducedMotion;
   if (
     cachedAppearanceSnapshot.theme === theme &&
     cachedAppearanceSnapshot.resolvedTheme === resolvedTheme &&
     cachedAppearanceSnapshot.presetThemeId === persisted.presetThemeId &&
     cachedAppearanceSnapshot.activeCustomThemeId === persisted.activeCustomThemeId &&
     cachedAppearanceSnapshot.typographyScale === persisted.typographyScale &&
-    cachedAppearanceSnapshot.reducedMotion === persisted.reducedMotion &&
+    cachedAppearanceSnapshot.reducedMotion === reducedMotion &&
     cachedAppearanceSnapshot.customThemes === persisted.customThemes
   ) {
     return cachedAppearanceSnapshot;
@@ -638,6 +657,7 @@ export function getAppearanceRuntimeSnapshot(): AppearanceRuntimeSnapshot {
     theme,
     resolvedTheme,
     ...persisted,
+    reducedMotion,
   };
   return cachedAppearanceSnapshot;
 }

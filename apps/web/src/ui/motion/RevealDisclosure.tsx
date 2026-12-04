@@ -1,8 +1,13 @@
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 
 import { cn } from "../cn";
-import { CRISP_TRANSITION, INSTANT_TRANSITION } from "./motionTokens";
+import {
+  CARD_EXIT_TRANSITION,
+  CARD_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "./motionTokens";
 import "./motion.css";
 
 export interface RevealDisclosureProps {
@@ -20,7 +25,7 @@ export function RevealDisclosure({
   contentClassName,
   id,
 }: RevealDisclosureProps) {
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
 
   return (
     <AnimatePresence initial={false}>
@@ -34,14 +39,15 @@ export function RevealDisclosure({
           animate={{
             height: "auto",
             opacity: 1,
+            transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION,
             transitionEnd: { overflow: "visible" },
           }}
-          exit={
-            reducedMotion
-              ? { height: 0, opacity: 0, overflow: "hidden" }
-              : { height: 0, opacity: 0, overflow: "hidden" }
-          }
-          transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
+          exit={{
+            height: 0,
+            opacity: 0,
+            overflow: "hidden",
+            transition: reducedMotion ? INSTANT_TRANSITION : CARD_EXIT_TRANSITION,
+          }}
         >
           <div data-slot="reveal-disclosure-content" className={cn(contentClassName)}>
             {children}
