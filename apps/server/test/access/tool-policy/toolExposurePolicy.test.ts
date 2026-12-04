@@ -680,6 +680,22 @@ describe("toolExposurePolicy", () => {
           grantedProjectId: projectId,
           hasConversation: false,
         }).pipe(Effect.provide(linksEnabledLayer));
+        for (const ids of [grantedMainIds, projectlessMainIds, grantedWorkerIds]) {
+          expect(ids.some((id) => id === "mcp__exodus__task_status")).toBe(false);
+        }
+        const openProjectGrant = makeSession({
+          kind: "bot_main",
+          projectId,
+          hasActiveProjectGrant: true,
+          isMainBot: true,
+          allowedToolIds: undefined,
+        });
+        expect(isToolCallableByPolicy(PRODUCTION_CATALOG, openProjectGrant, "task_status")).toBe(
+          false,
+        );
+        expect(resolveToolExposureTier(PRODUCTION_CATALOG, openProjectGrant, "task_status")).toBe(
+          "forbidden",
+        );
 
         const grantedMainSession = makeSession({
           kind: "bot_main",

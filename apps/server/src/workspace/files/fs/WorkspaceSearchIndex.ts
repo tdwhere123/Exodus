@@ -764,7 +764,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
           options.regexMode ? "-P" : "-F",
           "-e",
           pattern,
-        ],
+        ].concat("--", "."),
         cwd,
         allowNonZeroExit: true,
         // Defender scanning fff's warmup reads slows git too; a late answer beats a failure.
@@ -855,7 +855,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
       result.value.stdoutTruncated,
     )) {
       const [relativePath, lineNumber, rawLine] = record as [string, string, string];
-      if (yield* isExcludedByIgnoreFiles(relativePath)) continue;
+      if (relativePath.startsWith("..") || (yield* isExcludedByIgnoreFiles(relativePath))) continue;
       const key = `${relativePath}\0${lineNumber}`;
       // Lines past the cut-off of a truncated ranges run have no ranges; stop there instead.
       if (rangesTruncated && !regexMatches.has(key)) {

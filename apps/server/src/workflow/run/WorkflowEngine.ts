@@ -74,6 +74,7 @@ import {
   Workflows,
 } from "./Workflows.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
+import { authorizeHumanWorkflowStart } from "./humanWorkflowStart.ts";
 import { workflowTargetProblem } from "../signal/workflowTargetValidation.ts";
 import { makeWorkflowCausality } from "../signal/workflowCausality.ts";
 import { makeWorkflowSignals } from "../signal/workflowSignals.ts";
@@ -229,6 +230,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     const [definition, engine] = found;
     const targetProblem = workflowTargetProblem(definition);
     if (targetProblem !== undefined) return yield* targetProblem;
+    yield* authorizeHumanWorkflowStart(sql, definition);
     if (admit !== undefined && definition.agent !== undefined) {
       return yield* new WorkflowInputError({
         problem: `Workflow ${name}@${definition.version} is assigned to a Bot and cannot run as a deterministic action.`,

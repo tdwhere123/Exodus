@@ -141,6 +141,11 @@ export function createProjectEnvironmentAtoms<R, E>(
             ),
         ),
     }),
+    searchContents: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:projects:search-contents",
+      tag: WS_METHODS.projectsSearchContents,
+      staleTimeMs: 15_000,
+    }),
     searchEntries: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:projects:search-entries",
       tag: WS_METHODS.projectsSearchEntries,

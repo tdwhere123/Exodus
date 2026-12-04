@@ -626,9 +626,18 @@ const make = Effect.gen(function* () {
               Effect.mapError(() => internalFault),
             );
             if (attempt?.runId != null && attempt.phase !== "result_committed") {
+              // The receipt is already committed. A failed stop is retried by the reconciler
+              // while the attempt stays non-terminal, including when the run emits nothing else.
               yield* threads
                 .dispatch(workerStopCommand(attempt))
-                .pipe(Effect.mapError(() => internalFault));
+                .pipe(
+                  Effect.catch((cause) =>
+                    Effect.logWarning(
+                      "Cancelled worker stop will be retried by reconciliation",
+                      cause,
+                    ),
+                  ),
+                );
             }
           }
         }
