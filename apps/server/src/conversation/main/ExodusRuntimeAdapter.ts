@@ -46,7 +46,7 @@ import { ProviderInstanceRegistry } from "../../execution/provider/registry/Prov
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { WorkspaceFolders } from "../../workspace/files/fs/WorkspaceFolders.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
-import { resolveFrozenToolIds } from "../../execution/binding/frozenToolAdmission.ts";
+import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
 import { hasUnsafeHandoffReplay, persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
 import {

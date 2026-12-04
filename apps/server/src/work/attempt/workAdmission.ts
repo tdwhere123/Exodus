@@ -51,7 +51,7 @@ import {
   prepareIsolatedWorkerWorkspace,
   prepareProjectWorkerWorkspace,
 } from "./workerWorkspacePreparation.ts";
-import { resolveFrozenToolIds } from "../../execution/binding/frozenToolAdmission.ts";
+import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
 
 export interface WorkBotParticipantShape {
   readonly readBotById: (

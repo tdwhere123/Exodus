@@ -35,7 +35,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { CommandAdmission } from "../../../execution/binding/CommandAdmission.ts";
 import { readBotSkillConfigs } from "../../../bot/identity/botSkills.ts";
-import { resolveFrozenToolIds } from "../../../execution/binding/frozenToolAdmission.ts";
+import { resolveFrozenToolIds } from "../../../execution/context/frozenToolAdmission.ts";
 import {
   fingerprintRequest,
   isCommandReceiptFor,

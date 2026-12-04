@@ -19,7 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { listActiveSourceDisclosuresInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
 import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
-import { resolveFrozenToolIds } from "../../execution/binding/frozenToolAdmission.ts";
+import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
 import { readSubscriptionInTx } from "../../observation/truth/observationStore.ts";
 import { isSupportedObservationSourceKind, unsupportedSourceKindError } from "../../observation/subscription/sourceKindSupport.ts";
 
