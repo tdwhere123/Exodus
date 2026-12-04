@@ -2916,6 +2916,8 @@ describe("locating a device id across hosts", () => {
   const listingHost = (
     host: { readonly id: string; readonly label: string },
     ids: ReadonlyArray<string>,
+    run: DeviceHost.DeviceHostReady["run"] = () =>
+      Effect.succeed({ code: 0, stdout: " V....D libx264", stderr: "" }),
   ): DeviceHost.DeviceHost["Service"] => {
     const devices = ids.map((id) => ({
       id,
@@ -2936,7 +2938,7 @@ describe("locating a device id across hosts", () => {
         screenshot: () => Effect.succeed(new Uint8Array()),
       },
       // Opening an emulator checks its host for ffmpeg's H.264 encoder.
-      run: () => Effect.succeed({ code: 0, stdout: " V....D libx264", stderr: "" }),
+      run,
       helpers: { serveSimAxSettings: null, serveSimCli: null },
     };
     return {
@@ -3093,6 +3095,88 @@ describe("locating a device id across hosts", () => {
           yield* service.locateSession({ threadId, deviceId, hostId: LOCAL_DEVICE_HOST_ID }),
         ).toEqual(Option.none());
       }),
+    ),
+  );
+
+  it.effect("keeps takeover of one host off the same device name on another", () =>
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
+      const proceed = yield* Deferred.make<void>();
+      yield* Effect.addFinalizer(() => Deferred.succeed(proceed, undefined).pipe(Effect.ignore));
+      let held = false;
+      const gatedRun: DeviceHost.DeviceHostReady["run"] = (command) =>
+        Effect.gen(function* () {
+          if (command === "adb" && !held) {
+            held = true;
+            yield* Deferred.succeed(entered, undefined);
+            yield* Deferred.await(proceed);
+          }
+          return { code: 0, stdout: "", stderr: "" };
+        });
+      const service = yield* DeviceService.makeWithHosts(
+        new Map([
+          [thisMachine.id, listingHost(thisMachine, ["Pixel_10"])],
+          [macMini.id, listingHost(macMini, ["Pixel_10"], gatedRun)],
+        ]),
+      ).pipe(Effect.provide(NodeCrypto.layer));
+      yield* service.list;
+      const deviceId = DeviceId.make("Pixel_10");
+      const acting = yield* Effect.forkChild(
+        service.action({ hostId: macMini.id, deviceId, type: "setAppearance", value: "dark" }),
+      );
+      yield* Deferred.await(entered);
+      yield* service.takeControl({
+        viewerId: "person",
+        hostId: LOCAL_DEVICE_HOST_ID,
+        deviceId,
+      });
+      expect(acting.pollUnsafe()).toBeUndefined();
+      const continued = yield* service.action({
+        hostId: macMini.id,
+        deviceId,
+        type: "setAppearance",
+        value: "light",
+      });
+      expect(continued.hostId).toBe(macMini.id);
+      expect(acting.pollUnsafe()).toBeUndefined();
+      const takenThere = yield* service.takeControl({
+        viewerId: "other",
+        hostId: macMini.id,
+        deviceId,
+      });
+      const interrupted = yield* Fiber.join(acting).pipe(Effect.exit);
+      expect(Exit.isFailure(interrupted)).toBe(true);
+      if (Exit.isFailure(interrupted)) {
+        expect(Cause.squash(interrupted.cause)).toMatchObject({ reason: "human-takeover" });
+      }
+      const entry = (snapshot: typeof takenThere, hostId: string) =>
+        snapshot.devices.find((device) => device.hostId === hostId && device.deviceId === deviceId);
+      const here = entry(takenThere, LOCAL_DEVICE_HOST_ID);
+      const there = entry(takenThere, macMini.id);
+      expect(here?.controllerId).toBe("person");
+      expect(there?.controllerId).toBe("other");
+      expect(takenThere.devices.every((device) => device.hostId !== undefined)).toBe(true);
+      const released = yield* service.releaseControl({
+        viewerId: "other",
+        hostId: macMini.id,
+        deviceId,
+      });
+      expect(entry(released, LOCAL_DEVICE_HOST_ID)?.controllerId).toBe("person");
+      expect(entry(released, LOCAL_DEVICE_HOST_ID)?.epoch).toBe(here?.epoch);
+      expect(entry(released, macMini.id)?.controllerId).toBeNull();
+      const ambiguous = yield* service.takeControl({ viewerId: "third", deviceId }).pipe(Effect.flip);
+      expect(ambiguous).toMatchObject({ _tag: "DeviceHostAmbiguousError", deviceId });
+      const unchanged = yield* service.releaseControl({
+        viewerId: "nobody",
+        hostId: LOCAL_DEVICE_HOST_ID,
+        deviceId,
+      });
+      expect(entry(unchanged, LOCAL_DEVICE_HOST_ID)?.controllerId).toBe("person");
+      expect(entry(unchanged, LOCAL_DEVICE_HOST_ID)?.epoch).toBe(here?.epoch);
+      expect(entry(unchanged, macMini.id)?.controllerId).toBeNull();
+    }).pipe(
+      Effect.provide(ServerSettings.layerTest({ enableDeviceSupport: true })),
+      Effect.scoped,
     ),
   );
 });

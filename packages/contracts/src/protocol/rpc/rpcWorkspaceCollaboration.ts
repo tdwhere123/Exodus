@@ -2,7 +2,12 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "../../access/session/auth.ts";
-import { DeviceControlInterrupted, DeviceError } from "../../workspace/device/device.ts";
+import {
+  DeviceControlInterrupted,
+  DeviceError,
+  DeviceHostAmbiguousError,
+  DeviceOnOtherHostError,
+} from "../../workspace/device/device.ts";
 import {
   WORKSPACE_COLLAB_METHODS,
   DeviceControlSnapshot,
@@ -81,11 +86,22 @@ export const workspaceCollaborationRpcs = [
   Rpc.make(WORKSPACE_COLLAB_METHODS.takeDeviceControl, {
     payload: DeviceControlTakeInput,
     success: DeviceControlSnapshot,
-    error: Schema.Union([DeviceControlInterrupted, DeviceError, EnvironmentAuthorizationError]),
+    error: Schema.Union([
+      DeviceControlInterrupted,
+      DeviceError,
+      DeviceHostAmbiguousError,
+      DeviceOnOtherHostError,
+      EnvironmentAuthorizationError,
+    ]),
   }),
   Rpc.make(WORKSPACE_COLLAB_METHODS.releaseDeviceControl, {
     payload: DeviceControlTakeInput,
     success: DeviceControlSnapshot,
-    error: Schema.Union([DeviceError, EnvironmentAuthorizationError]),
+    error: Schema.Union([
+      DeviceError,
+      DeviceHostAmbiguousError,
+      DeviceOnOtherHostError,
+      EnvironmentAuthorizationError,
+    ]),
   }),
 ] as const;

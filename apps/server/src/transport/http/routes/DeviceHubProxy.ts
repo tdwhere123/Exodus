@@ -5,7 +5,7 @@ import {
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
 } from "@exodus/contracts/access";
-import type { DeviceError } from "@exodus/contracts/workspace";
+import { DeviceNotFoundError, type DeviceError } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -268,7 +268,19 @@ const handler = Effect.gen(function* () {
             hostId: ready.hostId,
             deviceId,
           })
-          .pipe(Effect.asVoid)
+          .pipe(
+            Effect.catchTags({
+              DeviceHostAmbiguousError: (error) =>
+                Effect.fail(
+                  new DeviceNotFoundError({ hostId: ready.hostId, deviceId: error.deviceId }),
+                ),
+              DeviceOnOtherHostError: (error) =>
+                Effect.fail(
+                  new DeviceNotFoundError({ hostId: ready.hostId, deviceId: error.deviceId }),
+                ),
+            }),
+            Effect.asVoid,
+          )
       : undefined;
   if (upgrade) {
     return yield* Effect.raceFirst(
