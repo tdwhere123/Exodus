@@ -421,7 +421,7 @@ export function WorkerReadOnlyView({
     status === "waiting_question" ||
     status === "waiting_resource";
   const canRetry = status === "failed" || status === "cancelled";
-  const hasResult = status === "completed" && Boolean(result);
+  const hasResult = Boolean(result);
   const distinctResponsible = dispatchedByName !== responsibleBotName;
   const attribution = distinctResponsible ? (
     <T>

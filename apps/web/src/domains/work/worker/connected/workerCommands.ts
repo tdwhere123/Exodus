@@ -99,18 +99,17 @@ export function buildCancelWorkerEnvelope(
   });
 }
 
+export function canRetryWorker(workItem: WorkItemProjection): boolean {
+  return workItem.origin.conversationId !== null &&
+    workItem.status === "waiting" && workItem.waitingReason === "failed";
+}
+
 export function buildRetryWorkerEnvelope(
   workItem: WorkItemProjection,
   requestId: RequestId,
   options?: { readonly prompt?: string; readonly modelSelection?: PiModelSelection },
 ): CommandEnvelope | null {
-  if (workItem.status === "waiting" && workItem.waitingReason === "unknown_outcome") {
-    return null;
-  }
-  const retryable =
-    (workItem.status === "waiting" && workItem.waitingReason === "failed") ||
-    workItem.status === "cancelled";
-  if (!retryable) return null;
+  if (!canRetryWorker(workItem)) return null;
   return makeRetryWorkEnvelope({
     requestId,
     workItemId: workItem.workItemId,

@@ -33,7 +33,7 @@ import {
 } from "./workAdmission.ts";
 import { reserveWorkerCausalityInTx } from "./workCausalGuards.ts";
 import {
-  publishCompletedWorkResultInTx,
+  settleWorkerResultInTx,
   verifyWorkerSnapshotAccessInTx,
 } from "../result/workResultPublication.ts";
 import { workerStopCommand } from "../item/workService.ts";
@@ -207,22 +207,18 @@ const make = Effect.gen(function* () {
             changes: [...attached.changes, ...requestChanges],
           };
         }
-        const source =
+        const result =
           run.status === "completed"
-            ? yield* publishCompletedWorkResultInTx(
+            ? yield* settleWorkerResultInTx(
                 threadId,
                 attached.workItem,
                 runId,
                 DateTime.formatIso(yield* DateTime.now),
               )
-            : null;
+            : { outcome: run.status, result: null };
         const settled = yield* recordAttemptTerminalInTx({
           attemptId: attempt.attemptId,
-          outcome: run.status === "completed" && source === null ? "failed" : run.status,
-          result: source,
-          ...(run.status === "completed" && source === null
-            ? { failureReason: "Worker completed without a published result." }
-            : {}),
+          ...result,
         });
         return { value: undefined, changes: [...attached.changes, ...settled.changes] };
       }),
@@ -286,12 +282,18 @@ const make = Effect.gen(function* () {
               delivery.kind === "result_published",
           );
           if (delivery === undefined) return denied;
-          if (delivery.observedByRunId !== null) return { value: published.text, changes: [] };
+          const value = JSON.stringify({
+            author: source.author,
+            outcome: attempt.terminalOutcome,
+            blocker: attempt.failureReason,
+            text: published.text,
+          });
+          if (delivery.observedByRunId !== null) return { value, changes: [] };
           const { changes } = yield* recordDeliveryObservedByRunInTx({
             deliveryId: delivery.deliveryId,
             runId,
           });
-          return { value: published.text, changes };
+          return { value, changes };
         }),
       );
     },

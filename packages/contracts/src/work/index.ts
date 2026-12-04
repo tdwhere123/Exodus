@@ -36,6 +36,7 @@ export {
   WorkRuntimeRequestResponse,
   WorkUserCommands,
   WorkWaitingReason,
+  WorkerRequiredArtifacts,
   deriveWorkDelegationRowL1,
 } from "./item/work.ts";
 

@@ -136,6 +136,7 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
     projectId: StartWorkerPayload.fields.projectId,
     goal: StartWorkerPayload.fields.goal,
     completionCondition: StartWorkerPayload.fields.completionCondition,
+    requiredArtifacts: StartWorkerPayload.fields.requiredArtifacts,
     prompt: StartWorkerPayload.fields.prompt,
     title: StartWorkerPayload.fields.title,
     modelSelection: StartWorkerPayload.fields.modelSelection,

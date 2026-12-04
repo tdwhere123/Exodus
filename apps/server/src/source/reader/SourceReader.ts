@@ -96,13 +96,27 @@ const readSource = Effect.fn("ExodusSourceReader.readSource")(function* (
     readonly createdAt: string;
     readonly deletedAt: string | null;
     readonly metadataJson: string | null;
+    readonly workerAttemptId: string | null;
+    readonly responsibleBotId: string | null;
+    readonly dispatchedByBotId: string | null;
   }>`
-    SELECT source_id AS sourceId, owner_kind AS ownerKind, owner_id AS ownerId,
+    SELECT source.source_id AS sourceId, owner_kind AS ownerKind, owner_id AS ownerId,
            native_kind AS nativeKind, native_scope_id AS nativeScopeId, native_id AS nativeId,
-           author_kind AS authorKind, author_bot_id AS authorBotId, revision, digest,
-           publication_status AS publicationStatus, created_at AS createdAt, deleted_at AS deletedAt,
-           metadata_json AS metadataJson
-    FROM exodus_source_refs WHERE source_id = ${sourceId}
+           author_kind AS authorKind, author_bot_id AS authorBotId, source.revision, digest,
+           publication_status AS publicationStatus, source.created_at AS createdAt, source.deleted_at AS deletedAt,
+           metadata_json AS metadataJson, attempt.attempt_id AS workerAttemptId,
+           work.responsible_bot_id AS responsibleBotId,
+           work.origin_initiator_bot_id AS dispatchedByBotId
+    FROM exodus_source_refs AS source
+    LEFT JOIN exodus_work_items AS work
+      ON source.owner_kind = 'restricted_work' AND work.work_item_id = source.owner_id
+    LEFT JOIN exodus_work_attempts AS attempt
+      ON attempt.work_item_id = work.work_item_id
+      AND (attempt.attempt_id = json_extract(source.metadata_json, '$.workerAttemptId')
+        OR (source.author_kind = 'bot' AND source.native_kind = 'thread_message'
+          AND source.source_id = 'worker-result:' || source.native_id
+          AND source.native_scope_id = attempt.child_thread_id))
+    WHERE source.source_id = ${sourceId}
   `.pipe(NodeSqliteClient.readOnly);
   if (row === undefined) return undefined;
 
@@ -115,14 +129,23 @@ const readSource = Effect.fn("ExodusSourceReader.readSource")(function* (
     authorKind,
     authorBotId,
     metadataJson,
+    workerAttemptId,
+    responsibleBotId,
+    dispatchedByBotId,
     ...ref
   } = row;
+  const metadata = metadataJson === null ? undefined : yield* decodeMetadataJson(metadataJson);
+  const resource = typeof metadata === "object" && metadata !== null && "workerAttemptId" in metadata
+    ? ("resourceKind" in metadata ? metadata : undefined)
+    : metadata;
   return yield* decodeSource({
     ...ref,
     owner: sourceOwner(ownerKind, ownerId),
     locator: sourceLocator(nativeKind, nativeScopeId, nativeId),
-    author: sourceAuthor(authorKind, authorBotId),
-    ...(metadataJson === null ? {} : { metadata: yield* decodeMetadataJson(metadataJson) }),
+    author: workerAttemptId === null
+      ? sourceAuthor(authorKind, authorBotId)
+      : { kind: "worker", attemptId: workerAttemptId, responsibleBotId, dispatchedByBotId },
+    ...(resource === undefined ? {} : { metadata: resource }),
   });
 });
 

@@ -22,7 +22,6 @@ import {
   interruptRemovedMemberReplies,
 } from "../timeline/roomMemberInterrupt.ts";
 import { commitRoomTimelineChanges } from "../timeline/roomReplyPublisher.ts";
-import { reconcileRoomWorkerDisclosures } from "../worker/roomWorkerDisclosure.ts";
 import { reconcileRoomDeliveries } from "./roomDeliveryReconciler.ts";
 
 const reconcileRoomReplies = Effect.fn("RoomRecoveryService.reconcileReplies")(function* (
@@ -100,7 +99,6 @@ export const reconcileRoomRecoveries = Effect.fn("RoomRecovery.reconcile")(funct
   const deliveries = yield* reconcileRoomDeliveries(input);
   yield* reconcileFinishedRoomReplies(input);
   const repliesInterrupted = yield* reconcileRoomReplies(input.roomId);
-  yield* reconcileRoomWorkerDisclosures(input.roomId);
   return { ...deliveries, repliesInterrupted: removedRepliesInterrupted + repliesInterrupted };
 });
 

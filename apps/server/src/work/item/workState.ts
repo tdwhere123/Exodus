@@ -254,13 +254,17 @@ function resolveNonArchivedTerminalOutcome(input: {
   }
 
   const waitingReason: WorkWaitingReason = outcome === "unknown" ? "unknown_outcome" : "failed";
-  const nextWorkItem = withWaitingWorkItemStatus(workItem, waitingReason, now);
+  const nextWorkItem = {
+    ...withWaitingWorkItemStatus(workItem, waitingReason, now),
+    result: input.result,
+    artifacts: mergeSourceRefs(workItem.artifacts, input.artifacts),
+  };
   const delivery = makeDeliveryRecord({
     deliveryId: input.deliveryId,
     workItem: nextWorkItem,
     attemptId,
-    kind: "waiting_notice",
-    result: null,
+    kind: input.result === null ? "waiting_notice" : "result_published",
+    result: input.result,
     publishedAt: now,
   });
   return { workItem: nextWorkItem, workItemChanged: true, delivery };

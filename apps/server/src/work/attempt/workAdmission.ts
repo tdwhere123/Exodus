@@ -19,7 +19,13 @@ import { type ExecutionCallerContext } from "@exodus/contracts/access";
 import { MessageId as OriginMessageId } from "@exodus/contracts/conversation";
 import { type SkillId } from "@exodus/contracts/execution";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
-import type { StartWorkerPayload, WorkItem, WorkLaunchMode, WorkOrigin } from "@exodus/contracts/work";
+import type {
+  StartWorkerPayload,
+  WorkAttempt,
+  WorkItem,
+  WorkLaunchMode,
+  WorkOrigin,
+} from "@exodus/contracts/work";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import type { DiscoveredBotSkill } from "@exodus/shared/exodusSkills";
 import * as Context from "effect/Context";
@@ -38,7 +44,10 @@ import {
 } from "../../access/disclosure/SourceAuthorization.ts";
 import type { FrozenWorkerDispatchActor } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { requireActiveBot } from "../../protocol/command/CommandPreconditions.ts";
-import { workerDelegationCommandId, workerSnapshotId } from "../../execution/binding/DispatchEffect.ts";
+import {
+  workerDelegationCommandId,
+  workerSnapshotId,
+} from "../../execution/binding/DispatchEffect.ts";
 import { type ExecutionSnapshotAdmission } from "../../execution/binding/executionSnapshots.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { validateAndPinWorkerSources } from "../result/workResultPublication.ts";
@@ -52,6 +61,7 @@ import {
   prepareProjectWorkerWorkspace,
 } from "./workerWorkspacePreparation.ts";
 import { resolveFrozenToolIds } from "../../execution/binding/frozenToolAdmission.ts";
+import { workerCompletionInstructions } from "../result/workCompletion.ts";
 
 export interface WorkBotParticipantShape {
   readonly readBotById: (
@@ -104,7 +114,9 @@ export type WorkerActor =
   | {
       readonly kind: "automation";
       readonly deliveryId: Extract<WorkOrigin["initiator"], { kind: "automation" }>["deliveryId"];
-      readonly authorize: (attemptId: WorkAttemptId) => Effect.Effect<
+      readonly authorize: (
+        attemptId: WorkAttemptId,
+      ) => Effect.Effect<
         Pick<ExecutionSnapshotAdmission, "automationGrant" | "disclosures" | "runtimeCeiling">,
         typeof denied | SqlError,
         SqlClient.SqlClient
@@ -131,7 +143,9 @@ export const invalidateWorkerBindingInTx = Effect.fn("WorkerAdmission.invalidate
   `;
     if (record === undefined) return [];
     const binding = yield* decodeBinding(record).pipe(Effect.orDie);
-    return [{ kind: "upsert", entity: { entity: "binding", value: binding } }] satisfies DomainProjectionChange[];
+    return [
+      { kind: "upsert", entity: { entity: "binding", value: binding } },
+    ] satisfies DomainProjectionChange[];
   },
 );
 
@@ -273,81 +287,91 @@ const resolveResumeParent = Effect.fn("WorkerAdmission.resolveResumeParent")(fun
   return parent?.rootNodeId == null ? null : parent;
 });
 
-const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWithContext")(function* (
-  payload: StartWorkerPayload,
-  actor: WorkerActor,
-  origin: OriginContext | null,
-  parent: ParentContext,
-) {
-  yield* verifyWorkerExplicitSources(resolveWorkerAudience(origin, payload), payload);
-  const botParticipant = yield* WorkBotParticipant;
-  const bot = yield* botParticipant.readBotById(yield* SqlClient.SqlClient, payload.responsibleBotId);
-  if (bot?.lifecycle !== "active") return yield* Effect.fail(invalidated);
+const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWithContext")(
+  function* (
+    payload: StartWorkerPayload,
+    actor: WorkerActor,
+    origin: OriginContext | null,
+    parent: ParentContext,
+  ) {
+    yield* verifyWorkerExplicitSources(resolveWorkerAudience(origin, payload), payload);
+    const botParticipant = yield* WorkBotParticipant;
+    const bot = yield* botParticipant.readBotById(
+      yield* SqlClient.SqlClient,
+      payload.responsibleBotId,
+    );
+    if (bot?.lifecycle !== "active") return yield* Effect.fail(invalidated);
 
-  const attemptId = WorkAttemptId.make(uuidV4Unsafe());
-  const snapshotId = workerSnapshotId(attemptId);
-  const nativeCommandId = workerDelegationCommandId(snapshotId);
-  const childThreadId =
-    parent === null
-      ? ThreadId.make(`worker-${attemptId}`)
-      : derive.delegatedTaskThread({ commandId: nativeCommandId });
-  const now = yield* DateTime.now;
-  const title = payload.title ?? payload.goal;
-  const skillBotId = actor.kind === "bot" ? actor.caller.botId : bot.botId;
+    const attemptId = WorkAttemptId.make(uuidV4Unsafe());
+    const snapshotId = workerSnapshotId(attemptId);
+    const nativeCommandId = workerDelegationCommandId(snapshotId);
+    const childThreadId =
+      parent === null
+        ? ThreadId.make(`worker-${attemptId}`)
+        : derive.delegatedTaskThread({ commandId: nativeCommandId });
+    const now = yield* DateTime.now;
+    const title = payload.title ?? payload.goal;
+    const skillBotId = actor.kind === "bot" ? actor.caller.botId : bot.botId;
 
-  const preparedEnv =
-    payload.projectId === null
-      ? yield* prepareIsolatedWorkerWorkspace(attemptId, bot, payload.modelSelection, botParticipant)
-      : yield* prepareProjectWorkerWorkspace({
-          projectId: payload.projectId,
-          snapshotId,
-          childThreadId,
-          title,
-          bot,
-          payloadModelSelection: payload.modelSelection,
-          now,
-          botEvaluator: botParticipant,
-        });
+    const preparedEnv =
+      payload.projectId === null
+        ? yield* prepareIsolatedWorkerWorkspace(
+            attemptId,
+            bot,
+            payload.modelSelection,
+            botParticipant,
+          )
+        : yield* prepareProjectWorkerWorkspace({
+            projectId: payload.projectId,
+            snapshotId,
+            childThreadId,
+            title,
+            bot,
+            payloadModelSelection: payload.modelSelection,
+            now,
+            botEvaluator: botParticipant,
+          });
 
-  const bindingId = BindingId.make(`worker-${attemptId}`);
-  return {
-    kind: "prepared_attempt" as const,
-    attemptId,
-    bindingId,
-    childThreadId,
-    parent,
-    projectId: payload.projectId,
-    nativeProjectId: preparedEnv.nativeProjectId,
-    title,
-    model: preparedEnv.model,
-    cwd: preparedEnv.cwd,
-    projectRoot: preparedEnv.projectRoot,
-    botVersion: bot.version,
-    skillBotId,
-    discovered: preparedEnv.discovered,
-    snapshot: {
-      snapshotId,
+    const bindingId = BindingId.make(`worker-${attemptId}`);
+    return {
+      kind: "prepared_attempt" as const,
+      attemptId,
       bindingId,
-      bindingGeneration: PositiveInt.make(1),
-      conversationId: payload.origin.conversationId,
+      childThreadId,
+      parent,
       projectId: payload.projectId,
-      t3ThreadId: childThreadId,
-      modelSelection: preparedEnv.modelSelection,
-      workspaceIdentity: preparedEnv.workspaceIdentity,
-      allowedToolIds: yield* resolveFrozenToolIds({
-        kind: "ephemeral_worker",
-        grantedProjectId: payload.projectId,
-        hasConversation: origin !== null,
-        requestedToolIds: payload.allowedToolIds,
-      }),
-      toolPolicyRevision: Revision.make(1),
-      createdAt: DateTime.formatIso(now),
-      ...(payload.explicitSources === undefined
-        ? {}
-        : { explicitSources: payload.explicitSources }),
-    },
-  };
-});
+      nativeProjectId: preparedEnv.nativeProjectId,
+      title,
+      model: preparedEnv.model,
+      cwd: preparedEnv.cwd,
+      projectRoot: preparedEnv.projectRoot,
+      botVersion: bot.version,
+      skillBotId,
+      discovered: preparedEnv.discovered,
+      snapshot: {
+        snapshotId,
+        bindingId,
+        bindingGeneration: PositiveInt.make(1),
+        conversationId: payload.origin.conversationId,
+        projectId: payload.projectId,
+        t3ThreadId: childThreadId,
+        modelSelection: preparedEnv.modelSelection,
+        workspaceIdentity: preparedEnv.workspaceIdentity,
+        allowedToolIds: yield* resolveFrozenToolIds({
+          kind: "ephemeral_worker",
+          grantedProjectId: payload.projectId,
+          hasConversation: origin !== null,
+          requestedToolIds: payload.allowedToolIds,
+        }),
+        toolPolicyRevision: Revision.make(1),
+        createdAt: DateTime.formatIso(now),
+        ...(payload.explicitSources === undefined
+          ? {}
+          : { explicitSources: payload.explicitSources }),
+      },
+    };
+  },
+);
 
 export const prepareWorkerAttempt = Effect.fn("WorkerAdmission.prepareAttempt")(function* (
   payload: StartWorkerPayload,
@@ -393,6 +417,60 @@ const insertWorkerBinding = Effect.fn("WorkerAdmission.insertBinding")(function*
   return yield* decodeBinding(record).pipe(Effect.orDie);
 });
 
+function workerGoalSuffix(brief: Pick<WorkItem, "goal" | "completionCondition">) {
+  return `\n\nGoal: ${brief.goal}\nCompletion condition: ${brief.completionCondition}`;
+}
+
+function workerReportSuffix(requiredArtifacts: StartWorkerPayload["requiredArtifacts"]) {
+  return (
+    workerCompletionInstructions +
+    (requiredArtifacts === undefined
+      ? ""
+      : `\nRequired project artifacts: ${JSON.stringify(requiredArtifacts)}`)
+  );
+}
+
+function workerPromptMessageId(
+  attemptId: WorkAttemptId,
+  launchMode: WorkLaunchMode,
+  snapshotId: ExecutionSnapshotAdmission["snapshotId"],
+) {
+  return launchMode === "idle_standalone"
+    ? MessageId.make(`worker-prompt-${attemptId}`)
+    : derive.delegatedTaskMessage({ commandId: workerDelegationCommandId(snapshotId) });
+}
+
+export const readFrozenWorkerPrompt = Effect.fn("WorkerAdmission.readFrozenPrompt")(function* (
+  attempt: WorkAttempt,
+  item: WorkItem,
+  requiredArtifacts: StartWorkerPayload["requiredArtifacts"],
+) {
+  if (attempt.executionSnapshotId === null) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const messageId = workerPromptMessageId(
+    attempt.attemptId,
+    attempt.launchMode,
+    attempt.executionSnapshotId,
+  );
+  const [row] = yield* sql<{ readonly text: string | null }>`
+    SELECT COALESCE(
+      (SELECT json_extract(payload_json, '$.message.text')
+       FROM orchestration_v2_effect_outbox
+       WHERE thread_id = ${attempt.childThreadId} AND effect_type = 'exodus.native.dispatch'
+         AND json_valid(payload_json) AND json_extract(payload_json, '$.snapshotId') = ${attempt.executionSnapshotId}
+         AND json_extract(payload_json, '$.message.worker.attemptId') = ${attempt.attemptId}),
+      (SELECT json_extract(payload_json, '$.text') FROM orchestration_v2_projection_messages
+       WHERE thread_id = ${attempt.childThreadId} AND message_id = ${messageId} AND role = 'user')
+    ) AS text
+  `;
+  const suffix = workerGoalSuffix(item);
+  const text = row?.text;
+  const currentSuffix = suffix + workerReportSuffix(requiredArtifacts);
+  if (text?.endsWith(currentSuffix)) return text.slice(0, -currentSuffix.length);
+  if (text?.endsWith(suffix)) return text.slice(0, -suffix.length);
+  return undefined;
+});
+
 function planWorkerDispatch(
   prepared: PreparedWorkerAttempt,
   snapshot: ExecutionSnapshotAdmission,
@@ -430,15 +508,17 @@ function planWorkerDispatch(
             ? { ancestorBotIds: actor.ancestorBotIds }
             : {}),
         },
-        messageId:
-          launchMode === "idle_standalone"
-            ? MessageId.make(`worker-prompt-${attemptId}`)
-            : derive.delegatedTaskMessage({ commandId: workerDelegationCommandId(snapshot.snapshotId) }),
-        text: `${payload.prompt}\n\nGoal: ${payload.goal}\nCompletion condition: ${payload.completionCondition}`,
+        messageId: workerPromptMessageId(attemptId, launchMode, snapshot.snapshotId),
+        text:
+          payload.prompt +
+          workerGoalSuffix(payload) +
+          workerReportSuffix(payload.requiredArtifacts),
         attachments: [],
         modelSelection: prepared.model,
         dispatchMode: { type: "start_immediately" as const },
-        ...(originThreadId === undefined || launchMode === "idle_standalone" ? {} : { senderThreadId: originThreadId }),
+        ...(originThreadId === undefined || launchMode === "idle_standalone"
+          ? {}
+          : { senderThreadId: originThreadId }),
         createdBy,
         creationSource,
       },
@@ -453,12 +533,15 @@ export function resolveOriginWorkOrigin(
   parentMessageId: string | null | undefined,
   resolvedAudience: WorkOrigin["audience"],
 ): Effect.Effect<WorkOrigin, typeof denied> {
-  if (origin === null || payload.origin.conversationId === null) return Effect.succeed(payload.origin);
+  if (origin === null || payload.origin.conversationId === null)
+    return Effect.succeed(payload.origin);
   if (actor.kind !== "bot") return Effect.fail(denied);
   return Effect.succeed({
     conversationId: payload.origin.conversationId,
     bindingId: origin.bindingId,
-    messageId: payload.origin.messageId ?? (parentMessageId == null ? null : OriginMessageId.make(parentMessageId)),
+    messageId:
+      payload.origin.messageId ??
+      (parentMessageId == null ? null : OriginMessageId.make(parentMessageId)),
     audience: resolvedAudience,
     initiator: { kind: "bot", botId: origin.botId },
   });
@@ -535,9 +618,14 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
   readonly resumeWorkItem?: WorkItem;
 }) {
   const { payload, actor, prepared, origin, parent, authorization, retry, resumeWorkItem } = input;
-  const automation = actor.kind === "automation" ? yield* actor.authorize(prepared.attemptId) : undefined;
+  const automation =
+    actor.kind === "automation" ? yield* actor.authorize(prepared.attemptId) : undefined;
   yield* verifyWorkflowStepRunningInTx(actor);
-  yield* revalidateWorkerTarget(prepared, origin?.threadId, retry === undefined ? payload.origin.messageId : null);
+  yield* revalidateWorkerTarget(
+    prepared,
+    origin?.threadId,
+    retry === undefined ? payload.origin.messageId : null,
+  );
   const now = DateTime.formatIso(yield* DateTime.now);
   const botParticipant = yield* WorkBotParticipant;
   const sql = yield* SqlClient.SqlClient;
@@ -577,8 +665,12 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
     origin: payload.origin.initiator,
     audience: resolvedAudience,
     allowedSkillIds,
+    ...(payload.requiredArtifacts === undefined
+      ? {}
+      : { workerRequiredArtifacts: payload.requiredArtifacts }),
   };
-  const launchMode = parent === null ? ("idle_standalone" as const) : ("parent_run_delegation" as const);
+  const launchMode =
+    parent === null ? ("idle_standalone" as const) : ("parent_run_delegation" as const);
   const attemptInput = {
     attemptId: prepared.attemptId,
     bindingId: prepared.bindingId,
@@ -591,9 +683,16 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
   };
   const accepted =
     resumeWorkItem !== undefined
-      ? yield* resumeWaitingWorkItemWithInitialAttemptInTx({ ...attemptInput, workItemId: resumeWorkItem.workItemId })
+      ? yield* resumeWaitingWorkItemWithInitialAttemptInTx({
+          ...attemptInput,
+          workItemId: resumeWorkItem.workItemId,
+        })
       : retry !== undefined
-        ? yield* appendRetryAttemptInTx({ ...attemptInput, workItemId: retry.workItemId, expectedVersion: retry.version })
+        ? yield* appendRetryAttemptInTx({
+            ...attemptInput,
+            workItemId: retry.workItemId,
+            expectedVersion: retry.version,
+          })
         : yield* createWorkItemWithInitialAttemptInTx({
             ...attemptInput,
             goal: payload.goal,
@@ -603,7 +702,13 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
             projectId: payload.projectId,
             ...(payload.causalRootId !== undefined ? { causalRootId: payload.causalRootId } : {}),
             ...(payload.causalDepth !== undefined ? { causalDepth: payload.causalDepth } : {}),
-            origin: yield* resolveOriginWorkOrigin(payload, actor, origin, parent?.messageId, resolvedAudience),
+            origin: yield* resolveOriginWorkOrigin(
+              payload,
+              actor,
+              origin,
+              parent?.messageId,
+              resolvedAudience,
+            ),
           });
   return {
     attemptId: prepared.attemptId,
@@ -613,7 +718,10 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
       workerBindingId: prepared.bindingId,
       childThreadId: prepared.childThreadId,
     },
-    changes: [{ kind: "upsert" as const, entity: { entity: "binding" as const, value: binding } }, ...accepted.changes],
+    changes: [
+      { kind: "upsert" as const, entity: { entity: "binding" as const, value: binding } },
+      ...accepted.changes,
+    ],
     effects: [planWorkerDispatch(prepared, snapshot, payload, actor, origin?.threadId, launchMode)],
   };
 });
@@ -636,7 +744,8 @@ export const admitWorkerAttempt = Effect.fn("WorkerAdmission.admitAttempt")(func
     retry !== undefined,
   );
   const needsGrant =
-    payload.projectId !== null && !(yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId));
+    payload.projectId !== null &&
+    !(yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId));
   if (needsGrant) {
     if (actor.kind === "bot" || actor.kind === "workflow_step") {
       return yield* Effect.die(workerGrantChanged);
@@ -671,12 +780,18 @@ export const admitResumedWorkerAttemptInTx = Effect.fn("WorkerAdmission.admitRes
       return yield* Effect.fail(invalidated);
     }
     const origin =
-      payload.origin.conversationId === null ? null : yield* readWorkerOrigin(payload.origin, actor);
+      payload.origin.conversationId === null
+        ? null
+        : yield* readWorkerOrigin(payload.origin, actor);
     yield* requireActiveBot(payload.responsibleBotId, prepared.botVersion);
     yield* requireWorkflowAncestorBotsInTx(actor, payload.projectId);
     const parent = yield* resolveResumeParent(origin, expectedResumeParentRunId(payload, actor));
-    if ((parent?.runId ?? null) !== (prepared.parent?.runId ?? null)) return yield* Effect.fail(invalidated);
-    if (payload.projectId !== null && !(yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId))) {
+    if ((parent?.runId ?? null) !== (prepared.parent?.runId ?? null))
+      return yield* Effect.fail(invalidated);
+    if (
+      payload.projectId !== null &&
+      !(yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId))
+    ) {
       return yield* Effect.fail(denied);
     }
     return yield* admitPreparedWorkerInTx({

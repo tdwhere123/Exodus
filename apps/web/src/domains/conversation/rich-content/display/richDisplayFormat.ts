@@ -87,6 +87,9 @@ export function resolveAuthorDisplay(
   authorLabel: string | undefined,
   resolve: MessageResolver = m,
 ): string {
+  if (author.kind === "worker") {
+    return resolve(msg("Worker · Responsible Bot {botId}", { botId: author.responsibleBotId }));
+  }
   if (authorLabel?.trim()) return authorLabel.trim();
   switch (author.kind) {
     case "bot":

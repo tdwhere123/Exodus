@@ -60,6 +60,7 @@ import {
   invalidateWorkerBindingInTx,
   prepareWorkerAttempt,
   prepareWorkerAttemptForGrantResume,
+  readFrozenWorkerPrompt,
   readWorkerOrigin,
   requireWorkflowAncestorBotsInTx,
   resolveOriginWorkOrigin,
@@ -526,6 +527,11 @@ const make = Effect.gen(function* () {
             Effect.mapError(() => internalFault),
           );
     const modelSelection = payload.modelSelection ?? frozen?.modelSelection;
+    const prompt = payload.prompt ?? (yield* readFrozenWorkerPrompt(previous, item, frozen?.workerRequiredArtifacts).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(() => internalFault),
+    ));
+    if (!prompt) return yield* Effect.fail(unavailable);
     const retryStartPayload: StartWorkerPayload = {
       origin: item.origin,
       responsibleBotId: item.responsibleBotId,
@@ -533,7 +539,7 @@ const make = Effect.gen(function* () {
       title: item.title,
       goal: item.goal,
       completionCondition: item.completionCondition,
-      prompt: payload.prompt ?? item.goal,
+      prompt,
       ...(modelSelection === undefined ? {} : { modelSelection }),
       ...(frozen === undefined
         ? {}
@@ -543,6 +549,9 @@ const make = Effect.gen(function* () {
             ...(frozen.explicitSources === undefined
               ? {}
               : { explicitSources: frozen.explicitSources }),
+            ...(frozen.workerRequiredArtifacts === undefined
+              ? {}
+              : { requiredArtifacts: frozen.workerRequiredArtifacts }),
           }),
     };
     const prepared = yield* prepareWorkerExecution(retryStartPayload, retryActor, true).pipe(
@@ -557,7 +566,7 @@ const make = Effect.gen(function* () {
         const currentItem = yield* readWorkItemInTx(payload.workItemId);
         if (
           currentItem === undefined ||
-          currentItem.currentAttemptId === null ||
+          currentItem.currentAttemptId !== previous.attemptId ||
           (currentItem.status === "waiting" && currentItem.waitingReason === "project_grant_approval")
         ) {
           return yield* Effect.fail(invalidated);

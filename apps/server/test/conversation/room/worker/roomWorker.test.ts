@@ -28,7 +28,6 @@ import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contrac
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as PubSub from "effect/PubSub";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { RuntimePolicyV2 } from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
@@ -44,10 +43,11 @@ import {
   layer as authTestLayer,
   operatorPrincipal,
 } from "../../../access/session/Authorization.testkit.ts";
-import { layer as workLayer } from "../../../../src/work/item/workService.ts";
+import { WorkService, layer as workLayer } from "../../../../src/work/item/workService.ts";
+import { SourceAuthorization } from "../../../../src/access/disclosure/SourceAuthorization.ts";
+import { lookupFormalSource } from "../../../../src/source/reader/SourceReader.ts";
+import { reconcileRoomRecoveries } from "../../../../src/conversation/room/recovery/roomRecoveryService.ts";
 import * as RoomCrudService from "../../../../src/conversation/room/crud/roomCrudService.ts";
-import * as RoomEventObserver from "../../../../src/conversation/room/runtime/roomEventObserver.ts";
-import { discloseRoomWorkerResult, startRoomWorker } from "../../../../src/conversation/room/worker/roomWorkerDisclosure.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const BOT_COORD = BotId.make("bot-room-worker-coord");
@@ -248,7 +248,8 @@ const startRoomWorkerItem = Effect.fn("RoomWorkerTest.startItem")(function* (inp
     projectId,
     threadId: input.roomThreadId,
   };
-  const receipt = yield* startRoomWorker(
+  const work = yield* WorkService;
+  const receipt = yield* work.startWorker(
     {
       requestId: RequestId.make(input.requestId),
       payload: {
@@ -324,8 +325,16 @@ const simulateWorkerCompleted = Effect.fn("RoomWorkerTest.completeWorker")(funct
   return sourceId;
 });
 
+const canReview = Effect.fn("RoomWorkerTest.canReview")(function* (threadId: ThreadId, sourceId: SourceId) {
+  const auth = yield* SourceAuthorization;
+  const caller = yield* auth.readLiveCallerByThread(threadId);
+  const source = yield* lookupFormalSource(sourceId);
+  if (source === undefined) return yield* Effect.die("Expected a formal Worker result");
+  return caller !== undefined && (yield* auth.authorizeSourceRead(caller, source)).decision === "allow";
+});
+
 it.effect(
-  "posts completed Room worker result with zero LLM wakes when live mount and permissions hold",
+  "keeps a reviewable Worker source out of the official Room timeline during recovery",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -335,47 +344,22 @@ it.effect(
         requestId: "req-start-worker-ok",
       });
 
-      // Clear initial worker dispatch outbox entry so we verify zero new effects on Room posting.
-      yield* sql`DELETE FROM orchestration_v2_effect_outbox`;
       const workerSourceId = yield* simulateWorkerCompleted({
         workItemId: workItem.workItemId,
         childThreadId: attempt.childThreadId,
         resultText: "Found clean module boundaries in Alpha repo.",
       });
 
-      const events = yield* EventStore.OrchestrationEventStore;
-      const subscription = yield* events.subscribeExodusCommits;
-      yield* Layer.build(RoomEventObserver.layer);
-      yield* Effect.gen(function* () {
-        while ((yield* sql`SELECT 1 FROM exodus_room_messages`).length === 0) {
-          yield* PubSub.take(subscription.commits);
-        }
+      yield* reconcileRoomRecoveries({ roomId: fixture.room.roomId }).pipe(Effect.provide(EventStore.layer));
+      expect(yield* sql`SELECT message_id FROM exodus_room_messages`).toEqual([]);
+      expect(yield* lookupFormalSource(workerSourceId)).toMatchObject({
+        owner: { kind: "restricted_work", workItemId: workItem.workItemId },
+        author: {
+          kind: "worker", attemptId: attempt.attemptId, responsibleBotId: BOT_WORKER,
+          dispatchedByBotId: BOT_WORKER,
+        },
       });
-      const first = yield* discloseRoomWorkerResult({ workItemId: workItem.workItemId });
-      expect(first.kind).toBe("disclosed");
-      expect(first.disclosedToRoom).toBe(true);
-      if (first.kind === "disclosed") {
-        expect(first.created).toBe(false);
-        expect(first.message.publicationStatus).toBe("committed");
-        expect(first.message.bodyText).toBe("Found clean module boundaries in Alpha repo.");
-        expect(first.message.mentions).toEqual([
-          {
-            kind: "resource",
-            resourceKind: "source",
-            sourceRef: { sourceId: workerSourceId, revision: Revision.make(1) },
-          },
-        ]);
-      }
-
-      // Re-running is idempotent and emits zero outbox effects / zero Bot LLM wakes.
-      const second = yield* discloseRoomWorkerResult({ workItemId: workItem.workItemId });
-      expect(second.kind).toBe("disclosed");
-      if (second.kind === "disclosed") {
-        expect(second.created).toBe(false);
-      }
-      expect(yield* sql`SELECT COUNT(*) AS count FROM orchestration_v2_effect_outbox`).toEqual([
-        { count: 0 },
-      ]);
+      expect(yield* canReview(fixture.roomThreadId, workerSourceId)).toBe(true);
     }).pipe(Effect.provide(testLayer)),
 );
 
@@ -405,14 +389,7 @@ it.effect(
         resultText: "Alpha repo secret summary",
       });
 
-      const disclosure = yield* discloseRoomWorkerResult({ workItemId: workItem.workItemId });
-      expect(disclosure).toEqual({
-        kind: "restricted",
-        disclosedToRoom: false,
-        reason: "room_project_mount_changed",
-        roomId: fixture.room.roomId,
-        workItemId: workItem.workItemId,
-      });
+      expect(yield* canReview(fixture.roomThreadId, workerSourceId)).toBe(false);
 
       // Nothing posted in Room messages; result remains in restricted_work only.
       expect(
@@ -430,7 +407,7 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect("blocks Room posting when responsible member is removed or grant is revoked", () =>
+it.effect("blocks Room result review when the responsible member is removed or loses its grant", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const rooms = yield* RoomCrudService.RoomCrudService;
@@ -442,7 +419,7 @@ it.effect("blocks Room posting when responsible member is removed or grant is re
       ...fixture,
       requestId: "req-start-worker-grant-revoked",
     });
-    yield* simulateWorkerCompleted({
+    const firstSource = yield* simulateWorkerCompleted({
       workItemId: firstWorker.workItem.workItemId,
       childThreadId: firstWorker.attempt.childThreadId,
       resultText: "Worker output after grant revocation",
@@ -459,15 +436,7 @@ it.effect("blocks Room posting when responsible member is removed or grant is re
     } satisfies CommandEnvelope);
     expect(revokeReceipt.outcome.kind, JSON.stringify(revokeReceipt.outcome)).toBe("success");
 
-    expect(
-      yield* discloseRoomWorkerResult({ workItemId: firstWorker.workItem.workItemId }),
-    ).toEqual({
-      kind: "restricted",
-      disclosedToRoom: false,
-      reason: "project_grant_revoked",
-      roomId: fixture.room.roomId,
-      workItemId: firstWorker.workItem.workItemId,
-    });
+    expect(yield* canReview(fixture.roomThreadId, firstSource)).toBe(false);
 
     // Re-grant and establish a fresh valid binding for second check, then remove responsible Bot from Room.
     yield* grantProject(BOT_WORKER, PROJECT_A, "req-regrant-worker-a");
@@ -490,7 +459,7 @@ it.effect("blocks Room posting when responsible member is removed or grant is re
       bindingGeneration: 2,
       requestId: "req-start-worker-member-removed",
     });
-    yield* simulateWorkerCompleted({
+    const secondSource = yield* simulateWorkerCompleted({
       workItemId: secondWorker.workItem.workItemId,
       childThreadId: secondWorker.attempt.childThreadId,
       resultText: "Worker output after member removal",
@@ -500,15 +469,7 @@ it.effect("blocks Room posting when responsible member is removed or grant is re
       botId: BOT_WORKER,
       expectedRevision: fixture.room.revision,
     });
-    expect(
-      yield* discloseRoomWorkerResult({ workItemId: secondWorker.workItem.workItemId }),
-    ).toEqual({
-      kind: "restricted",
-      disclosedToRoom: false,
-      reason: "room_member_removed",
-      roomId: fixture.room.roomId,
-      workItemId: secondWorker.workItem.workItemId,
-    });
+    expect(yield* canReview(refreshedThreadId, secondSource)).toBe(false);
     expect(
       yield* sql`SELECT COUNT(*) AS count FROM exodus_room_messages WHERE room_id = ${fixture.room.roomId}`,
     ).toEqual([{ count: 0 }]);
@@ -525,7 +486,7 @@ it.effect("keeps a projectless Worker result restricted after the Room is mounte
       projectId: null,
       requestId: "start-projectless-room-worker",
     });
-    const mounted = yield* rooms.setProject({
+    yield* rooms.setProject({
       roomId: fixture.room.roomId,
       projectId: PROJECT_A,
       expectedRevision: fixture.room.revision,
@@ -535,21 +496,7 @@ it.effect("keeps a projectless Worker result restricted after the Room is mounte
       childThreadId: attempt.childThreadId,
       resultText: "Projectless result remains restricted",
     });
-    const disclosure = { workItemId: workItem.workItemId };
-    expect(yield* discloseRoomWorkerResult(disclosure)).toMatchObject({
-      kind: "restricted",
-      reason: "room_project_mount_changed",
-    });
-
-    yield* rooms.setProject({
-      roomId: fixture.room.roomId,
-      projectId: null,
-      expectedRevision: mounted.revision,
-    });
-    expect(yield* discloseRoomWorkerResult(disclosure)).toMatchObject({
-      kind: "restricted",
-      reason: "room_project_mount_changed",
-    });
+    expect(yield* canReview(fixture.roomThreadId, sourceId)).toBe(false);
     expect(
       yield* sql`SELECT owner_kind AS owner FROM exodus_source_refs WHERE source_id = ${sourceId}`,
     ).toEqual([{ owner: "restricted_work" }]);

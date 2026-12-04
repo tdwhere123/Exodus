@@ -12,11 +12,12 @@ import {
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { ExecutionDisclosureRef } from "@exodus/contracts/execution";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
-import type { SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
+import type { SourceAuthor, SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
 import type { WorkAttempt, WorkItem, WorkOrigin } from "@exodus/contracts/work";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
@@ -28,7 +29,9 @@ import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
 import { mainMessageDigest } from "../../source/reader/mainMessageSources.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { createFormalSource } from "../../source/reader/sourceStore.ts";
+import { WorkspaceFileSystem } from "../../workspace/files/fs/WorkspaceFileSystem.ts";
 import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../item/workStore.ts";
+import { assessWorkerCompletion } from "./workCompletion.ts";
 
 const denied = { _tag: "permission_denied" } as const;
 
@@ -306,7 +309,7 @@ export const verifyWorkerSnapshotAccessInTx = Effect.fn(
 
 // Call inside the transaction that settles the Attempt. Projection upserts retain the
 // row's original insertion order across streaming updates and wall-clock changes.
-export const publishCompletedWorkResultInTx = Effect.fn("WorkResultPublication.publish")(function* (
+export const settleWorkerResultInTx = Effect.fn("WorkResultPublication.settle")(function* (
   threadId: ThreadId,
   workItem: WorkItem,
   runId: RunId,
@@ -320,27 +323,78 @@ export const publishCompletedWorkResultInTx = Effect.fn("WorkResultPublication.p
         AND streaming = 0 AND length(trim(json_extract(payload_json, '$.text'))) > 0
       ORDER BY rowid DESC LIMIT 1
     `;
-  if (message === undefined) return null;
+  const unpublished = {
+    result: null,
+    outcome: "failed" as const,
+    failureReason: "Worker ended without a publishable result.",
+  };
+  if (message === undefined) return unpublished;
   const attempt = yield* readWorkAttemptByChildThreadInTx(threadId);
   if (
-    attempt !== undefined &&
+    attempt === undefined || attempt.workItemId !== workItem.workItemId ||
     !(yield* verifyWorkerSnapshotAccessInTx({
       workItem,
       attempt,
       now: DateTime.formatIso(yield* DateTime.now),
     }))
   ) {
-    return null;
+    return unpublished;
   }
+  const author: SourceAuthor = {
+    kind: "worker",
+    attemptId: attempt.attemptId,
+    responsibleBotId: workItem.responsibleBotId,
+    dispatchedByBotId: workItem.origin.initiator.kind === "bot" ? workItem.origin.initiator.botId : null,
+  };
+  const snapshot = attempt.executionSnapshotId === null ? undefined :
+    yield* readExecutionSnapshot({ snapshotId: attempt.executionSnapshotId });
+  const owner = { kind: "restricted_work", workItemId: workItem.workItemId } as const;
+  const filesystem = yield* Effect.serviceOption(WorkspaceFileSystem);
+  const assessment = yield* assessWorkerCompletion({
+    text: message.text,
+    required: snapshot?.workerRequiredArtifacts ?? [],
+    verifyArtifact: Effect.fn("WorkResultPublication.verifyArtifact")(function* (path, expectedDigest) {
+      const projectId = workItem.projectId;
+      if (projectId === null || snapshot?.projectId !== projectId || Option.isNone(filesystem) ||
+        !(yield* hasActiveProjectGrant(workItem.responsibleBotId, projectId))) return null;
+      const [binding] = yield* sql`
+        SELECT 1 FROM exodus_execution_bindings AS binding
+        JOIN projection_projects AS project ON project.project_id = binding.project_id
+        WHERE binding.binding_id = ${attempt.bindingId} AND binding.status = 'valid'
+          AND binding.cwd = ${snapshot.workspaceIdentity.cwd}
+          AND project.archived_at IS NULL AND project.deleted_at IS NULL
+      `;
+      if (binding === undefined) return null;
+      const file = yield* filesystem.value.readFile({
+        cwd: snapshot.workspaceIdentity.cwd, relativePath: path, allowMissing: true,
+      }).pipe(Effect.option);
+      if (Option.isNone(file) || file.value.exists === false || file.value.truncated) return null;
+      const digest = mainMessageDigest(file.value.contents);
+      if (expectedDigest !== undefined && expectedDigest !== digest) return null;
+      const artifactId = `${attempt.attemptId}:${path}`;
+      const sourceId = SourceId.make(`worker-artifact:${artifactId}`);
+      const revision = Revision.make(1);
+      yield* createFormalSource({
+        sourceId, revision, digest, owner, author,
+        locator: { kind: "work_artifact", workItemId: workItem.workItemId, artifactId },
+        metadata: {
+          resourceKind: "artifact", mimeType: "text/plain", byteSize: file.value.byteLength,
+          location: { kind: "project_relative", projectId, relativePath: path },
+        },
+        publicationStatus: "committed", createdAt: now,
+      });
+      return { sourceId, revision };
+    }),
+  });
   const sourceId = SourceId.make(`worker-result:${message.id}`);
   const revision = Revision.make(1);
   yield* createFormalSource({
     sourceId,
     revision,
     digest: mainMessageDigest(message.text),
-    owner: { kind: "restricted_work", workItemId: workItem.workItemId },
+    owner,
     locator: { kind: "thread_message", threadId, messageId: message.id },
-    author: { kind: "bot", botId: workItem.responsibleBotId },
+    author,
     publicationStatus: "committed",
     createdAt: now,
   });
@@ -382,7 +436,13 @@ export const publishCompletedWorkResultInTx = Effect.fn("WorkResultPublication.p
       }
     }
   }
-  return { sourceId, revision };
+  return { result: { sourceId, revision }, ...assessment };
+});
+
+export const publishCompletedWorkResultInTx = Effect.fn("WorkResultPublication.publish")(function* (
+  threadId: ThreadId, workItem: WorkItem, runId: RunId, now: string,
+) {
+  return (yield* settleWorkerResultInTx(threadId, workItem, runId, now)).result;
 });
 
 const hasPinnedWorkDisclosures = Effect.fn("WorkResultPublication.hasPinnedWorkDisclosures")(
