@@ -43,6 +43,7 @@ import {
 import { IdentificationCard } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import { PopoverCreateHandle, PopoverTrigger } from "~/ui/overlays/popover";
+import { LinuxWindowControls, linuxDesktopWindow } from "./LinuxWindowControls";
 
 import { ExodusShell } from "./ExodusShell";
 import { WorkbenchToggle } from "./ShellTopBar";
@@ -372,6 +373,7 @@ export function ExodusAppWorkspace() {
     >
       <ExodusShell
         theme={theme}
+        windowControlsSlot={linuxDesktopWindow() ? <LinuxWindowControls /> : undefined}
         activeConversationId={activeConversationId}
         pendingCount={pendingCount}
         onboardingMode={showOnboarding}
@@ -395,7 +397,7 @@ export function ExodusAppWorkspace() {
               popoverSideOffset: 17,
               placement: activityDock.placement,
               portalContainer: activityDock.portalContainer,
-              mode: activityDock.placement ? "docked" : "popover",
+              mode: "docked",
             }}
             renderAnchor={(inboxAnchor) => (
               <>

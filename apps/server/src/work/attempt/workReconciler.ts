@@ -63,6 +63,36 @@ type WorkerObservation = {
 };
 const encodeWorkerDeliveryJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
+export function definiteWorkerDispatchFailure(cause: unknown): string | null {
+  const seen = new Set<unknown>();
+  const queue: unknown[] = [cause];
+  let rejectedByPolicy = false;
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (current === null || current === undefined || seen.has(current)) continue;
+    if (typeof current === "string") {
+      if (current.includes("Missing isolated worker cwd")) return "Missing isolated worker cwd.";
+      continue;
+    }
+    if (typeof current !== "object") continue;
+    seen.add(current);
+    const record = current as {
+      readonly _tag?: unknown;
+      readonly cause?: unknown;
+      readonly message?: unknown;
+    };
+    if (record._tag === "RuntimePolicyResolveError") rejectedByPolicy = true;
+    if (
+      typeof record.message === "string" &&
+      record.message.includes("Missing isolated worker cwd")
+    ) {
+      return "Missing isolated worker cwd.";
+    }
+    if ("cause" in record) queue.push(record.cause);
+  }
+  return rejectedByPolicy ? "Worker dispatch was rejected by runtime policy." : null;
+}
+
 class WorkerDispatchError extends Schema.TaggedError<
   WorkerDispatchError,
   { readonly brand: unique symbol }
@@ -420,6 +450,11 @@ const make = Effect.gen(function* () {
         Effect.catch((cause) =>
           Effect.gen(function* () {
             if (yield* settleConfirmed(attempt)) return;
+            const definite = definiteWorkerDispatchFailure(cause);
+            if (definite !== null) {
+              yield* failedDispatch(attempt, "failed", definite);
+              return;
+            }
             if (!willRetry) {
               yield* failedDispatch(
                 attempt,

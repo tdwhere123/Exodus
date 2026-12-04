@@ -17,7 +17,6 @@ import { T, useGT } from "gt-react";
 import { Fragment, type ReactNode } from "react";
 
 import { useAssistantMessageText } from "~/state/entities";
-import { GitFork, Tag } from "~/ui/icons";
 import { InlineButton } from "~/ui/primitives/button";
 
 import { ConnectedForkAnchorCard } from "../fork/connected/ConnectedForkAnchorCard";
@@ -37,7 +36,6 @@ import {
 } from "./TimelineRuntimeRequestCard";
 import {
   timelineItemKey,
-  timelineReadAnchor,
   type TimelineAnchorTarget,
   type TimelineDiffTarget,
   type TimelineDisplayRow,
@@ -127,14 +125,10 @@ function Message({
   row,
   latestKey,
   environmentId,
-  onMarkChapterHere,
-  onForkFromHere,
 }: {
   readonly row: TimelineWindowItem;
   readonly latestKey: string | undefined;
   readonly environmentId: EnvironmentId | null;
-  readonly onMarkChapterHere: TimelineRowProps["onMarkChapterHere"];
-  readonly onForkFromHere: TimelineRowProps["onForkFromHere"];
 }) {
   const item = row.item;
   const gt = useGT();
@@ -145,10 +139,6 @@ function Message({
     streaming ? row.turnItemId : undefined,
   );
   if (item.type !== "user_message" && item.type !== "assistant_message") return null;
-
-  const isCommitted = timelineReadAnchor(row) !== null;
-  const canMarkChapter = isCommitted && onMarkChapterHere !== undefined;
-  const canForkHere = isCommitted && onForkFromHere !== undefined && row.runId !== null;
 
   return (
     <article
@@ -166,36 +156,6 @@ function Message({
           text={liveText ?? (item.text || row.textPreview)}
           isStreaming={streaming}
         />
-      ) : null}
-      {canMarkChapter || canForkHere ? (
-        <div data-slot="conversation-timeline-message-actions">
-          {canMarkChapter ? (
-            <button
-              type="button"
-              data-slot="timeline-message-action"
-              data-action="mark-chapter"
-              onClick={() => onMarkChapterHere(row)}
-            >
-              <Tag size={12} aria-hidden="true" />
-              <span>
-                <T>Mark chapter here</T>
-              </span>
-            </button>
-          ) : null}
-          {canForkHere ? (
-            <button
-              type="button"
-              data-slot="timeline-message-action"
-              data-action="fork-here"
-              onClick={() => onForkFromHere(row)}
-            >
-              <GitFork size={12} aria-hidden="true" />
-              <span>
-                <T>Fork from here</T>
-              </span>
-            </button>
-          ) : null}
-        </div>
       ) : null}
     </article>
   );
@@ -219,8 +179,6 @@ export function TimelineRow({
   onRespondRuntimeRequest,
   onRespondApproval,
   onRespondUserInput,
-  onMarkChapterHere,
-  onForkFromHere,
 }: TimelineRowProps) {
   const gt = useGT();
   switch (row.kind) {
@@ -353,13 +311,7 @@ export function TimelineRow({
       return (
         <>
           {turn.type === "user_message" || turn.type === "assistant_message" ? (
-            <Message
-              row={item}
-              latestKey={latestKey}
-              environmentId={environmentId}
-              onMarkChapterHere={onMarkChapterHere}
-              onForkFromHere={onForkFromHere}
-            />
+            <Message row={item} latestKey={latestKey} environmentId={environmentId} />
           ) : turn.type === "approval_request" || turn.type === "user_input_request" ? (
             <TimelineRuntimeRequestCard
               row={item}

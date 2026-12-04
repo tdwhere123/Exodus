@@ -1,6 +1,6 @@
 import type { BotPresenceJumpTarget } from "@exodus/client-runtime/bot";
 import { T, useGT } from "gt-react";
-import { useId, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type MouseEvent, type ReactNode } from "react";
 import {
   CaretDown,
   CircleNotch,
@@ -313,6 +313,8 @@ export function ContactsRail({
   onOpenRoomConfig,
   onOpenRoomCompanion,
   onJumpPresenceTarget,
+  chatHits = [],
+  onSelectChatHit,
   footerSlot,
 }: ContactsRailProps) {
   const gt = useGT();
@@ -335,7 +337,35 @@ export function ContactsRail({
   };
   const activeBots = filtered.bots.filter((bot) => !isArchived(bot));
   const archivedBots = filtered.bots.filter(isArchived);
-  const noMatches = hasQuery && filtered.bots.length === 0 && filtered.rooms.length === 0;
+  const noMatches =
+    hasQuery && filtered.bots.length === 0 && filtered.rooms.length === 0 && chatHits.length === 0;
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the single search field owns the conversation find shortcut
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey ||
+        event.shiftKey ||
+        event.key.toLowerCase() !== "f"
+      ) {
+        return;
+      }
+      const field = document.querySelector("[data-relation='contacts-search']");
+      const input = field?.querySelector<HTMLInputElement>("input");
+      if (input) {
+        event.preventDefault();
+        input.focus();
+        return;
+      }
+      const trigger = field?.querySelector<HTMLButtonElement>("button");
+      if (!trigger) return;
+      event.preventDefault();
+      trigger.click();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   const botHandlers: BotMenuHandlers = {
     ...(onRenameBot ? { onRenameBot } : {}),
     ...(onOpenCompanion ? { onOpenCompanion } : {}),
@@ -376,10 +406,11 @@ export function ContactsRail({
     >
       <div data-relation="contacts-search" aria-hidden={collapsed || undefined}>
         <ExpandableSearch
+          still
           value={currentQuery}
           onValueChange={handleQueryChange}
           ariaLabel={gt("Search neighbors and rooms")}
-          placeholder={gt("Search neighbors or rooms")}
+          placeholder={gt("Search neighbors and rooms")}
         />
       </div>
       <div data-relation="contacts-scroll">
@@ -389,6 +420,24 @@ export function ContactsRail({
           </p>
         ) : (
           <>
+            {hasQuery && chatHits.length > 0 && (
+              <div data-relation="contact-chat-hits">
+                {chatHits.map((hit) => (
+                  <button
+                    key={hit.id}
+                    type="button"
+                    data-relation="contact-row"
+                    data-chat-hit=""
+                    onClick={() => onSelectChatHit?.(hit.id)}
+                  >
+                    <span data-relation="contact-copy">
+                      <span data-relation="contact-name">{hit.title}</span>
+                      <span data-relation="contact-preview">{hit.snippet}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
             {(!hasQuery || filtered.bots.length > 0) && (
               <ContactGroup
                 name={<T>Neighbors</T>}

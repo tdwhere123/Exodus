@@ -9,7 +9,10 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { T, useGT, useMessages } from "gt-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+
+import { enqueuePendingHistoryJump } from "~/domains/conversation/history/historyNavigation";
+import { roomTimelineMessageKey } from "~/domains/conversation/timeline/timelineState";
 
 import {
   defaultInteractionTargetStore,
@@ -27,6 +30,7 @@ import {
 import { Skeleton } from "~/ui/layout/skeleton";
 import { ContactsRail } from "./ContactsRail";
 import { mapDomainProjectionToContacts } from "./contactsProjection";
+import { useContactChatSearch } from "./useContactChatSearch";
 import "./contacts.css";
 
 export interface ContactsViewProps extends ViewProps<"contacts"> {
@@ -131,6 +135,15 @@ export default function ContactsView({
   const allProjects = useProjects();
   const allThreadShells = useQuietThreadShells();
   const activeTarget = useActiveInteractionTarget(interactionStore);
+  const [chatQuery, setChatQuery] = useState("");
+  const chatConversationIds = Object.values(domain.state.conversations).map(
+    (conversation) => conversation.conversationId,
+  );
+  const chatSearch = useContactChatSearch({
+    environmentId: targetEnvironmentId,
+    query: chatQuery,
+    conversationIds: chatConversationIds,
+  });
 
   const providers =
     targetEnvironmentId === null ? undefined : providersByEnvironment.get(targetEnvironmentId);
@@ -225,6 +238,20 @@ export default function ContactsView({
     onSelectConversation?.(conversationId);
   };
 
+  const titleByConversationId = new Map<ConversationId, string>();
+  for (const bot of projected.bots) {
+    const conversationId = projected.conversationIdByBotId.get(bot.id as BotId);
+    if (conversationId) titleByConversationId.set(conversationId, bot.displayName);
+  }
+  for (const room of projected.rooms) {
+    const conversationId = projected.conversationIdByRoomId.get(room.id as RoomId);
+    if (conversationId) titleByConversationId.set(conversationId, room.displayName);
+  }
+  const chatHits = chatSearch.hits.map((hit) => ({
+    ...hit,
+    title: titleByConversationId.get(hit.conversationId) ?? hit.snippet,
+  }));
+
   const handleSelectBot = (botId: string) => {
     const conversationId = projected.conversationIdByBotId.get(botId as BotId);
     if (conversationId) selectConversation(conversationId);
@@ -284,6 +311,25 @@ export default function ContactsView({
         ? { onOpenRoomCompanion: (id) => onOpenRoomCompanion(id as RoomId) }
         : {})}
       onJumpPresenceTarget={handleJumpPresenceTarget}
+      searchQuery={chatQuery}
+      onSearchQueryChange={setChatQuery}
+      chatHits={chatHits}
+      onSelectChatHit={(id) => {
+        const hit = chatHits.find((candidate) => candidate.id === id);
+        if (!hit || targetEnvironmentId === null) return;
+        const roomId = projected.roomIdByConversationId.has(hit.conversationId)
+          ? (projected.roomIdByConversationId.get(hit.conversationId) as RoomId)
+          : null;
+        enqueuePendingHistoryJump({
+          environmentId: targetEnvironmentId,
+          conversationId: hit.conversationId,
+          anchor:
+            roomId !== null && hit.roomSeq !== undefined
+              ? { roomMessageKey: roomTimelineMessageKey(roomId, hit.roomSeq) }
+              : { bindingId: hit.bindingId, turnItemId: hit.turnItemId },
+        });
+        selectConversation(hit.conversationId);
+      }}
       footerSlot={footerSlot}
     />
   );

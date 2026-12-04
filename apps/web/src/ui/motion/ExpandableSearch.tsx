@@ -15,6 +15,8 @@ export interface ExpandableSearchProps {
   readonly shortcutHint?: string;
   readonly expanded?: boolean;
   readonly onExpandedChange?: (expanded: boolean) => void;
+  /** Skip the expand spring. The contacts search stays open and must not bounce. */
+  readonly still?: boolean;
   readonly className?: string;
 }
 
@@ -38,6 +40,7 @@ export function ExpandableSearch({
   shortcutHint,
   expanded,
   onExpandedChange,
+  still = false,
   className,
 }: ExpandableSearchProps) {
   const gt = useGT();
@@ -49,7 +52,7 @@ export function ExpandableSearch({
 
   const isExpanded = expanded ?? (internalExpanded || value.length > 0);
   const resolvedPlaceholder = placeholder ?? gt("Search");
-  const transition = reducedMotion ? INSTANT_TRANSITION : SPRING_SNAP;
+  const transition = still || reducedMotion ? INSTANT_TRANSITION : SPRING_SNAP;
 
   const setExpanded = (nextExpanded: boolean) => {
     if (expanded === undefined) setInternalExpanded(nextExpanded);
@@ -91,7 +94,7 @@ export function ExpandableSearch({
       data-slot="expandable-search"
       data-expanded={isExpanded ? "" : undefined}
       className={cn(className)}
-      layout={!reducedMotion}
+      layout={!reducedMotion && !still}
       transition={transition}
       onBlur={handleContainerBlur}
     >
@@ -99,7 +102,7 @@ export function ExpandableSearch({
         <motion.div
           key="field"
           data-slot="expandable-search-field"
-          initial={reducedMotion ? false : { opacity: 0, scaleX: 0.92 }}
+          initial={still || reducedMotion ? false : { opacity: 0, scaleX: 0.92 }}
           animate={{ opacity: 1, scaleX: 1 }}
           transition={transition}
           style={{ transformOrigin: "left center" }}

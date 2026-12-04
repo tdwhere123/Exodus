@@ -212,7 +212,7 @@ describe("ConversationBranchHistory", () => {
         ruler={RULER}
         loadedItems={LOADED_ITEMS}
         isViewingHistory={false}
-        onOpenSearch={() => {}}
+        onForkFromHere={() => {}}
         onChapterCommand={() => {}}
       />,
     );
@@ -222,7 +222,8 @@ describe("ConversationBranchHistory", () => {
     expect(html).toContain('aria-description="Rollout milestone"');
     expect(html).toContain('data-fork="true"');
     expect(html).toContain('data-slot="chapter-popover-trigger"');
-    expect(html).toContain('data-slot="history-search-trigger"');
+    expect(html).toContain('data-slot="history-fork-trigger"');
+    expect(html).not.toContain('data-slot="history-search-trigger"');
     expect(html).not.toContain("Worker: verify checksums");
     expect(html).not.toContain('data-slot="history-back-to-latest"');
     expect(html).not.toMatch(/\stitle="/);

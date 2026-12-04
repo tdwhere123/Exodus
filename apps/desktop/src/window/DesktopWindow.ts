@@ -334,6 +334,11 @@ function getWindowTitleBarOptions(
     };
   }
 
+  // Transparent Linux windows do not paint titleBarOverlay buttons; the shell draws them.
+  if (platform === "linux") {
+    return { titleBarStyle: "hidden" };
+  }
+
   return {
     titleBarStyle: "hidden",
     titleBarOverlay: {

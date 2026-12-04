@@ -401,7 +401,7 @@ export function projectWorkerDelegations(
     );
     const detail =
       status === "unknown"
-        ? resolve(msg("Verifying outcome..."))
+        ? undefined
         : status === "waiting_resource"
           ? waitingResourceNotice
           : hasNewOutcome && status === "completed"

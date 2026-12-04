@@ -82,6 +82,12 @@ export interface ContactsRailProps {
   readonly onOpenRoomConfig?: (roomId: string) => void;
   readonly onOpenRoomCompanion?: (roomId: string) => void;
   readonly onJumpPresenceTarget?: (botId: string, target: BotPresenceJumpTarget) => void;
+  readonly chatHits?: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly snippet: string;
+  }[];
+  readonly onSelectChatHit?: (id: string) => void;
   readonly footerSlot?: ReactNode;
 }
 

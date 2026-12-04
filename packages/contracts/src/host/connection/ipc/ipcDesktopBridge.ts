@@ -91,6 +91,8 @@ export interface DesktopBridge {
    * only the main process can spend a notification click's activation token.
    */
   revealWindow: () => Promise<void>;
+  /** Linux caption buttons. Returns whether the window is maximized after the command. */
+  windowCommand?: (command: "query" | "minimize" | "toggleMaximize" | "close") => Promise<boolean>;
   /**
    * The OS locale as a BCP-47 tag, which the renderer cannot read for itself:
    * the packaged app ships only the `en-US` Chromium locale pak, so

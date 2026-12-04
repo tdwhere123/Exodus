@@ -323,6 +323,40 @@ it.layer(Layer.mergeAll(layerTest, layerPiRegistry, NodeServices.layer))(
   },
 );
 
+it("uses the admitted isolated workspace when the worker thread has no worktree", () => {
+  const projectId = ProjectId.make("exodus-isolated-worker:attempt");
+  assert.equal(
+    RuntimePolicy.isolatedWorkerWorkspaceCwd({
+      projectId,
+      threadWorktreePath: null,
+      admittedCwd: "/tmp/exodus-isolated-workers/attempt",
+    }),
+    "/tmp/exodus-isolated-workers/attempt",
+  );
+  assert.equal(
+    RuntimePolicy.isolatedWorkerWorkspaceCwd({
+      projectId,
+      threadWorktreePath: "/already/set",
+      admittedCwd: "/tmp/exodus-isolated-workers/attempt",
+    }),
+    "/already/set",
+  );
+  assert.isNull(
+    RuntimePolicy.isolatedWorkerWorkspaceCwd({
+      projectId,
+      threadWorktreePath: null,
+      admittedCwd: "  ",
+    }),
+  );
+  assert.isNull(
+    RuntimePolicy.isolatedWorkerWorkspaceCwd({
+      projectId: ProjectId.make("project-1"),
+      threadWorktreePath: null,
+      admittedCwd: "/tmp/exodus-isolated-workers/attempt",
+    }),
+  );
+});
+
 const layerFolderFailure = layerRuntimePolicy(
   Layer.mock(WorkspaceFolders.WorkspaceFolders)({
     forThread: () =>
@@ -332,30 +366,41 @@ const layerFolderFailure = layerRuntimePolicy(
 it.layer(Layer.mergeAll(layerFolderFailure, layerPiRegistry, NodeServices.layer))(
   "frozen execution under workspace fallback",
   (it) => {
-    it.effect("starts a projectless worker only in the isolated workspace for its own attempt", () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const cwd = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
-        const thread = {
-          ...makeThread({ now: yield* DateTime.now, worktreePath: cwd }),
-          projectId: ProjectId.make("exodus-isolated-worker:attempt"),
-        };
-        const snapshot = {
-          ...frozenSnapshot,
-          bindingId: BindingId.make("worker-attempt"),
-          projectId: null,
-          workspaceIdentity: { cwdSource: "override" as const, cwd, trackedRoots: [], extraRoots: [] },
-        };
-        const scratchProbe = () => Effect.die("Isolated workers have no scratch project");
-        const started = yield* validateExecutionStart(snapshot, thread, scratchProbe);
-        assert.deepEqual(started.workspaceIdentity, snapshot.workspaceIdentity);
-        const other = { ...thread, projectId: ProjectId.make("exodus-isolated-worker:other") };
-        assert.equal((yield* Effect.flip(validateExecutionStart(snapshot, other, scratchProbe))).reason,
-          "thread_mismatch");
-        const missingCwd = { ...thread, worktreePath: null };
-        assert.equal((yield* Effect.flip(validateExecutionStart(snapshot, missingCwd, scratchProbe))).reason,
-          "workspace_unavailable");
-      }),
+    it.effect(
+      "starts a projectless worker only in the isolated workspace for its own attempt",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const cwd = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+          const thread = {
+            ...makeThread({ now: yield* DateTime.now, worktreePath: cwd }),
+            projectId: ProjectId.make("exodus-isolated-worker:attempt"),
+          };
+          const snapshot = {
+            ...frozenSnapshot,
+            bindingId: BindingId.make("worker-attempt"),
+            projectId: null,
+            workspaceIdentity: {
+              cwdSource: "override" as const,
+              cwd,
+              trackedRoots: [],
+              extraRoots: [],
+            },
+          };
+          const scratchProbe = () => Effect.die("Isolated workers have no scratch project");
+          const started = yield* validateExecutionStart(snapshot, thread, scratchProbe);
+          assert.deepEqual(started.workspaceIdentity, snapshot.workspaceIdentity);
+          const other = { ...thread, projectId: ProjectId.make("exodus-isolated-worker:other") };
+          assert.equal(
+            (yield* Effect.flip(validateExecutionStart(snapshot, other, scratchProbe))).reason,
+            "thread_mismatch",
+          );
+          const missingCwd = { ...thread, worktreePath: null };
+          assert.equal(
+            (yield* Effect.flip(validateExecutionStart(snapshot, missingCwd, scratchProbe))).reason,
+            "workspace_unavailable",
+          );
+        }),
     );
 
     it.effect("reports a failed multi-root query even when the single-directory cwd matches", () =>
@@ -494,13 +539,25 @@ it.effect(
         promotedProjectId,
       );
       yield* sql`ALTER TABLE projection_projects RENAME TO unavailable_projects`;
-      assert.isUndefined(yield* RuntimePolicy.resolveBusinessProjectId({
-        cwd: promotedDir, projectId: promotedProjectId,
-      }));
-      assert.deepEqual(yield* RuntimePolicy.filterProjectScoped([promotedDir], (cwd) => ({ cwd })), []);
-      assert.equal((yield* Effect.flip(policy.resolve({
-        thread: { ...boundThread, worktreePath: promotedDir }, modelSelection,
-      })))._tag, "RuntimePolicyResolveError");
+      assert.isUndefined(
+        yield* RuntimePolicy.resolveBusinessProjectId({
+          cwd: promotedDir,
+          projectId: promotedProjectId,
+        }),
+      );
+      assert.deepEqual(
+        yield* RuntimePolicy.filterProjectScoped([promotedDir], (cwd) => ({ cwd })),
+        [],
+      );
+      assert.equal(
+        (yield* Effect.flip(
+          policy.resolve({
+            thread: { ...boundThread, worktreePath: promotedDir },
+            modelSelection,
+          }),
+        ))._tag,
+        "RuntimePolicyResolveError",
+      );
     }).pipe(
       Effect.scoped,
       Effect.provide(

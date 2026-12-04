@@ -81,7 +81,7 @@ function BackgroundWorkRowCard({
       </div>
 
       {item.status === "unknown" && (
-        <p data-slot="background-work-notice" data-tone="info" data-notice="unknown-outcome">
+        <p data-slot="background-work-notice" data-notice="unknown-outcome">
           <span aria-hidden="true" data-slot="background-work-notice-dot" />
           <span>
             <T>Verifying outcome...</T>

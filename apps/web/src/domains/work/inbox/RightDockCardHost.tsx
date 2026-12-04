@@ -51,7 +51,7 @@ export function RightDockCardHost({
   ...frameProps
 }: RightDockCardHostProps) {
   const gt = useGT();
-  const isOpen = activeSlot !== null;
+  const isOpen = activeSlot !== null && (mode !== "docked" || placement != null);
   // Retain the last open slot while the card closes so Popover/Dock exit animations keep the
   // card content intact instead of collapsing to empty mid-exit.
   const [retainedSlot, setRetainedSlot] = useState<Exclude<RightDockSlot, null> | null>(activeSlot);

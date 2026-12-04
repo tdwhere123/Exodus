@@ -6,10 +6,15 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as WorkspaceFolders from "../../../workspace/files/fs/WorkspaceFolders.ts";
+import {
+  DispatchExecutionSnapshot,
+  readExecutionSnapshot,
+} from "../../binding/executionSnapshots.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
 
 import {
@@ -115,11 +120,44 @@ function providerRuntimeMode(
     : "approval-required";
 }
 
+export function isolatedWorkerWorkspaceCwd(input: {
+  readonly projectId: ProjectId;
+  readonly threadWorktreePath: string | null;
+  readonly admittedCwd: string | null;
+}): string | null {
+  if (input.threadWorktreePath !== null) return input.threadWorktreePath;
+  if (isolatedWorkerAttemptId(input.projectId) === undefined) return null;
+  const cwd = input.admittedCwd?.trim() ?? "";
+  return cwd.length > 0 ? cwd : null;
+}
+
+const readAdmittedIsolatedCwd = Effect.fn("RuntimePolicyV2.readAdmittedIsolatedCwd")(function* (
+  projectId: ProjectId,
+) {
+  if (isolatedWorkerAttemptId(projectId) === undefined) return null;
+  const snapshotId = yield* DispatchExecutionSnapshot;
+  if (snapshotId === undefined) return null;
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  if (Option.isNone(sql)) return null;
+  const snapshot = yield* readExecutionSnapshot({ snapshotId }).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql.value),
+    Effect.orElseSucceed(() => undefined),
+  );
+  const cwd = snapshot?.workspaceIdentity.cwd;
+  return typeof cwd === "string" && cwd.trim().length > 0 ? cwd : null;
+});
+
 const resolveCwd = Effect.fn("RuntimePolicyV2.resolveCwd")(function* (
   projects: ProjectStore.ProjectStoreV2["Service"],
   input: Parameters<RuntimePolicyV2Shape["resolve"]>[0],
 ) {
-  if (input.thread.worktreePath !== null) return input.thread.worktreePath;
+  const admittedCwd = yield* readAdmittedIsolatedCwd(input.thread.projectId);
+  const isolatedCwd = isolatedWorkerWorkspaceCwd({
+    projectId: input.thread.projectId,
+    threadWorktreePath: input.thread.worktreePath,
+    admittedCwd,
+  });
+  if (isolatedCwd !== null) return isolatedCwd;
   const { projectId } = input.thread;
   if (isolatedWorkerAttemptId(projectId) !== undefined) {
     return yield* new RuntimePolicyResolveError({

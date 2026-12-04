@@ -48,6 +48,8 @@ const readSearch = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: methods.search,
 });
 
+export { readSearch as readTimelineSearch };
+
 export type TimelineSearchTransport = Pick<
   TimelineQueryTransport<TimelineQueryTransportError>,
   "search"

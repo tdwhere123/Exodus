@@ -18,16 +18,7 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from "rea
 import { randomUUID } from "~/host/identity/clientIds";
 import { cn } from "~/ui/cn";
 import { observeResize } from "~/ui/dom/observeResize";
-import {
-  Check,
-  MagnifyingGlass,
-  PencilSimple,
-  Plus,
-  Tag,
-  Trash,
-  WarningCircle,
-  X,
-} from "~/ui/icons";
+import { Check, GitFork, PencilSimple, Plus, Tag, Trash, WarningCircle, X } from "~/ui/icons";
 import { toastManager } from "~/ui/layout/toast";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/ui/overlays/popover";
 import { Button } from "~/ui/primitives/button";
@@ -115,6 +106,7 @@ export interface ConversationBranchHistoryProps {
   readonly onBackToLatest?: () => void;
   readonly onChapterCommand?: (envelope: ChapterMarkCommandEnvelope) => void | Promise<unknown>;
   readonly onOpenSearch?: () => void;
+  readonly onForkFromHere?: ((item: TimelineWindowItem) => void) | undefined;
 }
 
 let fallbackRequestCounter = 0;
@@ -206,7 +198,7 @@ export function ConversationBranchHistory({
   onSwitchForkLayer,
   onBackToLatest: _onBackToLatest,
   onChapterCommand,
-  onOpenSearch,
+  onForkFromHere,
 }: ConversationBranchHistoryProps) {
   const gt = useGT();
   const resolveMessage = useMessages();
@@ -217,6 +209,7 @@ export function ConversationBranchHistory({
   const [editingAnchorId, setEditingAnchorId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
   const [chapterError, setChapterError] = useState<string | null>(null);
+  const [selectedForkItem, setSelectedForkItem] = useState<TimelineWindowItem | null>(null);
   const [chapterBusy, setChapterBusy] = useState(false);
   const popoverOpen =
     controlledPopoverOpen === undefined ? uncontrolledPopoverOpen : controlledPopoverOpen;
@@ -252,7 +245,28 @@ export function ConversationBranchHistory({
     resolveVisibleRailRangeForDisplayOrder(projection, visibleDisplayOrderRange ?? null);
   const railHidden = hostWidth !== null && hostWidth < HIDE_BELOW_HOST_WIDTH;
   const showRailActions = loadedItems.length > 0;
-  const creationContext = resolveChapterCreationContext(chapterTarget, loadedItems);
+  const creationContext = resolveChapterCreationContext(
+    chapterTarget ??
+      (selectedForkItem
+        ? {
+            bindingId: selectedForkItem.bindingId,
+            turnItemId: selectedForkItem.turnItemId,
+            anchoredAtIso: selectedForkItem.createdAt,
+            excerptText: selectedForkItem.textPreview,
+          }
+        : null),
+    loadedItems,
+  );
+  const forkTarget =
+    selectedForkItem ??
+    [...loadedItems]
+      .reverse()
+      .find(
+        (item) =>
+          item.runId !== null &&
+          (item.item.type === "user_message" || item.item.type === "assistant_message"),
+      ) ??
+    null;
   const fallbackChapterTitle = gt("Chapter");
   const defaultTitlePreview = creationContext
     ? buildDefaultChapterTitle(
@@ -502,15 +516,15 @@ export function ConversationBranchHistory({
       <div data-slot="history-rail-frame" hidden={railHidden}>
         {showRailActions ? (
           <div data-slot="history-rail-actions">
-            {onOpenSearch ? (
+            {onForkFromHere && forkTarget ? (
               <Button
                 size="icon-xs"
                 variant="ghost-muted"
-                data-slot="history-search-trigger"
-                aria-label={gt("Search conversation")}
-                onClick={onOpenSearch}
+                data-slot="history-fork-trigger"
+                aria-label={gt("Fork from here")}
+                onClick={() => onForkFromHere(forkTarget)}
               >
-                <MagnifyingGlass aria-hidden />
+                <GitFork aria-hidden />
               </Button>
             ) : null}
 
@@ -542,6 +556,15 @@ export function ConversationBranchHistory({
             timelineRef={timelineRef}
             hostRef={hostRef}
             onSelectTurn={(turn) => {
+              const target = projection.targetsByTurnId.get(turn.id);
+              if (target?.kind === "turn_item") {
+                const item = loadedItems.find(
+                  (candidate) =>
+                    candidate.turnItemId === target.turnItemId &&
+                    candidate.bindingId === target.bindingId,
+                );
+                if (item) setSelectedForkItem(item);
+              }
               dispatchHistoryRailSelection(turn, projection, {
                 ...(onJumpToAnchor ? { onJumpToAnchor } : {}),
                 ...(onJumpToTurnItem ? { onJumpToTurnItem } : {}),
