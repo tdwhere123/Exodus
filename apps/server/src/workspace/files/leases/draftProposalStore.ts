@@ -37,7 +37,7 @@ interface DraftRow {
   readonly authorKind: "bot" | "user";
   readonly authorBotId: string | null;
   readonly authorLabel: string;
-  readonly status: DraftProposal["status"] | "applying";
+  readonly status: DraftProposal["status"];
   readonly claimDigest?: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -94,6 +94,7 @@ const parseUnifiedPatch = (patch: string): ReadonlyArray<PatchHunk> | undefined 
     }
     const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(header);
     if (match === null || match[1] === undefined || match[3] === undefined) return undefined;
+    const oldStart = Number(match[1]);
     const oldCount = countOf(match[2]);
     const newCount = countOf(match[4]);
     const lines: PatchLine[] = [];
@@ -119,8 +120,10 @@ const parseUnifiedPatch = (patch: string): ReadonlyArray<PatchHunk> | undefined 
       index += 1;
     }
     if (oldSeen !== oldCount || newSeen !== newCount) return undefined;
-    const start = Number(match[1]);
-    hunks.push({ start: start === 0 ? 0 : start - 1, lines });
+    // A zero-length old span inserts after the named old line. `@@ -0,0` is the
+    // start of the file; `@@ -3,0` is after line 3, not before it.
+    const start = oldCount === 0 ? oldStart : oldStart === 0 ? 0 : oldStart - 1;
+    hunks.push({ start, lines });
   }
   return hunks.length === 0 ? undefined : hunks;
 };
@@ -165,11 +168,7 @@ const applyUnifiedPatch = (source: string, patch: string): string | undefined =>
 
 const contentDigest = (contents: string): string => createHash("sha256").update(contents).digest("hex");
 
-const isPublicDraft = (
-  row: DraftRow,
-): row is DraftRow & { readonly status: DraftProposal["status"] } => row.status !== "applying";
-
-const proposalFromRow = (row: DraftRow & { readonly status: DraftProposal["status"] }): DraftProposal => ({
+const proposalFromRow = (row: DraftRow): DraftProposal => ({
   proposalId: row.proposalId,
   resource:
     row.resourceKind === "workspace_file"
@@ -221,7 +220,7 @@ const make = Effect.gen(function* () {
       WHERE environment_id = ${environmentId}
       ORDER BY created_at ASC
     `;
-    return { proposals: rows.filter(isPublicDraft).map(proposalFromRow) } satisfies DraftProposalSnapshot;
+    return { proposals: rows.map(proposalFromRow) } satisfies DraftProposalSnapshot;
   });
 
   const publish = loadAll.pipe(
@@ -262,6 +261,37 @@ const make = Effect.gen(function* () {
     return rows.length > 0;
   });
 
+  /** Bytes of a claimed file, or undefined when they cannot be verified. */
+  const observedDigest = (cwd: string, relativePath: string) =>
+    Effect.gen(function* () {
+      const contained = yield* files.containWriteTarget({ cwd, relativePath }).pipe(Effect.option);
+      if (Option.isNone(contained)) return undefined;
+      const revision = yield* Effect.tryPromise({
+        try: () => readContentRevision(contained.value.realTargetPath),
+        catch: (cause) => new ContentRevisionReadError({ cause }),
+      }).pipe(Effect.option);
+      if (Option.isNone(revision)) return undefined;
+      return revision.value?.digest;
+    });
+
+  const reconcileClaim = Effect.fn("DraftProposalStore.reconcileClaim")(function* (row: DraftRow) {
+    if (
+      row.status !== "applying" ||
+      row.claimDigest == null ||
+      row.cwd === null ||
+      row.relativePath === null
+    ) {
+      return row;
+    }
+    const digest = yield* observedDigest(row.cwd, row.relativePath);
+    if (digest === undefined) return row;
+    const next =
+      digest === row.claimDigest ? "applied" : digest === row.baseDigest ? "pending" : "stale";
+    const moved = yield* transition(row.proposalId, "applying", next, null).pipe(Effect.option);
+    if (Option.isNone(moved) || !moved.value) return row;
+    return { ...row, status: next, claimDigest: null };
+  });
+
   const recoverApplying = Effect.fn("DraftProposalStore.recoverApplying")(function* () {
     const rows = yield* sql<DraftRow>`
       SELECT proposal_id AS proposalId, resource_kind AS resourceKind, project_id AS projectId,
@@ -272,23 +302,7 @@ const make = Effect.gen(function* () {
       FROM exodus_draft_proposals
       WHERE environment_id = ${environmentId} AND status = 'applying'
     `;
-    for (const row of rows) {
-      const claim = row.claimDigest ?? "";
-      const cwd = row.cwd ?? "";
-      const relativePath = row.relativePath ?? "";
-      const contained = yield* files.containWriteTarget({ cwd, relativePath }).pipe(Effect.option);
-      const digest = Option.isNone(contained)
-        ? undefined
-        : Option.getOrUndefined(
-            yield* Effect.tryPromise({
-              try: () => readContentRevision(contained.value.realTargetPath),
-              catch: (cause) => new ContentRevisionReadError({ cause }),
-            }).pipe(Effect.option),
-          )?.digest;
-      const next =
-        digest === claim ? "applied" : digest !== undefined && digest === row.baseDigest ? "pending" : "stale";
-      yield* transition(row.proposalId, "applying", next, null);
-    }
+    for (const row of rows) yield* reconcileClaim(row);
   });
 
   yield* saved(recoverApplying());
@@ -334,7 +348,8 @@ const make = Effect.gen(function* () {
       SELECT proposal_id AS proposalId, resource_kind AS resourceKind, project_id AS projectId,
         relative_path AS relativePath, cwd, document_id AS documentId, base_digest AS baseDigest,
         patch, content, author_kind AS authorKind, author_bot_id AS authorBotId,
-        author_label AS authorLabel, status, created_at AS createdAt, updated_at AS updatedAt
+        author_label AS authorLabel, status, claim_digest AS claimDigest,
+        created_at AS createdAt, updated_at AS updatedAt
       FROM exodus_draft_proposals
       WHERE proposal_id = ${proposalId} AND environment_id = ${environmentId}
     `;
@@ -373,6 +388,11 @@ const make = Effect.gen(function* () {
       proposalId,
     );
     if (!claimed) return yield* reject(proposalId, "not_pending");
+    const claimedRow: DraftRow = {
+      ...row,
+      status: "applying",
+      claimDigest: contentDigest(nextContents),
+    };
     const written = yield* files
       .writeFile({
         cwd: row.cwd,
@@ -384,24 +404,37 @@ const make = Effect.gen(function* () {
       .pipe(
         Effect.as("written" as const),
         Effect.catchTag("WorkspaceFileConflictError", () => Effect.succeed("conflict" as const)),
-        Effect.mapError(() => reject(proposalId, "write_failed")),
+        Effect.catch(() => Effect.succeed("failed" as const)),
       );
-    if (written === "conflict") {
-      yield* saved(transition(proposalId, "applying", "stale", null), proposalId);
+    if (written !== "written") {
+      const settled = yield* reconcileClaim(claimedRow);
       yield* saved(publish, proposalId);
-      return yield* reject(proposalId, "stale");
+      if (settled.status === "applied") return yield* finish(proposalId);
+      if (settled.status === "stale") return yield* reject(proposalId, "stale");
+      return yield* reject(proposalId, "write_failed");
     }
-    const committed = yield* saved(transition(proposalId, "applying", "applied", null), proposalId).pipe(
-      Effect.exit,
-    );
-    if (Exit.isFailure(committed)) return yield* reject(proposalId, "write_failed");
-    if (!committed.value) return yield* reject(proposalId, "not_pending");
-    return yield* finish(proposalId);
+    const committed = yield* transition(proposalId, "applying", "applied", null).pipe(Effect.exit);
+    if (Exit.isSuccess(committed) && committed.value) return yield* finish(proposalId);
+    const settled = yield* reconcileClaim(claimedRow);
+    yield* saved(publish, proposalId);
+    if (settled.status === "applied") return yield* finish(proposalId);
+    if (settled.status === "stale") return yield* reject(proposalId, "stale");
+    if (Exit.isSuccess(committed) && !committed.value && settled.status === "applying") {
+      return yield* reject(proposalId, "not_pending");
+    }
+    return yield* reject(proposalId, "write_failed");
   });
 
   const review = Effect.fn("DraftProposalStore.review")(function* (input: DraftProposalReviewInput) {
-    const row = yield* saved(loadProposal(input.proposalId), input.proposalId);
+    let row = yield* saved(loadProposal(input.proposalId), input.proposalId);
     if (row === undefined) return yield* reject(input.proposalId, "not_found");
+    if (row.status === "applying") {
+      row = yield* reconcileClaim(row);
+      yield* saved(publish, input.proposalId);
+      if (row.status === "applied") return yield* finish(input.proposalId);
+      if (row.status === "stale") return yield* reject(input.proposalId, "stale");
+      if (row.status === "applying") return yield* reject(input.proposalId, "write_failed");
+    }
     if (row.status !== "pending") return yield* reject(input.proposalId, "not_pending");
     if (input.decision === "reject") {
       const rejected = yield* saved(transition(input.proposalId, "pending", "rejected", null), input.proposalId);

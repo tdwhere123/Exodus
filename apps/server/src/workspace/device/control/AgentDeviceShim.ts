@@ -1,9 +1,12 @@
 // @effect-diagnostics globalJsonInEffect:off - JSON string literals embed paths safely into generated JavaScript.
+import { DeviceOperationError } from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { resolveNodeExecutable } from "@exodus/shared/nodeRuntime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+
+import * as ProcessRunner from "../../../platform/process/processRunner.ts";
 
 const SHIM_DIR = "device/bin";
 const TARGETS_DIR = "device/targets";
@@ -315,3 +318,40 @@ export const agentDeviceCloseOutcome = (result: {
       : result.stderr.includes("SESSION_NOT_FOUND")
         ? "no-session"
         : "failed";
+
+const closeFailure = (
+  cause: unknown,
+  exitCode?: number,
+): DeviceOperationError =>
+  new DeviceOperationError({
+    operation: "agent-device.close",
+    reason: "command_failed",
+    ...(exitCode === undefined ? {} : { exitCode }),
+    cause,
+  });
+
+/** Closes one bound launcher. A failed or timed-out close fails so the caller can retry it. */
+export const closeAgentDeviceLauncher = Effect.fn("AgentDeviceShim.close")(function* (input: {
+  readonly launcher: string;
+  readonly node: string;
+}) {
+  const path = yield* Path.Path;
+  const runner = yield* ProcessRunner.ProcessRunner;
+  const result = yield* runner
+    .run({
+      command: input.node,
+      args: [path.join(path.dirname(input.launcher), "agent-device-launcher.mjs"), "close"],
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      timeout: "15 seconds",
+      timeoutBehavior: "timedOutResult",
+    })
+    .pipe(Effect.mapError((cause) => closeFailure(cause)));
+  const outcome = agentDeviceCloseOutcome(result);
+  if (outcome !== "failed" && outcome !== "timed-out") return;
+  yield* Effect.logWarning("Could not end the agent-device session", {
+    launcher: input.launcher,
+    outcome,
+    stderr: result.stderr.slice(-500),
+  });
+  return yield* closeFailure(result.stderr.slice(-500), result.code ?? undefined);
+});

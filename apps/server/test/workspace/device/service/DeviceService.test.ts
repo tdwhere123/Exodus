@@ -1437,6 +1437,73 @@ it.effect("a launcher bind that arrives after take does not stay bound", () =>
   }),
 );
 
+it.effect("a bound launcher that fails to release leaves the handoff incomplete and retryable", () =>
+  Effect.gen(function* () {
+    const bound = new Set<string>();
+    const attempts: string[] = [];
+    let failRelease = true;
+    const { service, settings } = yield* fixture(
+      Effect.void,
+      undefined,
+      false,
+      undefined,
+      false,
+      undefined,
+      {
+        launchers: {
+          bind: ({ session }) =>
+            Effect.sync(() => {
+              bound.add(session);
+              return session;
+            }),
+          prune: () => Effect.void,
+          release: (launcher) =>
+            Effect.gen(function* () {
+              attempts.push(launcher);
+              if (failRelease) {
+                return yield* new DeviceOperationError({
+                  operation: "agent-device.close",
+                  reason: "command_failed",
+                  cause: "close failed",
+                });
+              }
+              bound.delete(launcher);
+            }),
+        },
+      },
+    );
+    yield* Ref.update(settings, (current) => ({ ...current, enableDeviceSupport: true }));
+    yield* service.configure({ enabled: true });
+    const threadId = ThreadId.make("launcher-release-fails");
+    const session = yield* service.open({ threadId, deviceId: "Pixel_API_35", platform: "android" });
+    const target = {
+      threadId,
+      hostId: session.hostId,
+      deviceId: session.deviceId,
+      targetArgs: [] as string[],
+    };
+    expect(Option.isSome(yield* service.agentLauncher(target))).toBe(true);
+    expect(bound.size).toBe(1);
+    const first = yield* service.takeControl({
+      viewerId: "person",
+      deviceId: session.deviceId,
+      hostId: session.hostId,
+    });
+    expect(first.handoff).toBe("pending");
+    expect(attempts).toHaveLength(1);
+    expect(bound.size).toBe(1);
+    failRelease = false;
+    const second = yield* service.takeControl({
+      viewerId: "person",
+      deviceId: session.deviceId,
+      hostId: session.hostId,
+    });
+    expect(second.handoff).toBeUndefined();
+    expect(attempts).toHaveLength(2);
+    expect(bound.size).toBe(0);
+  }),
+);
+
 it.effect("leaves a session its host leases to every thread open when one thread closes", () =>
   Effect.gen(function* () {
     const deviceId = DeviceId.make("33333333-3333-3333-3333-333333333333");

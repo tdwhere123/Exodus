@@ -33,6 +33,7 @@ import { makeDeviceSessionControl } from "./DeviceSessionControl.ts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
@@ -216,7 +217,7 @@ export interface AgentDeviceLaunchers {
   /** Removes every launcher whose session is not in `live`. */
   readonly prune: (live: ReadonlySet<string>) => Effect.Effect<void>;
   /** Ends the agent-device session behind a launcher, which releases its claim on the device. */
-  readonly release?: (launcher: string) => Effect.Effect<void>;
+  readonly release?: (launcher: string) => Effect.Effect<void, DeviceError>;
 }
 
 export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* (
@@ -286,6 +287,10 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
   const boundLaunchers = new Map<string, string>();
   /** Launchers on a session the host leases to every thread; the host ends it, not a retiring thread. */
   const hostSessionLaunchers = new Set<string>();
+  /** Devices whose bound launcher has not confirmed close. Takeover stays incomplete for these. */
+  const unconfirmedLauncherRelease = new Set<string>();
+  const withLauncherHandoff = (shot: DeviceControlSnapshot): DeviceControlSnapshot =>
+    unconfirmedLauncherRelease.size === 0 ? shot : { ...shot, handoff: "pending" };
   // Binding and pruning read sessions under the lock, so neither acts on a session list the other has outdated.
   // A retired session's agent-device session ends before its launcher goes, and a reopen of the same
   // device waits for the lock, so the close cannot end the reopened session.
@@ -302,8 +307,9 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       for (const [session] of retired) boundLaunchers.delete(session);
       const ending = retired.filter(([session]) => !hostSessionLaunchers.delete(session));
       const release = launchers.release;
+      // A retired session's close is best-effort. Takeover uses releaseLaunchers and keeps the record.
       if (release)
-        yield* Effect.forEach(ending, ([, launcher]) => release(launcher), {
+        yield* Effect.forEach(ending, ([, launcher]) => release(launcher).pipe(Effect.ignore), {
           concurrency: "unbounded",
           discard: true,
         });
@@ -328,8 +334,8 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
             const launcher = boundLaunchers.get(name);
             if (!launcher || !launchers?.release) return;
             if (!options?.includeHostSession && hostSessionLaunchers.has(name)) return;
-            hostSessionLaunchers.delete(name);
             yield* launchers.release(launcher);
+            hostSessionLaunchers.delete(name);
             boundLaunchers.delete(name);
           }),
         { discard: true },
@@ -603,19 +609,27 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       }) {
         const snapshot = yield* control.take(input);
         const { state } = yield* SynchronizedRef.get(stateRef);
-        yield* releaseLaunchers(
+        const released = yield* releaseLaunchers(
           state.sessions.filter(
             (session) =>
               session.deviceId === input.deviceId &&
               (input.hostId === undefined || session.hostId === input.hostId),
           ),
           { includeHostSession: true },
-        ).pipe(Effect.ignore);
-        return snapshot;
+        ).pipe(Effect.exit);
+        if (Exit.isFailure(released)) {
+          unconfirmedLauncherRelease.add(input.deviceId);
+          return { ...snapshot, handoff: "pending" as const };
+        }
+        unconfirmedLauncherRelease.delete(input.deviceId);
+        return withLauncherHandoff(snapshot);
       }),
       releaseControl: control.release,
       controlChanges: () =>
-        Stream.concat(Stream.make(control.snapshot()), control.changes),
+        Stream.concat(
+          Stream.make(withLauncherHandoff(control.snapshot())),
+          control.changes.pipe(Stream.map(withLauncherHandoff)),
+        ),
       screenshot,
       locateDevice,
       locateSession,

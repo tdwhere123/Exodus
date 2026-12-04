@@ -78,7 +78,13 @@ export class WriterTakeoverStopError extends Schema.TaggedError<WriterTakeoverSt
   { message: TrimmedNonEmptyString },
 ) {}
 
-export const DraftProposalStatus = Schema.Literals(["pending", "applied", "rejected", "stale"]);
+export const DraftProposalStatus = Schema.Literals([
+  "pending",
+  "applying",
+  "applied",
+  "rejected",
+  "stale",
+]);
 export type DraftProposalStatus = typeof DraftProposalStatus.Type;
 
 export const DraftProposal = Schema.Struct({
