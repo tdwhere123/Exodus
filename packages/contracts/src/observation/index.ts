@@ -24,6 +24,33 @@ export {
 } from "./truth/sourceKind.ts";
 
 export {
+  ExternalAccountBeginAuthorizationRequest,
+  ExternalAccountBeginAuthorizationResponse,
+  ExternalAccountCompleteAuthorizationRequest,
+  ExternalAccountCompleteAuthorizationResponse,
+  ExternalAccountCreateRequest,
+  ExternalAccountCreateResponse,
+  ExternalAccountGetRequest,
+  ExternalAccountGetResponse,
+  ExternalAccountListRequest,
+  ExternalAccountListResponse,
+  ExternalAccountPublic,
+  ExternalAccountRejected,
+  ExternalAccountRevokeRequest,
+  ExternalAccountRevokeResponse,
+  ExternalAccountStatus,
+  ExternalAccountTestConnectionRequest,
+  ExternalAccountTestConnectionResponse,
+} from "./externalAccount.ts";
+
+export {
+  ObservationSourceCatalogEntry,
+  ObservationSourceCatalogRequest,
+  ObservationSourceCatalogResponse,
+  ObservationSourceConfigField,
+} from "./sourceCatalog.ts";
+
+export {
   ObservationCorrelation,
   ObservationCoverageInterval,
   ObservationCoverageMode,

@@ -1,0 +1,101 @@
+import * as Schema from "effect/Schema";
+
+import { TrimmedNonEmptyString } from "../protocol/identity/baseSchemas.ts";
+import { ObservationInstant } from "./truth/sourceKind.ts";
+
+const AccountId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(128),
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/),
+);
+const ConnectorKind = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,63}$/),
+);
+const ScopeList = Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(128))).check(
+  Schema.isMaxLength(32),
+);
+
+export const ExternalAccountStatus = Schema.Literals(["pending", "active", "revoked"]);
+export type ExternalAccountStatus = typeof ExternalAccountStatus.Type;
+
+export const ExternalAccountPublic = Schema.Struct({
+  accountId: AccountId,
+  connectorKind: ConnectorKind,
+  subject: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  scopes: ScopeList,
+  credentialScopeKey: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  status: ExternalAccountStatus,
+  createdAt: ObservationInstant,
+  updatedAt: ObservationInstant,
+  revokedAt: Schema.NullOr(ObservationInstant),
+});
+export type ExternalAccountPublic = typeof ExternalAccountPublic.Type;
+
+export const ExternalAccountListRequest = Schema.Struct({});
+export const ExternalAccountListResponse = Schema.Struct({
+  accounts: Schema.Array(ExternalAccountPublic),
+});
+
+export const ExternalAccountGetRequest = Schema.Struct({ accountId: AccountId });
+export const ExternalAccountGetResponse = Schema.Struct({
+  account: Schema.NullOr(ExternalAccountPublic),
+});
+
+export const ExternalAccountCreateRequest = Schema.Struct({
+  accountId: AccountId,
+  connectorKind: ConnectorKind,
+  subject: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  scopes: ScopeList,
+  probeUrl: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
+});
+export const ExternalAccountCreateResponse = Schema.Struct({
+  account: ExternalAccountPublic,
+});
+
+export const ExternalAccountRevokeRequest = Schema.Struct({ accountId: AccountId });
+export const ExternalAccountRevokeResponse = Schema.Struct({
+  account: ExternalAccountPublic,
+});
+
+export const ExternalAccountBeginAuthorizationRequest = Schema.Struct({
+  accountId: AccountId,
+  authorizeUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
+  tokenUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
+  clientId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  redirectUri: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
+  scopes: ScopeList,
+});
+export const ExternalAccountBeginAuthorizationResponse = Schema.Struct({
+  authorizationUrl: TrimmedNonEmptyString,
+  state: TrimmedNonEmptyString,
+});
+
+export const ExternalAccountCompleteAuthorizationRequest = Schema.Struct({
+  accountId: AccountId,
+  code: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
+  state: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+});
+export const ExternalAccountCompleteAuthorizationResponse = Schema.Struct({
+  account: ExternalAccountPublic,
+});
+
+export const ExternalAccountTestConnectionRequest = Schema.Struct({ accountId: AccountId });
+export const ExternalAccountTestConnectionResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  status: Schema.NullOr(Schema.Int),
+});
+
+export class ExternalAccountRejected extends Schema.TaggedError<ExternalAccountRejected>()(
+  "external_account_rejected",
+  {
+    reason: Schema.Literals([
+      "not_found",
+      "revoked",
+      "conflict",
+      "invalid_request",
+      "token_rejected",
+      "connection_failed",
+      "url_rejected",
+    ]),
+  },
+) {}

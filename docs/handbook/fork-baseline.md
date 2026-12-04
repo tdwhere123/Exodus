@@ -50,6 +50,23 @@ wall `DateTime.now`.
 | `apps/server/src/execution/engine/reactions/IdleCompactionService.ts` | Pin first-observation origin; pass `nowMs` into compact   | `compactWhenDue`                              | same                                                                       |
 | `apps/server/src/execution/engine/sessions/IdleCompactionSession.ts`  | Expiry owner uses monotonic `nowMs` instead of wall clock | `IdleCompactionSession.compact`               | `apps/server/test/execution/engine/sessions/IdleCompactionSession.test.ts` |
 
+### BE-14 — Observation registry, outbound URL guard, external OAuth2
+
+Poll and push collectors dispatch by canonical source kind from a driver
+registry. Restart coverage and trust follow source-definition metadata.
+Correlation hints are written in the fact transaction with `authorizing`
+forced false. Outbound HTTP refuses private, loopback, and metadata
+addresses, including redirect hops. External accounts keep OAuth2 PKCE
+tokens in `ServerSecretStore`, isolated from `GoogleProfileAuth`. A real
+Google Cloud browser callback stays `NOT_VERIFIED`.
+
+| File | Reason | Call boundary | Regression tests |
+| --- | --- | --- | --- |
+| `apps/server/src/composition/connectors/observationCollectors.ts` | Registry dispatch replaces the source-kind switch | `selectObservationCollector` | `apps/server/test/observation/collectorDispatch.test.ts` |
+| `apps/server/src/automation/delivery/observationRecovery.ts` | Restart gaps follow coverage metadata | `reconcileObservationSubscriptionsOnStartup` | `apps/server/test/automation/delivery/observationRecovery.test.ts` |
+| `apps/server/src/platform/http/outboundUrlGuard.ts` | Shared SSRF guard | `guardOutboundUrl`, `guardedOutboundFetch` | `apps/server/test/platform/http/outboundUrlGuard.test.ts` |
+| `apps/server/src/access/secrets/oauthTokenManager.ts` | PKCE, single-flight refresh, revoke | `OAuthTokenManager` | `apps/server/test/access/secrets/externalAccount.test.ts` |
+
 ### Pi 1.8.0 runtime upgrade
 
 Both server and Pi provider use the same locked upstream package. The protected

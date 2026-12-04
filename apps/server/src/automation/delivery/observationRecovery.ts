@@ -10,6 +10,7 @@ import type { CommandReceipt } from "@exodus/contracts/protocol/command";
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS as builtins,
   EnvironmentSourceRegistry,
+  type AnyEnvironmentSourceDefinition,
 } from "@exodus/observation-core/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -19,12 +20,17 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
+import { builtinObservationSourceDefinitions } from "../../observation/subscription/builtinSourceCatalog.ts";
 import {
   canonicalObservationSourceKind,
   isSupportedObservationSourceKind,
-  sourceKindAliases,
   unsupportedSourceKindReason,
 } from "../../observation/subscription/sourceKindSupport.ts";
+import {
+  excludesExternalRestartGap,
+  latestSnapshotSurvivesRestart,
+  lookupSourceDefinition,
+} from "../../observation/truth/sourceRestartPolicy.ts";
 import { authorizeObservationRuleTarget } from "./observationClaim.ts";
 import {
   appendObservationDeliveryInTx,
@@ -60,14 +66,13 @@ const decodeWorkerStart = Schema.decodeUnknownOption(StartWorkerResult);
 const encodeStringArray = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 const RESTART_GAP_REASON = "Source continuity across process loss is unverified.";
-const scheduleKinds = sourceKindAliases(builtins.schedule);
-const pollingKinds = [
-  ...sourceKindAliases(builtins.pullRequest),
-  ...sourceKindAliases(builtins.issue),
-];
 
 const reconcileExternalCursors = Effect.fn("ObservationRecovery.reconcileExternalCursors")(
-  function* (startedAt: string, preExistingExternalSubscriptionIds: ReadonlySet<string>) {
+  function* (
+    startedAt: string,
+    preExistingExternalSubscriptionIds: ReadonlySet<string>,
+    definitions: ReadonlyArray<AnyEnvironmentSourceDefinition>,
+  ) {
     if (preExistingExternalSubscriptionIds.size === 0) return false;
     const sql = yield* SqlClient.SqlClient;
     const preExistingJson = yield* encodeStringArray([...preExistingExternalSubscriptionIds]);
@@ -75,42 +80,49 @@ const reconcileExternalCursors = Effect.fn("ObservationRecovery.reconcileExterna
     // push sources we cannot establish continuity across an unverified restart gap.
     const candidates = yield* sql<{
       readonly subscriptionId: ObservationSubscriptionId;
+      readonly sourceKind: string;
       readonly subscriptionVersion: EntityVersion;
       readonly cursorVersion: EntityVersion | null;
       readonly cursorValue: string | null;
+      readonly coverageMode: "full_catchup" | "latest_snapshot" | "history_gap" | "push_stream" | null;
       readonly coveredFromAt: string | null;
       readonly coveredThroughAt: string | null;
       readonly gapReason: string | null;
+      readonly lastSyncAt: string | null;
     }>`
       SELECT
         subscription.subscription_id AS subscriptionId,
+        subscription.source_kind AS sourceKind,
         subscription.version AS subscriptionVersion,
         cursor.version AS cursorVersion,
         cursor.cursor_value AS cursorValue,
+        cursor.coverage_mode AS coverageMode,
         cursor.covered_from_at AS coveredFromAt,
         cursor.covered_through_at AS coveredThroughAt,
-        cursor.gap_reason AS gapReason
+        cursor.gap_reason AS gapReason,
+        cursor.last_sync_at AS lastSyncAt
       FROM exodus_observation_subscriptions AS subscription
       JOIN json_each(${preExistingJson}) AS cohort
         ON cohort.value = subscription.subscription_id
       LEFT JOIN exodus_observation_cursors AS cursor
         ON cursor.subscription_id = subscription.subscription_id
       WHERE subscription.status = 'active'
-        AND subscription.source_kind NOT IN ${sql.in(scheduleKinds)}
-        AND (
-          cursor.subscription_id IS NULL
-          OR (
-            cursor.last_sync_at < ${startedAt}
-            AND (
-              subscription.source_kind NOT IN ${sql.in(pollingKinds)}
-              OR cursor.coverage_mode <> 'latest_snapshot'
-            )
-          )
-        )
       ORDER BY subscription.subscription_id
     `;
     let changed = false;
     for (const candidate of candidates) {
+      const definition = lookupSourceDefinition(candidate.sourceKind, definitions);
+      if (definition === undefined || excludesExternalRestartGap(definition)) continue;
+      const missing = candidate.cursorVersion === null;
+      const stale = candidate.lastSyncAt !== null && candidate.lastSyncAt < startedAt;
+      if (!missing && !stale) continue;
+      if (
+        !missing &&
+        latestSnapshotSurvivesRestart(definition) &&
+        candidate.coverageMode === "latest_snapshot"
+      ) {
+        continue;
+      }
       yield* upsertCursorInTx({
         subscriptionId: candidate.subscriptionId,
         cursorValue: candidate.cursorValue,
@@ -674,17 +686,21 @@ export const reconcileObservationSubscriptionsOnStartup = Effect.fn(
 )(function* (startedAt: string) {
   const sql = yield* SqlClient.SqlClient;
   const registry = Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry));
+  const definitions = registry?.definitions ?? builtinObservationSourceDefinitions;
   // Snapshot the pre-existing cohort before running the scheduler so recovery
   // never relies on startedAt wall-clock ordering.
   const active = yield* sql<{ subscriptionId: string; sourceKind: string }>`
     SELECT subscription_id AS subscriptionId, source_kind AS sourceKind
     FROM exodus_observation_subscriptions
-    WHERE status = 'active' AND source_kind NOT IN ${sql.in(scheduleKinds)}
+    WHERE status = 'active'
   `;
   const preExistingExternalSubscriptionIds = new Set(
-    active
-      .filter(({ sourceKind }) => isSupportedObservationSourceKind(sourceKind, registry))
-      .map(({ subscriptionId }) => subscriptionId),
+    active.flatMap(({ subscriptionId, sourceKind }) => {
+      if (!isSupportedObservationSourceKind(sourceKind, registry)) return [];
+      const definition = lookupSourceDefinition(sourceKind, definitions);
+      if (definition === undefined || excludesExternalRestartGap(definition)) return [];
+      return [subscriptionId];
+    }),
   );
   const preExistingDeliveryIds = new Set(
     (yield* sql<{ deliveryId: string }>`
@@ -703,6 +719,7 @@ export const reconcileObservationSubscriptionsOnStartup = Effect.fn(
       const changedCursors = yield* reconcileExternalCursors(
         startedAt,
         preExistingExternalSubscriptionIds,
+        definitions,
       );
       const wakeResult = yield* recoverPendingWakes(startedAt, preExistingDeliveryIds);
       return { ...wakeResult, changedCursors };

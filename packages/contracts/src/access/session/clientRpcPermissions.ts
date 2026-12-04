@@ -22,9 +22,11 @@ import { WORKSPACE_COLLAB_METHODS } from "../../workspace/files/collaboration.ts
 import { ORCHESTRATION_V2_WS_METHODS } from "../../execution/engine/orchestrationV2.ts";
 import { ObservationHumanCommands } from "../../automation/delivery/commands.ts";
 import {
+  EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
+  EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
@@ -65,6 +67,14 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.ruleGet]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.ruleList]: AuthOrchestrationReadScope,
+  [EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.catalog]: AuthOrchestrationReadScope,
+  [EXODUS_EXTERNAL_ACCOUNT_METHODS.list]: AuthOrchestrationReadScope,
+  [EXODUS_EXTERNAL_ACCOUNT_METHODS.get]: AuthOrchestrationReadScope,
+  [EXODUS_EXTERNAL_ACCOUNT_METHODS.create]: AuthSettingsWriteScope,
+  [EXODUS_EXTERNAL_ACCOUNT_METHODS.revoke]: AuthSettingsWriteScope,
+  [EXODUS_EXTERNAL_ACCOUNT_METHODS.beginAuthorization]: AuthSettingsWriteScope,
+  [EXODUS_EXTERNAL_ACCOUNT_METHODS.completeAuthorization]: AuthSettingsWriteScope,
+  [EXODUS_EXTERNAL_ACCOUNT_METHODS.testConnection]: AuthSettingsWriteScope,
   [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]: AuthOrchestrationReadScope,
   [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: AuthOrchestrationReadScope,
   [EXODUS_USAGE_QUERY_METHODS.query]: AuthOrchestrationReadScope,

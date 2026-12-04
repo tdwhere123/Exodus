@@ -91,6 +91,38 @@ export const EXODUS_RPC_BINDING_MATRIX = {
     kind: "client_runtime",
     binding: "createExodusAutomationRuleListCommand",
   },
+  "exodus.observation.sources.catalog": {
+    kind: "server_only",
+    reason: "FE-23 reads the source catalog. This card exposes the server method only.",
+  },
+  "exodus.externalAccount.list": {
+    kind: "server_only",
+    reason: "FE-23 lists external accounts. This card exposes the server method only.",
+  },
+  "exodus.externalAccount.get": {
+    kind: "server_only",
+    reason: "FE-23 reads one external account. This card exposes the server method only.",
+  },
+  "exodus.externalAccount.create": {
+    kind: "server_only",
+    reason: "FE-23 creates an external account. This card exposes the server method only.",
+  },
+  "exodus.externalAccount.revoke": {
+    kind: "server_only",
+    reason: "FE-23 revokes an external account. This card exposes the server method only.",
+  },
+  "exodus.externalAccount.beginAuthorization": {
+    kind: "server_only",
+    reason: "FE-23 starts OAuth2 PKCE. This card exposes the server method only.",
+  },
+  "exodus.externalAccount.completeAuthorization": {
+    kind: "server_only",
+    reason: "FE-23 completes OAuth2 PKCE. This card exposes the server method only.",
+  },
+  "exodus.externalAccount.testConnection": {
+    kind: "server_only",
+    reason: "FE-23 tests an external account. This card exposes the server method only.",
+  },
   "exodus.usage.query": {
     kind: "client_runtime",
     binding: "createExodusUsageQueryCommand",

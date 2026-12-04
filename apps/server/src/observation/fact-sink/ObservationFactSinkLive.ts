@@ -1,5 +1,6 @@
 import {
   EntityVersion,
+  ObservationCorrelationId,
   ObservationEventId,
   Revision,
   SourceId,
@@ -37,6 +38,7 @@ import {
   appendObservationChangeInTx,
   notifyObservationCommitted,
   observationPayloadDigest,
+  recordCorrelationInTx,
 } from "../truth/observationStore.ts";
 import {
   decodeSourceOwner,
@@ -196,6 +198,7 @@ const recordFact = Effect.fn("ObservationFactSink.recordFact")(function* (
   if (existing !== undefined) {
     if (existing.isBaseline === 1) return yield* Effect.fail(internalFault);
     const { eventId, sourceId, revision } = existing;
+    yield* writeCorrelationHints(eventId, fact.correlationHints, committedAt);
     return { dedupeKey, eventId, sourceRef: { sourceId, revision }, status: "duplicate" } as const;
   }
   const eventId = newEventId();
@@ -233,7 +236,25 @@ const recordFact = Effect.fn("ObservationFactSink.recordFact")(function* (
       committedAt,
     );
   }
+  yield* writeCorrelationHints(eventId, fact.correlationHints, committedAt);
   return { dedupeKey, eventId, sourceRef, status: "recorded" } as const;
+});
+
+const writeCorrelationHints = Effect.fn("ObservationFactSink.writeCorrelationHints")(function* (
+  eventId: ObservationEventId,
+  hints: NormalizedObservationFactInput["correlationHints"],
+  createdAt: ObservationInstant,
+) {
+  for (const hint of hints ?? []) {
+    if (hint.authorizing !== false) continue;
+    yield* recordCorrelationInTx({
+      correlationId: ObservationCorrelationId.make(uuidV4Unsafe()),
+      eventId,
+      targetKind: hint.targetKind,
+      targetId: hint.targetId,
+      createdAt,
+    });
+  }
 });
 
 const writeCoverage = Effect.fn("ObservationFactSink.writeCoverage")(function* (

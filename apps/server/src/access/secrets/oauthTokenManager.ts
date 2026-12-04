@@ -1,0 +1,414 @@
+// @effect-diagnostics nodeBuiltinImport:off - PKCE uses unpadded base64url, which Node's crypto owns.
+import * as NodeCrypto from "node:crypto";
+
+import {
+  ExternalAccountRejected,
+  type ExternalAccountBeginAuthorizationRequest,
+  type ExternalAccountBeginAuthorizationResponse,
+  type ExternalAccountCompleteAuthorizationRequest,
+} from "@exodus/contracts/observation";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import { SqlError } from "effect/sql/SqlError";
+
+import {
+  guardOutboundUrl,
+  guardedOutboundFetch,
+  OutboundDnsLookup,
+  OutboundUrlRejected,
+} from "../../platform/http/outboundUrlGuard.ts";
+import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
+
+const REFRESH_SKEW_MS = 60_000;
+
+const rejected = (reason: ExternalAccountRejected["reason"]) =>
+  new ExternalAccountRejected({ reason });
+
+export const externalAccountTokenSecretName = (accountId: string) =>
+  `external-account-token.${accountId}`;
+
+export const externalAccountPendingSecretName = (accountId: string) =>
+  `external-account-pending.${accountId}`;
+
+export function externalAccountCredentialScopeKey(connectorKind: string, accountId: string): string {
+  return NodeCrypto.createHash("sha256")
+    .update(`external-account\0${connectorKind}\0${accountId}`)
+    .digest("hex");
+}
+
+const TokenSecret = Schema.Struct({
+  accessToken: Schema.String,
+  refreshToken: Schema.String,
+  expiresAtEpochMs: Schema.Number,
+  tokenType: Schema.String,
+  scopes: Schema.Array(Schema.String),
+  tokenUrl: Schema.String,
+  clientId: Schema.String,
+});
+type TokenSecret = typeof TokenSecret.Type;
+
+const PendingSecret = Schema.Struct({
+  state: Schema.String,
+  codeVerifier: Schema.String,
+  tokenUrl: Schema.String,
+  clientId: Schema.String,
+  redirectUri: Schema.String,
+  scopes: Schema.Array(Schema.String),
+});
+type PendingSecret = typeof PendingSecret.Type;
+
+const TokenResponse = Schema.Struct({
+  access_token: Schema.String,
+  refresh_token: Schema.optional(Schema.String),
+  expires_in: Schema.Number,
+  token_type: Schema.optional(Schema.String),
+});
+
+const encodeToken = Schema.encodeEffect(Schema.fromJsonString(TokenSecret));
+const decodeToken = Schema.decodeUnknownEffect(Schema.fromJsonString(TokenSecret));
+const encodePending = Schema.encodeEffect(Schema.fromJsonString(PendingSecret));
+const decodePending = Schema.decodeUnknownEffect(Schema.fromJsonString(PendingSecret));
+const decodeTokenResponse = Schema.decodeEffect(Schema.fromJsonString(TokenResponse));
+
+export class ExternalAccountHttp extends Context.Service<
+  ExternalAccountHttp,
+  {
+    readonly postForm: (
+      url: string,
+      body: string,
+    ) => Effect.Effect<{ readonly status: number; readonly bodyText: string }, ExternalAccountRejected>;
+    readonly get: (
+      url: string,
+      headers: Readonly<Record<string, string>>,
+    ) => Effect.Effect<{ readonly status: number; readonly bodyText: string }, ExternalAccountRejected>;
+  }
+>()("@exodus/server/access/secrets/oauthTokenManager/ExternalAccountHttp") {}
+
+const isOutboundRejection = Schema.is(OutboundUrlRejected);
+
+const asRejectedUrl = (error: unknown) =>
+  isOutboundRejection(error) ? rejected("url_rejected") : rejected("connection_failed");
+
+const makeGuardedHttp = (lookup: (typeof OutboundDnsLookup)["Service"]["resolve"]) =>
+  ExternalAccountHttp.of({
+    postForm: Effect.fn("ExternalAccountHttp.postForm")(function* (url: string, body: string) {
+      const response = yield* guardedOutboundFetch({
+        url,
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body,
+        lookup,
+      }).pipe(Effect.mapError(asRejectedUrl));
+      return { status: response.status, bodyText: new TextDecoder().decode(response.body) };
+    }),
+    get: Effect.fn("ExternalAccountHttp.get")(function* (
+      url: string,
+      headers: Readonly<Record<string, string>>,
+    ) {
+      const response = yield* guardedOutboundFetch({ url, method: "GET", headers, lookup }).pipe(
+        Effect.mapError(asRejectedUrl),
+      );
+      return { status: response.status, bodyText: new TextDecoder().decode(response.body) };
+    }),
+  });
+
+export class OAuthTokenManager extends Context.Service<
+  OAuthTokenManager,
+  {
+    readonly beginAuthorization: (
+      request: typeof ExternalAccountBeginAuthorizationRequest.Type,
+    ) => Effect.Effect<typeof ExternalAccountBeginAuthorizationResponse.Type, ExternalAccountRejected>;
+    readonly completeAuthorization: (
+      request: typeof ExternalAccountCompleteAuthorizationRequest.Type,
+    ) => Effect.Effect<void, ExternalAccountRejected>;
+    readonly accessToken: (accountId: string) => Effect.Effect<string, ExternalAccountRejected>;
+    readonly clearSecrets: (accountId: string) => Effect.Effect<void, ExternalAccountRejected>;
+    readonly probe: (
+      accountId: string,
+    ) => Effect.Effect<{ readonly ok: boolean; readonly status: number | null }, ExternalAccountRejected>;
+  }
+>()("@exodus/server/access/secrets/oauthTokenManager") {}
+
+const make = Effect.gen(function* () {
+  const secrets = yield* ServerSecretStore;
+  const sql = yield* SqlClient.SqlClient;
+  const lookup = (yield* OutboundDnsLookup).resolve;
+  const http = yield* ExternalAccountHttp;
+  const inflight = yield* Ref.make(
+    new Map<string, Deferred.Deferred<string, ExternalAccountRejected>>(),
+  );
+
+  const requirePublicUrl = (url: string) =>
+    guardOutboundUrl(url, lookup).pipe(Effect.mapError(() => rejected("url_rejected")));
+
+  const writeNamed = (name: string, text: string) =>
+    secrets.set(name, new TextEncoder().encode(text)).pipe(
+      Effect.mapError(() => rejected("token_rejected")),
+    );
+
+  const readNamed = <A>(name: string, decode: (input: string) => Effect.Effect<A, Schema.SchemaError>) =>
+    secrets.get(name).pipe(
+      Effect.mapError(() => rejected("token_rejected")),
+      Effect.flatMap((value) =>
+        Option.match(value, {
+          onNone: () => Effect.succeed(Option.none<A>()),
+          onSome: (bytes) =>
+            decode(new TextDecoder().decode(bytes)).pipe(
+              Effect.mapError(() => rejected("token_rejected")),
+              Effect.asSome,
+            ),
+        }),
+      ),
+    );
+
+  const removeNamed = (name: string) =>
+    secrets.remove(name).pipe(Effect.mapError(() => rejected("token_rejected")));
+
+  const query = <A extends object>(effect: Effect.Effect<A, SqlError>) =>
+    effect.pipe(Effect.mapError(() => rejected("invalid_request")));
+
+  const readGate = (accountId: string) =>
+    query(
+      sql<{ status: "pending" | "active" | "revoked"; secretGeneration: number }>`
+        SELECT status, secret_generation AS secretGeneration
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `,
+    ).pipe(
+      Effect.flatMap((rows) => {
+        const row = rows[0];
+        return row === undefined
+          ? Effect.fail(rejected("not_found"))
+          : Effect.succeed({ status: row.status, secretGeneration: row.secretGeneration });
+      }),
+    );
+
+  const clearSecrets = Effect.fn("OAuthTokenManager.clear")(function* (accountId: string) {
+    const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    yield* query(sql`
+      UPDATE exodus_external_accounts
+      SET status = 'revoked', secret_generation = secret_generation + 1,
+          revoked_at = ${updatedAt}, updated_at = ${updatedAt}
+      WHERE account_id = ${accountId} AND status <> 'revoked'
+    `);
+    yield* removeNamed(externalAccountTokenSecretName(accountId));
+    yield* removeNamed(externalAccountPendingSecretName(accountId));
+  });
+
+  const storeToken = Effect.fn("OAuthTokenManager.store")(function* (
+    accountId: string,
+    generation: number,
+    token: TokenSecret,
+  ) {
+      const gate = yield* readGate(accountId);
+      if (gate.status !== "active" || gate.secretGeneration !== generation) {
+        yield* removeNamed(externalAccountTokenSecretName(accountId));
+        return yield* rejected("revoked");
+      }
+      yield* writeNamed(
+        externalAccountTokenSecretName(accountId),
+        yield* encodeToken(token).pipe(Effect.mapError(() => rejected("token_rejected"))),
+      );
+      const after = yield* readGate(accountId);
+      if (after.status !== "active" || after.secretGeneration !== generation) {
+        yield* removeNamed(externalAccountTokenSecretName(accountId));
+        return yield* rejected("revoked");
+      }
+      return token.accessToken;
+  });
+
+  const exchange = Effect.fn("OAuthTokenManager.exchange")(function* (
+    tokenUrl: string,
+    body: URLSearchParams,
+  ) {
+    yield* requirePublicUrl(tokenUrl);
+    const response = yield* http.postForm(tokenUrl, body.toString());
+    if (response.status === 400 || response.status === 401) return yield* rejected("token_rejected");
+    if (response.status < 200 || response.status >= 300) return yield* rejected("connection_failed");
+    return yield* decodeTokenResponse(response.bodyText).pipe(
+      Effect.mapError(() => rejected("token_rejected")),
+    );
+  });
+
+  const beginAuthorization = Effect.fn("OAuthTokenManager.begin")(function* (
+    request: typeof ExternalAccountBeginAuthorizationRequest.Type,
+  ) {
+    const gate = yield* readGate(request.accountId);
+    if (gate.status === "revoked") return yield* rejected("revoked");
+    yield* requirePublicUrl(request.authorizeUrl);
+    yield* requirePublicUrl(request.tokenUrl);
+    const verifier = NodeCrypto.randomBytes(32).toString("base64url");
+    const challenge = NodeCrypto.createHash("sha256").update(verifier).digest("base64url");
+    const state = NodeCrypto.randomBytes(16).toString("base64url");
+    const pending: PendingSecret = {
+      state,
+      codeVerifier: verifier,
+      tokenUrl: request.tokenUrl,
+      clientId: request.clientId,
+      redirectUri: request.redirectUri,
+      scopes: [...request.scopes],
+    };
+    yield* writeNamed(
+      externalAccountPendingSecretName(request.accountId),
+      yield* encodePending(pending).pipe(Effect.mapError(() => rejected("token_rejected"))),
+    );
+    const url = new URL(request.authorizeUrl);
+    url.searchParams.set("response_type", "code");
+    url.searchParams.set("client_id", request.clientId);
+    url.searchParams.set("redirect_uri", request.redirectUri);
+    url.searchParams.set("scope", request.scopes.join(" "));
+    url.searchParams.set("state", state);
+    url.searchParams.set("code_challenge", challenge);
+    url.searchParams.set("code_challenge_method", "S256");
+    return { authorizationUrl: url.toString(), state };
+  });
+
+  const completeAuthorization = Effect.fn("OAuthTokenManager.complete")(function* (
+    request: typeof ExternalAccountCompleteAuthorizationRequest.Type,
+  ) {
+    const pending = Option.getOrUndefined(
+      yield* readNamed(externalAccountPendingSecretName(request.accountId), decodePending),
+    );
+    if (pending === undefined || pending.state !== request.state) {
+      return yield* rejected("invalid_request");
+    }
+    const parsed = yield* exchange(
+      pending.tokenUrl,
+      new URLSearchParams({
+        grant_type: "authorization_code",
+        code: request.code,
+        redirect_uri: pending.redirectUri,
+        client_id: pending.clientId,
+        code_verifier: pending.codeVerifier,
+      }),
+    );
+    if (parsed.refresh_token === undefined) return yield* rejected("token_rejected");
+    const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    const [activated] = yield* query(sql<{ secretGeneration: number }>`
+      UPDATE exodus_external_accounts
+      SET status = 'active', updated_at = ${updatedAt}, revoked_at = NULL
+      WHERE account_id = ${request.accountId} AND status <> 'revoked'
+      RETURNING secret_generation AS secretGeneration
+    `);
+    if (activated === undefined) return yield* rejected("revoked");
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    yield* storeToken(request.accountId, activated.secretGeneration, {
+      accessToken: parsed.access_token,
+      refreshToken: parsed.refresh_token,
+      expiresAtEpochMs: now + parsed.expires_in * 1000,
+      tokenType: parsed.token_type ?? "Bearer",
+      scopes: pending.scopes,
+      tokenUrl: pending.tokenUrl,
+      clientId: pending.clientId,
+    });
+    yield* removeNamed(externalAccountPendingSecretName(request.accountId));
+    return yield* Effect.void;
+  });
+
+  const refresh = Effect.fn("OAuthTokenManager.refresh")(function* (
+    accountId: string,
+    generation: number,
+    current: TokenSecret,
+  ) {
+      const parsed = yield* exchange(
+        current.tokenUrl,
+        new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: current.refreshToken,
+          client_id: current.clientId,
+        }),
+      ).pipe(
+        Effect.catchIf(
+          (error) => error.reason === "token_rejected",
+          (error) => clearSecrets(accountId).pipe(Effect.andThen(Effect.fail(error))),
+        ),
+      );
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      return yield* storeToken(accountId, generation, {
+        accessToken: parsed.access_token,
+        refreshToken: parsed.refresh_token ?? current.refreshToken,
+        expiresAtEpochMs: now + parsed.expires_in * 1000,
+        tokenType: parsed.token_type ?? current.tokenType,
+        scopes: current.scopes,
+        tokenUrl: current.tokenUrl,
+        clientId: current.clientId,
+      });
+  });
+
+  const readAccessToken = (accountId: string): Effect.Effect<string, ExternalAccountRejected> =>
+    Effect.gen(function* () {
+      const gate = yield* readGate(accountId);
+      if (gate.status === "revoked") return yield* rejected("revoked");
+      if (gate.status !== "active") return yield* rejected("token_rejected");
+      const token = Option.getOrUndefined(
+        yield* readNamed(externalAccountTokenSecretName(accountId), decodeToken),
+      );
+      if (token === undefined) return yield* rejected("token_rejected");
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      if (token.expiresAtEpochMs - REFRESH_SKEW_MS > now) return token.accessToken;
+      return yield* refresh(accountId, gate.secretGeneration, token);
+    });
+
+  const accessToken: (accountId: string) => Effect.Effect<string, ExternalAccountRejected> =
+    Effect.fn("OAuthTokenManager.accessToken")(function* (accountId: string) {
+    const existing = (yield* Ref.get(inflight)).get(accountId);
+    if (existing !== undefined) return yield* Deferred.await(existing);
+    const deferred = yield* Deferred.make<string, ExternalAccountRejected>();
+    const won = yield* Ref.modify(inflight, (map) => {
+      if (map.has(accountId)) return [false, map] as const;
+      const next = new Map(map);
+      next.set(accountId, deferred);
+      return [true, next] as const;
+    });
+    if (!won) {
+      const winner = (yield* Ref.get(inflight)).get(accountId);
+      return winner === undefined ? yield* accessToken(accountId) : yield* Deferred.await(winner);
+    }
+    const result = yield* readAccessToken(accountId).pipe(Effect.exit);
+    yield* Deferred.done(deferred, result);
+    yield* Ref.update(inflight, (map) => {
+      const next = new Map(map);
+      next.delete(accountId);
+      return next;
+    });
+    return yield* Deferred.await(deferred);
+  });
+
+  const probe = Effect.fn("OAuthTokenManager.probe")(function* (accountId: string) {
+    const [row] = yield* query(
+      sql<{ probeUrl: string | null }>`
+        SELECT probe_url AS probeUrl FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `,
+    );
+    if (row === undefined) return yield* rejected("not_found");
+    const token = yield* accessToken(accountId);
+    if (row.probeUrl === null) return { ok: true, status: null };
+    yield* requirePublicUrl(row.probeUrl);
+    const response = yield* http.get(row.probeUrl, { authorization: `Bearer ${token}` });
+    return { ok: response.status >= 200 && response.status < 300, status: response.status };
+  });
+
+  return OAuthTokenManager.of({
+    beginAuthorization,
+    completeAuthorization,
+    accessToken,
+    clearSecrets,
+    probe,
+  });
+});
+
+export const guardedHttpLayer = Layer.effect(
+  ExternalAccountHttp,
+  Effect.gen(function* () {
+    const lookup = (yield* OutboundDnsLookup).resolve;
+    return makeGuardedHttp(lookup);
+  }),
+);
+
+export const layer = Layer.effect(OAuthTokenManager, make);

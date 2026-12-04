@@ -264,6 +264,20 @@ export const EXODUS_OBSERVATION_QUERY_METHODS = {
   ruleList: "exodus.automation.rule.list",
 } as const;
 
+export const EXODUS_OBSERVATION_SOURCE_QUERY_METHODS = {
+  catalog: "exodus.observation.sources.catalog",
+} as const;
+
+export const EXODUS_EXTERNAL_ACCOUNT_METHODS = {
+  list: "exodus.externalAccount.list",
+  get: "exodus.externalAccount.get",
+  create: "exodus.externalAccount.create",
+  revoke: "exodus.externalAccount.revoke",
+  beginAuthorization: "exodus.externalAccount.beginAuthorization",
+  completeAuthorization: "exodus.externalAccount.completeAuthorization",
+  testConnection: "exodus.externalAccount.testConnection",
+} as const;
+
 export const EXODUS_USAGE_QUERY_METHODS = {
   query: "exodus.usage.query",
 } as const;

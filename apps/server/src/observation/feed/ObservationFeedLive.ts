@@ -17,20 +17,24 @@ import {
   ObservationFeedError,
 } from "@exodus/observation-core/feed";
 import {
+  EnvironmentSourceRegistry,
   ObservationCoverageInterval,
   ObservationCursor,
+  type AnyEnvironmentSourceDefinition,
   type ObservationSourceKind,
 } from "@exodus/observation-core/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
+import { builtinObservationSourceDefinitions } from "../subscription/builtinSourceCatalog.ts";
 import { sourceKindAliases } from "../subscription/sourceKindSupport.ts";
 import {
   decodeCoverageDetails,
@@ -238,6 +242,7 @@ const readFacts = Effect.fn("ObservationTruthQuery.readFacts")(function* (
   range: SequenceRange,
   limit: number,
   recent = false,
+  definitions: ReadonlyArray<AnyEnvironmentSourceDefinition> = builtinObservationSourceDefinitions,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{
@@ -285,7 +290,7 @@ const readFacts = Effect.fn("ObservationTruthQuery.readFacts")(function* (
       const record = yield* decodeFact({
         ...fact,
         sourceKind,
-        trustTier: sourceTrustTier(sourceKind),
+        trustTier: sourceTrustTier(sourceKind, definitions),
         audience,
         sourceRef: { sourceId, revision },
         payload: yield* decodeJson(payload),
@@ -350,8 +355,14 @@ const readOffsets = Effect.fn("ObservationChangeFeed.readOffsets")(function* (
   `;
 });
 
+const trustDefinitions = Effect.gen(function* () {
+  const registry = Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry));
+  return registry?.definitions ?? builtinObservationSourceDefinitions;
+});
+
 const makeTruth = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const definitions = yield* trustDefinitions;
   const read = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     sql
       .withTransaction(effect)
@@ -367,10 +378,10 @@ const makeTruth = Effect.gen(function* () {
         Effect.gen(function* () {
           const sourceKind = yield* readSubscriptionKind(subscriptionId);
           const coverage = yield* readCoverageSummary(subscriptionId);
-          const facts = yield* readFacts(filters, { after: 0 }, factLimit ?? pageSize, true);
+          const facts = yield* readFacts(filters, { after: 0 }, factLimit ?? pageSize, true, definitions);
           return {
             sourceKind,
-            trustTier: sourceTrustTier(sourceKind),
+            trustTier: sourceTrustTier(sourceKind, definitions),
             cursor: coverage.cursor,
             coverage,
             baseline: yield* readBaseline(subscriptionId),
@@ -392,7 +403,7 @@ const makeTruth = Effect.gen(function* () {
       Effect.gen(function* () {
         if (filters.subscriptionId !== undefined)
           yield* readSubscriptionKind(filters.subscriptionId);
-        const rows = yield* readFacts(filters, { after }, limit + 1);
+        const rows = yield* readFacts(filters, { after }, limit + 1, false, definitions);
         const page = rows.slice(0, limit);
         const through = page.at(-1)?.sequence;
         return {
@@ -423,6 +434,7 @@ const makeTruth = Effect.gen(function* () {
 
 const makeFeed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const definitions = yield* trustDefinitions;
   const eventStore = yield* OrchestrationEventStore;
   const readAfter: ObservationChangeFeed["Service"]["readAfter"] = Effect.fn(
     "ObservationChangeFeed.readAfter",
@@ -440,7 +452,7 @@ const makeFeed = Effect.gen(function* () {
           const offsets = yield* readOffsets(scope, after, limit + 1);
           const through = offsets.slice(0, limit).at(-1)?.sequence ?? after;
           const range = { after, through };
-          const facts = yield* readFacts(scope, range, limit);
+          const facts = yield* readFacts(scope, range, limit, false, definitions);
           const intervals = yield* readIntervals(scope, range);
           const changes: ObservationFeedChange[] = facts.map(({ sequence, record }) => ({
             _tag: "fact",

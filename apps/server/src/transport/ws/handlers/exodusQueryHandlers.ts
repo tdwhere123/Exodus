@@ -36,6 +36,7 @@ import {
   type AttributedUsageFilter,
 } from "../../../execution/usage/UsageAttribution.ts";
 import { PhysicalResourceProjection } from "../../../host/admission/PhysicalResourceProjection.ts";
+import { makeExternalAccountHandlers } from "./externalAccountHandlers.ts";
 import type { ServerExodusQueryRpcGroup } from "../session/rpcSessionSetup.ts";
 
 export class VerifiedHostWsSession extends Context.Service<
@@ -47,6 +48,26 @@ const internalFault: InternalFault = { _tag: "internal_fault" };
 const asInternalFault = () => Effect.fail(internalFault);
 const decodeObservationSummary = Schema.decodeUnknownEffect(ObservationSummaryResponse);
 const decodeObservationHistory = Schema.decodeUnknownEffect(ObservationHistoryResponse);
+
+const attributedUsageQuery = (
+  usageAttribution: UsageAttribution["Service"],
+  input: {
+    readonly botId?: AttributedUsageFilter["botId"];
+    readonly runId?: AttributedUsageFilter["runId"];
+    readonly attemptId?: AttributedUsageFilter["attemptId"];
+    readonly providerInstanceId?: AttributedUsageFilter["providerInstanceId"];
+  },
+) => {
+  const filter: AttributedUsageFilter = {
+    ...(input.botId === undefined ? {} : { botId: input.botId }),
+    ...(input.runId === undefined ? {} : { runId: input.runId }),
+    ...(input.attemptId === undefined ? {} : { attemptId: input.attemptId }),
+    ...(input.providerInstanceId === undefined
+      ? {}
+      : { providerInstanceId: input.providerInstanceId }),
+  };
+  return usageAttribution.queryAttributedUsage(filter).pipe(Effect.catch(asInternalFault));
+};
 
 const toLifecycleArchiveImpactError = (error: unknown): LifecycleArchiveImpactError => {
   if (
@@ -110,6 +131,7 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
   const lifecycle = yield* LifecycleService;
   const milestoneDeepLink = yield* MilestoneDeepLink;
   const physicalResourceProjection = yield* PhysicalResourceProjection;
+  const externalAccounts = yield* makeExternalAccountHandlers();
 
   return {
     [EXODUS_WS_METHODS.subscribeProjection]: subscribeExodusProjection,
@@ -176,17 +198,8 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
       observationQuery.listSubscriptions(input),
     [EXODUS_OBSERVATION_QUERY_METHODS.ruleGet]: (input) => observationQuery.getRule(input),
     [EXODUS_OBSERVATION_QUERY_METHODS.ruleList]: (input) => observationQuery.listRules(input),
-    [EXODUS_USAGE_QUERY_METHODS.query]: (input) => {
-      const filter: AttributedUsageFilter = {
-        ...(input.botId === undefined ? {} : { botId: input.botId }),
-        ...(input.runId === undefined ? {} : { runId: input.runId }),
-        ...(input.attemptId === undefined ? {} : { attemptId: input.attemptId }),
-        ...(input.providerInstanceId === undefined
-          ? {}
-          : { providerInstanceId: input.providerInstanceId }),
-      };
-      return usageAttribution.queryAttributedUsage(filter).pipe(Effect.catch(asInternalFault));
-    },
+    ...externalAccounts,
+    [EXODUS_USAGE_QUERY_METHODS.query]: (input) => attributedUsageQuery(usageAttribution, input),
     [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]: (input) =>
       lifecycle
         .inspectArchiveImpact(input.botId)

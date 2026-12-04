@@ -13,7 +13,10 @@ import {
   type AutomationRuleProposal,
 } from "@exodus/contracts/automation";
 import type { ObservationRule, ObservationSubscription } from "@exodus/contracts/observation";
-import type { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
+import {
+  BUILTIN_OBSERVATION_SOURCE_KINDS as builtins,
+  type EnvironmentSourceRegistry,
+} from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -24,6 +27,7 @@ import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
 import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
 import { readSubscriptionInTx } from "../../observation/truth/observationStore.ts";
 import {
+  canonicalObservationSourceKind,
   isSupportedObservationSourceKind,
   unsupportedSourceKindError,
 } from "../../observation/subscription/sourceKindSupport.ts";
@@ -155,6 +159,7 @@ export function evaluateAutomationGrant(input: {
         return target.kind === audience.kind;
     }
   };
+  const subscriptionKind = canonicalObservationSourceKind(subscription.sourceKind);
   const source =
     input.liveSourceRead &&
     (subscription.ownerKind !== "user_private" ||
@@ -164,7 +169,8 @@ export function evaluateAutomationGrant(input: {
     ceiling.sourceSelectors.some((selector) => {
       if (
         selector.ownerKind !== subscription.ownerKind ||
-        (selector.sourceKind !== undefined && selector.sourceKind !== subscription.sourceKind)
+        (selector.sourceKind !== undefined &&
+          canonicalObservationSourceKind(selector.sourceKind) !== subscriptionKind)
       )
         return false;
       switch (selector.ownerKind) {
@@ -187,7 +193,9 @@ export function evaluateAutomationGrant(input: {
   const execution =
     grant.revokedAt === null &&
     grant.botId === rule.responsibleBotId &&
-    ceiling.triggers.includes(subscription.sourceKind) &&
+    ceiling.triggers.some(
+      (trigger) => canonicalObservationSourceKind(trigger) === subscriptionKind,
+    ) &&
     ceiling.allowedAudiences.some(sameAudience) &&
     (action.executorKind !== "bot_worker" || action.audience.kind !== "restricted_work") &&
     ceiling.allowedActions.some((allowed) => {
@@ -203,8 +211,7 @@ export function evaluateAutomationGrant(input: {
     intervalMs >= ceiling.minIntervalMs &&
     rule.maxWakesPerWindow <= ceiling.maxRunsPerWindow &&
     rule.quotaWindowMs >= ceiling.quotaWindowMs &&
-    ((subscription.sourceKind !== "webhook" && subscription.sourceKind !== "builtin.webhook") ||
-      ceiling.allowWebhook) &&
+    (subscriptionKind !== builtins.webhook || ceiling.allowWebhook) &&
     (!rule.offlineCatchupEnabled || ceiling.allowOfflineCatchup);
   const resolvedReportTarget = resolvedRuleReportTarget(rule);
   const reportTarget =
