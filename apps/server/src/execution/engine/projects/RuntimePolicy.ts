@@ -39,7 +39,6 @@ export {
 
 export const RuntimePolicyFailureReason = Schema.Literals([
   "missing_record",
-  "rejected",
   "storage",
   "enumeration",
   "snapshot_read",
@@ -144,7 +143,9 @@ export function isolatedWorkerWorkspaceCwd(input: {
 type AdmittedIsolatedLookup =
   | { readonly _tag: "skip" }
   | { readonly _tag: "cwd"; readonly cwd: string }
-  | { readonly _tag: "missing" }
+  | { readonly _tag: "missing_id" }
+  | { readonly _tag: "missing_row" }
+  | { readonly _tag: "empty" }
   | { readonly _tag: "read_failed"; readonly cause: unknown };
 
 const readAdmittedIsolatedCwd = Effect.fn("RuntimePolicyV2.readAdmittedIsolatedCwd")(function* (
@@ -152,7 +153,7 @@ const readAdmittedIsolatedCwd = Effect.fn("RuntimePolicyV2.readAdmittedIsolatedC
 ): Effect.fn.Return<AdmittedIsolatedLookup> {
   if (isolatedWorkerAttemptId(projectId) === undefined) return { _tag: "skip" };
   const snapshotId = yield* DispatchExecutionSnapshot;
-  if (snapshotId === undefined) return { _tag: "missing" };
+  if (snapshotId === undefined) return { _tag: "missing_id" };
   const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
   if (Option.isNone(sql)) return { _tag: "read_failed", cause: "Sql client unavailable." };
   const snapshot = yield* readExecutionSnapshot({ snapshotId }).pipe(
@@ -161,10 +162,11 @@ const readAdmittedIsolatedCwd = Effect.fn("RuntimePolicyV2.readAdmittedIsolatedC
     Effect.catch((cause) => Effect.succeed({ ok: false as const, cause })),
   );
   if (!snapshot.ok) return { _tag: "read_failed", cause: snapshot.cause };
-  const cwd = snapshot.value?.workspaceIdentity.cwd;
+  if (snapshot.value === undefined) return { _tag: "missing_row" };
+  const cwd = snapshot.value.workspaceIdentity.cwd;
   return typeof cwd === "string" && cwd.trim().length > 0
     ? { _tag: "cwd", cwd: cwd.trim() }
-    : { _tag: "missing" };
+    : { _tag: "empty" };
 });
 
 const resolveCwd = Effect.fn("RuntimePolicyV2.resolveCwd")(function* (
@@ -173,6 +175,12 @@ const resolveCwd = Effect.fn("RuntimePolicyV2.resolveCwd")(function* (
 ) {
   const providerInstanceId = input.modelSelection.instanceId;
   const admitted = yield* readAdmittedIsolatedCwd(input.thread.projectId);
+  const isolatedCwd = isolatedWorkerWorkspaceCwd({
+    projectId: input.thread.projectId,
+    threadWorktreePath: input.thread.worktreePath,
+    admittedCwd: admitted._tag === "cwd" ? admitted.cwd : null,
+  });
+  if (isolatedCwd !== null) return isolatedCwd;
   if (admitted._tag === "read_failed") {
     return yield* new RuntimePolicyResolveError({
       projectId: input.thread.projectId,
@@ -181,19 +189,19 @@ const resolveCwd = Effect.fn("RuntimePolicyV2.resolveCwd")(function* (
       cause: admitted.cause,
     });
   }
-  const isolatedCwd = isolatedWorkerWorkspaceCwd({
-    projectId: input.thread.projectId,
-    threadWorktreePath: input.thread.worktreePath,
-    admittedCwd: admitted._tag === "cwd" ? admitted.cwd : null,
-  });
-  if (isolatedCwd !== null) return isolatedCwd;
   const { projectId } = input.thread;
   if (isolatedWorkerAttemptId(projectId) !== undefined) {
+    const cause =
+      admitted._tag === "missing_id"
+        ? "Isolated worker snapshot was not admitted."
+        : admitted._tag === "missing_row"
+          ? "Isolated worker snapshot was not found."
+          : "Isolated worker snapshot has no workspace.";
     return yield* new RuntimePolicyResolveError({
       projectId,
       providerInstanceId,
       reason: "missing_record",
-      cause: "Missing isolated worker cwd.",
+      cause,
     });
   }
   const project = yield* projects.get(projectId).pipe(

@@ -244,7 +244,8 @@ const layerPiRegistry = Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegi
   getInstance: (instanceId) => Effect.succeed(providerInstanceFor(instanceId)),
 });
 
-const frozenSnapshot = Schema.decodeSync(ExecutionSnapshot)({
+const decodeExecutionSnapshot = Schema.decodeSync(ExecutionSnapshot);
+const frozenSnapshot = decodeExecutionSnapshot({
   snapshotId: "accepted",
   bindingId: "binding",
   bindingGeneration: 1,
@@ -576,7 +577,7 @@ it.effect(
         SELECT binding_id AS bindingId, conversation_id AS conversationId
         FROM exodus_execution_bindings LIMIT 1
       `;
-      const snapshot = Schema.decodeSync(ExecutionSnapshot)({
+      const snapshot = decodeExecutionSnapshot({
         ...frozenSnapshot,
         snapshotId: "snapshot-isolated",
         bindingId: binding!.bindingId,
@@ -608,6 +609,17 @@ it.effect(
       assert.equal(admitted.cwd, isolatedCwd);
       assert.equal(admitted.workspaceResolution?.cwdSource, "override");
       yield* sql`ALTER TABLE exodus_execution_snapshots RENAME TO unavailable_snapshots`;
+      const keptWorktree = yield* policy
+        .resolve({
+          thread: {
+            ...makeThread({ now, worktreePath: isolatedCwd }),
+            id: ThreadId.make("thread:isolated-worker"),
+            projectId: ProjectId.make("exodus-isolated-worker:attempt-1"),
+          },
+          modelSelection,
+        })
+        .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshot.snapshotId));
+      assert.equal(keptWorktree.cwd, isolatedCwd);
       const snapshotRead = yield* Effect.flip(
         policy
           .resolve({
@@ -624,6 +636,25 @@ it.effect(
       assert.equal(dispatchFailureAction(snapshotRead, true).action, "retry");
       assert.notEqual(String(snapshotRead.cause).includes("Missing isolated worker cwd."), true);
       yield* sql`ALTER TABLE unavailable_snapshots RENAME TO exodus_execution_snapshots`;
+      const missingRow = yield* Effect.flip(
+        policy
+          .resolve({
+            thread: {
+              ...makeThread({ now, worktreePath: null }),
+              id: ThreadId.make("thread:isolated-worker"),
+              projectId: ProjectId.make("exodus-isolated-worker:attempt-1"),
+            },
+            modelSelection,
+          })
+          .pipe(
+            Effect.provideService(
+              DispatchExecutionSnapshot,
+              ExecutionSnapshotId.make("snapshot-absent"),
+            ),
+          ),
+      );
+      assert.equal(missingRow.reason, "missing_record");
+      assert.equal(String(missingRow.cause).includes("not found"), true);
       const missingRecord = yield* Effect.flip(
         policy.resolve({
           thread: {
@@ -635,7 +666,17 @@ it.effect(
         }),
       );
       assert.equal(missingRecord.reason, "missing_record");
+      assert.equal(String(missingRecord.cause).includes("not admitted"), true);
+      assert.notEqual(String(missingRecord.cause), String(missingRow.cause));
       assert.equal(dispatchFailureAction(missingRecord, true).action, "fail");
+      assert.equal(dispatchFailureAction(missingRow, true).action, "fail");
+      assert.equal(
+        dispatchFailureAction(
+          { reason: "missing_record", cause: "Missing isolated worker cwd." },
+          true,
+        ).action,
+        "retry",
+      );
     }).pipe(
       Effect.scoped,
       Effect.provide(

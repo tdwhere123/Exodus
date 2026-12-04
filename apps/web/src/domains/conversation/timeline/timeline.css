@@ -62,7 +62,8 @@
   max-inline-size: 100%;
 }
 
-[data-slot="conversation-timeline-message"][data-search-highlighted="true"] {
+[data-slot="conversation-timeline-message"][data-search-highlighted="true"],
+[data-slot="conversation-timeline-message"][data-selected="true"] {
   border-radius: var(--ex-radius-card);
   background: var(--ex-surface-subtle);
   outline: 2px solid var(--ex-focus-ring);

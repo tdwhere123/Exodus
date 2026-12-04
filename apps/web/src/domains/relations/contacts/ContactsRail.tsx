@@ -394,6 +394,11 @@ export function ContactsRail({
         />
       </div>
       <div data-relation="contacts-scroll">
+        {chatSearchStatus === "pending" ? (
+          <p data-relation="contact-empty" data-chat-search-status="pending" role="status">
+            <T>Searching conversations</T>
+          </p>
+        ) : null}
         {chatSearchStatus === "error" ? (
           <p data-relation="contact-empty" data-chat-search-status="error" role="alert">
             <T>Search failed</T>
@@ -401,7 +406,7 @@ export function ContactsRail({
         ) : null}
         {chatSearchStatus === "limited" && chatHits.length === 0 ? (
           <p data-relation="contact-empty" data-chat-search-status="limited">
-            <T>No matches in loaded messages. Full history search is unavailable.</T>
+            <T>Other conversations were not fully searched.</T>
           </p>
         ) : null}
         {noMatches ? (

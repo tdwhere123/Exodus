@@ -78,6 +78,7 @@ interface TimelineRowProps {
   readonly onMarkChapterHere?: ((item: TimelineWindowItem) => void) | undefined;
   readonly onForkFromHere?: ((item: TimelineWindowItem) => void) | undefined;
   readonly onSelectCommittedTurn?: ((item: TimelineWindowItem) => void) | undefined;
+  readonly selectedCommittedTurn?: TimelineWindowItem | null;
 }
 
 function ToolTraceRow({
@@ -127,11 +128,13 @@ function Message({
   latestKey,
   environmentId,
   onSelectCommittedTurn,
+  selectedCommittedTurn,
 }: {
   readonly row: TimelineWindowItem;
   readonly latestKey: string | undefined;
   readonly environmentId: EnvironmentId | null;
   readonly onSelectCommittedTurn: TimelineRowProps["onSelectCommittedTurn"];
+  readonly selectedCommittedTurn: TimelineRowProps["selectedCommittedTurn"];
 }) {
   const item = row.item;
   const gt = useGT();
@@ -148,12 +151,18 @@ function Message({
     row.runId !== null &&
     item.status === "completed" &&
     !streaming;
+  const selected =
+    selectedCommittedTurn != null &&
+    selectedCommittedTurn.turnItemId === row.turnItemId &&
+    selectedCommittedTurn.bindingId === row.bindingId;
   return (
     <article
       data-slot="conversation-timeline-message"
       data-timeline-latest={latestKey}
       data-author={item.type === "user_message" ? "user" : "assistant"}
       data-committed-turn={committed ? "" : undefined}
+      data-selected={selected ? "true" : undefined}
+      aria-pressed={committed ? selected : undefined}
       aria-label={item.type === "user_message" ? gt("Your message") : gt("Assistant message")}
       onClick={committed ? () => onSelectCommittedTurn(row) : undefined}
     >
@@ -190,6 +199,7 @@ export function TimelineRow({
   onRespondApproval,
   onRespondUserInput,
   onSelectCommittedTurn,
+  selectedCommittedTurn,
 }: TimelineRowProps) {
   const gt = useGT();
   switch (row.kind) {
@@ -327,6 +337,7 @@ export function TimelineRow({
               latestKey={latestKey}
               environmentId={environmentId}
               onSelectCommittedTurn={onSelectCommittedTurn}
+              selectedCommittedTurn={selectedCommittedTurn}
             />
           ) : turn.type === "approval_request" || turn.type === "user_input_request" ? (
             <TimelineRuntimeRequestCard

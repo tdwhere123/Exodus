@@ -53,6 +53,43 @@ it("keeps unviewed work deliveries in Activity without adding to pending attenti
   expect(projection.card.pendingItems).toEqual([]);
 });
 
+it("does not offer Retry for an unconfirmed Worker and still offers it after a committed failure", () => {
+  const unknownWork = workItem("waiting", "unknown_outcome");
+  const unknownAttempt = { ...attempt, phase: "dispatch_unknown" as const };
+  const unknownProjection = projectAttention({
+    domainState: {
+      ...emptyDomainProjectionState,
+      workItems: { [unknownWork.workItemId]: unknownWork },
+      workAttempts: { [unknownAttempt.attemptId]: unknownAttempt },
+    },
+    observationState: emptyObservation,
+  });
+  const unknownRow = unknownProjection.card.pendingItems[0];
+  expect(unknownRow?.action).toMatchObject({ kind: "work", canRetry: false });
+  expect(unknownRow).toBeDefined();
+  if (unknownRow) {
+    expect(buildAttentionCommand(unknownRow, requestId, { kind: "retry" })).toBeNull();
+  }
+
+  const failedWork = workItem("waiting", "failed");
+  const failedAttempt = {
+    ...attempt,
+    phase: "result_committed" as const,
+    terminalOutcome: "failed" as const,
+    failureReason: "Isolated worker snapshot was not found.",
+  };
+  const failedProjection = projectAttention({
+    domainState: {
+      ...emptyDomainProjectionState,
+      workItems: { [failedWork.workItemId]: failedWork },
+      workAttempts: { [failedAttempt.attemptId]: failedAttempt },
+    },
+    observationState: emptyObservation,
+  });
+  const failedRow = failedProjection.card.pendingItems[0];
+  expect(failedRow?.action).toMatchObject({ kind: "work", canRetry: true });
+});
+
 it.each(["failed", "user_decision", "unknown_outcome"])(
   "shows the WorkItem waiting for %s",
   (waitingReason) => {

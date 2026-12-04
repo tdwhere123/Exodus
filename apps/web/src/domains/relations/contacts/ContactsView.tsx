@@ -30,7 +30,7 @@ import {
 import { Skeleton } from "~/ui/layout/skeleton";
 import { ContactsRail } from "./ContactsRail";
 import { mapDomainProjectionToContacts } from "./contactsProjection";
-import { useContactChatSearch } from "./useContactChatSearch";
+import { conversationSearchTitles, useContactChatSearch } from "./useContactChatSearch";
 import "./contacts.css";
 
 export interface ContactsViewProps extends ViewProps<"contacts"> {
@@ -139,11 +139,13 @@ export default function ContactsView({
   const chatConversationIds = Object.values(domain.state.conversations).map(
     (conversation) => conversation.conversationId,
   );
+  const chatTitles = conversationSearchTitles(domain.state);
   const chatSearch = useContactChatSearch({
     environmentId: targetEnvironmentId,
     query: chatQuery,
     conversationIds: chatConversationIds,
     activeConversationId: activeTarget?.conversationId ?? null,
+    titles: chatTitles,
   });
 
   const providers =
@@ -250,7 +252,7 @@ export default function ContactsView({
   }
   const chatHits = chatSearch.hits.map((hit) => ({
     ...hit,
-    title: titleByConversationId.get(hit.conversationId) ?? hit.snippet,
+    title: hit.title.trim() || titleByConversationId.get(hit.conversationId) || hit.title,
   }));
 
   const handleSelectBot = (botId: string) => {

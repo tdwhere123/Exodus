@@ -424,10 +424,16 @@ export const markAttemptDispatchUnknownInTx = Effect.fn("ExodusWorkStore.markDis
     const changes: DomainProjectionChange[] = changed ? [workAttemptChange(attempt)] : [];
     if (input.wait === true) {
       const work = yield* requireEntity(yield* readWorkItemInTx(existing.workItemId));
-      const waiting = waitForUnknownDispatch(work, existing.attemptId, now);
-      if (waiting !== work) {
-        yield* updateWorkItemRow(waiting, work.version);
-        changes.push(workItemChange(waiting));
+      const held = waitForUnknownDispatch(
+        work,
+        existing.attemptId,
+        now,
+        DeliveryId.make(uuidV4Unsafe()),
+      );
+      if (held.delivery !== null) {
+        yield* updateWorkItemRow(held.workItem, work.version);
+        yield* insertWorkDeliveryRow(held.delivery);
+        changes.push(workItemChange(held.workItem), workDeliveryChange(held.delivery));
       }
     }
     return { attempt, changed, changes };

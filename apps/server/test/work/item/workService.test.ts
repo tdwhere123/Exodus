@@ -352,8 +352,8 @@ it.effect(
               return yield* new RuntimePolicyResolveError({
                 projectId: ProjectId.make("exodus-isolated-worker:rejected"),
                 providerInstanceId: ProviderInstanceId.make("pi-main"),
-                reason: "rejected",
-                cause: "Worker execution was rejected.",
+                reason: "missing_record",
+                cause: "Isolated worker snapshot was not found.",
               });
             }
             if (dispatchMode === "unconfirmed") {
@@ -403,7 +403,7 @@ it.effect(
       expect(yield* readWorkAttemptInTx(rejectedDecoded.attempt.attemptId)).toMatchObject({
         phase: "result_committed",
         terminalOutcome: "failed",
-        failureReason: "Worker execution was rejected.",
+        failureReason: "Isolated worker snapshot was not found.",
       });
       expect(yield* readWorkItemInTx(rejectedDecoded.workItem.workItemId)).toMatchObject({
         status: "waiting",
@@ -437,6 +437,9 @@ it.effect(
         status: "waiting",
         waitingReason: "unknown_outcome",
       });
+      expect(
+        (yield* listWorkDeliveriesForItemInTx(unconfirmedDecoded.workItem.workItemId))[0]?.kind,
+      ).toBe("waiting_notice");
       // Keep ExecutionSnapshot schema referenced for strict type check verification.
       expect(isExecutionSnapshot(snapshot)).toBe(true);
     }).pipe(

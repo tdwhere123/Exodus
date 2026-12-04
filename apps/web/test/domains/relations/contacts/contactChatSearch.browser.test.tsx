@@ -48,6 +48,7 @@ function SearchProbe({ query }: { readonly query: string }) {
     query,
     conversationIds: conversations,
     activeConversationId: active,
+    titles: new Map([[active, "Open conversation"]]),
   });
   return (
     <GTProvider locale="en" translations={{ en: {} }}>
@@ -72,9 +73,10 @@ it("shows a match that exists only in the active conversation beyond the first t
       : { _tag: "Success", value: { hits: [] } },
   );
   await using screen = await render(<SearchProbe query="rollout" />);
-  await expect
-    .element(screen.getByRole("button", { name: /only in the open conversation/ }))
-    .toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /Open conversation/ })).toBeVisible();
+  expect(screen.container.querySelector("[data-relation='contact-name']")?.textContent).toBe(
+    "Open conversation",
+  );
   expect(screen.container.querySelector("[data-chat-scope='current']")).not.toBeNull();
   const called = search.mock.calls.map(
     (call) => (call[0] as { input: { conversationId: ConversationId } }).input.conversationId,
@@ -94,6 +96,49 @@ it("searches the open conversation for a one-character query", async () => {
   );
   expect(called.length).toBeGreaterThan(0);
   expect(called.every((conversationId) => conversationId === active)).toBe(true);
+});
+
+it("shows that a conversation search is still running", async () => {
+  search.mockReset();
+  search.mockImplementation(() => new Promise(() => undefined));
+  await using screen = await render(<SearchProbe query="rollout" />);
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Searching conversations");
+  expect(screen.container.textContent).not.toContain("No matching neighbors or rooms");
+  expect(screen.container.textContent).not.toContain("No matches in loaded messages");
+});
+
+it("says other conversations were not fully searched when the search is limited and empty", async () => {
+  search.mockReset();
+  search.mockImplementation(async () => ({ _tag: "Success", value: { hits: [] } }));
+  const ids = [...conversations, ConversationId.make("conversation-14")];
+  function LimitedProbe() {
+    const result = useContactChatSearch({
+      environmentId: EnvironmentId.make("env-1"),
+      query: "rollout",
+      conversationIds: ids,
+      activeConversationId: ids[13]!,
+      titles: new Map(ids.map((id, index) => [id, `Conversation ${index + 1}`])),
+    });
+    return (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ContactsRail
+          bots={[]}
+          rooms={[]}
+          mainBotId={null}
+          searchQuery="rollout"
+          chatHits={result.hits}
+          chatSearchStatus={result.status}
+          onSelectBot={() => undefined}
+          onSelectRoom={() => undefined}
+        />
+      </GTProvider>
+    );
+  }
+  await using screen = await render(<LimitedProbe />);
+  await expect
+    .poll(() => screen.container.textContent)
+    .toContain("Other conversations were not fully searched.");
+  expect(screen.container.textContent).not.toContain("No matches in loaded messages");
 });
 
 it("shows a search failure instead of an empty result", async () => {

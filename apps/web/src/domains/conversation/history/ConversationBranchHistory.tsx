@@ -124,27 +124,6 @@ function defaultCreateRequestId(): string {
   return `chapter-req-${fallbackRequestCounter}`;
 }
 
-function resolveChapterCreationContext(
-  explicitTarget: ChapterMarkTargetContext | null | undefined,
-  loadedItems: readonly TimelineWindowItem[],
-): ChapterMarkTargetContext | null {
-  if (explicitTarget) return explicitTarget;
-  const latestMessage = [...loadedItems]
-    .reverse()
-    .find((item) => item.item.type === "user_message" || item.item.type === "assistant_message");
-  if (!latestMessage) return null;
-  const text =
-    latestMessage.item.type === "user_message" || latestMessage.item.type === "assistant_message"
-      ? latestMessage.item.text || latestMessage.textPreview
-      : latestMessage.textPreview;
-  return {
-    bindingId: latestMessage.bindingId,
-    turnItemId: latestMessage.turnItemId,
-    anchoredAtIso: latestMessage.createdAt,
-    excerptText: text,
-  };
-}
-
 function extractChapterCommandFailure(
   raw: unknown,
   resolveMessage: ReturnType<typeof useMessages>,
@@ -256,23 +235,17 @@ export function ConversationBranchHistory({
       ? item
       : null;
   const selectedChapterItem = committedTurn(selectedTurn) ?? committedTurn(selectedForkItem);
-  const creationContext = resolveChapterCreationContext(
+  const creationContext =
     chapterTarget ??
-      (selectedChapterItem
-        ? {
-            bindingId: selectedChapterItem.bindingId,
-            turnItemId: selectedChapterItem.turnItemId,
-            anchoredAtIso: selectedChapterItem.createdAt,
-            excerptText: selectedChapterItem.textPreview,
-          }
-        : null),
-    loadedItems,
-  );
-  const forkTarget =
-    committedTurn(selectedTurn) ??
-    committedTurn(selectedForkItem) ??
-    [...loadedItems].reverse().find((item) => committedTurn(item) !== null) ??
-    null;
+    (selectedChapterItem
+      ? {
+          bindingId: selectedChapterItem.bindingId,
+          turnItemId: selectedChapterItem.turnItemId,
+          anchoredAtIso: selectedChapterItem.createdAt,
+          excerptText: selectedChapterItem.textPreview,
+        }
+      : null);
+  const forkTarget = selectedChapterItem;
   const fallbackChapterTitle = gt("Chapter");
   const defaultTitlePreview = creationContext
     ? buildDefaultChapterTitle(
@@ -397,6 +370,11 @@ export function ConversationBranchHistory({
           <WarningCircle size={13} aria-hidden="true" />
           <span>{chapterError}</span>
         </div>
+      ) : null}
+      {onChapterCommand && !creationContext ? (
+        <p data-slot="chapter-create-hint">
+          <T>Select a committed turn to mark a chapter.</T>
+        </p>
       ) : null}
       {onChapterCommand && creationContext ? (
         <form data-slot="chapter-create-form" onSubmit={(event) => void handleCreateMark(event)}>
@@ -533,6 +511,9 @@ export function ConversationBranchHistory({
                 <GitFork aria-hidden />
               </Button>
             ) : null}
+            {forkTarget ? (
+              <span data-slot="history-action-target">{forkTarget.textPreview}</span>
+            ) : null}
 
             {!railHidden ? (
               <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
@@ -597,6 +578,11 @@ export function ConversationBranchHistory({
             >
               <GitFork aria-hidden />
             </Button>
+          ) : null}
+          {forkTarget ? (
+            <span data-slot="history-action-target" data-narrow="">
+              {forkTarget.textPreview}
+            </span>
           ) : null}
           <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
             <PopoverTrigger

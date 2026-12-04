@@ -63,24 +63,37 @@ type WorkerObservation = {
 };
 const encodeWorkerDeliveryJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
-const terminalPolicyReasons = new Set(["missing_record", "rejected"]);
-
 export type DispatchFailureAction =
   | { readonly action: "fail"; readonly reason: string }
   | { readonly action: "retry" }
   | { readonly action: "unknown" };
 
-function terminalPolicyReason(value: unknown): string | null {
-  if (typeof value !== "object" || value === null || !("reason" in value)) return null;
-  const reason = (value as { readonly reason?: unknown }).reason;
-  if (typeof reason !== "string" || !terminalPolicyReasons.has(reason)) return null;
-  const cause = (value as { readonly cause?: unknown }).cause;
-  const detail =
-    typeof cause === "string" ? cause : "Worker dispatch was rejected by runtime policy.";
-  return detail.endsWith(".") ? detail : `${detail}.`;
+function terminalDetail(value: unknown, fallback: string): string {
+  const text = typeof value === "string" && value.trim().length > 0 ? value.trim() : fallback;
+  return text.endsWith(".") ? text : `${text}.`;
 }
 
-/** A missing record or an explicit rejection is final. A lookup failure stays retryable. */
+function terminalDispatchReason(value: unknown): string | null {
+  if (typeof value !== "object" || value === null || !("_tag" in value)) return null;
+  const tagged = value as {
+    readonly _tag?: unknown;
+    readonly reason?: unknown;
+    readonly cause?: unknown;
+    readonly detail?: unknown;
+  };
+  if (tagged._tag === "RuntimePolicyResolveError" && tagged.reason === "missing_record") {
+    return terminalDetail(tagged.cause, "Worker dispatch was rejected by runtime policy.");
+  }
+  if (
+    tagged._tag === "OrchestratorCommandPreviouslyRejectedError" ||
+    tagged._tag === "OrchestratorCommandRejectedError"
+  ) {
+    return terminalDetail(tagged.detail, "Worker dispatch was rejected.");
+  }
+  return null;
+}
+
+/** A confirmed missing record or an explicit command rejection is final. A lookup stays retryable. */
 export function dispatchFailureAction(cause: unknown, willRetry: boolean): DispatchFailureAction {
   const seen = new Set<unknown>();
   const queue: unknown[] = [cause];
@@ -89,7 +102,7 @@ export function dispatchFailureAction(cause: unknown, willRetry: boolean): Dispa
     if (current === null || current === undefined || seen.has(current)) continue;
     if (typeof current !== "object") continue;
     seen.add(current);
-    const terminal = terminalPolicyReason(current);
+    const terminal = terminalDispatchReason(current);
     if (terminal !== null) return { action: "fail", reason: terminal };
     if ("cause" in current) queue.push((current as { readonly cause?: unknown }).cause);
   }

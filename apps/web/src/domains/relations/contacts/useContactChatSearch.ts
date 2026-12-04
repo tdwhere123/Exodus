@@ -1,4 +1,5 @@
 import { makeTimelineSearchRequest } from "@exodus/client-runtime/conversation/timeline";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { TimelineSearchHit } from "@exodus/contracts/conversation";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useEffect, useState } from "react";
@@ -45,11 +46,32 @@ export function planContactChatSearch(input: {
   return { current, others, othersLimited: skipped > 0 };
 }
 
+export function conversationSearchTitles(
+  state: Pick<DomainProjectionState, "conversations" | "bots" | "rooms" | "forks">,
+): ReadonlyMap<ConversationId, string> {
+  const titles = new Map<ConversationId, string>();
+  for (const conversation of Object.values(state.conversations)) {
+    if (conversation.kind === "room") {
+      const name = state.rooms[conversation.roomId]?.name.trim();
+      if (name) titles.set(conversation.conversationId, name);
+      continue;
+    }
+    const name = state.bots[conversation.botId]?.name.trim();
+    if (name) titles.set(conversation.conversationId, name);
+  }
+  for (const fork of Object.values(state.forks)) {
+    const title = fork.title.trim();
+    if (title.length > 0) titles.set(fork.forkConversationId, title);
+  }
+  return titles;
+}
+
 export function useContactChatSearch(input: {
   readonly environmentId: EnvironmentId | null;
   readonly query: string;
   readonly conversationIds: readonly ConversationId[];
   readonly activeConversationId: ConversationId | null;
+  readonly titles?: ReadonlyMap<ConversationId, string>;
 }): {
   readonly hits: readonly ContactChatHit[];
   readonly pending: boolean;
@@ -64,10 +86,14 @@ export function useContactChatSearch(input: {
   const needle = input.query.trim();
   const currentKey = plan.current ?? "";
   const otherKey = plan.others.join("\n");
+  const titleKey =
+    input.titles === undefined
+      ? ""
+      : [...input.titles.entries()].map(([id, title]) => `${id}\t${title}`).join("\n");
   const searchKey =
     input.environmentId === null || (plan.current === null && plan.others.length === 0)
       ? ""
-      : `${input.environmentId}\n${needle}\n${currentKey}\n${otherKey}\n${plan.othersLimited ? "limited" : "full"}`;
+      : `${input.environmentId}\n${needle}\n${currentKey}\n${otherKey}\n${titleKey}\n${plan.othersLimited ? "limited" : "full"}`;
   const [loaded, setLoaded] = useState<{
     readonly key: string;
     readonly hits: readonly ContactChatHit[];
@@ -89,6 +115,14 @@ export function useContactChatSearch(input: {
       })),
     ];
     const othersLimited = plan.othersLimited;
+    const titles = new Map(
+      titleKey.length === 0
+        ? []
+        : titleKey.split("\n").map((line) => {
+            const splitAt = line.indexOf("\t");
+            return [line.slice(0, splitAt) as ConversationId, line.slice(splitAt + 1)] as const;
+          }),
+    );
     void Promise.all(
       targets.map(async (target) => {
         const result = await search(
@@ -106,16 +140,19 @@ export function useContactChatSearch(input: {
         if (result._tag === "Failure") return { failed: true as const, hits: [] };
         return {
           failed: false as const,
-          hits: result.value.hits.map((hit) => ({
-            id: `${hit.conversationId}:${hit.turnItemId}`,
-            conversationId: hit.conversationId,
-            title: "",
-            snippet: hit.snippet,
-            bindingId: hit.bindingId,
-            turnItemId: hit.turnItemId,
-            roomSeq: hit.roomSeq,
-            scope: target.scope,
-          })),
+          hits: result.value.hits.map((hit) => {
+            const title = titles?.get(hit.conversationId)?.trim() ?? "";
+            return {
+              id: `${hit.conversationId}:${hit.turnItemId}`,
+              conversationId: hit.conversationId,
+              title,
+              snippet: hit.snippet,
+              bindingId: hit.bindingId,
+              turnItemId: hit.turnItemId,
+              roomSeq: hit.roomSeq,
+              scope: target.scope,
+            };
+          }),
         };
       }),
     )
@@ -134,7 +171,7 @@ export function useContactChatSearch(input: {
       });
     return () => controller.abort();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- search closes over a stable registry and changes identity every render
-  }, [currentKey, input.environmentId, needle, otherKey, plan.othersLimited, searchKey]);
+  }, [currentKey, input.environmentId, needle, otherKey, plan.othersLimited, searchKey, titleKey]);
 
   const settled = loaded.key === searchKey;
   return {
