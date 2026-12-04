@@ -59,6 +59,7 @@ import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { DEFAULT_EXODUS_THEME_ID } from "~/ui/theme";
 import { SettingsSurface } from "../SettingsSurface";
 import { DeviceHostsSettingsSection } from "../sections/DeviceHostsSettingsSection";
+import { HostResourcePanel } from "../sections/HostResourcePanel";
 import { IssueTrackerSettingsSection } from "../sections/IssueTrackerSettingsSection";
 import type {
   AppearanceSettingsData,
@@ -89,9 +90,14 @@ import {
   mapProfileFromProjection,
   mapProjectsFromState,
   mapSpacesFromStore,
+  EMPTY_USAGE_ATTRIBUTION,
+  botNamesFromProjection,
+  loadingUsageAttribution,
   mapUsageFromSummary,
   resolveEnvironmentUsageSelection,
   resolveHostConnectionStatus,
+  runBotIdsFromAttribution,
+  usageAttributionFromCommand,
   serializeAboutMePersonaDocument,
 } from "./settingsProjection";
 import { createSpacesController, type SpacesController } from "./spacesController";
@@ -263,6 +269,16 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   }
   const selectedEnvFilter = envFilterState.envId === resolvedEnvId ? envFilterState.set : null;
   const usageState = useUsage(usageWindow, selectedEnvFilter, EMPTY_HIDDEN_PROVIDERS);
+  const [usageAttribution, setUsageAttribution] = useState(EMPTY_USAGE_ATTRIBUTION);
+  if (usageAttribution.environmentId !== resolvedEnvId) {
+    setUsageAttribution(
+      resolvedEnvId ? loadingUsageAttribution(resolvedEnvId) : EMPTY_USAGE_ATTRIBUTION,
+    );
+  }
+  const readUsageAttribution = useAtomCommand(exodusStreams.usageQuery, { reportFailure: false });
+  const refreshUsageRates = useAtomCommand(serverEnvironment.refreshUsageRates, {
+    reportFailure: false,
+  });
 
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const readPersonaCurrent = useAtomCommand(exodusStreams.personaCurrent, {
@@ -324,6 +340,21 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
       });
     return detach;
   });
+
+  const loadUsageAttribution = useEffectEvent((envId: EnvironmentId, signal: AbortSignal) => {
+    void readUsageAttribution({ environmentId: envId, input: {} }, { signal }).then((result) => {
+      if (signal.aborted) return;
+      setUsageAttribution(usageAttributionFromCommand(envId, result));
+    });
+  });
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Loads exodus.usage.query when the connected environment changes and drops the in-flight read on unmount.
+  useEffect(() => {
+    if (!resolvedEnvId) return;
+    const controller = new AbortController();
+    loadUsageAttribution(resolvedEnvId, controller.signal);
+    return () => controller.abort();
+  }, [resolvedEnvId]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Synchronize external Persona "about_me" document and attach persistent autosave listener on mount or environment change.
   useEffect(() => {
@@ -428,11 +459,16 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     },
   };
 
+  const activeAttribution =
+    usageAttribution.environmentId === resolvedEnvId ? usageAttribution : EMPTY_USAGE_ATTRIBUTION;
   const usage = mapUsageFromSummary({
     windowDays: usageWindowDays,
     usageSummary,
     usageResolution,
     isLoading: usageState.isPending,
+    attribution: activeAttribution,
+    botNames: botNamesFromProjection(domainProjection.state.bots),
+    providers: serverProviders,
   });
 
   const isDesktop = typeof window !== "undefined" && Boolean(window.desktopBridge);
@@ -664,6 +700,19 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         usage={usage}
         onChangeUsageWindow={handleChangeUsageWindow}
         onRefreshUsage={() => void usageState.refresh(usageWindow)}
+        onRefreshUsageRates={() => {
+          if (!resolvedEnvId) return;
+          void refreshUsageRates({ environmentId: resolvedEnvId, input: {} }).then((result) => {
+            if (result._tag === "Success") void usageState.refresh(usageWindow);
+          });
+        }}
+        hostResourcesSlot={
+          <HostResourcePanel
+            environmentId={resolvedEnvId}
+            botNames={botNamesFromProjection(domainProjection.state.bots)}
+            runBotIds={runBotIdsFromAttribution(activeAttribution.response)}
+          />
+        }
         devices={devices}
         environmentId={resolvedEnvId}
         environmentLabel={activeEnv?.label}

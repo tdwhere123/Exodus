@@ -1,10 +1,77 @@
-import type { UsageSummary } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
+import type { AttributedUsageQueryResponse, UsageSummary } from "@exodus/contracts/execution";
+import {
+  aggregateAttributedUsage,
+  summarizeUsageEntries,
+  type AttributedTokenTotals,
+  type AttributedUsageEntry,
+  type AttributedUsageSummary,
+} from "@exodus/shared/exodusUsageAttribution";
 
-import type { UsageBreakdownRow, UsageSettingsData, UsageWindowDays } from "../settingsTypes";
+import type {
+  UsageAttributionStatus,
+  UsageBreakdownRow,
+  UsagePricingState,
+  UsageProviderQuota,
+  UsageSettingsData,
+  UsageTrendPoint,
+  UsageWindowDays,
+} from "../settingsTypes";
 import {
   resolveUsageTotalsAndCompleteness,
   type UsageProjectionResult,
 } from "./personaProfileAdapter";
+
+export interface UsageAttributionState {
+  readonly environmentId: string | null;
+  readonly status: UsageAttributionStatus;
+  readonly response: AttributedUsageQueryResponse | null;
+}
+
+export const EMPTY_USAGE_ATTRIBUTION: UsageAttributionState = {
+  environmentId: null,
+  status: "idle",
+  response: null,
+};
+
+const EMPTY_PRICING: UsagePricingState = {
+  status: "unknown",
+  source: null,
+  fetchedAt: null,
+  knownModels: null,
+};
+
+export function loadingUsageAttribution(environmentId: string): UsageAttributionState {
+  return { environmentId, status: "loading", response: null };
+}
+
+export function usageAttributionFromCommand(
+  environmentId: string,
+  result: { readonly _tag: "Success"; readonly value: AttributedUsageQueryResponse } | { readonly _tag: "Failure" },
+): UsageAttributionState {
+  if (result._tag !== "Success") {
+    return { environmentId, status: "unavailable", response: null };
+  }
+  return { environmentId, status: "ready", response: result.value };
+}
+
+export function botNamesFromProjection(
+  bots: Readonly<Record<string, { readonly botId: string; readonly name: string }>> | null | undefined,
+): ReadonlyMap<string, string> {
+  const names = new Map<string, string>();
+  if (!bots) return names;
+  for (const bot of Object.values(bots)) names.set(bot.botId, bot.name);
+  return names;
+}
+
+export function runBotIdsFromAttribution(
+  response: AttributedUsageQueryResponse | null | undefined,
+): ReadonlyMap<string, string> {
+  const owners = new Map<string, string>();
+  if (!response) return owners;
+  for (const entry of response.entries) owners.set(entry.runId, entry.botId);
+  return owners;
+}
 
 function sumBucketTokens(bucket: UsageSummary["buckets"][number]): number {
   return (
@@ -22,10 +89,29 @@ export function mapUsageFromSummary(input: {
   readonly isLoading?: boolean | undefined;
   readonly byBot?: ReadonlyArray<UsageBreakdownRow> | undefined;
   readonly botAttributionAvailable?: boolean | undefined;
+  readonly attribution?: UsageAttributionState | undefined;
+  readonly botNames?: ReadonlyMap<string, string> | undefined;
+  readonly providers?:
+    | ReadonlyArray<Pick<ServerProvider, "instanceId" | "displayName" | "driver" | "usageLimits">>
+    | null
+    | undefined;
 }): UsageSettingsData {
   const summary = input.usageSummary;
   const completeness = input.usageResolution.completeness;
   const isComplete = completeness === "complete";
+  const attributionRows = mapAttributionRows(input.attribution, input.botNames);
+  const shared = {
+    byBot: attributionRows?.byBot ?? input.byBot ?? [],
+    byRun: attributionRows?.byRun ?? [],
+    byAttempt: attributionRows?.byAttempt ?? [],
+    trend: mapUsageTrend(summary, isComplete),
+    providerQuotas: mapProviderQuotas(input.providers),
+    pricing: mapUsagePricing(summary),
+    botAttributionAvailable: attributionRows
+      ? true
+      : Boolean(input.botAttributionAvailable),
+    attributionStatus: input.attribution?.status ?? (input.botAttributionAvailable ? "ready" : "idle"),
+  } as const;
 
   if (!summary) {
     return {
@@ -37,8 +123,7 @@ export function mapUsageFromSummary(input: {
       totalSessions: null,
       byModel: [],
       byProvider: [],
-      byBot: input.byBot ?? [],
-      botAttributionAvailable: Boolean(input.botAttributionAvailable),
+      ...shared,
       isLoading: input.isLoading,
     };
   }
@@ -151,10 +236,299 @@ export function mapUsageFromSummary(input: {
     totalSessions: isComplete ? totalSessions : null,
     byModel,
     byProvider,
-    byBot: input.byBot ?? [],
-    botAttributionAvailable: Boolean(input.botAttributionAvailable),
+    ...shared,
     isLoading: input.isLoading,
   };
+}
+
+function attributedTokenTotal(totals: AttributedTokenTotals): number {
+  // Reasoning tokens are already inside output for priced summaries. Keep the same sum here.
+  return (
+    totals.inputTokens + totals.cachedInputTokens + totals.cacheCreationTokens + totals.outputTokens
+  );
+}
+
+function tokensFromAttribution(summary: AttributedUsageSummary): number | null {
+  if (summary.exactTotals === null) return null;
+  return attributedTokenTotal(summary.exactTotals);
+}
+
+function recordsFromAttribution(summary: AttributedUsageSummary): number | null {
+  if (summary.completeness !== "complete") return null;
+  return summary.knownRunCount;
+}
+
+function breakdownFromAttribution(input: {
+  readonly id: string;
+  readonly label: string;
+  readonly detail?: string | undefined;
+  readonly summary: AttributedUsageSummary;
+  readonly workerAttempt?: boolean | undefined;
+}): UsageBreakdownRow {
+  return {
+    id: input.id,
+    label: input.label,
+    ...(input.detail ? { detail: input.detail } : {}),
+    tokens: tokensFromAttribution(input.summary),
+    costUsd: null,
+    records: recordsFromAttribution(input.summary),
+    completeness: input.summary.completeness,
+    ...(input.workerAttempt ? { workerAttempt: true } : {}),
+  };
+}
+
+function sortByTokens(rows: readonly UsageBreakdownRow[]): UsageBreakdownRow[] {
+  return [...rows].sort((left, right) => (right.tokens ?? -1) - (left.tokens ?? -1));
+}
+
+function mapAttributionRows(
+  attribution: UsageAttributionState | undefined,
+  botNames: ReadonlyMap<string, string> | undefined,
+): {
+  readonly byBot: readonly UsageBreakdownRow[];
+  readonly byRun: readonly UsageBreakdownRow[];
+  readonly byAttempt: readonly UsageBreakdownRow[];
+} | null {
+  if (!attribution || attribution.status !== "ready" || attribution.response === null) return null;
+  const projected = aggregateAttributedUsage(attribution.response.entries);
+  const nameOf = (botId: string) => botNames?.get(botId) ?? botId;
+  const byBot = sortByTokens(
+    projected.byBot.map((group) =>
+      breakdownFromAttribution({
+        id: group.botId,
+        label: nameOf(group.botId),
+        summary: group,
+      }),
+    ),
+  );
+  const runs = new Map<string, AttributedUsageEntry[]>();
+  for (const entry of projected.botEntries) {
+    const list = runs.get(entry.runId);
+    if (list) list.push(entry);
+    else runs.set(entry.runId, [entry]);
+  }
+  const byRun = sortByTokens(
+    [...runs.entries()].map(([runId, entries]) => {
+      const summary = summarizeUsageEntries(entries);
+      const botId = entries[0]?.botId ?? runId;
+      return breakdownFromAttribution({
+        id: runId,
+        label: runId,
+        detail: nameOf(botId),
+        summary,
+      });
+    }),
+  );
+  const byAttempt = sortByTokens(
+    projected.byAttempt.map((group) => {
+      const entries = projected.botEntries.filter(
+        (entry) => entry.botId === group.botId && entry.attemptId === group.attemptId,
+      );
+      const workerAttempt = entries.length > 0 && entries.every((entry) => entry.bindingKind === "ephemeral_worker");
+      return breakdownFromAttribution({
+        id: `${group.botId}:${group.attemptId}`,
+        label: group.attemptId,
+        detail: nameOf(group.botId),
+        summary: group,
+        ...(workerAttempt ? { workerAttempt: true } : {}),
+      });
+    }),
+  );
+  return { byBot, byRun, byAttempt };
+}
+
+function mapUsageTrend(
+  summary: UsageSummary | null | undefined,
+  isComplete: boolean,
+): readonly UsageTrendPoint[] {
+  if (!summary) return [];
+  const byDay = new Map<
+    string,
+    { tokens: number; costUsd: number; withholdTokens: boolean; withholdCost: boolean }
+  >();
+  for (const bucket of summary.buckets) {
+    const current = byDay.get(bucket.day) ?? {
+      tokens: 0,
+      costUsd: 0,
+      withholdTokens: false,
+      withholdCost: false,
+    };
+    const bucketIncomplete = !isComplete || (bucket.incompleteRecords ?? 0) > 0;
+    const bucketUnpriced = bucket.unpricedRecords > 0 || bucket.costSource === "unpriced";
+    if (bucketIncomplete) current.withholdTokens = true;
+    else current.tokens += sumBucketTokens(bucket);
+    if (bucketIncomplete || bucketUnpriced) current.withholdCost = true;
+    else current.costUsd += bucket.costUsd;
+    byDay.set(bucket.day, current);
+  }
+  return [...byDay.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([day, point]) => ({
+      id: day,
+      label: day,
+      tokens: point.withholdTokens ? null : point.tokens,
+      costUsd: point.withholdCost ? null : point.costUsd,
+    }));
+}
+
+function mapUsagePricing(summary: UsageSummary | null | undefined): UsagePricingState {
+  if (!summary) return EMPTY_PRICING;
+  const pricing = summary.pricing;
+  if (pricing.status === "unavailable") {
+    return {
+      status: "unavailable",
+      source: pricing.source,
+      fetchedAt: pricing.fetchedAt,
+      knownModels: null,
+    };
+  }
+  return {
+    status: pricing.status,
+    source: pricing.source,
+    fetchedAt: pricing.fetchedAt,
+    knownModels: pricing.knownModels,
+  };
+}
+
+export function mapProviderQuotas(
+  providers:
+    | ReadonlyArray<Pick<ServerProvider, "instanceId" | "displayName" | "driver" | "usageLimits">>
+    | null
+    | undefined,
+): readonly UsageProviderQuota[] {
+  if (!providers || providers.length === 0) return [];
+  const rows: UsageProviderQuota[] = [];
+  for (const provider of providers) {
+    const label = provider.displayName ?? provider.driver;
+    const limits = provider.usageLimits;
+    if (limits === undefined) {
+      rows.push({ id: provider.instanceId, label, usedPercent: null, status: "unknown" });
+      continue;
+    }
+    if (limits.unavailable) {
+      rows.push({
+        id: provider.instanceId,
+        label,
+        usedPercent: null,
+        status: "unavailable",
+        ...(limits.unavailable.message ? { detail: limits.unavailable.message } : {}),
+      });
+      continue;
+    }
+    if (limits.windows.length === 0) {
+      rows.push({
+        id: provider.instanceId,
+        label,
+        usedPercent: null,
+        status: limits.zeroSpendCap === true ? "zero-cap" : "unknown",
+      });
+      continue;
+    }
+    for (const window of limits.windows) {
+      rows.push({
+        id: `${provider.instanceId}:${window.id}`,
+        label: `${label} · ${window.label}`,
+        usedPercent: window.usedPercent,
+        status: "measured",
+      });
+    }
+  }
+  return rows;
+}
+
+export interface UsageExportDocument {
+  readonly windowDays: UsageWindowDays;
+  readonly completeness: UsageSettingsData["completeness"];
+  readonly totalTokens: number | null;
+  readonly estimatedCostUsd: number | null;
+  readonly byModel: readonly UsageBreakdownRow[];
+  readonly byProvider: readonly UsageBreakdownRow[];
+  readonly byBot: readonly UsageBreakdownRow[];
+  readonly byRun: readonly UsageBreakdownRow[];
+  readonly byAttempt: readonly UsageBreakdownRow[];
+  readonly trend: readonly UsageTrendPoint[];
+  readonly providerQuotas: readonly UsageProviderQuota[];
+  readonly pricing: UsagePricingState;
+}
+
+export function usageExportDocument(usage: UsageSettingsData): UsageExportDocument {
+  return {
+    windowDays: usage.windowDays,
+    completeness: usage.completeness,
+    totalTokens: usage.totalTokens,
+    estimatedCostUsd: usage.estimatedCostUsd,
+    byModel: usage.byModel,
+    byProvider: usage.byProvider,
+    byBot: usage.byBot,
+    byRun: usage.byRun,
+    byAttempt: usage.byAttempt,
+    trend: usage.trend,
+    providerQuotas: usage.providerQuotas,
+    pricing: usage.pricing,
+  };
+}
+
+export function buildUsageExportJson(usage: UsageSettingsData): string {
+  return JSON.stringify(usageExportDocument(usage), null, 2);
+}
+
+function csvCell(value: string | number | null): string {
+  if (value === null) return "unknown";
+  const text = String(value);
+  if (/[",\n\r]/u.test(text)) return `"${text.replaceAll('"', '""')}"`;
+  return text;
+}
+
+export function buildUsageExportCsv(usage: UsageSettingsData): string {
+  const lines = ["section,id,label,detail,tokens,costUsd,records,completeness"];
+  const pushRow = (
+    section: string,
+    row: {
+      readonly id: string;
+      readonly label: string;
+      readonly detail?: string | undefined;
+      readonly tokens: number | null;
+      readonly costUsd: number | null;
+      readonly records?: number | null | undefined;
+      readonly completeness?: string | undefined;
+    },
+  ) => {
+    lines.push(
+      [
+        section,
+        row.id,
+        row.label,
+        row.detail ?? "",
+        csvCell(row.tokens),
+        csvCell(row.costUsd),
+        csvCell(row.records ?? null),
+        row.completeness ?? "",
+      ].join(","),
+    );
+  };
+  for (const row of usage.byModel) pushRow("model", row);
+  for (const row of usage.byProvider) pushRow("provider", row);
+  for (const row of usage.byBot) pushRow("bot", row);
+  for (const row of usage.byRun) pushRow("run", row);
+  for (const row of usage.byAttempt) pushRow("attempt", row);
+  for (const point of usage.trend) {
+    pushRow("trend", { id: point.id, label: point.label, tokens: point.tokens, costUsd: point.costUsd });
+  }
+  for (const quota of usage.providerQuotas) {
+    lines.push(
+      [
+        "quota",
+        quota.id,
+        quota.label,
+        quota.detail ?? quota.status,
+        "unknown",
+        "unknown",
+        csvCell(quota.status === "measured" ? quota.usedPercent : null),
+        quota.status,
+      ].join(","),
+    );
+  }
+  return lines.join("\n");
 }
 
 export function resolveEnvironmentUsageSelection(input: {

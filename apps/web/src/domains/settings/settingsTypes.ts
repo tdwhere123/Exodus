@@ -329,10 +329,41 @@ export interface UsageBreakdownRow {
   readonly id: string;
   readonly label: string;
   readonly detail?: string | undefined;
+  /** Null withholds an unknown or partial total. A measured zero stays `0`. */
   readonly tokens: number | null;
   readonly costUsd: number | null;
-  readonly records: number;
+  readonly records: number | null;
+  readonly completeness?: UsageCompletenessState | undefined;
+  readonly workerAttempt?: boolean | undefined;
 }
+
+export interface UsageTrendPoint {
+  readonly id: string;
+  readonly label: string;
+  readonly tokens: number | null;
+  readonly costUsd: number | null;
+}
+
+export type UsageQuotaStatus = "measured" | "unknown" | "unavailable" | "zero-cap";
+
+export interface UsageProviderQuota {
+  readonly id: string;
+  readonly label: string;
+  /** Null unless `status` is `measured`. A measured `0` is real usage, not a missing probe. */
+  readonly usedPercent: number | null;
+  readonly status: UsageQuotaStatus;
+  readonly detail?: string | undefined;
+}
+
+export interface UsagePricingState {
+  readonly status: "fresh" | "cached" | "unavailable" | "unknown";
+  readonly source: string | null;
+  readonly fetchedAt: string | null;
+  /** Null when rates were not measured. A fresh catalog with zero models stays `0`. */
+  readonly knownModels: number | null;
+}
+
+export type UsageAttributionStatus = "idle" | "loading" | "ready" | "unavailable";
 
 export interface UsageSettingsData {
   readonly windowDays: UsageWindowDays;
@@ -345,7 +376,13 @@ export interface UsageSettingsData {
   readonly byModel: ReadonlyArray<UsageBreakdownRow>;
   readonly byProvider: ReadonlyArray<UsageBreakdownRow>;
   readonly byBot: ReadonlyArray<UsageBreakdownRow>;
+  readonly byRun: ReadonlyArray<UsageBreakdownRow>;
+  readonly byAttempt: ReadonlyArray<UsageBreakdownRow>;
+  readonly trend: ReadonlyArray<UsageTrendPoint>;
+  readonly providerQuotas: ReadonlyArray<UsageProviderQuota>;
+  readonly pricing: UsagePricingState;
   readonly botAttributionAvailable: boolean;
+  readonly attributionStatus: UsageAttributionStatus;
   readonly isLoading?: boolean | undefined;
 }
 
@@ -483,6 +520,9 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly usage?: UsageSettingsData | undefined;
   readonly onChangeUsageWindow?: ((days: UsageWindowDays) => void) | undefined;
   readonly onRefreshUsage?: (() => void) | undefined;
+  readonly onRefreshUsageRates?: (() => void) | undefined;
+  /** On-demand host resource panel. Mounted only by the diagnostics section. */
+  readonly hostResourcesSlot?: ReactNode | undefined;
   /** Host, paired clients, and speech data and actions. */
   readonly devices: DevicesSettingsData;
   readonly environmentId?: EnvironmentId | null | undefined;

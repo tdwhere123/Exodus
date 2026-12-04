@@ -1299,6 +1299,41 @@
   overflow-wrap: anywhere;
 }
 
+[data-slot="host-resource-charts"] {
+  display: grid;
+  gap: 12px;
+}
+
+[data-slot="host-resource-chart"] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+[data-slot="measured-sparkline"] {
+  width: 100%;
+  height: 48px;
+}
+
+[data-slot="host-process-metrics"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ex-text);
+  font-family: var(--ex-font-mono);
+  font-size: var(--ex-text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="usage-quota"],
+[data-slot="usage-trend"] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-slot="settings-nav-item"],
   [data-slot="view-store-card"],

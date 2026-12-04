@@ -1,5 +1,5 @@
 import { T, Var } from "gt-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
@@ -18,6 +18,7 @@ export interface DiagnosticsSettingsSectionProps {
   readonly onClearCache?: () => void;
   readonly onReclaimDatabase?: (() => void) | undefined;
   readonly onOpenLicenses?: (() => void) | undefined;
+  readonly hostResourcesSlot?: ReactNode | undefined;
 }
 
 export function DiagnosticsSettingsSection({
@@ -28,6 +29,7 @@ export function DiagnosticsSettingsSection({
   onClearCache,
   onReclaimDatabase,
   onOpenLicenses,
+  hostResourcesSlot,
 }: DiagnosticsSettingsSectionProps) {
   const [localCopied, setLocalCopied] = useState(false);
   const [licensesOpen, setLicensesOpen] = useState(false);
@@ -105,6 +107,8 @@ export function DiagnosticsSettingsSection({
           </InsetGroup>
         </FormSection>
       ) : null}
+
+      {hostResourcesSlot}
 
       <FormSection title={<T>Diagnostics</T>}>
         <InsetGroup>

@@ -54,7 +54,15 @@ export {
   type UsageProjectionResult,
 } from "./personaProfileAdapter";
 export { mapDiagnosticsFromResources, type MapDiagnosticsInput } from "./diagnosticsProjection";
-export { mapUsageFromSummary, resolveEnvironmentUsageSelection } from "./usageProjection";
+export {
+  EMPTY_USAGE_ATTRIBUTION,
+  botNamesFromProjection,
+  loadingUsageAttribution,
+  mapUsageFromSummary,
+  resolveEnvironmentUsageSelection,
+  runBotIdsFromAttribution,
+  usageAttributionFromCommand,
+} from "./usageProjection";
 
 export interface SpaceViewCapabilityMetadata {
   readonly kind: ResourceRefKind;
