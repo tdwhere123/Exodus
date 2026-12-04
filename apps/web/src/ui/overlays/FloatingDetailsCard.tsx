@@ -31,7 +31,7 @@ import { Popover, PopoverCreateHandle, PopoverPopup } from "./popover";
 export const FLOATING_DETAILS_CARD_GAP = 12;
 export const FLOATING_DETAILS_CARD_WIDTH = 280;
 export const FLOATING_DETAILS_CLEARANCE = 16;
-const DEFAULT_FLOATING_DETAILS_ALIGN_OFFSET = FLOATING_DETAILS_CARD_GAP - 8;
+const DEFAULT_FLOATING_DETAILS_ALIGN_OFFSET = 0;
 
 export type FloatingDetailsDensity = "full" | "compact" | "essential";
 export type FloatingDetailsMode = "docked" | "popover";
@@ -234,7 +234,7 @@ export function FloatingDetailsCard({
         alignOffset={alignOffset}
         collisionAvoidance={{ side: "shift", align: "shift", fallbackAxisSide: "none" }}
         side="bottom"
-        sideOffset={popoverSideOffset ?? Math.max(10, topInset)}
+        sideOffset={popoverSideOffset ?? Math.max(12, topInset)}
         variant="panel"
         padding="none"
         role="dialog"

@@ -1,11 +1,5 @@
-import {
-  selectActiveBots,
-  selectAllBots,
-  selectIsOnboardingRequired,
-  selectMainBot,
-} from "@exodus/client-runtime/bot";
+import { selectIsOnboardingRequired } from "@exodus/client-runtime/bot";
 import { selectMainConversationForBot, selectRoomById } from "@exodus/client-runtime/conversation";
-import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { pendingAttentionItems } from "@exodus/client-runtime/work";
 import { BotBatchCreateResultCard } from "@exodus/contracts/bot";
 import { WorkItemId, type BotId, type RoomId } from "@exodus/contracts/protocol/identity";
@@ -70,10 +64,13 @@ import {
 } from "./workspace/useExodusWorkspaceActions";
 import {
   openWorkspaceResource,
+  resolveDefaultBotConversationId,
   resolveRoomPreviewThread,
   resolveWorkspaceProjectId,
   toggleWorkspaceResources,
 } from "./workspace/workspaceViewPool";
+
+export { resolveDefaultBotConversationId };
 
 const DEFAULT_SETTINGS_SECTION: SettingsSectionId = "profile";
 const isBotBatchCreateResultCard = Schema.is(BotBatchCreateResultCard);
@@ -120,22 +117,6 @@ export function registerDefaultExodusWorkspaceResources(
 
 registerDefaultExodusWorkspaceResources();
 
-export function resolveDefaultBotConversationId(domainState: DomainProjectionState) {
-  const mainBot = selectMainBot(domainState);
-  const candidates = [
-    ...(mainBot ? [mainBot] : []),
-    ...selectActiveBots(domainState).filter((bot) => bot.botId !== mainBot?.botId),
-    ...selectAllBots(domainState).filter(
-      (bot) => bot.lifecycle !== "deleted" && bot.lifecycle !== "active",
-    ),
-  ];
-  for (const bot of candidates) {
-    const mainConversation = selectMainConversationForBot(domainState, bot.botId);
-    if (mainConversation !== null) return mainConversation.conversationId;
-  }
-  return null;
-}
-
 export function ExodusAppWorkspace() {
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
@@ -170,7 +151,7 @@ export function ExodusAppWorkspace() {
     readonly open: boolean;
     readonly botId: BotId | null;
   }>({ open: false, botId: null });
-  const companionAnchor = useRef<HTMLButtonElement>(null);
+  const rightDockAnchor = useRef<HTMLDivElement>(null);
   const autoSelectedEnvKeyRef = useRef<string | null>(null);
 
   const currentEnvironmentKey = environmentId ?? "__none__";
@@ -214,6 +195,9 @@ export function ExodusAppWorkspace() {
     },
   });
 
+  const registeredProjects = projects.filter(
+    (project) => project.environmentId === environmentId && !project.isScratch,
+  );
   const boundProjectId = resolveWorkspaceProjectId(domainState, activeConversation);
   const projectId = projects.some(
     (project) =>
@@ -227,10 +211,18 @@ export function ExodusAppWorkspace() {
       setSettingsSection(null);
     }
   };
+  const openBotConfig = (
+    botId: BotId,
+    initialSection: NonNullable<BotConfigModalProps["initialSection"]> = "general",
+  ) => {
+    setBotConfigModal({ botId, initialSection });
+    setRightDockSlot(null);
+  };
   const { viewPool, addableViews, optionalViews, extraCommands, onExecuteCustomCommand } =
     useWorkspaceViewOptions({
       environmentId,
       projectId,
+      registeredProjects,
       space,
       threadId:
         activeConversation?.kind === "room"
@@ -239,14 +231,21 @@ export function ExodusAppWorkspace() {
             ? originBinding.threadId
             : null,
       onOpenResource: openResource,
+      onRequireProject: () => {
+        if (registeredProjects.length === 0) {
+          setSettingsSection("projects");
+          setRightDockSlot(null);
+        } else if (activeConversation?.kind === "room") {
+          setRoomManageDialog({ open: true, roomId: activeConversation.roomId });
+          setRightDockSlot(null);
+        } else if (activeConversation?.kind === "main" || activeConversation?.kind === "fork") {
+          openBotConfig(activeConversation.botId, "access");
+        } else {
+          setSettingsSection("projects");
+          setRightDockSlot(null);
+        }
+      },
     });
-  const openBotConfig = (
-    botId: BotId,
-    initialSection: NonNullable<BotConfigModalProps["initialSection"]> = "general",
-  ) => {
-    setBotConfigModal({ botId, initialSection });
-    setRightDockSlot(null);
-  };
   const openPersona = (botId: BotId) => openBotConfig(botId, "persona");
   const selectBot = (botId: BotId) => {
     const conversation = selectMainConversationForBot(domainState, botId);
@@ -375,6 +374,7 @@ export function ExodusAppWorkspace() {
         onOpenPending={() => setRightDockSlot((current) => (current === "inbox" ? null : "inbox"))}
         onSettingsOpenChange={(open) => setSettingsSection(open ? DEFAULT_SETTINGS_SECTION : null)}
         addableViews={addableViews}
+        topBarActionsRef={rightDockAnchor}
         topBarTrailingSlot={
           <ConnectedInboxHost
             activeSlot={
@@ -384,14 +384,18 @@ export function ExodusAppWorkspace() {
             companionContent={companionContent}
             environmentId={environmentId}
             onOpenResource={openWorkspaceInboxTarget}
-            dock={{ anchor: companionAnchor, handle: rightDockHandle }}
+            dock={{
+              anchor: rightDockAnchor,
+              handle: rightDockHandle,
+              alignOffset: 10,
+              popoverSideOffset: 17,
+            }}
             renderAnchor={(inboxAnchor) => (
               <>
                 {inboxAnchor}
                 {companionContent !== null ? (
                   <PopoverTrigger
                     handle={rightDockHandle}
-                    ref={companionAnchor}
                     type="button"
                     data-ex-topbar-btn=""
                     aria-label={gt("Companion Card")}

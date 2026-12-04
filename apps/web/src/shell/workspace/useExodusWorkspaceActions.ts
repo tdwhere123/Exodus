@@ -16,7 +16,11 @@ import { defaultSpaceStore, type SpaceStoreSnapshot } from "~/space/spaceStore";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { previewEnvironment } from "~/state/preview";
 import { useKnownTerminalSessions } from "~/state/terminalSessions";
-import { buildWorkspaceViewPool } from "./workspaceViewPool";
+import {
+  buildWorkspaceAddableViews,
+  buildWorkspaceViewPool,
+  type WorkspaceRegisteredProjectOption,
+} from "./workspaceViewPool";
 
 const NO_PREVIEW_SESSIONS = Atom.make(AsyncResult.initial<never, never>(false));
 
@@ -38,14 +42,18 @@ export function useWorkspaceViewOptions({
   environmentId,
   threadId,
   projectId,
+  registeredProjects = [],
   space,
   onOpenResource,
+  onRequireProject,
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly threadId: ThreadId | null;
   readonly projectId: ProjectId | null;
+  readonly registeredProjects?: readonly WorkspaceRegisteredProjectOption[] | undefined;
   readonly space: SpaceStoreSnapshot;
   readonly onOpenResource: (resource: ResourceRef, persist: boolean) => void;
+  readonly onRequireProject?: (() => void) | undefined;
 }) {
   const translate = useMessages();
   const registry = defaultSpaceStore.registry;
@@ -58,19 +66,26 @@ export function useWorkspaceViewOptions({
   const terminalId =
     terminalSessions?.find(({ target }) => target.threadId === threadId)?.target.terminalId ??
     nextTerminalId(terminalSessions?.map(({ target }) => target.terminalId) ?? []);
-  const viewPool = buildWorkspaceViewPool(registry, space, projectId, translate, [
+  const liveResources: readonly ResourceRef[] = [
     { kind: "terminal", terminalId },
     ...previewResources,
-  ]);
+  ];
+  const viewPool = buildWorkspaceViewPool(registry, space, projectId, translate, liveResources);
+  const addableViews = buildWorkspaceAddableViews({
+    registry,
+    snapshot: space,
+    viewPool,
+    projectId,
+    registeredProjects,
+    translate,
+    liveResources,
+    onOpenResource,
+    onRequireProject,
+  });
 
   return {
     viewPool,
-    addableViews: viewPool.map(({ kind, resource, icon, title }) => ({
-      id: kind,
-      label: title,
-      icon,
-      onSelect: () => onOpenResource(resource, true),
-    })),
+    addableViews,
     optionalViews: viewPool.map((view) => ({ ...view, enabled: true })),
     extraCommands: undefined,
     onExecuteCustomCommand: () => {},

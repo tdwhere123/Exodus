@@ -85,9 +85,7 @@ export function ConnectedInboxControllerView({
       {renderAnchor ? renderAnchor(anchorButton) : anchorButton}
       <RightDockCardHost
         {...dock}
-        {...(docked
-          ? {}
-          : { handle, anchor: activeSlot === "companion" ? (dock?.anchor ?? anchor) : anchor })}
+        {...(docked ? {} : { handle, anchor: dock?.anchor ?? anchor })}
         animateBodySwap={true}
         activeSlot={activeSlot}
         companionContent={companionContent}

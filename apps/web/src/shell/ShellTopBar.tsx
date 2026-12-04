@@ -1,7 +1,7 @@
 import "./shell.css";
 
 import { useGT } from "gt-react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { ExodusWordmark, type ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
 import { SidebarSimple } from "~/ui/icons";
@@ -16,6 +16,7 @@ export interface ShellTopBarProps {
   readonly wordmarkVariant?: ExodusWordmarkVariant | undefined;
   readonly overlayMode?: boolean | undefined;
   readonly trailingSlot?: ReactNode | undefined;
+  readonly trailingActionsRef?: Ref<HTMLDivElement> | undefined;
   readonly windowControlsSlot?: ReactNode;
 }
 
@@ -48,6 +49,7 @@ export function ShellTopBar({
   wordmarkVariant = "l2",
   overlayMode = false,
   trailingSlot,
+  trailingActionsRef,
   windowControlsSlot,
 }: ShellTopBarProps) {
   const gt = useGT();
@@ -88,7 +90,11 @@ export function ShellTopBar({
       </div>
 
       <div data-ex-shell-topbar-right="" data-testid="shell-topbar-right">
-        {actions != null && <div data-ex-shell-topbar-actions="">{actions}</div>}
+        {actions != null && (
+          <div ref={trailingActionsRef} data-ex-shell-topbar-actions="">
+            {actions}
+          </div>
+        )}
         {windowControlsSlot && <div data-ex-window-controls-slot="">{windowControlsSlot}</div>}
       </div>
     </header>

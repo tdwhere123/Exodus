@@ -339,7 +339,7 @@ export function ComposerModelPicker({
   const reducedMotion = useExodusReducedMotion();
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [optimisticEffort, setOptimisticEffort] = useState<{
     readonly modelKey: string;
     readonly baseEffort: string | null;
@@ -406,7 +406,7 @@ export function ComposerModelPicker({
   const regularOptions = filteredOptions.filter((option) => !isFavorite(option));
   const orderedVisibleOptions = [...favoritedOptions, ...regularOptions];
   const clampedHighlightedIndex =
-    orderedVisibleOptions.length === 0
+    orderedVisibleOptions.length === 0 || highlightedIndex < 0
       ? -1
       : Math.min(highlightedIndex, orderedVisibleOptions.length - 1);
 
@@ -422,7 +422,7 @@ export function ComposerModelPicker({
     setOpen(nextOpen);
     if (!nextOpen) {
       setSearchQuery("");
-      setHighlightedIndex(0);
+      setHighlightedIndex(-1);
     }
   };
 
@@ -543,14 +543,17 @@ export function ComposerModelPicker({
             if (event.key === "ArrowDown") {
               event.preventDefault();
               if (orderedVisibleOptions.length > 0) {
-                setHighlightedIndex((prev) => (prev + 1) % orderedVisibleOptions.length);
+                setHighlightedIndex((prev) =>
+                  prev < 0 ? 0 : (prev + 1) % orderedVisibleOptions.length,
+                );
               }
             } else if (event.key === "ArrowUp") {
               event.preventDefault();
               if (orderedVisibleOptions.length > 0) {
-                setHighlightedIndex(
-                  (prev) =>
-                    (prev - 1 + orderedVisibleOptions.length) % orderedVisibleOptions.length,
+                setHighlightedIndex((prev) =>
+                  prev < 0
+                    ? orderedVisibleOptions.length - 1
+                    : (prev - 1 + orderedVisibleOptions.length) % orderedVisibleOptions.length,
                 );
               }
             } else if (event.key === "Enter") {
@@ -577,14 +580,20 @@ export function ComposerModelPicker({
                   data-slot="composer-model-search-input"
                   value={searchQuery}
                   onChange={(event) => {
-                    setSearchQuery(event.currentTarget.value);
-                    setHighlightedIndex(0);
+                    const nextValue = event.currentTarget.value;
+                    setSearchQuery(nextValue);
+                    setHighlightedIndex(nextValue.trim().length > 0 ? 0 : -1);
                   }}
                   placeholder={gt("Search models…")}
                   aria-label={gt("Search models")}
                 />
               </div>
-              <div data-slot="composer-model-list" role="menu" aria-label={gt("Models")}>
+              <div
+                data-slot="composer-model-list"
+                role="menu"
+                aria-label={gt("Models")}
+                onMouseLeave={() => setHighlightedIndex(-1)}
+              >
                 <div className="sr-only">
                   <T>Model</T>
                 </div>

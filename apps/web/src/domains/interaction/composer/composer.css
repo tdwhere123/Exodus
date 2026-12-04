@@ -498,6 +498,11 @@
   font-weight: var(--ex-weight-medium);
 }
 
+[data-slot="composer-model-option"][aria-checked="true"]:hover,
+[data-slot="composer-model-option"][aria-checked="true"][data-highlighted="true"] {
+  background-color: var(--ex-hover-fill);
+}
+
 [data-slot="composer-model-option-lead"] {
   display: inline-flex;
   min-width: 0;

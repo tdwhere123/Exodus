@@ -121,7 +121,7 @@ function PopoverPopup({
                 ? "px-2 py-1"
                 : popoverViewportPaddingClassName[padding],
               !tooltipStyle && "not-data-transitioning:overflow-y-auto",
-              variant === "panel" && "overflow-visible px-2 py-2",
+              variant === "panel" && "overflow-visible p-0",
             )}
             data-slot="popover-viewport"
           >

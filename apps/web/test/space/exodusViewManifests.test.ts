@@ -70,7 +70,13 @@ describe("EXODUS_VIEW_MANIFESTS", () => {
       expect(registry.isEnabled(kind)).toBe(true);
     }
 
-    for (const kind of ["pr", "issue", "workflow", "device"] as const) {
+    for (const kind of ["pr", "issue"] as const) {
+      expect(registry.get(kind)?.disableable).toBe(true);
+      expect(registry.get(kind)?.defaultEnabled).toBe(true);
+      expect(registry.isEnabled(kind)).toBe(true);
+    }
+
+    for (const kind of ["workflow", "device"] as const) {
       expect(registry.get(kind)?.disableable).toBe(true);
       expect(registry.get(kind)?.defaultEnabled).toBe(false);
       expect(registry.isEnabled(kind)).toBe(false);
@@ -85,7 +91,9 @@ describe("EXODUS_VIEW_MANIFESTS", () => {
     expect(defaultSpaceStore.registry.isEnabled("contacts")).toBe(true);
     expect(defaultSpaceStore.registry.isEnabled("conversation")).toBe(true);
     expect(defaultSpaceStore.registry.isEnabled("git")).toBe(true);
-    expect(defaultSpaceStore.registry.isEnabled("pr")).toBe(false);
+    expect(defaultSpaceStore.registry.isEnabled("pr")).toBe(true);
+    expect(defaultSpaceStore.registry.isEnabled("issue")).toBe(true);
+    expect(defaultSpaceStore.registry.isEnabled("workflow")).toBe(false);
     expect(defaultSpaceStore.registry.isEnabled("device")).toBe(false);
   });
 

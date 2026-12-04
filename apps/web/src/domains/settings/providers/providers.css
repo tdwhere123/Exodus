@@ -29,16 +29,7 @@
 
 [data-slot="provider-accordion-item"] {
   position: relative;
-}
-
-[data-slot="provider-accordion-item"] + [data-slot="provider-accordion-item"]::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  inset-inline: 14px 0;
-  height: 1px;
-  background: var(--ex-border);
-  pointer-events: none;
+  border-radius: var(--ex-radius-card);
 }
 
 [data-slot="provider-accordion-header"] {
@@ -46,8 +37,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 48px;
-  padding: 6px 14px 6px 8px;
+  min-height: 44px;
+  padding: 4px 0;
 }
 
 [data-slot="provider-accordion-trigger"] {
@@ -144,7 +135,9 @@
 }
 
 [data-slot="provider-accordion-body"] {
-  padding: 6px 14px 12px 36px;
+  margin-top: 2px;
+  padding: 8px 14px 12px 24px;
+  border-radius: var(--ex-radius-card);
   background: var(--ex-well-bg);
 }
 
@@ -397,9 +390,8 @@
 }
 
 [data-slot="provider-directory-models"][data-has-tray] {
-  margin-top: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--ex-border);
+  margin-top: 10px;
+  padding-top: 4px;
 }
 
 [data-slot="provider-directory-more-toggle"],
@@ -680,6 +672,29 @@
 [data-slot="provider-preset-link"]:focus-visible,
 [data-slot="provider-key-eye"]:focus-visible {
   box-shadow: inset 0 0 0 2px var(--ex-focus-rim);
+}
+
+@container settings-surface (max-width: 600px) {
+  [data-slot="provider-custom-grid"],
+  [data-slot="provider-advanced-grid"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container form-section (max-width: 480px) {
+  [data-slot="provider-accordion-header"],
+  [data-slot="provider-model-row"] {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  [data-slot="provider-accordion-body"] {
+    padding-inline-start: 14px;
+  }
+
+  [data-slot="provider-directory"] {
+    margin-inline: -8px;
+  }
 }
 
 @media (max-width: 600px) {

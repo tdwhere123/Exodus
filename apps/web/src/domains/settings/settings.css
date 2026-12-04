@@ -54,7 +54,7 @@
 [data-slot="settings-nav-list"] {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
   min-width: 0;
   overflow-y: auto;
 }
@@ -64,11 +64,6 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-}
-
-[data-slot="settings-nav-group"] + [data-slot="settings-nav-group"] {
-  padding-top: 10px;
-  border-top: 1px solid var(--ex-border);
 }
 
 [data-slot="settings-nav-item"] {
@@ -194,7 +189,7 @@
 /* Collapse redundant "Color theme" stacked label beneath the "Theme" section heading. */
 [data-slot="settings-surface"][data-active-section="appearance"]
   [data-slot="form-row"]:has([data-slot="settings-theme-grid"]) {
-  padding-block: 14px;
+  padding-block: 4px 0;
 }
 
 [data-slot="settings-surface"][data-active-section="appearance"]
@@ -250,7 +245,7 @@
 [data-slot="view-store-grid"],
 [data-slot="view-store-coming-soon-grid"] {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -446,7 +441,7 @@
 }
 
 [data-slot="settings-select-trigger"] {
-  width: min(210px, 38cqi);
+  width: min(220px, 100%);
   max-width: 100%;
 }
 
@@ -483,28 +478,29 @@
     border-radius: var(--ex-radius-floating);
   }
 
+  [data-slot="settings-topbar"] {
+    display: none;
+  }
+
   [data-slot="settings-nav-header"] {
     padding: 0 2px 8px;
   }
 
   [data-slot="settings-nav-list"] {
     flex-direction: row;
+    align-items: center;
     overflow-x: auto;
-    gap: 4px;
+    overscroll-behavior-x: contain;
+    gap: 10px;
     padding-bottom: 2px;
     scrollbar-width: none;
   }
 
   [data-slot="settings-nav-group"] {
+    flex: none;
     flex-direction: row;
+    align-items: center;
     gap: 4px;
-  }
-
-  [data-slot="settings-nav-group"] + [data-slot="settings-nav-group"] {
-    padding-top: 0;
-    padding-inline-start: 6px;
-    border-top: 0;
-    border-inline-start: 1px solid var(--ex-border);
   }
 
   [data-slot="settings-nav-list"]::-webkit-scrollbar {
@@ -518,11 +514,18 @@
   }
 
   [data-slot="settings-scroll"] {
+    scrollbar-gutter: auto;
     padding: 16px 16px 36px;
   }
 
   [data-slot="settings-theme-grid"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container settings-surface (max-width: 380px) {
+  [data-slot="settings-theme-grid"] {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1010,6 +1013,7 @@
 [data-slot="settings-stepper"],
 [data-slot="usage-header-controls"] {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -1029,10 +1033,6 @@
   border-radius: var(--ex-radius-card);
   background: var(--ex-diff-del-bg);
   color: var(--ex-error);
-}
-
-[data-slot="project-folder-item"] + [data-slot="project-folder-item"] {
-  border-top: 1px solid var(--ex-border);
 }
 
 [data-slot="project-folder-expand"] {
@@ -1064,7 +1064,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 6px 14px 12px 32px;
+  padding: 8px 12px 10px 24px;
+  border-radius: var(--ex-radius-card);
   background: var(--ex-well-bg);
 }
 
@@ -1086,7 +1087,7 @@
 
 [data-slot="usage-summary-strip"] {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
   gap: 10px;
 }
 
@@ -1117,11 +1118,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px 14px;
-}
-
-[data-slot="usage-breakdown-row"] + [data-slot="usage-breakdown-row"] {
-  border-top: 1px solid var(--ex-border);
+  padding: 8px 0;
 }
 
 [data-slot="usage-breakdown-header"] {
@@ -1247,14 +1244,12 @@
 [data-slot="licenses-list"] {
   display: flex;
   flex-direction: column;
+  gap: 2px;
   max-height: 52vh;
+  padding: 4px;
   overflow-y: auto;
   border-radius: var(--ex-radius-card);
   background: var(--ex-well-bg);
-}
-
-[data-slot="license-row"] + [data-slot="license-row"] {
-  border-top: 1px solid var(--ex-border);
 }
 
 [data-slot="license-row-trigger"] {
@@ -1262,8 +1257,9 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 9px 12px;
+  padding: 9px 10px;
   border: 0;
+  border-radius: var(--ex-radius-control);
   background: transparent;
   color: var(--ex-text);
   font-family: inherit;

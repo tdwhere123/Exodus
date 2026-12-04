@@ -8,8 +8,11 @@
   align-items: stretch;
   gap: 2px;
   box-sizing: border-box;
+  max-width: 100%;
   height: var(--segmented-height);
   padding: var(--segmented-inset);
+  overflow-x: auto;
+  scrollbar-width: none;
   border: 0;
   border-radius: var(--ex-radius-pill);
   background: var(--ex-well-bg, var(--ex-segmented-track, var(--ex-surface-subtle)));

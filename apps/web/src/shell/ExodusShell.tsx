@@ -4,7 +4,7 @@ import "./shell.css";
 import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useSyncExternalStore } from "react";
+import { type ReactNode, type Ref, useSyncExternalStore } from "react";
 
 import type { ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
 import { ExodusFontPreloads } from "~/ui/ExodusFontPreloads";
@@ -26,6 +26,7 @@ export interface ExodusShellProps {
   readonly theme?: ExodusThemeId;
   readonly wordmarkVariant?: ExodusWordmarkVariant | undefined;
   readonly topBarTrailingSlot?: ReactNode | undefined;
+  readonly topBarActionsRef?: Ref<HTMLDivElement> | undefined;
   readonly windowControlsSlot?: ReactNode;
   readonly activeConversationId?: ConversationId | null | undefined;
   readonly addableViews?: readonly ConnectedAddableView[] | undefined;
@@ -102,6 +103,7 @@ export function ExodusShell({
   theme = DEFAULT_EXODUS_THEME_ID,
   wordmarkVariant = "l2",
   topBarTrailingSlot,
+  topBarActionsRef,
   windowControlsSlot,
   activeConversationId,
   addableViews,
@@ -164,6 +166,7 @@ export function ExodusShell({
               wordmarkVariant={wordmarkVariant}
               overlayMode={settingsOverlay !== null || onboardingMode}
               trailingSlot={topBarTrailingSlot}
+              trailingActionsRef={topBarActionsRef}
               windowControlsSlot={windowControlsSlot}
             />
 

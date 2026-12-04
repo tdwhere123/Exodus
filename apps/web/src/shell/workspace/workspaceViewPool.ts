@@ -1,6 +1,8 @@
+import { selectActiveBots, selectAllBots, selectMainBot } from "@exodus/client-runtime/bot";
 import {
   selectForkById,
   selectMainBindingForBot,
+  selectMainConversationForBot,
   selectRoomById,
   selectRoomCoordinator,
 } from "@exodus/client-runtime/conversation";
@@ -11,8 +13,10 @@ import {
 import type { ProjectId, RoomId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef, ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import { DEFAULT_TERMINAL_ID } from "@exodus/contracts/workspace";
+import { msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
+import type { ConnectedAddableView } from "~/space/connected-panel/connectedTabGeometry";
 import type { SpaceStore, SpaceStoreSnapshot } from "~/space/spaceStore";
 import {
   describeResourceKind,
@@ -21,6 +25,37 @@ import {
   PROJECT_FILES_ROOT_PATH,
   type ViewRegistry,
 } from "~/space/viewRegistry";
+import { FolderSimple } from "~/ui/icons";
+
+const PROJECT_SCOPED_VIEW_KINDS: ReadonlySet<ResourceRefKind> = new Set([
+  "file",
+  "diff",
+  "git",
+  "terminal",
+  "pr",
+  "issue",
+]);
+
+export interface WorkspaceRegisteredProjectOption {
+  readonly id: ProjectId;
+  readonly title: string;
+}
+
+export function resolveDefaultBotConversationId(domainState: DomainProjectionState) {
+  const mainBot = selectMainBot(domainState);
+  const candidates = [
+    ...(mainBot ? [mainBot] : []),
+    ...selectActiveBots(domainState).filter((bot) => bot.botId !== mainBot?.botId),
+    ...selectAllBots(domainState).filter(
+      (bot) => bot.lifecycle !== "deleted" && bot.lifecycle !== "active",
+    ),
+  ];
+  for (const bot of candidates) {
+    const mainConversation = selectMainConversationForBot(domainState, bot.botId);
+    if (mainConversation !== null) return mainConversation.conversationId;
+  }
+  return null;
+}
 
 export function resolveWorkspaceProjectId(
   state: DomainProjectionState,
@@ -112,6 +147,20 @@ function defaultResourceForKind(
   }
 }
 
+function collectRecentResources(
+  snapshot: SpaceStoreSnapshot,
+  liveResources: readonly ResourceRef[],
+): ResourceRef[] {
+  const layouts = [snapshot.effectiveLayout, ...snapshot.spaces.map((space) => space.saved)];
+  return [
+    ...liveResources,
+    ...layouts.flatMap((layout) => [
+      ...layout.resources.panes.flatMap((pane) => pane.views.map((view) => view.resource)),
+      ...layout.activity.extras.views.map((view) => view.resource),
+    ]),
+  ];
+}
+
 export function buildWorkspaceViewPool(
   registry: ViewRegistry,
   snapshot: SpaceStoreSnapshot,
@@ -119,14 +168,7 @@ export function buildWorkspaceViewPool(
   translate: MessageResolver,
   liveResources: readonly ResourceRef[] = [],
 ) {
-  const layouts = [snapshot.effectiveLayout, ...snapshot.spaces.map((space) => space.saved)];
-  const recent = [
-    ...liveResources,
-    ...layouts.flatMap((layout) => [
-      ...layout.resources.panes.flatMap((pane) => pane.views.map((view) => view.resource)),
-      ...layout.activity.extras.views.map((view) => view.resource),
-    ]),
-  ];
+  const recent = collectRecentResources(snapshot, liveResources);
   return registry.list().flatMap((manifest) => {
     const { kind } = manifest;
     if (!manifest.containers.includes("resources") || !registry.isEnabled(kind)) return [];
@@ -142,6 +184,105 @@ export function buildWorkspaceViewPool(
         ]
       : [];
   });
+}
+
+export function buildWorkspaceAddableViews({
+  registry,
+  snapshot,
+  viewPool,
+  projectId,
+  registeredProjects,
+  translate,
+  liveResources = [],
+  onOpenResource,
+  onRequireProject,
+}: {
+  readonly registry: ViewRegistry;
+  readonly snapshot: SpaceStoreSnapshot;
+  readonly viewPool: ReturnType<typeof buildWorkspaceViewPool>;
+  readonly projectId: ProjectId | null;
+  readonly registeredProjects: readonly WorkspaceRegisteredProjectOption[];
+  readonly translate: MessageResolver;
+  readonly liveResources?: readonly ResourceRef[] | undefined;
+  readonly onOpenResource: (resource: ResourceRef, persist: boolean) => void;
+  readonly onRequireProject?: (() => void) | undefined;
+}): ConnectedAddableView[] {
+  const baseViews: ConnectedAddableView[] = viewPool.map(({ kind, resource, icon, title }) => ({
+    id: kind,
+    label: title,
+    icon,
+    onSelect: () => onOpenResource(resource, true),
+  }));
+  if (projectId !== null) return baseViews;
+
+  const recent = collectRecentResources(snapshot, liveResources);
+  const presentKinds = new Set(viewPool.map(({ kind }) => kind));
+  const unboundManifests = registry
+    .list()
+    .filter(
+      (manifest) =>
+        PROJECT_SCOPED_VIEW_KINDS.has(manifest.kind) &&
+        manifest.containers.includes("resources") &&
+        registry.isEnabled(manifest.kind) &&
+        !presentKinds.has(manifest.kind),
+    );
+  if (unboundManifests.length === 0) return baseViews;
+
+  const soleProject = registeredProjects.length === 1 ? registeredProjects[0] : undefined;
+  const projectGroupLabel = soleProject
+    ? `${translate(msg("Project views"))} · ${soleProject.title}`
+    : translate(msg("Project views"));
+  const bindDetail = translate(
+    registeredProjects.length > 0 ? msg("Bind project") : msg("Add project folder"),
+  );
+
+  const projectViews: ConnectedAddableView[] = unboundManifests.map((manifest) => {
+    const label = translate(describeResourceKind(manifest.kind).label);
+    if (manifest.kind === "terminal" || registeredProjects.length === 0) {
+      return {
+        id: manifest.kind,
+        label,
+        icon: manifest.icon,
+        groupLabel: projectGroupLabel,
+        detail: bindDetail,
+        onSelect: () => onRequireProject?.(),
+      };
+    }
+    if (soleProject) {
+      const resource = defaultResourceForKind(manifest.kind, soleProject.id, recent);
+      return {
+        id: manifest.kind,
+        label,
+        icon: manifest.icon,
+        groupLabel: projectGroupLabel,
+        onSelect: () => {
+          if (resource) onOpenResource(resource, true);
+          else onRequireProject?.();
+        },
+      };
+    }
+    return {
+      id: manifest.kind,
+      label,
+      icon: manifest.icon,
+      groupLabel: projectGroupLabel,
+      children: registeredProjects.flatMap((project) => {
+        const resource = defaultResourceForKind(manifest.kind, project.id, recent);
+        if (!resource) return [];
+        return [
+          {
+            id: `${manifest.kind}:${project.id}`,
+            label: project.title,
+            icon: FolderSimple,
+            onSelect: () => onOpenResource(resource, true),
+          },
+        ];
+      }),
+      onSelect: () => onRequireProject?.(),
+    };
+  });
+
+  return [...baseViews, ...projectViews];
 }
 
 export function openWorkspaceResource(store: SpaceStore, resource: ResourceRef, persist = false) {

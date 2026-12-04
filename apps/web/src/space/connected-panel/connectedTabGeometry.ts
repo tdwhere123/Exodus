@@ -13,6 +13,9 @@ export interface ConnectedAddableView {
   readonly id: string;
   readonly label: string;
   readonly icon: Icon;
+  readonly groupLabel?: string | undefined;
+  readonly detail?: string | undefined;
+  readonly children?: readonly ConnectedAddableView[] | undefined;
   readonly onSelect: () => void;
 }
 

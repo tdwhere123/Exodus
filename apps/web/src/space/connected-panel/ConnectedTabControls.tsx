@@ -1,16 +1,74 @@
 import { useGT } from "gt-react";
-import { useRef } from "react";
+import { Fragment, useRef } from "react";
 
 import { CaretDown, Check, Plus } from "~/ui/icons";
 import {
   Menu,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
+  MenuItemDetail,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
+  MenuSeparator,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
   MenuTrigger,
 } from "~/ui/overlays/menu";
 import type { ConnectedAddableView, ConnectedPanelTab } from "./connectedTabGeometry";
+
+interface AddableViewSection {
+  readonly groupLabel: string | undefined;
+  readonly items: ConnectedAddableView[];
+}
+
+function groupAddableViews(views: readonly ConnectedAddableView[]): AddableViewSection[] {
+  const sections: AddableViewSection[] = [];
+  for (const view of views) {
+    const last = sections.at(-1);
+    if (last && last.groupLabel === view.groupLabel) {
+      last.items.push(view);
+    } else {
+      sections.push({ groupLabel: view.groupLabel, items: [view] });
+    }
+  }
+  return sections;
+}
+
+function renderAddableViewEntry(entry: ConnectedAddableView) {
+  const EntryIcon = entry.icon;
+  if (entry.children && entry.children.length > 0) {
+    return (
+      <MenuSub key={entry.id}>
+        <MenuSubTrigger data-connected="dropdown-item">
+          <EntryIcon size={14} weight="regular" aria-hidden="true" />
+          <span data-connected="dropdown-label">{entry.label}</span>
+        </MenuSubTrigger>
+        <MenuSubPopup data-connected="dropdown-popup" data-ex-glass="dropdown" sideOffset={4}>
+          {entry.children.map((child) => {
+            const ChildIcon = child.icon;
+            return (
+              <MenuItem key={child.id} data-connected="dropdown-item" onClick={child.onSelect}>
+                <ChildIcon size={14} weight="regular" aria-hidden="true" />
+                <span data-connected="dropdown-label">{child.label}</span>
+                {child.detail ? <MenuItemDetail>{child.detail}</MenuItemDetail> : null}
+              </MenuItem>
+            );
+          })}
+        </MenuSubPopup>
+      </MenuSub>
+    );
+  }
+  return (
+    <MenuItem key={entry.id} data-connected="dropdown-item" onClick={entry.onSelect}>
+      <EntryIcon size={14} weight="regular" aria-hidden="true" />
+      <span data-connected="dropdown-label">{entry.label}</span>
+      {entry.detail ? <MenuItemDetail>{entry.detail}</MenuItemDetail> : null}
+    </MenuItem>
+  );
+}
 
 export function ConnectedTabControls({
   overflowTabs,
@@ -113,11 +171,18 @@ export function ConnectedTabControls({
             data-connected="dropdown-popup"
             data-ex-glass="dropdown"
           >
-            {addableViews.map(({ id, label, icon: EntryIcon, onSelect }) => (
-              <MenuItem key={id} data-connected="dropdown-item" onClick={onSelect}>
-                <EntryIcon size={14} weight="regular" aria-hidden="true" />
-                <span data-connected="dropdown-label">{label}</span>
-              </MenuItem>
+            {groupAddableViews(addableViews).map((section, index) => (
+              <Fragment key={section.groupLabel ?? `section-${index}`}>
+                {index > 0 ? <MenuSeparator /> : null}
+                {section.groupLabel ? (
+                  <MenuGroup>
+                    <MenuGroupLabel>{section.groupLabel}</MenuGroupLabel>
+                    {section.items.map(renderAddableViewEntry)}
+                  </MenuGroup>
+                ) : (
+                  section.items.map(renderAddableViewEntry)
+                )}
+              </Fragment>
             ))}
           </MenuPopup>
         </Menu>
