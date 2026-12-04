@@ -12,7 +12,7 @@ import type {
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
-import type { ProviderMarkId } from "~/ui/brand/ProviderMark";
+import { type ProviderMarkId, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 
 export type ProviderConnectionStatus = "connected" | "needs_auth" | "error" | "disconnected";
 
@@ -76,6 +76,7 @@ export const CUSTOM_ENDPOINT_PRESETS: ReadonlyArray<CustomEndpointPreset> = [
   {
     id: "lmstudio",
     label: "LM Studio",
+    markId: "lmstudio",
     providerId: "lm-studio",
     baseUrl: "http://127.0.0.1:1234/v1",
     modelId: "deepseek-r1-distill-qwen-14b",
@@ -87,6 +88,7 @@ export const CUSTOM_ENDPOINT_PRESETS: ReadonlyArray<CustomEndpointPreset> = [
   {
     id: "vllm",
     label: "vLLM",
+    markId: "vllm",
     providerId: "vllm",
     baseUrl: "http://127.0.0.1:8000/v1",
     modelId: "Qwen/Qwen2.5-Coder-32B-Instruct",
@@ -98,6 +100,7 @@ export const CUSTOM_ENDPOINT_PRESETS: ReadonlyArray<CustomEndpointPreset> = [
   {
     id: "siliconflow",
     label: "SiliconFlow",
+    markId: "siliconflow",
     providerId: "siliconflow",
     baseUrl: "https://api.siliconflow.cn/v1",
     modelId: "deepseek-ai/DeepSeek-V3",
@@ -336,7 +339,7 @@ const CURATED_PROVIDERS: ReadonlyArray<CuratedProviderSpec> = [
     "google",
     "google-gemini-cli",
   ]),
-  apiKeySpec("deepseek", "DeepSeek", "primary", "sk-..."),
+  apiKeySpec("deepseek", "DeepSeek", "primary", "sk-...", "deepseek"),
   {
     id: "xai",
     name: "xAI",
@@ -384,14 +387,14 @@ const CURATED_PROVIDERS: ReadonlyArray<CuratedProviderSpec> = [
       },
     ],
   },
-  apiKeySpec("groq", "Groq", "more", "gsk_..."),
-  apiKeySpec("mistral", "Mistral", "more", "sk-..."),
-  apiKeySpec("cerebras", "Cerebras", "more", "csk-..."),
-  apiKeySpec("kimi-coding", "Kimi For Coding", "more", "sk-..."),
-  apiKeySpec("zai", "Z.AI", "more", "sk-..."),
-  apiKeySpec("together", "Together", "more", "sk-..."),
-  apiKeySpec("fireworks", "Fireworks", "more", "fw_..."),
-  apiKeySpec("minimax", "MiniMax", "more", "sk-..."),
+  apiKeySpec("groq", "Groq", "more", "gsk_...", "groq"),
+  apiKeySpec("mistral", "Mistral", "more", "sk-...", "mistral"),
+  apiKeySpec("cerebras", "Cerebras", "more", "csk-...", "cerebras"),
+  apiKeySpec("kimi-coding", "Kimi For Coding", "more", "sk-...", "kimi"),
+  apiKeySpec("zai", "Z.AI", "more", "sk-...", "zai"),
+  apiKeySpec("together", "Together", "more", "sk-...", "together"),
+  apiKeySpec("fireworks", "Fireworks", "more", "fw_...", "fireworks"),
+  apiKeySpec("minimax", "MiniMax", "more", "sk-...", "minimax"),
   {
     id: "other",
     name: "Other Pi provider",
@@ -415,15 +418,7 @@ for (const spec of CURATED_PROVIDERS) {
 }
 
 function resolveMarkForCustomProvider(providerId: string): ProviderMarkId {
-  const lower = providerId.trim().toLowerCase();
-  if (lower.includes("ollama")) return "ollama";
-  if (lower.includes("openrouter")) return "openrouter";
-  if (lower.includes("anthropic") || lower.includes("claude")) return "anthropic";
-  if (lower.includes("openai") || lower.includes("codex")) return "openai";
-  if (lower.includes("google") || lower.includes("gemini")) return "google";
-  if (lower.includes("xai") || lower.includes("grok")) return "xai";
-  if (lower.includes("github") || lower.includes("copilot")) return "github";
-  return "custom";
+  return resolveProviderMarkId(providerId, "custom");
 }
 
 function toStringSet(

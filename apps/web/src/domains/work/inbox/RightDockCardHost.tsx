@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import type { ReactNode, RefObject } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 
 import {
   FloatingDetailsCard,
@@ -51,8 +51,15 @@ export function RightDockCardHost({
 }: RightDockCardHostProps) {
   const gt = useGT();
   const isOpen = activeSlot !== null;
+  // Retain the last open slot while the card closes so Popover/Dock exit animations keep the
+  // card content intact instead of collapsing to empty mid-exit.
+  const [retainedSlot, setRetainedSlot] = useState<Exclude<RightDockSlot, null> | null>(activeSlot);
+  if (activeSlot !== null && activeSlot !== retainedSlot) {
+    setRetainedSlot(activeSlot);
+  }
+  const displaySlot = activeSlot ?? retainedSlot;
   const ariaLabel =
-    activeSlot === "inbox"
+    displaySlot === "inbox"
       ? (inboxAriaLabel ?? gt("Inbox"))
       : (companionAriaLabel ?? gt("Companion details"));
 
@@ -62,13 +69,13 @@ export function RightDockCardHost({
       {...(mode !== undefined ? { mode } : {})}
       {...(placement !== undefined ? { placement } : {})}
       ariaLabel={ariaLabel}
-      contentKey={animateBodySwap ? (activeSlot ?? "closed") : "right-dock"}
+      contentKey={animateBodySwap ? (displaySlot ?? "closed") : "right-dock"}
       open={isOpen}
       width={width}
     >
-      {activeSlot ? (
-        <div data-active-slot={activeSlot} data-slot="right-dock-slot">
-          {activeSlot === "inbox" ? inboxContent : companionContent}
+      {displaySlot ? (
+        <div data-active-slot={displaySlot} data-slot="right-dock-slot">
+          {displaySlot === "inbox" ? inboxContent : companionContent}
         </div>
       ) : null}
     </FloatingDetailsCard>

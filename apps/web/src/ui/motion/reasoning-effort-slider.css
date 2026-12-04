@@ -69,6 +69,18 @@
   font-size: var(--ex-text-micro);
   font-weight: var(--ex-weight-medium);
   line-height: 1.2;
+  animation: effort-value-enter 140ms var(--ex-ease-crisp) both;
+}
+
+@keyframes effort-value-enter {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 [data-slot="effort-slider-value"][data-off] {
@@ -153,6 +165,7 @@
   top: 0;
   bottom: 0;
   pointer-events: none;
+  will-change: transform;
 }
 
 [data-slot="effort-slider-fill"]::before {
@@ -225,7 +238,15 @@
     0 1px 3px color-mix(in srgb, var(--ex-shadow-ink) 18%, transparent),
     0 0 0 1px color-mix(in srgb, var(--ex-text) 10%, transparent);
   pointer-events: none;
-  transition: box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
+  scale: 1;
+  will-change: transform;
+  transition:
+    scale 120ms var(--ex-ease-crisp),
+    box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="effort-slider-hit"][data-pressed] [data-slot="effort-slider-thumb"] {
+  scale: 0.94;
 }
 
 :is([data-exodus-theme="dark"], .dark) [data-slot="effort-slider-thumb"] {
@@ -318,6 +339,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  [data-slot="effort-slider-value"] {
+    animation: none;
+  }
+
   [data-slot="effort-slider-capsule"],
   [data-slot="effort-slider-fill"]::before,
   [data-slot="effort-slider-fill"]::after,
@@ -326,4 +351,31 @@
   [data-slot="effort-slider-stop"] {
     transition: none;
   }
+
+  [data-slot="effort-slider-hit"][data-pressed] [data-slot="effort-slider-thumb"] {
+    scale: 1;
+  }
+}
+
+:is(:root[data-ex-reduced-motion="true"], [data-ex-reduced-motion="true"])
+  [data-slot="effort-slider-value"] {
+  animation: none;
+}
+
+:is(:root[data-ex-reduced-motion="true"], [data-ex-reduced-motion="true"])
+  :is(
+    [data-slot="effort-slider-capsule"],
+    [data-slot="effort-slider-fill"]::before,
+    [data-slot="effort-slider-fill"]::after,
+    [data-slot="effort-slider-pip"],
+    [data-slot="effort-slider-thumb"],
+    [data-slot="effort-slider-stop"]
+  ) {
+  transition: none;
+}
+
+:is(:root[data-ex-reduced-motion="true"], [data-ex-reduced-motion="true"])
+  [data-slot="effort-slider-hit"][data-pressed]
+  [data-slot="effort-slider-thumb"] {
+  scale: 1;
 }

@@ -17,47 +17,36 @@
   position: absolute;
   inset-block: 0;
   inset-inline-end: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 0fr) 26px;
+  display: inline-flex;
   align-items: center;
-  inline-size: max-content;
+  justify-content: flex-end;
+  min-inline-size: 28px;
+  block-size: 28px;
   border: 1px solid transparent;
   border-radius: var(--ex-radius-pill);
-  transform-origin: center;
+  transform-origin: right center;
   transition:
-    grid-template-columns var(--ex-duration-card) var(--ex-ease-smooth),
-    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
-    border-color var(--ex-duration-micro) var(--ex-ease-crisp),
-    color var(--ex-duration-micro) var(--ex-ease-crisp),
+    background-color var(--ex-duration-micro) var(--ex-ease-smooth),
+    border-color var(--ex-duration-micro) var(--ex-ease-smooth),
+    color var(--ex-duration-micro) var(--ex-ease-smooth),
     transform var(--ex-duration-micro) var(--ex-ease-crisp),
     box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
-[data-slot="inbox-anchor"]:is(:hover, :focus-visible, [data-preview-expanded="true"]) {
+[data-slot="inbox-anchor"]:is(
+  :hover,
+  :focus-visible,
+  [data-open="true"],
+  [data-preview-expanded="true"]
+) {
   z-index: 1;
 }
 
 [data-slot="inbox-anchor"]:is(:hover, :focus-visible, [data-preview-expanded="true"])
   [data-slot="inbox-anchor-face"] {
-  --inbox-label-opacity: 1;
-  --inbox-label-shift: 0px;
-
-  grid-template-columns: minmax(0, 1fr) 26px;
   border-color: transparent;
   background: var(--ex-hover-fill);
   color: var(--ex-text);
-}
-
-/* Subtle hover-intent grace so casual pointer sweep across the topbar stays calm. */
-[data-slot="inbox-anchor"]:hover:not(:focus-visible, [data-preview-expanded="true"])
-  [data-slot="inbox-anchor-face"] {
-  transition:
-    grid-template-columns 240ms var(--ex-ease-smooth) 55ms,
-    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
-    border-color var(--ex-duration-micro) var(--ex-ease-crisp),
-    color var(--ex-duration-micro) var(--ex-ease-crisp),
-    transform var(--ex-duration-micro) var(--ex-ease-crisp),
-    box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
 [data-slot="inbox-anchor"][data-open="true"] [data-slot="inbox-anchor-face"] {
@@ -77,10 +66,17 @@
 }
 
 [data-slot="inbox-anchor-icon-wrap"] {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 26px;
+  block-size: 26px;
+}
+
+[data-slot="inbox-anchor-icon-glyph"] {
   position: relative;
   display: grid;
   place-items: center;
-  justify-self: center;
   inline-size: 15px;
   block-size: 15px;
 }
@@ -108,26 +104,38 @@
 }
 
 [data-slot="inbox-anchor-label-track"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  inline-size: 0px;
   min-inline-size: 0;
   overflow: hidden;
-  opacity: var(--inbox-label-opacity, 0);
-  transform: translateX(var(--inbox-label-shift, 4px));
+  opacity: 0;
+  will-change: inline-size, opacity;
   transition:
-    opacity var(--ex-duration-card-exit) var(--ex-ease-exit),
-    transform var(--ex-duration-card-exit) var(--ex-ease-exit);
+    inline-size 190ms var(--ex-ease-smooth),
+    opacity 130ms var(--ex-ease-exit);
 }
 
-[data-slot="inbox-anchor"]:is(:hover, :focus-visible, [data-preview-expanded="true"])
+[data-slot="inbox-anchor"]:is(
+    :hover,
+    :focus-visible,
+    [data-open="true"],
+    [data-preview-expanded="true"]
+  )
   [data-slot="inbox-anchor-label-track"] {
+  inline-size: var(--inbox-label-width, auto);
+  opacity: 1;
   transition:
-    opacity var(--ex-duration-card) var(--ex-ease-smooth) 65ms,
-    transform var(--ex-duration-card) var(--ex-ease-smooth) 55ms;
+    inline-size var(--ex-duration-card) var(--ex-ease-smooth),
+    opacity 180ms var(--ex-ease-smooth) 20ms;
 }
 
 [data-slot="inbox-anchor-label"] {
   display: block;
+  flex: none;
   max-inline-size: min(13rem, 48vw);
-  padding-inline-start: 8px;
+  padding-inline: 10px 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -135,6 +143,19 @@
   font-weight: var(--ex-weight-medium);
   line-height: var(--ex-leading-ui);
   font-variant-numeric: tabular-nums;
+  transform: translateX(6px);
+  transition: transform 190ms var(--ex-ease-smooth);
+}
+
+[data-slot="inbox-anchor"]:is(
+    :hover,
+    :focus-visible,
+    [data-open="true"],
+    [data-preview-expanded="true"]
+  )
+  [data-slot="inbox-anchor-label"] {
+  transform: translateX(0px);
+  transition: transform var(--ex-duration-card) var(--ex-ease-smooth);
 }
 
 /* Both card bodies use the surrounding FloatingDetailsCard surface. */
@@ -461,13 +482,14 @@ button:is(
   :is(
     [data-slot="inbox-anchor-face"],
     [data-slot="inbox-anchor-label-track"],
+    [data-slot="inbox-anchor-label"],
     [data-slot="inbox-pending-row"],
     [data-slot="inbox-activity-row"]
   ) {
     transition: none;
   }
 
-  [data-slot="inbox-anchor-label-track"] {
+  [data-slot="inbox-anchor-label"] {
     transform: none;
   }
 
@@ -483,7 +505,16 @@ button:is(
 }
 
 :is(:root[data-ex-reduced-motion="true"], [data-ex-reduced-motion="true"])
-  [data-slot="inbox-anchor-label-track"] {
+  :is(
+    [data-slot="inbox-anchor-face"],
+    [data-slot="inbox-anchor-label-track"],
+    [data-slot="inbox-anchor-label"]
+  ) {
+  transition: none;
+}
+
+:is(:root[data-ex-reduced-motion="true"], [data-ex-reduced-motion="true"])
+  [data-slot="inbox-anchor-label"] {
   transform: none;
 }
 

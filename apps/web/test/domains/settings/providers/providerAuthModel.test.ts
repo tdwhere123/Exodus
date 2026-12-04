@@ -82,6 +82,25 @@ describe("providerAuthModel", () => {
     expect(moreIds).toContain("mistral");
     expect(moreIds).toContain("other");
 
+    const markById = new Map(items.map((item) => [item.id, item.markId] as const));
+    expect(markById.get("deepseek")).toBe("deepseek");
+    expect(markById.get("groq")).toBe("groq");
+    expect(markById.get("mistral")).toBe("mistral");
+    expect(markById.get("cerebras")).toBe("cerebras");
+    expect(markById.get("kimi-coding")).toBe("kimi");
+    expect(markById.get("zai")).toBe("zai");
+    expect(markById.get("together")).toBe("together");
+    expect(markById.get("fireworks")).toBe("fireworks");
+    expect(markById.get("minimax")).toBe("minimax");
+    expect(markById.get("custom-endpoint")).toBe("custom");
+    expect(CUSTOM_ENDPOINT_PRESETS.find((preset) => preset.id === "lmstudio")?.markId).toBe(
+      "lmstudio",
+    );
+    expect(CUSTOM_ENDPOINT_PRESETS.find((preset) => preset.id === "vllm")?.markId).toBe("vllm");
+    expect(CUSTOM_ENDPOINT_PRESETS.find((preset) => preset.id === "siliconflow")?.markId).toBe(
+      "siliconflow",
+    );
+
     for (const item of items) {
       expect(item.connected).toBe(false);
       expect(item.status).toBe("disconnected");

@@ -1,4 +1,12 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { cn } from "../cn";
 import { observeResize } from "../dom/observeResize";
@@ -6,7 +14,28 @@ import { useExodusReducedMotion } from "../motion/motionTokens";
 
 const HEIGHT_TRANSITION_FALLBACK_MS = 260;
 
+/**
+ * Ensures only the outermost `AnimatedHeight` transitions container height so nested instances
+ * (e.g. `InboxCard` mounted inside `FloatingDetailsCard`) never fight with stacked ResizeObserver
+ * loops and double-delayed height transitions.
+ */
+const AnimatedHeightParentContext = createContext(false);
+
 export function AnimatedHeight({
+  children,
+  holdHeight = false,
+}: {
+  readonly children: ReactNode;
+  readonly holdHeight?: boolean;
+}) {
+  const hasAnimatedAncestor = use(AnimatedHeightParentContext);
+  if (hasAnimatedAncestor) {
+    return <div data-slot="animated-height">{children}</div>;
+  }
+  return <AnimatedHeightBoundary holdHeight={holdHeight}>{children}</AnimatedHeightBoundary>;
+}
+
+function AnimatedHeightBoundary({
   children,
   holdHeight = false,
 }: {
@@ -40,11 +69,11 @@ export function AnimatedHeight({
     if (holdHeight) return;
     const element = contentRef.current;
     if (!element) return;
-    let firstFrameId: number | null = null;
-    let secondFrameId: number | null = null;
+    let frameId: number | null = null;
 
     const updateHeight = () => {
       const nextHeight = Math.ceil(element.scrollHeight || element.getBoundingClientRect().height);
+      if (nextHeight <= 0) return;
       setHeightState((currentState) => {
         if (currentState.height === nextHeight) return currentState;
         return {
@@ -53,63 +82,56 @@ export function AnimatedHeight({
         };
       });
     };
-    const cancelPendingFrames = () => {
-      if (firstFrameId !== null) {
-        window.cancelAnimationFrame(firstFrameId);
-        firstFrameId = null;
-      }
-      if (secondFrameId !== null) {
-        window.cancelAnimationFrame(secondFrameId);
-        secondFrameId = null;
+    const cancelPendingFrame = () => {
+      if (frameId !== null) {
+        window.cancelAnimationFrame(frameId);
+        frameId = null;
       }
     };
     const scheduleUpdateHeight = () => {
-      cancelPendingFrames();
-      firstFrameId = window.requestAnimationFrame(() => {
-        firstFrameId = null;
+      cancelPendingFrame();
+      frameId = window.requestAnimationFrame(() => {
+        frameId = null;
         updateHeight();
-        secondFrameId = window.requestAnimationFrame(() => {
-          secondFrameId = null;
-          updateHeight();
-        });
       });
     };
 
     updateHeight();
-    scheduleUpdateHeight();
     const stopObserving = observeResize(element, scheduleUpdateHeight);
     return () => {
       stopObserving();
-      cancelPendingFrames();
+      cancelPendingFrame();
     };
   }, [holdHeight, reducedMotion]);
 
   return (
-    <div
-      data-slot="animated-height"
-      className={cn(
-        "transition-[height] duration-(--ex-duration-card) ease-(--ex-ease-smooth) motion-reduce:transition-none",
-        reducedMotion && "transition-none",
-      )}
-      style={
-        heightState.height === null
-          ? undefined
-          : {
-              height: heightState.height,
-              overflow: holdHeight || heightState.isClipping ? "clip" : "visible",
-              overflowClipMargin: "2px",
-            }
-      }
-      onTransitionEnd={(event) => {
-        if (event.target !== event.currentTarget || event.propertyName !== "height") return;
-        setHeightState((currentState) =>
-          currentState.isClipping ? { ...currentState, isClipping: false } : currentState,
-        );
-      }}
-    >
-      <div ref={contentRef} style={holdHeight ? { height: "100%" } : undefined}>
-        {children}
+    <AnimatedHeightParentContext value={true}>
+      <div
+        data-slot="animated-height"
+        className={cn(
+          "transition-[height] duration-(--ex-duration-card) ease-(--ex-ease-smooth) motion-reduce:transition-none",
+          reducedMotion && "transition-none",
+        )}
+        style={
+          heightState.height === null
+            ? undefined
+            : {
+                height: heightState.height,
+                overflow: holdHeight || heightState.isClipping ? "clip" : "visible",
+                overflowClipMargin: "2px",
+              }
+        }
+        onTransitionEnd={(event) => {
+          if (event.target !== event.currentTarget || event.propertyName !== "height") return;
+          setHeightState((currentState) =>
+            currentState.isClipping ? { ...currentState, isClipping: false } : currentState,
+          );
+        }}
+      >
+        <div ref={contentRef} style={holdHeight ? { height: "100%" } : undefined}>
+          {children}
+        </div>
       </div>
-    </div>
+    </AnimatedHeightParentContext>
   );
 }

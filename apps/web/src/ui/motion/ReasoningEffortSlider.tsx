@@ -1,16 +1,18 @@
-import { AnimatePresence, motion } from "motion/react";
+import { animate, motion, useMotionValue } from "motion/react";
 import {
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 
 import { cn } from "../cn";
-import { CRISP_TRANSITION, INSTANT_TRANSITION, useExodusReducedMotion } from "./motionTokens";
+import { observeResize } from "../dom/observeResize";
+import { useExodusReducedMotion } from "./motionTokens";
 import "./reasoning-effort-slider.css";
 
 export interface ReasoningEffortStop<TId extends string = string> {
@@ -33,10 +35,16 @@ export interface ReasoningEffortSliderProps<TId extends string = string> {
 }
 
 const THUMB_INSET_PX = 14;
+const DRAG_ACTIVATION_PX = 3;
+const OPTIMISTIC_ROLLBACK_MS = 2500;
 
-const SNAP_SPRING = { type: "spring", stiffness: 500, damping: 35, mass: 0.65 } as const;
-const DRAG_FOLLOW_SPRING = { type: "spring", stiffness: 820, damping: 46, mass: 0.32 } as const;
-const JELLY_SPRING = { type: "spring", stiffness: 620, damping: 28, mass: 0.45 } as const;
+/** Critically smooth snap spring: swift arrival with zero jittery bounce or recoil. */
+const GLIDE_SPRING = {
+  type: "spring",
+  stiffness: 430,
+  damping: 38,
+  mass: 0.65,
+} as const;
 
 export function isOffEffortStop(id: string | null | undefined): boolean {
   if (!id) return false;
@@ -116,8 +124,8 @@ function safeReleasePointerCapture(
 
 interface DragSession {
   pointerId: number;
-  lastX: number;
-  lastTime: number;
+  startX: number;
+  hasMoved: boolean;
   rawRatio: number;
 }
 
@@ -134,43 +142,102 @@ export function ReasoningEffortSlider<TId extends string = string>({
   stopRole = "button",
 }: ReasoningEffortSliderProps<TId>) {
   const hitRef = useRef<HTMLDivElement>(null);
+  const spanRef = useRef<HTMLDivElement>(null);
   const dragSessionRef = useRef<DragSession | null>(null);
-  const decayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const xAnimationRef = useRef<ReturnType<typeof animate> | null>(null);
+  const initializedTrackRef = useRef(false);
+  const x = useMotionValue(0);
 
-  const [dragRawRatio, setDragRawRatio] = useState<number | null>(null);
+  const [spanWidth, setSpanWidth] = useState(0);
+  const [dragPreviewIndex, setDragPreviewIndex] = useState<number | null>(null);
   const [pressed, setPressed] = useState(false);
-  const [stretch, setStretch] = useState(0);
+  const [optimisticState, setOptimisticState] = useState<{
+    readonly pending: TId | null;
+    readonly basePropValue: TId | null | undefined;
+    readonly levelsKey: string;
+  }>({ pending: null, basePropValue: value, levelsKey: "" });
 
   const reducedMotion = useExodusReducedMotion();
+  const levelsKey = levels.map((item) => item.id).join("\u0000");
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- clears any pending pointer-velocity stretch decay timer on unmount
+  // Keep the chosen stop active immediately after click/drag release so async RPC round-trips
+  // never cause the thumb to snap back to the old level before jumping forward again.
+  const activeOptimistic =
+    optimisticState.pending !== null &&
+    optimisticState.levelsKey === levelsKey &&
+    optimisticState.basePropValue === value &&
+    optimisticState.pending !== value &&
+    levels.some((item) => item.id === optimisticState.pending)
+      ? optimisticState.pending
+      : null;
+
+  const effectiveValue = activeOptimistic ?? value;
+  const matchedIndex =
+    effectiveValue != null ? levels.findIndex((item) => item.id === effectiveValue) : -1;
+  const committedIndex = matchedIndex >= 0 ? matchedIndex : 0;
+  const maxIndex = Math.max(levels.length - 1, 1);
+  const isDragging = dragPreviewIndex !== null;
+  const previewIndex = isDragging ? dragPreviewIndex : committedIndex;
+  const previewStop = levels[previewIndex] ?? levels[0];
+  const committedRatio = levels.length > 1 ? committedIndex / maxIndex : 0;
+  const previewRatio = levels.length > 1 ? previewIndex / maxIndex : 0;
+
+  // Safety rollback if a parent command rejects without changing `value`.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- clears stale optimistic effort if async commit fails
+  useEffect(() => {
+    if (activeOptimistic === null) return;
+    const timeoutId = window.setTimeout(() => {
+      setOptimisticState((current) =>
+        current.pending === activeOptimistic
+          ? { pending: null, basePropValue: value, levelsKey }
+          : current,
+      );
+    }, OPTIMISTIC_ROLLBACK_MS);
+    return () => window.clearTimeout(timeoutId);
+  }, [activeOptimistic, levelsKey, value]);
+
+  const hasTrack = levels.length >= 2;
+  // Measure travel span width once before paint and on resize so thumb + fill move purely via GPU `transform`.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- reads DOM track span width via ResizeObserver for GPU translateX positioning
+  useLayoutEffect(() => {
+    if (!hasTrack) return;
+    const spanEl = spanRef.current;
+    if (!spanEl) return;
+    const measure = () => {
+      const nextWidth = spanEl.getBoundingClientRect().width;
+      if (nextWidth > 0) {
+        setSpanWidth((current) => (Math.abs(current - nextWidth) < 0.5 ? current : nextWidth));
+      }
+    };
+    measure();
+    return observeResize(spanEl, measure);
+  }, [hasTrack]);
+
+  // Drive GPU `x` smoothly whenever committed stop or track width changes outside active pointer dragging.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- syncs imperative MotionValue `x` with committed stop target
+  useLayoutEffect(() => {
+    if (spanWidth <= 0 || dragSessionRef.current !== null) return;
+    const targetX = committedRatio * spanWidth;
+    xAnimationRef.current?.stop();
+    xAnimationRef.current = null;
+    if (!initializedTrackRef.current || reducedMotion) {
+      initializedTrackRef.current = true;
+      x.jump(targetX);
+      return;
+    }
+    xAnimationRef.current = animate(x, targetX, GLIDE_SPRING);
+  }, [committedRatio, reducedMotion, spanWidth, x]);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- stops any active MotionValue animation on unmount
   useEffect(
     () => () => {
-      if (decayTimerRef.current !== null) {
-        clearTimeout(decayTimerRef.current);
-        decayTimerRef.current = null;
-      }
+      xAnimationRef.current?.stop();
+      xAnimationRef.current = null;
     },
     [],
   );
 
-  if (levels.length === 0) return null;
-
-  const matchedIndex = value != null ? levels.findIndex((item) => item.id === value) : -1;
-  const committedIndex = matchedIndex >= 0 ? matchedIndex : 0;
-  const maxIndex = Math.max(levels.length - 1, 1);
-
-  const isDragging = dragRawRatio !== null;
-  const previewIndex = isDragging
-    ? Math.min(levels.length - 1, Math.max(0, Math.round(dragRawRatio * maxIndex)))
-    : committedIndex;
-  const previewStop = levels[previewIndex] ?? levels[0]!;
-  const displayRatio = isDragging
-    ? applyMagneticDetent(dragRawRatio, levels.length)
-    : levels.length > 1
-      ? committedIndex / maxIndex
-      : 0;
-  const ratioPct = `${displayRatio * 100}%`;
+  if (levels.length === 0 || !previewStop) return null;
 
   const depth = resolveEffortDepthMetrics(levels, previewIndex);
   const isCompactAxis =
@@ -178,19 +245,14 @@ export function ReasoningEffortSlider<TId extends string = string>({
     levels.length <= 5 &&
     levels.every((item) => (item.shortLabel ?? item.label).length <= 8);
 
-  const clearDecayTimer = () => {
-    if (decayTimerRef.current !== null) {
-      clearTimeout(decayTimerRef.current);
-      decayTimerRef.current = null;
+  const animateTrackTo = (targetX: number) => {
+    xAnimationRef.current?.stop();
+    xAnimationRef.current = null;
+    if (reducedMotion || spanWidth <= 0) {
+      x.jump(targetX);
+      return;
     }
-  };
-
-  const resetDragVisuals = () => {
-    clearDecayTimer();
-    dragSessionRef.current = null;
-    setDragRawRatio(null);
-    setPressed(false);
-    setStretch(0);
+    xAnimationRef.current = animate(x, targetX, GLIDE_SPRING);
   };
 
   const resolveRawRatio = (clientX: number): number => {
@@ -207,9 +269,23 @@ export function ReasoningEffortSlider<TId extends string = string>({
     if (disabled || levels.length === 0) return;
     const clamped = Math.min(levels.length - 1, Math.max(0, nextIndex));
     const chosen = levels[clamped];
-    if (chosen && chosen.id !== value) {
+    if (!chosen) return;
+    if (spanWidth > 0) {
+      const nextRatio = levels.length > 1 ? clamped / maxIndex : 0;
+      animateTrackTo(nextRatio * spanWidth);
+    }
+    if (chosen.id !== effectiveValue) {
+      setOptimisticState({ pending: chosen.id, basePropValue: value, levelsKey });
+    }
+    if (chosen.id !== value) {
       onValueChange(chosen.id);
     }
+  };
+
+  const resetDragState = () => {
+    dragSessionRef.current = null;
+    setDragPreviewIndex(null);
+    setPressed(false);
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -219,41 +295,40 @@ export function ReasoningEffortSlider<TId extends string = string>({
     safeSetPointerCapture(event.currentTarget, event.pointerId);
 
     const rawRatio = resolveRawRatio(event.clientX);
+    const nearestIndex = Math.min(levels.length - 1, Math.max(0, Math.round(rawRatio * maxIndex)));
     dragSessionRef.current = {
       pointerId: event.pointerId,
-      lastX: event.clientX,
-      lastTime: performance.now(),
+      startX: event.clientX,
+      hasMoved: false,
       rawRatio,
     };
     setPressed(true);
-    setStretch(0);
-    setDragRawRatio(rawRatio);
+    setDragPreviewIndex(nearestIndex);
+    if (spanWidth > 0) {
+      animateTrackTo((nearestIndex / maxIndex) * spanWidth);
+    }
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const session = dragSessionRef.current;
     if (!session || session.pointerId !== event.pointerId) return;
 
-    const now = performance.now();
-    const dt = Math.max(1, now - session.lastTime);
-    const velocity = Math.abs(event.clientX - session.lastX) / dt;
-    const rawRatio = resolveRawRatio(event.clientX);
+    if (!session.hasMoved && Math.abs(event.clientX - session.startX) < DRAG_ACTIVATION_PX) {
+      return;
+    }
+    session.hasMoved = true;
 
-    session.lastX = event.clientX;
-    session.lastTime = now;
+    const rawRatio = resolveRawRatio(event.clientX);
     session.rawRatio = rawRatio;
 
-    setDragRawRatio(rawRatio);
-
-    if (!reducedMotion) {
-      const nextStretch = Math.min(0.15, velocity * 0.085);
-      setStretch(nextStretch);
-      clearDecayTimer();
-      decayTimerRef.current = setTimeout(() => {
-        decayTimerRef.current = null;
-        setStretch(0);
-      }, 72);
+    if (spanWidth > 0) {
+      xAnimationRef.current?.stop();
+      xAnimationRef.current = null;
+      x.set(rawRatio * spanWidth);
     }
+
+    const nearestIndex = Math.min(levels.length - 1, Math.max(0, Math.round(rawRatio * maxIndex)));
+    setDragPreviewIndex((current) => (current === nearestIndex ? current : nearestIndex));
   };
 
   const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
@@ -261,9 +336,9 @@ export function ReasoningEffortSlider<TId extends string = string>({
     if (!session || session.pointerId !== event.pointerId) return;
 
     const finalRatio = resolveRawRatio(event.clientX);
-    const chosenIndex = Math.round(finalRatio * maxIndex);
+    const chosenIndex = Math.min(levels.length - 1, Math.max(0, Math.round(finalRatio * maxIndex)));
     safeReleasePointerCapture(event.currentTarget, event.pointerId);
-    resetDragVisuals();
+    resetDragState();
     commitByIndex(chosenIndex);
   };
 
@@ -271,12 +346,18 @@ export function ReasoningEffortSlider<TId extends string = string>({
     const session = dragSessionRef.current;
     if (!session || session.pointerId !== event.pointerId) return;
     safeReleasePointerCapture(event.currentTarget, event.pointerId);
-    resetDragVisuals();
+    resetDragState();
+    if (spanWidth > 0) {
+      animateTrackTo(committedRatio * spanWidth);
+    }
   };
 
   const handleLostPointerCapture = () => {
     if (dragSessionRef.current !== null) {
-      resetDragVisuals();
+      resetDragState();
+      if (spanWidth > 0) {
+        animateTrackTo(committedRatio * spanWidth);
+      }
     }
   };
 
@@ -297,31 +378,12 @@ export function ReasoningEffortSlider<TId extends string = string>({
     }
   };
 
-  const thumbScaleX = reducedMotion
-    ? 1
-    : isDragging && stretch > 0.005
-      ? 1 + stretch
-      : pressed
-        ? 0.95
-        : 1;
-  const thumbScaleY = reducedMotion
-    ? 1
-    : isDragging && stretch > 0.005
-      ? Math.max(0.93, 1 - stretch * 0.42)
-      : pressed
-        ? 0.95
-        : 1;
-
-  const positionTransition = reducedMotion
-    ? INSTANT_TRANSITION
-    : isDragging
-      ? DRAG_FOLLOW_SPRING
-      : SNAP_SPRING;
-
   const spanStyle = {
     "--effort-depth": `${Math.round(depth.depthRatio * 100)}%`,
-    "--effort-sheen-opacity": depth.isOff ? 0 : Number((0.25 + 0.75 * displayRatio).toFixed(3)),
+    "--effort-sheen-opacity": depth.isOff ? 0 : Number((0.25 + 0.75 * previewRatio).toFixed(3)),
   } as CSSProperties;
+
+  const trackPositionStyle = spanWidth > 0 ? { left: 0, x } : { left: `${previewRatio * 100}%` };
 
   return (
     <div
@@ -332,19 +394,13 @@ export function ReasoningEffortSlider<TId extends string = string>({
       <div data-slot="effort-slider-head">
         <span data-slot="effort-slider-title">{title}</span>
         <span data-slot="effort-slider-value-slot">
-          <AnimatePresence mode="popLayout" initial={false}>
-            <motion.span
-              key={previewStop.id}
-              data-slot="effort-slider-value"
-              data-off={depth.isOff || undefined}
-              initial={reducedMotion ? false : { opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-              transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
-            >
-              {previewStop.label}
-            </motion.span>
-          </AnimatePresence>
+          <span
+            key={previewStop.id}
+            data-slot="effort-slider-value"
+            data-off={depth.isOff || undefined}
+          >
+            {previewStop.label}
+          </span>
         </span>
       </div>
 
@@ -361,6 +417,7 @@ export function ReasoningEffortSlider<TId extends string = string>({
           aria-disabled={disabled || undefined}
           data-slot="effort-slider-hit"
           data-dragging={isDragging || undefined}
+          data-pressed={pressed || undefined}
           data-testid={sliderTestId}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
@@ -373,7 +430,7 @@ export function ReasoningEffortSlider<TId extends string = string>({
             <div data-slot="effort-slider-pips">
               {levels.map((level, index) => {
                 const pipRatio = index / maxIndex;
-                const covered = pipRatio <= displayRatio + 0.085;
+                const covered = index <= previewIndex;
                 return (
                   <span
                     key={level.id}
@@ -393,27 +450,15 @@ export function ReasoningEffortSlider<TId extends string = string>({
                 <motion.div
                   data-slot="effort-slider-fill"
                   data-off={depth.isOff || undefined}
-                  initial={false}
-                  animate={{ left: ratioPct }}
-                  transition={positionTransition}
+                  style={trackPositionStyle}
                 />
               </div>
             </div>
-            <div data-slot="effort-slider-span" style={spanStyle}>
+            <div ref={spanRef} data-slot="effort-slider-span" style={spanStyle}>
               <motion.div
                 data-slot="effort-slider-thumb"
                 data-off={depth.isOff || undefined}
-                initial={false}
-                animate={{
-                  left: ratioPct,
-                  scaleX: thumbScaleX,
-                  scaleY: thumbScaleY,
-                }}
-                transition={{
-                  left: positionTransition,
-                  scaleX: reducedMotion ? INSTANT_TRANSITION : JELLY_SPRING,
-                  scaleY: reducedMotion ? INSTANT_TRANSITION : JELLY_SPRING,
-                }}
+                style={trackPositionStyle}
               />
             </div>
           </div>
@@ -423,7 +468,7 @@ export function ReasoningEffortSlider<TId extends string = string>({
       <div
         data-slot="effort-slider-stops"
         data-layout={isCompactAxis ? "axis" : "grid"}
-        role={stopRole === "menuitemradio" ? "group" : "group"}
+        role="group"
         style={
           isCompactAxis
             ? undefined
@@ -452,11 +497,7 @@ export function ReasoningEffortSlider<TId extends string = string>({
               data-active={isActive || undefined}
               data-testid={stopTestId ? stopTestId(level.id) : undefined}
               style={axisCenterStyle}
-              onClick={() => {
-                if (!disabled && level.id !== value) {
-                  onValueChange(level.id);
-                }
-              }}
+              onClick={() => commitByIndex(index)}
             >
               {level.shortLabel ?? level.label}
             </button>

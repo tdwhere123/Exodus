@@ -1,8 +1,9 @@
-/* Second tier: soft borderless pill track with a spring-gliding elevated thumb. */
+/* Second tier: soft borderless pill track with a GPU-gliding elevated thumb. */
 [data-slot="segmented-control"] {
   --segmented-height: 28px;
   --segmented-inset: 2.5px;
 
+  position: relative;
   display: inline-flex;
   align-items: stretch;
   gap: 2px;
@@ -24,6 +25,7 @@
 
 [data-slot="segmented-control-item"] {
   position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -42,14 +44,28 @@
   transition: color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
+[data-slot="segmented-control"]:not([data-thumb-ready])
+  [data-slot="segmented-control-item"][data-selected] {
+  background: var(--ex-segmented-thumb, var(--ex-surface));
+  box-shadow: var(--ex-pill-lift-shadow, var(--ex-shadow-subtle));
+}
+
 [data-slot="segmented-control-thumb"] {
   position: absolute;
-  inset: 0;
+  inset-block: var(--segmented-inset);
+  inset-inline-start: 0;
   z-index: 0;
   border-radius: var(--ex-radius-pill);
   background: var(--ex-segmented-thumb, var(--ex-surface));
   box-shadow: var(--ex-pill-lift-shadow, var(--ex-shadow-subtle));
   pointer-events: none;
+  will-change: transform, width;
+}
+
+[data-slot="segmented-control"][data-thumb-animate="true"] [data-slot="segmented-control-thumb"] {
+  transition:
+    transform 200ms var(--ex-ease-smooth),
+    width 200ms var(--ex-ease-smooth);
 }
 
 [data-slot="segmented-control-icon"],
@@ -358,10 +374,23 @@
 
 @media (prefers-reduced-motion: reduce) {
   [data-slot="segmented-control-item"],
+  [data-slot="segmented-control-thumb"],
   [data-slot="tab-strip-tab"],
   [data-slot="tab-strip-close"],
   [data-slot="tab-strip-close-icon"],
   [data-slot="tab-strip-dirty"] {
     transition: none;
   }
+}
+
+:is(:root[data-ex-reduced-motion="true"], [data-ex-reduced-motion="true"])
+  :is(
+    [data-slot="segmented-control-item"],
+    [data-slot="segmented-control-thumb"],
+    [data-slot="tab-strip-tab"],
+    [data-slot="tab-strip-close"],
+    [data-slot="tab-strip-close-icon"],
+    [data-slot="tab-strip-dirty"]
+  ) {
+  transition: none;
 }

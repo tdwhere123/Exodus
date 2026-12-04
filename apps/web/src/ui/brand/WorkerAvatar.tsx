@@ -1,6 +1,11 @@
 import { useGT } from "gt-react";
 
-import { ProviderMark, type ProviderMarkId, resolveProviderMarkId } from "./ProviderMark";
+import {
+  normalizeProviderMarkId,
+  ProviderMark,
+  type ProviderMarkId,
+  resolveProviderMarkId,
+} from "./ProviderMark";
 import "./WorkerAvatar.css";
 
 export interface WorkerAvatarProps {
@@ -28,7 +33,7 @@ export function WorkerAvatar({
 }: WorkerAvatarProps) {
   const gt = useGT();
   const markId = providerMarkId ?? resolveProviderMarkId(model);
-  const normalizedMarkId = markId === "grok" ? "xai" : markId === "custom" ? "ollama" : markId;
+  const normalizedMarkId = normalizeProviderMarkId(markId);
   const markSize = size === "xs" ? 13 : size === "md" ? 16 : 15;
   return (
     <span

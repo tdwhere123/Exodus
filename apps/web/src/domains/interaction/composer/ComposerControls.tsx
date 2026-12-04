@@ -1,7 +1,7 @@
 import type { PiModelSelection, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useState, type RefObject } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useState, type RefObject } from "react";
 
 import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 import {
@@ -23,7 +23,11 @@ import {
   WarningCircle,
 } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
-import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
+import {
+  CRISP_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { ReasoningEffortSlider } from "~/ui/motion/ReasoningEffortSlider";
@@ -332,10 +336,15 @@ export function ComposerModelPicker({
   readonly onManageModels?: (() => void) | undefined;
 }) {
   const gt = useGT();
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [optimisticEffort, setOptimisticEffort] = useState<{
+    readonly modelKey: string;
+    readonly baseEffort: string | null;
+    readonly pending: string | null;
+  }>({ modelKey: "", baseEffort: null, pending: null });
 
   const options = summary.options ?? [];
   const activeOption = options.find(
@@ -345,7 +354,31 @@ export function ComposerModelPicker({
   );
   const effortLevels =
     summary.selection !== null ? (activeOption?.effortLevels ?? summary.effortLevels ?? []) : [];
-  const currentEffort = summary.effortLabel ?? summary.selection?.effort ?? null;
+  const committedEffort = summary.effortLabel ?? summary.selection?.effort ?? null;
+  const activeModelKey = `${summary.selection?.instanceId ?? ""}:${summary.selection?.model ?? ""}`;
+  const activeOptimisticEffort =
+    optimisticEffort.pending !== null &&
+    optimisticEffort.modelKey === activeModelKey &&
+    optimisticEffort.baseEffort === committedEffort &&
+    optimisticEffort.pending !== committedEffort &&
+    effortLevels.some((level) => level.id === optimisticEffort.pending)
+      ? optimisticEffort.pending
+      : null;
+  const currentEffort = activeOptimisticEffort ?? committedEffort;
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- clears stale optimistic effort if model update command fails
+  useEffect(() => {
+    if (activeOptimisticEffort === null) return;
+    const timeoutId = window.setTimeout(() => {
+      setOptimisticEffort((current) =>
+        current.pending === activeOptimisticEffort
+          ? { modelKey: activeModelKey, baseEffort: committedEffort, pending: null }
+          : current,
+      );
+    }, 2500);
+    return () => window.clearTimeout(timeoutId);
+  }, [activeModelKey, activeOptimisticEffort, committedEffort]);
+
   const effectiveEffortDisplay = summary.effortDisplay ?? effortDisplay;
   const effortLabelText = gt("Effort");
   const effortPresentation =
@@ -357,7 +390,11 @@ export function ComposerModelPicker({
           effortLabelText,
         )
       : null;
-  const activeBrand = resolveProviderMarkId(summary.selection?.model ?? summary.modelLabel);
+  const activeBrand = resolveProviderMarkId(
+    [summary.selection?.model, summary.modelLabel, activeOption?.subProvider]
+      .filter(Boolean)
+      .join(" "),
+  );
 
   const favoriteKeySet = new Set(favorites.map((fav) => `${fav.provider}:${fav.model}`));
   const isFavorite = (option: ComposerModelOption) =>
@@ -412,7 +449,12 @@ export function ComposerModelPicker({
           onClick={() => selectOption(option)}
         >
           <span data-slot="composer-model-option-lead">
-            <ProviderMark id={resolveProviderMarkId(option.model)} size={14} />
+            <ProviderMark
+              id={resolveProviderMarkId(
+                [option.model, option.label, option.subProvider].filter(Boolean).join(" "),
+              )}
+              size={14}
+            />
             <span data-slot="composer-model-option-name">{option.label}</span>
           </span>
           <span data-slot="composer-model-option-trail">
@@ -591,6 +633,11 @@ export function ComposerModelPicker({
                   levels={effortLevels}
                   value={currentEffort}
                   onValueChange={(nextEffortId) => {
+                    setOptimisticEffort({
+                      modelKey: activeModelKey,
+                      baseEffort: committedEffort,
+                      pending: nextEffortId,
+                    });
                     const next = buildComposerScopeModelSelection(summary.selection, {
                       effort: nextEffortId,
                     });

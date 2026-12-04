@@ -71,11 +71,33 @@ describe("WorkerAvatar", () => {
     expect(resolveProviderMarkId("o3-mini")).toBe("openai");
     expect(resolveProviderMarkId("codex-mini")).toBe("openai");
     expect(resolveProviderMarkId("google/gemini-4-neon")).toBe("google");
-    expect(resolveProviderMarkId("ollama/qwen3:14b")).toBe("ollama");
-    expect(resolveProviderMarkId("deepseek-r1")).toBe("ollama");
-    expect(resolveProviderMarkId("openrouter/deepseek-v4.1-flash")).toBe("openrouter");
+    expect(resolveProviderMarkId("deepseek-r1")).toBe("deepseek");
+    expect(resolveProviderMarkId("deepseek/deepseek-reasoner")).toBe("deepseek");
+    expect(resolveProviderMarkId("openrouter/deepseek-v4.1-flash")).toBe("deepseek");
+    expect(resolveProviderMarkId("deepseek-r1-distill-qwen-14b")).toBe("deepseek");
+    expect(resolveProviderMarkId("ollama/qwen3:14b")).toBe("qwen");
+    expect(resolveProviderMarkId("ollama/llama3.3")).toBe("meta");
+    expect(resolveProviderMarkId("ollama")).toBe("ollama");
+    expect(resolveProviderMarkId("openrouter/auto")).toBe("openrouter");
     expect(resolveProviderMarkId("xai/grok-4.6")).toBe("xai");
     expect(resolveProviderMarkId("github/copilot-chat")).toBe("github");
+    expect(resolveProviderMarkId("mistral-large")).toBe("mistral");
+    expect(resolveProviderMarkId("moonshotai/kimi-k2.5")).toBe("kimi");
+    expect(resolveProviderMarkId("zai")).toBe("zai");
+    expect(resolveProviderMarkId("zhipu/glm-4.5")).toBe("zhipu");
+    expect(resolveProviderMarkId("minimax/MiniMax-M1")).toBe("minimax");
+    expect(resolveProviderMarkId("groq")).toBe("groq");
+    expect(resolveProviderMarkId("cerebras")).toBe("cerebras");
+    expect(resolveProviderMarkId("together")).toBe("together");
+    expect(resolveProviderMarkId("fireworks")).toBe("fireworks");
+    expect(resolveProviderMarkId("siliconflow")).toBe("siliconflow");
+    expect(resolveProviderMarkId("lm-studio")).toBe("lmstudio");
+    expect(resolveProviderMarkId("vllm")).toBe("vllm");
+    expect(resolveProviderMarkId("perplexity/sonar-pro")).toBe("perplexity");
+    expect(resolveProviderMarkId("custom-endpoint Custom OpenAI-compatible endpoint")).toBe(
+      "custom",
+    );
+    expect(resolveProviderMarkId("default Pi default")).toBe("pi");
     expect(resolveProviderMarkId(null)).toBe("openai");
 
     const claudeWorker = renderAvatar({ model: "anthropic/claude-sonnet-5-5" });
@@ -85,5 +107,14 @@ describe("WorkerAvatar", () => {
     const gptWorker = renderAvatar({ model: "openai/gpt-6.2-astra" });
     expect(gptWorker).toContain('data-provider="openai"');
     expect(gptWorker).toContain('data-provider-mark="openai"');
+
+    const deepseekWorker = renderAvatar({ model: "deepseek/deepseek-reasoner" });
+    expect(deepseekWorker).toContain('data-provider="deepseek"');
+    expect(deepseekWorker).toContain('data-provider-mark="deepseek"');
+    expect(deepseekWorker).toContain('fill="#4D6BFE"');
+
+    const customWorker = renderAvatar({ providerMarkId: "custom" });
+    expect(customWorker).toContain('data-provider="custom"');
+    expect(customWorker).toContain('data-provider-mark="custom"');
   });
 });
