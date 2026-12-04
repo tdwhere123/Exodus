@@ -38,7 +38,7 @@ import PersonaSelfHabitsSeedBlobs from "./022_PersonaSelfHabitsSeedBlobs.ts";
 import AutomationResumeFactSequence from "./domain/023_AutomationResumeFactSequence.ts";
 import WorkOriginConfirmation from "./027_WorkOriginConfirmation.ts";
 
-const migrationEntries = [
+export const migrationEntries = [
   [1, "EngineBaselineV2", EngineBaselineV2],
   [2, "WorkflowsBaseline", WorkflowsBaseline],
   [3, "ExodusBaseline", ExodusBaseline],
@@ -73,17 +73,25 @@ const retiredMigrationNames = new Set([
   "EngineReceiptProofAndOutboxOutcome",
 ]);
 
+// The other lineage owns 24–26. This build can ship 27 first. Effect then skips every
+// id at or below 27, so a later combined build must apply 24–26 itself. A missing
+// baseline id is still a conflict. These three are the only ids that may arrive later.
+const forwardGapMigrationIds = new Set([24, 25, 26]);
+
 export function migrationHistoryConflicts(
   recorded: ReadonlyArray<{ readonly id: number; readonly name: string }>,
+  manifest: ReadonlyArray<readonly [number, string]> = migrationManifest,
 ): string[] {
-  const latest = Math.max(0, ...recorded.map(({ id }) => id));
+  const latest = recorded.reduce((max, { id }) => Math.max(max, id), 0);
   const names = new Map(recorded.map(({ id, name }) => [id, name]));
-  // Effect's migrator resumes from the highest id, so a missing or renamed entry would be skipped.
-  const conflicts = migrationManifest.flatMap(([id, name]) => {
+  const conflicts = manifest.flatMap(([id, name]) => {
     const actual = names.get(id);
-    return id <= latest && !recordedMigrationNameMatches(id, name, actual)
-      ? [`${id}_${name} (recorded: ${actual ?? "nothing"})`]
-      : [];
+    if (id > latest) return [];
+    // Absent on purpose: the row is applied forward, not treated as a divergent history.
+    if (actual === undefined && forwardGapMigrationIds.has(id)) return [];
+    return recordedMigrationNameMatches(id, name, actual)
+      ? []
+      : [`${id}_${name} (recorded: ${actual ?? "nothing"})`];
   });
   for (const { id, name } of recorded) {
     if (retiredMigrationIds.has(id) || (id > migrationHead && retiredMigrationNames.has(name))) {
@@ -93,30 +101,64 @@ export function migrationHistoryConflicts(
   return conflicts;
 }
 
-/** Id 1 was recorded as EngineBaseline before the source file was renamed to 001_EngineBaselineV2. */
+/** Ids from `manifest` that this database still has to run, including a forward gap below the latest id. */
+export function pendingMigrationIds(
+  recorded: ReadonlyArray<{ readonly id: number; readonly name: string }>,
+  manifest: ReadonlyArray<readonly [number, string]> = migrationManifest,
+): number[] {
+  const latest = recorded.reduce((max, { id }) => Math.max(max, id), 0);
+  const names = new Map(recorded.map(({ id, name }) => [id, name]));
+  return manifest.flatMap(([id, name]) => {
+    if (migrationIsApplied(id, name, names.get(id))) return [];
+    return id > latest || forwardGapMigrationIds.has(id) ? [id] : [];
+  });
+}
+
+/** Id 1 was recorded as EngineBaseline before the source file was renamed to 001_EngineBaselineV2.
+ * Preview builds recorded WorkOriginConfirmation at 24. Startup removes that row before
+ * SourceChangeSequence can use the id. The preview name is not a divergent history. */
 function recordedMigrationNameMatches(
   id: number,
   expected: string,
   actual: string | undefined,
 ): boolean {
   if (actual === expected) return true;
-  return id === 1 && expected === "EngineBaselineV2" && actual === "EngineBaseline";
+  if (id === 1 && expected === "EngineBaselineV2" && actual === "EngineBaseline") return true;
+  return id === 24 && expected === "SourceChangeSequence" && actual === "WorkOriginConfirmation";
+}
+
+function migrationIsApplied(id: number, expected: string, actual: string | undefined): boolean {
+  if (actual === undefined) return false;
+  // The preview row occupies 24 until startup removes it. It is not SourceChangeSequence.
+  if (id === 24 && expected === "SourceChangeSequence" && actual === "WorkOriginConfirmation") {
+    return false;
+  }
+  return (
+    actual === expected ||
+    (id === 1 && expected === "EngineBaselineV2" && actual === "EngineBaseline")
+  );
 }
 
 const recordedEngineBaseline = (
   recorded: ReadonlyArray<{ readonly id: number; readonly name: string }>,
 ): boolean => recorded.some(({ id, name }) => id === 1 && name === "EngineBaseline");
 
-const readCompatibleMigrationHistory = Effect.fn("readCompatibleMigrationHistory")(function* () {
+const readMigrationLedger = Effect.fn("Migrations.readLedger")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* sql`
     SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
   if (tables.length === 0) return [];
-  const recorded = yield* sql<{ readonly id: number; readonly name: string }>`
+  return yield* sql<{ readonly id: number; readonly name: string }>`
     SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
-  const conflicts = migrationHistoryConflicts(recorded);
+});
+
+const readCompatibleMigrationHistory = Effect.fn("readCompatibleMigrationHistory")(function* (
+  manifest: ReadonlyArray<readonly [number, string]>,
+) {
+  const recorded = yield* readMigrationLedger();
+  const conflicts = migrationHistoryConflicts(recorded, manifest);
   if (conflicts.length > 0) {
     return yield* new Migrator.MigrationError({
       kind: "BadState",
@@ -126,10 +168,10 @@ const readCompatibleMigrationHistory = Effect.fn("readCompatibleMigrationHistory
   return recorded;
 });
 
-export const hasPendingMigrations = readCompatibleMigrationHistory().pipe(
+export const hasPendingMigrations = readCompatibleMigrationHistory(migrationManifest).pipe(
   Effect.flatMap(
     Effect.fnUntraced(function* (recorded) {
-      if ((recorded.at(-1)?.id ?? 0) < migrationHead) return true;
+      if (pendingMigrationIds(recorded).length > 0) return true;
       if (!recordedEngineBaseline(recorded)) return false;
       // The CLI must acquire ownership for repairs even after all numbered migrations ran.
       const { missingReceiptProof, rebuildOutbox } = yield* readLegacyEngineSchemaRepair();
@@ -153,14 +195,79 @@ const verifyForeignKeys = Effect.gen(function* () {
   }
 });
 
-export const runMigrations = Effect.fn("runMigrations")(function* ({
-  toMigrationInclusive,
-  personaSeedStateDir,
-}: {
-  readonly toMigrationInclusive?: number | undefined;
-  readonly personaSeedStateDir?: string | undefined;
-} = {}) {
-  const recorded = yield* readCompatibleMigrationHistory();
+type MigrationStep = readonly [
+  id: number,
+  name: string,
+  migration: Effect.Effect<void, unknown, SqlClient.SqlClient | PersonaSeedStateDirectory>,
+];
+
+const releasePreviewOriginConfirmation = Effect.fn("Migrations.releasePreviewOriginConfirmation")(
+  function* (manifest: ReadonlyArray<readonly [number, string]>) {
+    const recorded = yield* readMigrationLedger();
+    const preview = recorded.some((row) => row.id === 24 && row.name === "WorkOriginConfirmation");
+    if (!preview) return;
+    const withoutPreview = recorded.filter(
+      (row) => !(row.id === 24 && row.name === "WorkOriginConfirmation"),
+    );
+    // A divergent history keeps the preview row so the refusal below does not edit it.
+    if (migrationHistoryConflicts(withoutPreview, manifest).length > 0) return;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      DELETE FROM effect_sql_migrations
+      WHERE migration_id = 24 AND name = 'WorkOriginConfirmation'
+    `;
+  },
+);
+
+const executePendingMigration = Effect.fn("Migrations.executePending")(function* (input: {
+  readonly id: number;
+  readonly name: string;
+  readonly migration: MigrationStep[2];
+  readonly latest: number;
+  readonly personaSeedStateDir: string | undefined;
+}) {
+  // Effect skips an id at or below the highest recorded id. A forward gap has to commit itself.
+  if (input.id <= input.latest) {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* sql`
+            INSERT INTO effect_sql_migrations (migration_id, name)
+            VALUES (${input.id}, ${input.name})
+          `;
+          yield* input.migration;
+          yield* verifyForeignKeys;
+        }),
+      )
+      .pipe(Effect.provideService(PersonaSeedStateDirectory, input.personaSeedStateDir));
+    return [[input.id, input.name] as const];
+  }
+  const apply = migrate({
+    loader: Migrator.fromRecord({
+      [`${input.id}_${input.name}`]: input.migration.pipe(Effect.andThen(verifyForeignKeys)),
+    }),
+  });
+  return yield* apply.pipe(
+    Effect.provideService(PersonaSeedStateDirectory, input.personaSeedStateDir),
+  );
+});
+
+/** Applies `entries` in id order. `runMigrations` passes this build's list. A later combined
+ * build passes that list with 24–26 included, including against a database that already has 27. */
+export const runMigrationEntries = Effect.fn("runMigrationEntries")(function* (
+  entries: ReadonlyArray<MigrationStep>,
+  {
+    toMigrationInclusive,
+    personaSeedStateDir,
+  }: {
+    readonly toMigrationInclusive?: number | undefined;
+    readonly personaSeedStateDir?: string | undefined;
+  } = {},
+) {
+  const manifest = entries.map(([id, name]) => [id, name] as const);
+  yield* releasePreviewOriginConfirmation(manifest);
+  const recorded = yield* readCompatibleMigrationHistory(manifest);
   // 001 already ran on EngineBaseline DBs. Fill objects later folded into 001/003 without replaying them.
   // Sentinel reads, group DDL, and FK check share one transaction so a crash cannot keep a partial group.
   if (recordedEngineBaseline(recorded)) {
@@ -177,10 +284,13 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
     );
   }
 
-  const latest = recorded.at(-1)?.id ?? 0;
-  const pending = migrationEntries.filter(
-    ([id]) => id > latest && (toMigrationInclusive === undefined || id <= toMigrationInclusive),
+  const latest = recorded.reduce((max, { id }) => Math.max(max, id), 0);
+  const pendingIds = new Set(
+    pendingMigrationIds(recorded, manifest).filter(
+      (id) => toMigrationInclusive === undefined || id <= toMigrationInclusive,
+    ),
   );
+  const pending = entries.filter(([id]) => pendingIds.has(id));
   if (pending.length === 0) {
     yield* Effect.logDebug("Database schema is current");
     const newer = recorded.filter(({ id }) => id > migrationHead);
@@ -204,19 +314,29 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
         }),
       );
     }
-    const apply = migrate({
-      loader: Migrator.fromRecord({
-        [`${id}_${name}`]: migration.pipe(Effect.andThen(verifyForeignKeys)),
-      }),
-    });
     executed.push(
-      ...(yield* apply.pipe(Effect.provideService(PersonaSeedStateDirectory, personaSeedStateDir))),
+      ...(yield* executePendingMigration({
+        id,
+        name,
+        migration,
+        latest,
+        personaSeedStateDir,
+      })),
     );
   }
   yield* Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(
     Effect.annotateLogs({ migrations: executed.map(([id, name]) => `${id}_${name}`) }),
   );
   return executed;
+});
+
+export const runMigrations = Effect.fn("runMigrations")(function* (
+  options: {
+    readonly toMigrationInclusive?: number | undefined;
+    readonly personaSeedStateDir?: string | undefined;
+  } = {},
+) {
+  return yield* runMigrationEntries(migrationEntries, options);
 });
 
 export const BUILD_MIGRATION_HEAD = migrationHead;
