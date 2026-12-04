@@ -14,7 +14,13 @@ import { DEFAULT_TERMINAL_ID } from "@exodus/contracts/workspace";
 
 import type { MessageResolver } from "~/i18n/messages";
 import type { SpaceStore, SpaceStoreSnapshot } from "~/space/spaceStore";
-import { describeResourceKind, type ViewRegistry } from "~/space/viewRegistry";
+import {
+  describeResourceKind,
+  makeIssueBrowserResource,
+  makePullRequestBrowserResource,
+  PROJECT_FILES_ROOT_PATH,
+  type ViewRegistry,
+} from "~/space/viewRegistry";
 
 export function resolveWorkspaceProjectId(
   state: DomainProjectionState,
@@ -61,7 +67,7 @@ function defaultResourceForKind(
         ? (recent.find((ref) => ref.kind === "file" && ref.projectId === projectId) ?? {
             kind,
             projectId,
-            path: "README.md",
+            path: PROJECT_FILES_ROOT_PATH,
           })
         : undefined;
     case "git":
@@ -76,12 +82,25 @@ function defaultResourceForKind(
           })
         : undefined;
     case "preview":
+      return (
+        recent.find((ref) => ref.kind === "preview") ?? {
+          kind: "preview",
+          sessionId: "new",
+        }
+      );
     case "workflow":
     case "device":
       return recent.find((ref) => ref.kind === kind);
     case "pr":
+      return projectId
+        ? (recent.find((ref) => ref.kind === "pr" && ref.projectId === projectId) ??
+            makePullRequestBrowserResource(projectId))
+        : undefined;
     case "issue":
-      return recent.find((ref) => ref.kind === kind && ref.projectId === projectId);
+      return projectId
+        ? (recent.find((ref) => ref.kind === "issue" && ref.projectId === projectId) ??
+            makeIssueBrowserResource(projectId))
+        : undefined;
     case "attention":
     case "automation":
       return { kind };

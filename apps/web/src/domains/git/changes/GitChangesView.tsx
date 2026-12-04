@@ -7,8 +7,14 @@ import {
   type DiffSurfaceAppearance,
   type DiffSurfaceFile,
 } from "../diff-surface/diffSurfaceTypes";
-import { ArrowDown, ArrowUp, CaretLeft, GitBranch } from "~/ui/icons";
-import type { GitChangeFile, GitCommitSubmitPayload } from "../workbench/gitWorkbenchTypes";
+import { ArrowDown, ArrowUp, CaretDown, CaretLeft, Check, GitBranch } from "~/ui/icons";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/ui/overlays/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
+import type {
+  GitBranchItem,
+  GitChangeFile,
+  GitCommitSubmitPayload,
+} from "../workbench/gitWorkbenchTypes";
 import { useDrilldownFocus } from "../workbench/listNavigation";
 import { ChangesFileList } from "./ChangesFileList";
 import { CommitComposer } from "./CommitComposer";
@@ -20,6 +26,13 @@ export interface GitChangesViewProps {
   readonly currentBranch?: string | null | undefined;
   readonly aheadCount?: number | undefined;
   readonly behindCount?: number | undefined;
+  readonly hasPrimaryRemote?: boolean | undefined;
+  readonly hasUpstream?: boolean | undefined;
+  readonly isSyncing?: boolean | undefined;
+  readonly branches?: ReadonlyArray<GitBranchItem> | undefined;
+  readonly onPull?: (() => void) | undefined;
+  readonly onPush?: (() => void) | undefined;
+  readonly onSwitchBranch?: ((branchName: string) => void) | undefined;
   readonly conflicts: ReadonlyArray<GitChangeFile>;
   readonly staged: ReadonlyArray<GitChangeFile>;
   readonly unstaged: ReadonlyArray<GitChangeFile>;
@@ -47,6 +60,13 @@ export function GitChangesView({
   currentBranch,
   aheadCount = 0,
   behindCount = 0,
+  hasPrimaryRemote = false,
+  hasUpstream = false,
+  isSyncing = false,
+  branches,
+  onPull,
+  onPush,
+  onSwitchBranch,
   conflicts,
   staged,
   unstaged,
@@ -84,6 +104,13 @@ export function GitChangesView({
           currentBranch={currentBranch}
           aheadCount={aheadCount}
           behindCount={behindCount}
+          hasPrimaryRemote={hasPrimaryRemote}
+          hasUpstream={hasUpstream}
+          isSyncing={isSyncing}
+          branches={branches}
+          onPull={onPull}
+          onPush={onPush}
+          onSwitchBranch={onSwitchBranch}
         />
         <ChangeCommitForm
           {...formProps}
@@ -125,38 +152,145 @@ function BranchStatus({
   currentBranch,
   aheadCount = 0,
   behindCount = 0,
-}: Pick<GitChangesViewProps, "currentBranch" | "aheadCount" | "behindCount">) {
+  hasPrimaryRemote = false,
+  hasUpstream = false,
+  isSyncing = false,
+  branches,
+  onPull,
+  onPush,
+  onSwitchBranch,
+}: Pick<
+  GitChangesViewProps,
+  | "currentBranch"
+  | "aheadCount"
+  | "behindCount"
+  | "hasPrimaryRemote"
+  | "hasUpstream"
+  | "isSyncing"
+  | "branches"
+  | "onPull"
+  | "onPush"
+  | "onSwitchBranch"
+>) {
   const gt = useGT();
-  return currentBranch ? (
+  if (!currentBranch) return null;
+
+  const localBranches = (branches ?? []).filter((branch) => branch.kind === "local");
+  const remoteBranches = (branches ?? []).filter((branch) => branch.kind === "remote");
+  const canSwitchBranch =
+    Boolean(onSwitchBranch) && (localBranches.length > 0 || remoteBranches.length > 0);
+  const showPull = Boolean(onPull) && (hasUpstream || behindCount > 0);
+  const showPush = Boolean(onPush) && (hasPrimaryRemote || hasUpstream || aheadCount > 0);
+
+  return (
     <div data-slot="git-branch-bar">
-      <span data-slot="git-branch-bar-name">
-        <GitBranch size={13} weight="light" aria-hidden="true" />
-        <span data-slot="git-branch-bar-label">{currentBranch}</span>
-      </span>
-      {aheadCount > 0 || behindCount > 0 ? (
-        <span
-          data-slot="git-branch-sync"
-          aria-label={gt("{ahead} ahead, {behind} behind", {
-            ahead: aheadCount,
-            behind: behindCount,
-          })}
-        >
-          {aheadCount > 0 ? (
-            <span data-slot="git-branch-sync-item">
-              <ArrowUp size={11} aria-hidden="true" />
-              {aheadCount}
-            </span>
-          ) : null}
-          {behindCount > 0 ? (
-            <span data-slot="git-branch-sync-item">
-              <ArrowDown size={11} aria-hidden="true" />
-              {behindCount}
-            </span>
-          ) : null}
+      {canSwitchBranch ? (
+        <Menu>
+          <MenuTrigger
+            render={
+              <button
+                type="button"
+                data-slot="git-branch-bar-trigger"
+                aria-label={gt("Switch branch ({branch})", { branch: currentBranch })}
+                disabled={isSyncing}
+              />
+            }
+          >
+            <GitBranch size={13} weight="light" aria-hidden="true" />
+            <span data-slot="git-branch-bar-label">{currentBranch}</span>
+            <CaretDown size={11} aria-hidden="true" />
+          </MenuTrigger>
+          <MenuPopup align="start" sideOffset={4}>
+            {localBranches.map((branch) => (
+              <MenuItem
+                key={`local:${branch.name}`}
+                disabled={branch.isCurrent}
+                onClick={() => onSwitchBranch?.(branch.name)}
+              >
+                <GitBranch size={13} aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">{branch.name}</span>
+                {branch.isCurrent ? <Check size={13} aria-hidden="true" /> : null}
+              </MenuItem>
+            ))}
+            {localBranches.length > 0 && remoteBranches.length > 0 ? <MenuSeparator /> : null}
+            {remoteBranches.map((branch) => (
+              <MenuItem key={`remote:${branch.name}`} onClick={() => onSwitchBranch?.(branch.name)}>
+                <GitBranch size={13} aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">{branch.name}</span>
+              </MenuItem>
+            ))}
+          </MenuPopup>
+        </Menu>
+      ) : (
+        <span data-slot="git-branch-bar-name">
+          <GitBranch size={13} weight="light" aria-hidden="true" />
+          <span data-slot="git-branch-bar-label">{currentBranch}</span>
         </span>
-      ) : null}
+      )}
+
+      <div data-slot="git-branch-bar-actions">
+        {showPull ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  data-slot="git-branch-sync-btn"
+                  aria-label={gt("Pull changes")}
+                  disabled={isSyncing}
+                  onClick={onPull}
+                />
+              }
+            >
+              <ArrowDown size={11} aria-hidden="true" />
+              {behindCount > 0 ? <span>{behindCount}</span> : null}
+            </TooltipTrigger>
+            <TooltipPopup side="bottom" sideOffset={4}>
+              {behindCount > 0 ? gt("Pull ({count} behind)", { count: behindCount }) : gt("Pull")}
+            </TooltipPopup>
+          </Tooltip>
+        ) : behindCount > 0 ? (
+          <span
+            data-slot="git-branch-sync-item"
+            aria-label={gt("{behind} behind", { behind: behindCount })}
+          >
+            <ArrowDown size={11} aria-hidden="true" />
+            {behindCount}
+          </span>
+        ) : null}
+
+        {showPush ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  data-slot="git-branch-sync-btn"
+                  aria-label={gt("Push changes")}
+                  disabled={isSyncing}
+                  onClick={onPush}
+                />
+              }
+            >
+              <ArrowUp size={11} aria-hidden="true" />
+              {aheadCount > 0 ? <span>{aheadCount}</span> : null}
+            </TooltipTrigger>
+            <TooltipPopup side="bottom" sideOffset={4}>
+              {aheadCount > 0 ? gt("Push ({count} ahead)", { count: aheadCount }) : gt("Push")}
+            </TooltipPopup>
+          </Tooltip>
+        ) : aheadCount > 0 ? (
+          <span
+            data-slot="git-branch-sync-item"
+            aria-label={gt("{ahead} ahead", { ahead: aheadCount })}
+          >
+            <ArrowUp size={11} aria-hidden="true" />
+            {aheadCount}
+          </span>
+        ) : null}
+      </div>
     </div>
-  ) : null;
+  );
 }
 
 function ChangeDiff({

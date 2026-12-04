@@ -33,6 +33,7 @@ export interface PullRequestReadOnlyChangedFile {
 }
 
 export interface PullRequestReadOnlyDetail {
+  readonly provider?: string | undefined;
   readonly title: string;
   readonly state: PullRequestState;
   readonly isDraft: boolean;
@@ -47,6 +48,24 @@ export interface PullRequestReadOnlyDetail {
   readonly deletions: number;
   readonly changedFilesCount: number;
   readonly changedFiles: ReadonlyArray<PullRequestReadOnlyChangedFile>;
+  readonly linkedIssueKeys?: ReadonlyArray<string> | undefined;
+}
+
+const LINKED_ISSUE_REF_PATTERN =
+  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?|see)\s+#(\d+)\b/giu;
+
+/** Extracts referenced issue numbers from a pull request description for quick cross-navigation. */
+export function extractReferencedIssueKeys(body: string): ReadonlyArray<string> {
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  for (const match of body.matchAll(LINKED_ISSUE_REF_PATTERN)) {
+    const num = match[1];
+    if (num && !seen.has(num)) {
+      seen.add(num);
+      keys.push(num);
+    }
+  }
+  return keys;
 }
 
 export type PullRequestCheckTone = "passed" | "failed" | "pending" | "neutral";
@@ -348,7 +367,9 @@ export function resolvePullRequestReadOnlyModel(input: {
     partialIssues.push("files_truncated");
   }
 
+  const linkedIssueKeys = extractReferencedIssueKeys(mergedDetail.body);
   const detail: PullRequestReadOnlyDetail = {
+    provider: mergedDetail.provider,
     title: mergedDetail.title,
     state: mergedDetail.state,
     isDraft: mergedDetail.isDraft,
@@ -363,6 +384,7 @@ export function resolvePullRequestReadOnlyModel(input: {
     deletions: mergedDetail.deletions,
     changedFilesCount: mergedDetail.changedFiles,
     changedFiles,
+    ...(linkedIssueKeys.length > 0 ? { linkedIssueKeys } : {}),
   };
 
   const isRefreshing = detailQuery.isPending || checksQuery.isPending || diffQuery.isPending;

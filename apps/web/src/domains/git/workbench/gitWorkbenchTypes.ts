@@ -80,6 +80,12 @@ export interface GitWorkbenchProps {
   readonly currentBranch?: string | null | undefined;
   readonly aheadCount?: number | undefined;
   readonly behindCount?: number | undefined;
+  readonly hasPrimaryRemote?: boolean | undefined;
+  readonly hasUpstream?: boolean | undefined;
+  readonly isSyncing?: boolean | undefined;
+  readonly onPull?: (() => void) | undefined;
+  readonly onPush?: (() => void) | undefined;
+  readonly onSwitchBranch?: ((branchName: string) => void) | undefined;
   readonly branches?: ReadonlyArray<GitBranchItem> | undefined;
   readonly isRefreshing?: boolean | undefined;
   readonly onRefresh?: (() => void) | undefined;
@@ -117,6 +123,8 @@ export interface GitWorkbenchProps {
   readonly appearance?: DiffSurfaceAppearance | undefined;
   readonly loading?: boolean | undefined;
   readonly error?: string | null | undefined;
+  readonly actionError?: string | null | undefined;
+  readonly onDismissActionError?: (() => void) | undefined;
   readonly onRetry?: (() => void) | undefined;
   readonly emptyState?: ReactNode | undefined;
   readonly className?: string | undefined;

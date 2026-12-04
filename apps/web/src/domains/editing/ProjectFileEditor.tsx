@@ -165,10 +165,11 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
     theme: { appearance: resolvedTheme },
     attachTheme,
   } = useSurfaceTheme();
-  const { relativePath, projectId, onStopWriter, onReferenceInChat } = props;
+  const { relativePath, projectId, embedded = false, onStopWriter, onReferenceInChat } = props;
   const editor = useEditorSession(props);
   const { state, writerLocked } = editor;
   const [markdownView, setMarkdownView] = useState<"source" | "split" | "preview">("source");
+  const effectiveMarkdownView = embedded && markdownView === "preview" ? "source" : markdownView;
   const language = props.editable ? getProjectFileLanguage(relativePath) : null;
   const hasDocument = state.baselineVersionToken !== null;
   const saving = state.phase === "saving";
@@ -177,7 +178,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
   const writer = state.activeWriter;
   const stop = writer && onStopWriter ? () => onStopWriter(writer) : undefined;
   const reference =
-    projectId && onReferenceInChat && state.phase !== "unsupported" && hasDocument
+    !embedded && projectId && onReferenceInChat && state.phase !== "unsupported" && hasDocument
       ? () =>
           onReferenceInChat({
             resource: { kind: "file", projectId, path: relativePath },
@@ -205,8 +206,8 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
       data-slot="project-file-editor"
       onKeyDown={handleSaveShortcut}
     >
-      <header data-slot="project-file-editor-header">
-        <DocumentBreadcrumb path={relativePath} icon={<FileText size={14} />} />
+      <header data-slot="project-file-editor-header" data-embedded={embedded ? "true" : undefined}>
+        {!embedded && <DocumentBreadcrumb path={relativePath} icon={<FileText size={14} />} />}
         {language && (
           <Badge variant="secondary" size="sm">
             {language.label || gt("Text")}
@@ -218,6 +219,30 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
             role="img"
             aria-label={gt("Unsaved changes")}
           />
+        )}
+        {embedded && hasDocument && language?.markdown && (
+          <div
+            data-slot="project-file-editor-view"
+            role="group"
+            aria-label={gt("Markdown edit layout")}
+          >
+            <Button
+              variant="ghost"
+              size="micro"
+              aria-pressed={effectiveMarkdownView === "source"}
+              onClick={() => setMarkdownView("source")}
+            >
+              <T>Source</T>
+            </Button>
+            <Button
+              variant="ghost"
+              size="micro"
+              aria-pressed={effectiveMarkdownView === "split"}
+              onClick={() => setMarkdownView("split")}
+            >
+              <T>Split</T>
+            </Button>
+          </div>
         )}
         <div data-slot="project-file-editor-actions">
           {reference && (
@@ -296,7 +321,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
 
       {hasDocument && (
         <>
-          {language?.markdown && (
+          {!embedded && language?.markdown && (
             <div data-slot="project-file-editor-view-bar">
               <div
                 data-slot="project-file-editor-view"
@@ -306,7 +331,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
                 <Button
                   variant="ghost"
                   size="micro"
-                  aria-pressed={markdownView === "source"}
+                  aria-pressed={effectiveMarkdownView === "source"}
                   onClick={() => setMarkdownView("source")}
                 >
                   <T>Source</T>
@@ -314,7 +339,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
                 <Button
                   variant="ghost"
                   size="micro"
-                  aria-pressed={markdownView === "split"}
+                  aria-pressed={effectiveMarkdownView === "split"}
                   onClick={() => setMarkdownView("split")}
                 >
                   <T>Split</T>
@@ -322,7 +347,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
                 <Button
                   variant="ghost"
                   size="micro"
-                  aria-pressed={markdownView === "preview"}
+                  aria-pressed={effectiveMarkdownView === "preview"}
                   onClick={() => setMarkdownView("preview")}
                 >
                   <T>Preview</T>
@@ -335,15 +360,15 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
             data-ai-editing={writerLocked}
             data-project-file-editor-stage=""
           >
-            <div data-slot="writer-content" data-view={markdownView}>
-              {markdownView !== "preview" && (
+            <div data-slot="writer-content" data-view={effectiveMarkdownView}>
+              {effectiveMarkdownView !== "preview" && (
                 <SourceEditor
                   contents={state.draftContents}
                   readOnly={readOnly}
                   onChange={editor.changeDraft}
                 />
               )}
-              {markdownView !== "source" && (
+              {effectiveMarkdownView !== "source" && (
                 <div data-slot="project-file-editor-preview" aria-label={gt("Markdown preview")}>
                   <ChatMarkdown
                     text={state.draftContents}

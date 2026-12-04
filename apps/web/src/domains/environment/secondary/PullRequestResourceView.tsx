@@ -1,11 +1,17 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type {
-  PullRequestChecks,
-  PullRequestDetail,
-  PullRequestDiffResult,
-  PullRequestRef,
+import type { PrResourceRef } from "@exodus/contracts/protocol/resource-ref";
+import {
+  IssueTrackerKind,
+  type PullRequestChecks,
+  type PullRequestDetail,
+  type PullRequestDiffResult,
+  type PullRequestListEntry,
+  type PullRequestListResult,
+  type PullRequestListState,
+  type PullRequestRef,
 } from "@exodus/contracts/workspace";
-import { useGT, useMessages } from "gt-react";
+import { T, useGT, useLocale, useMessages } from "gt-react";
+import { useState } from "react";
 
 import {
   defaultInteractionTargetStore,
@@ -13,10 +19,19 @@ import {
 } from "~/domains/interaction/target/interactionTargetStore";
 import { readLocalApi } from "~/host/localApi";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
-import type { ViewProps } from "~/space/viewRegistry";
+import {
+  isPullRequestBrowserResource,
+  makeIssueBrowserResource,
+  type ViewProps,
+} from "~/space/viewRegistry";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery, type EnvironmentQueryView } from "~/state/query";
 import { pullRequestEnvironment } from "~/state/sourceControl";
+import { Bug, Cloud, GitMerge, GitPullRequest, MagnifyingGlass, WarningCircle } from "~/ui/icons";
+import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
+import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
+import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
 import { PullRequestReadOnlyView } from "./PullRequestReadOnlyView";
 import {
   pullRequestTargetKey,
@@ -24,6 +39,7 @@ import {
   resolvePullRequestReadOnlyModel,
   type PullRequestReadOnlyModel,
 } from "./pullRequestModel";
+import "./secondary-views.css";
 
 export {
   PullRequestReadOnlyView,
@@ -31,6 +47,7 @@ export {
 } from "./PullRequestReadOnlyView";
 export {
   classifyPullRequestError,
+  extractReferencedIssueKeys,
   mapPullRequestDiffFiles,
   pullRequestTargetKey,
   resolvePullRequestReadOnlyModel,
@@ -49,6 +66,7 @@ export interface PullRequestReadOnlyQueryOverride {
   readonly detail: EnvironmentQueryView<PullRequestDetail, unknown>;
   readonly checks: EnvironmentQueryView<PullRequestChecks | null, unknown>;
   readonly diff: EnvironmentQueryView<PullRequestDiffResult, unknown>;
+  readonly list?: EnvironmentQueryView<PullRequestListResult, unknown> | undefined;
 }
 
 export interface ConnectedPullRequestViewProps extends ViewProps<"pr"> {
@@ -73,6 +91,18 @@ function openExternalUrl(url: string): void {
   }
 }
 
+function formatListTimestamp(timestamp: string, locale: string): string {
+  const instant = Date.parse(timestamp);
+  if (Number.isNaN(instant)) return timestamp;
+  return new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(instant);
+}
+
 function resolvePartialNote(
   issues: PullRequestReadOnlyModel["partialIssues"],
   gt: ReturnType<typeof useGT>,
@@ -95,6 +125,262 @@ function resolvePartialNote(
   return null;
 }
 
+function resolveListEntryState(
+  entry: PullRequestListEntry,
+  gt: ReturnType<typeof useGT>,
+): { readonly kind: "open" | "merged" | "closed" | "draft"; readonly label: string } {
+  if (entry.state === "merged") return { kind: "merged", label: gt("Merged") };
+  if (entry.state === "closed") return { kind: "closed", label: gt("Closed") };
+  if (entry.isDraft) return { kind: "draft", label: gt("Draft") };
+  return { kind: "open", label: gt("Open") };
+}
+
+function resolveChecksDotTone(
+  checksState: PullRequestListEntry["checksState"],
+): "passed" | "failed" | "pending" | null {
+  if (checksState === "passing") return "passed";
+  if (checksState === "failing") return "failed";
+  if (checksState === "pending") return "pending";
+  return null;
+}
+
+function PullRequestBrowserPanel({
+  resource,
+  visible,
+  environmentId,
+  listQueryOverride,
+  onSelectPullRequest,
+  onSwitchToIssues,
+}: {
+  readonly resource: PrResourceRef;
+  readonly visible: boolean;
+  readonly environmentId: EnvironmentId | null;
+  readonly listQueryOverride?: EnvironmentQueryView<PullRequestListResult, unknown> | undefined;
+  readonly onSelectPullRequest: (next: PrResourceRef) => void;
+  readonly onSwitchToIssues: () => void;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const resolveMessages = useMessages();
+  const [stateFilter, setStateFilter] = useState<PullRequestListState>("open");
+  const [searchQuery, setSearchQuery] = useState("");
+  const trimmedQuery = searchQuery.trim();
+
+  const liveListQuery = useEnvironmentQuery(
+    listQueryOverride === undefined && environmentId !== null
+      ? pullRequestEnvironment.list({
+          environmentId,
+          input: {
+            state: stateFilter,
+            projectId: resource.projectId,
+            ...(trimmedQuery.length > 0 ? { query: trimmedQuery } : {}),
+          },
+        })
+      : null,
+    resolveMessages,
+  );
+
+  const listQuery = listQueryOverride ?? liveListQuery;
+  const data = listQuery.data;
+  const entries = data?.entries ?? [];
+  const unconfiguredProviders =
+    data !== null &&
+    data.providers.length > 0 &&
+    data.providers.every((provider) => !provider.configured);
+
+  const stateItems: ReadonlyArray<SegmentedControlItem<PullRequestListState>> = [
+    { id: "open", label: <T>Open</T> },
+    { id: "merged", label: <T>Merged</T> },
+    { id: "closed", label: <T>Closed</T> },
+    { id: "all", label: <T>All</T> },
+  ];
+
+  const suiteItems: ReadonlyArray<SegmentedControlItem<"pr" | "issue">> = [
+    {
+      id: "pr",
+      label: <T>Pull Requests</T>,
+      icon: <GitPullRequest size={13} aria-hidden="true" />,
+    },
+    {
+      id: "issue",
+      label: <T>Issues</T>,
+      icon: <Bug size={13} aria-hidden="true" />,
+    },
+  ];
+
+  return (
+    <section
+      data-slot="secondary-resource-view"
+      data-resource-kind="pr"
+      data-pr-mode="list"
+      data-visible={visible ? "true" : "false"}
+      aria-label={gt("Pull requests")}
+    >
+      <header data-slot="pr-toolbar">
+        <SegmentedControl<"pr" | "issue">
+          ariaLabel={gt("Source control views")}
+          size="sm"
+          items={suiteItems}
+          value="pr"
+          onValueChange={(next) => {
+            if (next === "issue") onSwitchToIssues();
+          }}
+        />
+        <div data-slot="secondary-resource-actions">
+          {environmentId !== null ? (
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={gt("Refresh pull requests")}
+              disabled={listQuery.isPending}
+              onClick={listQuery.refresh}
+            >
+              <RefreshIcon size="sm" refreshing={listQuery.isPending} />
+            </Button>
+          ) : null}
+        </div>
+      </header>
+
+      <div data-slot="sc-browser-controls">
+        <SegmentedControl<PullRequestListState>
+          ariaLabel={gt("Pull request state filter")}
+          size="sm"
+          items={stateItems}
+          value={stateFilter}
+          onValueChange={setStateFilter}
+        />
+        <div data-slot="sc-search-wrap">
+          <MagnifyingGlass size={13} aria-hidden="true" data-slot="sc-search-icon" />
+          <Input
+            size="compact"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.currentTarget.value)}
+            placeholder={gt("Search pull requests")}
+            aria-label={gt("Search pull requests")}
+          />
+        </div>
+      </div>
+
+      {environmentId === null ? (
+        <div data-slot="pr-state-panel" role="status">
+          <span data-slot="pr-state-icon" data-tone="muted">
+            <Cloud size={22} weight="light" aria-hidden="true" />
+          </span>
+          <p data-slot="pr-state-title">
+            <T>Connection unavailable</T>
+          </p>
+          <p data-slot="pr-state-desc">
+            <T>Reconnect to the environment to browse pull requests.</T>
+          </p>
+        </div>
+      ) : listQuery.isPending && data === null ? (
+        <div data-slot="pr-skeleton" aria-busy="true" aria-label={gt("Loading pull requests")}>
+          <span data-slot="pr-skeleton-line" data-size="title" />
+          <span data-slot="pr-skeleton-line" data-size="wide" />
+          <span data-slot="pr-skeleton-line" data-size="medium" />
+        </div>
+      ) : listQuery.error !== null && data === null ? (
+        <div data-slot="pr-state-panel" role="alert">
+          <span data-slot="pr-state-icon" data-tone="error">
+            <WarningCircle size={22} weight="light" aria-hidden="true" />
+          </span>
+          <p data-slot="pr-state-title">
+            <T>Unable to load pull requests</T>
+          </p>
+          <p data-slot="pr-state-desc">{listQuery.error}</p>
+          <Button size="xs" variant="secondary" onClick={listQuery.refresh}>
+            <T>Retry</T>
+          </Button>
+        </div>
+      ) : unconfiguredProviders ? (
+        <div data-slot="pr-state-panel" role="status">
+          <span data-slot="pr-state-icon" data-tone="muted">
+            <GitPullRequest size={22} weight="light" aria-hidden="true" />
+          </span>
+          <p data-slot="pr-state-title">
+            <T>Source control host not configured</T>
+          </p>
+          <p data-slot="pr-state-desc">
+            {data.providers[0]?.detail ??
+              gt(
+                "Connect your Git host CLI or credentials to browse pull requests for this project.",
+              )}
+          </p>
+        </div>
+      ) : entries.length === 0 ? (
+        <div data-slot="pr-state-panel" role="status">
+          <span data-slot="pr-state-icon" data-tone="muted">
+            <GitPullRequest size={22} weight="light" aria-hidden="true" />
+          </span>
+          <p data-slot="pr-state-title">
+            <T>No pull requests found</T>
+          </p>
+          <p data-slot="pr-state-desc">
+            {trimmedQuery.length > 0 ? (
+              <T>Try adjusting the search query or state filter.</T>
+            ) : (
+              <T>There are no matching pull requests for this project.</T>
+            )}
+          </p>
+        </div>
+      ) : (
+        <div data-slot="sc-list" role="list" aria-label={gt("Pull requests")}>
+          {entries.map((entry) => {
+            const pill = resolveListEntryState(entry, gt);
+            const checkTone = resolveChecksDotTone(entry.checksState);
+            return (
+              <button
+                key={`${entry.host}:${entry.repository}#${entry.number}`}
+                type="button"
+                role="listitem"
+                data-slot="sc-list-row"
+                onClick={() =>
+                  onSelectPullRequest({
+                    kind: "pr",
+                    projectId: entry.projectId,
+                    repository: entry.repository,
+                    number: entry.number,
+                    host: entry.host,
+                  })
+                }
+              >
+                <div data-slot="sc-list-row-top">
+                  {entry.state === "merged" ? (
+                    <GitMerge size={14} aria-hidden="true" data-slot="pr-toolbar-icon" />
+                  ) : (
+                    <GitPullRequest size={14} aria-hidden="true" data-slot="pr-toolbar-icon" />
+                  )}
+                  <span data-slot="sc-list-key">#{entry.number}</span>
+                  <span data-slot="sc-list-title">{entry.title}</span>
+                  <span data-slot="pr-state-pill" data-pr-state={pill.kind}>
+                    {pill.label}
+                  </span>
+                </div>
+                <div data-slot="sc-list-row-meta">
+                  {entry.author ? <span>{entry.author.name ?? entry.author.login}</span> : null}
+                  <span data-slot="pr-branch-pill">
+                    <span data-slot="pr-branch-name">{entry.headBranch}</span>
+                    <span data-slot="pr-branch-arrow" aria-hidden="true">
+                      →
+                    </span>
+                    <span data-slot="pr-branch-name">{entry.baseBranch}</span>
+                  </span>
+                  {checkTone ? (
+                    <span data-slot="pr-check-dot" data-check-tone={checkTone} aria-hidden="true" />
+                  ) : null}
+                  <time dateTime={entry.updatedAt} className="tabular-nums">
+                    {formatListTimestamp(entry.updatedAt, locale)}
+                  </time>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
   const gt = useGT();
   const resolveMessages = useMessages();
@@ -104,17 +390,39 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
     props.environmentId !== undefined ? props.environmentId : primaryEnvironmentId;
   const interactionStore = props.interactionStore ?? defaultInteractionTargetStore;
   const spaceStore = props.spaceStore ?? defaultSpaceStore;
-  const useLiveQueries = props.queries === undefined && environmentId !== null;
+
+  const incomingKey = pullRequestTargetKey(environmentId, props.resource);
+  const [browseState, setBrowseState] = useState<{
+    readonly sourceKey: string;
+    readonly mode: "list" | "detail";
+    readonly selectedResource: PrResourceRef;
+  }>(() => ({
+    sourceKey: incomingKey,
+    mode: isPullRequestBrowserResource(props.resource) ? "list" : "detail",
+    selectedResource: props.resource,
+  }));
+
+  const currentMode =
+    browseState.sourceKey === incomingKey
+      ? browseState.mode
+      : isPullRequestBrowserResource(props.resource)
+        ? "list"
+        : "detail";
+  const activeResource =
+    browseState.sourceKey === incomingKey ? browseState.selectedResource : props.resource;
+
+  const useLiveDetailQueries =
+    currentMode === "detail" && props.queries === undefined && environmentId !== null;
 
   const queryInput: PullRequestRef = {
-    projectId: props.resource.projectId,
-    ...(props.resource.host !== undefined ? { host: props.resource.host } : {}),
-    repository: props.resource.repository,
-    number: props.resource.number,
+    projectId: activeResource.projectId,
+    ...(activeResource.host !== undefined ? { host: activeResource.host } : {}),
+    repository: activeResource.repository,
+    number: activeResource.number,
   };
 
   const liveDetailQuery = useEnvironmentQuery(
-    useLiveQueries
+    useLiveDetailQueries
       ? pullRequestEnvironment.detail({
           environmentId,
           input: queryInput,
@@ -124,10 +432,11 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
   );
 
   const hasCurrentDetail =
-    resolveCurrentPullRequestDetail(liveDetailQuery, props.resource) !== null;
+    currentMode === "detail" &&
+    resolveCurrentPullRequestDetail(liveDetailQuery, activeResource) !== null;
 
   const liveChecksQuery = useEnvironmentQuery(
-    useLiveQueries && hasCurrentDetail
+    useLiveDetailQueries && hasCurrentDetail
       ? pullRequestEnvironment.checks({
           environmentId,
           input: queryInput,
@@ -137,7 +446,7 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
   );
 
   const liveDiffQuery = useEnvironmentQuery(
-    useLiveQueries && hasCurrentDetail
+    useLiveDetailQueries && hasCurrentDetail
       ? pullRequestEnvironment.diff({
           environmentId,
           input: queryInput,
@@ -146,20 +455,39 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
     resolveMessages,
   );
 
+  const handleSwitchToIssues = () => {
+    spaceStore.openResourceInTemporaryLayer(makeIssueBrowserResource(activeResource.projectId));
+  };
+
+  if (currentMode === "list") {
+    return (
+      <PullRequestBrowserPanel
+        resource={activeResource}
+        visible={props.visible}
+        environmentId={environmentId}
+        listQueryOverride={props.queries?.list}
+        onSelectPullRequest={(next) =>
+          setBrowseState({ sourceKey: incomingKey, mode: "detail", selectedResource: next })
+        }
+        onSwitchToIssues={handleSwitchToIssues}
+      />
+    );
+  }
+
   const detailQuery = props.queries?.detail ?? liveDetailQuery;
   const checksQuery = props.queries?.checks ?? liveChecksQuery;
   const diffQuery = props.queries?.diff ?? liveDiffQuery;
 
   const model = resolvePullRequestReadOnlyModel({
     environmentId,
-    resource: props.resource,
+    resource: activeResource,
     detailQuery,
     checksQuery,
     diffQuery,
     isOnline: props.isOnline ?? (typeof navigator !== "undefined" ? navigator.onLine : true),
   });
 
-  const targetKey = pullRequestTargetKey(environmentId, props.resource);
+  const targetKey = pullRequestTargetKey(environmentId, activeResource);
   const partialNote = resolvePartialNote(model.partialIssues, gt);
   const checksFailed = model.partialIssues.includes("checks");
   const filesFailed = model.partialIssues.includes("files");
@@ -193,10 +521,10 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
     const active = interactionStore.getActiveTarget();
     if (active === null) return;
     interactionStore.setDraftSelection(active.conversationId, {
-      resource: props.resource,
+      resource: activeResource,
       label: gt("PR #{number} ({repository})", {
-        number: props.resource.number,
-        repository: props.resource.repository,
+        number: activeResource.number,
+        repository: activeResource.repository,
       }),
       excerpt: "",
     });
@@ -205,27 +533,47 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
   const handleOpenFile = (path: string) => {
     spaceStore.openResourceInTemporaryLayer({
       kind: "file",
-      projectId: props.resource.projectId,
+      projectId: activeResource.projectId,
       path,
     });
   };
 
+  const handleOpenDiff = () => {
+    const baseRef = model.detail?.baseBranch;
+    spaceStore.openResourceInTemporaryLayer({
+      kind: "diff",
+      projectId: activeResource.projectId,
+      scope: baseRef ? { kind: "branch_range", baseRef } : { kind: "branch_range" },
+    });
+  };
+
+  const handleOpenLinkedIssue = (issueKey: string) => {
+    const tracker = IssueTrackerKind.make(model.detail?.provider ?? "github");
+    spaceStore.openResourceInTemporaryLayer({
+      kind: "issue",
+      projectId: activeResource.projectId,
+      tracker,
+      scope: activeResource.repository,
+      key: issueKey,
+      ...(activeResource.host !== undefined ? { host: activeResource.host } : {}),
+    });
+  };
+
+  const openUrl = (url: string) => {
+    if (props.onOpenExternal) {
+      props.onOpenExternal(url);
+      return;
+    }
+    openExternalUrl(url);
+  };
+
   const externalUrl = model.detail?.url ?? null;
-  const handleOpenExternal =
-    externalUrl !== null
-      ? () => {
-          if (props.onOpenExternal) {
-            props.onOpenExternal(externalUrl);
-            return;
-          }
-          openExternalUrl(externalUrl);
-        }
-      : undefined;
+  const handleOpenExternal = externalUrl !== null ? () => openUrl(externalUrl) : undefined;
 
   return (
     <PullRequestReadOnlyView
       key={targetKey}
-      resource={props.resource}
+      resource={activeResource}
       visible={props.visible}
       status={model.status}
       detail={model.detail}
@@ -234,10 +582,17 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
       errorMessage={model.errorMessage}
       isRefreshing={model.isRefreshing}
       filesLoading={filesLoading}
+      onBackToList={() =>
+        setBrowseState({ sourceKey: incomingKey, mode: "list", selectedResource: activeResource })
+      }
+      onSwitchToIssues={handleSwitchToIssues}
+      onOpenLinkedIssue={handleOpenLinkedIssue}
       onRetry={canRetry ? handleRetry : undefined}
       onRefresh={environmentId !== null ? handleRefresh : undefined}
       onOpenExternal={handleOpenExternal}
+      onOpenExternalUrl={openUrl}
       onOpenFile={handleOpenFile}
+      onOpenDiff={handleOpenDiff}
       onReferenceInChat={handleReferenceInChat}
     />
   );

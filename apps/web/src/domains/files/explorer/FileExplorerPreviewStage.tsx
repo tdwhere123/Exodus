@@ -476,6 +476,7 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
       ) : props.isEditing && props.environmentId && props.cwd ? (
         <div data-slot="file-explorer-preview-shell" data-mode="editor">
           <ProjectFileEditor
+            embedded
             environmentId={props.environmentId}
             projectId={props.projectId ?? null}
             cwd={props.cwd}

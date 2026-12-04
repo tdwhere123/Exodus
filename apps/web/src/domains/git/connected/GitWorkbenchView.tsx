@@ -17,7 +17,7 @@ import { Input } from "~/ui/primitives/input";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 
 import { GitWorkbench } from "../workbench/GitWorkbench";
-import type { GitWorkbenchProps } from "../workbench/gitWorkbenchTypes";
+import type { GitChangeFile, GitWorkbenchProps } from "../workbench/gitWorkbenchTypes";
 import { useGitWorkbench, type UseGitWorkbenchOptions } from "./useGitWorkbench";
 
 export type ConnectedGitWorkbenchProps = UseGitWorkbenchOptions;
@@ -98,13 +98,11 @@ function CreateBranchDialog({
   readonly onSubmit: (branchName: string) => void;
 }) {
   const gt = useGT();
-  const [branchName, setBranchName] = useState("");
-  const defaultSuggestion = shortHash ? `branch-${shortHash}` : "";
-  const effectiveValue = branchName || defaultSuggestion;
+  const [branchName, setBranchName] = useState(() => (shortHash ? `branch-${shortHash}` : ""));
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    onSubmit(effectiveValue);
+    onSubmit(branchName);
   };
 
   return (
@@ -112,7 +110,6 @@ function CreateBranchDialog({
       open={commitHash !== null}
       onOpenChange={(open) => {
         if (!open) {
-          setBranchName("");
           onClose();
         }
       }}
@@ -135,7 +132,7 @@ function CreateBranchDialog({
         <form onSubmit={handleSubmit}>
           <DialogPanel>
             <Input
-              value={effectiveValue}
+              value={branchName}
               onChange={(event) => setBranchName(event.target.value)}
               placeholder={gt("feature/branch-name")}
               aria-label={gt("Branch name")}
@@ -151,11 +148,7 @@ function CreateBranchDialog({
             <DialogClose render={<Button type="button" size="sm" variant="ghost" />}>
               <T>Cancel</T>
             </DialogClose>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={creating || effectiveValue.trim().length === 0}
-            >
+            <Button type="submit" size="sm" disabled={creating || branchName.trim().length === 0}>
               <T>Create branch</T>
             </Button>
           </DialogFooter>
@@ -165,9 +158,70 @@ function CreateBranchDialog({
   );
 }
 
+function DiscardFileDialog({
+  file,
+  discarding,
+  onClose,
+  onConfirm,
+}: {
+  readonly file: GitChangeFile | null;
+  readonly discarding: boolean;
+  readonly onClose: () => void;
+  readonly onConfirm: () => void;
+}) {
+  const isUntracked = file?.status === "untracked";
+  return (
+    <Dialog
+      open={file !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>
+            {isUntracked ? <T>Delete untracked file?</T> : <T>Discard unstaged changes?</T>}
+          </DialogTitle>
+          <DialogDescription>
+            {file ? (
+              isUntracked ? (
+                <T>
+                  This will permanently delete untracked file <Var>{file.path}</Var> from the
+                  working tree. This cannot be undone.
+                </T>
+              ) : (
+                <T>
+                  Unstaged edits in <Var>{file.path}</Var> will be permanently discarded.
+                </T>
+              )
+            ) : null}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <DialogClose
+            render={<Button type="button" size="sm" variant="ghost" disabled={discarding} />}
+          >
+            <T>Cancel</T>
+          </DialogClose>
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            disabled={discarding}
+            onClick={onConfirm}
+          >
+            {isUntracked ? <T>Delete file</T> : <T>Discard changes</T>}
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
 export function ConnectedGitWorkbench(props: ConnectedGitWorkbenchProps) {
   const { theme, attachTheme } = useSurfaceTheme();
-  const { projectScope, isRepo, workbenchProps, branchDialog } = useGitWorkbench(props);
+  const { projectScope, isRepo, workbenchProps, branchDialog, discardDialog } =
+    useGitWorkbench(props);
 
   return (
     <div ref={attachTheme} className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col">
@@ -177,12 +231,19 @@ export function ConnectedGitWorkbench(props: ConnectedGitWorkbenchProps) {
         emptyState={buildEmptyState(projectScope.status, isRepo)}
       />
       <CreateBranchDialog
+        key={branchDialog.commit?.hash ?? "closed"}
         commitHash={branchDialog.commit?.hash ?? null}
         shortHash={branchDialog.commit?.shortHash ?? null}
         creating={branchDialog.creating}
         error={branchDialog.error}
         onClose={branchDialog.close}
         onSubmit={branchDialog.submit}
+      />
+      <DiscardFileDialog
+        file={discardDialog.file}
+        discarding={discardDialog.discarding}
+        onClose={discardDialog.close}
+        onConfirm={discardDialog.confirm}
       />
     </div>
   );

@@ -1,5 +1,5 @@
 import type { PrResourceRef } from "@exodus/contracts/protocol/resource-ref";
-import { T, Var, useGT, useLocale } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
 import { useState } from "react";
 
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
@@ -9,7 +9,9 @@ import {
 } from "~/domains/git/diff-surface/diffSurfaceTypes";
 import {
   ArrowSquareOut,
+  Bug,
   CaretDown,
+  CaretLeft,
   CaretRight,
   ChatCircle,
   Cloud,
@@ -43,9 +45,13 @@ export interface PullRequestReadOnlyViewProps {
   readonly errorMessage?: string | null | undefined;
   readonly isRefreshing?: boolean | undefined;
   readonly filesLoading?: boolean | undefined;
+  readonly onBackToList?: (() => void) | undefined;
+  readonly onSwitchToIssues?: (() => void) | undefined;
+  readonly onOpenLinkedIssue?: ((issueKey: string) => void) | undefined;
   readonly onRetry?: (() => void) | undefined;
   readonly onRefresh?: (() => void) | undefined;
   readonly onOpenExternal?: (() => void) | undefined;
+  readonly onOpenExternalUrl?: ((url: string) => void) | undefined;
   readonly onOpenFile?: ((path: string) => void) | undefined;
   readonly onOpenDiff?: ((path?: string) => void) | undefined;
   readonly onReferenceInChat?: (() => void) | undefined;
@@ -84,12 +90,21 @@ function PullRequestToolbar({
   resource,
   detail,
   isRefreshing,
+  onBackToList,
+  onSwitchToIssues,
   onReferenceInChat,
   onOpenExternal,
   onRefresh,
 }: Pick<
   PullRequestReadOnlyViewProps,
-  "resource" | "detail" | "isRefreshing" | "onReferenceInChat" | "onOpenExternal" | "onRefresh"
+  | "resource"
+  | "detail"
+  | "isRefreshing"
+  | "onBackToList"
+  | "onSwitchToIssues"
+  | "onReferenceInChat"
+  | "onOpenExternal"
+  | "onRefresh"
 >) {
   const gt = useGT();
   const statePill = detail ? resolveStatePill(detail, gt) : null;
@@ -98,6 +113,17 @@ function PullRequestToolbar({
   return (
     <header data-slot="pr-toolbar">
       <div data-slot="pr-toolbar-identity">
+        {onBackToList ? (
+          <Button
+            size="micro"
+            variant="ghost"
+            onClick={onBackToList}
+            aria-label={gt("All pull requests")}
+          >
+            <CaretLeft size={13} aria-hidden="true" />
+            <T>All PRs</T>
+          </Button>
+        ) : null}
         {isMerged ? (
           <GitMerge size={15} aria-hidden="true" data-slot="pr-toolbar-icon" />
         ) : (
@@ -113,6 +139,13 @@ function PullRequestToolbar({
       </div>
 
       <div data-slot="secondary-resource-actions">
+        {onSwitchToIssues ? (
+          <Button size="micro" variant="ghost" onClick={onSwitchToIssues}>
+            <Bug size={13} aria-hidden="true" />
+            <T>Issues</T>
+          </Button>
+        ) : null}
+
         {onReferenceInChat ? (
           <Button size="micro" variant="ghost" onClick={onReferenceInChat}>
             <ChatCircle size={13} aria-hidden="true" />
@@ -250,7 +283,13 @@ function PullRequestStatePanel({
   );
 }
 
-function PullRequestChecksStrip({ checks }: { readonly checks: PullRequestReadOnlyChecksSummary }) {
+function PullRequestChecksStrip({
+  checks,
+  onOpenExternalUrl,
+}: {
+  readonly checks: PullRequestReadOnlyChecksSummary;
+  readonly onOpenExternalUrl?: ((url: string) => void) | undefined;
+}) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(checks.failed > 0 || checks.pending > 0);
   if (checks.total === 0) return null;
@@ -309,15 +348,22 @@ function PullRequestChecksStrip({ checks }: { readonly checks: PullRequestReadOn
               <span data-slot="pr-check-name">{item.name}</span>
               {item.description ? <span data-slot="pr-check-desc">{item.description}</span> : null}
               {item.url ? (
-                <a
-                  href={item.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
                   data-slot="pr-check-link"
                   aria-label={gt("Open check {name}", { name: item.name })}
+                  onClick={() => {
+                    if (onOpenExternalUrl) {
+                      onOpenExternalUrl(item.url!);
+                      return;
+                    }
+                    if (typeof window !== "undefined") {
+                      window.open(item.url!, "_blank", "noopener,noreferrer");
+                    }
+                  }}
                 >
                   <ArrowSquareOut size={12} aria-hidden="true" />
-                </a>
+                </button>
               ) : null}
             </div>
           ))}
@@ -431,9 +477,13 @@ export function PullRequestReadOnlyView(props: PullRequestReadOnlyViewProps) {
     errorMessage,
     isRefreshing,
     filesLoading,
+    onBackToList,
+    onSwitchToIssues,
+    onOpenLinkedIssue,
     onRetry,
     onRefresh,
     onOpenExternal,
+    onOpenExternalUrl,
     onOpenFile,
     onOpenDiff,
     onReferenceInChat,
@@ -460,6 +510,8 @@ export function PullRequestReadOnlyView(props: PullRequestReadOnlyViewProps) {
           resource={resource}
           detail={hasDetail ? detail : null}
           isRefreshing={isRefreshing}
+          onBackToList={onBackToList}
+          onSwitchToIssues={onSwitchToIssues}
           onReferenceInChat={onReferenceInChat}
           onOpenExternal={onOpenExternal}
           onRefresh={onRefresh}
@@ -507,21 +559,39 @@ export function PullRequestReadOnlyView(props: PullRequestReadOnlyViewProps) {
                   <span data-slot="pr-stat-add">+{detail.additions}</span>
                   <span data-slot="pr-stat-del">-{detail.deletions}</span>
                   <span data-slot="pr-stat-files">
-                    ·{" "}
-                    <Var>
-                      {gt("{count, plural, one {# file} other {# files}}", {
-                        count: detail.changedFilesCount,
-                      })}
-                    </Var>
+                    {"· "}
+                    {gt("{count, plural, one {# file} other {# files}}", {
+                      count: detail.changedFilesCount,
+                    })}
                   </span>
                 </span>
               </div>
+
+              {onOpenLinkedIssue && detail.linkedIssueKeys && detail.linkedIssueKeys.length > 0 ? (
+                <div data-slot="pr-linked-issues">
+                  <span data-slot="pr-linked-issues-label">
+                    <T>Linked issues</T>
+                  </span>
+                  {detail.linkedIssueKeys.map((issueKey) => (
+                    <button
+                      key={issueKey}
+                      type="button"
+                      data-slot="pr-linked-issue-chip"
+                      onClick={() => onOpenLinkedIssue(issueKey)}
+                    >
+                      <Bug size={11} aria-hidden="true" />
+                      <span>#{issueKey}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
 
             {checks && checks.total > 0 ? (
               <PullRequestChecksStrip
                 key={`${resource.repository}:${resource.number}:${checks.failed}:${checks.pending}`}
                 checks={checks}
+                onOpenExternalUrl={onOpenExternalUrl}
               />
             ) : null}
 

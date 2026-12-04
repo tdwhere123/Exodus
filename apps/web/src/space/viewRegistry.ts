@@ -1,26 +1,33 @@
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
+  IssueResourceRef,
+  PrResourceRef,
   ResourceRef,
   ResourceRefKind,
   ResourceRefOf,
 } from "@exodus/contracts/protocol/resource-ref";
+import { IssueTrackerKind } from "@exodus/contracts/workspace";
 import { msg } from "gt-react";
 import type { ComponentType } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
 import {
   Bell,
+  Bug,
   ChatCircle,
   Clock,
+  DeviceMobile,
   Eye,
   File,
-  Files,
+  FlowArrow,
   GitBranch,
+  GitDiff,
+  GitPullRequest,
   Globe,
   type Icon,
   Layout,
   ListChecks,
   Robot,
-  SlidersHorizontal,
   TerminalWindow,
   UsersThree,
   WarningCircle,
@@ -259,6 +266,43 @@ export function createViewRegistry(
   };
 }
 
+export const PROJECT_FILES_ROOT_PATH = "__project_root__";
+const PR_BROWSER_REPOSITORY = "__all__";
+const ISSUE_BROWSER_SCOPE = "__all__";
+const ISSUE_BROWSER_KEY = "all";
+const ISSUE_BROWSER_TRACKER = IssueTrackerKind.make("all");
+
+export function isProjectFilesRootPath(path: string): boolean {
+  return path.trim() === PROJECT_FILES_ROOT_PATH;
+}
+
+export function isPullRequestBrowserResource(ref: PrResourceRef): boolean {
+  return ref.repository === PR_BROWSER_REPOSITORY;
+}
+
+export function isIssueBrowserResource(ref: IssueResourceRef): boolean {
+  return ref.scope === ISSUE_BROWSER_SCOPE;
+}
+
+export function makePullRequestBrowserResource(projectId: ProjectId): PrResourceRef {
+  return {
+    kind: "pr",
+    projectId,
+    repository: PR_BROWSER_REPOSITORY,
+    number: 1,
+  };
+}
+
+export function makeIssueBrowserResource(projectId: ProjectId): IssueResourceRef {
+  return {
+    kind: "issue",
+    projectId,
+    tracker: ISSUE_BROWSER_TRACKER,
+    scope: ISSUE_BROWSER_SCOPE,
+    key: ISSUE_BROWSER_KEY,
+  };
+}
+
 export function describeResourceKind(kind: ResourceRefKind): {
   readonly label: string;
   readonly icon: Icon;
@@ -275,13 +319,13 @@ export function describeResourceKind(kind: ResourceRefKind): {
     case "activity-feed":
       return { label: msg("Activity feed"), icon: Bell };
     case "background-work":
-      return { label: msg("Background work"), icon: Clock };
+      return { label: msg("Background work"), icon: ListChecks };
     case "automation":
-      return { label: msg("Automation"), icon: SlidersHorizontal };
+      return { label: msg("Automation"), icon: Clock };
     case "file":
       return { label: msg("File"), icon: File };
     case "diff":
-      return { label: msg("Diff"), icon: Files };
+      return { label: msg("Diff"), icon: GitDiff };
     case "git":
       return { label: msg("Git"), icon: GitBranch };
     case "terminal":
@@ -291,13 +335,13 @@ export function describeResourceKind(kind: ResourceRefKind): {
     case "artifact":
       return { label: msg("Artifact"), icon: Layout };
     case "pr":
-      return { label: msg("Pull request"), icon: GitBranch };
+      return { label: msg("Pull request"), icon: GitPullRequest };
     case "issue":
-      return { label: msg("Issue"), icon: ListChecks };
+      return { label: msg("Issue"), icon: Bug };
     case "workflow":
-      return { label: msg("Workflow"), icon: Layout };
+      return { label: msg("Workflow"), icon: FlowArrow };
     case "device":
-      return { label: msg("Device"), icon: Eye };
+      return { label: msg("Device"), icon: DeviceMobile };
     case "observation":
       return { label: msg("Observation"), icon: Eye };
   }
@@ -322,7 +366,9 @@ export function describeResourceTitle(ref: ResourceRef, translate: MessageResolv
         ? translate(msg("Automation {id}", { id: ref.ruleId }))
         : translate(msg("Automation"));
     case "file":
-      return ref.path.split("/").at(-1) ?? ref.path;
+      return isProjectFilesRootPath(ref.path)
+        ? translate(msg("Files"))
+        : (ref.path.split("/").at(-1) ?? ref.path);
     case "diff":
       return translate(msg("Changes ({scope})", { scope: ref.scope.kind }));
     case "git":
@@ -334,9 +380,11 @@ export function describeResourceTitle(ref: ResourceRef, translate: MessageResolv
     case "artifact":
       return translate(msg("Artifact {id}", { id: ref.artifactId }));
     case "pr":
-      return `${ref.repository}#${ref.number}`;
+      return isPullRequestBrowserResource(ref)
+        ? translate(msg("Pull requests"))
+        : `${ref.repository}#${ref.number}`;
     case "issue":
-      return `${ref.scope} ${ref.key}`;
+      return isIssueBrowserResource(ref) ? translate(msg("Issues")) : `${ref.scope} ${ref.key}`;
     case "workflow":
       return ref.workflow ?? ref.runId;
     case "device":
@@ -349,7 +397,7 @@ export function describeResourceTitle(ref: ResourceRef, translate: MessageResolv
 export function describeResourceSummary(ref: ResourceRef): string {
   switch (ref.kind) {
     case "file":
-      return ref.path;
+      return isProjectFilesRootPath(ref.path) ? "" : ref.path;
     case "diff":
       return ref.scope.kind === "commit"
         ? ref.scope.commitSha.slice(0, 7)
@@ -357,13 +405,13 @@ export function describeResourceSummary(ref: ResourceRef): string {
           ? ref.scope.baseRef
           : "";
     case "pr":
-      return `${ref.repository}#${ref.number}`;
+      return isPullRequestBrowserResource(ref) ? "" : `${ref.repository}#${ref.number}`;
     case "issue":
-      return `${ref.scope} · ${ref.key}`;
+      return isIssueBrowserResource(ref) ? "" : `${ref.scope} · ${ref.key}`;
     case "terminal":
       return ref.terminalId;
     case "preview":
-      return ref.sessionId;
+      return ref.sessionId === "new" ? "" : ref.sessionId;
     case "artifact":
       return ref.artifactId;
     case "workflow":

@@ -399,7 +399,11 @@ describe("DiffResourceView & ConnectedDiffView", () => {
     expect(capturedDiffSurfaceProps?.defaultViewMode).toBe("unified");
 
     capturedDiffSurfaceProps?.onBringToConversation?.("src/ui/Panel.tsx");
-    expect(store.getDraft(CONV_ID)?.text).toBe("[Panel.tsx](src/ui/Panel.tsx)");
+    expect(store.getDraft(CONV_ID)?.selection).toEqual({
+      resource: { kind: "file", projectId: PROJECT_ID, path: "src/ui/Panel.tsx" },
+      label: "Panel.tsx",
+      excerpt: "src/ui/Panel.tsx",
+    });
     expect(store.getActiveTarget()).toEqual({ conversationId: CONV_ID });
     expect(spySetTarget).not.toHaveBeenCalled();
 

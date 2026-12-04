@@ -6,10 +6,7 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { DiffScope } from "@exodus/contracts/protocol/resource-ref";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
-import {
-  defaultInteractionTargetStore,
-  type InteractionTargetStore,
-} from "~/domains/interaction/target/interactionTargetStore";
+import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
 import { useAllEnvironmentProjectSnapshotsReady, useProjects } from "~/state/entities";
@@ -28,10 +25,10 @@ import type {
   DiffSurfaceViewMode,
 } from "../diff-surface/diffSurfaceTypes";
 import {
-  appendReferenceToActiveTargetDraft,
-  formatChatFileReference,
+  attachFileReferenceToActiveTargetDraft,
   resolveGitProjectScope,
   resolveTurnRangeThreadId,
+  type DraftReferenceStore,
 } from "./gitProjection";
 import { mapReviewSourceToDiffFiles, mapTurnDiffToDiffFiles } from "./gitDiffMapping";
 
@@ -48,9 +45,7 @@ export interface ConnectedDiffViewProps extends ViewProps<"diff"> {
   readonly navigation?: DiffSurfaceNavigation | undefined;
   readonly defaultViewMode?: DiffSurfaceViewMode | undefined;
   readonly defaultWrapLines?: boolean | undefined;
-  readonly interactionStore?:
-    | Pick<InteractionTargetStore, "getActiveTarget" | "getDraft" | "setDraftText">
-    | undefined;
+  readonly interactionStore?: DraftReferenceStore | undefined;
   readonly spaceStore?: Pick<SpaceStore, "openResourceInTemporaryLayer"> | undefined;
   readonly onOpenFile?: ((filePath: string) => void) | undefined;
 }
@@ -231,9 +226,7 @@ export function ConnectedDiffView(props: ConnectedDiffViewProps) {
   }
 
   const handleBringToConversation = (filePath: string) => {
-    const reference = formatChatFileReference(filePath);
-    if (!reference) return;
-    appendReferenceToActiveTargetDraft(interactionStore, reference);
+    attachFileReferenceToActiveTargetDraft(interactionStore, props.resource.projectId, filePath);
   };
 
   const handleOpenFile = (file: DiffSurfaceFile) => {

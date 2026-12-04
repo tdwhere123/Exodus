@@ -6,6 +6,7 @@ import {
   previewStreamControlLabel,
   type PreviewStreamFileChooser,
   previewStreamHostSetupMessage,
+  type PreviewStreamInput,
   previewStreamModifiers,
   type PreviewStreamMouseButton,
   type PreviewStreamViewport,
@@ -23,12 +24,17 @@ import { Spinner } from "~/ui/layout/spinner";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 
+export interface PreviewStreamCommandHandle {
+  readonly send: (input: PreviewStreamInput) => boolean;
+}
+
 export interface PreviewStreamSurfaceProps {
   readonly environmentId: EnvironmentId;
   readonly threadId: string;
   readonly tabId: string;
   readonly visible: boolean;
   readonly reloadSignal: number;
+  readonly onCommandHandle?: (handle: PreviewStreamCommandHandle | null) => void;
   readonly onConnectedChange?: (connected: boolean) => void;
   readonly onGone?: () => void;
   readonly onHostSetup?: (message: string) => void;
@@ -71,6 +77,8 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const clientRef = useRef<PreviewStreamClient | null>(null);
+  const controlRef = useRef<PreviewStreamControl | null>(null);
+  const pendingCommandRef = useRef<PreviewStreamInput | null>(null);
   const lastReloadRef = useRef(props.reloadSignal);
 
   const [connected, setConnected] = useState(false);
@@ -80,6 +88,9 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
   const [chooser, setChooser] = useState<PreviewStreamFileChooser | null>(null);
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
 
+  const notifyCommandHandle = useEffectEvent((handle: PreviewStreamCommandHandle | null) =>
+    props.onCommandHandle?.(handle),
+  );
   const notifyConnected = useEffectEvent((next: boolean) => props.onConnectedChange?.(next));
   const notifyGone = useEffectEvent(() => props.onGone?.());
   const notifyHostSetup = useEffectEvent((setup: PreviewStreamHostSetup) => {
@@ -115,7 +126,13 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
           setViewport(nextViewport);
         },
         onControl: (nextControl) => {
+          controlRef.current = nextControl;
           setControl(nextControl);
+          if (nextControl.controller === "you" && pendingCommandRef.current !== null) {
+            const pending = pendingCommandRef.current;
+            pendingCommandRef.current = null;
+            client.send(pending);
+          }
         },
         onFileChooser: (nextChooser) => {
           setChooser(nextChooser);
@@ -151,6 +168,20 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
     );
 
     clientRef.current = client;
+    notifyCommandHandle({
+      send: (input) => {
+        if (
+          input.type !== "takeControl" &&
+          input.type !== "releaseControl" &&
+          controlRef.current?.canOperate &&
+          controlRef.current.controller !== "you"
+        ) {
+          pendingCommandRef.current = input;
+          return client.send({ type: "takeControl" });
+        }
+        return client.send(input);
+      },
+    });
     const stopResize = observeResize(viewportEl, () => {
       const nextRect = viewportEl.getBoundingClientRect();
       if (nextRect.width > 0 && nextRect.height > 0) {
@@ -167,6 +198,9 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
       painter.stop();
       client.stop();
       clientRef.current = null;
+      controlRef.current = null;
+      pendingCommandRef.current = null;
+      notifyCommandHandle(null);
     };
   }, [access, props.environmentId, props.threadId, props.tabId]);
 

@@ -6,7 +6,7 @@ import { m } from "~/i18n/messages";
 import { ChatCircle, GitBranch, Robot, TerminalWindow, UsersThree } from "~/ui/icons";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
 import { defaultSpaceStore } from "~/space/spaceStore";
-import { createViewRegistry } from "~/space/viewRegistry";
+import { createViewRegistry, describeResourceKind } from "~/space/viewRegistry";
 
 describe("EXODUS_VIEW_MANIFESTS", () => {
   it("declares core, workbench, work, and optional secondary view manifests cleanly", () => {
@@ -87,5 +87,30 @@ describe("EXODUS_VIEW_MANIFESTS", () => {
     expect(defaultSpaceStore.registry.isEnabled("git")).toBe(true);
     expect(defaultSpaceStore.registry.isEnabled("pr")).toBe(false);
     expect(defaultSpaceStore.registry.isEnabled("device")).toBe(false);
+  });
+
+  it("enables focus mode across workbench, work, and collaboration views and keeps icons unified", () => {
+    const registry = createViewRegistry(EXODUS_VIEW_MANIFESTS);
+    const focusKinds = [
+      "file",
+      "diff",
+      "git",
+      "terminal",
+      "preview",
+      "pr",
+      "issue",
+      "activity-feed",
+      "background-work",
+      "automation",
+      "attention",
+    ] as const;
+
+    for (const kind of focusKinds) {
+      expect(registry.get(kind)?.containers).toContain("focus");
+    }
+
+    for (const manifest of EXODUS_VIEW_MANIFESTS) {
+      expect(manifest.icon).toBe(describeResourceKind(manifest.kind).icon);
+    }
   });
 });

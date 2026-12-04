@@ -74,11 +74,37 @@ let mockThreads: Array<
 let mockDomainState: DomainProjectionState = emptyDomainProjectionState;
 let mockQueries = new Map<string, MockQueryState<unknown>>();
 let capturedWorkbenchProps: GitWorkbenchProps | null = null;
-const mockStackedRun = vi.fn(async () => AsyncResult.success({ ok: true }));
+const mockStackedRun = vi.fn(async () =>
+  AsyncResult.success({
+    action: "commit",
+    branch: { status: "skipped_not_requested" },
+    commit: { status: "created" },
+    push: { status: "pushed" },
+    pr: { status: "skipped_not_requested" },
+    toast: { title: "Pushed branch", cta: { kind: "none" } },
+  }),
+);
 const mockRefreshCmd = vi.fn(async () => AsyncResult.success({}));
+const mockStageFilesCmd = vi.fn(async () => AsyncResult.success(undefined));
+const mockUnstageFilesCmd = vi.fn(async () => AsyncResult.success(undefined));
+const mockDiscardFilesCmd = vi.fn(async () => AsyncResult.success(undefined));
+const mockCherryPickCmd = vi.fn(async () =>
+  AsyncResult.success({ commitSha: "deadbeef123456", subject: "Wire git workbench" }),
+);
+const mockMergeBranchCmd = vi.fn(async () =>
+  AsyncResult.success({
+    mergedBranch: "feat/worker",
+    targetBranch: "main",
+    commitSha: "cafebabe123456",
+    alreadyUpToDate: false,
+  }),
+);
+const mockPullCmd = vi.fn(async () =>
+  AsyncResult.success({ status: "pulled", refName: "main", upstreamRef: "origin/main" }),
+);
 const mockRemoveWorktreeCmd = vi.fn(async () => AsyncResult.success(undefined));
 const mockCreateRefCmd = vi.fn(async () => AsyncResult.success({ refName: "feature/test" }));
-const mockSwitchRefCmd = vi.fn(async () => AsyncResult.success(undefined));
+const mockSwitchRefCmd = vi.fn(async () => AsyncResult.success({ refName: "main" }));
 
 vi.mock("~/domains/git/diff-surface/StyledDiffCodeView", () => ({
   StyledDiffCodeView: () => null,
@@ -134,6 +160,12 @@ vi.mock("~/state/vcs", () => ({
     status: ({ input }: { input: { cwd: string } }) => `status:${input.cwd}`,
     listRefs: ({ input }: { input: { cwd: string } }) => `listRefs:${input.cwd}`,
     refreshStatus: "refreshStatus",
+    stageFiles: "stageFiles",
+    unstageFiles: "unstageFiles",
+    discardFiles: "discardFiles",
+    cherryPick: "cherryPick",
+    mergeBranch: "mergeBranch",
+    pull: "pull",
     removeWorktree: "removeWorktree",
     createRef: "createRef",
     switchRef: "switchRef",
@@ -173,13 +205,25 @@ vi.mock("~/state/sourceControlActions", () => ({
 
 vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand: (cmd: string) =>
-    cmd === "removeWorktree"
-      ? mockRemoveWorktreeCmd
-      : cmd === "createRef"
-        ? mockCreateRefCmd
-        : cmd === "switchRef"
-          ? mockSwitchRefCmd
-          : mockRefreshCmd,
+    cmd === "stageFiles"
+      ? mockStageFilesCmd
+      : cmd === "unstageFiles"
+        ? mockUnstageFilesCmd
+        : cmd === "discardFiles"
+          ? mockDiscardFilesCmd
+          : cmd === "cherryPick"
+            ? mockCherryPickCmd
+            : cmd === "mergeBranch"
+              ? mockMergeBranchCmd
+              : cmd === "pull"
+                ? mockPullCmd
+                : cmd === "removeWorktree"
+                  ? mockRemoveWorktreeCmd
+                  : cmd === "createRef"
+                    ? mockCreateRefCmd
+                    : cmd === "switchRef"
+                      ? mockSwitchRefCmd
+                      : mockRefreshCmd,
 }));
 
 vi.mock("~/space/spaceStore", () => ({
@@ -388,7 +432,15 @@ beforeEach(() => {
   ]);
   mockStackedRun.mockClear();
   mockRefreshCmd.mockClear();
+  mockStageFilesCmd.mockClear();
+  mockUnstageFilesCmd.mockClear();
+  mockDiscardFilesCmd.mockClear();
+  mockCherryPickCmd.mockClear();
+  mockMergeBranchCmd.mockClear();
+  mockPullCmd.mockClear();
   mockRemoveWorktreeCmd.mockClear();
+  mockSwitchRefCmd.mockClear();
+  mockCreateRefCmd.mockClear();
 });
 
 describe("GitWorkbenchView & ConnectedGitWorkbench", () => {
@@ -504,9 +556,22 @@ describe("GitWorkbenchView & ConnectedGitWorkbench", () => {
     });
 
     capturedWorkbenchProps?.onBringToConversation?.("src/app.ts");
-    capturedWorkbenchProps?.onBringCommitToConversation?.("deadbeef123456");
+    expect(store.getDraft(CONV_ID)?.selection).toEqual({
+      resource: { kind: "file", projectId: PROJECT_ID, path: "src/app.ts" },
+      label: "app.ts",
+      excerpt: "src/app.ts",
+    });
 
-    expect(store.getDraft(CONV_ID)?.text).toBe("[app.ts](src/app.ts) commit deadbeef123456");
+    capturedWorkbenchProps?.onBringCommitToConversation?.("deadbeef123456");
+    expect(store.getDraft(CONV_ID)?.selection).toEqual({
+      resource: {
+        kind: "diff",
+        projectId: PROJECT_ID,
+        scope: { kind: "commit", commitSha: "deadbeef123456" },
+      },
+      label: "commit deadbee",
+      excerpt: "deadbeef123456",
+    });
     expect(store.getActiveTarget()).toEqual({ conversationId: CONV_ID });
     expect(spySetTarget).not.toHaveBeenCalled();
 
@@ -538,11 +603,114 @@ describe("GitWorkbenchView & ConnectedGitWorkbench", () => {
     capturedWorkbenchProps?.onSelectWorkspaceCopy?.("isolated:/wt/worker-1");
   });
 
-  it("wires commit amend toggle, checkout commit, create branch, and explicit unsupported errors", async () => {
+  it("wires real staging, unstaging, amend, pull, push, switch branch, merge, cherry-pick, and non-destructive errors", async () => {
+    mockQueries.set(
+      "status:/repo/main",
+      makeQuery<VcsStatusResult>({
+        ...SAMPLE_STATUS,
+        workingTree: {
+          files: [
+            {
+              path: "src/app.ts",
+              insertions: 2,
+              deletions: 1,
+              staged: true,
+              unstaged: true,
+              status: "modified",
+            },
+          ],
+          insertions: 2,
+          deletions: 1,
+        },
+      }),
+    );
+
     renderWorkbench({
       resource: { kind: "git", projectId: PROJECT_ID },
       container: "resources",
       visible: true,
+    });
+
+    // Partially staged file appears in both lists with distinct IDs.
+    expect(capturedWorkbenchProps?.staged?.map((f) => f.id)).toEqual(["staged:src/app.ts"]);
+    expect(capturedWorkbenchProps?.unstaged?.map((f) => f.id)).toEqual(["unstaged:src/app.ts"]);
+
+    await capturedWorkbenchProps?.onStageFile?.(capturedWorkbenchProps.unstaged![0]!);
+    expect(mockStageFilesCmd).toHaveBeenCalledWith({
+      environmentId: ENV_ID,
+      input: { cwd: "/repo/main", filePaths: ["src/app.ts"] },
+    });
+
+    await capturedWorkbenchProps?.onUnstageFile?.(capturedWorkbenchProps.staged![0]!);
+    expect(mockUnstageFilesCmd).toHaveBeenCalledWith({
+      environmentId: ENV_ID,
+      input: { cwd: "/repo/main", filePaths: ["src/app.ts"] },
+    });
+
+    await capturedWorkbenchProps?.onStageAll?.();
+    expect(mockStageFilesCmd).toHaveBeenCalledWith({
+      environmentId: ENV_ID,
+      input: { cwd: "/repo/main" },
+    });
+
+    await capturedWorkbenchProps?.onUnstageAll?.();
+    expect(mockUnstageFilesCmd).toHaveBeenCalledWith({
+      environmentId: ENV_ID,
+      input: { cwd: "/repo/main" },
+    });
+
+    await capturedWorkbenchProps?.onCommit?.({
+      message: "Amend staged changes",
+      amend: true,
+      stageAll: false,
+    });
+    expect(mockStackedRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "commit",
+        commitMessage: "Amend staged changes",
+        projectId: PROJECT_ID,
+        amend: true,
+        useStagedOnly: true,
+      }),
+    );
+
+    await capturedWorkbenchProps?.onPull?.();
+    expect(mockPullCmd).toHaveBeenCalledWith({
+      environmentId: ENV_ID,
+      input: { cwd: "/repo/main" },
+    });
+
+    await capturedWorkbenchProps?.onPush?.();
+    expect(mockStackedRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "push",
+        projectId: PROJECT_ID,
+      }),
+    );
+
+    await capturedWorkbenchProps?.onSwitchBranch?.("feat/worker");
+    expect(mockSwitchRefCmd).toHaveBeenCalledWith({
+      environmentId: ENV_ID,
+      input: { cwd: "/repo/main", refName: "feat/worker" },
+    });
+
+    await capturedWorkbenchProps?.onMergeWorkspaceCopy?.("isolated:/wt/worker-1");
+    expect(mockMergeBranchCmd).toHaveBeenCalledWith({
+      environmentId: ENV_ID,
+      input: { cwd: "/repo/main", sourceBranch: "feat/worker", targetBranch: "main" },
+    });
+
+    await capturedWorkbenchProps?.onCherryPick?.({
+      hash: "deadbeef123456",
+      shortHash: "deadbee",
+      parents: [],
+      subject: "Initial commit",
+      authorName: "Ada",
+      timestamp: ISO_TS,
+    });
+    expect(mockCherryPickCmd).toHaveBeenCalledWith({
+      environmentId: ENV_ID,
+      input: { cwd: "/repo/main", commitSha: "deadbeef123456" },
     });
 
     await capturedWorkbenchProps?.onCheckoutCommit?.({
@@ -558,10 +726,13 @@ describe("GitWorkbenchView & ConnectedGitWorkbench", () => {
       input: { cwd: "/repo/main", refName: "deadbeef123456" },
     });
 
-    expect(capturedWorkbenchProps?.onCreateBranch).toBeTypeOf("function");
-    expect(capturedWorkbenchProps?.onAmendChange).toBeTypeOf("function");
-    expect(capturedWorkbenchProps?.onDiscardFile).toBeTypeOf("function");
-    expect(capturedWorkbenchProps?.onCherryPick).toBeTypeOf("function");
-    expect(capturedWorkbenchProps?.onMergeWorkspaceCopy).toBeTypeOf("function");
+    // Supports focusing a specific Worker worktree copy when requested.
+    renderWorkbench({
+      resource: { kind: "git", projectId: PROJECT_ID },
+      focusedWorktreePath: "/wt/worker-1",
+      container: "resources",
+      visible: true,
+    });
+    expect(capturedWorkbenchProps?.activeWorkspaceCopyId).toBe("isolated:/wt/worker-1");
   });
 });

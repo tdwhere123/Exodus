@@ -522,3 +522,72 @@ export function appendReferenceToActiveTargetDraft(
   store.setDraftText(target.conversationId, nextText);
   return target.conversationId;
 }
+
+export type DraftReferenceStore = Pick<
+  InteractionTargetStore,
+  "getActiveTarget" | "getDraft" | "setDraftText"
+> &
+  Partial<Pick<InteractionTargetStore, "setDraftSelection">>;
+
+/**
+ * Attaches a structured file draft selection chip to the active conversation draft,
+ * falling back to text insertion when only text draft mutation is available.
+ */
+export function attachFileReferenceToActiveTargetDraft(
+  store: DraftReferenceStore,
+  projectId: ProjectId | null,
+  filePath: string,
+): ConversationId | null {
+  const trimmed = filePath.trim();
+  if (trimmed.length === 0) return null;
+  const target = store.getActiveTarget();
+  if (!target) return null;
+
+  if (projectId !== null && typeof store.setDraftSelection === "function") {
+    const filename = trimmed.replaceAll("\\", "/").split("/").at(-1) || trimmed;
+    store.setDraftSelection(target.conversationId, {
+      resource: { kind: "file", projectId, path: trimmed },
+      label: filename,
+      excerpt: trimmed,
+    });
+    return target.conversationId;
+  }
+
+  const reference = formatChatFileReference(trimmed);
+  return reference ? appendReferenceToActiveTargetDraft(store, reference) : null;
+}
+
+/**
+ * Attaches a structured commit draft selection chip to the active conversation draft,
+ * falling back to text insertion when only text draft mutation is available.
+ */
+export function attachCommitReferenceToActiveTargetDraft(
+  store: DraftReferenceStore,
+  projectId: ProjectId | null,
+  commitSha: string,
+  subject?: string,
+): ConversationId | null {
+  const trimmedSha = commitSha.trim();
+  if (trimmedSha.length === 0) return null;
+  const target = store.getActiveTarget();
+  if (!target) return null;
+
+  if (projectId !== null && typeof store.setDraftSelection === "function") {
+    const shortSha = trimmedSha.slice(0, 7);
+    const trimmedSubject = subject?.trim();
+    const label = trimmedSubject ? `${shortSha} · ${trimmedSubject}` : `commit ${shortSha}`;
+    store.setDraftSelection(target.conversationId, {
+      resource: {
+        kind: "diff",
+        projectId,
+        scope: { kind: "commit", commitSha: trimmedSha },
+      },
+      label,
+      excerpt: trimmedSubject || trimmedSha,
+    });
+    return target.conversationId;
+  }
+
+  const reference = formatChatCommitReference(trimmedSha, subject);
+  return reference ? appendReferenceToActiveTargetDraft(store, reference) : null;
+}

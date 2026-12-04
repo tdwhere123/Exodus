@@ -8,21 +8,17 @@ import type {
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { nextTerminalId } from "@exodus/shared/terminalLabels";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { msg, useMessages } from "gt-react";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useMessages } from "gt-react";
+import { useEffect, useEffectEvent } from "react";
 
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { defaultSpaceStore, type SpaceStoreSnapshot } from "~/space/spaceStore";
-import { describeResourceKind } from "~/space/viewRegistry";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { previewEnvironment } from "~/state/preview";
 import { useKnownTerminalSessions } from "~/state/terminalSessions";
-import { useAtomCommand } from "~/state/use-atom-command";
-import { toastManager } from "~/ui/layout/toast";
 import { buildWorkspaceViewPool } from "./workspaceViewPool";
 
 const NO_PREVIEW_SESSIONS = Atom.make(AsyncResult.initial<never, never>(false));
-const START_PREVIEW_COMMAND = "open-preview";
 
 function useWorkspacePreviewResources(
   environmentId: EnvironmentId | null,
@@ -62,67 +58,22 @@ export function useWorkspaceViewOptions({
   const terminalId =
     terminalSessions?.find(({ target }) => target.threadId === threadId)?.target.terminalId ??
     nextTerminalId(terminalSessions?.map(({ target }) => target.terminalId) ?? []);
-  const startPreview = useAtomCommand(previewEnvironment.open);
-  const previewInFlight = useRef(false);
   const viewPool = buildWorkspaceViewPool(registry, space, projectId, translate, [
     { kind: "terminal", terminalId },
     ...previewResources,
   ]);
-  const preview = registry.get("preview");
-  const canStartPreview =
-    preview &&
-    environmentId !== null &&
-    enabledPreviewThread !== null &&
-    !viewPool.some(({ kind }) => kind === "preview");
-  const previewLabel = translate(describeResourceKind("preview").label);
-  const openPreview = (persist: boolean) => {
-    if (environmentId === null || enabledPreviewThread === null || previewInFlight.current) return;
-    const canFocus = captureWorkspaceFocus(environmentId);
-    previewInFlight.current = true;
-    void startPreview({
-      environmentId,
-      input: { threadId: enabledPreviewThread, reveal: false },
-    })
-      .then((result) => {
-        if (result._tag === "Success" && canFocus() && registry.isEnabled("preview")) {
-          onOpenResource({ kind: "preview", sessionId: result.value.tabId }, persist);
-        }
-      })
-      .catch(() => {
-        toastManager.add({ type: "error", title: translate(msg("Could not open preview.")) });
-      })
-      .finally(() => {
-        previewInFlight.current = false;
-      });
-  };
 
   return {
     viewPool,
-    addableViews: [
-      ...viewPool.map(({ kind, resource, icon, title }) => ({
-        id: kind,
-        label: title,
-        icon,
-        onSelect: () => onOpenResource(resource, true),
-      })),
-      ...(canStartPreview
-        ? [
-            {
-              id: START_PREVIEW_COMMAND,
-              label: previewLabel,
-              icon: preview.icon,
-              onSelect: () => openPreview(true),
-            },
-          ]
-        : []),
-    ],
+    addableViews: viewPool.map(({ kind, resource, icon, title }) => ({
+      id: kind,
+      label: title,
+      icon,
+      onSelect: () => onOpenResource(resource, true),
+    })),
     optionalViews: viewPool.map((view) => ({ ...view, enabled: true })),
-    extraCommands: canStartPreview
-      ? [{ id: START_PREVIEW_COMMAND, title: previewLabel, iconKind: "preview" as const }]
-      : undefined,
-    onExecuteCustomCommand: (id: string) => {
-      if (canStartPreview && id === START_PREVIEW_COMMAND) openPreview(false);
-    },
+    extraCommands: undefined,
+    onExecuteCustomCommand: () => {},
   };
 }
 

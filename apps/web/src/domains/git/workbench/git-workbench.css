@@ -156,6 +156,53 @@
   overflow: hidden;
 }
 
+[data-slot="git-action-error-banner"] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ex-error) 24%, var(--ex-border));
+  background: color-mix(in srgb, var(--ex-error) 8%, var(--ex-surface));
+  color: var(--ex-text);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-slot="git-action-error-content"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+[data-slot="git-action-error-text"] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-slot="git-action-error-dismiss"] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ex-radius-inline);
+  background: transparent;
+  color: var(--ex-text-muted);
+  cursor: pointer;
+}
+
+[data-slot="git-action-error-dismiss"]:hover {
+  background-color: var(--ex-hover-fill);
+  color: var(--ex-text);
+}
+
 [data-slot="git-workbench-loading"],
 [data-slot="git-graph-loading"] {
   display: flex;

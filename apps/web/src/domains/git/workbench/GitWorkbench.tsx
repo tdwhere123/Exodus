@@ -2,7 +2,7 @@ import { T, useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 
 import { cn } from "~/ui/cn";
-import { GitBranch, GitDiff, WarningCircle } from "~/ui/icons";
+import { GitBranch, GitDiff, WarningCircle, X } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
@@ -68,6 +68,24 @@ export function GitWorkbench(props: GitWorkbenchProps) {
             onCleanupWorkspaceCopy={props.onCleanupWorkspaceCopy}
           />
         )}
+        {props.actionError ? (
+          <div data-slot="git-action-error-banner" role="alert">
+            <span data-slot="git-action-error-content">
+              <WarningCircle size={14} aria-hidden="true" data-slot="git-error-icon" />
+              <span data-slot="git-action-error-text">{props.actionError}</span>
+            </span>
+            {props.onDismissActionError ? (
+              <button
+                type="button"
+                data-slot="git-action-error-dismiss"
+                aria-label={gt("Dismiss error")}
+                onClick={props.onDismissActionError}
+              >
+                <X size={12} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         <div data-slot="git-workbench-body">
           {props.loading || props.error || props.emptyState ? (
             <WorkbenchState {...props} />
@@ -185,6 +203,13 @@ function WorkbenchView({
       currentBranch={props.currentBranch}
       aheadCount={props.aheadCount}
       behindCount={props.behindCount}
+      hasPrimaryRemote={props.hasPrimaryRemote}
+      hasUpstream={props.hasUpstream}
+      isSyncing={props.isSyncing}
+      branches={props.branches}
+      onPull={props.onPull}
+      onPush={props.onPush}
+      onSwitchBranch={props.onSwitchBranch}
       conflicts={props.conflicts ?? EMPTY}
       staged={props.staged ?? EMPTY}
       unstaged={props.unstaged ?? EMPTY}

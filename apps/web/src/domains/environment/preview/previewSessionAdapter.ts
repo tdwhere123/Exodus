@@ -1,9 +1,18 @@
-import { selectForkById, selectMainBindingForBot } from "@exodus/client-runtime/conversation";
+import {
+  selectForkById,
+  selectMainBindingForBot,
+  selectRoomById,
+  selectRoomCoordinator,
+} from "@exodus/client-runtime/conversation";
 import { parseScopedThreadKey } from "@exodus/client-runtime/protocol/identity";
-import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import {
+  currentBindingKey,
+  type DomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
+  DiscoveredLocalServer,
   PreviewEvent,
   PreviewListResult,
   PreviewSessionSnapshot,
@@ -16,6 +25,9 @@ import type { appAtomRegistry } from "~/rpc/atomRegistry";
 import type { useQuietThreadShells } from "~/state/entities";
 import { previewEnvironment } from "~/state/preview";
 
+/** Sentinel sessionId representing an idle launcher preview tab before a session is opened. */
+export const NEW_PREVIEW_SESSION_ID = "new";
+
 export interface ResolvedPreviewSession {
   readonly sessionId: string;
   readonly snapshot: PreviewSessionSnapshot | null;
@@ -23,6 +35,7 @@ export interface ResolvedPreviewSession {
   readonly listLoaded: boolean;
   readonly closed: boolean;
   readonly error: string | null;
+  readonly discoveredServers: ReadonlyArray<DiscoveredLocalServer>;
 }
 
 export function resolveCandidateThreadIds(input: {
@@ -42,6 +55,19 @@ export function resolveCandidateThreadIds(input: {
       push(selectMainBindingForBot(input.domainState, conversation.botId)?.threadId);
     } else if (conversation?.kind === "fork") {
       push(selectForkById(input.domainState, conversation.conversationId)?.threadId);
+    } else if (conversation?.kind === "room") {
+      const coordinator = selectRoomCoordinator(input.domainState, conversation.roomId);
+      if (coordinator?.isValid) {
+        const key = currentBindingKey({
+          kind: "room_member",
+          roomId: conversation.roomId,
+          botId: coordinator.botId,
+          scopeProjectId: selectRoomById(input.domainState, conversation.roomId)?.projectId ?? null,
+        });
+        const current = input.domainState.currentBindings[key];
+        const binding = current ? input.domainState.bindings[current.bindingId] : undefined;
+        push(binding?.status === "valid" ? binding.threadId : null);
+      }
     }
     const direct = Object.values(input.domainState.currentBindings).find(
       (entry) =>
@@ -125,6 +151,7 @@ function applyListResult(
     };
   }
   return {
+    ...prev,
     sessionId,
     snapshot: matched,
     serverEpoch: result.serverEpoch,
@@ -145,6 +172,7 @@ function applyPreviewEvent(
     case "navigated":
     case "resized":
       return {
+        ...prev,
         sessionId,
         snapshot: event.snapshot,
         serverEpoch: event.serverEpoch,
@@ -169,6 +197,8 @@ function applyPreviewEvent(
   }
 }
 
+const EMPTY_SERVERS: ReadonlyArray<DiscoveredLocalServer> = [];
+
 export function readPreviewSessionSnapshot(input: {
   readonly registry: typeof appAtomRegistry;
   readonly environmentId: EnvironmentId | null;
@@ -188,52 +218,66 @@ export function readPreviewSessionSnapshot(input: {
     listLoaded: false,
     closed: false,
     error: null,
+    discoveredServers: EMPTY_SERVERS,
   };
 
   if (environmentId !== null) {
-    const threadKeys = candidateKey.length > 0 ? candidateKey.split("|") : [];
-    const threadRefs = threadKeys
-      .map((key) => parseScopedThreadKey(key))
-      .filter((ref): ref is ScopedThreadRef => ref !== null);
-
-    if (threadRefs.length === 0) {
-      next = { ...next, listLoaded: true };
-    } else {
-      let anyWaiting = false;
-      let anySuccess = false;
-      let firstFailure = false;
-      for (const ref of threadRefs) {
-        const listResult = registry.get(
-          previewEnvironment.list({
-            environmentId: ref.environmentId,
-            input: { threadId: ref.threadId },
-          }),
-        );
-        if (listResult.waiting) {
-          anyWaiting = true;
-          continue;
-        }
-        if (AsyncResult.isSuccess(listResult)) {
-          anySuccess = true;
-          next = applyListResult(next, sessionId, listResult.value);
-        } else if (AsyncResult.isFailure(listResult)) {
-          firstFailure = true;
-        }
-      }
-      if (!anyWaiting || next.snapshot !== null) {
-        next = { ...next, listLoaded: true };
-      }
-      if (firstFailure && !anySuccess && next.snapshot === null) {
-        next = { ...next, listLoaded: true, error: queryErrorLabel };
-      }
+    const discoveredResult = registry.get(
+      previewEnvironment.discoveredServers({ environmentId, input: {} }),
+    );
+    if (AsyncResult.isSuccess(discoveredResult)) {
+      next = { ...next, discoveredServers: discoveredResult.value.servers };
     }
 
-    const latestAtomEvent = registry.get(previewEnvironment.events({ environmentId, input: {} }));
-    const activeEvent = AsyncResult.isSuccess(latestAtomEvent) ? latestAtomEvent.value : lastEvent;
-    if (activeEvent && activeEvent.tabId === sessionId) {
-      next = applyPreviewEvent(next, sessionId, activeEvent);
-    } else if (lastEvent && lastEvent.tabId === sessionId) {
-      next = applyPreviewEvent(next, sessionId, lastEvent);
+    if (sessionId === NEW_PREVIEW_SESSION_ID) {
+      next = { ...next, listLoaded: true };
+    } else {
+      const threadKeys = candidateKey.length > 0 ? candidateKey.split("|") : [];
+      const threadRefs = threadKeys
+        .map((key) => parseScopedThreadKey(key))
+        .filter((ref): ref is ScopedThreadRef => ref !== null);
+
+      if (threadRefs.length === 0) {
+        next = { ...next, listLoaded: true };
+      } else {
+        let anyWaiting = false;
+        let anySuccess = false;
+        let firstFailure = false;
+        for (const ref of threadRefs) {
+          const listResult = registry.get(
+            previewEnvironment.list({
+              environmentId: ref.environmentId,
+              input: { threadId: ref.threadId },
+            }),
+          );
+          if (listResult.waiting) {
+            anyWaiting = true;
+            continue;
+          }
+          if (AsyncResult.isSuccess(listResult)) {
+            anySuccess = true;
+            next = applyListResult(next, sessionId, listResult.value);
+          } else if (AsyncResult.isFailure(listResult)) {
+            firstFailure = true;
+          }
+        }
+        if (!anyWaiting || next.snapshot !== null) {
+          next = { ...next, listLoaded: true };
+        }
+        if (firstFailure && !anySuccess && next.snapshot === null) {
+          next = { ...next, listLoaded: true, error: queryErrorLabel };
+        }
+      }
+
+      const latestAtomEvent = registry.get(previewEnvironment.events({ environmentId, input: {} }));
+      const activeEvent = AsyncResult.isSuccess(latestAtomEvent)
+        ? latestAtomEvent.value
+        : lastEvent;
+      if (activeEvent && activeEvent.tabId === sessionId) {
+        next = applyPreviewEvent(next, sessionId, activeEvent);
+      } else if (lastEvent && lastEvent.tabId === sessionId) {
+        next = applyPreviewEvent(next, sessionId, lastEvent);
+      }
     }
   }
 
@@ -245,7 +289,8 @@ export function readPreviewSessionSnapshot(input: {
     prev.serverEpoch === next.serverEpoch &&
     prev.listLoaded === next.listLoaded &&
     prev.closed === next.closed &&
-    prev.error === next.error
+    prev.error === next.error &&
+    prev.discoveredServers === next.discoveredServers
   ) {
     return prev;
   }

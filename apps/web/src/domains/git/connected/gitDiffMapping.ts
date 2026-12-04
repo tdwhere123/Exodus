@@ -179,6 +179,19 @@ export interface WorkingTreeChangesPartition {
   readonly allPaths: readonly string[];
 }
 
+function mapWorkingTreeFileStatus(
+  status: "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflicted" | undefined,
+  untracked: boolean | undefined,
+  fallback: DiffSurfaceFileStatus,
+): DiffSurfaceFileStatus {
+  if (untracked === true || status === "untracked") return "untracked";
+  if (status === "added") return "added";
+  if (status === "deleted") return "deleted";
+  if (status === "renamed") return "renamed";
+  if (status === "modified" || status === "conflicted") return "modified";
+  return fallback;
+}
+
 /** Partitions dirty working-tree files into conflicts, staged, and unstaged GitChangeFile groups. */
 export function partitionWorkingTreeChanges(input: {
   readonly status: VcsStatusResult | null | undefined;
@@ -196,14 +209,29 @@ export function partitionWorkingTreeChanges(input: {
     byPath.set(file.path, file);
   }
 
+  const statusByPath = new Map<string, VcsStatusResult["workingTree"]["files"][number]>();
   for (const statusFile of input.status?.workingTree.files ?? []) {
-    if (!byPath.has(statusFile.path)) {
+    statusByPath.set(statusFile.path, statusFile);
+    const existing = byPath.get(statusFile.path);
+    const resolvedStatus = mapWorkingTreeFileStatus(
+      statusFile.status,
+      statusFile.untracked,
+      existing?.status ?? "modified",
+    );
+    if (!existing) {
       byPath.set(statusFile.path, {
         id: `wt:${statusFile.path}`,
         path: statusFile.path,
-        status: "modified",
+        ...(statusFile.oldPath ? { oldPath: statusFile.oldPath } : {}),
+        status: resolvedStatus,
         additions: statusFile.insertions,
         deletions: statusFile.deletions,
+      });
+    } else if (resolvedStatus !== existing.status || (statusFile.oldPath && !existing.oldPath)) {
+      byPath.set(statusFile.path, {
+        ...existing,
+        status: resolvedStatus,
+        ...(statusFile.oldPath && !existing.oldPath ? { oldPath: statusFile.oldPath } : {}),
       });
     }
   }
@@ -215,9 +243,38 @@ export function partitionWorkingTreeChanges(input: {
 
   for (const file of byPath.values()) {
     allPaths.push(file.path);
-    if (input.conflictPaths?.has(file.path)) {
+    const statusFile = statusByPath.get(file.path);
+    const isConflicted =
+      statusFile?.conflicted === true ||
+      statusFile?.status === "conflicted" ||
+      input.conflictPaths?.has(file.path) === true;
+
+    if (isConflicted) {
       conflicts.push({ ...file, id: `conflict:${file.path}`, section: "conflicts" });
-    } else if (input.stagedPaths?.has(file.path)) {
+      continue;
+    }
+
+    const hasExplicitIndexFlags =
+      statusFile !== undefined &&
+      (statusFile.staged !== undefined ||
+        statusFile.unstaged !== undefined ||
+        statusFile.untracked !== undefined ||
+        statusFile.conflicted !== undefined);
+
+    if (hasExplicitIndexFlags) {
+      const isStaged = statusFile.staged === true;
+      const isUnstaged = statusFile.unstaged === true || statusFile.untracked === true || !isStaged;
+
+      if (isStaged) {
+        staged.push({ ...file, id: `staged:${file.path}`, section: "staged" });
+      }
+      if (isUnstaged) {
+        unstaged.push({ ...file, id: `unstaged:${file.path}`, section: "unstaged" });
+      }
+      continue;
+    }
+
+    if (input.stagedPaths?.has(file.path)) {
       staged.push({ ...file, id: `staged:${file.path}`, section: "staged" });
     } else {
       unstaged.push({ ...file, id: `unstaged:${file.path}`, section: "unstaged" });

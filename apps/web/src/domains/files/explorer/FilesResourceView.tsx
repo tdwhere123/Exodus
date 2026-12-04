@@ -19,7 +19,9 @@ import {
   useProjectFileQuery,
 } from "~/domains/files/preview-core/state/projectFilesQueryState";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
-import type { ViewProps } from "~/space/viewRegistry";
+import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
+import { defaultSpaceStore } from "~/space/spaceStore";
+import { isProjectFilesRootPath, type ViewProps } from "~/space/viewRegistry";
 import { useThreadShellsForProjectRefs } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import {
@@ -60,12 +62,14 @@ export default function FilesResourceView({ resource, container: _container }: V
     environmentId === null ? [] : [{ environmentId, projectId: resource.projectId }],
   );
 
-  const initialPath = normalizeExplorerPath(resource.path);
+  const initialPath = isProjectFilesRootPath(resource.path)
+    ? ""
+    : normalizeExplorerPath(resource.path);
   const [selectedState, setSelectedState] = useState<{
     readonly resourcePath: string;
     readonly currentPath: string;
   }>({ resourcePath: initialPath, currentPath: initialPath });
-  const selectedPath =
+  const explicitSelectedPath =
     selectedState.resourcePath === initialPath ? selectedState.currentPath : initialPath;
 
   const hasProject = project !== null;
@@ -76,6 +80,27 @@ export default function FilesResourceView({ resource, container: _container }: V
   const queryEnvironmentId = environmentId ?? FALLBACK_ENVIRONMENT_ID;
 
   const entriesQuery = useProjectEntriesQuery(queryEnvironmentId, canQueryProject ? cwd : "");
+  const entries = canQueryProject ? (entriesQuery.data?.entries ?? []) : [];
+
+  const fallbackRootPath = (() => {
+    if (explicitSelectedPath.length > 0 || initialPath.length > 0 || entries.length === 0) {
+      return "";
+    }
+    const readmeEntry = entries.find(
+      (entry) =>
+        entry.kind === "file" && normalizeExplorerPath(entry.path).toLowerCase() === "readme.md",
+    );
+    if (readmeEntry) return normalizeExplorerPath(readmeEntry.path);
+    const firstVisibleFile = entries.find((entry) => entry.kind === "file" && !entry.ignored);
+    if (firstVisibleFile) return normalizeExplorerPath(firstVisibleFile.path);
+    const firstFile = entries.find((entry) => entry.kind === "file");
+    return firstFile ? normalizeExplorerPath(firstFile.path) : "";
+  })();
+
+  const selectedPath = explicitSelectedPath || fallbackRootPath;
+  const effectiveRevealLine =
+    initialPath.length > 0 && selectedPath === initialPath ? resource.revealLine : undefined;
+
   const previewMode = selectedPath ? resolveFilePreviewMode(selectedPath) : null;
   const isBinaryLike =
     previewMode !== null &&
@@ -264,15 +289,63 @@ export default function FilesResourceView({ resource, container: _container }: V
       : fileQuery.error;
   const resolvedAssetSrc = assetUrlState._tag === "Success" ? assetUrlState.url : null;
 
+  const syncSavedTabResource = (nextPath: string) => {
+    const currentKey = resourceRefIdentityKey(resource);
+    const nextResource = { kind: "file" as const, projectId: resource.projectId, path: nextPath };
+    const nextKey = resourceRefIdentityKey(nextResource);
+    if (currentKey === nextKey) return;
+    const snapshot = defaultSpaceStore.getSnapshot();
+    if (snapshot.temporaryStack.length > 0) return;
+    const hasMatchInSaved = snapshot.activeSpace.saved.resources.panes.some((pane) =>
+      pane.views.some((view) => view.identityKey === currentKey),
+    );
+    if (!hasMatchInSaved) return;
+    const targetAlreadyOpen = snapshot.activeSpace.saved.resources.panes.some((pane) =>
+      pane.views.some((view) => view.identityKey === nextKey),
+    );
+    if (targetAlreadyOpen) return;
+    defaultSpaceStore.updateSavedLayout((layout) => {
+      const updatePane = (pane: (typeof layout.resources.panes)[number]) => {
+        if (!pane.views.some((view) => view.identityKey === currentKey)) return pane;
+        return {
+          ...pane,
+          activeKey: pane.activeKey === currentKey ? nextKey : pane.activeKey,
+          views: pane.views.map((view) =>
+            view.identityKey === currentKey
+              ? {
+                  ...view,
+                  identityKey: nextKey,
+                  persistenceKey: nextKey,
+                  resource: nextResource,
+                }
+              : view,
+          ),
+        };
+      };
+      const nextPanes: typeof layout.resources.panes =
+        layout.resources.panes.length === 2
+          ? [updatePane(layout.resources.panes[0]), updatePane(layout.resources.panes[1])]
+          : [updatePane(layout.resources.panes[0])];
+      return {
+        ...layout,
+        resources: {
+          ...layout.resources,
+          panes: nextPanes,
+        },
+      };
+    });
+  };
+
   return (
     <FilesExplorerWorkspace
-      entries={canQueryProject ? (entriesQuery.data?.entries ?? []) : []}
+      entries={entries}
       entriesLoading={canQueryProject ? entriesQuery.isPending : false}
       entriesError={canQueryProject ? entriesQuery.error : null}
       selectedPath={selectedPath.length > 0 ? selectedPath : null}
       fileStatus={fileStatus}
       fileLoading={
         canQueryProject &&
+        selectedPath.length > 0 &&
         (fileQuery.isPending ||
           (isBinaryLike && fileStatus === "ready" && assetUrlState._tag === "Loading"))
       }
@@ -296,16 +369,20 @@ export default function FilesResourceView({ resource, container: _container }: V
       }
       activeWriter={resolvedWriter?.writer ?? null}
       {...(resolvedWriter ? { activeWriterId: resolvedWriter.writerId } : {})}
-      {...(resource.revealLine !== undefined ? { revealLine: resource.revealLine } : {})}
+      {...(effectiveRevealLine !== undefined ? { revealLine: effectiveRevealLine } : {})}
       {...(environmentId ? { editorIo: createProjectFileEditorIo(environmentId) } : {})}
       renderMermaid={({ source, onExpand }) => (
         <FilesMermaidDiagram source={source} onExpand={onExpand} />
       )}
       onSelectFile={(nextPath) => {
+        const normalized = normalizeExplorerPath(nextPath);
         setSelectedState({
           resourcePath: initialPath,
-          currentPath: normalizeExplorerPath(nextPath),
+          currentPath: normalized,
         });
+        if (normalized.length > 0) {
+          syncSavedTabResource(normalized);
+        }
       }}
       onRefresh={() => {
         entriesQuery.refresh();

@@ -26,6 +26,11 @@
   background: var(--ex-surface);
 }
 
+[data-slot="project-file-editor-header"][data-embedded="true"] {
+  min-height: 34px;
+  padding: 3px 10px;
+}
+
 [data-slot="project-file-editor-view-bar"] {
   padding: 5px 10px;
   border-block-end: 1px solid var(--ex-border);

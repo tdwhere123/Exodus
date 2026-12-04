@@ -2,224 +2,56 @@ import { RegistryContext } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@exodus/client-runtime/protocol/identity";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import type { PreviewResourceRef } from "@exodus/contracts/protocol/resource-ref";
-import type { PreviewEvent, PreviewViewportSetting } from "@exodus/contracts/workspace";
+import {
+  FILL_PREVIEW_VIEWPORT,
+  type PreviewAppearancePreference,
+  type PreviewEvent,
+  type PreviewViewportSetting,
+} from "@exodus/contracts/workspace";
+import { normalizePreviewUrl } from "@exodus/shared/preview";
+import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
-import { T, useGT } from "gt-react";
+import { useGT } from "gt-react";
 import { useContext, useRef, useState, useSyncExternalStore } from "react";
 import { resolveExternalServerUrl } from "./browserTargetResolver";
 import { previewRuntimeTabId } from "./previewRuntimeTabId";
-import { PreviewContainerView, type PreviewViewAdapter } from "./PreviewContainerView";
-import { PreviewStreamSurface } from "./PreviewStreamSurface";
+import type { PreviewViewAdapter } from "./PreviewContainerView";
+import { PreviewStreamSurface, type PreviewStreamCommandHandle } from "./PreviewStreamSurface";
 import {
+  NEW_PREVIEW_SESSION_ID,
   navSummary,
   readPreviewSessionSnapshot,
   resolveCandidateThreadIds,
   type ResolvedPreviewSession,
-  viewportPillLabel,
 } from "./previewSessionAdapter";
+import {
+  ConnectedPreviewWorkspace,
+  DEFAULT_PREVIEW_APPEARANCE,
+  type ConnectedPreviewWorkspaceProps,
+  type PreviewWorkspaceStatus,
+} from "./PreviewWorkspaceView";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import { isElectron } from "~/env";
 import { readLocalApi } from "~/host/localApi";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import type { ViewProps } from "~/space/viewRegistry";
 import { useQuietThreadShells } from "~/state/entities";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useExodusDomainProjection } from "~/state/exodus";
 import { previewEnvironment } from "~/state/preview";
 import { refreshPreviewStreamAccess } from "~/state/previewStream";
-import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { ArrowClockwise, ArrowSquareOut, Globe, WarningCircle } from "~/ui/icons";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/ui/layout/empty";
-import { Spinner } from "~/ui/layout/spinner";
-import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "~/ui/overlays/tooltip";
-import { Badge } from "~/ui/primitives/badge";
-import { Button } from "~/ui/primitives/button";
-import "./preview-view.css";
 
-export type PreviewWorkspaceStatus = "loading" | "live" | "disconnected" | "unavailable" | "error";
+export {
+  ConnectedPreviewWorkspace,
+  type ConnectedPreviewWorkspaceProps,
+  type PreviewWorkspaceStatus,
+};
 
-export interface ConnectedPreviewWorkspaceProps {
-  readonly resource: PreviewResourceRef;
-  readonly visible: boolean;
-  readonly status: PreviewWorkspaceStatus;
-  readonly adapter: PreviewViewAdapter | null;
-  readonly url?: string | null;
-  readonly pageTitle?: string | null;
-  readonly viewport?: PreviewViewportSetting | null;
-  readonly isNavigating?: boolean;
-  readonly errorMessage?: string | null;
-  readonly canOpenExternal?: boolean;
-  readonly onReload?: () => void;
-  readonly onOpenExternal?: () => void;
-  readonly onRetry?: () => void;
-  readonly className?: string;
-}
-
-/**
- * Pure presentation wrapper around `PreviewContainerView` with calm target toolbar and explicit states.
- */
-export function ConnectedPreviewWorkspace(props: ConnectedPreviewWorkspaceProps) {
-  const gt = useGT();
-  const targetLabel = props.url ?? props.pageTitle ?? props.resource.sessionId;
-  const viewportLabel = viewportPillLabel(props.viewport, gt);
-  const canReload =
-    Boolean(props.onReload) && props.status !== "disconnected" && props.status !== "unavailable";
-  const canOpenExternal =
-    Boolean(props.onOpenExternal) && (props.canOpenExternal ?? Boolean(props.url));
-
-  return (
-    <TooltipProvider delay={180}>
-      <section
-        aria-label={gt("Preview workspace: {target}", { target: targetLabel })}
-        data-slot="preview-resource-view"
-        data-status={props.status}
-        data-visible={props.visible ? "true" : "false"}
-        className={props.className}
-      >
-        <header data-slot="preview-toolbar">
-          <div data-slot="preview-toolbar-target">
-            {props.status === "loading" || props.isNavigating ? (
-              <Spinner size="xs" tone="muted" />
-            ) : (
-              <Globe data-slot="preview-toolbar-icon" size={14} aria-hidden="true" />
-            )}
-            <span data-slot="preview-toolbar-url" aria-label={gt("Preview address")}>
-              {targetLabel}
-            </span>
-          </div>
-
-          <div data-slot="preview-toolbar-meta">
-            {viewportLabel && (
-              <Badge variant="secondary" size="sm" data-slot="preview-viewport-pill">
-                {viewportLabel}
-              </Badge>
-            )}
-          </div>
-
-          <div data-slot="preview-toolbar-actions">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="ghost-muted"
-                    size="icon-xs"
-                    disabled={!canReload}
-                    onClick={props.onReload}
-                    aria-label={gt("Reload preview")}
-                  />
-                }
-              >
-                <ArrowClockwise />
-              </TooltipTrigger>
-              <TooltipPopup>
-                <T>Reload preview</T>
-              </TooltipPopup>
-            </Tooltip>
-
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="ghost-muted"
-                    size="icon-xs"
-                    disabled={!canOpenExternal}
-                    onClick={props.onOpenExternal}
-                    aria-label={gt("Open external link")}
-                  />
-                }
-              >
-                <ArrowSquareOut />
-              </TooltipTrigger>
-              <TooltipPopup>
-                <T>Open external link</T>
-              </TooltipPopup>
-            </Tooltip>
-          </div>
-        </header>
-
-        <div data-slot="preview-stage">
-          {props.status === "loading" && !props.adapter ? (
-            <div data-slot="preview-centered-state">
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <Spinner size="md" />
-                  </EmptyMedia>
-                  <EmptyTitle>
-                    <T>Loading preview</T>
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    <T>Opening preview…</T>
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            </div>
-          ) : props.status === "error" ? (
-            <div data-slot="preview-centered-state" role="alert">
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <WarningCircle />
-                  </EmptyMedia>
-                  <EmptyTitle>
-                    <T>Preview failed to load</T>
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    {props.errorMessage ?? gt("Could not load this preview.")}
-                  </EmptyDescription>
-                </EmptyHeader>
-                {props.onRetry && (
-                  <Button variant="secondary" size="sm" onClick={props.onRetry}>
-                    <ArrowClockwise />
-                    <T>Retry</T>
-                  </Button>
-                )}
-              </Empty>
-            </div>
-          ) : props.status === "disconnected" ||
-            props.status === "unavailable" ||
-            !props.adapter ? (
-            <div data-slot="preview-centered-state">
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <Globe />
-                  </EmptyMedia>
-                  <EmptyTitle>
-                    {props.status === "disconnected" ? (
-                      <T>Preview disconnected</T>
-                    ) : (
-                      <T>Preview unavailable</T>
-                    )}
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    {props.errorMessage ??
-                      (props.status === "disconnected"
-                        ? gt("This preview session has disconnected.")
-                        : gt("No browser preview is active."))}
-                  </EmptyDescription>
-                </EmptyHeader>
-                {props.onRetry && (
-                  <Button variant="secondary" size="sm" onClick={props.onRetry}>
-                    <ArrowClockwise />
-                    <T>Retry</T>
-                  </Button>
-                )}
-              </Empty>
-            </div>
-          ) : (
-            <div data-slot="preview-surface-host">
-              <PreviewContainerView
-                resource={props.resource}
-                adapter={props.adapter}
-                visible={props.visible}
-              />
-            </div>
-          )}
-        </div>
-      </section>
-    </TooltipProvider>
-  );
+function formatPreviewError(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim().length > 0) return error.message;
+  if (typeof error === "string" && error.trim().length > 0) return error;
+  return fallback;
 }
 
 /** Production preview resource view registered with the Space view registry. */
@@ -231,12 +63,24 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
   const activeTarget = useActiveInteractionTarget();
   const quietThreadShells = useQuietThreadShells();
 
-  const adjustPreview = useAtomCommand(previewEnvironment.adjust, {
-    label: "preview reload",
+  const openPreviewCmd = useAtomCommand(previewEnvironment.open, {
+    label: "open preview",
+    reportFailure: false,
+  });
+  const resizePreviewCmd = useAtomCommand(previewEnvironment.resize, {
+    label: "resize preview",
+    reportFailure: false,
+  });
+  const adjustPreviewCmd = useAtomCommand(previewEnvironment.adjust, {
+    label: "adjust preview",
+    reportFailure: false,
+  });
+  const closePreviewCmd = useAtomCommand(previewEnvironment.close, {
+    label: "close preview",
     reportFailure: false,
   });
 
-  const candidateKey =
+  const candidateThreadIds =
     environmentId !== null
       ? resolveCandidateThreadIds({
           environmentId,
@@ -244,16 +88,38 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
           activeConversationId: activeTarget?.conversationId ?? null,
           quietThreadShells,
         })
-          .map((threadId) => scopedThreadKey({ environmentId, threadId }))
-          .join("|")
+      : [];
+
+  const candidateKey =
+    environmentId !== null
+      ? candidateThreadIds.map((threadId) => scopedThreadKey({ environmentId, threadId })).join("|")
       : "";
 
-  const sessionId = props.resource.sessionId;
+  const [openedSession, setOpenedSession] = useState<{
+    readonly resourceSessionId: string;
+    readonly tabId: string | null;
+  }>({ resourceSessionId: props.resource.sessionId, tabId: null });
+  const activeSessionId =
+    props.resource.sessionId === NEW_PREVIEW_SESSION_ID &&
+    openedSession.resourceSessionId === props.resource.sessionId &&
+    openedSession.tabId !== null
+      ? openedSession.tabId
+      : props.resource.sessionId;
+
   const [reloadSignal, setReloadSignal] = useState(0);
   const [streamGone, setStreamGone] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [isOpening, setIsOpening] = useState(false);
+  const [preferredViewport, setPreferredViewport] =
+    useState<PreviewViewportSetting>(FILL_PREVIEW_VIEWPORT);
+  const [preferredColorScheme, setPreferredColorScheme] = useState<PreviewAppearancePreference>(
+    DEFAULT_PREVIEW_APPEARANCE,
+  );
+
+  const streamCommandRef = useRef<PreviewStreamCommandHandle | null>(null);
   const lastEventRef = useRef<{ sessionId: string; event: PreviewEvent | null }>({
-    sessionId,
+    sessionId: activeSessionId,
     event: null,
   });
   const cacheRef = useRef<ResolvedPreviewSession | null>(null);
@@ -262,11 +128,18 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
   const subscribeSession = (onStoreChange: () => void) => {
     if (environmentId === null) return () => {};
     const unsubscribes: Array<() => void> = [];
+    const discoveredAtom = previewEnvironment.discoveredServers({ environmentId, input: {} });
+    unsubscribes.push(
+      registry.subscribe(discoveredAtom, () => {
+        onStoreChange();
+      }),
+    );
+
     const eventsAtom = previewEnvironment.events({ environmentId, input: {} });
     unsubscribes.push(
       registry.subscribe(eventsAtom, (result) => {
-        if (AsyncResult.isSuccess(result) && result.value.tabId === sessionId) {
-          lastEventRef.current = { sessionId, event: result.value };
+        if (AsyncResult.isSuccess(result) && result.value.tabId === activeSessionId) {
+          lastEventRef.current = { sessionId: activeSessionId, event: result.value };
         }
         onStoreChange();
       }),
@@ -298,10 +171,11 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
     readPreviewSessionSnapshot({
       registry,
       environmentId,
-      sessionId,
+      sessionId: activeSessionId,
       candidateKey,
       queryErrorLabel,
-      lastEvent: lastEventRef.current.sessionId === sessionId ? lastEventRef.current.event : null,
+      lastEvent:
+        lastEventRef.current.sessionId === activeSessionId ? lastEventRef.current.event : null,
       cacheRef,
     });
 
@@ -321,6 +195,8 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
 
   const snapshot = current.snapshot;
   const nav = navSummary(snapshot);
+  const effectiveViewport = snapshot?.viewport ?? preferredViewport;
+  const effectiveColorScheme = snapshot?.colorScheme ?? preferredColorScheme;
   const desktopHost =
     isElectron &&
     snapshot !== null &&
@@ -338,7 +214,9 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
       : null;
 
   let status: PreviewWorkspaceStatus;
-  if (streamError || current.error || nav.navError) {
+  if (activeSessionId === NEW_PREVIEW_SESSION_ID && snapshot === null) {
+    status = "idle";
+  } else if (streamError || current.error || nav.navError) {
     status = "error";
   } else if (streamGone || current.closed) {
     status = "disconnected";
@@ -347,8 +225,11 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
   } else if (!current.listLoaded) {
     status = "loading";
   } else {
-    status = "unavailable";
+    status = "idle";
   }
+
+  const activeResource: PreviewResourceRef =
+    snapshot !== null ? { kind: "preview", sessionId: snapshot.tabId } : props.resource;
 
   const adapter: PreviewViewAdapter | null =
     snapshot === null || status !== "live"
@@ -368,6 +249,9 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
                 tabId={snapshot.tabId}
                 visible={isVisible}
                 reloadSignal={reloadSignal}
+                onCommandHandle={(handle) => {
+                  streamCommandRef.current = handle;
+                }}
                 onGone={() => setStreamGone(true)}
                 onHostSetup={(message) => setStreamError(message)}
               />
@@ -376,14 +260,123 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
 
   const externalUrl = nav.url ? resolveExternalServerUrl(environmentId, nav.url) : null;
 
+  const refreshCandidateLists = () => {
+    const threadKeys = candidateKey.length > 0 ? candidateKey.split("|") : [];
+    for (const key of threadKeys) {
+      const ref = parseScopedThreadKey(key);
+      if (!ref) continue;
+      registry.refresh(
+        previewEnvironment.list({
+          environmentId: ref.environmentId,
+          input: { threadId: ref.threadId },
+        }),
+      );
+    }
+  };
+
+  const openSessionForUrl = async (normalizedUrl: string) => {
+    const threadId = candidateThreadIds[0] ?? null;
+    if (threadId === null) {
+      setActionError(gt("Open a conversation before launching a browser preview."));
+      return;
+    }
+    setIsOpening(true);
+    setActionError(null);
+    setStreamError(null);
+    setStreamGone(false);
+    try {
+      const result = await openPreviewCmd({
+        environmentId,
+        input: {
+          threadId,
+          url: normalizedUrl,
+          runtime: isElectron ? "desktop" : "server",
+          viewport: effectiveViewport,
+          colorScheme: effectiveColorScheme,
+          reveal: false,
+        },
+      });
+      if (AsyncResult.isSuccess(result)) {
+        setOpenedSession({
+          resourceSessionId: props.resource.sessionId,
+          tabId: result.value.tabId,
+        });
+        cacheRef.current = null;
+        refreshCandidateLists();
+        return;
+      }
+      const message =
+        result._tag === "Failure"
+          ? formatPreviewError(Cause.squash(result.cause), gt("Could not open browser preview."))
+          : gt("Could not open browser preview.");
+      setActionError(message);
+    } finally {
+      setIsOpening(false);
+    }
+  };
+
+  const handleNavigate = (rawUrl: string) => {
+    let normalizedUrl: string;
+    try {
+      normalizedUrl = normalizePreviewUrl(rawUrl);
+    } catch (error) {
+      setActionError(
+        formatPreviewError(error, gt("Enter a valid http(s) URL or host such as localhost:3000.")),
+      );
+      return;
+    }
+    setActionError(null);
+
+    if (snapshot !== null && status === "live") {
+      if (runtimeTabId && typeof window !== "undefined") {
+        void window.desktopBridge?.preview.navigate(runtimeTabId, normalizedUrl);
+        return;
+      }
+      const sent = streamCommandRef.current?.send({ type: "navigate", url: normalizedUrl });
+      if (!sent) {
+        setActionError(gt("Preview stream is not connected yet. Try again in a moment."));
+      }
+      return;
+    }
+
+    void openSessionForUrl(normalizedUrl);
+  };
+
+  const handleBack = () => {
+    if (!snapshot || !snapshot.canGoBack) return;
+    if (runtimeTabId && typeof window !== "undefined") {
+      void window.desktopBridge?.preview.goBack(runtimeTabId);
+      return;
+    }
+    streamCommandRef.current?.send({ type: "history", delta: -1 });
+  };
+
+  const handleForward = () => {
+    if (!snapshot || !snapshot.canGoForward) return;
+    if (runtimeTabId && typeof window !== "undefined") {
+      void window.desktopBridge?.preview.goForward(runtimeTabId);
+      return;
+    }
+    streamCommandRef.current?.send({ type: "history", delta: 1 });
+  };
+
+  const handleStopLoading = () => {
+    if (!snapshot) return;
+    if (runtimeTabId && typeof window !== "undefined") {
+      void window.desktopBridge?.preview.stopLoading(runtimeTabId);
+      return;
+    }
+    streamCommandRef.current?.send({ type: "stopLoading" });
+  };
+
   const handleReload = () => {
     if (runtimeTabId && typeof window !== "undefined") {
       void window.desktopBridge?.preview.refresh(runtimeTabId);
-    } else {
+    } else if (!streamCommandRef.current?.send({ type: "reload", ignoreCache: false })) {
       setReloadSignal((count) => count + 1);
     }
     if (snapshot) {
-      void adjustPreview({
+      void adjustPreviewCmd({
         environmentId,
         input: {
           threadId: snapshot.threadId as ThreadId,
@@ -391,6 +384,75 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
           hardReload: false,
         },
       });
+    }
+  };
+
+  const handleSelectViewport = async (nextViewport: PreviewViewportSetting) => {
+    setPreferredViewport(nextViewport);
+    if (!snapshot) return;
+    setActionError(null);
+    if (!runtimeTabId) {
+      streamCommandRef.current?.send({ type: "viewport", setting: nextViewport });
+    }
+    const result = await resizePreviewCmd({
+      environmentId,
+      input: {
+        threadId: snapshot.threadId as ThreadId,
+        tabId: snapshot.tabId,
+        viewport: nextViewport,
+      },
+    });
+    if (result._tag === "Failure") {
+      setActionError(
+        formatPreviewError(Cause.squash(result.cause), gt("Could not resize preview viewport.")),
+      );
+    }
+  };
+
+  const handleSelectColorScheme = async (nextScheme: PreviewAppearancePreference) => {
+    setPreferredColorScheme(nextScheme);
+    if (!snapshot) return;
+    setActionError(null);
+    if (runtimeTabId && typeof window !== "undefined") {
+      void window.desktopBridge?.preview.setColorScheme(runtimeTabId, nextScheme);
+    }
+    const result = await adjustPreviewCmd({
+      environmentId,
+      input: {
+        threadId: snapshot.threadId as ThreadId,
+        tabId: snapshot.tabId,
+        colorScheme: nextScheme,
+      },
+    });
+    if (result._tag === "Failure") {
+      setActionError(
+        formatPreviewError(Cause.squash(result.cause), gt("Could not update preview appearance.")),
+      );
+    }
+  };
+
+  const handleCloseSession = async () => {
+    if (!snapshot) return;
+    setActionError(null);
+    const result = await closePreviewCmd({
+      environmentId,
+      input: {
+        threadId: snapshot.threadId as ThreadId,
+        tabId: snapshot.tabId,
+      },
+    });
+    if (AsyncResult.isSuccess(result)) {
+      setOpenedSession({ resourceSessionId: props.resource.sessionId, tabId: null });
+      setStreamGone(false);
+      setStreamError(null);
+      cacheRef.current = null;
+      refreshCandidateLists();
+      return;
+    }
+    if (result._tag === "Failure") {
+      setActionError(
+        formatPreviewError(Cause.squash(result.cause), gt("Could not close preview session.")),
+      );
     }
   };
 
@@ -407,36 +469,42 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
   };
 
   const handleRetry = () => {
+    setActionError(null);
     setStreamError(null);
     setStreamGone(false);
     cacheRef.current = null;
     refreshPreviewStreamAccess(environmentId);
-    const threadKeys = candidateKey.length > 0 ? candidateKey.split("|") : [];
-    for (const key of threadKeys) {
-      const ref = parseScopedThreadKey(key);
-      if (!ref) continue;
-      registry.refresh(
-        previewEnvironment.list({
-          environmentId: ref.environmentId,
-          input: { threadId: ref.threadId },
-        }),
-      );
-    }
+    refreshCandidateLists();
   };
 
   return (
     <ConnectedPreviewWorkspace
-      resource={props.resource}
+      resource={activeResource}
       visible={props.visible}
       status={status}
       adapter={adapter}
       url={nav.url}
       pageTitle={nav.pageTitle}
-      viewport={snapshot?.viewport ?? null}
+      viewport={effectiveViewport}
+      colorScheme={effectiveColorScheme}
+      canGoBack={snapshot?.canGoBack ?? false}
+      canGoForward={snapshot?.canGoForward ?? false}
       isNavigating={nav.isNavigating}
+      isOpening={isOpening}
       errorMessage={streamError ?? current.error ?? nav.navError}
+      actionError={actionError}
+      discoveredServers={current.discoveredServers}
       canOpenExternal={externalUrl !== null}
-      {...(snapshot ? { onReload: handleReload } : {})}
+      onNavigate={handleNavigate}
+      onBack={handleBack}
+      onForward={handleForward}
+      onStopLoading={handleStopLoading}
+      onSelectViewport={(nextViewport) => void handleSelectViewport(nextViewport)}
+      onSelectColorScheme={(nextScheme) => void handleSelectColorScheme(nextScheme)}
+      onDismissActionError={() => setActionError(null)}
+      {...(snapshot
+        ? { onReload: handleReload, onCloseSession: () => void handleCloseSession() }
+        : {})}
       {...(externalUrl ? { onOpenExternal: handleOpenExternal } : {})}
       onRetry={handleRetry}
     />

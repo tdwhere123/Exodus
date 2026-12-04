@@ -1,4 +1,4 @@
-import { T, Var, useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 
 import type { ViewProps } from "~/space/viewRegistry";
 import { DeviceMobile } from "~/ui/icons";
@@ -27,18 +27,18 @@ export default function DeviceResourceView({ resource, visible }: ViewProps<"dev
             <header data-slot="secondary-resource-header">
               <div data-slot="secondary-resource-heading">
                 <DeviceMobile size={15} aria-hidden="true" />
-                <span data-slot="secondary-resource-title">
-                  <Var>{deviceRef.deviceId}</Var>
-                </span>
-                <Badge variant="secondary">{deviceRef.hostId}</Badge>
+                <span data-slot="secondary-resource-title">{deviceRef.deviceId}</span>
+                <Badge variant="secondary">
+                  <T>In development</T>
+                </Badge>
               </div>
             </header>
             <div data-slot="secondary-resource-body">
               <div data-slot="secondary-resource-card">
-                <p data-slot="secondary-resource-subtitle">
+                <p data-slot="secondary-resource-notice">
                   <T>
-                    Optional device stream view. Disabling it unloads the UI chunk without changing
-                    Bot device capabilities.
+                    Interactive iOS Simulator and Android Emulator viewing is in development and
+                    planned for a future release.
                   </T>
                 </p>
                 <dl data-slot="secondary-resource-meta-grid">

@@ -141,6 +141,8 @@ export interface ProjectFileEditorProps {
   readonly projectId: ProjectId | null;
   readonly cwd: string;
   readonly relativePath: string;
+  /** When mounted inside FilesExplorerWorkspace, omits duplicated breadcrumb, reference, and preview controls. */
+  readonly embedded?: boolean;
   readonly io?: ProjectFileEditorIo;
   readonly activeWriter?: ActiveFileWriter | null;
   /** Supply the execution identity when writer projections are recreated or have the same name. */
