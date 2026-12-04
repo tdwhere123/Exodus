@@ -1,7 +1,13 @@
-import type { ClientSettings, ServerProvider, ServerSettings } from "@exodus/contracts/host";
+import type {
+  ClientSettings,
+  GoogleProfile,
+  ServerProvider,
+  ServerSettings,
+} from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import * as Cause from "effect/Cause";
 import { useGT } from "gt-react";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import type { CustomExodusTheme } from "~/appearance/themeEngine";
 import {
@@ -14,10 +20,13 @@ import {
   type AppearanceRuntimeSnapshot,
 } from "~/appearance/themeRuntime";
 import { useCloudAccount } from "~/cloud/clerk/cloudAccountContext";
+import { readLocalApi } from "~/host/localApi";
+import { serverEnvironment } from "~/state/server";
 import {
   updateClientSettings,
   useUpdateEnvironmentSettings,
 } from "~/state/settings/clientSettings";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { isExodusThemeId, type ExodusThemeId } from "~/ui/theme";
 import type {
   AppearanceSettingsData,
@@ -54,11 +63,97 @@ export interface UseSettingsPreferencesOptions {
   readonly setSaving: () => void;
 }
 
+function openExternalAuthUrl(url: string): void {
+  const localApi = readLocalApi();
+  if (localApi) {
+    void localApi.shell.openExternal(url);
+    return;
+  }
+  if (typeof window !== "undefined") {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
+function googleProfileToAccountState(profile: GoogleProfile | null): GoogleAccountState | null {
+  if (!profile?.signedIn) return null;
+  return {
+    signedIn: true,
+    ...(profile.email !== undefined ? { email: profile.email } : {}),
+    ...(profile.displayName !== undefined ? { displayName: profile.displayName } : {}),
+    ...(profile.photoUrl !== undefined ? { photoUrl: profile.photoUrl } : {}),
+    source: "local",
+  };
+}
+
 export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
   const gt = useGT();
   const cloudAccount = useCloudAccount();
   const updateEnvironmentSettings = useUpdateEnvironmentSettings(options.resolvedEnvId);
   const [localGoogleDialogOpen, setLocalGoogleDialogOpen] = useState(false);
+  const [hostGoogleProfile, setHostGoogleProfile] = useState<GoogleProfile | null>(null);
+  const [awaitingGoogleCallback, setAwaitingGoogleCallback] = useState(false);
+
+  const getGoogleProfileCmd = useAtomCommand(serverEnvironment.getGoogleProfile, {
+    reportFailure: false,
+  });
+  const startGoogleSignInCmd = useAtomCommand(serverEnvironment.startGoogleSignIn, {
+    reportFailure: false,
+  });
+  const signOutGoogleCmd = useAtomCommand(serverEnvironment.signOutGoogle, {
+    reportFailure: false,
+  });
+
+  const applyLoadedGoogleProfile = useEffectEvent((profile: GoogleProfile) => {
+    setHostGoogleProfile(profile);
+    if (profile.signedIn) {
+      setAwaitingGoogleCallback(false);
+    }
+  });
+
+  const loadHostGoogleProfile = useEffectEvent(
+    (envId: EnvironmentId, isCancelled: () => boolean) => {
+      if (options.localGoogleAuth !== undefined || cloudAccount.available) return;
+      void getGoogleProfileCmd({ environmentId: envId, input: {} }).then((result) => {
+        if (!isCancelled() && result._tag === "Success") {
+          applyLoadedGoogleProfile(result.value);
+        }
+      });
+    },
+  );
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- load host-backed local Google OAuth profile on mount or environment switch
+  useEffect(() => {
+    const envId = options.resolvedEnvId;
+    if (!envId) return;
+    let cancelled = false;
+    loadHostGoogleProfile(envId, () => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [options.resolvedEnvId]);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- poll briefly and re-check on window focus while browser OAuth loopback completes
+  useEffect(() => {
+    if (!awaitingGoogleCallback || !options.resolvedEnvId) return;
+    const envId = options.resolvedEnvId;
+    let cancelled = false;
+    const onFocus = () => {
+      loadHostGoogleProfile(envId, () => cancelled);
+    };
+    window.addEventListener("focus", onFocus);
+    const intervalId = window.setInterval(() => {
+      loadHostGoogleProfile(envId, () => cancelled);
+    }, 1500);
+    const timeoutId = window.setTimeout(() => {
+      setAwaitingGoogleCallback(false);
+    }, 180_000);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", onFocus);
+      window.clearInterval(intervalId);
+      window.clearTimeout(timeoutId);
+    };
+  }, [awaitingGoogleCallback, options.resolvedEnvId]);
 
   const updateClientPref = (patch: Parameters<typeof updateClientSettings>[0]) => {
     void updateClientSettings(patch);
@@ -237,6 +332,42 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
     );
   };
 
+  const startHostGoogleOAuth = async (input?: {
+    readonly clientId?: string;
+  }): Promise<{ readonly ok: boolean; readonly error?: string }> => {
+    if (options.localGoogleAuth?.startSignIn) {
+      const outcome = await options.localGoogleAuth.startSignIn(input);
+      return outcome ?? { ok: true };
+    }
+    const envId = options.resolvedEnvId;
+    if (!envId) {
+      return {
+        ok: false,
+        error: gt("Connect to a workspace host before signing in with Google."),
+      };
+    }
+    const clientId = input?.clientId?.trim();
+    const result = await startGoogleSignInCmd({
+      environmentId: envId,
+      input: clientId ? { clientId } : {},
+    });
+    if (result._tag === "Failure") {
+      const err = Cause.squash(result.cause);
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : gt("Could not start Google sign-in."),
+      };
+    }
+    openExternalAuthUrl(result.value.authUrl);
+    setAwaitingGoogleCallback(true);
+    return { ok: true };
+  };
+
+  const resolvedLocalAccount =
+    options.localGoogleAuth !== undefined
+      ? options.localGoogleAuth.account
+      : googleProfileToAccountState(hostGoogleProfile);
+
   const googleAccount: GoogleAccountState =
     cloudAccount.available && cloudAccount.signedIn
       ? {
@@ -246,9 +377,9 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
           photoUrl: cloudAccount.photoUrl,
           source: "clerk",
         }
-      : options.localGoogleAuth?.account?.signedIn
+      : resolvedLocalAccount?.signedIn
         ? {
-            ...options.localGoogleAuth.account,
+            ...resolvedLocalAccount,
             source: "local",
           }
         : { signedIn: false };
@@ -260,6 +391,15 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
     }
     if (options.localGoogleAuth?.startSignIn) {
       void options.localGoogleAuth.startSignIn();
+      return;
+    }
+    if (options.resolvedEnvId && hostGoogleProfile?.clientIdConfigured) {
+      void startHostGoogleOAuth().then((outcome) => {
+        if (!outcome.ok) {
+          setLocalGoogleDialogOpen(true);
+          if (outcome.error) options.markError(outcome.error);
+        }
+      });
       return;
     }
     setLocalGoogleDialogOpen(true);
@@ -276,7 +416,27 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
       void Promise.resolve(options.localGoogleAuth.signOut()).catch(() => {
         options.markError(gt("Could not sign out of Google account."));
       });
+      return;
     }
+    const envId = options.resolvedEnvId;
+    if (!envId) return;
+    void signOutGoogleCmd({ environmentId: envId, input: {} }).then((result) => {
+      if (result._tag === "Failure") {
+        options.markError(gt("Could not sign out of Google account."));
+        return;
+      }
+      setAwaitingGoogleCallback(false);
+      setHostGoogleProfile((prev) =>
+        prev
+          ? {
+              configured: prev.configured,
+              clientIdConfigured: prev.clientIdConfigured,
+              signedIn: false,
+            }
+          : null,
+      );
+      options.markSaved();
+    });
   };
 
   const handleSyncGoogleAvatar = () => {
@@ -288,6 +448,7 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
     localGoogleDialogOpen,
     setLocalGoogleDialogOpen,
     googleAccount,
+    startHostGoogleOAuth,
     updateClientPref,
     handleChangeGeneral,
     handleChangeAppearancePreference,

@@ -701,8 +701,8 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         open={prefs.localGoogleDialogOpen}
         onOpenChange={prefs.setLocalGoogleDialogOpen}
         onSubmitOAuth={
-          props.localGoogleAuth?.startSignIn
-            ? ({ clientId }) => props.localGoogleAuth?.startSignIn?.({ clientId })
+          props.localGoogleAuth?.startSignIn || resolvedEnvId !== null
+            ? ({ clientId }) => prefs.startHostGoogleOAuth({ clientId })
             : undefined
         }
       />
