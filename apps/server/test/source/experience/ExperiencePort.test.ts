@@ -22,7 +22,12 @@ describe("disabled experience port", () => {
         maxFragments: 2,
         maxChars: 1_000,
       } as const;
-      const first = yield* port.retrieve({ ...scope, query: "what happened in the last room" });
+      const first = yield* port.retrieve({
+        ...scope,
+        query: "what happened in the last room",
+        allowedOwners: [{ kind: "bot_private", botId: scope.botId }],
+      });
+      expect(yield* Experience.ExperienceRetrievalPolicy).toBe("degrade");
       const second = yield* port.retrieve({ ...scope, query: "anything at all" });
       expect(port).toBe(Experience.DisabledExperiencePort);
       expect(first).toEqual({ kind: "disabled" });

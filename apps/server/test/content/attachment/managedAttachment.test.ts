@@ -4,6 +4,8 @@ import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+
+import { layerReaderDatabase } from "../../testkit/sqlite/SqliteRouting.ts";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 
@@ -122,6 +124,7 @@ it.effect("deletes the thread's exact attachments and sidecars and tolerates ret
     Effect.provide(
       ServerConfig.layerTest(process.cwd(), { prefix: "exodus-attachment-removal-" }).pipe(
         Layer.provideMerge(NodeServices.layer),
+        Layer.provideMerge(layerReaderDatabase),
       ),
     ),
   ),
@@ -150,7 +153,7 @@ it.effect(
       }
 
       const deleted = yield* deleteThreadHtmlAttachments(thread, [referencedHtml]);
-      expect(deleted).toBe(3);
+      expect(deleted.deletedCount).toBe(3);
       expect((yield* fs.readDirectory(attachmentsDir)).toSorted()).toEqual(
         [`${otherImage}.png`, `${roomHtml}.html`].toSorted(),
       );
@@ -158,6 +161,7 @@ it.effect(
       Effect.provide(
         ServerConfig.layerTest(process.cwd(), { prefix: "exodus-html-orphan-removal-" }).pipe(
           Layer.provideMerge(NodeServices.layer),
+          Layer.provideMerge(layerReaderDatabase),
         ),
       ),
     ),

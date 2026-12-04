@@ -47,6 +47,7 @@ export type ExcludedMaterial = (SourceRevisionRef | { readonly materialKey: stri
     | "revision_mismatch"
     | "digest_mismatch"
     | "internal_fault"
+    | "experience_unavailable"
     | "not_user_private"
     | "source_deleted"
     | "bot_not_active"

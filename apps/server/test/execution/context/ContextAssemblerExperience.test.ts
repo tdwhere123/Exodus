@@ -18,7 +18,10 @@ import {
   revokeSourceDisclosureInTx,
 } from "../../../src/access/disclosure/sourceDisclosureStore.ts";
 import { ContextAssembler } from "../../../src/execution/context/ContextAssembler.ts";
-import { ExperiencePort } from "../../../src/source/experience/ExperiencePort.ts";
+import {
+  ExperiencePort,
+  ExperienceRetrievalPolicy,
+} from "../../../src/source/experience/ExperiencePort.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import {
   createFormalSource,
@@ -210,6 +213,10 @@ it.effect(
           maxFragments: 16,
           maxChars: remainingBudget,
           triggerSourceRefs: [sourceVersion("experience-trigger")],
+          allowedOwners: [
+            { kind: "bot_private", botId },
+            { kind: "project", projectId: projectA },
+          ],
         },
       ]);
       assert(recalled.dynamicContext.startsWith(baseline.dynamicContext));
@@ -303,14 +310,32 @@ it.effect(
         conversationId: forkCaller.conversationId,
       });
       assert.notProperty(queries[1], "projectId");
+      assert.deepEqual(queries[0]?.allowedOwners, [
+        { kind: "room", roomId },
+        { kind: "project", projectId: projectA },
+      ]);
+      assert.deepEqual(queries[1]?.allowedOwners, [{ kind: "bot_private", botId }]);
       const failure = yield* assemble(input).pipe(
         Effect.provideService(ExperiencePort, {
           retrieve: () => Effect.fail(fixtureFault),
         }),
+        Effect.provideService(ExperienceRetrievalPolicy, "reject"),
       );
       assert(failure.kind === "rejected");
       assert.deepEqual(failure.rejection, { kind: "experience_retrieval_fault" });
       assert.notProperty(failure, "dynamicContext");
+      const degraded = yield* assemble(input).pipe(
+        Effect.provideService(ExperiencePort, {
+          retrieve: () => Effect.fail(fixtureFault),
+        }),
+      );
+      assert(degraded.kind === "prepared");
+      assert.equal(
+        degraded.evidence.excludedMaterials.filter(
+          (material) => material.reason === "experience_unavailable",
+        ).length,
+        1,
+      );
     }).pipe(Effect.provide(layer)),
 );
 

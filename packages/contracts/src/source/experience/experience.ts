@@ -9,8 +9,15 @@ import {
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
 import type { InternalFault } from "../../protocol/command/command.ts";
-import { BotId, ConversationId, Revision, RoomId, SourceId } from "../../protocol/identity/ids.ts";
-import { SourceOwner, SourceRevisionRef } from "../catalog/sources.ts";
+import { BotId, ConversationId, RoomId } from "../../protocol/identity/ids.ts";
+import {
+  FormalSourceStatus,
+  SourceAuthor,
+  SourceLocator,
+  SourceOwner,
+  SourceResourceMetadata,
+  SourceRevisionRef,
+} from "../catalog/sources.ts";
 
 export const ExperienceQuery = Schema.Struct({
   botId: BotId,
@@ -22,6 +29,8 @@ export const ExperienceQuery = Schema.Struct({
   maxFragments: PositiveInt,
   maxChars: NonNegativeInt,
   triggerSourceRefs: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
+  // Hint for a future recall engine. Context assembly still reauthorizes every returned fragment.
+  allowedOwners: Schema.optionalKey(Schema.Array(SourceOwner).check(Schema.isMaxLength(8))),
 });
 export type ExperienceQuery = typeof ExperienceQuery.Type;
 
@@ -45,13 +54,10 @@ export interface ExperiencePort {
 export const FormalSourceCatalogScope = SourceOwner;
 export type FormalSourceCatalogScope = typeof FormalSourceCatalogScope.Type;
 
-const SourceCaptureVersion = Schema.Struct({ revision: Revision, tombstoned: Schema.Boolean });
-
-/** Persist the checkpoint for each owner scope after applying the whole page. */
+/** Owner-scoped checkpoint. The next page is every change after this sequence. */
 export const FormalSourceCatalogCursor = Schema.Struct({
   scope: FormalSourceCatalogScope,
-  // Each source advances by revision and finally to its immutable tombstone.
-  captured: Schema.Record(SourceId, SourceCaptureVersion),
+  afterChangeSeq: NonNegativeInt,
 });
 export type FormalSourceCatalogCursor = typeof FormalSourceCatalogCursor.Type;
 
@@ -67,9 +73,13 @@ const catalogEntryFields = {
   ]),
   ownerKind: Schema.Literals(["bot_private", "room", "project", "restricted_work", "user_private"]),
   ownerId: TrimmedNonEmptyString,
-  // Null when the source authority does not record a timestamp for the current revision.
-  updatedAt: Schema.NullOr(IsoDateTime),
-  entryCursor: SourceCaptureVersion,
+  digest: TrimmedNonEmptyString,
+  publicationStatus: FormalSourceStatus,
+  author: SourceAuthor,
+  locator: SourceLocator,
+  metadata: Schema.optionalKey(SourceResourceMetadata),
+  updatedAt: IsoDateTime,
+  changeSeq: PositiveInt,
 };
 
 export const FormalSourceCatalogEntry = Schema.Union([

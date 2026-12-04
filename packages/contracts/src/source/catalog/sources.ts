@@ -90,6 +90,19 @@ export const SourceResourceMetadata = Schema.Struct({
     Schema.isPattern(/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i),
   ),
   byteSize: NonNegativeInt.check(Schema.isLessThanOrEqualTo(1_073_741_824)),
+  filename: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(255))),
+  sha256: Schema.optionalKey(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(64), Schema.isPattern(/^[a-f0-9]{64}$/)),
+  ),
+  parentSourceId: Schema.optionalKey(SourceId),
+  width: Schema.optionalKey(NonNegativeInt.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))),
+  height: Schema.optionalKey(NonNegativeInt.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))),
+  durationMs: Schema.optionalKey(
+    NonNegativeInt.check(Schema.isLessThanOrEqualTo(86_400_000)),
+  ),
+  pageCount: Schema.optionalKey(
+    NonNegativeInt.check(Schema.isBetween({ minimum: 1, maximum: 100_000 })),
+  ),
   location: Schema.Union([
     Schema.Struct({
       kind: Schema.Literal("managed_attachment"),

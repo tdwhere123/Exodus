@@ -5,8 +5,10 @@ import {
   Conversation,
   ConversationId,
   ExecutionBindingProjection,
+  MessageId,
   Revision,
   RoomId,
+  SourceId,
   type IsoDateTime,
 } from "@exodus/contracts/protocol/identity";
 import {
@@ -23,6 +25,11 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import { SqlError, classifySqliteError } from "effect/sql/SqlError";
+
+import {
+  tombstoneFormalSource,
+  tombstoneLiveFormalSources,
+} from "../../../source/reader/sourceStore.ts";
 
 type PositiveIntValue = typeof PositiveInt.Type;
 
@@ -720,4 +727,47 @@ export const setRoomProjectInTx = Effect.fn("ExodusRoomStore.setProject")(functi
     changed: true,
     changes: [roomChange(room)] as ReadonlyArray<DomainProjectionChange>,
   };
+});
+
+/** Mark room messages deleted and tombstone their formal sources in the same transaction. */
+export const deleteRoomMessagesInTx = Effect.fn("ExodusRoomStore.deleteMessages")(function* (input: {
+  readonly roomId: RoomId;
+  readonly deletedAt: IsoDateTime;
+  readonly messageId?: MessageId;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  if (input.messageId === undefined) {
+    const tombstoned = yield* tombstoneLiveFormalSources({
+      deletedAt: input.deletedAt,
+      ownerKind: "room",
+      ownerId: input.roomId,
+    });
+    yield* sql`
+      UPDATE exodus_room_messages
+      SET publication_status = 'deleted', revision = revision + 1, updated_at = ${input.deletedAt}
+      WHERE room_id = ${input.roomId} AND publication_status <> 'deleted'
+    `;
+    return tombstoned;
+  }
+  const rows = yield* sql<{ readonly sourceId: string; readonly revision: number }>`
+    SELECT source.source_id AS sourceId, source.revision
+    FROM exodus_room_messages AS message
+    JOIN exodus_source_refs AS source ON source.source_id = message.source_id
+    WHERE message.room_id = ${input.roomId} AND message.message_id = ${input.messageId}
+      AND message.publication_status <> 'deleted' AND source.deleted_at IS NULL
+  `;
+  for (const row of rows) {
+    yield* tombstoneFormalSource({
+      sourceId: SourceId.make(row.sourceId),
+      revision: Revision.make(row.revision),
+      deletedAt: input.deletedAt,
+    });
+  }
+  yield* sql`
+    UPDATE exodus_room_messages
+    SET publication_status = 'deleted', revision = revision + 1, updated_at = ${input.deletedAt}
+    WHERE room_id = ${input.roomId} AND message_id = ${input.messageId}
+      AND publication_status <> 'deleted'
+  `;
+  return rows.length;
 });
