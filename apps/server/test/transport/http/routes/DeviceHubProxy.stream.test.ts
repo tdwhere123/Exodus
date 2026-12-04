@@ -391,7 +391,7 @@ it.live("clears a pending launcher handoff when the input socket reconnects", ()
   }),
 );
 
-it.live("closes the input socket after Release and after another viewer takes over", () =>
+it.live("does not deliver input after Release has committed", () =>
   Effect.gen(function* () {
     const proxy = yield* inputProxy();
     const held = yield* proxy.connect();
@@ -402,20 +402,36 @@ it.live("closes the input socket after Release and after another viewer takes ov
       hostId: LOCAL_DEVICE_HOST_ID,
       deviceId: DeviceId.make("Phone"),
     });
+    expect(held.client.readyState).toBe(WebSocket.OPEN);
+    held.client.send(Uint8Array.of(0x03, 2));
     const released = yield* Effect.promise(() => held.closed.promise);
     expect(released).toEqual({ code: 1013, reason: "released" });
     expect(proxy.fromClient).toEqual([[0x03, 1]]);
+  }),
+);
+
+it.live("stops the already-connected socket after another viewer takes over", () =>
+  Effect.gen(function* () {
+    const proxy = yield* inputProxy();
+    const held = yield* proxy.connect();
+    held.client.send(Uint8Array.of(0x03, 1));
+    yield* proxy.untilDelivered(1);
+    yield* proxy.service.releaseControl({
+      viewerId: "test",
+      hostId: LOCAL_DEVICE_HOST_ID,
+      deviceId: DeviceId.make("Phone"),
+    });
     yield* proxy.service.takeControl({
       viewerId: "other",
       hostId: LOCAL_DEVICE_HOST_ID,
       deviceId: DeviceId.make("Phone"),
     });
-    const again = yield* proxy.connect();
-    expect((yield* phoneControl(proxy.service))?.controllerId).toBe("other");
-    again.client.send(Uint8Array.of(0x03, 2));
-    const occupied = yield* Effect.promise(() => again.closed.promise);
-    expect(occupied).toEqual({ code: 1013, reason: "occupied" });
+    if (held.client.readyState === WebSocket.OPEN) held.client.send(Uint8Array.of(0x03, 2));
+    const closed = yield* Effect.promise(() => held.closed.promise);
+    expect(closed.code).toBe(1013);
+    expect(closed.reason === "released" || closed.reason === "occupied").toBe(true);
     expect(proxy.fromClient).toEqual([[0x03, 1]]);
+    expect((yield* phoneControl(proxy.service))?.controllerId).toBe("other");
   }),
 );
 

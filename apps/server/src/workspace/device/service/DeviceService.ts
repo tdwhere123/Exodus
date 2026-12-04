@@ -177,6 +177,7 @@ export class DeviceService extends Context.Service<
       DeviceControlSnapshot,
       DeviceError | DeviceHostAmbiguousError | DeviceOnOtherHostError
     >;
+    readonly controlSnapshot: () => DeviceControlSnapshot;
     readonly controlChanges: () => Stream.Stream<DeviceControlSnapshot>;
     readonly screenshot: (input: {
       readonly hostId?: DeviceHostId | undefined;
@@ -702,6 +703,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           deviceId: device.deviceId,
         });
       }),
+      controlSnapshot: () => control.snapshot(),
       controlChanges: () =>
         Stream.concat(Stream.make(control.snapshot()), control.changes),
       screenshot,
