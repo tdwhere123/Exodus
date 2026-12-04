@@ -10,7 +10,6 @@ import {
   type DeviceControlSnapshot,
   type DeviceError,
 } from "@exodus/contracts/workspace";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -112,7 +111,7 @@ const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
   upstreamUrl: string,
   protocols: ReadonlyArray<string> = [],
   headers: Readonly<Record<string, string>> = {},
-  claimControl?: Effect.Effect<void, DeviceError>,
+  claimControl?: Effect.Effect<"write" | "drop" | "pending", DeviceError>,
 ) {
   const transport = NodeHttpServerRequest.toIncomingMessage(request).socket;
   const client = yield* request.upgrade;
@@ -127,7 +126,12 @@ const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
       const writeToUpstream = yield* upstream.writer;
       return yield* Effect.raceFirst(
         pumpFrames(upstream, writeToClient),
-        pumpFrames(client, writeToUpstream, claimControl),
+        pumpFrames(
+          client,
+          writeToUpstream,
+          claimControl,
+          writeToClient.write(new Socket.CloseEvent(1013, "pending")),
+        ),
       );
     }),
   ).pipe(
@@ -137,16 +141,23 @@ const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
   return HttpServerResponse.empty();
 });
 
+const controlEntry = (snapshot: DeviceControlSnapshot, hostId: string, deviceId: string) =>
+  snapshot.devices.find((device) => device.hostId === hostId && device.deviceId === deviceId);
+
 const admitsInput = (
   snapshot: DeviceControlSnapshot,
   hostId: string,
   deviceId: string,
   viewerId: string,
+  epoch?: number,
 ) => {
-  const entry = snapshot.devices.find(
-    (device) => device.hostId === hostId && device.deviceId === deviceId,
+  const entry = controlEntry(snapshot, hostId, deviceId);
+  return (
+    entry !== undefined &&
+    entry.controllerId === viewerId &&
+    entry.handoff !== "pending" &&
+    (epoch === undefined || entry.epoch === epoch)
   );
-  return entry?.controllerId === viewerId && entry.handoff !== "pending";
 };
 
 const pumpFrames =
@@ -154,7 +165,8 @@ const pumpFrames =
   Effect.fnUntraced(function* (
     source: Socket.Socket,
     sink: Socket.Writer,
-    beforeWrite?: Effect.Effect<void, DeviceError>,
+    beforeWrite?: Effect.Effect<"write" | "drop" | "pending", DeviceError>,
+    onPending?: Effect.Effect<void, Socket.SocketError>,
   ) {
     const { pull } = yield* source.reader;
     while (true) {
@@ -162,6 +174,12 @@ const pumpFrames =
       if (beforeWrite !== undefined) {
         const claimed = yield* Effect.result(beforeWrite);
         if (claimed._tag === "Failure") continue;
+        // A frame pulled before this take was confirmed is not a gesture to replay.
+        if (claimed.success === "drop") continue;
+        if (claimed.success === "pending") {
+          if (onPending !== undefined) yield* onPending;
+          return;
+        }
       }
       yield* sink.writeAll(frame);
     }
@@ -279,37 +297,37 @@ const handler = Effect.gen(function* () {
   const deviceId = upstreamSearch.get("device");
   const hostId = ready.hostId;
   const viewerId = session.sessionId;
-  // One claim per socket. A pending launcher handoff stays on the control stream until a later
-  // take confirms the close; input frames wait for that entry and are not written before it.
-  const gate = yield* Deferred.make<void, DeviceError>();
-  let claimed = false;
+  // This socket's take. Later frames must still be this viewer, this epoch, and not pending.
+  let epoch: number | undefined;
   const claimControl =
     upgrade && controlsDevice && deviceId !== null && devices.takeControl !== undefined
       ? Effect.gen(function* () {
-          if (!claimed) {
-            claimed = true;
-            yield* Deferred.into(
-              devices.takeControl({ viewerId, hostId, deviceId }).pipe(
-                Effect.catchTags({
-                  DeviceHostAmbiguousError: (error) =>
-                    Effect.fail(new DeviceNotFoundError({ hostId, deviceId: error.deviceId })),
-                  DeviceOnOtherHostError: (error) =>
-                    Effect.fail(new DeviceNotFoundError({ hostId, deviceId: error.deviceId })),
-                }),
-                Effect.flatMap((snapshot) =>
-                  admitsInput(snapshot, hostId, deviceId, viewerId)
-                    ? Effect.void
-                    : devices.controlChanges().pipe(
-                        Stream.filter((next) => admitsInput(next, hostId, deviceId, viewerId)),
-                        Stream.take(1),
-                        Stream.runDrain,
-                      ),
-                ),
-              ),
-              gate,
+          if (epoch === undefined) {
+            const snapshot = yield* devices.takeControl({ viewerId, hostId, deviceId }).pipe(
+              Effect.catchTags({
+                DeviceHostAmbiguousError: (error) =>
+                  Effect.fail(new DeviceNotFoundError({ hostId, deviceId: error.deviceId })),
+                DeviceOnOtherHostError: (error) =>
+                  Effect.fail(new DeviceNotFoundError({ hostId, deviceId: error.deviceId })),
+              }),
             );
+            const entry = controlEntry(snapshot, hostId, deviceId);
+            if (entry === undefined || !admitsInput(snapshot, hostId, deviceId, viewerId)) {
+              return "pending" as const;
+            }
+            epoch = entry.epoch;
+            return "drop" as const;
           }
-          yield* Deferred.await(gate);
+          const latest = Option.getOrUndefined(
+            yield* Stream.runHead(devices.controlChanges()),
+          );
+          if (
+            latest === undefined ||
+            !admitsInput(latest, hostId, deviceId, viewerId, epoch)
+          ) {
+            return "drop" as const;
+          }
+          return "write" as const;
         })
       : undefined;
   if (upgrade) {
