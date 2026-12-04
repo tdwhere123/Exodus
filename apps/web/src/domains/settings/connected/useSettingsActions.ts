@@ -1,33 +1,38 @@
-import { makeRevokeBotProjectEnvelope } from "@exodus/client-runtime/access";
-import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
-import {
-  findExistingAddProject,
-  inferProjectTitleFromPath,
-  type EnvironmentProject,
-} from "@exodus/client-runtime/workspace";
-import type { PersonaDocumentView } from "@exodus/contracts/bot";
 import { Persona } from "@exodus/client-runtime/bot";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
+import type { PersonaDocumentView } from "@exodus/contracts/bot";
 import type { ServerConfig, ServerProvider, ServerSettings } from "@exodus/contracts/host";
-import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
 import { AuthSessionId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
-import { msg, useGT } from "gt-react";
+import * as DateTime from "effect/DateTime";
+import { useGT } from "gt-react";
 import { useState, type ChangeEvent } from "react";
 
-import { newProjectId } from "~/host/identity/clientIds";
 import { ensureLocalApi } from "~/host/localApi";
-import { m } from "~/i18n/messages";
-import { useUpdateEnvironmentSettings } from "~/state/settings/clientSettings";
 import { authEnvironment } from "~/state/auth";
-import { newExodusRequestId } from "~/state/exodus";
-import { projectEnvironment } from "~/state/projects";
 import { serverEnvironment } from "~/state/server";
+import { useUpdateEnvironmentSettings } from "~/state/settings/clientSettings";
 import { shellEnvironment } from "~/state/shell";
 import { useAtomCommand } from "~/state/use-atom-command";
-import type { ReasoningEffortLevel, UserProfilePatch } from "../settingsTypes";
+import type {
+  IdleCompactionPreference,
+  ReasoningEffortLevel,
+  UserProfilePatch,
+} from "../settingsTypes";
+import type {
+  IssuedPairingCredential,
+  ProviderInstanceCompactionOverride,
+} from "./SettingsActionDialogs";
+import {
+  revokeProjectFolderAccess,
+  useProjectSettingsActions,
+  type SettingsDispatchCommand,
+} from "./projectFolderActions";
 import { findModelProviderInstance, readCustomModelsFromInstance } from "./settingsProjection";
 import { resolvePrimaryPiProvider } from "./useProviderAuthController";
+
+export { revokeProjectFolderAccess, type SettingsDispatchCommand };
 
 const AVATAR_MAX_EDGE_PX = 256;
 
@@ -80,81 +85,9 @@ async function compressImageFileToDataUrl(file: File): Promise<string> {
   });
 }
 
-export type SettingsDispatchCommand = (
-  environmentId: EnvironmentId,
-  envelope: CommandEnvelope,
-) => Promise<AtomCommandResult<CommandReceipt, unknown>>;
-
-function formatRevokeOutcomeError(tag: string): string {
-  switch (tag) {
-    case "version_conflict":
-      return m(msg("Folder access changed concurrently. Refresh and try again."));
-    case "permission_denied":
-      return m(msg("This session lacks permission to revoke folder access."));
-    case "target_invalidated":
-      return m(msg("Folder access state changed. Refresh and try again."));
-    default:
-      return m(msg("Could not revoke folder access."));
-  }
-}
-
-export async function revokeProjectFolderAccess(input: {
-  readonly environmentId: EnvironmentId;
-  readonly projectId: string;
-  readonly grants: DomainProjectionState["grants"];
-  readonly dispatchCommand: SettingsDispatchCommand;
-}): Promise<{ readonly ok: true } | { readonly ok: false; readonly message: string }> {
-  const activeGrants = Object.values(input.grants).filter(
-    (grant) => grant.projectId === input.projectId && grant.status === "active",
-  );
-  if (activeGrants.length === 0) {
-    return {
-      ok: false,
-      message: m(msg("No Bots currently have access to this folder.")),
-    };
-  }
-
-  for (const grant of activeGrants) {
-    let result: AtomCommandResult<CommandReceipt, unknown>;
-    try {
-      result = await input.dispatchCommand(
-        input.environmentId,
-        makeRevokeBotProjectEnvelope({
-          requestId: newExodusRequestId(),
-          expectedVersion: grant.revision,
-          botId: grant.botId,
-          projectId: grant.projectId,
-          reason: "User revoked folder access in Settings",
-        }),
-      );
-    } catch (error) {
-      return {
-        ok: false,
-        message: error instanceof Error ? error.message : m(msg("Could not revoke folder access.")),
-      };
-    }
-
-    if (result._tag === "Failure") {
-      const err = Cause.squash(result.cause);
-      return {
-        ok: false,
-        message: err instanceof Error ? err.message : m(msg("Could not revoke folder access.")),
-      };
-    }
-
-    if (result.value.outcome.kind !== "success") {
-      return {
-        ok: false,
-        message: formatRevokeOutcomeError(result.value.outcome.error._tag),
-      };
-    }
-  }
-
-  return { ok: true };
-}
-
 export interface UseSettingsActionsOptions {
   readonly resolvedEnvId: EnvironmentId | null;
+  readonly hostAddress?: string | null | undefined;
   readonly serverConfig: Pick<ServerConfig, "observability"> | null | undefined;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly grants: DomainProjectionState["grants"];
@@ -183,14 +116,34 @@ export function buildLocalAboutMeDoc(
   };
 }
 
+function readCustomModelEntrySlug(item: unknown): string | null {
+  if (typeof item === "string") return item.trim() || null;
+  if (item && typeof item === "object" && "slug" in item) {
+    const slug = (item as { slug?: unknown }).slug;
+    return typeof slug === "string" ? slug.trim() || null : null;
+  }
+  return null;
+}
+
 export function useSettingsActions(options: UseSettingsActionsOptions) {
   const gt = useGT();
-  const [addProjectOpen, setAddProjectOpen] = useState(false);
-  const [projectSubmitting, setProjectSubmitting] = useState(false);
-  const [projectDialogError, setProjectDialogError] = useState<string | null>(null);
   const [configuringProviderId, setConfiguringProviderId] = useState<string | null>(null);
+  const [pairClientOpen, setPairClientOpen] = useState(false);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
 
-  const createProjectCmd = useAtomCommand(projectEnvironment.create, { reportFailure: false });
+  const projectActions = useProjectSettingsActions({
+    resolvedEnvId: options.resolvedEnvId,
+    projects: options.projects,
+    grants: options.grants,
+    dispatchCommand: options.dispatchCommand,
+    environmentSettings: options.environmentSettings,
+    markSaved: options.markSaved,
+    markError: options.markError,
+    setSaving: options.setSaving,
+    onAddProjectFolderOverride: options.onAddProjectFolderOverride,
+  });
+
   const updateEnvironmentSettings = useUpdateEnvironmentSettings(options.resolvedEnvId);
   const mutateProviderInstanceCmd = useAtomCommand(serverEnvironment.mutateProviderInstance, {
     reportFailure: false,
@@ -199,138 +152,16 @@ export function useSettingsActions(options: UseSettingsActionsOptions) {
     reportFailure: false,
   });
   const revokeClientCmd = useAtomCommand(authEnvironment.revokeClient, { reportFailure: false });
+  const createPairingCredentialCmd = useAtomCommand(authEnvironment.createPairingCredential, {
+    reportFailure: false,
+  });
   const openInEditorCmd = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const runStorageCleanupCmd = useAtomCommand(serverEnvironment.runStorageCleanup, {
     reportFailure: false,
   });
-
-  const registerProjectFolder = async (workspaceRoot: string) => {
-    const envId = options.resolvedEnvId;
-    if (!envId) {
-      const msgText = gt("Connect to a workspace host before adding a project folder.");
-      setProjectDialogError(msgText);
-      options.markError(msgText);
-      return;
-    }
-    const existing = findExistingAddProject({
-      projects: options.projects,
-      environmentId: envId,
-      path: workspaceRoot,
-    });
-    if (existing) {
-      const msgText = gt("Folder is already added as {name}.", { name: existing.title });
-      setProjectDialogError(msgText);
-      options.markError(msgText);
-      return;
-    }
-    setProjectSubmitting(true);
-    setProjectDialogError(null);
-    options.setSaving();
-    const addProject = async () => {
-      try {
-        const result = await createProjectCmd({
-          environmentId: envId,
-          input: {
-            projectId: newProjectId(),
-            title: inferProjectTitleFromPath(workspaceRoot),
-            workspaceRoot,
-            createWorkspaceRootIfMissing: false,
-            defaultModelSelection: null,
-          },
-        });
-        if (result._tag === "Failure") {
-          const err = Cause.squash(result.cause);
-          const msgText = err instanceof Error ? err.message : gt("Could not add project folder.");
-          setProjectDialogError(msgText);
-          options.markError(msgText);
-          return;
-        }
-        setAddProjectOpen(false);
-        options.markSaved();
-      } catch (error) {
-        const msgText =
-          error instanceof Error ? error.message : gt("Could not add project folder.");
-        setProjectDialogError(msgText);
-        options.markError(msgText);
-      }
-    };
-    await addProject().finally(() => setProjectSubmitting(false));
-  };
-
-  const handleAddProjectFolder = () => {
-    if (options.onAddProjectFolderOverride) {
-      options.onAddProjectFolderOverride();
-      return;
-    }
-    if (typeof window !== "undefined" && window.desktopBridge) {
-      void ensureLocalApi()
-        .dialogs.pickFolder(
-          options.resolvedEnvId ? { targetEnvironmentId: options.resolvedEnvId } : undefined,
-        )
-        .then((picked) => {
-          if (picked) void registerProjectFolder(picked);
-        });
-      return;
-    }
-    setProjectDialogError(null);
-    setAddProjectOpen(true);
-  };
-
-  const handleRevokeProjectFolder = (projectId: string) => {
-    const envId = options.resolvedEnvId;
-    if (!envId) return;
-    const activeGrants = Object.values(options.grants).filter(
-      (grant) => grant.projectId === projectId && grant.status === "active",
-    );
-    if (activeGrants.length === 0) {
-      options.markError(gt("No Bots currently have access to this folder."));
-      return;
-    }
-    const target = options.projects.find((item) => item.id === projectId);
-    const botCount = activeGrants.length;
-    const message = target
-      ? botCount === 1
-        ? gt(
-            "Revoke Bot access (1 Bot) to {name} ({path})? All conversation history will be preserved.",
-            {
-              name: target.title,
-              path: target.workspaceRoot,
-            },
-          )
-        : gt(
-            "Revoke Bot access ({count} Bots) to {name} ({path})? All conversation history will be preserved.",
-            {
-              count: botCount,
-              name: target.title,
-              path: target.workspaceRoot,
-            },
-          )
-      : botCount === 1
-        ? gt(
-            "Revoke Bot access (1 Bot) to this folder? All conversation history will be preserved.",
-          )
-        : gt(
-            "Revoke Bot access ({count} Bots) to this folder? All conversation history will be preserved.",
-            { count: botCount },
-          );
-    void ensureLocalApi()
-      .dialogs.confirm(message, { variant: "destructive" })
-      .then(async (confirmed) => {
-        if (!confirmed) return;
-        options.setSaving();
-        const outcome = await revokeProjectFolderAccess({
-          environmentId: envId,
-          projectId,
-          grants: options.grants,
-          dispatchCommand: options.dispatchCommand,
-        });
-        if (!outcome.ok) {
-          options.markError(outcome.message);
-          return;
-        }
-        options.markSaved();
-      });
-  };
+  const reclaimDatabaseCmd = useAtomCommand(serverEnvironment.reclaimDatabaseSpace, {
+    reportFailure: false,
+  });
 
   const handleChangeDefaultModel = (modelId: string) => {
     if (!options.resolvedEnvId) return;
@@ -359,6 +190,41 @@ export function useSettingsActions(options: UseSettingsActionsOptions) {
     );
   };
 
+  const handleChangeFallbackModel = (modelId: string | null) => {
+    if (!options.resolvedEnvId) return;
+    options.setSaving();
+    if (modelId === null) {
+      updateEnvironmentSettings(
+        { fallbackModelSelection: null },
+        {
+          onSaved: options.markSaved,
+          onFailed: () => options.markError(gt("Could not update fallback model.")),
+        },
+      );
+      return;
+    }
+    const matchingProvider = findModelProviderInstance({
+      modelId,
+      providers: options.serverProviders,
+      serverSettings: options.environmentSettings,
+    });
+    const instanceId =
+      matchingProvider?.instanceId ??
+      options.environmentSettings.textGenerationModelSelection.instanceId;
+    updateEnvironmentSettings(
+      {
+        fallbackModelSelection: {
+          instanceId,
+          model: modelId,
+        },
+      },
+      {
+        onSaved: options.markSaved,
+        onFailed: () => options.markError(gt("Could not update fallback model.")),
+      },
+    );
+  };
+
   const handleChangeReasoningEffort = (effort: ReasoningEffortLevel) => {
     if (!options.resolvedEnvId) return;
     const current = options.environmentSettings.textGenerationModelSelection;
@@ -378,6 +244,30 @@ export function useSettingsActions(options: UseSettingsActionsOptions) {
       {
         onSaved: options.markSaved,
         onFailed: () => options.markError(gt("Could not update reasoning effort.")),
+      },
+    );
+  };
+
+  const handleChangeIdleCompaction = (mode: IdleCompactionPreference) => {
+    if (!options.resolvedEnvId) return;
+    options.setSaving();
+    updateEnvironmentSettings(
+      { idleCompaction: mode },
+      {
+        onSaved: options.markSaved,
+        onFailed: () => options.markError(gt("Could not update idle compaction policy.")),
+      },
+    );
+  };
+
+  const handleToggleProviderUpdateChecks = (enabled: boolean) => {
+    if (!options.resolvedEnvId) return;
+    options.setSaving();
+    updateEnvironmentSettings(
+      { enableProviderUpdateChecks: enabled },
+      {
+        onSaved: options.markSaved,
+        onFailed: () => options.markError(gt("Could not update runtime check setting.")),
       },
     );
   };
@@ -441,6 +331,61 @@ export function useSettingsActions(options: UseSettingsActionsOptions) {
     });
   };
 
+  const handleDeleteCustomModel = (providerId: string, modelId: string) => {
+    const envId = options.resolvedEnvId;
+    if (!envId || !modelId.trim()) return;
+    const runtime = options.serverProviders.find((provider) => provider.instanceId === providerId);
+    const provider = runtime ?? resolvePrimaryPiProvider(options.serverProviders);
+    if (!provider) {
+      options.markError(gt("The model provider is unavailable."));
+      return;
+    }
+    const instanceId = provider.instanceId;
+    const existingInstance = options.environmentSettings.providerInstances[instanceId];
+    const existingConfig =
+      existingInstance?.config &&
+      typeof existingInstance.config === "object" &&
+      !Array.isArray(existingInstance.config)
+        ? (existingInstance.config as Record<string, unknown>)
+        : {};
+    const currentCustomModels: ReadonlyArray<unknown> = Array.isArray(existingConfig.customModels)
+      ? existingConfig.customModels
+      : [];
+    const nextCustomModels = currentCustomModels.filter(
+      (entry) => readCustomModelEntrySlug(entry) !== modelId,
+    );
+    options.setSaving();
+    void mutateProviderInstanceCmd({
+      environmentId: envId,
+      input: {
+        patch: {},
+        providerInstanceMutation: {
+          operation: "upsert",
+          instanceId,
+          instance: {
+            ...existingInstance,
+            driver: existingInstance?.driver ?? provider.driver,
+            enabled: existingInstance?.enabled ?? provider.enabled,
+            config: {
+              ...existingConfig,
+              customModels: nextCustomModels,
+            },
+          },
+        },
+      },
+    }).then((result) => {
+      if (result._tag === "Failure") {
+        const err = Cause.squash(result.cause);
+        options.markError(
+          err instanceof Error ? err.message : gt("Could not remove custom model."),
+        );
+        return;
+      }
+      void refreshProvidersCmd({ environmentId: envId, input: {} });
+      options.markSaved();
+    });
+  };
+
   const handleToggleProviderEnabled = async (provider: ServerProvider, enabled: boolean) => {
     const envId = options.resolvedEnvId;
     if (!envId) return;
@@ -472,12 +417,97 @@ export function useSettingsActions(options: UseSettingsActionsOptions) {
     options.markSaved();
   };
 
+  const handleChangeProviderIdleCompaction = async (
+    provider: ServerProvider,
+    mode: ProviderInstanceCompactionOverride,
+  ) => {
+    const envId = options.resolvedEnvId;
+    if (!envId) return;
+    const existing = options.environmentSettings.providerInstances[provider.instanceId];
+    const existingConfig =
+      existing?.config && typeof existing.config === "object" && !Array.isArray(existing.config)
+        ? (existing.config as Record<string, unknown>)
+        : {};
+    options.setSaving();
+    const result = await mutateProviderInstanceCmd({
+      environmentId: envId,
+      input: {
+        patch: {},
+        providerInstanceMutation: {
+          operation: "upsert",
+          instanceId: provider.instanceId,
+          instance: {
+            ...existing,
+            driver: existing?.driver ?? provider.driver,
+            enabled: existing?.enabled ?? provider.enabled,
+            config: {
+              ...existingConfig,
+              idleCompaction: mode,
+            },
+          },
+        },
+      },
+    });
+    if (result._tag === "Failure") {
+      const err = Cause.squash(result.cause);
+      options.markError(
+        err instanceof Error ? err.message : gt("Could not update provider compaction setting."),
+      );
+      return;
+    }
+    options.markSaved();
+  };
+
   const handleConfigureProvider = (providerId: string) => {
     if (options.onConfigureProviderOverride) {
       options.onConfigureProviderOverride(providerId);
       return;
     }
     setConfiguringProviderId(providerId);
+  };
+
+  const handleCreatePairingCredential = async (
+    label: string,
+  ): Promise<
+    | ({ readonly ok: true } & IssuedPairingCredential)
+    | { readonly ok: false; readonly message: string }
+  > => {
+    const envId = options.resolvedEnvId;
+    if (!envId) {
+      return {
+        ok: false,
+        message: gt("Connect to a workspace host before pairing a new client."),
+      };
+    }
+    if (!options.canWriteAccess) {
+      return {
+        ok: false,
+        message: gt("This session lacks permission to issue pairing credentials."),
+      };
+    }
+    const result = await createPairingCredentialCmd({
+      environmentId: envId,
+      input: label ? { label } : {},
+    });
+    if (result._tag === "Failure") {
+      const err = Cause.squash(result.cause);
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : gt("Could not create pairing credential."),
+      };
+    }
+    const { credential, expiresAt } = result.value;
+    const trimmedHost = options.hostAddress?.trim();
+    const pairingUrl =
+      trimmedHost && /^https?:\/\//i.test(trimmedHost)
+        ? `${trimmedHost.replace(/\/+$/u, "")}/pair#token=${encodeURIComponent(credential)}`
+        : null;
+    return {
+      ok: true,
+      credential,
+      expiresAt: new Date(DateTime.toEpochMillis(expiresAt)).toLocaleString(),
+      pairingUrl,
+    };
   };
 
   const handleRevokeDevice = (deviceId: string) => {
@@ -554,18 +584,48 @@ export function useSettingsActions(options: UseSettingsActionsOptions) {
       });
   };
 
+  const handleReclaimDatabase = () => {
+    const envId = options.resolvedEnvId;
+    if (!envId) return;
+    void ensureLocalApi()
+      .dialogs.confirm(
+        gt("Compact the SQLite database to reclaim unused space? The host may briefly restart."),
+        { variant: "destructive" },
+      )
+      .then(async (confirmed) => {
+        if (!confirmed) return;
+        options.setSaving();
+        const result = await reclaimDatabaseCmd({ environmentId: envId, input: {} });
+        if (result._tag === "Failure") {
+          const err = Cause.squash(result.cause);
+          options.markError(
+            err instanceof Error ? err.message : gt("Could not reclaim database space."),
+          );
+          return;
+        }
+        options.onRefreshStorage?.();
+        options.markSaved();
+      });
+  };
+
   const handleAvatarFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    setAvatarUploading(true);
+    setAvatarError(null);
     void compressImageFileToDataUrl(file)
       .then((avatarUrl) => {
         options.onUpdateProfile({ avatarUrl });
       })
       .catch((error) => {
-        options.markError(
-          error instanceof Error ? error.message : gt("Could not process selected avatar image."),
-        );
+        const message =
+          error instanceof Error ? error.message : gt("Could not process selected avatar image.");
+        setAvatarError(message);
+        options.markError(message);
+      })
+      .finally(() => {
+        setAvatarUploading(false);
       });
   };
 
@@ -574,24 +634,40 @@ export function useSettingsActions(options: UseSettingsActionsOptions) {
       ? (options.serverProviders.find((item) => item.instanceId === configuringProviderId) ?? null)
       : null;
 
+  const configuringIdleCompaction: ProviderInstanceCompactionOverride = (() => {
+    if (!configuringProvider) return "default";
+    const config =
+      options.environmentSettings.providerInstances[configuringProvider.instanceId]?.config;
+    if (!config || typeof config !== "object" || Array.isArray(config)) return "default";
+    const mode = (config as { idleCompaction?: unknown }).idleCompaction;
+    if (mode === "onReturn" || mode === "beforeCacheExpires" || mode === "off") return mode;
+    return "default";
+  })();
+
   return {
-    addProjectOpen,
-    setAddProjectOpen,
-    projectSubmitting,
-    projectDialogError,
+    ...projectActions,
     configuringProvider,
+    configuringIdleCompaction,
     setConfiguringProviderId,
-    registerProjectFolder,
-    handleAddProjectFolder,
-    handleRevokeProjectFolder,
+    pairClientOpen,
+    setPairClientOpen,
+    avatarUploading,
+    avatarError,
     handleConfigureProvider,
     handleToggleProviderEnabled,
+    handleChangeProviderIdleCompaction,
     handleChangeDefaultModel,
+    handleChangeFallbackModel,
     handleChangeReasoningEffort,
+    handleChangeIdleCompaction,
+    handleToggleProviderUpdateChecks,
     handleAddCustomModel,
+    handleDeleteCustomModel,
+    handleCreatePairingCredential,
     handleRevokeDevice,
     handleOpenLogs,
     handleClearCache,
+    handleReclaimDatabase,
     handleAvatarFileChange,
   };
 }

@@ -16,6 +16,7 @@ import {
   formatHandle,
   formatTokenCount,
   resolveInitials,
+  SETTINGS_NAV_SECTION_IDS,
   SETTINGS_SECTION_IDS,
   UNKNOWN_METRIC,
   type ActivityHeatmapDay,
@@ -294,6 +295,8 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
     expect(html).toContain("62");
     expect(html).toContain("418");
     expect(html).toContain("4.8M");
+    expect(html).toContain("Tokens (90d)");
+    expect(html).not.toContain("Total tokens");
     expect(html).toContain("About me");
     expect(html).toContain("Systems engineer working on local-first tools.");
     expect(html).toContain('data-slot="activity-heatmap"');
@@ -372,13 +375,17 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
 });
 
 describe("SettingsSurface sections and states", () => {
-  it("renders all 8 navigation items and native two-tone theme chips with zero hardcoded hexes", () => {
+  it("renders all 10 navigation items and native two-tone theme chips with zero hardcoded hexes", () => {
     const fixture = createFixtureProps();
     const html = renderEn(<SettingsSurface {...fixture} activeSection="appearance" />);
 
     for (const sectionId of SETTINGS_SECTION_IDS) {
       expect(html).toContain(`data-section="${sectionId}"`);
     }
+    for (const navSectionId of SETTINGS_NAV_SECTION_IDS) {
+      expect(html).toContain(`data-section="${navSectionId}"`);
+    }
+    expect(html).toContain('aria-label="Back to workspace"');
     expect(html).toContain('data-exodus-shell="" data-exodus-theme="ember"');
     expect(html).toContain('data-exodus-shell="" data-exodus-theme="grove"');
     expect(html).toContain('data-exodus-shell="" data-exodus-theme="ocean"');
@@ -387,7 +394,6 @@ describe("SettingsSurface sections and states", () => {
     expect(html).toContain("Standard");
     expect(html).toContain("Comfortable");
     expect(html).toContain("Reduce motion");
-    expect(html).not.toContain("UI language");
     expect(html).not.toContain("Reasoning effort display");
 
     expect(html).not.toContain('data-variant="outline"');
@@ -411,28 +417,34 @@ describe("SettingsSurface sections and states", () => {
     }
   });
 
-  it("renders optional appearance preferences with their supplied values", () => {
-    const html = renderEn(
+  it("renders interface language in General and reasoning effort display in Appearance", () => {
+    const generalHtml = renderEn(
+      <SettingsSurface
+        {...createFixtureProps()}
+        activeSection="general"
+        locale="zh"
+        onLocaleChange={() => {}}
+      />,
+    );
+    expect(generalHtml).toContain('aria-label="Interface language"');
+    expect(generalHtml).toMatch(
+      /aria-selected="true"[^>]*>(?:<span[^>]*><\/span>)?<span[^>]*>中文<\/span>/u,
+    );
+    expect(generalHtml).toContain("English");
+
+    const appearanceHtml = renderEn(
       <SettingsSurface
         {...createFixtureProps()}
         activeSection="appearance"
-        locale="zh"
-        onLocaleChange={() => {}}
         effortDisplay="dots"
         onEffortDisplayChange={() => {}}
       />,
     );
-
-    expect(html).toContain('aria-label="UI language"');
-    expect(html).toContain('aria-label="Reasoning effort display"');
-    expect(html).toMatch(
-      /aria-selected="true"[^>]*>(?:<span[^>]*><\/span>)?<span[^>]*>中文<\/span>/u,
-    );
-    expect(html).toMatch(
+    expect(appearanceHtml).toContain('aria-label="Reasoning effort display"');
+    expect(appearanceHtml).toMatch(
       /aria-selected="true"[^>]*>(?:<span[^>]*><\/span>)?<span[^>]*>Adaptive dots<\/span>/u,
     );
-    expect(html).toContain("English");
-    expect(html).toContain("English label");
+    expect(appearanceHtml).toContain("English label");
   });
 
   it("renders Pi runtime, model providers, and reasoning effort controls", () => {

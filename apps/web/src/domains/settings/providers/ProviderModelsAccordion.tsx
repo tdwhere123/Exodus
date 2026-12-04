@@ -2,7 +2,7 @@ import { T, useGT } from "gt-react";
 import { useId, useState, type FormEvent } from "react";
 
 import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
-import { CaretRight, Plus, Star } from "~/ui/icons";
+import { CaretRight, Plus, Star, Trash } from "~/ui/icons";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
@@ -74,6 +74,7 @@ export interface ProviderModelRowProps {
   readonly onChangeDefaultModel?: ((modelId: string) => void) | undefined;
   readonly onToggleVisibility: (visible: boolean) => void;
   readonly onToggleFavorite: () => void;
+  readonly onDeleteCustomModel?: (() => void) | undefined;
 }
 
 export function ProviderModelRow({
@@ -84,6 +85,7 @@ export function ProviderModelRow({
   onChangeDefaultModel,
   onToggleVisibility,
   onToggleFavorite,
+  onDeleteCustomModel,
 }: ProviderModelRowProps) {
   const gt = useGT();
   const capabilityMeta = formatCapabilityMeta(model, gt);
@@ -145,6 +147,17 @@ export function ProviderModelRow({
           </Button>
         ) : null}
 
+        {model.isCustom && onDeleteCustomModel ? (
+          <button
+            type="button"
+            data-slot="provider-model-delete"
+            aria-label={gt("Delete custom model {name}", { name: model.name })}
+            onClick={onDeleteCustomModel}
+          >
+            <Trash size={13} weight="regular" aria-hidden="true" />
+          </button>
+        ) : null}
+
         <Switch
           size="sm"
           checked={isVisible}
@@ -171,6 +184,7 @@ export interface ProviderModelsAccordionProps {
   readonly onToggleModelVisibility: (modelId: string, visible: boolean) => void;
   readonly onToggleModelFavorite: (modelId: string, currentFavorite: boolean) => void;
   readonly onAddCustomModel: (providerId: string, slug: string) => void;
+  readonly onDeleteCustomModel?: ((providerId: string, modelId: string) => void) | undefined;
 }
 
 export function ProviderModelsAccordion({
@@ -188,6 +202,7 @@ export function ProviderModelsAccordion({
   onToggleModelVisibility,
   onToggleModelFavorite,
   onAddCustomModel,
+  onDeleteCustomModel,
 }: ProviderModelsAccordionProps) {
   const gt = useGT();
   const panelId = useId();
@@ -289,6 +304,11 @@ export function ProviderModelsAccordion({
                     onChangeDefaultModel={onChangeDefaultModel}
                     onToggleVisibility={(visible) => onToggleModelVisibility(entry.id, visible)}
                     onToggleFavorite={() => onToggleModelFavorite(entry.id, isFavorite)}
+                    onDeleteCustomModel={
+                      entry.isCustom && onDeleteCustomModel
+                        ? () => onDeleteCustomModel(provider.id, entry.id)
+                        : undefined
+                    }
                   />
                 );
               })}

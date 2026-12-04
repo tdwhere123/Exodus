@@ -15,15 +15,20 @@ import { m, type MessageResolver } from "~/i18n/messages";
 import type { SpaceLayout } from "~/space/spaceLayout";
 import type { SpaceStoreSnapshot } from "~/space/spaceStore";
 import { describeResourceKind, type ViewRegistry } from "~/space/viewRegistry";
+import { extractModelContextWindow } from "../providers/providerAuthModel";
 import {
   UNKNOWN_METRIC,
+  type AppearanceSettingsData,
   type AuthorizedProjectItem,
   type DevicesSettingsData,
+  type GeneralSettingsData,
   type HostConnectionStatus,
+  type IdleCompactionPreference,
   type ModelOption,
   type ModelProviderItem,
   type ModelsSettingsData,
   type PairedDeviceItem,
+  type ProjectBotGrantItem,
   type ProjectsSettingsData,
   type ProviderConnectionStatus,
   type ProviderModelEntry,
@@ -34,8 +39,8 @@ import {
   type ViewCapabilityCategory,
   type ViewCapabilityIconId,
   type ViewCapabilityToggle,
+  type WorktreeDefaultsData,
 } from "../settingsTypes";
-import { resolveUsageTotalsAndCompleteness } from "./personaProfileAdapter";
 
 export {
   mapProfileFromProjection,
@@ -49,10 +54,12 @@ export {
   type UsageProjectionResult,
 } from "./personaProfileAdapter";
 export { mapDiagnosticsFromResources, type MapDiagnosticsInput } from "./diagnosticsProjection";
+export { mapUsageFromSummary, resolveEnvironmentUsageSelection } from "./usageProjection";
 
 export interface SpaceViewCapabilityMetadata {
   readonly kind: ResourceRefKind;
   readonly disableable: boolean;
+  readonly comingSoon: boolean;
   readonly domain: string;
   readonly permissionNote: string;
 }
@@ -75,6 +82,7 @@ export interface MapModelsInput {
 export interface MapProjectsInput {
   readonly projects?: ReadonlyArray<EnvironmentProject> | null | undefined;
   readonly domainProjection?: DomainProjectionState | null | undefined;
+  readonly serverSettings?: Partial<ServerSettings> | null | undefined;
   readonly translate?: MessageResolver | undefined;
 }
 
@@ -82,6 +90,8 @@ export interface MapDevicesInput {
   readonly hostName?: string | null | undefined;
   readonly hostAddress?: string | null | undefined;
   readonly hostStatus?: HostConnectionStatus | undefined;
+  readonly serverVersion?: string | null | undefined;
+  readonly canPairClient?: boolean | undefined;
   readonly pairedDevices?: ReadonlyArray<PairedDeviceItem> | null | undefined;
   readonly clientSettings?: Partial<ClientSettings> | null | undefined;
   readonly serverSettings?: Partial<ServerSettings> | null | undefined;
@@ -129,6 +139,53 @@ function normalizeReasoningEffort(value: unknown): ReasoningEffortLevel {
   return "medium";
 }
 
+function normalizeIdleCompaction(value: unknown): IdleCompactionPreference {
+  if (value === "onReturn" || value === "beforeCacheExpires" || value === "off") {
+    return value;
+  }
+  return "onReturn";
+}
+
+export function mapGeneralFromSettings(input: {
+  readonly clientSettings?: Partial<ClientSettings> | null | undefined;
+  readonly serverSettings?: Partial<ServerSettings> | null | undefined;
+  readonly isDesktop?: boolean | undefined;
+}): GeneralSettingsData {
+  const client = input.clientSettings;
+  const server = input.serverSettings;
+  return {
+    sendShortcut: client?.sendShortcut ?? "enter",
+    followUpBehavior: client?.followUpBehavior ?? "steer",
+    toolCallVisibility: client?.toolCallVisibility ?? "showAll",
+    promptSuggestionsEnabled: Boolean(server?.promptSuggestionsEnabled),
+    notificationMode: client?.notificationMode ?? "off",
+    inAppNotificationsEnabled: Boolean(client?.inAppNotificationsEnabled),
+    confirmQuit: client?.confirmQuit ?? "hold",
+    confirmTerminalClose: client?.confirmTerminalClose ?? true,
+    keepAwakeWhileAgentsWork: server?.keepAwakeWhileAgentsWork ?? true,
+    isDesktop: input.isDesktop,
+  };
+}
+
+export function mapAppearanceFromSettings(input: {
+  readonly base: Pick<AppearanceSettingsData, "theme" | "typographyScale" | "reducedMotion">;
+  readonly clientSettings?: Partial<ClientSettings> | null | undefined;
+}): AppearanceSettingsData {
+  const client = input.clientSettings;
+  return {
+    ...input.base,
+    chatWidth: client?.chatWidth ?? "comfortable",
+    timestampFormat: client?.timestampFormat ?? "locale",
+    mathRenderingEnabled: Boolean(client?.mathRenderingEnabled),
+    fontSizeCode: client?.fontSizeCode ?? 13,
+    fontSizeTerminal: client?.fontSizeTerminal ?? 12,
+    wordWrap: client?.wordWrap ?? true,
+    diffLayout: client?.diffLayout ?? "stacked",
+    diffColorScheme: client?.diffColorScheme ?? "red-green",
+    diffIgnoreWhitespace: client?.diffIgnoreWhitespace ?? true,
+  };
+}
+
 export function mapModelsFromProviders(input: MapModelsInput): ModelsSettingsData {
   const serverProviders = input.providers ?? [];
   const clientFavorites = input.clientSettings?.favorites ?? [];
@@ -164,12 +221,14 @@ export function mapModelsFromProviders(input: MapModelsInput): ModelsSettingsDat
             descriptor.type === "select" &&
             descriptor.options.some((option) => option.id === "fast" || option.label === "Fast")),
       );
+      const contextWindow = extractModelContextWindow(model);
       modelEntries.push({
         id: model.slug,
         name: model.name,
         visible: isVisible,
         favorite: isFavorite,
         isCustom: model.isCustom === true,
+        ...(contextWindow ? { contextWindow } : {}),
         ...(effortCount > 0 ? { effortCount } : {}),
         ...(supportsFastMode ? { supportsFastMode: true } : {}),
       });
@@ -226,6 +285,7 @@ export function mapModelsFromProviders(input: MapModelsInput): ModelsSettingsDat
   const selection = input.serverSettings?.textGenerationModelSelection;
   const reasoningOption = selection?.options?.find((opt) => opt.id === "reasoningEffort");
   const defaultModelId = selection?.model ?? availableModels[0]?.id ?? "";
+  const fallbackModelId = input.serverSettings?.fallbackModelSelection?.model ?? null;
 
   return {
     runtime: {
@@ -236,7 +296,10 @@ export function mapModelsFromProviders(input: MapModelsInput): ModelsSettingsDat
     providers,
     availableModels,
     defaultModelId,
+    fallbackModelId,
     reasoningEffort: normalizeReasoningEffort(reasoningOption?.value),
+    idleCompaction: normalizeIdleCompaction(input.serverSettings?.idleCompaction),
+    enableProviderUpdateChecks: input.serverSettings?.enableProviderUpdateChecks ?? true,
   };
 }
 
@@ -247,38 +310,112 @@ function countLayoutViews(layout: SpaceLayout): number {
   return navCount + activityExtras + resourceViews;
 }
 
-function mapDomainToCapabilityCategory(domain: string): ViewCapabilityCategory {
-  switch (domain) {
-    case "preview":
-      return "preview";
-    case "workflow":
-    case "automation":
-      return "workflow";
-    case "reading":
-    case "relations":
-      return "reading";
-    default:
-      return "engineering";
-  }
+interface CatalogPluginDescriptor {
+  readonly name: string;
+  readonly description: string;
+  readonly category: ViewCapabilityCategory;
+  readonly icon: ViewCapabilityIconId;
+  readonly comingSoon?: boolean | undefined;
 }
 
-function mapKindToIconId(kind: string): ViewCapabilityIconId {
+const PLANNED_VIEW_KINDS: ReadonlySet<string> = new Set(["workflow", "device"]);
+
+function describeCatalogPlugin(
+  kind: ResourceRefKind,
+  fallbackLabel: string,
+  translate: MessageResolver,
+): CatalogPluginDescriptor {
   switch (kind) {
-    case "git":
+    case "file":
+      return {
+        name: translate(msg("Files Explorer & Editor")),
+        description: translate(
+          msg("Browse repository files, inspect code, and edit workspace documents."),
+        ),
+        category: "code-files",
+        icon: "files",
+      };
     case "diff":
+      return {
+        name: translate(msg("Diff Inspector")),
+        description: translate(
+          msg("Review uncommitted changes, branch diffs, and line-by-line patches."),
+        ),
+        category: "code-files",
+        icon: "diff",
+      };
+    case "git":
+      return {
+        name: translate(msg("Git Workbench")),
+        description: translate(
+          msg(
+            "Stage hunks and files, commit, amend, switch branches, cherry-pick, and manage worktrees.",
+          ),
+        ),
+        category: "source-control",
+        icon: "git",
+      };
     case "pr":
-      return "git";
+      return {
+        name: translate(msg("Pull Requests")),
+        description: translate(msg("Inspect project PRs, CI checks, review threads, and diffs.")),
+        category: "source-control",
+        icon: "pr",
+      };
+    case "issue":
+      return {
+        name: translate(msg("Issues")),
+        description: translate(
+          msg("Browse project issue trackers, view threads, comment, and update status."),
+        ),
+        category: "source-control",
+        icon: "issue",
+      };
     case "terminal":
-      return "terminal";
+      return {
+        name: translate(msg("Integrated Terminal")),
+        description: translate(msg("Interactive host shell scoped to the active project.")),
+        category: "runtime",
+        icon: "terminal",
+      };
     case "preview":
-      return "browser";
-    case "device":
-      return "device";
+      return {
+        name: translate(msg("Browser Preview")),
+        description: translate(
+          msg("Live interactive dev-server and web preview inside the workspace."),
+        ),
+        category: "runtime",
+        icon: "browser",
+      };
     case "workflow":
-    case "automation":
-      return "workflow";
+      return {
+        name: translate(msg("Workflows")),
+        description: translate(
+          msg(
+            "Durable workflows currently run through agent and automation orchestration. User-facing inspection and management is in development.",
+          ),
+        ),
+        category: "workflow",
+        icon: "workflow",
+        comingSoon: true,
+      };
+    case "device":
+      return {
+        name: translate(msg("Mobile Devices")),
+        description: translate(
+          msg("iOS Simulator and Android Emulator panel integration, currently in development."),
+        ),
+        category: "runtime",
+        icon: "device",
+        comingSoon: true,
+      };
     default:
-      return "files";
+      return {
+        name: fallbackLabel,
+        description: translate(msg("Optional panel that loads on demand in your spaces.")),
+        category: "runtime",
+        icon: "files",
+      };
   }
 }
 
@@ -296,40 +433,48 @@ export function mapSpacesFromStore(
 
   const manifests = registry.list();
   const metadataByKind: Record<string, SpaceViewCapabilityMetadata> = {};
-  const viewCapabilities: Array<ViewCapabilityToggle & { readonly disableable: boolean }> =
-    manifests.map((manifest) => {
-      const enabled = registry.isEnabled(manifest.kind);
-      const kindInfo = describeResourceKind(manifest.kind);
-      const permissionNote = manifest.disableable
-        ? translate(
-            msg(
-              "Disabling stops loading this view bundle and pauses its subscriptions without revoking Bot permissions.",
-            ),
-          )
-        : translate(
-            msg(
-              "Core workspace view stays enabled. View availability never alters Bot permissions.",
-            ),
-          );
+  const viewCapabilities: Array<ViewCapabilityToggle & { readonly disableable: boolean }> = [];
 
-      metadataByKind[manifest.kind] = {
-        kind: manifest.kind,
-        disableable: manifest.disableable,
-        domain: manifest.domain,
-        permissionNote,
-      };
+  for (const manifest of manifests) {
+    const enabled = registry.isEnabled(manifest.kind);
+    const kindInfo = describeResourceKind(manifest.kind);
+    const comingSoon = PLANNED_VIEW_KINDS.has(manifest.kind);
+    const permissionNote = manifest.disableable
+      ? translate(
+          msg(
+            "Disabling stops loading this view bundle and pauses its subscriptions without revoking Bot permissions.",
+          ),
+        )
+      : translate(
+          msg("Core workspace view stays enabled. View availability never alters Bot permissions."),
+        );
 
-      return {
-        id: manifest.kind,
-        name: kindInfo.label,
-        description: permissionNote,
-        enabled,
-        category: mapDomainToCapabilityCategory(manifest.domain),
-        icon: mapKindToIconId(manifest.kind),
-        builtIn: true,
-        disableable: manifest.disableable,
-      };
+    metadataByKind[manifest.kind] = {
+      kind: manifest.kind,
+      disableable: manifest.disableable,
+      comingSoon,
+      domain: manifest.domain,
+      permissionNote,
+    };
+
+    // Core non-disableable views are part of the shell and never listed as optional plugins.
+    if (!manifest.disableable) {
+      continue;
+    }
+
+    const descriptor = describeCatalogPlugin(manifest.kind, kindInfo.label, translate);
+    viewCapabilities.push({
+      id: manifest.kind,
+      name: descriptor.name,
+      description: descriptor.description,
+      enabled: comingSoon ? false : enabled,
+      category: descriptor.category,
+      icon: descriptor.icon,
+      builtIn: true,
+      disableable: true,
+      ...(comingSoon ? { comingSoon: true } : {}),
     });
+  }
 
   return {
     spaces: {
@@ -345,6 +490,12 @@ export function mapProjectsFromState(input: MapProjectsInput): ProjectsSettingsD
   const translate = input.translate ?? m;
   const projects = input.projects ?? [];
   const grants = Object.values(input.domainProjection?.grants ?? {});
+  const activeBots = Object.values(input.domainProjection?.bots ?? {})
+    .filter((bot) => bot.lifecycle === "active")
+    .sort((left, right) => {
+      if (left.isMain !== right.isMain) return left.isMain ? -1 : 1;
+      return left.name.localeCompare(right.name);
+    });
 
   const folders: AuthorizedProjectItem[] = projects
     .filter((project) => project.isScratch !== true)
@@ -352,36 +503,89 @@ export function mapProjectsFromState(input: MapProjectsInput): ProjectsSettingsD
       const activeGrants = grants.filter(
         (grant) => grant.projectId === project.id && grant.status === "active",
       );
+      const grantedBotIds = new Set(activeGrants.map((grant) => grant.botId));
       const scopeLabel =
         activeGrants.length === 1
           ? translate(msg("1 Bot granted"))
           : activeGrants.length > 1
             ? translate(msg("{count} Bots granted", { count: String(activeGrants.length) }))
             : translate(msg("No Bots granted"));
+      const botGrants: ReadonlyArray<ProjectBotGrantItem> = activeBots.map((bot) => ({
+        botId: bot.botId,
+        botName: bot.name,
+        granted: grantedBotIds.has(bot.botId),
+      }));
       return {
         id: project.id,
         name: project.title,
         path: project.workspaceRoot,
         scopeLabel,
         activeGrantCount: activeGrants.length,
+        ...(botGrants.length > 0 ? { botGrants } : {}),
       };
     });
 
-  return { folders };
+  const server = input.serverSettings;
+  const cleanup = server?.worktreeCleanup;
+  const worktreeDefaults: WorktreeDefaultsData | undefined = server
+    ? {
+        worktreesDirectory: server.worktreesDirectory ?? "",
+        worktreeCleanupEnabled: cleanup?.mode === "custom",
+        worktreeCleanupAfterDays:
+          (cleanup?.mode === "custom" ? cleanup.rules.worktreeAfterDays : null) ?? 14,
+        defaultAutoPull: Boolean(server.defaultAutoPull),
+        defaultThreadEnvMode:
+          server.defaultThreadEnvMode === "local" || server.defaultThreadEnvMode === "worktree"
+            ? server.defaultThreadEnvMode
+            : "inherit",
+      }
+    : undefined;
+
+  return {
+    folders,
+    ...(worktreeDefaults ? { worktreeDefaults } : {}),
+  };
 }
 
 export function mapDevicesFromHost(input: MapDevicesInput): DevicesSettingsData {
   const translate = input.translate ?? m;
-  const speechLanguage = input.clientSettings?.speechLanguage;
+  const client = input.clientSettings;
+  const server = input.serverSettings;
+  const speechLanguage = client?.speechLanguage;
+  const voiceMicrophone =
+    client?.voiceMicrophones?.find((entry) => entry.kind === "device")?.deviceId ??
+    client?.voiceMicrophone ??
+    "";
+  const speechCustomWords = (client?.speechCustomWords ?? []).map((entry) => entry.term);
+  const bgProfile = server?.backgroundActivityProfile;
+
   return {
     hostName: input.hostName?.trim() || translate(msg("Local host")),
     hostAddress: input.hostAddress?.trim() || UNKNOWN_METRIC,
     hostStatus: input.hostStatus ?? "offline",
+    ...(input.serverVersion !== undefined ? { serverVersion: input.serverVersion } : {}),
+    ...(input.canPairClient !== undefined ? { canPairClient: input.canPairClient } : {}),
     pairedDevices: input.pairedDevices ?? [],
-    speechEnabled:
-      (input.serverSettings?.enableDeviceSupport ?? false) ||
-      Boolean(input.clientSettings?.speechStreaming),
+    ...(server !== undefined
+      ? {
+          requireConnectDeviceApproval: Boolean(server?.requireConnectDeviceApproval),
+          backgroundActivityProfile:
+            bgProfile === "performance" || bgProfile === "battery-saver" ? bgProfile : "balanced",
+          speechModelId: server?.speechModelId,
+          speechAcceleration: server?.speechAcceleration,
+        }
+      : {}),
+    // Dictation state strictly follows the speech setting; never OR with unrelated enableDeviceSupport.
+    speechEnabled: Boolean(client?.speechStreaming),
     ...(speechLanguage ? { speechLanguage } : {}),
+    ...(client !== undefined
+      ? {
+          voiceMicrophone,
+          voiceShortcutMode: client?.voiceShortcutMode ?? "auto",
+          speechRemoveFillerWords: client?.speechRemoveFillerWords ?? true,
+          speechCustomWords,
+        }
+      : {}),
   };
 }
 
@@ -450,35 +654,4 @@ export function resolveHostConnectionStatus(phase: string | undefined): HostConn
   if (phase === "connected") return "online";
   if (phase === "connecting" || phase === "reconnecting") return "starting";
   return "offline";
-}
-
-export function resolveEnvironmentUsageSelection(input: {
-  readonly environmentId: string | null;
-  readonly selectedEnvironments: ReadonlyArray<{
-    readonly environmentId: string;
-    readonly error: string | null;
-    readonly canReadDiagnostics: boolean;
-    readonly summary: Parameters<typeof resolveUsageTotalsAndCompleteness>[0]["usageSummary"];
-  }>;
-  readonly isPending: boolean;
-  readonly isPartial: boolean;
-}) {
-  const activeEnvUsage = input.environmentId
-    ? (input.selectedEnvironments.find((env) => env.environmentId === input.environmentId) ?? null)
-    : null;
-  const usageSummary = activeEnvUsage?.summary ?? null;
-  const derivedCompleteness =
-    activeEnvUsage !== null &&
-    (activeEnvUsage.error !== null || !activeEnvUsage.canReadDiagnostics || input.isPending)
-      ? ("unknown" as const)
-      : input.isPartial
-        ? ("partial" as const)
-        : undefined;
-  return {
-    usageSummary,
-    usageResolution: resolveUsageTotalsAndCompleteness({
-      usageSummary,
-      ...(derivedCompleteness !== undefined ? { usageCompleteness: derivedCompleteness } : {}),
-    }),
-  };
 }

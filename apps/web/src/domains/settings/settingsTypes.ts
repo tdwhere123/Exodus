@@ -23,6 +23,9 @@ export type {
   TypographyScale,
 };
 
+/**
+ * External command-palette & route section identifiers (preserved for shell/gallery compatibility).
+ */
 export const SETTINGS_SECTION_IDS = [
   "profile",
   "appearance",
@@ -35,6 +38,28 @@ export const SETTINGS_SECTION_IDS = [
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
+
+/** Full ordered navigation sections rendered inside SettingsSurface. */
+export const SETTINGS_NAV_SECTION_IDS = [
+  "general",
+  "profile",
+  "appearance",
+  "models",
+  "projects",
+  "automations",
+  "spaces",
+  "usage",
+  "devices",
+  "diagnostics",
+] as const;
+
+export type SettingsNavSectionId = (typeof SETTINGS_NAV_SECTION_IDS)[number];
+
+const EXTERNAL_SECTION_SET: ReadonlySet<string> = new Set(SETTINGS_SECTION_IDS);
+
+export function isSettingsSectionId(value: string): value is SettingsSectionId {
+  return EXTERNAL_SECTION_SET.has(value);
+}
 
 export type SettingsSurfaceStatus = "ready" | "loading" | "empty" | "error";
 
@@ -50,11 +75,45 @@ export type RuntimeHealthStatus = "healthy" | "degraded" | "offline";
 
 export type HostConnectionStatus = "online" | "starting" | "offline";
 
+export type SendShortcutPreference = "enter" | "mod-enter-multiline" | "mod-enter";
+export type FollowUpBehaviorPreference = "steer" | "queue";
+export type ToolCallVisibilityPreference = "showAll" | "hideSuccessful" | "hideAll" | "zen";
+export type NotificationModePreference =
+  | "off"
+  | "notifications"
+  | "sound"
+  | "notifications-and-sound";
+export type QuitConfirmationPreference = "direct" | "hold" | "double-click";
+export type ChatWidthPreference = "comfortable" | "wide" | "full";
+export type TimestampFormatPreference = "locale" | "12-hour" | "24-hour";
+export type DiffLayoutPreference = "stacked" | "split";
+export type DiffColorSchemePreference = "red-green" | "blue-orange";
+export type IdleCompactionPreference = "onReturn" | "beforeCacheExpires" | "off";
+export type BackgroundActivityProfilePreference = "balanced" | "performance" | "battery-saver";
+export type VoiceShortcutModePreference = "auto" | "hold" | "toggle";
+export type ThreadEnvModePreference = "local" | "worktree" | "inherit";
+export type UsageWindowDays = 7 | 30 | 90;
+export type UsageCompletenessState = "complete" | "partial" | "unknown" | "unavailable";
+
+export interface GeneralSettingsData {
+  readonly sendShortcut: SendShortcutPreference;
+  readonly followUpBehavior: FollowUpBehaviorPreference;
+  readonly toolCallVisibility: ToolCallVisibilityPreference;
+  readonly promptSuggestionsEnabled: boolean;
+  readonly notificationMode: NotificationModePreference;
+  readonly inAppNotificationsEnabled: boolean;
+  readonly confirmQuit: QuitConfirmationPreference;
+  readonly confirmTerminalClose: boolean;
+  readonly keepAwakeWhileAgentsWork: boolean;
+  readonly isDesktop?: boolean | undefined;
+}
+
 export interface GoogleAccountState {
   readonly signedIn: boolean;
   readonly email?: string | null;
   readonly displayName?: string | null;
   readonly photoUrl?: string | null;
+  readonly source?: "clerk" | "local" | undefined;
 }
 
 export interface PersonalStats {
@@ -64,6 +123,8 @@ export interface PersonalStats {
   readonly conversationCount: number | null;
   /** Strictly `null` when unknown; never coerced to `0`. */
   readonly totalTokens: number | null;
+  /** Honest reporting window label for `totalTokens` (defaults to `Tokens (90d)`). */
+  readonly tokensWindowLabel?: string | undefined;
 }
 
 export interface CommunicationPreferences {
@@ -120,6 +181,15 @@ export interface AppearanceSettingsData {
   readonly theme: ExodusThemeId;
   readonly typographyScale: TypographyScale;
   readonly reducedMotion: boolean;
+  readonly chatWidth?: ChatWidthPreference | undefined;
+  readonly timestampFormat?: TimestampFormatPreference | undefined;
+  readonly mathRenderingEnabled?: boolean | undefined;
+  readonly fontSizeCode?: number | undefined;
+  readonly fontSizeTerminal?: number | undefined;
+  readonly wordWrap?: boolean | undefined;
+  readonly diffLayout?: DiffLayoutPreference | undefined;
+  readonly diffColorScheme?: DiffColorSchemePreference | undefined;
+  readonly diffIgnoreWhitespace?: boolean | undefined;
 }
 
 export interface AppearanceSectionProps {
@@ -132,6 +202,9 @@ export interface AppearanceSectionProps {
   readonly onDeleteCustomTheme?: (themeId: string) => void;
   readonly onChangeTypographyScale?: (scale: TypographyScale) => void;
   readonly onToggleReducedMotion?: (reducedMotion: boolean) => void;
+  readonly onChangeAppearancePreference?:
+    | ((patch: Partial<AppearanceSettingsData>) => void)
+    | undefined;
   readonly locale?: "zh" | "en";
   readonly onLocaleChange?: (locale: "zh" | "en") => void;
   readonly effortDisplay?: "label" | "dots";
@@ -142,6 +215,7 @@ export interface PiRuntimeInfo {
   readonly version: string;
   readonly status: RuntimeHealthStatus;
   readonly detail?: string;
+  readonly sourceLabel?: string | undefined;
 }
 
 export interface ModelProviderItem {
@@ -168,7 +242,10 @@ export interface ModelsSettingsData {
   readonly providerDirectory?: ReadonlyArray<UpstreamProviderAuthItem> | undefined;
   readonly availableModels: ReadonlyArray<ModelOption>;
   readonly defaultModelId: string;
+  readonly fallbackModelId?: string | null | undefined;
   readonly reasoningEffort: ReasoningEffortLevel;
+  readonly idleCompaction?: IdleCompactionPreference | undefined;
+  readonly enableProviderUpdateChecks?: boolean | undefined;
 }
 
 export interface SpaceSummaryItem {
@@ -178,10 +255,20 @@ export interface SpaceSummaryItem {
   readonly viewCount: number;
 }
 
-export type ViewCapabilityCategory = "engineering" | "preview" | "workflow" | "reading";
+export type ViewCapabilityCategory =
+  | "code-files"
+  | "source-control"
+  | "runtime"
+  | "engineering"
+  | "preview"
+  | "workflow"
+  | "reading";
 
 export type ViewCapabilityIconId =
   | "git"
+  | "diff"
+  | "pr"
+  | "issue"
   | "terminal"
   | "browser"
   | "device"
@@ -195,6 +282,7 @@ export interface ViewCapabilityToggle {
   readonly description?: string;
   readonly enabled: boolean;
   readonly disableable?: boolean | undefined;
+  readonly comingSoon?: boolean | undefined;
   readonly category?: ViewCapabilityCategory;
   readonly icon?: ViewCapabilityIconId;
   readonly versionLabel?: string;
@@ -208,16 +296,56 @@ export interface SpacesSettingsData {
   readonly viewCapabilities: ReadonlyArray<ViewCapabilityToggle>;
 }
 
+export interface ProjectBotGrantItem {
+  readonly botId: string;
+  readonly botName: string;
+  readonly granted: boolean;
+}
+
 export interface AuthorizedProjectItem {
   readonly id: string;
   readonly name: string;
   readonly path: string;
   readonly scopeLabel?: string;
   readonly activeGrantCount?: number;
+  readonly botGrants?: ReadonlyArray<ProjectBotGrantItem> | undefined;
+}
+
+export interface WorktreeDefaultsData {
+  readonly worktreesDirectory: string;
+  readonly worktreeCleanupEnabled: boolean;
+  readonly worktreeCleanupAfterDays: number;
+  readonly defaultAutoPull: boolean;
+  readonly defaultThreadEnvMode: ThreadEnvModePreference;
 }
 
 export interface ProjectsSettingsData {
   readonly folders: ReadonlyArray<AuthorizedProjectItem>;
+  readonly worktreeDefaults?: WorktreeDefaultsData | undefined;
+}
+
+export interface UsageBreakdownRow {
+  readonly id: string;
+  readonly label: string;
+  readonly detail?: string | undefined;
+  readonly tokens: number | null;
+  readonly costUsd: number | null;
+  readonly records: number;
+}
+
+export interface UsageSettingsData {
+  readonly windowDays: UsageWindowDays;
+  readonly completeness: UsageCompletenessState;
+  /** Strictly `null` when unknown or partial; never coerced to `0`. */
+  readonly totalTokens: number | null;
+  readonly estimatedCostUsd: number | null;
+  readonly totalRecords: number | null;
+  readonly totalSessions: number | null;
+  readonly byModel: ReadonlyArray<UsageBreakdownRow>;
+  readonly byProvider: ReadonlyArray<UsageBreakdownRow>;
+  readonly byBot: ReadonlyArray<UsageBreakdownRow>;
+  readonly botAttributionAvailable: boolean;
+  readonly isLoading?: boolean | undefined;
 }
 
 export interface PairedDeviceItem {
@@ -228,13 +356,34 @@ export interface PairedDeviceItem {
   readonly current?: boolean;
 }
 
+export interface SpeechSettingsPatch {
+  readonly speechEnabled?: boolean | undefined;
+  readonly speechLanguage?: string | undefined;
+  readonly voiceMicrophone?: string | undefined;
+  readonly voiceShortcutMode?: VoiceShortcutModePreference | undefined;
+  readonly speechModelId?: string | undefined;
+  readonly speechAcceleration?: "auto" | "cpu" | undefined;
+  readonly speechRemoveFillerWords?: boolean | undefined;
+  readonly speechCustomWords?: ReadonlyArray<string> | undefined;
+}
+
 export interface DevicesSettingsData {
   readonly hostName: string;
   readonly hostAddress: string;
   readonly hostStatus: HostConnectionStatus;
+  readonly serverVersion?: string | null | undefined;
   readonly pairedDevices: ReadonlyArray<PairedDeviceItem>;
+  readonly canPairClient?: boolean | undefined;
+  readonly requireConnectDeviceApproval?: boolean | undefined;
+  readonly backgroundActivityProfile?: BackgroundActivityProfilePreference | undefined;
   readonly speechEnabled: boolean;
   readonly speechLanguage?: string;
+  readonly voiceMicrophone?: string | undefined;
+  readonly voiceShortcutMode?: VoiceShortcutModePreference | undefined;
+  readonly speechModelId?: string | undefined;
+  readonly speechAcceleration?: string | undefined;
+  readonly speechRemoveFillerWords?: boolean | undefined;
+  readonly speechCustomWords?: ReadonlyArray<string> | undefined;
 }
 
 export interface StorageMetricRow {
@@ -247,15 +396,24 @@ export interface StorageMetricRow {
 export interface DiagnosticsSettingsData {
   readonly sqlitePath: string;
   readonly sqliteSizeLabel: string;
+  readonly reclaimableSizeLabel?: string | null | undefined;
+  readonly canReclaimDatabase?: boolean | undefined;
   readonly cacheSizeLabel: string;
   readonly logsSizeLabel: string;
+  readonly logsDirectoryPath?: string | null | undefined;
+  readonly appDisplayName?: string | undefined;
+  readonly appVersion?: string | undefined;
+  readonly serverVersion?: string | null | undefined;
+  readonly telemetryMetrics?: ReadonlyArray<StorageMetricRow> | undefined;
   readonly extraMetrics?: ReadonlyArray<StorageMetricRow>;
+  readonly diagnosticsSummaryText?: string | undefined;
 }
 
 export interface SettingsSurfaceProps extends AppearanceSectionProps {
-  readonly activeSection?: SettingsSectionId;
-  readonly defaultSection?: SettingsSectionId;
+  readonly activeSection?: SettingsNavSectionId;
+  readonly defaultSection?: SettingsNavSectionId;
   readonly onSelectSection?: (section: SettingsSectionId) => void;
+  readonly onSelectNavSection?: (section: SettingsNavSectionId) => void;
   readonly onClose?: () => void;
   readonly dialog?: boolean | undefined;
   readonly dialogLabel?: string | undefined;
@@ -265,13 +423,18 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly autosaveStatus?: AutosaveState;
   readonly autosaveError?: string;
   readonly className?: string;
+  /** General workspace preferences. */
+  readonly general?: GeneralSettingsData | undefined;
+  readonly onChangeGeneral?: ((patch: Partial<GeneralSettingsData>) => void) | undefined;
   /** Personal Center data and actions. */
   readonly profile: UserProfileData;
   readonly onUpdateProfile?: (patch: UserProfilePatch) => void;
   readonly onUploadAvatar?: () => void;
-  readonly onSyncGoogleAvatar?: () => void;
-  readonly onSignInGoogle?: () => void;
-  readonly onSignOutGoogle?: () => void;
+  readonly avatarUploading?: boolean | undefined;
+  readonly avatarError?: string | null | undefined;
+  readonly onSyncGoogleAvatar?: (() => void) | undefined;
+  readonly onSignInGoogle?: (() => void) | undefined;
+  readonly onSignOutGoogle?: (() => void) | undefined;
   /** Models and Pi runtime data and actions. */
   readonly models: ModelsSettingsData;
   readonly providerDirectory?: ReadonlyArray<UpstreamProviderAuthItem> | undefined;
@@ -280,30 +443,54 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly onRefreshRuntime?: () => void;
   readonly onConfigureProvider?: (providerId: string) => void;
   readonly onChangeDefaultModel?: (modelId: string) => void;
+  readonly onChangeFallbackModel?: (modelId: string | null) => void;
   readonly onChangeReasoningEffort?: (effort: ReasoningEffortLevel) => void;
+  readonly onChangeIdleCompaction?: (mode: IdleCompactionPreference) => void;
+  readonly onToggleProviderUpdateChecks?: (enabled: boolean) => void;
   readonly onToggleModelVisibility?: (modelId: string, visible: boolean) => void;
   readonly onToggleModelFavorite?: (modelId: string) => void;
   readonly onAddCustomModel?: (providerId: string, slug: string) => void;
+  readonly onDeleteCustomModel?: (providerId: string, modelId: string) => void;
   /** Slot for global automations and subscriptions composition. */
   readonly automationsSlot?: ReactNode;
+  readonly automationsError?: string | null | undefined;
+  readonly onRetryAutomations?: (() => void) | undefined;
+  readonly onDismissAutomationsError?: (() => void) | undefined;
   /** Spaces and view capabilities data and actions. */
   readonly spaces: SpacesSettingsData;
   readonly onRestoreDefaultSpaces?: () => void;
+  readonly onRenameSpace?: (spaceId: string, name: string) => void;
   readonly onDeleteSpace?: (spaceId: string) => void;
   readonly onToggleViewCapability?: (capabilityId: string, enabled: boolean) => void;
   /** Projects and folder access data and actions. */
   readonly projects: ProjectsSettingsData;
   readonly onAddProjectFolder?: () => void;
+  readonly onToggleProjectBotGrant?: (projectId: string, botId: string, granted: boolean) => void;
   readonly onRevokeProjectFolder?: (projectId: string) => void;
+  readonly onDeleteProjectFolder?: (projectId: string) => void;
+  readonly onUpdateWorktreeDefaults?: (patch: Partial<WorktreeDefaultsData>) => void;
+  /** Usage breakdown data and timeframe controls. */
+  readonly usage?: UsageSettingsData | undefined;
+  readonly onChangeUsageWindow?: ((days: UsageWindowDays) => void) | undefined;
+  readonly onRefreshUsage?: (() => void) | undefined;
   /** Host, paired clients, and speech data and actions. */
   readonly devices: DevicesSettingsData;
+  readonly onPairNewClient?: () => void;
   readonly onRevokeDevice?: (deviceId: string) => void;
+  readonly onToggleConnectDeviceApproval?: (enabled: boolean) => void;
+  readonly onChangeBackgroundActivityProfile?: (
+    profile: BackgroundActivityProfilePreference,
+  ) => void;
   readonly onToggleSpeech?: (enabled: boolean) => void;
+  readonly onChangeSpeechSettings?: (patch: SpeechSettingsPatch) => void;
   /** Storage and diagnostics data and actions. */
   readonly diagnostics: DiagnosticsSettingsData;
   readonly onCopyDiagnostics?: () => void;
+  readonly diagnosticsCopied?: boolean | undefined;
   readonly onOpenLogs?: () => void;
   readonly onClearCache?: () => void;
+  readonly onReclaimDatabase?: () => void;
+  readonly onOpenLicenses?: () => void;
 }
 
 // oxlint-disable-next-line exodus/no-em-dash-copy -- numeric unknown-metric placeholder, never prose
@@ -326,6 +513,15 @@ export function formatTokenCount(tokens: number | null | undefined): string {
   }
   const value = tokens / 1_000_000_000;
   return `${value >= 100 ? Math.round(value) : Number(value.toFixed(1))}B`;
+}
+
+export function formatUsdAmount(costUsd: number | null | undefined): string {
+  if (costUsd === null || costUsd === undefined || !Number.isFinite(costUsd) || costUsd < 0) {
+    return UNKNOWN_METRIC;
+  }
+  if (costUsd === 0) return "$0.00";
+  if (costUsd < 0.01) return "<$0.01";
+  return `$${costUsd.toFixed(2)}`;
 }
 
 export function formatCountValue(count: number | null | undefined): string {

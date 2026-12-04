@@ -1,0 +1,502 @@
+import { USAGE_CONTRACT_VERSION, UsageDay, type UsageSummary } from "@exodus/contracts/execution";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
+  type ServerProvider,
+} from "@exodus/contracts/host";
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import { GTProvider, initializeGT } from "gt-react";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { CloudAccountProvider, useCloudAccount } from "~/cloud/clerk/cloudAccountContext";
+import { AppearanceSection } from "~/domains/settings/AppearanceSection";
+import { GeneralSettingsSection } from "~/domains/settings/GeneralSettingsSection";
+import { PersonalCenterSection } from "~/domains/settings/PersonalCenterSection";
+import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
+import { UsageSettingsSection } from "~/domains/settings/UsageSettingsSection";
+import {
+  DevicesSettingsSection,
+  DiagnosticsSettingsSection,
+  ProjectsSettingsSection,
+} from "~/domains/settings/WorkspaceSections";
+import { mapDiagnosticsFromResources } from "~/domains/settings/connected/diagnosticsProjection";
+import {
+  mapDevicesFromHost,
+  mapModelsFromProviders,
+  mapUsageFromSummary,
+  resolveUsageTotalsAndCompleteness,
+} from "~/domains/settings/connected/settingsProjection";
+import {
+  buildUpstreamProviderAuthItems,
+  formatContextWindowLabel,
+} from "~/domains/settings/providers/providerAuthModel";
+import { UNKNOWN_METRIC } from "~/domains/settings/settingsTypes";
+
+initializeGT({
+  defaultLocale: "en",
+  locales: ["en", "zh"],
+  loadTranslations: async () => ({}),
+});
+
+function renderEn(node: ReactNode): string {
+  return renderToStaticMarkup(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      {node}
+    </GTProvider>,
+  );
+}
+
+function CloudAccountProbe() {
+  const account = useCloudAccount();
+  return (
+    <div
+      data-available={String(account.available)}
+      data-signed-in={String(account.signedIn)}
+      data-email={account.email ?? ""}
+      data-has-signin={String(typeof account.signInWithGoogle === "function")}
+    />
+  );
+}
+
+describe("CloudAccountContext and Personal Center Google Sign-In bridge", () => {
+  it("defaults cleanly in cloudless local-first mode and surfaces Clerk state when provided", () => {
+    const cloudlessHtml = renderEn(<CloudAccountProbe />);
+    expect(cloudlessHtml).toContain('data-available="false"');
+    expect(cloudlessHtml).toContain('data-signed-in="false"');
+    expect(cloudlessHtml).toContain('data-has-signin="false"');
+
+    const signIn = vi.fn();
+    const signOut = vi.fn(async () => {});
+    const cloudHtml = renderEn(
+      <CloudAccountProvider
+        value={{
+          available: true,
+          isLoaded: true,
+          signedIn: true,
+          email: "ada@example.com",
+          displayName: "Ada Lovelace",
+          photoUrl: "https://example.invalid/ada.png",
+          signInWithGoogle: signIn,
+          signOut,
+        }}
+      >
+        <CloudAccountProbe />
+      </CloudAccountProvider>,
+    );
+    expect(cloudHtml).toContain('data-available="true"');
+    expect(cloudHtml).toContain('data-signed-in="true"');
+    expect(cloudHtml).toContain('data-email="ada@example.com"');
+    expect(cloudHtml).toContain('data-has-signin="true"');
+  });
+
+  it("renders honest usage window label, avatar upload feedback/error, and LocalGoogleSignInDialog", () => {
+    const profileHtml = renderEn(
+      <PersonalCenterSection
+        profile={{
+          displayName: "Ada",
+          handle: "ada",
+          bio: "Engineer",
+          googleAccount: { signedIn: false },
+          stats: {
+            joinedAt: "2026-01-01",
+            daysTogether: 30,
+            currentStreakDays: 5,
+            conversationCount: 12,
+            totalTokens: 120_000,
+            tokensWindowLabel: "Tokens (30d)",
+          },
+          preferences: { language: "en", replyStyle: "balanced", workingHours: "09:00 - 18:00" },
+          activityDays: [],
+        }}
+        avatarError="Image format unsupported."
+        onSignInGoogle={() => {}}
+      />,
+    );
+    expect(profileHtml).toContain("Tokens (30d)");
+    expect(profileHtml).not.toContain("Total tokens");
+    expect(profileHtml).toContain("Image format unsupported.");
+    expect(profileHtml).toContain("Sign in with Google");
+  });
+});
+
+describe("speechEnabled toggle fix and Host/Voice/Shortcuts section", () => {
+  it("never keeps speechEnabled stuck true when enableDeviceSupport is true and speechStreaming is false", () => {
+    const disabled = mapDevicesFromHost({
+      clientSettings: {
+        ...DEFAULT_CLIENT_SETTINGS,
+        speechStreaming: false,
+        speechLanguage: "zh",
+        voiceShortcutMode: "toggle",
+        speechRemoveFillerWords: false,
+        speechCustomWords: [{ term: "Exodus", aliases: [] }],
+      },
+      serverSettings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        enableDeviceSupport: true,
+        requireConnectDeviceApproval: true,
+        backgroundActivityProfile: "battery-saver",
+      },
+    });
+
+    expect(disabled.speechEnabled).toBe(false);
+    expect(disabled.speechLanguage).toBe("zh");
+    expect(disabled.voiceShortcutMode).toBe("toggle");
+    expect(disabled.speechRemoveFillerWords).toBe(false);
+    expect(disabled.speechCustomWords).toEqual(["Exodus"]);
+    expect(disabled.requireConnectDeviceApproval).toBe(true);
+    expect(disabled.backgroundActivityProfile).toBe("battery-saver");
+
+    const enabled = mapDevicesFromHost({
+      clientSettings: { ...DEFAULT_CLIENT_SETTINGS, speechStreaming: true },
+      serverSettings: { ...DEFAULT_SERVER_SETTINGS, enableDeviceSupport: false },
+    });
+    expect(enabled.speechEnabled).toBe(true);
+  });
+
+  it("renders pairing action, voice dictation controls, custom words, and keyboard shortcuts", () => {
+    const html = renderEn(
+      <DevicesSettingsSection
+        devices={{
+          hostName: "Dev Host",
+          hostAddress: "127.0.0.1:3773",
+          hostStatus: "online",
+          serverVersion: "1.4.0",
+          pairedDevices: [],
+          canPairClient: true,
+          requireConnectDeviceApproval: true,
+          backgroundActivityProfile: "performance",
+          speechEnabled: true,
+          speechLanguage: "en",
+          voiceMicrophone: "",
+          voiceShortcutMode: "hold",
+          speechModelId: "parakeet-unified",
+          speechAcceleration: "auto",
+          speechRemoveFillerWords: true,
+          speechCustomWords: ["Exodus", "Effect"],
+        }}
+        onPairNewClient={() => {}}
+        onToggleConnectDeviceApproval={() => {}}
+        onChangeBackgroundActivityProfile={() => {}}
+        onToggleSpeech={() => {}}
+        onChangeSpeechSettings={() => {}}
+      />,
+    );
+
+    expect(html).toContain("Pair new client");
+    expect(html).toContain("Require approval for new devices");
+    expect(html).toContain("Background activity");
+    expect(html).toContain("Voice shortcut mode");
+    expect(html).toContain("Remove filler words");
+    expect(html).toContain("Custom vocabulary");
+    expect(html).toContain("Exodus");
+    expect(html).toContain("Effect");
+    expect(html).toContain("Keyboard shortcuts");
+    expect(html).toContain("Command palette");
+  });
+});
+
+describe("Diagnostics copy feedback, SQLite path extraction, and Open-Source Licenses", () => {
+  it("extracts real databasePath when provided and builds comprehensive diagnostics summary text", () => {
+    const diagnostics = mapDiagnosticsFromResources({
+      serverConfig: {
+        environment: {
+          environmentId: EnvironmentId.make("env-1"),
+          label: "Local",
+          kind: "localDesktop",
+          serverVersion: "2.1.0",
+        },
+        observability: {
+          logsDirectoryPath: "/var/log/exodus",
+          serverLogPath: "/var/log/exodus/server.log",
+        },
+        databasePath: "/home/dev/.exodus/state.sqlite",
+      } as never,
+      databaseStorage: {
+        databaseBytes: 12 * 1024 * 1024,
+        reclaimableBytes: 4 * 1024 * 1024,
+        incrementalVacuumEnabled: true,
+        compactCommand: "exodus doctor",
+        canReclaim: true,
+      },
+      appDisplayName: "Exodus",
+      appVersion: "2.1.0",
+    });
+
+    expect(diagnostics.sqlitePath).toBe("/home/dev/.exodus/state.sqlite");
+    expect(diagnostics.canReclaimDatabase).toBe(true);
+    expect(diagnostics.diagnosticsSummaryText).toContain("/home/dev/.exodus/state.sqlite");
+    expect(diagnostics.diagnosticsSummaryText).toContain("/var/log/exodus");
+    expect(diagnostics.diagnosticsSummaryText).toContain("Exodus 2.1.0");
+  });
+
+  it("renders Copied feedback, Reclaim space, and clickable Open-Source Licenses button and modal", () => {
+    const html = renderEn(
+      <DiagnosticsSettingsSection
+        diagnostics={{
+          sqlitePath: "/data/exodus.sqlite",
+          sqliteSizeLabel: "24 MB (6 MB reclaimable)",
+          reclaimableSizeLabel: "6 MB",
+          canReclaimDatabase: true,
+          cacheSizeLabel: "10 MB",
+          logsSizeLabel: "2 MB",
+          logsDirectoryPath: "/var/log/exodus",
+          appDisplayName: "Exodus",
+          appVersion: "2.1.0",
+          serverVersion: "2.1.0",
+        }}
+        diagnosticsCopied
+        onCopyDiagnostics={() => {}}
+        onOpenLogs={() => {}}
+        onClearCache={() => {}}
+        onReclaimDatabase={() => {}}
+      />,
+    );
+
+    expect(html).toContain("Copied");
+    expect(html).toContain("Reclaim space");
+    expect(html).toContain("Open-Source Licenses");
+    expect(html).toContain("/data/exodus.sqlite");
+  });
+});
+
+describe("Models contextWindow population and custom model deletion", () => {
+  it("formats contextWindow values and exposes custom model delete controls", () => {
+    expect(formatContextWindowLabel(200_000)).toBe("200K");
+    expect(formatContextWindowLabel(1_000_000)).toBe("1M");
+    expect(formatContextWindowLabel("128000")).toBe("128K");
+    expect(formatContextWindowLabel(undefined)).toBeUndefined();
+
+    const serverProvider: ServerProvider = {
+      instanceId: ProviderInstanceId.make("pi"),
+      driver: ProviderDriverKind.make("pi"),
+      displayName: "Pi Runtime",
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      models: [
+        {
+          slug: "anthropic/claude-sonnet-4-6",
+          name: "Claude Sonnet 4.6",
+          subProvider: "anthropic",
+          isCustom: false,
+          capabilities: { contextWindow: 200_000 } as never,
+        },
+        {
+          slug: "anthropic/my-custom-model",
+          name: "My Custom Model",
+          subProvider: "anthropic",
+          isCustom: true,
+          capabilities: null,
+        },
+      ],
+      auth: { status: "authenticated", type: "api_key", label: "API Key" },
+      checkedAt: "2026-12-04T00:00:00Z",
+      slashCommands: [],
+      skills: [],
+    };
+
+    const mapped = mapModelsFromProviders({ providers: [serverProvider] });
+    expect(mapped.providers[0]?.models?.[0]?.contextWindow).toBe("200K");
+
+    const directory = buildUpstreamProviderAuthItems({ serverProvider });
+    const anthropic = directory.find((item) => item.id === "anthropic");
+    expect(anthropic?.models[0]?.contextWindow).toBe("200K");
+
+    const html = renderEn(
+      <ProvidersModelsSection
+        models={{
+          ...mapped,
+          fallbackModelId: "anthropic/claude-sonnet-4-6",
+          idleCompaction: "onReturn",
+          enableProviderUpdateChecks: true,
+        }}
+        onChangeFallbackModel={() => {}}
+        onChangeIdleCompaction={() => {}}
+        onToggleProviderUpdateChecks={() => {}}
+        onDeleteCustomModel={() => {}}
+      />,
+    );
+    expect(html).toContain("Fallback model");
+    expect(html).toContain("Idle context compaction");
+    expect(html).toContain("Check for provider runtime updates");
+    expect(html).toContain('aria-label="Delete custom model My Custom Model"');
+    expect(html).not.toContain('aria-label="Delete custom model Claude Sonnet 4.6"');
+  });
+});
+
+describe("General, Appearance & Editor, Projects & Worktrees, and Usage sections", () => {
+  it("renders General conversation, notifications, and window safety settings", () => {
+    const html = renderEn(
+      <GeneralSettingsSection locale="en" onLocaleChange={() => {}} onChangeGeneral={() => {}} />,
+    );
+    expect(html).toContain("Interface language");
+    expect(html).toContain("Send shortcut");
+    expect(html).toContain("Follow-up behavior");
+    expect(html).toContain("Tool call visibility");
+    expect(html).toContain("Prompt suggestions");
+    expect(html).toContain("Notification mode");
+    expect(html).toContain("Keep host awake while agents work");
+  });
+
+  it("renders extended Appearance typography, code, and diff controls", () => {
+    const html = renderEn(
+      <AppearanceSection
+        appearance={{
+          theme: "ember",
+          typographyScale: "default",
+          reducedMotion: false,
+          chatWidth: "wide",
+          timestampFormat: "24-hour",
+          mathRenderingEnabled: true,
+          fontSizeCode: 14,
+          fontSizeTerminal: 13,
+          wordWrap: true,
+          diffLayout: "split",
+          diffColorScheme: "blue-orange",
+          diffIgnoreWhitespace: true,
+        }}
+        onChangeAppearancePreference={() => {}}
+      />,
+    );
+    expect(html).toContain("Conversation width");
+    expect(html).toContain("Timestamp format");
+    expect(html).toContain("Math rendering");
+    expect(html).toContain("Code &amp; diff display");
+    expect(html).toContain("14px");
+    expect(html).toContain("13px");
+    expect(html).toContain("Diff layout");
+    expect(html).toContain("Diff color scheme");
+  });
+
+  it("renders per-Bot project grant toggles, remove folder button, and worktree defaults", () => {
+    const html = renderEn(
+      <ProjectsSettingsSection
+        projects={{
+          folders: [
+            {
+              id: "proj-1",
+              name: "Exodus",
+              path: "/work/exodus",
+              scopeLabel: "1 Bot granted",
+              activeGrantCount: 1,
+              botGrants: [
+                { botId: "bot-1", botName: "Ahuang", granted: true },
+                { botId: "bot-2", botName: "Lin", granted: false },
+              ],
+            },
+          ],
+          worktreeDefaults: {
+            worktreesDirectory: "/work/.worktrees",
+            worktreeCleanupEnabled: true,
+            worktreeCleanupAfterDays: 14,
+            defaultAutoPull: true,
+            defaultThreadEnvMode: "worktree",
+          },
+        }}
+        onToggleProjectBotGrant={() => {}}
+        onRevokeProjectFolder={() => {}}
+        onDeleteProjectFolder={() => {}}
+        onUpdateWorktreeDefaults={() => {}}
+      />,
+    );
+    expect(html).toContain('aria-label="Remove folder Exodus"');
+    expect(html).toContain("Git &amp; worktree defaults");
+    expect(html).toContain("Worktrees directory");
+    expect(html).toContain("Default session workspace");
+    expect(html).toContain("Auto-pull default branch");
+    expect(html).toContain("Automatic worktree cleanup");
+  });
+
+  it("renders Usage summary with honest completeness and model/provider/bot breakdowns", () => {
+    const summary: UsageSummary = {
+      contractVersion: USAGE_CONTRACT_VERSION,
+      readAt: "2026-12-04T00:00:00Z",
+      timeZone: "UTC",
+      sinceDay: UsageDay.make("2026-11-04"),
+      untilDay: UsageDay.make("2026-12-04"),
+      pricing: {
+        status: "fresh",
+        source: "pi",
+        fetchedAt: "2026-12-04T00:00:00Z",
+        knownModels: 1,
+      },
+      scanDurationMs: 10,
+      sources: [
+        {
+          fingerprint: {
+            hostId: "host-1",
+            provider: "pi",
+            resolvedHomePath: "/home/dev/.pi",
+            volumeId: "vol-1",
+          },
+          status: "ok",
+          scannedFiles: 2,
+          skippedFiles: 0,
+          malformedRecords: 0,
+          distinctSessions: 3,
+          message: null,
+        },
+      ],
+      buckets: [
+        {
+          day: UsageDay.make("2026-12-03"),
+          provider: "pi",
+          model: "claude-sonnet-4-6",
+          totals: {
+            uncachedInputTokens: 10_000,
+            cachedInputTokens: 2_000,
+            cacheCreationTokens: 0,
+            outputTokens: 3_000,
+            reasoningTokens: 0,
+          },
+          costUsd: 0.42,
+          cacheSavingsUsd: 0.05,
+          costSource: "modelPriced",
+          records: 4,
+          unpricedRecords: 0,
+          sessions: 2,
+        },
+      ],
+    };
+
+    const resolution = resolveUsageTotalsAndCompleteness({ usageSummary: summary });
+    const usageData = mapUsageFromSummary({
+      windowDays: 30,
+      usageSummary: summary,
+      usageResolution: resolution,
+    });
+    expect(usageData.completeness).toBe("complete");
+    expect(usageData.totalTokens).toBe(15_000);
+    expect(usageData.estimatedCostUsd).toBeCloseTo(0.42);
+    expect(usageData.byModel).toHaveLength(1);
+    expect(usageData.byProvider).toHaveLength(1);
+
+    const html = renderEn(
+      <UsageSettingsSection usage={usageData} onChangeUsageWindow={() => {}} />,
+    );
+    expect(html).toContain("Complete");
+    expect(html).toContain("15K");
+    expect(html).toContain("$0.42");
+    expect(html).toContain("claude-sonnet-4-6");
+    expect(html).toContain("By model");
+    expect(html).toContain("By provider");
+    expect(html).toContain("By Bot");
+
+    const unknownUsage = mapUsageFromSummary({
+      windowDays: 7,
+      usageSummary: null,
+      usageResolution: resolveUsageTotalsAndCompleteness({}),
+    });
+    expect(unknownUsage.totalTokens).toBeNull();
+    const unknownHtml = renderEn(<UsageSettingsSection usage={unknownUsage} />);
+    expect(unknownHtml).toContain("Unknown");
+    expect(unknownHtml).toContain(UNKNOWN_METRIC);
+  });
+});

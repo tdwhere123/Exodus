@@ -11,7 +11,7 @@ import type {
 
 import { msg } from "gt-react";
 
-import { m } from "~/i18n/messages";
+import { m, type MessageResolver } from "~/i18n/messages";
 import type { ProviderMarkId } from "~/ui/brand/ProviderMark";
 
 export type ProviderConnectionStatus = "connected" | "needs_auth" | "error" | "disconnected";
@@ -265,6 +265,7 @@ export interface BuildUpstreamProviderAuthItemsInput {
   readonly customModelsByProvider?:
     | Readonly<Record<string, ReadonlyArray<ProviderModelEntry>>>
     | undefined;
+  readonly translate?: MessageResolver | undefined;
 }
 
 interface CuratedProviderSpec {
@@ -431,6 +432,41 @@ function toStringSet(
   return !input ? new Set() : input instanceof Set ? input : new Set(input);
 }
 
+export function formatContextWindowLabel(value: unknown): string | undefined {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    const numeric = Number(trimmed);
+    if (!Number.isFinite(numeric) || numeric <= 0) return trimmed;
+    return formatContextWindowLabel(numeric);
+  }
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return undefined;
+  }
+  if (value >= 1_000_000) {
+    const millions = value / 1_000_000;
+    return `${Number.isInteger(millions) ? millions : Number(millions.toFixed(1))}M`;
+  }
+  if (value >= 1_000) {
+    return `${Math.round(value / 1_000)}K`;
+  }
+  return String(Math.round(value));
+}
+
+export function extractModelContextWindow(model: ServerProviderModel): string | undefined {
+  const modelRecord = model as unknown as Record<string, unknown>;
+  const capRecord =
+    model.capabilities && typeof model.capabilities === "object"
+      ? (model.capabilities as unknown as Record<string, unknown>)
+      : null;
+  const raw =
+    modelRecord.contextWindow ??
+    modelRecord.maxContextTokens ??
+    capRecord?.contextWindow ??
+    capRecord?.maxContextTokens;
+  return formatContextWindowLabel(raw);
+}
+
 function mapServerModelToEntry(
   model: ServerProviderModel,
   hiddenSet: ReadonlySet<string>,
@@ -454,6 +490,7 @@ function mapServerModelToEntry(
   const favorite =
     favoriteSet.has(model.slug) ||
     (instanceId !== undefined && favoriteSet.has(`${instanceId}:${model.slug}`));
+  const contextWindow = extractModelContextWindow(model);
 
   return {
     id: model.slug,
@@ -461,6 +498,7 @@ function mapServerModelToEntry(
     visible: !hiddenSet.has(model.slug),
     favorite,
     isCustom: model.isCustom === true,
+    ...(contextWindow ? { contextWindow } : {}),
     ...(model.badge ? { badge: model.badge } : {}),
     ...(effortCount > 0 ? { effortCount } : {}),
     ...(supportsFastMode ? { supportsFastMode: true } : {}),
@@ -525,10 +563,15 @@ function extractCustomEndpointHostLabel(description: string | null): string | un
   return parenIndex > 0 ? trimmed.slice(0, parenIndex).trim() : trimmed;
 }
 
-function resolveAuthKindLabel(methods: ReadonlyArray<ProviderAuthMethod>): string | undefined {
-  if (methods.some((item) => item.id.startsWith(CUSTOM_ENDPOINT_PREFIX))) return m(msg("Custom"));
+function resolveAuthKindLabel(
+  methods: ReadonlyArray<ProviderAuthMethod>,
+  translate: MessageResolver,
+): string | undefined {
+  if (methods.some((item) => item.id.startsWith(CUSTOM_ENDPOINT_PREFIX))) {
+    return translate(msg("Custom"));
+  }
   if (methods.some((item) => item.id.startsWith("oauth:"))) return "OAuth";
-  if (methods.some((item) => item.id.startsWith("api-key:"))) return m(msg("API Key"));
+  if (methods.some((item) => item.id.startsWith("api-key:"))) return translate(msg("API Key"));
   return undefined;
 }
 
@@ -548,6 +591,7 @@ function dedupeModels(
 export function buildUpstreamProviderAuthItems(
   input: BuildUpstreamProviderAuthItemsInput = {},
 ): ReadonlyArray<UpstreamProviderAuthItem> {
+  const translate = input.translate ?? m;
   const serverModels = input.serverProvider?.models ?? [];
   const serverSubProviders = input.serverProvider?.subProviders ?? [];
   const serverMethods = input.authState?.methods ?? [];
@@ -600,7 +644,7 @@ export function buildUpstreamProviderAuthItems(
       connected,
       modelCount: models.length,
       models,
-      authKindLabel: m(msg("Custom")),
+      authKindLabel: translate(msg("Custom")),
       accountLabel: extractCustomEndpointHostLabel(method.description),
       unavailableReason: models.length === 0 ? subProvider?.unavailableReason : undefined,
       methods: [
@@ -652,7 +696,7 @@ export function buildUpstreamProviderAuthItems(
             .find(Boolean)
         : undefined;
     const connected = removableMethodIds.length > 0 || models.length > 0;
-    const authKindLabel = resolveAuthKindLabel(configured);
+    const authKindLabel = resolveAuthKindLabel(configured, translate);
     const accountLabel = extractAccountLabel(configured);
     const item: UpstreamProviderAuthItem = {
       id: spec.id,
@@ -697,7 +741,7 @@ export function buildUpstreamProviderAuthItems(
   for (const [providerId, methods] of dynamicGroups) {
     const models = modelsBySubProvider.get(providerId.toLowerCase()) ?? [];
     const subProvider = subProviderByName.get(providerId.toLowerCase());
-    const authKindLabel = resolveAuthKindLabel(methods);
+    const authKindLabel = resolveAuthKindLabel(methods, translate);
     const accountLabel = extractAccountLabel(methods);
     moreItems.unshift({
       id: providerId,

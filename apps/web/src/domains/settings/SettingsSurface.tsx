@@ -1,30 +1,37 @@
 import { T, useGT } from "gt-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { cn } from "~/ui/cn";
 import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
 import {
+  ArrowBendUpLeft,
   Clock,
   Cpu,
   DeviceMobile,
   FolderSimple,
   Layout,
   Palette,
+  SlidersHorizontal,
+  TrendUp,
   UserCircle,
   Wrench,
   X,
 } from "~/ui/icons";
 import { Skeleton } from "~/ui/layout/skeleton";
+import { EXODUS_EASE_CRISP } from "~/ui/motion/motionTokens";
 import { TooltipProvider, TooltipScrollDismissArea } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
 import { AppearanceSection } from "./AppearanceSection";
+import { GeneralSettingsSection } from "./GeneralSettingsSection";
 import { PersonalCenterSection } from "./PersonalCenterSection";
 import { ProvidersModelsSection } from "./ProvidersModelsSection";
 import {
-  SETTINGS_SECTION_IDS,
-  type SettingsSectionId,
+  isSettingsSectionId,
+  type SettingsNavSectionId,
   type SettingsSurfaceProps,
 } from "./settingsTypes";
+import { UsageSettingsSection } from "./UsageSettingsSection";
 import {
   DevicesSettingsSection,
   DiagnosticsSettingsSection,
@@ -34,43 +41,57 @@ import {
 import "./settings.css";
 
 const sectionIcons = {
+  general: SlidersHorizontal,
   profile: UserCircle,
   appearance: Palette,
   models: Cpu,
+  projects: FolderSimple,
   automations: Clock,
   spaces: Layout,
-  projects: FolderSimple,
+  usage: TrendUp,
   devices: DeviceMobile,
   diagnostics: Wrench,
-} satisfies Record<SettingsSectionId, typeof Cpu>;
+} satisfies Record<SettingsNavSectionId, typeof Cpu>;
 
-function renderSectionLabel(section: SettingsSectionId): ReactNode {
+const NAV_GROUPS: ReadonlyArray<ReadonlyArray<SettingsNavSectionId>> = [
+  ["general", "profile", "appearance"],
+  ["models", "projects", "automations", "spaces", "usage"],
+  ["devices", "diagnostics"],
+];
+
+function renderSectionLabel(section: SettingsNavSectionId): ReactNode {
   switch (section) {
+    case "general":
+      return <T>General</T>;
     case "profile":
       return <T>Personal Center</T>;
     case "appearance":
-      return <T>Appearance</T>;
+      return <T>Appearance & Editor</T>;
     case "models":
       return <T>Models & Pi Runtime</T>;
+    case "projects":
+      return <T>Projects & Worktrees</T>;
     case "automations":
       return <T>Automations & Subscriptions</T>;
     case "spaces":
-      return <T>Spaces & Views</T>;
-    case "projects":
-      return <T>Projects & Access</T>;
+      return <T>Spaces & Plugins</T>;
+    case "usage":
+      return <T>Usage</T>;
     case "devices":
-      return <T>Host & Clients</T>;
+      return <T>Host, Voice & Shortcuts</T>;
     case "diagnostics":
-      return <T>Storage & Diagnostics</T>;
+      return <T>Storage, Diagnostics & About</T>;
   }
 }
 
 function SettingsNavigation({
   currentSection,
   onSelect,
+  onClose,
 }: {
-  currentSection: SettingsSectionId;
-  onSelect: (section: SettingsSectionId) => void;
+  readonly currentSection: SettingsNavSectionId;
+  readonly onSelect: (section: SettingsNavSectionId) => void;
+  readonly onClose?: (() => void) | undefined;
 }) {
   const gt = useGT();
   return (
@@ -79,28 +100,43 @@ function SettingsNavigation({
         <h2 data-slot="settings-nav-title">
           <T>Settings</T>
         </h2>
+        {onClose ? (
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            aria-label={gt("Back to workspace")}
+            onClick={onClose}
+          >
+            <ArrowBendUpLeft size={13} weight="regular" aria-hidden="true" />
+            <T>Back</T>
+          </Button>
+        ) : null}
       </div>
       <nav aria-label={gt("Settings sections")} data-slot="settings-nav-list">
-        {SETTINGS_SECTION_IDS.map((sectionId) => {
-          const active = sectionId === currentSection;
-          const Icon = sectionIcons[sectionId];
-          return (
-            <button
-              key={sectionId}
-              type="button"
-              aria-current={active ? "page" : undefined}
-              data-slot="settings-nav-item"
-              data-section={sectionId}
-              data-active={active ? "" : undefined}
-              onClick={() => onSelect(sectionId)}
-            >
-              <span data-slot="settings-nav-icon">
-                <Icon size={15} weight="regular" aria-hidden="true" />
-              </span>
-              <span data-slot="settings-nav-label">{renderSectionLabel(sectionId)}</span>
-            </button>
-          );
-        })}
+        {NAV_GROUPS.map((group, groupIndex) => (
+          <div key={group[0]} data-slot="settings-nav-group" data-group-index={groupIndex}>
+            {group.map((sectionId) => {
+              const active = sectionId === currentSection;
+              const Icon = sectionIcons[sectionId];
+              return (
+                <button
+                  key={sectionId}
+                  type="button"
+                  aria-current={active ? "page" : undefined}
+                  data-slot="settings-nav-item"
+                  data-section={sectionId}
+                  data-active={active ? "" : undefined}
+                  onClick={() => onSelect(sectionId)}
+                >
+                  <span data-slot="settings-nav-icon">
+                    <Icon size={15} weight="regular" aria-hidden="true" />
+                  </span>
+                  <span data-slot="settings-nav-label">{renderSectionLabel(sectionId)}</span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </nav>
     </aside>
   );
@@ -160,10 +196,12 @@ function SettingsPane({
   section,
   settings,
 }: {
-  section: SettingsSectionId;
-  settings: SettingsSurfaceProps;
+  readonly section: SettingsNavSectionId;
+  readonly settings: SettingsSurfaceProps;
 }) {
   switch (section) {
+    case "general":
+      return <GeneralSettingsSection {...settings} />;
     case "profile":
       return <PersonalCenterSection {...settings} />;
     case "appearance":
@@ -174,47 +212,96 @@ function SettingsPane({
       return <SpacesSettingsSection {...settings} />;
     case "projects":
       return <ProjectsSettingsSection {...settings} />;
+    case "usage":
+      return <UsageSettingsSection {...settings} />;
     case "devices":
       return <DevicesSettingsSection {...settings} />;
     case "diagnostics":
       return <DiagnosticsSettingsSection {...settings} />;
     case "automations":
       return (
-        settings.automationsSlot ?? (
-          <div data-slot="settings-state-surface">
-            <h2 data-slot="settings-state-title">
-              <T>No automations configured</T>
-            </h2>
-          </div>
-        )
+        <>
+          {settings.automationsError ? (
+            <div role="alert" data-slot="settings-inline-error-banner">
+              <span data-slot="settings-state-description">{settings.automationsError}</span>
+              <div data-slot="settings-inline-actions">
+                {settings.onRetryAutomations ? (
+                  <Button size="xs" variant="secondary" onClick={settings.onRetryAutomations}>
+                    <T>Retry</T>
+                  </Button>
+                ) : null}
+                {settings.onDismissAutomationsError ? (
+                  <Button
+                    size="xs"
+                    variant="ghost-muted"
+                    onClick={settings.onDismissAutomationsError}
+                  >
+                    <T>Dismiss</T>
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+          {settings.automationsSlot ?? (
+            <div data-slot="settings-state-surface">
+              <h2 data-slot="settings-state-title">
+                <T>No automations configured</T>
+              </h2>
+            </div>
+          )}
+        </>
       );
   }
 }
 
 export function SettingsSurface(settings: SettingsSurfaceProps) {
   const gt = useGT();
+  const prefersReducedMotion = useReducedMotion();
   const {
     activeSection,
     defaultSection = "profile",
     onSelectSection,
+    onSelectNavSection,
     onClose,
     dialog = false,
     dialogLabel,
     status = "ready",
   } = settings;
-  const [selection, setSelection] = useState(defaultSection);
-  const section = activeSection ?? selection;
-  const select = (next: SettingsSectionId) => {
+
+  const [selection, setSelection] = useState<SettingsNavSectionId>(activeSection ?? defaultSection);
+  const [lastExternalSection, setLastExternalSection] = useState<SettingsNavSectionId | undefined>(
+    activeSection,
+  );
+
+  if (activeSection !== lastExternalSection) {
+    setLastExternalSection(activeSection);
+    if (activeSection !== undefined) {
+      setSelection(activeSection);
+    }
+  }
+
+  const section = selection;
+
+  const select = (next: SettingsNavSectionId) => {
     if (section === next) return;
-    if (activeSection === undefined) setSelection(next);
-    onSelectSection?.(next);
+    setSelection(next);
+    onSelectNavSection?.(next);
+    if (isSettingsSectionId(next)) {
+      onSelectSection?.(next);
+    }
   };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (dialog && event.key === "Escape" && !event.defaultPrevented && onClose) {
       event.stopPropagation();
       onClose();
     }
   };
+
+  const paneTransition = prefersReducedMotion
+    ? { duration: 0 }
+    : { duration: 0.18, ease: EXODUS_EASE_CRISP };
+
   return (
     <TooltipProvider delay={180}>
       <section
@@ -232,7 +319,7 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
         className={cn(settings.className)}
       >
         <div data-slot="settings-layout">
-          <SettingsNavigation currentSection={section} onSelect={select} />
+          <SettingsNavigation currentSection={section} onSelect={select} onClose={onClose} />
           <div data-slot="settings-main">
             {onClose && (
               <div data-slot="settings-topbar">
@@ -249,27 +336,39 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
             <TooltipScrollDismissArea key={section} data-slot="settings-scroll">
               <div data-slot="settings-content">
                 {status === "ready" ? (
-                  <>
-                    {section !== "profile" && (
-                      <header data-slot="settings-page-header">
-                        <h1 data-slot="settings-page-title">{renderSectionLabel(section)}</h1>
-                        <div data-slot="settings-page-status">
-                          <AutosaveStatus
-                            status={settings.autosaveStatus ?? "idle"}
-                            {...(settings.autosaveError === undefined
-                              ? {}
-                              : { errorMessage: settings.autosaveError })}
-                          />
-                          {settings.autosaveStatus === "saved" && settings.autosaveError ? (
-                            <span data-slot="autosave-status-detail" role="status">
-                              {settings.autosaveError}
-                            </span>
-                          ) : null}
-                        </div>
-                      </header>
-                    )}
-                    <SettingsPane section={section} settings={settings} />
-                  </>
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={section}
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={
+                        prefersReducedMotion
+                          ? { opacity: 1 }
+                          : { opacity: 0, y: -4, transition: { duration: 0.12 } }
+                      }
+                      transition={paneTransition}
+                    >
+                      {section !== "profile" && (
+                        <header data-slot="settings-page-header">
+                          <h1 data-slot="settings-page-title">{renderSectionLabel(section)}</h1>
+                          <div data-slot="settings-page-status">
+                            <AutosaveStatus
+                              status={settings.autosaveStatus ?? "idle"}
+                              {...(settings.autosaveError === undefined
+                                ? {}
+                                : { errorMessage: settings.autosaveError })}
+                            />
+                            {settings.autosaveStatus === "saved" && settings.autosaveError ? (
+                              <span data-slot="autosave-status-detail" role="status">
+                                {settings.autosaveError}
+                              </span>
+                            ) : null}
+                          </div>
+                        </header>
+                      )}
+                      <SettingsPane section={section} settings={settings} />
+                    </motion.div>
+                  </AnimatePresence>
                 ) : (
                   <SettingsState {...settings} />
                 )}

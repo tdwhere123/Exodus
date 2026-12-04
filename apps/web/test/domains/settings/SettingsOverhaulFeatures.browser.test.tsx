@@ -1,0 +1,180 @@
+import { GTProvider, initializeGT } from "gt-react";
+import type { ReactNode } from "react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import { render } from "../../render";
+import "~/ui/tokens.css";
+import { OpenSourceLicensesDialog } from "~/domains/settings/OpenSourceLicensesDialog";
+import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
+import { ViewPluginCatalog } from "~/domains/settings/ViewPluginCatalog";
+import { DiagnosticsSettingsSection } from "~/domains/settings/WorkspaceSections";
+import { LocalGoogleSignInDialog } from "~/domains/settings/connected/SettingsActionDialogs";
+
+initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
+
+function localized(ui: ReactNode) {
+  return (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      {ui}
+    </GTProvider>
+  );
+}
+
+describe("Settings overhaul interactive browser flows", () => {
+  it("loads, searches, and expands entries inside OpenSourceLicensesDialog", async () => {
+    const loadLicenses = vi.fn(async () => [
+      {
+        name: "effect",
+        version: "4.0.0",
+        license: "MIT",
+        noticeText: "Copyright (c) Effect Contributors",
+        sourceUrl: "https://effect.website",
+      },
+      {
+        name: "react",
+        version: "19.0.0",
+        license: "MIT",
+        noticeText: "Copyright (c) Meta Platforms",
+        sourceUrl: "https://react.dev",
+      },
+    ]);
+
+    await using _screen = await render(
+      localized(
+        <OpenSourceLicensesDialog open onOpenChange={() => {}} loadLicenses={loadLicenses} />,
+      ),
+    );
+
+    await expect.element(page.getByText("effect")).toBeVisible();
+    await expect.element(page.getByText("react")).toBeVisible();
+
+    await page.getByLabelText("Search open-source licenses").fill("effect");
+    await expect.element(page.getByText("effect")).toBeVisible();
+    await expect.element(page.getByText("react")).not.toBeInTheDocument();
+
+    await page.getByRole("button", { name: /effect/i }).click();
+    await expect.element(page.getByText("Copyright (c) Effect Contributors")).toBeVisible();
+  });
+
+  it("shows Copied feedback after clicking Copy diagnostics", async () => {
+    const onCopyDiagnostics = vi.fn();
+    await using screen = await render(
+      localized(
+        <DiagnosticsSettingsSection
+          diagnostics={{
+            sqlitePath: "/tmp/exodus.sqlite",
+            sqliteSizeLabel: "16 MB",
+            cacheSizeLabel: "4 MB",
+            logsSizeLabel: "1 MB",
+          }}
+          onCopyDiagnostics={onCopyDiagnostics}
+        />,
+      ),
+    );
+
+    await screen.getByRole("button", { name: "Copy diagnostics" }).click();
+    expect(onCopyDiagnostics).toHaveBeenCalledTimes(1);
+    await expect.element(screen.getByRole("button", { name: "Copied" })).toBeVisible();
+  });
+
+  it("submits Google OAuth client ID in LocalGoogleSignInDialog", async () => {
+    const onSubmitOAuth = vi.fn(async () => ({ ok: true }));
+    const onOpenChange = vi.fn();
+    await using _screen = await render(
+      localized(
+        <LocalGoogleSignInDialog open onOpenChange={onOpenChange} onSubmitOAuth={onSubmitOAuth} />,
+      ),
+    );
+
+    await page.getByLabelText("Google OAuth Client ID").fill("12345.apps.googleusercontent.com");
+    await page.getByRole("button", { name: "Continue with Google" }).click();
+
+    await vi.waitFor(() => {
+      expect(onSubmitOAuth).toHaveBeenCalledWith({
+        clientId: "12345.apps.googleusercontent.com",
+      });
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("deletes custom models and invokes onDeleteCustomModel", async () => {
+    const onDeleteCustomModel = vi.fn();
+    await using screen = await render(
+      localized(
+        <ProvidersModelsSection
+          models={{
+            runtime: { version: "1.0.0", status: "healthy" },
+            providers: [
+              {
+                id: "pi",
+                name: "Pi Runtime",
+                status: "connected",
+                modelCount: 2,
+                models: [
+                  { id: "anthropic/sonnet", name: "Sonnet", visible: true, isCustom: false },
+                  {
+                    id: "anthropic/custom-1",
+                    name: "Custom Model",
+                    visible: true,
+                    isCustom: true,
+                  },
+                ],
+              },
+            ],
+            availableModels: [],
+            defaultModelId: "anthropic/sonnet",
+            reasoningEffort: "medium",
+          }}
+          onDeleteCustomModel={onDeleteCustomModel}
+        />,
+      ),
+    );
+
+    await screen.getByLabelText("Delete custom model Custom Model").click();
+    expect(onDeleteCustomModel).toHaveBeenCalledWith("pi", "anthropic/custom-1");
+  });
+
+  it("keeps toggled plugin cards in place under filtered tabs and shows Coming soon items", async () => {
+    const onToggle = vi.fn();
+    await using screen = await render(
+      localized(
+        <ViewPluginCatalog
+          capabilities={[
+            {
+              id: "git",
+              name: "Git Workbench",
+              enabled: true,
+              category: "source-control",
+              icon: "git",
+            },
+            {
+              id: "workflow",
+              name: "Workflows",
+              enabled: false,
+              comingSoon: true,
+              icon: "workflow",
+            },
+            {
+              id: "device",
+              name: "Mobile Devices",
+              enabled: false,
+              comingSoon: true,
+              icon: "device",
+            },
+          ]}
+          onToggleViewCapability={onToggle}
+        />,
+      ),
+    );
+
+    await screen.getByRole("tab", { name: /Enabled/i }).click();
+    await screen.getByRole("switch", { name: "Git Workbench" }).click();
+    expect(onToggle).toHaveBeenCalledWith("git", false);
+    // Card remains visible in place rather than abruptly unmounting mid-toggle.
+    await expect.element(screen.getByText("Git Workbench")).toBeVisible();
+    await expect.element(screen.getByText("Coming soon")).toBeVisible();
+    await expect.element(screen.getByText("Workflows")).toBeVisible();
+    await expect.element(screen.getByText("Mobile Devices")).toBeVisible();
+  });
+});

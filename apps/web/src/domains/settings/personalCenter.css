@@ -75,7 +75,23 @@
   color: var(--ex-text);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 110ms var(--ex-ease-crisp);
+  transition: opacity var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="personal-avatar-shell"][data-uploading] {
+  opacity: 0.72;
+}
+
+[data-slot="personal-avatar-feedback"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-slot="personal-avatar-error"] {
+  color: var(--ex-error);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
 }
 
 [data-slot="personal-avatar-shell"]:hover [data-slot="personal-avatar-upload"],

@@ -34,9 +34,11 @@ export interface PersonalCenterSectionProps {
   readonly defaultHeatmapMode?: ActivityHeatmapMode;
   readonly onUpdateProfile?: ((patch: UserProfilePatch) => void) | undefined;
   readonly onUploadAvatar?: (() => void) | undefined;
-  readonly onSyncGoogleAvatar?: () => void;
-  readonly onSignInGoogle?: () => void;
-  readonly onSignOutGoogle?: () => void;
+  readonly avatarUploading?: boolean | undefined;
+  readonly avatarError?: string | null | undefined;
+  readonly onSyncGoogleAvatar?: (() => void) | undefined;
+  readonly onSignInGoogle?: (() => void) | undefined;
+  readonly onSignOutGoogle?: (() => void) | undefined;
 }
 
 type ProfileActions = Pick<
@@ -46,15 +48,14 @@ type ProfileActions = Pick<
 
 function AccountActions({
   profile,
-  editing,
   onSignInGoogle,
   onSignOutGoogle,
   onSyncGoogleAvatar,
-}: Pick<PersonalCenterSectionProps, "profile"> & ProfileActions & { editing: boolean }) {
+}: Pick<PersonalCenterSectionProps, "profile"> & ProfileActions) {
   const account = profile.googleAccount;
   if (!account.signedIn) {
     return (
-      <Button size="xs" variant="ghost-muted" disabled={!onSignInGoogle} onClick={onSignInGoogle}>
+      <Button size="xs" variant="secondary" disabled={!onSignInGoogle} onClick={onSignInGoogle}>
         <GoogleLogo size={14} weight="regular" aria-hidden="true" />
         <T>Sign in with Google</T>
       </Button>
@@ -66,10 +67,7 @@ function AccountActions({
         <GoogleLogo size={14} weight="regular" aria-hidden="true" />
         <T>Signed in with Google</T>
       </span>
-      <div
-        data-slot="personal-account-actions"
-        style={{ visibility: editing ? "visible" : "hidden" }}
-      >
+      <div data-slot="personal-account-actions">
         {account.photoUrl && account.photoUrl !== profile.avatarUrl && onSyncGoogleAvatar ? (
           <Button size="xs" variant="ghost-muted" onClick={onSyncGoogleAvatar}>
             <ArrowClockwise size={13} weight="regular" aria-hidden="true" />
@@ -90,13 +88,14 @@ function AccountActions({
 function ProfileAvatar({
   profile,
   onUploadAvatar,
-}: Pick<PersonalCenterSectionProps, "profile" | "onUploadAvatar">) {
+  avatarUploading,
+}: Pick<PersonalCenterSectionProps, "profile" | "onUploadAvatar" | "avatarUploading">) {
   const gt = useGT();
   const account = profile.googleAccount.signedIn ? profile.googleAccount : undefined;
   const url = profile.avatarUrl || account?.photoUrl;
   const [failedUrl, setFailedUrl] = useState<string>();
   return (
-    <div data-slot="personal-avatar-shell">
+    <div data-slot="personal-avatar-shell" data-uploading={avatarUploading ? "" : undefined}>
       {url && url !== failedUrl ? (
         <img src={url} alt="" data-slot="personal-avatar-image" onError={() => setFailedUrl(url)} />
       ) : (
@@ -108,7 +107,8 @@ function ProfileAvatar({
         <button
           type="button"
           data-slot="personal-avatar-upload"
-          aria-label={gt("Upload avatar")}
+          aria-label={avatarUploading ? gt("Uploading avatar") : gt("Upload avatar")}
+          disabled={avatarUploading}
           onClick={onUploadAvatar}
         >
           <UploadSimple size={18} weight="regular" aria-hidden="true" />
@@ -157,13 +157,31 @@ function ProfileHero({
   profile,
   onUpdateProfile,
   onUploadAvatar,
-}: Pick<PersonalCenterSectionProps, "profile" | "onUpdateProfile" | "onUploadAvatar">) {
+  avatarUploading,
+  avatarError,
+}: Pick<
+  PersonalCenterSectionProps,
+  "profile" | "onUpdateProfile" | "onUploadAvatar" | "avatarUploading" | "avatarError"
+>) {
   const gt = useGT();
   const email = profile.googleAccount.signedIn && profile.googleAccount.email;
   const handle = formatHandle(profile.handle);
   return (
     <header data-slot="personal-hero">
-      <ProfileAvatar profile={profile} onUploadAvatar={onUploadAvatar} />
+      <ProfileAvatar
+        profile={profile}
+        onUploadAvatar={onUploadAvatar}
+        avatarUploading={avatarUploading}
+      />
+      {avatarUploading ? (
+        <span data-slot="personal-avatar-feedback" role="status">
+          <T>Updating avatar…</T>
+        </span>
+      ) : avatarError ? (
+        <span data-slot="personal-avatar-error" role="alert">
+          {avatarError}
+        </span>
+      ) : null}
       <h1 data-slot="personal-name">
         <InlineField
           label={gt("Display name")}
@@ -197,12 +215,13 @@ function ProfileStats({ stats }: Pick<UserProfileData, "stats">) {
   const gt = useGT();
   const days = (count: number | null) =>
     count === null ? UNKNOWN_METRIC : gt("{count} d", { count: formatCountValue(count) });
+  const tokensLabel = stats.tokensWindowLabel ?? gt("Tokens (90d)");
   const metrics = [
     [gt("Joined"), stats.joinedAt ?? UNKNOWN_METRIC],
     [gt("Days together"), days(stats.daysTogether)],
     [gt("Current streak"), days(stats.currentStreakDays)],
     [gt("Conversations"), formatCountValue(stats.conversationCount)],
-    [gt("Total tokens"), formatTokenCount(stats.totalTokens)],
+    [tokensLabel, formatTokenCount(stats.totalTokens)],
   ] as const;
   return (
     <dl aria-label={gt("Personal summary")} data-slot="personal-stats-strip">
@@ -284,24 +303,18 @@ export function PersonalCenterSection({
   defaultHeatmapMode,
   autosaveStatus = "idle",
   autosaveError,
+  avatarUploading,
+  avatarError,
   ...actions
 }: PersonalCenterSectionProps) {
   const gt = useGT();
   const [editing, setEditing] = useState(defaultEditing);
   const update = editing ? actions.onUpdateProfile : undefined;
-  const canEdit = Boolean(
-    actions.onUpdateProfile ||
-    actions.onUploadAvatar ||
-    (profile.googleAccount.signedIn &&
-      (actions.onSignOutGoogle ||
-        (actions.onSyncGoogleAvatar &&
-          profile.googleAccount.photoUrl &&
-          profile.googleAccount.photoUrl !== profile.avatarUrl))),
-  );
+  const canEdit = Boolean(actions.onUpdateProfile || actions.onUploadAvatar);
   return (
     <div data-slot="personal-center" data-editing={editing ? "" : undefined}>
       <div data-slot="personal-action-bar">
-        <AccountActions profile={profile} editing={editing} {...actions} />
+        <AccountActions profile={profile} {...actions} />
         <div data-slot="personal-action-trailing">
           <span data-slot="personal-account-status">
             <Lock size={13} weight="regular" aria-hidden="true" />
@@ -327,6 +340,8 @@ export function PersonalCenterSection({
         profile={profile}
         onUpdateProfile={update}
         onUploadAvatar={editing ? actions.onUploadAvatar : undefined}
+        avatarUploading={avatarUploading}
+        avatarError={avatarError}
       />
       <ProfileStats stats={profile.stats} />
       <section aria-label={gt("About me")} data-slot="personal-about">

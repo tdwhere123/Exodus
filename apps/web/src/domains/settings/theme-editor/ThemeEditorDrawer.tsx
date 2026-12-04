@@ -1,4 +1,5 @@
 import { T, useGT } from "gt-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 
 import {
@@ -10,6 +11,7 @@ import {
 import { previewCustomExodusThemeDom } from "~/appearance/themeRuntime";
 import { ColorPicker } from "~/ui/color-picker/ColorPicker";
 import { ArrowCounterClockwise, CaretDown, DotsSixVertical, Palette, X } from "~/ui/icons";
+import { EXODUS_EASE_SMOOTH } from "~/ui/motion/motionTokens";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import { Button } from "~/ui/primitives/button";
@@ -79,6 +81,7 @@ export function ThemeEditorDrawer({
   onSave,
 }: ThemeEditorDrawerProps) {
   const gt = useGT();
+  const prefersReducedMotion = useReducedMotion();
   const titleId = useId();
   const nameInputId = useId();
   const cssInputId = useId();
@@ -175,8 +178,6 @@ export function ThemeEditorDrawer({
     return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [open, onCancel]);
 
-  if (!open) return null;
-
   const derived = deriveThemePreviewPalette(draft);
   const baseMode: BaseMode = draft.basePreset === "dark" ? "dark" : "light";
 
@@ -265,187 +266,202 @@ export function ThemeEditorDrawer({
     }
   };
 
+  const enterTransition = prefersReducedMotion
+    ? { duration: 0 }
+    : { duration: 0.26, ease: EXODUS_EASE_SMOOTH };
+  const exitTransition = prefersReducedMotion
+    ? { duration: 0 }
+    : { duration: 0.16, ease: EXODUS_EASE_SMOOTH };
+
   return (
-    <aside
-      role="dialog"
-      aria-modal="false"
-      aria-labelledby={titleId}
-      data-slot="theme-editor-drawer"
-      data-ex-glass="dropdown"
-      style={
-        offset.x !== 0 || offset.y !== 0
-          ? { transform: `translate3d(${offset.x}px, ${offset.y}px, 0)` }
-          : undefined
-      }
-    >
-      <div
-        data-slot="theme-editor-header"
-        onPointerDown={handleHeaderPointerDown}
-        onPointerMove={handleHeaderPointerMove}
-        onPointerUp={handleHeaderPointerUp}
-      >
-        <div data-slot="theme-editor-heading">
-          <DotsSixVertical
-            size={14}
-            weight="regular"
-            aria-hidden="true"
-            data-slot="theme-editor-drag-grip"
-          />
-          <Palette size={15} weight="regular" aria-hidden="true" />
-          <h3 id={titleId} data-slot="theme-editor-title">
-            {isEditingExisting ? <T>Edit theme</T> : <T>Customize theme</T>}
-          </h3>
-        </div>
-        <Button
-          size="icon-xs"
-          variant="ghost-muted"
-          aria-label={gt("Close theme editor")}
-          onClick={onCancel}
+    <AnimatePresence>
+      {open ? (
+        <motion.aside
+          key="theme-editor-drawer"
+          role="dialog"
+          aria-modal="false"
+          aria-labelledby={titleId}
+          data-slot="theme-editor-drawer"
+          data-ex-glass="dropdown"
+          initial={prefersReducedMotion ? false : { opacity: 0, x: 24 }}
+          animate={{ opacity: 1, x: offset.x, y: offset.y }}
+          exit={
+            prefersReducedMotion
+              ? { opacity: 0 }
+              : { opacity: 0, x: offset.x + 20, transition: exitTransition }
+          }
+          transition={enterTransition}
         >
-          <X size={14} weight="regular" aria-hidden="true" />
-        </Button>
-      </div>
-
-      <div data-slot="theme-editor-body">
-        <div data-slot="theme-editor-preview-box">
-          <ThemeWireframePreview customTheme={draft} compact />
-        </div>
-
-        <div data-slot="theme-editor-field">
-          <label htmlFor={nameInputId} data-slot="theme-editor-field-label">
-            <T>Theme name</T>
-          </label>
-          <Input
-            id={nameInputId}
-            size="sm"
-            value={draft.name}
-            placeholder={gt("Warm Study")}
-            onValueChange={(name) => setDraft((current) => ({ ...current, name }))}
-          />
-        </div>
-
-        <div data-slot="theme-editor-mode-row">
-          <span data-slot="theme-editor-field-label">
-            <T>Base mode</T>
-          </span>
-          <SegmentedControl
-            ariaLabel={gt("Base mode")}
-            value={baseMode}
-            onValueChange={handleModeChange}
-            items={[
-              { id: "light", label: <T>Light</T> },
-              { id: "dark", label: <T>Dark</T> },
-            ]}
-          />
-        </div>
-
-        <div data-slot="theme-editor-section">
-          <ColorRoleField
-            label={gt("Background")}
-            value={derived.canvas}
-            onChange={(canvas) => updateDraft((current) => ({ ...current, canvas }))}
-          />
-          <ColorRoleField
-            label={gt("Accent")}
-            value={derived.accent}
-            onChange={(accent) => updateDraft((current) => ({ ...current, accent }))}
-          />
-        </div>
-
-        <div data-slot="theme-editor-advanced">
-          <button
-            type="button"
-            data-slot="theme-editor-advanced-toggle"
-            aria-expanded={showAdvanced}
-            onClick={() => setShowAdvanced((openState) => !openState)}
+          <div
+            data-slot="theme-editor-header"
+            onPointerDown={handleHeaderPointerDown}
+            onPointerMove={handleHeaderPointerMove}
+            onPointerUp={handleHeaderPointerUp}
           >
-            <span>
-              <T>Advanced</T>
-            </span>
-            <CaretDown
-              size={13}
-              weight="regular"
-              aria-hidden="true"
-              data-slot="theme-editor-caret"
-              data-open={showAdvanced ? "" : undefined}
-            />
-          </button>
-
-          <RevealDisclosure open={showAdvanced}>
-            <div data-slot="theme-editor-advanced-body">
-              <ColorRoleField
-                label={gt("Rail")}
-                value={derived.rail}
-                isOverridden={Boolean(draft.overrides?.rail)}
-                onChange={(value) => setOverride("rail", value)}
-                onClear={() => setOverride("rail", undefined)}
+            <div data-slot="theme-editor-heading">
+              <DotsSixVertical
+                size={14}
+                weight="regular"
+                aria-hidden="true"
+                data-slot="theme-editor-drag-grip"
               />
-              <ColorRoleField
-                label={gt("Surface")}
-                value={derived.surface}
-                isOverridden={Boolean(draft.overrides?.surface)}
-                onChange={(value) => setOverride("surface", value)}
-                onClear={() => setOverride("surface", undefined)}
-              />
-              <ColorRoleField
-                label={gt("Text")}
-                value={derived.text}
-                isOverridden={Boolean(draft.overrides?.text)}
-                onChange={(value) => setOverride("text", value)}
-                onClear={() => setOverride("text", undefined)}
-              />
-              <ColorRoleField
-                label={gt("Muted text")}
-                value={derived.textMuted}
-                isOverridden={Boolean(draft.overrides?.textMuted)}
-                onChange={(value) => setOverride("textMuted", value)}
-                onClear={() => setOverride("textMuted", undefined)}
-              />
-              <ColorRoleField
-                label={gt("User bubble")}
-                value={derived.bubbleUser}
-                isOverridden={Boolean(draft.overrides?.bubbleUser)}
-                onChange={(value) => setOverride("bubbleUser", value)}
-                onClear={() => setOverride("bubbleUser", undefined)}
-              />
-
-              <div data-slot="theme-editor-field">
-                <label htmlFor={cssInputId} data-slot="theme-editor-field-label">
-                  <T>Custom CSS</T>
-                </label>
-                <Textarea
-                  id={cssInputId}
-                  size="sm"
-                  rows={3}
-                  spellCheck={false}
-                  data-slot="theme-editor-css-input"
-                  value={draft.customCss ?? ""}
-                  placeholder={gt("/* Optional CSS overrides */")}
-                  onChange={(event) => {
-                    const customCss = event.currentTarget.value;
-                    updateDraft((current) => ({ ...current, customCss }));
-                  }}
-                />
-              </div>
+              <Palette size={15} weight="regular" aria-hidden="true" />
+              <h3 id={titleId} data-slot="theme-editor-title">
+                {isEditingExisting ? <T>Edit theme</T> : <T>Customize theme</T>}
+              </h3>
             </div>
-          </RevealDisclosure>
-        </div>
-      </div>
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={gt("Close theme editor")}
+              onClick={onCancel}
+            >
+              <X size={14} weight="regular" aria-hidden="true" />
+            </Button>
+          </div>
 
-      <div data-slot="theme-editor-footer">
-        <Button size="xs" variant="ghost-muted" onClick={handleReset}>
-          <ArrowCounterClockwise size={13} weight="regular" aria-hidden="true" />
-          <T>Reset</T>
-        </Button>
-        <div data-slot="theme-editor-footer-actions">
-          <Button size="xs" variant="ghost" onClick={onCancel}>
-            <T>Cancel</T>
-          </Button>
-          <Button size="xs" variant="default" onClick={handleSave}>
-            <T>Save theme</T>
-          </Button>
-        </div>
-      </div>
-    </aside>
+          <div data-slot="theme-editor-body">
+            <div data-slot="theme-editor-preview-box">
+              <ThemeWireframePreview customTheme={draft} compact />
+            </div>
+
+            <div data-slot="theme-editor-field">
+              <label htmlFor={nameInputId} data-slot="theme-editor-field-label">
+                <T>Theme name</T>
+              </label>
+              <Input
+                id={nameInputId}
+                size="sm"
+                value={draft.name}
+                placeholder={gt("Warm Study")}
+                onValueChange={(name) => setDraft((current) => ({ ...current, name }))}
+              />
+            </div>
+
+            <div data-slot="theme-editor-mode-row">
+              <span data-slot="theme-editor-field-label">
+                <T>Base mode</T>
+              </span>
+              <SegmentedControl
+                ariaLabel={gt("Base mode")}
+                value={baseMode}
+                onValueChange={handleModeChange}
+                items={[
+                  { id: "light", label: <T>Light</T> },
+                  { id: "dark", label: <T>Dark</T> },
+                ]}
+              />
+            </div>
+
+            <div data-slot="theme-editor-section">
+              <ColorRoleField
+                label={gt("Background")}
+                value={derived.canvas}
+                onChange={(canvas) => updateDraft((current) => ({ ...current, canvas }))}
+              />
+              <ColorRoleField
+                label={gt("Accent")}
+                value={derived.accent}
+                onChange={(accent) => updateDraft((current) => ({ ...current, accent }))}
+              />
+            </div>
+
+            <div data-slot="theme-editor-advanced">
+              <button
+                type="button"
+                data-slot="theme-editor-advanced-toggle"
+                aria-expanded={showAdvanced}
+                onClick={() => setShowAdvanced((openState) => !openState)}
+              >
+                <span>
+                  <T>Advanced</T>
+                </span>
+                <CaretDown
+                  size={13}
+                  weight="regular"
+                  aria-hidden="true"
+                  data-slot="theme-editor-caret"
+                  data-open={showAdvanced ? "" : undefined}
+                />
+              </button>
+
+              <RevealDisclosure open={showAdvanced}>
+                <div data-slot="theme-editor-advanced-body">
+                  <ColorRoleField
+                    label={gt("Rail")}
+                    value={derived.rail}
+                    isOverridden={Boolean(draft.overrides?.rail)}
+                    onChange={(value) => setOverride("rail", value)}
+                    onClear={() => setOverride("rail", undefined)}
+                  />
+                  <ColorRoleField
+                    label={gt("Surface")}
+                    value={derived.surface}
+                    isOverridden={Boolean(draft.overrides?.surface)}
+                    onChange={(value) => setOverride("surface", value)}
+                    onClear={() => setOverride("surface", undefined)}
+                  />
+                  <ColorRoleField
+                    label={gt("Text")}
+                    value={derived.text}
+                    isOverridden={Boolean(draft.overrides?.text)}
+                    onChange={(value) => setOverride("text", value)}
+                    onClear={() => setOverride("text", undefined)}
+                  />
+                  <ColorRoleField
+                    label={gt("Muted text")}
+                    value={derived.textMuted}
+                    isOverridden={Boolean(draft.overrides?.textMuted)}
+                    onChange={(value) => setOverride("textMuted", value)}
+                    onClear={() => setOverride("textMuted", undefined)}
+                  />
+                  <ColorRoleField
+                    label={gt("User bubble")}
+                    value={derived.bubbleUser}
+                    isOverridden={Boolean(draft.overrides?.bubbleUser)}
+                    onChange={(value) => setOverride("bubbleUser", value)}
+                    onClear={() => setOverride("bubbleUser", undefined)}
+                  />
+
+                  <div data-slot="theme-editor-field">
+                    <label htmlFor={cssInputId} data-slot="theme-editor-field-label">
+                      <T>Custom CSS</T>
+                    </label>
+                    <Textarea
+                      id={cssInputId}
+                      size="sm"
+                      rows={3}
+                      spellCheck={false}
+                      data-slot="theme-editor-css-input"
+                      value={draft.customCss ?? ""}
+                      placeholder={gt("/* Optional CSS overrides */")}
+                      onChange={(event) => {
+                        const customCss = event.currentTarget.value;
+                        updateDraft((current) => ({ ...current, customCss }));
+                      }}
+                    />
+                  </div>
+                </div>
+              </RevealDisclosure>
+            </div>
+          </div>
+
+          <div data-slot="theme-editor-footer">
+            <Button size="xs" variant="ghost-muted" onClick={handleReset}>
+              <ArrowCounterClockwise size={13} weight="regular" aria-hidden="true" />
+              <T>Reset</T>
+            </Button>
+            <div data-slot="theme-editor-footer-actions">
+              <Button size="xs" variant="ghost" onClick={onCancel}>
+                <T>Cancel</T>
+              </Button>
+              <Button size="xs" variant="default" onClick={handleSave}>
+                <T>Save theme</T>
+              </Button>
+            </div>
+          </div>
+        </motion.aside>
+      ) : null}
+    </AnimatePresence>
   );
 }

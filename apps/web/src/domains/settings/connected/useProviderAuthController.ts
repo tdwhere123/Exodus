@@ -8,8 +8,10 @@ import type { ClientSettings, ServerProvider, ServerSettings } from "@exodus/con
 import type { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+
+import type { MessageResolver } from "~/i18n/messages";
 
 import { isWebUrl } from "~/host/desktop/webUrl";
 import { ensureLocalApi } from "~/host/localApi";
@@ -130,6 +132,7 @@ function projectProviderDirectory(
   authState: ProviderAuthState | null,
   serverSettings: ProviderAuthControllerOptions["serverSettings"],
   clientSettings: ProviderAuthControllerOptions["clientSettings"],
+  translate: MessageResolver,
 ) {
   // Pi's settings-only custom models carry their upstream identity in the qualified slug.
   const models = provider.models.map((model) => {
@@ -157,6 +160,7 @@ function projectProviderDirectory(
     favoriteModelSlugs: (clientSettings?.favorites ?? [])
       .filter((favorite) => favorite.provider === provider.instanceId)
       .map((favorite) => favorite.model),
+    translate,
   });
 }
 
@@ -169,6 +173,7 @@ export function useProviderAuthController({
   onError,
 }: ProviderAuthControllerOptions) {
   const gt = useGT();
+  const translate = useMessages();
   const piProvider = resolvePrimaryPiProvider(serverProviders);
   const instanceId = piProvider?.instanceId;
   const scope = environmentId && instanceId ? JSON.stringify([environmentId, instanceId]) : null;
@@ -510,7 +515,7 @@ export function useProviderAuthController({
 
   return {
     providerDirectory: piProvider
-      ? projectProviderDirectory(piProvider, authState, serverSettings, clientSettings)
+      ? projectProviderDirectory(piProvider, authState, serverSettings, clientSettings, translate)
       : [],
     providerAuth: canAuthenticate ? providerAuth : undefined,
     refreshing: refreshState?.scope === refreshScope && refreshState.refreshing,

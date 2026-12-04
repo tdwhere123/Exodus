@@ -22,6 +22,7 @@ export interface ProviderAuthDirectoryProps {
   readonly onToggleModelVisibility?: ((modelId: string, visible: boolean) => void) | undefined;
   readonly onToggleModelFavorite?: ((modelId: string) => void) | undefined;
   readonly onAddCustomModel?: ((providerId: string, slug: string) => void) | undefined;
+  readonly onDeleteCustomModel?: ((providerId: string, modelId: string) => void) | undefined;
   readonly initialExpandedProviderId?: string | null | undefined;
 }
 
@@ -79,6 +80,7 @@ interface ProviderDirectoryRowProps {
   readonly onToggleModelVisibility: (modelId: string, visible: boolean) => void;
   readonly onToggleModelFavorite: (modelId: string, currentFavorite: boolean) => void;
   readonly onAddCustomModel?: ((providerId: string, slug: string) => void) | undefined;
+  readonly onDeleteCustomModel?: ((providerId: string, modelId: string) => void) | undefined;
 }
 
 function ProviderDirectoryRow({
@@ -96,6 +98,7 @@ function ProviderDirectoryRow({
   onToggleModelVisibility,
   onToggleModelFavorite,
   onAddCustomModel,
+  onDeleteCustomModel,
 }: ProviderDirectoryRowProps) {
   const gt = useGT();
   const panelId = useId();
@@ -198,6 +201,11 @@ function ProviderDirectoryRow({
                         onChangeDefaultModel={onChangeDefaultModel}
                         onToggleVisibility={(visible) => onToggleModelVisibility(entry.id, visible)}
                         onToggleFavorite={() => onToggleModelFavorite(entry.id, isFavorite)}
+                        onDeleteCustomModel={
+                          entry.isCustom && onDeleteCustomModel
+                            ? () => onDeleteCustomModel(item.customProviderId ?? item.id, entry.id)
+                            : undefined
+                        }
                       />
                     );
                   })}
@@ -269,6 +277,7 @@ export function ProviderAuthDirectory({
   onToggleModelVisibility,
   onToggleModelFavorite,
   onAddCustomModel,
+  onDeleteCustomModel,
   initialExpandedProviderId = null,
 }: ProviderAuthDirectoryProps) {
   const [expandedId, setExpandedId] = useState<string | null>(initialExpandedProviderId);
@@ -333,6 +342,7 @@ export function ProviderAuthDirectory({
         onToggleModelVisibility={handleToggleVisibility}
         onToggleModelFavorite={handleToggleFavorite}
         onAddCustomModel={onAddCustomModel}
+        onDeleteCustomModel={onDeleteCustomModel}
       />
     );
   };

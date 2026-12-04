@@ -1,4 +1,4 @@
-import { T, useGT, useLocale } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useId, useState } from "react";
 
 import {
@@ -10,7 +10,7 @@ import { previewCustomExodusThemeDom } from "~/appearance/themeRuntime";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
-import { Palette } from "~/ui/icons";
+import { Minus, Palette, Plus } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Button } from "~/ui/primitives/button";
 import { Switch } from "~/ui/primitives/switch";
@@ -18,7 +18,11 @@ import type { ExodusThemeId } from "~/ui/theme";
 import {
   SETTINGS_THEME_IDS,
   type AppearanceSectionProps,
+  type ChatWidthPreference,
   type CustomExodusTheme,
+  type DiffColorSchemePreference,
+  type DiffLayoutPreference,
+  type TimestampFormatPreference,
   type TypographyScale,
 } from "./settingsTypes";
 import { ThemeEditorDrawer } from "./theme-editor/ThemeEditorDrawer";
@@ -40,6 +44,47 @@ function resolveThemeName(theme: ExodusThemeId, gt: ReturnType<typeof useGT>): s
   }
 }
 
+function FontSizeStepper({
+  label,
+  value,
+  min,
+  max,
+  disabled,
+  onChange,
+}: {
+  readonly label: string;
+  readonly value: number;
+  readonly min: number;
+  readonly max: number;
+  readonly disabled: boolean;
+  readonly onChange: (next: number) => void;
+}) {
+  const gt = useGT();
+  return (
+    <div data-slot="settings-stepper" aria-label={label}>
+      <Button
+        size="icon-xs"
+        variant="ghost-muted"
+        disabled={disabled || value <= min}
+        aria-label={gt("Decrease {label}", { label })}
+        onClick={() => onChange(Math.max(min, value - 1))}
+      >
+        <Minus size={12} weight="regular" aria-hidden="true" />
+      </Button>
+      <span data-slot="settings-mono-value">{`${value}px`}</span>
+      <Button
+        size="icon-xs"
+        variant="ghost-muted"
+        disabled={disabled || value >= max}
+        aria-label={gt("Increase {label}", { label })}
+        onClick={() => onChange(Math.min(max, value + 1))}
+      >
+        <Plus size={12} weight="regular" aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
 export function AppearanceSection({
   appearance,
   onChangeTheme,
@@ -50,19 +95,22 @@ export function AppearanceSection({
   onDeleteCustomTheme,
   onChangeTypographyScale,
   onToggleReducedMotion,
-  locale,
-  onLocaleChange,
+  onChangeAppearancePreference,
   effortDisplay,
   onEffortDisplayChange,
 }: AppearanceSectionProps) {
   const gt = useGT();
-  const currentLocale = useLocale();
   const motionSwitchId = useId();
+  const mathSwitchId = useId();
+  const wordWrapSwitchId = useId();
+  const diffWhitespaceSwitchId = useId();
   const themeGroupName = useId();
 
   const [localCustomThemes, setLocalCustomThemes] = useState<ReadonlyArray<CustomExodusTheme>>([]);
   const [localActiveCustomId, setLocalActiveCustomId] = useState<string | null>(null);
+  // Keep last draft alive across close so ThemeEditorDrawer can animate out cleanly via AnimatePresence.
   const [editorState, setEditorState] = useState<{
+    readonly open: boolean;
     readonly draft: CustomExodusTheme;
     readonly isEditingExisting: boolean;
   } | null>(null);
@@ -75,12 +123,47 @@ export function AppearanceSection({
 
   const activeCustomTheme = customThemes.find((item) => item.id === activeCustomThemeId) ?? null;
 
-  const showLocale = locale !== undefined || onLocaleChange !== undefined;
   const showEffortDisplay = effortDisplay !== undefined || onEffortDisplayChange !== undefined;
+  const showExtendedLayout =
+    appearance.chatWidth !== undefined ||
+    appearance.timestampFormat !== undefined ||
+    appearance.mathRenderingEnabled !== undefined ||
+    onChangeAppearancePreference !== undefined;
+  const showCodeAndDiff =
+    appearance.fontSizeCode !== undefined ||
+    appearance.fontSizeTerminal !== undefined ||
+    appearance.wordWrap !== undefined ||
+    appearance.diffLayout !== undefined ||
+    appearance.diffColorScheme !== undefined ||
+    appearance.diffIgnoreWhitespace !== undefined ||
+    onChangeAppearancePreference !== undefined;
+
   const scaleItems: ReadonlyArray<SegmentedControlItem<TypographyScale>> = [
     { id: "compact", label: <T>Compact</T> },
     { id: "default", label: <T>Standard</T> },
     { id: "comfortable", label: <T>Comfortable</T> },
+  ];
+
+  const chatWidthItems: ReadonlyArray<SegmentedControlItem<ChatWidthPreference>> = [
+    { id: "comfortable", label: <T>Reading</T>, disabled: !onChangeAppearancePreference },
+    { id: "wide", label: <T>Wide</T>, disabled: !onChangeAppearancePreference },
+    { id: "full", label: <T>Full</T>, disabled: !onChangeAppearancePreference },
+  ];
+
+  const timestampItems: ReadonlyArray<SegmentedControlItem<TimestampFormatPreference>> = [
+    { id: "locale", label: <T>Relative</T>, disabled: !onChangeAppearancePreference },
+    { id: "12-hour", label: <T>12h</T>, disabled: !onChangeAppearancePreference },
+    { id: "24-hour", label: <T>24h</T>, disabled: !onChangeAppearancePreference },
+  ];
+
+  const diffLayoutItems: ReadonlyArray<SegmentedControlItem<DiffLayoutPreference>> = [
+    { id: "stacked", label: <T>Unified</T>, disabled: !onChangeAppearancePreference },
+    { id: "split", label: <T>Split</T>, disabled: !onChangeAppearancePreference },
+  ];
+
+  const diffColorItems: ReadonlyArray<SegmentedControlItem<DiffColorSchemePreference>> = [
+    { id: "red-green", label: <T>Red / Green</T>, disabled: !onChangeAppearancePreference },
+    { id: "blue-orange", label: <T>Blue / Orange</T>, disabled: !onChangeAppearancePreference },
   ];
 
   const restoreActiveThemePreview = (
@@ -119,6 +202,7 @@ export function AppearanceSection({
       ? createCustomThemeDraft(activeCustomTheme.basePreset, activeCustomTheme)
       : createCustomThemeDraft(appearance.theme);
     setEditorState({
+      open: true,
       draft,
       isEditingExisting: Boolean(activeCustomTheme),
     });
@@ -126,13 +210,14 @@ export function AppearanceSection({
 
   const handleOpenEditCustom = (theme: CustomExodusTheme) => {
     setEditorState({
+      open: true,
       draft: createCustomThemeDraft(theme.basePreset, theme),
       isEditingExisting: true,
     });
   };
 
   const handleCancelEditor = () => {
-    setEditorState(null);
+    setEditorState((current) => (current ? { ...current, open: false } : null));
     restoreActiveThemePreview();
   };
 
@@ -155,7 +240,7 @@ export function AppearanceSection({
       applyCustomThemeTokens(deriveExodusThemeTokens(savedTheme), savedTheme.customCss);
       onSelectCustomTheme?.(savedTheme.id);
     }
-    setEditorState(null);
+    setEditorState((current) => (current ? { ...current, open: false } : null));
   };
 
   const handleDeleteCustom = (theme: CustomExodusTheme) => {
@@ -221,51 +306,8 @@ export function AppearanceSection({
           />
         </InsetGroup>
       </FormSection>
-      {showLocale || showEffortDisplay ? (
-        <FormSection title={<T>Interface preferences</T>}>
-          <InsetGroup>
-            {showLocale ? (
-              <FormRow
-                label={<T>UI language</T>}
-                control={
-                  <SegmentedControl
-                    ariaLabel={gt("UI language")}
-                    items={[
-                      // oxlint-disable-next-line exodus/no-untranslated-copy -- show the language's native name in every locale
-                      { id: "zh", label: "中文", disabled: !onLocaleChange },
-                      // oxlint-disable-next-line exodus/no-untranslated-copy -- show the language's native name in every locale
-                      { id: "en", label: "English", disabled: !onLocaleChange },
-                    ]}
-                    value={locale ?? (currentLocale.startsWith("zh") ? "zh" : "en")}
-                    onValueChange={(next) => onLocaleChange?.(next)}
-                  />
-                }
-              />
-            ) : null}
-            {showEffortDisplay ? (
-              <FormRow
-                label={<T>Reasoning effort display</T>}
-                control={
-                  <SegmentedControl
-                    ariaLabel={gt("Reasoning effort display")}
-                    items={[
-                      {
-                        id: "label",
-                        label: <T>English label</T>,
-                        disabled: !onEffortDisplayChange,
-                      },
-                      { id: "dots", label: <T>Adaptive dots</T>, disabled: !onEffortDisplayChange },
-                    ]}
-                    value={effortDisplay ?? "label"}
-                    onValueChange={(next) => onEffortDisplayChange?.(next)}
-                  />
-                }
-              />
-            ) : null}
-          </InsetGroup>
-        </FormSection>
-      ) : null}
-      <FormSection title={<T>Typography & motion</T>}>
+
+      <FormSection title={<T>Typography & layout</T>}>
         <InsetGroup>
           <FormRow
             label={<T>Text scale</T>}
@@ -283,6 +325,70 @@ export function AppearanceSection({
               )
             }
           />
+          {showExtendedLayout ? (
+            <>
+              <FormRow
+                label={<T>Conversation width</T>}
+                description={<T>Controls the reading measure of direct and room timelines.</T>}
+                control={
+                  <SegmentedControl
+                    ariaLabel={gt("Conversation width")}
+                    items={chatWidthItems}
+                    value={appearance.chatWidth ?? "comfortable"}
+                    onValueChange={(chatWidth) => onChangeAppearancePreference?.({ chatWidth })}
+                  />
+                }
+              />
+              <FormRow
+                label={<T>Timestamp format</T>}
+                control={
+                  <SegmentedControl
+                    ariaLabel={gt("Timestamp format")}
+                    items={timestampItems}
+                    value={appearance.timestampFormat ?? "locale"}
+                    onValueChange={(timestampFormat) =>
+                      onChangeAppearancePreference?.({ timestampFormat })
+                    }
+                  />
+                }
+              />
+              <FormRow
+                label={<T>Math rendering</T>}
+                description={<T>Typeset TeX equations inside Markdown messages.</T>}
+                htmlFor={mathSwitchId}
+                control={
+                  <Switch
+                    id={mathSwitchId}
+                    disabled={!onChangeAppearancePreference}
+                    checked={Boolean(appearance.mathRenderingEnabled)}
+                    onCheckedChange={(mathRenderingEnabled) =>
+                      onChangeAppearancePreference?.({ mathRenderingEnabled })
+                    }
+                  />
+                }
+              />
+            </>
+          ) : null}
+          {showEffortDisplay ? (
+            <FormRow
+              label={<T>Reasoning effort display</T>}
+              control={
+                <SegmentedControl
+                  ariaLabel={gt("Reasoning effort display")}
+                  items={[
+                    {
+                      id: "label",
+                      label: <T>English label</T>,
+                      disabled: !onEffortDisplayChange,
+                    },
+                    { id: "dots", label: <T>Adaptive dots</T>, disabled: !onEffortDisplayChange },
+                  ]}
+                  value={effortDisplay ?? "label"}
+                  onValueChange={(next) => onEffortDisplayChange?.(next)}
+                />
+              }
+            />
+          ) : null}
           <FormRow
             label={<T>Reduce motion</T>}
             description={<T>Turns off panel transitions and hover motion.</T>}
@@ -299,9 +405,96 @@ export function AppearanceSection({
         </InsetGroup>
       </FormSection>
 
+      {showCodeAndDiff ? (
+        <FormSection title={<T>Code & diff display</T>}>
+          <InsetGroup>
+            <FormRow
+              label={<T>Code font size</T>}
+              control={
+                <FontSizeStepper
+                  label={gt("Code font size")}
+                  value={appearance.fontSizeCode ?? 13}
+                  min={10}
+                  max={18}
+                  disabled={!onChangeAppearancePreference}
+                  onChange={(fontSizeCode) => onChangeAppearancePreference?.({ fontSizeCode })}
+                />
+              }
+            />
+            <FormRow
+              label={<T>Terminal font size</T>}
+              control={
+                <FontSizeStepper
+                  label={gt("Terminal font size")}
+                  value={appearance.fontSizeTerminal ?? 12}
+                  min={8}
+                  max={20}
+                  disabled={!onChangeAppearancePreference}
+                  onChange={(fontSizeTerminal) =>
+                    onChangeAppearancePreference?.({ fontSizeTerminal })
+                  }
+                />
+              }
+            />
+            <FormRow
+              label={<T>Word wrap</T>}
+              description={<T>Wrap long lines in code blocks and file previews.</T>}
+              htmlFor={wordWrapSwitchId}
+              control={
+                <Switch
+                  id={wordWrapSwitchId}
+                  disabled={!onChangeAppearancePreference}
+                  checked={appearance.wordWrap ?? true}
+                  onCheckedChange={(wordWrap) => onChangeAppearancePreference?.({ wordWrap })}
+                />
+              }
+            />
+            <FormRow
+              label={<T>Diff layout</T>}
+              control={
+                <SegmentedControl
+                  ariaLabel={gt("Diff layout")}
+                  items={diffLayoutItems}
+                  value={appearance.diffLayout ?? "stacked"}
+                  onValueChange={(diffLayout) => onChangeAppearancePreference?.({ diffLayout })}
+                />
+              }
+            />
+            <FormRow
+              label={<T>Diff color scheme</T>}
+              control={
+                <SegmentedControl
+                  ariaLabel={gt("Diff color scheme")}
+                  items={diffColorItems}
+                  value={appearance.diffColorScheme ?? "red-green"}
+                  onValueChange={(diffColorScheme) =>
+                    onChangeAppearancePreference?.({ diffColorScheme })
+                  }
+                />
+              }
+            />
+            <FormRow
+              label={<T>Ignore whitespace in diffs</T>}
+              description={<T>Hide indentation-only changes when reviewing patches.</T>}
+              htmlFor={diffWhitespaceSwitchId}
+              control={
+                <Switch
+                  id={diffWhitespaceSwitchId}
+                  disabled={!onChangeAppearancePreference}
+                  checked={appearance.diffIgnoreWhitespace ?? true}
+                  onCheckedChange={(diffIgnoreWhitespace) =>
+                    onChangeAppearancePreference?.({ diffIgnoreWhitespace })
+                  }
+                />
+              }
+            />
+          </InsetGroup>
+        </FormSection>
+      ) : null}
+
       {editorState ? (
         <ThemeEditorDrawer
-          open
+          open={editorState.open}
           initialTheme={editorState.draft}
           isEditingExisting={editorState.isEditingExisting}
           onRestorePreview={() => restoreActiveThemePreview()}

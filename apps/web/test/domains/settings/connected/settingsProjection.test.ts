@@ -408,7 +408,7 @@ describe("settingsProjection", () => {
     ).toBe("offline");
   });
 
-  it("maps Spaces and ViewRegistry while preserving disableable flags", () => {
+  it("maps Spaces and ViewRegistry while omitting core views and tagging workflow/device as Coming soon", () => {
     const store = createSpaceStore({
       storage: null,
       persistDebounceMs: 0,
@@ -418,7 +418,27 @@ describe("settingsProjection", () => {
 
     expect(output.spaces.spaces).toHaveLength(1);
     expect(output.metadataByKind.contacts?.disableable).toBe(false);
-    expect(output.viewCapabilities.find((cap) => cap.id === "contacts")?.disableable).toBe(false);
+    // Core non-disableable views are omitted from the user-facing plugin catalog.
+    for (const coreId of [
+      "contacts",
+      "bot-profile",
+      "conversation",
+      "attention",
+      "activity-feed",
+      "background-work",
+      "automation",
+    ]) {
+      expect(output.viewCapabilities.find((cap) => cap.id === coreId)).toBeUndefined();
+    }
+    const optionalIds = output.viewCapabilities
+      .filter((cap) => !cap.comingSoon)
+      .map((cap) => cap.id);
+    expect(optionalIds).toEqual(["file", "diff", "git", "terminal", "preview", "pr", "issue"]);
+
+    const comingSoonIds = output.viewCapabilities
+      .filter((cap) => cap.comingSoon)
+      .map((cap) => cap.id);
+    expect(comingSoonIds).toEqual(["workflow", "device"]);
   });
 
   it("maps HostResources pressure, process telemetry, usage completeness, and license metadata into Diagnostics", () => {

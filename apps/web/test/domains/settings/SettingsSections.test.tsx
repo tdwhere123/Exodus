@@ -179,29 +179,54 @@ describe("Settings rich interactive sections", () => {
     expect(html).not.toContain('opacity="0.2"');
   });
 
-  it("disables switches for core views marked disableable: false", () => {
+  it("omits non-disableable core views and renders workflow & device in a Coming soon section without switches", () => {
     const html = renderEn(
       <ViewPluginCatalog
         capabilities={[
           {
-            id: "files",
-            name: "Files explorer",
+            id: "contacts",
+            name: "Contacts",
             enabled: true,
             disableable: false,
           },
           {
-            id: "browser",
-            name: "Browser preview",
+            id: "git",
+            name: "Git Workbench",
             enabled: true,
             disableable: true,
+            category: "source-control",
+            icon: "git",
+          },
+          {
+            id: "workflow",
+            name: "Workflows",
+            enabled: false,
+            disableable: true,
+            comingSoon: true,
+            icon: "workflow",
+          },
+          {
+            id: "device",
+            name: "Mobile Devices",
+            enabled: false,
+            disableable: true,
+            comingSoon: true,
+            icon: "device",
           },
         ]}
         onToggleViewCapability={() => {}}
       />,
     );
 
-    expect(html).toContain('aria-label="Files explorer"');
-    expect(html).toContain('aria-disabled="true"');
+    expect(html).not.toContain("Contacts");
+    expect(html).toContain("Git Workbench");
+    expect(html).toContain("Coming soon");
+    expect(html).toContain("Workflows");
+    expect(html).toContain("Mobile Devices");
+    expect(html).toContain("In development");
+    expect(html).toContain('data-coming-soon=""');
+    expect(html).not.toContain('aria-label="Workflows"');
+    expect(html).not.toContain('aria-label="Mobile Devices"');
   });
 
   it("shows No Bots granted and hides Revoke when a folder has zero active Bot grants", () => {

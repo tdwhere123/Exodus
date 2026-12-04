@@ -3,6 +3,7 @@ import type {
   HostResourcesSnapshot,
   ResourceTelemetrySnapshot,
   ServerConfig,
+  ServerProvider,
   StorageCleanupReport,
 } from "@exodus/contracts/host";
 import { msg } from "gt-react";
@@ -21,6 +22,7 @@ import type { UsageProjectionResult } from "./personaProfileAdapter";
 export interface MapDiagnosticsInput {
   readonly physicalResource?: ExodusPhysicalResourceState | null | undefined;
   readonly serverConfig?: Pick<ServerConfig, "environment" | "observability"> | null | undefined;
+  readonly serverProviders?: ReadonlyArray<ServerProvider> | null | undefined;
   readonly databaseStorage?: DatabaseStorageStatus | null | undefined;
   readonly storageCleanupReport?: StorageCleanupReport | null | undefined;
   readonly usage?: UsageProjectionResult | null | undefined;
@@ -29,6 +31,56 @@ export interface MapDiagnosticsInput {
   readonly appVersion?: string | undefined;
   readonly thirdPartyLicenseCount?: number | null | undefined;
   readonly translate?: MessageResolver | undefined;
+}
+
+function readOptionalStringField(value: unknown, key: string): string | null {
+  if (value === null || typeof value !== "object") return null;
+  const candidate = (value as Record<string, unknown>)[key];
+  return typeof candidate === "string" && candidate.trim().length > 0 ? candidate.trim() : null;
+}
+
+function readEventLoopStallSummary(
+  telemetry: ResourceTelemetrySnapshot,
+  translate: MessageResolver,
+): StorageMetricRow | null {
+  const record = telemetry as unknown as Record<string, unknown>;
+  const stalls = record.eventLoopStalls ?? record.eventLoop;
+  if (stalls && typeof stalls === "object" && !Array.isArray(stalls)) {
+    const stallObj = stalls as Record<string, unknown>;
+    const count =
+      typeof stallObj.count === "number"
+        ? stallObj.count
+        : typeof stallObj.stallCount === "number"
+          ? stallObj.stallCount
+          : null;
+    const maxMs =
+      typeof stallObj.maxDurationMs === "number"
+        ? stallObj.maxDurationMs
+        : typeof stallObj.maxMs === "number"
+          ? stallObj.maxMs
+          : null;
+    if (count !== null) {
+      return {
+        id: "host-event-loop-stalls",
+        label: translate(msg("Event-loop stalls")),
+        sizeLabel: String(count),
+        ...(maxMs !== null
+          ? {
+              detail: translate(msg("Max stall: {ms} ms", { ms: String(Math.round(maxMs)) })),
+            }
+          : {}),
+      };
+    }
+  }
+  const directCount = record.eventLoopStallCount;
+  if (typeof directCount === "number" && Number.isFinite(directCount)) {
+    return {
+      id: "host-event-loop-stalls",
+      label: translate(msg("Event-loop stalls")),
+      sizeLabel: String(directCount),
+    };
+  }
+  return null;
 }
 
 function buildHostResourceMetrics(
@@ -100,6 +152,8 @@ function buildHostResourceMetrics(
         }),
       ),
     });
+    const stallRow = readEventLoopStallSummary(telemetry, translate);
+    if (stallRow) rows.push(stallRow);
   }
 
   return rows;
@@ -121,12 +175,47 @@ function sumCleanupEntryBytes(
   return hasMeasured ? total : null;
 }
 
+function buildDiagnosticsSummaryText(input: {
+  readonly appDisplayName: string;
+  readonly appVersion: string;
+  readonly serverVersion: string | null;
+  readonly sqlitePath: string;
+  readonly sqliteSizeLabel: string;
+  readonly cacheSizeLabel: string;
+  readonly logsSizeLabel: string;
+  readonly logsDirectoryPath: string | null;
+  readonly providers?: ReadonlyArray<ServerProvider> | null | undefined;
+  readonly telemetryMetrics: ReadonlyArray<StorageMetricRow>;
+}): string {
+  const lines: string[] = [
+    `App: ${input.appDisplayName} ${input.appVersion}`,
+    `Server: ${input.serverVersion ?? UNKNOWN_METRIC}`,
+    `SQLite database: ${input.sqlitePath} (${input.sqliteSizeLabel})`,
+    `Media cache: ${input.cacheSizeLabel}`,
+    `Logs: ${input.logsSizeLabel}${input.logsDirectoryPath ? ` (${input.logsDirectoryPath})` : ""}`,
+  ];
+
+  if (input.providers && input.providers.length > 0) {
+    const providerLines = input.providers.map((provider) => {
+      const version = provider.version?.trim() ? ` v${provider.version.trim()}` : "";
+      return `${provider.displayName ?? provider.driver}${version} [${provider.status}, ${provider.models.length} models]`;
+    });
+    lines.push(`Runtimes & providers: ${providerLines.join("; ")}`);
+  }
+
+  for (const row of input.telemetryMetrics) {
+    lines.push(`${row.label}: ${row.sizeLabel}${row.detail ? ` (${row.detail})` : ""}`);
+  }
+
+  return lines.join("\n");
+}
+
 export function mapDiagnosticsFromResources(input: MapDiagnosticsInput): DiagnosticsSettingsData {
   const translate = input.translate ?? m;
-  const extraMetrics: StorageMetricRow[] = [];
+  const telemetryMetrics: StorageMetricRow[] = [];
 
   if (input.physicalResource) {
-    extraMetrics.push(...buildHostResourceMetrics(input.physicalResource, translate));
+    telemetryMetrics.push(...buildHostResourceMetrics(input.physicalResource, translate));
   }
 
   if (input.usage) {
@@ -146,7 +235,7 @@ export function mapDiagnosticsFromResources(input: MapDiagnosticsInput): Diagnos
             }),
           )
         : undefined;
-    extraMetrics.push({
+    telemetryMetrics.push({
       id: "usage-completeness",
       label: translate(msg("Usage attribution completeness")),
       sizeLabel: completenessText,
@@ -157,7 +246,7 @@ export function mapDiagnosticsFromResources(input: MapDiagnosticsInput): Diagnos
   const appDisplayName = input.appDisplayName ?? APP_DISPLAY_NAME;
   const appVersion = input.appVersion ?? APP_VERSION;
   const serverVersion = input.serverConfig?.environment.serverVersion ?? null;
-  extraMetrics.push({
+  const versionAndLicensesRow: StorageMetricRow = {
     id: "app-version-and-licenses",
     label: translate(msg("Version & Open-Source Licenses")),
     sizeLabel: `${appDisplayName} ${appVersion}`,
@@ -176,11 +265,24 @@ export function mapDiagnosticsFromResources(input: MapDiagnosticsInput): Diagnos
               }),
             )
           : translate(msg("Third-party notices available at /third-party-licenses.json")),
-  });
+  };
+  const extraMetrics: StorageMetricRow[] = [...telemetryMetrics, versionAndLicensesRow];
 
-  const logsPath = input.serverConfig?.observability.logsDirectoryPath ?? UNKNOWN_METRIC;
+  const resolvedSqlitePath =
+    input.sqlitePath?.trim() ||
+    readOptionalStringField(input.serverConfig, "databasePath") ||
+    readOptionalStringField(input.serverConfig?.observability, "databasePath") ||
+    readOptionalStringField(input.databaseStorage, "databasePath") ||
+    UNKNOWN_METRIC;
+
+  const logsDirectoryPath = input.serverConfig?.observability.logsDirectoryPath?.trim() || null;
   const sqliteBytes = input.databaseStorage?.databaseBytes ?? null;
   const reclaimableBytes = input.databaseStorage?.reclaimableBytes ?? null;
+  const reclaimableSizeLabel =
+    reclaimableBytes !== null && reclaimableBytes > 0 ? formatBytes(reclaimableBytes) : null;
+  const canReclaimDatabase = Boolean(
+    input.databaseStorage?.canReclaim && reclaimableBytes !== null && reclaimableBytes > 0,
+  );
   const cleanupBytes =
     sumCleanupEntryBytes(input.storageCleanupReport, "browser-artifacts") ??
     (input.storageCleanupReport && input.storageCleanupReport.bytesFreed > 0
@@ -188,26 +290,47 @@ export function mapDiagnosticsFromResources(input: MapDiagnosticsInput): Diagnos
       : null);
   const logsBytes = sumCleanupEntryBytes(input.storageCleanupReport, "logs");
 
+  const sqliteSizeLabel =
+    sqliteBytes !== null
+      ? reclaimableSizeLabel
+        ? translate(
+            msg("{total} ({reclaimable} reclaimable)", {
+              total: formatBytes(sqliteBytes),
+              reclaimable: reclaimableSizeLabel,
+            }),
+          )
+        : formatBytes(sqliteBytes)
+      : UNKNOWN_METRIC;
+  const cacheSizeLabel = cleanupBytes !== null ? formatBytes(cleanupBytes) : UNKNOWN_METRIC;
+  const logsSizeLabel =
+    logsBytes !== null ? formatBytes(logsBytes) : (logsDirectoryPath ?? UNKNOWN_METRIC);
+
+  const diagnosticsSummaryText = buildDiagnosticsSummaryText({
+    appDisplayName,
+    appVersion,
+    serverVersion,
+    sqlitePath: resolvedSqlitePath,
+    sqliteSizeLabel,
+    cacheSizeLabel,
+    logsSizeLabel,
+    logsDirectoryPath,
+    providers: input.serverProviders,
+    telemetryMetrics,
+  });
+
   return {
-    sqlitePath: input.sqlitePath?.trim() || UNKNOWN_METRIC,
-    sqliteSizeLabel:
-      sqliteBytes !== null
-        ? reclaimableBytes !== null && reclaimableBytes > 0
-          ? translate(
-              msg("{total} ({reclaimable} reclaimable)", {
-                total: formatBytes(sqliteBytes),
-                reclaimable: formatBytes(reclaimableBytes),
-              }),
-            )
-          : formatBytes(sqliteBytes)
-        : UNKNOWN_METRIC,
-    cacheSizeLabel: cleanupBytes !== null ? formatBytes(cleanupBytes) : UNKNOWN_METRIC,
-    logsSizeLabel:
-      logsBytes !== null
-        ? formatBytes(logsBytes)
-        : logsPath !== UNKNOWN_METRIC
-          ? logsPath
-          : UNKNOWN_METRIC,
+    sqlitePath: resolvedSqlitePath,
+    sqliteSizeLabel,
+    reclaimableSizeLabel,
+    canReclaimDatabase,
+    cacheSizeLabel,
+    logsSizeLabel,
+    logsDirectoryPath,
+    appDisplayName,
+    appVersion,
+    serverVersion,
+    telemetryMetrics,
     extraMetrics,
+    diagnosticsSummaryText,
   };
 }
