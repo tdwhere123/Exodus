@@ -49,8 +49,6 @@ export {
 export {
   ACTIVE_RUN_STATUSES,
   isTerminalRunStatus,
-  listedShellStatus,
-  isHumanRuntimeRequestItem,
   latestRun,
   latestActiveRun,
 } from "./management/threadManagementProjection.ts";

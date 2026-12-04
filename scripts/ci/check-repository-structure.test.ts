@@ -3119,10 +3119,14 @@ exit 1
   });
 
   it("validates agent-context-budget.yml fetch-depth truthiness and fail-closed base commit check", () => {
+    const budgetPath = "apps/server/src/execution/provider/host/agentContextBudget.json";
     const budgetWorkflow = NodeFS.readFileSync(
       NodePath.join(repoRoot, ".github/workflows/agent-context-budget.yml"),
       "utf8",
     );
+    expect(NodeFS.existsSync(NodePath.join(repoRoot, budgetPath))).toBe(true);
+    expect(budgetWorkflow).toContain(`      BUDGET: ${budgetPath}\n`);
+    expect(budgetWorkflow).toContain(`          sparse-checkout: |\n            ${budgetPath}\n`);
     expect(budgetWorkflow).not.toContain("&& 0 || 2");
     expect(budgetWorkflow).toContain("&& '0' || '2'");
     expect(budgetWorkflow).not.toContain("HEAD^2^{commit}");
@@ -3138,7 +3142,7 @@ exit 1
     if (NodeProcess.platform === "win32") return;
 
     using repo = createFixture({
-      "apps/server/src/provider/host/agentContextBudget.json": JSON.stringify({ main: 10 }),
+      [budgetPath]: JSON.stringify({ main: 10 }),
     });
     runGitInFixture(repo.root, ["init", "-b", "main"]);
     runGitInFixture(repo.root, ["add", "."]);
@@ -3158,7 +3162,8 @@ exit 1
       env: {
         ...NodeProcess.env,
         GITHUB_EVENT_NAME: "pull_request",
-        BUDGET: "apps/server/src/provider/host/agentContextBudget.json",
+        BUDGET: budgetPath,
+        PREVIOUS_BUDGET: "apps/server/src/provider/host/agentContextBudget.json",
         LEGACY_BUDGET: "apps/server/src/provider/agentContextBudget.json",
         ALLOW_INCREASE: "false",
         RUNNER_TEMP: repo.root,

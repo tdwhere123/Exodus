@@ -227,6 +227,17 @@ it.each([1440, 760])("keeps the three surface controls clear at %ipx", async (wi
   }
 });
 
+it("clears only the physical right padding when custom window controls render in RTL", async () => {
+  const container = document.createElement("div");
+  container.dir = "rtl";
+  container.style.setProperty("--desktop-window-controls-inset", "21px");
+  container.style.setProperty("--desktop-window-controls-trailing-inset", "138px");
+  await using screen = await render(<ExodusShell windowControlsSlot={<span />} />, { container });
+  const barStyle = getComputedStyle(screen.getByRole("banner").element());
+  expect(barStyle.paddingLeft).toBe("31px");
+  expect(barStyle.paddingRight).toBe("0px");
+});
+
 it.each([
   { width: 460, platform: "Win32", direction: "ltr", nativeSide: "right" },
   { width: 360, platform: "Linux", direction: "rtl", nativeSide: "left" },
@@ -265,8 +276,11 @@ it.each([
     const inbox = screen.getByRole("button", { name: "Inbox, 3 waiting for you" });
     const face = inbox.element().querySelector("[data-slot=inbox-anchor-face]")!;
 
-    // With neither a native rectangle nor CSS env values, the bar has no safe horizontal area yet.
-    expect(cluster.getBoundingClientRect().width).toBe(0);
+    // An empty rectangle with missing CSS env values falls back to ordinary padding.
+    const fallbackStyle = getComputedStyle(bar);
+    expect(fallbackStyle.paddingLeft).toBe("10px");
+    expect(fallbackStyle.paddingRight).toBe("10px");
+    expect(inbox.element().getBoundingClientRect().width).toBe(28);
 
     overlay.getTitlebarAreaRect.mockReturnValue(available);
     overlay.dispatchEvent(new Event("geometrychange"));

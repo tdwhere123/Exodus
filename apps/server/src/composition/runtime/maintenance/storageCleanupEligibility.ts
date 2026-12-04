@@ -59,7 +59,7 @@ export function storageCleanupThreadIdle(
   return thread.worktreePath !== null && threadIdle(thread, now, settings);
 }
 
-export function threadIdle(
+function threadIdle(
   thread: OrchestrationV2ThreadShell,
   now: number,
   settings: LimitRecoverySettings,

@@ -216,7 +216,7 @@
   --desktop-window-controls-inset: env(titlebar-area-x, 0px);
   --desktop-window-controls-trailing-inset: max(
     0px,
-    calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 0px))
+    calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))
   );
   --native-titlebar-height: calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 40px));
 }

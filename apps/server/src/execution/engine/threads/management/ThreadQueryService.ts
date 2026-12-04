@@ -615,7 +615,7 @@ const delegatedTaskWaitEnded = (view: ThreadManagementDelegatedTaskView): boolea
   });
 };
 
-export const makeWaitForDelegatedTask = (
+const makeWaitForDelegatedTask = (
   deps: ThreadReadQueryDeps,
 ): ThreadManagementServiceShape["waitForDelegatedTask"] => {
   const load = makeLoadDelegatedTaskView(deps);

@@ -360,4 +360,4 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(VcsStatusAuthority, make);
-export { STATUS_RESULT_CACHE_CAPACITY, VCS_STATUS_SNAPSHOT_CAPACITY };
+export { STATUS_RESULT_CACHE_CAPACITY };

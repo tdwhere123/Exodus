@@ -41,9 +41,6 @@ const THREAD_PULL_REQUEST_PREVIEW_LIMIT = 5;
 // chars: CJK text runs near one token per char, which a char budget lets through at 30k tokens.
 const THREAD_READ_RESULT_MAX_BYTES = 30_000;
 
-export const LIVE_LISTED_THREAD_STATUSES: ReadonlySet<OrchestratorMcpThreadListItem["status"]> =
-  new Set(["queued", "preparing", "starting", "running", "waiting"]);
-
 export function threadSettlement(
   thread: Pick<OrchestrationV2ThreadShell, "settledOverride" | "settledAt">,
 ): Pick<OrchestratorMcpThreadListItem, "settled" | "settledAt"> {
@@ -350,7 +347,7 @@ interface TimelineItemInput {
   readonly messagesByThreadId: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>;
 }
 
-export function isHumanRuntimeRequestItem(item: OrchestrationV2TurnItem): boolean {
+function isHumanRuntimeRequestItem(item: OrchestrationV2TurnItem): boolean {
   return (
     item.type === "user_input_request" ||
     item.type === "approval_request" ||

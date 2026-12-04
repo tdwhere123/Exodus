@@ -65,7 +65,7 @@
 }
 
 [data-ex-shell-topbar]:has([data-ex-window-controls-slot]) {
-  padding-inline-end: 0;
+  padding-right: 0;
 }
 
 [data-ex-shell-topbar-right]:has([data-ex-window-controls-slot]) {

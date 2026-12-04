@@ -34,7 +34,6 @@ import { makeEventSinkProviderBatch } from "./EventSinkProviderBatch.ts";
 import { EventSinkStreamError, EventSinkV2Error, EventSinkWriteError } from "./EventSinkErrors.ts";
 import { makeEventSinkWrite } from "./EventSinkWrite.ts";
 
-export { CurrentProviderBatch } from "./EventSinkProviderBatch.ts";
 export { EventSinkStreamError, EventSinkV2Error, EventSinkWriteError } from "./EventSinkErrors.ts";
 import type { UnsequencedProjectEvent } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { makeRunOutcomeRecorder, type RunOutcome } from "../live/RunMetrics.ts";

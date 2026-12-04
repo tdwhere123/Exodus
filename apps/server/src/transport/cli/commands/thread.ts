@@ -38,10 +38,8 @@ import {
 } from "./threadRemote.ts";
 
 export {
-  finishRun,
   latestRunError,
   printJson,
-  readFullText,
   readLatestMessages,
   reportThreadErrors,
   ThreadNeedsInputError,
@@ -51,7 +49,6 @@ export {
   ThreadServerUnreachableError,
   ThreadToolFailedError,
   ThreadUsageError,
-  threadIsIdle,
   waitForRun,
   withThreadTools,
   type ThreadTools,

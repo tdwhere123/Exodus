@@ -12,7 +12,7 @@ import type { loadNativeSpeechModel } from "./native.ts";
 
 import * as Schema from "effect/Schema";
 
-export const SAMPLE_RATE = 16_000;
+const SAMPLE_RATE = 16_000;
 export const MAX_SPEECH_DURATION_SECONDS = 5 * 60;
 export const MAX_SPEECH_BYTES =
   SAMPLE_RATE * Float32Array.BYTES_PER_ELEMENT * MAX_SPEECH_DURATION_SECONDS;

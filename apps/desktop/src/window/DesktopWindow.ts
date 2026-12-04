@@ -77,12 +77,10 @@ function parseMailtoAddress(rawUrl: string): Option.Option<string> {
 }
 
 function macosWindowButtonPosition(zoomFactor: number): Electron.Point {
+  const centerY = (MACOS_SHELL_TOPBAR_HEIGHT * zoomFactor) / 2;
   return {
     x: 16,
-    y: Math.max(
-      0,
-      Math.round((MACOS_SHELL_TOPBAR_HEIGHT * zoomFactor) / 2 - MACOS_WINDOW_BUTTON_RADIUS),
-    ),
+    y: Math.max(0, Math.round(centerY - MACOS_WINDOW_BUTTON_RADIUS)),
   };
 }
 

@@ -23,7 +23,6 @@ import {
   delegatedTaskRun,
   runOutcome,
 } from "../../../execution/engine/policy/messages/RestartBackgroundNote.ts";
-export { latestTerminalResultRun } from "../../../execution/engine/policy/messages/RestartBackgroundNote.ts";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import type { McpThreadInvocationScope } from "../../../protocol/command/McpInvocationContext.ts";
 import { runExecutedModel } from "./threadTimeline.ts";
@@ -33,7 +32,7 @@ type TerminalTaskStatus = Extract<
   "completed" | "failed" | "cancelled" | "interrupted"
 >;
 
-export function taskStatusForRun(
+function taskStatusForRun(
   run: Pick<OrchestrationV2Run, "status" | "restartCancelledBackgroundWork"> | undefined,
 ): OrchestratorMcpDelegateTaskResult["status"] {
   switch (run === undefined ? undefined : runOutcome(run)) {

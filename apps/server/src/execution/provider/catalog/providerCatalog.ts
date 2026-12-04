@@ -68,7 +68,7 @@ export const knownProviderOptions = (
   return options.filter((option) => descriptors.some((descriptor) => descriptor.id === option.id));
 };
 
-export const invalidProviderOptionSelections = (
+const invalidProviderOptionSelections = (
   selections: ReadonlyArray<ProviderOptionSelection>,
   descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
 ): ReadonlyArray<string> => {

@@ -78,7 +78,7 @@ type NativeForkFallback = {
   readonly nativeForkFailure: string | undefined;
 };
 
-export const loadFromProvider = Effect.fn("ProviderTurnStartService.loadFromProvider")(function* (
+const loadFromProvider = Effect.fn("ProviderTurnStartService.loadFromProvider")(function* (
   ctx: TurnStartLoadArgs,
   load: Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapter.ProviderAdapterV2Error>,
 ) {

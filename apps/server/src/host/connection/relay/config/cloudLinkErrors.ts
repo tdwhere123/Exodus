@@ -14,7 +14,7 @@ import { shouldRetryRelayRequest } from "../relayResponse.ts";
 import { relayUrlConfig } from "./publicConfig.ts";
 
 export const MANAGED_ENDPOINT_PROVISION_REQUEST_TIMEOUT = Duration.minutes(2);
-export const RELAY_CONFIG_FIELD_MESSAGES = {
+const RELAY_CONFIG_FIELD_MESSAGES = {
   relayUrl: "Relay URL must be a secure absolute HTTPS URL.",
   relayIssuer: "Relay issuer must be a secure absolute HTTPS URL.",
   environmentCredential: "Relay environment credential is required.",
@@ -77,11 +77,7 @@ export class CloudLinkAuthorizationMissingError extends Schema.TaggedError<Cloud
   }
 }
 
-export {
-  CloudLinkProofRejectedError,
-  CloudLinkProofReplayedError,
-  consumeCloudReplayGuards,
-} from "./cloudLinkInbound.ts";
+export { CloudLinkProofRejectedError, CloudLinkProofReplayedError } from "./cloudLinkInbound.ts";
 
 export class CloudLinkTunnelSupersededError extends Schema.TaggedError<CloudLinkTunnelSupersededError>()(
   "CloudLinkTunnelSupersededError",
@@ -150,7 +146,7 @@ export const internalError =
   (cause: unknown): Effect.Effect<never, CloudLinkInternalError> =>
     Effect.fail(new CloudLinkInternalError({ operation, cause }));
 
-export const isPermanentLinkError = Schema.is(
+const isPermanentLinkError = Schema.is(
   Schema.Union([
     CloudLinkRelayConfigInvalidError,
     CloudLinkOriginInvalidError,
@@ -194,7 +190,7 @@ export function validateCloudMintPublicKey(
   );
 }
 
-export function invalidRelayConfigField(
+function invalidRelayConfigField(
   payload: RelayEnvironmentConfigRequest,
 ): CloudLinkRelayConfigInvalidError["field"] | null {
   if (!isSecureRelayUrl(payload.relayUrl)) return "relayUrl";

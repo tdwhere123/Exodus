@@ -44,7 +44,7 @@ export const HANDOFF_DELAY_MS = 2_000;
  * take minutes. A missed window rolls back the database, so the next attempt pays the same cost.
  */
 export const PREPARED_TIMEOUT_MS = 30 * 60_000;
-export const TERMINATE_GRACE_MS = 5_000;
+const TERMINATE_GRACE_MS = 5_000;
 // Keep SQLite startup and journaling from turning a full filesystem into a restart loop.
 export const MIN_SERVICE_START_FREE_BYTES = 64 * 1024 ** 2;
 export const DISK_SPACE_RETRY_MS = 30_000;
@@ -153,7 +153,7 @@ export async function registerServiceTask(
 }
 
 // The manager's environment can differ from the one it gives services (environment.d).
-export async function readSystemdUnitDirectory(): Promise<string | undefined> {
+async function readSystemdUnitDirectory(): Promise<string | undefined> {
   try {
     const { stdout } = await NodeUtil.promisify(NodeChildProcess.execFile)(
       "busctl",
@@ -252,7 +252,7 @@ export function repointServiceUnit(contents: string, version: string): string {
   return contents;
 }
 
-export const SERVICE_LOG_MAX_BYTES = 10 * 1024 * 1024;
+const SERVICE_LOG_MAX_BYTES = 10 * 1024 * 1024;
 export const SERVICE_LOG_CHECK_INTERVAL_MS = 10 * 60_000;
 
 /**
@@ -397,7 +397,7 @@ export function sendMessage(
   });
 }
 
-export function waitForExit(child: NodeChildProcess.ChildProcess): Promise<void> {
+function waitForExit(child: NodeChildProcess.ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
   return new Promise((resolve) => child.once("exit", () => resolve()));
 }
