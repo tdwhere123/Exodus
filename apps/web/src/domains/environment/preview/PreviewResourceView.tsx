@@ -15,6 +15,7 @@ import { useGT } from "gt-react";
 import { useContext, useRef, useState, useSyncExternalStore } from "react";
 import { resolveExternalServerUrl } from "./browserTargetResolver";
 import { previewRuntimeTabId } from "./previewRuntimeTabId";
+import { desktopPreviewTakeover } from "./previewTakeover";
 import type { PreviewViewAdapter } from "./PreviewContainerView";
 import { PreviewStreamSurface, type PreviewStreamCommandHandle } from "./PreviewStreamSurface";
 import {
@@ -30,6 +31,7 @@ import {
   type ConnectedPreviewWorkspaceProps,
   type PreviewWorkspaceStatus,
 } from "./PreviewWorkspaceView";
+import { AiOperationTakeoverBar } from "~/domains/files/writer-status/FileWriterBanner";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import { isElectron } from "~/env";
 import { readLocalApi } from "~/host/localApi";
@@ -239,6 +241,16 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
   const activeResource: PreviewResourceRef =
     snapshot !== null ? { kind: "preview", sessionId: snapshot.tabId } : props.resource;
 
+  const desktopTakeover =
+    runtimeTabId !== null && snapshot !== null
+      ? desktopPreviewTakeover({
+          ...(snapshot.automationOwner === undefined
+            ? {}
+            : { automationOwner: snapshot.automationOwner }),
+          navigating: nav.isNavigating,
+          pageTitle: nav.pageTitle,
+        })
+      : null;
   const adapter: PreviewViewAdapter | null =
     snapshot === null || status !== "live"
       ? null
@@ -247,6 +259,21 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
             kind: "desktop",
             runtimeTabId,
             layoutVersion: `${snapshot.updatedAt}:${snapshot.viewport?._tag ?? "fill"}`,
+            ...(desktopTakeover
+              ? {
+                  takeover: (
+                    <AiOperationTakeoverBar
+                      surface="preview"
+                      phase={desktopTakeover.phase}
+                      actor={desktopTakeover.actor}
+                      step={desktopTakeover.step}
+                      boundary={gt(
+                        "Clicks in the desktop page take over inside Electron. This view cannot confirm that handoff.",
+                      )}
+                    />
+                  ),
+                }
+              : {}),
           }
         : {
             kind: "stream",

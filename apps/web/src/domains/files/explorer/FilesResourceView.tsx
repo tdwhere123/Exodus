@@ -1,14 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  makeForkStopRunEnvelope,
-  makeMainStopRunEnvelope,
-  makeStopRoomMemberRunEnvelope,
-} from "@exodus/client-runtime/conversation";
-import { threadRuntimeIsActive } from "@exodus/client-runtime/execution";
-import { makeCancelWorkEnvelope } from "@exodus/client-runtime/work";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
-import { EnvironmentId, type ThreadId } from "@exodus/contracts/protocol/identity";
-import * as Option from "effect/Option";
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { useState } from "react";
@@ -26,14 +18,16 @@ import { defaultSpaceStore } from "~/space/spaceStore";
 import { isProjectFilesRootPath, type ViewProps } from "~/space/viewRegistry";
 import { useThreadShellsForProjectRefs } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
-import {
-  newExodusRequestId,
-  useExodusDispatchCommand,
-  useExodusDomainProjection,
-} from "~/state/exodus";
+import { useExodusDomainProjection } from "~/state/exodus";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { environmentProjects } from "~/state/projects";
-import { useEnvironmentThread } from "~/state/threads";
+import { useAtomCommand } from "~/state/use-atom-command";
+import {
+  useDraftProposalSnapshot,
+  useWriterLeaseSnapshot,
+  workspaceCollaboration,
+} from "~/state/workspace/collaboration";
+import { selectDraftForFile } from "~/domains/files/writer-status/DraftProposalReview";
 import { FilesExplorerWorkspace } from "./FilesExplorerWorkspace";
 import { FilesWorkspaceTools } from "./FilesWorkspaceTools";
 import { FilesMermaidDiagram } from "./FilesMermaidDiagram";
@@ -43,7 +37,7 @@ import {
   resolveFileAvailabilityStatus,
   resolveFilePreviewMode,
 } from "./fileExplorerProjection";
-import { resolveProjectActiveWriter, type ThreadRunActivityHint } from "./fileExplorerWriter";
+import { leasedRelativePaths, resolveFileWriter } from "./fileExplorerWriter";
 
 const EMPTY_PROJECT_ATOM: Atom.Atom<EnvironmentProject | null> = Atom.make(null);
 const FALLBACK_ENVIRONMENT_ID = EnvironmentId.make("local");
@@ -51,7 +45,12 @@ const FALLBACK_ENVIRONMENT_ID = EnvironmentId.make("local");
 export default function FilesResourceView({ resource, container: _container }: ViewProps<"file">) {
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
-  const dispatchCommand = useExodusDispatchCommand({ reportFailure: true });
+  const interruptTakeover = useAtomCommand(workspaceCollaboration.interruptTakeover, {
+    reportFailure: true,
+  });
+  const reviewDraft = useAtomCommand(workspaceCollaboration.reviewDraftProposal, {
+    reportFailure: true,
+  });
 
   const projectAtom =
     environmentId === null
@@ -167,44 +166,25 @@ export default function FilesResourceView({ resource, container: _container }: V
     });
   }
 
-  const activeThreadRuns = new Map<ThreadId, ThreadRunActivityHint>();
-  for (const shell of projectShells) {
-    if (!threadRuntimeIsActive(shell.runtime) || !shell.runtime?.activeRunId) continue;
-    activeThreadRuns.set(shell.id, {
-      threadId: shell.id,
-      activeRunId: shell.runtime.activeRunId,
-    });
-  }
-
-  const activeCandidate = resolveProjectActiveWriter({
-    projectId: project?.id ?? resource.projectId,
+  const leaseSnapshot = useWriterLeaseSnapshot(environmentId);
+  const draftSnapshot = useDraftProposalSnapshot(environmentId);
+  const projectId = project?.id ?? resource.projectId;
+  const resolvedWriter = resolveFileWriter({
+    leases: leaseSnapshot === null ? null : leaseSnapshot.leases,
+    projectId,
+    relativePath: selectedPath.length > 0 ? selectedPath : null,
     domainState,
-    activeThreadRuns,
   });
-  const activeThreadState = useEnvironmentThread(environmentId, activeCandidate?.threadId ?? null);
-  const activeThreadProjection = Option.getOrUndefined(activeThreadState.data);
-  if (
-    activeCandidate &&
-    activeCandidate.threadId !== null &&
-    activeThreadRuns.has(activeCandidate.threadId) &&
-    activeThreadProjection
-  ) {
-    const activeRunId = activeThreadRuns.get(activeCandidate.threadId)!.activeRunId;
-    const runRecord = activeThreadProjection.runs.find((run) => run.id === activeRunId);
-    if (runRecord?.activeAttemptId) {
-      activeThreadRuns.set(activeCandidate.threadId, {
-        threadId: activeCandidate.threadId,
-        activeRunId,
-        runAttemptVersion: runRecord.activeAttemptId,
-      });
-    }
-  }
-
-  const resolvedWriter = resolveProjectActiveWriter({
-    projectId: project?.id ?? resource.projectId,
-    domainState,
-    activeThreadRuns,
-  });
+  const leasedPaths = leasedRelativePaths(
+    leaseSnapshot === null ? null : leaseSnapshot.leases,
+    projectId,
+  );
+  const draftProposal = selectDraftForFile(
+    draftSnapshot === null ? null : draftSnapshot.proposals,
+    projectId,
+    selectedPath.length > 0 ? selectedPath : null,
+  );
+  const [reloadToken, setReloadToken] = useState(0);
 
   const projectAccessRevoked =
     (environmentId !== null && !fileAccess.isPending && !fileAccess.canReadFiles) ||
@@ -231,57 +211,40 @@ export default function FilesResourceView({ resource, container: _container }: V
     fileQuery.refresh();
   };
 
-  const handleStopWriter = () => {
-    if (!environmentId || !resolvedWriter?.stopTarget) return;
-    const target = resolvedWriter.stopTarget;
-    const requestId = newExodusRequestId();
-    if (target.kind === "work") {
-      void dispatchCommand(
-        environmentId,
-        makeCancelWorkEnvelope({
-          requestId,
-          workItemId: target.workItemId,
-          expectedVersion: target.version,
-        }),
-      );
+  const handleTakeover = () => {
+    if (
+      environmentId === null ||
+      resolvedWriter?.botId == null ||
+      cwd.length === 0 ||
+      selectedPath.length === 0
+    ) {
       return;
     }
-    if (target.kind === "main") {
-      void dispatchCommand(
-        environmentId,
-        makeMainStopRunEnvelope({
-          requestId,
-          botId: target.botId,
-          runId: target.runId,
-          runAttemptVersion: target.runAttemptVersion,
-        }),
-      );
-      return;
-    }
-    if (target.kind === "fork") {
-      void dispatchCommand(
-        environmentId,
-        makeForkStopRunEnvelope({
-          requestId,
-          forkConversationId: target.forkConversationId,
-          runId: target.runId,
-          expectedVersion: target.expectedVersion,
-        }),
-      );
-      return;
-    }
-    void dispatchCommand(
+    void interruptTakeover({
       environmentId,
-      makeStopRoomMemberRunEnvelope({
-        requestId,
-        roomId: target.roomId,
-        botId: target.botId,
-        runId: target.runId,
-        ...(target.runAttemptVersion === undefined
-          ? {}
-          : { runAttemptVersion: target.runAttemptVersion }),
-      }),
-    );
+      input: {
+        botId: resolvedWriter.botId,
+        resource: {
+          kind: "workspace_file",
+          projectId,
+          relativePath: selectedPath,
+          cwd,
+        },
+      },
+    }).then((result) => {
+      if (result._tag !== "Success") return;
+      setReloadToken((token) => token + 1);
+      fileQuery.refresh();
+    });
+  };
+
+  const handleReviewDraft = (proposalId: string, decision: "apply" | "reject") => {
+    if (environmentId === null) return;
+    void reviewDraft({ environmentId, input: { proposalId, decision } }).then((result) => {
+      if (result._tag !== "Success") return;
+      setReloadToken((token) => token + 1);
+      fileQuery.refresh();
+    });
   };
 
   const isBinaryReadSentinel = fileQuery.readError?.failure === "binary_file";
@@ -343,6 +306,11 @@ export default function FilesResourceView({ resource, container: _container }: V
       }
       activeWriter={resolvedWriter?.writer ?? null}
       {...(resolvedWriter ? { activeWriterId: resolvedWriter.writerId } : {})}
+      leasedPaths={leasedPaths}
+      reloadToken={reloadToken}
+      draftProposal={draftProposal}
+      {...(resolvedWriter?.botId ? { onTakeover: handleTakeover } : {})}
+      {...(draftProposal ? { onReviewDraft: handleReviewDraft } : {})}
       {...(effectiveRevealLine !== undefined ? { revealLine: effectiveRevealLine } : {})}
       {...(environmentId ? { editorIo: createProjectFileEditorIo(environmentId) } : {})}
       renderMermaid={({ source, onExpand }) => (
@@ -374,7 +342,6 @@ export default function FilesResourceView({ resource, container: _container }: V
           excerpt: payload.citation.excerpt,
         });
       }}
-      {...(resolvedWriter?.stopTarget ? { onStopWriter: handleStopWriter } : {})}
       sidebarExtra={
         canQueryProject && environmentId !== null && project ? (
           <FilesWorkspaceTools

@@ -1,6 +1,7 @@
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { FileResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type {
+  DraftProposal,
   ProjectReadFileInput,
   ProjectReadFileResult,
   ProjectWriteFileInput,
@@ -148,15 +149,26 @@ export interface ProjectFileEditorProps {
   /** Supply the execution identity when writer projections are recreated or have the same name. */
   readonly activeWriterId?: string;
   readonly onStopWriter?: (writer: ActiveFileWriter) => void;
+  readonly onTakeover?: (() => void) | undefined;
+  readonly draftProposal?: DraftProposal | null;
+  readonly onReviewDraft?: ((proposalId: string, decision: "apply" | "reject") => void) | undefined;
   readonly onReferenceInChat?: (
     citation: SelectionReference & { readonly resource: FileResourceRef },
   ) => void;
+}
+
+/** Server file identity used for atomic compare-and-swap. Absent digest means CAS is unavailable. */
+export interface FileBaselineRevision {
+  readonly exists: boolean;
+  readonly digest: string | null;
+  readonly mtimeNs: string | null;
 }
 
 export interface FileSaveConflict {
   readonly baselineContents: string;
   readonly diskContents: string;
   readonly diskVersionToken: string;
+  readonly diskRevision: FileBaselineRevision;
   readonly localContents: string;
   readonly summary: "changed" | "deleted";
   readonly showDiff: boolean;
@@ -165,6 +177,7 @@ export interface FileSaveConflict {
 interface FileEditorDocument {
   readonly baselineContents: string;
   readonly baselineVersionToken: string | null;
+  readonly baselineRevision: FileBaselineRevision | null;
   readonly draftContents: string;
   readonly isDirty: boolean;
   readonly activeWriter: ActiveFileWriter | null;

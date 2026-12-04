@@ -11,7 +11,10 @@ import {
 
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { ActiveWriterVeil } from "~/domains/files/writer-status/ActiveWriterVeil";
-import { FileWriterBanner } from "~/domains/files/writer-status/FileWriterBanner";
+import {
+  DraftProposalReviewBar,
+  FileWriterBanner,
+} from "~/domains/files/writer-status/FileWriterBanner";
 import { DiffSurface } from "~/domains/git/diff-surface/DiffSurface";
 import { ChatCircle, FileText } from "~/ui/icons";
 import { DocumentBreadcrumb } from "~/ui/navigation/DocumentBreadcrumb";
@@ -177,6 +180,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
   const canSave = hasDocument && !readOnly && state.isDirty && state.conflict === null;
   const writer = state.activeWriter;
   const stop = writer && onStopWriter ? () => onStopWriter(writer) : undefined;
+  const takeover = props.onTakeover;
   const reference =
     !embedded && projectId && onReferenceInChat && state.phase !== "unsupported" && hasDocument
       ? () =>
@@ -274,10 +278,26 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
         </div>
       </header>
 
+      {props.draftProposal ? (
+        <DraftProposalReviewBar
+          proposal={props.draftProposal}
+          baselineDigest={state.baselineRevision?.digest ?? null}
+          {...(props.onReviewDraft
+            ? {
+                onApply: () => props.onReviewDraft!(props.draftProposal!.proposalId, "apply"),
+                onReject: () => props.onReviewDraft!(props.draftProposal!.proposalId, "reject"),
+              }
+            : {})}
+          {...(props.draftProposal.content != null
+            ? { onAdjust: () => editor.changeDraft(props.draftProposal!.content!) }
+            : {})}
+        />
+      ) : null}
       {hasDocument && writer && state.editingUnlocked && (
         <FileWriterBanner
           activeWriter={writer}
           {...(stop && { onStopWriter: stop })}
+          {...(takeover ? { onTakeover: takeover } : {})}
           editingUnlocked={state.editingUnlocked}
           onUnlockEditing={editor.unlock}
           onRelockEditing={editor.relock}
@@ -385,6 +405,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
                 writer={writer}
                 onUnlockEditing={editor.unlock}
                 {...(stop && { onStopWriter: stop })}
+                {...(takeover ? { onTakeover: takeover } : {})}
               />
             )}
           </div>

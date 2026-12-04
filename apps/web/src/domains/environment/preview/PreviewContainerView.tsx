@@ -7,6 +7,7 @@ export type PreviewViewAdapter =
       readonly kind: "desktop";
       readonly runtimeTabId: string;
       readonly layoutVersion?: string | number;
+      readonly takeover?: ReactNode;
     }
   | {
       readonly kind: "stream";
@@ -26,12 +27,15 @@ export function PreviewContainerView({
 }) {
   if (adapter.kind === "stream") return adapter.renderStream(resource, visible);
   return (
-    <BrowserSurfaceSlot
-      key={adapter.runtimeTabId}
-      tabId={adapter.runtimeTabId}
-      visible={visible}
-      {...(adapter.layoutVersion === undefined ? {} : { layoutVersion: adapter.layoutVersion })}
-      {...(className === undefined ? {} : { className })}
-    />
+    <>
+      {adapter.takeover ?? null}
+      <BrowserSurfaceSlot
+        key={adapter.runtimeTabId}
+        tabId={adapter.runtimeTabId}
+        visible={visible}
+        {...(adapter.layoutVersion === undefined ? {} : { layoutVersion: adapter.layoutVersion })}
+        {...(className === undefined ? {} : { className })}
+      />
+    </>
   );
 }

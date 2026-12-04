@@ -1,4 +1,5 @@
 import type { AssetResource } from "@exodus/contracts/content";
+import type { DraftProposal } from "@exodus/contracts/workspace";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { maskMarkdownFrontmatter } from "@exodus/shared/markdownFrontmatter";
 import { T, useGT } from "gt-react";
@@ -82,6 +83,10 @@ export interface FileExplorerPreviewStageProps {
   readonly onReloadFile?: (() => void) | undefined;
   readonly onReferenceInChat?: ((payload: ChatFileReferencePayload) => void) | undefined;
   readonly onStopWriter?: ((writer: ActiveFileWriter) => void) | undefined;
+  readonly onTakeover?: (() => void) | undefined;
+  readonly reloadToken?: number | undefined;
+  readonly draftProposal?: DraftProposal | null | undefined;
+  readonly onReviewDraft?: ((proposalId: string, decision: "apply" | "reject") => void) | undefined;
 }
 
 function DefaultExpandedImageModal({
@@ -459,6 +464,7 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
           {...(props.onStopWriter
             ? { onStopWriter: () => props.onStopWriter!(props.activeWriter!) }
             : {})}
+          {...(props.onTakeover ? { onTakeover: props.onTakeover } : {})}
           {...(props.onReloadFile ? { onReloadFile: props.onReloadFile } : {})}
           {...(props.canEdit ? { onUnlockEditing: props.onEnterEditMode } : {})}
         />
@@ -492,6 +498,7 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
       ) : props.isEditing && props.environmentId && props.cwd ? (
         <div data-slot="file-explorer-preview-shell" data-mode="editor">
           <ProjectFileEditor
+            key={props.reloadToken ?? 0}
             embedded
             environmentId={props.environmentId}
             projectId={props.projectId ?? null}
@@ -503,6 +510,9 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
               ? { activeWriterId: props.activeWriterId }
               : {})}
             {...(props.onStopWriter ? { onStopWriter: props.onStopWriter } : {})}
+            {...(props.onTakeover ? { onTakeover: props.onTakeover } : {})}
+            {...(props.draftProposal ? { draftProposal: props.draftProposal } : {})}
+            {...(props.onReviewDraft ? { onReviewDraft: props.onReviewDraft } : {})}
             {...(props.onReferenceInChat
               ? {
                   onReferenceInChat: (citation) =>
@@ -527,6 +537,7 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
               {...(props.onStopWriter
                 ? { onStopWriter: () => props.onStopWriter!(props.activeWriter!) }
                 : {})}
+              {...(props.onTakeover ? { onTakeover: props.onTakeover } : {})}
               {...(props.canEdit ? { onUnlockEditing: props.onEnterEditMode } : {})}
             />
           )}

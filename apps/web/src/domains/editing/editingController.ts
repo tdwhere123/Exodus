@@ -1,13 +1,18 @@
-import type { ProjectReadFileResult } from "@exodus/contracts/workspace";
+import type { ProjectReadFileResult, ProjectWriteFileResult } from "@exodus/contracts/workspace";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 import { parseDiffFromFile } from "@pierre/diffs";
 
 import {
   isEditableProjectFile,
+  type FileBaselineRevision,
   type FileEditorState,
+  type FileSaveConflict,
   type ProjectFileEditorIo,
 } from "./editingTypes";
+
+const digestPattern = /^[a-f0-9]{64}$/u;
+const mtimePattern = /^[0-9]+$/u;
 
 type ProjectFileLocation = { readonly cwd: string; readonly relativePath: string };
 const missingFileVersion = "missing";
@@ -18,14 +23,40 @@ export function computeContentVersionToken(contents: string, byteLength?: number
   return `${byteLength ?? bytes.length}:${bytesToHex(sha256(bytes))}`;
 }
 
+function revisionFromRead(file: ProjectReadFileResult, exists: boolean): FileBaselineRevision {
+  const digest = file.digest != null && digestPattern.test(file.digest) ? file.digest : null;
+  const mtimeNs = file.mtimeNs != null && mtimePattern.test(file.mtimeNs) ? file.mtimeNs : null;
+  return { exists, digest, mtimeNs };
+}
+
 function diskSnapshot(file: ProjectReadFileResult) {
-  if (file.exists === false) return { contents: "", version: missingFileVersion };
+  if (file.exists === false) {
+    return {
+      contents: "",
+      version: missingFileVersion,
+      revision: { exists: false, digest: null, mtimeNs: null } satisfies FileBaselineRevision,
+    };
+  }
   if (file.truncated || file.contents.includes("\0")) return null;
 
   // The workspace RPC decodes UTF-8 with the BOM stripped but reports the original byte length.
   const hasBom = file.byteLength === encoder.encode(file.contents).length + 3;
   const contents = hasBom ? `\uFEFF${file.contents}` : file.contents;
-  return { contents, version: computeContentVersionToken(contents, file.byteLength) };
+  return {
+    contents,
+    version: computeContentVersionToken(contents, file.byteLength),
+    revision: revisionFromRead(file, true),
+  };
+}
+
+export function casExpectation(revision: FileBaselineRevision | null): {
+  readonly expectedDigest?: string;
+  readonly expectedMtimeNs?: string;
+} {
+  if (revision == null || !revision.exists || revision.digest == null || revision.mtimeNs == null) {
+    return {};
+  }
+  return { expectedDigest: revision.digest, expectedMtimeNs: revision.mtimeNs };
 }
 
 export function createFileEditorState(editable: boolean): FileEditorState {
@@ -33,6 +64,7 @@ export function createFileEditorState(editable: boolean): FileEditorState {
     phase: editable ? "loading" : "unsupported",
     baselineContents: "",
     baselineVersionToken: null,
+    baselineRevision: null,
     draftContents: "",
     isDirty: false,
     activeWriter: null,
@@ -45,12 +77,14 @@ function acceptBaseline(
   state: FileEditorState,
   contents: string,
   version: string,
+  revision: FileBaselineRevision,
 ): FileEditorState {
   return {
     ...state,
     phase: "ready",
     baselineContents: contents,
     baselineVersionToken: version,
+    baselineRevision: revision,
     draftContents: contents,
     isDirty: false,
     conflict: null,
@@ -68,7 +102,7 @@ export async function loadFileEditor(
     const disk = diskSnapshot(await readFile({ ...location, allowMissing: true }, signal));
     if (disk === null) return { ...initial, phase: "unsupported", conflict: null };
     if (disk.version !== missingFileVersion)
-      return acceptBaseline(initial, disk.contents, disk.version);
+      return acceptBaseline(initial, disk.contents, disk.version, disk.revision);
   } catch (error) {
     if (
       typeof error === "object" &&
@@ -114,7 +148,13 @@ export function discardFileDraft(state: FileEditorState): FileEditorState {
   if (state.baselineVersionToken === null || state.phase === "saving" || state.conflict !== null) {
     return state;
   }
-  return acceptBaseline(state, state.baselineContents, state.baselineVersionToken);
+  if (state.baselineRevision === null) return state;
+  return acceptBaseline(
+    state,
+    state.baselineContents,
+    state.baselineVersionToken,
+    state.baselineRevision,
+  );
 }
 
 export function toggleCompareDiff(state: FileEditorState): FileEditorState {
@@ -124,7 +164,12 @@ export function toggleCompareDiff(state: FileEditorState): FileEditorState {
 
 export function reloadLatest(state: FileEditorState): FileEditorState {
   if (state.conflict === null || state.phase === "saving") return state;
-  return acceptBaseline(state, state.conflict.diskContents, state.conflict.diskVersionToken);
+  return acceptBaseline(
+    state,
+    state.conflict.diskContents,
+    state.conflict.diskVersionToken,
+    state.conflict.diskRevision,
+  );
 }
 
 export async function saveWithConflictCheck(
@@ -146,39 +191,65 @@ export async function saveWithConflictCheck(
   )
     return state;
 
+  if (options.canWrite?.() === false) return state;
+  const expected = options.forceOverwrite ? {} : casExpectation(state.baselineRevision);
   try {
-    const disk = diskSnapshot(
-      await io.readFile({ ...location, allowMissing: true }, options.signal),
-    );
+    const written = await io.writeFile({
+      ...location,
+      contents: state.draftContents,
+      ...expected,
+      ...(options.forceOverwrite ? { forceOverwrite: true } : {}),
+    });
     if (options.signal?.aborted) return state;
-    if (disk === null) return { ...state, phase: "error", failure: "save" };
-    if (disk.version !== state.baselineVersionToken && !options.forceOverwrite) {
-      return {
-        ...state,
-        phase: "conflict",
-        conflict: {
-          baselineContents: state.baselineContents,
-          diskContents: disk.contents,
-          diskVersionToken: disk.version,
-          localContents: state.draftContents,
-          summary: disk.version === missingFileVersion ? "deleted" : "changed",
-          showDiff: state.conflict?.showDiff ?? false,
-        },
-      };
-    }
-
-    // A writer or another file can take focus while the preflight read is outstanding.
-    if (options.canWrite?.() === false) return state;
-    await io.writeFile({ ...location, contents: state.draftContents });
     return acceptBaseline(
       state,
       state.draftContents,
-      computeContentVersionToken(state.draftContents),
+      written.byteSize === undefined
+        ? computeContentVersionToken(state.draftContents)
+        : computeContentVersionToken(state.draftContents, written.byteSize),
+      revisionFromWrite(written),
     );
-  } catch {
+  } catch (error) {
     if (options.signal?.aborted) return state;
-    return { ...state, phase: "error", failure: "save" };
+    if (!isFileConflict(error)) return { ...state, phase: "error", failure: "save" };
+    try {
+      const disk = diskSnapshot(
+        await io.readFile({ ...location, allowMissing: true }, options.signal),
+      );
+      if (options.signal?.aborted) return state;
+      if (disk === null) return { ...state, phase: "error", failure: "save" };
+      const conflict: FileSaveConflict = {
+        baselineContents: state.baselineContents,
+        diskContents: disk.contents,
+        diskVersionToken: disk.version,
+        diskRevision: disk.revision,
+        localContents: state.draftContents,
+        summary: disk.revision.exists ? "changed" : "deleted",
+        showDiff: state.conflict?.showDiff ?? false,
+      };
+      return { ...state, phase: "conflict", conflict };
+    } catch {
+      if (options.signal?.aborted) return state;
+      return { ...state, phase: "error", failure: "save" };
+    }
   }
+}
+
+function revisionFromWrite(result: ProjectWriteFileResult): FileBaselineRevision {
+  return {
+    exists: true,
+    digest: result.digest != null && digestPattern.test(result.digest) ? result.digest : null,
+    mtimeNs: result.mtimeNs != null && mtimePattern.test(result.mtimeNs) ? result.mtimeNs : null,
+  };
+}
+
+function isFileConflict(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "failure" in error &&
+    error.failure === "file_conflict"
+  );
 }
 
 export function overwriteSave(

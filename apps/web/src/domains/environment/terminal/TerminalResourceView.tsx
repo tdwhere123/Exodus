@@ -3,7 +3,7 @@ import type { TerminalSessionState } from "@exodus/client-runtime/workspace";
 import type { TerminalResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { getTerminalLabel } from "@exodus/shared/terminalLabels";
 import { T, useGT, Var } from "gt-react";
-import { useContext, useRef, useState } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
 import {
   KeepAliveTerminalSurface,
   type TerminalSurfaceConnection,
@@ -18,6 +18,7 @@ import {
   resolveTerminalThemeFromTokens,
   useTerminalFontPreferences,
 } from "~/domains/environment/terminal/terminalTheme";
+import { AiOperationTakeoverBar } from "~/domains/files/writer-status/FileWriterBanner";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -28,6 +29,7 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { terminalEnvironment } from "~/state/terminal";
 import { useKnownTerminalSessions } from "~/state/terminalSessions";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { TERMINAL_INTERRUPT, terminalThreadActivity } from "./terminalTakeover";
 import type { GhosttyTheme } from "./ghostty/core";
 import type { GhosttyTerminalSurface } from "./ghostty/surface";
 import { ArrowClockwise, Square, TerminalWindow, Trash, WarningCircle } from "~/ui/icons";
@@ -63,6 +65,7 @@ export interface ConnectedTerminalWorkspaceProps {
   readonly onClear?: () => void;
   readonly onRestart?: () => void;
   readonly onTerminate?: () => void;
+  readonly takeover?: ReactNode;
   readonly readOnly?: boolean;
   readonly className?: string;
 }
@@ -235,6 +238,8 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
             </Tooltip>
           </div>
         </header>
+
+        {props.takeover ?? null}
 
         <div data-slot="terminal-stage">
           {props.status === "unavailable" ? (
@@ -516,6 +521,20 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
     });
   };
 
+  const terminalActivity = terminalThreadActivity(quietThreadShells, resolution.threadId);
+  const interruptTerminal = () => {
+    if (environmentId === null) return;
+    void writeTerminal({
+      environmentId,
+      input: {
+        threadId: resolution.threadId,
+        terminalId: resolution.terminalId,
+        data: TERMINAL_INTERRUPT,
+        binary: true,
+      },
+    });
+  };
+
   return (
     <ConnectedTerminalWorkspace
       resource={props.resource}
@@ -532,6 +551,21 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
       onClear={handleClear}
       {...(effectiveCwd ? { onRestart: handleRestart } : {})}
       onTerminate={handleTerminate}
+      {...(terminalActivity.active
+        ? {
+            takeover: (
+              <AiOperationTakeoverBar
+                surface="terminal"
+                phase="agent"
+                step={terminalActivity.runId}
+                boundary={gt(
+                  "This shell is observable. Exodus does not hold an operating-system lock on it.",
+                )}
+                onTake={interruptTerminal}
+              />
+            ),
+          }
+        : {})}
     />
   );
 }

@@ -11,8 +11,11 @@ import { useExodusDomainProjection } from "~/state/exodus";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { AiOperationTakeoverBar } from "~/domains/files/writer-status/FileWriterBanner";
 import { Button } from "~/ui/primitives/button";
+import { useDeviceControlSnapshot, workspaceCollaboration } from "~/state/workspace/collaboration";
 import { resolveCandidateThreadIds } from "../preview/previewSessionAdapter";
+import { deviceControlPhase, findDeviceControlEntry } from "./deviceTakeover";
 import { DeviceHostReadiness, DeviceStateNotice } from "./DeviceHostReadiness";
 import { DeviceStreamSurface } from "./DeviceStreamSurface";
 import { deviceEnvironment, useDeviceOperation, useDeviceState } from "./deviceRuntime";
@@ -345,6 +348,13 @@ function DeviceControls({
   readonly state: DeviceServiceState;
 }) {
   const gt = useGT();
+  const controlSnapshot = useDeviceControlSnapshot(environmentId);
+  const takeControl = useAtomCommand(workspaceCollaboration.takeDeviceControl, {
+    reportFailure: true,
+  });
+  const releaseControl = useAtomCommand(workspaceCollaboration.releaseDeviceControl, {
+    reportFailure: true,
+  });
   const controls = useDeviceControls({ environmentId, resource, state });
   const {
     host,
@@ -363,6 +373,19 @@ function DeviceControls({
     operation,
     setSelectedThread,
   } = controls;
+  const controlEntry = findDeviceControlEntry(controlSnapshot?.devices, deviceId, resource.hostId);
+  const controlPhase = deviceControlPhase(controlSnapshot !== null, controlEntry);
+  const controlTarget = {
+    deviceId,
+    ...(resource.hostId === undefined ? {} : { hostId: resource.hostId }),
+  };
+  const seizeControl = () => {
+    if (controlPhase !== "agent") return;
+    void takeControl({ environmentId, input: controlTarget });
+  };
+  const handBack = () => {
+    void releaseControl({ environmentId, input: controlTarget });
+  };
   return (
     <>
       {host ? (
@@ -427,6 +450,16 @@ function DeviceControls({
         </p>
       )}
       {operation.error && <p role="alert">{operation.error}</p>}
+      {controlPhase !== "unknown" && (
+        <AiOperationTakeoverBar
+          surface="device"
+          phase={controlPhase}
+          actor={controlPhase === "another" ? gt("A person") : null}
+          step={controlEntry?.handoff === "pending" ? gt("Takeover in progress") : null}
+          {...(controlPhase === "agent" && canOperate ? { onTake: seizeControl } : {})}
+          {...(controlPhase === "another" && canOperate ? { onRelease: handBack } : {})}
+        />
+      )}
       {canStream && session && (
         <DeviceStreamSurface
           key={JSON.stringify([session.threadId, session.deviceId, session.openedAt, canOperate])}
@@ -435,6 +468,7 @@ function DeviceControls({
           hubBasePath={state.hubBasePath}
           canOperate={canOperate}
           serveSimOnly={host?.kind === "simlock"}
+          {...(canOperate ? { onHumanIntent: seizeControl } : {})}
         />
       )}
       {usable && machine && device?.booted && (

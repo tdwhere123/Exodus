@@ -204,6 +204,14 @@
   box-shadow: inset 0 0 0 2px var(--ex-focus-ring);
 }
 
+[data-slot="file-writer-badge"] {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ex-accent);
+}
+
 [data-slot="file-explorer-tree-chevron"] {
   display: inline-flex;
   align-items: center;

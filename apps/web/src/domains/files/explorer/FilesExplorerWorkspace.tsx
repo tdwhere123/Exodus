@@ -2,6 +2,7 @@ import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identi
 import type { ProjectEntry } from "@exodus/contracts/workspace";
 import { T, useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
+import type { DraftProposal } from "@exodus/contracts/workspace";
 import type { ProjectFileEditorIo } from "~/domains/editing/editingTypes";
 import type {
   RenderDocumentFrame,
@@ -84,18 +85,25 @@ export interface FilesExplorerWorkspaceProps {
   readonly onReloadFile?: () => void;
   readonly onReferenceInChat?: (payload: ChatFileReferencePayload) => void;
   readonly onStopWriter?: (writer: ActiveFileWriter) => void;
+  readonly onTakeover?: () => void;
+  readonly leasedPaths?: ReadonlySet<string>;
+  readonly reloadToken?: number;
+  readonly draftProposal?: DraftProposal | null;
+  readonly onReviewDraft?: (proposalId: string, decision: "apply" | "reject") => void;
   readonly sidebarExtra?: ReactNode;
 }
 
 function FileTreeRowItem({
   row,
   isSelected,
+  leased,
   theme,
   onToggleDirectory,
   onSelectFile,
 }: {
   readonly row: FlattenedFileTreeRow;
   readonly isSelected: boolean;
+  readonly leased: boolean;
   readonly theme: "light" | "dark";
   readonly onToggleDirectory: (path: string) => void;
   readonly onSelectFile: (path: string) => void;
@@ -147,6 +155,7 @@ function FileTreeRowItem({
       <span data-slot="file-explorer-tree-label">
         {middleTruncateAttachmentName(node.name, 34)}
       </span>
+      {leased ? <span data-slot="file-writer-badge" aria-hidden="true" /> : null}
     </button>
   );
 }
@@ -233,6 +242,8 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
     );
   };
 
+  const selectedFileLeased =
+    normalizedSelectedPath !== null && (props.leasedPaths?.has(normalizedSelectedPath) ?? false);
   const canReference =
     Boolean(props.projectId) &&
     normalizedSelectedPath !== null &&
@@ -254,17 +265,22 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
               <SidebarSimple size={16} />
             </Button>
             {normalizedSelectedPath ? (
-              <DocumentBreadcrumb
-                path={normalizedSelectedPath}
-                icon={
-                  <PierreEntryIcon
-                    pathValue={normalizedSelectedPath}
-                    kind="file"
-                    theme={resolvedTheme}
-                    className="size-3.5"
-                  />
-                }
-              />
+              <>
+                <DocumentBreadcrumb
+                  path={normalizedSelectedPath}
+                  icon={
+                    <PierreEntryIcon
+                      pathValue={normalizedSelectedPath}
+                      kind="file"
+                      theme={resolvedTheme}
+                      className="size-3.5"
+                    />
+                  }
+                />
+                {selectedFileLeased ? (
+                  <span data-slot="file-writer-badge" aria-hidden="true" />
+                ) : null}
+              </>
             ) : (
               <span className="truncate text-xs font-medium text-(color:--ex-text-muted)">
                 {props.projectName ?? <T>Project files</T>}
@@ -386,6 +402,9 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                       key={row.node.path}
                       row={row}
                       isSelected={normalizedSelectedPath === row.node.path}
+                      leased={
+                        row.node.kind === "file" && (props.leasedPaths?.has(row.node.path) ?? false)
+                      }
                       theme={resolvedTheme}
                       onToggleDirectory={toggleDirectory}
                       onSelectFile={(path) => {
@@ -425,6 +444,10 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
             onReloadFile={props.onReloadFile}
             onReferenceInChat={props.onReferenceInChat}
             onStopWriter={props.onStopWriter}
+            onTakeover={props.onTakeover}
+            reloadToken={props.reloadToken}
+            draftProposal={props.draftProposal}
+            onReviewDraft={props.onReviewDraft}
           />
         </div>
       </section>

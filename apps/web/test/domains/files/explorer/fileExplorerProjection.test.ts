@@ -8,6 +8,7 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
+  WorkAttemptId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import type { ProjectEntry } from "@exodus/contracts/workspace";
@@ -27,7 +28,7 @@ import {
   resolveFileAvailabilityStatus,
   resolveFilePreviewMode,
 } from "~/domains/files/explorer/fileExplorerProjection";
-import { resolveProjectActiveWriter } from "~/domains/files/explorer/fileExplorerWriter";
+import { resolveFileWriter } from "~/domains/files/explorer/fileExplorerWriter";
 
 const PROJECT_ALPHA = ProjectId.make("project-alpha");
 const CONVERSATION_MAIN = ConversationId.make("conv-main-alpha");
@@ -227,17 +228,20 @@ describe("fileExplorerProjection", () => {
     expect(store.getDraft(CONVERSATION_MAIN)?.selection).toEqual(inserted.citation);
   });
 
-  it("resolves active worker and main bot writers for a project", () => {
+  it("veils only the leased file while a running work item stays invisible to other files", () => {
     const bindingId = BindingId.make("binding-main");
+    const workerBindingId = BindingId.make("binding-worker");
     const runId = RunId.make("run-active");
-    const runAttemptVersion = RunAttemptId.make("attempt-1");
+    const attemptId = RunAttemptId.make("attempt-1");
+    const workerThreadId = ThreadId.make("thread-worker");
     const workItemId = WorkItemId.make("work-item-1");
+    const workAttemptId = WorkAttemptId.make("work-attempt-1");
 
     const baseBot = {
       botId: BOT_ALPHA,
       name: "Ada",
       avatar: null,
-      identityColor: "amber",
+      identityColor: "amber" as const,
       defaultModel: null,
       version: EntityVersion.make(1),
       createdAt: "2026-01-01T00:00:00.000Z",
@@ -246,81 +250,143 @@ describe("fileExplorerProjection", () => {
       deletionBarrierAt: null,
       isMain: true,
     };
-
-    const workerWriter = resolveProjectActiveWriter({
-      projectId: PROJECT_ALPHA,
-      domainState: {
-        ...emptyDomainProjectionState,
-        bots: { [BOT_ALPHA]: baseBot },
-        workItems: {
-          [workItemId]: {
-            workItemId,
-            title: "Refactor auth",
-            goal: "Update auth module",
-            completionCondition: "Tests green",
-            origin: {
-              conversationId: CONVERSATION_MAIN,
-              bindingId,
-              messageId: null,
-              initiator: { kind: "bot", botId: BOT_ALPHA },
-              audience: { kind: "project", projectId: PROJECT_ALPHA },
-            },
-            responsibleBotId: BOT_ALPHA,
-            projectId: PROJECT_ALPHA,
-            currentAttemptId: null,
-            result: null,
-            artifacts: [],
-            status: "running",
-            version: EntityVersion.make(2),
-            createdAt: "2026-01-01T00:00:00.000Z",
-            updatedAt: "2026-01-01T00:00:00.000Z",
-          },
+    const domainState = {
+      ...emptyDomainProjectionState,
+      bots: { [BOT_ALPHA]: baseBot },
+      bindings: {
+        [bindingId]: {
+          bindingId,
+          conversationId: CONVERSATION_MAIN,
+          botId: BOT_ALPHA,
+          kind: "bot_main" as const,
+          generation: 1,
+          projectId: PROJECT_ALPHA,
+          threadId: THREAD_ALPHA,
+          version: EntityVersion.make(1),
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          status: "valid" as const,
+          invalidationReason: null,
+        },
+        [workerBindingId]: {
+          bindingId: workerBindingId,
+          conversationId: null,
+          botId: BOT_ALPHA,
+          kind: "ephemeral_worker" as const,
+          generation: 1,
+          projectId: PROJECT_ALPHA,
+          threadId: workerThreadId,
+          version: EntityVersion.make(1),
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          status: "valid" as const,
+          invalidationReason: null,
         },
       },
+      workItems: {
+        [workItemId]: {
+          workItemId,
+          title: "Refactor auth",
+          goal: "Update auth module",
+          completionCondition: "Tests green",
+          origin: {
+            conversationId: CONVERSATION_MAIN,
+            bindingId,
+            messageId: null,
+            initiator: { kind: "bot" as const, botId: BOT_ALPHA },
+            audience: { kind: "project" as const, projectId: PROJECT_ALPHA },
+          },
+          responsibleBotId: BOT_ALPHA,
+          projectId: PROJECT_ALPHA,
+          currentAttemptId: null,
+          result: null,
+          artifacts: [],
+          status: "running" as const,
+          version: EntityVersion.make(2),
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+      workAttempts: {
+        [workAttemptId]: {
+          attemptId: workAttemptId,
+          workItemId,
+          attemptOrdinal: 1,
+          bindingId: workerBindingId,
+          childThreadId: workerThreadId,
+          launchMode: "parent_run_delegation" as const,
+          parentRunId: runId,
+          delegatedTaskId: null,
+          runId,
+          executionSnapshotId: null,
+          phase: "result_pending" as const,
+          terminalOutcome: null,
+          result: null,
+          failureReason: null,
+          isArchivedLateResult: false,
+          version: EntityVersion.make(1),
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+    };
+
+    const leased = {
+      resourceKind: "workspace_file" as const,
+      projectId: PROJECT_ALPHA,
+      relativePath: "src/notes.md",
+      phase: "write",
+      threadId: THREAD_ALPHA,
+      runId,
+      attemptId,
+      writerKind: "bot" as const,
+    };
+    const workerLease = {
+      ...leased,
+      relativePath: "src/auth.ts",
+      threadId: workerThreadId,
+      phase: "edit",
+    };
+
+    expect(
+      resolveFileWriter({
+        leases: [leased],
+        projectId: PROJECT_ALPHA,
+        relativePath: "src/other.md",
+        domainState,
+      }),
+    ).toBeNull();
+    expect(
+      resolveFileWriter({
+        leases: null,
+        projectId: PROJECT_ALPHA,
+        relativePath: "src/notes.md",
+        domainState,
+      }),
+    ).toBeNull();
+    expect(
+      resolveFileWriter({
+        leases: [leased, workerLease],
+        projectId: PROJECT_ALPHA,
+        relativePath: "./src/notes.md",
+        domainState,
+      }),
+    ).toMatchObject({
+      writer: { kind: "bot", name: "Ada" },
+      phase: "write",
+      botId: BOT_ALPHA,
     });
-    expect(workerWriter?.writer).toEqual({
+    expect(
+      resolveFileWriter({
+        leases: [workerLease],
+        projectId: PROJECT_ALPHA,
+        relativePath: "src/auth.ts",
+        domainState,
+      })?.writer,
+    ).toEqual({
       kind: "worker",
       name: "Refactor auth",
       responsibleBotName: "Ada",
-    });
-    expect(workerWriter?.stopTarget).toEqual({
-      kind: "work",
-      workItemId,
-      version: EntityVersion.make(2),
-    });
-
-    const botWriter = resolveProjectActiveWriter({
-      projectId: PROJECT_ALPHA,
-      domainState: {
-        ...emptyDomainProjectionState,
-        bots: { [BOT_ALPHA]: baseBot },
-        bindings: {
-          [bindingId]: {
-            bindingId,
-            conversationId: CONVERSATION_MAIN,
-            botId: BOT_ALPHA,
-            kind: "bot_main",
-            generation: 1,
-            projectId: PROJECT_ALPHA,
-            threadId: THREAD_ALPHA,
-            version: EntityVersion.make(1),
-            createdAt: "2026-01-01T00:00:00.000Z",
-            updatedAt: "2026-01-01T00:00:00.000Z",
-            status: "valid",
-            invalidationReason: null,
-          },
-        },
-      },
-      activeThreadRuns: new Map([
-        [THREAD_ALPHA, { threadId: THREAD_ALPHA, activeRunId: runId, runAttemptVersion }],
-      ]),
-    });
-    expect(botWriter?.writer).toEqual({ kind: "bot", name: "Ada" });
-    expect(botWriter?.stopTarget).toEqual({
-      kind: "main",
-      botId: BOT_ALPHA,
-      runId,
-      runAttemptVersion,
     });
   });
 });

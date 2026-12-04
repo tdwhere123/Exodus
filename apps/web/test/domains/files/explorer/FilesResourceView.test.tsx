@@ -42,13 +42,17 @@ vi.mock("~/state/projects", () => ({
   },
 }));
 
-vi.mock("@effect/atom-react", () => ({
-  useAtomValue: () => ({
-    id: ProjectId.make("proj-1"),
-    title: "Exodus",
-    workspaceRoot: "/repo/exodus",
-  }),
-}));
+vi.mock("@effect/atom-react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@effect/atom-react")>();
+  return {
+    ...actual,
+    useAtomValue: () => ({
+      id: ProjectId.make("proj-1"),
+      title: "Exodus",
+      workspaceRoot: "/repo/exodus",
+    }),
+  };
+});
 
 vi.mock("~/state/entities", () => ({
   useThreadShellsForProjectRefs: () => [],

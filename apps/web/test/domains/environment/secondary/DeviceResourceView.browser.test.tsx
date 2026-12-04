@@ -42,6 +42,17 @@ const controls = vi.hoisted(() => ({
 vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand: (command: typeof controls.open) => command,
 }));
+vi.mock("~/state/workspace/collaboration", () => ({
+  workspaceCollaboration: {
+    takeDeviceControl: controls.open,
+    releaseDeviceControl: controls.close,
+    interruptTakeover: controls.open,
+    reviewDraftProposal: controls.action,
+  },
+  useWriterLeaseSnapshot: () => null,
+  useDraftProposalSnapshot: () => null,
+  useDeviceControlSnapshot: () => null,
+}));
 vi.mock("~/host/localApi", () => ({
   ensureLocalApi: () => ({ dialogs: { confirm: controls.confirm } }),
 }));

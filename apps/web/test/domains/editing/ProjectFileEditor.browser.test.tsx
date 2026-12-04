@@ -11,21 +11,38 @@ import type { ProjectFileEditorIo, ProjectFileEditorProps } from "~/domains/edit
 const original = "# Original\n";
 const local = "# Unsaved draft\n";
 const external = "# Disk revision\n";
+const loadedDigest = "a".repeat(64);
+const loadedMtimeNs = "1000";
+const externalDigest = "b".repeat(64);
+const externalMtimeNs = "2000";
 
 function fixture() {
   const projectId = ProjectId.make("project");
   const relativePath = "docs/README.md";
   let disk = original;
+  let diskDigest = loadedDigest;
+  let diskMtimeNs = loadedMtimeNs;
   const file = (contents: string): ProjectReadFileResult => ({
     relativePath,
     contents,
     byteLength: new TextEncoder().encode(contents).length,
     truncated: false,
+    exists: true,
+    digest: diskDigest,
+    mtimeNs: diskMtimeNs,
   });
   const readFile = vi.fn<ProjectFileEditorIo["readFile"]>(async () => file(disk));
   const writeFile = vi.fn<ProjectFileEditorIo["writeFile"]>(async (input) => {
+    if (
+      input.expectedDigest !== undefined &&
+      (input.expectedDigest !== diskDigest || input.expectedMtimeNs !== diskMtimeNs)
+    ) {
+      throw { failure: "file_conflict", exists: true, digest: diskDigest, mtimeNs: diskMtimeNs };
+    }
     disk = input.contents;
-    return { relativePath: input.relativePath };
+    diskDigest = "c".repeat(64);
+    diskMtimeNs = "3000";
+    return { relativePath: input.relativePath, digest: diskDigest, mtimeNs: diskMtimeNs };
   });
   const onReferenceInChat = vi.fn();
   const onStopWriter = vi.fn();
@@ -54,6 +71,8 @@ function fixture() {
     relativePath,
     setDisk(contents: string) {
       disk = contents;
+      diskDigest = externalDigest;
+      diskMtimeNs = externalMtimeNs;
     },
   };
 }
@@ -95,21 +114,16 @@ it("lets the owner stop a writer or unlock editing, and re-locks for a replaceme
   await expect.element(source).toHaveAttribute("readonly");
 });
 
-it("cancels the write when a writer arrives during a pending disk read", async () => {
+it("does not write while a writer already holds the file", async () => {
   const editor = fixture();
   await using screen = await render(editor.view());
   const source = screen.getByRole("textbox", { name: "File contents" });
   await source.fill(local);
-  const preflight = Promise.withResolvers<ProjectReadFileResult>();
-  editor.readFile.mockReturnValueOnce(preflight.promise);
-  await screen.getByRole("button", { name: "Save", exact: true }).click();
-  await expect.element(source).toHaveAttribute("readonly");
   await screen.rerender(editor.view({ activeWriter: { kind: "bot", name: "Writer" } }));
-  await act(async () => preflight.resolve(editor.file(original)));
-  expect(editor.writeFile).not.toHaveBeenCalled();
-  await expect.element(source).toHaveValue(local);
   await expect.element(source).toHaveAttribute("readonly");
+  await expect.element(source).toHaveValue(local);
   await expect.element(screen.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  expect(editor.writeFile).not.toHaveBeenCalled();
 });
 
 it("opens and closes the shared disk comparison, then reloads the external content as clean", async () => {
@@ -119,7 +133,8 @@ it("opens and closes the shared disk comparison, then reloads the external conte
   await source.fill(local);
   editor.setDisk(external);
   await screen.getByRole("button", { name: "Save", exact: true }).click();
-  expect(editor.writeFile).not.toHaveBeenCalled();
+  await expect.element(screen.getByRole("button", { name: "Compare diff" })).toBeVisible();
+  expect(editor.writeFile).toHaveBeenCalledTimes(1);
 
   const comparison = screen.getByRole("region", { name: "Disk compared with unsaved edits" });
   const compare = screen.getByRole("button", { name: "Compare diff" });
@@ -136,10 +151,12 @@ it("opens and closes the shared disk comparison, then reloads the external conte
     .not.toBeInTheDocument();
   await source.fill("# New draft\n");
   await userEvent.keyboard("{Control>}s{/Control}");
-  expect(editor.writeFile).toHaveBeenCalledExactlyOnceWith({
+  expect(editor.writeFile).toHaveBeenLastCalledWith({
     cwd: "/project",
     relativePath: editor.relativePath,
     contents: "# New draft\n",
+    expectedDigest: externalDigest,
+    expectedMtimeNs: externalMtimeNs,
   });
 });
 
@@ -170,7 +187,7 @@ it("retains a conflict and draft after a failed overwrite and clears them only o
     .element(screen.getByRole("img", { name: "Unsaved changes" }))
     .not.toBeInTheDocument();
   await expect.element(source).toHaveValue(local);
-  expect(editor.writeFile).toHaveBeenCalledTimes(2);
+  expect(editor.writeFile).toHaveBeenCalledTimes(3);
 });
 
 it("retries a read, previews the draft, and sends only a structured citation", async () => {

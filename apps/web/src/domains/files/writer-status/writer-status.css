@@ -254,3 +254,51 @@
 [data-ex-reduced-motion="true"] [data-slot="writer-stage"] > [data-slot="writer-content"] {
   transition: none;
 }
+
+[data-slot="ai-takeover-bar"],
+[data-slot="draft-proposal-review"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-block-end: 1px solid var(--ex-border-subtle);
+  background: var(--ex-surface-raised);
+  color: var(--ex-text);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="ai-takeover-copy"],
+[data-slot="draft-proposal-summary"] {
+  display: flex;
+  flex: 1 1 12rem;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+[data-slot="ai-takeover-step"],
+[data-slot="ai-takeover-boundary"],
+[data-slot="draft-proposal-body"] {
+  color: var(--ex-text-muted);
+}
+
+[data-slot="draft-proposal-review"][data-status="stale"] {
+  background: var(--ex-warning-surface, var(--ex-surface-raised));
+}
+
+[data-slot="draft-proposal-patch"] {
+  flex: 1 1 100%;
+  max-height: 8rem;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: var(--ex-font-mono);
+  font-size: var(--ex-text-micro, 0.75rem);
+}
+
+[data-slot="draft-proposal-actions"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
