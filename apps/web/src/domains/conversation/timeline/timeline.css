@@ -96,6 +96,12 @@
   opacity: 1;
 }
 
+@media (hover: none) {
+  [data-slot="conversation-timeline-message-actions"] {
+    opacity: 1;
+  }
+}
+
 [data-slot="timeline-message-action"] {
   display: inline-flex;
   align-items: center;

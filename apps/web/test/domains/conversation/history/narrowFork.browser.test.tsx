@@ -14,7 +14,7 @@ import * as DateTime from "effect/DateTime";
 import { GTProvider, initializeGT } from "gt-react";
 import { useRef, useState } from "react";
 import { expect, it } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { cdp, userEvent } from "vite-plus/test/browser";
 
 import { ConversationBranchHistory } from "~/domains/conversation/history/ConversationBranchHistory";
 import { TimelineRow } from "~/domains/conversation/timeline/TimelineRow";
@@ -217,6 +217,36 @@ it("selects the earlier turn from the keyboard and forks and chapters that turn"
   await userEvent.type(screen.getByRole("textbox", { name: "New chapter title" }), "Here");
   await userEvent.click(screen.getByRole("button", { name: "Add chapter mark" }));
   expect(marked).toBe(TurnItemId.make("turn-earlier"));
+});
+
+it("shows Select turn without hover and a click selects the earlier turn", async () => {
+  const session = cdp();
+  await session.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "hover", value: "none" }],
+  });
+  try {
+    let forked: string | null = null;
+    await using screen = await render(
+      <KeyboardNarrow onFork={(turnId) => (forked = turnId)} onChapter={() => undefined} />,
+    );
+    const button = document.querySelector(
+      "[data-slot='timeline-message-action']",
+    ) as HTMLButtonElement | null;
+    expect(button?.textContent).toBe("Select turn");
+    expect(getComputedStyle(button!).opacity).toBe("1");
+    const message = button?.closest("article");
+    expect(message?.textContent).toContain("Start the branch here.");
+    await userEvent.click(message!.querySelector("p, [data-slot='chat-markdown']") ?? message!);
+    expect(document.querySelector("[data-selected='true']")).toBeNull();
+    await userEvent.click(button!);
+    await expect
+      .poll(() => document.querySelector("[data-selected='true']")?.textContent ?? "")
+      .toContain("Start the branch here.");
+    await userEvent.click(screen.getByRole("button", { name: "Fork from here" }));
+    expect(forked).toBe(TurnItemId.make("turn-earlier"));
+  } finally {
+    await session.send("Emulation.setEmulatedMedia", { features: [] });
+  }
 });
 
 it("selects the earlier turn with Space", async () => {

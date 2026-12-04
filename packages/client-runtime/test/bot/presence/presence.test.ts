@@ -35,6 +35,7 @@ import {
   type BotPresenceJumpTarget,
   type BotPresenceThreadInput,
 } from "../../../src/bot/presence/presence.ts";
+import { activityFeedItems } from "../../../src/work/attention/attention.ts";
 
 const t0 = "2026-11-26T00:00:00.000Z";
 const t1 = "2026-11-26T00:01:00.000Z";
@@ -628,6 +629,57 @@ describe("client-runtime multi-dimensional Bot presence selectors", () => {
       },
     ];
     expect(presence.jumpTargets).toEqual(expected);
+  });
+
+  it("wakes the initiating Bot for an unconfirmed Worker instead of leaving it in progress", () => {
+    const { domainState, botA, waitingWork, unviewedDelivery } = presenceFixture();
+    const unknownWork = decodeWorkItem({
+      ...waitingWork,
+      workItemId: WorkItemId.make("work:unknown"),
+      title: "Unconfirmed worker",
+      waitingReason: "unknown_outcome",
+    });
+    const notice = decodeWorkDelivery({
+      ...unviewedDelivery,
+      deliveryId: DeliveryId.make("del:unknown"),
+      workItemId: unknownWork.workItemId,
+      attemptId: WorkAttemptId.make("att:unknown"),
+      kind: "waiting_notice",
+      result: null,
+    });
+    const state = {
+      ...domainState,
+      workItems: { ...domainState.workItems, [unknownWork.workItemId]: unknownWork },
+      workDeliveries: { ...domainState.workDeliveries, [notice.deliveryId]: notice },
+    };
+    const presence = selectBotPresence({ botId: botA, domainState: state, threads: [] })!;
+    expect(
+      presence.jumpTargets.some(
+        (target) =>
+          target.kind === "background_work" && target.workItemId === unknownWork.workItemId,
+      ),
+    ).toBe(false);
+    expect(presence.jumpTargets).toContainEqual({
+      kind: "new_outcome",
+      deliveryId: notice.deliveryId,
+      workItemId: unknownWork.workItemId,
+    });
+    const wake = activityFeedItems({ domainState: state, botId: botA }).find(
+      (item) => item.id === `work-delivery:${notice.deliveryId}`,
+    );
+    expect(wake?.wakesModel).toBe(true);
+    const seen = {
+      ...state,
+      workDeliveries: {
+        ...state.workDeliveries,
+        [notice.deliveryId]: { ...notice, observedByRunId: RunId.make("run:parent") },
+      },
+    };
+    expect(
+      activityFeedItems({ domainState: seen, botId: botA }).find(
+        (item) => item.id === `work-delivery:${notice.deliveryId}`,
+      )?.wakesModel,
+    ).toBe(false);
   });
 
   it("derives Bot unread presence from conversationReadStates across Main and active Forks while ignoring archived Forks and Rooms", () => {

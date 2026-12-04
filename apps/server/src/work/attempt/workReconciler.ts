@@ -2,7 +2,7 @@ import { EventId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
-import type { WorkAttempt, WorkItem } from "@exodus/contracts/work";
+import type { WorkAttempt, WorkDeliveryProjection, WorkItem } from "@exodus/contracts/work";
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import * as Context from "effect/Context";
@@ -62,6 +62,21 @@ type WorkerObservation = {
   readonly credential: Parameters<SourceAuthorization["Service"]["authorizeExecution"]>[0];
 };
 const encodeWorkerDeliveryJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+
+export function observableWorkerDelivery(
+  deliveries: ReadonlyArray<WorkDeliveryProjection>,
+  attemptId: WorkAttempt["attemptId"],
+  bindingId: WorkAttempt["bindingId"],
+): WorkDeliveryProjection | undefined {
+  const matches = (delivery: WorkDeliveryProjection, kind: WorkDeliveryProjection["kind"]) =>
+    delivery.attemptId === attemptId &&
+    delivery.targetBindingId === bindingId &&
+    delivery.kind === kind;
+  return (
+    deliveries.find((delivery) => matches(delivery, "result_published")) ??
+    deliveries.find((delivery) => matches(delivery, "waiting_notice"))
+  );
+}
 
 export type DispatchFailureAction =
   | { readonly action: "fail"; readonly reason: string }
@@ -305,7 +320,35 @@ const make = Effect.gen(function* () {
             return denied;
           }
           const attempt = yield* readWorkAttemptByDelegatedTaskInTx(taskId);
-          if (attempt?.result == null) return denied;
+          if (attempt === undefined) return denied;
+          const delivery = observableWorkerDelivery(
+            yield* listWorkDeliveriesForItemInTx(attempt.workItemId),
+            attempt.attemptId,
+            bindingId,
+          );
+          if (delivery?.kind === "waiting_notice") {
+            const work = yield* readWorkItemInTx(attempt.workItemId);
+            if (
+              attempt.phase !== "dispatch_unknown" ||
+              work?.status !== "waiting" ||
+              work.waitingReason !== "unknown_outcome"
+            ) {
+              return denied;
+            }
+            const value = yield* encodeWorkerDeliveryJson({
+              author: null,
+              outcome: attempt.terminalOutcome,
+              blocker: attempt.failureReason,
+              text: null,
+            });
+            if (delivery.observedByRunId !== null) return { value, changes: [] };
+            const { changes } = yield* recordDeliveryObservedByRunInTx({
+              deliveryId: delivery.deliveryId,
+              runId,
+            });
+            return { value, changes };
+          }
+          if (attempt.result == null || delivery?.kind !== "result_published") return denied;
           const caller = yield* authorization.readLiveCallerByThread(credential.threadId);
           const source = yield* lookupFormalSource(attempt.result.sourceId);
           if (
@@ -325,14 +368,6 @@ const make = Effect.gen(function* () {
               AND source.native_kind = 'thread_message' AND message.run_id = ${resultRunId}
           `;
           if (published === undefined) return denied;
-          const deliveries = yield* listWorkDeliveriesForItemInTx(attempt.workItemId);
-          const delivery = deliveries.find(
-            (delivery) =>
-              delivery.attemptId === attempt.attemptId &&
-              delivery.targetBindingId === bindingId &&
-              delivery.kind === "result_published",
-          );
-          if (delivery === undefined) return denied;
           const value = yield* encodeWorkerDeliveryJson({
             author: source.author,
             outcome: attempt.terminalOutcome,
