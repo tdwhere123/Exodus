@@ -666,7 +666,7 @@ it.effect("keeps widened actions pending, resumes at the head, and makes revocat
       }),
     );
     expect(resumed.rule.status).toBe("active");
-    expect(resumed.rule.resumeAfterSequence).toBeGreaterThan(0);
+    expect(resumed.rule.resumeAfterSequence).toBe(0);
     const deliveryId = yield* seedPendingDelivery(resumed.rule);
     const revoked = success(
       yield* dispatch<"automation.rule.revoke">({
@@ -835,7 +835,7 @@ it.effect(
         version: resumed.version,
         pendingProposal: { expectedRuleVersion: resumed.version },
       });
-      expect(result?.resumeAfterSequence).toBeGreaterThan(0);
+      expect(result?.resumeAfterSequence).toBe(0);
       success(yield* dispatch({ ...confirm, requestId: request("confirm-after-peer-revoke") }));
     }).pipe(Effect.provide(services)),
 );

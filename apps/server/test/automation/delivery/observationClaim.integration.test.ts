@@ -1,0 +1,480 @@
+import { expect, it } from "@effect/vitest";
+import {
+  AutomationGrantId,
+  CommandId,
+  IsoDateTime,
+  NonNegativeInt,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  PositiveInt,
+  ProjectId,
+  RequestId,
+  Revision,
+  SourceId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type { CommandReceipt, CommandResultFor } from "@exodus/contracts/protocol/command";
+import type { ObservationEvent } from "@exodus/contracts/observation";
+import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+import { vi } from "vite-plus/test";
+
+import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
+import { drainAutomationFeed } from "../../../src/automation/delivery/automationFeedConsumer.ts";
+import { makeObservationExecution } from "../../../src/automation/delivery/observationExecution.ts";
+import { BotService } from "../../../src/bot/identity/BotService.ts";
+import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
+import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";
+import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
+import * as ProjectionMaintenance from "../../../src/execution/engine/projection/ProjectionMaintenance.ts";
+import { recordObservationThroughSinkInTx } from "../../../src/observation/fact-sink/observationCommit.ts";
+import { openObservationSourceReader } from "../../../src/observation/truth/observationSourceReader.ts";
+import { openSourceReader } from "../../../src/source/reader/SourceReader.ts";
+import { createFormalSource } from "../../../src/source/reader/sourceStore.ts";
+import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
+import { WorkService } from "../../../src/work/item/workService.ts";
+import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
+import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
+import { makePiTestHarness, piTestServices } from "../../testkit/pi/piTestHarness.ts";
+
+type Pi = Effect.Success<ReturnType<typeof makePiTestHarness>>;
+const model = "local-contract/baseline";
+const coalesceWindowMs = Duration.toMillis(Duration.hours(72));
+
+const afterCoalescing = <A, E, R>(dispatch: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const elapsed = performance.now() + coalesceWindowMs;
+      return vi.spyOn(performance, "now").mockReturnValue(elapsed);
+    }),
+    () => dispatch,
+    (clock) => Effect.sync(() => clock.mockRestore()),
+  );
+
+function success<T extends CommandReceipt>(receipt: T): CommandResultFor<T["command"]> {
+  if (receipt.outcome.kind !== "success") throw new Error(JSON.stringify(receipt.outcome));
+  return receipt.outcome.value as CommandResultFor<T["command"]>;
+}
+
+const withPi = <A, E, R>(test: (pi: Pi) => Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const pi = yield* makePiTestHarness({
+      replies: [{ chunks: [{ text: "Observation checked." }] }],
+    });
+    yield* pi.instance.snapshot.refresh;
+    expect((yield* pi.instance.snapshot.getSnapshot).status).toBe("ready");
+    return yield* Effect.gen(function* () {
+      yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
+      return yield* test(pi);
+    }).pipe(Effect.provide(productionPiLayer(pi)));
+  }).pipe(Effect.provide(piTestServices));
+
+const setup = Effect.fn("RoomAutomationTest.setup")(function* (pi: Pi, member: boolean) {
+  const bots = yield* BotService;
+  const rooms = yield* RoomCrudService;
+  const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+  const execution = makeObservationExecution({ work: yield* WorkService });
+  const { bot: coordinator } = yield* bots.createBot({
+    name: "Coordinator",
+    identityColor: "blue",
+  });
+  const { bot } = yield* bots.createBot({
+    name: "Observer",
+    identityColor: "green",
+    defaultModel: { instanceId: pi.instanceId, model, effort: "off" },
+  });
+  const { room } = yield* rooms.createRoom({
+    name: "Observation Room",
+    coordinatorBotId: coordinator.botId,
+    memberBotIds: member ? [coordinator.botId, bot.botId] : [coordinator.botId],
+  });
+  const subscriptionId = ObservationSubscriptionId.make("room-observations");
+  const { subscription } = success(
+    yield* dispatch<"observation.subscription.create">({
+      command: "observation.subscription.create",
+      requestId: RequestId.make("subscribe-room"),
+      payload: {
+        subscriptionId,
+        sourceKind: "webhook",
+        targetKey: "room-hook",
+        credentialScopeKey: "room-hook",
+        filterDigest: "all",
+        ownerKind: "room",
+        ownerId: room.roomId,
+        projectId: null,
+      },
+    }),
+  );
+  const grantId = AutomationGrantId.make("observe-room");
+  const audience = { kind: "bot_private", botId: bot.botId } as const;
+  const scope = { grantId, botId: bot.botId, projectId: null };
+  const action = {
+    schemaVersion: 1,
+    executorKind: "bot_worker",
+    subject: "Inspect Room observation",
+    params: {},
+    toolIds: [],
+    audience,
+  } as const;
+  success(
+    yield* dispatch({
+      command: "automation.putGrant",
+      requestId: RequestId.make("grant-room-observation"),
+      expectedVersion: null,
+      payload: {
+        ...scope,
+        ceiling: {
+          schemaVersion: 1,
+          sourceSelectors: [{ ownerKind: "room", roomId: room.roomId }],
+          triggers: ["webhook"],
+          allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
+          allowedToolIds: [],
+          runtimeCeiling: { maxRuntimeMode: "approval-required" },
+          allowedAudiences: [audience],
+          minIntervalMs: 0,
+          quotaWindowMs: 60_000,
+          maxRunsPerWindow: 10,
+          maxCostUnitsPerWindow: null,
+          maxConcurrency: 1,
+          maxDepth: 0,
+          maxFanOut: 1,
+          allowWebhook: true,
+          allowOfflineCatchup: false,
+        },
+      },
+    }),
+  );
+  const ruleId = ObservationRuleId.make("room-observation-rule");
+  const createRule = (coalesceWindowMs: number) =>
+    dispatch<"automation.rule.create">({
+      command: "automation.rule.create",
+      requestId: RequestId.make("create-room-rule"),
+      payload: {
+        ruleId,
+        subscriptionId,
+        grantId,
+        action,
+        executorKind: "bot_worker",
+        responsibleBotId: bot.botId,
+        targetProjectId: null,
+        workflowName: null,
+        coalesceWindowMs: NonNegativeInt.make(coalesceWindowMs),
+        quotaWindowMs: PositiveInt.make(60_000),
+      },
+    });
+  const record = Effect.fn("RoomAutomationTest.record")(function* (
+    key: string,
+    defaultWindowMs = 0,
+  ) {
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const recorded = yield* recordObservationThroughSinkInTx({
+      subscription,
+      sourceKind: BUILTIN_OBSERVATION_SOURCE_KINDS.webhook,
+      fact: { dedupeKey: key, occurredAt: now, summary: "Room observation", payload: { key } },
+      now,
+      cursorValue: key,
+      timing: { group: key, defaultWindowMs },
+      coverage: {
+        coverageMode: "push_stream",
+        coveredFromAt: now,
+        coveredThroughAt: now,
+        historyGap: null,
+      },
+    });
+    expect(recorded.kind).toBe("recorded");
+    return recorded.event;
+  });
+  return {
+    room,
+    rooms,
+    bot,
+    scope,
+    dispatch,
+    execution,
+    ruleId,
+    subscriptionId,
+    createRule,
+    record,
+  };
+});
+
+const executionDeliveries = Effect.fn("RoomAutomationTest.deliveries")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ id: string; status: string; eventIds: string }>`
+    SELECT delivery_id AS id, status, event_ids_json AS eventIds
+    FROM exodus_observation_deliveries WHERE channel = 'worker_execution'
+    ORDER BY rowid
+  `;
+});
+
+const sourceRequest = ({ sourceRef }: ObservationEvent) => ({
+  sourceRef: sourceRef.sourceId,
+  revision: sourceRef.revision,
+  limit: 1024,
+  cursor: null,
+});
+
+it.live.each(["member removal", "grant revocation", "Bot archive"] as const)(
+  "claims Room facts after approval and revokes the Worker's scoped read on %s",
+  (revocation) =>
+    withPi((pi) =>
+      Effect.gen(function* () {
+        const fixture = yield* setup(pi, false);
+        const { room, rooms, bot, scope, dispatch, execution, record, createRule } = fixture;
+        const unrelated = yield* record("unclaimed Room fact");
+        yield* drainAutomationFeed();
+        const { rule } = success(yield* createRule(0));
+        expect(rule.status).toBe("awaiting_approval");
+        const proposal = rule.pendingProposal!;
+        const confirm = (requestId: string) =>
+          dispatch<"automation.confirmProposal">({
+            command: "automation.confirmProposal",
+            requestId: RequestId.make(requestId),
+            expectedVersion: rule.version,
+            payload: {
+              subscriptionId: rule.subscriptionId,
+              ruleId: rule.ruleId,
+              grantId: scope.grantId,
+              expectedGrantRevision: Revision.make(1),
+              proposalDigest: proposal.proposalDigest,
+              proposalRequestId: proposal.requestId,
+            },
+          });
+        expect((yield* confirm("confirm-without-membership")).outcome).toEqual({
+          kind: "error",
+          error: { _tag: "permission_denied" },
+        });
+        const joined = yield* rooms.addMember({
+          roomId: room.roomId,
+          botId: bot.botId,
+          expectedRevision: room.revision,
+        });
+        success(yield* confirm("confirm-with-membership"));
+
+        const fact = yield* record("claimed Room fact");
+        yield* drainAutomationFeed();
+        const [delivery] = yield* executionDeliveries();
+        expect(delivery).toMatchObject({
+          status: "pending",
+          eventIds: JSON.stringify([fact.eventId]),
+        });
+        const threadId = yield* execution.dispatch(delivery!.id);
+        if (threadId === undefined) throw new Error(JSON.stringify(yield* executionDeliveries()));
+        const authorization = yield* SourceAuthorization;
+        const caller = yield* authorization.readLiveCallerByThread(threadId);
+        expect(caller?.kind).toBe("ephemeral_worker");
+        const reader = yield* openObservationSourceReader(caller!);
+        yield* Effect.promise(() =>
+          expect.poll(() => pi.endpoint.requestCount, { timeout: 10_000 }).toBe(1),
+        );
+        expect(yield* reader.read(sourceRequest(fact))).toMatchObject({
+          kind: "page",
+          text: JSON.stringify({ key: "claimed Room fact" }),
+        });
+        expect(yield* reader.read(sourceRequest(unrelated))).toEqual({ kind: "unauthorized" });
+        const history = {
+          sourceId: SourceId.make("unrelated-room-message"),
+          revision: Revision.make(1),
+          owner: { kind: "room", roomId: room.roomId },
+          locator: { kind: "room_message", roomId: room.roomId, messageId: "room-message" },
+          author: { kind: "user" },
+          digest: "room-history-digest",
+          publicationStatus: "committed",
+          createdAt: IsoDateTime.make(fact.createdAt),
+        } as const;
+        yield* createFormalSource(history);
+        const historyReader = yield* openSourceReader({
+          caller: caller!,
+          readBodyPage: () => Effect.die("The Worker must not reach the Room message body"),
+        });
+        expect(
+          yield* historyReader.read({
+            sourceRef: history.sourceId,
+            revision: history.revision,
+            limit: 1024,
+            cursor: null,
+          }),
+        ).toEqual({ kind: "unauthorized" });
+
+        const pendingFact = yield* record("queued while member", coalesceWindowMs);
+        yield* drainAutomationFeed();
+        const [, pending] = yield* executionDeliveries();
+        expect(pending).toMatchObject({
+          status: "pending",
+          eventIds: JSON.stringify([pendingFact.eventId]),
+        });
+        switch (revocation) {
+          case "member removal":
+            yield* rooms.removeMember({
+              roomId: room.roomId,
+              botId: bot.botId,
+              expectedRevision: joined.room.revision,
+            });
+            break;
+          case "grant revocation":
+            success(
+              yield* dispatch({
+                command: "automation.revokeGrant",
+                requestId: RequestId.make("revoke-room-grant"),
+                expectedVersion: Revision.make(1),
+                payload: scope,
+              }),
+            );
+            break;
+          case "Bot archive": {
+            const sql = yield* SqlClient.SqlClient;
+            const readStatus = Effect.runPromiseWith(yield* Effect.context<never>());
+            yield* Effect.promise(() =>
+              expect
+                .poll(
+                  () =>
+                    readStatus(
+                      sql`SELECT status FROM exodus_work_items`.pipe(
+                        Effect.map(([work]) => work?.status),
+                      ),
+                    ),
+                  { timeout: 10_000 },
+                )
+                .toBe("completed"),
+            );
+            success(
+              yield* dispatch({
+                command: "bot.archive",
+                requestId: RequestId.make("archive-room-bot"),
+                payload: { botId: bot.botId },
+              }),
+            );
+            break;
+          }
+        }
+        expect(yield* reader.read(sourceRequest(fact))).toEqual({ kind: "unauthorized" });
+        yield* afterCoalescing(execution.dispatch(pending!.id));
+        expect((yield* executionDeliveries()).map(({ status }) => status)).toEqual([
+          "admitted",
+          "denied_auth",
+        ]);
+        expect(pi.endpoint.requestCount).toBe(1);
+      }),
+    ),
+);
+
+it.live(
+  "delivers post-resume facts after projection maintenance without backfilling paused facts",
+  () =>
+    withPi((pi) =>
+      Effect.gen(function* () {
+        const { dispatch, execution, ruleId, subscriptionId, createRule, record } = yield* setup(
+          pi,
+          true,
+        );
+        const { rule } = success(yield* createRule(coalesceWindowMs));
+        expect(rule.status).toBe("active");
+        const payload = { subscriptionId, ruleId };
+        const { rule: paused } = success(
+          yield* dispatch<"automation.rule.pause">({
+            command: "automation.rule.pause",
+            requestId: RequestId.make("pause-room-rule"),
+            expectedVersion: rule.version,
+            payload,
+          }),
+        );
+        const duringPause = yield* record("during pause");
+        yield* drainAutomationFeed();
+        const [withheld] = yield* executionDeliveries();
+        expect(withheld).toMatchObject({
+          status: "withheld_rule_paused",
+          eventIds: JSON.stringify([duringPause.eventId]),
+        });
+        const { rule: resumed } = success(
+          yield* dispatch<"automation.rule.resume">({
+            command: "automation.rule.resume",
+            requestId: RequestId.make("resume-room-rule"),
+            expectedVersion: paused.version,
+            payload,
+          }),
+        );
+        expect(resumed.resumeAfterSequence).toBeGreaterThan(0);
+        const first = yield* record("post-resume, queued before pruning");
+        yield* drainAutomationFeed();
+        const [, queued] = yield* executionDeliveries();
+        expect(queued).toMatchObject({
+          status: "pending",
+          eventIds: JSON.stringify([first.eventId]),
+        });
+        const second = yield* record("post-resume, queued after pruning");
+        const sql = yield* SqlClient.SqlClient;
+        const ids = [first.eventId, second.eventId, duringPause.eventId];
+        const projectedFacts = sql`
+        SELECT sequence FROM orchestration_events
+        WHERE aggregate_kind = 'exodus_observation'
+          AND json_extract(payload_json, '$.entity.entity') = 'event'
+          AND json_extract(payload_json, '$.entity.value.eventId') IN ${sql.in(ids)}
+      `;
+        expect(yield* projectedFacts).toHaveLength(3);
+        const projectId = ProjectId.make("maintenance-checkpoint");
+        yield* (yield* ProjectService).create({
+          commandId: CommandId.make("create-checkpoint-project"),
+          projectId,
+          title: "Projection checkpoint",
+          workspaceRoot: pi.cwd,
+        });
+        yield* (yield* OrchestratorV2).dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("project-after-observations"),
+          projectId,
+          threadId: ThreadId.make("maintenance-checkpoint"),
+          title: "Advance the thread projection",
+          modelSelection: { instanceId: pi.instanceId, model },
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+
+        const now = yield* Clock.currentTimeMillis;
+        yield* Effect.gen(function* () {
+          const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+          yield* TestClock.setTime(now);
+          yield* maintenance.pruneEventStore();
+          yield* TestClock.adjust(coalesceWindowMs);
+          expect((yield* maintenance.pruneEventStore()).deletedEventCount).toBeGreaterThanOrEqual(
+            3,
+          );
+        }).pipe(Effect.provide(TestClock.layer()), Effect.provide(ProjectionMaintenance.layer));
+        expect(yield* projectedFacts).toEqual([]);
+        expect(
+          yield* sql`SELECT event_id FROM exodus_observation_events WHERE event_id IN ${sql.in(ids)}`,
+        ).toHaveLength(3);
+
+        yield* drainAutomationFeed();
+        expect(yield* executionDeliveries()).toEqual([
+          withheld,
+          {
+            id: queued!.id,
+            status: "pending",
+            eventIds: JSON.stringify([first.eventId, second.eventId]),
+          },
+        ]);
+        yield* afterCoalescing(execution.dispatch(queued!.id));
+        expect(yield* executionDeliveries()).toEqual([
+          withheld,
+          {
+            id: queued!.id,
+            status: "admitted",
+            eventIds: JSON.stringify([first.eventId, second.eventId]),
+          },
+        ]);
+        yield* Effect.promise(() =>
+          expect.poll(() => pi.endpoint.requestCount, { timeout: 10_000 }).toBe(1),
+        );
+      }),
+    ),
+);

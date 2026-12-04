@@ -21,7 +21,10 @@ import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
-import { type SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+import type {
+  SourceAuthorization,
+  SourceReadAuthorizationOptions,
+} from "../../access/disclosure/SourceAuthorization.ts";
 import { verifyLiveSourceDisclosureInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
@@ -407,7 +410,7 @@ const hasPinnedWorkDisclosures = Effect.fn("WorkResultPublication.hasPinnedWorkD
 export const validateAndPinWorkerSources = Effect.fn("WorkResultPublication.validateSources")(
   function* (input: {
     readonly sources: ReadonlyArray<SourceRevisionRef>;
-    readonly automationDeliveryId?: Extract<WorkOrigin["initiator"], { kind: "automation" }>["deliveryId"];
+    readonly automationAdmission?: SourceReadAuthorizationOptions["automationAdmission"];
     readonly origin: ExecutionCallerContext | null;
     readonly binding: ExecutionCallerContext;
     readonly audience: WorkOrigin["audience"];
@@ -420,10 +423,10 @@ export const validateAndPinWorkerSources = Effect.fn("WorkResultPublication.vali
     const now = DateTime.formatIso(yield* DateTime.now);
 
     let automationRuleId: ObservationRuleId | undefined;
-    if (input.automationDeliveryId !== undefined) {
+    if (input.automationAdmission !== undefined) {
       const [delivery] = yield* sql<{ readonly ruleId: string | null }>`
         SELECT rule_id AS ruleId FROM exodus_observation_deliveries
-        WHERE delivery_id = ${input.automationDeliveryId}
+        WHERE delivery_id = ${input.automationAdmission.deliveryId}
         LIMIT 1
       `;
       if (delivery?.ruleId != null) automationRuleId = delivery.ruleId as ObservationRuleId;
@@ -497,7 +500,13 @@ export const validateAndPinWorkerSources = Effect.fn("WorkResultPublication.vali
         (input.origin !== null &&
           (yield* input.authorization.authorizeSourceRead(input.origin, source)).decision !==
             "allow") ||
-        (yield* input.authorization.authorizeSourceRead(input.binding, source)).decision !== "allow"
+        (yield* input.authorization.authorizeSourceRead(
+          input.binding,
+          source,
+          input.automationAdmission === undefined
+            ? undefined
+            : { automationAdmission: input.automationAdmission },
+        )).decision !== "allow"
       ) {
         return yield* Effect.fail(denied);
       }

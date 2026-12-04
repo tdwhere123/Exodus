@@ -2,7 +2,7 @@ import { PositiveInt } from "@exodus/contracts/protocol/identity";
 import {
   ObservationChangeFeed,
   type ObservationConsumerScope,
-  type ObservationFactRecord,
+  type ObservationFeedChange,
 } from "@exodus/observation-core/feed";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -26,27 +26,16 @@ const decodeTiming = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Str
 })));
 
 const queueFact = Effect.fn("AutomationFeedConsumer.queueFact")(function* (
-  fact: ObservationFactRecord,
+  { fact, sequence }: Extract<ObservationFeedChange, { _tag: "fact" }>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const generation = yield* ObservationProcessGeneration;
-  // Rule resume boundaries are positions in the orchestration projection log.
   const [current] = yield* sql<{
     timing: string | null;
     producerGeneration: string | null;
-    projectionSequence: number | null;
   }>`
     SELECT json_extract(e.fact_details_json, '$.automationTiming') AS timing,
-      e.producer_generation AS producerGeneration,
-      CASE WHEN EXISTS (
-        SELECT 1 FROM exodus_observation_rules r
-        WHERE r.subscription_id = e.subscription_id AND r.resume_after_sequence IS NOT NULL
-      ) THEN (
-        SELECT max(o.sequence) FROM orchestration_events o
-        WHERE o.aggregate_kind = 'exodus_observation' AND o.stream_id = 'exodus_observation'
-          AND json_extract(o.payload_json, '$.entity.entity') = 'event'
-          AND json_extract(o.payload_json, '$.entity.value.eventId') = e.event_id
-      ) END AS projectionSequence
+      e.producer_generation AS producerGeneration
     FROM exodus_observation_events e
     JOIN exodus_observation_subscriptions s USING (subscription_id, collection_generation)
     WHERE e.event_id = ${fact.eventId} AND s.status = 'active'
@@ -74,7 +63,7 @@ const queueFact = Effect.fn("AutomationFeedConsumer.queueFact")(function* (
       payload: fact.payload,
       createdAt: fact.createdAt,
     },
-    current.projectionSequence,
+    sequence,
     timing?.group ?? fact.sourceKind,
     offlineBatch,
     timing?.expiresAt,
@@ -92,7 +81,7 @@ const consumePage = Effect.fn("AutomationFeedConsumer.consumePage")(function* (
     if (page.nextCursor === null || page.nextCursor.token === cursor?.token) return false;
     let queued = false;
     for (const change of page.changes) {
-      if (change._tag === "fact" && (yield* queueFact(change.fact))) queued = true;
+      if (change._tag === "fact" && (yield* queueFact(change))) queued = true;
     }
     yield* advanceConsumerCursorInTx(scope, page.nextCursor);
     if (queued) yield* sql.afterCommit(notifyObservationCommitted);

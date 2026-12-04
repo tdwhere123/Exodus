@@ -32,6 +32,11 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { SourceAccessLookupPort, defaultSourceAccessLookupPort } from "./sourceAccessPorts.ts";
 import {
+  hasRoomConversationSourceReadInTx,
+  hasRoomAutomationSourceReadInTx,
+  type RoomAutomationWorkerAdmission,
+} from "./roomSourceAuthorization.ts";
+import {
   authorizeGrantInTx,
   authorizeHistorySourceInTx,
   authorizeProjectScopeReadOnlyInTx,
@@ -50,6 +55,8 @@ export type SourceReadPrincipal = ExecutionCallerContext | VerifiedHumanPrincipa
 export interface SourceReadAuthorizationOptions {
   readonly ruleId?: ObservationRuleId;
   readonly disclosureId?: SourceDisclosureId;
+  // Supplied only by Worker admission after claiming the delivery in its transaction.
+  readonly automationAdmission?: RoomAutomationWorkerAdmission;
 }
 
 const decodeCaller = Schema.decodeUnknownEffect(ExecutionCallerContext);
@@ -225,23 +232,33 @@ const authorizeRoomSource = Effect.fn("ExodusSourceAuthorization.authorizeRoomSo
 ) {
   const live = requireLiveCaller(yield* loadLiveCallerByBinding(identity.bindingId), identity);
   if (!live.ok) return live.decision;
-  if (!live.hasConversation || live.caller.kind !== "room_member") {
-    return deny("room_membership_denied");
-  }
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql`
-    SELECT 1 FROM exodus_conversations AS conversation
-    WHERE conversation.conversation_id = ${live.caller.conversationId}
-      AND conversation.room_id = ${roomId}
-      AND (${requireMembership ? 1 : 0} = 0 OR EXISTS (
-        SELECT 1 FROM exodus_room_members AS member
-        WHERE member.room_id = conversation.room_id
-          AND member.bot_id = ${live.caller.botId} AND member.status = 'active'
-      ))
-  `;
-  if (row === undefined) return deny("room_membership_denied");
-  return allowExodus;
+  return live.hasConversation &&
+    live.caller.kind === "room_member" &&
+    (yield* hasRoomConversationSourceReadInTx(live.caller, roomId, requireMembership))
+    ? allowExodus
+    : deny("room_membership_denied");
 });
+
+const authorizeWorkerRoomSource = Effect.fn("SourceAuthorization.authorizeWorkerRoomSource")(
+  function* (
+    identity: ExecutionCallerContext,
+    source: SourceRef,
+    options?: SourceReadAuthorizationOptions,
+  ) {
+    const live = requireLiveCaller(yield* loadLiveCallerByBinding(identity.bindingId), identity);
+    if (!live.ok) return live.decision;
+    const { caller } = live;
+    if (
+      live.hasConversation ||
+      !(yield* hasRoomAutomationSourceReadInTx(caller, source, options?.automationAdmission))
+    ) {
+      return deny("room_membership_denied");
+    }
+    return caller.projectId === null
+      ? allowExodus
+      : yield* authorizeProjectScope(caller, caller.projectId);
+  },
+);
 
 // New resources can outlive the Room delivery binding that originally made them visible.
 const requiresRoomMembership = (source: SourceRef) =>
@@ -363,11 +380,9 @@ const authorizeSourceOwner = Effect.fn("ExodusSourceAuthorization.authorizeSourc
     case "project":
       return yield* authorizeProjectAccess(identity, source.owner.projectId);
     case "room":
-      return yield* authorizeRoomSource(
-        identity,
-        source.owner.roomId,
-        requiresRoomMembership(source),
-      );
+      return identity.kind === "ephemeral_worker"
+        ? yield* authorizeWorkerRoomSource(identity, source, options)
+        : yield* authorizeRoomSource(identity, source.owner.roomId, requiresRoomMembership(source));
     case "restricted_work":
       return yield* authorizeRestrictedWorkSource(identity, source.owner.workItemId, source);
   }
@@ -515,7 +530,7 @@ const authorizeProjectlessWorkerBinding = Effect.fn(
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ readonly cwd: string | null; readonly worktreePath: string | null }>`
     SELECT json_extract(snapshot.snapshot_json, '$.workspaceIdentity.cwd') AS cwd,
-           thread.worktree_path AS worktreePath
+           json_extract(thread.payload_json, '$.worktreePath') AS worktreePath
     FROM exodus_execution_snapshots AS snapshot
     JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = snapshot.thread_id
     WHERE snapshot.binding_id = ${bindingId}

@@ -132,16 +132,18 @@ const readClaimMembers = Effect.fn("ObservationExecution.readClaimMembers")(func
         event.source_revision AS revision, event.summary_title AS summaryTitle,
         event.occurred_at AS occurredAt
       FROM exodus_observation_events AS event
+      JOIN exodus_observation_changes AS change
+        ON change.event_id = event.event_id AND change.subscription_id = event.subscription_id
+      JOIN exodus_observation_subscriptions AS current_subscription
+        ON current_subscription.subscription_id = event.subscription_id
+        AND current_subscription.collection_generation = event.collection_generation
       JOIN exodus_source_refs AS source ON source.source_id = event.source_id
       WHERE event.event_id = ${eventId} AND event.subscription_id = ${delivery.subscriptionId}
         AND source.revision = event.source_revision AND source.deleted_at IS NULL
         AND source.owner_kind = ${subscription.ownerKind} AND source.owner_id = ${subscription.ownerId}
-        AND (${rule.resumeAfterSequence} IS NULL OR EXISTS (
-          SELECT 1 FROM orchestration_events
-          WHERE aggregate_kind = 'exodus_observation' AND sequence > ${rule.resumeAfterSequence}
-            AND json_extract(payload_json, '$.entity.entity') = 'event'
-            AND json_extract(payload_json, '$.entity.value.eventId') = event.event_id
-        ))
+        AND source.native_kind = 'environment_event' AND source.native_id = event.event_id
+        AND source.native_scope_id = event.subscription_id AND source.publication_status = 'committed'
+        AND (${rule.resumeAfterSequence} IS NULL OR change.sequence > ${rule.resumeAfterSequence})
     `;
     if (member === undefined) {
       if (subscription.ownerKind === "user_private")
