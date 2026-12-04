@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-export const automationResumeFactSequence = Effect.gen(function* () {
+export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   // Use the first fact demonstrably past the old fence. A current-version execution
   // bucket also proves its members passed the queue's fence, even after replay pruning.
