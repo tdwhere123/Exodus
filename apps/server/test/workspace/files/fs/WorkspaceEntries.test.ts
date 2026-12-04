@@ -806,6 +806,34 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
       }),
     );
 
+    it.effect("does not return content from a sibling project in the same repository", () =>
+      Effect.gen(function* () {
+        const repo = yield* makeTempDir({
+          prefix: "t3code-workspace-content-boundary-",
+          git: true,
+        });
+        const path = yield* Path.Path;
+        const alpha = path.join(repo, "alpha");
+        yield* writeTextFile(repo, "alpha/notes.ts", "alpha-only-token\n");
+        yield* writeTextFile(repo, "beta/notes.ts", "beta-only-token\n");
+
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+        const result = yield* workspaceEntries.searchContents({
+          cwd: alpha,
+          query: "only-token",
+          limit: 100,
+          caseSensitive: true,
+          wholeWord: false,
+          useRegex: false,
+        });
+
+        expect(result.matches.map((match) => match.path)).toEqual(["notes.ts"]);
+        expect(result.matches.some((match) => match.lineContent.includes("beta-only-token"))).toBe(
+          false,
+        );
+      }),
+    );
+
     it.effect("finds later whole-word matches in a file after rejected raw matches", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTempDir({ prefix: "t3code-workspace-content-late-whole-word-" });

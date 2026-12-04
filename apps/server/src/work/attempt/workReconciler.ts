@@ -542,6 +542,30 @@ const make = Effect.gen(function* () {
       for (const row of unresolved) yield* settle(row.threadId);
     }).pipe(Effect.retry(Schedule.spaced("1 second"))),
   );
+  // A cancel whose stop fails, and whose run then emits nothing, is invisible to the event
+  // stream. Keep asking until the attempt is terminal.
+  yield* Effect.forkScoped(
+    Effect.gen(function* () {
+      yield* awaitStartupRecovery;
+      const pending = yield* sql<{ readonly threadId: ThreadId }>`
+        SELECT snapshot.thread_id AS threadId
+        FROM exodus_work_attempts attempt
+        JOIN exodus_work_items item ON item.work_item_id = attempt.work_item_id
+        JOIN exodus_execution_snapshots snapshot
+          ON snapshot.snapshot_id = attempt.execution_snapshot_id
+        WHERE item.status = 'cancelled'
+          AND attempt.phase <> 'result_committed'
+          AND snapshot.run_id IS NOT NULL
+      `;
+      for (const row of pending) {
+        yield* settle(row.threadId).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Cancelled worker stop will be retried", cause),
+          ),
+        );
+      }
+    }).pipe(Effect.repeat(Schedule.spaced("1 second"))),
+  );
   yield* events.streamApplicationEvents({ afterSequence }).pipe(
     Stream.runForEach((stored) => {
       if (!("event" in stored)) return Effect.void;

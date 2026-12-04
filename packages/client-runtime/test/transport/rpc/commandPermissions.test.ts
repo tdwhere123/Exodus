@@ -32,7 +32,10 @@ import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
 import { EnvironmentRegistry } from "../../../src/host/connection/supervisor/registry.ts";
 import { createCommandPermissions } from "../../../src/transport/rpc/commandPermissions.ts";
 import { createEnvironmentRpcCommand, runAtomCommand } from "../../../src/transport/rpc/runtime.ts";
-import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../../../src/host/connection/model/model.ts";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  BearerConnectionTarget,
+} from "../../../src/host/connection/model/model.ts";
 import { createPeerLinkEnvironmentAtoms } from "../../../src/host/connection/peer/peerLinks.ts";
 
 vi.mock("../../../src/access/session/session.ts", () => ({
@@ -227,6 +230,7 @@ describe("command permissions", () => {
     WS_METHODS.workflowsAnswer,
     WS_METHODS.workflowsResume,
     WS_METHODS.workflowsCancel,
+    WS_METHODS.workflowsStart,
   ])("uses the target grant for both availability and execution of %s", (method) =>
     Effect.gen(function* () {
       const registry = yield* setup;

@@ -6,6 +6,7 @@ import type { Rpc, RpcGroup } from "effect/rpc";
 import * as Stream from "effect/Stream";
 
 import type * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
+import { startHumanWorkflow as startWorkflow } from "../../../workflow/run/humanWorkflowStart.ts";
 import * as IssueService from "../../../workspace/source-control/issue/IssueService.ts";
 import * as IssueTrackerConnections from "../../../workspace/source-control/issue/IssueTrackerConnections.ts";
 import * as ThreadIssueService from "../../../execution/engine/threads/ThreadIssueService.ts";
@@ -129,6 +130,7 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
       workflows.resume(input.runId).pipe(Effect.mapError(toWorkflowRequestError)),
     [WS_METHODS.workflowsCancel]: (input) =>
       workflows.cancel(input.runId, input.reason).pipe(Effect.mapError(toWorkflowRequestError)),
+    [WS_METHODS.workflowsStart]: (input) => startWorkflow(workflows, deps.currentSession, input),
     [WS_METHODS.workflowsGetDefinition]: (_input) => workflowDefinitions.read,
     [WS_METHODS.workflowsSaveDefinition]: (input) =>
       workflowDefinitions.save(input.name, input.source),

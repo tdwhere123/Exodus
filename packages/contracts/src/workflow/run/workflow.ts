@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 
+import { ProjectId } from "../../protocol/identity/baseSchemas.ts";
+import { BotId } from "../../protocol/identity/ids.ts";
 import { IssueRef } from "../../workspace/source-control/issue/issue.ts";
 import { PullRequestRef } from "../../workspace/source-control/pull-request/pullRequestModel.ts";
 
@@ -216,6 +218,22 @@ export const WorkflowRunCancelInput = Schema.Struct({
   runId: Schema.String,
   reason: Schema.optional(Schema.String),
 });
+
+/** A host start of a registered workflow. The Bot and project must match the definition. */
+export const WorkflowStartInput = Schema.Struct({
+  workflow: Schema.NonEmptyString,
+  input: Schema.optional(Schema.Json),
+  idempotencyKey: Schema.NonEmptyString,
+  version: Schema.optional(Schema.Number),
+  responsibleBotId: Schema.NullOr(BotId),
+  projectId: Schema.NullOr(ProjectId),
+});
+export type WorkflowStartInput = typeof WorkflowStartInput.Type;
+
+export const WorkflowStartResult = Schema.Struct({
+  runId: Schema.String,
+});
+export type WorkflowStartResult = typeof WorkflowStartResult.Type;
 
 export class WorkflowRequestError extends Schema.TaggedError<WorkflowRequestError>()(
   "WorkflowRequestError",

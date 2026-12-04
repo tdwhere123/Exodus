@@ -111,6 +111,7 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   readonly hasConversation?: boolean;
   readonly requestedToolIds?: ReadonlyArray<ToolId> | undefined;
 }) {
+  // task_status stays out of this set. systemWakeSnapshot is the only writer that adds it.
   const worker = input.kind === "ephemeral_worker";
   const tools = [...discoveryTools, ...presentationTools, ...workerBaseMcpTools];
   if (!worker || input.hasConversation === true) tools.push(mcp("exodus_ui"));

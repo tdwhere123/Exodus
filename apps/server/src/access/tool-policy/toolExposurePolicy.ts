@@ -285,6 +285,13 @@ export function resolveToolExposureTier(
     return entry.nativeDirect ? "direct" : "deferred";
   }
   if (session.kind === "ephemeral_worker" && !entry.allowEphemeralWorker) return "forbidden";
+  // Standing frozen admission never includes task_status. A wake snapshot is the only writer
+  // that puts it in allowedToolIds; an open project grant is not a grant for this tool.
+  if (toolName === "task_status" && isExodusExecutionKind(session.kind)) {
+    if (session.allowedToolIds === undefined) return "forbidden";
+    if (PERSONA_BEARING_KINDS.has(session.kind) && session.projectId === null) return "direct";
+    return session.projectId !== null && session.hasActiveProjectGrant ? "deferred" : "forbidden";
+  }
   if (entry.category === "conversation_core") return "direct";
   if (
     entry.category === "conversation_rich" ||
@@ -294,14 +301,6 @@ export function resolveToolExposureTier(
     return "deferred";
   }
   if (PROJECT_SCOPED_CATEGORIES.has(entry.category)) {
-    if (
-      toolName === "task_status" &&
-      PERSONA_BEARING_KINDS.has(session.kind) &&
-      session.projectId === null &&
-      session.allowedToolIds !== undefined
-    ) {
-      return "direct";
-    }
     return session.projectId !== null && session.hasActiveProjectGrant ? "deferred" : "forbidden";
   }
   return "forbidden";
