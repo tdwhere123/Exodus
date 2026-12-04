@@ -213,7 +213,12 @@
 }
 
 .wco {
-  --native-titlebar-height: env(titlebar-area-height, 0px);
+  --desktop-window-controls-inset: env(titlebar-area-x, 0px);
+  --desktop-window-controls-trailing-inset: max(
+    0px,
+    calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 0px))
+  );
+  --native-titlebar-height: calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 40px));
 }
 .electron-windows {
   --desktop-window-right-resize-inset: 6px;

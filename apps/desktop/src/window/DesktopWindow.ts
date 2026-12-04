@@ -57,8 +57,8 @@ class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyE
     return "Could not copy the context-menu image.";
   }
 }
-// Match --workspace-topbar-height in apps/web/src/index.css; native macOS buttons stay 14 points at any zoom.
-const MACOS_WORKSPACE_TOPBAR_HEIGHT = 52;
+// Match [data-ex-shell-topbar] in apps/web/src/shell/shell.css.
+const MACOS_SHELL_TOPBAR_HEIGHT = 38;
 const MACOS_WINDOW_BUTTON_RADIUS = 7;
 
 function parseMailtoAddress(rawUrl: string): Option.Option<string> {
@@ -76,15 +76,19 @@ function parseMailtoAddress(rawUrl: string): Option.Option<string> {
   }
 }
 
+function macosWindowButtonPosition(zoomFactor: number): Electron.Point {
+  return {
+    x: 16,
+    y: Math.max(
+      0,
+      Math.round((MACOS_SHELL_TOPBAR_HEIGHT * zoomFactor) / 2 - MACOS_WINDOW_BUTTON_RADIUS),
+    ),
+  };
+}
+
 function syncMacosWindowButtons(window: Electron.BrowserWindow): void {
   if (window.isDestroyed() || window.isFullScreen()) return;
-  window.setWindowButtonPosition({
-    x: 16,
-    y: Math.round(
-      (MACOS_WORKSPACE_TOPBAR_HEIGHT * window.webContents.getZoomFactor()) / 2 -
-        MACOS_WINDOW_BUTTON_RADIUS,
-    ),
-  });
+  window.setWindowButtonPosition(macosWindowButtonPosition(window.webContents.getZoomFactor()));
 }
 
 const TITLEBAR_COLOR = "#01000000"; // #00000000 does not work correctly on Linux
@@ -328,10 +332,7 @@ function getWindowTitleBarOptions(
   if (platform === "darwin") {
     return {
       titleBarStyle: "hiddenInset",
-      trafficLightPosition: {
-        x: 16,
-        y: MACOS_WORKSPACE_TOPBAR_HEIGHT / 2 - MACOS_WINDOW_BUTTON_RADIUS,
-      },
+      trafficLightPosition: macosWindowButtonPosition(1),
     };
   }
 

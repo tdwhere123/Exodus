@@ -5,6 +5,9 @@ function isWindowsPlatform(platform: string): boolean {
 const WCO_CLASS_NAME = "wco";
 const ELECTRON_CLASS_NAME = "electron";
 const ELECTRON_WINDOWS_CLASS_NAME = "electron-windows";
+const LEFT_INSET = "--desktop-window-controls-inset";
+const RIGHT_INSET = "--desktop-window-controls-trailing-inset";
+const TITLEBAR_HEIGHT = "--native-titlebar-height";
 
 interface WindowControlsOverlayLike {
   readonly visible: boolean;
@@ -17,38 +20,45 @@ interface NavigatorWithWindowControlsOverlay extends Navigator {
   readonly windowControlsOverlay?: WindowControlsOverlayLike;
 }
 
-function getWindowControlsOverlay(): WindowControlsOverlayLike | null {
-  if (typeof navigator === "undefined") {
-    return null;
-  }
-
-  return (navigator as NavigatorWithWindowControlsOverlay).windowControlsOverlay ?? null;
-}
-
-function onWindowControlsOverlayGeometryChange(listener: () => void): () => void {
-  const overlay = getWindowControlsOverlay();
-  if (!overlay) {
-    return () => {};
-  }
-
-  overlay.addEventListener("geometrychange", listener);
-  return () => {
-    overlay.removeEventListener("geometrychange", listener);
-  };
-}
-
 export function syncDocumentWindowControlsOverlayClass(): () => void {
-  if (typeof document === "undefined") {
+  if (typeof window === "undefined" || typeof document === "undefined") {
     return () => {};
   }
 
-  const overlay = getWindowControlsOverlay();
+  const overlay = (navigator as NavigatorWithWindowControlsOverlay).windowControlsOverlay;
+  if (!overlay) return () => {};
+
+  const { classList, style } = document.documentElement;
+  const clearGeometry = () => {
+    style.removeProperty(LEFT_INSET);
+    style.removeProperty(RIGHT_INSET);
+    style.removeProperty(TITLEBAR_HEIGHT);
+  };
   const update = () => {
-    document.documentElement.classList.toggle(WCO_CLASS_NAME, overlay !== null && overlay.visible);
+    classList.toggle(WCO_CLASS_NAME, overlay.visible);
+    if (overlay.visible) {
+      const { x, y, width, height } = overlay.getTitlebarAreaRect();
+      if (width > 0 && height > 0) {
+        style.setProperty(LEFT_INSET, `${Math.max(0, x)}px`);
+        style.setProperty(RIGHT_INSET, `${Math.max(0, window.innerWidth - x - width)}px`);
+        style.setProperty(TITLEBAR_HEIGHT, `${y + height}px`);
+        return;
+      }
+    }
+
+    // An empty rectangle must not override Chromium's CSS geometry during a transition.
+    clearGeometry();
   };
 
   update();
-  return onWindowControlsOverlayGeometryChange(update);
+  overlay.addEventListener("geometrychange", update);
+  window.addEventListener("resize", update);
+  return () => {
+    window.removeEventListener("resize", update);
+    overlay.removeEventListener("geometrychange", update);
+    classList.remove(WCO_CLASS_NAME);
+    clearGeometry();
+  };
 }
 
 function getElectronPlatformClassNames(

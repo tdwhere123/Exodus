@@ -47,7 +47,7 @@ import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.ts";
+import { SNAP_SHOT_EVENT_CHANNEL, WINDOW_FULLSCREEN_STATE_CHANNEL } from "../ipc/channels.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import {
@@ -822,6 +822,56 @@ describe("DesktopWindow", () => {
     }),
   );
 
+  it.effect("centers macOS traffic lights in the shell bar through zoom and fullscreen", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const createdWindowOptions: Electron.BrowserWindowConstructorOptions[] = [];
+      const layer = layerTest({
+        platform: "darwin",
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        createdWindowOptions,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        assert.equal(createdWindowOptions[0]?.titleBarStyle, "hiddenInset");
+        assert.deepEqual(createdWindowOptions[0]?.trafficLightPosition, { x: 16, y: 12 });
+
+        yield* desktopWindow.zoomMain("in");
+        assert.deepEqual(fakeWindow.setWindowButtonPosition.mock.lastCall, [{ x: 16, y: 14 }]);
+
+        const enterFullscreen = fakeWindow.windowListeners.get("enter-full-screen");
+        const leaveFullscreen = fakeWindow.windowListeners.get("leave-full-screen");
+        if (!enterFullscreen || !leaveFullscreen) {
+          return yield* Effect.die("Fullscreen listeners were not registered");
+        }
+        fakeWindow.isFullScreen.mockReturnValue(true);
+        enterFullscreen();
+        assert.deepEqual(vi.mocked(fakeWindow.window.webContents.send).mock.lastCall, [
+          WINDOW_FULLSCREEN_STATE_CHANNEL,
+          true,
+        ]);
+        yield* desktopWindow.zoomMain("reset");
+        assert.lengthOf(fakeWindow.setWindowButtonPosition.mock.calls, 1);
+
+        fakeWindow.isFullScreen.mockReturnValue(false);
+        leaveFullscreen();
+        assert.deepEqual(fakeWindow.setWindowButtonPosition.mock.lastCall, [{ x: 16, y: 12 }]);
+        assert.deepEqual(vi.mocked(fakeWindow.window.webContents.send).mock.lastCall, [
+          WINDOW_FULLSCREEN_STATE_CHANNEL,
+          false,
+        ]);
+
+        vi.mocked(fakeWindow.window.webContents.getZoomFactor).mockReturnValue(0.25);
+        yield* desktopWindow.zoomMain("out");
+        assert.deepEqual(fakeWindow.setWindowButtonPosition.mock.lastCall, [{ x: 16, y: 0 }]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("zooms the app from Ctrl+wheel like the menu does", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();
@@ -1367,6 +1417,9 @@ describe("DesktopWindow", () => {
       assert.lengthOf(vi.mocked(framed.window.setTitleBarOverlay).mock.calls, 0);
       assert.deepEqual(vi.mocked(overlay.window.setBackgroundColor).mock.calls, [["#ffffff"]]);
       assert.lengthOf(vi.mocked(overlay.window.setTitleBarOverlay).mock.calls, 1);
+      assert.include(vi.mocked(overlay.window.setTitleBarOverlay).mock.lastCall?.[0], {
+        height: 40,
+      });
     }),
   );
 

@@ -35,16 +35,47 @@ exposeClerkBridge({ passkeys: true });
 // oxlint-disable-next-line exodus/no-global-process-runtime -- Electron exposes the client platform in its sandboxed preload process.
 const clientPlatform = process.platform;
 
-if (clientPlatform === "darwin") {
-  // Native buttons ignore Chromium zoom; reserve native points even after reload.
-  const syncWindowControlInset = () => {
-    document.documentElement.style.setProperty(
-      "--desktop-window-controls-inset",
-      `${90 / webFrame.getZoomFactor()}px`,
-    );
+function getWindowFullscreenState(): boolean {
+  return ipcRenderer.sendSync(IpcChannels.GET_WINDOW_FULLSCREEN_STATE_CHANNEL) === true;
+}
+
+function onWindowFullscreenStateChange(listener: (fullscreen: boolean) => void): () => void {
+  const handler = (_event: Electron.IpcRendererEvent, fullscreen: unknown) => {
+    if (typeof fullscreen === "boolean") listener(fullscreen);
   };
-  window.addEventListener("DOMContentLoaded", syncWindowControlInset, { once: true });
-  window.addEventListener("resize", syncWindowControlInset);
+  ipcRenderer.on(IpcChannels.WINDOW_FULLSCREEN_STATE_CHANNEL, handler);
+  return () => ipcRenderer.removeListener(IpcChannels.WINDOW_FULLSCREEN_STATE_CHANNEL, handler);
+}
+
+if (clientPlatform === "darwin") {
+  let fullscreen = false;
+  const syncMacosTitlebarGeometry = () => {
+    const style = document.documentElement?.style;
+    if (!style) return;
+    if (fullscreen) {
+      style.removeProperty("--macos-window-controls-inset");
+      style.removeProperty("--macos-titlebar-min-height");
+      return;
+    }
+
+    // The native traffic lights stay 14 points high at every Chromium zoom level.
+    const zoom = webFrame.getZoomFactor();
+    style.setProperty("--macos-window-controls-inset", `${90 / zoom}px`);
+    style.setProperty("--macos-titlebar-min-height", `${14 / zoom}px`);
+  };
+  window.addEventListener(
+    "DOMContentLoaded",
+    () => {
+      fullscreen = getWindowFullscreenState();
+      syncMacosTitlebarGeometry();
+    },
+    { once: true },
+  );
+  window.addEventListener("resize", syncMacosTitlebarGeometry);
+  onWindowFullscreenStateChange((state) => {
+    fullscreen = state;
+    syncMacosTitlebarGeometry();
+  });
 }
 
 const syncHtmlFullscreen = () => {
@@ -302,20 +333,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.removeListener(IpcChannels.QUIT_SHORTCUT_CHANNEL, wrappedListener);
     };
   },
-  getWindowFullscreenState: () =>
-    ipcRenderer.sendSync(IpcChannels.GET_WINDOW_FULLSCREEN_STATE_CHANNEL) === true,
+  getWindowFullscreenState,
   getWindowZoomFactor: () => webFrame.getZoomFactor(),
-  onWindowFullscreenStateChange: (listener) => {
-    const wrappedListener = (_event: Electron.IpcRendererEvent, fullscreen: unknown) => {
-      if (typeof fullscreen !== "boolean") return;
-      listener(fullscreen);
-    };
-
-    ipcRenderer.on(IpcChannels.WINDOW_FULLSCREEN_STATE_CHANNEL, wrappedListener);
-    return () => {
-      ipcRenderer.removeListener(IpcChannels.WINDOW_FULLSCREEN_STATE_CHANNEL, wrappedListener);
-    };
-  },
+  onWindowFullscreenStateChange,
   getUpdateState: () => ipcRenderer.invoke(IpcChannels.UPDATE_GET_STATE_CHANNEL),
   setUpdateChannel: (channel, minimumVersion) =>
     ipcRenderer.invoke(IpcChannels.UPDATE_SET_CHANNEL_CHANNEL, { channel, minimumVersion }),

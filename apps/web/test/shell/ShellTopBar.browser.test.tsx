@@ -1,9 +1,15 @@
+import "../../src/index.css";
+
 import { useState, useSyncExternalStore } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../render";
 import { InboxAnchor } from "~/domains/work/inbox/InboxAnchor";
+import {
+  syncDocumentElectronPlatformClasses,
+  syncDocumentWindowControlsOverlayClass,
+} from "~/host/desktop/windowControlsOverlay";
 import { createSpaceStore } from "~/space/spaceStore";
 import { IdentificationCard } from "~/ui/icons";
 import { DesktopWindowControls } from "~/shell/DesktopWindowControls";
@@ -12,6 +18,18 @@ import { WorkbenchToggle } from "~/shell/ShellTopBar";
 import { useWorkspaceSettingsShortcut } from "~/shell/workspace/useExodusWorkspaceActions";
 import { toggleWorkspaceResources } from "~/shell/workspace/workspaceViewPool";
 import { registerExodusViewManifests } from "~/space/exodusViewManifests";
+
+function SurfaceControls() {
+  return (
+    <>
+      <button type="button" data-ex-topbar-btn="" aria-label="Companion" aria-pressed={false}>
+        <IdentificationCard size={16} aria-hidden="true" />
+      </button>
+      <InboxAnchor pendingCount={3} runningCount={0} open={false} onToggle={() => {}} />
+      <WorkbenchToggle open onToggle={() => {}} />
+    </>
+  );
+}
 
 it("toggles the active Space's navigation from the titlebar", async () => {
   const store = createSpaceStore({ storage: null });
@@ -149,22 +167,16 @@ it.each([1440, 760])("keeps the three surface controls clear at %ipx", async (wi
   const shell = (maximized: boolean) => (
     <ExodusShell
       store={store}
-      topBarTrailingSlot={
-        <>
-          <button type="button" data-ex-topbar-btn="" aria-label="Companion" aria-pressed={false}>
-            <IdentificationCard size={16} aria-hidden="true" />
-          </button>
-          <InboxAnchor pendingCount={3} runningCount={0} open={false} onToggle={() => {}} />
-          <WorkbenchToggle open onToggle={() => {}} />
-        </>
-      }
+      topBarTrailingSlot={<SurfaceControls />}
       windowControlsSlot={<DesktopWindowControls {...actions} maximized={maximized} />}
     >
       <main />
     </ExodusShell>
   );
   try {
-    await using screen = await render(shell(false));
+    const container = document.createElement("div");
+    container.style.setProperty("--desktop-window-controls-trailing-inset", "138px");
+    await using screen = await render(shell(false), { container });
     const bar = screen.getByRole("banner");
     const controls = bar.getByRole("group", { name: "Window controls" });
     const companion = bar.getByRole("button", { name: "Companion" }).element();
@@ -212,5 +224,81 @@ it.each([1440, 760])("keeps the three surface controls clear at %ipx", async (wi
     expect(actions.onClose).toHaveBeenCalledOnce();
   } finally {
     store.dispose();
+  }
+});
+
+it.each([
+  { width: 460, platform: "Win32", direction: "ltr", nativeSide: "right" },
+  { width: 360, platform: "Linux", direction: "rtl", nativeSide: "left" },
+])("keeps the Inbox clear of the physical $nativeSide overlay in $direction", async (input) => {
+  await page.viewport(input.width, 800);
+  const viewportWidth = window.innerWidth;
+  const available =
+    input.nativeSide === "right"
+      ? new DOMRect(0, 0, viewportWidth - 138, 40)
+      : new DOMRect(124, 0, viewportWidth - 124, 40);
+  const overlay = Object.assign(new EventTarget(), {
+    visible: true,
+    getTitlebarAreaRect: vi.fn(() => new DOMRect()),
+  });
+  const original = Object.getOwnPropertyDescriptor(navigator, "windowControlsOverlay");
+  Object.defineProperty(navigator, "windowControlsOverlay", { configurable: true, value: overlay });
+  const stopPlatform = syncDocumentElectronPlatformClasses(input.platform);
+  const stopOverlay = syncDocumentWindowControlsOverlayClass();
+  const container = document.createElement("div");
+  container.id = "root";
+  container.dir = input.direction;
+  const shell = (settingsOpen: boolean) => (
+    <ExodusShell
+      settingsOpen={settingsOpen}
+      renderSettingsOverlay={() => <h1>Settings</h1>}
+      topBarTrailingSlot={<SurfaceControls />}
+    >
+      <main>Workspace</main>
+    </ExodusShell>
+  );
+
+  try {
+    await using screen = await render(shell(false), { container });
+    const bar = screen.getByRole("banner").element();
+    const cluster = screen.getByTestId("shell-topbar-right").element();
+    const inbox = screen.getByRole("button", { name: "Inbox, 3 waiting for you" });
+    const face = inbox.element().querySelector("[data-slot=inbox-anchor-face]")!;
+
+    // With neither a native rectangle nor CSS env values, the bar has no safe horizontal area yet.
+    expect(cluster.getBoundingClientRect().width).toBe(0);
+
+    overlay.getTitlebarAreaRect.mockReturnValue(available);
+    overlay.dispatchEvent(new Event("geometrychange"));
+    expect(bar.getBoundingClientRect().height).toBe(available.height);
+    const assertClearance = () => {
+      const clusterBounds = cluster.getBoundingClientRect();
+      const clearance =
+        input.nativeSide === "right"
+          ? available.right - clusterBounds.right
+          : clusterBounds.left - available.left;
+      expect(clearance).toBe(10);
+      for (const element of [inbox.element(), face]) {
+        const bounds = element.getBoundingClientRect();
+        expect(bounds.left).toBeGreaterThanOrEqual(available.left + 10);
+        expect(bounds.right).toBeLessThanOrEqual(available.right - 10);
+      }
+    };
+
+    expect(inbox.element().getBoundingClientRect().width).toBe(28);
+    assertClearance();
+    await userEvent.hover(inbox);
+    await expect.poll(() => face.getBoundingClientRect().width).toBeGreaterThan(48);
+    assertClearance();
+
+    await screen.rerender(shell(true));
+    await expect.element(inbox).not.toBeInTheDocument();
+    const settings = screen.getByRole("heading", { name: "Settings" }).element().parentElement!;
+    expect(settings.getBoundingClientRect().top).toBe(bar.getBoundingClientRect().bottom);
+  } finally {
+    stopOverlay();
+    stopPlatform();
+    if (original) Object.defineProperty(navigator, "windowControlsOverlay", original);
+    else Reflect.deleteProperty(navigator, "windowControlsOverlay");
   }
 });

@@ -21,14 +21,23 @@
 }
 
 [data-ex-shell-topbar] {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  height: 38px;
-  min-height: 38px;
-  padding-inline-start: calc(10px + var(--desktop-window-controls-inset, 0px));
-  padding-inline-end: calc(10px + var(--desktop-window-controls-trailing-inset, 0px));
+  height: max(38px, var(--native-titlebar-height, 0px), var(--macos-titlebar-min-height, 0px));
+  padding-left: calc(
+    10px + var(--desktop-window-controls-inset, var(--macos-window-controls-inset, 0px))
+  );
+  /* Native bounds are viewport-relative. The Windows root already reserves its resize gutter. */
+  padding-right: calc(
+    10px +
+      max(
+        0px,
+        var(--desktop-window-controls-trailing-inset, 0px) -
+          var(--desktop-window-right-resize-inset, 0px)
+      )
+  );
   -webkit-app-region: drag;
   flex: 0 0 auto;
   background-color: var(--ex-rail);
@@ -49,7 +58,10 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  justify-self: start;
   min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 [data-ex-shell-topbar]:has([data-ex-window-controls-slot]) {
@@ -72,6 +84,12 @@
   gap: 4px;
   flex: none;
   -webkit-app-region: no-drag;
+}
+
+[data-ex-shell-topbar-right] {
+  min-width: 0;
+  justify-content: end;
+  overflow-x: clip;
 }
 
 [data-ex-shell-topbar-left] > [data-ex-icon-btn] {
