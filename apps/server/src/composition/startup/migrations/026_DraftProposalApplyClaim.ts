@@ -20,6 +20,7 @@ export default Effect.gen(function* () {
       author_label TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('pending', 'applying', 'applied', 'rejected', 'stale')),
       claim_digest TEXT,
+      claim_revision TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       CHECK (patch IS NOT NULL OR content IS NOT NULL),
@@ -49,11 +50,11 @@ export default Effect.gen(function* () {
     INSERT INTO exodus_draft_proposals_next (
       proposal_id, environment_id, resource_kind, project_id, relative_path, cwd, document_id,
       base_digest, patch, content, author_kind, author_bot_id, author_label, status, claim_digest,
-      created_at, updated_at
+      claim_revision, created_at, updated_at
     )
     SELECT proposal_id, environment_id, resource_kind, project_id, relative_path, cwd, document_id,
       base_digest, patch, content, author_kind, author_bot_id, author_label, status, NULL,
-      created_at, updated_at
+      NULL, created_at, updated_at
     FROM exodus_draft_proposals
   `;
   yield* sql`DROP TABLE exodus_draft_proposals`;

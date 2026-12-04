@@ -194,6 +194,10 @@ it.effect("applies a patch-only draft through compare-and-swap", () =>
     });
     const applied = yield* drafts.review({ proposalId: proposal.proposalId, decision: "apply" });
     expect(applied.status).toBe("applied");
+    expect(proposal.updatedAt.includes("#")).toBe(false);
+    expect(Number.isNaN(Date.parse(proposal.updatedAt))).toBe(false);
+    expect(applied.updatedAt.includes("#")).toBe(false);
+    expect(Number.isNaN(Date.parse(applied.updatedAt))).toBe(false);
     expect(yield* fs.readFileString(path.join(cwd, "note.txt"))).toBe("draft\n");
   }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
 );
@@ -785,10 +789,13 @@ it.effect("a stale recovery cannot clear a claim a newer apply already holds", (
       const applied = yield* Fiber.join(applying);
       expect(Exit.isSuccess(applied)).toBe(true);
       expect(yield* fs.readFileString(path.join(cwd, "note.txt"))).toBe("draft\n");
-      const [row] = yield* sql<{ status: string }>`
-        SELECT status FROM exodus_draft_proposals WHERE proposal_id = 'proposal-stale-recovery'
+      const [row] = yield* sql<{ status: string; updatedAt: string; claimRevision: string | null }>`
+        SELECT status, updated_at AS updatedAt, claim_revision AS claimRevision
+        FROM exodus_draft_proposals WHERE proposal_id = 'proposal-stale-recovery'
       `;
       expect(row?.status).toBe("applied");
+      expect(row?.updatedAt.includes("#")).toBe(false);
+      expect(row?.claimRevision?.includes("#")).toBe(true);
     }).pipe(
       Effect.provide(DraftProposalStore.layer),
       Effect.provide(pauseRecovery),

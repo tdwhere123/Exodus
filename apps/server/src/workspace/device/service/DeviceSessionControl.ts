@@ -18,12 +18,18 @@ interface AgentOp {
   readonly completed: Deferred.Deferred<void>;
 }
 
+/** The slot this call seized. `epoch` stays that seize even if the live slot moves while cleanup runs. */
+export interface SeizedDeviceControl {
+  readonly snapshot: DeviceControlSnapshot;
+  readonly epoch: number;
+}
+
 export interface DeviceSessionControl {
   readonly take: (input: {
     readonly viewerId: string;
     readonly deviceId: string;
     readonly hostId?: string | undefined;
-  }) => Effect.Effect<DeviceControlSnapshot, DeviceControlInterrupted>;
+  }) => Effect.Effect<SeizedDeviceControl, DeviceControlInterrupted>;
   readonly release: (input: {
     readonly viewerId: string;
     readonly deviceId: string;
@@ -97,20 +103,25 @@ export const makeDeviceSessionControl = Effect.gen(function* () {
         ...ops.map((op) => op.completed),
       ];
       const sameViewer = current?.controllerId === input.viewerId;
+      const epoch = (current?.epoch ?? 0) + (sameViewer ? 0 : 1);
       if (!sameViewer) {
         slots.set(input.deviceId, {
           controllerId: input.viewerId,
           ...(input.hostId === undefined ? {} : { hostId: input.hostId }),
-          epoch: (current?.epoch ?? 0) + 1,
+          epoch,
           ...(launcherHandoffArmed.has(input.deviceId) ? { handoff: "pending" as const } : {}),
         });
       }
       if (waiting.length > 0) handoffs.set(input.deviceId, waiting);
-      return { _tag: "taken" as const, ops, waiting, changed: !sameViewer };
+      return { _tag: "taken" as const, ops, waiting, changed: !sameViewer, epoch, snapshot: snapshot() };
     });
     if (seized._tag === "occupied") {
       return yield* new DeviceControlInterrupted({ deviceId: input.deviceId, reason: "occupied" });
     }
+    const stillSeized = () => {
+      const slot = slots.get(input.deviceId);
+      return slot?.epoch === seized.epoch && slot.controllerId === input.viewerId;
+    };
     yield* Effect.forEach(
       seized.ops,
       (op) =>
@@ -122,18 +133,23 @@ export const makeDeviceSessionControl = Effect.gen(function* () {
     );
     if (seized.waiting.length === 0) {
       if (seized.changed) yield* publish();
-      return snapshot();
+      return { snapshot: seized.snapshot, epoch: seized.epoch };
     }
     const waited = yield* Effect.forEach(seized.waiting, (done) => Deferred.await(done), {
       concurrency: "unbounded",
       discard: true,
     }).pipe(Effect.exit);
-    if (Exit.isFailure(waited)) return { ...snapshot(), handoff: "pending" as const };
+    if (!stillSeized()) {
+      return yield* new DeviceControlInterrupted({ deviceId: input.deviceId, reason: "released" });
+    }
+    if (Exit.isFailure(waited)) {
+      return { snapshot: { ...seized.snapshot, handoff: "pending" as const }, epoch: seized.epoch };
+    }
     yield* Effect.sync(() => {
       if (handoffs.get(input.deviceId) === seized.waiting) handoffs.delete(input.deviceId);
     });
     yield* publish();
-    return snapshot();
+    return { snapshot: seized.snapshot, epoch: seized.epoch };
   });
 
   const release = Effect.fn("DeviceSessionControl.release")(function* (input: {

@@ -243,6 +243,8 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     ),
   installTool?: (tool: "hub" | "agent") => Effect.Effect<unknown, DeviceError>,
   launchers?: AgentDeviceLaunchers,
+  /** Finalizer of an agent run, after that run is interrupted and before control treats it as finished. */
+  agentCleanup?: Effect.Effect<void>,
 ) {
   const settings = yield* ServerSettings.ServerSettingsService;
   const digest = yield* Digest.Digest;
@@ -502,10 +504,8 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           }),
         );
       }),
-      agentTarget: Effect.fn("DeviceService.agentTarget")((input) =>
-        control.runAgent(
-          input.deviceId,
-          Effect.gen(function* () {
+      agentTarget: Effect.fn("DeviceService.agentTarget")((input) => {
+        const target = Effect.gen(function* () {
         const host = yield* resolveHost(input.hostId);
         const ready = yield* agentReadinessIfSupported(input.hostId);
         if (!ready)
@@ -555,9 +555,12 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           args: ["--config", configPath, "--session", session],
           installDirectory,
         };
-          }),
-        ),
-      ),
+        });
+        return control.runAgent(
+          input.deviceId,
+          agentCleanup === undefined ? target : target.pipe(Effect.ensuring(agentCleanup)),
+        );
+      }),
       agentLauncher: Effect.fn("DeviceService.agentLauncher")(function* ({
         targetArgs,
         ...target
@@ -616,7 +619,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
             }),
           ),
         );
-        const epoch = taken.devices.find((device) => device.deviceId === input.deviceId)?.epoch;
+        const epoch = taken.epoch;
         const { state } = yield* SynchronizedRef.get(stateRef);
         const released = yield* releaseLaunchers(
           state.sessions.filter(
@@ -631,13 +634,15 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
                 ?.epoch !== epoch,
           },
         ).pipe(Effect.exit);
-        const stillCurrent =
-          epoch !== undefined &&
-          control.settleLauncherHandoff(input.deviceId, epoch, Exit.isFailure(released));
+        const stillCurrent = control.settleLauncherHandoff(
+          input.deviceId,
+          epoch,
+          Exit.isFailure(released),
+        );
         if (stillCurrent) yield* control.republish();
         if (stillCurrent) return control.snapshot();
         return {
-          devices: taken.devices.map((device) =>
+          devices: taken.snapshot.devices.map((device) =>
             device.deviceId === input.deviceId
               ? { ...device, handoff: "pending" as const }
               : device,

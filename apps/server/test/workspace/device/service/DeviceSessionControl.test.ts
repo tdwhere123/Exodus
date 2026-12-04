@@ -22,9 +22,10 @@ it.effect("lets a human preempt an in-flight agent and block the next one", () =
     );
     yield* Deferred.await(started);
     const taken = yield* control.take({ viewerId: "person", deviceId: "phone" });
-    expect(taken.devices).toEqual([
+    expect(taken.snapshot.devices).toEqual([
       { deviceId: "phone", controllerId: "person", epoch: 1 },
     ]);
+    expect(taken.epoch).toBe(1);
     const interrupted = yield* Fiber.join(fiber).pipe(Effect.flip);
     expect(interrupted).toBeInstanceOf(DeviceControlInterrupted);
     expect(interrupted.reason).toBe("human-takeover");
@@ -153,8 +154,9 @@ it.effect("take succeeds only after delayed agent cleanup finishes", () =>
     yield* Deferred.succeed(releaseCleanup, undefined);
     yield* Deferred.await(cleaned);
     const taken = yield* Fiber.join(takeFiber);
-    expect(taken.handoff).toBeUndefined();
-    expect(taken.devices).toEqual([{ deviceId: "phone", controllerId: "person", epoch: 1 }]);
+    expect(taken.snapshot.handoff).toBeUndefined();
+    expect(taken.epoch).toBe(1);
+    expect(taken.snapshot.devices).toEqual([{ deviceId: "phone", controllerId: "person", epoch: 1 }]);
   }),
 );
 
@@ -177,8 +179,9 @@ it.effect("a second take by the same viewer waits for the handoff", () =>
     yield* Deferred.await(cleaned);
     const taken = yield* Fiber.join(first);
     const again = yield* Fiber.join(second);
-    expect(taken.handoff).toBeUndefined();
-    expect(again.handoff).toBeUndefined();
-    expect(again.devices).toEqual(taken.devices);
+    expect(taken.snapshot.handoff).toBeUndefined();
+    expect(again.snapshot.handoff).toBeUndefined();
+    expect(again.epoch).toBe(taken.epoch);
+    expect(again.snapshot.devices).toEqual(taken.snapshot.devices);
   }),
 );

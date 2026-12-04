@@ -39,6 +39,7 @@ interface DraftRow {
   readonly authorLabel: string;
   readonly status: DraftProposal["status"];
   readonly claimDigest?: string | null;
+  readonly claimRevision: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -209,7 +210,6 @@ const make = Effect.gen(function* () {
   const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
   const environmentId = yield* environment.getEnvironmentId;
   const changes = yield* PubSub.unbounded<DraftProposalSnapshot>();
-  /** Proposals whose Apply has claimed the row and not yet finished the write. */
   const liveClaims = new Set<string>();
   let revision = 0;
 
@@ -218,7 +218,8 @@ const make = Effect.gen(function* () {
       SELECT proposal_id AS proposalId, resource_kind AS resourceKind, project_id AS projectId,
         relative_path AS relativePath, cwd, document_id AS documentId, base_digest AS baseDigest,
         patch, content, author_kind AS authorKind, author_bot_id AS authorBotId,
-        author_label AS authorLabel, status, created_at AS createdAt, updated_at AS updatedAt
+        author_label AS authorLabel, status, claim_revision AS claimRevision, created_at AS createdAt,
+        updated_at AS updatedAt
       FROM exodus_draft_proposals
       WHERE environment_id = ${environmentId}
       ORDER BY created_at ASC
@@ -253,21 +254,21 @@ const make = Effect.gen(function* () {
     from: DraftRow["status"],
     to: DraftRow["status"],
     claimDigest: string | null,
-    expectedUpdatedAt?: string,
+    expectedClaimRevision: string | null,
   ) {
     revision += 1;
-    const now = `${DateTime.formatIso(yield* DateTime.now)}#${revision}`;
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const claimRevision = `${now}#${revision}`;
     const rows = yield* sql<{ proposalId: string }>`
       UPDATE exodus_draft_proposals
-      SET status = ${to}, claim_digest = ${claimDigest}, updated_at = ${now}
+      SET status = ${to}, claim_digest = ${claimDigest}, claim_revision = ${claimRevision}, updated_at = ${now}
       WHERE proposal_id = ${proposalId} AND environment_id = ${environmentId} AND status = ${from}
-        AND (${expectedUpdatedAt ?? null} IS NULL OR updated_at = ${expectedUpdatedAt ?? null})
+        AND claim_revision IS ${expectedClaimRevision}
       RETURNING proposal_id AS proposalId
     `;
-    return rows.length > 0 ? now : undefined;
+    return rows.length > 0 ? claimRevision : undefined;
   });
 
-  /** Bytes of a claimed file, or undefined when they cannot be verified. */
   const observedDigest = (cwd: string, relativePath: string) =>
     Effect.gen(function* () {
       const contained = yield* files.containWriteTarget({ cwd, relativePath }).pipe(Effect.option);
@@ -289,16 +290,16 @@ const make = Effect.gen(function* () {
     ) {
       return row;
     }
-    const observedAt = row.updatedAt;
+    const observedRevision = row.claimRevision;
     const digest = yield* observedDigest(row.cwd, row.relativePath);
     if (digest === undefined) return row;
     const next =
       digest === row.claimDigest ? "applied" : digest === row.baseDigest ? "pending" : "stale";
-    const moved = yield* transition(row.proposalId, "applying", next, null, observedAt).pipe(
+    const moved = yield* transition(row.proposalId, "applying", next, null, observedRevision).pipe(
       Effect.option,
     );
     if (Option.isNone(moved) || moved.value === undefined) return row;
-    return { ...row, status: next, claimDigest: null, updatedAt: moved.value };
+    return { ...row, status: next, claimDigest: null, claimRevision: moved.value };
   });
 
   const recoverApplying = Effect.fn("DraftProposalStore.recoverApplying")(function* () {
@@ -306,7 +307,7 @@ const make = Effect.gen(function* () {
       SELECT proposal_id AS proposalId, resource_kind AS resourceKind, project_id AS projectId,
         relative_path AS relativePath, cwd, document_id AS documentId, base_digest AS baseDigest,
         patch, content, author_kind AS authorKind, author_bot_id AS authorBotId,
-        author_label AS authorLabel, status, claim_digest AS claimDigest,
+        author_label AS authorLabel, status, claim_digest AS claimDigest, claim_revision AS claimRevision,
         created_at AS createdAt, updated_at AS updatedAt
       FROM exodus_draft_proposals
       WHERE environment_id = ${environmentId} AND status = 'applying'
@@ -338,7 +339,8 @@ const make = Effect.gen(function* () {
     yield* saved(sql`
       INSERT INTO exodus_draft_proposals (
         proposal_id, environment_id, resource_kind, project_id, relative_path, cwd, document_id,
-        base_digest, patch, content, author_kind, author_bot_id, author_label, status, created_at, updated_at
+        base_digest, patch, content, author_kind, author_bot_id, author_label, status, claim_revision,
+        created_at, updated_at
       ) VALUES (
         ${proposalId}, ${environmentId}, ${resource.kind},
         ${resource.kind === "workspace_file" ? resource.projectId : null},
@@ -346,7 +348,8 @@ const make = Effect.gen(function* () {
         ${resource.kind === "workspace_file" ? resource.cwd : null},
         ${resource.kind === "managed_document" ? resource.documentId : null},
         ${input.baseDigest}, ${input.patch ?? null}, ${input.content ?? null}, ${input.authorKind},
-        ${input.authorBotId ?? null}, ${input.authorLabel}, 'pending', ${now}, ${now}
+        ${input.authorBotId ?? null}, ${input.authorLabel}, 'pending', ${`${now}#${(revision += 1)}`},
+        ${now}, ${now}
       )
     `, proposalId);
     return yield* finish(proposalId);
@@ -357,7 +360,7 @@ const make = Effect.gen(function* () {
       SELECT proposal_id AS proposalId, resource_kind AS resourceKind, project_id AS projectId,
         relative_path AS relativePath, cwd, document_id AS documentId, base_digest AS baseDigest,
         patch, content, author_kind AS authorKind, author_bot_id AS authorBotId,
-        author_label AS authorLabel, status, claim_digest AS claimDigest,
+        author_label AS authorLabel, status, claim_digest AS claimDigest, claim_revision AS claimRevision,
         created_at AS createdAt, updated_at AS updatedAt
       FROM exodus_draft_proposals
       WHERE proposal_id = ${proposalId} AND environment_id = ${environmentId}
@@ -379,7 +382,7 @@ const make = Effect.gen(function* () {
     );
     if (current === undefined || current.digest !== row.baseDigest) {
       const marked = yield* saved(
-        transition(proposalId, "pending", "stale", null, row.updatedAt),
+        transition(proposalId, "pending", "stale", null, row.claimRevision),
         proposalId,
       );
       if (!marked) return yield* reject(proposalId, "not_pending");
@@ -396,16 +399,16 @@ const make = Effect.gen(function* () {
       row.content ?? (row.patch === null ? undefined : applyUnifiedPatch(previous.contents, row.patch));
     if (nextContents === undefined) return yield* reject(proposalId, "write_failed");
     const claimDigest = contentDigest(nextContents);
-    const claimedAt = yield* saved(
-      transition(proposalId, "pending", "applying", claimDigest, row.updatedAt),
+    const claimedRevision = yield* saved(
+      transition(proposalId, "pending", "applying", claimDigest, row.claimRevision),
       proposalId,
     );
-    if (claimedAt === undefined) return yield* reject(proposalId, "not_pending");
+    if (claimedRevision === undefined) return yield* reject(proposalId, "not_pending");
     const claimedRow: DraftRow = {
       ...row,
       status: "applying",
       claimDigest,
-      updatedAt: claimedAt,
+      claimRevision: claimedRevision,
     };
     liveClaims.add(proposalId);
     return yield* Effect.gen(function* () {
@@ -434,7 +437,7 @@ const make = Effect.gen(function* () {
         "applying",
         "applied",
         null,
-        claimedRow.updatedAt,
+        claimedRow.claimRevision,
       ).pipe(Effect.exit);
       if (Exit.isSuccess(committed) && committed.value) return yield* finish(proposalId);
       const settled = yield* reconcileClaim(claimedRow);
@@ -468,7 +471,7 @@ const make = Effect.gen(function* () {
     if (row.status !== "pending") return yield* reject(input.proposalId, "not_pending");
     if (input.decision === "reject") {
       const rejected = yield* saved(
-        transition(input.proposalId, "pending", "rejected", null, row.updatedAt),
+        transition(input.proposalId, "pending", "rejected", null, row.claimRevision),
         input.proposalId,
       );
       if (!rejected) return yield* reject(input.proposalId, "not_pending");
