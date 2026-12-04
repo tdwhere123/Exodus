@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { MessageId } from "@exodus/contracts/conversation";
 import {
   AutomationGrantId,
   CommandId,
@@ -282,7 +283,11 @@ it.live.each(["member removal", "grant revocation", "Bot archive"] as const)(
           sourceId: SourceId.make("unrelated-room-message"),
           revision: Revision.make(1),
           owner: { kind: "room", roomId: room.roomId },
-          locator: { kind: "room_message", roomId: room.roomId, messageId: "room-message" },
+          locator: {
+            kind: "room_message",
+            roomId: room.roomId,
+            messageId: MessageId.make("room-message"),
+          },
           author: { kind: "user" },
           digest: "room-history-digest",
           publicationStatus: "committed",
@@ -448,7 +453,7 @@ it.live(
           expect((yield* maintenance.pruneEventStore()).deletedEventCount).toBeGreaterThanOrEqual(
             3,
           );
-        }).pipe(Effect.provide(TestClock.layer()), Effect.provide(ProjectionMaintenance.layer));
+        }).pipe(Effect.provide([TestClock.layer(), ProjectionMaintenance.layer]));
         expect(yield* projectedFacts).toEqual([]);
         expect(
           yield* sql`SELECT event_id FROM exodus_observation_events WHERE event_id IN ${sql.in(ids)}`,

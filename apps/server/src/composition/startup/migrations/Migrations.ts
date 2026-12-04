@@ -29,13 +29,13 @@ import {
 } from "./engine/uniqueIndexes.ts";
 import ObservationTruthLedger from "./015_ObservationTruthLedger.ts";
 import ObservationLedgerHardening from "./016_ObservationLedgerHardening.ts";
-import ObservationLedgerGenerationRepair from "./017_ObservationLedgerGenerationRepair.ts";
+import ObservationLedgerGenerationRepair from "./domain/017_ObservationLedgerGenerationRepair.ts";
 import ConversationReadCursors from "./018_ConversationReadCursors.ts";
 import WorkerDispatchAndReports from "./019_WorkerDispatchAndReports.ts";
 import PersonaSelfHabitsSeed, { PersonaSeedStateDirectory } from "./020_PersonaSelfHabitsSeed.ts";
 import PersonaSelfHabitsBackfill from "./021_PersonaSelfHabitsBackfill.ts";
 import PersonaSelfHabitsSeedBlobs from "./022_PersonaSelfHabitsSeedBlobs.ts";
-import { automationResumeFactSequence } from "./domain/automationResumeFactSequence.ts";
+import AutomationResumeFactSequence from "./023_AutomationResumeFactSequence.ts";
 
 const migrationEntries = [
   [1, "EngineBaselineV2", EngineBaselineV2],
@@ -49,7 +49,7 @@ const migrationEntries = [
   [20, "PersonaSelfHabitsSeed", PersonaSelfHabitsSeed],
   [21, "PersonaSelfHabitsBackfill", PersonaSelfHabitsBackfill],
   [22, "PersonaSelfHabitsSeedBlobs", PersonaSelfHabitsSeedBlobs],
-  [23, "AutomationResumeFactSequence", automationResumeFactSequence],
+  [23, "AutomationResumeFactSequence", AutomationResumeFactSequence],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

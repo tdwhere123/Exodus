@@ -1977,19 +1977,23 @@ describe("runMigrations", () => {
   );
 });
 
-// The npm launcher reads the highest migration id from these file names.
 it.effect("registers every migration file", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const dir = path.join(import.meta.dirname, "../../../../src/composition/startup/migrations");
-    const files = (yield* fs.readDirectory(dir)).flatMap((name) => {
-      const match = /^(\d+)_(\w+)\.ts$/.exec(name);
+    const files = (yield* fs.readDirectory(dir, { recursive: true })).flatMap((name) => {
+      const match = /^(\d+)_(\w+)\.ts$/.exec(path.basename(name));
       return match ? [[Number(match[1]), match[2]] as const] : [];
     });
     assert.deepStrictEqual(
       files.toSorted(([a], [b]) => a - b),
       migrationManifest,
+    );
+    // The npm launcher reads the highest numbered file from the top-level directory.
+    assert.include(
+      yield* fs.readDirectory(dir),
+      `${String(BUILD_MIGRATION_HEAD).padStart(3, "0")}_${migrationManifest.at(-1)![1]}.ts`,
     );
   }).pipe(Effect.provide(NodeServices.layer)),
 );
