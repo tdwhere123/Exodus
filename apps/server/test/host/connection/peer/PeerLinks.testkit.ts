@@ -25,6 +25,7 @@ import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretS
 import * as CloudLink from "../../../../src/host/connection/relay/CloudLink.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
+import * as HostResources from "../../../../src/host/perception/telemetry/HostResources.ts";
 import * as ServerHttp from "../../../../src/transport/http/routes/http.ts";
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpSessionRegistry from "../../../../src/transport/mcp/server/McpSessionRegistry.ts";
@@ -153,6 +154,8 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
     // Fresh, so the peer never shares a toolkit or MCP server with the
     // environment that links to it in the same test.
     yield* HttpRouter.serve(layerRoutes, { disableListenLog: true, disableLogger: true }).pipe(
+      Layer.provide(HostResources.layer),
+      Layer.provide(ServerEnvironment.layer),
       Layer.provide(Layer.succeedContext(authContext)),
       Layer.fresh,
       Layer.build,

@@ -30,9 +30,12 @@ import * as DefectReporter from "../../host/diagnostics/tracing/DefectReporter.t
 import * as OtlpEndpointCheck from "../../host/diagnostics/tracing/OtlpEndpointCheck.ts";
 import { rpcInstrumentationLayer } from "../../host/diagnostics/tracing/RpcInstrumentation.ts";
 import * as ThreadIssueService from "../../execution/engine/threads/ThreadIssueService.ts";
+import * as BotHostGrants from "../../access/project-grants/BotHostGrants.ts";
 import * as PeerClientPairing from "../../host/connection/peer/PeerClientPairing.ts";
+import * as ExecutionHostRegistry from "../../host/connection/peer/ExecutionHostRegistry.ts";
 import * as PeerLinkRequests from "../../host/connection/peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../host/connection/peer/PeerLinks.ts";
+import * as SshManagedPeer from "../../host/connection/peer/SshManagedPeer.ts";
 import * as PeerThreadRelay from "../../host/connection/peer/PeerThreadRelay.ts";
 import * as ServerBrowser from "../../workspace/preview/browser/ServerBrowser.ts";
 import * as DeviceService from "../../workspace/device/service/DeviceService.ts";
@@ -167,6 +170,9 @@ export const layer = Layer.unwrap(
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
+    const sshPeers = yield* SshManagedPeer.SshManagedPeer;
+    const executionHosts = yield* ExecutionHostRegistry.ExecutionHostRegistry;
+    const botHostGrants = yield* BotHostGrants.BotHostGrants;
     const sql = yield* SqlClient.SqlClient;
     const writerLeases = yield* ResourceWriterLease.ResourceWriterLease;
     const draftProposals = yield* DraftProposalStore.DraftProposalStore;
@@ -257,7 +263,14 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
-              Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing),
+                  Layer.succeed(SshManagedPeer.SshManagedPeer, sshPeers),
+                  Layer.succeed(ExecutionHostRegistry.ExecutionHostRegistry, executionHosts),
+                  Layer.succeed(BotHostGrants.BotHostGrants, botHostGrants),
+                ),
+              ),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

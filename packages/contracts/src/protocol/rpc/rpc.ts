@@ -4,6 +4,7 @@ import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 import { EnvironmentAuthorizationError } from "../../access/session/auth.ts";
 import { ExodusCommandRpcGroup, ExodusQueryRpcGroup } from "./exodusRpc.ts";
 import { collaborationRpcs } from "./rpcCollaboration.ts";
+import { executionHostRpcs } from "./rpcExecutionHosts.ts";
 import { WsSecretsAnswerRequestRpc, workflowAndScheduledTaskRpcs } from "./rpcDelegation.ts";
 import { previewAndDeviceRpcs, terminalRpcs } from "./rpcEnvironmentSurfaces.ts";
 import { executionRpcs } from "./rpcExecution.ts";
@@ -27,6 +28,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 
 export const CollaborationRpcGroup = RpcGroup.make(
   ...collaborationRpcs,
+  ...executionHostRpcs,
   ...workflowAndScheduledTaskRpcs,
   ...sourceControlRpcs,
 ).middleware(RpcScopeAuthorization);

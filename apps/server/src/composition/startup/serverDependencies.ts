@@ -51,7 +51,10 @@ import * as EnvironmentKeys from "../../host/connection/auth/environmentKeys.ts"
 import * as DirectEndpoints from "../../host/connection/endpoints/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "../../host/connection/endpoints/RemoteOpenTargets.ts";
 import * as ServerEnvironment from "../../host/connection/endpoints/ServerEnvironment.ts";
+import * as BotHostGrants from "../../access/project-grants/BotHostGrants.ts";
 import * as PeerClientPairing from "../../host/connection/peer/PeerClientPairing.ts";
+import * as ExecutionHostRegistry from "../../host/connection/peer/ExecutionHostRegistry.ts";
+import * as SshManagedPeer from "../../host/connection/peer/SshManagedPeer.ts";
 import * as PeerForwarding from "../../host/connection/peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../host/connection/peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../host/connection/peer/PeerLinks.ts";
@@ -670,7 +673,10 @@ export const makeServerRoutes = () =>
         Layer.provide(AuthHttp.layer),
         Layer.provide(McpOAuthHttp.layer.pipe(Layer.provide(McpOAuth.layer))),
         Layer.provide(
-          PeerClientPairingHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer)),
+          PeerClientPairingHttp.layer.pipe(
+            Layer.provide(PeerClientPairing.layerIssuer),
+            Layer.provide(RuntimeLayer.layerPhysicalAdmission),
+          ),
         ),
         Layer.provide(CloudHttp.layer),
         Layer.provide(OrchestrationHttp.layer),
@@ -751,6 +757,14 @@ export const makeServerRoutes = () =>
           PeerClientPairing.layer,
         ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(PeerLinks.layer)),
       ),
+      Layer.provide(
+        Layer.mergeAll(
+          SshManagedPeer.layer,
+          ExecutionHostRegistry.layer.pipe(Layer.provide(SshManagedPeer.layer)),
+          BotHostGrants.layer,
+        ).pipe(Layer.provide(PeerLinks.layer)),
+      ),
+      Layer.provide(RuntimeLayer.layerPhysicalAdmission),
       Layer.provide(
         SpeechService.layer.pipe(
           Layer.provide(layerServerSettings),

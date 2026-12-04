@@ -36,7 +36,7 @@ import ObservationLedgerGenerationRepair from "./domain/017_ObservationLedgerGen
 import ConversationReadCursors from "./018_ConversationReadCursors.ts";
 import WorkerDispatchAndReports from "./019_WorkerDispatchAndReports.ts";
 import PersonaSelfHabitsSeed, { PersonaSeedStateDirectory } from "./020_PersonaSelfHabitsSeed.ts";
-import PersonaSelfHabitsBackfill from "./021_PersonaSelfHabitsBackfill.ts";
+import PersonaSelfHabitsBackfill from "./engine/021_PersonaSelfHabitsBackfill.ts";
 import PersonaSelfHabitsSeedBlobs from "./engine/022_PersonaSelfHabitsSeedBlobs.ts";
 import AutomationResumeFactSequence from "./domain/023_AutomationResumeFactSequence.ts";
 import SourceChangeSequence from "./domain/024_SourceChangeSequence.ts";
@@ -47,6 +47,7 @@ import ExternalAccounts, {
   ensureExternalAccountProviderColumns,
   hasMissingExternalAccountProviderColumns,
 } from "./028_ExternalAccounts.ts";
+import HostGrantsAndBindingEnvironment from "./029_HostGrantsAndBindingEnvironment.ts";
 
 export const migrationEntries = [
   [1, "EngineBaselineV2", EngineBaselineV2],
@@ -66,6 +67,7 @@ export const migrationEntries = [
   [26, "DraftProposalApplyClaim", DraftProposalApplyClaim],
   [27, "WorkOriginConfirmation", WorkOriginConfirmation],
   [28, "ExternalAccounts", ExternalAccounts],
+  [29, "HostGrantsAndBindingEnvironment", HostGrantsAndBindingEnvironment],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

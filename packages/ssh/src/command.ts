@@ -3,6 +3,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Digest from "effect/crypto/Digest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import { Buffer } from "node:buffer";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -452,6 +453,25 @@ export const resolveSshTarget = Effect.fn("ssh/command.resolveSshTarget")(functi
       ),
     ),
   );
+});
+
+/** Copies a local exodus build to `$HOME/.exodus/runtime/pushed/exodus` on the target. */
+export const stageRemoteExecutable = Effect.fn("ssh/command.stageRemoteExecutable")(function* (
+  target: DesktopSshEnvironmentTarget,
+  localPath: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const bytes = yield* fs.readFile(localPath);
+  yield* runSshCommand(target, {
+    remoteCommandArgs: [
+      "sh",
+      "-c",
+      'mkdir -p "$HOME/.exodus/runtime/pushed" && base64 -d > "$HOME/.exodus/runtime/pushed/exodus" && chmod 755 "$HOME/.exodus/runtime/pushed/exodus"',
+    ],
+    stdin: Buffer.from(bytes).toString("base64"),
+    batchMode: "yes",
+    timeoutMs: 120_000,
+  });
 });
 
 /** The control path of the user's signed-in ControlMaster for `target`, or null when none is live. */

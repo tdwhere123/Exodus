@@ -30,6 +30,48 @@ export const authorizeGrantInTx = Effect.fn("ExodusSourceAuthorization.authorize
   return allowExodus;
 });
 
+const ceilingAllowsRead = (raw: string) => {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.includes("read");
+  } catch {
+    return false;
+  }
+};
+
+const authorizeHostGrantInTx = Effect.fn("ExodusSourceAuthorization.authorizeHostGrant")(
+  function* (botId: BotId, environmentId: string, projectId: ProjectId) {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{
+      readonly status: string;
+      readonly capability_ceiling_json: string;
+    }>`
+      SELECT status, capability_ceiling_json
+      FROM exodus_bot_host_grants
+      WHERE bot_id = ${botId}
+        AND environment_id = ${environmentId}
+        AND (project_id IS NULL OR project_id = ${projectId})
+    `;
+    if (rows.some((row) => row.status === "active" && ceilingAllowsRead(row.capability_ceiling_json))) {
+      return allowExodus;
+    }
+    if (rows.some((row) => row.status === "revoked")) return deny("host_grant_revoked");
+    return deny("host_grant_missing");
+  },
+);
+
+const authorizeCallerProjectInTx = Effect.fn("ExodusSourceAuthorization.authorizeCallerProject")(
+  function* (caller: ExecutionCallerContext, projectId: ProjectId) {
+    const sql = yield* SqlClient.SqlClient;
+    const [binding] = yield* sql<{ readonly environment_id: string }>`
+      SELECT environment_id FROM exodus_execution_bindings WHERE binding_id = ${caller.bindingId}
+    `;
+    const environmentId = binding?.environment_id ?? "local";
+    if (environmentId === "local") return yield* authorizeGrantInTx(caller.botId, projectId);
+    return yield* authorizeHostGrantInTx(caller.botId, environmentId, projectId);
+  },
+);
+
 export const authorizeProjectScopeReadOnlyInTx = Effect.fn(
   "ExodusSourceAuthorization.authorizeProjectScopeReadOnly",
 )(function* (caller: ExecutionCallerContext, targetProjectId: ProjectId) {
@@ -42,7 +84,7 @@ export const authorizeProjectScopeReadOnlyInTx = Effect.fn(
   if (caller.kind === "room_member" && caller.projectId !== targetProjectId) {
     return deny("source_scope_denied");
   }
-  return yield* authorizeGrantInTx(caller.botId, targetProjectId);
+  return yield* authorizeCallerProjectInTx(caller, targetProjectId);
 });
 
 const authorizeHistoryRoomSource = Effect.fn("HistorySourceAuthorization.authorizeRoom")(function* (
@@ -108,13 +150,13 @@ const authorizeHistoryThreadMessage = Effect.fn(
       `;
     if (binding === undefined) return deny("source_scope_denied");
     if (binding.project_id !== null) {
-      const grant = yield* authorizeGrantInTx(caller.botId, ProjectId.make(binding.project_id));
+      const grant = yield* authorizeCallerProjectInTx(caller, ProjectId.make(binding.project_id));
       if (grant.decision === "deny") return grant;
     }
     return allowExodus;
   }
 
-  const grant = yield* authorizeGrantInTx(caller.botId, source.owner.projectId);
+  const grant = yield* authorizeCallerProjectInTx(caller, source.owner.projectId);
   if (grant.decision === "deny") return grant;
   const [binding] = yield* sql<{ readonly ok: number }>`
       SELECT 1 AS ok
@@ -142,7 +184,7 @@ export const authorizeHistorySourceInTx = Effect.fn(
   }
   const location = source.metadata?.location;
   if (location?.kind === "project_relative") {
-    const locationGrant = yield* authorizeGrantInTx(caller.botId, location.projectId);
+    const locationGrant = yield* authorizeCallerProjectInTx(caller, location.projectId);
     if (locationGrant.decision === "deny") return locationGrant;
   }
   if (source.owner.kind === "room") {

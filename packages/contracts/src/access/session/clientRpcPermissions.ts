@@ -4,6 +4,7 @@ import {
   GitRunStackedActionInput,
 } from "../../workspace/source-control/git/git.ts";
 import {
+  AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthDiagnosticsReadScope,
   AuthEnvironmentMaintainScope,
@@ -162,6 +163,15 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.peerLinksAnswerRequest]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairClient]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
+  [WS_METHODS.sshHostsDiscover]: AuthAccessReadScope,
+  [WS_METHODS.sshHostsTest]: AuthAccessReadScope,
+  [WS_METHODS.executionHostsList]: AuthAccessReadScope,
+  [WS_METHODS.executionHostsResources]: AuthAccessReadScope,
+  [WS_METHODS.botHostGrantsList]: AuthAccessReadScope,
+  [WS_METHODS.sshHostsConnect]: AuthAccessWriteScope,
+  [WS_METHODS.sshHostsDisconnect]: AuthAccessWriteScope,
+  [WS_METHODS.botHostGrantsGrant]: AuthAccessWriteScope,
+  [WS_METHODS.botHostGrantsRevoke]: AuthAccessWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

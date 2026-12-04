@@ -99,6 +99,9 @@ const unchangedSchema = (rows: ReadonlyArray<SchemaEntry>) =>
         tbl_name !== "exodus_space_layout" &&
         tbl_name !== "exodus_draft_proposals" &&
         tbl_name !== "exodus_external_accounts" &&
+        tbl_name !== "exodus_execution_bindings" &&
+        tbl_name !== "exodus_bot_host_grants" &&
+        tbl_name !== "exodus_ssh_managed_peers" &&
         !revisedWorkerDispatchTables.has(tbl_name) &&
         (!revisedObservationTables.has(tbl_name) ||
           (type !== "table" &&
@@ -457,6 +460,7 @@ describe("runMigrations", () => {
         [26, "DraftProposalApplyClaim"],
         [27, "WorkOriginConfirmation"],
         [28, "ExternalAccounts"],
+        [29, "HostGrantsAndBindingEnvironment"],
       ]);
       assert.isFalse(yield* hasPendingMigrations);
     }).pipe(Effect.provide(sqlite)),
@@ -480,6 +484,7 @@ describe("runMigrations", () => {
         [26, "DraftProposalApplyClaim"],
         [27, "WorkOriginConfirmation"],
         [28, "ExternalAccounts"],
+        [29, "HostGrantsAndBindingEnvironment"],
       ]);
       assert.deepStrictEqual(
         yield* sql`SELECT name FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'`,
@@ -523,6 +528,7 @@ describe("runMigrations", () => {
       assert.deepStrictEqual(yield* runMigrations(), [
         [27, "WorkOriginConfirmation"],
         [28, "ExternalAccounts"],
+        [29, "HostGrantsAndBindingEnvironment"],
       ]);
       const names = yield* sql<{ name: string }>`
         SELECT name FROM sqlite_master
@@ -585,7 +591,7 @@ describe("runMigrations", () => {
       assert.isTrue(yield* hasPendingMigrations);
       const recorded = asRecorded(yield* readHistory);
       assert.deepStrictEqual(migrationHistoryConflicts(recorded), []);
-      assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 28]);
+      assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 28, 29]);
       const confirmationSql = yield* sql<{ sql: string }>`
         SELECT sql FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'
       `;
@@ -594,6 +600,7 @@ describe("runMigrations", () => {
         [25, "SpaceLayoutAndDraftProposals"],
         [26, "DraftProposalApplyClaim"],
         [28, "ExternalAccounts"],
+        [29, "HostGrantsAndBindingEnvironment"],
       ]);
       assert.deepStrictEqual(yield* lineageTables, [
         "exodus_draft_proposals",
@@ -622,6 +629,7 @@ describe("runMigrations", () => {
           [26, "DraftProposalApplyClaim"],
           [27, "WorkOriginConfirmation"],
           [28, "ExternalAccounts"],
+          [29, "HostGrantsAndBindingEnvironment"],
         ],
       );
       assert.isFalse(yield* hasPendingMigrations);
@@ -639,13 +647,14 @@ describe("runMigrations", () => {
         yield* runMigrationEntries([[28, "ExternalAccounts", ExternalAccounts]]);
         const recorded = asRecorded(yield* readHistory);
         assert.deepStrictEqual(migrationHistoryConflicts(recorded), []);
-        assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 27]);
+        assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 27, 29]);
         assert.isTrue(yield* hasPendingMigrations);
         assert.deepStrictEqual(yield* runMigrations(), [
           [24, "SourceChangeSequence"],
           [25, "SpaceLayoutAndDraftProposals"],
           [26, "DraftProposalApplyClaim"],
           [27, "WorkOriginConfirmation"],
+          [29, "HostGrantsAndBindingEnvironment"],
         ]);
         assert.deepStrictEqual(
           (yield* readHistory).filter(([id]) => id >= 24),
@@ -655,6 +664,7 @@ describe("runMigrations", () => {
             [26, "DraftProposalApplyClaim"],
             [27, "WorkOriginConfirmation"],
             [28, "ExternalAccounts"],
+            [29, "HostGrantsAndBindingEnvironment"],
           ],
         );
         assert.isFalse(yield* hasPendingMigrations);
@@ -696,6 +706,7 @@ describe("runMigrations", () => {
           [26, "DraftProposalApplyClaim"],
           [27, "WorkOriginConfirmation"],
           [28, "ExternalAccounts"],
+          [29, "HostGrantsAndBindingEnvironment"],
         ]);
         assert.deepStrictEqual(
           (yield* readHistory).filter(([id]) => id >= 24),
@@ -705,6 +716,7 @@ describe("runMigrations", () => {
             [26, "DraftProposalApplyClaim"],
             [27, "WorkOriginConfirmation"],
             [28, "ExternalAccounts"],
+            [29, "HostGrantsAndBindingEnvironment"],
           ],
         );
         assert.deepStrictEqual(
@@ -720,6 +732,7 @@ describe("runMigrations", () => {
             [26, "DraftProposalApplyClaim"],
             [27, "WorkOriginConfirmation"],
             [28, "ExternalAccounts"],
+            [29, "HostGrantsAndBindingEnvironment"],
           ],
         );
         assert.deepStrictEqual(
@@ -741,6 +754,7 @@ describe("runMigrations", () => {
         [26, "DraftProposalApplyClaim"],
         [27, "WorkOriginConfirmation"],
         [28, "ExternalAccounts"],
+        [29, "HostGrantsAndBindingEnvironment"],
       ]);
       assert.deepStrictEqual(yield* lineageTables, [
         "exodus_draft_proposals",
@@ -2771,7 +2785,7 @@ describe("migration 019 worker dispatch and automation reports", () => {
     "upgrades pre-019 work items and enforces work, grant-request, and report constraints",
     () =>
       Effect.gen(function* () {
-        assert.strictEqual(BUILD_MIGRATION_HEAD, 28);
+        assert.strictEqual(BUILD_MIGRATION_HEAD, 29);
         assert.deepStrictEqual(migrationManifest.find(([id]) => id === 19)?.slice(0, 2), [
           19,
           "WorkerDispatchAndReports",
@@ -3345,6 +3359,7 @@ describe("migration 020 persona self-habits cognitive seed", () => {
           [26, "DraftProposalApplyClaim"],
           [27, "WorkOriginConfirmation"],
           [28, "ExternalAccounts"],
+          [29, "HostGrantsAndBindingEnvironment"],
         ]);
 
         const seeded = yield* sql<{

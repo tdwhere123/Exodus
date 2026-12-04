@@ -431,14 +431,22 @@ Replaced inherited T3 Code application icons (`t3-black-*`, `black-*`, `blueprin
 
 ## Known limitations (B0)
 
-- Remote SSH installer in `packages/ssh/src/tunnel.ts` still uses
-  `$HOME/.t3` on the **remote** host. First-ship is WSL2+Web.
+- Remote SSH installer in `packages/ssh/src/tunnel.ts` uses `$HOME/.exodus`
+  and the `exodus` executable. A PATH `exodus` whose version matches the
+  requested archive is preferred; otherwise an explicit mirror
+  (`EXODUS_RELEASE_BASE_URL`) or a pushed build at
+  `$HOME/.exodus/runtime/pushed/exodus`. If none of those is available the
+  runner prints `{"code":"bootstrap_required"}` and exits 78. Public NAT
+  traversal, macOS/Windows remote SSH, and interactive 2FA/Duo prompts
+  remain `NOT_VERIFIED`.
 - Linux SnapShot DBus name `com.t3tools.SnapShot` is unchanged. Desktop
   screenshot coexistence is `NOT_VERIFIED`.
 - `DEFAULT_HOSTED_APP_URL` (`https://app.t3.codes`) remains so historical
   T3 thread-link markdown still parses. Runtime config fallbacks are empty.
 - Release archive layout still ships `t3` / `t3.exe`. PATH command is
-  `exodus`.
+  `exodus`. The SSH runner now requests `exodus-<version>-<platform>`
+  archives that contain an `exodus` binary, so a mirror that still
+  publishes the `t3-` name will not install until packaging matches.
 - Preview Chromium partition names `persist:t3code-preview-*` and
   LocalStorage keys `t3code:*` live inside isolated userData.
 - Relay/desktop-window tests still use port `3773` as a **sample origin**,

@@ -10,6 +10,9 @@ import { startHumanWorkflow as startWorkflow } from "../../../workflow/run/human
 import * as IssueService from "../../../workspace/source-control/issue/IssueService.ts";
 import * as IssueTrackerConnections from "../../../workspace/source-control/issue/IssueTrackerConnections.ts";
 import * as ThreadIssueService from "../../../execution/engine/threads/ThreadIssueService.ts";
+import * as BotHostGrants from "../../../access/project-grants/BotHostGrants.ts";
+import * as ExecutionHostRegistry from "../../../host/connection/peer/ExecutionHostRegistry.ts";
+import * as SshManagedPeer from "../../../host/connection/peer/SshManagedPeer.ts";
 import * as PeerClientPairing from "../../../host/connection/peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "../../../host/connection/peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../host/connection/peer/PeerLinks.ts";
@@ -57,6 +60,38 @@ type LegacyCollaborationRpcHandlers = {
 const retiredScheduledTasksDefault = () =>
   Effect.die("Native scheduled tasks have been retired. Use Exodus Automation instead.");
 
+type ServiceShape<S> = S extends { use(f: (service: infer Shape) => unknown): unknown }
+  ? Shape
+  : never;
+
+const executionHostHandlersFor = (
+  ssh: ServiceShape<typeof SshManagedPeer.SshManagedPeer>,
+  hosts: ServiceShape<typeof ExecutionHostRegistry.ExecutionHostRegistry>,
+  grants: ServiceShape<typeof BotHostGrants.BotHostGrants>,
+) => ({
+  [WS_METHODS.sshHostsDiscover]: () => ssh.discover(),
+  [WS_METHODS.sshHostsTest]: (input: Parameters<typeof ssh.test>[0]) => ssh.test(input),
+  [WS_METHODS.sshHostsConnect]: (input: Parameters<typeof ssh.connect>[0]) => ssh.connect(input),
+  [WS_METHODS.sshHostsDisconnect]: (input: Parameters<typeof ssh.disconnect>[0]) =>
+    ssh.disconnect(input),
+  [WS_METHODS.executionHostsList]: () => hosts.list(),
+  [WS_METHODS.executionHostsResources]: (input: { readonly environmentId: string }) =>
+    hosts.resources(input.environmentId),
+  [WS_METHODS.botHostGrantsList]: (input: Parameters<typeof grants.list>[0]) => grants.list(input),
+  [WS_METHODS.botHostGrantsGrant]: (input: Parameters<typeof grants.grant>[0]) => grants.grant(input),
+  [WS_METHODS.botHostGrantsRevoke]: (input: Parameters<typeof grants.revoke>[0]) =>
+    grants.revoke(input),
+});
+
+const executionHostHandlers = Effect.fn("ws.handlers.executionHosts")(function* () {
+  return executionHostHandlersFor(
+    yield* SshManagedPeer.SshManagedPeer,
+    yield* ExecutionHostRegistry.ExecutionHostRegistry,
+    yield* BotHostGrants.BotHostGrants,
+  );
+});
+
+
 export const LegacyCollaborationRpcExtension = Context.Reference<
   (deps: {
     readonly currentSession: EnvironmentAuth.AuthenticatedSession;
@@ -86,8 +121,7 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
   // The service's messages are built from its own attributes, so they are safe to send.
   const toWorkflowRequestError = (error: Workflows.WorkflowError) =>
     new WorkflowRequestError({ message: error.message });
-  const pullRequestCoordinator =
-    yield* PullRequestMutationCoordinator.PullRequestMutationCoordinator;
+  const pullRequestCoordinator = yield* PullRequestMutationCoordinator.PullRequestMutationCoordinator;
   const issues = yield* IssueService.IssueService;
   const threadIssues = yield* ThreadIssueService.ThreadIssueService;
   const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
@@ -221,6 +255,7 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
         ),
       ),
     ...legacyHandlers,
+    ...(yield* executionHostHandlers()),
   } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerCollaborationRpcGroup>>;
 
   return handlers;

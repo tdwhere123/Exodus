@@ -41,6 +41,7 @@ import { TrimmedNonEmptyString } from "../../../protocol/identity/baseSchemas.ts
 
 import { ExecutionEnvironmentDescriptor } from "../environment.ts";
 
+import { ExecutionHostProfile } from "../executionHost.ts";
 import { PeerLinkClientPairingCredential, PeerLinkClientPairingRequest } from "../peerLink.ts";
 
 import {
@@ -236,7 +237,18 @@ export class EnvironmentPeerLinkHttpApi extends HttpApiGroup.make("peerLink").ad
       EnvironmentHttpInternalServerError,
     ],
   }),
-) {}
+)
+  .add(
+    HttpApiEndpoint.get("hostProfile", "/api/peer-link/host-profile", {
+      headers: OptionalBearerHeaders,
+      success: ExecutionHostProfile,
+      error: [
+        EnvironmentHttpUnauthorizedError,
+        EnvironmentHttpForbiddenError,
+        EnvironmentHttpInternalServerError,
+      ],
+    }),
+  ) {}
 
 // Path tokens and optional body signatures authenticate webhooks; read raw bytes to verify signatures.
 const WebhookParams = Schema.Struct({

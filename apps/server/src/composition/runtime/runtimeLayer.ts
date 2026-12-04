@@ -401,7 +401,7 @@ const layerWorkspaceThreadCommands = Layer.effect(
   }),
 ).pipe(Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)));
 
-const layerPhysicalAdmission = PhysicalResourceAdmission.layer.pipe(
+export const layerPhysicalAdmission = PhysicalResourceAdmission.layer.pipe(
   Layer.provide(
     Layer.merge(
       HostResources.layer,
