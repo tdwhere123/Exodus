@@ -289,60 +289,48 @@ const inputProxy = Effect.fn("inputProxy")(function* () {
         waiters.add(waiter);
       });
     });
-  const settled = () => Effect.sleep("100 millis");
   return {
     service,
     fromClient,
     connect,
     untilDelivered,
-    settled,
     setFailRelease: (fail: boolean) => {
       failRelease = fail;
     },
   };
 });
 
-it.live("drops input after Release while the socket stays open", () =>
+const phoneControl = (service: DeviceService.DeviceService["Service"]) =>
+  Effect.map(Stream.runHead(service.controlChanges()), (snapshot) =>
+    Option.getOrUndefined(snapshot)?.devices.find((device) => device.deviceId === "Phone"),
+  );
+
+it.live("delivers a single click after confirmation and does not take while only watching", () =>
   Effect.gen(function* () {
     const proxy = yield* inputProxy();
     const { client } = yield* proxy.connect();
+    yield* Effect.sleep("50 millis");
+    expect((yield* phoneControl(proxy.service))?.controllerId).toBeUndefined();
     client.send(Uint8Array.of(0x03, 1));
-    client.send(Uint8Array.of(0x03, 2));
-    yield* proxy.untilDelivered(2);
-    expect(proxy.fromClient).toEqual([[0x03, 2]]);
-    yield* proxy.service.releaseControl({
-      viewerId: "test",
-      hostId: LOCAL_DEVICE_HOST_ID,
-      deviceId: DeviceId.make("Phone"),
-    });
-    client.send(Uint8Array.of(0x03, 3));
-    yield* proxy.settled();
-    expect(proxy.fromClient).toEqual([[0x03, 2]]);
-    expect(client.readyState).toBe(WebSocket.OPEN);
+    yield* proxy.untilDelivered(1);
+    expect(proxy.fromClient).toEqual([[0x03, 1]]);
+    expect((yield* phoneControl(proxy.service))?.controllerId).toBe("test");
   }),
 );
 
-it.live("drops input after another viewer takes the device", () =>
+it.live("delivers every frame of a press-move-release gesture", () =>
   Effect.gen(function* () {
     const proxy = yield* inputProxy();
     const { client } = yield* proxy.connect();
     client.send(Uint8Array.of(0x03, 1));
     client.send(Uint8Array.of(0x03, 2));
-    yield* proxy.untilDelivered(2);
-    yield* proxy.service.releaseControl({
-      viewerId: "test",
-      hostId: LOCAL_DEVICE_HOST_ID,
-      deviceId: DeviceId.make("Phone"),
-    });
-    yield* proxy.service.takeControl({
-      viewerId: "other",
-      hostId: LOCAL_DEVICE_HOST_ID,
-      deviceId: DeviceId.make("Phone"),
-    });
     client.send(Uint8Array.of(0x03, 3));
-    yield* proxy.settled();
-    expect(proxy.fromClient).toEqual([[0x03, 2]]);
-    expect(client.readyState).toBe(WebSocket.OPEN);
+    yield* proxy.untilDelivered(3);
+    expect(proxy.fromClient).toEqual([
+      [0x03, 1],
+      [0x03, 2],
+      [0x03, 3],
+    ]);
   }),
 );
 
@@ -354,38 +342,80 @@ it.live("discards input sent while a launcher close is pending", () =>
     client.send(Uint8Array.of(0x03, 1));
     const close = yield* Effect.promise(() => closed.promise);
     expect(close).toEqual({ code: 1013, reason: "pending" });
-    yield* proxy.settled();
     expect(proxy.fromClient).toEqual([]);
     proxy.setFailRelease(false);
-    yield* proxy.service.takeControl({
-      viewerId: "test",
-      hostId: LOCAL_DEVICE_HOST_ID,
-      deviceId: DeviceId.make("Phone"),
-    });
-    yield* proxy.settled();
+    const cleared = yield* Deferred.make<void>();
+    yield* Effect.forkChild(
+      proxy.service.controlChanges().pipe(
+        Stream.filter((snapshot) => {
+          const entry = snapshot.devices.find((device) => device.deviceId === "Phone");
+          return entry?.controllerId === "test" && entry.handoff === undefined;
+        }),
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.andThen(Deferred.succeed(cleared, undefined)),
+      ),
+    );
+    yield* proxy.connect();
+    yield* Deferred.await(cleared);
     expect(proxy.fromClient).toEqual([]);
   }),
 );
 
-it.effect("clears a pending launcher handoff when the viewer reconnects", () =>
+it.live("clears a pending launcher handoff when the input socket reconnects", () =>
   Effect.gen(function* () {
     const proxy = yield* inputProxy();
     proxy.setFailRelease(true);
     const first = yield* proxy.connect();
     first.client.send(Uint8Array.of(0x03, 1));
     const close = yield* Effect.promise(() => first.closed.promise);
-    expect(close.reason).toBe("pending");
+    expect(close).toEqual({ code: 1013, reason: "pending" });
     expect(proxy.fromClient).toEqual([]);
     proxy.setFailRelease(false);
-    const retry = yield* proxy.connect();
-    retry.client.send(Uint8Array.of(0x03, 2));
-    retry.client.send(Uint8Array.of(0x03, 3));
-    yield* proxy.untilDelivered(3);
-    const latest = yield* Stream.runHead(proxy.service.controlChanges());
-    const entry = Option.getOrUndefined(latest)?.devices.find((device) => device.deviceId === "Phone");
-    expect(entry?.handoff).toBeUndefined();
-    expect(entry?.controllerId).toBe("test");
-    expect(proxy.fromClient).toEqual([[0x03, 3]]);
+    const cleared = yield* Deferred.make<void>();
+    yield* Effect.forkChild(
+      proxy.service.controlChanges().pipe(
+        Stream.filter((snapshot) => {
+          const entry = snapshot.devices.find((device) => device.deviceId === "Phone");
+          return entry?.controllerId === "test" && entry.handoff === undefined;
+        }),
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.andThen(Deferred.succeed(cleared, undefined)),
+      ),
+    );
+    yield* proxy.connect();
+    yield* Deferred.await(cleared);
+    expect(proxy.fromClient).toEqual([]);
+    expect((yield* phoneControl(proxy.service))?.handoff).toBeUndefined();
+  }),
+);
+
+it.live("closes the input socket after Release and after another viewer takes over", () =>
+  Effect.gen(function* () {
+    const proxy = yield* inputProxy();
+    const held = yield* proxy.connect();
+    held.client.send(Uint8Array.of(0x03, 1));
+    yield* proxy.untilDelivered(1);
+    yield* proxy.service.releaseControl({
+      viewerId: "test",
+      hostId: LOCAL_DEVICE_HOST_ID,
+      deviceId: DeviceId.make("Phone"),
+    });
+    const released = yield* Effect.promise(() => held.closed.promise);
+    expect(released).toEqual({ code: 1013, reason: "released" });
+    expect(proxy.fromClient).toEqual([[0x03, 1]]);
+    yield* proxy.service.takeControl({
+      viewerId: "other",
+      hostId: LOCAL_DEVICE_HOST_ID,
+      deviceId: DeviceId.make("Phone"),
+    });
+    const again = yield* proxy.connect();
+    expect((yield* phoneControl(proxy.service))?.controllerId).toBe("other");
+    again.client.send(Uint8Array.of(0x03, 2));
+    const occupied = yield* Effect.promise(() => again.closed.promise);
+    expect(occupied).toEqual({ code: 1013, reason: "occupied" });
+    expect(proxy.fromClient).toEqual([[0x03, 1]]);
   }),
 );
 
