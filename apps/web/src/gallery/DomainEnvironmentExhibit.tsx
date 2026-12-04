@@ -7,10 +7,10 @@ import { useState } from "react";
 import { DeviceContainerView } from "~/domains/environment/device/DeviceContainerView";
 import { PreviewContainerView } from "~/domains/environment/preview/PreviewContainerView";
 import {
-  PullRequestReadOnlyView,
+  PullRequestDetailView,
   summarizePullRequestChecks,
-  type PullRequestReadOnlyDetail,
-  type PullRequestReadOnlyStatus,
+  type PullRequestWorkbenchDetail,
+  type PullRequestWorkbenchStatus,
 } from "~/domains/environment/secondary/PullRequestResourceView";
 import {
   KeepAliveTerminalSurface,
@@ -40,7 +40,7 @@ const PULL_REQUEST_CHECKS = summarizePullRequestChecks([
 
 function PullRequestExhibit({ state }: { readonly state: ExhibitState }) {
   const gt = useGT();
-  const [status, setStatus] = useState<PullRequestReadOnlyStatus>(
+  const [status, setStatus] = useState<PullRequestWorkbenchStatus>(
     state === "empty" ? "not_found" : state === "loading" || state === "error" ? state : "ready",
   );
   const [feedback, setFeedback] = useState("");
@@ -53,7 +53,7 @@ function PullRequestExhibit({ state }: { readonly state: ExhibitState }) {
     ["offline", gt("Offline")],
     ["error", gt("Error")],
   ] as const;
-  const detail: PullRequestReadOnlyDetail = {
+  const detail: PullRequestWorkbenchDetail = {
     title: gt("Preserve the file selection when switching panes"),
     state: "open",
     isDraft: false,
@@ -81,7 +81,7 @@ function PullRequestExhibit({ state }: { readonly state: ExhibitState }) {
       },
     ],
   };
-  const selectStatus = (next: PullRequestReadOnlyStatus) => {
+  const selectStatus = (next: PullRequestWorkbenchStatus) => {
     setFeedback("");
     setStatus(next);
   };
@@ -101,7 +101,7 @@ function PullRequestExhibit({ state }: { readonly state: ExhibitState }) {
           </Button>
         ))}
       </div>
-      <PullRequestReadOnlyView
+      <PullRequestDetailView
         resource={PULL_REQUEST_RESOURCE}
         visible
         status={status}

@@ -1,4 +1,4 @@
-import { Persona, selectBotById } from "@exodus/client-runtime/bot";
+import { makeSetMainBotEnvelope, Persona, selectBotById } from "@exodus/client-runtime/bot";
 import { selectMainBindingForBot } from "@exodus/client-runtime/conversation";
 import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
@@ -777,6 +777,19 @@ function ConnectedBotConfigSession(props: SessionProps) {
           () => refreshPersonaKind(kind),
         )
       }
+      {...(bot.lifecycle === "active" && !bot.isMain
+        ? {
+            onSetMainBot: () =>
+              void runCmd(
+                "lifecycle",
+                makeSetMainBotEnvelope({
+                  requestId: newExodusRequestId(),
+                  expectedVersion: bot.version,
+                  botId: bot.botId,
+                }),
+              ),
+          }
+        : {})}
       onArchiveBot={(handover) => void runHandover("archive", handover)}
       onRestoreBot={() =>
         void runCmd("lifecycle", buildRestoreBotEnvelope({ bot, requestId: newExodusRequestId() }))

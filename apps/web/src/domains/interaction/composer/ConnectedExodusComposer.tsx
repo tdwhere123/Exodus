@@ -1,14 +1,11 @@
 import { selectBotById } from "@exodus/client-runtime/bot";
 import { selectForkById } from "@exodus/client-runtime/conversation";
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
-import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
-import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import { detectComposerTrigger } from "@exodus/shared/composerTrigger";
 import { T, useGT, useMessages } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 
-import { connectionAtomRuntime } from "~/connection/runtime";
 import { ConnectedRoomRecipientBar } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
 import {
   useClientSettings,
@@ -16,6 +13,7 @@ import {
   useToggleEnvironmentModelFavorite,
 } from "~/state/settings/clientSettings";
 import { useProjects } from "~/state/entities";
+import { dispatchOrchestrationCommand } from "~/state/use-orchestration-command";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
 import {
   newExodusRequestId,
@@ -55,11 +53,6 @@ import {
 import { deriveComposerSlashCommandsFromProviders } from "./composerTriggers";
 import type { ComposerDispatchResult, ConnectedExodusComposerProps } from "./composerTypes";
 import { useComposerSkillCatalogs } from "./useComposerSkillCatalogs";
-
-const dispatchQueueOrchestrationCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "composer.dispatchQueueOrchestrationCommand",
-  tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
-});
 
 interface ParsedRoomDraftRouting {
   readonly roomRecipientBotIds: readonly BotId[] | undefined;
@@ -120,7 +113,7 @@ export function ConnectedExodusComposer({
   const domainState = domainProjection.state;
   const resourceWaitSummary = useExodusPhysicalResourceWaitSummary(resolvedEnvironmentId);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
-  const dispatchOrchestration = useAtomCommand(dispatchQueueOrchestrationCommand, {
+  const dispatchOrchestration = useAtomCommand(dispatchOrchestrationCommand, {
     reportFailure: false,
   });
   const effortDisplay = useClientSettings((settings) => settings.effortDisplay);

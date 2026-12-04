@@ -1,10 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { derivePendingThreadRequests } from "@exodus/client-runtime/execution";
 import { selectThreadBindingIndex } from "@exodus/client-runtime/protocol/projection";
-import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
@@ -20,8 +18,8 @@ import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import { useLocale, useMessages } from "gt-react";
 
-import { connectionAtomRuntime } from "~/connection/runtime";
 import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
+import { dispatchOrchestrationCommand } from "~/state/use-orchestration-command";
 import {
   useExodusDispatchCommand,
   useExodusDomainProjection,
@@ -63,11 +61,6 @@ type ThreadDetailsValue =
   ReturnType<typeof threadDetailsAtom> extends Atom.Atom<infer A> ? A : never;
 const emptyThreadDetails: ThreadDetailsValue = { details: [], loading: false, error: false };
 const noDetailsAtom: Atom.Atom<ThreadDetailsValue> = Atom.make(emptyThreadDetails);
-
-const respondToThreadRequest = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "attention.respondToThreadRequest",
-  tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
-});
 
 export function buildAttentionThread(
   shellThread: Pick<
@@ -201,7 +194,9 @@ export function useAttentionController(environmentId?: EnvironmentId | null, vis
     reportFailure: false,
   });
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
-  const dispatchOrchestration = useAtomCommand(respondToThreadRequest, { reportFailure: false });
+  const dispatchOrchestration = useAtomCommand(dispatchOrchestrationCommand, {
+    reportFailure: false,
+  });
 
   const threads = candidates.flatMap((shellThread, index): AttentionThread[] => {
     const detail = details[index];

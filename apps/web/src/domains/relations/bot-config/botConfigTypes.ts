@@ -107,6 +107,7 @@ export interface BotConfigModalProps extends ModalControls {
     effortId: string | null;
     modelReady: boolean;
     archived: boolean;
+    isMain?: boolean;
     lifecycle?: "active" | "archived" | "deleting" | "deleted";
   };
   models: readonly ConfigOption[];
@@ -131,6 +132,7 @@ export interface BotConfigModalProps extends ModalControls {
   onToggleSkill: (skillId: string, enabled: boolean) => void;
   onRevertPersona: (kind: PersonaDocumentKind, expectedRevision: string) => void;
   onResetPersona: (kind: PersonaDocumentKind, expectedRevision: string) => void;
+  onSetMainBot?: () => void;
   onArchiveBot: (handover?: BotLifecycleHandoverSelection) => void;
   onRestoreBot: () => void;
   onDeleteBot: (handover?: BotLifecycleHandoverSelection) => void;

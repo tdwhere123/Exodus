@@ -548,6 +548,7 @@ export function mapDomainBotToConfigView(
       effortId: bot.defaultModel?.effort ?? null,
       modelReady: readiness.status === "ready",
       archived: bot.lifecycle === "archived",
+      isMain: bot.isMain,
       lifecycle: bot.lifecycle,
     },
     models: catalog.map((e) => ({ id: e.optionId, name: e.optionName })),

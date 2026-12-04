@@ -30,3 +30,5 @@ export default function DeviceResourceView({ resource, visible }: ViewProps<"dev
     </DeviceContainerView>
   );
 }
+
+export { default as ObservationResourceView } from "../observation/ObservationResourceView";

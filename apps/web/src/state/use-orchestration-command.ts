@@ -1,12 +1,14 @@
-import type {
-  AtomCommand,
-  AtomCommandOptions,
-  AtomCommandResult,
+import {
+  createEnvironmentRpcCommand,
+  type AtomCommand,
+  type AtomCommandOptions,
+  type AtomCommandResult,
 } from "@exodus/client-runtime/transport/rpc";
 import {
   AuthOrchestrationOperateScope,
   EnvironmentAuthorizationError,
 } from "@exodus/contracts/access";
+import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
@@ -14,8 +16,15 @@ import { msg } from "gt-react";
 
 import { m } from "../i18n/messages";
 
+import { connectionAtomRuntime } from "~/connection/runtime";
 import { readEnvironmentScope } from "./session";
 import { useAtomCommand } from "./use-atom-command";
+
+/** One orchestration dispatch command for attention, the composer queue, and timeline requests. */
+export const dispatchOrchestrationCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "orchestration.dispatchCommand",
+  tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+});
 
 const ORCHESTRATION_OPERATE_DENIED_MESSAGE = msg(
   "This connection cannot change threads or projects.",

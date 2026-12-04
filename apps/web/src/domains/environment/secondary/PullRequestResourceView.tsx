@@ -32,38 +32,38 @@ import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/Seg
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
-import { PullRequestReadOnlyView } from "./PullRequestReadOnlyView";
+import { PullRequestDetailView } from "./PullRequestDetailView";
 import { PullRequestWorkbench } from "./pull-request/PullRequestWorkbench";
 import {
   pullRequestTargetKey,
   resolveCurrentPullRequestDetail,
-  resolvePullRequestReadOnlyModel,
-  type PullRequestReadOnlyModel,
+  resolvePullRequestDetailModel,
+  type PullRequestWorkbenchModel,
 } from "./pullRequestModel";
 import "./secondary-views.css";
 
 export {
-  PullRequestReadOnlyView,
-  type PullRequestReadOnlyViewProps,
-} from "./PullRequestReadOnlyView";
+  PullRequestDetailView,
+  type PullRequestDetailViewProps,
+} from "./PullRequestDetailView";
 export {
   classifyPullRequestError,
   extractReferencedIssueKeys,
   mapPullRequestDiffFiles,
   pullRequestTargetKey,
-  resolvePullRequestReadOnlyModel,
+  resolvePullRequestDetailModel,
   summarizePullRequestChecks,
   type PullRequestChangedFileStatus,
   type PullRequestCheckTone,
-  type PullRequestReadOnlyChangedFile,
-  type PullRequestReadOnlyCheckItem,
-  type PullRequestReadOnlyChecksSummary,
-  type PullRequestReadOnlyDetail,
-  type PullRequestReadOnlyModel,
-  type PullRequestReadOnlyStatus,
+  type PullRequestWorkbenchChangedFile,
+  type PullRequestWorkbenchCheckItem,
+  type PullRequestWorkbenchChecksSummary,
+  type PullRequestWorkbenchDetail,
+  type PullRequestWorkbenchModel,
+  type PullRequestWorkbenchStatus,
 } from "./pullRequestModel";
 
-export interface PullRequestReadOnlyQueryOverride {
+export interface PullRequestWorkbenchQueryOverride {
   readonly detail: EnvironmentQueryView<PullRequestDetail, unknown>;
   readonly checks: EnvironmentQueryView<PullRequestChecks | null, unknown>;
   readonly diff: EnvironmentQueryView<PullRequestDiffResult, unknown>;
@@ -77,7 +77,7 @@ export interface ConnectedPullRequestViewProps extends ViewProps<"pr"> {
     | undefined;
   readonly spaceStore?: Pick<SpaceStore, "openResourceInTemporaryLayer"> | undefined;
   readonly onOpenExternal?: ((url: string) => void) | undefined;
-  readonly queries?: PullRequestReadOnlyQueryOverride | undefined;
+  readonly queries?: PullRequestWorkbenchQueryOverride | undefined;
   readonly isOnline?: boolean | undefined;
 }
 
@@ -105,7 +105,7 @@ function formatListTimestamp(timestamp: string, locale: string): string {
 }
 
 function resolvePartialNote(
-  issues: PullRequestReadOnlyModel["partialIssues"],
+  issues: PullRequestWorkbenchModel["partialIssues"],
   gt: ReturnType<typeof useGT>,
 ): string | null {
   const hasChecksIssue = issues.includes("checks");
@@ -165,6 +165,7 @@ function PullRequestBrowserPanel({
   const resolveMessages = useMessages();
   const [stateFilter, setStateFilter] = useState<PullRequestListState>("open");
   const [searchQuery, setSearchQuery] = useState("");
+  const [author, setAuthor] = useState("");
   const trimmedQuery = searchQuery.trim();
 
   const liveListQuery = useEnvironmentQuery(
@@ -175,6 +176,7 @@ function PullRequestBrowserPanel({
             state: stateFilter,
             projectId: resource.projectId,
             ...(trimmedQuery.length > 0 ? { query: trimmedQuery } : {}),
+            ...(author.length > 0 ? { filters: { author } } : {}),
           },
         })
       : null,
@@ -184,6 +186,37 @@ function PullRequestBrowserPanel({
   const listQuery = listQueryOverride ?? liveListQuery;
   const data = listQuery.data;
   const entries = data?.entries ?? [];
+  const statsQuery = useEnvironmentQuery(
+    listQueryOverride === undefined && environmentId !== null && entries.length > 0
+      ? pullRequestEnvironment.listStats({
+          environmentId,
+          input: {
+            refs: entries.slice(0, 500).map((entry) => ({
+              projectId: entry.projectId,
+              repository: entry.repository,
+              number: entry.number,
+              ...(entry.host ? { host: entry.host } : {}),
+            })),
+          },
+        })
+      : null,
+    resolveMessages,
+  );
+  const authorOptions = useEnvironmentQuery(
+    listQueryOverride === undefined && environmentId !== null
+      ? pullRequestEnvironment.filterOptions({
+          environmentId,
+          input: { kind: "authors", projectId: resource.projectId },
+        })
+      : null,
+    resolveMessages,
+  );
+  const statsByKey = new Map(
+    (statsQuery.data?.stats ?? []).map((stat) => [
+      `${stat.projectId}:${stat.repository}#${stat.number}`,
+      stat,
+    ]),
+  );
   const unconfiguredProviders =
     data !== null &&
     data.providers.length > 0 &&
@@ -260,6 +293,20 @@ function PullRequestBrowserPanel({
             aria-label={gt("Search pull requests")}
           />
         </div>
+        {(authorOptions.data?.authors.length ?? 0) > 0 ? (
+          <select
+            aria-label={gt("Author")}
+            value={author}
+            onChange={(event) => setAuthor(event.currentTarget.value)}
+          >
+            <option value="">{gt("Any author")}</option>
+            {authorOptions.data?.authors.map((actor) => (
+              <option key={actor.login} value={actor.login}>
+                {actor.login}
+              </option>
+            ))}
+          </select>
+        ) : null}
       </div>
 
       {environmentId === null ? (
@@ -329,6 +376,7 @@ function PullRequestBrowserPanel({
           {entries.map((entry) => {
             const pill = resolveListEntryState(entry, gt);
             const checkTone = resolveChecksDotTone(entry.checksState);
+            const stat = statsByKey.get(`${entry.projectId}:${entry.repository}#${entry.number}`);
             return (
               <button
                 key={`${entry.host}:${entry.repository}#${entry.number}`}
@@ -353,6 +401,11 @@ function PullRequestBrowserPanel({
                   )}
                   <span data-slot="sc-list-key">#{entry.number}</span>
                   <span data-slot="sc-list-title">{entry.title}</span>
+                  {stat ? (
+                    <span data-slot="pr-list-stat">
+                      +{stat.additions} −{stat.deletions}
+                    </span>
+                  ) : null}
                   <span data-slot="pr-state-pill" data-pr-state={pill.kind}>
                     {pill.label}
                   </span>
@@ -485,7 +538,7 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
   const checksQuery = props.queries?.checks ?? liveChecksQuery;
   const diffQuery = props.queries?.diff ?? liveDiffQuery;
 
-  const model = resolvePullRequestReadOnlyModel({
+  const model = resolvePullRequestDetailModel({
     environmentId,
     resource: activeResource,
     detailQuery,
@@ -578,7 +631,7 @@ export function ConnectedPullRequestView(props: ConnectedPullRequestViewProps) {
   const handleOpenExternal = externalUrl !== null ? () => openUrl(externalUrl) : undefined;
 
   return (
-    <PullRequestReadOnlyView
+    <PullRequestDetailView
       key={targetKey}
       resource={activeResource}
       visible={props.visible}

@@ -62,6 +62,10 @@ vi.mock("~/assets/assetUrls", () => ({
   useAssetUrlState: () => ({ _tag: "Idle" }),
 }));
 
+vi.mock("~/domains/files/explorer/FilesWorkspaceTools", () => ({
+  FilesWorkspaceTools: () => null,
+}));
+
 vi.mock("~/domains/files/preview-core/state/projectFilesQueryState", () => ({
   useProjectEntriesQuery: () => ({
     data: { entries: [{ path: "docs/arch.mmd", kind: "file" }] },

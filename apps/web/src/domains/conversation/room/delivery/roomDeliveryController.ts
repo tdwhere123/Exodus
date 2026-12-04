@@ -1,4 +1,5 @@
 import {
+  canCancelDelivery,
   canRetryDelivery,
   makeRetryRoomDeliveryEnvelope,
   makeSendRoomMessageEnvelope,
@@ -100,12 +101,13 @@ export interface RoomMemberDelivery {
   readonly run: RoomDeliveryRun | undefined;
   readonly canRetry: boolean;
   readonly canStop: boolean;
+  readonly canCancel: boolean;
 }
 
 // A newer server fact retires feedback from commands scoped to the previous fact.
 export function roomDeliveryActionKey(
   environmentId: EnvironmentId,
-  action: "retry" | "stop",
+  action: "retry" | "stop" | "cancel",
   { delivery, run }: RoomMemberDelivery,
 ) {
   return JSON.stringify([
@@ -128,6 +130,22 @@ export function selectRoomMessageDeliveries(
   return selectDeliveriesForMessage(state, messageId).filter(
     (delivery) => delivery.roomId === undefined || delivery.roomId === roomId,
   );
+}
+
+function nativeRunStatus(
+  run: RoomDeliveryRun | undefined,
+): "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted" | undefined {
+  switch (run?.status) {
+    case "queued":
+    case "running":
+    case "completed":
+    case "failed":
+    case "cancelled":
+    case "interrupted":
+      return run.status;
+    default:
+      return undefined;
+  }
 }
 
 function canStopRun(run: RoomDeliveryRun | undefined) {
@@ -165,6 +183,7 @@ export function projectRoomMessageDeliveries(
       binding.conversationId === state.rooms[roomId]?.conversationId &&
       binding.threadId === acceptance?.threadId;
 
+    const status = nativeRunStatus(run);
     return {
       delivery,
       botId,
@@ -172,6 +191,7 @@ export function projectRoomMessageDeliveries(
       run,
       canRetry: botId !== undefined && canRetryDelivery(delivery, state),
       canStop: isRoomMemberBinding && canStopRun(run),
+      canCancel: canCancelDelivery(delivery, status === undefined ? {} : { nativeRunStatus: status }),
     };
   });
 }

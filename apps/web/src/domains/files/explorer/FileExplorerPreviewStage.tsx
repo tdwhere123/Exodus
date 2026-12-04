@@ -296,6 +296,22 @@ function buildResourcePreview(input: {
         render: () => <AudioPreview src={assetSrc} name={path} />,
       };
     }
+    if (previewKind === "video") {
+      return {
+        kind: "resource",
+        render: () => (
+          <div className="flex min-h-0 flex-1 items-center justify-center bg-(--ex-media-stage)">
+            <video
+              controls
+              playsInline
+              src={assetSrc}
+              aria-label={path}
+              className="max-h-full max-w-full"
+            />
+          </div>
+        ),
+      };
+    }
     if (previewKind === "font") {
       return {
         kind: "resource",

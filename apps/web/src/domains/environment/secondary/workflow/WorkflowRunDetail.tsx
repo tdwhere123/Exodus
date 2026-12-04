@@ -2,7 +2,7 @@ import { readWorkflowQuestion } from "@exodus/client-runtime/workflow";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { WorkflowQuestion, WorkflowRunStatus, WorkflowStep } from "@exodus/contracts/workflow";
-import { T, Var, useMessages } from "gt-react";
+import { T, Var, useGT, useMessages } from "gt-react";
 import type { Json } from "effect/Schema";
 import { useState } from "react";
 
@@ -12,6 +12,7 @@ import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
 import { useWorkbenchMutation, WorkbenchQueryFeedback } from "../WorkbenchControls";
 import { WorkflowConfirmation } from "./WorkflowConfirmation";
 
@@ -69,14 +70,22 @@ function WorkflowQuestionCard({
 }: {
   readonly question: WorkflowQuestion;
   readonly disabled: boolean;
-  readonly onAnswer: (choice: string) => Promise<boolean>;
+  readonly onAnswer: (choice: string, reason: string) => Promise<boolean>;
 }) {
+  const gt = useGT();
   const [submitted, setSubmitted] = useState(false);
+  const [reason, setReason] = useState("");
   const prompt = readWorkflowQuestion(question);
   return (
     <section data-slot="secondary-resource-card">
       <h3 className="font-medium">{prompt.title}</h3>
       {prompt.body && <p className="whitespace-pre-wrap wrap-anywhere">{prompt.body}</p>}
+      <Input
+        value={reason}
+        onChange={(event) => setReason(event.currentTarget.value)}
+        aria-label={gt("Reason")}
+        placeholder={gt("Reason (optional)")}
+      />
       <div className="flex flex-wrap gap-2">
         {prompt.choices.length === 0 && (
           <p>
@@ -90,7 +99,7 @@ function WorkflowQuestionCard({
             variant="secondary"
             disabled={disabled || submitted}
             onClick={async () => {
-              if (await onAnswer(choice)) setSubmitted(true);
+              if (await onAnswer(choice, reason.trim())) setSubmitted(true);
             }}
           >
             {choice}
@@ -191,11 +200,16 @@ export function WorkflowRunDetail({
           key={JSON.stringify([question.name, question.askedAt])}
           question={question}
           disabled={disabled}
-          onAnswer={(choice) =>
+          onAnswer={(choice, reason) =>
             mutation.run(() =>
               answer({
                 environmentId,
-                input: { runId, name: question.name, choice },
+                input: {
+                  runId,
+                  name: question.name,
+                  choice,
+                  ...(reason.length > 0 ? { reason } : {}),
+                },
               }),
             )
           }

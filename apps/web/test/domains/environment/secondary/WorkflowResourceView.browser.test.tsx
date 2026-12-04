@@ -23,6 +23,7 @@ const calls = vi.hoisted(() => ({
   cancel: vi.fn(),
   save: vi.fn(),
   remove: vi.fn(),
+  start: vi.fn(),
   watchClosed: vi.fn(),
   countsClosed: vi.fn(),
   connection: "connected",
@@ -51,8 +52,22 @@ vi.mock("~/state/server", () => ({
     cancelWorkflowRun: calls.cancel,
     saveWorkflowDefinition: calls.save,
     deleteWorkflowDefinition: calls.remove,
+    startWorkflow: calls.start,
   },
 }));
+vi.mock("~/state/entities", () => ({
+  useProjects: () => [],
+}));
+vi.mock("~/state/exodus", async () => {
+  const { emptyDomainProjectionState } = await import("@exodus/client-runtime/protocol/projection");
+  return {
+    useExodusDomainProjection: () => ({
+      status: "ready" as const,
+      state: emptyDomainProjectionState,
+      error: null,
+    }),
+  };
+});
 
 initializeGT({ defaultLocale: "en", locales: ["en"] });
 const environmentId = EnvironmentId.make("workflow-browser");
@@ -166,6 +181,7 @@ beforeEach(() => {
   calls.cancel.mockResolvedValue(AsyncResult.success(undefined));
   calls.save.mockResolvedValue(AsyncResult.success({ changed: true, problems: [] }));
   calls.remove.mockResolvedValue(AsyncResult.success({ changed: true, problems: [] }));
+  calls.start.mockResolvedValue(AsyncResult.success({ runId: "run-started" }));
 });
 afterEach(() => registry.dispose());
 
@@ -271,4 +287,43 @@ it("reads the no-definitions state and confirms exact host definition edits and 
     environmentId,
     input: { name: "release.ts" },
   });
+});
+
+it("creates a definition in an empty folder and starts the named workflow", async () => {
+  await using screen = await render(workbench(registry));
+  await screen.getByRole("tab", { name: "Definitions" }).click();
+  await act(() =>
+    registry.set(
+      definitions,
+      AsyncResult.success({ ...hostDefinitions, files: [], problems: [], problem: null }),
+    ),
+  );
+  await expect
+    .element(
+      screen.getByText("This folder has no workflow files. Create one to enable a definition."),
+    )
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Create definition" }).click();
+  expect(calls.save).toHaveBeenCalledWith(
+    expect.objectContaining({
+      environmentId,
+      input: expect.objectContaining({ name: "draft.ts" }),
+    }),
+  );
+
+  await act(() => registry.set(definitions, AsyncResult.success(hostDefinitions)));
+  await screen.getByRole("combobox", { name: "Workflow" }).fill("release@1");
+  await screen.getByRole("button", { name: "Start workflow" }).click();
+  expect(calls.start).toHaveBeenCalledWith(
+    expect.objectContaining({
+      environmentId,
+      input: expect.objectContaining({
+        workflow: "release",
+        version: 1,
+        responsibleBotId: null,
+        projectId: null,
+      }),
+    }),
+  );
+  await expect.element(screen.getByText("Started run-started.")).toBeVisible();
 });

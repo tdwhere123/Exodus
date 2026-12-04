@@ -39,6 +39,7 @@ import { useQuietThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useExodusDomainProjection } from "~/state/exodus";
 import { previewEnvironment } from "~/state/preview";
+import { useClientSettings } from "~/state/settings/clientSettings";
 import { refreshPreviewStreamAccess } from "~/state/previewStream";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -75,6 +76,13 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
     label: "adjust preview",
     reportFailure: false,
   });
+  const stopServerCmd = useAtomCommand(previewEnvironment.stopLocalServer, {
+    reportFailure: false,
+  });
+  const clearProfileCmd = useAtomCommand(previewEnvironment.clearProfile, {
+    reportFailure: false,
+  });
+  const browserProfiles = useClientSettings((settings) => settings.browserProfiles);
   const closePreviewCmd = useAtomCommand(previewEnvironment.close, {
     label: "close preview",
     reportFailure: false,
@@ -494,6 +502,29 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
       errorMessage={streamError ?? current.error ?? nav.navError}
       actionError={actionError}
       discoveredServers={current.discoveredServers}
+      browserProfiles={browserProfiles}
+      onStopDiscoveredServer={(server) => {
+        if (environmentId === null || server.pid === null) return;
+        void stopServerCmd({
+          environmentId,
+          input: { pid: server.pid, port: server.port },
+        }).then((result) => {
+          if (result._tag === "Failure") {
+            setActionError(gt("Could not stop the local server."));
+          }
+        });
+      }}
+      onClearBrowserProfile={(profileId) => {
+        if (environmentId === null) return;
+        void clearProfileCmd({
+          environmentId,
+          input: { profileId },
+        }).then((result) => {
+          if (result._tag === "Failure") {
+            setActionError(gt("Could not clear the browser profile."));
+          }
+        });
+      }}
       canOpenExternal={externalUrl !== null}
       onNavigate={handleNavigate}
       onBack={handleBack}

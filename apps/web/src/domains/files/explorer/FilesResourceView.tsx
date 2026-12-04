@@ -33,6 +33,7 @@ import { useFilesystemReadAccess } from "~/state/filesystem";
 import { environmentProjects } from "~/state/projects";
 import { useEnvironmentThread } from "~/state/threads";
 import { FilesExplorerWorkspace } from "./FilesExplorerWorkspace";
+import { FilesWorkspaceTools } from "./FilesWorkspaceTools";
 import { FilesMermaidDiagram } from "./FilesMermaidDiagram";
 import {
   insertFileReferenceIntoDraft,
@@ -401,6 +402,23 @@ export default function FilesResourceView({ resource, container: _container }: V
         });
       }}
       {...(resolvedWriter?.stopTarget ? { onStopWriter: handleStopWriter } : {})}
+      sidebarExtra={
+        canQueryProject && environmentId !== null && project ? (
+          <FilesWorkspaceTools
+            environmentId={environmentId}
+            projectId={project.id}
+            cwd={cwd}
+            selectedPath={explicitSelectedPath || fallbackRootPath}
+            threadId={projectShells[0]?.id ?? null}
+            onSelectFile={(path) => {
+              const normalized = normalizeExplorerPath(path);
+              setSelectedState({ resourcePath: initialPath, currentPath: normalized });
+            }}
+          />
+        ) : null
+      }
     />
   );
 }
+
+export { default as ArtifactResourceView } from "../artifact/ArtifactResourceView";

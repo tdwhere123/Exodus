@@ -3,15 +3,14 @@ import {
   type RichAnyView,
   type RichArtifactPreviewSelection,
 } from "@exodus/client-runtime/content";
-import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
 import {
   RichViewActionError,
   RichViewActionReceipt,
+  RichViewId,
   type RichViewServerActionEnvelope,
 } from "@exodus/contracts/content";
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { EXODUS_RICH_CONTENT_QUERY_METHODS } from "@exodus/contracts/protocol/rpc";
 import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
 import type { HtmlRenderReference } from "@exodus/shared/htmlRender";
 import { htmlRenderFromToolItem } from "@exodus/shared/toolOutput";
@@ -21,8 +20,11 @@ import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
-import { connectionAtomRuntime } from "~/connection/runtime";
-import { newExodusRequestId, useExodusDispatchCommand } from "~/state/exodus";
+import {
+  exodusStreams,
+  newExodusRequestId,
+  useExodusDispatchCommand,
+} from "~/state/exodus";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Info } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
@@ -41,11 +43,6 @@ import {
 
 const decodeRichViewReceipt = Schema.decodeUnknownOption(RichViewActionReceipt);
 const decodeRichViewActionError = Schema.decodeUnknownOption(RichViewActionError);
-
-const listConversationRichViews = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "conversation-rich-content-list",
-  tag: EXODUS_RICH_CONTENT_QUERY_METHODS.list,
-});
 
 type ConversationRichViewsStatus = "loading" | "ready" | "error";
 type UnresolvedL2ReplayStatus = "loading" | "error" | "unavailable";
@@ -189,7 +186,8 @@ export function useConversationRichViews(
   environmentId: EnvironmentId,
   conversationId: ConversationId,
 ): ConversationRichViewsState {
-  const listViews = useAtomCommand(listConversationRichViews, { reportFailure: false });
+  const listViews = useAtomCommand(exodusStreams.richContentList, { reportFailure: false });
+  const replayView = useAtomCommand(exodusStreams.richContentReplay, { reportFailure: false });
   const currentKey = JSON.stringify([environmentId, conversationId]);
   const [loaded, setLoaded] = useState<{
     readonly key: string;
@@ -204,6 +202,7 @@ export function useConversationRichViews(
     readonly key: string;
     readonly viewIds: ReadonlySet<string>;
   }>({ key: currentKey, viewIds: EMPTY_VIEW_ID_SET });
+  const loadedRef = useRef(loaded);
   const scopeRef = useRef<{
     key: string;
     attemptedViewIds: Set<string>;
@@ -237,7 +236,6 @@ export function useConversationRichViews(
   const startReplayFetch = (
     key: string,
     targetEnvironmentId: EnvironmentId,
-    targetConversationId: ConversationId,
     batchIds: readonly string[],
   ) => {
     const scope = scopeRef.current;
@@ -247,35 +245,54 @@ export function useConversationRichViews(
     scope.inFlight = true;
     scope.activeBatchIds = new Set(batchIds);
     scope.controller = controller;
-    void fetchViews(targetEnvironmentId, targetConversationId, controller.signal)
-      .catch(() => ({ _tag: "Failure" as const }))
-      .then((result) => {
-        if (scopeRef.current.generation !== generation || scopeRef.current.key !== key) return;
-        scopeRef.current.inFlight = false;
-        scopeRef.current.activeBatchIds.clear();
-        scopeRef.current.controller = null;
+    void Promise.all(
+      batchIds.map(async (viewId) => {
+        const result = await replayView(
+          { environmentId: targetEnvironmentId, input: { viewId: RichViewId.make(viewId) } },
+          { signal: controller.signal },
+        ).catch(() => ({ _tag: "Failure" as const }));
+        return { viewId, result };
+      }),
+    ).then((results) => {
+      if (scopeRef.current.generation !== generation || scopeRef.current.key !== key) return;
+      scopeRef.current.inFlight = false;
+      scopeRef.current.activeBatchIds.clear();
+      scopeRef.current.controller = null;
 
-        let nextViews: ReadonlyMap<string, RichAnyView> | null = null;
-        if (result._tag === "Success") {
-          const next = new Map<string, RichAnyView>();
-          for (const view of result.value.views) {
-            next.set(view.viewId, view);
-          }
-          nextViews = next;
-          setLoaded({ key, viewsById: next, status: "ready" });
-          setFailed((previous) =>
-            previous.key !== key || previous.viewIds.size === 0
-              ? previous
-              : { key, viewIds: EMPTY_VIEW_ID_SET },
-          );
-        } else {
-          setFailed((previous) => {
-            const base = previous.key === key ? previous.viewIds : EMPTY_VIEW_ID_SET;
-            const next = new Set(base);
-            for (const id of batchIds) next.add(id);
-            return next.size === base.size ? previous : { key, viewIds: next };
-          });
+      const previousLoaded = loadedRef.current;
+      const next = new Map(
+        previousLoaded !== null && previousLoaded.key === key ? previousLoaded.viewsById : [],
+      );
+      const failedIds: string[] = [];
+      for (const item of results) {
+        if (item.result._tag !== "Success") {
+          failedIds.push(item.viewId);
+          continue;
         }
+        if (item.result.value.kind === "ready") {
+          next.set(item.result.value.view.viewId, item.result.value.view);
+        }
+      }
+      const nextViews = failedIds.length === results.length ? null : next;
+      if (nextViews !== null) {
+        const readyLoaded = { key, viewsById: nextViews, status: "ready" as const };
+        loadedRef.current = readyLoaded;
+        setLoaded(readyLoaded);
+      }
+      setFailed((previous) => {
+        const base = previous.key === key ? previous.viewIds : EMPTY_VIEW_ID_SET;
+        const failedSet = new Set(base);
+        for (const id of failedIds) failedSet.add(id);
+        if (nextViews !== null) {
+          for (const id of nextViews.keys()) failedSet.delete(id);
+          for (const id of batchIds) {
+            if (!failedIds.includes(id)) failedSet.delete(id);
+          }
+        }
+        return failedSet.size === base.size && previous.key === key
+          ? previous
+          : { key, viewIds: failedSet.size === 0 ? EMPTY_VIEW_ID_SET : failedSet };
+      });
 
         const followUp: string[] = [];
         for (const queuedId of scopeRef.current.queuedViewIds) {
@@ -300,7 +317,7 @@ export function useConversationRichViews(
         });
 
         if (followUp.length > 0) {
-          startReplayFetch(key, targetEnvironmentId, targetConversationId, followUp);
+          startReplayFetch(key, targetEnvironmentId, followUp);
         }
       });
   };
@@ -331,7 +348,7 @@ export function useConversationRichViews(
       scope.queuedViewIds.add(viewId);
       return;
     }
-    startReplayFetch(currentKey, environmentId, conversationId, [viewId]);
+    startReplayFetch(currentKey, environmentId, [viewId]);
   };
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- loads persisted server-replayed L2 rich views for the active conversation
@@ -357,14 +374,18 @@ export function useConversationRichViews(
         scopeRef.current.inFlight = false;
         scopeRef.current.controller = null;
         if (result._tag !== "Success") {
-          setLoaded({ key, viewsById: EMPTY_VIEWS_MAP, status: "error" });
+          const errorLoaded = { key, viewsById: EMPTY_VIEWS_MAP, status: "error" as const };
+          loadedRef.current = errorLoaded;
+          setLoaded(errorLoaded);
           return;
         }
         const next = new Map<string, RichAnyView>();
         for (const view of result.value.views) {
           next.set(view.viewId, view);
         }
-        setLoaded({ key, viewsById: next, status: "ready" });
+        const readyLoaded = { key, viewsById: next, status: "ready" as const };
+        loadedRef.current = readyLoaded;
+        setLoaded(readyLoaded);
       });
     return () => {
       cancelled = true;

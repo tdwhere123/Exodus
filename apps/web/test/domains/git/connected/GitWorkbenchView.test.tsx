@@ -24,6 +24,8 @@ import type {
 import { AsyncResult } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ComponentProps } from "react";
+import { RegistryContext } from "@effect/atom-react";
+import { AtomRegistry } from "effect/reactivity";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -148,12 +150,45 @@ vi.mock("~/state/exodus", () => ({
   useExodusDomainProjection: () => ({ status: "ready" as const, state: mockDomainState }),
 }));
 
-vi.mock("~/state/filesystem", () => ({
-  filesystemEnvironment: {
-    taskFolder: ({ input }: { input: { worktreePath: string } }) =>
-      `taskFolder:${input.worktreePath}`,
-  },
+const gitTaskState = vi.hoisted(() => ({
+  folders: new Map<
+    string,
+    {
+      readonly taskFolder: {
+        readonly projectIsWorktree: boolean;
+        readonly projectRoot: string;
+        readonly projectPath: string;
+        readonly repositories: ReadonlyArray<{
+          readonly repositoryPath: string;
+          readonly worktreePath: string;
+        }>;
+      } | null;
+    }
+  >(),
 }));
+
+vi.mock("~/domains/git/connected/GitRepositoryActions", () => ({
+  GitRepositoryActions: () => null,
+}));
+
+vi.mock("~/state/filesystem", async () => {
+  const { Atom, AsyncResult } = await import("effect/reactivity");
+  const atoms = new Map<string, unknown>();
+  return {
+    filesystemEnvironment: {
+      taskFolder: ({ input }: { input: { worktreePath: string } }) => {
+        const cached = atoms.get(input.worktreePath);
+        if (cached) return cached;
+        const atom = Atom.make(() => {
+          const data = gitTaskState.folders.get(input.worktreePath);
+          return data === undefined ? AsyncResult.initial(false) : AsyncResult.success(data);
+        });
+        atoms.set(input.worktreePath, atom);
+        return atom;
+      },
+    },
+  };
+});
 
 vi.mock("~/state/vcs", () => ({
   vcsEnvironment: {
@@ -244,9 +279,11 @@ initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () 
 
 function renderWorkbench(props: ComponentProps<typeof ConnectedGitWorkbench>) {
   return renderToStaticMarkup(
-    <GTProvider locale="en" translations={{ en: {} }}>
-      <ConnectedGitWorkbench {...props} />
-    </GTProvider>,
+    <RegistryContext.Provider value={AtomRegistry.make()}>
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedGitWorkbench {...props} />
+      </GTProvider>
+    </RegistryContext.Provider>,
   );
 }
 
@@ -423,8 +460,8 @@ beforeEach(() => {
       },
     },
   };
+  gitTaskState.folders.set("/wt/worker-1", { taskFolder: null });
   mockQueries = new Map<string, MockQueryState<unknown>>([
-    ["taskFolder:/wt/worker-1", makeQuery({ taskFolder: null })],
     ["status:/repo/main", makeQuery(SAMPLE_STATUS)],
     ["listRefs:/repo/main", makeQuery(SAMPLE_REFS)],
     ["diffPreview:/repo/main:working-tree", makeQuery(SAMPLE_DIFF_PREVIEW)],
@@ -448,13 +485,15 @@ describe("GitWorkbenchView & ConnectedGitWorkbench", () => {
     expect(typeof GitWorkbenchView).toBe("function");
     expect(Object.keys(GitWorkbenchViewModule)).not.toContain("GitWorkbenchView");
     const html = renderToStaticMarkup(
-      <GTProvider locale="en" translations={{ en: {} }}>
-        <GitWorkbenchView
-          resource={{ kind: "git", projectId: PROJECT_ID }}
-          container="resources"
-          visible
-        />
-      </GTProvider>,
+      <RegistryContext.Provider value={AtomRegistry.make()}>
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <GitWorkbenchView
+            resource={{ kind: "git", projectId: PROJECT_ID }}
+            container="resources"
+            visible
+          />
+        </GTProvider>
+      </RegistryContext.Provider>,
     );
     expect(html).toContain("Main workspace · main");
   });
@@ -734,5 +773,63 @@ describe("GitWorkbenchView & ConnectedGitWorkbench", () => {
       visible: true,
     });
     expect(capturedWorkbenchProps?.activeWorkspaceCopyId).toBe("isolated:/wt/worker-1");
+  });
+
+  it("remaps a ninth task folder instead of stopping at eight subscriptions", () => {
+    const templateBinding = mockDomainState.bindings[BINDING_ID]!;
+    const templateItem = mockDomainState.workItems[WORK_ID]!;
+    const templateAttempt = mockDomainState.workAttempts[ATTEMPT_ID]!;
+    const bindings = { ...mockDomainState.bindings };
+    const workItems = { ...mockDomainState.workItems };
+    const workAttempts = { ...mockDomainState.workAttempts };
+    mockThreads = [];
+    for (let index = 1; index <= 9; index += 1) {
+      const threadId = ThreadId.make(`thread-wt-${index}`);
+      const bindingId = BindingId.make(`bind-wt-${index}`);
+      const workId = WorkItemId.make(`work-wt-${index}`);
+      const attemptId = WorkAttemptId.make(`attempt-wt-${index}`);
+      const rawPath = `/task/${index}`;
+      mockThreads.push({
+        id: threadId,
+        projectId: PROJECT_ID,
+        title: `Worker ${index}`,
+        branch: "feat/worker",
+        worktreePath: rawPath,
+        runtime: null,
+      });
+      gitTaskState.folders.set(rawPath, {
+        taskFolder: {
+          projectIsWorktree: true,
+          projectRoot: "/repo/main",
+          projectPath: `/repo/wt-${index}`,
+          repositories: [],
+        },
+      });
+      bindings[bindingId] = { ...templateBinding, bindingId, threadId };
+      workAttempts[attemptId] = {
+        ...templateAttempt,
+        attemptId,
+        workItemId: workId,
+        bindingId,
+        childThreadId: threadId,
+      };
+      workItems[workId] = {
+        ...templateItem,
+        workItemId: workId,
+        currentAttemptId: attemptId,
+        status: "running",
+        title: `Task ${index}`,
+      };
+    }
+    mockDomainState = { ...mockDomainState, bindings, workItems, workAttempts };
+    renderWorkbench({
+      resource: { kind: "git", projectId: PROJECT_ID },
+      container: "resources",
+      visible: true,
+    });
+    const paths = capturedWorkbenchProps?.workspaceCopies?.map((copy) => copy.worktreePath);
+    expect(paths).toContain("/repo/wt-9");
+    expect(paths).not.toContain("/task/9");
+    expect(capturedWorkbenchProps?.workspaceCopies?.length).toBeGreaterThan(8);
   });
 });

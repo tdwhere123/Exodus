@@ -1,7 +1,7 @@
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ProjectEntry } from "@exodus/contracts/workspace";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { ProjectFileEditorIo } from "~/domains/editing/editingTypes";
 import type {
   RenderDocumentFrame,
@@ -84,6 +84,7 @@ export interface FilesExplorerWorkspaceProps {
   readonly onReloadFile?: () => void;
   readonly onReferenceInChat?: (payload: ChatFileReferencePayload) => void;
   readonly onStopWriter?: (writer: ActiveFileWriter) => void;
+  readonly sidebarExtra?: ReactNode;
 }
 
 function FileTreeRowItem({
@@ -396,6 +397,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                 </div>
               )}
             </div>
+            {props.sidebarExtra}
           </aside>
 
           <FileExplorerPreviewStage

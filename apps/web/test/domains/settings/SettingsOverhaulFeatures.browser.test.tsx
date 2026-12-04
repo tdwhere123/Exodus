@@ -8,7 +8,7 @@ import "~/ui/tokens.css";
 import { OpenSourceLicensesDialog } from "~/domains/settings/OpenSourceLicensesDialog";
 import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
 import { ViewPluginCatalog } from "~/domains/settings/ViewPluginCatalog";
-import { DiagnosticsSettingsSection } from "~/domains/settings/WorkspaceSections";
+import { DiagnosticsSettingsSection, DevicesSettingsSection } from "~/domains/settings/WorkspaceSections";
 import { LocalGoogleSignInDialog } from "~/domains/settings/connected/SettingsActionDialogs";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
@@ -176,5 +176,55 @@ describe("Settings overhaul interactive browser flows", () => {
     await expect.element(screen.getByText("Coming soon")).toBeVisible();
     await expect.element(screen.getByText("Workflows")).toBeVisible();
     await expect.element(screen.getByText("Mobile Devices")).toBeVisible();
+  });
+
+  it("saves a shortcut edit and restores the custom rule", async () => {
+    const onUpsertKeybinding = vi.fn();
+    const onRestoreKeybinding = vi.fn();
+    await using screen = await render(
+      localized(
+        <DevicesSettingsSection
+          devices={{
+            hostName: "Dev Host",
+            hostAddress: "127.0.0.1:3773",
+            hostStatus: "online",
+            serverVersion: "1.4.0",
+            pairedDevices: [],
+            canPairClient: true,
+            speechEnabled: false,
+            speechLanguage: "en",
+            voiceMicrophone: "",
+            voiceShortcutMode: "hold",
+            speechModelId: "parakeet-unified",
+            speechAcceleration: "auto",
+            speechRemoveFillerWords: false,
+            speechCustomWords: [],
+          }}
+          keybindings={[
+            {
+              id: "custom-terminal",
+              command: "terminal.toggle",
+              key: "mod+j",
+              source: "custom",
+            },
+          ]}
+          onUpsertKeybinding={onUpsertKeybinding}
+          onRestoreKeybinding={onRestoreKeybinding}
+        />,
+      ),
+    );
+    const shortcut = screen.getByRole("textbox", { name: "Shortcut for terminal.toggle" });
+    await shortcut.fill("mod+k");
+    await screen.getByRole("button", { name: "Save" }).click();
+    expect(onUpsertKeybinding).toHaveBeenCalledWith({
+      key: "mod+k",
+      command: "terminal.toggle",
+      replace: { key: "mod+j", command: "terminal.toggle" },
+    });
+    await screen.getByRole("button", { name: "Restore default" }).click();
+    expect(onRestoreKeybinding).toHaveBeenCalledWith({
+      key: "mod+j",
+      command: "terminal.toggle",
+    });
   });
 });

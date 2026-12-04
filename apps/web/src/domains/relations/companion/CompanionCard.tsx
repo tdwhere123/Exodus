@@ -123,7 +123,7 @@ function CompanionState({
 
 type CompanionMenuActions = Pick<
   CompanionCardProps,
-  "onOpenPersonaHistory" | "onCreateFork" | "onResetConversationView"
+  "onOpenPersonaHistory" | "onCreateFork" | "onSetMainBot" | "onResetConversationView"
 >;
 
 function CompanionDetails({
@@ -148,6 +148,7 @@ function CompanionDetails({
   const hasMenu = Boolean(
     menuActions.onOpenPersonaHistory ||
     menuActions.onCreateFork ||
+    menuActions.onSetMainBot ||
     menuActions.onResetConversationView,
   );
 
@@ -212,10 +213,11 @@ function CompanionMenu({
   name,
   onOpenPersonaHistory,
   onCreateFork,
+  onSetMainBot,
   onResetConversationView,
 }: CompanionMenuActions & { readonly name: string }) {
   const gt = useGT();
-  const hasPrimaryActions = Boolean(onOpenPersonaHistory || onCreateFork);
+  const hasPrimaryActions = Boolean(onOpenPersonaHistory || onCreateFork || onSetMainBot);
   return (
     <Menu>
       <MenuTrigger
@@ -243,6 +245,14 @@ function CompanionMenu({
             <GitFork aria-hidden="true" size={15} weight="regular" />
             <MenuItemLabel>
               <T>New Fork</T>
+            </MenuItemLabel>
+          </MenuItem>
+        ) : null}
+        {onSetMainBot ? (
+          <MenuItem onClick={onSetMainBot}>
+            <Check aria-hidden="true" size={15} weight="regular" />
+            <MenuItemLabel>
+              <T>Set as main</T>
             </MenuItemLabel>
           </MenuItem>
         ) : null}

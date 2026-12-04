@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 const mocked = vi.hoisted(() => ({
   listViews: vi.fn(),
+  replayView: vi.fn(),
 }));
 
 vi.mock("~/assets/assetUrls", () => ({
@@ -25,7 +26,8 @@ vi.mock("~/state/exodus", async (importOriginal) => ({
   newExodusRequestId: () => "req-rich-live",
 }));
 vi.mock("~/state/use-atom-command", () => ({
-  useAtomCommand: () => mocked.listViews,
+  useAtomCommand: () => (target: { readonly input?: { readonly viewId?: string } }) =>
+    target.input && "viewId" in target.input ? mocked.replayView(target) : mocked.listViews(target),
 }));
 
 import { act, render } from "../../../render";
@@ -114,9 +116,11 @@ function LiveRichContentHarness({
 
 function richViewsFixture() {
   mocked.listViews.mockReset();
+  mocked.replayView.mockReset();
   return {
     [Symbol.dispose]: () => {
       mocked.listViews.mockReset();
+      mocked.replayView.mockReset();
     },
   };
 }
@@ -129,15 +133,15 @@ describe("useConversationRichViews live L2 replay", () => {
 
     let resolveLiveReplay!: (value: {
       readonly _tag: "Success";
-      readonly value: { readonly views: readonly RichReplayedView[] };
+      readonly value: { readonly kind: "ready"; readonly view: RichReplayedView };
     }) => void;
     let resolveMissingReplay!: (value: {
       readonly _tag: "Success";
-      readonly value: { readonly views: readonly RichReplayedView[] };
+      readonly value: { readonly kind: "not_found"; readonly viewId: string };
     }) => void;
 
-    mocked.listViews
-      .mockResolvedValueOnce({ _tag: "Success", value: { views: [] } })
+    mocked.listViews.mockResolvedValueOnce({ _tag: "Success", value: { views: [] } });
+    mocked.replayView
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -162,12 +166,12 @@ describe("useConversationRichViews live L2 replay", () => {
 
     // While host replay is in flight, card shows loading (not unavailable).
     await expect.element(screen.getByText("Loading interactive view")).toBeVisible();
-    expect(mocked.listViews).toHaveBeenCalledTimes(2);
+    expect(mocked.replayView).toHaveBeenCalledTimes(1);
     expect(screen.container.textContent).not.toContain("Interactive view unavailable");
 
     // Once host replay returns the persisted view, it renders live without remounting.
     await act(() => {
-      resolveLiveReplay({ _tag: "Success", value: { views: [liveView] } });
+      resolveLiveReplay({ _tag: "Success", value: { kind: "ready", view: liveView } });
     });
     await expect.element(screen.getByText("Live Latency Report")).toBeVisible();
     await expect.element(screen.getByText("12ms")).toBeVisible();
@@ -178,10 +182,13 @@ describe("useConversationRichViews live L2 replay", () => {
       <LiveRichContentHarness rows={[liveRow, missingRow]} registry={registry} />,
     );
     await expect.element(screen.getByText("Loading interactive view")).toBeVisible();
-    expect(mocked.listViews).toHaveBeenCalledTimes(3);
+    expect(mocked.replayView).toHaveBeenCalledTimes(2);
 
     await act(() => {
-      resolveMissingReplay({ _tag: "Success", value: { views: [liveView] } });
+      resolveMissingReplay({
+        _tag: "Success",
+        value: { kind: "not_found", viewId: "view-missing-3" },
+      });
     });
     await expect.element(screen.getByText("Interactive view unavailable")).toBeVisible();
     expect(
@@ -189,7 +196,8 @@ describe("useConversationRichViews live L2 replay", () => {
         .querySelector('[data-view-id="view-missing-3"]')
         ?.getAttribute("data-view-replay-status"),
     ).toBe("unavailable");
-    expect(mocked.listViews).toHaveBeenCalledTimes(3);
+    expect(mocked.listViews).toHaveBeenCalledTimes(1);
+    expect(mocked.replayView).toHaveBeenCalledTimes(2);
   });
 
   it("allows a newly observed viewId to perform its bounded lookup after an initial list failure", async () => {
@@ -199,10 +207,11 @@ describe("useConversationRichViews live L2 replay", () => {
 
     let resolveRecovery!: (value: {
       readonly _tag: "Success";
-      readonly value: { readonly views: readonly RichReplayedView[] };
+      readonly value: { readonly kind: "ready"; readonly view: RichReplayedView };
     }) => void;
 
-    mocked.listViews.mockResolvedValueOnce({ _tag: "Failure" }).mockImplementationOnce(
+    mocked.listViews.mockResolvedValueOnce({ _tag: "Failure" });
+    mocked.replayView.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           resolveRecovery = resolve;
@@ -223,10 +232,10 @@ describe("useConversationRichViews live L2 replay", () => {
         .querySelector('[data-view-id="view-after-initial-error"]')
         ?.getAttribute("data-view-replay-status"),
     ).toBe("loading");
-    expect(mocked.listViews).toHaveBeenCalledTimes(2);
+    expect(mocked.replayView).toHaveBeenCalledTimes(1);
 
     await act(() => {
-      resolveRecovery({ _tag: "Success", value: { views: [recoveredView] } });
+      resolveRecovery({ _tag: "Success", value: { kind: "ready", view: recoveredView } });
     });
     await expect.element(screen.getByText("Recovered After Error")).toBeVisible();
     await expect.element(screen.getByText("99%")).toBeVisible();
@@ -240,11 +249,11 @@ describe("useConversationRichViews live L2 replay", () => {
     let resolveFailedLookup!: (value: { readonly _tag: "Failure" }) => void;
     let resolveRetryLookup!: (value: {
       readonly _tag: "Success";
-      readonly value: { readonly views: readonly RichReplayedView[] };
+      readonly value: { readonly kind: "ready"; readonly view: RichReplayedView };
     }) => void;
 
-    mocked.listViews
-      .mockResolvedValueOnce({ _tag: "Success", value: { views: [] } })
+    mocked.listViews.mockResolvedValueOnce({ _tag: "Success", value: { views: [] } });
+    mocked.replayView
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -266,7 +275,7 @@ describe("useConversationRichViews live L2 replay", () => {
     const row = makeExodusUiRow("view-retry-1");
     await screen.rerender(<LiveRichContentHarness rows={[row]} registry={registry} />);
     await expect.element(screen.getByText("Loading interactive view")).toBeVisible();
-    expect(mocked.listViews).toHaveBeenCalledTimes(2);
+    expect(mocked.replayView).toHaveBeenCalledTimes(1);
 
     await act(() => {
       resolveFailedLookup({ _tag: "Failure" });
@@ -280,14 +289,15 @@ describe("useConversationRichViews live L2 replay", () => {
     expect(screen.container.textContent).not.toContain(
       "This interactive view is not available in persisted replay.",
     );
-    expect(mocked.listViews).toHaveBeenCalledTimes(2);
+    expect(mocked.listViews).toHaveBeenCalledTimes(1);
+    expect(mocked.replayView).toHaveBeenCalledTimes(1);
 
     await screen.getByRole("button", { name: "Retry" }).click();
     await expect.element(screen.getByText("Loading interactive view")).toBeVisible();
-    expect(mocked.listViews).toHaveBeenCalledTimes(3);
+    expect(mocked.replayView).toHaveBeenCalledTimes(2);
 
     await act(() => {
-      resolveRetryLookup({ _tag: "Success", value: { views: [retriedView] } });
+      resolveRetryLookup({ _tag: "Success", value: { kind: "ready", view: retriedView } });
     });
     await expect.element(screen.getByText("Retried Live Metrics")).toBeVisible();
     await expect.element(screen.getByText("42ms")).toBeVisible();

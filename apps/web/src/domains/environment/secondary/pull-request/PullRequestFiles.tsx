@@ -7,7 +7,7 @@ import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/state/query"
 import { pullRequestEnvironment as pr } from "~/state/sourceControl";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "~/ui/primitives/button";
-import type { PullRequestReadOnlyChangedFile } from "../pullRequestModel";
+import type { PullRequestWorkbenchChangedFile } from "../pullRequestModel";
 import { WorkbenchQueryFeedback } from "../WorkbenchControls";
 import type { PullRequestWorkbenchContext } from "./pullRequestWorkbenchModel";
 
@@ -16,7 +16,7 @@ function FileContents({
   file,
 }: {
   readonly context: PullRequestWorkbenchContext;
-  readonly file: PullRequestReadOnlyChangedFile;
+  readonly file: PullRequestWorkbenchChangedFile;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -97,7 +97,7 @@ export function PullRequestFiles({
   files,
 }: {
   readonly context: PullRequestWorkbenchContext;
-  readonly files: ReadonlyArray<PullRequestReadOnlyChangedFile>;
+  readonly files: ReadonlyArray<PullRequestWorkbenchChangedFile>;
 }) {
   const gt = useGT();
   const resolve = useMessages();

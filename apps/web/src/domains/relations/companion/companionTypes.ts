@@ -136,6 +136,7 @@ export interface CompanionCardProps {
   readonly onManageBot?: () => void;
   readonly onOpenPersonaHistory?: () => void;
   readonly onCreateFork?: () => void;
+  readonly onSetMainBot?: () => void;
   readonly onResetConversationView?: () => void;
   readonly onRetry?: () => void;
   readonly className?: string | undefined;

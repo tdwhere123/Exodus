@@ -20,6 +20,7 @@ import { InlineButton } from "~/ui/primitives/button";
 
 import { RoomDeliveryStrip } from "../RoomDeliveryStrip";
 import type { RoomDelivery } from "../roomTypes";
+import { makeCancelRoomDeliveryEnvelope } from "@exodus/client-runtime/conversation";
 import {
   buildRetryFailedRecipientsEnvelope,
   buildStopRoomMemberEnvelope,
@@ -44,7 +45,7 @@ const deliveryRunsAtom = Atom.family((keys: string) => {
   });
 });
 
-type Action = "retry" | "stop";
+type Action = "retry" | "stop" | "cancel";
 type Feedback = "pending" | "accepted" | "unknown" | "error";
 const isCommandError = Schema.is(CommandError);
 
@@ -61,6 +62,7 @@ function DeliveryAction({
   const inFlight = useRef(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const isRetry = action === "retry";
+  const isCancel = action === "cancel";
 
   async function handleClick() {
     if (inFlight.current) return;
@@ -82,12 +84,16 @@ function DeliveryAction({
         data-slot="room-delivery-action"
         tone={isRetry ? "muted" : "destructive"}
         aria-label={
-          isRetry ? gt("Retry delivery to {name}", { name }) : gt("Stop {name}", { name })
+          isRetry
+            ? gt("Retry delivery to {name}", { name })
+            : isCancel
+              ? gt("Cancel delivery to {name}", { name })
+              : gt("Stop {name}", { name })
         }
         disabled={feedback !== null && feedback !== "error"}
         onClick={() => void handleClick()}
       >
-        {isRetry ? <T>Retry</T> : <T>Stop</T>}
+        {isRetry ? <T>Retry</T> : isCancel ? <T>Cancel</T> : <T>Stop</T>}
       </InlineButton>
       {feedback === "pending" && (
         <span role="status">
@@ -219,7 +225,15 @@ export function ConnectedRoomDeliveryStrip({
       />
       {presented.map(({ row, display: { name } }) => {
         const { delivery, run } = row;
-        const action = allowActions ? (row.canRetry ? "retry" : row.canStop ? "stop" : null) : null;
+        const action = allowActions
+          ? row.canRetry
+            ? "retry"
+            : row.canStop
+              ? "stop"
+              : row.canCancel
+                ? "cancel"
+                : null
+          : null;
         const needsNativeDetail =
           delivery.status === "native_accepted" &&
           (run === undefined || run.status === "queued" || run.status === "waiting");
@@ -235,7 +249,7 @@ export function ConnectedRoomDeliveryStrip({
                 key={roomDeliveryActionKey(environmentId, action, row)}
                 action={action}
                 name={name}
-                submit={() =>
+                  submit={() =>
                   submit(
                     action === "retry"
                       ? buildRetryFailedRecipientsEnvelope({
@@ -245,14 +259,23 @@ export function ConnectedRoomDeliveryStrip({
                           deliveryIds: [deliveryId],
                           createRequestId: newExodusRequestId,
                         })[0]
-                      : buildStopRoomMemberEnvelope({
-                          state,
-                          roomId,
-                          messageId,
-                          deliveryId,
-                          runsByThread,
-                          createRequestId: newExodusRequestId,
-                        }),
+                      : action === "cancel"
+                        ? makeCancelRoomDeliveryEnvelope({
+                            requestId: newExodusRequestId(),
+                            roomId,
+                            deliveryId,
+                            ...(delivery.version === undefined
+                              ? {}
+                              : { expectedVersion: delivery.version }),
+                          })
+                        : buildStopRoomMemberEnvelope({
+                            state,
+                            roomId,
+                            messageId,
+                            deliveryId,
+                            runsByThread,
+                            createRequestId: newExodusRequestId,
+                          }),
                   )
                 }
               />

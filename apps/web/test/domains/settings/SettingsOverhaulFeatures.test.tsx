@@ -197,7 +197,7 @@ describe("speechEnabled toggle fix and Host/Voice/Shortcuts section", () => {
     expect(html).toContain("Exodus");
     expect(html).toContain("Effect");
     expect(html).toContain("Keyboard shortcuts");
-    expect(html).toContain("Command palette");
+    expect(html).toContain("sidebar.toggle");
   });
 });
 

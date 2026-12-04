@@ -45,6 +45,7 @@ export function GitWorkbench(props: GitWorkbenchProps) {
           totalChanges={totalChanges}
           isRefreshing={props.isRefreshing ?? false}
           onRefresh={props.onRefresh}
+          headerExtra={props.headerExtra}
         >
           {copies.length > 0 && (
             <WorkspaceCopySelector
@@ -105,13 +106,14 @@ function WorkbenchHeader({
   totalChanges,
   isRefreshing,
   onRefresh,
+  headerExtra,
 }: {
   children: ReactNode;
   currentTab: GitWorkbenchTab;
   onTabChange: (tab: GitWorkbenchTab) => void;
   totalChanges: number;
   isRefreshing: boolean;
-} & Pick<GitWorkbenchProps, "onRefresh">) {
+} & Pick<GitWorkbenchProps, "onRefresh" | "headerExtra">) {
   const gt = useGT();
   const tabItems: ReadonlyArray<SegmentedControlItem<GitWorkbenchTab>> = [
     {
@@ -137,6 +139,7 @@ function WorkbenchHeader({
         onValueChange={onTabChange}
       />
       {children}
+      {headerExtra}
 
       {onRefresh ? (
         <Tooltip>

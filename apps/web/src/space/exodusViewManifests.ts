@@ -1,5 +1,6 @@
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import { msg } from "gt-react";
+import type { ComponentType } from "react";
 
 import {
   Bell,
@@ -8,11 +9,13 @@ import {
   Clock,
   DeviceMobile,
   File,
+  Eye,
   FlowArrow,
   GitBranch,
   GitDiff,
   GitPullRequest,
   Globe,
+  Layout,
   ListChecks,
   Robot,
   TerminalWindow,
@@ -20,7 +23,12 @@ import {
   WarningCircle,
 } from "~/ui/icons";
 import { defaultSpaceStore, type SpaceStore } from "./spaceStore";
-import { defineViewManifest, describeResourceTitle, type AnyViewManifest } from "./viewRegistry";
+import {
+  defineViewManifest,
+  describeResourceTitle,
+  type AnyViewManifest,
+  type ViewProps,
+} from "./viewRegistry";
 
 export const EXODUS_VIEW_MANIFESTS: readonly AnyViewManifest[] = [
   defineViewManifest<"contacts">({
@@ -233,6 +241,38 @@ export const EXODUS_VIEW_MANIFESTS: readonly AnyViewManifest[] = [
     disableable: true,
     widthHint: { preferredPx: 460, minPx: 320 },
     load: () => import("~/domains/environment/secondary/DeviceResourceView"),
+  }),
+  defineViewManifest<"artifact">({
+    kind: "artifact",
+    domain: "files",
+    title: (ref, translate) => describeResourceTitle(ref, translate),
+    icon: Layout,
+    containers: ["resources"],
+    identityKey: resourceRefIdentityKey,
+    persistenceKey: resourceRefIdentityKey,
+    widthHint: { preferredPx: 480, minPx: 320 },
+    defaultEnabled: true,
+    disableable: true,
+    load: () =>
+      import("~/domains/files/explorer/FilesResourceView").then((module) => ({
+        default: module.ArtifactResourceView,
+      })) as Promise<{ readonly default: ComponentType<ViewProps<"artifact">> }>,
+  }),
+  defineViewManifest<"observation">({
+    kind: "observation",
+    domain: "environment",
+    title: (ref, translate) => describeResourceTitle(ref, translate),
+    icon: Eye,
+    containers: ["resources"],
+    identityKey: resourceRefIdentityKey,
+    persistenceKey: resourceRefIdentityKey,
+    widthHint: { preferredPx: 480, minPx: 320 },
+    defaultEnabled: true,
+    disableable: true,
+    load: () =>
+      import("~/domains/environment/secondary/DeviceResourceView").then((module) => ({
+        default: module.ObservationResourceView,
+      })) as Promise<{ readonly default: ComponentType<ViewProps<"observation">> }>,
   }),
 ];
 

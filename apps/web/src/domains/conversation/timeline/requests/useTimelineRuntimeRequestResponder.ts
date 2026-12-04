@@ -1,9 +1,7 @@
-import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
-import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import { CommandId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 
-import { connectionAtomRuntime } from "~/connection/runtime";
 import { newExodusRequestId } from "~/state/exodus";
+import { dispatchOrchestrationCommand } from "~/state/use-orchestration-command";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import type {
@@ -12,13 +10,8 @@ import type {
   TimelineUserInputResponseInput,
 } from "../TimelineRuntimeRequestCard";
 
-const dispatchRuntimeRequestResponse = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "conversation.respondRuntimeRequest",
-  tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
-});
-
 export function useTimelineRuntimeRequestResponder(environmentId: EnvironmentId | null) {
-  const sendRuntimeCommand = useAtomCommand(dispatchRuntimeRequestResponse, {
+  const sendRuntimeCommand = useAtomCommand(dispatchOrchestrationCommand, {
     reportFailure: false,
   });
 

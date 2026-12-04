@@ -28,19 +28,19 @@ import { Button } from "~/ui/primitives/button";
 import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 import type {
-  PullRequestReadOnlyChangedFile,
-  PullRequestReadOnlyChecksSummary,
-  PullRequestReadOnlyDetail,
-  PullRequestReadOnlyStatus,
+  PullRequestWorkbenchChangedFile,
+  PullRequestWorkbenchChecksSummary,
+  PullRequestWorkbenchDetail,
+  PullRequestWorkbenchStatus,
 } from "./pullRequestModel";
 import "./secondary-views.css";
 
-export interface PullRequestReadOnlyViewProps {
+export interface PullRequestDetailViewProps {
   readonly resource: PrResourceRef;
   readonly visible: boolean;
-  readonly status: PullRequestReadOnlyStatus;
-  readonly detail?: PullRequestReadOnlyDetail | null | undefined;
-  readonly checks?: PullRequestReadOnlyChecksSummary | null | undefined;
+  readonly status: PullRequestWorkbenchStatus;
+  readonly detail?: PullRequestWorkbenchDetail | null | undefined;
+  readonly checks?: PullRequestWorkbenchChecksSummary | null | undefined;
   readonly partialNote?: string | null | undefined;
   readonly errorMessage?: string | null | undefined;
   readonly isRefreshing?: boolean | undefined;
@@ -72,7 +72,7 @@ function formatUpdatedAt(timestamp: string, locale: string): string {
 }
 
 function resolveStatePill(
-  detail: PullRequestReadOnlyDetail,
+  detail: PullRequestWorkbenchDetail,
   gt: ReturnType<typeof useGT>,
 ): { readonly kind: "open" | "merged" | "closed" | "draft"; readonly label: string } {
   if (detail.state === "merged") {
@@ -97,7 +97,7 @@ function PullRequestToolbar({
   onOpenExternal,
   onRefresh,
 }: Pick<
-  PullRequestReadOnlyViewProps,
+  PullRequestDetailViewProps,
   | "resource"
   | "detail"
   | "isRefreshing"
@@ -217,7 +217,7 @@ function PullRequestStatePanel({
   errorMessage,
   onRetry,
   onOpenExternal,
-}: Pick<PullRequestReadOnlyViewProps, "errorMessage" | "onRetry" | "onOpenExternal"> & {
+}: Pick<PullRequestDetailViewProps, "errorMessage" | "onRetry" | "onOpenExternal"> & {
   readonly status: "not_found" | "unauthorized" | "offline" | "error";
 }) {
   const gt = useGT();
@@ -288,7 +288,7 @@ function PullRequestChecksStrip({
   checks,
   onOpenExternalUrl,
 }: {
-  readonly checks: PullRequestReadOnlyChecksSummary;
+  readonly checks: PullRequestWorkbenchChecksSummary;
   readonly onOpenExternalUrl?: ((url: string) => void) | undefined;
 }) {
   const gt = useGT();
@@ -381,7 +381,7 @@ function PullRequestChangedFilesSection({
   onOpenFile,
   onOpenDiff,
 }: {
-  readonly changedFiles: ReadonlyArray<PullRequestReadOnlyChangedFile>;
+  readonly changedFiles: ReadonlyArray<PullRequestWorkbenchChangedFile>;
   readonly changedFilesCount: number;
   readonly filesLoading?: boolean | undefined;
   readonly onOpenFile?: ((path: string) => void) | undefined;
@@ -467,7 +467,7 @@ function PullRequestChangedFilesSection({
   );
 }
 
-export function PullRequestReadOnlyView(props: PullRequestReadOnlyViewProps) {
+export function PullRequestDetailView(props: PullRequestDetailViewProps) {
   const {
     resource,
     visible,

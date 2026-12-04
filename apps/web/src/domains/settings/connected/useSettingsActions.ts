@@ -2,6 +2,7 @@ import { Persona } from "@exodus/client-runtime/bot";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import type { PersonaDocumentView } from "@exodus/contracts/bot";
+import type { KeybindingCommand } from "@exodus/contracts/content";
 import type { ServerConfig, ServerProvider, ServerSettings } from "@exodus/contracts/host";
 import { AuthSessionId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
@@ -18,6 +19,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import type {
   IdleCompactionPreference,
   ReasoningEffortLevel,
+  SettingsKeybindingTarget,
   UserProfilePatch,
 } from "../settingsTypes";
 import type {
@@ -29,7 +31,12 @@ import {
   useProjectSettingsActions,
   type SettingsDispatchCommand,
 } from "./projectFolderActions";
-import { findModelProviderInstance, readCustomModelsFromInstance } from "./settingsProjection";
+import {
+  canonicalShortcut,
+  canonicalWhen,
+  findModelProviderInstance,
+  readCustomModelsFromInstance,
+} from "./settingsProjection";
 import { resolvePrimaryPiProvider } from "./useProviderAuthController";
 
 export { revokeProjectFolderAccess, type SettingsDispatchCommand };
@@ -152,6 +159,18 @@ export function useSettingsActions(options: UseSettingsActionsOptions) {
     reportFailure: false,
   });
   const revokeClientCmd = useAtomCommand(authEnvironment.revokeClient, { reportFailure: false });
+  const revokeOtherClientsCmd = useAtomCommand(authEnvironment.revokeOtherClients, {
+    reportFailure: false,
+  });
+  const revokeConnectDeviceCmd = useAtomCommand(authEnvironment.revokeConnectDevice, {
+    reportFailure: false,
+  });
+  const upsertKeybindingCmd = useAtomCommand(serverEnvironment.upsertKeybinding, {
+    reportFailure: false,
+  });
+  const removeKeybindingCmd = useAtomCommand(serverEnvironment.removeKeybinding, {
+    reportFailure: false,
+  });
   const createPairingCredentialCmd = useAtomCommand(authEnvironment.createPairingCredential, {
     reportFailure: false,
   });
@@ -510,31 +529,131 @@ export function useSettingsActions(options: UseSettingsActionsOptions) {
     };
   };
 
-  const handleRevokeDevice = (deviceId: string) => {
+  const confirmAccess = (
+    deniedMessage: string,
+    confirmMessage: string,
+    failedMessage: string,
+    run: (
+      environmentId: EnvironmentId,
+    ) => Promise<
+      | { readonly _tag: "Success" }
+      | { readonly _tag: "Failure"; readonly cause: Cause.Cause<unknown> }
+    >,
+  ) => {
     const envId = options.resolvedEnvId;
     if (!envId) return;
     if (!options.canWriteAccess) {
-      options.markError(gt("This session lacks permission to revoke paired clients."));
+      options.markError(deniedMessage);
       return;
     }
     void ensureLocalApi()
-      .dialogs.confirm(gt("Revoke this paired client session?"), { variant: "destructive" })
+      .dialogs.confirm(confirmMessage, { variant: "destructive" })
       .then(async (confirmed) => {
         if (!confirmed) return;
         options.setSaving();
-        const result = await revokeClientCmd({
-          environmentId: envId,
-          input: { sessionId: AuthSessionId.make(deviceId) },
-        });
+        const result = await run(envId);
         if (result._tag === "Failure") {
           const err = Cause.squash(result.cause);
-          options.markError(
-            err instanceof Error ? err.message : gt("Could not revoke paired client."),
-          );
+          options.markError(err instanceof Error ? err.message : failedMessage);
           return;
         }
         options.markSaved();
       });
+  };
+
+  const handleRevokeDevice = (deviceId: string) =>
+    confirmAccess(
+      gt("This session lacks permission to revoke paired clients."),
+      gt("Revoke this paired client session?"),
+      gt("Could not revoke paired client."),
+      (environmentId) =>
+        revokeClientCmd({
+          environmentId,
+          input: { sessionId: AuthSessionId.make(deviceId) },
+        }),
+    );
+
+  const handleRevokeOtherClients = () =>
+    confirmAccess(
+      gt("This session lacks permission to revoke paired clients."),
+      gt("Revoke every paired client except this one?"),
+      gt("Could not revoke the other paired clients."),
+      (environmentId) => revokeOtherClientsCmd({ environmentId, input: null }),
+    );
+
+  const handleRevokeConnectDevice = (proofKeyThumbprint: string) =>
+    confirmAccess(
+      gt("This session lacks permission to revoke a connect device."),
+      gt("Revoke this connect device?"),
+      gt("Could not revoke the connect device."),
+      (environmentId) => revokeConnectDeviceCmd({ environmentId, input: { proofKeyThumbprint } }),
+    );
+
+  const handleUpsertKeybinding = (
+    input: SettingsKeybindingTarget & { readonly replace?: SettingsKeybindingTarget },
+  ) => {
+    const envId = options.resolvedEnvId;
+    if (!envId) return;
+    const key = canonicalShortcut(input.key);
+    if (key === null) {
+      options.markError(gt("That shortcut is not valid."));
+      return;
+    }
+    const when = input.when ? (canonicalWhen(input.when) ?? input.when) : undefined;
+    const replaceKey = input.replace ? canonicalShortcut(input.replace.key) : null;
+    if (input.replace && replaceKey === null) {
+      options.markError(gt("That shortcut is not valid."));
+      return;
+    }
+    options.setSaving();
+    void upsertKeybindingCmd({
+      environmentId: envId,
+      input: {
+        key,
+        command: input.command as KeybindingCommand,
+        ...(when ? { when } : {}),
+        ...(input.replace && replaceKey
+          ? {
+              replace: {
+                key: input.replace.when ? input.replace.key : replaceKey,
+                command: input.replace.command as KeybindingCommand,
+                ...(input.replace.when ? { when: input.replace.when } : {}),
+              },
+            }
+          : {}),
+      },
+    }).then((result) => {
+      if (result._tag === "Failure") {
+        const err = Cause.squash(result.cause);
+        options.markError(err instanceof Error ? err.message : gt("Could not save the shortcut."));
+        return;
+      }
+      options.markSaved();
+    });
+  };
+
+  const handleRestoreKeybinding = (input: SettingsKeybindingTarget) => {
+    const envId = options.resolvedEnvId;
+    if (!envId) return;
+    const key = canonicalShortcut(input.key) ?? input.key;
+    options.setSaving();
+    void removeKeybindingCmd({
+      environmentId: envId,
+      input: {
+        key,
+        command: input.command as KeybindingCommand,
+        ...(input.when ? { when: input.when } : {}),
+      },
+    }).then((result) => {
+      if (result._tag === "Failure") {
+        const err = Cause.squash(result.cause);
+        options.markError(
+          err instanceof Error ? err.message : gt("Could not restore the default shortcut."),
+        );
+        return;
+      }
+      options.markSaved();
+    });
   };
 
   const handleOpenLogs = () => {
@@ -665,6 +784,10 @@ export function useSettingsActions(options: UseSettingsActionsOptions) {
     handleDeleteCustomModel,
     handleCreatePairingCredential,
     handleRevokeDevice,
+    handleRevokeOtherClients,
+    handleRevokeConnectDevice,
+    handleUpsertKeybinding,
+    handleRestoreKeybinding,
     handleOpenLogs,
     handleClearCache,
     handleReclaimDatabase,

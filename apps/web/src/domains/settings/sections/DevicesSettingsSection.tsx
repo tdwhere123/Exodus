@@ -1,6 +1,6 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
@@ -9,22 +9,21 @@ import { Plus } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
-import { Kbd, KbdGroup } from "~/ui/primitives/kbd";
+import { Input } from "~/ui/primitives/input";
 import { Switch } from "~/ui/primitives/switch";
+import { DEFAULT_KEYBINDINGS } from "@exodus/shared/keybindings";
+
 import type {
   BackgroundActivityProfilePreference,
   DevicesSettingsData,
   HostConnectionStatus,
+  SettingsConnectDevice,
+  SettingsKeybindingRow,
+  SettingsKeybindingTarget,
   SpeechSettingsPatch,
 } from "../settingsTypes";
 import { VoiceSettingsSection } from "./VoiceSettingsSection";
 import "../settings.css";
-
-function isApplePlatform(): boolean {
-  if (typeof navigator === "undefined") return false;
-  const source = `${navigator.platform ?? ""} ${navigator.userAgent ?? ""}`;
-  return /Mac|iPhone|iPad|iPod/iu.test(source);
-}
 
 function renderHostStatus(status: HostConnectionStatus) {
   switch (status) {
@@ -57,6 +56,16 @@ export interface DevicesSettingsSectionProps {
   readonly deviceHostsSlot?: ReactNode;
   readonly onPairNewClient?: (() => void) | undefined;
   readonly onRevokeDevice?: ((deviceId: string) => void) | undefined;
+  readonly onRevokeOtherClients?: (() => void) | undefined;
+  readonly connectDevices?: ReadonlyArray<SettingsConnectDevice> | undefined;
+  readonly onRevokeConnectDevice?: ((proofKeyThumbprint: string) => void) | undefined;
+  readonly keybindings?: ReadonlyArray<SettingsKeybindingRow> | undefined;
+  readonly onUpsertKeybinding?:
+    | ((
+        input: SettingsKeybindingTarget & { readonly replace?: SettingsKeybindingTarget },
+      ) => void)
+    | undefined;
+  readonly onRestoreKeybinding?: ((input: SettingsKeybindingTarget) => void) | undefined;
   readonly onToggleConnectDeviceApproval?: ((enabled: boolean) => void) | undefined;
   readonly onChangeBackgroundActivityProfile?:
     | ((profile: BackgroundActivityProfilePreference) => void)
@@ -71,7 +80,18 @@ function PairedClients({
   devices,
   onPairNewClient,
   onRevokeDevice,
-}: Pick<DevicesSettingsSectionProps, "devices" | "onPairNewClient" | "onRevokeDevice">) {
+  onRevokeOtherClients,
+  connectDevices,
+  onRevokeConnectDevice,
+}: Pick<
+  DevicesSettingsSectionProps,
+  | "devices"
+  | "onPairNewClient"
+  | "onRevokeDevice"
+  | "onRevokeOtherClients"
+  | "connectDevices"
+  | "onRevokeConnectDevice"
+>) {
   return (
     <FormSection
       title={<T>Paired clients</T>}
@@ -122,51 +142,113 @@ function PairedClients({
             );
           })
         )}
+        {onRevokeOtherClients ? (
+          <FormRow
+            label={<T>Other devices</T>}
+            description={<T>Revoke every paired client except this one.</T>}
+            control={
+              <Button size="xs" variant="ghost-destructive" onClick={onRevokeOtherClients}>
+                <T>Revoke other devices</T>
+              </Button>
+            }
+          />
+        ) : null}
+        {connectDevices?.map((device) => (
+          <FormRow
+            key={device.id}
+            label={device.label}
+            description={<T>Connect device</T>}
+            control={
+              onRevokeConnectDevice ? (
+                <Button
+                  size="xs"
+                  variant="ghost-destructive"
+                  onClick={() => onRevokeConnectDevice(device.id)}
+                >
+                  <T>Revoke</T>
+                </Button>
+              ) : undefined
+            }
+          />
+        ))}
       </InsetGroup>
     </FormSection>
   );
 }
 
-function KeyboardShortcutsReference() {
+function KeybindingEditor({
+  rows,
+  onUpsertKeybinding,
+  onRestoreKeybinding,
+}: {
+  readonly rows: ReadonlyArray<SettingsKeybindingRow>;
+  readonly onUpsertKeybinding?: DevicesSettingsSectionProps["onUpsertKeybinding"];
+  readonly onRestoreKeybinding?: DevicesSettingsSectionProps["onRestoreKeybinding"];
+}) {
   const gt = useGT();
-  const isApple = isApplePlatform();
-  const mod = isApple ? "⌘" : "Ctrl";
-  const shift = isApple ? "⇧" : "Shift";
-
-  const shortcuts: ReadonlyArray<{
-    readonly id: string;
-    readonly label: string;
-    readonly keys: ReadonlyArray<string>;
-  }> = [
-    { id: "command-palette", label: gt("Command palette"), keys: [mod, "K"] },
-    { id: "open-settings", label: gt("Open settings"), keys: [mod, ","] },
-    { id: "toggle-sidebar", label: gt("Toggle navigation rail"), keys: [mod, "B"] },
-    { id: "search-conversation", label: gt("Search in conversation"), keys: [mod, "F"] },
-    { id: "new-line", label: gt("Insert new line in composer"), keys: [shift, "Enter"] },
-    { id: "close-overlay", label: gt("Close dialog or overlay"), keys: ["Esc"] },
-  ];
-
+  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
   return (
-    <FormSection
-      title={<T>Keyboard shortcuts</T>}
-      description={<T>Workspace navigation and composer shortcuts for this platform.</T>}
-    >
+    <FormSection title={<T>Keyboard shortcuts</T>}>
       <InsetGroup>
-        {shortcuts.map((shortcut) => (
-          <FormRow
-            key={shortcut.id}
-            label={shortcut.label}
-            control={
-              <KbdGroup>
-                {shortcut.keys.map((key) => (
-                  <Kbd key={key} variant="outline">
-                    {key}
-                  </Kbd>
-                ))}
-              </KbdGroup>
-            }
-          />
-        ))}
+        {rows.map((row) => {
+          const draft = drafts[row.id] ?? row.key;
+          return (
+            <FormRow
+              key={row.id}
+              label={row.command}
+              description={row.when}
+              control={
+                <span className="flex items-center gap-2">
+                  <Input
+                    size="compact"
+                    aria-label={gt("Shortcut for {command}", { command: row.command })}
+                    value={draft}
+                    readOnly={onUpsertKeybinding === undefined}
+                    onChange={(event) =>
+                      setDrafts((current) => ({ ...current, [row.id]: event.currentTarget.value }))
+                    }
+                  />
+                  {onUpsertKeybinding ? (
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      disabled={draft.trim().length === 0 || draft === row.key}
+                      onClick={() =>
+                        onUpsertKeybinding({
+                          key: draft.trim(),
+                          command: row.command,
+                          ...(row.when ? { when: row.when } : {}),
+                          replace: {
+                            key: row.key,
+                            command: row.command,
+                            ...(row.when ? { when: row.when } : {}),
+                          },
+                        })
+                      }
+                    >
+                      <T>Save</T>
+                    </Button>
+                  ) : null}
+                  {row.source === "custom" && onRestoreKeybinding ? (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onClick={() =>
+                        onRestoreKeybinding({
+                          key: row.key,
+                          command: row.command,
+                          ...(row.when ? { when: row.when } : {}),
+                        })
+                      }
+                    >
+                      <T>Restore default</T>
+                    </Button>
+                  ) : null}
+                </span>
+              }
+            />
+          );
+        })}
       </InsetGroup>
     </FormSection>
   );
@@ -179,6 +261,12 @@ export function DevicesSettingsSection({
   environmentLabel,
   onPairNewClient,
   onRevokeDevice,
+  onRevokeOtherClients,
+  connectDevices,
+  onRevokeConnectDevice,
+  keybindings,
+  onUpsertKeybinding,
+  onRestoreKeybinding,
   onToggleConnectDeviceApproval,
   onChangeBackgroundActivityProfile,
   onToggleSpeech,
@@ -262,6 +350,9 @@ export function DevicesSettingsSection({
         devices={devices}
         onPairNewClient={onPairNewClient}
         onRevokeDevice={onRevokeDevice}
+        onRevokeOtherClients={onRevokeOtherClients}
+        connectDevices={connectDevices}
+        onRevokeConnectDevice={onRevokeConnectDevice}
       />
 
       {deviceHostsSlot}
@@ -274,7 +365,20 @@ export function DevicesSettingsSection({
         onChangeSpeechSettings={onChangeSpeechSettings}
       />
 
-      <KeyboardShortcutsReference />
+      <KeybindingEditor
+        rows={
+          keybindings ??
+          DEFAULT_KEYBINDINGS.map((binding) => ({
+            id: `${binding.command}:${binding.key}`,
+            command: binding.command,
+            key: binding.key,
+            ...(binding.when ? { when: binding.when } : {}),
+            source: "default" as const,
+          }))
+        }
+        onUpsertKeybinding={onUpsertKeybinding}
+        onRestoreKeybinding={onRestoreKeybinding}
+      />
     </>
   );
 }

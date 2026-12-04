@@ -38,6 +38,7 @@ import { ensureLocalApi } from "~/host/localApi";
 import { setActiveLocale } from "~/i18n/messages";
 import { getI18nSnapshot, persistGTLocale, subscribeI18n } from "~/i18n/runtime";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
+import { keybindingRowsFromConfig } from "./settingsProjection";
 import { authEnvironment } from "~/state/auth";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentProviders, useEnvironments } from "~/state/environments";
@@ -193,6 +194,16 @@ function mapPairedDevicesFromAccess(
       };
     },
   );
+}
+
+function mapConnectDevicesFromAccess(
+  event: AuthAccessStreamEvent | null | undefined,
+): ReadonlyArray<{ readonly id: string; readonly label: string }> {
+  if (!event || event.type !== "snapshot") return [];
+  return (event.payload.connectDevices ?? []).map((device) => ({
+    id: device.proofKeyThumbprint,
+    label: device.verificationCode,
+  }));
 }
 
 export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
@@ -727,6 +738,12 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         }
         onPairNewClient={() => actions.setPairClientOpen(true)}
         onRevokeDevice={actions.handleRevokeDevice}
+        onRevokeOtherClients={actions.handleRevokeOtherClients}
+        connectDevices={mapConnectDevicesFromAccess(accessQuery.data)}
+        onRevokeConnectDevice={actions.handleRevokeConnectDevice}
+        keybindings={keybindingRowsFromConfig(activeEnv?.serverConfig?.keybindings)}
+        onUpsertKeybinding={actions.handleUpsertKeybinding}
+        onRestoreKeybinding={actions.handleRestoreKeybinding}
         onToggleConnectDeviceApproval={prefs.handleToggleConnectDeviceApproval}
         onChangeBackgroundActivityProfile={prefs.handleChangeBackgroundActivityProfile}
         onToggleSpeech={(enabled) => prefs.updateClientPref({ speechStreaming: enabled })}

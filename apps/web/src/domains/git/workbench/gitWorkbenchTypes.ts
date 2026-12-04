@@ -89,6 +89,7 @@ export interface GitWorkbenchProps {
   readonly branches?: ReadonlyArray<GitBranchItem> | undefined;
   readonly isRefreshing?: boolean | undefined;
   readonly onRefresh?: (() => void) | undefined;
+  readonly headerExtra?: ReactNode | undefined;
   readonly conflicts?: ReadonlyArray<GitChangeFile> | undefined;
   readonly staged?: ReadonlyArray<GitChangeFile> | undefined;
   readonly unstaged?: ReadonlyArray<GitChangeFile> | undefined;

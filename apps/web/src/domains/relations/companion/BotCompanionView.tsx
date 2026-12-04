@@ -3,7 +3,7 @@ import {
   makePauseAutomationRuleEnvelope,
   makeResumeAutomationRuleEnvelope,
 } from "@exodus/client-runtime/automation";
-import { selectBotById } from "@exodus/client-runtime/bot";
+import { makeSetMainBotEnvelope, selectBotById } from "@exodus/client-runtime/bot";
 import {
   makeSegmentSwitchProjectEnvelope,
   selectMainActiveProjectGrant,
@@ -461,6 +461,23 @@ export function BotCompanionView({
           ? { onOpenPersonaHistory: () => onOpenPersonaHistory(botId) }
           : {})}
         {...(botId && onCreateFork ? { onCreateFork: () => onCreateFork(botId) } : {})}
+        {...(rawBot &&
+        rawBot.lifecycle === "active" &&
+        !rawBot.isMain &&
+        targetEnvironmentId !== null
+          ? {
+              onSetMainBot: () => {
+                void dispatchCommand(
+                  targetEnvironmentId,
+                  makeSetMainBotEnvelope({
+                    requestId: newExodusRequestId(),
+                    expectedVersion: rawBot.version,
+                    botId: rawBot.botId,
+                  }),
+                );
+              },
+            }
+          : {})}
         {...(botId && onResetConversationView
           ? { onResetConversationView: () => onResetConversationView(botId) }
           : {})}

@@ -413,6 +413,25 @@ export interface SpeechSettingsPatch {
     | undefined;
 }
 
+export interface SettingsKeybindingRow {
+  readonly id: string;
+  readonly command: string;
+  readonly key: string;
+  readonly when?: string;
+  readonly source: "default" | "custom";
+}
+
+export interface SettingsKeybindingTarget {
+  readonly key: string;
+  readonly command: string;
+  readonly when?: string;
+}
+
+export interface SettingsConnectDevice {
+  readonly id: string;
+  readonly label: string;
+}
+
 export interface DevicesSettingsData {
   readonly hostName: string;
   readonly hostAddress: string;
@@ -530,6 +549,14 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly deviceHostsSlot?: ReactNode;
   readonly onPairNewClient?: () => void;
   readonly onRevokeDevice?: (deviceId: string) => void;
+  readonly onRevokeOtherClients?: () => void;
+  readonly connectDevices?: ReadonlyArray<SettingsConnectDevice>;
+  readonly onRevokeConnectDevice?: (proofKeyThumbprint: string) => void;
+  readonly keybindings?: ReadonlyArray<SettingsKeybindingRow>;
+  readonly onUpsertKeybinding?: (
+    input: SettingsKeybindingTarget & { readonly replace?: SettingsKeybindingTarget },
+  ) => void;
+  readonly onRestoreKeybinding?: (input: SettingsKeybindingTarget) => void;
   readonly onToggleConnectDeviceApproval?: (enabled: boolean) => void;
   readonly onChangeBackgroundActivityProfile?: (
     profile: BackgroundActivityProfilePreference,
