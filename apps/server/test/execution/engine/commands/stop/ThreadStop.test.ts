@@ -19,6 +19,7 @@ import {
   RoomId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -474,6 +475,59 @@ it.effect("Stop still stops the thread when a delegated child cannot be read", (
       runId: (yield* orchestrator.getThreadProjection(parentThreadId)).runs.at(-1)!.id,
     });
     assert.deepEqual(yield* threadState(parentThreadId), { runs: ["interrupted"] });
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("writer takeover stops a run whose queue is already paused and keeps that pause", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make("thread:writer-takeover-paused");
+    yield* createTestThread(threadId);
+    yield* send(threadId, "start", "start_immediately");
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+    yield* orchestrator.dispatch({
+      type: "run.interrupt",
+      commandId: CommandId.make("stop:writer-takeover-first"),
+      threadId,
+      runId: run.id,
+    });
+    const paused = yield* orchestrator.getThreadProjection(threadId);
+    assert.equal(paused.thread.queuePause?.hold?.reason, "user_stop");
+    assert.deepEqual(
+      paused.runs.map((item) => item.status),
+      ["interrupted"],
+    );
+    const version = paused.thread.queuePause?.version;
+    const ordinary = yield* orchestrator
+      .dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("stop:writer-takeover-second"),
+        threadId,
+        runId: run.id,
+      })
+      .pipe(Effect.exit);
+    assert.equal(ordinary._tag, "Failure");
+    const takeover = yield* orchestrator
+      .dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("stop:writer-takeover-third"),
+        threadId,
+        runId: run.id,
+        reason: "writer-takeover",
+      })
+      .pipe(Effect.exit);
+    assert.equal(
+      takeover._tag,
+      "Success",
+      takeover._tag === "Failure" ? Cause.pretty(takeover.cause) : "",
+    );
+    const after = yield* orchestrator.getThreadProjection(threadId);
+    assert.equal(after.thread.queuePause?.version, version);
+    assert.equal(after.thread.queuePause?.hold?.reason, "user_stop");
+    assert.deepEqual(
+      after.runs.map((item) => item.status),
+      ["interrupted"],
+    );
   }).pipe(Effect.provide(layerTest)),
 );
 

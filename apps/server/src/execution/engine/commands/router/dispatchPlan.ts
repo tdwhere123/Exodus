@@ -332,6 +332,7 @@ function allowsEmptyCommandEvents(command: OrchestrationV2ServerCommand): boolea
     command.type === "thread.interrupt.unresponsive" ||
     command.type === "thread.stop" ||
     command.type === "subagent.stop" ||
+    (command.type === "run.interrupt" && command.reason === "writer-takeover") ||
     (command.type === "thread.delete" && command.onlyIfUnused === true)
   );
 }

@@ -8,6 +8,7 @@ import {
   updateMainUserMessageSource,
 } from "../../source/reader/mainMessageSources.ts";
 import { createFormalSource } from "../../source/reader/sourceStore.ts";
+import type { SourceRef } from "@exodus/contracts/source";
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -15,6 +16,27 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
+
+const duplicateDetail = (cause: unknown): string => {
+  if (typeof cause === "string") return cause;
+  if (cause instanceof Error) return `${cause.message} ${duplicateDetail(cause.cause)}`;
+  return "";
+};
+
+/** A duplicate source row is the idempotent case. Every other insert error fails the caller. */
+export const isUniqueConstraintViolation = (cause: unknown): boolean => {
+  if (!isSqlError(cause)) return false;
+  if (cause.reason._tag === "UniqueViolation") return true;
+  const detail = `${cause.reason.message ?? ""} ${duplicateDetail(cause.reason.cause)}`;
+  return (
+    detail.includes("Source rows must be retained") ||
+    detail.includes("UNIQUE constraint failed") ||
+    detail.includes("PRIMARY KEY constraint failed")
+  );
+};
+
+export const recordFormalSource = (source: Omit<SourceRef, "deletedAt">) =>
+  createFormalSource(source).pipe(Effect.catchIf(isUniqueConstraintViolation, () => Effect.void));
 
 /** Keep message sources and their managed attachments in the event transaction. */
 export const retainFormalSources = Effect.fn("FormalSourceRetention.retain")(function* (
@@ -28,12 +50,10 @@ export const retainFormalSources = Effect.fn("FormalSourceRetention.retain")(fun
   for (const plan of plans) {
     const described = yield* describeManagedAttachment(plan).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.orElseSucceed(() => Option.none()),
     );
     if (Option.isNone(described)) continue;
-    yield* createFormalSource(described.value).pipe(
+    yield* recordFormalSource(described.value).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.ignore,
     );
   }
 });

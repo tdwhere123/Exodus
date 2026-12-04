@@ -19,14 +19,38 @@ import * as WorkspaceEntries from "../../../../src/workspace/files/fs/WorkspaceE
 import * as WorkspaceFileSystem from "../../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
 import * as WorkspacePaths from "../../../../src/workspace/files/fs/WorkspacePaths.ts";
 import * as SpaceLayoutStore from "../../../../src/host/settings/spaceLayout.ts";
+import * as SqlClient from "effect/sql/SqlClient";
 
 const environment = Layer.succeed(ServerEnvironment.ServerEnvironment, {
   getEnvironmentId: Effect.succeed(EnvironmentId.make("env-be11")),
   getDescriptor: Effect.die("unused"),
 });
 
+const allowedRoots: string[] = [];
+
+const knownWorkspaces = Layer.effect(
+  KnownWorkspaces.KnownWorkspaces,
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const fs = yield* FileSystem.FileSystem;
+    return KnownWorkspaces.KnownWorkspaces.of({
+      contains: () => Effect.succeed(false),
+      assertContains: (cwd) =>
+        Effect.gen(function* () {
+          const real = yield* fs.realPath(path.resolve(cwd)).pipe(
+            Effect.mapError((cause) => new KnownWorkspaces.UnknownWorkspaceError({ cwd, cause })),
+          );
+          const inside = allowedRoots.some(
+            (root) => real === root || real.startsWith(`${root}${path.sep}`),
+          );
+          if (!inside) return yield* new KnownWorkspaces.UnknownWorkspaceError({ cwd });
+        }),
+    });
+  }),
+);
+
 const files = WorkspaceFileSystem.layer.pipe(
-  Layer.provide(Layer.mock(KnownWorkspaces.KnownWorkspaces)({ assertContains: () => Effect.void })),
+  Layer.provide(knownWorkspaces),
   Layer.provide(WorkspacePaths.layer),
   Layer.provide(WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer))),
   Layer.provide(ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "be11-draft-" })),
@@ -43,6 +67,7 @@ it.effect("rejects a draft whose file changed and keeps the file", () =>
     const path = yield* Path.Path;
     const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "be11-draft-" });
+    allowedRoots.push(yield* fs.realPath(cwd));
     yield* fs.writeFileString(path.join(cwd, "note.txt"), "base\n");
     const read = yield* workspace.readFile({ cwd, relativePath: "note.txt" });
     const proposal = yield* drafts.submit({
@@ -91,4 +116,152 @@ it.effect("stores a space layout and rejects a stale revision", () =>
     });
     expect(again.revision).toBe(2);
   }).pipe(Effect.provide(SpaceLayoutStore.layer), Effect.provide(persistence)),
+);
+
+const digest = "a".repeat(64);
+
+const allowWorkspace = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "be11-draft-" });
+  allowedRoots.push(yield* fs.realPath(cwd));
+  return cwd;
+});
+
+const escapedSubmit = (cwd: string, relativePath: string) =>
+  Effect.gen(function* () {
+    const drafts = yield* DraftProposalStore.DraftProposalStore;
+    const rejected = yield* drafts
+      .submit({
+        resource: {
+          kind: "workspace_file",
+          projectId: ProjectId.make("project-be11"),
+          relativePath,
+          cwd,
+        },
+        baseDigest: digest,
+        content: "draft\n",
+        authorKind: "user",
+        authorLabel: "Ada",
+      })
+      .pipe(Effect.flip);
+    expect(rejected.reason).toBe("write_failed");
+    expect(rejected.message).not.toContain(digest);
+    const sql = yield* SqlClient.SqlClient;
+    expect(yield* sql`SELECT proposal_id FROM exodus_draft_proposals`).toEqual([]);
+    return rejected.message;
+  });
+
+it.effect("rejects an absolute draft path and a parent escape with the same failure", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const cwd = yield* allowWorkspace;
+    const outside = path.resolve(cwd, "..", "secret.txt");
+    yield* fs.writeFileString(outside, "secret\n");
+    const missing = yield* escapedSubmit(cwd, path.resolve(cwd, "..", "missing-secret.txt"));
+    const present = yield* escapedSubmit(cwd, "../secret.txt");
+    expect(missing).toBe(present);
+    expect(yield* fs.readFileString(outside)).toBe("secret\n");
+  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+);
+
+it.effect("applies a patch-only draft through compare-and-swap", () =>
+  Effect.gen(function* () {
+    const drafts = yield* DraftProposalStore.DraftProposalStore;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+    const cwd = yield* allowWorkspace;
+    yield* fs.writeFileString(path.join(cwd, "note.txt"), "base\n");
+    const read = yield* workspace.readFile({ cwd, relativePath: "note.txt" });
+    const proposal = yield* drafts.submit({
+      resource: {
+        kind: "workspace_file",
+        projectId: ProjectId.make("project-be11"),
+        relativePath: "note.txt",
+        cwd,
+      },
+      baseDigest: read.digest ?? "",
+      patch: "--- a/note.txt\n+++ b/note.txt\n@@ -1 +1 @@\n-base\n+draft\n",
+      authorKind: "bot",
+      authorLabel: "Ada",
+    });
+    const applied = yield* drafts.review({ proposalId: proposal.proposalId, decision: "apply" });
+    expect(applied.status).toBe("applied");
+    expect(yield* fs.readFileString(path.join(cwd, "note.txt"))).toBe("draft\n");
+  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+);
+
+it.effect("restores the file when the proposal update does not commit", () =>
+  Effect.gen(function* () {
+    const drafts = yield* DraftProposalStore.DraftProposalStore;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const sql = yield* SqlClient.SqlClient;
+    const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+    const cwd = yield* allowWorkspace;
+    yield* fs.writeFileString(path.join(cwd, "note.txt"), "base\n");
+    const read = yield* workspace.readFile({ cwd, relativePath: "note.txt" });
+    const proposal = yield* drafts.submit({
+      resource: {
+        kind: "workspace_file",
+        projectId: ProjectId.make("project-be11"),
+        relativePath: "note.txt",
+        cwd,
+      },
+      baseDigest: read.digest ?? "",
+      content: "draft\n",
+      authorKind: "user",
+      authorLabel: "Ada",
+    });
+    yield* sql`
+      CREATE TRIGGER draft_apply_abort
+      BEFORE UPDATE ON exodus_draft_proposals
+      WHEN NEW.status = 'applied'
+      BEGIN
+        SELECT RAISE(ABORT, 'apply blocked');
+      END
+    `;
+    const rejected = yield* drafts
+      .review({ proposalId: proposal.proposalId, decision: "apply" })
+      .pipe(Effect.flip);
+    expect(rejected.reason).toBe("write_failed");
+    expect(yield* fs.readFileString(path.join(cwd, "note.txt"))).toBe("base\n");
+    const [row] = yield* sql<{ status: string }>`
+      SELECT status FROM exodus_draft_proposals WHERE proposal_id = ${proposal.proposalId}
+    `;
+    expect(row?.status).toBe("pending");
+  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+);
+
+it.effect("a stored escaping path fails review without reading the outside file", () =>
+  Effect.gen(function* () {
+    const drafts = yield* DraftProposalStore.DraftProposalStore;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const sql = yield* SqlClient.SqlClient;
+    const cwd = yield* allowWorkspace;
+    const outside = path.resolve(cwd, "..", "secret.txt");
+    yield* fs.writeFileString(outside, "secret\n");
+    yield* sql`
+      INSERT INTO exodus_draft_proposals (
+        proposal_id, environment_id, resource_kind, project_id, relative_path, cwd, document_id,
+        base_digest, patch, content, author_kind, author_bot_id, author_label, status, created_at, updated_at
+      ) VALUES (
+        'proposal-escape', 'env-be11', 'workspace_file', 'project-be11', '../secret.txt', ${cwd},
+        NULL, ${digest}, NULL, 'stolen\n', 'user', NULL, 'Ada', 'pending',
+        '2026-12-04T00:00:00.000Z', '2026-12-04T00:00:00.000Z'
+      )
+    `;
+    const rejected = yield* drafts
+      .review({ proposalId: "proposal-escape", decision: "apply" })
+      .pipe(Effect.flip);
+    expect(rejected.reason).toBe("write_failed");
+    expect(rejected.message).not.toContain("secret");
+    expect(yield* fs.readFileString(outside)).toBe("secret\n");
+    const [row] = yield* sql<{ status: string }>`
+      SELECT status FROM exodus_draft_proposals WHERE proposal_id = 'proposal-escape'
+    `;
+    expect(row?.status).toBe("pending");
+  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
 );

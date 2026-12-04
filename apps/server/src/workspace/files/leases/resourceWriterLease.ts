@@ -26,6 +26,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerEnvironment from "../../../platform/identity/ServerEnvironmentTag.ts";
 import { ContentRevisionReadError, readContentRevision } from "../fs/fileContentRevision.ts";
+import * as WorkspaceFileSystem from "../fs/WorkspaceFileSystem.ts";
 import { noteSelfWrite } from "./selfWriteLog.ts";
 
 export interface StopWriterRunTarget {
@@ -105,6 +106,7 @@ export class ResourceWriterLease extends Context.Service<
 
 const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
+  const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
   const environmentId = yield* environment.getEnvironmentId;
   const held = new Map<string, HeldLease>();
   const changes = yield* PubSub.unbounded<WriterLeaseSnapshot>();
@@ -197,9 +199,25 @@ const make = Effect.gen(function* () {
     }
     const cwd = lease?.cwd ?? input.resource.cwd;
     const relativePath = lease?.relativePath ?? input.resource.relativePath;
+    const outside = new WriterTakeoverUnavailableError({
+      message: "The file is outside the workspace.",
+    });
+    const contained =
+      lease === undefined
+        ? yield* files.containWriteTarget({ cwd, relativePath }).pipe(Effect.mapError(() => outside))
+        : yield* files.containWriteTarget({ cwd, relativePath }).pipe(Effect.option);
+    if (Option.isOption(contained) && Option.isNone(contained)) {
+      return {
+        released: true,
+        ...(stoppedRunId === undefined ? {} : { stoppedRunId }),
+      } satisfies WriterTakeoverResult;
+    }
+    const realTargetPath = Option.isOption(contained)
+      ? contained.value.realTargetPath
+      : contained.realTargetPath;
     const revision = Option.getOrUndefined(
       yield* Effect.tryPromise({
-        try: () => readContentRevision(NodePath.resolve(cwd, relativePath)),
+        try: () => readContentRevision(realTargetPath),
         catch: (cause) => new ContentRevisionReadError({ cause }),
       }).pipe(Effect.option),
     );

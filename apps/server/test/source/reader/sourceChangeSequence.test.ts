@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AutomationReportId,
   BindingId,
+  BotId,
   ConversationId,
   EventId,
   MessageId,
@@ -18,6 +19,7 @@ import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import { observationPayloadDigest } from "../../../src/observation/truth/observationStore.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -44,7 +46,8 @@ import {
 } from "../../../src/content/attachment/attachmentStore.ts";
 import { deleteRoomMessagesInTx } from "../../../src/conversation/room/crud/roomStore.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
-import { retainFormalSources } from "../../../src/composition/runtime/formalSourceRetention.ts";
+import { recordFormalSource, retainFormalSources } from "../../../src/composition/runtime/formalSourceRetention.ts";
+import { describeManagedAttachment } from "../../../src/content/attachment/attachmentSources.ts";
 import {
   mainMessageDigest,
   mainMessageSourceId,
@@ -502,4 +505,90 @@ it.effect(
       `.pipe(Effect.flip);
       assert(gone !== undefined);
     }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("ignores only a duplicate formal source and fails the transaction on any other insert", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seedMainBot();
+    const source = {
+      sourceId: SourceId.make("source:unique-a"),
+      revision: Revision.make(1),
+      owner: { kind: "bot_private" as const, botId },
+      locator: {
+        kind: "thread_message" as const,
+        threadId,
+        messageId: MessageId.make("msg-unique"),
+      },
+      digest: mainMessageDigest("unique"),
+      author: { kind: "bot" as const, botId },
+      publicationStatus: "committed" as const,
+      createdAt: now,
+    };
+    yield* createFormalSource(source);
+    yield* recordFormalSource({ ...source, sourceId: SourceId.make("source:unique-b") });
+    const kept = yield* sql<{ sourceId: string }>`
+      SELECT source_id AS sourceId FROM exodus_source_refs
+      WHERE native_kind = 'thread_message' AND native_id = 'msg-unique'
+    `;
+    assert.deepEqual(
+      kept.map((row) => row.sourceId),
+      ["source:unique-a"],
+    );
+
+    const failed = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* recordFormalSource({
+            ...source,
+            sourceId: SourceId.make("source:rolled-back"),
+            locator: {
+              kind: "thread_message",
+              threadId,
+              messageId: MessageId.make("msg-rolled"),
+            },
+          });
+          yield* recordFormalSource({
+            ...source,
+            sourceId: SourceId.make("source:missing-bot"),
+            locator: {
+              kind: "thread_message",
+              threadId,
+              messageId: MessageId.make("msg-missing-bot"),
+            },
+            author: { kind: "bot", botId: BotId.make("bot-missing") },
+          });
+        }),
+      )
+      .pipe(Effect.exit);
+    assert.equal(Exit.isFailure(failed), true);
+    const rolled = yield* sql<{ sourceId: string }>`
+      SELECT source_id AS sourceId FROM exodus_source_refs WHERE source_id = 'source:rolled-back'
+    `;
+    assert.deepEqual(rolled, []);
+
+    const described = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* sql`ALTER TABLE exodus_source_refs RENAME TO exodus_source_refs_hidden`;
+          return yield* describeManagedAttachment({
+            attachment: {
+              type: "file",
+              id: "attachment-missing-table",
+              name: "note.txt",
+              mimeType: "text/plain",
+              sizeBytes: 1,
+            },
+            threadId,
+            parentSourceId: SourceId.make("source:parent"),
+            owner: { kind: "bot_private", botId },
+            author: { kind: "bot", botId },
+            publicationStatus: "committed",
+            createdAt: now,
+          });
+        }),
+      )
+      .pipe(Effect.exit);
+    assert.equal(Exit.isFailure(described), true);
+  }).pipe(Effect.provide(testLayer)),
 );

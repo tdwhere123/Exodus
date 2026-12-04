@@ -130,6 +130,14 @@ export class WorkspaceFileSystem extends Context.Service<
       ProjectReadFileResult,
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
     >;
+    /** Known-workspace canonical path check. It does not read file bytes. */
+    readonly containWriteTarget: (input: {
+      readonly cwd: string;
+      readonly relativePath: string;
+    }) => Effect.Effect<
+      { readonly relativePath: string; readonly realTargetPath: string; readonly realWorkspaceRoot: string },
+      WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError | KnownWorkspaces.UnknownWorkspaceError
+    >;
     /** Writes inside a known workspace only. */
     readonly writeFile: (
       input: ProjectWriteFileInput & { readonly origin?: SelfWriteOrigin },
@@ -578,7 +586,7 @@ export const make = Effect.gen(function* () {
 
   // Resolve existing ancestors and reject dangling links so creation cannot follow symlinks outside root.
   const resolveWriteTarget = Effect.fn("WorkspaceFileSystem.resolveWriteTarget")(function* (
-    input: ProjectWriteFileInput,
+    input: Pick<ProjectWriteFileInput, "cwd" | "relativePath">,
   ) {
     const target = yield* workspacePaths.resolveRelativePathWithinRoot({
       workspaceRoot: input.cwd,
@@ -712,11 +720,17 @@ export const make = Effect.gen(function* () {
     return descend(root, root, 0);
   }
 
+  const containWriteTarget: WorkspaceFileSystem["Service"]["containWriteTarget"] = Effect.fn(
+    "WorkspaceFileSystem.containWriteTarget",
+  )(function* (input) {
+    yield* knownWorkspaces.assertContains(input.cwd);
+    return yield* resolveWriteTarget(input);
+  });
+
   const writeFile: WorkspaceFileSystem["Service"]["writeFile"] = Effect.fn(
     "WorkspaceFileSystem.writeFile",
   )(function* (input) {
-    yield* knownWorkspaces.assertContains(input.cwd);
-    const { relativePath, realTargetPath, realWorkspaceRoot } = yield* resolveWriteTarget(input);
+    const { relativePath, realTargetPath, realWorkspaceRoot } = yield* containWriteTarget(input);
     const platform = yield* HostProcess.Platform;
     const committed = yield* Effect.tryPromise({
       try: () =>
@@ -777,7 +791,7 @@ export const make = Effect.gen(function* () {
     };
   });
 
-  return WorkspaceFileSystem.of({ getMetadata, readFile, writeFile });
+  return WorkspaceFileSystem.of({ getMetadata, readFile, containWriteTarget, writeFile });
 });
 
 export const layer = Layer.effect(WorkspaceFileSystem, make);

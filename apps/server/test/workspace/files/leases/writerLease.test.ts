@@ -1,3 +1,5 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   BotId,
@@ -7,16 +9,63 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
+import {
+  WriterTakeoverStopError,
+  WriterTakeoverUnavailableError,
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 
+import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as ServerEnvironment from "../../../../src/platform/identity/ServerEnvironmentTag.ts";
+import * as KnownWorkspaces from "../../../../src/workspace/files/fs/KnownWorkspaces.ts";
+import * as WorkspaceEntries from "../../../../src/workspace/files/fs/WorkspaceEntries.ts";
+import * as WorkspaceFileSystem from "../../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
+import * as WorkspacePaths from "../../../../src/workspace/files/fs/WorkspacePaths.ts";
 import * as ResourceWriterLease from "../../../../src/workspace/files/leases/resourceWriterLease.ts";
 
 const environment = Layer.succeed(ServerEnvironment.ServerEnvironment, {
   getEnvironmentId: Effect.succeed(EnvironmentId.make("env-be11")),
   getDescriptor: Effect.die("unused"),
 });
+
+const allowedRoots: string[] = [];
+
+const knownWorkspaces = Layer.effect(
+  KnownWorkspaces.KnownWorkspaces,
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const fs = yield* FileSystem.FileSystem;
+    return KnownWorkspaces.KnownWorkspaces.of({
+      contains: () => Effect.succeed(false),
+      assertContains: (cwd) =>
+        Effect.gen(function* () {
+          const real = yield* fs.realPath(path.resolve(cwd)).pipe(
+            Effect.mapError((cause) => new KnownWorkspaces.UnknownWorkspaceError({ cwd, cause })),
+          );
+          const inside = allowedRoots.some(
+            (root) => real === root || real.startsWith(`${root}${path.sep}`),
+          );
+          if (!inside) return yield* new KnownWorkspaces.UnknownWorkspaceError({ cwd });
+        }),
+    });
+  }),
+);
+
+const files = WorkspaceFileSystem.layer.pipe(
+  Layer.provide(knownWorkspaces),
+  Layer.provide(WorkspacePaths.layer),
+  Layer.provide(WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer))),
+  Layer.provide(ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "be11-lease-" })),
+);
+
+const leaseLayer = ResourceWriterLease.layer.pipe(
+  Layer.provide(files),
+  Layer.provide(environment),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
 
 it.effect("stops only the leased run before releasing that file", () =>
   Effect.gen(function* () {
@@ -63,5 +112,88 @@ it.effect("stops only the leased run before releasing that file", () =>
     expect(stopped.released).toBe(true);
     expect(stopped.stoppedRunId).toBe(RunId.make("run-held"));
     expect(leases.snapshot().leases.map((lease) => lease.relativePath)).toEqual(["src/other.txt"]);
-  }).pipe(Effect.provide(ResourceWriterLease.layer), Effect.provide(environment)),
+    expect(stopped.exists).toBeUndefined();
+  }).pipe(Effect.provide(leaseLayer)),
+);
+
+it.effect("keeps the lease when stopping the writer run fails", () =>
+  Effect.gen(function* () {
+    const leases = yield* ResourceWriterLease.ResourceWriterLease;
+    const projectId = ProjectId.make("project-be11");
+    yield* leases.noteFileTool({
+      phase: "start",
+      toolName: "write",
+      args: { path: "src/note.txt" },
+      cwd: "/workspace",
+      projectId,
+      threadId: ThreadId.make("thread-be11"),
+      runId: RunId.make("run-held"),
+      attemptId: RunAttemptId.make("attempt-held"),
+    });
+    const failed = yield* leases
+      .interrupt(
+        {
+          botId: BotId.make("bot-be11"),
+          resource: {
+            kind: "workspace_file",
+            projectId,
+            relativePath: "src/note.txt",
+            cwd: "/workspace",
+          },
+        },
+        () =>
+          Effect.fail(
+            new WriterTakeoverStopError({ message: "The writer run could not be stopped." }),
+          ),
+      )
+      .pipe(Effect.flip);
+    expect(failed).toBeInstanceOf(WriterTakeoverStopError);
+    expect(leases.snapshot().leases.map((lease) => lease.runId)).toEqual([RunId.make("run-held")]);
+  }).pipe(Effect.provide(leaseLayer)),
+);
+
+it.effect("a takeover with no lease rejects an escaping path without a file oracle", () =>
+  Effect.gen(function* () {
+    const leases = yield* ResourceWriterLease.ResourceWriterLease;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "be11-lease-" });
+    allowedRoots.push(yield* fs.realPath(cwd));
+    yield* fs.writeFileString(path.join(cwd, "note.txt"), "inside\n");
+    const outside = path.resolve(cwd, "..", "secret.txt");
+    yield* fs.writeFileString(outside, "secret\n");
+    const projectId = ProjectId.make("project-be11");
+    const probe = (relativePath: string) =>
+      leases
+        .interrupt(
+          {
+            botId: BotId.make("bot-be11"),
+            resource: { kind: "workspace_file", projectId, relativePath, cwd },
+          },
+          () => Effect.die("no lease should not stop a run"),
+        )
+        .pipe(Effect.flip);
+    const missing = yield* probe(path.resolve(cwd, "..", "missing-secret.txt"));
+    const present = yield* probe("../secret.txt");
+    expect(missing).toBeInstanceOf(WriterTakeoverUnavailableError);
+    expect(present).toBeInstanceOf(WriterTakeoverUnavailableError);
+    expect(missing.message).toBe(present.message);
+    expect(missing.message).not.toContain("secret");
+    expect(yield* fs.readFileString(outside)).toBe("secret\n");
+    const read = yield* leases.interrupt(
+      {
+        botId: BotId.make("bot-be11"),
+        resource: {
+          kind: "workspace_file",
+          projectId,
+          relativePath: "note.txt",
+          cwd,
+        },
+      },
+      () => Effect.die("no lease should not stop a run"),
+    );
+    expect(read.released).toBe(false);
+    expect(read.exists).toBe(true);
+    expect(read.revision?.digest).toMatch(/^[a-f0-9]{64}$/);
+  }).pipe(Effect.provide(leaseLayer)),
 );

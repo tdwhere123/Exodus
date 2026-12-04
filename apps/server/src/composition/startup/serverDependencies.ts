@@ -423,7 +423,7 @@ export const layerServerEnvironment = ServerEnvironment.layer.pipe(
 );
 
 const layerWorkspaceCollaboration = Layer.mergeAll(
-  ResourceWriterLease.layer,
+  ResourceWriterLease.layer.pipe(Layer.provide(layerWorkspaceFileSystem)),
   DraftProposalStore.layer.pipe(Layer.provide(layerWorkspaceFileSystem)),
   SpaceLayoutStore.layer,
 ).pipe(Layer.provide(layerServerEnvironment), Layer.provide(layerPersistence));

@@ -32,7 +32,7 @@ export interface DeviceSessionControl {
 /** One human controller per device. Observers do not call take. AI runs while the slot is empty. */
 export const makeDeviceSessionControl = Effect.gen(function* () {
   const slots = new Map<string, ControlSlot>();
-  const inflight = new Map<string, Deferred.Deferred<never, DeviceControlInterrupted>>();
+  const inflight = new Map<string, Set<Deferred.Deferred<never, DeviceControlInterrupted>>>();
   const changes = yield* PubSub.unbounded<DeviceControlSnapshot>();
 
   const snapshot = (): DeviceControlSnapshot => ({
@@ -46,35 +46,43 @@ export const makeDeviceSessionControl = Effect.gen(function* () {
 
   const publish = () => PubSub.publish(changes, snapshot());
 
-  const failInflight = (deviceId: string) => {
-    const gate = inflight.get(deviceId);
-    if (gate === undefined) return Effect.void;
-    return Deferred.fail(
-      gate,
-      new DeviceControlInterrupted({ deviceId, reason: "human-takeover" }),
-    ).pipe(Effect.ignore);
-  };
-
   const take = Effect.fn("DeviceSessionControl.take")(function* (input: {
     readonly viewerId: string;
     readonly deviceId: string;
     readonly hostId?: string | undefined;
   }) {
-    const current = slots.get(input.deviceId);
-    if (
-      current?.controllerId !== null &&
-      current?.controllerId !== undefined &&
-      current.controllerId !== input.viewerId
-    ) {
+    const seized = yield* Effect.sync(() => {
+      const current = slots.get(input.deviceId);
+      if (
+        current?.controllerId !== null &&
+        current?.controllerId !== undefined &&
+        current.controllerId !== input.viewerId
+      ) {
+        return { _tag: "occupied" as const };
+      }
+      if (current?.controllerId === input.viewerId) return { _tag: "same" as const };
+      slots.set(input.deviceId, {
+        controllerId: input.viewerId,
+        ...(input.hostId === undefined ? {} : { hostId: input.hostId }),
+        epoch: (current?.epoch ?? 0) + 1,
+      });
+      const gates = [...(inflight.get(input.deviceId) ?? [])];
+      inflight.delete(input.deviceId);
+      return { _tag: "taken" as const, gates };
+    });
+    if (seized._tag === "occupied") {
       return yield* new DeviceControlInterrupted({ deviceId: input.deviceId, reason: "occupied" });
     }
-    if (current?.controllerId === input.viewerId) return snapshot();
-    slots.set(input.deviceId, {
-      controllerId: input.viewerId,
-      ...(input.hostId === undefined ? {} : { hostId: input.hostId }),
-      epoch: (current?.epoch ?? 0) + 1,
-    });
-    yield* failInflight(input.deviceId);
+    if (seized._tag === "same") return snapshot();
+    yield* Effect.forEach(
+      seized.gates,
+      (gate) =>
+        Deferred.fail(
+          gate,
+          new DeviceControlInterrupted({ deviceId: input.deviceId, reason: "human-takeover" }),
+        ).pipe(Effect.ignore),
+      { discard: true },
+    );
     yield* publish();
     return snapshot();
   });
@@ -98,17 +106,25 @@ export const makeDeviceSessionControl = Effect.gen(function* () {
     deviceId: string,
     effect: Effect.Effect<A, E, R>,
   ) {
-    const owner = slots.get(deviceId)?.controllerId;
-    if (owner !== undefined && owner !== null) {
+    const gate = yield* Effect.sync(() => {
+      const owner = slots.get(deviceId)?.controllerId;
+      if (owner !== undefined && owner !== null) return undefined;
+      const created = Deferred.makeUnsafe<never, DeviceControlInterrupted>();
+      const gates = inflight.get(deviceId) ?? new Set();
+      gates.add(created);
+      inflight.set(deviceId, gates);
+      return created;
+    });
+    if (gate === undefined) {
       return yield* new DeviceControlInterrupted({ deviceId, reason: "human-takeover" });
     }
-    const gate = yield* Deferred.make<never, DeviceControlInterrupted>();
-    inflight.set(deviceId, gate);
     return yield* effect.pipe(
       Effect.raceFirst(Deferred.await(gate)),
       Effect.ensuring(
         Effect.sync(() => {
-          if (inflight.get(deviceId) === gate) inflight.delete(deviceId);
+          const gates = inflight.get(deviceId);
+          gates?.delete(gate);
+          if (gates !== undefined && gates.size === 0) inflight.delete(deviceId);
         }),
       ),
     );
