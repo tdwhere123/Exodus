@@ -1,6 +1,5 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Temporary project directory created synchronously before Layer setup.
 import * as NodeFS from "node:fs";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Temporary project directory created synchronously before Layer setup.
 import * as NodeOS from "node:os";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Temporary project directory created synchronously before Layer setup.
 import * as NodePath from "node:path";
@@ -15,6 +14,7 @@ import {
   BindingId,
   BotId,
   ConversationId,
+  EntityVersion,
   MessageId as NativeMessageId,
   PositiveInt,
   ProjectId,
@@ -323,7 +323,9 @@ it.effect(
         now: T1,
       });
       expect(blockedTerminal.workItem.status).toBe("waiting");
-      expect(blockedTerminal.workItem.waitingReason).toBe("failed");
+      if (blockedTerminal.workItem.status === "waiting") {
+        expect(blockedTerminal.workItem.waitingReason).toBe("failed");
+      }
       expect(blockedTerminal.workItem.result).not.toBeNull();
       expect(blockedTerminal.workItem.artifacts).toEqual([]);
 
@@ -429,10 +431,9 @@ it.effect(
       const defaultRetry = yield* work.dispatch({
         command: WorkRetryCommand,
         requestId: RequestId.make("req-retry-default"),
-        expectedVersion: PositiveInt.make(started.workItem.version + 1),
         payload: {
           workItemId: started.workItem.workItemId,
-          expectedVersion: PositiveInt.make(started.workItem.version + 1),
+          expectedVersion: EntityVersion.make(started.workItem.version + 1),
         },
       });
       expect(defaultRetry.outcome.kind, JSON.stringify(defaultRetry.outcome)).toBe("success");
@@ -462,10 +463,9 @@ it.effect(
       const explicitRetry = yield* work.dispatch({
         command: WorkRetryCommand,
         requestId: RequestId.make("req-retry-explicit"),
-        expectedVersion: PositiveInt.make(secondAttempt.workItem.version + 1),
         payload: {
           workItemId: started.workItem.workItemId,
-          expectedVersion: PositiveInt.make(secondAttempt.workItem.version + 1),
+          expectedVersion: EntityVersion.make(secondAttempt.workItem.version + 1),
           prompt: explicitBrief,
         },
       });

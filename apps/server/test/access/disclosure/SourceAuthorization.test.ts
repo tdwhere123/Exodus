@@ -695,6 +695,20 @@ it.effect("keeps a Room Worker result with live members of its origin Room", () 
     yield* seedOtherBot();
     yield* seedRoomMember();
     yield* seedWorker();
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      INSERT INTO exodus_rooms (
+        room_id, conversation_id, name, coordinator_bot_id, project_id, revision, created_at, updated_at
+      ) VALUES (
+        ${roomId}, ${roomCaller.conversationId}, 'Auth Room', ${botId}, ${projectA}, 1, ${observedAt}, ${observedAt}
+      )
+    `;
+    yield* sql`
+      INSERT INTO exodus_room_members (room_id, bot_id, status, revision, joined_at, updated_at)
+      VALUES
+        (${roomId}, ${botId}, 'active', 1, ${observedAt}, ${observedAt}),
+        (${roomId}, ${otherCaller.botId}, 'active', 1, ${observedAt}, ${observedAt})
+    `;
     yield* grantProject("grant-room-origin");
     yield* grantProject("grant-peer-room-origin", { botId: otherCaller.botId });
     const member = caller({
@@ -739,7 +753,6 @@ it.effect("keeps a Room Worker result with live members of its origin Room", () 
     assert.deepEqual(yield* authorization.authorizeSourceRead(roomCaller, result), allowed);
     assert.deepEqual(yield* authorization.authorizeSourceRead(member, result), allowed);
     assert.deepEqual(yield* authorization.authorizeSourceRead(otherCaller, result), denied);
-    const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL WHERE binding_id = ${roomCaller.bindingId}`;
     assert.deepEqual(
       yield* authorization.authorizeSourceRead({ ...roomCaller, projectId: null }, result),
