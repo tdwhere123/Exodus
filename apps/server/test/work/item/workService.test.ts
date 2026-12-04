@@ -6,6 +6,7 @@ import {
   ObservationDeliveryId,
   ProjectId,
   RunId,
+  ThreadId,
   RuntimeRequestId,
   RequestId,
   Revision,
@@ -53,8 +54,14 @@ import {
   workerCaller,
 } from "../../access/session/Authorization.testkit.ts";
 import { createSourceDisclosureInTx } from "../../../src/access/disclosure/sourceDisclosureStore.ts";
-import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
-import { RuntimePolicyV2 } from "../../../src/execution/engine/projects/RuntimePolicy.ts";
+import {
+  DispatchExecutionSnapshot,
+  readExecutionSnapshot,
+} from "../../../src/execution/binding/executionSnapshots.ts";
+import {
+  RuntimePolicyResolveError,
+  RuntimePolicyV2,
+} from "../../../src/execution/engine/projects/RuntimePolicy.ts";
 import { ExodusDispatchEffect } from "../../../src/execution/binding/DispatchEffect.ts";
 import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
 import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
@@ -68,6 +75,7 @@ import {
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 import {
   createWorkItemWithInitialAttemptInTx,
+  listWorkDeliveriesForItemInTx,
   readWorkAttemptInTx,
   readWorkItemInTx,
 } from "../../../src/work/item/workStore.ts";
@@ -316,8 +324,12 @@ it.effect(
       expect(snapshot?.workspaceIdentity.cwd).toBe(expectedIsolatedCwd);
       expect(snapshot?.disclosures?.map((d) => d.disclosureId)).toEqual([disclosureId]);
       expect(snapshot?.sourceDependencies).toEqual([{ sourceId: privId, revision: 1 }]);
-      const [outboxEffect] = yield* sql<{ readonly payloadJson: string }>`
-        SELECT payload_json AS payloadJson FROM orchestration_v2_effect_outbox
+      const [outboxEffect] = yield* sql<{
+        readonly id: string;
+        readonly payloadJson: string;
+      }>`
+        SELECT effect_id AS id, payload_json AS payloadJson
+        FROM orchestration_v2_effect_outbox
         WHERE effect_type = 'exodus.native.dispatch'
       `;
       expect(JSON.parse(outboxEffect!.payloadJson)).toMatchObject({
@@ -325,6 +337,105 @@ it.effect(
           projectId: `exodus-isolated-worker:${decoded.attempt.attemptId}`,
           worktreePath: snapshot?.workspaceIdentity.cwd,
         },
+      });
+      const decodeDispatchRequest = Schema.decodeUnknownEffect(
+        Schema.fromJsonString(ExodusDispatchEffect),
+      );
+      const admittedRequest = yield* decodeDispatchRequest(outboxEffect!.payloadJson);
+      let admittedCwd: string | null = null;
+      let dispatchMode: "succeed" | "reject" | "unconfirmed" = "succeed";
+      const hostThreads = Layer.mock(ThreadManagementService)({
+        getThreadRecords: () => Effect.succeed({ runs: [{ rootNodeId: "node-root-1" }] }),
+        dispatch: () =>
+          Effect.gen(function* () {
+            if (dispatchMode === "reject") {
+              return yield* new RuntimePolicyResolveError({
+                projectId: ProjectId.make("exodus-isolated-worker:rejected"),
+                providerInstanceId: ProviderInstanceId.make("pi-main"),
+                reason: "rejected",
+                cause: "Worker execution was rejected.",
+              });
+            }
+            if (dispatchMode === "unconfirmed") {
+              return yield* Effect.fail(new Error("socket hang up"));
+            }
+            const snapshotId = yield* DispatchExecutionSnapshot;
+            if (snapshotId !== undefined) {
+              const admittedSnapshot = yield* readExecutionSnapshot({ snapshotId });
+              admittedCwd = admittedSnapshot?.workspaceIdentity.cwd ?? null;
+            }
+          }),
+      });
+      const dispatchHost = (
+        request: typeof admittedRequest,
+        threadId: ThreadId,
+        willRetry: boolean,
+      ) =>
+        Effect.gen(function* () {
+          const reconciler = yield* WorkReconciler;
+          return yield* reconciler.dispatch(
+            { id: `effect-${threadId}`, threadId, request },
+            willRetry,
+          );
+        }).pipe(Effect.provide(workReconcilerLayer.pipe(Layer.provide(hostThreads))));
+      yield* dispatchHost(admittedRequest, decoded.childThreadId, true);
+      expect(admittedCwd).toBe(expectedIsolatedCwd);
+      const admittedAttempt = yield* readWorkAttemptInTx(decoded.attempt.attemptId);
+      expect(admittedAttempt?.phase).not.toBe("result_committed");
+      expect(admittedAttempt?.failureReason ?? null).toBeNull();
+      expect(admittedAttempt?.terminalOutcome ?? null).toBeNull();
+
+      const rejectedStart = yield* startPrivateWorker("req-start-policy-rejected", mainCaller);
+      expect(rejectedStart.outcome.kind).toBe("success");
+      if (rejectedStart.outcome.kind !== "success") return;
+      const rejectedDecoded = decodeStartWorkerResult(rejectedStart.outcome.value);
+      const rejectedThreadId = rejectedDecoded.childThreadId;
+      dispatchMode = "reject";
+      const [rejectedEffect] = yield* sql<{ readonly payloadJson: string }>`
+        SELECT payload_json AS payloadJson FROM orchestration_v2_effect_outbox
+        WHERE effect_type = 'exodus.native.dispatch' AND thread_id = ${rejectedThreadId}
+      `;
+      yield* dispatchHost(
+        yield* decodeDispatchRequest(rejectedEffect!.payloadJson),
+        rejectedThreadId,
+        true,
+      );
+      expect(yield* readWorkAttemptInTx(rejectedDecoded.attempt.attemptId)).toMatchObject({
+        phase: "result_committed",
+        terminalOutcome: "failed",
+        failureReason: "Worker execution was rejected.",
+      });
+      expect(yield* readWorkItemInTx(rejectedDecoded.workItem.workItemId)).toMatchObject({
+        status: "waiting",
+        waitingReason: "failed",
+      });
+      expect(
+        (yield* listWorkDeliveriesForItemInTx(rejectedDecoded.workItem.workItemId))[0]?.kind,
+      ).toBe("waiting_notice");
+
+      const unconfirmedStart = yield* startPrivateWorker("req-start-unconfirmed", mainCaller);
+      expect(unconfirmedStart.outcome.kind).toBe("success");
+      if (unconfirmedStart.outcome.kind !== "success") return;
+      const unconfirmedDecoded = decodeStartWorkerResult(unconfirmedStart.outcome.value);
+      dispatchMode = "unconfirmed";
+      const [unconfirmedEffect] = yield* sql<{ readonly payloadJson: string }>`
+        SELECT payload_json AS payloadJson FROM orchestration_v2_effect_outbox
+        WHERE effect_type = 'exodus.native.dispatch' AND thread_id = ${unconfirmedDecoded.childThreadId}
+      `;
+      const unconfirmedExit = yield* dispatchHost(
+        yield* decodeDispatchRequest(unconfirmedEffect!.payloadJson),
+        unconfirmedDecoded.childThreadId,
+        false,
+      ).pipe(Effect.exit);
+      expect(unconfirmedExit._tag).toBe("Failure");
+      expect(yield* readWorkAttemptInTx(unconfirmedDecoded.attempt.attemptId)).toMatchObject({
+        phase: "dispatch_unknown",
+        terminalOutcome: null,
+        failureReason: null,
+      });
+      expect(yield* readWorkItemInTx(unconfirmedDecoded.workItem.workItemId)).toMatchObject({
+        status: "waiting",
+        waitingReason: "unknown_outcome",
       });
       // Keep ExecutionSnapshot schema referenced for strict type check verification.
       expect(isExecutionSnapshot(snapshot)).toBe(true);

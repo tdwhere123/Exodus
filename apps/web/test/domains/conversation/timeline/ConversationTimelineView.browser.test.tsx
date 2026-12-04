@@ -17,6 +17,7 @@ import {
   AnchorId,
   BotId,
   ContextHandoffId,
+  NonNegativeInt,
   PositiveInt,
   ProviderInstanceId,
   ProviderThreadId,
@@ -27,11 +28,14 @@ import {
   SourceId,
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import { GTProvider } from "gt-react";
 import type { ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../render";
+import { ConversationSearchBar } from "~/domains/conversation/history/ConversationSearchBar";
+import { conversationSearchOpenAnchor } from "~/domains/conversation/history/conversationSearchLogic";
 import { ConversationTimelineContent } from "~/domains/conversation/timeline/ConversationTimelineView";
 import {
   conversationId,
@@ -677,4 +681,151 @@ it("scrolls Room search jumps smoothly by default and switches to instant positi
     scrollIntoViewSpy.mockRestore();
     matchMediaSpy.mockRestore();
   }
+});
+
+it("jumps from Find to an older message that is outside the current window", async () => {
+  using view = fixture();
+  const current = timelineItem("Current reply", 6);
+  const historic = timelineItem("Older milestone", 1);
+  const latest = vi.fn(async () => timelineWindow([current]));
+  const windowAround = vi.fn(async () => timelineWindow([historic], { hasNewer: true }));
+  const search = vi.fn(() =>
+    Effect.succeed({
+      conversationId,
+      query: "milestone",
+      snapshotVersion: NonNegativeInt.make(1),
+      totalHits: NonNegativeInt.make(1),
+      hits: [
+        {
+          conversationId,
+          bindingId: historic.bindingId,
+          turnItemId: historic.turnItemId,
+          threadId: historic.threadId,
+          messageId: historic.messageId,
+          projectId: null,
+          runId: historic.runId,
+          anchorId: null,
+          displayOrder: NonNegativeInt.make(historic.displayOrder),
+          itemType: "assistant_message" as const,
+          matchCount: PositiveInt.make(1),
+          snippet: "Older milestone",
+          createdAt,
+        },
+      ],
+      hasMore: false,
+    }),
+  );
+  await using screen = await render(
+    view.timeline({
+      source: {
+        kind: "native",
+        queries: { latest, windowAround, searchTransport: { search } },
+      },
+      readState: null,
+      renderHeader: ({ openAnchor, items, searchTransport }) => (
+        <ConversationSearchBar
+          conversationId={conversationId}
+          loadedItems={items}
+          searchTransport={searchTransport}
+          defaultOpen
+          initialQuery="milestone"
+          {...conversationSearchOpenAnchor(openAnchor)}
+        />
+      ),
+    }),
+  );
+  await expect.element(screen.getByText("Current reply")).toBeVisible();
+  expect(
+    [...screen.container.querySelectorAll("[data-slot='conversation-timeline-row']")].some((row) =>
+      row.textContent?.includes("Older milestone"),
+    ),
+  ).toBe(false);
+  await screen.getByRole("button", { name: /Older milestone/ }).click();
+  await expect
+    .element(
+      screen.getByLabelText("Assistant message").getByText("Older milestone", { exact: true }),
+    )
+    .toBeVisible();
+  expect(windowAround).toHaveBeenCalled();
+});
+
+it("jumps a Room Find hit by its Room key", async () => {
+  using view = fixture();
+  const roomId = RoomId.make("room-search");
+  const botId = BotId.make("bot-lin");
+  const messages = Array.from({ length: 48 }, (_, index) => {
+    const seq = index + 1;
+    return {
+      messageId: RoomMessage.fields.messageId.make(`room-search-${seq}`),
+      roomId,
+      seq: PositiveInt.make(seq),
+      author: { kind: "bot" as const, botId },
+      sourceId: SourceId.make(`room-search-source:${seq}`),
+      revision: Revision.make(1),
+      publicationStatus: "committed" as const,
+      replyToMessageId: null,
+      mentions: [],
+      bodyText: `Room message ${seq}`,
+      nativeSource: null,
+      createdAt,
+      updatedAt: createdAt,
+    };
+  });
+  const search = vi.fn(() =>
+    Effect.succeed({
+      conversationId,
+      query: "message 1",
+      snapshotVersion: NonNegativeInt.make(1),
+      totalHits: NonNegativeInt.make(1),
+      hits: [
+        {
+          conversationId,
+          bindingId: firstBinding,
+          turnItemId: timelineItem("unused", 1).turnItemId,
+          threadId: timelineItem("unused", 1).threadId,
+          messageId: null,
+          projectId: null,
+          runId: null,
+          anchorId: null,
+          roomSeq: PositiveInt.make(1),
+          displayOrder: NonNegativeInt.make(1),
+          itemType: "assistant_message" as const,
+          matchCount: PositiveInt.make(1),
+          snippet: "Earliest committed room note",
+          createdAt,
+        },
+      ],
+      hasMore: false,
+    }),
+  );
+  const anchor: { open: ((target: { readonly roomMessageKey: string }) => void) | null } = {
+    open: null,
+  };
+  await using screen = await render(
+    <div>
+      <ConversationSearchBar
+        conversationId={conversationId}
+        roomId={roomId}
+        loadedItems={[]}
+        roomMessages={[]}
+        searchTransport={{ search }}
+        defaultOpen
+        initialQuery="earliest room note"
+        {...conversationSearchOpenAnchor((target) => {
+          if ("roomMessageKey" in target) anchor.open?.(target);
+        })}
+      />
+      {view.timeline({
+        source: { kind: "room", roomId, messages, resolveBotName: () => "Lin" },
+        readState: null,
+        renderHeader: ({ openAnchor }) => {
+          anchor.open = openAnchor;
+          return null;
+        },
+      })}
+    </div>,
+  );
+  await expect.element(screen.getByText("Room message 48", { exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: /Earliest committed room note/ }).click();
+  await expect.element(screen.getByText("Room message 1", { exact: true })).toBeVisible();
 });

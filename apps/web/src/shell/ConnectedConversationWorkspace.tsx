@@ -22,6 +22,7 @@ import {
   useConversationChapterMarkState,
 } from "~/domains/conversation/history/ConversationBranchHistory";
 import { ConversationSearchBar } from "~/domains/conversation/history/ConversationSearchBar";
+import { conversationSearchOpenAnchor } from "~/domains/conversation/history/conversationSearchLogic";
 import {
   renderTimelineRichContent,
   useConversationRichViews,
@@ -236,6 +237,7 @@ function ConversationFind({
       searchTransport={controls.searchTransport}
       highlightContainerRef={highlightRef}
       enableKeyboardShortcut={visible}
+      {...conversationSearchOpenAnchor(controls.openAnchor)}
     />
   );
 }

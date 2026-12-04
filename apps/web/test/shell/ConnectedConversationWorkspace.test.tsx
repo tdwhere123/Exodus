@@ -473,6 +473,24 @@ describe("ConnectedConversationWorkspace", () => {
       (mocked.headerProps.at(-1) as { readonly onOpenSearch?: unknown }).onOpenSearch,
     ).toBeUndefined();
     expect(mocked.searchProps).toHaveLength(1);
+    const search = mocked.searchProps.at(-1) as {
+      readonly onJumpToRemoteHit?: (request: {
+        readonly bindingId: BindingId;
+        readonly turnItemId: TimelineWindowItem["turnItemId"];
+      }) => void;
+      readonly onJumpToRoomHit?: (roomMessageKey: string) => void;
+    };
+    const openAnchor = mocked.lastControls!.openAnchor;
+    search.onJumpToRemoteHit?.({
+      bindingId: sampleForkReply.bindingId,
+      turnItemId: sampleForkReply.turnItemId,
+    });
+    expect(openAnchor).toHaveBeenCalledWith({
+      bindingId: sampleForkReply.bindingId,
+      turnItemId: sampleForkReply.turnItemId,
+    });
+    search.onJumpToRoomHit?.(JSON.stringify([roomId, 4]));
+    expect(openAnchor).toHaveBeenCalledWith({ roomMessageKey: JSON.stringify([roomId, 4]) });
     expect((mocked.branchRailProps.at(-1) as { readonly ruler?: unknown }).ruler).toBe(sampleRuler);
 
     const emptyHtml = renderToStaticMarkup(

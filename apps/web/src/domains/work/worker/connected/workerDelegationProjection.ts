@@ -220,12 +220,13 @@ function deriveWorkerStatus(input: {
       case "user_decision":
         return hasPendingApproval ? "waiting_approval" : "waiting_question";
       case "unknown_outcome":
+        return "unknown";
       case "failed":
         return "failed";
     }
   }
 
-  if (currentAttempt?.phase === "dispatch_unknown") return "failed";
+  if (currentAttempt?.phase === "dispatch_unknown") return "unknown";
   if (waitingOperation !== null) return "waiting_resource";
   if (
     workItem.status === "open" &&
@@ -402,7 +403,7 @@ export function projectWorkerDelegations(
     );
     const detail =
       status === "unknown"
-        ? undefined
+        ? (currentAttempt?.failureReason ?? undefined)
         : status === "waiting_resource"
           ? waitingResourceNotice
           : hasNewOutcome && status === "completed"

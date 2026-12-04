@@ -149,11 +149,11 @@ describe("workerProjection", () => {
     expect(resourceItem?.waitingResourceNotice).toContain("1.0 GB free of 16 GB");
 
     const unknownItem = projected.find((item) => item.id === unknownWorkId);
-    expect(unknownItem?.status).toBe("failed");
+    expect(unknownItem?.status).toBe("unknown");
     expect(unknownItem?.group).toBe("needs_you");
     expect(unknownItem?.canCancel).toBe(true);
     expect(unknownItem?.canRetry).toBe(false);
-    expect(unknownItem?.unknownOutcomeNotice).toBeUndefined();
+    expect(unknownItem?.unknownOutcomeNotice).toContain("before allowing retry");
     expect(buildRetryWorkerEnvelope(unknownItem!.workItem, RequestId.make("req-retry"))).toBeNull();
     expect(
       buildCancelWorkerEnvelope(unknownItem!.workItem, RequestId.make("req-cancel")).command,
@@ -161,6 +161,31 @@ describe("workerProjection", () => {
 
     const stackItems = toWorkerStackItems(projected, { onInspectWorker: () => {} });
     expect(stackItems.find((item) => item.id === unknownWorkId)?.quickActionLabel).toBeUndefined();
+
+    const rejectedWorkId = WorkItemId.make("work-rejected");
+    const rejected = projectWorkerDelegations({
+      domainState: {
+        ...makeWorkerBaseDomainState(),
+        workItems: {
+          [rejectedWorkId]: makeWorkerItem({
+            workItemId: rejectedWorkId,
+            status: "waiting",
+            waitingReason: "failed",
+          }),
+        },
+        workAttempts: {
+          [`att-${rejectedWorkId}`]: makeWorkerAttempt(rejectedWorkId, {
+            phase: "result_committed",
+            terminalOutcome: "failed",
+            failureReason: "Worker execution was rejected.",
+          }),
+        },
+      },
+      nowMs: TEST_NOW_MS,
+    })[0];
+    expect(rejected?.status).toBe("failed");
+    expect(rejected?.unknownOutcomeNotice).toBeUndefined();
+    expect(rejected?.detail).toBe("Worker execution was rejected.");
   });
 
   it("projects signed Bot-answered question records and builds exact work command envelopes", () => {
