@@ -254,8 +254,9 @@ describe("connected onboarding", () => {
     );
     await screen.getByRole("tab", { name: "English" }).click();
     await expect
-      .element(screen.getByRole("alert"))
-      .toHaveTextContent("Unable to connect to the local environment.");
+      .element(screen.getByRole("alert").getByText("Unable to connect to the local environment."))
+      .toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Retry" })).toBeVisible();
     expect(readBrowserClientSettings()?.language).toBe("en");
   });
 });
