@@ -30,11 +30,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
+import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";
+import { reconcileFinishedRoomReplies } from "../../../src/conversation/room/runtime/roomEventObserver.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
+import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
 import { readWorkAttemptByChildThreadInTx } from "../../../src/work/item/workStore.ts";
 import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
@@ -90,6 +93,7 @@ const waitForWork = Effect.fn("WorkerCompletionTest.waitForWork")(
 const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
   pi: PiHarness,
   projectless: boolean,
+  inRoom: boolean,
 ) {
   const orchestration = yield* OrchestratorV2;
   const bots = yield* BotService;
@@ -114,8 +118,12 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
     identityColor: "sage",
     defaultModel: model,
   });
-  const conversationId = mainConversation.conversationId;
   yield* grantProject("completion-grant", { botId: bot.botId, projectId });
+  const room = inRoom ? (yield* (yield* RoomCrudService).createRoom({
+    name: "Completion Room", coordinatorBotId: bot.botId, memberBotIds: [], projectId,
+  })).room : null;
+  const conversationId = room?.conversationId ?? mainConversation.conversationId;
+  const bindingKind = room === null ? "bot_main" : "room_member";
   const snapshotId = ExecutionSnapshotId.make("completion-parent-snapshot");
   const originProjectId = projectless ? null : projectId;
   const nativeProjectId = projectless ? (yield* managed.ensureScratchProject).projectId : projectId;
@@ -146,13 +154,13 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
     INSERT INTO exodus_execution_bindings (
       binding_id, conversation_id, bot_id, kind, generation, project_id, cwd, thread_id,
       status, version, created_at, updated_at
-    ) VALUES (${bindingId}, ${conversationId}, ${bot.botId}, 'bot_main', 1, ${originProjectId},
+    ) VALUES (${bindingId}, ${conversationId}, ${bot.botId}, ${bindingKind}, 1, ${originProjectId},
       ${workspaceIdentity.cwd}, ${threadId}, 'valid', 1, ${now}, ${now})
   `;
   yield* sql`
     INSERT INTO exodus_current_bindings
       (binding_id, conversation_id, bot_id, binding_kind, scope_project_id, version, updated_at)
-    VALUES (${bindingId}, ${conversationId}, ${bot.botId}, 'bot_main', NULL, 1, ${now})
+    VALUES (${bindingId}, ${conversationId}, ${bot.botId}, ${bindingKind}, ${room === null ? null : projectId}, 1, ${now})
   `;
   const admission = yield* CommandAdmission;
   const receipt = yield* admission.admit(
@@ -200,7 +208,7 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
     }),
   );
   expect(receipt.outcome.kind).toBe("success");
-  return bot;
+  return { bot, room };
 });
 
 const admitAutomationWorker = Effect.fn("WorkerCompletionTest.admitAutomation")(function* (
@@ -268,6 +276,9 @@ const wakeScenarios = [
   "coalesced",
   "clear",
   "resume",
+  "room resume",
+  "room clear",
+  "finished parent",
   "archived bot",
   "archived conversation",
   "automation",
@@ -286,7 +297,9 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
 ) {
   const projectless =
     scenario === "projectless origin" || scenario === "revoked cross-project grant";
-  const bot = yield* startParent(pi, projectless);
+  const paused = scenario === "clear" || scenario === "resume" || scenario === "room resume" || scenario === "room clear";
+  const clears = scenario === "clear" || scenario === "room clear";
+  const { bot, room } = yield* startParent(pi, projectless, scenario.startsWith("room "));
   yield* runDaemonWithOptions({ concurrency: 8 }).pipe(Effect.forkScoped);
   yield* Effect.promise(() => parentEntered).pipe(Effect.timeout("15 seconds"));
   const orchestration = yield* OrchestratorV2;
@@ -311,7 +324,9 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
               conversationId: caller.conversationId,
               messageId: null,
               initiator: { kind: "bot", botId: bot.botId },
-              audience: { kind: "bot_private", botId: bot.botId },
+              audience: room === null
+                ? { kind: "bot_private", botId: bot.botId }
+                : { kind: "room", roomId: room.roomId },
             },
             responsibleBotId: bot.botId,
             projectId,
@@ -327,7 +342,7 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     }
   }
   yield* Effect.promise(() => workersEntered).pipe(Effect.timeout("15 seconds"));
-  if (scenario === "clear" || scenario === "resume") {
+  if (paused) {
     yield* orchestration.dispatch({
       type: "thread.stop",
       commandId: CommandId.make("pause-completion-parent"),
@@ -367,9 +382,25 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
       WHERE bot_id = ${bot.botId} AND project_id = ${projectId}
     `;
   }
+  if (scenario === "finished parent") {
+    releaseParent();
+    yield* waitForParent((state) => state.runs[0]?.status === "completed");
+  }
   releaseWorkers();
   for (const child of children) {
     yield* waitForWork(child);
+    if (scenario !== "revoked cross-project grant") {
+      const attempt = yield* readWorkAttemptByChildThreadInTx(child);
+      if (attempt?.result === null || attempt === undefined) return yield* Effect.die("Expected result");
+      const result = yield* lookupFormalSource(attempt.result.sourceId);
+      expect(result).toMatchObject({
+        owner: { kind: "restricted_work", workItemId: attempt.workItemId },
+        author: {
+          kind: "worker", attemptId: attempt.attemptId, responsibleBotId: bot.botId,
+          dispatchedByBotId: scenario === "automation" ? null : bot.botId,
+        },
+      });
+    }
   }
   const wakes = (state: Effect.Success<typeof readParent>) =>
     state.messages.filter((message) => message.delegatedCompletion !== undefined);
@@ -394,10 +425,16 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   expect(wakes(queued)).toHaveLength(1);
   expect(queued.subagents.map((task) => task.completionWake)).toEqual(children.map(() => "always"));
   const wakeId = wakes(queued)[0]!.id;
-  expect(queued.runs.find((run) => run.userMessageId === wakeId)?.status).toBe("queued");
-  expect(pi.endpoint.requests).toHaveLength(children.length + 1);
+  if (scenario !== "finished parent") {
+    expect(queued.runs.find((run) => run.userMessageId === wakeId)?.status).toBe("queued");
+    expect(pi.endpoint.requests).toHaveLength(children.length + 1);
+  }
+  if (room !== null) {
+    yield* reconcileFinishedRoomReplies({ roomId: room.roomId });
+    expect(yield* sql`SELECT body_text FROM exodus_room_messages WHERE room_id = ${room.roomId}`).toEqual([]);
+  }
   releaseParent();
-  if (scenario === "clear" || scenario === "resume") {
+  if (paused) {
     const released = yield* waitForParent(({ thread }) => {
       const status = thread.queuePause?.hold?.steerClear.status;
       return status !== undefined && status !== "pending" && status !== "returning";
@@ -405,12 +442,12 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     const pause = released.thread.queuePause!;
     expect(pause.hold).not.toBeNull();
     yield* orchestration.dispatch({
-      type: scenario === "clear" ? "queue.clear" : "queue.resume",
+      type: clears ? "queue.clear" : "queue.resume",
       commandId: CommandId.make("release-completion-parent"),
       threadId,
       expectedPauseVersion: pause.version,
     });
-    if (scenario === "clear") {
+    if (clears) {
       yield* orchestration.resumeQueuedRuns;
       const cleared = yield* readParent;
       expect(cleared.runs.find((run) => run.userMessageId === wakeId)?.status).toBe("cancelled");
@@ -424,6 +461,13 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   );
   expect(wakes(finished)).toHaveLength(1);
   const wake = finished.runs.find((run) => run.userMessageId === wakeId)!;
+  if (room !== null) {
+    yield* reconcileFinishedRoomReplies({ roomId: room.roomId });
+    expect(yield* sql`
+      SELECT body_text AS body, author_bot_id AS author, native_run_id AS runId
+      FROM exodus_room_messages WHERE room_id = ${room.roomId}
+    `).toEqual([{ body: "Completion report.", author: bot.botId, runId: wake.id }]);
+  }
   const snapshot = yield* readExecutionSnapshot({ runId: wake.id });
   expect(snapshot?.bindingId).toBe(bindingId);
   if (projectless) {

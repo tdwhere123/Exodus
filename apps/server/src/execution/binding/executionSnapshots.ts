@@ -7,6 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ExecutionSnapshot, type ExecutionSnapshotId, type PersonaVersionRefs } from "@exodus/contracts/execution";
 import { SourceRevisionRef } from "@exodus/contracts/source";
+import { WorkerRequiredArtifacts } from "@exodus/contracts/work";
 import type { SqlError } from "effect/sql/SqlError";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 
@@ -36,6 +37,7 @@ export class SnapshotPersonaVersions extends Context.Service<
 const StoredExecutionSnapshot = Schema.Struct({
   ...ExecutionSnapshot.fields,
   explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
+  workerRequiredArtifacts: Schema.optionalKey(WorkerRequiredArtifacts),
   workflowContinuation: Schema.optionalKey(
     Schema.Struct({ botId: BotId, ancestorBotIds: Schema.Array(BotId) }),
   ),

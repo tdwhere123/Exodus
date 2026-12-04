@@ -56,14 +56,18 @@ export const createFormalSource = Effect.fn("ExodusSourceStore.create")(function
   const sql = yield* SqlClient.SqlClient;
   const row = yield* encodeSource({ ...source, deletedAt: null });
   const [scopeId, nativeId] = locatorIds(row.locator);
-  const metadataJson = row.metadata === undefined ? null : yield* encodeMetadataJson(row.metadata);
+  // Worker Authors reference the immutable Attempt and WorkItem instead of copying Bot identity.
+  const metadata = row.author.kind === "worker"
+    ? { ...row.metadata, workerAttemptId: row.author.attemptId }
+    : row.metadata;
+  const metadataJson = metadata === undefined ? null : yield* encodeMetadataJson(metadata);
   yield* sql`
     INSERT INTO exodus_source_refs (
       source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
       author_kind, author_bot_id, revision, digest, publication_status, created_at, metadata_json
     ) VALUES (
       ${row.sourceId}, ${row.owner.kind}, ${ownerId(row.owner)}, ${row.locator.kind},
-      ${scopeId}, ${nativeId}, ${row.author.kind},
+      ${scopeId}, ${nativeId}, ${row.author.kind === "worker" ? "system" : row.author.kind},
       ${row.author.kind === "bot" ? row.author.botId : null},
       ${row.revision}, ${row.digest}, ${row.publicationStatus}, ${row.createdAt},
       ${metadataJson}
@@ -81,7 +85,10 @@ export const reviseFormalSource = Effect.fn("ExodusSourceStore.revise")(function
   const [next] = yield* sql`
     UPDATE exodus_source_refs
     SET revision = revision + 1, digest = ${row.digest}, publication_status = ${row.publicationStatus},
-        metadata_json = ${metadataJson}
+        metadata_json = CASE WHEN json_extract(metadata_json, '$.workerAttemptId') IS NOT NULL
+          THEN json_set(COALESCE(${metadataJson}, '{}'), '$.workerAttemptId',
+            json_extract(metadata_json, '$.workerAttemptId'))
+          ELSE ${metadataJson} END
     WHERE source_id = ${row.sourceId} AND revision = ${row.revision} AND deleted_at IS NULL
     RETURNING revision
   `;

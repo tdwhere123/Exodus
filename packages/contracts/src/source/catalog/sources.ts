@@ -18,6 +18,7 @@ import {
   Revision,
   RoomId,
   SourceId,
+  WorkAttemptId,
   WorkItemId,
 } from "../../protocol/identity/ids.ts";
 
@@ -60,11 +61,12 @@ export const SourceLocator = Schema.Union([
 ]);
 export type SourceLocator = typeof SourceLocator.Type;
 
-const ProjectRelativePath = TrimmedNonEmptyString.check(
+export const ProjectRelativePath = TrimmedNonEmptyString.check(
   Schema.isMaxLength(1024),
   Schema.makeFilter(
     (path) =>
       !/[:\\]/.test(path) &&
+      !path.startsWith("~/") &&
       !path.includes("\0") &&
       path.split("/").every((segment) => segment !== "" && !/[. ]$/.test(segment)),
     { expected: "a project-relative path without traversal" },
@@ -108,6 +110,12 @@ export type SourceResourceMetadata = typeof SourceResourceMetadata.Type;
 
 export const SourceAuthor = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("bot"), botId: BotId }),
+  Schema.Struct({
+    kind: Schema.Literal("worker"),
+    attemptId: WorkAttemptId,
+    responsibleBotId: BotId,
+    dispatchedByBotId: Schema.NullOr(BotId),
+  }),
   Schema.Struct({ kind: Schema.Literals(["user", "system"]) }),
 ]);
 export type SourceAuthor = typeof SourceAuthor.Type;

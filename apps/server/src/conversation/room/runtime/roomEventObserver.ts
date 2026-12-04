@@ -1,7 +1,4 @@
-import type {
-  ApplicationStoredEvent,
-  DomainProjectionChange,
-} from "@exodus/contracts/protocol/projection";
+import type { ApplicationStoredEvent } from "@exodus/contracts/protocol/projection";
 import {
   CommandId,
   PositiveInt,
@@ -16,7 +13,6 @@ import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import { MessageId } from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as PubSub from "effect/PubSub";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -35,10 +31,6 @@ import {
   commitRoomReply,
   updatePublishingRoomReply,
 } from "../timeline/roomReplyPublisher.ts";
-import {
-  discloseRoomWorkerResult,
-  reconcileRoomWorkerDisclosures,
-} from "../worker/roomWorkerDisclosure.ts";
 
 type PositiveIntValue = typeof PositiveInt.Type;
 
@@ -288,21 +280,6 @@ const handleRoomApplicationEvent = Effect.fn("RoomEventObserver.handleApplicatio
   yield* handleRunUpdated(binding, event);
 });
 
-const handleExodusProjectionChange = Effect.fn("RoomEventObserver.handleExodusChange")(function* (
-  change: DomainProjectionChange,
-) {
-  if (change.kind !== "upsert" || change.entity.entity !== "work_item") return;
-  const workItem = change.entity.value;
-  if (
-    workItem.origin.audience.kind !== "room" ||
-    workItem.status !== "completed" ||
-    workItem.result === null
-  ) {
-    return;
-  }
-  yield* discloseRoomWorkerResult({ workItemId: workItem.workItemId });
-});
-
 class RoomObservationDefect extends Schema.TaggedError<RoomObservationDefect>()(
   "RoomObservationDefect",
   { cause: Schema.Defect() },
@@ -338,32 +315,5 @@ export const layer = Layer.effectDiscard(
       }),
     );
 
-    yield* forkParked(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const subscription = yield* events.subscribeExodusCommits;
-          let cursor = yield* retryObservation(events.latestExodusSequence);
-          yield* retryObservation(reconcileRoomWorkerDisclosures());
-          const drain = Effect.fn("RoomEventObserver.drainExodusCommits")(function* () {
-            const latest = yield* events.latestExodusSequence;
-            while (cursor < latest) {
-              const page = yield* events.readExodusEventsPage({
-                afterSequence: cursor,
-                throughSequence: latest,
-                limit: 200,
-              });
-              if (page.length === 0) return;
-              for (const entry of page) {
-                yield* handleExodusProjectionChange(entry.event.change);
-                cursor = entry.sequence;
-              }
-            }
-          });
-          return yield* Effect.forever(
-            PubSub.take(subscription.commits).pipe(Effect.andThen(retryObservation(drain()))),
-          );
-        }),
-      ),
-    );
   }),
 );

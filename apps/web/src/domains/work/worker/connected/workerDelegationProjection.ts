@@ -32,6 +32,7 @@ import { resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvat
 import { m, type MessageResolver } from "~/i18n/messages";
 
 import type { WorkerStatus } from "../workerTypes";
+import { canRetryWorker } from "./workerCommands";
 
 export type WorkerDispatcherKind = "bot" | "automation" | "workflow";
 export type BackgroundWorkGroupKey = "needs_you" | "running" | "completed";
@@ -386,10 +387,7 @@ export function projectWorkerDelegations(
 
     const canCancel =
       workItem.status === "open" || workItem.status === "running" || workItem.status === "waiting";
-    const canRetry =
-      status !== "unknown" &&
-      ((workItem.status === "waiting" && workItem.waitingReason === "failed") ||
-        workItem.status === "cancelled");
+    const canRetry = status !== "unknown" && canRetryWorker(workItem);
 
     const workspaceCopyLabel =
       threadDetail?.workspaceCopyLabel ??

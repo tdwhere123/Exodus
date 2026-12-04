@@ -294,15 +294,24 @@ const authorizeRestrictedWorkSource = Effect.fn(
       if (audience.kind === "bot_private") {
         if (!isBotPrivateOwner) return denied;
       } else if (audience.kind === "room") {
-        const roomDecision = yield* authorizeRoomSource(
-          caller,
-          audience.roomId,
-          requiresRoomMembership(source),
-        );
+        const roomDecision = yield* authorizeRoomSource(caller, audience.roomId, true);
         if (
           roomDecision.decision === "deny" ||
           (work.projectId !== null && caller.projectId !== work.projectId)
         ) {
+          return denied;
+        }
+        const sql = yield* SqlClient.SqlClient;
+        const [liveRoom] = yield* sql`
+          SELECT 1 FROM exodus_rooms AS room
+          JOIN exodus_room_members AS member ON member.room_id = room.room_id
+          JOIN exodus_bots AS bot ON bot.bot_id = member.bot_id
+          WHERE room.room_id = ${audience.roomId} AND room.project_id IS ${work.projectId}
+            AND member.bot_id = ${work.responsibleBotId} AND member.status = 'active'
+            AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
+        `;
+        if (liveRoom === undefined || (work.projectId !== null &&
+          (yield* authorizeGrant(work.responsibleBotId, work.projectId)).decision === "deny")) {
           return denied;
         }
       } else {

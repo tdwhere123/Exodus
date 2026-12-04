@@ -36,7 +36,7 @@ import {
   WorkAttemptId,
   WorkItemId,
 } from "../../protocol/identity/ids.ts";
-import { SourceOwner, SourceRevisionRef } from "../../source/catalog/sources.ts";
+import { ProjectRelativePath, SourceOwner, SourceRevisionRef } from "../../source/catalog/sources.ts";
 
 export const WorkCancelCommand = "work.cancel";
 export const WorkRetryCommand = "work.retry";
@@ -280,12 +280,18 @@ export const WorkDelegationRowL1 = Schema.Struct({
 );
 export type WorkDelegationRowL1 = typeof WorkDelegationRowL1.Type;
 
+export const WorkerRequiredArtifacts = Schema.Array(Schema.Struct({
+  path: ProjectRelativePath,
+  sha256: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
+})).check(Schema.isMaxLength(20));
+
 export const StartWorkerPayload = strictCommandStruct({
   origin: WorkOrigin,
   responsibleBotId: BotId,
   projectId: Schema.NullOr(ProjectId),
   goal: TrimmedNonEmptyString,
   completionCondition: TrimmedNonEmptyString,
+  requiredArtifacts: Schema.optionalKey(WorkerRequiredArtifacts),
   prompt: TrimmedNonEmptyString,
   title: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   modelSelection: Schema.optionalKey(PiModelSelection),

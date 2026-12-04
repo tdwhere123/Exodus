@@ -1,5 +1,6 @@
 export {
   FormalSourceStatus,
+  ProjectRelativePath,
   SourceAuthor,
   SourceLocator,
   SourceOwner,

@@ -289,16 +289,20 @@ export function projectWorkerReadOnlyView(input: {
       item.type === "assistant_message" && item.text.trim().length > 0,
   );
   const latestAssistantSummary = assistantMessages[assistantMessages.length - 1]?.text;
+  const artifactPrefix = `worker-artifact:${currentAttempt?.attemptId}:`;
   const artifacts = workItem.artifacts.map((artifact) => ({
     id: `${artifact.sourceId}@${artifact.revision}`,
-    label: artifact.sourceId,
+    label: artifact.sourceId.startsWith(artifactPrefix)
+      ? artifact.sourceId.slice(artifactPrefix.length)
+      : artifact.sourceId,
   }));
 
   const result: WorkerResult | undefined =
-    delegation.status === "completed"
+    delegation.status === "completed" || (delegation.status === "failed" && workItem.result !== null)
       ? {
           summary:
-            latestAssistantSummary ??
+            latestAssistantSummary?.replace(/\n*```work-result\s*\n[\s\S]*?\n```\s*$/, "").trim() ||
+            currentAttempt?.failureReason ||
             (workItem.result
               ? resolve(
                   msg("Completed · Result reference `{sourceId}`", {

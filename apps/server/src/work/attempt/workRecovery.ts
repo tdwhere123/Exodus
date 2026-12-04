@@ -10,7 +10,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { workerDelegationCommandId } from "../../execution/binding/DispatchEffect.ts";
 import { workerContinuationSnapshotPrefix } from "../../execution/binding/executionDispatch.ts";
-import { publishCompletedWorkResultInTx } from "../result/workResultPublication.ts";
+import { settleWorkerResultInTx } from "../result/workResultPublication.ts";
 import {
   attachAttemptRunIdInTx,
   markAttemptDispatchUnknownInTx,
@@ -120,15 +120,11 @@ const reconcileAttempt = Effect.fn("WorkStartupRecovery.reconcileAttempt")(funct
     return attached.changes;
   const result =
     status === "completed"
-      ? yield* publishCompletedWorkResultInTx(attempt.childThreadId, attached.workItem, run.id, now)
-      : null;
+      ? yield* settleWorkerResultInTx(attempt.childThreadId, attached.workItem, run.id, now)
+      : { outcome: status, result: null };
   const terminal = yield* recordAttemptTerminalInTx({
     attemptId,
-    outcome: status === "completed" && result === null ? "failed" : status,
-    ...(status === "completed" && result === null
-      ? { failureReason: "Worker completed without a published result." }
-      : {}),
-    result,
+    ...result,
     now,
   });
   return [...attached.changes, ...terminal.changes];

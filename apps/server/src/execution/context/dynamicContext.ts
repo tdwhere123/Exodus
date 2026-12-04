@@ -36,8 +36,7 @@ export function sourceIdentity({ sourceId, revision }: SourceRevisionRef): Sourc
 function attributedText(material: ContextBody) {
   const author = material.source === undefined ? material.author : material.source.author;
   return JSON.stringify({
-    author:
-      author.kind === "bot" ? { kind: author.kind, botId: author.botId } : { kind: author.kind },
+    author,
     source: material.source === undefined ? undefined : sourceIdentity(material.source),
     text: material.text,
   });
