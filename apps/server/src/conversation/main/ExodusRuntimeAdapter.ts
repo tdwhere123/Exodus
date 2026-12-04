@@ -334,6 +334,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
   );
   yield* publishMainUserMessage({
     botId: bot.botId,
+    projectId: prep.targetProjectId,
     threadId: prep.targetThreadId,
     messageId,
     text: payload.text,

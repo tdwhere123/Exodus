@@ -29,6 +29,7 @@ import {
   settledPiMessageUsage,
 } from "../../execution/streamProjection.ts";
 import { emitToolItem } from "../../execution/toolProjection.ts";
+import { notePiFileToolPhase } from "../../execution/fileToolPhase.ts";
 import type { PiSessionRpc } from "./sessionRpc.ts";
 import type { PiTurnSettlement } from "./turnSettlement.ts";
 import type { makePiExecutionContext } from "./executionContext.ts";
@@ -401,6 +402,16 @@ export class PiSessionEventPump {
           if (turn !== null) {
             turn.sawAgentActivity = true;
             turn.hasSubagents ||= event["toolName"] === "subagent";
+            yield* notePiFileToolPhase({
+              phase: "start",
+              toolName: event["toolName"],
+              args: event["args"],
+              cwd: turn.turnInput.runtimePolicy.cwd ?? turn.turnInput.appThread.worktreePath,
+              projectId: turn.turnInput.appThread.projectId,
+              threadId: turn.turnInput.threadId,
+              runId: turn.turnInput.runId,
+              attemptId: turn.turnInput.attemptId,
+            });
             yield* emitToolItem(self.core.toolProjectionCtx, turn, event, "start");
           }
           return;
@@ -409,7 +420,19 @@ export class PiSessionEventPump {
             yield* emitToolItem(self.core.toolProjectionCtx, turn, event, "update");
           return;
         case "tool_execution_end":
-          if (turn !== null) yield* emitToolItem(self.core.toolProjectionCtx, turn, event, "end");
+          if (turn !== null) {
+            yield* notePiFileToolPhase({
+              phase: "end",
+              toolName: event["toolName"],
+              args: event["args"],
+              cwd: turn.turnInput.runtimePolicy.cwd ?? turn.turnInput.appThread.worktreePath,
+              projectId: turn.turnInput.appThread.projectId,
+              threadId: turn.turnInput.threadId,
+              runId: turn.turnInput.runId,
+              attemptId: turn.turnInput.attemptId,
+            });
+            yield* emitToolItem(self.core.toolProjectionCtx, turn, event, "end");
+          }
           return;
         case "compaction_start":
           return yield* self.handleCompactionStart(turn);

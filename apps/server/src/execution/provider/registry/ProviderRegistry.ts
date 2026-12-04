@@ -35,6 +35,7 @@ import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLa
 import * as ModelManifest from "../catalog/ModelManifest.ts";
 import { applyProviderCompatibility } from "../installation/providerCompatibility.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
+import { offerDropping } from "../../../platform/observability/boundedQueue.ts";
 import {
   refreshPathFromLoginShell,
   refreshWindowsPath,
@@ -449,10 +450,10 @@ export const layer = Layer.effect(
     const workspaceRefreshesRef = yield* Ref.make<
       ReadonlyMap<ProviderInstance, ReadonlyMap<string, Deferred.Deferred<void>>>
     >(new Map());
-    const workspaceRescans = yield* Queue.unbounded<{
+    const workspaceRescans = yield* Queue.dropping<{
       readonly instance: ProviderInstance;
       readonly cwd: string;
-    }>();
+    }>(64);
     const maintenanceActionStatesRef = yield* Ref.make<
       ReadonlyMap<
         ProviderInstanceId,
@@ -935,7 +936,7 @@ export const layer = Layer.effect(
           ).pipe(Effect.forkScoped);
           if (instance.workspaceRescans) {
             yield* Stream.runForEach(instance.workspaceRescans, (cwd) =>
-              Queue.offer(workspaceRescans, { instance, cwd }),
+              offerDropping(workspaceRescans, { instance, cwd }, "provider.workspace-rescan"),
             ).pipe(Effect.forkScoped);
           }
         }

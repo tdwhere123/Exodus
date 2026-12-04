@@ -43,6 +43,7 @@ import {
 import { layerCommandHandlers } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { layerWorkerSnapshotAccess } from "../../../src/composition/runtime/runtimePorts.ts";
 import * as BotHistoryService from "../../../src/conversation/history/BotHistoryService.ts";
+import { mainMessageDigest } from "../../../src/source/reader/mainMessageSources.ts";
 import { executionDispatchSelection } from "../../../src/execution/binding/executionStart.ts";
 import * as ContextAssembler from "../../../src/execution/context/ContextAssembler.ts";
 import {
@@ -236,7 +237,7 @@ const seedTurn = Effect.fn("BotHistoryPi.seedTurn")(function* (
       ) VALUES (
         ${input.sourceId}, 'bot_private', ${input.sourceOwnerBotId}, 'thread_message',
         ${input.threadId}, ${input.messageId}, ${input.role === "user" ? "user" : "bot"},
-        ${input.role === "user" ? null : input.sourceOwnerBotId}, 1, 'digest', 'committed', ${ts}
+        ${input.role === "user" ? null : input.sourceOwnerBotId}, 1, ${mainMessageDigest(input.text)}, 'committed', ${ts}
       )
     `;
   }

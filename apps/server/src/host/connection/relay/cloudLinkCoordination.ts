@@ -14,6 +14,7 @@ import { loopbackUrlHostForAddress } from "../endpoints/startupAccess.ts";
 import { pendingServiceUpdateExists } from "../update/updateHandoff.ts";
 import * as CloudLink from "./CloudLink.ts";
 import { hasCloudPublicConfig } from "./config/publicConfig.ts";
+import { cloudRuntimeConfigured } from "./config/config.ts";
 import * as CloudManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 import {
   MANAGED_TUNNEL_FIRST_REGISTRATION_JITTER,
@@ -29,6 +30,10 @@ export const makeCloudDesiredLinkReconcileLayer = (
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
+      if (!(yield* cloudRuntimeConfigured)) {
+        yield* Deferred.succeed(cloudLinkParked, undefined).pipe(Effect.orDie);
+        return;
+      }
       const cloudLink = yield* CloudLink.CloudLink;
       const releaseManagedTunnel = cloudLink.releaseManagedTunnelOnShutdown().pipe(
         Effect.timeout("10 seconds"),

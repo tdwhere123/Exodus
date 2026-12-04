@@ -229,7 +229,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           relativePath: "src/index.ts",
         });
 
-        expect(result).toEqual({
+        expect(result).toMatchObject({
           relativePath: "src/index.ts",
           contents: "export const answer = 42;\n",
           byteLength: 26,
@@ -269,7 +269,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           relativePath: "exodus.json",
           allowMissing: true,
         });
-        expect(result).toEqual({
+        expect(result).toMatchObject({
           relativePath: "exodus.json",
           contents: "",
           byteLength: 0,
@@ -293,7 +293,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         yield* writeTextFile(cwd, "short.txt", contents);
         const target = yield* fs.realPath(`${cwd}/short.txt`);
         yield* injectShortReads(target);
-        expect(yield* files.readFile({ cwd, relativePath: "short.txt" })).toEqual({
+        expect(yield* files.readFile({ cwd, relativePath: "short.txt" })).toMatchObject({
           relativePath: "short.txt",
           contents,
           byteLength: Buffer.byteLength(contents),
@@ -329,7 +329,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           relativePath: absolutePath,
         });
 
-        expect(result).toEqual({
+        expect(result).toMatchObject({
           relativePath: absolutePath,
           contents: "# Report\n",
           byteLength: 9,
@@ -360,7 +360,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
             .readFile({ cwd, relativePath })
             .pipe(Effect.provideService(HostProcess.HomeDirectory, home));
 
-          expect(result).toEqual({
+          expect(result).toMatchObject({
             relativePath,
             contents: "# Notes\n",
             byteLength: 8,

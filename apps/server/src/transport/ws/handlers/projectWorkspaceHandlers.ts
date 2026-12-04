@@ -58,6 +58,7 @@ import type * as KnownWorkspaces from "../../../workspace/files/fs/KnownWorkspac
 import * as TaskFolders from "../../../workspace/files/fs/TaskFolders.ts";
 import * as WorkspaceEntries from "../../../workspace/files/fs/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "../../../workspace/files/fs/WorkspaceFileSystem.ts";
+import { WorkspaceFileConflictError } from "../../../workspace/files/fs/fileContentRevision.ts";
 import * as WorkspaceFolders from "../../../workspace/files/fs/WorkspaceFolders.ts";
 import type * as WorkspacePaths from "../../../workspace/files/fs/WorkspacePaths.ts";
 import type { ServerProjectWorkspaceRpcGroup } from "../session/rpcSessionSetup.ts";
@@ -221,6 +222,7 @@ function filesystemBrowseFailureContext(error: WorkspaceEntries.WorkspaceEntries
 function projectFileFailureContext(
   error:
     | WorkspaceFileSystem.WorkspaceFileSystemError
+    | WorkspaceFileConflictError
     | WorkspacePaths.WorkspacePathOutsideRootError
     | KnownWorkspaces.UnknownWorkspaceError,
 ): {
@@ -229,6 +231,10 @@ function projectFileFailureContext(
   readonly resolvedWorkspaceRoot?: string;
   readonly operation?: ProjectFileOperation;
   readonly operationPath?: string;
+  readonly digest?: string;
+  readonly mtimeNs?: string;
+  readonly byteSize?: number;
+  readonly exists?: boolean;
 } {
   switch (error._tag) {
     case "WorkspacePathOutsideRootError":
@@ -251,6 +257,14 @@ function projectFileFailureContext(
       return { failure: "path_not_file", resolvedPath: error.resolvedPath };
     case "WorkspaceBinaryFileError":
       return { failure: "binary_file", resolvedPath: error.resolvedPath };
+    case "WorkspaceFileConflictError":
+      return {
+        failure: "file_conflict",
+        ...(error.digest === null ? {} : { digest: error.digest }),
+        ...(error.mtimeNs === null ? {} : { mtimeNs: error.mtimeNs }),
+        ...(error.byteSize === null ? {} : { byteSize: error.byteSize }),
+        exists: error.exists,
+      };
     default:
       return unexpectedCompatibilityError(error);
   }

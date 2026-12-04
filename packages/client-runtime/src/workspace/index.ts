@@ -10,6 +10,7 @@ export * from "./files/filePreview.ts";
 export * from "./files/workspaceBasenameLookup.ts";
 export * from "./files/fileMetadata.ts";
 export * from "./files/filesystem.ts";
+export * from "./files/collaboration.ts";
 export * from "./terminal/terminal.ts";
 export * from "./preview/serverBrowserStream.ts";
 export * from "./preview/preview.ts";

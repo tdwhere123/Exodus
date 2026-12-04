@@ -35,6 +35,10 @@ import * as PeerLinkRequests from "../../host/connection/peer/PeerLinkRequests.t
 import * as PeerLinks from "../../host/connection/peer/PeerLinks.ts";
 import * as PeerThreadRelay from "../../host/connection/peer/PeerThreadRelay.ts";
 import * as ServerBrowser from "../../workspace/preview/browser/ServerBrowser.ts";
+import * as DeviceService from "../../workspace/device/service/DeviceService.ts";
+import * as SpaceLayoutStore from "../../host/settings/spaceLayout.ts";
+import * as DraftProposalStore from "../../workspace/files/leases/draftProposalStore.ts";
+import * as ResourceWriterLease from "../../workspace/files/leases/resourceWriterLease.ts";
 import * as ProviderMaintenanceRunner from "../../execution/provider/installation/providerMaintenanceRunner.ts";
 import * as PullRequestMutationCoordinator from "../../workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
 import * as PullRequestService from "../../workspace/source-control/pull-request/core/PullRequestService.ts";
@@ -61,6 +65,7 @@ import {
 } from "./handlers/orchestrationHandlers.ts";
 import { makeProjectWorkspaceHandlers } from "./handlers/projectWorkspaceHandlers.ts";
 import { makeSystemDevicePreviewHandlers } from "./handlers/systemDevicePreviewHandlers.ts";
+import { makeWorkspaceCollaborationHandlers } from "./handlers/workspaceCollaborationHandlers.ts";
 import {
   ServerCollaborationRpcGroup,
   ServerExodusCommandRpcGroup,
@@ -69,6 +74,7 @@ import {
   ServerOrchestrationRpcGroup,
   ServerProjectWorkspaceRpcGroup,
   ServerSystemDevicePreviewRpcGroup,
+  ServerWorkspaceCollaborationRpcGroup,
   ServerAccountRpcGroup,
   ServerWsRpcGroup,
   assembleWsRpcHandlers,
@@ -128,6 +134,10 @@ export const layerWsRpc = (
       return yield* assembleWsRpcHandlers(ServerWsRpcGroup, [
         bindWsRpcHandlers(ServerCollaborationRpcGroup, collaborationHandlers),
         bindWsRpcHandlers(ServerProjectWorkspaceRpcGroup, projectWorkspaceHandlers),
+        bindWsRpcHandlers(
+          ServerWorkspaceCollaborationRpcGroup,
+          makeWorkspaceCollaborationHandlers({ currentSession }),
+        ),
         bindWsRpcHandlers(ServerGitTerminalRpcGroup, gitTerminalHandlers),
         bindWsRpcHandlers(ServerSystemDevicePreviewRpcGroup, systemDevicePreviewHandlers),
         bindWsRpcHandlers(ServerAccountRpcGroup, yield* makeGoogleAccountHandlers()),
@@ -158,6 +168,10 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const sql = yield* SqlClient.SqlClient;
+    const writerLeases = yield* ResourceWriterLease.ResourceWriterLease;
+    const draftProposals = yield* DraftProposalStore.DraftProposalStore;
+    const spaceLayout = yield* SpaceLayoutStore.SpaceLayoutStore;
+    const devices = yield* DeviceService.DeviceService;
     const pullRequestCoordinator = Context.get(
       yield* Layer.build(PullRequestMutationCoordinator.layer),
       PullRequestMutationCoordinator.PullRequestMutationCoordinator,
@@ -215,6 +229,14 @@ export const layer = Layer.unwrap(
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),
               Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(ResourceWriterLease.ResourceWriterLease, writerLeases),
+                  Layer.succeed(DraftProposalStore.DraftProposalStore, draftProposals),
+                  Layer.succeed(SpaceLayoutStore.SpaceLayoutStore, spaceLayout),
+                  Layer.succeed(DeviceService.DeviceService, devices),
+                ),
+              ),
               Layer.provide(ProviderMaintenanceRunner.layer),
               Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),

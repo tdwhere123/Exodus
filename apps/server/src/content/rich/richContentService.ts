@@ -129,6 +129,7 @@ export interface CleanupRichContentResult {
   readonly deletedReceiptCount: number;
   readonly cleanedThreadCount: number;
   readonly deletedAttachmentThreadIds: ReadonlyArray<string>;
+  readonly deletedAttachmentIds: ReadonlyArray<string>;
 }
 
 interface AttachmentCleanupDeps {
@@ -156,6 +157,7 @@ const cleanupAttachmentFiles = Effect.fn("RichContentService.cleanupAttachmentFi
     dbResult.privateThreadIds,
   );
   const deletedAttachmentThreadIds: Array<string> = [];
+  const deletedAttachmentIds: Array<string> = [];
 
   const runtimeConfig = yield* Effect.serviceOption(ServerConfig);
   const runtimeFs = yield* Effect.serviceOption(FileSystem.FileSystem);
@@ -173,7 +175,7 @@ const cleanupAttachmentFiles = Effect.fn("RichContentService.cleanupAttachmentFi
   ) {
     for (const threadId of dbResult.privateThreadIds) {
       const referencedIds = attachmentIdsByThread.get(threadId) ?? [];
-      const deletedCount = yield* deleteThreadHtmlAttachments(
+      const removed = yield* deleteThreadHtmlAttachments(
         threadId,
         referencedIds,
         protectedAttachmentIds,
@@ -182,7 +184,8 @@ const cleanupAttachmentFiles = Effect.fn("RichContentService.cleanupAttachmentFi
         Effect.provideService(FileSystem.FileSystem, resolvedFs.value),
         Effect.provideService(Path.Path, resolvedPath.value),
       );
-      if (deletedCount > 0 || referencedIds.length > 0) {
+      deletedAttachmentIds.push(...removed.attachmentIds);
+      if (removed.deletedCount > 0 || referencedIds.length > 0) {
         deletedAttachmentThreadIds.push(threadId);
       }
     }
@@ -196,6 +199,7 @@ const cleanupAttachmentFiles = Effect.fn("RichContentService.cleanupAttachmentFi
         ? deletedAttachmentThreadIds.length
         : attachmentIdsByThread.size,
     deletedAttachmentThreadIds,
+    deletedAttachmentIds,
   } satisfies CleanupRichContentResult;
 });
 

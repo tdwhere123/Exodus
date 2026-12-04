@@ -29,6 +29,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
+import { registerIdle } from "../../../platform/clock/scheduledWork.ts";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -740,6 +741,9 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  let periodic = true;
+  let noteActive: Effect.Effect<void> = Effect.void;
+
   const start: PullRequestSyncReactor["Service"]["start"] = Effect.fn(
     "PullRequestSyncReactor.start",
   )(function* () {
@@ -763,6 +767,36 @@ export const make = Effect.gen(function* () {
     );
     const forkAfterRecovery = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       forkParked(Effect.andThen(awaitStartupRecovery, effect));
+    const idle = yield* registerIdle({
+      name: "pull-request-sync",
+      intervalMs: 60_000,
+      fallback: "none",
+      park: forkAfterRecovery,
+      sweep: Effect.gen(function* () {
+        const threads = yield* scopedThreads();
+        const active =
+          pendingRequests.size > 0 ||
+          threads.some(
+            (thread) =>
+              isUnsettled(thread) &&
+              visibleThreadPullRequests(thread.pullRequests ?? []).length > 0,
+          );
+        periodic = active;
+        if (!active) return false;
+        yield* worker.enqueue("all");
+        yield* worker.drain;
+        return true;
+      }),
+    });
+    noteActive = idle.noteActive;
+    if (!idle.installed) {
+      yield* forkAfterRecovery(
+        Effect.gen(function* () {
+          yield* worker.enqueue("all");
+          yield* worker.drain;
+        }).pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.asVoid),
+      );
+    }
     yield* forkAfterRecovery(
       Stream.runForEach(stateChanges, requestSync).pipe(
         Effect.catchCause(logSkipped("pull request state change stream failed", {})),
@@ -814,12 +848,6 @@ export const make = Effect.gen(function* () {
         }
       }).pipe(Effect.catchCause(logSkipped("pull request sync event stream failed", {}))),
     );
-    yield* forkAfterRecovery(
-      Effect.gen(function* () {
-        yield* worker.enqueue("all");
-        yield* worker.drain;
-      }).pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.asVoid),
-    );
   });
 
   const requestSync: PullRequestSyncReactor["Service"]["requestSync"] = (key) =>
@@ -835,6 +863,7 @@ export const make = Effect.gen(function* () {
                 return worker.enqueue("requested");
               }),
         ),
+        Effect.andThen(periodic ? Effect.void : noteActive),
       );
     });
 

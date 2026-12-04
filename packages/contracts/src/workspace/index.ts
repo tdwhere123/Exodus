@@ -6,6 +6,7 @@ export {
   DeviceCloseInput,
   DeviceColorFilter,
   DeviceConfigureInput,
+  DeviceControlInterrupted,
   DeviceDetail,
   DeviceDetailInput,
   DeviceEasAccount,
@@ -757,3 +758,27 @@ export {
 } from "./terminal/terminal.ts";
 
 export type { TerminalSessionInput } from "./terminal/terminal.ts";
+
+export {
+  WORKSPACE_COLLAB_METHODS,
+  DeviceControlEntry,
+  DeviceControlSnapshot,
+  DeviceControlTakeInput,
+  DraftProposal,
+  DraftProposalRejectedError,
+  DraftProposalReviewInput,
+  DraftProposalSnapshot,
+  DraftProposalStatus,
+  DraftProposalSubmitInput,
+  FileContentRevision,
+  SpaceLayoutConflictError,
+  SpaceLayoutDocument,
+  SpaceLayoutPutInput,
+  WorkspaceResourceRef,
+  WriterLease,
+  WriterLeaseSnapshot,
+  WriterTakeoverInput,
+  WriterTakeoverResult,
+  WriterTakeoverStopError,
+  WriterTakeoverUnavailableError,
+} from "./files/collaboration.ts";

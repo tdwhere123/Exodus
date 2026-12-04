@@ -30,6 +30,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { nextScheduledRunAt } from "../../host/perception/scheduleClockPrimitives.ts";
+import { tombstoneLiveFormalSources } from "../../source/reader/sourceStore.ts";
 import {
   appendObservationChangeInTx,
   createSubscriptionInTx,
@@ -378,6 +379,11 @@ export const deleteSubscription = Effect.fn("ObservationCrud.deleteSubscription"
     updatedAt: now,
   };
   yield* writeSubscriptionInTx(subscription, envelope.requestId);
+  yield* tombstoneLiveFormalSources({
+    deletedAt: now,
+    nativeKind: "environment_event",
+    nativeScopeId: subscription.subscriptionId,
+  });
   const rows = yield* sql<{ ruleId: ObservationRuleId }>`
     UPDATE exodus_observation_rules
     SET status = 'unbound', pending_proposal_json = NULL, grant_id = NULL,

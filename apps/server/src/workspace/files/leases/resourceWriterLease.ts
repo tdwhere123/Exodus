@@ -1,0 +1,225 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodePath from "node:path";
+
+import {
+  type BotId,
+  ProjectId,
+  RunAttemptId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  type WriterLease,
+  type WriterLeaseSnapshot,
+  type WriterTakeoverInput,
+  type WriterTakeoverResult,
+  WriterTakeoverStopError,
+  WriterTakeoverUnavailableError,
+} from "@exodus/contracts/workspace";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
+
+import * as ServerEnvironment from "../../../platform/identity/ServerEnvironmentTag.ts";
+import { ContentRevisionReadError, readContentRevision } from "../fs/fileContentRevision.ts";
+import { noteSelfWrite } from "./selfWriteLog.ts";
+
+export interface StopWriterRunTarget {
+  readonly botId: BotId;
+  readonly runId: RunId;
+  readonly expectedVersion: RunAttemptId;
+}
+
+export type StopWriterRun = (
+  target: StopWriterRunTarget,
+) => Effect.Effect<void, WriterTakeoverStopError>;
+
+export interface FileToolPhase {
+  readonly phase: "start" | "end";
+  readonly toolName: string;
+  readonly args: unknown;
+  readonly cwd: string;
+  readonly projectId: string;
+  readonly threadId: string;
+  readonly runId: string;
+  readonly attemptId: string;
+}
+
+const fileTools = new Set(["write", "edit"]);
+
+interface HeldLease {
+  readonly resourceKind: "workspace_file";
+  readonly projectId: string;
+  readonly relativePath: string;
+  readonly cwd: string;
+  readonly phase: string;
+  readonly threadId: string;
+  readonly runId: string;
+  readonly attemptId: string;
+}
+
+const relativeProjectPath = (cwd: string, toolPath: string): string | null => {
+  const root = NodePath.resolve(cwd);
+  const absolute = NodePath.isAbsolute(toolPath) ? NodePath.resolve(toolPath) : NodePath.resolve(root, toolPath);
+  const relative = NodePath.relative(root, absolute);
+  if (relative === "" || relative.startsWith(`..${NodePath.sep}`) || relative === ".." || NodePath.isAbsolute(relative)) {
+    return null;
+  }
+  return relative.split(NodePath.sep).join("/");
+};
+
+const toolPath = (args: unknown): string | undefined => {
+  if (typeof args !== "object" || args === null) return undefined;
+  const record = args as Record<string, unknown>;
+  const path = record.path ?? record.file_path;
+  return typeof path === "string" && path.length > 0 ? path : undefined;
+};
+
+const leaseKey = (environmentId: string, projectId: string, relativePath: string) =>
+  `${environmentId}\0${projectId}\0${relativePath}`;
+
+let stopWriterRun: StopWriterRun | undefined;
+
+export const setStopWriterRun = (stop: StopWriterRun | undefined): void => {
+  stopWriterRun = stop;
+};
+
+export const currentStopWriterRun = (): StopWriterRun | undefined => stopWriterRun;
+
+export class ResourceWriterLease extends Context.Service<
+  ResourceWriterLease,
+  {
+    readonly snapshot: () => WriterLeaseSnapshot;
+    readonly subscribe: () => Stream.Stream<WriterLeaseSnapshot>;
+    readonly noteFileTool: (phase: FileToolPhase) => Effect.Effect<void>;
+    readonly interrupt: (
+      input: WriterTakeoverInput,
+      stop: StopWriterRun | undefined,
+    ) => Effect.Effect<WriterTakeoverResult, WriterTakeoverUnavailableError | WriterTakeoverStopError>;
+  }
+>()("@exodus/server/workspace/files/leases/resourceWriterLease") {}
+
+const make = Effect.gen(function* () {
+  const environment = yield* ServerEnvironment.ServerEnvironment;
+  const environmentId = yield* environment.getEnvironmentId;
+  const held = new Map<string, HeldLease>();
+  const changes = yield* PubSub.unbounded<WriterLeaseSnapshot>();
+
+  const toSnapshot = (lease: HeldLease): WriterLease => ({
+    resourceKind: "workspace_file",
+    projectId: ProjectId.make(lease.projectId),
+    relativePath: lease.relativePath,
+    phase: lease.phase,
+    threadId: ThreadId.make(lease.threadId),
+    runId: RunId.make(lease.runId),
+    attemptId: RunAttemptId.make(lease.attemptId),
+    writerKind: "bot",
+  });
+
+  const snapshot = (): WriterLeaseSnapshot => ({
+    leases: [...held.values()].map(toSnapshot),
+  });
+
+  const publishEffect = () => PubSub.publish(changes, snapshot());
+
+  const noteFileTool = Effect.fn("ResourceWriterLease.noteFileTool")(function* (phase: FileToolPhase) {
+    if (!fileTools.has(phase.toolName)) return;
+    const rawPath = toolPath(phase.args);
+    if (rawPath === undefined) return;
+    const relativePath = relativeProjectPath(phase.cwd, rawPath);
+    if (relativePath === null) return;
+    const key = leaseKey(environmentId, phase.projectId, relativePath);
+    if (phase.phase === "start") {
+      held.set(key, {
+        resourceKind: "workspace_file",
+        projectId: phase.projectId,
+        relativePath,
+        cwd: phase.cwd,
+        phase: phase.toolName,
+        threadId: phase.threadId,
+        runId: phase.runId,
+        attemptId: phase.attemptId,
+      });
+      yield* publishEffect();
+      return;
+    }
+    const current = held.get(key);
+    if (current?.runId === phase.runId) {
+      held.delete(key);
+      yield* publishEffect();
+    }
+    const revision = Option.getOrUndefined(
+      yield* Effect.tryPromise({
+        try: () => readContentRevision(NodePath.resolve(phase.cwd, relativePath)),
+        catch: (cause) => new ContentRevisionReadError({ cause }),
+      }).pipe(Effect.option),
+    );
+    if (revision === undefined) return;
+    noteSelfWrite({
+      cwd: phase.cwd,
+      relativePath,
+      digest: revision.digest,
+      mtimeNs: revision.mtimeNs,
+      byteSize: revision.byteSize,
+      origin: "bot",
+      atMs: yield* Clock.currentTimeMillis,
+    });
+  });
+
+  const interrupt = Effect.fn("ResourceWriterLease.interrupt")(function* (
+    input: WriterTakeoverInput,
+    stop: StopWriterRun | undefined,
+  ) {
+    if (input.resource.kind === "managed_document") {
+      return { released: false } satisfies WriterTakeoverResult;
+    }
+    const key = leaseKey(environmentId, input.resource.projectId, input.resource.relativePath);
+    const lease = held.get(key);
+    let stoppedRunId: RunId | undefined;
+    if (lease !== undefined) {
+      if (stop === undefined) {
+        return yield* new WriterTakeoverUnavailableError({
+          message: "Stopping the writer run is not available in this process.",
+        });
+      }
+      yield* stop({
+        botId: input.botId,
+        runId: RunId.make(lease.runId),
+        expectedVersion: RunAttemptId.make(lease.attemptId),
+      });
+      stoppedRunId = RunId.make(lease.runId);
+      if (held.get(key) === lease) held.delete(key);
+      yield* publishEffect();
+    }
+    const cwd = lease?.cwd ?? input.resource.cwd;
+    const relativePath = lease?.relativePath ?? input.resource.relativePath;
+    const revision = Option.getOrUndefined(
+      yield* Effect.tryPromise({
+        try: () => readContentRevision(NodePath.resolve(cwd, relativePath)),
+        catch: (cause) => new ContentRevisionReadError({ cause }),
+      }).pipe(Effect.option),
+    );
+    return {
+      released: lease !== undefined,
+      ...(stoppedRunId === undefined ? {} : { stoppedRunId }),
+      exists: revision !== undefined,
+      ...(revision === undefined ? {} : { revision }),
+    } satisfies WriterTakeoverResult;
+  });
+
+  const subscribe = () =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(changes);
+        return Stream.concat(Stream.make(snapshot()), Stream.fromSubscription(subscription));
+      }),
+    ).pipe(Stream.scoped);
+
+  return ResourceWriterLease.of({ snapshot, subscribe, noteFileTool, interrupt });
+});
+
+export const layer = Layer.effect(ResourceWriterLease, make);

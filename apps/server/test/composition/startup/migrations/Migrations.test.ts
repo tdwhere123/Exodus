@@ -81,6 +81,7 @@ const unchangedSchema = (rows: ReadonlyArray<SchemaEntry>) =>
       ({ type, name, tbl_name }) =>
         tbl_name !== "exodus_conversation_read_cursors" &&
         tbl_name !== "exodus_persona_versions" &&
+        tbl_name !== "exodus_source_change_counter" &&
         !revisedWorkerDispatchTables.has(tbl_name) &&
         (!revisedObservationTables.has(tbl_name) ||
           (type !== "table" &&
@@ -423,6 +424,7 @@ describe("runMigrations", () => {
         [21, "PersonaSelfHabitsBackfill"],
         [22, "PersonaSelfHabitsSeedBlobs"],
         [23, "AutomationResumeFactSequence"],
+        [24, "SourceChangeSequence"],
       ]);
       assert.isFalse(yield* hasPendingMigrations);
     }).pipe(Effect.provide(sqlite)),
@@ -2349,7 +2351,7 @@ describe("migration 019 worker dispatch and automation reports", () => {
     "upgrades pre-019 work items and enforces work, grant-request, and report constraints",
     () =>
       Effect.gen(function* () {
-        assert.strictEqual(BUILD_MIGRATION_HEAD, 23);
+        assert.strictEqual(BUILD_MIGRATION_HEAD, 24);
         assert.deepStrictEqual(migrationManifest.find(([id]) => id === 19)?.slice(0, 2), [
           19,
           "WorkerDispatchAndReports",
@@ -2918,6 +2920,7 @@ describe("migration 020 persona self-habits cognitive seed", () => {
           [21, "PersonaSelfHabitsBackfill"],
           [22, "PersonaSelfHabitsSeedBlobs"],
           [23, "AutomationResumeFactSequence"],
+          [24, "SourceChangeSequence"],
         ]);
 
         const seeded = yield* sql<{

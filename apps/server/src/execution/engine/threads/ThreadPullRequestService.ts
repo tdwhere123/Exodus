@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
+import { registerIdle } from "../../../platform/clock/scheduledWork.ts";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
@@ -522,16 +523,20 @@ export const make = Effect.gen(function* () {
     ),
   );
 
+  let sweepParked = false;
+  let noteActive: Effect.Effect<void> = Effect.void;
+  const wakeParkedSweep = () => (sweepParked ? noteActive : Effect.void);
+
   const enqueueThread = (threadId: ThreadId, refresh: boolean) =>
     Effect.suspend(() => {
       const queued = queuedThreadRequests.get(threadId);
       if (queued !== undefined) {
         queued.refresh ||= refresh;
-        return Effect.void;
+        return wakeParkedSweep();
       }
       const request = { threadId, refresh };
       queuedThreadRequests.set(threadId, request);
-      return worker.enqueue(request);
+      return worker.enqueue(request).pipe(Effect.andThen(wakeParkedSweep()));
     });
 
   const linkedThreadsChange = makeLinkedThreadsChangeDetector();
@@ -587,19 +592,48 @@ export const make = Effect.gen(function* () {
         Effect.forever,
       ),
     );
-    yield* forkParked(
-      Effect.gen(function* () {
-        yield* worker.enqueue({ threadId: null, refresh: false, backfill: true });
+    const backfill = Effect.gen(function* () {
+      yield* worker.enqueue({ threadId: null, refresh: false, backfill: true });
+      yield* worker.drain;
+    });
+    const idle = yield* registerIdle({
+      name: "thread-pull-request",
+      intervalMs: 60_000,
+      firstDelayMs: 60_000,
+      fallback: "none",
+      sweep: Effect.gen(function* () {
+        // The sweep only catches pull requests opened outside a turn, which
+        // nobody sees without a client. Thread events still refresh headless work.
+        if (!(yield* backgroundPolicy.shouldRunOpportunisticWork)) {
+          sweepParked = false;
+          return true;
+        }
+        if ((yield* projectStore.listShells()).length === 0) {
+          sweepParked = true;
+          return false;
+        }
+        sweepParked = false;
+        yield* worker.enqueue({ threadId: null, refresh: false });
         yield* worker.drain;
-        yield* Effect.gen(function* () {
-          // The sweep only catches pull requests opened outside a turn, which
-          // nobody sees without a client. Thread events still refresh headless work.
-          if (!(yield* backgroundPolicy.shouldRunOpportunisticWork)) return;
-          yield* worker.enqueue({ threadId: null, refresh: false });
-          yield* worker.drain;
-        }).pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.delay("1 minute"));
-      }).pipe(Effect.asVoid),
-    );
+        return true;
+      }),
+    });
+    noteActive = idle.noteActive;
+    if (idle.installed) {
+      yield* forkParked(backfill);
+    } else {
+      yield* forkParked(
+        backfill.pipe(
+          Effect.andThen(
+            Effect.gen(function* () {
+              if (!(yield* backgroundPolicy.shouldRunOpportunisticWork)) return;
+              yield* worker.enqueue({ threadId: null, refresh: false });
+              yield* worker.drain;
+            }).pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.delay("1 minute")),
+          ),
+        ),
+      );
+    }
   });
 
   return { start, drain: worker.drain } satisfies ThreadPullRequestServiceV2["Service"];

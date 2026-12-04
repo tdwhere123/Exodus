@@ -55,9 +55,13 @@ it.effect("captures current revisions and same-revision deletions behind the pre
         nativeKind: "project_file",
         ownerKind: "project",
         ownerId: scope.projectId,
+        digest: "private-digest",
+        publicationStatus: "committed",
+        author: { kind: "user" },
+        locator: { kind: "project_file", projectId: scope.projectId, path: "a-source.md" },
         updatedAt: now,
         deletedAt: null,
-        entryCursor: { revision: Revision.make(1), tombstoned: false },
+        changeSeq: 1,
       },
     ]);
     const second = yield* page(scope, first.nextCursor, 2);
@@ -86,36 +90,38 @@ it.effect("captures current revisions and same-revision deletions behind the pre
     );
     const revision = yield* page(scope, checkpoint, 1);
     assert.deepEqual(
-      revision.entries.map(({ sourceId, kind, revision, updatedAt }) => ({
+      revision.entries.map(({ sourceId, kind, revision, updatedAt, changeSeq }) => ({
         sourceId,
         kind,
         revision,
         updatedAt,
+        changeSeq,
       })),
       [
         {
           sourceId: SourceId.make("a-source"),
           kind: "upsert",
           revision: Revision.make(2),
-          updatedAt: null,
+          updatedAt: now,
+          changeSeq: 5,
         },
       ],
     );
     assert.isTrue(revision.hasMore);
     const deletion = yield* page(scope, revision.nextCursor, 1);
     assert.deepEqual(
-      deletion.entries.map(({ sourceId, kind, deletedAt, entryCursor }) => ({
+      deletion.entries.map(({ sourceId, kind, deletedAt, changeSeq }) => ({
         sourceId,
         kind,
         deletedAt,
-        entryCursor,
+        changeSeq,
       })),
       [
         {
           sourceId: SourceId.make("m-source"),
           kind: "tombstone",
           deletedAt: now,
-          entryCursor: { revision: Revision.make(1), tombstoned: true },
+          changeSeq: 6,
         },
       ],
     );
@@ -133,10 +139,20 @@ it.effect("captures current revisions and same-revision deletions behind the pre
     assert.deepEqual(
       later.entries.map(({ sourceId, revision, kind }) => [sourceId, revision, kind]),
       [
-        ["0-late-source", 1, "upsert"],
         ["a-source", 3, "tombstone"],
+        ["0-late-source", 1, "upsert"],
       ],
     );
+    const plan = yield* sql<{ detail: string }>`
+      EXPLAIN QUERY PLAN
+      SELECT source_id FROM exodus_source_refs
+      WHERE owner_kind = 'project' AND owner_id = ${scope.projectId} AND change_seq > 0
+      ORDER BY change_seq
+      LIMIT 2
+    `;
+    const detail = plan.map((row) => row.detail).join(" ");
+    assert.match(detail, /exodus_source_refs_owner_change_idx/);
+    assert.equal(detail.includes("json_each"), false);
     assert.isFalse(later.hasMore);
     assert.deepEqual(yield* Effect.flip(page(otherScope, later.nextCursor, 2)), {
       _tag: "internal_fault",

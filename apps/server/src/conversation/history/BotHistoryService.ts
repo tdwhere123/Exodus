@@ -21,6 +21,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
 import { lookupFormalSource, openHistorySourceReader } from "../../source/reader/SourceReader.ts";
+import { readUnifiedBodyPage } from "../../source/reader/UnifiedSourceReader.ts";
 import {
   compareSearchHitRecords,
   decodeBotHistoryCursor,
@@ -68,33 +69,18 @@ interface ContextTargetMatcher {
   readonly messageId?: string;
 }
 
-const readFormalHistoryBodyPage = (sql: SqlClient.SqlClient) =>
+const readFormalHistoryBodyPage = (_sql: SqlClient.SqlClient) =>
   Effect.fn("BotHistoryService.readFormalBodyPage")(
     function* (source: SourceRef, range: { readonly offset: number; readonly limit: number }) {
-      let bodyText: string | undefined;
-      if (source.locator.kind === "thread_message") {
-        const [row] = yield* sql<{ readonly text: string | null }>`
-          SELECT json_extract(payload_json, '$.text') AS text
-          FROM orchestration_v2_projection_messages
-          WHERE thread_id = ${source.locator.threadId}
-            AND message_id = ${source.locator.messageId}
-          LIMIT 1
-        `.pipe(NodeSqliteClient.readOnly);
-        bodyText = row?.text ?? undefined;
-      } else if (source.locator.kind === "room_message") {
-        const [row] = yield* sql<{ readonly body_text: string }>`
-          SELECT body_text
-          FROM exodus_room_messages
-          WHERE room_id = ${source.locator.roomId}
-            AND message_id = ${source.locator.messageId}
-            AND publication_status = 'committed'
-          LIMIT 1
-        `.pipe(NodeSqliteClient.readOnly);
-        bodyText = row?.body_text;
+      if (source.publicationStatus !== "committed") return { kind: "not_found" } as const;
+      const page = yield* readUnifiedBodyPage(source, range).pipe(
+        NodeSqliteClient.readOnly,
+        Effect.provideService(SqlClient.SqlClient, _sql),
+      );
+      if (page.kind === "digest_mismatch" || page.kind === "deleted") {
+        return { kind: "revision_mismatch" } as const;
       }
-      if (bodyText === undefined) return { kind: "not_found" } as const;
-      const text = bodyText.slice(range.offset, range.offset + range.limit);
-      return { kind: "page" as const, text, hasMore: range.offset + text.length < bodyText.length };
+      return page;
     },
     Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
   );

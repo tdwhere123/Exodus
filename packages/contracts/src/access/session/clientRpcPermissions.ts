@@ -7,6 +7,8 @@ import {
   AuthAccessWriteScope,
   AuthDiagnosticsReadScope,
   AuthEnvironmentMaintainScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -16,6 +18,7 @@ import {
   AuthTerminalOperateScope,
   type AuthEnvironmentScope,
 } from "./auth.ts";
+import { WORKSPACE_COLLAB_METHODS } from "../../workspace/files/collaboration.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "../../execution/engine/orchestrationV2.ts";
 import { ObservationHumanCommands } from "../../automation/delivery/commands.ts";
 import {
@@ -33,6 +36,17 @@ import {
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WORKSPACE_COLLAB_METHODS.subscribeWriterLeases]: AuthFilesystemReadScope,
+  [WORKSPACE_COLLAB_METHODS.interruptTakeover]: AuthFilesystemWriteScope,
+  [WORKSPACE_COLLAB_METHODS.subscribeDraftProposals]: AuthFilesystemReadScope,
+  [WORKSPACE_COLLAB_METHODS.submitDraftProposal]: AuthFilesystemWriteScope,
+  [WORKSPACE_COLLAB_METHODS.reviewDraftProposal]: AuthFilesystemWriteScope,
+  [WORKSPACE_COLLAB_METHODS.subscribeSpaceLayout]: AuthFilesystemReadScope,
+  [WORKSPACE_COLLAB_METHODS.readSpaceLayout]: AuthFilesystemReadScope,
+  [WORKSPACE_COLLAB_METHODS.putSpaceLayout]: AuthSettingsWriteScope,
+  [WORKSPACE_COLLAB_METHODS.subscribeDeviceControl]: AuthOrchestrationReadScope,
+  [WORKSPACE_COLLAB_METHODS.takeDeviceControl]: AuthOrchestrationOperateScope,
+  [WORKSPACE_COLLAB_METHODS.releaseDeviceControl]: AuthOrchestrationOperateScope,
   [EXODUS_WS_METHODS.subscribeProjection]: AuthOrchestrationReadScope,
   [EXODUS_WS_METHODS.queryEvidence]: AuthDiagnosticsReadScope,
   [EXODUS_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,

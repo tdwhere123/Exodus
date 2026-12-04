@@ -15,9 +15,6 @@ import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { ExecutionSnapshot } from "@exodus/contracts/execution";
 import type { SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -28,7 +25,7 @@ import {
 } from "../chapter/chapterStore.ts";
 import type { ContextReferenceMaterial } from "../../execution/context/contextMaterial.ts";
 import { authorizePinnedSource, authorizeSummaryOriginBinding } from "../../execution/context/dynamicContext.ts";
-import { readObservationEventBody } from "../../observation/truth/observationSourceReader.ts";
+import { readUnifiedBodyPage } from "../../source/reader/UnifiedSourceReader.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { mainMessageDigest, mainMessageSourceId } from "../../source/reader/mainMessageSources.ts";
 import { readHandoffIntents, type PreparedHandoff } from "./handoffEvidence.ts";
@@ -123,206 +120,34 @@ type VerifiedBodyPage =
   | { readonly kind: "digest_mismatch" }
   | { readonly kind: "internal_fault" };
 
-const readThreadMessageBodyPage = Effect.fn("SegmentHandoff.readThreadMessagePage")(function* (
-  sql: SqlClient.SqlClient,
-  source: SourceRef,
-  range: { readonly offset: number; readonly limit: number },
-): Effect.fn.Return<VerifiedBodyPage> {
-  if (source.locator.kind !== "thread_message" || source.publicationStatus !== "committed") {
-    return { kind: "not_found" } as const;
-  }
-  const rows = yield* Effect.result(sql<{
-    readonly text: string | null;
-    readonly textType: string;
-    readonly streaming: number;
-  }>`
-    SELECT json_extract(m.payload_json, '$.text') AS text,
-           json_type(m.payload_json, '$.text') AS textType,
-           m.streaming AS streaming
-    FROM orchestration_v2_projection_messages AS m
-    JOIN exodus_execution_bindings AS b ON b.thread_id = m.thread_id AND b.status = 'valid'
-    WHERE m.thread_id = ${source.locator.threadId} AND m.message_id = ${source.locator.messageId}
-  `);
-  if (Result.isFailure(rows)) return { kind: "internal_fault" } as const;
-  const row = rows.success[0];
-  if (row === undefined) {
-    return { kind: "not_found" } as const;
-  }
-  if (
-    row.streaming !== 0 ||
-    row.textType !== "text" ||
-    row.text === null ||
-    row.text.length === 0 ||
-    row.text.length > MAX_VERIFIED_REFERENCE_CHARS
-  ) {
-    return { kind: "source_unreadable" } as const;
-  }
-  if (source.digest !== mainMessageDigest(row.text)) {
-    return { kind: "digest_mismatch" } as const;
-  }
-  return {
-    kind: "page",
-    text: row.text.slice(range.offset, range.offset + range.limit),
-    hasMore: range.offset + range.limit < row.text.length,
-  } as const;
-});
-
-const readRoomMessageBodyPage = Effect.fn("SegmentHandoff.readRoomMessagePage")(function* (
-  sql: SqlClient.SqlClient,
-  source: SourceRef,
-  range: { readonly offset: number; readonly limit: number },
-): Effect.fn.Return<VerifiedBodyPage> {
-  if (source.locator.kind !== "room_message" || source.publicationStatus !== "committed") {
-    return { kind: "not_found" } as const;
-  }
-  const rows = yield* Effect.result(sql<{
-    readonly bodyText: string;
-    readonly revision: number;
-    readonly publicationStatus: string;
-  }>`
-    SELECT body_text AS bodyText, revision, publication_status AS publicationStatus
-    FROM exodus_room_messages
-    WHERE room_id = ${source.locator.roomId}
-      AND message_id = ${source.locator.messageId}
-    LIMIT 1
-  `);
-  if (Result.isFailure(rows)) return { kind: "internal_fault" } as const;
-  const row = rows.success[0];
-  if (row === undefined) return { kind: "not_found" } as const;
-  if (
-    row.publicationStatus !== "committed" ||
-    row.bodyText.length === 0 ||
-    row.bodyText.length > MAX_VERIFIED_REFERENCE_CHARS
-  ) {
-    return { kind: "source_unreadable" } as const;
-  }
-  if (row.revision !== source.revision) {
-    return { kind: "revision_mismatch" } as const;
-  }
-  if (mainMessageDigest(row.bodyText) !== source.digest) {
-    return { kind: "digest_mismatch" } as const;
-  }
-  return {
-    kind: "page",
-    text: row.bodyText.slice(range.offset, range.offset + range.limit),
-    hasMore: range.offset + range.limit < row.bodyText.length,
-  } as const;
-});
-
-const readProjectFileBodyPage = Effect.fn("SegmentHandoff.readProjectFilePage")(function* (
-  sql: SqlClient.SqlClient,
-  fsOpt: Option.Option<FileSystem.FileSystem>,
-  pathOpt: Option.Option<Path.Path>,
-  source: SourceRef,
-  range: { readonly offset: number; readonly limit: number },
-): Effect.fn.Return<VerifiedBodyPage> {
-  if (source.locator.kind !== "project_file" || source.publicationStatus !== "committed") {
-    return { kind: "not_found" } as const;
-  }
-  if (Option.isNone(fsOpt) || Option.isNone(pathOpt)) {
-    return { kind: "source_unreadable" } as const;
-  }
-  const projects = yield* Effect.result(sql<{ readonly workspaceRoot: string }>`
-    SELECT workspace_root AS workspaceRoot
-    FROM projection_projects
-    WHERE project_id = ${source.locator.projectId}
-    LIMIT 1
-  `);
-  if (Result.isFailure(projects)) return { kind: "internal_fault" } as const;
-  const project = projects.success[0];
-  if (project === undefined) return { kind: "not_found" } as const;
-  const path = pathOpt.value;
-  const fs = fsOpt.value;
-  const root = path.resolve(project.workspaceRoot);
-  const candidate = path.resolve(root, source.locator.path);
-  const relative = path.relative(root, candidate);
-  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
-    return { kind: "not_found" } as const;
-  }
-  const readResult = yield* Effect.result(fs.readFileString(candidate));
-  if (Result.isFailure(readResult)) {
-    const error = readResult.failure as { readonly reason?: { readonly _tag?: string } };
-    return error.reason?._tag === "NotFound"
-      ? ({ kind: "not_found" } as const)
-      : ({ kind: "source_unreadable" } as const);
-  }
-  const text = readResult.success;
-  if (text.length === 0 || text.length > MAX_VERIFIED_REFERENCE_CHARS) {
-    return { kind: "source_unreadable" } as const;
-  }
-  if (mainMessageDigest(text) !== source.digest) {
-    return { kind: "digest_mismatch" } as const;
-  }
-  return {
-    kind: "page",
-    text: text.slice(range.offset, range.offset + range.limit),
-    hasMore: range.offset + range.limit < text.length,
-  } as const;
-});
-
 const readFormalSourceBodyPage = Effect.fn("SegmentHandoff.readFormalBodyPage")(function* (
-  sql: SqlClient.SqlClient,
-  fsOpt: Option.Option<FileSystem.FileSystem>,
-  pathOpt: Option.Option<Path.Path>,
   source: SourceRef,
   range: { readonly offset: number; readonly limit: number },
-): Effect.fn.Return<VerifiedBodyPage> {
+) {
   if (source.publicationStatus !== "committed") return { kind: "not_found" } as const;
-  switch (source.locator.kind) {
-    case "thread_message":
-      return yield* readThreadMessageBodyPage(sql, source, range);
-    case "room_message":
-      return yield* readRoomMessageBodyPage(sql, source, range);
-    case "project_file":
-      return yield* readProjectFileBodyPage(sql, fsOpt, pathOpt, source, range);
-    case "environment_event": {
-      const eventPage = yield* Effect.result(
-        readObservationEventBody(source, range).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        ),
-      );
-      if (Result.isFailure(eventPage)) return { kind: "internal_fault" } as const;
-      return eventPage.success;
-    }
-    case "work_artifact":
-      return { kind: "not_found" } as const;
-    case "automation_report": {
-      if (source.publicationStatus !== "committed") return { kind: "not_found" } as const;
-      const rows = yield* Effect.result(sql<{
-        readonly bodyMarkdown: string;
-        readonly sourceRevision: number;
-      }>`
-        SELECT body_markdown AS bodyMarkdown, source_revision AS sourceRevision
-        FROM exodus_automation_reports
-        WHERE source_id = ${source.sourceId}
-          AND rule_id = ${source.locator.ruleId}
-          AND report_id = ${source.locator.reportId}
-        LIMIT 1
-      `);
-      if (Result.isFailure(rows)) return { kind: "internal_fault" } as const;
-      const row = rows.success[0];
-      if (row === undefined) return { kind: "not_found" } as const;
-      if (row.bodyMarkdown.length === 0 || row.bodyMarkdown.length > MAX_VERIFIED_REFERENCE_CHARS) {
-        return { kind: "source_unreadable" } as const;
-      }
-      if (row.sourceRevision !== source.revision) return { kind: "revision_mismatch" } as const;
-      if (mainMessageDigest(row.bodyMarkdown) !== source.digest) {
-        return { kind: "digest_mismatch" } as const;
-      }
-      return {
-        kind: "page",
-        text: row.bodyMarkdown.slice(range.offset, range.offset + range.limit),
-        hasMore: range.offset + range.limit < row.bodyMarkdown.length,
-      } as const;
+  const page = yield* Effect.result(readUnifiedBodyPage(source, range));
+  if (Result.isFailure(page)) return { kind: "internal_fault" } as const;
+  if (page.success.kind === "deleted") return { kind: "not_found" } as const;
+  if (page.success.kind === "not_found" && source.locator.kind === "thread_message") {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{ readonly text: string | null }>`
+      SELECT json_extract(payload_json, '$.text') AS text
+      FROM orchestration_v2_projection_messages
+      WHERE thread_id = ${source.locator.threadId} AND message_id = ${source.locator.messageId}
+      LIMIT 1
+    `;
+    if (row !== undefined && (row.text === null || row.text.length === 0)) {
+      return { kind: "source_unreadable" } as const;
     }
   }
+  if (page.success.kind === "page" && page.success.text.length > MAX_VERIFIED_REFERENCE_CHARS) {
+    return { kind: "source_unreadable" } as const;
+  }
+  return page.success;
 });
 
 const readVerifiedBody = Effect.fn("SegmentHandoff.readBody")(function* (source: SourceRef) {
-  const sql = yield* SqlClient.SqlClient;
-  const fsOpt = yield* Effect.serviceOption(FileSystem.FileSystem);
-  const pathOpt = yield* Effect.serviceOption(Path.Path);
-  const page = yield* readFormalSourceBodyPage(sql, fsOpt, pathOpt, source, {
+  const page = yield* readFormalSourceBodyPage(source, {
     offset: 0,
     limit: MAX_VERIFIED_REFERENCE_CHARS,
   });
@@ -481,8 +306,6 @@ const readAuthorizedFormalSource = Effect.fn("SegmentHandoff.readAuthorizedForma
     sql: SqlClient.SqlClient,
     caller: ExecutionCallerContext,
     authorization: Authorization,
-    fsOpt: Option.Option<FileSystem.FileSystem>,
-    pathOpt: Option.Option<Path.Path>,
     planned: SourceRevisionRef & { readonly digest?: string },
   ) {
     const lookupResult = yield* Effect.result(
@@ -532,7 +355,7 @@ const readAuthorizedFormalSource = Effect.fn("SegmentHandoff.readAuthorizedForma
             };
             return yield* Effect.fail({ _tag: "preview_rollback", preview } as const);
           }
-          const page = yield* readFormalSourceBodyPage(sql, fsOpt, pathOpt, authorized, {
+          const page = yield* readFormalSourceBodyPage(authorized, {
             offset: 0,
             limit: MAX_VERIFIED_REFERENCE_CHARS,
           });
@@ -657,8 +480,6 @@ export const prepareSegmentHandoffDelivery = Effect.fn("SegmentHandoff.prepareDe
 ) {
   const sql = yield* SqlClient.SqlClient;
   const authorization = yield* SourceAuthorization;
-  const fsOpt = yield* Effect.serviceOption(FileSystem.FileSystem);
-  const pathOpt = yield* Effect.serviceOption(Path.Path);
   const references: ContextReferenceMaterial[] = [];
   const handoffs: PreparedHandoff[] = [];
   for (const { record, plan } of yield* readHandoffIntents(caller.bindingId, runId, admission)) {
@@ -705,14 +526,7 @@ export const prepareSegmentHandoffDelivery = Effect.fn("SegmentHandoff.prepareDe
       }
     }
     for (const planned of plan?.references ?? []) {
-      const readResult = yield* readAuthorizedFormalSource(
-        sql,
-        caller,
-        authorization,
-        fsOpt,
-        pathOpt,
-        planned,
-      );
+      const readResult = yield* readAuthorizedFormalSource(sql, caller, authorization, planned);
       if (readResult.ok) {
         references.push({
           handoffId,
@@ -730,14 +544,7 @@ export const prepareSegmentHandoffDelivery = Effect.fn("SegmentHandoff.prepareDe
     handoffs.push({ record, plan, excluded, summaryDroppedReason });
   }
   for (const explicit of admission.explicitSources ?? []) {
-    const readResult = yield* readAuthorizedFormalSource(
-      sql,
-      caller,
-      authorization,
-      fsOpt,
-      pathOpt,
-      explicit,
-    );
+    const readResult = yield* readAuthorizedFormalSource(sql, caller, authorization, explicit);
     if (readResult.ok) {
       references.push({
         category: "explicit_reference",

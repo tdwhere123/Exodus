@@ -1,0 +1,325 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Hash file bytes without buffering an attachment in the SQL transaction.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import { SourceId, type Revision } from "@exodus/contracts/protocol/identity";
+import type { InternalFault } from "@exodus/contracts/protocol/command";
+import type { SourceRef } from "@exodus/contracts/source";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
+import * as ServerConfig from "../../platform/config/ServerConfig.ts";
+import { mainMessageDigest } from "./mainMessageSources.ts";
+import { lookupFormalSource } from "./SourceReader.ts";
+
+export type UnifiedBodyPage =
+  | { readonly kind: "page"; readonly text: string; readonly hasMore: boolean }
+  | { readonly kind: "not_found" | "revision_mismatch" | "digest_mismatch" | "deleted" };
+
+const pageText = (text: string, offset: number, limit: number) =>
+  ({
+    kind: "page" as const,
+    text: text.slice(offset, offset + limit),
+    hasMore: offset + limit < text.length,
+  }) as const;
+
+const sha256File = (path: string) =>
+  Effect.tryPromise({
+    try: () =>
+      new Promise<string>((resolve, reject) => {
+        const hash = NodeCrypto.createHash("sha256");
+        const stream = NodeFS.createReadStream(path);
+        stream.on("data", (chunk) => {
+          hash.update(chunk);
+        });
+        stream.on("error", reject);
+        stream.on("end", () => resolve(hash.digest("hex")));
+      }),
+    catch: (): InternalFault => ({ _tag: "internal_fault" }),
+  });
+
+const readThreadMessageBody = Effect.fn("UnifiedSourceReader.readThreadMessage")(function* (
+  source: SourceRef,
+  range: { readonly offset: number; readonly limit: number },
+) {
+  if (source.locator.kind !== "thread_message") return { kind: "not_found" } as const;
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ readonly text: string | null; readonly textType: string | null }>`
+    SELECT json_extract(payload_json, '$.text') AS text,
+           json_type(payload_json, '$.text') AS textType
+    FROM orchestration_v2_projection_messages
+    WHERE thread_id = ${source.locator.threadId} AND message_id = ${source.locator.messageId}
+    LIMIT 1
+  `;
+  if (row === undefined || row.textType !== "text" || row.text === null || row.text.length === 0) {
+    return { kind: "not_found" } as const;
+  }
+  if (source.digest !== mainMessageDigest(row.text)) return { kind: "digest_mismatch" } as const;
+  return pageText(row.text, range.offset, range.limit);
+});
+
+const readRoomMessageBody = Effect.fn("UnifiedSourceReader.readRoomMessage")(function* (
+  source: SourceRef,
+  range: { readonly offset: number; readonly limit: number },
+) {
+  if (source.locator.kind !== "room_message") return { kind: "not_found" } as const;
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{
+    readonly bodyText: string;
+    readonly revision: number;
+    readonly publicationStatus: string;
+  }>`
+    SELECT body_text AS bodyText, revision, publication_status AS publicationStatus
+    FROM exodus_room_messages
+    WHERE room_id = ${source.locator.roomId} AND message_id = ${source.locator.messageId}
+    LIMIT 1
+  `;
+  if (row === undefined || row.bodyText.length === 0) return { kind: "not_found" } as const;
+  if (row.revision !== source.revision) return { kind: "revision_mismatch" } as const;
+  if (mainMessageDigest(row.bodyText) !== source.digest) return { kind: "digest_mismatch" } as const;
+  return pageText(row.bodyText, range.offset, range.limit);
+});
+
+const resolveProjectFile = Effect.fn("UnifiedSourceReader.resolveProjectFile")(function* (
+  projectId: string,
+  relativePath: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const path = yield* Path.Path;
+  const [project] = yield* sql<{ readonly workspaceRoot: string }>`
+    SELECT workspace_root AS workspaceRoot FROM projection_projects
+    WHERE project_id = ${projectId} LIMIT 1
+  `;
+  if (project === undefined) return undefined;
+  const root = path.resolve(project.workspaceRoot);
+  const candidate = path.resolve(root, relativePath);
+  const relative = path.relative(root, candidate);
+  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return undefined;
+  return candidate;
+});
+
+const readProjectText = Effect.fn("UnifiedSourceReader.readProjectText")(function* (
+  projectId: string,
+  relativePath: string,
+  digest: string,
+  range: { readonly offset: number; readonly limit: number },
+) {
+  const candidate = yield* resolveProjectFile(projectId, relativePath);
+  if (candidate === undefined) return { kind: "not_found" } as const;
+  const fs = yield* FileSystem.FileSystem;
+  const text = yield* fs.readFileString(candidate).pipe(
+    Effect.catchIf(
+      (error) => error.reason._tag === "NotFound",
+      () => Effect.succeed(""),
+    ),
+  );
+  if (text.length === 0) return { kind: "not_found" } as const;
+  if (mainMessageDigest(text) !== digest) return { kind: "digest_mismatch" } as const;
+  return pageText(text, range.offset, range.limit);
+});
+
+const readEnvironmentEventBody = Effect.fn("UnifiedSourceReader.readEnvironmentEvent")(function* (
+  source: SourceRef,
+  range: { readonly offset: number; readonly limit: number },
+) {
+  if (source.locator.kind !== "environment_event") return { kind: "not_found" } as const;
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ readonly payload: string; readonly revision: number }>`
+    SELECT payload_json AS payload, source_revision AS revision FROM exodus_observation_events
+    WHERE source_id = ${source.sourceId} AND subscription_id = ${source.locator.subscriptionId}
+      AND event_id = ${source.locator.eventId}
+    LIMIT 1
+  `;
+  if (row === undefined) return { kind: "not_found" } as const;
+  const payloadDigest = NodeCrypto.createHash("sha256").update(row.payload).digest("hex");
+  if (row.revision !== source.revision || payloadDigest !== source.digest) {
+    return row.revision !== source.revision
+      ? ({ kind: "revision_mismatch" } as const)
+      : ({ kind: "digest_mismatch" } as const);
+  }
+  return pageText(row.payload, range.offset, range.limit);
+});
+
+const readAutomationReportBody = Effect.fn("UnifiedSourceReader.readAutomationReport")(function* (
+  source: SourceRef,
+  range: { readonly offset: number; readonly limit: number },
+) {
+  if (source.locator.kind !== "automation_report") return { kind: "not_found" } as const;
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ readonly bodyMarkdown: string; readonly revision: number }>`
+    SELECT body_markdown AS bodyMarkdown, source_revision AS revision
+    FROM exodus_automation_reports
+    WHERE source_id = ${source.sourceId}
+      AND rule_id = ${source.locator.ruleId}
+      AND report_id = ${source.locator.reportId}
+    LIMIT 1
+  `;
+  if (row === undefined || row.bodyMarkdown.length === 0) return { kind: "not_found" } as const;
+  if (row.revision !== source.revision) return { kind: "revision_mismatch" } as const;
+  if (mainMessageDigest(row.bodyMarkdown) !== source.digest) return { kind: "digest_mismatch" } as const;
+  return pageText(row.bodyMarkdown, range.offset, range.limit);
+});
+
+const readUnifiedBody = Effect.fn("UnifiedSourceReader.readBody")(function* (
+  source: SourceRef,
+  range: { readonly offset: number; readonly limit: number },
+) {
+  if (source.deletedAt !== null) return { kind: "deleted" } as const;
+  if (source.metadata?.location.kind === "managed_attachment") {
+    return { kind: "not_found" } as const;
+  }
+  switch (source.locator.kind) {
+    case "thread_message":
+      return yield* readThreadMessageBody(source, range);
+    case "room_message":
+      return yield* readRoomMessageBody(source, range);
+    case "project_file":
+      return yield* readProjectText(
+        source.locator.projectId,
+        source.locator.path,
+        source.digest,
+        range,
+      );
+    case "work_artifact": {
+      const location = source.metadata?.location;
+      if (location?.kind !== "project_relative") return { kind: "not_found" } as const;
+      return yield* readProjectText(
+        location.projectId,
+        location.relativePath,
+        source.digest,
+        range,
+      );
+    }
+    case "environment_event":
+      return yield* readEnvironmentEventBody(source, range);
+    case "automation_report":
+      return yield* readAutomationReportBody(source, range);
+  }
+});
+
+/** Read one text page for any formal locator, checking the stored digest. */
+export const readUnifiedBodyPage = (
+  source: SourceRef,
+  range: { readonly offset: number; readonly limit: number },
+) =>
+  readUnifiedBody(source, range).pipe(
+    Effect.provide(NodeFileSystem.layer),
+    Effect.provide(NodePath.layer),
+    Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+  );
+
+export type MediaStreamResult =
+  | {
+      readonly kind: "stream";
+      readonly sourceId: SourceId;
+      readonly revision: Revision;
+      readonly mimeType: string;
+      readonly byteSize: number;
+      readonly read: (offset: number, length: number) => Effect.Effect<Uint8Array, InternalFault>;
+    }
+  | { readonly kind: "not_found" | "deleted" | "unauthorized" | "revision_mismatch" | "digest_mismatch" };
+
+const findManagedAttachment = Effect.fn("UnifiedSourceReader.findAttachment")(function* (
+  attachmentId: string,
+) {
+  if (attachmentId.length === 0 || /[/\\]|\.\./.test(attachmentId)) return undefined;
+  const config = yield* ServerConfig.ServerConfig;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const entries = yield* fs.readDirectory(config.attachmentsDir).pipe(
+    Effect.catchIf(
+      (error) => error.reason._tag === "NotFound",
+      () => Effect.succeed([]),
+    ),
+  );
+  const root = path.resolve(config.attachmentsDir);
+  for (const entry of entries) {
+    const dot = entry.indexOf(".");
+    const id = dot === -1 ? entry : entry.slice(0, dot);
+    if (id !== attachmentId) continue;
+    const candidate = path.resolve(path.join(root, entry));
+    if (candidate.startsWith(`${root}${path.sep}`)) return candidate;
+  }
+  return undefined;
+});
+
+const locateMedia = Effect.fn("UnifiedSourceReader.locateMedia")(function* (source: SourceRef) {
+  const location = source.metadata?.location;
+  if (location === undefined || location.kind === "inline_data") return undefined;
+  if (location.kind === "managed_attachment") {
+    return yield* findManagedAttachment(location.attachmentId);
+  }
+  return yield* resolveProjectFile(location.projectId, location.relativePath);
+});
+
+const readFileRange = (path: string, offset: number, length: number) =>
+  Effect.tryPromise({
+    try: () =>
+      new Promise<Uint8Array>((resolve, reject) => {
+        const stream = NodeFS.createReadStream(path, { start: offset, end: offset + length - 1 });
+        const chunks: Buffer[] = [];
+        stream.on("data", (chunk) => {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        });
+        stream.on("error", reject);
+        stream.on("end", () => resolve(new Uint8Array(Buffer.concat(chunks))));
+      }),
+    catch: (): InternalFault => ({ _tag: "internal_fault" }),
+  });
+
+/** Open a read-only byte range for a managed attachment or project file after authorization. */
+export const openAuthorizedMediaStream = Effect.fn("UnifiedSourceReader.openMediaStream")(
+  function* (caller: ExecutionCallerContext, sourceId: SourceId, revision: Revision) {
+    const authorization = yield* SourceAuthorization.SourceAuthorization;
+    const sql = yield* SqlClient.SqlClient;
+    const source = yield* lookupFormalSource(sourceId).pipe(
+      Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+    );
+    if (source === undefined) return { kind: "not_found" } as const;
+    const access = yield* authorization.authorizeSourceRead(caller, source);
+    if (access.decision !== "allow") return { kind: "unauthorized" } as const;
+    if (source.deletedAt !== null) return { kind: "deleted" } as const;
+    if (source.revision !== revision) return { kind: "revision_mismatch" } as const;
+    const path = yield* locateMedia(source).pipe(
+      Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+    );
+    if (path === undefined || source.metadata === undefined) return { kind: "not_found" } as const;
+    const digest = yield* sha256File(path);
+    if (source.metadata.sha256 !== undefined && source.metadata.sha256 !== digest) {
+      return { kind: "digest_mismatch" } as const;
+    }
+    if (source.metadata.sha256 === undefined && source.digest !== digest) {
+      return { kind: "digest_mismatch" } as const;
+    }
+    const mimeType = source.metadata.mimeType;
+    const byteSize = source.metadata.byteSize;
+    const readMedia = Effect.fn("UnifiedSourceReader.readMedia")(function* (
+      offset: number,
+      length: number,
+    ) {
+      const current = yield* lookupFormalSource(sourceId).pipe(
+        Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+      );
+      if (current === undefined || current.deletedAt !== null) {
+        return yield* Effect.fail({ _tag: "internal_fault" } as const);
+      }
+      const stillAllowed = yield* authorization.authorizeSourceRead(caller, current);
+      if (stillAllowed.decision !== "allow" || current.revision !== revision) {
+        return yield* Effect.fail({ _tag: "internal_fault" } as const);
+      }
+      return yield* readFileRange(path, offset, length);
+    });
+    const read = (offset: number, length: number) =>
+      readMedia(offset, length).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.provideService(SourceAuthorization.SourceAuthorization, authorization),
+      );
+    return { kind: "stream", sourceId, revision, mimeType, byteSize, read } as const;
+  },
+);

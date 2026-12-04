@@ -22,7 +22,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
 import * as ServerSecretStore from "../../../../platform/secrets/ServerSecretStoreTag.ts";
-import { CLOUD_ENDPOINT_RUNTIME_CONFIG } from "../../relay/config/config.ts";
+import { CLOUD_ENDPOINT_RUNTIME_CONFIG, cloudRuntimeConfigured } from "../../relay/config/config.ts";
 import * as ManagedEndpointRuntime from "../../relay/ManagedEndpointRuntime.ts";
 
 // cloudflared finds the edge through the SRV record `_v2-origintunneld._tcp.argotunnel.com`,
@@ -481,16 +481,18 @@ const make = Effect.gen(function* () {
     return result;
   }).pipe(Effect.withSpan("ConnectReachability.check"));
 
-  yield* runtime.readinessChanged.pipe(
-    Stream.debounce(READINESS_CHANGE_DEBOUNCE),
-    Stream.runForEach(() => check),
-    Effect.forkScoped,
-  );
-  yield* Effect.sleep(RECHECK_INTERVAL).pipe(
-    Effect.andThen(check),
-    Effect.forever,
-    Effect.forkScoped,
-  );
+  if (yield* cloudRuntimeConfigured) {
+    yield* runtime.readinessChanged.pipe(
+      Stream.debounce(READINESS_CHANGE_DEBOUNCE),
+      Stream.runForEach(() => check),
+      Effect.forkScoped,
+    );
+    yield* Effect.sleep(RECHECK_INTERVAL).pipe(
+      Effect.andThen(check),
+      Effect.forever,
+      Effect.forkScoped,
+    );
+  }
 
   return ConnectReachability.of({
     check,

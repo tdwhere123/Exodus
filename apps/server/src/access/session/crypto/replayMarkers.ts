@@ -5,11 +5,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Schedule from "effect/Schedule";
-
 import { CLOUD_REPLAY_MARKER_PREFIXES } from "../../../platform/http/replayMarkerPrefixes.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
-import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
+import { HOUR_MS, registerInterval } from "../../../platform/clock/scheduledWork.ts";
 import { DPOP_REPLAY_MARKER_PREFIX } from "./dpop.ts";
 
 const REPLAY_MARKER_PREFIXES = [DPOP_REPLAY_MARKER_PREFIX, ...CLOUD_REPLAY_MARKER_PREFIXES];
@@ -56,12 +54,13 @@ export const pruneExpiredReplayMarkers = Effect.fn("replayMarkers.pruneExpired")
 });
 
 export const layer = Layer.effectDiscard(
-  forkParked(
-    pruneExpiredReplayMarkers().pipe(
+  registerInterval({
+    name: "replay-markers",
+    intervalMs: HOUR_MS,
+    run: pruneExpiredReplayMarkers().pipe(
       Effect.catch((cause) =>
         Effect.logWarning("Failed to prune expired replay markers", { cause }),
       ),
-      Effect.repeat(Schedule.spaced(Duration.hours(1))),
     ),
-  ),
+  }),
 );

@@ -74,18 +74,14 @@ export const layer = Layer.unwrap(
         });
 
         const env = yield* HostProcess.Environment;
-        // Per-span heap samples are diagnostic-only; the local file tracer stays on either way.
+        // The wrapped tracer only reads the heap while a diagnostic hold is active.
+        const heapAttribution = yield* HeapAttribution.make(tracer);
+        yield* HeapAttribution.publishControl(heapAttribution);
         if (env.EXODUS_HEAP_ATTRIBUTION === "1") {
-          const heapAttribution = yield* HeapAttribution.make(tracer);
           yield* heapAttribution.run;
-          return Layer.mergeAll(
-            Layer.succeed(Tracer.Tracer, heapAttribution.tracer),
-            BrowserTraceCollector.layer(sink),
-          );
         }
-
         return Layer.mergeAll(
-          Layer.succeed(Tracer.Tracer, tracer),
+          Layer.succeed(Tracer.Tracer, heapAttribution.tracer),
           BrowserTraceCollector.layer(sink),
         );
       }),

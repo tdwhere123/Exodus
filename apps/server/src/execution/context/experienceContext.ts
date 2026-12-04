@@ -1,9 +1,12 @@
-import type { ExperienceFragment, ExperienceQuery } from "@exodus/contracts/source";
+import type { ExperienceFragment, ExperienceQuery, SourceOwner } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as ExperiencePort from "../../source/experience/ExperiencePort.ts";
+import {
+  ExperienceRetrievalPolicy,
+  ExperiencePort as ExperiencePortService,
+} from "../../source/experience/ExperiencePort.ts";
 import type { ExcludedMaterial } from "./contextEvidence.ts";
 import type { ContextAssemblyInput } from "./contextMaterial.ts";
 import {
@@ -80,7 +83,19 @@ export const assembleExperience = Effect.fn("ContextAssembler.assembleExperience
   const selection = { kind: "selected", dynamic } as const;
   if (caller.kind === "ephemeral_worker" || maxChars === 0) return selection;
 
-  const experience = yield* ExperiencePort.ExperiencePort;
+  const experience = yield* ExperiencePortService;
+  const faultMode = yield* ExperienceRetrievalPolicy;
+  const allowedOwners: SourceOwner[] = [];
+  if (caller.kind === "room_member") {
+    if (current.source?.owner.kind === "room") {
+      allowedOwners.push({ kind: "room", roomId: current.source.owner.roomId });
+    }
+  } else {
+    allowedOwners.push({ kind: "bot_private", botId: caller.botId });
+  }
+  if (caller.projectId !== null) {
+    allowedOwners.push({ kind: "project", projectId: caller.projectId });
+  }
   const query: ExperienceQuery = {
     botId: caller.botId,
     conversationId: caller.conversationId,
@@ -92,12 +107,25 @@ export const assembleExperience = Effect.fn("ContextAssembler.assembleExperience
     query: current.text,
     maxFragments,
     maxChars,
+    ...(allowedOwners.length === 0 ? {} : { allowedOwners }),
     ...(current.source === undefined
       ? {}
       : { triggerSourceRefs: [sourceIdentity(current.source)] }),
   };
   const result = yield* Effect.result(experience.retrieve(query));
-  if (Result.isFailure(result)) return { kind: "experience_retrieval_fault" } as const;
+  if (Result.isFailure(result)) {
+    if (faultMode === "reject") return { kind: "experience_retrieval_fault" } as const;
+    yield* Effect.logWarning(
+      "Experience retrieval failed; continuing without memory fragments",
+      result.failure,
+    );
+    excluded.push({
+      materialKey: "experience",
+      category: "experience",
+      reason: "experience_unavailable",
+    });
+    return selection;
+  }
   if (result.success.kind === "disabled" || result.success.fragments.length === 0) return selection;
 
   const sql = yield* SqlClient.SqlClient;

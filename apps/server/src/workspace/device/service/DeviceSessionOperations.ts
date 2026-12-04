@@ -76,6 +76,10 @@ export const makeDeviceSessionOperations = (input: {
   readonly readDeviceSettings: Effect.Effect<{ readonly enabled: boolean }, DeviceError>;
   readonly digest: Digest.Digest["Service"];
   readonly releaseLaunchers: (sessions: ReadonlyArray<DeviceSession>) => Effect.Effect<void>;
+  readonly runAgent: <A, E, R>(
+    deviceId: DeviceId,
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | import("@exodus/contracts/workspace").DeviceControlInterrupted, R>;
 }) => {
   const {
     hosts,
@@ -90,6 +94,7 @@ export const makeDeviceSessionOperations = (input: {
     readDeviceSettings,
     digest,
     releaseLaunchers,
+    runAgent,
   } = input;
 
   const findDevice = (
@@ -371,7 +376,7 @@ export const makeDeviceSessionOperations = (input: {
 
   const action = Effect.fn("DeviceService.action")(function* (input: DeviceActionInput) {
     const { ready, device } = yield* resolveDevice(input.hostId, input.deviceId);
-    yield* runDeviceAction(ready, device.platform, input);
+    yield* runAgent(device.id, runDeviceAction(ready, device.platform, input));
     return yield* detail({ hostId: ready.hostId, deviceId: device.id });
   });
 

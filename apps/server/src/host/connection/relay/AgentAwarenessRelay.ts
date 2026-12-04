@@ -49,6 +49,7 @@ import {
   RELAY_ISSUER_SECRET,
   RELAY_URL_SECRET,
 } from "./config/config.ts";
+import { relayOriginFromEnvironment } from "./config/publicConfig.ts";
 import { EnvironmentSigningKey } from "../auth/environmentKeys.ts";
 import * as ServerEnvironment from "../../../platform/identity/ServerEnvironmentTag.ts";
 import {
@@ -891,10 +892,6 @@ export const make = Effect.gen(function* () {
     return "published" as const;
   });
 
-  // Many environments never link, so while unlinked the retry backs off from 5
-  // s to 60 s. A linked environment keeps the 5 s retry, because `t3 connect
-  // publish` can turn publishing on from another process. Keep this untraced:
-  // an unlinked environment can retry for the lifetime of the process.
   const publishActiveThreadsWhenConfigured = Effect.fnUntraced(function* (
     logEnabledWhenReady: boolean,
   ) {
@@ -947,37 +944,33 @@ export const make = Effect.gen(function* () {
         relayConfigured: relayConfig !== null,
         publishEnabled,
       });
-      switch (startupState) {
-        case "waiting-for-link":
-          yield* Effect.logInfo(
-            "agent activity publishing standby; waiting for T3 Connect link reconciliation",
-          );
-          break;
-        case "disabled":
-          yield* Effect.logInfo("agent activity publishing disabled by T3 Connect configuration");
-          break;
-        case "enabled":
-          yield* Effect.logInfo("agent activity publishing enabled", {
-            relayUrl: relayConfig?.url,
-          });
-          break;
-      }
+      yield* Effect.logInfo("agent activity publishing", {
+        startupState,
+        relayUrl: relayConfig?.url,
+      });
+      const begin = Effect.gen(function* () {
+        yield* forkParked(
+          Effect.sleep("1 second").pipe(
+            Effect.andThen(publishActiveThreadsWhenConfigured(startupState !== "enabled")),
+          ),
+        );
+        yield* forkParked(
+          Stream.runForEach(runtime.streamDomainEvents, (event) => {
+            const threadId = eventThreadId(event);
+            if (!shouldPublishAgentAwarenessEvent(event)) {
+              return Effect.void;
+            }
+            return Effect.logDebug("agent activity publishing queued thread publish", {
+              eventType: event.type,
+              threadId,
+            }).pipe(Effect.andThen(enqueueThreadPublish(threadId)));
+          }),
+        );
+      });
+      // No relay URL and no stored link: do not poll. A later link's catch-up starts publishing.
+      const configured = relayConfig !== null || relayOriginFromEnvironment();
       yield* forkParked(
-        Effect.sleep("1 second").pipe(
-          Effect.andThen(publishActiveThreadsWhenConfigured(startupState !== "enabled")),
-        ),
-      );
-      yield* forkParked(
-        Stream.runForEach(runtime.streamDomainEvents, (event) => {
-          const threadId = eventThreadId(event);
-          if (!shouldPublishAgentAwarenessEvent(event)) {
-            return Effect.void;
-          }
-          return Effect.logDebug("agent activity publishing queued thread publish", {
-            eventType: event.type,
-            threadId,
-          }).pipe(Effect.andThen(enqueueThreadPublish(threadId)));
-        }),
+        (configured ? Effect.void : Queue.take(catchUpRequests)).pipe(Effect.andThen(begin)),
       );
     },
   );

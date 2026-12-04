@@ -30,10 +30,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
-import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { HOUR_MS, registerInterval } from "../../platform/clock/scheduledWork.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as Metrics from "../../platform/observability/Metrics.ts";
 import { isTerminalRunStatus } from "../../protocol/command/rpcCommandPolicy.ts";
@@ -492,11 +492,12 @@ const make = Effect.gen(function* () {
   );
   const sweep = Effect.andThen(sweepExpired, sweepExpiredFiles);
   yield* sweep;
-  yield* sweep.pipe(
-    Effect.delay("1 hour"),
-    Effect.repeat(Schedule.spaced("1 hour")),
-    Effect.forkScoped,
-  );
+  yield* registerInterval({
+    name: "secret-requests",
+    intervalMs: HOUR_MS,
+    firstDelayMs: HOUR_MS,
+    run: sweep,
+  });
 
   return SecretRequests.of({ answer, savedRef, consume, saveToFile, savePasted });
 });

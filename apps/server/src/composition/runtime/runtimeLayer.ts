@@ -10,9 +10,7 @@ import * as WorkerReconciler from "../../work/attempt/workReconciler.ts";
 import { WorkResultAutomationReportParticipant } from "../../work/result/workResultPublication.ts";
 import * as WorkerService from "../../work/item/workService.ts";
 import * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
-import { associateExecutionRun } from "../../execution/binding/executionSnapshots.ts";
-import { invalidatePromotedScratchBindings } from "../../access/project-grants/scratchBindingPromotion.ts";
-import { updateMainUserMessageSource } from "../../source/reader/mainMessageSources.ts";
+import { layerFormalSourceParticipants } from "./formalSourceRetention.ts";
 import * as BotService from "../../bot/identity/BotService.ts";
 import * as FormalSourceCatalog from "../../source/catalog/FormalSourceCatalog.ts";
 import * as ChapterService from "../../conversation/chapter/chapterService.ts";
@@ -58,7 +56,6 @@ import * as Scheduler from "../../platform/clock/Scheduler.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as SqlClient from "effect/sql/SqlClient";
 import * as GitVcsDriver from "../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as McpSessionRegistry from "../../transport/mcp/server/McpSessionRegistry.ts";
 import * as OrchestrationCommandReceipts from "../../platform/sqlite/OrchestrationCommandReceipts.ts";
@@ -80,7 +77,6 @@ import * as ContextHandoffService from "../../execution/engine/continuity/Contex
 import * as EffectOutbox from "../../execution/engine/journal/EffectOutbox.ts";
 import * as EffectWorker from "../../execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../execution/engine/commit/EventSink.ts";
-import { EventSinkTransactionParticipants } from "../../execution/engine/commit/EventSinkParticipants.ts";
 import * as ThreadViewers from "../../execution/engine/live/ThreadViewers.ts";
 import * as EventStore from "../../execution/engine/journal/EventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
@@ -181,20 +177,7 @@ export const layerEventSink = EventSink.layerFromStores.pipe(
     Layer.mergeAll(
       layerStores,
       ThreadViewers.layer,
-      Layer.succeed(EventSinkTransactionParticipants, {
-        onEventApplied: updateMainUserMessageSource,
-        onCommandExecutionAssociate: Effect.fn(
-          "EventSinkTransactionParticipants.onCommandExecutionAssociate",
-        )((sql, execution) =>
-          associateExecutionRun(execution).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-        ),
-        onProjectPromoted: Effect.fn("EventSinkTransactionParticipants.onProjectPromoted")(
-          (sql, threadId, commandId, acceptedAt) =>
-            invalidatePromotedScratchBindings(threadId, commandId, acceptedAt).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            ),
-        ),
-      }),
+      layerFormalSourceParticipants,
     ),
   ),
 );
@@ -794,6 +777,5 @@ export const layerProduction = Layer.merge(
         ),
       ),
     ),
-    EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
   ),
 ).pipe(withRuntimeInfrastructure);

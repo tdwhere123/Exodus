@@ -203,12 +203,13 @@ export const deleteThreadHtmlAttachments = Effect.fn("AttachmentStore.deleteThre
     const config = yield* ServerConfig.ServerConfig;
     const fs = yield* FileSystem.FileSystem;
     const threadSegment = toSafeThreadAttachmentSegment(threadId);
-    if (threadSegment === null) return 0;
+    if (threadSegment === null) return { deletedCount: 0, attachmentIds: [] as const };
     const explicitIds = new Set(
       Array.from(referencedAttachmentIds).filter(
         (id) => parseThreadSegmentFromAttachmentId(id) === threadSegment,
       ),
     );
+    const removedIds = new Set<string>();
     const entries = yield* fs.readDirectory(config.attachmentsDir).pipe(
       Effect.catchIf(
         (error) => error.reason._tag === "NotFound",
@@ -230,10 +231,11 @@ export const deleteThreadHtmlAttachments = Effect.fn("AttachmentStore.deleteThre
         relativePath: entry,
       });
       if (candidate !== null) {
+        removedIds.add(id);
         yield* fs.remove(candidate, { force: true });
         deleted += 1;
       }
     }
-    return deleted;
+    return { deletedCount: deleted, attachmentIds: [...removedIds] };
   },
 );

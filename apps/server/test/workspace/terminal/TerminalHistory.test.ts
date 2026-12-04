@@ -2,7 +2,10 @@ import { it } from "@effect/vitest";
 import { terminalSequenceEnd, terminalSequenceStateAfter } from "@exodus/contracts/workspace";
 import { expect } from "vite-plus/test";
 
-import { BoundedTerminalHistory } from "../../../src/workspace/terminal/TerminalHistory.ts";
+import {
+  BoundedTerminalHistory,
+  inactiveHistoryEvictions,
+} from "../../../src/workspace/terminal/TerminalHistory.ts";
 
 function retainedHistory(text: string, maxLines: number, maxBytes = Infinity): string {
   const terminated = text.endsWith("\n");
@@ -139,4 +142,18 @@ it("restores bounded history across append compaction, clears and split Unicode"
   history.append("z".repeat(maxBytes * 3));
   flush();
   expect(persisted).toBe("z".repeat(maxBytes));
+});
+
+it("evicts the oldest inactive terminal history past the count cap or the shared byte pool", () => {
+  const sessions = [
+    { key: "a\u00001", updatedAt: "2026-01-01T00:00:00.000Z", retainedBytes: 30 },
+    { key: "b\u00001", updatedAt: "2026-01-03T00:00:00.000Z", retainedBytes: 30 },
+    { key: "c\u00001", updatedAt: "2026-01-02T00:00:00.000Z", retainedBytes: 50 },
+  ];
+  expect(inactiveHistoryEvictions({ sessions, maxCount: 2, poolBytes: 1_000 })).toEqual(["a\u00001"]);
+  expect(inactiveHistoryEvictions({ sessions, maxCount: 8, poolBytes: 70 })).toEqual([
+    "a\u00001",
+    "c\u00001",
+  ]);
+  expect(inactiveHistoryEvictions({ sessions, maxCount: 8, poolBytes: 200 })).toEqual([]);
 });
