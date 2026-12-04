@@ -1,8 +1,14 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore, type CSSProperties } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { useActivityRightDock } from "~/domains/work/inbox/activityRightDock";
-import { bindActivityColumn } from "~/space/layout/activityColumn";
+import {
+  bindActivityColumn,
+  readActivityDockReserve,
+  subscribeActivityColumn,
+} from "~/space/layout/activityColumn";
+import { CENTER_ACTIVITY_MIN_WIDTH_PX } from "~/space/layout/layoutSizing";
+import "~/space/space.css";
 
 import { render } from "../../../render";
 
@@ -61,19 +67,37 @@ function BareColumn() {
   );
 }
 
-function NarrowColumn() {
+function OpenColumn({ width }: { readonly width: number }) {
   const { placement } = useActivityRightDock(true);
+  const reserve = useSyncExternalStore(
+    subscribeActivityColumn,
+    readActivityDockReserve,
+    () => null,
+  );
   return (
-    <div
-      ref={(node) => {
-        bindActivityColumn(node);
-      }}
-      data-testid="activity-column"
-      style={{ position: "relative", width: 360, height: 760, overflow: "hidden" }}
-    >
-      <header data-slot="conversation-header" style={{ height: 48 }} />
-      <p data-testid="dock-width">{placement?.width ?? "closed"}</p>
-      <p data-testid="dock-right">{placement?.right ?? "closed"}</p>
+    <div data-exodus-shell="">
+      <div
+        ref={(node) => {
+          bindActivityColumn(node);
+        }}
+        data-ex-activity-column=""
+        data-testid="activity-column"
+        {...(reserve === null ? {} : { "data-right-dock": "open" })}
+        style={{
+          position: "relative",
+          width,
+          height: 760,
+          overflow: "hidden",
+          ...(reserve === null ? {} : ({ "--ex-right-dock-reserve": reserve } as CSSProperties)),
+        }}
+      >
+        <div
+          data-slot="conversation-timeline-stage"
+          data-testid="timeline"
+          style={{ boxSizing: "border-box", width: "100%", height: 400 }}
+        />
+        <p data-testid="dock-width">{placement?.width ?? "closed"}</p>
+      </div>
     </div>
   );
 }
@@ -98,6 +122,20 @@ const columnBox = (container: ParentNode) => {
 
 const dockHeight = (container: ParentNode) =>
   container.querySelector("[data-testid='dock-height']")?.textContent ?? "";
+
+const dockWidth = (container: ParentNode) =>
+  container.querySelector("[data-testid='dock-width']")?.textContent ?? "";
+
+const timelineContentWidth = (container: ParentNode) => {
+  const stage = container.querySelector("[data-testid='timeline']");
+  if (!(stage instanceof HTMLElement)) throw new Error("timeline is missing");
+  const style = getComputedStyle(stage);
+  return (
+    stage.clientWidth -
+    Number.parseFloat(style.paddingInlineStart) -
+    Number.parseFloat(style.paddingInlineEnd)
+  );
+};
 
 describe("activity right dock placement", () => {
   it("shrinks the open card when the composer grows and the column does not", async () => {
@@ -144,17 +182,26 @@ describe("activity right dock placement", () => {
     expect(Number(dockHeight(screen.container))).toBeGreaterThan(0);
   });
 
-  it("keeps a gap on a narrow column instead of covering it", async () => {
-    await using screen = await render(<NarrowColumn />);
+  it("keeps a usable timeline when the card is docked and does not reserve one when it cannot", async () => {
+    await using wide = await render(<OpenColumn width={1200} />);
     await vi.waitFor(() => {
-      expect(screen.container.querySelector("[data-testid='dock-width']")?.textContent).not.toBe(
-        "closed",
-      );
+      expect(dockWidth(wide.container)).toBe("300");
     });
-    const column = columnBox(screen.container);
-    const width = Number(screen.container.querySelector("[data-testid='dock-width']")?.textContent);
-    const right = Number(screen.container.querySelector("[data-testid='dock-right']")?.textContent);
-    expect(width).toBeGreaterThan(0);
-    expect(column.clientWidth - width - right).toBeGreaterThan(0);
+    const wideStage = wide.container.querySelector("[data-testid='timeline']");
+    if (!(wideStage instanceof HTMLElement)) throw new Error("timeline is missing");
+    expect(getComputedStyle(wideStage).paddingInlineEnd).toBe("328px");
+    const wideColumn = columnBox(wide.container);
+    expect(timelineContentWidth(wide.container)).toBe(wideColumn.clientWidth - 328);
+    expect(timelineContentWidth(wide.container)).toBeGreaterThanOrEqual(
+      CENTER_ACTIVITY_MIN_WIDTH_PX,
+    );
+
+    await using narrow = await render(<OpenColumn width={360} />);
+    await vi.waitFor(() => {
+      expect(dockWidth(narrow.container)).toBe("closed");
+    });
+    const column = columnBox(narrow.container);
+    expect(readActivityDockReserve()).toBeNull();
+    expect(timelineContentWidth(narrow.container)).toBe(column.clientWidth);
   });
 });

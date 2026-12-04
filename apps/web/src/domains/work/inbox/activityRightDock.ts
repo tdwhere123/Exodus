@@ -18,30 +18,18 @@ import { RIGHT_DOCK_DEFAULT_WIDTH } from "./RightDockCardHost";
 
 const LANE_PADDING_PX = 32;
 
-/** Dock width that still leaves a gap, so a narrow column does not cover the conversation. */
+/** Dock beside the conversation only when the card and the minimum center width both fit. */
 export function resolveActivityDockPlacement(input: {
   readonly container: { readonly width: number; readonly height: number };
   readonly topInset: number;
   readonly blockedBottomY: number | null;
 }): FloatingDetailsCardPlacement | null {
-  const shared = {
+  return resolveFloatingDetailsCardLayout({
     container: input.container,
-    topInset: input.topInset,
-    ...(input.blockedBottomY === null ? {} : { blockedBottomY: input.blockedBottomY }),
-  };
-  const preferred = resolveFloatingDetailsCardLayout({
-    ...shared,
     lane: { padding: LANE_PADDING_PX, minContentWidth: CENTER_ACTIVITY_MIN_WIDTH_PX },
     width: RIGHT_DOCK_DEFAULT_WIDTH,
-  });
-  if (preferred) return preferred;
-  const gap = FLOATING_DETAILS_CARD_GAP;
-  const room = input.container.width - gap - FLOATING_DETAILS_CLEARANCE - LANE_PADDING_PX - gap;
-  if (room < 1) return null;
-  return resolveFloatingDetailsCardLayout({
-    ...shared,
-    lane: { padding: LANE_PADDING_PX, minContentWidth: gap },
-    width: Math.min(RIGHT_DOCK_DEFAULT_WIDTH, room),
+    topInset: input.topInset,
+    ...(input.blockedBottomY === null ? {} : { blockedBottomY: input.blockedBottomY }),
   });
 }
 
