@@ -132,6 +132,9 @@ export const makeDeviceSessionControl = Effect.gen(function* () {
       { discard: true },
     );
     if (seized.waiting.length === 0) {
+      if (!stillSeized()) {
+        return yield* new DeviceControlInterrupted({ deviceId: input.deviceId, reason: "released" });
+      }
       if (seized.changed) yield* publish();
       return { snapshot: seized.snapshot, epoch: seized.epoch };
     }

@@ -2,6 +2,7 @@ import type { DeviceControlSnapshot } from "@exodus/contracts/workspace";
 import {
   DeviceHostId,
   DeviceId,
+  DeviceControlInterrupted,
   DeviceHostUnavailableError,
   DeviceOperationError,
   DeviceEasAccountError,
@@ -319,7 +320,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     sessions: ReadonlyArray<DeviceSession>,
     options?: {
       readonly includeHostSession?: boolean;
-      /** When this returns true, the close finished for an older takeover and the record stays. */
+      /** When this returns true, this acquisition no longer owns the slot: skip the close and leave the record. */
       readonly retain?: () => boolean;
     },
   ) =>
@@ -336,8 +337,8 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
             const launcher = boundLaunchers.get(name);
             if (!launcher || !launchers?.release) return;
             if (!options?.includeHostSession && hostSessionLaunchers.has(name)) return;
-            yield* launchers.release(launcher);
             if (options?.retain?.()) return;
+            yield* launchers.release(launcher);
             hostSessionLaunchers.delete(name);
             boundLaunchers.delete(name);
           }),
@@ -639,15 +640,14 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           epoch,
           Exit.isFailure(released),
         );
-        if (stillCurrent) yield* control.republish();
-        if (stillCurrent) return control.snapshot();
-        return {
-          devices: taken.snapshot.devices.map((device) =>
-            device.deviceId === input.deviceId
-              ? { ...device, handoff: "pending" as const }
-              : device,
-          ),
-        };
+        if (!stillCurrent) {
+          return yield* new DeviceControlInterrupted({
+            deviceId: input.deviceId,
+            reason: "released",
+          });
+        }
+        yield* control.republish();
+        return control.snapshot();
       }),
       releaseControl: control.release,
       controlChanges: () =>
