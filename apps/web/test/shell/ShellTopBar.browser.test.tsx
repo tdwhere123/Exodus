@@ -10,6 +10,7 @@ import {
   syncDocumentElectronPlatformClasses,
   syncDocumentWindowControlsOverlayClass,
 } from "~/host/desktop/windowControlsOverlay";
+import { resourcePanes } from "~/space/spaceLayout";
 import { createSpaceStore } from "~/space/spaceStore";
 import { IdentificationCard } from "~/ui/icons";
 import { DesktopWindowControls } from "~/shell/DesktopWindowControls";
@@ -127,12 +128,12 @@ it("opens the projectless Workbench and preserves the tab when toggled closed", 
     await expect.element(button).toHaveAttribute("aria-pressed", "false");
     await button.click();
     await expect.element(button).toHaveAttribute("aria-pressed", "true");
-    const opened = store.getSnapshot().effectiveLayout.resources.panes[0]?.views[0];
+    const opened = resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views[0];
     expect(opened?.resource.kind).toBe("activity-feed");
     await button.click();
     await expect.element(button).toHaveAttribute("aria-pressed", "false");
     await button.click();
-    expect(store.getSnapshot().effectiveLayout.resources.panes[0]?.views[0]).toEqual(opened);
+    expect(resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views[0]).toEqual(opened);
   } finally {
     store.dispose();
   }

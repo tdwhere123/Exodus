@@ -6,6 +6,7 @@ import { Group, Panel, Separator } from "react-resizable-panels";
 import { DiffSurface } from "~/domains/git/diff-surface/DiffSurface";
 import { GitWorkbench } from "~/domains/git/workbench/GitWorkbench";
 import { observeResize } from "~/ui/dom/observeResize";
+import { resourcePanes } from "~/space/spaceLayout";
 import { GenericResourceCard } from "~/space/GenericResourceCard";
 import { ConnectedRightPanel } from "~/space/connected-panel/ConnectedRightPanel";
 import {
@@ -106,7 +107,7 @@ function Workbench({ context }: { context: SpecimenContext }) {
       resources: [PREVIEW],
     },
   ];
-  function content(ref: ResourceRef | undefined, index: 0 | 1) {
+  function content(ref: ResourceRef | undefined, index: number) {
     if (ref && snapshot.viewAvailabilityOverrides[ref.kind] === false)
       return (
         <GenericResourceCard
@@ -165,7 +166,7 @@ function Workbench({ context }: { context: SpecimenContext }) {
         );
     }
   }
-  function renderPane(pane: ResourcesPaneLayout, index: 0 | 1) {
+  function renderPane(pane: ResourcesPaneLayout, index: number) {
     const items = groupResourceTabs(pane.views, pane.activeKey, store.registry, translate);
     const activeId = resolveActiveGroupedTabId(items, pane.activeKey);
     const active = items.find((t) => t.id === activeId);
@@ -253,7 +254,7 @@ function Workbench({ context }: { context: SpecimenContext }) {
           }))}
           actions={
             narrow ? (
-              resources.panes.length === 2 && (
+              resourcePanes(resources).length > 1 && (
                 <button
                   type="button"
                   data-connected="action"
@@ -319,7 +320,7 @@ function Workbench({ context }: { context: SpecimenContext }) {
             )}
           </div>
         </ConnectedRightPanel>
-        {!narrow && index === 0 && resources.panes.length === 1 && (
+        {!narrow && index === 0 && resourcePanes(resources).length === 1 && (
           <>
             <span
               data-dock="split-zone"
@@ -341,10 +342,14 @@ function Workbench({ context }: { context: SpecimenContext }) {
   ) : (
     <StudyConversation context={context} />
   );
-  const panes = resources.panes.map((pane, i) => renderPane(pane, i === 0 ? 0 : 1));
+  const panes = resourcePanes(resources).map((pane, index) => renderPane(pane, index));
   const panel = (
     <div
-      className={resources.splitOrientation === "vertical" ? "flex h-full flex-col" : "flex h-full"}
+      className={
+        resources.root.kind === "split" && resources.root.orientation === "vertical"
+          ? "flex h-full flex-col"
+          : "flex h-full"
+      }
     >
       {panes}
     </div>

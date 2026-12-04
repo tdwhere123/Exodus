@@ -2,6 +2,8 @@ export const DOCK_ENTER_THRESHOLD_PX = 28;
 export const DOCK_RELEASE_THRESHOLD_PX = 44;
 export const DOCK_DRAG_ACTIVATION_PX = 4;
 
+export type DockEdge = "top" | "right" | "bottom" | "left";
+
 export type DockZoneKind =
   | "activity-tabs"
   | "resources-pane-0-tabs"
@@ -9,7 +11,40 @@ export type DockZoneKind =
   | "resources-split-end"
   | "resources-split-bottom"
   | "resources-drop"
-  | "activity-drop";
+  | "activity-drop"
+  | "workspace-float"
+  | `resources-pane-tabs:${string}`
+  | `resources-pane-edge:${string}:${DockEdge}`
+  | `resources-pane-float:${string}`
+  | `floating-tabs:${string}`;
+
+export function resourcePaneTabsZone(paneId: string): DockZoneKind {
+  return `resources-pane-tabs:${paneId}`;
+}
+
+export function resourcePaneEdgeZone(paneId: string, edge: DockEdge): DockZoneKind {
+  return `resources-pane-edge:${paneId}:${edge}`;
+}
+
+export function resourcePaneFloatZone(paneId: string): DockZoneKind {
+  return `resources-pane-float:${paneId}`;
+}
+
+export function paneIdFromTabsZone(kind: string): string | null {
+  const prefix = "resources-pane-tabs:";
+  return kind.startsWith(prefix) && kind.length > prefix.length ? kind.slice(prefix.length) : null;
+}
+
+export function paneEdgeFromZone(kind: string): { readonly paneId: string; readonly edge: DockEdge } | null {
+  const prefix = "resources-pane-edge:";
+  if (!kind.startsWith(prefix)) return null;
+  const rest = kind.slice(prefix.length);
+  const index = rest.lastIndexOf(":");
+  if (index <= 0) return null;
+  const edge = rest.slice(index + 1);
+  if (edge !== "top" && edge !== "right" && edge !== "bottom" && edge !== "left") return null;
+  return { paneId: rest.slice(0, index), edge };
+}
 
 export interface DockRect {
   readonly left: number;
@@ -46,20 +81,28 @@ interface DockHitTestOptions {
   readonly releaseThresholdPx?: number;
 }
 
-const ZONE_PRIORITY: Readonly<Record<DockZoneKind, number>> = {
-  "activity-tabs": 3,
-  "resources-pane-0-tabs": 3,
-  "resources-pane-1-tabs": 3,
-  "resources-split-end": 2,
-  "resources-split-bottom": 2,
-  "resources-drop": 2,
-  "activity-drop": 1,
-};
-
 export function isTabStripZone(kind: DockZoneKind): boolean {
   return (
-    kind === "activity-tabs" || kind === "resources-pane-0-tabs" || kind === "resources-pane-1-tabs"
+    kind === "activity-tabs" ||
+    kind === "resources-pane-0-tabs" ||
+    kind === "resources-pane-1-tabs" ||
+    kind.startsWith("resources-pane-tabs:") ||
+    kind.startsWith("floating-tabs:")
   );
+}
+
+function zonePriority(kind: DockZoneKind): number {
+  if (isTabStripZone(kind)) return 3;
+  if (
+    kind === "resources-split-end" ||
+    kind === "resources-split-bottom" ||
+    kind === "resources-drop" ||
+    kind.startsWith("resources-pane-edge:")
+  ) {
+    return 2;
+  }
+  if (kind === "activity-drop" || kind.startsWith("resources-pane-float:")) return 1;
+  return 0;
 }
 
 export function distanceToRect(point: DockPoint, rect: DockRect): number {
@@ -112,7 +155,7 @@ function compareCandidates(
   if (aInside !== bInside) return aInside ? -1 : 1;
 
   if (aInside && bInside) {
-    const priorityDiff = ZONE_PRIORITY[b.zone.kind] - ZONE_PRIORITY[a.zone.kind];
+    const priorityDiff = zonePriority(b.zone.kind) - zonePriority(a.zone.kind);
     if (priorityDiff !== 0) return priorityDiff;
     const areaA = a.zone.rect.width * a.zone.rect.height;
     const areaB = b.zone.rect.width * b.zone.rect.height;
@@ -121,7 +164,7 @@ function compareCandidates(
 
   const distDiff = a.distance - b.distance;
   if (Math.abs(distDiff) > 0.5) return distDiff;
-  return ZONE_PRIORITY[b.zone.kind] - ZONE_PRIORITY[a.zone.kind];
+  return zonePriority(b.zone.kind) - zonePriority(a.zone.kind);
 }
 
 /**
@@ -152,7 +195,7 @@ export function hitTestDockZones(
       if (directOther) {
         const takesPrecedence =
           previousEntry.distance > 0 ||
-          ZONE_PRIORITY[directOther.zone.kind] > ZONE_PRIORITY[previousTarget.kind];
+          zonePriority(directOther.zone.kind) > zonePriority(previousTarget.kind);
         if (takesPrecedence) {
           return buildHitTarget(directOther.zone, point, directOther.distance);
         }

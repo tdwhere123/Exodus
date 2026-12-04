@@ -7,6 +7,7 @@ import { applyReducedMotionPreference } from "~/appearance/themeRuntime";
 import { createPanelsLayoutEngineInstance, PanelsLayoutSurface } from "~/space/PanelsLayoutEngine";
 import {
   createDefaultSpaceLayout,
+  DEFAULT_RESOURCES_PANE_ID,
   type LayoutFrame,
   type LayoutOutletSlot,
   type ResourcePresentation,
@@ -105,12 +106,17 @@ function LayoutHarness({
           frame={frame}
           availableWidthPx={1000}
           bindOutlet={onBindOutlet}
-          resourcesHeader={<div>Resources header</div>}
-          resourcesPane0Subheader={
-            showSubheader ? <div data-testid="sub-bar">Open files</div> : null
+          paneChrome={
+            new Map([
+              [
+                DEFAULT_RESOURCES_PANE_ID,
+                {
+                  header: <div>Resources header</div>,
+                  subheader: showSubheader ? <div data-testid="sub-bar">Open files</div> : null,
+                },
+              ],
+            ])
           }
-          sheetHeader={<div>Sheet header</div>}
-          focusHeader={<div>Focus header</div>}
           onCloseSheet={() => {
             setCollapsed(true);
             setRevision((rev) => rev + 1);

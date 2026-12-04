@@ -277,6 +277,7 @@ export function ConnectedTabBar({
     <div data-connected="tabbar-shell" data-variant={variant}>
       <div
         ref={(element) => {
+          if (element === null && scroller?.isConnected) return;
           setScroller(element);
           dockZoneRef?.(element);
         }}

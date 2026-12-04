@@ -17,6 +17,7 @@ import { msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
 import type { ConnectedAddableView } from "~/space/connected-panel/connectedTabGeometry";
+import { resourcePanes } from "~/space/spaceLayout";
 import type { SpaceStore, SpaceStoreSnapshot } from "~/space/spaceStore";
 import {
   describeResourceKind,
@@ -157,7 +158,7 @@ function collectRecentResources(
   return [
     ...liveResources,
     ...layouts.flatMap((layout) => [
-      ...layout.resources.panes.flatMap((pane) => pane.views.map((view) => view.resource)),
+      ...resourcePanes(layout.resources).flatMap((pane) => pane.views.map((view) => view.resource)),
       ...layout.activity.extras.views.map((view) => view.resource),
     ]),
   ];
@@ -290,11 +291,11 @@ export function buildWorkspaceAddableViews({
 export function openWorkspaceResource(store: SpaceStore, resource: ResourceRef, persist = false) {
   const snapshot = store.getSnapshot();
   const key = store.registry.get(resource.kind)?.identityKey(resource);
-  const index = snapshot.effectiveLayout.resources.panes.findIndex((pane) =>
+  const index = resourcePanes(snapshot.effectiveLayout.resources).findIndex((pane) =>
     pane.views.some((view) => view.identityKey === key),
   );
   if (key !== undefined && index >= 0) {
-    store.activateView("resources", key, index === 1 ? 1 : 0);
+    store.activateView("resources", key, index);
     store.setResourcesCollapsed(false);
     return true;
   }
@@ -308,7 +309,7 @@ export function toggleWorkspaceResources(
   views: readonly { resource: ResourceRef }[],
 ) {
   const { resources } = store.getSnapshot().effectiveLayout;
-  if (!resources.collapsed || resources.panes.some((pane) => pane.views.length > 0)) {
+  if (!resources.collapsed || resourcePanes(resources).some((pane) => pane.views.length > 0)) {
     store.setResourcesCollapsed(!resources.collapsed);
     return;
   }

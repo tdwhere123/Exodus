@@ -20,6 +20,8 @@ import {
 } from "~/domains/files/preview-core/state/projectFilesQueryState";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
+import { resourcePanes } from "~/space/spaceLayout";
+import { replaceViewResource } from "~/space/layout/resourceTree";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { isProjectFilesRootPath, type ViewProps } from "~/space/viewRegistry";
 import { useThreadShellsForProjectRefs } from "~/state/entities";
@@ -297,44 +299,15 @@ export default function FilesResourceView({ resource, container: _container }: V
     if (currentKey === nextKey) return;
     const snapshot = defaultSpaceStore.getSnapshot();
     if (snapshot.temporaryStack.length > 0) return;
-    const hasMatchInSaved = snapshot.activeSpace.saved.resources.panes.some((pane) =>
+    const hasMatchInSaved = resourcePanes(snapshot.activeSpace.saved.resources).some((pane) =>
       pane.views.some((view) => view.identityKey === currentKey),
     );
     if (!hasMatchInSaved) return;
-    const targetAlreadyOpen = snapshot.activeSpace.saved.resources.panes.some((pane) =>
+    const targetAlreadyOpen = resourcePanes(snapshot.activeSpace.saved.resources).some((pane) =>
       pane.views.some((view) => view.identityKey === nextKey),
     );
     if (targetAlreadyOpen) return;
-    defaultSpaceStore.updateSavedLayout((layout) => {
-      const updatePane = (pane: (typeof layout.resources.panes)[number]) => {
-        if (!pane.views.some((view) => view.identityKey === currentKey)) return pane;
-        return {
-          ...pane,
-          activeKey: pane.activeKey === currentKey ? nextKey : pane.activeKey,
-          views: pane.views.map((view) =>
-            view.identityKey === currentKey
-              ? {
-                  ...view,
-                  identityKey: nextKey,
-                  persistenceKey: nextKey,
-                  resource: nextResource,
-                }
-              : view,
-          ),
-        };
-      };
-      const nextPanes: typeof layout.resources.panes =
-        layout.resources.panes.length === 2
-          ? [updatePane(layout.resources.panes[0]), updatePane(layout.resources.panes[1])]
-          : [updatePane(layout.resources.panes[0])];
-      return {
-        ...layout,
-        resources: {
-          ...layout.resources,
-          panes: nextPanes,
-        },
-      };
-    });
+    defaultSpaceStore.updateSavedLayout((layout) => replaceViewResource(layout, currentKey, nextResource));
   };
 
   return (

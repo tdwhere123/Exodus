@@ -64,7 +64,7 @@ export type CommandPaletteAction =
       readonly resource: ResourceRef;
       readonly identityKey: string;
       readonly container: "activity" | "resources";
-      readonly paneIndex?: 0 | 1 | undefined;
+      readonly paneIndex?: number | undefined;
     }
   | {
       readonly kind: "open-automation";
@@ -154,7 +154,7 @@ export interface CommandPaletteOpenResourceInput {
   readonly title: string;
   readonly subtitle?: string | undefined;
   readonly container: "activity" | "resources";
-  readonly paneIndex?: 0 | 1 | undefined;
+  readonly paneIndex?: number | undefined;
   readonly isActive?: boolean | undefined;
   readonly keywords?: readonly string[] | undefined;
 }
@@ -252,7 +252,7 @@ export interface CommandPaletteActionHandlers {
         readonly resource: ResourceRef;
         readonly identityKey: string;
         readonly container: "activity" | "resources";
-        readonly paneIndex?: 0 | 1 | undefined;
+        readonly paneIndex?: number | undefined;
       }) => void)
     | undefined;
   readonly onOpenView?: ((resource: ResourceRef, kind: ResourceRefKind) => void) | undefined;

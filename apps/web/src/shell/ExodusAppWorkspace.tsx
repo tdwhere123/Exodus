@@ -32,6 +32,7 @@ import { ConnectedInboxHost } from "~/domains/work/inbox/ConnectedInboxHost";
 import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
 import { useTheme } from "~/appearance/useTheme";
 import { registerExodusViewManifests } from "~/space/exodusViewManifests";
+import { countResourceViews } from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { useProjects } from "~/state/entities";
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/state/environments";
@@ -320,7 +321,7 @@ export function ExodusAppWorkspace() {
 
   const observationState = observationProjection.state;
   const pendingCount = pendingAttentionItems({ domainState, observationState }).length;
-  const hasOpenResources = effectiveLayout.resources.panes.some((pane) => pane.views.length > 0);
+  const hasOpenResources = countResourceViews(effectiveLayout.resources) > 0;
   const showWorkbenchToggle = projectId !== null || hasOpenResources;
   const toggleCompanion = () =>
     setRightDockSlot((current) => (current === "companion" ? null : "companion"));

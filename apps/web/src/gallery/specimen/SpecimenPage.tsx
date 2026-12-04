@@ -5,6 +5,7 @@ import { GTProvider } from "gt-react";
 import { MotionConfig, motion } from "motion/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { resourcePanes } from "~/space/spaceLayout";
 import { ExodusFontPreloads } from "~/ui/ExodusFontPreloads";
 import { CaretLeft, ExodusIconProvider, Minus, SlidersHorizontal } from "~/ui/icons";
 import {
@@ -272,8 +273,9 @@ export function SpecimenPage() {
   const [spaceStore] = useState(() => {
     const store = createSpaceStore({ storage: null });
     for (const resource of WORKBENCH_RESOURCES) store.addViewToResources(resource);
-    const pane = store.getSnapshot().effectiveLayout.resources.panes[0];
-    store.activateView("resources", pane.views[0]!.identityKey);
+    const pane = resourcePanes(store.getSnapshot().effectiveLayout.resources)[0];
+    const firstView = pane?.views[0];
+    if (firstView) store.activateView("resources", firstView.identityKey);
     store.setResourcesCollapsed(state.scene !== "precision-workbench");
     return store;
   });

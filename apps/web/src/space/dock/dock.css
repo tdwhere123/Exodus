@@ -74,6 +74,52 @@
   pointer-events: none;
 }
 
+[data-exodus-shell] [data-dock="float-lane"] {
+  position: absolute;
+  z-index: 28;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 28px;
+  pointer-events: none;
+}
+
+[data-exodus-shell] [data-dock="float-zone"] {
+  position: absolute;
+  z-index: 24;
+  inset: 18% 16%;
+  pointer-events: none;
+}
+
+[data-exodus-shell] [data-dock="split-zone"][data-side="top"],
+[data-exodus-shell] [data-dock="split-zone"][data-side="left"] {
+  z-index: 31;
+}
+
+[data-exodus-shell] [data-dock="split-zone"][data-side="top"] {
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 22%;
+  min-height: 48px;
+}
+
+[data-exodus-shell] [data-dock="split-zone"][data-side="left"] {
+  top: 32px;
+  bottom: 0;
+  left: 0;
+  width: 22%;
+  min-width: 56px;
+}
+
+[data-exodus-shell] [data-dock="split-zone"][data-side="right"] {
+  top: 32px;
+  right: 0;
+  bottom: 0;
+  width: 22%;
+  min-width: 56px;
+}
+
 [data-exodus-shell] [data-dock="split-zone"][data-side="end"] {
   top: 32px;
   inset-inline-end: 0;

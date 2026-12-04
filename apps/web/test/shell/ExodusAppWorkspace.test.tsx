@@ -36,6 +36,7 @@ import { registerDefaultRichContent } from "~/domains/conversation/rich-content/
 import type { InteractionTarget } from "~/domains/interaction/target/interactionTargetTypes";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
+import { resourcePanes } from "~/space/spaceLayout";
 import { createSpaceStore } from "~/space/spaceStore";
 import { m } from "~/i18n/messages";
 import {
@@ -287,7 +288,7 @@ describe("ExodusAppWorkspace default shell cutover", () => {
       });
       store.setViewKindEnabled("file", false);
       toggleWorkspaceResources(store, readPool());
-      expect(store.getSnapshot().effectiveLayout.resources.panes[0]?.views[0]?.resource).toEqual({
+      expect(resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views[0]?.resource).toEqual({
         kind: "git",
         projectId,
       });

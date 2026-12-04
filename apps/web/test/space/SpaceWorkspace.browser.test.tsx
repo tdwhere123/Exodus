@@ -434,4 +434,40 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
       .toBe("false");
     expect(store.getSnapshot().effectiveLayout.resources.preferredWidthPx).toBeGreaterThan(before);
   });
+
+  it("keeps the same resource node and scroll when a view floats and docks back", async () => {
+    await page.viewport(1280, 800);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    const resource = {
+      kind: "file" as const,
+      projectId: "proj" as ProjectId,
+      path: "src/keep-alive.ts",
+    };
+    store.openResourceInTemporaryLayer(resource);
+    await using screen = await render(<ExodusShell store={store} />, {
+      container: fullViewportContainer(),
+    });
+    const view = screen.getByTestId("file-scroll-src/keep-alive.ts");
+    await expect.element(view).toBeVisible();
+    const node = view.element() as HTMLElement;
+    node.scrollTop = 180;
+    expect(node.scrollTop).toBe(180);
+    expect(node.closest('[data-ex-outlet="resources"]')).not.toBeNull();
+
+    expect(store.applyDockCommand({ kind: "float-view", identityKey: resourceRefIdentityKey(resource) })).toBe(
+      true,
+    );
+    await expect.poll(() => node.closest("[data-ex-floating-pane]")).not.toBeNull();
+    expect(view.element()).toBe(node);
+    await expect.poll(() => node.scrollTop).toBe(180);
+
+    expect(store.applyDockCommand({ kind: "dock-back", identityKey: resourceRefIdentityKey(resource) })).toBe(
+      true,
+    );
+    await expect.poll(() => node.closest('[data-ex-outlet="resources"]')).not.toBeNull();
+    expect(view.element()).toBe(node);
+    await expect.poll(() => node.scrollTop).toBe(180);
+    expect(screen.container.querySelector("[data-ex-floating-pane]")).toBeNull();
+  });
 });

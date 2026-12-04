@@ -16,7 +16,7 @@ import { useSyncExternalStore } from "react";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import type { MessageResolver } from "~/i18n/messages";
-import type { SpaceLayout } from "~/space/spaceLayout";
+import { resourcePanes, type SpaceLayout } from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { describeResourceTitle, type ViewRegistry } from "~/space/viewRegistry";
 import { useProjects } from "~/state/entities";
@@ -39,7 +39,7 @@ import { ExodusCommandPalette } from "./ExodusCommandPalette";
 
 function countLayoutViews(layout: SpaceLayout): number {
   let count = layout.activity.extras.views.length;
-  for (const pane of layout.resources.panes) {
+  for (const pane of resourcePanes(layout.resources)) {
     count += pane.views.length;
   }
   return count;
@@ -90,8 +90,8 @@ function collectOpenResourcesFromLayout(
     });
   }
 
-  layout.resources.panes.forEach((pane, index) => {
-    const paneIndex = index === 1 ? 1 : 0;
+  resourcePanes(layout.resources).forEach((pane, index) => {
+    const paneIndex = index;
     for (const view of pane.views) {
       const manifest = registry.get(view.resource.kind);
       const subtitle = describeOpenResourceSubtitle(view.resource, projectTitles);

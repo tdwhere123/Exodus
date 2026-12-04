@@ -7,9 +7,12 @@ import {
   createViewRef,
   DEFAULT_RESOURCES_PANE_ID,
   DEFAULT_SPACE_ID,
+  resourcePanes,
   RESOURCES_DEFAULT_WIDTH_PX,
+  type SpaceLayout,
 } from "~/space/spaceLayout";
 import { decodePersistedSpaces } from "~/space/spaceLayoutCodec";
+import type { SpaceLayoutServerPort } from "~/space/spaceStore";
 import {
   createSpaceStore,
   DISABLED_VIEWS_STORAGE_KEY,
@@ -157,11 +160,11 @@ describe("spaceStore", () => {
       first.id,
       last.id,
     ]);
-    expect(reloaded.getSnapshot().effectiveLayout.resources.panes[0].views[0]?.resource).toEqual(
+    expect(resourcePanes(reloaded.getSnapshot().effectiveLayout.resources)[0]!.views[0]?.resource).toEqual(
       FILE_REF,
     );
     expect(storage.getItem(SPACES_STORAGE_KEY)).not.toContain("contents");
-    expect(JSON.parse(storage.getItem(SPACES_STORAGE_KEY)!).version).toBe(2);
+    expect(JSON.parse(storage.getItem(SPACES_STORAGE_KEY)!).version).toBe(3);
   });
 
   it.each(["{", '{"version":1,"activeSpaceId":"default","spaces":[]}'])(
@@ -274,12 +277,12 @@ describe("spaceStore", () => {
               activeKey: extraConv.identityKey,
             },
           ],
-        },
+        } as SpaceLayout["resources"],
       }),
     ).toThrow("Invalid Space layout");
     expect(store.openResourceInTemporaryLayer(extraConv.resource)).toBe(true);
     expect(store.getSnapshot().effectiveLayout.activity.extras.views).toEqual([]);
-    expect(store.getSnapshot().effectiveLayout.resources.panes[0].views).toEqual([extraConv]);
+    expect(resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]!.views).toEqual([extraConv]);
     expect(store.popTemporaryLayer()).toBe(true);
     expect(store.getSnapshot().effectiveLayout).toBe(saved);
   });
@@ -300,7 +303,7 @@ describe("spaceStore", () => {
     expect(initial.activeSpace.saved.activity.anchor).toBe("interaction-target");
     expect(initial.activeSpace.saved.activity.extras.views).toEqual([]);
     expect(initial.activeSpace.saved.resources.collapsed).toBe(true);
-    expect(initial.activeSpace.saved.resources.panes).toHaveLength(1);
+    expect(resourcePanes(initial.activeSpace.saved.resources)).toHaveLength(1);
 
     expect(store.deleteSpace(DEFAULT_SPACE_ID)).toBe(false);
     expect(store.renameSpace(DEFAULT_SPACE_ID, "Renamed")).toBe(false);
@@ -318,23 +321,30 @@ describe("spaceStore", () => {
         orientation: "horizontal",
       }),
     ).toBe(true);
-    expect(store.getSnapshot().activeSpace.saved.resources.panes).toHaveLength(2);
+    expect(resourcePanes(store.getSnapshot().activeSpace.saved.resources)).toHaveLength(2);
+    const splitRoot = store.getSnapshot().activeSpace.saved.resources.root;
+    if (splitRoot.kind !== "split") throw new Error("expected a resource split");
+    store.setSplitRatio(splitRoot.id, 0.62);
+    expect(store.getSnapshot().activeSpace.saved.resources.root).toMatchObject({
+      kind: "split",
+      ratio: 0.62,
+    });
 
-    store.setResourcesSplitRatio(0.62);
-    expect(store.getSnapshot().activeSpace.saved.resources.splitRatio).toBe(0.62);
-
-    // Reload verifies v2 persistence of split panes and ratio.
+    // Reload verifies v3 persistence of the split tree and ratio.
     using reloaded = createDisposableStore({
       storage,
       persistDebounceMs: 0,
       viewManifests: [CONTACTS_MANIFEST, WIDE_FILE_MANIFEST, GIT_MANIFEST],
     });
-    expect(reloaded.getSnapshot().activeSpace.saved.resources.panes).toHaveLength(2);
-    expect(reloaded.getSnapshot().activeSpace.saved.resources.splitRatio).toBe(0.62);
+    expect(resourcePanes(reloaded.getSnapshot().activeSpace.saved.resources)).toHaveLength(2);
+    expect(reloaded.getSnapshot().activeSpace.saved.resources.root).toMatchObject({
+      kind: "split",
+      ratio: 0.62,
+    });
 
     // Closing last view of pane 1 merges back to 1 pane.
     reloaded.closeView("resources", resourceRefIdentityKey(GIT_REF), 1);
-    expect(reloaded.getSnapshot().activeSpace.saved.resources.panes).toHaveLength(1);
+    expect(resourcePanes(reloaded.getSnapshot().activeSpace.saved.resources)).toHaveLength(1);
 
     // Restoring default resets Default space back to clean system default.
     reloaded.restoreDefaultSpace();
@@ -342,8 +352,8 @@ describe("spaceStore", () => {
     expect(restored.effectiveLayout.navigation.expanded).toBe(true);
     expect(restored.effectiveLayout.resources.collapsed).toBe(true);
     expect(restored.effectiveLayout.resources.preferredWidthPx).toBe(RESOURCES_DEFAULT_WIDTH_PX);
-    expect(restored.effectiveLayout.resources.panes).toHaveLength(1);
-    expect(restored.effectiveLayout.resources.panes[0].views).toHaveLength(0);
+    expect(resourcePanes(restored.effectiveLayout.resources)).toHaveLength(1);
+    expect(resourcePanes(restored.effectiveLayout.resources)[0]!.views).toHaveLength(0);
   });
 
   it("supports creating, renaming, duplicating, switching, and deleting custom spaces", () => {
@@ -411,7 +421,7 @@ describe("spaceStore", () => {
 
     store.openResourceInTemporaryLayer(fileRef, { label: "Inspect store" });
     expect(store.getSnapshot().temporaryStack).toHaveLength(1);
-    expect(store.getSnapshot().effectiveLayout.resources.panes[0].views).toHaveLength(1);
+    expect(resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]!.views).toHaveLength(1);
     expect(store.getSnapshot().effectiveLayout.resources.collapsed).toBe(false);
     expect(store.getSnapshot().activeSpace.saved).toBe(savedSnapshotBefore);
 
@@ -421,9 +431,11 @@ describe("spaceStore", () => {
 
     store.flushPersistence();
     const persistedBeforePin = decodePersistedSpaces(storage.data.get(SPACES_STORAGE_KEY) ?? "");
+    const persistedResources = persistedBeforePin?.spaces[0]?.saved.resources;
     expect(
-      persistedBeforePin?.spaces[0]?.saved.resources.panes[0].views ??
-        store.getSnapshot().activeSpace.saved.resources.panes[0].views,
+      (persistedResources
+        ? resourcePanes(persistedResources)[0]?.views
+        : resourcePanes(store.getSnapshot().activeSpace.saved.resources)[0]?.views) ?? [],
     ).toHaveLength(0);
 
     expect(store.popTemporaryLayer()).toBe(true);
@@ -432,13 +444,14 @@ describe("spaceStore", () => {
 
     expect(store.pinTemporaryToSaved()).toBe(true);
     expect(store.getSnapshot().temporaryStack).toHaveLength(0);
-    expect(store.getSnapshot().activeSpace.saved.resources.panes[0].views).toHaveLength(1);
-    expect(store.getSnapshot().activeSpace.saved.resources.panes[0].views[0]?.identityKey).toBe(
+    expect(resourcePanes(store.getSnapshot().activeSpace.saved.resources)[0]!.views).toHaveLength(1);
+    expect(resourcePanes(store.getSnapshot().activeSpace.saved.resources)[0]!.views[0]?.identityKey).toBe(
       resourceRefIdentityKey(fileRef),
     );
 
     const persistedAfterPin = decodePersistedSpaces(storage.data.get(SPACES_STORAGE_KEY) ?? "");
-    expect(persistedAfterPin?.spaces[0]?.saved.resources.panes[0].views).toHaveLength(1);
+    const pinnedResources = persistedAfterPin?.spaces[0]?.saved.resources;
+    expect(pinnedResources ? resourcePanes(pinnedResources)[0]?.views : []).toHaveLength(1);
   });
 
   it("emits zero network/RPC calls on space switch and persists disabled view flags", () => {
@@ -469,5 +482,58 @@ describe("spaceStore", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("uploads a local cache to an empty server document and adopts a conflicting revision", async () => {
+    using store = createDisposableStore({ storage: createMemoryStorage(), persistDebounceMs: 0 });
+    expect(store.addViewToResources(FILE_REF)).toBe(true);
+    const localKey = resourceRefIdentityKey(FILE_REF);
+    const releases: Array<(result: Awaited<ReturnType<SpaceLayoutServerPort["put"]>>) => void> =
+      [];
+    const puts: number[] = [];
+    const port: SpaceLayoutServerPort = {
+      read: async () => ({ revision: 0, layout: {}, viewOverrides: {} }),
+      subscribe: () => () => {},
+      put: (input) =>
+        new Promise((resolve) => {
+          puts.push(input.expectedRevision);
+          releases.push(resolve);
+        }),
+    };
+    const detach = store.attachServer(port);
+    await vi.waitFor(() => expect(puts).toEqual([0]));
+    releases[0]?.({
+      status: "ok",
+      document: { revision: 1, layout: { version: 3 }, viewOverrides: {} },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    store.toggleNavigationExpanded();
+    await vi.waitFor(() => expect(puts).toEqual([0, 1]));
+    const remoteSaved = store.getSnapshot().activeSpace.saved;
+    releases[1]?.({
+      status: "conflict",
+      latest: {
+        revision: 4,
+        layout: {
+          version: 3,
+          activeSpaceId: DEFAULT_SPACE_ID,
+          spaces: [
+            {
+              id: DEFAULT_SPACE_ID,
+              name: "Remote",
+              isDefault: true,
+              saved: remoteSaved,
+            },
+          ],
+        },
+        viewOverrides: {},
+      },
+    });
+    await vi.waitFor(() => expect(store.getSnapshot().activeSpace.name).toBe("Remote"));
+    expect(resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views[0]?.identityKey).toBe(
+      localKey,
+    );
+    detach();
   });
 });

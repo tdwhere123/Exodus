@@ -1,5 +1,19 @@
-import { ConversationId } from "@exodus/contracts/protocol/identity";
+import { createEnvironmentSubscriptionAtomFamily } from "@exodus/client-runtime/transport/rpc";
+import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
+import {
+  createWorkspaceCollaborationCommands,
+  subscribeSpaceLayout,
+} from "@exodus/client-runtime/workspace";
+import { ConversationId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
+import {
+  SpaceLayoutConflictError,
+  type SpaceLayoutDocument,
+  type SpaceLayoutPutInput,
+} from "@exodus/contracts/workspace";
+import * as Cause from "effect/Cause";
+import * as Schema from "effect/Schema";
+import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
 import {
   type MouseEvent as ReactMouseEvent,
@@ -12,12 +26,17 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { connectionAtomRuntime } from "~/connection/runtime";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { observeResize } from "~/ui/dom/observeResize";
 import { registerExodusViewManifests } from "./exodusViewManifests";
 import type { ConnectedAddableView } from "./connected-panel/ConnectedTabBar";
 import { ActivityTabsBar, buildResourcePaneChrome } from "./connected-panel/ResourcePaneStrip";
 import { DockContextMenu } from "./dock/DockContextMenu";
 import { type DockSourceLocation, getDockMoveActions } from "./dock/dockCommands";
+import { FloatingPaneHost } from "./FloatingPaneHost";
 import { DockGhost } from "./dock/DockGhost";
 import { DragChip } from "./dock/DragChip";
 import { useDockDrag } from "./dock/useDockDrag";
@@ -34,11 +53,12 @@ import {
   type LayoutEngine,
   type LayoutFrame,
   type LayoutOutletSlot,
+  resourcePanes,
   type ResourcePresentation,
   shouldUseSheetPresentation,
   type ViewRef,
 } from "./spaceLayout";
-import { defaultSpaceStore, type SpaceStore } from "./spaceStore";
+import { defaultSpaceStore, type SpaceLayoutServerPort, type SpaceStore } from "./spaceStore";
 import type { ViewRegistry } from "./viewRegistry";
 
 export interface SpaceWorkspaceProps {
@@ -104,20 +124,12 @@ export function SpaceWorkspace({
   const [stageWidthPx, setStageWidthPx] = useState<number>(0);
   const [isDraggingResize, setIsDraggingResize] = useState<boolean>(false);
   const [contextMenu, setContextMenu] = useState<TabContextMenuState | null>(null);
-  const [outlets, setOutlets] = useState<Record<LayoutOutletSlot, HTMLElement | null>>({
-    navigation: null,
-    activity: null,
-    resources: null,
-    "resources-pane-1": null,
-  });
+  const [outlets, setOutlets] = useState<ReadonlyMap<LayoutOutletSlot, HTMLElement>>(
+    () => new Map(),
+  );
+  const outletsRef = useRef(outlets);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const outletsRef = useRef<Record<LayoutOutletSlot, HTMLElement | null>>({
-    navigation: null,
-    activity: null,
-    resources: null,
-    "resources-pane-1": null,
-  });
   const [keepAliveController] = useState(() => createKeepAliveController());
   const [internalEngine] = useState(() =>
     createPanelsLayoutEngineInstance(snapshot.effectiveLayout),
@@ -149,7 +161,7 @@ export function SpaceWorkspace({
       else if (change.kind === "user-commit") {
         store.commitResourcesWidth(change.revision, change.preferredWidthPx);
       } else if (change.kind === "split-commit") {
-        store.setResourcesSplitRatio(change.splitRatio, change.revision);
+        store.setSplitRatio(change.splitId, change.ratio, change.revision);
       }
     });
   }, [activeEngine, store]);
@@ -182,12 +194,26 @@ export function SpaceWorkspace({
     });
   }, [activeEngine, effectiveLayout, effectivePresentation, snapshot.revision]);
 
-  const bindOutlet = (slot: LayoutOutletSlot, element: HTMLElement | null) => {
-    const previous = outletsRef.current[slot];
+  const bindOutlet = (
+    slot: LayoutOutletSlot,
+    element: HTMLElement | null,
+    released?: HTMLElement | null,
+  ) => {
+    const previous = outletsRef.current.get(slot) ?? null;
+    if (element === null && released && previous !== released) {
+      if (slot !== "navigation") keepAliveController.evacuateOutlet(released);
+      return;
+    }
     if (previous === element) return;
-    if (slot !== "navigation") keepAliveController.evacuateOutlet(previous);
-    outletsRef.current = { ...outletsRef.current, [slot]: element };
-    setOutlets((prev) => (prev[slot] === element ? prev : { ...prev, [slot]: element }));
+    if (slot !== "navigation") {
+      const leaving = element === null ? (released ?? previous) : previous;
+      if (leaving) keepAliveController.evacuateOutlet(leaving);
+    }
+    const next = new Map(outletsRef.current);
+    if (element) next.set(slot, element);
+    else next.delete(slot);
+    outletsRef.current = next;
+    setOutlets(next);
   };
 
   const activeExtraView =
@@ -197,8 +223,7 @@ export function SpaceWorkspace({
         ) ?? null)
       : null;
   const activeActivityView = activeExtraView ?? anchorViewRef;
-  const pane0 = effectiveLayout.resources.panes[0];
-  const pane1 = effectiveLayout.resources.panes[1] ?? null;
+  const panes = resourcePanes(effectiveLayout.resources);
   const placements = resolveKeepAlivePlacements({
     snapshot,
     anchorViewRef,
@@ -206,6 +231,9 @@ export function SpaceWorkspace({
     outlets,
     effectivePresentation,
     retainedKeepAliveKeys,
+    onFloatView: (identityKey) => {
+      store.applyDockCommand({ kind: "float-view", identityKey });
+    },
   });
 
   const suppressLayoutAnimation =
@@ -237,35 +265,38 @@ export function SpaceWorkspace({
     translate,
     onContextMenu: openContextMenu,
   };
-  const dockedPane0 = buildResourcePaneChrome({
-    ...sharedPaneArgs,
-    pane: pane0,
-    paneIndex: 0,
-    variant: "connected",
-  });
-  const dockedPane1 = pane1
-    ? buildResourcePaneChrome({
+  const paneVariant = effectivePresentation === "sheet" ? "sheet" : "connected";
+  const paneChrome = new Map(
+    panes.map((pane, index) => [
+      pane.id,
+      buildResourcePaneChrome({
         ...sharedPaneArgs,
-        pane: pane1,
-        paneIndex: 1,
-        variant: "connected",
-      })
-    : null;
-  const sheetPane0 = buildResourcePaneChrome({
-    ...sharedPaneArgs,
-    pane: pane0,
-    paneIndex: 0,
-    variant: "sheet",
-  });
-  const sheetPane1 =
-    pane1 && effectivePresentation === "sheet"
-      ? buildResourcePaneChrome({
-          ...sharedPaneArgs,
-          pane: pane1,
-          paneIndex: 1,
-          variant: "sheet",
-        })
-      : null;
+        pane,
+        paneIndex: index,
+        variant: paneVariant,
+      }),
+    ]),
+  );
+  const floatingChrome = new Map(
+    effectiveLayout.floating.map((pane) => {
+      const view =
+        pane.viewGroup.views.find((entry) => entry.identityKey === pane.viewGroup.activeKey) ??
+        pane.viewGroup.views[0];
+      const manifest = view ? registry.get(view.resource.kind) : undefined;
+      return [
+        pane.paneId,
+        {
+          paneId: pane.paneId,
+          title: view
+            ? manifest
+              ? manifest.title(view.resource as never, translate)
+              : view.resource.kind
+            : gt("Floating view"),
+          header: null,
+        },
+      ] as const;
+    }),
+  );
 
   const activeGhostRect =
     dockDrag.dragState?.command && dockDrag.dragState.target
@@ -325,35 +356,38 @@ export function SpaceWorkspace({
                 />
               }
               activityDropRef={(el) => dockDrag.registerZone("activity-drop", el)}
-              resourcesHeader={dockedPane0.header}
-              resourcesPane0Subheader={dockedPane0.subheader}
-              resourcesPane1Header={dockedPane1?.header}
-              resourcesPane1Subheader={dockedPane1?.subheader}
-              resourcesOverlay={
-                dockDrag.isDragging ? (
-                  <>
-                    <div
-                      data-dock="split-zone"
-                      data-side="end"
-                      ref={(el) => dockDrag.registerZone("resources-split-end", el)}
-                    />
-                    <div
-                      data-dock="split-zone"
-                      data-side="bottom"
-                      ref={(el) => dockDrag.registerZone("resources-split-bottom", el)}
-                    />
-                  </>
-                ) : null
-              }
-              sheetHeader={sheetPane0.header}
-              sheetSubheader={sheetPane0.subheader}
-              sheetPane1Header={sheetPane1?.header}
-              sheetPane1Subheader={sheetPane1?.subheader}
-              focusHeader={dockedPane0.header}
-              focusSubheader={dockedPane0.subheader}
+              paneChrome={paneChrome}
+              showDockZones={dockDrag.isDragging}
+              registerDockZone={dockDrag.registerZone}
               onCloseSheet={() => store.setResourcesCollapsed(true)}
             />
           )}
+          {dockDrag.isDragging ? (
+            <div
+              data-dock="float-lane"
+              ref={(element) => dockDrag.registerZone("workspace-float", element)}
+            />
+          ) : null}
+          <FloatingPaneHost
+            panes={effectiveLayout.floating}
+            chrome={floatingChrome}
+            bindOutlet={bindOutlet}
+            onFocus={(paneId) => store.focusFloating(paneId)}
+            onBounds={(paneId, bounds) => store.updateFloatingBounds(paneId, bounds)}
+            onMinimize={(paneId) => store.setFloatingMinimized(paneId, true)}
+            onDock={(paneId) => {
+              const target = effectiveLayout.floating.find((pane) => pane.paneId === paneId);
+              const identityKey =
+                target?.viewGroup.activeKey ?? target?.viewGroup.views[0]?.identityKey;
+              if (identityKey) store.applyDockCommand({ kind: "dock-back", identityKey });
+            }}
+            onClose={(paneId) => {
+              const target = effectiveLayout.floating.find((pane) => pane.paneId === paneId);
+              const identityKey = target?.viewGroup.views.map((view) => view.identityKey) ?? [];
+              if (identityKey.length > 0) store.closeView("resources", identityKey);
+            }}
+            onPin={(paneId, pinned) => store.setFloatingPinned(paneId, pinned)}
+          />
           {dockDrag.isDragging && !resourcesOpen && (
             <div
               data-dock="collapsed-resources-zone"
@@ -403,6 +437,7 @@ export function SpaceWorkspace({
         />
       ) : null}
 
+      <SpaceLayoutServerSync store={store} />
       <KeepAliveViewHost
         controller={keepAliveController}
         placements={placements}
@@ -431,4 +466,98 @@ function ExternalLayoutHost({
   }, [bindOutlet, engine]);
 
   return <div ref={hostRef} data-ex-outlet="external-engine" />;
+}
+
+const collaboration = createWorkspaceCollaborationCommands(connectionAtomRuntime);
+
+const spaceLayoutSubscription = createEnvironmentSubscriptionAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:workspace:space-layout",
+  subscribe: () => subscribeSpaceLayout(),
+});
+
+const isSpaceLayoutConflict = Schema.is(SpaceLayoutConflictError);
+
+function asLayoutDocument(value: SpaceLayoutDocument) {
+  return {
+    revision: value.revision,
+    layout: value.layout,
+    viewOverrides: value.viewOverrides,
+  };
+}
+
+function conflictDocument(error: unknown) {
+  if (isSpaceLayoutConflict(error)) return asLayoutDocument(error.latest);
+  return null;
+}
+
+type ReadLayout = (value: {
+  readonly environmentId: EnvironmentId;
+  readonly input: Record<string, never>;
+}) => Promise<AtomCommandResult<SpaceLayoutDocument, unknown>>;
+
+type PutLayout = (value: {
+  readonly environmentId: EnvironmentId;
+  readonly input: SpaceLayoutPutInput;
+}) => Promise<AtomCommandResult<SpaceLayoutDocument, unknown>>;
+
+/** Uploads the local cache when the server document is empty and adopts a newer revision. */
+export function SpaceLayoutServerSync({ store }: { readonly store: SpaceStore }) {
+  const environmentId = usePrimaryEnvironmentId();
+  const readLayout = useAtomCommand(collaboration.readSpaceLayout, { reportFailure: false });
+  const putLayout = useAtomCommand(collaboration.putSpaceLayout, { reportFailure: false });
+  const readRef = useRef(readLayout);
+  const putRef = useRef(putLayout);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps the latest layout commands for the attached server port
+  useEffect(() => {
+    readRef.current = readLayout;
+    putRef.current = putLayout;
+  });
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- attaches the environment layout document to the default Space store
+  useEffect(() => {
+    if (store !== defaultSpaceStore || environmentId === null) return;
+    const read: ReadLayout = (value) => readRef.current(value);
+    const put: PutLayout = (value) => putRef.current(value);
+    return store.attachServer(createServerPort(environmentId, read, put));
+  }, [environmentId, store]);
+
+  return null;
+}
+
+function createServerPort(
+  environmentId: EnvironmentId,
+  readLayout: ReadLayout,
+  putLayout: PutLayout,
+): SpaceLayoutServerPort {
+  return {
+    read: async () => {
+      const result = await readLayout({ environmentId, input: {} });
+      return AsyncResult.isSuccess(result)
+        ? asLayoutDocument(result.value)
+        : { revision: 0, layout: {}, viewOverrides: {} };
+    },
+    subscribe: (onDocument) => {
+      const atom = spaceLayoutSubscription({ environmentId, input: {} });
+      return appAtomRegistry.subscribe(atom, (result) => {
+        if (AsyncResult.isSuccess(result)) onDocument(asLayoutDocument(result.value));
+      });
+    },
+    put: async (input) => {
+      const result = await putLayout({
+        environmentId,
+        input: {
+          expectedRevision: input.expectedRevision,
+          layout: { ...input.layout },
+          viewOverrides: { ...input.viewOverrides },
+        },
+      });
+      if (AsyncResult.isSuccess(result)) return { status: "ok", document: asLayoutDocument(result.value) };
+      if (AsyncResult.isFailure(result)) {
+        const latest = conflictDocument(Cause.squash(result.cause));
+        if (latest) return { status: "conflict", latest };
+      }
+      return { status: "unavailable" };
+    },
+  };
 }

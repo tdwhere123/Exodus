@@ -1,26 +1,52 @@
 import type { ResourceRef, ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
+
+export interface SpaceLayoutServerDocument {
+  readonly revision: number;
+  readonly layout: Readonly<Record<string, unknown>>;
+  readonly viewOverrides: Readonly<Record<string, boolean>>;
+}
+
+export type SpaceLayoutServerPutResult =
+  | { readonly status: "ok"; readonly document: SpaceLayoutServerDocument }
+  | { readonly status: "conflict"; readonly latest: SpaceLayoutServerDocument }
+  | { readonly status: "unavailable" };
+
+export interface SpaceLayoutServerPort {
+  read(): Promise<SpaceLayoutServerDocument>;
+  subscribe(onDocument: (document: SpaceLayoutServerDocument) => void): () => void;
+  put(input: {
+    readonly expectedRevision: number;
+    readonly layout: Readonly<Record<string, unknown>>;
+    readonly viewOverrides: Readonly<Record<string, boolean>>;
+  }): Promise<SpaceLayoutServerPutResult>;
+}
 import { msg } from "gt-react";
 
 import { m } from "~/i18n/messages";
 import { applyDockCommandToLayout, type DockCommand } from "./dock/dockCommands";
 import {
-  activateViewInLayout,
   clampResourcesWidth,
-  clampSplitRatio,
-  closeViewInLayout,
   createBlankSpaceLayout,
   createDefaultSpaceLayout,
   createViewRef,
   DEFAULT_SPACE_ID,
   getActiveResourceView,
-  placeViewInActivityLayout,
-  placeViewInResourcesLayout,
+  type FloatingBounds,
   type ResourcePresentation,
   type SpaceLayout,
   type SpaceRecord,
   type ViewRef,
 } from "./spaceLayout";
-import { createSpaceLayoutAdmission } from "./spaceLayoutCodec";
+import {
+  activateViewInLayout,
+  closeViewInLayout,
+  focusFloatingPane,
+  placeViewInActivityLayout,
+  placeViewInResourcesLayout,
+  setSplitRatioInLayout,
+  updateFloatingPane,
+} from "./layout/resourceTree";
+import { createSpaceLayoutAdmission, decodePersistedSpaces } from "./spaceLayoutCodec";
 import {
   createSpacePersistence,
   resolveBrowserSpaceStorage,
@@ -85,8 +111,12 @@ export interface SpaceStore {
   restoreDefaultSpace(): void;
   updateSavedLayout(updater: (layout: SpaceLayout) => SpaceLayout): void;
   applyDockCommand(command: DockCommand, expectedRevision?: number): boolean;
-  addViewToResources(resource: ResourceRef, paneIndex?: 0 | 1): boolean;
-  setResourcesSplitRatio(ratio: number, expectedRevision?: number): void;
+  addViewToResources(resource: ResourceRef, paneIndex?: number): boolean;
+  setSplitRatio(splitId: string, ratio: number, expectedRevision?: number): void;
+  updateFloatingBounds(paneId: string, bounds: FloatingBounds): void;
+  setFloatingMinimized(paneId: string, minimized: boolean): void;
+  setFloatingPinned(paneId: string, pinned: boolean): void;
+  focusFloating(paneId: string): void;
   commitResourcesWidth(revision: number, preferredWidthPx: number): boolean;
   pushTemporaryLayer(
     layout: SpaceLayout,
@@ -99,7 +129,7 @@ export interface SpaceStore {
       readonly container?: "activity" | "resources";
       readonly presentation?: ResourcePresentation;
       readonly label?: string;
-      readonly paneIndex?: 0 | 1;
+      readonly paneIndex?: number;
     },
   ): boolean;
   openFocusMode(resource?: ResourceRef, label?: string): boolean;
@@ -109,17 +139,18 @@ export interface SpaceStore {
   activateView(
     group: "activity" | "resources",
     identityKey: string | null,
-    paneIndex?: 0 | 1,
+    paneIndex?: number,
   ): void;
   closeView(
     group: "activity" | "resources",
     keys: string | readonly string[],
-    paneIndex?: 0 | 1,
+    paneIndex?: number,
   ): void;
   toggleNavigationExpanded(): void;
   setResourcesCollapsed(collapsed: boolean): void;
   setViewKindEnabled(kind: ResourceRefKind, enabled: boolean): boolean;
   flushPersistence(): void;
+  attachServer(port: SpaceLayoutServerPort | null): () => void;
   dispose(): void;
 }
 
@@ -157,6 +188,11 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     (kind) => viewAvailabilityOverrides[kind],
   );
   let revision = 1;
+  let serverPort: SpaceLayoutServerPort | null = null;
+  let serverRevision = 0;
+  let serverChain: Promise<void> = Promise.resolve();
+  let applyingRemote = false;
+  let serverGeneration = 0;
 
   const allowsContainer = (view: ViewRef, container: ContainerKind) =>
     allowsViewContainer(view, container, registry);
@@ -197,9 +233,10 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     snapshot = buildSnapshot();
     if (persistSpaces) {
       persistence.scheduleSpacesSave(
-        () => ({ version: 2, activeSpaceId, spaces }),
+        () => ({ version: 3 as const, activeSpaceId, spaces }),
         decodeCollection,
       );
+      publishServer();
     }
     for (const listener of listeners) listener();
   };
@@ -291,7 +328,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   const closeView = (
     group: "activity" | "resources",
     keys: string | readonly string[],
-    paneIndex?: 0 | 1,
+    paneIndex?: number,
   ) => {
     let next = snapshot.effectiveLayout;
     let becameEmpty = false;
@@ -313,6 +350,71 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       const nextResources = updater(layout.resources);
       return nextResources === layout.resources ? layout : { ...layout, resources: nextResources };
     });
+
+  const overrideRecord = (): Record<string, boolean> => {
+    const record: Record<string, boolean> = {};
+    for (const [key, value] of Object.entries(viewAvailabilityOverrides)) {
+      if (typeof value === "boolean") record[key] = value;
+    }
+    return record;
+  };
+
+  const publishServer = () => {
+    const port = serverPort;
+    if (!port || applyingRemote) return;
+    const generation = serverGeneration;
+    const expectedRevision = serverRevision;
+    const layout = { version: 3, activeSpaceId, spaces } as unknown as Record<string, unknown>;
+    const viewOverrides = overrideRecord();
+    serverChain = serverChain.then(async () => {
+      if (serverPort !== port || generation !== serverGeneration) return;
+      let result: Awaited<ReturnType<SpaceLayoutServerPort["put"]>>;
+      try {
+        result = await port.put({ expectedRevision, layout, viewOverrides });
+      } catch {
+        return;
+      }
+      if (serverPort !== port || generation !== serverGeneration) return;
+      if (result.status === "ok") {
+        serverRevision = result.document.revision;
+        return;
+      }
+      if (result.status === "conflict") ingestServerDocument(result.latest);
+    });
+  };
+
+  const ingestServerDocument = (document: SpaceLayoutServerDocument) => {
+    if (document.revision < serverRevision) return;
+    const decoded =
+      document.layout.version === 1 ||
+      document.layout.version === 2 ||
+      document.layout.version === 3
+        ? decodePersistedSpaces(JSON.stringify(document.layout))
+        : null;
+    serverRevision = document.revision;
+    if (!decoded) {
+      if (document.revision === 0) publishServer();
+      return;
+    }
+    const remoteOverrides: Record<string, boolean> = {};
+    for (const [key, value] of Object.entries(document.viewOverrides)) {
+      if (typeof value === "boolean") remoteOverrides[key] = value;
+    }
+    const sameSpaces =
+      JSON.stringify({ version: 3, activeSpaceId: decoded.activeSpaceId, spaces: decoded.spaces }) ===
+      JSON.stringify({ version: 3, activeSpaceId, spaces });
+    const sameOverrides = JSON.stringify(remoteOverrides) === JSON.stringify(overrideRecord());
+    if (sameSpaces && sameOverrides) return;
+    applyingRemote = true;
+    spaces = [...decoded.spaces];
+    activeSpaceId = decoded.activeSpaceId;
+    if (!sameOverrides) {
+      viewAvailabilityOverrides = remoteOverrides;
+      persistence.saveViewOverrides(viewAvailabilityOverrides);
+    }
+    commit(true);
+    applyingRemote = false;
+  };
 
   const appendCustomSpace = (name: string, saved: SpaceLayout, activate = true): SpaceRecord => {
     const record: SpaceRecord = { id: nextCustomSpaceId(spaces), name, isDefault: false, saved };
@@ -390,10 +492,12 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     applyDockCommand: (command, expectedRevision = revision) => {
       if (expectedRevision !== revision) return false;
       if (command.kind === "close-tab") {
+        const location = command.location;
+        if (location.container === "floating") return closeView("resources", command.identityKey);
         return closeView(
-          command.location.container,
+          location.container,
           command.identityKey,
-          command.location.container === "resources" ? command.location.paneIndex : undefined,
+          location.container === "resources" ? location.paneIndex : undefined,
         );
       }
       const next = applyDockCommandToLayout(snapshot.effectiveLayout, command, registry);
@@ -415,16 +519,32 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       );
       return true;
     },
-    setResourcesSplitRatio: (ratio, expectedRevision = revision) => {
-      if (
-        expectedRevision !== revision ||
-        snapshot.effectiveLayout.resources.panes.length !== 2 ||
-        !Number.isFinite(ratio)
-      )
-        return;
-      const splitRatio = clampSplitRatio(ratio);
-      updateResources((res) => (res.splitRatio === splitRatio ? res : { ...res, splitRatio }));
+    setSplitRatio: (splitId, ratio, expectedRevision = revision) => {
+      if (expectedRevision !== revision || !Number.isFinite(ratio)) return;
+      updateCurrentLayerLayout((layout) => setSplitRatioInLayout(layout, splitId, ratio));
     },
+    updateFloatingBounds: (paneId, bounds) =>
+      updateCurrentLayerLayout((layout) =>
+        updateFloatingPane(layout, paneId, (pane) =>
+          pane.bounds.x === bounds.x &&
+          pane.bounds.y === bounds.y &&
+          pane.bounds.width === bounds.width &&
+          pane.bounds.height === bounds.height
+            ? pane
+            : { ...pane, bounds },
+        ),
+      ),
+    setFloatingMinimized: (paneId, minimized) =>
+      updateCurrentLayerLayout((layout) =>
+        updateFloatingPane(layout, paneId, (pane) =>
+          pane.minimized === minimized ? pane : { ...pane, minimized },
+        ),
+      ),
+    setFloatingPinned: (paneId, pinned) =>
+      updateCurrentLayerLayout((layout) =>
+        updateFloatingPane(layout, paneId, (pane) => (pane.pinned === pinned ? pane : { ...pane, pinned })),
+      ),
+    focusFloating: (paneId) => updateCurrentLayerLayout((layout) => focusFloatingPane(layout, paneId)),
     commitResourcesWidth: (expectedRevision, widthPx) => {
       if (expectedRevision !== revision || !Number.isFinite(widthPx) || widthPx <= 0) return false;
       const preferredWidthPx = clampResourcesWidth(widthPx, 0);
@@ -476,11 +596,38 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       if (viewAvailabilityOverrides[kind] === enabled) return true;
       viewAvailabilityOverrides = { ...viewAvailabilityOverrides, [kind]: enabled };
       persistence.saveViewOverrides(viewAvailabilityOverrides);
+      publishServer();
       commit(false);
       return true;
     },
     flushPersistence: persistence.flush,
+    attachServer: (port) => {
+      serverGeneration += 1;
+      serverPort = port;
+      serverRevision = 0;
+      if (!port) return () => {};
+      const generation = serverGeneration;
+      let cancelled = false;
+      const onDocument = (document: SpaceLayoutServerDocument) => {
+        if (!cancelled && generation === serverGeneration) ingestServerDocument(document);
+      };
+      const unsubscribe = port.subscribe(onDocument);
+      void port.read().then(
+        (document) => onDocument(document),
+        () => undefined,
+      );
+      return () => {
+        cancelled = true;
+        unsubscribe();
+        if (generation === serverGeneration) {
+          serverPort = null;
+          serverGeneration += 1;
+        }
+      };
+    },
     dispose: () => {
+      serverGeneration += 1;
+      serverPort = null;
       persistence.dispose();
       listeners.clear();
     },

@@ -15,8 +15,12 @@ import { Spinner } from "~/ui/layout/spinner";
 import { Button } from "~/ui/primitives/button";
 import { GenericResourceCard } from "./GenericResourceCard";
 import {
+  collectFloatingViews,
   collectResourcesViews,
+  floatingOutletSlot,
   getActiveResourceView,
+  resourceOutletSlot,
+  resourcePanes,
   type LayoutOutletSlot,
   type ResourcePresentation,
   type ViewRef,
@@ -39,8 +43,11 @@ function collectAllKnownViews(
     if (layout.navigation.view)
       known.set(layout.navigation.view.identityKey, layout.navigation.view);
     for (const view of layout.activity.extras.views) known.set(view.identityKey, view);
-    for (const pane of layout.resources.panes) {
+    for (const pane of resourcePanes(layout.resources)) {
       for (const view of pane.views) known.set(view.identityKey, view);
+    }
+    for (const pane of layout.floating) {
+      for (const view of pane.viewGroup.views) known.set(view.identityKey, view);
     }
   };
   for (const space of snapshot.spaces) register(space.saved);
@@ -65,10 +72,11 @@ function computeNextRetainedKeys(
     (view) => view.identityKey === layout.activity.extras.activeKey,
   );
   if (activeExtra) activeRefs.push(activeExtra);
-  for (let index = 0; index < layout.resources.panes.length; index += 1) {
-    const activeResource = getActiveResourceView(layout.resources, index as 0 | 1);
+  for (let index = 0; index < resourcePanes(layout.resources).length; index += 1) {
+    const activeResource = getActiveResourceView(layout.resources, index);
     if (activeResource) activeRefs.push(activeResource);
   }
+  for (const view of collectFloatingViews(layout)) activeRefs.push(view);
 
   let changed = false;
   const next = new Set<string>();
@@ -115,18 +123,24 @@ export function resolveKeepAlivePlacements({
   outlets,
   effectivePresentation,
   retainedKeepAliveKeys,
+  onFloatView,
 }: {
   readonly snapshot: SpaceStoreSnapshot;
   readonly anchorViewRef: ViewRef | null;
   readonly activeActivityView: ViewRef | null;
-  readonly outlets: Readonly<Record<LayoutOutletSlot, HTMLElement | null>>;
+  readonly outlets: ReadonlyMap<LayoutOutletSlot, HTMLElement | null>;
   readonly effectivePresentation: ResourcePresentation;
   readonly retainedKeepAliveKeys: ReadonlySet<string>;
+  readonly onFloatView?: ((identityKey: string) => void) | undefined;
 }): KeepAlivePlacement[] {
   const layout = snapshot.effectiveLayout;
   const navView = layout.navigation.view;
-  const activePane0 = getActiveResourceView(layout.resources, 0);
-  const activePane1 = layout.resources.panes[1] ? getActiveResourceView(layout.resources, 1) : null;
+  const panes = resourcePanes(layout.resources);
+  const focused = getActiveResourceView(layout.resources);
+  const focusPaneIndex = Math.max(
+    0,
+    panes.findIndex((pane) => pane.views.some((view) => view.identityKey === focused?.identityKey)),
+  );
   const isActivityVisible = effectivePresentation !== "focus";
   const isResourcesVisible = effectivePresentation === "focus" || !layout.resources.collapsed;
   const resourcesContainer: ContainerKind =
@@ -145,26 +159,52 @@ export function resolveKeepAlivePlacements({
   ) => {
     if (!viewRef) return;
     if (visible || !activeByKey.get(viewRef.identityKey)?.visible) {
+      const floating = layout.floating.some((pane) =>
+        pane.viewGroup.views.some((view) => view.identityKey === viewRef.identityKey),
+      );
       activeByKey.set(viewRef.identityKey, {
         viewRef,
         outlet: visible ? outlet : null,
         container,
         visible,
+        ...(!floating && onFloatView && container !== "navigation"
+          ? { onFloat: () => onFloatView(viewRef.identityKey) }
+          : {}),
       });
     }
   };
 
-  setIfVisible(navView, outlets.navigation, "navigation", true);
-  setIfVisible(activeActivityView, outlets.activity, "activity", isActivityVisible);
-  setIfVisible(activePane0, outlets.resources, resourcesContainer, isResourcesVisible);
-  if (effectivePresentation !== "focus") {
-    setIfVisible(activePane1, outlets["resources-pane-1"], resourcesContainer, isResourcesVisible);
+  setIfVisible(navView, outlets.get("navigation") ?? null, "navigation", true);
+  setIfVisible(activeActivityView, outlets.get("activity") ?? null, "activity", isActivityVisible);
+  for (let index = 0; index < panes.length; index += 1) {
+    const pane = panes[index]!;
+    const visible =
+      isResourcesVisible && (effectivePresentation !== "focus" || index === focusPaneIndex);
+    setIfVisible(
+      getActiveResourceView(layout.resources, index),
+      outlets.get(resourceOutletSlot(index, pane.id)) ?? null,
+      resourcesContainer,
+      visible,
+    );
+  }
+  for (const pane of layout.floating) {
+    const active =
+      pane.viewGroup.views.find((view) => view.identityKey === pane.viewGroup.activeKey) ??
+      pane.viewGroup.views[0] ??
+      null;
+    setIfVisible(
+      active,
+      pane.minimized ? null : (outlets.get(floatingOutletSlot(pane.paneId)) ?? null),
+      "resources",
+      !pane.minimized,
+    );
   }
 
   const allKnown = collectAllKnownViews(snapshot, anchorViewRef);
-  const resourceKeys = new Set(
-    collectResourcesViews(layout.resources).map((view) => view.identityKey),
-  );
+  const resourceKeys = new Set([
+    ...collectResourcesViews(layout.resources).map((view) => view.identityKey),
+    ...collectFloatingViews(layout).map((view) => view.identityKey),
+  ]);
   const placements = [...activeByKey.values()];
   for (const identityKey of retainedKeepAliveKeys) {
     if (activeByKey.has(identityKey)) continue;
@@ -185,6 +225,7 @@ export interface KeepAlivePlacement {
   readonly outlet: HTMLElement | null;
   readonly container: ContainerKind;
   readonly visible: boolean;
+  readonly onFloat?: () => void;
 }
 
 export interface KeepAliveController {
@@ -432,6 +473,7 @@ interface ViewSlotRendererProps {
   readonly viewRef: ViewRef;
   readonly container: ContainerKind;
   readonly visible: boolean;
+  readonly onFloat?: (() => void) | undefined;
   readonly registry: ViewRegistry;
 }
 
@@ -466,7 +508,7 @@ function ViewSlotContent({
   return <EnabledViewLoader viewRef={viewRef} registry={registry} {...placement} />;
 }
 
-function EnabledViewLoader({ viewRef, container, visible, registry }: ViewSlotRendererProps) {
+function EnabledViewLoader({ viewRef, container, visible, onFloat, registry }: ViewSlotRendererProps) {
   const kind = viewRef.resource.kind;
   const loadRecord = useSyncExternalStore(
     registry.subscribe,
@@ -505,7 +547,14 @@ function EnabledViewLoader({ viewRef, container, visible, registry }: ViewSlotRe
   }
 
   const LoadedComponent = loadRecord.component as ComponentType<ViewProps>;
-  return <LoadedComponent resource={viewRef.resource} container={container} visible={visible} />;
+  return (
+    <LoadedComponent
+      resource={viewRef.resource}
+      container={container}
+      visible={visible}
+      {...(onFloat ? { onFloat } : {})}
+    />
+  );
 }
 
 interface KeepAlivePortalEntryProps {
@@ -523,7 +572,7 @@ function KeepAlivePortalEntry({
   availabilityOverride,
   onEnableKind,
 }: KeepAlivePortalEntryProps) {
-  const { viewRef, outlet, container, visible } = placement;
+  const { viewRef, outlet, container, visible, onFloat } = placement;
   const [portalEl] = useState<HTMLDivElement | null>(() => {
     if (typeof document === "undefined") return null;
     const element = document.createElement("div");
@@ -557,6 +606,7 @@ function KeepAlivePortalEntry({
       viewRef={viewRef}
       container={container}
       visible={visible}
+      {...(onFloat ? { onFloat } : {})}
       registry={registry}
       availabilityOverride={availabilityOverride}
       onEnableKind={onEnableKind}

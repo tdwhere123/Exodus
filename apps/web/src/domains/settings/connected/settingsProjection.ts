@@ -18,7 +18,7 @@ import { DEFAULT_KEYBINDINGS, parseKeybindingShortcut, parseKeybindingWhenExpres
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
-import type { SpaceLayout } from "~/space/spaceLayout";
+import { countSpaceViews, type SpaceLayout } from "~/space/spaceLayout";
 import type { SpaceStoreSnapshot } from "~/space/spaceStore";
 import { describeResourceKind, type ViewRegistry } from "~/space/viewRegistry";
 import { extractModelContextWindow } from "../providers/providerAuthModel";
@@ -319,10 +319,7 @@ export function mapModelsFromProviders(input: MapModelsInput): ModelsSettingsDat
 }
 
 function countLayoutViews(layout: SpaceLayout): number {
-  const navCount = layout.navigation.view ? 1 : 0;
-  const activityExtras = layout.activity.extras.views.length;
-  const resourceViews = layout.resources.panes.reduce((sum, pane) => sum + pane.views.length, 0);
-  return navCount + activityExtras + resourceViews;
+  return countSpaceViews(layout);
 }
 
 interface CatalogPluginDescriptor {

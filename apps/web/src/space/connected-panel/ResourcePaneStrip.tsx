@@ -9,6 +9,7 @@ import type { MessageResolver } from "~/i18n/messages";
 import { ArrowsInSimple, ArrowsOutSimple, File, X } from "~/ui/icons";
 import { TabStrip } from "~/ui/navigation/TabStrip";
 import type { DockSourceLocation } from "../dock/dockCommands";
+import { resourcePaneTabsZone } from "../dock/dockZones";
 import type { DockDragController } from "../dock/useDockDrag";
 import type { ResourcePresentation, ResourcesPaneLayout, ViewRef } from "../spaceLayout";
 import type { SpaceStore } from "../spaceStore";
@@ -143,7 +144,7 @@ export function ActivityTabsBar({
 export interface ResourcePaneChromeInput {
   readonly idBase: string;
   readonly pane: ResourcesPaneLayout;
-  readonly paneIndex: 0 | 1;
+  readonly paneIndex: number;
   readonly variant: "connected" | "sheet";
   readonly presentation: ResourcePresentation;
   readonly activePane0View: ViewRef | null;
@@ -185,7 +186,8 @@ export function buildResourcePaneChrome({
   );
   const activeGroupedId = resolveActiveGroupedTabId(grouped, pane.activeKey);
   const activeItem = grouped.find((item) => item.id === activeGroupedId) ?? null;
-  const zoneKind = paneIndex === 0 ? "resources-pane-0-tabs" : "resources-pane-1-tabs";
+  const zoneKind = resourcePaneTabsZone(pane.id);
+  const source = { container: "resources" as const, paneIndex, paneId: pane.id };
   const dropIndex =
     dockDrag.dragState?.command && dockDrag.dragState.target?.kind === zoneKind
       ? dockDrag.dragState.target.insertIndex
@@ -209,7 +211,7 @@ export function buildResourcePaneChrome({
         viewRef,
         title: resolveWorkspaceTabTitle(viewRef, registry, translate),
         icon: resolveWorkspaceTabIcon(viewRef, registry),
-        source: { container: "resources", paneIndex },
+        source,
         includeFiles: grouped.some((item) => item.id === tabId && item.kind === "file-group"),
       },
       event,
@@ -242,7 +244,7 @@ export function buildResourcePaneChrome({
         }}
         idBase={`${idBase}-resources-${paneIndex}-${variant}`}
         panelId={`${idBase}-resources-panel-${paneIndex}`}
-        ariaLabel={paneIndex === 0 ? gt("Resources") : gt("Secondary resources")}
+        ariaLabel={paneIndex === 0 ? gt("Resources") : gt("Resource pane")}
         variant={variant}
         suppressLayoutAnimation={suppressLayoutAnimation}
         addableViews={paneIndex === 0 ? addableViews : undefined}
@@ -251,7 +253,7 @@ export function buildResourcePaneChrome({
         onTabDragStart={handleDragStart}
         onTabContextMenu={(tabId, event) => {
           const viewRef = findViewRef(tabId);
-          if (viewRef) onContextMenu(viewRef, { container: "resources", paneIndex }, event);
+          if (viewRef) onContextMenu(viewRef, source, event);
         }}
       />
       {paneIndex === 0 ? (

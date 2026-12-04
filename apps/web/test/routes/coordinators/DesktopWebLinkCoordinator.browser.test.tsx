@@ -79,6 +79,7 @@ vi.mock(import("~/state/use-atom-command"), async (original) => {
 });
 
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
+import { resourcePanes } from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { allReachableShellsLiveAtom } from "~/state/shell";
 import { DesktopWebLinkCoordinator } from "~/routes/-coordinators/DesktopWebLinkCoordinator";
@@ -157,7 +158,7 @@ it("holds a launch PR link until project discovery settles, then opens it in Spa
     await navigated;
   });
   expect(state.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/" });
-  expect(defaultSpaceStore.getSnapshot().effectiveLayout.resources.panes[0]?.views).toContainEqual(
+  expect(resourcePanes(defaultSpaceStore.getSnapshot().effectiveLayout.resources)[0]?.views).toContainEqual(
     expect.objectContaining({
       resource: expect.objectContaining({
         kind: "pr",
@@ -183,7 +184,7 @@ it("opens a matching commit link in Space diff view after discovery", async () =
     await navigated;
   });
   expect(state.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/" });
-  expect(defaultSpaceStore.getSnapshot().effectiveLayout.resources.panes[0]?.views).toContainEqual(
+  expect(resourcePanes(defaultSpaceStore.getSnapshot().effectiveLayout.resources)[0]?.views).toContainEqual(
     expect.objectContaining({
       resource: {
         kind: "diff",

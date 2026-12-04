@@ -7,8 +7,11 @@ import {
   createDefaultSpaceLayout,
   createViewRef,
   DEFAULT_RESOURCES_PANE_ID,
+  resourcePanes,
   SECONDARY_RESOURCES_PANE_ID,
+  type PaneNode,
   type SpaceLayout,
+  type ViewRef,
 } from "~/space/spaceLayout";
 import { createViewRegistry, defineViewManifest } from "~/space/viewRegistry";
 import {
@@ -90,37 +93,29 @@ function createTestRegistry() {
   ]);
 }
 
+function paneNode(id: string, views: readonly ViewRef[]): PaneNode {
+  return { kind: "pane", id, views, activeKey: views[0]?.identityKey ?? null };
+}
+
 function layoutWithResources(
-  pane0Views: readonly (typeof FILE_A)[],
-  pane1Views?: readonly (typeof FILE_A)[],
+  pane0Views: readonly ViewRef[],
+  pane1Views?: readonly ViewRef[],
 ): SpaceLayout {
   const base = createDefaultSpaceLayout();
+  const first = paneNode(DEFAULT_RESOURCES_PANE_ID, pane0Views);
+  const root = pane1Views
+    ? {
+        kind: "split" as const,
+        id: "split-0",
+        orientation: "horizontal" as const,
+        ratio: 0.5,
+        first,
+        second: paneNode(SECONDARY_RESOURCES_PANE_ID, pane1Views),
+      }
+    : first;
   return {
     ...base,
-    resources: {
-      ...base.resources,
-      collapsed: false,
-      panes: pane1Views
-        ? [
-            {
-              id: DEFAULT_RESOURCES_PANE_ID,
-              views: pane0Views,
-              activeKey: pane0Views[0]?.identityKey ?? null,
-            },
-            {
-              id: SECONDARY_RESOURCES_PANE_ID,
-              views: pane1Views,
-              activeKey: pane1Views[0]?.identityKey ?? null,
-            },
-          ]
-        : [
-            {
-              id: DEFAULT_RESOURCES_PANE_ID,
-              views: pane0Views,
-              activeKey: pane0Views[0]?.identityKey ?? null,
-            },
-          ],
-    },
+    resources: { ...base.resources, collapsed: false, root },
   };
 }
 
@@ -237,7 +232,7 @@ describe("dockCommands layout reducer and keyboard actions", () => {
 
     expect(command).toBeTruthy();
     const reordered = applyDockCommandToLayout(layout, command!, registry);
-    expect(reordered?.resources.panes[0].views).toEqual([GIT_VIEW, FILE_A, FILE_B]);
+    expect(resourcePanes(reordered!.resources)[0]?.views).toEqual([GIT_VIEW, FILE_A, FILE_B]);
     expect(
       getDockMoveActions(FILE_B, source, layout, registry).find(
         (action) => action.id === "move-tab-later",
@@ -289,7 +284,7 @@ describe("dockCommands layout reducer and keyboard actions", () => {
       },
       registry,
     );
-    expect(reordered?.resources.panes[0].views.map((view) => view.identityKey)).toEqual([
+    expect(resourcePanes(reordered!.resources)[0]?.views.map((view) => view.identityKey)).toEqual([
       FILE_B.identityKey,
       FILE_C.identityKey,
       FILE_A.identityKey,
@@ -338,7 +333,7 @@ describe("dockCommands layout reducer and keyboard actions", () => {
     expect(moved).not.toBeNull();
     expect(moved?.activity.extras.views.map((v) => v.identityKey)).toEqual([FILE_A.identityKey]);
     expect(moved?.activity.extras.activeKey).toBe(FILE_A.identityKey);
-    expect(moved?.resources.panes[0].views.map((v) => v.identityKey)).toEqual([
+    expect(resourcePanes(moved!.resources)[0]?.views.map((v) => v.identityKey)).toEqual([
       TERM_VIEW.identityKey,
     ]);
 
@@ -359,7 +354,7 @@ describe("dockCommands layout reducer and keyboard actions", () => {
     ).toBeNull();
   });
 
-  it("caps resources at 2 panes and auto-collapses the 2nd pane back to 1 when emptied", () => {
+  it("splits until the pane cap and auto-collapses an emptied pane", () => {
     const registry = createTestRegistry();
     const singleViewLayout = layoutWithResources([FILE_A]);
 
@@ -379,14 +374,16 @@ describe("dockCommands layout reducer and keyboard actions", () => {
       { kind: "split-resources", identityKey: GIT_VIEW.identityKey, orientation: "vertical" },
       registry,
     );
-    expect(split?.resources.panes).toHaveLength(2);
-    expect(split?.resources.splitOrientation).toBe("vertical");
-    expect(split?.resources.panes[0].views.map((v) => v.identityKey)).toEqual([FILE_A.identityKey]);
-    expect(split?.resources.panes[1]?.views.map((v) => v.identityKey)).toEqual([
+    expect(resourcePanes(split!.resources)).toHaveLength(2);
+    expect(split?.resources.root).toMatchObject({ kind: "split", orientation: "vertical" });
+    expect(resourcePanes(split!.resources)[0]?.views.map((v) => v.identityKey)).toEqual([
+      FILE_A.identityKey,
+    ]);
+    expect(resourcePanes(split!.resources)[1]?.views.map((v) => v.identityKey)).toEqual([
       GIT_VIEW.identityKey,
     ]);
 
-    // Attempting to split pane 1 into a 3rd pane is rejected (capped at 2 panes).
+    // A pane with one view cannot split further, even when another pane exists.
     expect(
       applyDockCommandToLayout(
         split!,
@@ -394,13 +391,12 @@ describe("dockCommands layout reducer and keyboard actions", () => {
         registry,
       ),
     ).toBeNull();
-    expect(
-      applyDockCommandToLayout(
-        layoutWithResources([FILE_A, FILE_B], [GIT_VIEW]),
-        { kind: "split-resources", identityKey: FILE_B.identityKey, orientation: "horizontal" },
-        registry,
-      ),
-    ).toBeNull();
+    const nested = applyDockCommandToLayout(
+      layoutWithResources([FILE_A, FILE_B], [GIT_VIEW]),
+      { kind: "split-resources", identityKey: FILE_B.identityKey, orientation: "horizontal" },
+      registry,
+    );
+    expect(resourcePanes(nested!.resources)).toHaveLength(3);
 
     // Closing the last view in pane 1 automatically merges back to 1 pane.
     const merged = applyDockCommandToLayout(
@@ -412,8 +408,8 @@ describe("dockCommands layout reducer and keyboard actions", () => {
       },
       registry,
     );
-    expect(merged?.resources.panes).toHaveLength(1);
-    expect(merged?.resources.panes[0].views.map((v) => v.identityKey)).toEqual([
+    expect(resourcePanes(merged!.resources)).toHaveLength(1);
+    expect(resourcePanes(merged!.resources)[0]?.views.map((v) => v.identityKey)).toEqual([
       FILE_A.identityKey,
     ]);
     expect(merged?.resources.collapsed).toBe(false);
@@ -433,6 +429,7 @@ describe("dockCommands layout reducer and keyboard actions", () => {
       "move-to-activity",
       "split-resources",
       "split-resources-below",
+      "float-view",
       "move-tab-later",
       "close",
     ]);
@@ -447,6 +444,7 @@ describe("dockCommands layout reducer and keyboard actions", () => {
     expect(terminalActions.map((action) => action.id)).toEqual([
       "split-resources",
       "split-resources-below",
+      "float-view",
       "move-tab-earlier",
       "close",
     ]);
@@ -462,7 +460,34 @@ describe("dockCommands layout reducer and keyboard actions", () => {
     expect(splitActions.map((action) => action.id)).toEqual([
       "move-to-activity",
       "move-to-other-pane",
+      "float-view",
       "close",
+    ]);
+  });
+
+  it("floats a view out of a pane and docks it back without duplicating it", () => {
+    const registry = createTestRegistry();
+    const layout = layoutWithResources([FILE_A, FILE_B]);
+    const floated = applyDockCommandToLayout(
+      layout,
+      { kind: "float-view", identityKey: FILE_B.identityKey },
+      registry,
+    );
+    expect(resourcePanes(floated!.resources)[0]?.views.map((view) => view.identityKey)).toEqual([
+      FILE_A.identityKey,
+    ]);
+    expect(floated?.floating.map((pane) => pane.viewGroup.views[0]?.identityKey)).toEqual([
+      FILE_B.identityKey,
+    ]);
+    const docked = applyDockCommandToLayout(
+      floated!,
+      { kind: "dock-back", identityKey: FILE_B.identityKey },
+      registry,
+    );
+    expect(docked?.floating).toEqual([]);
+    expect(resourcePanes(docked!.resources)[0]?.views.map((view) => view.identityKey)).toEqual([
+      FILE_A.identityKey,
+      FILE_B.identityKey,
     ]);
   });
 });
