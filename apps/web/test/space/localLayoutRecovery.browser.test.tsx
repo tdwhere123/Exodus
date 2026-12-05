@@ -12,6 +12,7 @@ import {
   type LocalLayoutRecoveryCopy,
   type SpaceLayoutServerPort,
   type SpaceStore,
+  type StorageLike,
 } from "~/space/spaceStore";
 
 const FILE_REF = { kind: "file" as const, projectId: "proj-1" as ProjectId, path: "README.md" };
@@ -50,10 +51,7 @@ function documentHas(document: LocalLayoutRecoveryCopy["document"], path: string
   );
 }
 
-async function openConflict(
-  storage: ReturnType<typeof memoryStorage> | Storage,
-  path = "README.md",
-) {
+async function openConflict(storage: StorageLike, path = "README.md") {
   const store = createSpaceStore({ storage, persistDebounceMs: 0 });
   const before = store.getSnapshot();
   const serverLayout = {
@@ -226,6 +224,98 @@ describe("local layout recovery", () => {
       expect(new Set(labels).size).toBe(2);
       expect(labels.every((label) => label !== undefined && label !== "Local copy")).toBe(true);
       reopened.dispose();
+    } finally {
+      first.detach();
+      second.detach();
+      first.store.dispose();
+      second.store.dispose();
+      clearShared();
+    }
+  });
+
+  it("keeps both copies selectable after two windows save from the same generation", async () => {
+    const clearShared = () => {
+      const keys: string[] = [];
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index);
+        if (
+          key === "exodus:spaces:v1" ||
+          key === "exodus:disabled-views:v1" ||
+          key === "exodus:space-layout-conflict:v1" ||
+          key === "exodus:space-layout-pending:v1" ||
+          key?.startsWith("exodus:space-layout-recovery:v1")
+        ) {
+          keys.push(key);
+        }
+      }
+      for (const key of keys) localStorage.removeItem(key);
+    };
+    clearShared();
+    let nested = false;
+    let secondKeep: (() => boolean) | null = null;
+    const shared = {
+      getItem: (key: string) => localStorage.getItem(key),
+      setItem: (key: string, value: string) => {
+        if (key === "exodus:space-layout-recovery:v1" && !nested && secondKeep) {
+          nested = true;
+          expect(secondKeep()).toBe(true);
+        }
+        localStorage.setItem(key, value);
+      },
+      get length() {
+        return localStorage.length;
+      },
+      key: (index: number) => localStorage.key(index),
+    };
+    const first = await openConflict(shared, "README.md");
+    const second = await openConflict(shared, "NOTES.md");
+    secondKeep = () => second.store.keepLocalLayout();
+    try {
+      expect(first.store.keepLocalLayout()).toBe(true);
+      expect(nested).toBe(true);
+      expect(first.store.getSnapshot().layoutRecoveryFeedback).toBe("saved");
+      expect(second.store.getSnapshot().layoutRecoveryFeedback).toBe("saved");
+      first.detach();
+      second.detach();
+      first.store.dispose();
+      second.store.dispose();
+
+      const left = createSpaceStore({ storage: localStorage, persistDebounceMs: 0 });
+      const right = createSpaceStore({ storage: localStorage, persistDebounceMs: 0 });
+      const copies = left.getSnapshot().localRecoveries;
+      const savedIds = copies.map((copy) => copy.id);
+      expect(copies).toHaveLength(2);
+      expect(copies.some((copy) => documentHas(copy.document, "README.md"))).toBe(true);
+      expect(copies.some((copy) => documentHas(copy.document, "NOTES.md"))).toBe(true);
+      expect(right.getSnapshot().localRecoveries.map((copy) => copy.id)).toEqual(savedIds);
+      await using _screen = await render(
+        <div>
+          <div data-testid="window-a">
+            <LayoutChrome store={left} />
+          </div>
+          <div data-testid="window-b">
+            <LayoutChrome store={right} />
+          </div>
+        </div>,
+        { router: false },
+      );
+      const copyTestId = (index: number, id: string) =>
+        index === 0 ? "space-restore-local-copy" : `space-restore-local-copy-${id}`;
+      for (const windowId of ["window-a", "window-b"]) {
+        await userEvent.click(page.getByTestId(windowId).getByTestId("space-switcher-trigger"));
+        for (const [index, copy] of copies.entries()) {
+          const button = page.getByTestId(copyTestId(index, copy.id));
+          await expect.element(button).toBeVisible();
+          await userEvent.click(button);
+        }
+        await userEvent.click(page.getByTestId(windowId).getByTestId("space-switcher-trigger"));
+      }
+      for (const store of [left, right]) {
+        const ids = new Set(store.getSnapshot().localRecoveries.map((copy) => copy.id));
+        expect(savedIds.every((id) => ids.has(id))).toBe(true);
+      }
+      left.dispose();
+      right.dispose();
     } finally {
       first.detach();
       second.detach();

@@ -284,53 +284,95 @@ function recoveryCopy(value: unknown, fallbackId: string): LocalLayoutRecovery |
   return { id, document, conflictRevision: record.conflictRevision, remote, savedAt };
 }
 
-function readRecoveryRecord(storage: SpaceStorageLike): {
+function listStorageKeys(storage: SpaceStorageLike): readonly string[] | null {
+  const listed = storage as { length?: unknown; key?: (index: number) => string | null };
+  if (typeof listed.length !== "number" || typeof listed.key !== "function") return null;
+  const keys: string[] = [];
+  for (let index = 0; index < listed.length; index += 1) {
+    const key = listed.key(index);
+    if (key) keys.push(key);
+  }
+  return keys;
+}
+
+function readRecoveryIndex(storage: SpaceStorageLike): {
   readonly generation: number;
-  readonly copies: readonly LocalLayoutRecovery[];
+  readonly ids: readonly string[] | null;
+  readonly embedded: readonly LocalLayoutRecovery[];
 } {
   const raw = storage.getItem(LAYOUT_RECOVERY_KEY);
-  if (!raw) return { generation: 0, copies: [] };
+  if (!raw) return { generation: 0, ids: null, embedded: [] };
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return { generation: 0, copies: [] };
+    return { generation: 0, ids: null, embedded: [] };
   }
-  if (typeof parsed !== "object" || parsed === null) return { generation: 0, copies: [] };
+  if (typeof parsed !== "object" || parsed === null) return { generation: 0, ids: null, embedded: [] };
   const record = parsed as {
     version?: unknown;
     generation?: unknown;
     ids?: unknown;
     copies?: unknown;
-    document?: unknown;
   };
   if (record.version === 3 && Array.isArray(record.ids)) {
-    const generation = typeof record.generation === "number" ? record.generation : 0;
-    const copies = record.ids.flatMap((id) => {
-      if (typeof id !== "string" || id.length === 0) return [];
-      const copyRaw = storage.getItem(`${LAYOUT_RECOVERY_COPY_PREFIX}${id}`);
-      if (!copyRaw) return [];
-      try {
-        const decoded = recoveryCopy(JSON.parse(copyRaw), id);
-        return decoded ? [decoded] : [];
-      } catch {
-        return [];
-      }
-    });
-    return { generation, copies };
+    return {
+      generation: typeof record.generation === "number" ? record.generation : 0,
+      ids: record.ids.filter((id): id is string => typeof id === "string" && id.length > 0),
+      embedded: [],
+    };
   }
   if (record.version === 2 && Array.isArray(record.copies)) {
     return {
       generation: 0,
-      copies: record.copies.flatMap((copy, index) => {
+      ids: null,
+      embedded: record.copies.flatMap((copy, index) => {
         const decoded = recoveryCopy(copy, `recovery-${index + 1}`);
         return decoded ? [decoded] : [];
       }),
     };
   }
-  if (record.version !== 1) return { generation: 0, copies: [] };
+  if (record.version !== 1) return { generation: 0, ids: null, embedded: [] };
   const decoded = recoveryCopy(record, "recovery-1");
-  return { generation: 0, copies: decoded ? [decoded] : [] };
+  return { generation: 0, ids: null, embedded: decoded ? [decoded] : [] };
+}
+
+function readRecoveryCopy(storage: SpaceStorageLike, id: string): LocalLayoutRecovery | null {
+  const raw = storage.getItem(`${LAYOUT_RECOVERY_COPY_PREFIX}${id}`);
+  if (!raw) return null;
+  try {
+    return recoveryCopy(JSON.parse(raw), id);
+  } catch {
+    return null;
+  }
+}
+
+function readRecoveryRecord(storage: SpaceStorageLike): {
+  readonly generation: number;
+  readonly copies: readonly LocalLayoutRecovery[];
+} {
+  const index = readRecoveryIndex(storage);
+  const byId = new Map<string, LocalLayoutRecovery>();
+  const enumerated = listStorageKeys(storage);
+  if (enumerated) {
+    for (const key of enumerated) {
+      if (!key.startsWith(LAYOUT_RECOVERY_COPY_PREFIX)) continue;
+      const copy = readRecoveryCopy(storage, key.slice(LAYOUT_RECOVERY_COPY_PREFIX.length));
+      if (copy) byId.set(copy.id, copy);
+    }
+  } else if (index.ids) {
+    for (const id of index.ids) {
+      const copy = readRecoveryCopy(storage, id);
+      if (copy) byId.set(copy.id, copy);
+    }
+  }
+  for (const copy of index.embedded) {
+    if (!byId.has(copy.id)) byId.set(copy.id, copy);
+  }
+  const copies = [...byId.values()].sort(
+    (left, right) => left.savedAt - right.savedAt || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+  );
+  return { generation: index.generation, copies };
 }
 
 function readLocalRecoveries(storage: SpaceStorageLike | null): LocalLayoutRecovery[] {
@@ -533,6 +575,25 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     return storage.getItem(`${LAYOUT_RECOVERY_COPY_PREFIX}${copy.id}`) === serialized;
   };
 
+  const publishRecoveryIndex = (copies: readonly LocalLayoutRecovery[]): boolean => {
+    if (!storage) return false;
+    const generation = readRecoveryIndex(storage).generation + 1;
+    try {
+      storage.setItem(
+        LAYOUT_RECOVERY_KEY,
+        JSON.stringify({
+          version: 3,
+          generation,
+          ids: copies.map((copy) => copy.id),
+        }),
+      );
+    } catch {
+      return false;
+    }
+    const afterIds = new Set(readRecoveryRecord(storage).copies.map((copy) => copy.id));
+    return copies.every((copy) => afterIds.has(copy.id));
+  };
+
   const persistRecovery = (next: {
     readonly document: MergeableSpaceDocument;
     readonly conflictRevision: number;
@@ -541,45 +602,50 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     if (!storage) return false;
     const key = recoveryKey(next.document);
     if (!key) return false;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const before = readRecoveryRecord(storage);
-      const existing = before.copies.find((copy) => recoveryKey(copy.document) === key);
-      const saved: LocalLayoutRecovery = {
-        id: existing?.id ?? randomUUID(),
-        document: next.document,
-        conflictRevision: next.conflictRevision,
-        remote: next.remote,
-        savedAt: existing && existing.savedAt > 0 ? existing.savedAt : Date.now(),
-      };
-      const keptCopies = before.copies.filter((copy) => copy.id !== saved.id);
-      for (const copy of keptCopies) {
-        if (storage.getItem(`${LAYOUT_RECOVERY_COPY_PREFIX}${copy.id}`) !== null) continue;
-        if (!writeRecoveryCopy(copy)) return false;
-      }
-      if (!writeRecoveryCopy(saved)) return false;
-      const ids = [...keptCopies.map((copy) => copy.id), saved.id];
-      const generation = before.generation + 1;
-      try {
-        storage.setItem(
-          LAYOUT_RECOVERY_KEY,
-          JSON.stringify({ version: 3, generation, ids }),
-        );
-      } catch {
-        return false;
-      }
-      const after = readRecoveryRecord(storage);
-      const afterIds = new Set(after.copies.map((copy) => copy.id));
-      const own = after.copies.find((copy) => copy.id === saved.id);
-      const ownKept = own !== undefined && recoveryKey(own.document) === key;
-      const previousKept = before.copies.every((copy) => afterIds.has(copy.id));
-      const indexKept = ids.every((id) => afterIds.has(id));
-      // A fresh read must still contain every copy from before this write.
-      // Equality with the bytes just written would accept a table that dropped another window.
-      if (after.generation !== generation || !ownKept || !previousKept || !indexKept) continue;
-      localRecoveries = [...after.copies];
-      return true;
+    const before = readRecoveryRecord(storage);
+    const existing = before.copies.find((copy) => recoveryKey(copy.document) === key);
+    const saved: LocalLayoutRecovery = {
+      id: existing?.id ?? randomUUID(),
+      document: next.document,
+      conflictRevision: next.conflictRevision,
+      remote: next.remote,
+      savedAt: existing && existing.savedAt > 0 ? existing.savedAt : Date.now(),
+    };
+    for (const copy of before.copies) {
+      if (copy.id === saved.id) continue;
+      if (storage.getItem(`${LAYOUT_RECOVERY_COPY_PREFIX}${copy.id}`) !== null) continue;
+      if (!writeRecoveryCopy(copy)) return false;
     }
-    return false;
+    if (!writeRecoveryCopy(saved)) return false;
+    // The shared index is a cache rebuilt from the copy records. A writer that
+    // snapshotted an older generation retries instead of keeping that snapshot.
+    let indexCached = false;
+    for (let attempt = 0; attempt < 3 && !indexCached; attempt += 1) {
+      const merged = new Map<string, LocalLayoutRecovery>();
+      for (const copy of readRecoveryRecord(storage).copies) merged.set(copy.id, copy);
+      for (const copy of before.copies) merged.set(copy.id, copy);
+      merged.set(saved.id, saved);
+      indexCached = publishRecoveryIndex([...merged.values()]);
+    }
+    const after = readRecoveryRecord(storage);
+    const afterIds = new Set(after.copies.map((copy) => copy.id));
+    const own =
+      after.copies.find((copy) => copy.id === saved.id) ?? readRecoveryCopy(storage, saved.id);
+    const ownKept = own !== null && own !== undefined && recoveryKey(own.document) === key;
+    const previousKept = before.copies.every(
+      (copy) => afterIds.has(copy.id) || readRecoveryCopy(storage, copy.id) !== null,
+    );
+    if (!ownKept || !previousKept) return false;
+    const visible = new Map(after.copies.map((copy) => [copy.id, copy] as const));
+    if (own) visible.set(own.id, own);
+    for (const copy of before.copies) {
+      if (!visible.has(copy.id)) {
+        const stored = readRecoveryCopy(storage, copy.id);
+        if (stored) visible.set(stored.id, stored);
+      }
+    }
+    localRecoveries = [...visible.values()];
+    return true;
   };
 
   const overridesFrom = (
