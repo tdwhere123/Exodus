@@ -53,7 +53,19 @@ function JsonNumberField({
       value={draft ?? raw}
       readOnly={readOnly}
       onChange={(event) => {
-        setDraft(event.currentTarget.value);
+        const text = event.currentTarget.value;
+        const token = jsonNumberToken(text);
+        if (token === null) {
+          setDraft(text);
+          return;
+        }
+        const next = replaceJsonNumber(source, path, token);
+        if (next === null) {
+          setDraft(text);
+          return;
+        }
+        setDraft(null);
+        if (next !== source) onReplace(next);
       }}
       onBlur={() => {
         const text = draft;
@@ -62,7 +74,7 @@ function JsonNumberField({
         setDraft(null);
         if (token === null) return;
         const next = replaceJsonNumber(source, path, token);
-        if (next !== null) onReplace(next);
+        if (next !== null && next !== source) onReplace(next);
       }}
     />
   );

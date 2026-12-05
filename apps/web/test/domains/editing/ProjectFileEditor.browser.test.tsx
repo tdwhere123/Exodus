@@ -329,6 +329,32 @@ it("keeps a partial number while typing and commits the raw token", async () => 
   );
 });
 
+it("saves a focused number with the shortcut", async () => {
+  const editor = fixture();
+  editor.setDisk('{"huge":0,"name":"Ada"}\n');
+  await using screen = await render(editor.view({ relativePath: "data.json" }));
+  await screen.getByRole("button", { name: "Form", exact: true }).click();
+  const huge = screen.getByRole("textbox", { name: "huge" });
+  await huge.fill("1e309");
+  await expect.element(huge).toHaveValue("1e309");
+  await expect.element(screen.getByRole("img", { name: "Unsaved changes" })).toBeVisible();
+  await userEvent.keyboard("{Control>}s{/Control}");
+  expect(editor.writeFile).toHaveBeenCalledWith(
+    expect.objectContaining({ contents: '{"huge":1e309,"name":"Ada"}\n' }),
+  );
+
+  await expect
+    .element(screen.getByRole("img", { name: "Unsaved changes" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("textbox", { name: "name" }).fill("Grace");
+  await huge.fill("9007199254740993");
+  await expect.element(huge).toHaveValue("9007199254740993");
+  await userEvent.keyboard("{Control>}s{/Control}");
+  expect(editor.writeFile).toHaveBeenLastCalledWith(
+    expect.objectContaining({ contents: '{"huge":9007199254740993,"name":"Grace"}\n' }),
+  );
+});
+
 it("blocks save while json is not valid", async () => {
   const editor = fixture();
   editor.setDisk("{");
