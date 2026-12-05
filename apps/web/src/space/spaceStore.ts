@@ -31,7 +31,9 @@ import {
   createViewRef,
   DEFAULT_SPACE_ID,
   getActiveResourceView,
+  mergeSpaceDocuments,
   type FloatingBounds,
+  type MergeableSpaceDocument,
   type ResourcePresentation,
   type SpaceLayout,
   type SpaceRecord,
@@ -196,6 +198,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   // Bumps on every local publish. A receipt only confirms the snapshot that was sent.
   let localPublishSeq = 0;
   let ackedSeq = 0;
+  let confirmed: MergeableSpaceDocument | null = null;
   let sentRecords: Array<{
     readonly seq: number;
     readonly layoutJson: string;
@@ -398,8 +401,8 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
         return;
       }
       if (serverPort !== port || generation !== serverGeneration || applyingRemote) return;
-      if (result.status === "ok") receiveServerDocument(result.document, sentSeq);
-      else if (result.status === "conflict") receiveServerDocument(result.latest, sentSeq);
+      if (result.status === "ok") receiveServerDocument(result.document, sentSeq, "ok");
+      else if (result.status === "conflict") receiveServerDocument(result.latest, sentSeq, "conflict");
     });
   };
 
@@ -416,10 +419,95 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     return localPublishSeq > latest.seq;
   };
 
-  // Read, subscription, and the put result share this rule. An older snapshot or a
-  // conflicting document must not commit over local edits that were not in that snapshot.
-  const receiveServerDocument = (document: SpaceLayoutServerDocument, sentSeq: number | null) => {
+  const currentDocument = (): MergeableSpaceDocument => ({
+    activeSpaceId,
+    spaces,
+    viewOverrides: overrideRecord(),
+  });
+
+  const rememberConfirmed = () => {
+    confirmed = JSON.parse(JSON.stringify(currentDocument())) as MergeableSpaceDocument;
+    ackedSeq = localPublishSeq;
+  };
+
+  const currentMatchesSent = (seq: number) => {
+    const record = sentRecords.findLast((item) => item.seq === seq);
+    const json = JSON.stringify({ version: 3, activeSpaceId, spaces });
+    return record?.layoutJson === json && record.overridesJson === JSON.stringify(overrideRecord());
+  };
+
+  const canonicalDocument = (document: MergeableSpaceDocument): MergeableSpaceDocument | null => {
+    const decoded = decodePersistedSpaces(
+      JSON.stringify({ version: 3, activeSpaceId: document.activeSpaceId, spaces: document.spaces }),
+    );
+    return decoded
+      ? { activeSpaceId: decoded.activeSpaceId, spaces: decoded.spaces, viewOverrides: document.viewOverrides }
+      : null;
+  };
+
+  const adoptDocument = (
+    decoded: { readonly activeSpaceId: string; readonly spaces: readonly SpaceRecord[] },
+    remoteOverrides: Record<string, boolean>,
+    sameOverrides: boolean,
+    revision: number,
+  ) => {
+    serverRevision = revision;
+    applyingRemote = true;
+    spaces = [...decoded.spaces];
+    activeSpaceId = decoded.activeSpaceId;
+    if (!sameOverrides) {
+      viewAvailabilityOverrides = remoteOverrides;
+      persistence.saveViewOverrides(viewAvailabilityOverrides);
+    }
+    commit(true);
+    applyingRemote = false;
+    rememberConfirmed();
+  };
+
+  const reconcileUnconfirmed = (
+    remote: MergeableSpaceDocument,
+    revision: number,
+    ackIfServerHasMerge: boolean,
+  ) => {
+    if (revision > serverRevision) serverRevision = revision;
+    const base = confirmed ? canonicalDocument(confirmed) : null;
+    const local = canonicalDocument(currentDocument());
+    const remoteDocument = canonicalDocument(remote);
+    const merged =
+      base && local && remoteDocument ? mergeSpaceDocuments(base, local, remoteDocument) : null;
+    if (!merged || !local) return;
+    const mergedJson = JSON.stringify(merged);
+    if (mergedJson !== JSON.stringify(local)) {
+      applyingRemote = true;
+      spaces = [...merged.spaces];
+      activeSpaceId = merged.activeSpaceId;
+      if (JSON.stringify(merged.viewOverrides) !== JSON.stringify(overrideRecord())) {
+        viewAvailabilityOverrides = { ...merged.viewOverrides };
+        persistence.saveViewOverrides(viewAvailabilityOverrides);
+      }
+      commit(true);
+      applyingRemote = false;
+    }
+    if (mergedJson !== JSON.stringify(remoteDocument)) retryUnconfirmed();
+    else if (ackIfServerHasMerge) rememberConfirmed();
+  };
+
+  const receiveServerDocument = (
+    document: SpaceLayoutServerDocument,
+    sentSeq: number | null,
+    origin: "ok" | "conflict" | "snapshot",
+  ) => {
     if (applyingRemote || document.revision < serverRevision) return;
+    if (
+      origin === "ok" &&
+      sentSeq !== null &&
+      sentSeq === localPublishSeq &&
+      currentMatchesSent(sentSeq)
+    ) {
+      if (document.revision > serverRevision) serverRevision = document.revision;
+      rememberConfirmed();
+      return;
+    }
     const decoded =
       document.layout.version === 1 ||
       document.layout.version === 2 ||
@@ -439,6 +527,12 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     for (const [key, value] of Object.entries(document.viewOverrides)) {
       if (typeof value === "boolean") remoteOverrides[key] = value;
     }
+    const remoteDocument: MergeableSpaceDocument = {
+      activeSpaceId: decoded.activeSpaceId,
+      spaces: decoded.spaces,
+      viewOverrides: remoteOverrides,
+    };
+    const localDocument = currentDocument();
     const remoteSpacesJson = JSON.stringify({
       version: 3,
       activeSpaceId: decoded.activeSpaceId,
@@ -446,37 +540,37 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     });
     const localSpacesJson = JSON.stringify({ version: 3, activeSpaceId, spaces });
     const remoteOverridesJson = JSON.stringify(remoteOverrides);
-    const sameOverrides = remoteOverridesJson === JSON.stringify(overrideRecord());
-    if (remoteSpacesJson === localSpacesJson && sameOverrides) {
-      serverRevision = document.revision;
-      ackedSeq = localPublishSeq;
+    const sameOverrides = remoteOverridesJson === JSON.stringify(localDocument.viewOverrides);
+    const lastSendConflict =
+      origin === "conflict" &&
+      sentSeq !== null &&
+      sentSeq === localPublishSeq &&
+      !hasEditsSinceLastSend();
+    if (remoteSpacesJson === localSpacesJson && sameOverrides && !lastSendConflict) {
+      if (document.revision > serverRevision) serverRevision = document.revision;
+      rememberConfirmed();
       return;
     }
     const rawLayoutJson = JSON.stringify(document.layout);
     const olderSnapshot =
-      sentRecords.some(
+      !lastSendConflict &&
+      (sentRecords.some(
         (record) =>
           record.seq < localPublishSeq &&
           record.layoutJson === rawLayoutJson &&
           record.overridesJson === remoteOverridesJson,
       ) ||
-      (sentSeq !== null && sentSeq !== localPublishSeq);
-    if (olderSnapshot || hasEditsSinceLastSend()) {
+        (sentSeq !== null && sentSeq !== localPublishSeq && origin !== "snapshot"));
+    if (olderSnapshot) {
       if (document.revision > serverRevision) serverRevision = document.revision;
       retryUnconfirmed();
       return;
     }
-    serverRevision = document.revision;
-    applyingRemote = true;
-    spaces = [...decoded.spaces];
-    activeSpaceId = decoded.activeSpaceId;
-    if (!sameOverrides) {
-      viewAvailabilityOverrides = remoteOverrides;
-      persistence.saveViewOverrides(viewAvailabilityOverrides);
+    if (lastSendConflict || hasEditsSinceLastSend() || localPublishSeq > ackedSeq) {
+      reconcileUnconfirmed(remoteDocument, document.revision, !lastSendConflict);
+      return;
     }
-    commit(true);
-    applyingRemote = false;
-    ackedSeq = localPublishSeq;
+    adoptDocument(decoded, remoteOverrides, sameOverrides, document.revision);
   };
 
   const appendCustomSpace = (name: string, saved: SpaceLayout, activate = true): SpaceRecord => {
@@ -671,13 +765,14 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       serverPort = port;
       serverRevision = 0;
       ackedSeq = 0;
+      confirmed = null;
       sentRecords = [];
       lastRetry = null;
       if (!port) return () => {};
       const generation = serverGeneration;
       let cancelled = false;
       const onDocument = (document: SpaceLayoutServerDocument) => {
-        if (!cancelled && generation === serverGeneration) receiveServerDocument(document, null);
+        if (!cancelled && generation === serverGeneration) receiveServerDocument(document, null, "snapshot");
       };
       const unsubscribe = port.subscribe(onDocument);
       void port.read().then(

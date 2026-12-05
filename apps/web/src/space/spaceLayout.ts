@@ -366,3 +366,89 @@ export function findViewRefInLayout(layout: SpaceLayout, identityKey: string): V
       return null;
   }
 }
+
+const SAVED_AREAS = ["navigation", "activity", "resources", "floating", "composer"] as const;
+
+function sameJson(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+/** Keeps a side that did not change and either side when they agree. Both sides changing disagrees. */
+function pickUnchanged<T>(base: T, local: T, remote: T): { readonly value: T; readonly conflict: boolean } {
+  if (sameJson(local, remote)) return { value: local, conflict: false };
+  if (sameJson(local, base)) return { value: remote, conflict: false };
+  if (sameJson(remote, base)) return { value: local, conflict: false };
+  return { value: local, conflict: true };
+}
+
+function mergeSavedLayout(
+  base: SpaceLayout,
+  local: SpaceLayout,
+  remote: SpaceLayout,
+): SpaceLayout | null {
+  const saved: { -readonly [Key in keyof SpaceLayout]: SpaceLayout[Key] } = { ...local, version: 3 };
+  for (const area of SAVED_AREAS) {
+    const picked = pickUnchanged(base[area], local[area], remote[area]);
+    if (picked.conflict) return null;
+    saved[area] = picked.value;
+  }
+  return saved;
+}
+
+function mergeSpaceRecord(base: SpaceRecord, local: SpaceRecord, remote: SpaceRecord): SpaceRecord | null {
+  const name = pickUnchanged(base.name, local.name, remote.name);
+  const isDefault = pickUnchanged(base.isDefault, local.isDefault, remote.isDefault);
+  const saved = mergeSavedLayout(base.saved, local.saved, remote.saved);
+  if (name.conflict || isDefault.conflict || !saved) return null;
+  return { id: local.id, name: name.value, isDefault: isDefault.value, saved };
+}
+
+export interface MergeableSpaceDocument {
+  readonly activeSpaceId: string;
+  readonly spaces: readonly SpaceRecord[];
+  readonly viewOverrides: Readonly<Record<string, boolean>>;
+}
+
+/**
+ * Three-way merge of two windows that edited different areas of one confirmed document.
+ * Returns null when an area changed on both sides.
+ */
+export function mergeSpaceDocuments(
+  base: MergeableSpaceDocument,
+  local: MergeableSpaceDocument,
+  remote: MergeableSpaceDocument,
+): MergeableSpaceDocument | null {
+  const activeSpaceId = pickUnchanged(base.activeSpaceId, local.activeSpaceId, remote.activeSpaceId);
+  const viewOverrides = pickUnchanged(base.viewOverrides, local.viewOverrides, remote.viewOverrides);
+  if (activeSpaceId.conflict || viewOverrides.conflict) return null;
+  const baseById = new Map(base.spaces.map((space) => [space.id, space]));
+  const localById = new Map(local.spaces.map((space) => [space.id, space]));
+  const remoteById = new Map(remote.spaces.map((space) => [space.id, space]));
+  const ids = local.spaces.map((space) => space.id);
+  for (const space of remote.spaces) {
+    if (!localById.has(space.id)) ids.push(space.id);
+  }
+  const spaces: SpaceRecord[] = [];
+  for (const id of ids) {
+    const baseSpace = baseById.get(id);
+    const localSpace = localById.get(id);
+    const remoteSpace = remoteById.get(id);
+    if (localSpace && remoteSpace) {
+      const merged = baseSpace
+        ? mergeSpaceRecord(baseSpace, localSpace, remoteSpace)
+        : sameJson(localSpace, remoteSpace)
+          ? localSpace
+          : null;
+      if (!merged) return null;
+      spaces.push(merged);
+      continue;
+    }
+    const sole = localSpace ?? remoteSpace;
+    if (!sole || !baseSpace) {
+      if (sole) spaces.push(sole);
+      continue;
+    }
+    if (!sameJson(baseSpace, sole)) return null;
+  }
+  return { activeSpaceId: activeSpaceId.value, spaces, viewOverrides: viewOverrides.value };
+}
