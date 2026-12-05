@@ -85,9 +85,8 @@ function runChromeAction(window: Electron.BrowserWindow, action: string): boolea
   else if (action === "toggleAlwaysOnTop") window.setAlwaysOnTop(!window.isAlwaysOnTop());
   else if (action === "hide-quick-composer") {
     const record = shellRecordByWebContents(window.webContents.id);
-    if (record?.role === "quick-composer" && shellCatalog().residence().autoHideQuickComposer) {
-      window.hide();
-    }
+    // Host hide recomputes quit. Hiding this BrowserWindow alone leaves no closed event.
+    if (record?.role === "quick-composer") shellHost()?.hideQuickComposer();
   } else if (action === "merge-popout") shellHost()?.mergePopout(window.webContents.id);
   else if (action === "focus-quick-composer") shellHost()?.focusQuickComposer();
   return window.isDestroyed() ? false : window.isMaximized();
