@@ -275,6 +275,37 @@ function rankTrackedEvents(
   };
 }
 
+function packOwedQueue(
+  owedIds: ReadonlyArray<string>,
+  owedEvents: ReadonlyArray<TrackedCalendarEvent>,
+): string {
+  const pack = (ids: ReadonlyArray<string>, known: ReadonlyArray<TrackedCalendarEvent>) => packCursor({
+    sync: null,
+    etag: null,
+    modified: null,
+    ctag: null,
+    known,
+    reminded: [],
+    owedReminders: ids,
+    hrefs: [],
+    trimmed: true,
+    detail: "compact",
+    sourceIndex: [],
+  });
+  // Every undelivered id stays with the events that still fit. A shorter event
+  // list clears the sync token so the next read can see those events again.
+  for (let count = owedEvents.length; count >= 0; count -= 1) {
+    const encoded = pack(owedIds, owedEvents.slice(0, count));
+    if (encoded.length <= CURSOR_LIMIT) return encoded;
+  }
+  // The ids themselves exceed the cursor. Keep a page; the collector queues the rest.
+  for (let count = owedIds.length - 1; count >= 1; count -= 1) {
+    const encoded = pack(owedIds.slice(0, count), []);
+    if (encoded.length <= CURSOR_LIMIT) return encoded;
+  }
+  return pack([], []);
+}
+
 export function encodeCalendarCursor(state: CalendarCursorState): string {
   const retainKeys = state.retainKeys === undefined ? undefined : new Set(state.retainKeys);
   const ranked = rankTrackedEvents(state.known, state.owedReminders, retainKeys);
@@ -362,35 +393,13 @@ export function encodeCalendarCursor(state: CalendarCursorState): string {
       if (encoded !== null) return encoded;
     }
     const encoded = fit(kept, keptOwed, "compact", false, false, false);
-    if (encoded !== null) return encoded;
+    // A shorter event list must not drop part of the owed queue.
+    if (encoded !== null && keptOwed.length === ranked.owedReminders.length) return encoded;
   }
-  const owedKept = ranked.known.filter((item) => owesReminder(item, ranked.owedReminders));
-  for (let count = owedKept.length; count >= 1; count -= 1) {
-    const kept = owedKept.slice(0, count);
-    const owedIds = ranked.owedReminders.filter((id) => kept.some((item) => owesReminder(item, [id])));
-    const encoded = packCursor({
-      ...cleared,
-      known: kept,
-      reminded: [],
-      owedReminders: owedIds,
-      hrefs: [],
-      trimmed: true,
-      detail: "compact",
-      sourceIndex: [],
-    });
-    if (encoded.length <= CURSOR_LIMIT) return encoded;
-  }
-  return JSON.stringify({
-    sync: null,
-    etag: null,
-    modified: null,
-    ctag: null,
-    known: [],
-    reminded: [],
-    owedReminders: [],
-    hrefs: [],
-    trimmed: true,
-  });
+  return packOwedQueue(
+    ranked.owedReminders,
+    ranked.known.filter((item) => owesReminder(item, ranked.owedReminders)),
+  );
 }
 
 function observedInstant(iso: string): ObservationInstant {
@@ -499,6 +508,7 @@ export function diffCalendarEvents(input: {
   readonly window: CalendarWindow;
   readonly observedAt: ObservationInstant;
   readonly maxFacts: number;
+  readonly seenRevisions?: ReadonlyMap<string, string>;
 }): {
   readonly facts: ReadonlyArray<NormalizedObservationFactInput>;
   readonly cursor: CalendarCursorState;
@@ -506,6 +516,7 @@ export function diffCalendarEvents(input: {
   readonly gapReason: "sync_token_gone" | "cursor_bounded" | null;
 } {
   const facts: NormalizedObservationFactInput[] = [];
+  const carriedOwed = new Set(input.previous.owedReminders);
   const base = new Map(input.previous.known.map((item) => [item.key, item]));
   const sourceIndex = new Map(input.previous.sourceIndex.map((item) => [item.sourceId, item]));
   for (const [sourceId, item] of [...sourceIndex]) {
@@ -526,12 +537,18 @@ export function diffCalendarEvents(input: {
       const prior = base.get(event.key);
       const revision = eventRevision(event);
       const visible = overlapsWindow(event, input.window) || prior !== undefined;
-      const needsFact = prior?.revision !== revision && visible;
+      const seenRevision = input.seenRevisions?.get(event.key);
+      const baselineRevision = prior?.revision ?? seenRevision;
+      // The create was already delivered. The event was only absent because the cursor page dropped it.
+      const recoveringOwed = prior === undefined
+        && seenRevision === undefined
+        && carriedOwed.has(reminderIdentity(event.key, event.startsAt));
+      const needsFact = baselineRevision !== revision && visible && !recoveringOwed;
       if (needsFact && facts.length >= input.maxFacts) {
         owed = true;
         return;
       }
-      if (needsFact) facts.push(factFor(event, factKind(event, prior?.revision), observedInstant(event.startsAt)));
+      if (needsFact) facts.push(factFor(event, factKind(event, baselineRevision), observedInstant(event.startsAt)));
       const tracked = trackEvent(event);
       base.set(event.key, tracked);
       if (tracked.sourceId !== null) {
@@ -598,7 +615,6 @@ export function diffCalendarEvents(input: {
       hrefByKey.delete(key);
     }
   }
-  const carriedOwed = new Set(input.previous.owedReminders);
   const nextReminded: string[] = [];
   const nextOwed: string[] = [];
   // An unsent reminder stays owed until it is sent, cancelled, or rescheduled.
