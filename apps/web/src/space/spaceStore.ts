@@ -164,7 +164,7 @@ export interface SpaceStore {
   setViewKindEnabled(kind: ResourceRefKind, enabled: boolean): boolean;
   flushPersistence(): void;
   keepLocalLayout(): boolean;
-  chooseSavedLayout(): boolean;
+  replaceSharedLayout(): boolean;
   attachServer(port: SpaceLayoutServerPort | null): () => void;
   dispose(): void;
 }
@@ -485,18 +485,15 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     return record;
   };
 
-  const publishServer = () => {
+  const enqueuePut = (expectedRevision: () => number) => {
     const port = serverPort;
-    // An unresolved conflict stays local. Publishing the whole layout at the
-    // remote revision would overwrite the other window.
-    if (!port || applyingRemote || layoutConflict !== null) return;
+    if (!port || applyingRemote) return;
     const generation = serverGeneration;
     serverChain = serverChain.then(async () => {
       if (serverPort !== port || generation !== serverGeneration || applyingRemote) return;
-      // Read the confirmed revision and the current document at send time. An edit that
-      // landed while an older put was in flight must not reuse that put's expected revision.
+      // Read the revision and the document at send time. An edit that landed while an
+      // older put was in flight must not reuse that put's expected revision.
       const sentSeq = localPublishSeq;
-      const expectedRevision = serverRevision;
       const layout = { version: 3, activeSpaceId, spaces } as unknown as Record<string, unknown>;
       const viewOverrides = overrideRecord();
       sentRecords = [
@@ -509,7 +506,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       ];
       let result: Awaited<ReturnType<SpaceLayoutServerPort["put"]>>;
       try {
-        result = await port.put({ expectedRevision, layout, viewOverrides });
+        result = await port.put({ expectedRevision: expectedRevision(), layout, viewOverrides });
       } catch {
         return;
       }
@@ -517,6 +514,23 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       if (result.status === "ok") receiveServerDocument(result.document, sentSeq, "ok");
       else if (result.status === "conflict") receiveServerDocument(result.latest, sentSeq, "conflict");
     });
+  };
+
+  const publishServer = () => {
+    // An unresolved conflict stays local. Publishing the whole layout at the
+    // remote revision would overwrite the other window.
+    if (!serverPort || applyingRemote || layoutConflict !== null) return;
+    enqueuePut(() => serverRevision);
+  };
+
+  const persistLocalSpaces = () => {
+    persistence.scheduleSpacesSave(
+      () => ({ version: 3 as const, activeSpaceId, spaces }),
+      decodeCollection,
+    );
+    revision += 1;
+    snapshot = buildSnapshot();
+    for (const listener of listeners) listener();
   };
 
   const retryUnconfirmed = () => {
@@ -907,30 +921,37 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     },
     flushPersistence: persistence.flush,
     keepLocalLayout: () => {
-      if (!layoutConflict) return false;
-      if (localPublishSeq <= ackedSeq) localPublishSeq = ackedSeq + 1;
-      markPending();
-      snapshot = buildSnapshot();
-      for (const listener of listeners) listener();
-      return true;
-    },
-    chooseSavedLayout: () => {
       const conflict = layoutConflict;
       if (!conflict) return false;
-      const decoded = canonicalDocument(conflict.remote);
-      if (!decoded) return false;
-      noteSaveBase(conflict.revision);
-      persistConflict(null);
-      writePending(false);
-      ackedSeq = localPublishSeq;
-      applyingRemote = true;
-      spaces = [...decoded.spaces];
-      activeSpaceId = decoded.activeSpaceId;
-      viewAvailabilityOverrides = { ...decoded.viewOverrides };
+      const remote = canonicalDocument(conflict.remote);
+      const active = spaces.find((space) => space.id === activeSpaceId);
+      if (!remote || !active) return false;
+      const copy: SpaceRecord = {
+        id: nextCustomSpaceId(remote.spaces),
+        name: m(msg("Recovered layout")),
+        isDefault: false,
+        saved: JSON.parse(JSON.stringify(active.saved)) as SpaceLayout,
+      };
+      spaces = [...JSON.parse(JSON.stringify(remote.spaces)) as SpaceRecord[], copy];
+      activeSpaceId = copy.id;
+      viewAvailabilityOverrides = { ...remote.viewOverrides };
       persistence.saveViewOverrides(viewAvailabilityOverrides);
-      commit(true);
-      applyingRemote = false;
-      rememberBase();
+      localPublishSeq += 1;
+      markPending();
+      const saveRevision = seenRevision;
+      persistLocalSpaces();
+      if (serverPort) enqueuePut(() => saveRevision);
+      return true;
+    },
+    replaceSharedLayout: () => {
+      if (!layoutConflict || !serverPort) return false;
+      localPublishSeq += 1;
+      markPending();
+      const saveRevision = seenRevision;
+      revision += 1;
+      snapshot = buildSnapshot();
+      for (const listener of listeners) listener();
+      enqueuePut(() => saveRevision);
       return true;
     },
     attachServer: (port) => {

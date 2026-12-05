@@ -736,4 +736,57 @@ describe("spaceStore", () => {
       ),
     ).toEqual(["file", "git"]);
   });
+
+  it("keeps the conflict until a shared-layout replacement is saved", async () => {
+    const storage = createMemoryStorage();
+    using store = createDisposableStore({ storage, persistDebounceMs: 0 });
+    const before = store.getSnapshot();
+    const serverLayout = {
+      version: 3,
+      activeSpaceId: before.activeSpaceId,
+      spaces: before.spaces,
+    };
+    expect(store.addViewToResources(FILE_REF)).toBe(true);
+    const releases: Array<
+      (result: Awaited<ReturnType<SpaceLayoutServerPort["put"]>>) => void
+    > = [];
+    const port: SpaceLayoutServerPort = {
+      read: async () => ({ revision: 2, layout: serverLayout, viewOverrides: {} }),
+      subscribe: () => () => {},
+      put: () =>
+        new Promise((resolve) => {
+          releases.push(resolve);
+        }),
+    };
+    const detach = store.attachServer(port);
+    await vi.waitFor(() => expect(store.getSnapshot().layoutConflict).not.toBeNull());
+    expect(store.replaceSharedLayout()).toBe(true);
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    expect(store.getSnapshot().layoutConflict).not.toBeNull();
+    expect(store.getSnapshot().layoutSync).not.toBe("synced");
+    releases[0]!({
+      status: "ok",
+      document: {
+        revision: 3,
+        layout: {
+          version: 3,
+          activeSpaceId: store.getSnapshot().activeSpaceId,
+          spaces: store.getSnapshot().spaces,
+        },
+        viewOverrides: {},
+      },
+    });
+    await vi.waitFor(() => expect(store.getSnapshot().layoutConflict).toBeNull());
+    expect(store.getSnapshot().layoutSync).toBe("synced");
+    store.flushPersistence();
+    detach();
+    using reopened = createDisposableStore({ storage, persistDebounceMs: 0 });
+    expect(reopened.getSnapshot().layoutConflict).toBeNull();
+    expect(reopened.getSnapshot().layoutSync).toBe("synced");
+    expect(
+      resourcePanes(reopened.getSnapshot().activeSpace.saved.resources).some((pane) =>
+        pane.views.some((view) => view.resource.kind === "file"),
+      ),
+    ).toBe(true);
+  });
 });

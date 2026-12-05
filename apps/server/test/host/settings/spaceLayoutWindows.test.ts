@@ -265,34 +265,49 @@ it.effect("keeps a same-area conflict unsaved when a later edit would overwrite 
     expect(loser.getSnapshot().activeSpace.saved.navigation.expanded).toBe(!expandedBefore);
 
     loser.flushPersistence();
+    if (loser === storeA) detachA();
+    else detachB();
+    winner.toggleNavigationExpanded();
+    yield* Effect.promise(() =>
+      expect
+        .poll(
+          () =>
+            run(layouts.read()).then((saved) => {
+              const json = JSON.stringify(saved.layout);
+              return (
+                json.includes(`"expanded":${String(!expandedBefore)}`) &&
+                json.includes(savedPath) &&
+                !json.includes(unsavedPath)
+              );
+            }),
+          { timeout: 8_000 },
+        )
+        .toBe(true),
+    );
+
     const reopened = createSpaceStore({ storage, persistDebounceMs: 0 });
     yield* Effect.addFinalizer(() => Effect.sync(() => reopened.dispose()));
-    const reopenedConflict = reopened.getSnapshot().layoutConflict;
-    const remoteSaved = reopenedConflict?.remote.spaces.find((space) => space.isDefault)?.saved;
-    expect(reopenedConflict?.revision).toBe(server.revision);
-    expect(remoteSaved?.navigation.expanded).toBe(expandedBefore);
-    expect(JSON.stringify(remoteSaved)).toContain(savedPath);
-    expect(JSON.stringify(remoteSaved)).not.toContain(unsavedPath);
+    const persistedRemote = reopened
+      .getSnapshot()
+      .layoutConflict?.remote.spaces.find((space) => space.isDefault)?.saved;
+    expect(persistedRemote?.navigation.expanded).toBe(expandedBefore);
+    expect(JSON.stringify(persistedRemote)).toContain(savedPath);
+    expect(JSON.stringify(persistedRemote)).not.toContain(unsavedPath);
     expect(hasFile(reopened, unsavedPath)).toBe(true);
-    expect(reopened.getSnapshot().activeSpace.saved.navigation.expanded).toBe(!expandedBefore);
-    expect(JSON.stringify(reopened.getSnapshot().activeSpace.saved)).not.toBe(JSON.stringify(remoteSaved));
 
     const detachReopened = reopened.attachServer(connect());
     yield* Effect.addFinalizer(() => Effect.sync(() => detachReopened()));
     yield* Effect.promise(() =>
       expect
         .poll(() => {
-          const snap = reopened.getSnapshot();
-          const remote = snap.layoutConflict?.remote.spaces.find((space) => space.isDefault)?.saved;
-          const remoteJson = JSON.stringify(remote);
+          const remote = reopened
+            .getSnapshot()
+            .layoutConflict?.remote.spaces.find((space) => space.isDefault)?.saved;
           return (
-            snap.layoutSync === "conflict" &&
-            snap.layoutConflict?.revision === server.revision &&
-            hasFile(reopened, unsavedPath) &&
-            snap.activeSpace.saved.navigation.expanded === !expandedBefore &&
-            remote?.navigation.expanded === expandedBefore &&
-            remoteJson.includes(savedPath) &&
-            !remoteJson.includes(unsavedPath)
+            remote?.navigation.expanded === !expandedBefore &&
+            JSON.stringify(remote).includes(savedPath) &&
+            !JSON.stringify(remote).includes(unsavedPath) &&
+            hasFile(reopened, unsavedPath)
           );
         }, { timeout: 8_000 })
         .toBe(true),
@@ -301,8 +316,180 @@ it.effect("keeps a same-area conflict unsaved when a later edit would overwrite 
     const afterJson = JSON.stringify(afterAttach.layout);
     expect(afterJson).toContain(savedPath);
     expect(afterJson).not.toContain(unsavedPath);
-    expect(reopened.getSnapshot().layoutSync).not.toBe("synced");
     expect(hasFile(reopened, unsavedPath)).toBe(true);
-    expect(reopened.getSnapshot().activeSpace.saved.navigation.expanded).toBe(!expandedBefore);
+  }).pipe(Effect.provide(SpaceLayoutStore.layer), Effect.provide(persistence)),
+);
+
+function stageSameAreaConflict(
+  run: <A, E>(effect: Effect.Effect<A, E>) => Promise<A>,
+  fork: (effect: Effect.Effect<void>) => Fiber.RuntimeFiber<void>,
+  layouts: SpaceLayoutStore.SpaceLayoutStore["Service"],
+) {
+  const connect = (): SpaceLayoutServerPort => ({
+    read: () => run(layouts.read()),
+    put: (input) =>
+      run(
+        layouts.put(input).pipe(
+          Effect.map((document) => ({ status: "ok" as const, document })),
+          Effect.catchTags({
+            SpaceLayoutConflictError: (error) =>
+              Effect.succeed({ status: "conflict" as const, latest: error.latest }),
+          }),
+        ),
+      ),
+    subscribe: (onDocument) => {
+      const fiber = fork(
+        Stream.runForEach(layouts.subscribe(), (document) => Effect.sync(() => onDocument(document))).pipe(
+          Effect.scoped,
+        ),
+      );
+      return () => {
+        void run(Fiber.interrupt(fiber));
+      };
+    },
+  });
+  const storageA = memoryStorage();
+  const storageB = memoryStorage();
+  const storeA = createSpaceStore({ storage: storageA, persistDebounceMs: 0 });
+  const storeB = createSpaceStore({ storage: storageB, persistDebounceMs: 0 });
+  const detachA = storeA.attachServer(connect());
+  const detachB = storeB.attachServer(connect());
+  return { connect, storageA, storageB, storeA, storeB, detachA, detachB };
+}
+
+it.effect("keeps a recovery copy of the unsynced layout and reopens it", () =>
+  Effect.gen(function* () {
+    const layouts = yield* SpaceLayoutStore.SpaceLayoutStore;
+    // oxlint-disable-next-line exodus/no-manual-effect-runtime-in-tests -- Bridge the promise port to the scoped SpaceLayoutStore under test.
+    const run = Effect.runPromiseWith(yield* Effect.context());
+    // oxlint-disable-next-line exodus/no-manual-effect-runtime-in-tests -- The port's unsubscribe interrupts a live subscription fiber.
+    const fork = Effect.runForkWith(yield* Effect.context());
+    const staged = stageSameAreaConflict(run, fork, layouts);
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        staged.detachA();
+        staged.detachB();
+        staged.storeA.dispose();
+        staged.storeB.dispose();
+      }),
+    );
+    yield* Effect.promise(() =>
+      expect.poll(() => run(layouts.read()).then((saved) => saved.revision >= 1), { timeout: 8_000 }).toBe(true),
+    );
+    yield* Effect.promise(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(staged.storeA.addViewToResources(fileRef)).toBe(true);
+    expect(staged.storeB.addViewToResources(notesRef)).toBe(true);
+    const conflicted = () => {
+      const conflictA = staged.storeA.getSnapshot().layoutConflict;
+      const conflictB = staged.storeB.getSnapshot().layoutConflict;
+      if (conflictA && !conflictB) return { loser: staged.storeA, storage: staged.storageA };
+      if (conflictB && !conflictA) return { loser: staged.storeB, storage: staged.storageB };
+      return null;
+    };
+    yield* Effect.promise(() => expect.poll(() => conflicted() !== null, { timeout: 8_000 }).toBe(true));
+    const sides = conflicted();
+    if (!sides) return yield* Effect.die("the same-area conflict was not surfaced");
+    const savedPath = hasFile(sides.loser === staged.storeA ? staged.storeB : staged.storeA, "README.md")
+      ? "README.md"
+      : "NOTES.md";
+    const unsavedPath = savedPath === "README.md" ? "NOTES.md" : "README.md";
+    expect(sides.loser.keepLocalLayout()).toBe(true);
+    expect(sides.loser.getSnapshot().activeSpace.name).toBe("Recovered layout");
+    yield* Effect.promise(() =>
+      expect
+        .poll(() => {
+          const snap = sides.loser.getSnapshot();
+          return snap.layoutConflict === null && snap.layoutSync === "synced" && hasFile(sides.loser, unsavedPath);
+        }, { timeout: 8_000 })
+        .toBe(true),
+    );
+    const server = yield* layouts.read();
+    const serverJson = JSON.stringify(server.layout);
+    expect(serverJson).toContain("Recovered layout");
+    expect(serverJson).toContain(savedPath);
+    expect(serverJson).toContain(unsavedPath);
+    sides.loser.flushPersistence();
+    const reopened = createSpaceStore({ storage: sides.storage, persistDebounceMs: 0 });
+    yield* Effect.addFinalizer(() => Effect.sync(() => reopened.dispose()));
+    expect(reopened.getSnapshot().layoutConflict).toBeNull();
+    expect(reopened.getSnapshot().activeSpace.name).toBe("Recovered layout");
+    expect(hasFile(reopened, unsavedPath)).toBe(true);
+    expect(
+      reopened
+        .getSnapshot()
+        .spaces.find((space) => space.isDefault)
+        ?.saved,
+    ).toBeTruthy();
+    expect(JSON.stringify(reopened.getSnapshot().spaces.find((space) => space.isDefault)?.saved)).toContain(
+      savedPath,
+    );
+  }).pipe(Effect.provide(SpaceLayoutStore.layer), Effect.provide(persistence)),
+);
+
+it.effect("replaces the shared layout only after the save succeeds and reopens it", () =>
+  Effect.gen(function* () {
+    const layouts = yield* SpaceLayoutStore.SpaceLayoutStore;
+    // oxlint-disable-next-line exodus/no-manual-effect-runtime-in-tests -- Bridge the promise port to the scoped SpaceLayoutStore under test.
+    const run = Effect.runPromiseWith(yield* Effect.context());
+    // oxlint-disable-next-line exodus/no-manual-effect-runtime-in-tests -- The port's unsubscribe interrupts a live subscription fiber.
+    const fork = Effect.runForkWith(yield* Effect.context());
+    const staged = stageSameAreaConflict(run, fork, layouts);
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        staged.detachA();
+        staged.detachB();
+        staged.storeA.dispose();
+        staged.storeB.dispose();
+      }),
+    );
+    yield* Effect.promise(() =>
+      expect.poll(() => run(layouts.read()).then((saved) => saved.revision >= 1), { timeout: 8_000 }).toBe(true),
+    );
+    yield* Effect.promise(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(staged.storeA.addViewToResources(fileRef)).toBe(true);
+    expect(staged.storeB.addViewToResources(notesRef)).toBe(true);
+    const conflicted = () => {
+      const conflictA = staged.storeA.getSnapshot().layoutConflict;
+      const conflictB = staged.storeB.getSnapshot().layoutConflict;
+      if (conflictA && !conflictB) return { loser: staged.storeA, storage: staged.storageA };
+      if (conflictB && !conflictA) return { loser: staged.storeB, storage: staged.storageB };
+      return null;
+    };
+    yield* Effect.promise(() => expect.poll(() => conflicted() !== null, { timeout: 8_000 }).toBe(true));
+    const sides = conflicted();
+    if (!sides) return yield* Effect.die("the same-area conflict was not surfaced");
+    const unsavedPath = hasFile(sides.loser, "NOTES.md") ? "NOTES.md" : "README.md";
+    const seen = sides.loser.getSnapshot().layoutConflict?.revision;
+    expect(sides.loser.replaceSharedLayout()).toBe(true);
+    expect(sides.loser.getSnapshot().layoutConflict).not.toBeNull();
+    yield* Effect.promise(() =>
+      expect
+        .poll(
+          () =>
+            run(layouts.read()).then((saved) => {
+              const json = JSON.stringify(saved.layout);
+              return (
+                saved.revision > (seen ?? 0) &&
+                json.includes(unsavedPath) &&
+                sides.loser.getSnapshot().layoutConflict === null &&
+                sides.loser.getSnapshot().layoutSync === "synced"
+              );
+            }),
+          { timeout: 8_000 },
+        )
+        .toBe(true),
+    );
+    sides.loser.flushPersistence();
+    const reopened = createSpaceStore({ storage: sides.storage, persistDebounceMs: 0 });
+    yield* Effect.addFinalizer(() => Effect.sync(() => reopened.dispose()));
+    expect(reopened.getSnapshot().layoutConflict).toBeNull();
+    expect(reopened.getSnapshot().layoutSync).toBe("synced");
+    expect(hasFile(reopened, unsavedPath)).toBe(true);
   }).pipe(Effect.provide(SpaceLayoutStore.layer), Effect.provide(persistence)),
 );

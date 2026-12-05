@@ -12,14 +12,17 @@ export function SpaceLayoutConflictNotice({ store }: { readonly store: SpaceStor
   return (
     <div data-ex-layout-conflict="" role="status" data-ex-layout-sync={snapshot.layoutSync}>
       <p>
-        <T>This window's layout is not saved. The saved layout is still here.</T>
+        <T>
+          This window's layout is not saved. Keep a local copy, or replace the conflicting saved
+          layout with this one.
+        </T>
       </p>
       <div data-ex-layout-conflict-actions="">
         <Button size="sm" variant="secondary" onClick={() => store.keepLocalLayout()}>
-          <T>Keep this layout</T>
+          <T>Keep a local copy</T>
         </Button>
-        <Button size="sm" onClick={() => store.chooseSavedLayout()}>
-          <T>Use saved layout</T>
+        <Button size="sm" onClick={() => store.replaceSharedLayout()}>
+          <T>Replace the shared layout</T>
         </Button>
       </div>
     </div>
