@@ -7,22 +7,36 @@ vi.mock("electron", () => ({
   },
 }));
 
+import type * as Electron from "electron";
+
 import {
   applySummonShortcut,
+  attachLiveShellWindow,
+  bindShellHost,
   chooseNextSpaceWindow,
   conversationDraftKey,
   createShellCatalog,
   decideLastWindowClose,
+  DEFAULT_RESIDENCE,
+  detachLiveShellWindow,
+  hiddenQuickComposerShouldClose,
+  installShellHost,
   mergeResourceAction,
   offsetSpaceBounds,
   parsePopoutResource,
   popoutShellRequest,
   primaryShellRequest,
   quickComposerShellRequest,
+  releaseUnattendedQuickComposer,
   resourceFromMergeAction,
+  shellCatalog,
+  shellHost,
+  shellWindowHoldsProcess,
   shellWindowUrl,
   shellWindowsShareRendererOrigin,
   spaceShellRequest,
+  summonShortcutEnabled,
+  type ShellWindowPresence,
   type ShellWindowRecord,
 } from "../src/window/DesktopWindowManager.ts";
 
@@ -197,4 +211,223 @@ describe("desktop shell windows", () => {
     assert.equal(conversationDraftKey("conversation-1"), "conversation:conversation-1");
     assert.equal(conversationDraftKey("conversation-1").includes("window"), false);
   });
+
+  it("closes a dismissed quick composer after the last ordinary window when tray and shortcut are off", () => {
+    const previousHost = shellHost();
+    const quick = fakeShellWindow(41);
+    const spaceWindow = fakeShellWindow(42);
+    const minimized = fakeShellWindow(43);
+    attachLiveShellWindow(spaceWindow, {
+      role: "space",
+      spaceId: "space-42",
+      resource: null,
+      alwaysOnTop: false,
+    });
+    attachLiveShellWindow(quick, {
+      role: "quick-composer",
+      spaceId: null,
+      resource: null,
+      alwaysOnTop: true,
+    });
+    try {
+      shellCatalog().setResidence({
+        trayEnabled: false,
+        trayReady: false,
+        closeToTray: false,
+        shortcut: null,
+        autoHideQuickComposer: true,
+      });
+      installShellHost({
+        openWindow: () => undefined,
+        revealMain: () => undefined,
+        dispatchMerge: () => undefined,
+        setLocalEnvironmentEnabled: () => undefined,
+        quit: () => undefined,
+      });
+      shellHost()?.focusQuickComposer();
+      assert.equal(quick.isVisible(), true);
+      shellHost()?.hideQuickComposer();
+      assert.equal(quick.isVisible(), false);
+      assert.equal(quick.isDestroyed(), false);
+
+      const decision = decideLastWindowClose({
+        platform: "win32",
+        quitting: false,
+        closeToTray: false,
+        trayReady: false,
+      });
+      assert.equal(decision, "quit");
+      assert.equal(
+        releaseUnattendedQuickComposer({
+          platform: "linux",
+          quitting: false,
+          closedWindowId: spaceWindow.id,
+        }),
+        true,
+      );
+      assert.equal(quick.isDestroyed(), true);
+      assert.equal(summonShortcutEnabled(null), false);
+      assert.equal(shellWindowHoldsProcess(presence("quick-composer", { visible: true })), true);
+      assert.equal(
+        shellWindowHoldsProcess(presence("space", { visible: false, minimized: true })),
+        true,
+      );
+
+      quick.revive();
+      attachLiveShellWindow(minimized, {
+        role: "space",
+        spaceId: "space-43",
+        resource: null,
+        alwaysOnTop: false,
+      });
+      minimized.minimize();
+      assert.equal(
+        releaseUnattendedQuickComposer({
+          platform: "win32",
+          quitting: false,
+          closedWindowId: spaceWindow.id,
+        }),
+        false,
+      );
+      assert.equal(quick.isDestroyed(), false);
+    } finally {
+      if (previousHost) bindShellHost(previousHost);
+      resetShellCatalog();
+    }
+  });
+
+  it("keeps a hidden quick composer when darwin, the tray, or the summon shortcut can recover it", () => {
+    const hidden = presence("quick-composer", { visible: false });
+    const closedSpace = presence("space", { destroyed: true });
+    const base = {
+      quitting: false,
+      closeToTray: false,
+      trayReady: false,
+      shortcut: null,
+      windows: [hidden, closedSpace],
+    };
+    assert.equal(
+      hiddenQuickComposerShouldClose({ ...base, platform: "darwin" }),
+      false,
+    );
+    assert.equal(
+      decideLastWindowClose({
+        platform: "darwin",
+        quitting: false,
+        closeToTray: false,
+        trayReady: false,
+      }),
+      "stay",
+    );
+    assert.equal(
+      hiddenQuickComposerShouldClose({
+        ...base,
+        platform: "linux",
+        closeToTray: true,
+        trayReady: true,
+      }),
+      false,
+    );
+    assert.equal(
+      decideLastWindowClose({
+        platform: "linux",
+        quitting: false,
+        closeToTray: true,
+        trayReady: true,
+      }),
+      "reside",
+    );
+    assert.equal(
+      hiddenQuickComposerShouldClose({
+        ...base,
+        platform: "win32",
+        shortcut: "CommandOrControl+Shift+Space",
+      }),
+      false,
+    );
+    assert.equal(
+      hiddenQuickComposerShouldClose({
+        ...base,
+        platform: "linux",
+        windows: [hidden, presence("space", { visible: true })],
+      }),
+      false,
+    );
+    assert.equal(hiddenQuickComposerShouldClose({ ...base, platform: "win32" }), true);
+    assert.equal(hiddenQuickComposerShouldClose({ ...base, platform: "linux" }), true);
+  });
 });
+
+function presence(
+  role: ShellWindowPresence["role"],
+  patch: Partial<Omit<ShellWindowPresence, "role">> = {},
+): ShellWindowPresence {
+  return {
+    role,
+    destroyed: false,
+    visible: false,
+    minimized: false,
+    ...patch,
+  };
+}
+
+function resetShellCatalog(): void {
+  for (const record of [...shellCatalog().records()]) {
+    detachLiveShellWindow(record.id);
+  }
+  shellCatalog().setResidence({ ...DEFAULT_RESIDENCE });
+}
+
+function fakeShellWindow(id: number): Electron.BrowserWindow & {
+  readonly revive: () => void;
+  readonly minimize: () => void;
+} {
+  let visible = false;
+  let destroyed = false;
+  let minimized = false;
+  const listeners = new Map<string, Array<() => void>>();
+  const window = {
+    id,
+    webContents: { id: id + 100 },
+    isDestroyed: () => destroyed,
+    isVisible: () => visible && !destroyed,
+    isMinimized: () => minimized,
+    hide: () => {
+      visible = false;
+    },
+    show: () => {
+      visible = true;
+      minimized = false;
+    },
+    focus: () => undefined,
+    restore: () => {
+      minimized = false;
+      visible = true;
+    },
+    close: () => {
+      if (destroyed) return;
+      destroyed = true;
+      visible = false;
+      for (const listener of listeners.get("closed") ?? []) listener();
+    },
+    on: (event: string, listener: () => void) => {
+      const current = listeners.get(event) ?? [];
+      current.push(listener);
+      listeners.set(event, current);
+      return window;
+    },
+    revive: () => {
+      destroyed = false;
+      visible = false;
+      minimized = false;
+    },
+    minimize: () => {
+      minimized = true;
+      visible = false;
+    },
+  };
+  return window as Electron.BrowserWindow & {
+    readonly revive: () => void;
+    readonly minimize: () => void;
+  };
+}

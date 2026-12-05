@@ -18,6 +18,15 @@ import * as DesktopLifecycle from "./DesktopLifecycle.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import {
+  attachLiveShellWindow,
+  bindShellHost,
+  DEFAULT_RESIDENCE,
+  detachLiveShellWindow,
+  installShellHost,
+  shellCatalog,
+  shellHost,
+} from "../window/DesktopWindowManager.ts";
 
 function layerElectronApp(
   appListeners: Map<string, (...args: readonly unknown[]) => void>,
@@ -362,4 +371,130 @@ describe("DesktopLifecycle", () => {
       ).pipe(Effect.provide(layer));
     }),
   );
+
+  it.effect(
+    "quits after dismissing quick input when the last ordinary window closes without tray or shortcut",
+    () => {
+      const previousHost = shellHost();
+      const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+      let quitCount = 0;
+      const quick = fakeLifecycleWindow(81);
+      const ordinary = fakeLifecycleWindow(82);
+      attachLiveShellWindow(ordinary, {
+        role: "space",
+        spaceId: "space-82",
+        resource: null,
+        alwaysOnTop: false,
+      });
+      attachLiveShellWindow(quick, {
+        role: "quick-composer",
+        spaceId: null,
+        resource: null,
+        alwaysOnTop: true,
+      });
+      shellCatalog().setResidence({
+        trayEnabled: false,
+        trayReady: false,
+        closeToTray: false,
+        shortcut: null,
+        autoHideQuickComposer: true,
+      });
+      installShellHost({
+        openWindow: () => undefined,
+        revealMain: () => undefined,
+        dispatchMerge: () => undefined,
+        setLocalEnvironmentEnabled: () => undefined,
+        quit: () => undefined,
+      });
+      const quit = Effect.sync(() => {
+        quitCount += 1;
+      });
+      const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+        platform: "win32",
+        isDevelopment: false,
+        appImagePath: Option.none(),
+      } as DesktopEnvironment.DesktopEnvironment["Service"]);
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(layerElectronApp(appListeners, quit)),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerElectronWindow()),
+        Layer.provideMerge(layerDesktopWindow()),
+        Layer.provideMerge(layerEnvironment),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(DesktopState.layer),
+      );
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+          yield* lifecycle.register;
+          shellHost()?.focusQuickComposer();
+          shellHost()?.hideQuickComposer();
+          assert.equal(quick.isVisible(), false);
+          assert.equal(quick.isDestroyed(), false);
+
+          const created = appListeners.get("browser-window-created");
+          created?.({}, ordinary);
+          created?.({}, quick);
+          ordinary.close();
+
+          assert.equal(
+            quick.isDestroyed(),
+            true,
+            "the hidden quick composer has to close so window-all-closed can run",
+          );
+          appListeners.get("window-all-closed")?.();
+          assert.equal(quitCount, 1);
+        }),
+      ).pipe(
+        Effect.provide(layer),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (previousHost) bindShellHost(previousHost);
+            for (const record of [...shellCatalog().records()]) {
+              detachLiveShellWindow(record.id);
+            }
+            shellCatalog().setResidence({ ...DEFAULT_RESIDENCE });
+          }),
+        ),
+      );
+    },
+  );
 });
+
+function fakeLifecycleWindow(id: number): Electron.BrowserWindow & {
+  readonly close: () => void;
+} {
+  let visible = false;
+  let destroyed = false;
+  const listeners = new Map<string, Array<() => void>>();
+  const window = {
+    id,
+    webContents: { id: id + 100 },
+    isDestroyed: () => destroyed,
+    isVisible: () => visible && !destroyed,
+    isMinimized: () => false,
+    hide: () => {
+      visible = false;
+    },
+    show: () => {
+      visible = true;
+    },
+    focus: () => undefined,
+    restore: () => {
+      visible = true;
+    },
+    close: () => {
+      if (destroyed) return;
+      destroyed = true;
+      visible = false;
+      for (const listener of listeners.get("closed") ?? []) listener();
+    },
+    on: (event: string, listener: () => void) => {
+      const current = listeners.get(event) ?? [];
+      current.push(listener);
+      listeners.set(event, current);
+    },
+  };
+  return window as Electron.BrowserWindow & { readonly close: () => void };
+}

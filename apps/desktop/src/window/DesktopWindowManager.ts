@@ -409,6 +409,130 @@ export function decideLastWindowClose(input: {
   return "quit";
 }
 
+export interface ShellWindowPresence {
+  readonly role: ShellWindowRole;
+  readonly destroyed: boolean;
+  readonly visible: boolean;
+  readonly minimized: boolean;
+}
+
+/** A hidden quick composer is not a window the user can get back to from the taskbar. */
+export function shellWindowHoldsProcess(window: ShellWindowPresence): boolean {
+  if (window.destroyed) return false;
+  if (window.visible || window.minimized) return true;
+  return window.role !== "quick-composer";
+}
+
+export function summonShortcutEnabled(shortcut: string | null): boolean {
+  return shortcut !== null && shortcut.trim() !== "";
+}
+
+export function hiddenQuickComposerShouldClose(input: {
+  readonly platform: NodeJS.Platform;
+  readonly quitting: boolean;
+  readonly closeToTray: boolean;
+  readonly trayReady: boolean;
+  readonly shortcut: string | null;
+  readonly windows: readonly ShellWindowPresence[];
+}): boolean {
+  if (input.windows.some(shellWindowHoldsProcess)) return false;
+  const hiddenQuickComposer = input.windows.some(
+    (window) => !window.destroyed && window.role === "quick-composer" && !window.visible,
+  );
+  if (!hiddenQuickComposer) return false;
+  // Darwin and a ready tray still decide. A summon shortcut is the other way back to this window.
+  if (decideLastWindowClose(input) !== "quit") return false;
+  return !summonShortcutEnabled(input.shortcut);
+}
+
+function readShellPresence(
+  window: Electron.BrowserWindow,
+  role: ShellWindowRole,
+  closedWindowId: number | null,
+): ShellWindowPresence {
+  const closedByCaller = typeof window.id === "number" && window.id === closedWindowId;
+  let destroyed = closedByCaller;
+  if (!destroyed && typeof window.isDestroyed === "function") {
+    try {
+      destroyed = window.isDestroyed();
+    } catch {
+      destroyed = true;
+    }
+  }
+  if (destroyed) return { role, destroyed: true, visible: false, minimized: false };
+  let visible = false;
+  let minimized = false;
+  try {
+    visible = window.isVisible();
+  } catch {
+    visible = false;
+  }
+  try {
+    minimized = typeof window.isMinimized === "function" && window.isMinimized();
+  } catch {
+    minimized = false;
+  }
+  return { role, destroyed: false, visible, minimized };
+}
+
+let releasingHiddenQuickComposer = false;
+
+export function releaseUnattendedQuickComposer(input: {
+  readonly platform: NodeJS.Platform;
+  readonly quitting: boolean;
+  readonly closedWindowId?: number | null;
+}): boolean {
+  if (releasingHiddenQuickComposer) return false;
+  releasingHiddenQuickComposer = true;
+  try {
+    const residence = processCatalog.residence();
+    const closedWindowId = input.closedWindowId ?? null;
+    const entries: Array<{
+      readonly window: Electron.BrowserWindow;
+      readonly presence: ShellWindowPresence;
+    }> = [];
+    for (const [id, window] of liveWindows) {
+      const record = processCatalog.record(id);
+      if (!record) continue;
+      entries.push({
+        window,
+        presence: readShellPresence(window, record.role, closedWindowId),
+      });
+    }
+    if (
+      !hiddenQuickComposerShouldClose({
+        platform: input.platform,
+        quitting: input.quitting,
+        closeToTray: residence.closeToTray,
+        trayReady: residence.trayReady,
+        shortcut: residence.shortcut,
+        windows: entries.map((entry) => entry.presence),
+      })
+    ) {
+      return false;
+    }
+    let closed = false;
+    for (const entry of entries) {
+      if (
+        entry.presence.destroyed ||
+        entry.presence.role !== "quick-composer" ||
+        entry.presence.visible
+      ) {
+        continue;
+      }
+      try {
+        entry.window.close();
+        closed = true;
+      } catch {
+        // The window can already be closing.
+      }
+    }
+    return closed;
+  } finally {
+    releasingHiddenQuickComposer = false;
+  }
+}
+
 export type SummonShortcutStatus = "disabled" | "registered" | "conflict";
 
 export function applySummonShortcut(input: {
