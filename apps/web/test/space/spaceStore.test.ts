@@ -663,4 +663,81 @@ describe("spaceStore", () => {
     expect(reopenedKinds).toContain("file");
     expect(reopenedKinds).toContain("git");
   });
+
+  it("keeps the second edit when the first save is pushed to the subscriber before the RPC returns", async () => {
+    const storage = createMemoryStorage();
+    const viewManifests = [WIDE_FILE_MANIFEST, GIT_MANIFEST];
+    using store = createDisposableStore({ storage, persistDebounceMs: 0, viewManifests });
+    expect(store.addViewToResources(FILE_REF)).toBe(true);
+    let onDocument: ((document: {
+      revision: number;
+      layout: Readonly<Record<string, unknown>>;
+      viewOverrides: Readonly<Record<string, boolean>>;
+    }) => void) | null = null;
+    const pending: Array<{
+      readonly input: Parameters<SpaceLayoutServerPort["put"]>[0];
+      readonly resolve: (result: Awaited<ReturnType<SpaceLayoutServerPort["put"]>>) => void;
+    }> = [];
+    const port: SpaceLayoutServerPort = {
+      read: async () => ({ revision: 0, layout: {}, viewOverrides: {} }),
+      subscribe: (listener) => {
+        onDocument = listener;
+        return () => {
+          onDocument = null;
+        };
+      },
+      put: (input) =>
+        new Promise((resolve) => {
+          pending.push({ input, resolve });
+        }),
+    };
+    const detach = store.attachServer(port);
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    expect(onDocument).not.toBeNull();
+    const first = pending[0]!.input;
+    expect(store.addViewToResources(GIT_REF)).toBe(true);
+
+    onDocument?.({
+      revision: 1,
+      layout: first.layout,
+      viewOverrides: first.viewOverrides,
+    });
+    expect(
+      resourcePanes(store.getSnapshot().activeSpace.saved.resources).flatMap((pane) =>
+        pane.views.map((view) => view.resource.kind),
+      ),
+    ).toEqual(["file", "git"]);
+
+    pending.shift()?.resolve({
+      status: "ok",
+      document: { revision: 1, layout: first.layout, viewOverrides: first.viewOverrides },
+    });
+    await vi.waitFor(() => expect(pending.length).toBeGreaterThan(0));
+    const retry = pending.shift()!;
+    expect(retry.input.expectedRevision).toBe(1);
+    expect(JSON.stringify(retry.input.layout)).toContain('"kind":"git"');
+    retry.resolve({
+      status: "ok",
+      document: {
+        revision: 2,
+        layout: retry.input.layout,
+        viewOverrides: retry.input.viewOverrides,
+      },
+    });
+    await Promise.resolve();
+    expect(
+      resourcePanes(store.getSnapshot().activeSpace.saved.resources).flatMap((pane) =>
+        pane.views.map((view) => view.resource.kind),
+      ),
+    ).toEqual(["file", "git"]);
+    store.flushPersistence();
+    detach();
+
+    using reopened = createDisposableStore({ storage, persistDebounceMs: 0, viewManifests });
+    expect(
+      resourcePanes(reopened.getSnapshot().activeSpace.saved.resources).flatMap((pane) =>
+        pane.views.map((view) => view.resource.kind),
+      ),
+    ).toEqual(["file", "git"]);
+  });
 });

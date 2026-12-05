@@ -195,6 +195,13 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   let serverGeneration = 0;
   // Bumps on every local publish. A receipt only confirms the snapshot that was sent.
   let localPublishSeq = 0;
+  let ackedSeq = 0;
+  let sentRecords: Array<{
+    readonly seq: number;
+    readonly layoutJson: string;
+    readonly overridesJson: string;
+  }> = [];
+  let lastRetry: { readonly seq: number; readonly revision: number } | null = null;
 
   const allowsContainer = (view: ViewRef, container: ContainerKind) =>
     allowsViewContainer(view, container, registry);
@@ -376,6 +383,14 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       const expectedRevision = serverRevision;
       const layout = { version: 3, activeSpaceId, spaces } as unknown as Record<string, unknown>;
       const viewOverrides = overrideRecord();
+      sentRecords = [
+        ...sentRecords.slice(-7),
+        {
+          seq: sentSeq,
+          layoutJson: JSON.stringify(layout),
+          overridesJson: JSON.stringify(viewOverrides),
+        },
+      ];
       let result: Awaited<ReturnType<SpaceLayoutServerPort["put"]>>;
       try {
         result = await port.put({ expectedRevision, layout, viewOverrides });
@@ -383,45 +398,75 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
         return;
       }
       if (serverPort !== port || generation !== serverGeneration || applyingRemote) return;
-      const localMoved = sentSeq !== localPublishSeq;
-      if (result.status === "ok") {
-        serverRevision = result.document.revision;
-        if (localMoved) publishServer();
-        return;
-      }
-      if (result.status !== "conflict") return;
-      // A stale receipt or a remote document must not replace edits that were not in this put.
-      if (localMoved) {
-        serverRevision = result.latest.revision;
-        publishServer();
-        return;
-      }
-      ingestServerDocument(result.latest);
+      if (result.status === "ok") receiveServerDocument(result.document, sentSeq);
+      else if (result.status === "conflict") receiveServerDocument(result.latest, sentSeq);
     });
   };
 
-  const ingestServerDocument = (document: SpaceLayoutServerDocument) => {
-    if (document.revision < serverRevision) return;
+  const retryUnconfirmed = () => {
+    if (!serverPort || applyingRemote) return;
+    if (lastRetry?.seq === localPublishSeq && lastRetry.revision === serverRevision) return;
+    lastRetry = { seq: localPublishSeq, revision: serverRevision };
+    publishServer();
+  };
+
+  const hasEditsSinceLastSend = () => {
+    const latest = sentRecords.at(-1);
+    if (!latest) return localPublishSeq > ackedSeq;
+    return localPublishSeq > latest.seq;
+  };
+
+  // Read, subscription, and the put result share this rule. An older snapshot or a
+  // conflicting document must not commit over local edits that were not in that snapshot.
+  const receiveServerDocument = (document: SpaceLayoutServerDocument, sentSeq: number | null) => {
+    if (applyingRemote || document.revision < serverRevision) return;
     const decoded =
       document.layout.version === 1 ||
       document.layout.version === 2 ||
       document.layout.version === 3
         ? decodePersistedSpaces(JSON.stringify(document.layout))
         : null;
-    serverRevision = document.revision;
     if (!decoded) {
-      if (document.revision === 0) publishServer();
+      if (document.revision > serverRevision) serverRevision = document.revision;
+      if (document.revision === 0) {
+        publishServer();
+        return;
+      }
+      if (sentSeq !== null && sentSeq !== localPublishSeq) retryUnconfirmed();
       return;
     }
     const remoteOverrides: Record<string, boolean> = {};
     for (const [key, value] of Object.entries(document.viewOverrides)) {
       if (typeof value === "boolean") remoteOverrides[key] = value;
     }
-    const sameSpaces =
-      JSON.stringify({ version: 3, activeSpaceId: decoded.activeSpaceId, spaces: decoded.spaces }) ===
-      JSON.stringify({ version: 3, activeSpaceId, spaces });
-    const sameOverrides = JSON.stringify(remoteOverrides) === JSON.stringify(overrideRecord());
-    if (sameSpaces && sameOverrides) return;
+    const remoteSpacesJson = JSON.stringify({
+      version: 3,
+      activeSpaceId: decoded.activeSpaceId,
+      spaces: decoded.spaces,
+    });
+    const localSpacesJson = JSON.stringify({ version: 3, activeSpaceId, spaces });
+    const remoteOverridesJson = JSON.stringify(remoteOverrides);
+    const sameOverrides = remoteOverridesJson === JSON.stringify(overrideRecord());
+    if (remoteSpacesJson === localSpacesJson && sameOverrides) {
+      serverRevision = document.revision;
+      ackedSeq = localPublishSeq;
+      return;
+    }
+    const rawLayoutJson = JSON.stringify(document.layout);
+    const olderSnapshot =
+      sentRecords.some(
+        (record) =>
+          record.seq < localPublishSeq &&
+          record.layoutJson === rawLayoutJson &&
+          record.overridesJson === remoteOverridesJson,
+      ) ||
+      (sentSeq !== null && sentSeq !== localPublishSeq);
+    if (olderSnapshot || hasEditsSinceLastSend()) {
+      if (document.revision > serverRevision) serverRevision = document.revision;
+      retryUnconfirmed();
+      return;
+    }
+    serverRevision = document.revision;
     applyingRemote = true;
     spaces = [...decoded.spaces];
     activeSpaceId = decoded.activeSpaceId;
@@ -431,6 +476,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     }
     commit(true);
     applyingRemote = false;
+    ackedSeq = localPublishSeq;
   };
 
   const appendCustomSpace = (name: string, saved: SpaceLayout, activate = true): SpaceRecord => {
@@ -624,11 +670,14 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       serverGeneration += 1;
       serverPort = port;
       serverRevision = 0;
+      ackedSeq = 0;
+      sentRecords = [];
+      lastRetry = null;
       if (!port) return () => {};
       const generation = serverGeneration;
       let cancelled = false;
       const onDocument = (document: SpaceLayoutServerDocument) => {
-        if (!cancelled && generation === serverGeneration) ingestServerDocument(document);
+        if (!cancelled && generation === serverGeneration) receiveServerDocument(document, null);
       };
       const unsubscribe = port.subscribe(onDocument);
       void port.read().then(
