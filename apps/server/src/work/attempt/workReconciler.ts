@@ -38,10 +38,12 @@ import {
 } from "../result/workResultPublication.ts";
 import { workerStopCommand } from "../item/workService.ts";
 import {
+  confirmedWorkerFollowUpText,
   deliverWorkerOriginNotice,
   flushOwedOriginConfirmation,
   readBotOriginDelivery,
   recordConfirmedOriginObligationInTx,
+  recordMissingTerminalOriginObligations,
   unconfirmedWorkerNoticeText,
 } from "./originConfirmation.ts";
 
@@ -83,6 +85,7 @@ export function observableWorkerDelivery(
     delivery.kind === kind;
   return (
     deliveries.find((delivery) => matches(delivery, "result_published")) ??
+    deliveries.find((delivery) => matches(delivery, "cancelled_notice")) ??
     deliveries.find((delivery) => matches(delivery, "waiting_notice"))
   );
 }
@@ -337,7 +340,7 @@ const make = Effect.gen(function* () {
             attempt.attemptId,
             bindingId,
           );
-          if (delivery?.kind === "waiting_notice") {
+          if (delivery?.kind === "waiting_notice" && attempt.phase === "dispatch_unknown") {
             const work = yield* readWorkItemInTx(attempt.workItemId);
             if (
               attempt.phase !== "dispatch_unknown" ||
@@ -353,6 +356,36 @@ const make = Effect.gen(function* () {
               outcome: null,
               blocker,
               text: `${blocker} Retry is disabled until reconciliation.`,
+            });
+            if (delivery.observedByRunId !== null) return { value, changes: [] };
+            const { changes } = yield* recordDeliveryObservedByRunInTx({
+              deliveryId: delivery.deliveryId,
+              runId,
+            });
+            return { value, changes };
+          }
+          if (
+            delivery !== undefined &&
+            (delivery.kind === "cancelled_notice" ||
+              (delivery.kind === "waiting_notice" &&
+                attempt.phase === "result_committed" &&
+                attempt.terminalOutcome !== null &&
+                attempt.terminalOutcome !== "completed"))
+          ) {
+            const work = yield* readWorkItemInTx(attempt.workItemId);
+            const outcome = attempt.terminalOutcome ?? "failed";
+            const text = confirmedWorkerFollowUpText({
+              outcome,
+              failureReason: attempt.failureReason,
+              resultText: null,
+              cancelled: work?.status === "cancelled" || delivery.kind === "cancelled_notice",
+            });
+            const value = yield* encodeWorkerDeliveryJson({
+              status: work?.status === "cancelled" ? "cancelled" : "failed",
+              author: null,
+              outcome,
+              blocker: attempt.failureReason,
+              text,
             });
             if (delivery.observedByRunId !== null) return { value, changes: [] };
             const { changes } = yield* recordDeliveryObservedByRunInTx({
@@ -680,6 +713,7 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.repeat(Schedule.spaced("1 second"))),
   );
   const flushOwedConfirmations = Effect.gen(function* () {
+    yield* recordMissingTerminalOriginObligations();
     const owed = yield* sql<{ readonly threadId: ThreadId }>`
       SELECT attempt.child_thread_id AS threadId
       FROM exodus_work_origin_confirmations owed
@@ -735,7 +769,9 @@ const make = Effect.gen(function* () {
         withSql(observe(input, authorization)),
     ),
     settle: Effect.fn("WorkReconciler.settle")((threadId: ThreadId) =>
-      withSql(settle(threadId).pipe(Effect.mapError((cause) => new WorkerDispatchError({ cause })))),
+      withSql(
+        settle(threadId).pipe(Effect.mapError((cause) => new WorkerDispatchError({ cause }))),
+      ),
     ),
     dispatch: Effect.fn("WorkReconciler.runDispatch")((effect, willRetry) =>
       withSql(

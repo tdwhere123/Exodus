@@ -28,6 +28,7 @@ import type {
 } from "@exodus/contracts/bot";
 import { PI_DRIVER_KIND, type SkillId } from "@exodus/contracts/execution";
 import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
+import { selectPersistableEffort } from "@exodus/shared/exodusModelReadiness";
 import {
   defaultInstanceIdForDriver,
   type Bot,
@@ -216,9 +217,13 @@ export function resolveDefaultModelSelection(input: {
   if (input.effortId !== undefined) return { instanceId, model, effort: input.effortId };
 
   const prior = input.bot.defaultModel?.effort ?? null;
-  const keep =
-    prior !== null && (!matched || resolveModelEfforts(matched.model).some((o) => o.id === prior));
-  return { instanceId, model, effort: keep ? prior : null };
+  const descriptors = matched?.model.capabilities?.optionDescriptors;
+  if (descriptors === undefined) {
+    const normalized = prior !== null && prior.trim().toLowerCase() === "default" ? null : prior;
+    return { instanceId, model, effort: normalized };
+  }
+  const effort = selectPersistableEffort(resolveModelEfforts(matched?.model), prior);
+  return { instanceId, model, effort };
 }
 
 interface ProjectSkillOverrides {

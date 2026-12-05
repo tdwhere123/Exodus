@@ -422,6 +422,7 @@ function collectWorkActivityItems(
   for (const delivery of Object.values(domainState.workDeliveries)) {
     const workItem = domainState.workItems[delivery.workItemId];
     if (workItem === undefined) continue;
+    if (delivery.kind === "waiting_notice" && workItem.status !== "waiting") continue;
     const candidate: ActivityFeedItem = {
       id: `work-delivery:${delivery.deliveryId}`,
       kind: "work_delivery",

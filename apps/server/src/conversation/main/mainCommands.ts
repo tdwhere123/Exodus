@@ -7,6 +7,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { persistableModelSelection } from "../../bot/readiness/botModelReadiness.ts";
 import { updateBotDefaultModelInTx } from "../../bot/identity/botStore.ts";
 
 const decodeUpdateModel = Schema.decodeUnknownEffect(MainUpdateModelPayload);
@@ -17,9 +18,10 @@ export const applyUpdateMainModelCommand = Effect.fn("ExodusMainCommands.updateM
   const payload = yield* decodeUpdateModel(envelope.payload).pipe(
     Effect.mapError(() => ({ _tag: "target_invalidated" }) as const),
   );
+  const defaultModel = yield* persistableModelSelection(payload.defaultModel);
   const { bot, changes } = yield* updateBotDefaultModelInTx({
     botId: payload.botId,
-    defaultModel: payload.defaultModel,
+    defaultModel,
     expectedVersion: envelope.expectedVersion,
   });
   if (bot.defaultModel === null) {

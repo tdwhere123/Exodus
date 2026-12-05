@@ -692,3 +692,80 @@ it.effect("writes the origin obligation when bot deletion marks a started attemp
     assert.equal(yield* obligationKind(worker.attemptId), "unconfirmed");
   }).pipe(Effect.provide(databaseLayer)),
 );
+
+it.effect("tells the originating Bot that a cancelled failure is no longer running", () =>
+  Effect.gen(function* () {
+    yield* seedPlatform;
+    const worker = yield* admitUnknownWorker("cancelled-stale");
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+        UPDATE exodus_work_attempts
+        SET phase = 'result_committed',
+            terminal_outcome = 'failed',
+            failure_reason = 'worker process exited',
+            version = version + 1
+        WHERE attempt_id = ${worker.attemptId}
+      `;
+    yield* sql`
+        UPDATE exodus_work_items
+        SET status = 'cancelled', waiting_reason = NULL, version = version + 1
+        WHERE work_item_id = ${worker.workItemId}
+      `;
+    yield* sql`
+        INSERT INTO exodus_work_deliveries (
+          delivery_id, work_item_id, attempt_id, target_conversation_id, target_binding_id, kind,
+          result_source_id, result_source_revision, published_at, ui_delivered_at, user_viewed_at,
+          observed_by_run_id, observed_at, version
+        ) VALUES
+          (
+            'delivery-cancelled-stale-waiting', ${worker.workItemId}, ${worker.attemptId},
+            ${origin.conversationId}, ${origin.bindingId}, 'waiting_notice',
+            NULL, NULL, ${t1}, NULL, NULL, NULL, NULL, 1
+          ),
+          (
+            'delivery-cancelled-stale-cancelled', ${worker.workItemId}, ${worker.attemptId},
+            ${origin.conversationId}, ${origin.bindingId}, 'cancelled_notice',
+            NULL, NULL, ${t1}, NULL, NULL, NULL, NULL, 1
+          )
+      `;
+    yield* sql`DELETE FROM exodus_work_origin_confirmations WHERE attempt_id = ${worker.attemptId}`;
+    assert.equal(yield* obligationKind(worker.attemptId), null);
+    const notices: OriginNotice[] = [];
+    const threads = Layer.mock(ThreadManagementService)({
+      dispatch: asOriginDispatch((command) => {
+        if (command.type !== "message.dispatch") return Effect.void;
+        notices.push({
+          messageId: String(command.messageId),
+          text: command.text,
+          threadId: command.threadId,
+          dispatchMode: command.dispatchMode.type,
+          createdBy: command.createdBy,
+          creationSource: command.creationSource,
+          notificationOutcome: command.notification?.outcome,
+        });
+        return Effect.void;
+      }),
+    });
+    yield* Effect.gen(function* () {
+      for (let attempt = 0; attempt < 5 && notices.length < 1; attempt++) {
+        yield* TestClock.adjust("1 second");
+      }
+      assert.equal(notices.length, 1);
+      assert.equal(notices[0]?.threadId, originThreadId);
+      assert.equal(notices[0]?.messageId, `worker-result:${worker.attemptId}`);
+      assert.equal(notices[0]?.notificationOutcome, "failed");
+      assert.equal(
+        notices[0]?.text,
+        "The work was cancelled. worker process exited. The outcome is confirmed: failed.",
+      );
+      assert.equal(yield* obligationKind(worker.attemptId), null);
+    }).pipe(
+      Effect.provide(
+        workReconcilerLayer.pipe(
+          Layer.provide(threads),
+          Layer.provide(OrchestrationEventStore.layer),
+        ),
+      ),
+    );
+  }).pipe(Effect.provide(databaseLayer)),
+);

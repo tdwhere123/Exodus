@@ -366,6 +366,44 @@ describe("composerSendState receipt classification & draft persistence", () => {
       accepted: false,
       requestId: REQ_1,
     });
+
+    const modelReceipt = {
+      receiptId: ReceiptId.make("receipt-model"),
+      requestId: REQ_1,
+      command: "main.send" as const,
+      createdAt: "2026-11-30T00:00:00.000Z",
+      outcome: {
+        kind: "error" as const,
+        error: {
+          _tag: "configuration_unavailable" as const,
+          detail: { _tag: "model_readiness" as const, reason: "model_unavailable" as const },
+        },
+      },
+    };
+    expect(classifyComposerSendReceipt(modelReceipt)).toEqual({
+      kind: "error",
+      accepted: false,
+      reason: "model_unavailable",
+    });
+
+    const workspaceReceipt = {
+      receiptId: ReceiptId.make("receipt-workspace"),
+      requestId: REQ_1,
+      command: "main.send" as const,
+      createdAt: "2026-11-30T00:00:00.000Z",
+      outcome: {
+        kind: "error" as const,
+        error: { _tag: "configuration_unavailable" as const },
+      },
+    };
+    expect(classifyComposerSendReceipt(workspaceReceipt)).toEqual({
+      kind: "error",
+      accepted: false,
+      reason: "configuration_unavailable",
+    });
+    expect(
+      classifyComposerDispatchResult(AsyncResult.fail(modelReceipt.outcome.error as CommandError)),
+    ).toMatchObject({ kind: "error", reason: "model_unavailable" });
   });
 
   it("clears draft ONLY on accepted receipt and preserves concurrent edits made while sending", async () => {

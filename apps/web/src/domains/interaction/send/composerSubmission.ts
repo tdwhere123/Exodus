@@ -58,7 +58,7 @@ export function classifyComposerSendReceipt(
     return {
       kind: "error",
       accepted: false,
-      reason: error._tag,
+      reason: composerFailureReason(error),
       ...(message === undefined ? {} : { message }),
     };
   }
@@ -123,6 +123,13 @@ function isClassificationValue(value: unknown): value is ComposerSendReceiptClas
 
 const isCommandError = Schema.is(CommandError);
 
+function composerFailureReason(error: CommandError): string {
+  if (error._tag !== "configuration_unavailable") return error._tag;
+  const detail = error.detail;
+  if (detail?._tag === "model_readiness") return detail.reason;
+  return error._tag;
+}
+
 export function classifyComposerDispatchResult(
   result: ComposerDispatchResult,
   context?: ClassifySendReceiptContext,
@@ -143,7 +150,7 @@ export function classifyComposerDispatchResult(
     return {
       kind: "error",
       accepted: false,
-      reason: failure._tag,
+      reason: composerFailureReason(failure),
       ...(message === undefined ? {} : { message }),
     };
   }

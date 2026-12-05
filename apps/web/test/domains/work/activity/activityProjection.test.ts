@@ -831,4 +831,123 @@ describe("activityProjection", () => {
     expect(filtered.activeScopeLabel).toContain("Pull requests");
     expect(filtered.activeScopeLabel).toContain("Environment only");
   });
+
+  it("drops a stale waiting notice once the work item is cancelled", () => {
+    const workCancelledId = WorkItemId.make("work-cancelled");
+    const workWaitingId = WorkItemId.make("work-still-waiting");
+    const attemptCancelledId = WorkAttemptId.make("attempt-cancelled");
+    const attemptWaitingId = WorkAttemptId.make("attempt-waiting");
+    const waitingDeliveryId = DeliveryId.make("delivery-stale-waiting");
+    const cancelledDeliveryId = DeliveryId.make("delivery-cancelled");
+    const liveWaitingDeliveryId = DeliveryId.make("delivery-live-waiting");
+    const domainState: DomainProjectionState = {
+      ...emptyDomainProjectionState,
+      workItems: {
+        [workCancelledId]: decodeWorkItem({
+          workItemId: workCancelledId,
+          title: "Cancelled follow-up",
+          goal: "Cancelled follow-up",
+          completionCondition: "Stop",
+          origin: {
+            conversationId: CONV_MAIN,
+            bindingId: BIND_MAIN,
+            messageId: null,
+            initiator: { kind: "bot", botId: BOT_LIN },
+            audience: { kind: "user_private" },
+          },
+          responsibleBotId: BOT_LIN,
+          projectId: PROJ_ONE,
+          currentAttemptId: attemptCancelledId,
+          result: null,
+          artifacts: [],
+          status: "cancelled",
+          version: 3,
+          createdAt: T0,
+          updatedAt: T3,
+        }),
+        [workWaitingId]: decodeWorkItem({
+          workItemId: workWaitingId,
+          title: "Still waiting",
+          goal: "Still waiting",
+          completionCondition: "Answer",
+          origin: {
+            conversationId: CONV_MAIN,
+            bindingId: BIND_MAIN,
+            messageId: null,
+            initiator: { kind: "bot", botId: BOT_LIN },
+            audience: { kind: "user_private" },
+          },
+          responsibleBotId: BOT_LIN,
+          projectId: PROJ_ONE,
+          currentAttemptId: attemptWaitingId,
+          result: null,
+          artifacts: [],
+          status: "waiting",
+          waitingReason: "unknown_outcome",
+          version: 2,
+          createdAt: T0,
+          updatedAt: T2,
+        }),
+      },
+      workDeliveries: {
+        [waitingDeliveryId]: decodeWorkDelivery({
+          deliveryId: waitingDeliveryId,
+          workItemId: workCancelledId,
+          attemptId: attemptCancelledId,
+          targetConversationId: CONV_MAIN,
+          targetBindingId: BIND_MAIN,
+          kind: "waiting_notice",
+          result: null,
+          publishedAt: T1,
+          uiDeliveredAt: null,
+          userViewedAt: null,
+          observedByRunId: null,
+          observedAt: null,
+          version: 1,
+        }),
+        [cancelledDeliveryId]: decodeWorkDelivery({
+          deliveryId: cancelledDeliveryId,
+          workItemId: workCancelledId,
+          attemptId: attemptCancelledId,
+          targetConversationId: CONV_MAIN,
+          targetBindingId: BIND_MAIN,
+          kind: "cancelled_notice",
+          result: null,
+          publishedAt: T3,
+          uiDeliveredAt: null,
+          userViewedAt: null,
+          observedByRunId: null,
+          observedAt: null,
+          version: 1,
+        }),
+        [liveWaitingDeliveryId]: decodeWorkDelivery({
+          deliveryId: liveWaitingDeliveryId,
+          workItemId: workWaitingId,
+          attemptId: attemptWaitingId,
+          targetConversationId: CONV_MAIN,
+          targetBindingId: BIND_MAIN,
+          kind: "waiting_notice",
+          result: null,
+          publishedAt: T2,
+          uiDeliveredAt: null,
+          userViewedAt: null,
+          observedByRunId: null,
+          observedAt: null,
+          version: 1,
+        }),
+      },
+    };
+
+    const projected = projectActivityFeed({
+      domainState,
+      locale: "en-US",
+    });
+    const labels = projected.entries.map((entry) => entry.statusLabel);
+    expect(labels).toContain("Cancelled");
+    expect(labels.filter((label) => label === "Waiting")).toEqual(["Waiting"]);
+    expect(projected.entries.find((entry) => entry.title === "Cancelled follow-up")?.status).toBe(
+      "cancelled_notice",
+    );
+    expect(projected.inProgress).toEqual([]);
+  });
 });

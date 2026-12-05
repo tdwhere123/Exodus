@@ -1,9 +1,32 @@
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
-import type { Bot } from "@exodus/contracts/protocol/identity";
+import type { Bot, PiModelSelection } from "@exodus/contracts/protocol/identity";
 import type { BotModelReadiness } from "@exodus/contracts/bot";
 
 import { resolveSelectableModel } from "../usage/model.ts";
+
+const KNOWN_EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const REASONING_DESCRIPTOR_IDS = new Set([
+  "reasoningEffort",
+  "effort",
+  "reasoning",
+  "variant",
+  "reasoning_effort",
+  "thinking_level",
+  "thought_level",
+  "thinking",
+]);
+
+type EffortChoice = { readonly id: string; readonly isDefault?: boolean | undefined };
+
+function isKnownEffort(value: string): boolean {
+  return (KNOWN_EFFORTS as readonly string[]).includes(value);
+}
+
+function normalizeEffortPreference(preference: string | null): string | null {
+  if (preference === null) return null;
+  return preference.trim().toLowerCase() === "default" ? null : preference;
+}
 
 export interface BotModelReadinessOptions {
   readonly defaultEffort?: "medium" | "off";
@@ -32,21 +55,80 @@ function resolveProviderModelsForCwd(
   return workspace?.models ?? provider.models;
 }
 
+function thinkingSelect(model: ServerProviderModel) {
+  const descriptors = model.capabilities?.optionDescriptors;
+  if (descriptors === undefined) return undefined;
+  const thinking = descriptors.find(
+    (option) =>
+      option.type === "select" &&
+      (option.id === "thinking" ||
+        option.role === "reasoning" ||
+        REASONING_DESCRIPTOR_IDS.has(option.id)),
+  );
+  if (thinking === undefined || thinking.type !== "select") return null;
+  return thinking;
+}
+
+function listedEffortChoices(model: ServerProviderModel): ReadonlyArray<EffortChoice> | undefined {
+  const thinking = thinkingSelect(model);
+  if (thinking === undefined) return undefined;
+  if (thinking === null) return [];
+  return thinking.options;
+}
+
+/** An effort that can be stored. Explicit choices stay as written; null and the slug "default" resolve to one the model lists. */
+export function selectPersistableEffort(
+  options: ReadonlyArray<EffortChoice> | undefined,
+  preference: string | null,
+  defaultEffort: "medium" | "off" = "medium",
+): string | null {
+  const requested = normalizeEffortPreference(preference);
+  if (requested !== null) return preference;
+  if (options === undefined) return isKnownEffort(defaultEffort) ? defaultEffort : "off";
+  const known = options.filter((option) => isKnownEffort(option.id));
+  if (known.length === 0) return "off";
+  if (known.some((option) => option.id === defaultEffort)) return defaultEffort;
+  return known.find((option) => option.isDefault === true)?.id ?? known[0]!.id;
+}
+
 export function resolveEffectiveEffort(
   model: ServerProviderModel,
   preference: string | null,
   defaultEffort: "medium" | "off",
 ): string | null {
-  const descriptors = model.capabilities?.optionDescriptors;
-  const effort = preference ?? defaultEffort;
-  if (!["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(effort)) return null;
+  const requested = normalizeEffortPreference(preference);
+  const choices = listedEffortChoices(model);
   // Pi can omit metadata for custom models. Preserve their explicit selection for runtime validation.
-  if (descriptors === undefined) return effort;
-  const thinking = descriptors.find((option) => option.id === "thinking");
-  if (thinking === undefined) return preference === null || preference === "off" ? "off" : null;
-  return thinking.type === "select" && thinking.options.some((option) => option.id === effort)
-    ? effort
-    : null;
+  if (choices === undefined) {
+    const effort = requested ?? defaultEffort;
+    return isKnownEffort(effort) ? effort : null;
+  }
+  if (requested !== null) {
+    if (choices.length === 0) return requested === "off" ? "off" : null;
+    return choices.some((option) => option.id === requested) ? requested : null;
+  }
+  const resolved = selectPersistableEffort(choices, null, defaultEffort);
+  return resolved !== null && isKnownEffort(resolved) ? resolved : null;
+}
+
+export function selectionWithPersistableEffort<T extends PiModelSelection>(
+  providers: ReadonlyArray<ServerProvider>,
+  selection: T,
+  defaultEffort: "medium" | "off" = "medium",
+): T {
+  const slug = selection.model.trim().toLowerCase();
+  if (slug === "default" || slug === "pi default") return selection;
+  const provider = providers.find((item) => item.instanceId === selection.instanceId);
+  const model = provider?.models.find(
+    (item) => item.slug === selection.model || (item.aliases?.includes(selection.model) ?? false),
+  );
+  if (model === undefined) return selection;
+  const effort = selectPersistableEffort(
+    listedEffortChoices(model),
+    selection.effort,
+    defaultEffort,
+  );
+  return effort === selection.effort ? selection : { ...selection, effort };
 }
 
 export function evaluateBotModelReadiness(

@@ -1032,4 +1032,94 @@ describe("main runtime unit and control contracts", () => {
         }).pipe(Effect.provide(fullLayer));
       }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect(
+    "persists a supported effort and sends the first no-project message without a workspace error",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* fs.makeTempDirectoryScoped();
+        const scratchDir = path.join(tempDir, "scratch");
+        const stateDir = path.join(tempDir, "state");
+        yield* fs.makeDirectory(scratchDir, { recursive: true });
+        yield* fs.makeDirectory(stateDir, { recursive: true });
+        const flashProvider: ServerProvider = {
+          ...makeReadyProvider(),
+          models: [
+            {
+              slug: "deepseek/deepseek-flash",
+              name: "DeepSeek Flash",
+              isCustom: false,
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    id: "thinking",
+                    label: "Thinking",
+                    type: "select",
+                    options: ["off", "low", "high", "max"].map((id) => ({ id, label: id })),
+                  },
+                ],
+              },
+            },
+          ],
+        };
+        const layer = makeUnitLayer({
+          cwd: tempDir,
+          dbPath: path.join(stateDir, "exodus.sqlite"),
+          stateDir,
+          scratchDir,
+          scratchProjectId: ProjectId.make("internal-scratch-id"),
+          providers: [flashProvider],
+          dispatchedCommands: [],
+          threadProjection: () => undefined,
+        });
+
+        yield* Effect.gen(function* () {
+          const bots = yield* BotService.BotService;
+          const main = yield* MainService;
+          const { bot } = yield* bots.createBot({
+            name: "Flash Companion",
+            identityColor: "sage",
+            defaultModel: {
+              instanceId: piInstance,
+              model: "deepseek/deepseek-flash",
+              effort: null,
+            },
+          });
+          expect(bot.defaultModel?.effort).toBe("off");
+          expect(["off", "low", "high", "max"]).toContain(bot.defaultModel?.effort);
+          const state = yield* main.getState(bot.botId);
+          expect(state?.modelReadiness).toMatchObject({
+            status: "ready",
+            reason: null,
+            model: { model: "deepseek/deepseek-flash", effort: "off" },
+          });
+          const sent = yield* main.send({
+            requestId: RequestId.make("req-nihao"),
+            botId: bot.botId,
+            text: "你好",
+          });
+          expect(sent.result.projectId).toBeNull();
+          expect(sent.receipt.outcome.kind).toBe("success");
+
+          const unavailable = yield* bots.createBot({
+            name: "Missing Model",
+            identityColor: "amber",
+            defaultModel: { instanceId: piInstance, model: "missing/model", effort: null },
+          });
+          const rejected = yield* Effect.flip(
+            main.send({
+              requestId: RequestId.make("req-missing-model"),
+              botId: unavailable.bot.botId,
+              text: "你好",
+            }),
+          );
+          expect(rejected.commandError).toEqual({
+            _tag: "configuration_unavailable",
+            detail: { _tag: "model_readiness", reason: "model_unavailable" },
+          });
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

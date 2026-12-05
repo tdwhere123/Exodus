@@ -24,6 +24,9 @@ const ConfigurationUnavailable = Schema.TaggedStruct("configuration_unavailable"
         reason: RichViewInvalidActionReason,
       }),
       Schema.TaggedStruct("unsupported", { sourceKind: Schema.String }),
+      Schema.TaggedStruct("model_readiness", {
+        reason: Schema.Literals(["unconfigured", "provider_unavailable", "model_unavailable"]),
+      }),
     ]),
   ),
 });

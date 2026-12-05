@@ -19,6 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import type { PersonaDocuments } from "../persona/storage/PersonaDocuments.ts";
 import { authorizeBatchCreateCaller } from "./botBatchAuth.ts";
+import { persistableModelSelection } from "../readiness/botModelReadiness.ts";
 import { createBotInTx, readBotById } from "./botStore.ts";
 
 interface StoredBatchRow {
@@ -179,6 +180,8 @@ const runBatchItemCreation = Effect.fn("ExodusBotBatch.runItem")(function* (
   documents: PersonaDocuments["Service"] | undefined,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const defaultModel =
+    item.defaultModel == null ? null : yield* persistableModelSelection(item.defaultModel);
   return yield* Effect.result(
     sql.withTransaction(
       Effect.gen(function* () {
@@ -203,7 +206,7 @@ const runBatchItemCreation = Effect.fn("ExodusBotBatch.runItem")(function* (
             name: trimmedName,
             avatar: trimmedAvatar,
             identityColor: trimmedColor,
-            defaultModel: item.defaultModel ?? null,
+            defaultModel,
           },
           documents,
           item.itemKey,

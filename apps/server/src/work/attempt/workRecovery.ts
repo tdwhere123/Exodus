@@ -22,6 +22,7 @@ import {
 import { blockedEffectReason } from "../../execution/recovery/startupBarriers.ts";
 import {
   recordConfirmedOriginObligationInTx,
+  recordMissingTerminalOriginObligations,
   recordUnconfirmedOriginObligationInTx,
 } from "./originConfirmation.ts";
 
@@ -195,5 +196,6 @@ export const reconcileWorkOnStartup = Effect.fn("WorkStartupRecovery.reconcile")
       yield* events.notifyExodusCommitted;
     }
   }
+  yield* recordMissingTerminalOriginObligations();
   return { attemptsExamined: rows.length, attemptsChanged };
 });

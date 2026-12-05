@@ -31,6 +31,7 @@ import type { CommandWrite } from "../../execution/binding/CommandAdmission.ts";
 import type { PersonaDocuments } from "../persona/storage/PersonaDocuments.ts";
 import { readRetryItems, retryFailedBatchInTx } from "./botBatch.ts";
 import { setBotSkillEnabledInTx, setBotSkillsConfigInTx } from "./botSkills.ts";
+import { persistableModelSelection } from "../readiness/botModelReadiness.ts";
 import {
   createBotInTx,
   withBotSeeds,
@@ -93,8 +94,11 @@ const applyUpdateBotDefaultModel = Effect.fn("BotCommands.updateDefaultModel")(f
   envelope: CommandEnvelope<typeof UpdateBotDefaultModelCommand>,
 ) {
   const payload = yield* decodeBotPayload(decodeUpdateDefaultModel, envelope.payload);
+  const defaultModel =
+    payload.defaultModel === null ? null : yield* persistableModelSelection(payload.defaultModel);
   const { bot, changes } = yield* updateBotDefaultModelInTx({
     ...payload,
+    defaultModel,
     expectedVersion: envelope.expectedVersion,
   });
   return { value: bot, changes, effects: [] as const };

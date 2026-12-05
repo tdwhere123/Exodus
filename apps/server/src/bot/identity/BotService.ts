@@ -34,6 +34,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
+import { persistableModelSelection } from "../readiness/botModelReadiness.ts";
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import type { ToolExecutionCredential } from "../../source/reader/personaAccess.ts";
@@ -285,15 +286,19 @@ function makeCrudOps(
   "createBot" | "renameBot" | "updateAvatar" | "updateDefaultModel" | "setMainBot"
 > {
   return {
-    createBot: Effect.fn("BotService.createBot")((input) =>
-      commitWrite(
+    createBot: Effect.fn("BotService.createBot")(function* (input) {
+      const defaultModel =
+        input.defaultModel == null
+          ? (input.defaultModel ?? null)
+          : yield* persistableModelSelection(input.defaultModel);
+      return yield* commitWrite(
         input.requestId ?? null,
-        createBotInTx(input, documents).pipe(
+        createBotInTx({ ...input, defaultModel }, documents).pipe(
           Effect.map(({ result, changes }) => ({ value: result, changes })),
         ),
         { documents, items: [{}] },
-      ),
-    ),
+      );
+    }),
     renameBot: Effect.fn("BotService.renameBot")((input) =>
       commitWrite(
         input.requestId ?? null,
@@ -314,16 +319,18 @@ function makeCrudOps(
         }).pipe(Effect.map(({ bot, changes }) => ({ value: bot, changes }))),
       ),
     ),
-    updateDefaultModel: Effect.fn("BotService.updateDefaultModel")((input) =>
-      commitWrite(
+    updateDefaultModel: Effect.fn("BotService.updateDefaultModel")(function* (input) {
+      const defaultModel =
+        input.defaultModel === null ? null : yield* persistableModelSelection(input.defaultModel);
+      return yield* commitWrite(
         input.requestId ?? null,
         updateBotDefaultModelInTx({
           botId: input.botId,
-          defaultModel: input.defaultModel,
+          defaultModel,
           expectedVersion: input.expectedVersion ?? null,
         }).pipe(Effect.map(({ bot, changes }) => ({ value: bot, changes }))),
-      ),
-    ),
+      );
+    }),
     setMainBot: Effect.fn("BotService.setMainBot")((input) =>
       commitWrite(
         input.requestId ?? null,

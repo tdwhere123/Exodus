@@ -65,11 +65,35 @@ export function confirmedWorkerFollowUpText(input: {
   readonly outcome: WorkAttemptTerminalOutcome;
   readonly failureReason: string | null;
   readonly resultText: string | null;
+  readonly cancelled?: boolean;
 }): string {
   const detail = input.resultText?.trim() || input.failureReason?.trim() || "";
   const body = detail.length === 0 ? "" : detail.endsWith(".") ? `${detail} ` : `${detail}. `;
-  return `${body}The outcome is confirmed: ${input.outcome}.`;
+  const prefix = input.cancelled === true ? "The work was cancelled. " : "";
+  return `${prefix}${body}The outcome is confirmed: ${input.outcome}.`;
 }
+
+export const recordMissingTerminalOriginObligations = Effect.fn(
+  "WorkOriginConfirmation.recordMissingTerminal",
+)(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const owedAt = DateTime.formatIso(yield* DateTime.now);
+  yield* sql`
+    INSERT INTO exodus_work_origin_confirmations (attempt_id, kind, owed_at)
+    SELECT attempt.attempt_id, 'confirmed', ${owedAt}
+    FROM exodus_work_attempts attempt
+    JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
+      AND work.current_attempt_id = attempt.attempt_id
+    WHERE attempt.phase = 'result_committed'
+      AND attempt.terminal_outcome IN ('failed', 'cancelled', 'interrupted')
+      AND work.origin_initiator_kind = 'bot'
+      AND (
+        work.status = 'cancelled'
+        OR (work.status = 'waiting' AND work.waiting_reason IN ('failed', 'unknown_outcome'))
+      )
+    ON CONFLICT (attempt_id) DO NOTHING
+  `;
+});
 
 export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOriginNotice")(function* (
   dispatch: ThreadManagementService["Service"]["dispatch"],
@@ -177,6 +201,7 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
   }
   if (attempt.phase !== "result_committed" || attempt.terminalOutcome === null) return;
   const resultText = yield* readTerminalResultText(attempt);
+  const work = yield* readWorkItemInTx(attempt.workItemId);
   yield* deliverWorkerOriginNotice(dispatch, {
     threadId: origin.threadId,
     attemptId: attempt.attemptId,
@@ -186,6 +211,7 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
       outcome: attempt.terminalOutcome,
       failureReason: attempt.failureReason,
       resultText,
+      cancelled: work?.status === "cancelled",
     }),
   });
   yield* clearOriginObligationInTx(attempt.attemptId);

@@ -512,6 +512,23 @@ export const recordAttemptTerminalInTx = Effect.fn("ExodusWorkStore.recordAttemp
       ...(transition.workItemChanged ? [workItemChange(transition.workItem)] : []),
       ...(delivery !== null && insertedDelivery ? [workDeliveryChange(delivery)] : []),
     ];
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      INSERT INTO exodus_work_origin_confirmations (attempt_id, kind, owed_at)
+      SELECT attempt.attempt_id, 'confirmed', ${now}
+      FROM exodus_work_attempts attempt
+      JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
+        AND work.current_attempt_id = attempt.attempt_id
+      WHERE attempt.attempt_id = ${transition.attempt.attemptId}
+        AND attempt.phase = 'result_committed'
+        AND attempt.terminal_outcome IN ('failed', 'cancelled', 'interrupted')
+        AND work.origin_initiator_kind = 'bot'
+        AND (
+          work.status = 'cancelled'
+          OR (work.status = 'waiting' AND work.waiting_reason IN ('failed', 'unknown_outcome'))
+        )
+      ON CONFLICT (attempt_id) DO NOTHING
+    `;
     return { ...transition, changes };
   },
 );
