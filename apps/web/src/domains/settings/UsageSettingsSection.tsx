@@ -8,6 +8,7 @@ import { ArrowClockwise, DownloadSimple } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
+import { PeriodDraftFields } from "./hostBudgetControls";
 import { MeasuredSparkline } from "./sections/MeasuredSparkline";
 import {
   buildUsageExportCsv,
@@ -26,7 +27,6 @@ import {
   type UsageBudgetEditor,
   type UsageBudgetReminder,
   type UsageCompletenessState,
-  type UsagePeriodDraft,
   type UsagePeriodSetDraft,
   type UsageProviderQuota,
   type UsageSettingsData,
@@ -196,78 +196,6 @@ function UsageTrend({ points }: { readonly points: ReadonlyArray<UsageTrendPoint
   );
 }
 
-function PeriodDraftFields({
-  prefix,
-  value,
-  invalid,
-  disabled,
-  onChange,
-}: {
-  readonly prefix: string;
-  readonly value: UsagePeriodSetDraft;
-  readonly invalid: ReadonlyArray<string>;
-  readonly disabled: boolean;
-  readonly onChange: (next: UsagePeriodSetDraft) => void;
-}) {
-  const gt = useGT();
-  const periods = [
-    ["day", gt("Day")],
-    ["week", gt("Week")],
-    ["month", gt("Month")],
-  ] as const;
-  return (
-    <>
-      {periods.map(([period, label]) => {
-        const draft = value[period];
-        const update = (patch: Partial<UsagePeriodDraft>) =>
-          onChange({ ...value, [period]: { ...draft, ...patch } });
-        return (
-          <FormRow
-            key={period}
-            label={label}
-            control={
-              <span data-slot="budget-fields" data-budget-scope={prefix}>
-                <input
-                  aria-label={gt("{period} cost ceiling", { period: label })}
-                  data-slot="budget-field"
-                  data-invalid={invalid.includes(`${prefix}.${period}.cost`) ? "" : undefined}
-                  inputMode="decimal"
-                  disabled={disabled}
-                  placeholder={gt("No cost ceiling")}
-                  value={draft.maxCostUnits}
-                  onChange={(event) => update({ maxCostUnits: event.currentTarget.value })}
-                />
-                <input
-                  aria-label={gt("{period} token ceiling", { period: label })}
-                  data-slot="budget-field"
-                  data-invalid={invalid.includes(`${prefix}.${period}.tokens`) ? "" : undefined}
-                  inputMode="numeric"
-                  disabled={disabled}
-                  placeholder={gt("No token ceiling")}
-                  value={draft.maxTokens}
-                  onChange={(event) => update({ maxTokens: event.currentTarget.value })}
-                />
-                <select
-                  aria-label={gt("{period} enforcement", { period: label })}
-                  data-slot="budget-field"
-                  disabled={disabled}
-                  value={draft.enforcement}
-                  onChange={(event) =>
-                    update({ enforcement: event.currentTarget.value === "hard" ? "hard" : "soft" })
-                  }
-                >
-                  <option value="soft">{gt("Soft")}</option>
-                  <option value="hard">{gt("Hard")}</option>
-                </select>
-              </span>
-            }
-          />
-        );
-      })}
-    </>
-  );
-}
-
 function reminderCeiling(reminder: UsageBudgetReminder) {
   if (reminder.ceiling === null) return null;
   return reminder.limit === "tokens"
@@ -329,6 +257,7 @@ function UsageBudgetEditor({ budgets }: { readonly budgets: UsageBudgetEditor })
   const [selectedBot, setSelectedBot] = useState(budgets.bots[0]?.botId ?? "");
   const [invalid, setInvalid] = useState<ReadonlyArray<string>>([]);
   const [automationInvalid, setAutomationInvalid] = useState<ReadonlyArray<string>>([]);
+  const [conflicts, setConflicts] = useState<ReadonlyArray<string>>([]);
   if (draftKey !== budgets.savedKey) {
     setDraftKey(budgets.savedKey);
     setCatalogKey(nextCatalog);
@@ -339,6 +268,7 @@ function UsageBudgetEditor({ budgets }: { readonly budgets: UsageBudgetEditor })
     setSelectedBot(budgets.bots[0]?.botId ?? "");
     setInvalid([]);
     setAutomationInvalid([]);
+    setConflicts([]);
   } else {
     if (catalogKey !== nextCatalog) {
       setCatalogKey(nextCatalog);
@@ -371,6 +301,12 @@ function UsageBudgetEditor({ budgets }: { readonly budgets: UsageBudgetEditor })
     );
   }
 
+  const adoptHostCeiling = (grantId: string) => {
+    const live = budgets.automations.find((row) => row.grantId === grantId);
+    if (live === undefined) return;
+    setAutomations((current) => current.map((entry) => (entry.grantId === grantId ? live : entry)));
+    setConflicts((current) => current.filter((id) => id !== grantId));
+  };
   const disabled = !budgets.canSave || !budgets.onSavePeriods;
   const selected = bots.find((bot) => bot.botId === selectedBot) ?? bots[0];
   const updateBot = (botId: string, periods: UsagePeriodSetDraft) => {
@@ -485,60 +421,93 @@ function UsageBudgetEditor({ budgets }: { readonly budgets: UsageBudgetEditor })
               description={<T>An active grant can have its cost ceiling set here.</T>}
             />
           ) : (
-            automations.map((grant) => (
-              <FormRow
-                key={grant.grantId}
-                label={grant.label}
-                description={
-                  <T>
-                    Window <Var>{String(Math.round(grant.windowMs / 3_600_000))}</Var> h
-                  </T>
-                }
-                control={
-                  <span data-slot="budget-fields">
-                    <input
-                      aria-label={gt("Automation cost ceiling for {name}", { name: grant.label })}
-                      data-slot="budget-field"
-                      data-invalid={automationInvalid.includes(grant.grantId) ? "" : undefined}
-                      inputMode="decimal"
-                      disabled={!budgets.canSave || !budgets.onSaveAutomationCeiling}
-                      placeholder={gt("No cost ceiling")}
-                      value={grant.maxCostUnits}
-                      onChange={(event) => {
-                        const maxCostUnits = event.currentTarget.value;
-                        setAutomations((current) =>
-                          current.map((entry) =>
-                            entry.grantId === grant.grantId ? { ...entry, maxCostUnits } : entry,
-                          ),
-                        );
-                      }}
-                    />
-                    <Button
-                      size="xs"
-                      variant="secondary"
-                      disabled={!budgets.canSave || !budgets.onSaveAutomationCeiling}
-                      onClick={() => {
-                        const committed = commitCostCeiling(grant.maxCostUnits);
-                        if (!committed.ok) {
-                          setAutomationInvalid((current) => [...current, grant.grantId]);
-                          return;
-                        }
-                        setAutomationInvalid((current) =>
-                          current.filter((id) => id !== grant.grantId),
-                        );
-                        budgets.onSaveAutomationCeiling?.(
-                          grant.grantId,
-                          committed.value,
-                          grant.revision,
-                        );
-                      }}
+            automations.map((grant) => {
+              const conflicted = conflicts.includes(grant.grantId);
+              const hostCeiling = budgets.automations.find((row) => row.grantId === grant.grantId);
+              return (
+                <FormRow
+                  key={grant.grantId}
+                  label={grant.label}
+                  description={
+                    conflicted ? (
+                      <T>
+                        Host ceiling <Var>{hostCeiling?.maxCostUnits ?? ""}</Var>
+                      </T>
+                    ) : (
+                      <T>
+                        Window <Var>{String(Math.round(grant.windowMs / 3_600_000))}</Var> h
+                      </T>
+                    )
+                  }
+                  control={
+                    <span
+                      data-slot="budget-fields"
+                      data-ceiling-conflict={conflicted ? "true" : "false"}
+                      data-host-ceiling={hostCeiling?.maxCostUnits ?? ""}
                     >
-                      <T>Save ceiling</T>
-                    </Button>
-                  </span>
-                }
-              />
-            ))
+                      <input
+                        aria-label={gt("Automation cost ceiling for {name}", { name: grant.label })}
+                        data-slot="budget-field"
+                        data-invalid={automationInvalid.includes(grant.grantId) ? "" : undefined}
+                        inputMode="decimal"
+                        disabled={!budgets.canSave || !budgets.onSaveAutomationCeiling}
+                        placeholder={gt("No cost ceiling")}
+                        value={grant.maxCostUnits}
+                        onChange={(event) => {
+                          const maxCostUnits = event.currentTarget.value;
+                          setAutomations((current) =>
+                            current.map((entry) =>
+                              entry.grantId === grant.grantId ? { ...entry, maxCostUnits } : entry,
+                            ),
+                          );
+                        }}
+                      />
+                      {conflicted ? (
+                        <Button
+                          size="xs"
+                          variant="ghost-muted"
+                          onClick={() => adoptHostCeiling(grant.grantId)}
+                        >
+                          <T>Discard edit</T>
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        disabled={!budgets.canSave || !budgets.onSaveAutomationCeiling}
+                        onClick={() => {
+                          const committed = commitCostCeiling(grant.maxCostUnits);
+                          if (!committed.ok) {
+                            setAutomationInvalid((current) => [...current, grant.grantId]);
+                            return;
+                          }
+                          setAutomationInvalid((current) =>
+                            current.filter((id) => id !== grant.grantId),
+                          );
+                          void Promise.resolve(
+                            budgets.onSaveAutomationCeiling?.(
+                              grant.grantId,
+                              committed.value,
+                              grant.revision,
+                            ),
+                          ).then((outcome) => {
+                            if (outcome === "stale" || outcome === "conflict") {
+                              setConflicts((current) =>
+                                current.includes(grant.grantId)
+                                  ? current
+                                  : [...current, grant.grantId],
+                              );
+                            }
+                          });
+                        }}
+                      >
+                        <T>Save ceiling</T>
+                      </Button>
+                    </span>
+                  }
+                />
+              );
+            })
           )}
         </InsetGroup>
       </FormSection>

@@ -14,7 +14,7 @@ import {
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { makePutAutomationGrantEnvelope } from "@exodus/client-runtime/automation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import { msg } from "gt-react";
+import { msg, useGT } from "gt-react";
 
 import {
   readDiskCapacity,
@@ -22,6 +22,7 @@ import {
   watermarkMiBDraft,
   type CapacityReading,
 } from "~/domains/environment/resources/hostCapacity";
+import { FormRow } from "~/ui/form/FormRow";
 import { m } from "~/i18n/messages";
 import { newExodusRequestId, useExodusObservationProjection } from "~/state/exodus";
 import { serverEnvironment } from "~/state/server";
@@ -32,8 +33,86 @@ import type {
   AutomationCeilingDraft,
   PairedDeviceItem,
   UsageBotBudgetDraft,
+  AutomationCeilingSave,
   UsageBudgetEditor,
+  UsagePeriodDraft,
+  UsagePeriodSetDraft,
 } from "./settingsTypes";
+
+const ceilingChanged = () =>
+  m(msg("This Automation ceiling changed on the host, so the edit was not saved."));
+
+export function PeriodDraftFields({
+  prefix,
+  value,
+  invalid,
+  disabled,
+  onChange,
+}: {
+  readonly prefix: string;
+  readonly value: UsagePeriodSetDraft;
+  readonly invalid: ReadonlyArray<string>;
+  readonly disabled: boolean;
+  readonly onChange: (next: UsagePeriodSetDraft) => void;
+}) {
+  const gt = useGT();
+  const periods = [
+    ["day", gt("Day")],
+    ["week", gt("Week")],
+    ["month", gt("Month")],
+  ] as const;
+  return (
+    <>
+      {periods.map(([period, label]) => {
+        const draft = value[period];
+        const update = (patch: Partial<UsagePeriodDraft>) =>
+          onChange({ ...value, [period]: { ...draft, ...patch } });
+        return (
+          <FormRow
+            key={period}
+            label={label}
+            control={
+              <span data-slot="budget-fields" data-budget-scope={prefix}>
+                <input
+                  aria-label={gt("{period} cost ceiling", { period: label })}
+                  data-slot="budget-field"
+                  data-invalid={invalid.includes(`${prefix}.${period}.cost`) ? "" : undefined}
+                  inputMode="decimal"
+                  disabled={disabled}
+                  placeholder={gt("No cost ceiling")}
+                  value={draft.maxCostUnits}
+                  onChange={(event) => update({ maxCostUnits: event.currentTarget.value })}
+                />
+                <input
+                  aria-label={gt("{period} token ceiling", { period: label })}
+                  data-slot="budget-field"
+                  data-invalid={invalid.includes(`${prefix}.${period}.tokens`) ? "" : undefined}
+                  inputMode="numeric"
+                  disabled={disabled}
+                  placeholder={gt("No token ceiling")}
+                  value={draft.maxTokens}
+                  onChange={(event) => update({ maxTokens: event.currentTarget.value })}
+                />
+                <select
+                  aria-label={gt("{period} enforcement", { period: label })}
+                  data-slot="budget-field"
+                  disabled={disabled}
+                  value={draft.enforcement}
+                  onChange={(event) =>
+                    update({ enforcement: event.currentTarget.value === "hard" ? "hard" : "soft" })
+                  }
+                >
+                  <option value="soft">{gt("Soft")}</option>
+                  <option value="hard">{gt("Hard")}</option>
+                </select>
+              </span>
+            }
+          />
+        );
+      })}
+    </>
+  );
+}
 
 export function mapPairedDevicesFromAccess(
   event: AuthAccessStreamEvent | null | undefined,
@@ -213,10 +292,16 @@ export function useHostBudgetControls(input: {
         savePatch({ usagePeriodBudgets: value }, m(msg("Could not save the usage budget."))),
       onSaveAutomationCeiling: (grantId, maxCostUnits, revision) => {
         const grant = observation.state.automationGrants[grantId];
-        if (!input.environmentId || !canSave || !grant || grant.revokedAt !== null) return;
-        const stale = grant.revision !== revision;
+        if (!input.environmentId || !canSave || !grant || grant.revokedAt !== null) {
+          input.markError(m(msg("Could not save the Automation cost ceiling.")));
+          return Promise.resolve<AutomationCeilingSave>("failed");
+        }
+        if (grant.revision !== revision) {
+          input.markError(ceilingChanged());
+          return Promise.resolve<AutomationCeilingSave>("stale");
+        }
         input.setSaving();
-        void input
+        return input
           .dispatchCommand(
             input.environmentId,
             makePutAutomationGrantEnvelope({
@@ -228,18 +313,13 @@ export function useHostBudgetControls(input: {
               ceiling: { ...grant.ceiling, maxCostUnitsPerWindow: maxCostUnits },
             }),
           )
-          .then((result) => {
-            if (result._tag === "Success" && !stale) input.markSaved();
-            else
-              input.markError(
-                stale
-                  ? m(
-                      msg(
-                        "This Automation ceiling changed on the host, so the edit was not saved.",
-                      ),
-                    )
-                  : m(msg("Could not save the Automation cost ceiling.")),
-              );
+          .then((result): AutomationCeilingSave => {
+            if (result._tag === "Success") {
+              input.markSaved();
+              return "saved";
+            }
+            input.markError(ceilingChanged());
+            return "conflict";
           });
       },
     },

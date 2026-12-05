@@ -405,6 +405,8 @@ export interface UsageBudgetReminder {
   readonly detail?: string | undefined;
 }
 
+export type AutomationCeilingSave = "saved" | "stale" | "conflict" | "failed";
+
 export interface UsageBudgetEditor {
   /** Host and the last read budget snapshot. A catalog change does not use this key. */
   readonly savedKey: string;
@@ -421,7 +423,11 @@ export interface UsageBudgetEditor {
   readonly canSave: boolean;
   readonly onSavePeriods?: ((value: UsagePeriodBudgetSettings) => void) | undefined;
   readonly onSaveAutomationCeiling?:
-    | ((grantId: string, maxCostUnits: number | null, revision: Revision) => void)
+    | ((
+        grantId: string,
+        maxCostUnits: number | null,
+        revision: Revision,
+      ) => Promise<AutomationCeilingSave>)
     | undefined;
 }
 

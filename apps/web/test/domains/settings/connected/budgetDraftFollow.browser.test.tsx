@@ -27,6 +27,8 @@ const controls = vi.hoisted(() => ({
   grants: {} as Record<string, AutomationGrantValue>,
   grantsAtom: null as unknown,
   commands: [] as Array<{ readonly expectedVersion: unknown; readonly maxCostUnits: unknown }>,
+  failNext: false,
+  afterFailure: null as null | (() => void),
 }));
 
 vi.mock("~/state/session", async (importOriginal) => {
@@ -144,6 +146,11 @@ function BudgetHost({
         expectedVersion: command.expectedVersion,
         maxCostUnits: command.payload?.ceiling?.maxCostUnitsPerWindow,
       });
+      if (controls.failNext) {
+        controls.failNext = false;
+        controls.afterFailure?.();
+        return { _tag: "Failure" as const };
+      }
       const live = Object.values(controls.grants)[0]?.revision;
       return command.expectedVersion === live
         ? { _tag: "Success" as const }
@@ -185,6 +192,8 @@ async function mount(environmentId: EnvironmentId) {
   const stack = new AsyncDisposableStack();
   const registry = stack.adopt(AtomRegistry.make(), (current) => current.dispose());
   controls.commands.length = 0;
+  controls.failNext = false;
+  controls.afterFailure = null;
   let screen: Screen | undefined;
   const show = async (nextEnvironmentId: EnvironmentId) => {
     const tree = (
@@ -220,12 +229,10 @@ describe("budget drafts follow the host they belong to", () => {
     expect(ceilingInput(fixture.screen).value).toBe("1");
   });
 
-  it("keeps an edited ceiling and saves the revision from the edit", async () => {
+  it("refuses a known-stale ceiling, then saves a new edit from the host revision", async () => {
     controls.grants = { [grantId]: grant(4, 10) };
     await using fixture = await mount(EnvironmentId.make("budget-host-edited"));
-    const input = ceilingInput(fixture.screen);
-    await userEvent.fill(page.elementLocator(input), "12");
-    expect(ceilingInput(fixture.screen).value).toBe("12");
+    await userEvent.fill(page.elementLocator(ceilingInput(fixture.screen)), "12");
     await act(() => {
       fixture.registry.set(
         controls.grantsAtom as Atom.Writable<Record<string, AutomationGrantValue>>,
@@ -235,10 +242,52 @@ describe("budget drafts follow the host they belong to", () => {
     expect(ceilingInput(fixture.screen).value).toBe("12");
     await userEvent.click(fixture.screen.getByRole("button", { name: "Save ceiling" }));
     await act(async () => {});
+    expect(controls.commands).toEqual([]);
+    expect(
+      fixture.screen.container
+        .querySelector("[data-host-ceiling]")
+        ?.getAttribute("data-host-ceiling"),
+    ).toBe("1");
+    await userEvent.fill(page.elementLocator(ceilingInput(fixture.screen)), "13");
+    await userEvent.click(fixture.screen.getByRole("button", { name: "Save ceiling" }));
+    await act(async () => {});
+    expect(controls.commands).toEqual([]);
+    await userEvent.click(fixture.screen.getByRole("button", { name: "Discard edit" }));
+    expect(ceilingInput(fixture.screen).value).toBe("1");
+    await userEvent.fill(page.elementLocator(ceilingInput(fixture.screen)), "7");
+    await userEvent.click(fixture.screen.getByRole("button", { name: "Save ceiling" }));
+    await act(async () => {});
+    expect(controls.commands).toEqual([{ expectedVersion: 5, maxCostUnits: 7 }]);
+  });
+
+  it("adopts the host ceiling after a server conflict and saves the current revision", async () => {
+    controls.grants = { [grantId]: grant(4, 10) };
+    await using fixture = await mount(EnvironmentId.make("budget-host-conflict"));
+    controls.afterFailure = () => {
+      fixture.registry.set(
+        controls.grantsAtom as Atom.Writable<Record<string, AutomationGrantValue>>,
+        { [grantId]: grant(5, 1) },
+      );
+    };
+    controls.failNext = true;
+    await userEvent.fill(page.elementLocator(ceilingInput(fixture.screen)), "12");
+    await userEvent.click(fixture.screen.getByRole("button", { name: "Save ceiling" }));
+    await act(async () => {});
     expect(controls.commands).toEqual([{ expectedVersion: 4, maxCostUnits: 12 }]);
-    expect(fixture.screen.container.textContent).toContain(
-      "This Automation ceiling changed on the host, so the edit was not saved.",
-    );
+    expect(
+      fixture.screen.container
+        .querySelector("[data-host-ceiling]")
+        ?.getAttribute("data-host-ceiling"),
+    ).toBe("1");
+    await userEvent.click(fixture.screen.getByRole("button", { name: "Discard edit" }));
+    expect(ceilingInput(fixture.screen).value).toBe("1");
+    await userEvent.fill(page.elementLocator(ceilingInput(fixture.screen)), "9");
+    await userEvent.click(fixture.screen.getByRole("button", { name: "Save ceiling" }));
+    await act(async () => {});
+    expect(controls.commands).toEqual([
+      { expectedVersion: 4, maxCostUnits: 12 },
+      { expectedVersion: 5, maxCostUnits: 9 },
+    ]);
   });
 
   it("drops an unsaved admission draft when the host changes", async () => {
