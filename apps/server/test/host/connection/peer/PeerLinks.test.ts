@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - A peer with a certificate this machine does not trust.
 import * as NodeHttps from "node:https";
 import { NodeHttpServer } from "@effect/platform-node";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { ExecutionEnvironmentDescriptor } from "@exodus/contracts/host";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { expect, it } from "@effect/vitest";
@@ -11,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -35,10 +37,12 @@ import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServ
 import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../../src/transport/mcp/access/McpToolAccess.ts";
 import * as PeerLinks from "../../../../src/host/connection/peer/PeerLinks.ts";
+import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import {
   descriptorOf,
   layerLinkingEnvironment,
+  linkTo,
   servePeer,
   type ServedPeer,
 } from "./PeerLinks.testkit.ts";
@@ -159,6 +163,8 @@ it.effect("routes peer reads to readers and sees uncommitted link updates", () =
         expect((yield* links.list)[0]?.label).toBe("Uncommitted box");
       }),
     );
+    const secrets = Context.get(context, ServerSecretStore.ServerSecretStore);
+    yield* secrets.set("test-secret", new TextEncoder().encode("token"));
     expect(yield* links.unlink(box.environmentId)).toEqual({ removed: true, endedThere: false });
     expect(yield* links.list).toEqual([]);
   }),
@@ -932,6 +938,116 @@ it.effect("names an untrusted certificate instead of calling the peer something 
       expect((yield* a.links.list).map((link) => link.status)).toEqual(["reachable"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+const openPersisted = (baseDir: string) =>
+  layerLinkingEnvironment(laptop, ServerSecretStore.layer, Sqlite.layerConfig, baseDir).pipe(
+    Layer.build,
+    Effect.map((context) => ({
+      links: Context.get(context, PeerLinks.PeerLinks),
+      sql: Context.get(context, SqlClient.SqlClient),
+      secrets: Context.get(context, ServerSecretStore.ServerSecretStore),
+    })),
+  );
+
+const linkPhase = (sql: SqlClient.SqlClient) =>
+  sql<{ readonly last_error: string | null; readonly secret_name: string }>`
+    SELECT last_error, secret_name FROM peer_environment_links
+    WHERE environment_id = ${box.environmentId}
+  `;
+
+it.effect(
+  "keeps the link when the cleanup record cannot be saved, including after a restart",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const base = yield* fs.makeTempDirectoryScoped({ prefix: "peer-link-cleanup-save-" });
+        const b = yield* serveB(box);
+        const stillLinked = (
+          a: Effect.Success<ReturnType<typeof openPersisted>>,
+        ) =>
+          Effect.gen(function* () {
+            const failed = yield* a.links.unlink(box.environmentId).pipe(Effect.flip);
+            expect(failed.reason).toBe("storage");
+            const [row] = yield* linkPhase(a.sql);
+            expect(row?.last_error ?? null).toBeNull();
+            expect((yield* a.links.list).map((link) => link.environmentId)).toEqual([
+              box.environmentId,
+            ]);
+          });
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const a = yield* openPersisted(base);
+            yield* linkTo(a.links, b);
+            yield* a.sql`
+              CREATE TRIGGER refuse_cleanup_save
+              BEFORE UPDATE ON peer_environment_links
+              WHEN NEW.last_error = 'peer-link-cleanup:pending'
+              BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END
+            `;
+            yield* stillLinked(a);
+          }),
+        );
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const a = yield* openPersisted(base);
+            yield* stillLinked(a);
+          }),
+        );
+      }),
+    ).pipe(Effect.provide(Layer.mergeAll(NodeHttpServer.layerTest, NodeServices.layer))),
+);
+
+it.effect(
+  "retries local cleanup after a restart when the remote is confirmed but the record delete fails",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const base = yield* fs.makeTempDirectoryScoped({ prefix: "peer-link-cleanup-delete-" });
+        const b = yield* serveB(box);
+        const confirmedWithoutCredential = (
+          a: Effect.Success<ReturnType<typeof openPersisted>>,
+        ) =>
+          Effect.gen(function* () {
+            const failed = yield* a.links.unlink(box.environmentId).pipe(Effect.flip);
+            expect(failed.reason).toBe("storage");
+            const [row] = yield* linkPhase(a.sql);
+            expect(row?.last_error).toBe("peer-link-cleanup:confirmed");
+            expect(Option.isNone(yield* a.secrets.get(row!.secret_name))).toBe(true);
+            expect(yield* a.links.list).toEqual([]);
+            expect(Option.isNone(yield* a.links.get(box.environmentId))).toBe(true);
+          });
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const a = yield* openPersisted(base);
+            yield* linkTo(a.links, b);
+            yield* a.sql`
+              CREATE TRIGGER refuse_cleanup_delete
+              BEFORE DELETE ON peer_environment_links
+              WHEN OLD.last_error = 'peer-link-cleanup:confirmed'
+              BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END
+            `;
+            yield* confirmedWithoutCredential(a);
+          }),
+        );
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const a = yield* openPersisted(base);
+            yield* confirmedWithoutCredential(a);
+            yield* a.sql`DROP TRIGGER refuse_cleanup_delete`;
+            expect(yield* a.links.unlink(box.environmentId)).toEqual({
+              removed: true,
+              endedThere: true,
+            });
+            expect(yield* linkPhase(a.sql)).toEqual([]);
+          }),
+        );
+      }),
+    ).pipe(Effect.provide(Layer.mergeAll(NodeHttpServer.layerTest, NodeServices.layer))),
 );
 
 it("reads Node's TLS verification code from anywhere in a cause chain", () => {

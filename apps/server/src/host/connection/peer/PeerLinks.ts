@@ -118,7 +118,10 @@ export class PeerLinks extends Context.Service<
     readonly get: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<Option.Option<PeerLink>, PeerLinkError>;
-    /** Forgets the link here, then asks the peer to end the link's session. */
+    /**
+     * Disables the link and stores its cleanup record in one commit, then asks
+     * the peer to end the session. A later call retries that record.
+     */
     readonly unlink: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<{ readonly removed: boolean; readonly endedThere: boolean }, PeerLinkError>;
@@ -156,14 +159,17 @@ const decodeUrls = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array
 const encodeUrls = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeAccess = Schema.decodeUnknownEffect(AuthMcpClientAccess);
 
-/** Fails with a fixed storage error that keeps its cause; the log gets the details. */
-const PendingRevoke = Schema.Struct({
-  secretName: Schema.String,
-  urlsJson: Schema.String,
-});
-const pendingRevokeJson = Schema.fromJsonString(PendingRevoke);
-const pendingRevokeName = (environmentId: string) => `peer-link-pending-revoke:${environmentId}`;
+/**
+ * Cleanup phase lives on the link row, so disabling the connection and keeping
+ * the record commit together. Ordinary reads ignore these values.
+ */
+const CLEANUP_PENDING = "peer-link-cleanup:pending";
+const CLEANUP_CONFIRMED = "peer-link-cleanup:confirmed";
 
+const cleanupPhase = (lastError: string | null): "pending" | "confirmed" | null =>
+  lastError === CLEANUP_PENDING ? "pending" : lastError === CLEANUP_CONFIRMED ? "confirmed" : null;
+
+/** Fails with a fixed storage error that keeps its cause; the log gets the details. */
 const failStorage = (cause: unknown) =>
   Effect.logWarning("Peer link storage failed", cause).pipe(
     Effect.andThen(
@@ -325,15 +331,24 @@ const make = Effect.gen(function* () {
 
   const readRows = sql<PeerLinkRow>`
     SELECT * FROM peer_environment_links ORDER BY label, environment_id
-  `.pipe(NodeSqliteClient.readOnly, Effect.catch(failStorage));
+  `.pipe(
+    NodeSqliteClient.readOnly,
+    Effect.catch(failStorage),
+    Effect.map((rows) => rows.filter((row) => cleanupPhase(row.last_error) === null)),
+  );
 
-  const readRow = (environmentId: EnvironmentId) =>
+  const readLinkRow = (environmentId: EnvironmentId) =>
     sql<PeerLinkRow>`
       SELECT * FROM peer_environment_links WHERE environment_id = ${environmentId}
     `.pipe(
       NodeSqliteClient.readOnly,
       Effect.catch(failStorage),
       Effect.map((rows) => Option.fromNullishOr(rows[0])),
+    );
+
+  const readRow = (environmentId: EnvironmentId) =>
+    readLinkRow(environmentId).pipe(
+      Effect.map(Option.filter((row) => cleanupPhase(row.last_error) === null)),
     );
 
   /** Signs in to the peer's `/mcp` with a pairing code: register, decide, exchange. */
@@ -534,7 +549,14 @@ const make = Effect.gen(function* () {
             input.expectedEnvironmentId,
             input.expectedLabel ?? input.expectedEnvironmentId,
           );
-    const row = yield* readRow(peer.environmentId);
+    const held = yield* readLinkRow(peer.environmentId);
+    if (Option.isSome(held) && cleanupPhase(held.value.last_error) !== null) {
+      return yield* new PeerLinkError({
+        reason: "storage",
+        message: `${peer.label} is still being unlinked. Finish that before linking it again.`,
+      });
+    }
+    const row = Option.filter(held, (item) => cleanupPhase(item.last_error) === null);
     const stored = Option.isSome(row) ? yield* toLink(row.value) : undefined;
     const current =
       stored !== undefined && DateTime.isGreaterThan(stored.expiresAt, yield* DateTime.now)
@@ -588,7 +610,7 @@ const make = Effect.gen(function* () {
     const previous = yield* Effect.gen(function* () {
       const urlsJson = yield* encodeUrls(origins).pipe(Effect.catch(failStorage));
       const previous = yield* readRow(peer.environmentId);
-      yield* sql`
+      const written = yield* sql<{ readonly environment_id: string }>`
         INSERT INTO peer_environment_links (
           environment_id, secret_name, label, urls_json, access, linked_at, expires_at,
           last_reached_at, last_error, fenced
@@ -607,7 +629,18 @@ const make = Effect.gen(function* () {
           expires_at = excluded.expires_at,
           last_reached_at = excluded.last_reached_at,
           last_error = NULL
+        WHERE peer_environment_links.last_error IS NULL OR (
+          peer_environment_links.last_error <> ${CLEANUP_PENDING}
+          AND peer_environment_links.last_error <> ${CLEANUP_CONFIRMED}
+        )
+        RETURNING environment_id
       `.pipe(Effect.catch(failStorage));
+      if (written.length === 0) {
+        return yield* new PeerLinkError({
+          reason: "storage",
+          message: `${linked.label} is still being unlinked. Finish that before linking it again.`,
+        });
+      }
       return previous;
     }).pipe(Effect.onError(() => secrets.remove(secretName).pipe(Effect.ignore)));
     // Linking again replaces the old token. A racing link may leave its own
@@ -705,90 +738,94 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const confirmPendingRevoke = Effect.fn("PeerLinks.confirmPendingRevoke")(function* (
-    environmentId: EnvironmentId,
-  ) {
-    const name = pendingRevokeName(environmentId);
-    const stored = yield* secrets.get(name).pipe(Effect.catch(failStorage));
-    if (Option.isNone(stored)) return null;
-    const pending = yield* Schema.decodeEffect(pendingRevokeJson)(
-      new TextDecoder().decode(stored.value),
-    ).pipe(
-      Effect.mapError(
-        (cause) =>
-          new PeerLinkError({
-            reason: "storage",
-            message: "A pending link revocation could not be read. The server log has details.",
-            cause,
-          }),
-      ),
-    );
-    const token = yield* secrets.get(pending.secretName).pipe(Effect.catch(failStorage));
-    if (Option.isNone(token)) return { removed: true, endedThere: false } as const;
-    const endedThere = yield* revokeAtPeer(
-      environmentId,
-      pending.urlsJson,
-      new TextDecoder().decode(token.value),
-    );
-    if (!endedThere) return { removed: true, endedThere: false } as const;
-    yield* secrets.remove(pending.secretName).pipe(Effect.catch(failStorage));
-    yield* secrets.remove(name).pipe(Effect.catch(failStorage));
-    return { removed: true, endedThere: true } as const;
-  });
-
-  const keepPendingRevoke = (
+  /** Deletes the credential and the cleanup row. The row is already marked confirmed. */
+  const finishConfirmed = Effect.fn("PeerLinks.finishConfirmed")(function* (
     environmentId: EnvironmentId,
     secretName: string,
-    urlsJson: string,
-  ) =>
-    Schema.encodeEffect(pendingRevokeJson)({ secretName, urlsJson }).pipe(
-      Effect.orDie,
-      Effect.flatMap((text) =>
-        secrets
-          .set(pendingRevokeName(environmentId), new TextEncoder().encode(text))
-          .pipe(Effect.catch(failStorage)),
-      ),
+  ) {
+      yield* secrets.remove(secretName).pipe(Effect.catch(failStorage));
+      const removed = yield* sql<{ readonly environment_id: string }>`
+        DELETE FROM peer_environment_links
+        WHERE environment_id = ${environmentId} AND last_error = ${CLEANUP_CONFIRMED}
+        RETURNING environment_id
+      `.pipe(Effect.catch(failStorage));
+      if (removed.length === 0) {
+        return yield* new PeerLinkError({
+          reason: "storage",
+          message: "The link cleanup record could not be removed. Disconnect again to finish.",
+        });
+      }
+      return { removed: true as const, endedThere: true as const };
+    });
+
+  const continueCleanup = Effect.fn("PeerLinks.continueCleanup")(function* (
+    environmentId: EnvironmentId,
+    row: PeerLinkRow,
+  ) {
+    if (cleanupPhase(row.last_error) === "confirmed") {
+      return yield* finishConfirmed(environmentId, row.secret_name);
+    }
+    const token = yield* secrets.get(row.secret_name).pipe(Effect.catch(failStorage));
+    // A missing credential is not evidence the peer still holds the session, or that it ended.
+    if (Option.isNone(token)) {
+      return yield* new PeerLinkError({
+        reason: "storage",
+        message:
+          "The link's credential is missing, so this machine cannot tell whether the peer ended the session.",
+      });
+    }
+    const endedThere = yield* revokeAtPeer(
+      environmentId,
+      row.urls_json,
+      new TextDecoder().decode(token.value),
     );
+    if (!endedThere) return { removed: true as const, endedThere: false as const };
+    const marked = yield* sql<{ readonly environment_id: string }>`
+      UPDATE peer_environment_links
+      SET last_error = ${CLEANUP_CONFIRMED}
+      WHERE environment_id = ${environmentId} AND last_error = ${CLEANUP_PENDING}
+      RETURNING environment_id
+    `.pipe(Effect.catch(failStorage));
+    if (marked.length === 0) {
+      return yield* new PeerLinkError({
+        reason: "storage",
+        message: "The peer revoke was not recorded. Disconnect again to retry cleanup.",
+      });
+    }
+    return yield* finishConfirmed(environmentId, row.secret_name);
+  });
+
+  const readCleanupRow = (environmentId: EnvironmentId) =>
+    sql<PeerLinkRow>`
+      SELECT * FROM peer_environment_links WHERE environment_id = ${environmentId}
+    `.pipe(Effect.catch(failStorage), Effect.map((rows) => rows[0]));
 
   const unlink: PeerLinks["Service"]["unlink"] = Effect.fn("PeerLinks.unlink")(
     function* (environmentId) {
-      const pending = yield* confirmPendingRevoke(environmentId);
-      if (pending !== null) return pending;
-      const deleted = yield* sql<{ secret_name: string; urls_json: string }>`
-        DELETE FROM peer_environment_links WHERE environment_id = ${environmentId}
-        RETURNING secret_name, urls_json
-      `.pipe(Effect.catch(failStorage));
-      let endedThere = false;
-      for (const row of deleted) {
-        // Unreadable only skips the revocation; the secret is still removed below.
-        const token = yield* secrets
-          .get(row.secret_name)
-          .pipe(
-            Effect.catch((cause) =>
-              Effect.logWarning("Could not read the unlinked peer's token", { cause }).pipe(
-                Effect.as(Option.none()),
-              ),
-            ),
-          );
-        if (Option.isNone(token)) {
-          yield* secrets.remove(row.secret_name).pipe(Effect.catch(failStorage));
-          continue;
-        }
-        endedThere = yield* revokeAtPeer(
-          environmentId,
-          row.urls_json,
-          new TextDecoder().decode(token.value),
-        );
-        if (endedThere) {
-          yield* secrets.remove(row.secret_name).pipe(Effect.catch(failStorage));
-          yield* secrets.remove(pendingRevokeName(environmentId)).pipe(Effect.ignore);
-        } else {
-          // The link row is gone, so ordinary use cannot resolve it. The token stays
-          // until a later unlink confirms the peer ended the session.
-          yield* keepPendingRevoke(environmentId, row.secret_name, row.urls_json);
-        }
+      const stored = yield* readCleanupRow(environmentId);
+      if (stored === undefined) return { removed: false, endedThere: false };
+      if (cleanupPhase(stored.last_error) !== null) {
+        return yield* continueCleanup(environmentId, stored);
       }
-      return { removed: deleted.length > 0, endedThere };
+      // One statement disables the usable link and leaves the cleanup record.
+      const begun = yield* sql<PeerLinkRow>`
+        UPDATE peer_environment_links
+        SET last_error = ${CLEANUP_PENDING}
+        WHERE environment_id = ${environmentId}
+          AND (last_error IS NULL OR (
+            last_error <> ${CLEANUP_PENDING} AND last_error <> ${CLEANUP_CONFIRMED}
+          ))
+        RETURNING *
+      `.pipe(Effect.catch(failStorage));
+      const started = begun[0];
+      if (started === undefined) {
+        const again = yield* readCleanupRow(environmentId);
+        if (again === undefined || cleanupPhase(again.last_error) === null) {
+          return { removed: false, endedThere: false };
+        }
+        return yield* continueCleanup(environmentId, again);
+      }
+      return yield* continueCleanup(environmentId, { ...started, last_error: CLEANUP_PENDING });
     },
   );
 
@@ -862,10 +899,16 @@ const make = Effect.gen(function* () {
               UPDATE peer_environment_links
               SET last_reached_at = ${DateTime.formatIso(now)}, last_error = NULL
               WHERE environment_id = ${environmentId}
+                AND (last_error IS NULL OR (
+                  last_error <> ${CLEANUP_PENDING} AND last_error <> ${CLEANUP_CONFIRMED}
+                ))
             `
           : sql`
               UPDATE peer_environment_links SET last_error = ${outcome.error}
               WHERE environment_id = ${environmentId}
+                AND (last_error IS NULL OR (
+                  last_error <> ${CLEANUP_PENDING} AND last_error <> ${CLEANUP_CONFIRMED}
+                ))
             `,
       ),
       Effect.asVoid,
