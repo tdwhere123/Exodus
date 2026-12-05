@@ -41,6 +41,14 @@ export interface PersonalCenterSectionProps {
   readonly onSignOutGoogle?: (() => void) | undefined;
   readonly onConfigureGoogleClient?: (() => void) | undefined;
   readonly googleSignInNotice?: string | null | undefined;
+  readonly googleSignInPhase?:
+    | "idle"
+    | "loading"
+    | "unavailable"
+    | "waiting"
+    | "cancelled"
+    | "error"
+    | undefined;
   readonly googleSignInPending?: boolean | undefined;
 }
 
@@ -53,6 +61,7 @@ type ProfileActions = Pick<
   | "onUpdateProfile"
   | "onConfigureGoogleClient"
   | "googleSignInNotice"
+  | "googleSignInPhase"
   | "googleSignInPending"
 >;
 
@@ -63,6 +72,7 @@ function AccountActions({
   onSyncGoogleAvatar,
   onConfigureGoogleClient,
   googleSignInNotice,
+  googleSignInPhase = "idle",
   googleSignInPending,
 }: Pick<PersonalCenterSectionProps, "profile"> & ProfileActions) {
   const account = profile.googleAccount;
@@ -74,12 +84,16 @@ function AccountActions({
           <T>Sign in with Google</T>
         </Button>
         {googleSignInPending ? (
-          <span data-slot="personal-account-status" role="status">
+          <span data-google-sign-in="waiting" data-slot="personal-account-status" role="status">
             <T>Waiting for Google sign-in…</T>
           </span>
         ) : null}
         {googleSignInNotice ? (
-          <span data-slot="personal-account-status" role="status">
+          <span
+            data-google-sign-in={googleSignInPhase}
+            data-slot="personal-account-status"
+            role={googleSignInPhase === "error" ? "alert" : "status"}
+          >
             {googleSignInNotice}
           </span>
         ) : null}

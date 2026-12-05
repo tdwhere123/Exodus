@@ -11,10 +11,13 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
+  displayableSubmittedFormValues,
+  RichFormSubmitPayload,
   RichUiPersistedComponent,
   RichViewActionReceipt,
   RichViewRecord,
   type RichActionId,
+  type RichFormFieldValue,
   type RichServerActionKind,
   type RichViewAuthor,
   type RichViewId,
@@ -53,6 +56,31 @@ const decodeActionReceiptJson = Schema.decodeUnknownSync(
 );
 const encodePayloadJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodePayloadJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
+const decodePayloadOption = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const decodeFormPayloadOption = Schema.decodeUnknownOption(RichFormSubmitPayload);
+const decodeComponentsOption = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(RichUiPersistedComponent)),
+);
+
+function submittedValuesFromDurableRecord(
+  actionKind: string,
+  componentId: string,
+  payloadJson: string,
+  componentsJson: string,
+): Readonly<Record<string, RichFormFieldValue>> | undefined {
+  if (actionKind !== "form_submit") return undefined;
+  const payload = decodePayloadOption(payloadJson);
+  if (Option.isNone(payload)) return undefined;
+  const form = decodeFormPayloadOption(payload.value);
+  if (Option.isNone(form)) return undefined;
+  const components = decodeComponentsOption(componentsJson);
+  if (Option.isNone(components)) return undefined;
+  const component = components.value.find(
+    (entry) => entry.kind === "form" && entry.componentId === componentId,
+  );
+  if (component === undefined || component.kind !== "form") return undefined;
+  return displayableSubmittedFormValues(component.fields, form.value.values);
+}
 const decodeTurnPayloadJsonOption = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
@@ -368,17 +396,43 @@ export const listActionReceiptsForViews = Effect.fn("RichContentStore.listAction
   function* (viewIds: ReadonlyArray<string>) {
     if (viewIds.length === 0) return [];
     const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{ readonly resultJson: string }>`
-      SELECT result_json AS resultJson
-      FROM exodus_ui_action_receipts
-      WHERE view_id IN ${sql.in(viewIds)}
-      ORDER BY created_at
+    const rows = yield* sql<{
+      readonly resultJson: string;
+      readonly payloadJson: string;
+      readonly actionKind: string;
+      readonly componentsJson: string;
+    }>`
+      SELECT
+        receipt.result_json AS resultJson,
+        receipt.payload_json AS payloadJson,
+        receipt.action_kind AS actionKind,
+        view.components_json AS componentsJson
+      FROM exodus_ui_action_receipts AS receipt
+      JOIN exodus_ui_views AS view ON view.view_id = receipt.view_id
+      WHERE receipt.view_id IN ${sql.in(viewIds)}
+      ORDER BY receipt.created_at
     `;
     const decodeReceipt = Schema.decodeUnknownOption(Schema.fromJsonString(RichViewActionReceipt));
     const receipts: RichViewActionReceipt[] = [];
     for (const row of rows) {
       const decoded = decodeReceipt(row.resultJson);
-      if (Option.isSome(decoded)) receipts.push(decoded.value);
+      if (Option.isNone(decoded)) continue;
+      if (row.actionKind !== "form_submit") {
+        receipts.push(decoded.value);
+        continue;
+      }
+      const answers = submittedValuesFromDurableRecord(
+        row.actionKind,
+        decoded.value.componentId,
+        row.payloadJson,
+        row.componentsJson,
+      );
+      if (answers === undefined) {
+        const { submittedValues: _omitted, ...withoutAnswers } = decoded.value;
+        receipts.push(withoutAnswers);
+        continue;
+      }
+      receipts.push({ ...decoded.value, submittedValues: answers });
     }
     return receipts;
   },

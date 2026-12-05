@@ -14,6 +14,7 @@ import {
   resolveRoomRecipientsState,
   roomDeliveryActionKey,
   roomDeliveryAttemptSettled,
+  unresolvedRoomDeliveryAttempt,
 } from "~/domains/conversation/room/delivery/roomDeliveryController";
 import {
   adaId,
@@ -268,14 +269,82 @@ it("keeps an unresolved recipient action on that recipient", () => {
   expect(readRoomDeliveryAttempt(environment, "retry", lin.delivery.deliveryId)?.requestId).toBe(
     envelope.requestId,
   );
-  expect(roomDeliveryAttemptSettled("retry", lin)).toBe(false);
-  expect(roomDeliveryAttemptSettled("retry", ada)).toBe(false);
+  expect(roomDeliveryAttemptSettled("unknown")).toBe(false);
+  expect(roomDeliveryAttemptSettled(null)).toBe(false);
+  expect(unresolvedRoomDeliveryAttempt(environment, ada.delivery.deliveryId)).toBeNull();
   const accepted = projectRoomMessageDeliveries(
     makeRoomState([makeDelivery(linId, "accepted", 2)]),
     roomId,
     message.messageId,
   )[0]!;
-  expect(roomDeliveryAttemptSettled("retry", accepted)).toBe(true);
+  expect(accepted.canRetry).toBe(false);
+  expect(roomDeliveryAttemptSettled("accepted")).toBe(true);
+  expect(readRoomDeliveryAttempt(environment, "retry", lin.delivery.deliveryId)?.requestId).toBe(
+    envelope.requestId,
+  );
   clearRoomDeliveryAttempt(environment, "retry", lin.delivery.deliveryId);
   expect(readRoomDeliveryAttempt(environment, "retry", lin.delivery.deliveryId)).toBeNull();
+});
+
+it("receipt not received, projection briefly missing, then restored", () => {
+  const environment = EnvironmentId.make("environment-stop");
+  const adaDelivery = makeDelivery(adaId, "native_accepted");
+  const linDelivery = makeDelivery(linId, "native_accepted");
+  const state = makeRoomState([adaDelivery, linDelivery]);
+  const adaRun = makeRun(adaId);
+  const linRun = makeRun(linId);
+  const running = new Map([
+    [adaRun.threadId, [adaRun]],
+    [linRun.threadId, [linRun]],
+  ]);
+  const ada = projectRoomMessageDeliveries(state, roomId, message.messageId, running).find(
+    (row) => row.botId === adaId,
+  )!;
+  const lin = projectRoomMessageDeliveries(state, roomId, message.messageId, running).find(
+    (row) => row.botId === linId,
+  )!;
+  const envelope = buildStopRoomMemberEnvelope({
+    state,
+    roomId,
+    messageId: message.messageId,
+    deliveryId: ada.delivery.deliveryId,
+    runsByThread: running,
+    createRequestId: () => "stop-ada-once",
+  })!;
+  rememberRoomDeliveryAttempt(environment, {
+    action: "stop",
+    deliveryId: ada.delivery.deliveryId,
+    requestId: envelope.requestId,
+    envelope,
+  });
+  const missing = projectRoomMessageDeliveries(state, roomId, message.messageId).find(
+    (row) => row.botId === adaId,
+  )!;
+  expect(missing.canStop).toBe(false);
+  expect(missing.run).toBeUndefined();
+  expect(roomDeliveryAttemptSettled("unknown")).toBe(false);
+  expect(unresolvedRoomDeliveryAttempt(environment, ada.delivery.deliveryId)?.requestId).toBe(
+    "stop-ada-once",
+  );
+  expect(unresolvedRoomDeliveryAttempt(environment, lin.delivery.deliveryId)).toBeNull();
+  const restored = projectRoomMessageDeliveries(state, roomId, message.messageId, running).find(
+    (row) => row.botId === adaId,
+  )!;
+  expect(restored.canStop).toBe(true);
+  expect(restored.run?.id).toBe(adaRun.id);
+  expect(readRoomDeliveryAttempt(environment, "stop", ada.delivery.deliveryId)?.envelope).toEqual(
+    envelope,
+  );
+  expect(readRoomDeliveryAttempt(environment, "stop", lin.delivery.deliveryId)).toBeNull();
+  const finished = projectRoomMessageDeliveries(
+    state,
+    roomId,
+    message.messageId,
+    new Map([[adaRun.threadId, [{ ...adaRun, status: "completed" }]]]),
+  ).find((row) => row.botId === adaId)!;
+  expect(finished.canStop).toBe(false);
+  expect(readRoomDeliveryAttempt(environment, "stop", ada.delivery.deliveryId)?.requestId).toBe(
+    "stop-ada-once",
+  );
+  clearRoomDeliveryAttempt(environment, "stop", ada.delivery.deliveryId);
 });

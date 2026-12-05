@@ -11,7 +11,13 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { ConnectedRoomDeliveryStrip } from "~/domains/conversation/room/delivery/ConnectedRoomDeliveryStrip";
 import { ConnectedRoomRecipientBar } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
-import type { RoomDeliveryRun } from "~/domains/conversation/room/delivery/roomDeliveryController";
+import {
+  buildRetryFailedRecipientsEnvelope,
+  clearRoomDeliveryAttempt,
+  readRoomDeliveryAttempt,
+  rememberRoomDeliveryAttempt,
+  type RoomDeliveryRun,
+} from "~/domains/conversation/room/delivery/roomDeliveryController";
 import {
   adaId,
   coordinatorId,
@@ -165,4 +171,44 @@ it("shows the Coordinator default, explicit chips and unavailable-recipient feed
   expect(corrupt).toContain("Remove invalid saved recipients before sending.");
   expect(corrupt).toContain("Remove invalid recipients</button>");
   expect(corrupt).not.toContain('aria-label="Coordinator: Coordinator"');
+});
+
+it("keeps an unresolved request when the control is no longer offered", () => {
+  const adaRejected = makeDelivery(adaId, "rejected", 1);
+  const linRejected = makeDelivery(linId, "rejected", 1);
+  mock.state = makeRoomState([adaRejected, linRejected]);
+  clearRoomDeliveryAttempt(environmentId, "retry", adaRejected.deliveryId);
+  const envelope = buildRetryFailedRecipientsEnvelope({
+    state: mock.state,
+    roomId,
+    messageId: message.messageId,
+    deliveryIds: [adaRejected.deliveryId],
+    createRequestId: () => "retry-ada-once",
+  })[0]!;
+  rememberRoomDeliveryAttempt(environmentId, {
+    action: "retry",
+    deliveryId: adaRejected.deliveryId,
+    requestId: envelope.requestId,
+    envelope,
+  });
+
+  const open = render();
+  expect(open).toContain('data-target-status="failed"');
+  expect(open).toContain("The same request is still unresolved.");
+  expect(open).toContain("Retry delivery to Ada");
+  expect(open).not.toContain("Request accepted.");
+  expect(open).toContain("Retry delivery to Lin");
+
+  mock.state = makeRoomState([makeDelivery(adaId, "accepted", 2), linRejected]);
+  const settledProjection = render();
+  expect(settledProjection).toContain('data-target-status="accepted"');
+  expect(settledProjection).toContain("The same request is still unresolved.");
+  expect(settledProjection).toContain("Retry delivery to Ada");
+  expect(settledProjection).not.toContain("Request accepted.");
+  expect(settledProjection).toContain("Retry delivery to Lin");
+  expect(
+    readRoomDeliveryAttempt(environmentId, "retry", adaRejected.deliveryId)?.envelope,
+  ).toEqual(envelope);
+  expect(readRoomDeliveryAttempt(environmentId, "retry", linRejected.deliveryId)).toBeNull();
+  clearRoomDeliveryAttempt(environmentId, "retry", adaRejected.deliveryId);
 });

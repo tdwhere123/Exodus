@@ -290,3 +290,34 @@ export function validateRichFormSubmission(
   }
   return true;
 }
+
+const SENSITIVE_RICH_FORM_FIELD_NAME =
+  /(password|passcode|secret|token|credential|api[_-]?key)/i;
+
+/** Field names whose answers stay in the durable payload and are not rendered. */
+export function isSensitiveRichFormFieldName(name: string): boolean {
+  return SENSITIVE_RICH_FORM_FIELD_NAME.test(name);
+}
+
+/**
+ * Answers the current form is allowed to show. Fields that are no longer on
+ * the component, or that match the sensitive-name policy, are omitted. The
+ * result never fills missing keys from field defaults.
+ */
+export function displayableSubmittedFormValues(
+  fields: readonly { readonly name: string }[],
+  submitted: Readonly<Record<string, RichFormFieldValue>>,
+): Readonly<Record<string, RichFormFieldValue>> {
+  const allowed = new Set(
+    fields
+      .filter((field) => !isSensitiveRichFormFieldName(field.name))
+      .map((field) => field.name),
+  );
+  const values: Record<string, RichFormFieldValue> = {};
+  for (const name of Object.keys(submitted)) {
+    if (!allowed.has(name)) continue;
+    const value = submitted[name];
+    if (value !== undefined) values[name] = value;
+  }
+  return values;
+}

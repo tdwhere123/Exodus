@@ -36,6 +36,13 @@ import type {
   SpeechSettingsPatch,
   UserProfilePatch,
 } from "../settingsTypes";
+import {
+  feedbackForProfileRead,
+  feedbackForSignInOutcome,
+  feedbackForSignInStart,
+  feedbackForSignInTimeout,
+  type GoogleSignInPhase,
+} from "./googleSignInFeedback";
 import { buildModelFavoritePatch, buildModelVisibilityPatch } from "./settingsProjection";
 
 /**
@@ -46,6 +53,7 @@ export interface LocalGoogleAuthController {
   readonly startSignIn?: (input?: { readonly clientId?: string }) => Promise<{
     readonly ok: boolean;
     readonly error?: string;
+    readonly reason?: "cancelled" | "unavailable" | "error";
   }> | void;
   readonly signOut?: () => Promise<void> | void;
 }
@@ -91,8 +99,16 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
   const updateEnvironmentSettings = useUpdateEnvironmentSettings(options.resolvedEnvId);
   const [localGoogleDialogOpen, setLocalGoogleDialogOpen] = useState(false);
   const [hostGoogleProfile, setHostGoogleProfile] = useState<GoogleProfile | null>(null);
+  const [googlePhase, setGooglePhase] = useState<GoogleSignInPhase>("idle");
+  const [profileReadFailed, setProfileReadFailed] = useState(false);
   const [awaitingGoogleCallback, setAwaitingGoogleCallback] = useState(false);
   const [googleSignInNotice, setGoogleSignInNotice] = useState<string | null>(null);
+
+  const applyGoogleFeedback = (feedback: { phase: GoogleSignInPhase; notice: string | null }) => {
+    setGooglePhase(feedback.phase);
+    setGoogleSignInNotice(feedback.notice);
+    setAwaitingGoogleCallback(feedback.phase === "waiting");
+  };
 
   const getGoogleProfileCmd = useAtomCommand(serverEnvironment.getGoogleProfile, {
     reportFailure: false,
@@ -114,10 +130,33 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
   const loadHostGoogleProfile = useEffectEvent(
     (envId: EnvironmentId, isCancelled: () => boolean) => {
       if (options.localGoogleAuth !== undefined || cloudAccount.available) return;
+      setGooglePhase("loading");
+      setGoogleSignInNotice(gt("Checking Google sign-in…"));
       void getGoogleProfileCmd({ environmentId: envId, input: {} }).then((result) => {
-        if (!isCancelled() && result._tag === "Success") {
-          applyLoadedGoogleProfile(result.value);
+        if (isCancelled()) return;
+        if (result._tag !== "Success") {
+          setProfileReadFailed(true);
+          setHostGoogleProfile(null);
+          applyGoogleFeedback(
+            feedbackForProfileRead({
+              failed: true,
+              signedIn: false,
+              clientIdConfigured: false,
+              checkFailed: gt("Could not check Google sign-in. Try again."),
+            }),
+          );
+          return;
         }
+        setProfileReadFailed(false);
+        applyLoadedGoogleProfile(result.value);
+        applyGoogleFeedback(
+          feedbackForProfileRead({
+            failed: false,
+            signedIn: result.value.signedIn,
+            clientIdConfigured: result.value.clientIdConfigured,
+            checkFailed: gt("Could not check Google sign-in. Try again."),
+          }),
+        );
       });
     },
   );
@@ -146,7 +185,9 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
       loadHostGoogleProfile(envId, () => cancelled);
     }, 1500);
     const timeoutId = window.setTimeout(() => {
-      setAwaitingGoogleCallback(false);
+      applyGoogleFeedback(
+        feedbackForSignInTimeout(gt("Google sign-in timed out. You can try again.")),
+      );
     }, 180_000);
     return () => {
       cancelled = true;
@@ -401,25 +442,56 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
       return;
     }
     if (options.localGoogleAuth?.startSignIn) {
-      setAwaitingGoogleCallback(true);
+      applyGoogleFeedback({ phase: "waiting", notice: null });
       void Promise.resolve(options.localGoogleAuth.startSignIn()).then((outcome) => {
         if (outcome && outcome.ok === false) {
-          setAwaitingGoogleCallback(false);
-          setGoogleSignInNotice(outcome.error ?? gt("This build cannot sign in with Google."));
+          applyGoogleFeedback(
+            feedbackForSignInOutcome({
+              ok: false,
+              reason: outcome.reason,
+              error: outcome.error,
+              cancelled: gt("Google sign-in was cancelled."),
+              unavailable: gt("This build cannot sign in with Google."),
+              failed: gt("Could not sign in with Google. Try again."),
+            }),
+          );
         }
       });
       return;
     }
-    if (options.resolvedEnvId && hostGoogleProfile === null) return;
-    if (options.resolvedEnvId && hostGoogleProfile?.clientIdConfigured) {
-      void startHostGoogleOAuth().then((outcome) => {
-        if (!outcome.ok) {
-          setGoogleSignInNotice(outcome.error ?? gt("This build cannot sign in with Google."));
-        }
+    if (!options.resolvedEnvId) {
+      applyGoogleFeedback({
+        phase: "unavailable",
+        notice: gt("This build cannot sign in with Google."),
       });
       return;
     }
-    setGoogleSignInNotice(gt("This build cannot sign in with Google."));
+    const started = feedbackForSignInStart({
+      profileLoaded: hostGoogleProfile !== null,
+      profileFailed: profileReadFailed,
+      clientIdConfigured: hostGoogleProfile?.clientIdConfigured === true,
+      checking: gt("Checking Google sign-in…"),
+      checkFailed: gt("Could not check Google sign-in. Try again."),
+      unavailable: gt("This build cannot sign in with Google."),
+    });
+    applyGoogleFeedback(started);
+    if (started.phase !== "waiting") {
+      if (profileReadFailed) loadHostGoogleProfile(options.resolvedEnvId, () => false);
+      return;
+    }
+    void startHostGoogleOAuth().then((outcome) => {
+      if (!outcome.ok) {
+        applyGoogleFeedback(
+          feedbackForSignInOutcome({
+            ok: false,
+            error: outcome.error,
+            cancelled: gt("Google sign-in was cancelled."),
+            unavailable: gt("This build cannot sign in with Google."),
+            failed: gt("Could not sign in with Google. Try again."),
+          }),
+        );
+      }
+    });
   };
 
   const handleSignOutGoogle = () => {
@@ -466,7 +538,8 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
     setLocalGoogleDialogOpen,
     googleAccount,
     googleSignInNotice: googleAccount.signedIn ? null : googleSignInNotice,
-    googleSignInPending: awaitingGoogleCallback && !googleAccount.signedIn,
+    googleSignInPhase: googleAccount.signedIn ? "idle" : googlePhase,
+    googleSignInPending: googlePhase === "waiting" && !googleAccount.signedIn,
     startHostGoogleOAuth,
     updateClientPref,
     handleChangeGeneral,

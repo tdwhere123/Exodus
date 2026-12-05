@@ -1,10 +1,12 @@
-import type {
-  RichActionId,
-  RichFormComponent,
-  RichFormFieldValue,
-  RichViewActionReceipt,
-  RichViewId,
-  RichViewInvalidationReason,
+import {
+  displayableSubmittedFormValues,
+  type RichActionId,
+  type RichFormComponent,
+  type RichFormField,
+  type RichFormFieldValue,
+  type RichViewActionReceipt,
+  type RichViewId,
+  type RichViewInvalidationReason,
 } from "@exodus/contracts/content";
 import type { EntityVersion, RequestId } from "@exodus/contracts/protocol/identity";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -39,6 +41,7 @@ export interface RichFormCardProps {
   readonly viewInvalidatedReason?: RichViewInvalidationReason | null | undefined;
   readonly persistedReceipt?: RichViewActionReceipt | null | undefined;
   readonly persistedValues?: Readonly<Record<string, RichFormFieldValue>> | null | undefined;
+  readonly defaultDetailsOpen?: boolean | undefined;
   readonly initialSubmitting?: boolean | undefined;
   readonly initialError?: unknown;
   readonly createIds?:
@@ -99,6 +102,7 @@ export function RichFormCard({
   viewInvalidatedReason,
   persistedReceipt,
   persistedValues,
+  defaultDetailsOpen = false,
   initialSubmitting = false,
   initialError,
   createIds = defaultCreateActionIds,
@@ -120,7 +124,7 @@ export function RichFormCard({
   const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>>>({});
   const [submitting, setSubmitting] = useState(initialSubmitting);
   const [submitted, setSubmitted] = useState(() => persistedReceipt != null);
-  const [receiptExpanded, setReceiptExpanded] = useState(false);
+  const [receiptExpanded, setReceiptExpanded] = useState(defaultDetailsOpen);
   const [serverError, setServerError] = useState<ClassifiedRichActionError | null>(() => {
     if (viewInvalidatedReason !== undefined && viewInvalidatedReason !== null) {
       return classifyRichActionError(
@@ -134,6 +138,17 @@ export function RichFormCard({
   const inFlightRef = useRef(false);
   const pendingActionRef = useRef<{ signature: string; actionId: RichActionId } | null>(null);
   const confirmed = persistedReceipt != null || submitted;
+  const durableAnswers =
+    persistedReceipt?.submittedValues !== undefined
+      ? displayableSubmittedFormValues(component.fields, persistedReceipt.submittedValues)
+      : persistedReceipt != null && persistedValues != null
+        ? displayableSubmittedFormValues(component.fields, persistedValues)
+        : null;
+  const confirmedAnswers =
+    durableAnswers ??
+    (persistedReceipt == null && submitted
+      ? displayableSubmittedFormValues(component.fields, values)
+      : null);
   const controlsDisabled = submitting || confirmed || isBlockingRichActionError(serverError);
 
   const hasRequiredField = component.fields.some((field) => field.required === true);
@@ -219,12 +234,19 @@ export function RichFormCard({
         ? "error"
         : "idle";
   const cardTitle = component.title ?? gt("Form");
-  const valueSummary = summarizeSubmittedFormValues(component, values, messages);
+  const valueSummary =
+    confirmedAnswers !== null && Object.keys(confirmedAnswers).length > 0
+      ? summarizeSubmittedFormValues(component, confirmedAnswers, messages)
+      : "";
   const morphTransition = reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION;
 
-  const renderFields = (fieldsDisabled: boolean) => (
+  const renderFields = (
+    fieldsDisabled: boolean,
+    source: Readonly<Record<string, RichFormFieldValue>> = values,
+    fields: readonly RichFormField[] = component.fields,
+  ) => (
     <div data-slot="rich-form-fields">
-      {component.fields.map((field) => (
+      {fields.map((field) => (
         <RichFormFieldRow
           disabled={fieldsDisabled}
           field={field}
@@ -236,14 +258,18 @@ export function RichFormCard({
             updateFieldValue(field.name, nextValue);
           }}
           onValueChange={(nextValue) => updateFieldValue(field.name, nextValue)}
-          rawNumberInput={rawNumberInputs[field.name] ?? ""}
+          rawNumberInput={
+            fieldsDisabled && field.fieldKind === "number" && typeof source[field.name] === "number"
+              ? String(source[field.name])
+              : (rawNumberInputs[field.name] ?? "")
+          }
           showOptional={
             showOptionalHint &&
             field.fieldKind !== "toggle" &&
             field.fieldKind !== "range" &&
             field.required !== true
           }
-          value={values[field.name]}
+          value={source[field.name]}
         />
       ))}
     </div>
@@ -315,7 +341,21 @@ export function RichFormCard({
             </div>
 
             <RevealDisclosure id={detailsId} open={receiptExpanded}>
-              <div data-slot="rich-receipt-details">{renderFields(true)}</div>
+              <div data-slot="rich-receipt-details">
+                {confirmedAnswers !== null && Object.keys(confirmedAnswers).length > 0 ? (
+                  renderFields(
+                    true,
+                    confirmedAnswers,
+                    component.fields.filter((field) => field.name in confirmedAnswers),
+                  )
+                ) : (
+                  <p data-slot="rich-receipt-confirmation">
+                    <time dateTime={persistedReceipt?.acceptedAt}>
+                      {persistedReceipt?.acceptedAt ?? <T>Submitted</T>}
+                    </time>
+                  </p>
+                )}
+              </div>
             </RevealDisclosure>
           </motion.div>
         ) : (

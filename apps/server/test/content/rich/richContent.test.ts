@@ -526,6 +526,20 @@ it.effect(
         },
       });
       expect(validForm.status).toBe("committed");
+      expect(validForm.submittedValues).toEqual({
+        branchName: "feat/rich-ui",
+        workers: 4,
+        strict: true,
+        profile: "safe",
+        confidence: 95,
+      });
+      const reopened = yield* service.listViews({
+        conversationId: mainCaller.conversationId,
+      });
+      expect(
+        reopened.actionReceipts.find((receipt) => receipt.actionId === validForm.actionId)
+          ?.submittedValues,
+      ).toEqual(validForm.submittedValues);
 
       // Revise view to sourceVersion 2 -> stale sourceVersion 1 triggers version_conflict.
       yield* service.reviseView({

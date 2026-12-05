@@ -22,6 +22,7 @@ import {
   ExternalAccountHttp,
   externalAccountCredentialScopeKey,
   authorizationAttemptGeneration,
+  externalAccountCredentialSecretName,
   externalAccountPendingSecretName,
   externalAccountTokenSecretName,
   guardedHttpLayer,
@@ -32,6 +33,7 @@ import * as ServerSecretStoreLayer from "../../../src/access/secrets/ServerSecre
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import { OutboundDnsLookup, OutboundHttpExchange } from "../../../src/platform/http/outboundUrlGuard.ts";
 import {
+  SecretStorePersistError,
   SecretStoreRemoveError,
   ServerSecretStore,
 } from "../../../src/platform/secrets/ServerSecretStoreTag.ts";
@@ -208,13 +210,14 @@ it.effect("exchanges PKCE, single-flights refresh, and revoke leaves the profile
         const right = yield* Fiber.join(second);
         assert.equal(left, "access-2");
         assert.equal(right, "access-2");
-        const stored = yield* secrets.get(externalAccountTokenSecretName("mail-main"));
+        const stored = yield* secrets.get(credentialForAttempt("mail-main", begun.state));
         assert.equal(stored._tag, "Some");
         if (stored._tag === "Some") {
           assert.equal(new TextDecoder().decode(stored.value).includes("refresh-2"), true);
         }
         const revoked = yield* accounts.revoke("mail-main");
         assert.equal(revoked.status, "revoked");
+        assert.equal((yield* secrets.get(credentialForAttempt("mail-main", begun.state)))._tag, "None");
         assert.equal((yield* secrets.get(externalAccountTokenSecretName("mail-main")))._tag, "None");
         assert.equal((yield* secrets.get("google-profile"))._tag, "Some");
       }),
@@ -574,7 +577,7 @@ it.effect("fails closed when a credential destination is outside the account pro
         code: "short",
         state: again.state,
       });
-      const tokenName = externalAccountTokenSecretName("mail-bind");
+      const tokenName = credentialForAttempt("mail-bind", again.state);
       const stored = yield* store.get(tokenName);
       assert.equal(stored._tag, "Some");
       if (stored._tag === "Some") {
@@ -684,7 +687,7 @@ it.effect("authorizes the same account again after the provider rejects the gran
       const waiting = yield* accounts.get("mail-reauth");
       assert.equal(waiting?.status, "pending");
       assert.equal(waiting?.revokedAt, null);
-      const tokenName = externalAccountTokenSecretName("mail-reauth");
+      const tokenName = credentialForAttempt("mail-reauth", first.state);
       assert.equal((yield* store.get(tokenName))._tag, "None");
       assert.equal(
         (yield* store.get(
@@ -719,7 +722,8 @@ it.effect("authorizes the same account again after the provider rejects the gran
       });
       assert.equal(restored.status, "active");
       assert.equal(yield* tokens.accessToken("mail-reauth"), "access-again");
-      const replacement = yield* store.get(tokenName);
+      assert.equal((yield* store.get(tokenName))._tag, "None");
+      const replacement = yield* store.get(credentialForAttempt("mail-reauth", second.state));
       assert.equal(replacement._tag, "Some");
       if (replacement._tag === "Some") {
         const text = new TextDecoder().decode(replacement.value);
@@ -771,6 +775,12 @@ const providerEndpoints = {
   tokenUrl: "https://auth.example/token",
   probeUrl: "https://api.example/me",
 };
+
+const credentialForAttempt = (accountId: string, state: string) =>
+  externalAccountCredentialSecretName(
+    accountId,
+    (authorizationAttemptGeneration(state) ?? 0) + 1,
+  );
 
 const authorize = (accounts: ExternalAccountRegistry["Service"], accountId: string) =>
   Effect.gen(function* () {
@@ -847,7 +857,13 @@ it.effect("keeps a newer grant when an older refresh finishes after reconnect", 
       assert.equal(dropped.reason, "token_rejected");
       assert.equal((yield* accounts.get(accountId))?.status, "active");
       assert.equal(yield* tokens.accessToken(accountId), "access-grant");
-      const stored = yield* store.get(externalAccountTokenSecretName(accountId));
+      const [published] = yield* sql<{ publishedGeneration: number | null }>`
+        SELECT published_generation AS publishedGeneration
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      const stored = yield* store.get(
+        externalAccountCredentialSecretName(accountId, published?.publishedGeneration ?? 0),
+      );
       assert.equal(stored._tag, "Some");
       if (stored._tag === "Some") {
         const text = new TextDecoder().decode(stored.value);
@@ -942,7 +958,7 @@ it.effect("a rejected refresh does not clear a reconnect that started while it w
       });
       assert.equal(restored.status, "active");
       assert.equal(yield* tokens.accessToken(accountId), "access-grant");
-      const stored = yield* store.get(externalAccountTokenSecretName(accountId));
+      const stored = yield* store.get(credentialForAttempt(accountId, begun.state));
       assert.equal(stored._tag, "Some");
       if (stored._tag === "Some") {
         assert.equal(new TextDecoder().decode(stored.value).includes("refresh-grant"), true);
@@ -1085,7 +1101,7 @@ it.effect("a late authorization callback does not replace a newer reconnect", ()
       const dropped = yield* Fiber.join(late).pipe(Effect.flip);
       assert.equal(dropped.reason, "token_rejected");
       assert.equal(yield* tokens.accessToken(accountId), "access-new");
-      const stored = yield* store.get(externalAccountTokenSecretName(accountId));
+      const stored = yield* store.get(credentialForAttempt(accountId, newer.state));
       assert.equal(stored._tag, "Some");
       if (stored._tag === "Some") {
         const body = new TextDecoder().decode(stored.value);
@@ -1165,5 +1181,121 @@ it.effect("requires a new authorization after provider URLs are filled onto an a
       assert.equal(restored.status, "active");
       assert.equal(yield* tokens.accessToken(accountId), "access-new");
     }).pipe(Effect.provide(overlapRuntime(http, "be14-url-reauth-")));
+  }),
+);
+
+it.effect("a failed credential save does not publish, and a later reconnect keeps the new grant", () =>
+  Effect.gen(function* () {
+    const files = new Map<string, Uint8Array>();
+    const failCredential = { current: true };
+    let grants = 0;
+    const http = Layer.succeed(ExternalAccountHttp, {
+      postForm: () =>
+        Effect.sync(() => {
+          grants += 1;
+          const fresh = grants === 2 ? "access-new" : `discarded-${grants}`;
+          return { status: 200, bodyText: tokenBody(fresh, `${fresh}-refresh`, 7200) };
+        }),
+      get: () => Effect.succeed({ status: 204, bodyText: "" }),
+    });
+    const secretsLayer = Layer.succeed(ServerSecretStore, {
+      get: (name) =>
+        Effect.sync(() => {
+          const value = files.get(name);
+          return value === undefined ? Option.none() : Option.some(value);
+        }),
+      set: (name, value) =>
+        failCredential.current && name.startsWith("external-account-token.")
+          ? Effect.sync(() => {
+              failCredential.current = false;
+            }).pipe(
+              Effect.andThen(
+                Effect.fail(new SecretStorePersistError({ resource: name, cause: "disk" })),
+              ),
+            )
+          : Effect.sync(() => void files.set(name, Uint8Array.from(value))),
+      create: (name, value) => Effect.sync(() => void files.set(name, Uint8Array.from(value))),
+      getOrCreateRandom: () => Effect.die("unused"),
+      remove: (name) => Effect.sync(() => void files.delete(name)),
+    });
+    const dns = Layer.succeed(OutboundDnsLookup, { resolve: () => Effect.succeed(["1.1.1.1"]) });
+    const runtime = externalAccountLayer.pipe(
+      Layer.provideMerge(tokenLayer.pipe(Layer.provide(http), Layer.provide(dns))),
+      Layer.provide(dns),
+      Layer.provideMerge(secretsLayer),
+      Layer.provideMerge(SqlitePersistence.layerMemory),
+      Layer.provide(NodeServices.layer),
+      Layer.provide(NodeCrypto.layer),
+    );
+    yield* Effect.gen(function* () {
+      const accounts = yield* ExternalAccountRegistry;
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* ServerSecretStore;
+      const tokens = yield* OAuthTokenManager;
+      const accountId = "mail-publish";
+      yield* accounts.create({
+        accountId,
+        connectorKind: "mail",
+        subject: "ada@example.com",
+        scopes: ["mail.read"],
+        ...providerEndpoints,
+      });
+      const failedBegin = yield* accounts.beginAuthorization({
+        accountId,
+        ...providerEndpoints,
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      const failedSave = yield* accounts
+        .completeAuthorization({ accountId, code: "first", state: failedBegin.state })
+        .pipe(Effect.flip);
+      assert.equal(failedSave.reason, "token_rejected");
+      assert.equal((yield* accounts.get(accountId))?.status, "pending");
+      const blocked = yield* tokens.accessToken(accountId).pipe(Effect.flip);
+      assert.equal(blocked.reason, "token_rejected");
+      const published = yield* accounts.beginAuthorization({
+        accountId,
+        ...providerEndpoints,
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      const active = yield* accounts.completeAuthorization({
+        accountId,
+        code: "second",
+        state: published.state,
+      });
+      assert.equal(active.status, "active");
+      assert.equal(yield* tokens.accessToken(accountId), "access-new");
+      const [row] = yield* sql<{ publishedGeneration: number | null }>`
+        SELECT published_generation AS publishedGeneration
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      failCredential.current = true;
+      const reconnect = yield* accounts.beginAuthorization({
+        accountId,
+        ...providerEndpoints,
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      const lost = yield* accounts
+        .completeAuthorization({ accountId, code: "third", state: reconnect.state })
+        .pipe(Effect.flip);
+      assert.equal(lost.reason, "token_rejected");
+      assert.equal((yield* accounts.get(accountId))?.status, "active");
+      const [after] = yield* sql<{ publishedGeneration: number | null }>`
+        SELECT published_generation AS publishedGeneration
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      assert.equal(after?.publishedGeneration, row?.publishedGeneration);
+      assert.equal(yield* tokens.accessToken(accountId), "access-new");
+      const kept = yield* store.get(credentialForAttempt(accountId, published.state));
+      assert.equal(kept._tag, "Some");
+      if (kept._tag === "Some") {
+        assert.equal(new TextDecoder().decode(kept.value).includes("access-new"), true);
+      }
+    }).pipe(Effect.provide(runtime));
   }),
 );

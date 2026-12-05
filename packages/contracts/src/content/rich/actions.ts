@@ -219,6 +219,12 @@ export const RichViewActionReceipt = strictRichStruct({
   status: Schema.Literal("committed"),
   acceptedAt: IsoDateTime,
   continuation: Schema.NullOr(RichActionContinuation),
+  // Displayable answers copied from the durable request payload. Absent means
+  // those answers are not available to show; an empty record means none of the
+  // submitted fields may be displayed. Neither case is the form's defaults.
+  submittedValues: Schema.optionalKey(
+    Schema.Record(SafeRichNonEmptyText(64), RichFormFieldValue),
+  ),
 });
 export type RichViewActionReceipt = typeof RichViewActionReceipt.Type;
 

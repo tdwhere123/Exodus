@@ -7,7 +7,7 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
 import {
@@ -32,6 +32,7 @@ import {
   roomDeliveryActionKey,
   roomDeliveryAttemptSettled,
   selectRoomMessageDeliveries,
+  unresolvedRoomDeliveryAttempt,
   type RoomDeliveryRun,
   type RoomMemberDelivery,
 } from "./roomDeliveryController";
@@ -53,15 +54,41 @@ type Action = "retry" | "stop" | "cancel";
 type Feedback = "pending" | "accepted" | "unknown" | "error";
 const isCommandError = Schema.is(CommandError);
 
+function TargetState({ status }: { readonly status: RoomDelivery["status"] }) {
+  return (
+    <span data-slot="room-delivery-target" data-target-status={status}>
+      {status === "accepted" ? (
+        <T>Accepted</T>
+      ) : status === "dispatching" ? (
+        <T>Dispatching</T>
+      ) : status === "running" ? (
+        <T>Running</T>
+      ) : status === "completed" ? (
+        <T>Completed</T>
+      ) : status === "stopped" ? (
+        <T>Stopped</T>
+      ) : status === "failed" ? (
+        <T>Failed</T>
+      ) : status === "unknown" ? (
+        <T>Checking status…</T>
+      ) : (
+        <T>Cancelled</T>
+      )}
+    </span>
+  );
+}
+
 function DeliveryAction({
   action,
   name,
   unresolved,
+  locked,
   submit,
 }: {
   readonly action: Action;
   readonly name: string;
   readonly unresolved: boolean;
+  readonly locked: boolean;
   readonly submit: () => Promise<Exclude<Feedback, "pending">>;
 }) {
   const gt = useGT();
@@ -101,7 +128,7 @@ function DeliveryAction({
               ? gt("Cancel delivery to {name}", { name })
               : gt("Stop {name}", { name })
         }
-        disabled={feedback === "pending" || feedback === "accepted"}
+        disabled={locked || feedback === "pending" || feedback === "accepted"}
         onClick={() => void handleClick()}
       >
         {isRetry ? <T>Retry</T> : isCancel ? <T>Cancel</T> : <T>Stop</T>}
@@ -130,6 +157,12 @@ function DeliveryAction({
   );
 }
 
+function targetStatus(row: RoomMemberDelivery): RoomDelivery["status"] {
+  const acceptance = row.delivery.status === "native_accepted" ? row.delivery.nativeAcceptance : null;
+  if (acceptance?.runId != null && row.run === undefined) return "unknown";
+  return stripStatus(row);
+}
+
 function stripStatus({ delivery, run }: RoomMemberDelivery): RoomDelivery["status"] {
   if (delivery.status === "rejected") return "failed";
   if (delivery.status !== "native_accepted") return delivery.status;
@@ -154,6 +187,7 @@ function stripStatus({ delivery, run }: RoomMemberDelivery): RoomDelivery["statu
 
 function NativeRunDetail({ delivery, run }: RoomMemberDelivery) {
   if (delivery.status !== "native_accepted") return null;
+  if (delivery.nativeAcceptance.runId != null && run === undefined) return null;
   switch (run?.status) {
     case undefined:
       return <T>Accepted by the runtime</T>;
@@ -192,18 +226,6 @@ export function ConnectedRoomDeliveryStrip({
   const runsByThread = useAtomValue(deliveryRunsAtom(JSON.stringify([...threadKeys].sort())));
   const rows = projectRoomMessageDeliveries(state, roomId, messageId, runsByThread);
   const message = state.roomMessages[messageId];
-  useEffect(() => {
-    if (message?.roomId !== roomId) return;
-    for (const row of rows) {
-      for (const action of ["retry", "stop", "cancel"] as const) {
-        const deliveryId = row.delivery.deliveryId;
-        const attempt = readRoomDeliveryAttempt(environmentId, action, deliveryId);
-        if (attempt !== null && roomDeliveryAttemptSettled(action, row)) {
-          clearRoomDeliveryAttempt(environmentId, action, deliveryId);
-        }
-      }
-    }
-  }, [environmentId, message, roomId, rows]);
   if (message?.roomId !== roomId) return null;
 
   async function submit(envelope: CommandEnvelope | undefined | null) {
@@ -248,46 +270,51 @@ export function ConnectedRoomDeliveryStrip({
       />
       {presented.map(({ row, display: { name } }) => {
         const { delivery, run } = row;
-        const action = allowActions
-          ? row.canRetry
-            ? "retry"
-            : row.canStop
-              ? "stop"
-              : row.canCancel
-                ? "cancel"
-                : null
-          : null;
+        const { deliveryId } = delivery;
+        const saved = unresolvedRoomDeliveryAttempt(environmentId, deliveryId);
+        const offered =
+          allowActions && saved === null
+            ? row.canRetry
+              ? "retry"
+              : row.canStop
+                ? "stop"
+                : row.canCancel
+                  ? "cancel"
+                  : null
+            : null;
+        const action = saved?.action ?? offered;
         const needsNativeDetail =
           delivery.status === "native_accepted" &&
           (run === undefined || run.status === "queued" || run.status === "waiting");
         if (action === null && !needsNativeDetail) return null;
 
-        const { deliveryId } = delivery;
         return (
           <div key={deliveryId} data-slot="room-delivery-detail">
             <span data-slot="room-delivery-name">{name}</span>
+            <TargetState status={targetStatus(row)} />
             <NativeRunDetail {...row} />
             {action !== null && (
               <DeliveryAction
                 key={roomDeliveryActionKey(environmentId, action, row)}
                 action={action}
                 name={name}
-                unresolved={readRoomDeliveryAttempt(environmentId, action, deliveryId) !== null}
+                locked={!allowActions}
+                unresolved={saved?.action === action}
                 submit={() => {
-                  const saved = readRoomDeliveryAttempt(environmentId, action, deliveryId);
+                  const remembered = readRoomDeliveryAttempt(environmentId, action, deliveryId);
                   const envelope =
-                    saved?.envelope ??
+                    remembered?.envelope ??
                     (action === "retry"
                       ? buildRetryFailedRecipientsEnvelope({
                           state,
                           roomId,
                           messageId,
                           deliveryIds: [deliveryId],
-                          createRequestId: () => saved?.requestId ?? newExodusRequestId(),
+                          createRequestId: () => remembered?.requestId ?? newExodusRequestId(),
                         })[0]
                       : action === "cancel"
                         ? makeCancelRoomDeliveryEnvelope({
-                            requestId: saved?.requestId ?? newExodusRequestId(),
+                            requestId: remembered?.requestId ?? newExodusRequestId(),
                             roomId,
                             deliveryId,
                             ...(delivery.version === undefined
@@ -300,10 +327,11 @@ export function ConnectedRoomDeliveryStrip({
                             messageId,
                             deliveryId,
                             runsByThread,
-                            createRequestId: () => saved?.requestId ?? newExodusRequestId(),
+                            createRequestId: () =>
+                              remembered?.requestId ?? newExodusRequestId(),
                           }));
                   if (envelope == null) return Promise.resolve("error" as const);
-                  if (saved === null) {
+                  if (remembered === null) {
                     rememberRoomDeliveryAttempt(environmentId, {
                       action,
                       deliveryId,
@@ -312,7 +340,7 @@ export function ConnectedRoomDeliveryStrip({
                     });
                   }
                   return submit(envelope).then((outcome) => {
-                    if (outcome !== "unknown") {
+                    if (roomDeliveryAttemptSettled(outcome)) {
                       clearRoomDeliveryAttempt(environmentId, action, deliveryId);
                     }
                     return outcome;

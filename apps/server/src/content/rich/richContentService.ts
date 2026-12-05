@@ -9,6 +9,7 @@ import {
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
+  displayableSubmittedFormValues,
   RichViewActionError,
   RichViewCreateError,
   RichViewId,
@@ -415,6 +416,9 @@ const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceip
       reason: checked.reason,
     });
   }
+  const formComponent = latestView.components.find(
+    (component) => component.kind === "form" && component.componentId === envelope.componentId,
+  );
   const receipt: RichViewActionReceipt = {
     actionId: envelope.actionId,
     viewId: envelope.viewId,
@@ -424,6 +428,14 @@ const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceip
     status: "committed",
     acceptedAt: now as RichViewActionReceipt["acceptedAt"],
     continuation: checked.continuation,
+    ...(envelope.actionKind === "form_submit" && formComponent?.kind === "form"
+      ? {
+          submittedValues: displayableSubmittedFormValues(
+            formComponent.fields,
+            envelope.payload.values,
+          ),
+        }
+      : {}),
   };
   return yield* insertActionReceipt({
     receipt,

@@ -272,6 +272,8 @@ export {
 } from "./rich/schemas.ts";
 
 export {
+  displayableSubmittedFormValues,
+  isSensitiveRichFormFieldName,
   parseRichViewComponents,
   validateRichChoiceSelection,
   validateRichFormSubmission,

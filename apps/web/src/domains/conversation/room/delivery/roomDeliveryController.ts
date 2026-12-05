@@ -349,11 +349,20 @@ export function clearRoomDeliveryAttempt(
   deleteAttemptRaw(roomDeliveryAttemptKey(environmentId, action, deliveryId));
 }
 
+export function unresolvedRoomDeliveryAttempt(
+  environmentId: EnvironmentId,
+  deliveryId: DeliveryId,
+): RoomDeliveryAttempt | null {
+  for (const action of ["stop", "cancel", "retry"] as const) {
+    const attempt = readRoomDeliveryAttempt(environmentId, action, deliveryId);
+    if (attempt !== null) return attempt;
+  }
+  return null;
+}
+
+/** A disabled control is not a receipt. Only this operation's command result concludes it. */
 export function roomDeliveryAttemptSettled(
-  action: RoomDeliveryAttemptAction,
-  row: RoomMemberDelivery,
+  conclusion: "accepted" | "error" | "unknown" | null,
 ) {
-  if (action === "retry") return !row.canRetry;
-  if (action === "stop") return !row.canStop;
-  return !row.canCancel;
+  return conclusion === "accepted" || conclusion === "error";
 }

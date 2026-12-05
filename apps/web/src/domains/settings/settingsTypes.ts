@@ -502,6 +502,14 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly onSignOutGoogle?: (() => void) | undefined;
   readonly onConfigureGoogleClient?: (() => void) | undefined;
   readonly googleSignInNotice?: string | null | undefined;
+  readonly googleSignInPhase?:
+    | "idle"
+    | "loading"
+    | "unavailable"
+    | "waiting"
+    | "cancelled"
+    | "error"
+    | undefined;
   readonly googleSignInPending?: boolean | undefined;
   /** Models and Pi runtime data and actions. */
   readonly models: ModelsSettingsData;

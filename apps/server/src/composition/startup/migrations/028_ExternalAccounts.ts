@@ -12,6 +12,7 @@ export default Effect.gen(function* () {
       credential_scope_key TEXT NOT NULL UNIQUE CHECK (length(credential_scope_key) = 64),
       status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'revoked')),
       secret_generation INTEGER NOT NULL CHECK (secret_generation >= 1),
+      published_generation INTEGER CHECK (published_generation IS NULL OR published_generation >= 1),
       authorize_url TEXT NOT NULL CHECK (length(trim(authorize_url)) > 0),
       token_url TEXT NOT NULL CHECK (length(trim(token_url)) > 0),
       probe_url TEXT,
@@ -32,7 +33,7 @@ export const hasMissingExternalAccountProviderColumns = Effect.gen(function* () 
   if (tables.length === 0) return false;
   const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(exodus_external_accounts)`;
   const names = new Set(columns.map((column) => column.name));
-  return !names.has("authorize_url") || !names.has("token_url");
+  return !names.has("authorize_url") || !names.has("token_url") || !names.has("published_generation");
 });
 
 /** Columns added after the first 28 definition. A database that already recorded 28 still gains them. */
@@ -49,5 +50,8 @@ export const ensureExternalAccountProviderColumns = Effect.gen(function* () {
   }
   if (!names.has("token_url")) {
     yield* sql`ALTER TABLE exodus_external_accounts ADD COLUMN token_url TEXT`;
+  }
+  if (!names.has("published_generation")) {
+    yield* sql`ALTER TABLE exodus_external_accounts ADD COLUMN published_generation INTEGER`;
   }
 });
