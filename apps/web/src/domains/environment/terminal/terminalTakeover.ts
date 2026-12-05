@@ -19,3 +19,17 @@ export function terminalThreadActivity(
   }
   return { active: true, runId };
 }
+
+/**
+ * Ctrl+C reaches only this PTY. A running Bot on the thread does not own the shell,
+ * so the offer never claims to pause that run.
+ */
+export function terminalInterruptOffer(input: {
+  readonly sessionLive: boolean;
+  readonly threadRunActive: boolean;
+}): { readonly kind: "none" | "process"; readonly pausesBot: false } {
+  return {
+    kind: input.sessionLive ? "process" : "none",
+    pausesBot: false,
+  };
+}

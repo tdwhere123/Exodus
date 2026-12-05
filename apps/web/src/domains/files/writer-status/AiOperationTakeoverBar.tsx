@@ -4,7 +4,7 @@ import { Button } from "~/ui/primitives/button";
 
 import "./writer-status.css";
 
-export type AiTakeoverPhase = "agent" | "you" | "another" | "idle" | "unknown";
+export type AiTakeoverPhase = "agent" | "you" | "another" | "waiting" | "idle" | "unknown";
 
 export interface AiOperationTakeoverBarProps {
   readonly surface: "preview" | "device" | "terminal";
@@ -28,6 +28,16 @@ export function AiOperationTakeoverBar({
 }: AiOperationTakeoverBarProps) {
   const gt = useGT();
   if (phase === "unknown" && !boundary) return null;
+  if (phase === "waiting") {
+    return (
+      <div data-slot="ai-takeover-bar" data-surface={surface} data-phase="waiting" role="status">
+        <span data-slot="ai-takeover-copy">
+          <span>{gt("Waiting to confirm who can operate this device")}</span>
+          {boundary ? <span data-slot="ai-takeover-boundary">{boundary}</span> : null}
+        </span>
+      </div>
+    );
+  }
 
   const actorLabel =
     actor && actor.trim().length > 0

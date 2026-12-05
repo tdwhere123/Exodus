@@ -18,7 +18,6 @@ import {
   resolveTerminalThemeFromTokens,
   useTerminalFontPreferences,
 } from "~/domains/environment/terminal/terminalTheme";
-import { AiOperationTakeoverBar } from "~/domains/files/writer-status/FileWriterBanner";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -29,7 +28,7 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { terminalEnvironment } from "~/state/terminal";
 import { useKnownTerminalSessions } from "~/state/terminalSessions";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { TERMINAL_INTERRUPT, terminalThreadActivity } from "./terminalTakeover";
+import { TERMINAL_INTERRUPT, terminalInterruptOffer, terminalThreadActivity } from "./terminalTakeover";
 import type { GhosttyTheme } from "./ghostty/core";
 import type { GhosttyTerminalSurface } from "./ghostty/surface";
 import { ArrowClockwise, Square, TerminalWindow, Trash, WarningCircle } from "~/ui/icons";
@@ -521,9 +520,13 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
     });
   };
 
-  const terminalActivity = terminalThreadActivity(quietThreadShells, resolution.threadId);
+  const threadRunActive = terminalThreadActivity(quietThreadShells, resolution.threadId).active;
+  const interruptOffer = terminalInterruptOffer({
+    sessionLive: effectiveStatus === "live",
+    threadRunActive,
+  });
   const interruptTerminal = () => {
-    if (environmentId === null) return;
+    if (environmentId === null || interruptOffer.kind !== "process") return;
     void writeTerminal({
       environmentId,
       input: {
@@ -551,18 +554,17 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
       onClear={handleClear}
       {...(effectiveCwd ? { onRestart: handleRestart } : {})}
       onTerminate={handleTerminate}
-      {...(terminalActivity.active
+      {...(interruptOffer.kind === "process"
         ? {
             takeover: (
-              <AiOperationTakeoverBar
-                surface="terminal"
-                phase="agent"
-                step={terminalActivity.runId}
-                boundary={gt(
-                  "This shell is observable. Exodus does not hold an operating-system lock on it.",
-                )}
-                onTake={interruptTerminal}
-              />
+              <div data-slot="terminal-process-interrupt" role="status">
+                <span>
+                  <T>This interrupts the current terminal process. It does not pause the Bot.</T>
+                </span>
+                <Button variant="secondary" size="xs" onClick={interruptTerminal}>
+                  <T>Interrupt terminal process</T>
+                </Button>
+              </div>
             ),
           }
         : {})}

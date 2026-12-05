@@ -1,12 +1,13 @@
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { DeviceResourceRef } from "@exodus/contracts/protocol/resource-ref";
-import type { DeviceId, DeviceServiceState } from "@exodus/contracts/workspace";
+import type { DeviceControlEntry, DeviceId, DeviceServiceState } from "@exodus/contracts/workspace";
 import { T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import { ensureLocalApi } from "~/host/localApi";
+import { authEnvironment } from "~/state/auth";
 import { useExodusDomainProjection } from "~/state/exodus";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
@@ -15,7 +16,13 @@ import { AiOperationTakeoverBar } from "~/domains/files/writer-status/FileWriter
 import { Button } from "~/ui/primitives/button";
 import { useDeviceControlSnapshot, workspaceCollaboration } from "~/state/workspace/collaboration";
 import { resolveCandidateThreadIds } from "../preview/previewSessionAdapter";
-import { deviceControlPhase, findDeviceControlEntry } from "./deviceTakeover";
+import {
+  currentConnectionSessionId,
+  deviceControlOffers,
+  deviceControlPhase,
+  findDeviceControlEntry,
+  preferredControlEntry,
+} from "./deviceTakeover";
 import { DeviceHostReadiness, DeviceStateNotice } from "./DeviceHostReadiness";
 import { DeviceStreamSurface } from "./DeviceStreamSurface";
 import { deviceEnvironment, useDeviceOperation, useDeviceState } from "./deviceRuntime";
@@ -349,12 +356,22 @@ function DeviceControls({
 }) {
   const gt = useGT();
   const controlSnapshot = useDeviceControlSnapshot(environmentId);
+  const access = useEnvironmentQuery(
+    authEnvironment.accessChanges({ environmentId, input: null }),
+  );
+  const selfSessionId = currentConnectionSessionId(
+    access.data?.type === "snapshot" ? access.data.payload.clientSessions : null,
+  );
   const takeControl = useAtomCommand(workspaceCollaboration.takeDeviceControl, {
     reportFailure: true,
   });
   const releaseControl = useAtomCommand(workspaceCollaboration.releaseDeviceControl, {
     reportFailure: true,
   });
+  const requestPendingRef = useRef(false);
+  const [requestPending, setRequestPending] = useState(false);
+  const [confirmedSelfId, setConfirmedSelfId] = useState<string | null>(null);
+  const [commandEntry, setCommandEntry] = useState<DeviceControlEntry | null>(null);
   const controls = useDeviceControls({ environmentId, resource, state });
   const {
     host,
@@ -373,18 +390,48 @@ function DeviceControls({
     operation,
     setSelectedThread,
   } = controls;
-  const controlEntry = findDeviceControlEntry(controlSnapshot?.devices, deviceId, resource.hostId);
-  const controlPhase = deviceControlPhase(controlSnapshot !== null, controlEntry);
+  const matchingCommand =
+    commandEntry?.deviceId === deviceId &&
+    (resource.hostId == null || commandEntry.hostId == null || commandEntry.hostId === resource.hostId)
+      ? commandEntry
+      : null;
+  const controlEntry = preferredControlEntry(
+    findDeviceControlEntry(controlSnapshot?.devices, deviceId, resource.hostId),
+    matchingCommand,
+  );
+  const controlPhase = deviceControlPhase({
+    snapshotKnown: controlSnapshot !== null || matchingCommand !== null,
+    selfSessionId: selfSessionId ?? confirmedSelfId,
+    entry: controlEntry,
+    ...(controlSnapshot?.handoff === undefined ? {} : { snapshotHandoff: controlSnapshot.handoff }),
+    requestPending,
+  });
+  const offers = deviceControlOffers(controlPhase);
   const controlTarget = {
     deviceId,
     ...(resource.hostId === undefined ? {} : { hostId: resource.hostId }),
   };
   const seizeControl = () => {
-    if (controlPhase !== "agent") return;
-    void takeControl({ environmentId, input: controlTarget });
+    if (requestPendingRef.current || controlPhase !== "agent") return;
+    requestPendingRef.current = true;
+    setRequestPending(true);
+    void takeControl({ environmentId, input: controlTarget }).then((result) => {
+      requestPendingRef.current = false;
+      setRequestPending(false);
+      if (result._tag !== "Success") return;
+      const entry = findDeviceControlEntry(result.value.devices, deviceId, resource.hostId);
+      if (entry?.controllerId) setConfirmedSelfId(entry.controllerId);
+      setCommandEntry(entry);
+    });
   };
   const handBack = () => {
-    void releaseControl({ environmentId, input: controlTarget });
+    if (!offers.release) return;
+    requestPendingRef.current = false;
+    setRequestPending(false);
+    void releaseControl({ environmentId, input: controlTarget }).then((result) => {
+      if (result._tag !== "Success") return;
+      setCommandEntry(findDeviceControlEntry(result.value.devices, deviceId, resource.hostId));
+    });
   };
   return (
     <>
@@ -454,10 +501,8 @@ function DeviceControls({
         <AiOperationTakeoverBar
           surface="device"
           phase={controlPhase}
-          actor={controlPhase === "another" ? gt("A person") : null}
-          step={controlEntry?.handoff === "pending" ? gt("Takeover in progress") : null}
-          {...(controlPhase === "agent" && canOperate ? { onTake: seizeControl } : {})}
-          {...(controlPhase === "another" && canOperate ? { onRelease: handBack } : {})}
+          {...(offers.take && canOperate ? { onTake: seizeControl } : {})}
+          {...(offers.release && canOperate ? { onRelease: handBack } : {})}
         />
       )}
       {canStream && session && (
