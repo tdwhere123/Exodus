@@ -289,4 +289,42 @@ describe("HtmlRenderFrame", () => {
       .click();
     expect(dialog.element().querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
   });
+
+  it("shows a stored comparison page at the preview height and when expanded", async () => {
+    const stored = `<!doctype html><meta charset="utf-8"><head></head><body>
+      <h1>方案 A</h1><h1>方案 B</h1>
+    </body>`;
+    const src = URL.createObjectURL(new Blob([stored], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const container = document.createElement("div");
+    container.style.width = "728px";
+    await using screen = await render(
+      <HtmlRenderFrame
+        htmlRender={{ attachmentId: "card-html", title: "方案对比", height: 480 }}
+        src={src}
+      />,
+      { container },
+    );
+
+    const preview = screen.getByTitle("方案对比");
+    await page.frameLocator(preview).getByRole("heading", { name: "方案 A" }).click();
+    await page.frameLocator(preview).getByRole("heading", { name: "方案 B" }).click();
+    expect(screen.container.querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
+    const box = screen.container.querySelector(".group\\/html-render") as HTMLElement;
+    expect(box.style.height).toBe("480px");
+    expect(box.getBoundingClientRect().height).toBeGreaterThan(200);
+    const frame = preview.element() as HTMLIFrameElement;
+    expect(frame.style.visibility).not.toBe("hidden");
+    expect(frame.getBoundingClientRect().height).toBeGreaterThan(200);
+
+    await userEvent.click(screen.getByRole("button", { name: "Open full screen" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog).toBeVisible();
+    const expanded = dialog.getByTitle("方案对比");
+    await page.frameLocator(expanded).getByRole("heading", { name: "方案 A" }).click();
+    await page.frameLocator(expanded).getByRole("heading", { name: "方案 B" }).click();
+    expect(dialog.element().querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
+    const expandedFrame = expanded.element() as HTMLIFrameElement;
+    expect(expandedFrame.getBoundingClientRect().height).toBeGreaterThan(200);
+  });
 });

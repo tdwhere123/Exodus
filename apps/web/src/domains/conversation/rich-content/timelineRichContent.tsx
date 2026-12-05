@@ -547,6 +547,7 @@ function ConnectedHtmlRenderHost({
   const resource = {
     _tag: "attachment" as const,
     attachmentId: l3.htmlRender.attachmentId,
+    disposition: "inline" as const,
   };
   const assetUrl = useAssetUrlState(environmentId, resource);
   const refreshAssetUrl = useAssetUrlRefresh(environmentId, resource);

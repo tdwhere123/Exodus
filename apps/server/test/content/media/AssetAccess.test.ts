@@ -1967,6 +1967,63 @@ describe("AssetAccess", () => {
       ).toMatchObject({ kind: "file", path: attachmentPath, download: true });
     }).pipe(Effect.provide(layerTest)),
   );
+
+  it.effect(
+    "serves a conversation html card that names only the attachment as repaired text/html",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const attachmentId = "thread-1-00000000-0000-4000-8000-0000000000c4-html";
+        const stored =
+          `<!doctype html<meta http-equiv="Content-Security-Policy" content="default-src 'none'">` +
+          `<script>void 0</script>><head></head><body><h1>方案 A</h1><h1>方案 B</h1></body>`;
+        yield* fileSystem.makeDirectory(config.attachmentsDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(config.attachmentsDir, `${attachmentId}.html`),
+          stored,
+        );
+        const readServed = (relativeUrl: string) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const suffix = relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+              const separatorIndex = suffix.indexOf("/");
+              const asset = yield* resolveAsset(
+                suffix.slice(0, separatorIndex),
+                suffix.slice(separatorIndex + 1),
+              );
+              if (asset?.kind !== "file") throw new Error("expected the attachment file");
+              const response = HttpServerResponse.toWeb(yield* assetFileResponse(asset));
+              const body = yield* Effect.promise(() => response.text());
+              return { asset, response, body };
+            }),
+          );
+
+        const issued = yield* issueAssetUrl({
+          resource: { _tag: "attachment", attachmentId },
+        });
+        const served = yield* readServed(issued.relativeUrl);
+        expect(served.asset.download).toBeUndefined();
+        expect(served.response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+        expect(served.response.headers.get("content-type")).not.toContain("octet-stream");
+        expect(served.body.startsWith("<!doctype html><meta")).toBe(true);
+        expect(served.body).not.toContain("html<meta");
+        expect(served.body).not.toContain("</script>><head>");
+        expect(served.body).toContain("</script><head>");
+        expect(served.body).toContain("方案 A");
+        expect(served.body).toContain("方案 B");
+
+        const download = yield* issueAssetUrl({
+          resource: { _tag: "attachment", attachmentId, disposition: "attachment" },
+        });
+        const downloaded = yield* readServed(download.relativeUrl);
+        expect(downloaded.asset.download).toBe(true);
+        expect(downloaded.response.headers.get("content-type")).toBe("application/octet-stream");
+        expect(downloaded.body).toContain("html<meta");
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("issues project favicon capabilities with a signed fallback", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

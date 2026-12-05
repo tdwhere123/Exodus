@@ -13,11 +13,21 @@ import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+const htmlRenderResources = vi.hoisted(
+  () => [] as Array<{ readonly attachmentId: string; readonly disposition?: string }>,
+);
+
 vi.mock("~/assets/assetUrls", () => ({
-  useAssetUrlState: (_envId: unknown, resource: { readonly attachmentId: string }) => ({
-    _tag: "Success",
-    url: `https://exodus.local/attachments/${resource.attachmentId}`,
-  }),
+  useAssetUrlState: (
+    _envId: unknown,
+    resource: { readonly attachmentId: string; readonly disposition?: string },
+  ) => {
+    htmlRenderResources.push(resource);
+    return {
+      _tag: "Success",
+      url: `https://exodus.local/attachments/${resource.attachmentId}`,
+    };
+  },
   useAssetUrlRefresh: () => vi.fn(async () => "https://exodus.local/attachments/att-chart"),
 }));
 vi.mock("~/state/exodus", () => ({
@@ -185,6 +195,11 @@ describe("timelineRichContent L1/L2/L3 adapters", () => {
     expect(l3Html).toContain('data-slot="rich-html-render-card"');
     expect(l3Html).toContain('data-attachment-id="att-chart"');
     expect(l3Html).not.toContain("untrusted.example");
+    expect(htmlRenderResources).toContainEqual({
+      _tag: "attachment",
+      attachmentId: "att-chart",
+      disposition: "inline",
+    });
   });
 
   it("never synthesizes an active L2 view from raw tool output when persisted replay is missing", () => {
