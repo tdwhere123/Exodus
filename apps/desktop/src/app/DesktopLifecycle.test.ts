@@ -20,6 +20,7 @@ import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import {
   attachLiveShellWindow,
+  bindQuickComposerHidden,
   bindShellHost,
   DEFAULT_RESIDENCE,
   detachLiveShellWindow,
@@ -450,6 +451,99 @@ describe("DesktopLifecycle", () => {
         Effect.provide(layer),
         Effect.ensuring(
           Effect.sync(() => {
+            bindQuickComposerHidden(null);
+            if (previousHost) bindShellHost(previousHost);
+            for (const record of [...shellCatalog().records()]) {
+              detachLiveShellWindow(record.id);
+            }
+            shellCatalog().setResidence({ ...DEFAULT_RESIDENCE });
+          }),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "quits when quick input hides after the last ordinary window closes without tray or shortcut",
+    () => {
+      const previousHost = shellHost();
+      const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+      let quitCount = 0;
+      const quick = fakeLifecycleWindow(83);
+      const ordinary = fakeLifecycleWindow(84);
+      attachLiveShellWindow(ordinary, {
+        role: "space",
+        spaceId: "space-84",
+        resource: null,
+        alwaysOnTop: false,
+      });
+      attachLiveShellWindow(quick, {
+        role: "quick-composer",
+        spaceId: null,
+        resource: null,
+        alwaysOnTop: true,
+      });
+      shellCatalog().setResidence({
+        trayEnabled: false,
+        trayReady: false,
+        closeToTray: false,
+        shortcut: null,
+        autoHideQuickComposer: true,
+      });
+      installShellHost({
+        openWindow: () => undefined,
+        revealMain: () => undefined,
+        dispatchMerge: () => undefined,
+        setLocalEnvironmentEnabled: () => undefined,
+        quit: () => undefined,
+      });
+      const quit = Effect.sync(() => {
+        quitCount += 1;
+      });
+      const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+        platform: "linux",
+        isDevelopment: false,
+        appImagePath: Option.none(),
+      } as DesktopEnvironment.DesktopEnvironment["Service"]);
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(layerElectronApp(appListeners, quit)),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerElectronWindow()),
+        Layer.provideMerge(layerDesktopWindow()),
+        Layer.provideMerge(layerEnvironment),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(DesktopState.layer),
+      );
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+          yield* lifecycle.register;
+          shellHost()?.focusQuickComposer();
+          ordinary.show();
+          const created = appListeners.get("browser-window-created");
+          created?.({}, ordinary);
+          created?.({}, quick);
+          ordinary.close();
+
+          assert.equal(quick.isVisible(), true);
+          assert.equal(quick.isDestroyed(), false);
+          assert.equal(quitCount, 0);
+
+          shellHost()?.hideQuickComposer();
+          assert.equal(
+            quick.isDestroyed(),
+            true,
+            "hiding the last quick input has to close it so window-all-closed can run",
+          );
+          appListeners.get("window-all-closed")?.();
+          assert.equal(quitCount, 1);
+        }),
+      ).pipe(
+        Effect.provide(layer),
+        Effect.ensuring(
+          Effect.sync(() => {
+            bindQuickComposerHidden(null);
             if (previousHost) bindShellHost(previousHost);
             for (const record of [...shellCatalog().records()]) {
               detachLiveShellWindow(record.id);

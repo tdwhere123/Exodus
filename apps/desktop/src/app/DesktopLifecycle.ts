@@ -23,6 +23,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import {
+  bindQuickComposerHidden,
   decideLastWindowClose,
   releaseUnattendedQuickComposer,
   shellCatalog,
@@ -276,6 +277,18 @@ export const make = DesktopLifecycle.of({
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
     const runEffect = Effect.runPromiseWith(context);
     const quit: QuitState = { phase: "running", waitingSinceNanos: 0n };
+    yield* Effect.addFinalizer(() => Effect.sync(() => bindQuickComposerHidden(null)));
+    bindQuickComposerHidden(() => {
+      void runEffect(
+        Effect.gen(function* () {
+          const state = yield* DesktopState.DesktopState;
+          releaseUnattendedQuickComposer({
+            platform: environment.platform,
+            quitting: yield* Ref.get(state.quitting),
+          });
+        }).pipe(Effect.withSpan("desktop.lifecycle.quickComposerHidden")),
+      );
+    });
     yield* electronTheme.onUpdated(() => {
       void runEffect(
         desktopWindow.syncAppearance.pipe(Effect.withSpan("desktop.lifecycle.themeUpdated")),

@@ -476,6 +476,11 @@ function readShellPresence(
 }
 
 let releasingHiddenQuickComposer = false;
+let onQuickComposerHidden: (() => void) | null = null;
+
+export function bindQuickComposerHidden(handler: (() => void) | null): void {
+  onQuickComposerHidden = handler;
+}
 
 export function releaseUnattendedQuickComposer(input: {
   readonly platform: NodeJS.Platform;
@@ -643,7 +648,14 @@ export function installShellHost(deps: {
     hideQuickComposer: () => {
       if (!processCatalog.residence().autoHideQuickComposer) return;
       const existing = liveShellWindowByRole("quick-composer");
-      if (existing && !existing.isDestroyed()) existing.hide();
+      if (!existing || existing.isDestroyed()) return;
+      try {
+        existing.hide();
+      } catch {
+        // A failed hide leaves the window visible, and the quit check keeps it.
+      }
+      // Hiding does not emit closed. Recompute while this window may now be the last one.
+      onQuickComposerHidden?.();
     },
     mergePopout: (senderWebContentsId) => {
       const record = shellRecordByWebContents(senderWebContentsId);

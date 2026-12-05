@@ -12,6 +12,7 @@ import type * as Electron from "electron";
 import {
   applySummonShortcut,
   attachLiveShellWindow,
+  bindQuickComposerHidden,
   bindShellHost,
   chooseNextSpaceWindow,
   conversationDraftKey,
@@ -356,6 +357,92 @@ describe("desktop shell windows", () => {
     assert.equal(hiddenQuickComposerShouldClose({ ...base, platform: "win32" }), true);
     assert.equal(hiddenQuickComposerShouldClose({ ...base, platform: "linux" }), true);
   });
+
+  it("recomputes quit when quick input hides after the last ordinary window closes", () => {
+    const previousHost = shellHost();
+    const quick = fakeShellWindow(51);
+    const spaceWindow = fakeShellWindow(52);
+    attachLiveShellWindow(spaceWindow, {
+      role: "space",
+      spaceId: "space-52",
+      resource: null,
+      alwaysOnTop: false,
+    });
+    attachLiveShellWindow(quick, {
+      role: "quick-composer",
+      spaceId: null,
+      resource: null,
+      alwaysOnTop: true,
+    });
+    try {
+      installShellHost({
+        openWindow: () => undefined,
+        revealMain: () => undefined,
+        dispatchMerge: () => undefined,
+        setLocalEnvironmentEnabled: () => undefined,
+        quit: () => undefined,
+      });
+      bindQuickComposerHidden(() => {
+        releaseUnattendedQuickComposer({ platform: "win32", quitting: false });
+      });
+      shellCatalog().setResidence({
+        trayEnabled: false,
+        trayReady: false,
+        closeToTray: false,
+        shortcut: null,
+        autoHideQuickComposer: true,
+      });
+      shellHost()?.focusQuickComposer();
+      spaceWindow.show();
+      spaceWindow.close();
+      assert.equal(quick.isVisible(), true);
+      assert.equal(quick.isDestroyed(), false);
+      shellHost()?.hideQuickComposer();
+      assert.equal(quick.isDestroyed(), true);
+
+      quick.revive();
+      spaceWindow.revive();
+      bindQuickComposerHidden(() => {
+        releaseUnattendedQuickComposer({ platform: "darwin", quitting: false });
+      });
+      shellHost()?.focusQuickComposer();
+      spaceWindow.show();
+      spaceWindow.close();
+      shellHost()?.hideQuickComposer();
+      assert.equal(quick.isVisible(), false);
+      assert.equal(quick.isDestroyed(), false);
+
+      quick.revive();
+      spaceWindow.revive();
+      shellCatalog().setResidence({ closeToTray: true, trayReady: true, shortcut: null });
+      bindQuickComposerHidden(() => {
+        releaseUnattendedQuickComposer({ platform: "linux", quitting: false });
+      });
+      shellHost()?.focusQuickComposer();
+      spaceWindow.close();
+      shellHost()?.hideQuickComposer();
+      assert.equal(quick.isDestroyed(), false);
+
+      quick.revive();
+      spaceWindow.revive();
+      shellCatalog().setResidence({
+        closeToTray: false,
+        trayReady: false,
+        shortcut: "CommandOrControl+Shift+Space",
+      });
+      bindQuickComposerHidden(() => {
+        releaseUnattendedQuickComposer({ platform: "linux", quitting: false });
+      });
+      shellHost()?.focusQuickComposer();
+      spaceWindow.close();
+      shellHost()?.hideQuickComposer();
+      assert.equal(quick.isDestroyed(), false);
+    } finally {
+      bindQuickComposerHidden(null);
+      if (previousHost) bindShellHost(previousHost);
+      resetShellCatalog();
+    }
+  });
 });
 
 function presence(
@@ -372,6 +459,7 @@ function presence(
 }
 
 function resetShellCatalog(): void {
+  bindQuickComposerHidden(null);
   for (const record of [...shellCatalog().records()]) {
     detachLiveShellWindow(record.id);
   }
