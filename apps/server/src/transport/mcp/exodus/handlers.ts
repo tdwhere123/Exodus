@@ -27,6 +27,7 @@ import * as McpInvocationContext from "../../../protocol/command/McpInvocationCo
 import { SourceAuthorization } from "../../../access/disclosure/SourceAuthorization.ts";
 import { BotService } from "../../../bot/identity/BotService.ts";
 import * as PersonaDocuments from "../../../bot/persona/storage/PersonaDocuments.ts";
+import { formatRichViewWriteFailure } from "../../../content/rich/richContentValidation.ts";
 import { ExodusUiToolName, RichContentService } from "../../../content/rich/richContentService.ts";
 import {
   readToolExecutionCaller,
@@ -264,7 +265,7 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
         if (isCreateViewError(error) && error._tag === "invalid_view") {
           return new OrchestratorMcpFailure({
             code: "invalid_request",
-            message: `The view is invalid (${error.reason}).`,
+            message: formatRichViewWriteFailure(input.components, error.reason),
           });
         }
         return failWrite("Structured view creation failed.");

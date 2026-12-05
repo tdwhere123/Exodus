@@ -17,7 +17,13 @@ import {
   RoomId,
   SourceId,
 } from "@exodus/contracts/protocol/identity";
-import { RichActionId, RichComponentId, RichViewId } from "@exodus/contracts/content";
+import {
+  RichActionId,
+  RichComponentId,
+  RichViewId,
+  RICH_UI_MINIMAL_OPTION_COMPARE,
+  RICH_UI_MINIMAL_TABLE,
+} from "@exodus/contracts/content";
 import { SourceRevisionRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
@@ -60,6 +66,7 @@ import * as SourceAuthorization from "../../../src/access/disclosure/SourceAutho
 import { noPersonaVersions } from "../../../src/execution/context/stableContext.ts";
 import { PersonaDocuments } from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
+import { formatRichViewWriteFailure } from "../../../src/content/rich/richContentValidation.ts";
 import {
   ExodusUiToolName,
   RichContentService,
@@ -1489,4 +1496,60 @@ it.effect(
         });
       }
     }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect(
+  "rejects a fully invalid option_compare and table without persisting degraded placeholders",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainActor;
+      const service = yield* RichContentService;
+      const viewId = RichViewId.make("view-unrenderable");
+      const components = [
+        { kind: "option_compare", componentId: "oc1" },
+        { kind: "table", componentId: "t1" },
+      ];
+      const error = yield* service
+        .createView({
+          viewId,
+          credential: yield* seedRichExecution(),
+          components,
+        })
+        .pipe(Effect.flip);
+      expect(error._tag).toBe("invalid_view");
+      if (error._tag !== "invalid_view") return;
+      const message = formatRichViewWriteFailure(components, error.reason);
+      expect(message).toContain("options");
+      expect(message).toContain("columns");
+      expect(message).not.toContain("invalid_schema");
+      expect(message).not.toContain("no_renderable_component");
+      expect(yield* sql`SELECT view_id FROM exodus_ui_views WHERE view_id = ${viewId}`).toEqual([]);
+    }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect("creates a minimal option_compare and table that replay as renderable components", () =>
+  Effect.gen(function* () {
+    yield* seedMainActor;
+    const service = yield* RichContentService;
+    const viewId = RichViewId.make("view-minimal-contract");
+    const created = yield* service.createView({
+      viewId,
+      credential: yield* seedRichExecution(),
+      title: "Compare",
+      components: [RICH_UI_MINIMAL_OPTION_COMPARE, RICH_UI_MINIMAL_TABLE],
+    });
+    expect(created.degradedComponentIds).toEqual([]);
+    expect(created.view.components.map((component) => component.kind)).toEqual([
+      "option_compare",
+      "table",
+    ]);
+    const replayed = yield* service.replayView({ viewId, caller: mainCaller });
+    expect(replayed.kind).toBe("ready");
+    if (replayed.kind !== "ready") return;
+    expect(replayed.view.components.map((component) => component.kind)).toEqual([
+      "option_compare",
+      "table",
+    ]);
+  }).pipe(Effect.provide(dbServiceLayer)),
 );

@@ -1,5 +1,9 @@
 import {
+  getRichUiComponentSpec,
+  isRichUiComponentKind,
   parseRichViewComponents,
+  RICH_UI_COMPONENT_KINDS,
+  RICH_UI_KIND_FIELD_REQUIREMENTS,
   SafeRichNonEmptyText,
   validateRichChoiceSelection,
   validateRichFormSubmission,
@@ -110,6 +114,67 @@ export function validateRichViewWriteInput(input: {
     return { ok: false, error: { _tag: "invalid_view", reason: "invalid_title" } };
   }
   return { ok: true, components: parsed.components, title: decoded.success };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const componentLabel = (raw: unknown, index: number): string => {
+  const id =
+    isRecord(raw) && typeof raw.componentId === "string" && raw.componentId.length > 0
+      ? raw.componentId
+      : "(missing componentId)";
+  const kind = isRecord(raw) ? raw.kind : undefined;
+  const kindText = typeof kind === "string" ? kind : "(missing kind)";
+  return `components[${index}] ${kindText} "${id}"`;
+};
+
+const explainComponent = (raw: unknown, index: number): string => {
+  const label = componentLabel(raw, index);
+  if (!isRecord(raw) || !isRichUiComponentKind(raw.kind)) {
+    return `${label} is not a supported component. Use one of: ${RICH_UI_COMPONENT_KINDS.join(", ")}.`;
+  }
+  const decoded = Schema.decodeUnknownResult(getRichUiComponentSpec(raw.kind).schema)(raw);
+  if (Result.isSuccess(decoded)) {
+    return `${label} matched its kind but cannot be shown. Check duplicate componentId values and sourceRef.`;
+  }
+  const detail = decoded.failure.message.replace(/\s+/g, " ").trim();
+  return `${label}: ${detail} Required: ${RICH_UI_KIND_FIELD_REQUIREMENTS[raw.kind]}.`;
+};
+
+/**
+ * Field-level tool error for a view write the service rejected.
+ * Fully invalid views are not stored; the text names the fields to fix.
+ */
+export function formatRichViewWriteFailure(components: unknown, reason: string): string {
+  switch (reason) {
+    case "invalid_title":
+      return "title must be plain text of at most 160 characters, without HTML or markup. Nothing was stored.";
+    case "components_not_array":
+      return "components must be an array of component objects. Nothing was stored.";
+    case "empty_components":
+      return "components must contain at least one component. Nothing was stored.";
+    case "too_many_components":
+      return "components exceed the maximum count. Nothing was stored.";
+    case "view_size_exceeded":
+      return "The view is larger than the size limit. Nothing was stored.";
+    default: {
+      const parsed = parseRichViewComponents(components);
+      if (
+        parsed.ok &&
+        parsed.components.some(
+          (component) => component.kind !== "degraded" && component.kind !== "invalidated",
+        )
+      ) {
+        return "The view was not saved because source checks left no component that can render. Check sourceRef on excerpt and artifact_preview. Nothing was stored.";
+      }
+      if (!Array.isArray(components) || components.length === 0) {
+        return "The view was not saved because it has no component that can render. Nothing was stored.";
+      }
+      const lines = components.map((component, index) => explainComponent(component, index));
+      return `The view was not saved and nothing was stored.\n${lines.join("\n")}`;
+    }
+  }
 }
 
 /** Collect componentIds that degraded or invalidated during validation or live source checks. */

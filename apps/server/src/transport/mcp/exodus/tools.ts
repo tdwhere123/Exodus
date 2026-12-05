@@ -21,6 +21,9 @@ import {
   RichUiPersistedComponent,
   RichViewId,
   RichViewStatus,
+  RICH_UI_MINIMAL_OPTION_COMPARE,
+  RICH_UI_MINIMAL_TABLE,
+  richUiComponentsDescription,
 } from "@exodus/contracts/content";
 import {
   BotHistoryContextInput,
@@ -165,15 +168,17 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
     enabledForExecution(StartWorkerToolName, { allowWorker: false }),
   );
 
+const richUiContract = richUiComponentsDescription();
+
 const ExodusUiTool = Tool.make(ExodusUiToolName, {
-  description: `Create a structured interactive view in this conversation. ${RICH_CONTENT_CHANNEL_SELECTION} Components are one of table, chart, metric_compare, spec_sheet, steps, excerpt, choice_checklist, option_compare, form, and artifact_preview. Each malformed component degrades independently without rejecting valid siblings.`,
+  description: `Create a structured interactive view in this conversation. ${RICH_CONTENT_CHANNEL_SELECTION} ${richUiContract}`,
   parameters: Schema.Struct({
     title: Schema.optional(Schema.NullOr(Schema.String)).annotate({
       description: "Optional view title, at most 160 characters.",
     }),
     components: Schema.Array(RichUiInputComponent).annotate({
-      description:
-        "Ordered list of the ten fixed component kinds: table, chart, metric_compare, spec_sheet, steps, excerpt, choice_checklist, option_compare, form, artifact_preview. A malformed component degrades in place. Empty or non-array payloads are rejected.",
+      description: richUiContract,
+      examples: [[RICH_UI_MINIMAL_OPTION_COMPARE, RICH_UI_MINIMAL_TABLE]],
     }),
   }),
   success: Schema.Struct({

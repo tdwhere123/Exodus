@@ -47,6 +47,13 @@ const mergeTaggedObjects = (branches: ReadonlyArray<Json>): JsonObject | undefin
     return values.every((value) => value !== undefined) && new Set(values).size === values.length;
   });
   if (tag === undefined) return undefined;
+  // option_compare and table (and the other rich kinds) do not share one required
+  // set. Flattening them advertises only kind + componentId and merges incompatible
+  // fields such as options. Keep each kind's own object.
+  if (tag === "kind") {
+    const kinds = new Set(objects.map((object) => tagOf(object, tag)));
+    if (kinds.has("option_compare") && kinds.has("table")) return undefined;
+  }
   const properties: JsonObject = {
     [tag]: { type: "string", enum: objects.map((object) => tagOf(object, tag)) },
   };
@@ -104,7 +111,8 @@ const compact = (schema: Json, optional: boolean): Json => {
 /**
  * The input schema Exodus advertises for a tool. Drops JSON noise that every thread pays for:
  * `additionalProperties: true`, safe-integer bounds, nested `anyOf`, JSON-string fallbacks, and
- * the `null` branch of optional properties. A tagged union of objects becomes one object.
+ * the `null` branch of optional properties. A tagged union of objects becomes one object,
+ * except the rich-component union, whose kinds do not share required fields.
  * Decoding still uses the full schema, so each tag's own required fields still apply.
  */
 export const advertisedJsonSchema = (tool: Tool.Any) =>
