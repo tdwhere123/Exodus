@@ -19,16 +19,25 @@ const MAX_TRACKED = 32;
 const decodeInstant = Schema.decodeUnknownOption(ObservationInstant);
 const decodeBatch = Schema.decodeUnknownSync(ObservationFactBatch, { onExcessProperty: "error" });
 
-const TrackedEvent = Schema.Struct({
-  key: Schema.String,
-  revision: Schema.String,
-  startsAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  endsAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  summary: Schema.optionalKey(Schema.String),
-  allDay: Schema.optionalKey(Schema.Boolean),
-  location: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  sourceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
-});
+const TrackedEvent = Schema.Union([
+  Schema.Struct({
+    key: Schema.String,
+    revision: Schema.String,
+    startsAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    endsAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    summary: Schema.optionalKey(Schema.String),
+    allDay: Schema.optionalKey(Schema.Boolean),
+    location: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    sourceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+  Schema.Struct({
+    k: Schema.String,
+    r: Schema.String,
+    s: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    e: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    i: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+]);
 const TrackedHref = Schema.Struct({
   href: Schema.String,
   key: Schema.String,
@@ -111,16 +120,27 @@ export function readCalendarCursor(cursor: ObservationCursor | null): CalendarCu
     if (Option.isNone(parsed)) return EMPTY_CURSOR;
     return {
       ...parsed.value,
-      known: parsed.value.known.map((item) => ({
-        key: item.key,
-        revision: item.revision,
-        startsAt: item.startsAt ?? null,
-        endsAt: item.endsAt ?? null,
-        summary: item.summary ?? "",
-        allDay: item.allDay === true,
-        location: item.location ?? null,
-        sourceId: item.sourceId ?? null,
-      })),
+      known: parsed.value.known.map((item) => "key" in item
+        ? {
+            key: item.key,
+            revision: item.revision,
+            startsAt: item.startsAt ?? null,
+            endsAt: item.endsAt ?? null,
+            summary: item.summary ?? "",
+            allDay: item.allDay === true,
+            location: item.location ?? null,
+            sourceId: item.sourceId ?? null,
+          }
+        : {
+            key: item.k,
+            revision: item.r,
+            startsAt: item.s ?? null,
+            endsAt: item.e ?? null,
+            summary: "",
+            allDay: false,
+            location: null,
+            sourceId: item.i ?? null,
+          }),
       owedReminders: parsed.value.owedReminders ?? [],
       trimmed: parsed.value.trimmed === true,
     };
@@ -138,8 +158,17 @@ function safeToken(value: string | null, maxLength: number): string | null {
 
 const CURSOR_LIMIT = 3900;
 
-function packEvent(item: TrackedCalendarEvent, detail: "full" | "timed") {
+function packEvent(item: TrackedCalendarEvent, detail: "full" | "timed" | "compact") {
   // endsAt stays with startsAt. A rebuild uses both to decide whether an absent event left the window.
+  if (detail === "compact") {
+    return {
+      k: item.key,
+      r: item.revision,
+      ...(item.startsAt === null ? {} : { s: item.startsAt }),
+      ...(item.endsAt === null ? {} : { e: item.endsAt }),
+      ...(item.sourceId === null ? {} : { i: item.sourceId }),
+    };
+  }
   const timed = {
     key: item.key,
     revision: item.revision,
@@ -166,7 +195,7 @@ function packCursor(input: {
   readonly owedReminders: ReadonlyArray<string>;
   readonly hrefs: ReadonlyArray<{ readonly href: string; readonly key: string }>;
   readonly trimmed: boolean;
-  readonly detail: "full" | "timed";
+  readonly detail: "full" | "timed" | "compact";
 }): string {
   return JSON.stringify({
     sync: input.sync,
@@ -181,81 +210,91 @@ function packCursor(input: {
   });
 }
 
+function owesReminder(item: TrackedCalendarEvent, owedReminders: ReadonlyArray<string>): boolean {
+  return item.startsAt !== null && owedReminders.includes(reminderIdentity(item.key, item.startsAt));
+}
+
+/** Owed reminders stay next to the event they name. Ids with no event are dropped. */
+function rankTrackedEvents(
+  known: ReadonlyArray<TrackedCalendarEvent>,
+  owedReminders: ReadonlyArray<string>,
+): { readonly known: ReadonlyArray<TrackedCalendarEvent>; readonly owedReminders: ReadonlyArray<string> } {
+  const owed = known.filter((item) => owesReminder(item, owedReminders));
+  const rest = known.filter((item) => !owesReminder(item, owedReminders));
+  const ordered = [...owed, ...rest];
+  return {
+    known: ordered,
+    owedReminders: owedReminders.filter((id) => ordered.some((item) => owesReminder(item, [id]))),
+  };
+}
+
 export function encodeCalendarCursor(state: CalendarCursorState): string {
-  const known = state.known.slice(0, MAX_TRACKED);
-  const hrefs = state.hrefs.slice(0, MAX_TRACKED);
+  const ranked = rankTrackedEvents(state.known, state.owedReminders);
+  const hrefLimit = state.hrefs.slice(0, MAX_TRACKED);
   const reminded = state.reminded.slice(0, MAX_TRACKED);
-  const owedReminders = state.owedReminders.slice(0, MAX_TRACKED);
+  const hrefsIncomplete = hrefLimit.length < state.hrefs.length;
+  const remindedSliced = reminded.length < state.reminded.length;
   const tokens = {
     sync: safeToken(state.sync, 2048),
     etag: safeToken(state.etag, 256),
     modified: safeToken(state.modified, 128),
     ctag: safeToken(state.ctag, 256),
   };
-  const hrefsIncomplete = hrefs.length < state.hrefs.length;
-  const sliced = known.length < state.known.length
-    || hrefsIncomplete
-    || reminded.length < state.reminded.length
-    || owedReminders.length < state.owedReminders.length;
-  const pinned = new Set(owedReminders);
+  const cleared = { sync: null, etag: null, modified: null, ctag: null };
   // Hrefs name CalDAV resources. One href can be several recurrence keys, so an
   // incremental sync token is only kept when every href row still fits.
-  const withToken: Array<{ readonly detail: "full" | "timed"; readonly keepReminded: boolean }> = [
-    { detail: "full", keepReminded: true },
-    { detail: "timed", keepReminded: true },
-    { detail: "timed", keepReminded: false },
-  ];
+  const fit = (
+    known: ReadonlyArray<TrackedCalendarEvent>,
+    owedReminders: ReadonlyArray<string>,
+    detail: "full" | "timed" | "compact",
+    keepTokens: boolean,
+    keepHrefs: boolean,
+    keepReminded: boolean,
+  ): string | null => {
+    const hrefs = keepHrefs ? hrefLimit.filter((row) => known.some((item) => item.key === row.key)) : [];
+    if (keepTokens && (hrefsIncomplete || hrefs.length < state.hrefs.length)) return null;
+    const encoded = packCursor({
+      ...(keepTokens ? tokens : cleared),
+      known,
+      reminded: keepReminded ? reminded : [],
+      owedReminders,
+      hrefs,
+      trimmed: state.trimmed
+        || remindedSliced
+        || detail !== "full"
+        || !keepReminded
+        || known.length < ranked.known.length
+        || hrefs.length < state.hrefs.length,
+      detail,
+    });
+    return encoded.length <= CURSOR_LIMIT ? encoded : null;
+  };
   if (!hrefsIncomplete) {
-    for (const attempt of withToken) {
-      const encoded = packCursor({
-        ...tokens,
-        known,
-        reminded: attempt.keepReminded ? reminded : [],
-        owedReminders,
-        hrefs,
-        trimmed: state.trimmed || sliced || attempt.detail !== "full" || !attempt.keepReminded,
-        detail: attempt.detail,
-      });
-      if (encoded.length <= CURSOR_LIMIT) return encoded;
+    for (const attempt of [
+      { detail: "full" as const, keepReminded: true },
+      { detail: "timed" as const, keepReminded: true },
+      { detail: "timed" as const, keepReminded: false },
+    ]) {
+      const encoded = fit(ranked.known, ranked.owedReminders, attempt.detail, true, true, attempt.keepReminded);
+      if (encoded !== null) return encoded;
     }
   }
   for (const keepHrefs of [true, false]) {
     for (const detail of ["full", "timed"] as const) {
-      const encoded = packCursor({
-        sync: null,
-        etag: null,
-        modified: null,
-        ctag: null,
-        known,
-        reminded: [],
-        owedReminders,
-        hrefs: keepHrefs ? hrefs : [],
-        trimmed: true,
-        detail,
-      });
-      if (encoded.length <= CURSOR_LIMIT) return encoded;
+      const encoded = fit(ranked.known, ranked.owedReminders, detail, false, keepHrefs, false);
+      if (encoded !== null) return encoded;
     }
   }
-  const owedKeys = new Set(
-    known.flatMap((item) => item.startsAt !== null && pinned.has(reminderIdentity(item.key, item.startsAt)) ? [item.key] : []),
-  );
-  const ordered = [
-    ...known.filter((item) => owedKeys.has(item.key)),
-    ...known.filter((item) => !owedKeys.has(item.key)),
-  ];
-  const keptOwed = owedReminders.filter((id) => known.some((item) => item.startsAt !== null && reminderIdentity(item.key, item.startsAt) === id && owedKeys.has(item.key)));
-  for (let count = ordered.length; count >= owedKeys.size; count -= 1) {
-    const kept = ordered.slice(0, count);
-    const encoded = packCursor({
-      ...{ sync: null, etag: null, modified: null, ctag: null },
-      known: kept,
-      reminded: [],
-      owedReminders: keptOwed,
-      hrefs: [],
-      trimmed: true,
-      detail: "timed",
-    });
-    if (encoded.length <= CURSOR_LIMIT) return encoded;
+  for (let count = ranked.known.length; count >= 0; count -= 1) {
+    const kept = ranked.known.slice(0, count);
+    const keptOwed = ranked.owedReminders.filter((id) => kept.some((item) => owesReminder(item, [id])));
+    const owedIntact = keptOwed.length === ranked.owedReminders.length && kept.length > 0;
+    if (owedIntact) {
+      const encoded = fit(kept, keptOwed, "compact", true, true, false);
+      if (encoded !== null) return encoded;
+    }
+    const encoded = fit(kept, keptOwed, "compact", false, false, false);
+    if (encoded !== null) return encoded;
   }
   return JSON.stringify({ ...EMPTY_CURSOR, trimmed: true });
 }
@@ -446,10 +485,11 @@ export function diffCalendarEvents(input: {
     facts.push(reminder);
     if (due) nextReminded.push(reminder.dedupeKey);
   }
-  const known = [...base.values()].slice(0, MAX_TRACKED);
+  // An owed reminder is stored only beside the event it names.
+  const ranked = rankTrackedEvents([...base.values()], nextOwed);
+  const known = ranked.known;
   const hrefs = [...hrefByKey.entries()]
-    .filter(([key]) => base.has(key))
-    .slice(0, MAX_TRACKED)
+    .filter(([key]) => known.some((item) => item.key === key))
     .map(([key, href]) => ({ href, key }));
   const gapReason =
     input.read.gap === "sync_token_gone"
@@ -484,7 +524,7 @@ export function diffCalendarEvents(input: {
       ctag: owed ? input.previous.ctag : input.read.ctag ?? input.previous.ctag,
       known,
       reminded: nextReminded.slice(0, MAX_TRACKED),
-      owedReminders: nextOwed.slice(0, MAX_TRACKED),
+      owedReminders: ranked.owedReminders,
       hrefs,
       trimmed: known.length < base.size,
     },

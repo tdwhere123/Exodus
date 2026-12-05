@@ -1023,3 +1023,86 @@ it.effect("drops a deleted event after a rebuild that had to clear the sync toke
     expect(after.known.some((entry) => entry.sourceId === "g-0")).toBe(true);
   }),
 );
+
+it.effect("delivers an owed reminder for an event past the tracking cap without reporting events again", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+    const item = (id: string, uid: string, offsetMs: number) => ({
+      id,
+      iCalUID: uid,
+      status: "confirmed",
+      summary: `Event ${uid}`,
+      start: { dateTime: at(offsetMs) },
+      end: { dateTime: at(offsetMs + 3_600_000) },
+    });
+    const victim = item("g-victim", "victim", 10 * 60_000);
+    const fillers = Array.from({ length: 31 }, (_, index) => item(`g-${index}`, `uid-${index}`, 2 * 86_400_000 + index * 3_600_000));
+    const seed = item("g-seed", "seed", 3 * 86_400_000);
+    const page = [seed, ...fillers, victim];
+    let sync1Reads = 0;
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind !== "google") return Effect.die("calendar write was requested");
+        const token = request.query.syncToken;
+        const body = token === undefined
+          ? { items: [seed], nextSyncToken: "sync-1" }
+          : token === "sync-1" && sync1Reads === 0
+            ? { items: [...fillers, victim], nextSyncToken: "sync-2" }
+            : token === "sync-1"
+              ? { items: page, nextSyncToken: "sync-3" }
+              : null;
+        if (token === "sync-1") sync1Reads += 1;
+        if (body === null) return Effect.die(`unexpected sync token ${token ?? "none"}`);
+        return Effect.succeed({
+          status: 200,
+          headers: {},
+          body: new TextEncoder().encode(JSON.stringify(body)),
+        });
+      },
+    };
+    const config = decodeConfig({
+      access: "google",
+      accountId: "gcalmain",
+      pollIntervalSeconds: 900,
+      reminderLeadMinutes: 30,
+    });
+    const driver = makeCalendarCollectorDriver(exchange);
+    const scope = scoped(config, "cal-owed-pair");
+    const seeded = yield* driver.collect(scope, null, decodeBudget({ maxFacts: 40, timeoutMs: 5_000 }));
+    const fat = yield* driver.collect(
+      scope,
+      seeded.nextCursor,
+      decodeBudget({ maxFacts: fillers.length + 1, timeoutMs: 5_000 }),
+    );
+    const decoded = readCalendarCursor(fat.nextCursor);
+    const longForm = JSON.stringify({
+      sync: "sync-1",
+      known: decoded.known.map((entry) => ({
+        key: entry.key,
+        revision: entry.revision,
+        startsAt: entry.startsAt,
+        endsAt: entry.endsAt,
+        sourceId: entry.sourceId,
+      })),
+      owedReminders: decoded.owedReminders,
+    });
+    expect(page.length).toBeGreaterThan(32);
+    expect(longForm.length).toBeGreaterThan(3900);
+    expect(fat.nextCursor?.cursorToken?.length ?? 0).toBeLessThanOrEqual(3900);
+    expect(decoded.sync).toBe("sync-1");
+    expect(decoded.known).toHaveLength(page.length);
+    expect(decoded.owedReminders).toHaveLength(1);
+    const stored = decoded.known.find((entry) => entry.sourceId === "g-victim");
+    expect(stored?.startsAt).toBe(victim.start.dateTime);
+    expect(stored?.endsAt).toBe(victim.end.dateTime);
+    expect(factKinds(fat.facts)).not.toContain("upcoming_reminder");
+    yield* TestClock.adjust("15 minutes");
+    const followed = yield* driver.collect(scope, fat.nextCursor, decodeBudget({ maxFacts: 40, timeoutMs: 5_000 }));
+    expect(factKinds(followed.facts)).toEqual(["upcoming_reminder"]);
+    expect((followed.facts[0]?.payload as { readonly uid?: string }).uid).toBe("victim");
+    const after = readCalendarCursor(followed.nextCursor);
+    expect(after.owedReminders).toEqual([]);
+    expect(after.known.map((entry) => entry.sourceId).sort()).toEqual(decoded.known.map((entry) => entry.sourceId).sort());
+  }),
+);
