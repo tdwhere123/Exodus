@@ -30,6 +30,44 @@ function commitValue(raw: string): unknown {
   return raw;
 }
 
+function JsonNumberField({
+  raw,
+  label,
+  readOnly,
+  source,
+  path,
+  onReplace,
+}: {
+  readonly raw: string;
+  readonly label: string;
+  readonly readOnly: boolean;
+  readonly source: string;
+  readonly path: readonly (string | number)[];
+  readonly onReplace: (next: string) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <Input
+      size="compact"
+      aria-label={label}
+      value={draft ?? raw}
+      readOnly={readOnly}
+      onChange={(event) => {
+        setDraft(event.currentTarget.value);
+      }}
+      onBlur={() => {
+        const text = draft;
+        if (text === null) return;
+        const token = jsonNumberToken(text);
+        setDraft(null);
+        if (token === null) return;
+        const next = replaceJsonNumber(source, path, token);
+        if (next !== null) onReplace(next);
+      }}
+    />
+  );
+}
+
 function JsonNode({
   value,
   path,
@@ -106,30 +144,29 @@ function JsonNode({
     }
     return <div data-slot="json-collection">{body}</div>;
   }
+  const label = path.length === 0 ? gt("JSON value") : String(path.at(-1));
+  if (value.type === "number") {
+    return (
+      <JsonNumberField
+        raw={value.raw}
+        label={label}
+        readOnly={readOnly}
+        source={source}
+        path={path}
+        onReplace={onReplace}
+      />
+    );
+  }
   const shown =
-    value.type === "string"
-      ? value.value
-      : value.type === "boolean"
-        ? String(value.value)
-        : value.type === "number"
-          ? value.raw
-          : "null";
+    value.type === "string" ? value.value : value.type === "boolean" ? String(value.value) : "null";
   return (
     <Input
       size="compact"
-      aria-label={path.length === 0 ? gt("JSON value") : String(path.at(-1))}
+      aria-label={label}
       value={shown}
       readOnly={readOnly}
       onChange={(event) => {
-        const raw = event.currentTarget.value;
-        if (value.type === "number") {
-          const token = jsonNumberToken(raw);
-          if (token === null) return;
-          const next = replaceJsonNumber(source, path, token);
-          if (next !== null) onReplace(next);
-          return;
-        }
-        const next = replaceJsonValue(source, path, commitValue(raw));
+        const next = replaceJsonValue(source, path, commitValue(event.currentTarget.value));
         if (next !== null) onReplace(next);
       }}
     />

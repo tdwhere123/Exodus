@@ -290,13 +290,42 @@ it("edits a JSON number from the form without rounding it", async () => {
   await screen.getByRole("button", { name: "Form", exact: true }).click();
   const id = screen.getByRole("textbox", { name: "id" });
   await id.fill("abc");
+  await expect.element(id).toHaveValue("abc");
+  await userEvent.tab();
   await expect.element(id).toHaveValue("1");
   await id.fill("9007199254740993");
   await expect.element(id).toHaveValue("9007199254740993");
   await screen.getByRole("textbox", { name: "huge" }).fill("1e309");
+  await userEvent.tab();
   await screen.getByRole("button", { name: "Save", exact: true }).click();
   expect(editor.writeFile).toHaveBeenCalledWith(
     expect.objectContaining({ contents: '{"id":9007199254740993,"huge":1e309}\n' }),
+  );
+});
+
+it("keeps a partial number while typing and commits the raw token", async () => {
+  const editor = fixture();
+  editor.setDisk('{"neg":1,"sci":0}\n');
+  await using screen = await render(editor.view({ relativePath: "data.json" }));
+  await screen.getByRole("button", { name: "Form", exact: true }).click();
+  const neg = screen.getByRole("textbox", { name: "neg" });
+  await neg.fill("");
+  await userEvent.keyboard("-");
+  await expect.element(neg).toHaveValue("-");
+  await userEvent.keyboard("8");
+  await expect.element(neg).toHaveValue("-8");
+  const sci = screen.getByRole("textbox", { name: "sci" });
+  await sci.fill("");
+  await userEvent.keyboard("1");
+  await userEvent.keyboard("e");
+  await expect.element(sci).toHaveValue("1e");
+  await userEvent.keyboard("309");
+  await expect.element(sci).toHaveValue("1e309");
+  await userEvent.tab();
+  await expect.element(sci).toHaveValue("1e309");
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  expect(editor.writeFile).toHaveBeenCalledWith(
+    expect.objectContaining({ contents: '{"neg":-8,"sci":1e309}\n' }),
   );
 });
 
