@@ -77,6 +77,8 @@ export interface CalendarCursorState {
   readonly owedReminders: ReadonlyArray<string>;
   readonly hrefs: ReadonlyArray<{ readonly href: string; readonly key: string }>;
   readonly trimmed: boolean;
+  /** Events that can still remind. Omitted means every tracked event. Not written into the cursor. */
+  readonly retainKeys?: ReadonlyArray<string>;
 }
 
 export interface CalendarRead {
@@ -214,14 +216,31 @@ function owesReminder(item: TrackedCalendarEvent, owedReminders: ReadonlyArray<s
   return item.startsAt !== null && owedReminders.includes(reminderIdentity(item.key, item.startsAt));
 }
 
-/** Owed reminders stay next to the event they name. Ids with no event are dropped. */
+function eventStillReminds(
+  item: TrackedCalendarEvent,
+  owedReminders: ReadonlyArray<string>,
+  nowMs: number,
+  leadMs: number,
+): boolean {
+  if (owesReminder(item, owedReminders)) return true;
+  if (item.startsAt === null) return true;
+  if (leadMs <= 0) return false;
+  const start = Date.parse(item.startsAt);
+  return Number.isFinite(start) && start > nowMs;
+}
+
+/** Owed and still-pending events stay ahead of events that can no longer remind. */
 function rankTrackedEvents(
   known: ReadonlyArray<TrackedCalendarEvent>,
   owedReminders: ReadonlyArray<string>,
+  retainKeys?: ReadonlySet<string>,
 ): { readonly known: ReadonlyArray<TrackedCalendarEvent>; readonly owedReminders: ReadonlyArray<string> } {
+  const keptForLater = (item: TrackedCalendarEvent) =>
+    !owesReminder(item, owedReminders) && (retainKeys === undefined || retainKeys.has(item.key));
   const owed = known.filter((item) => owesReminder(item, owedReminders));
-  const rest = known.filter((item) => !owesReminder(item, owedReminders));
-  const ordered = [...owed, ...rest];
+  const pending = known.filter((item) => keptForLater(item));
+  const rest = retainKeys === undefined ? [] : known.filter((item) => !owesReminder(item, owedReminders) && !retainKeys.has(item.key));
+  const ordered = [...owed, ...pending, ...rest];
   return {
     known: ordered,
     owedReminders: owedReminders.filter((id) => ordered.some((item) => owesReminder(item, [id]))),
@@ -229,7 +248,8 @@ function rankTrackedEvents(
 }
 
 export function encodeCalendarCursor(state: CalendarCursorState): string {
-  const ranked = rankTrackedEvents(state.known, state.owedReminders);
+  const retainKeys = state.retainKeys === undefined ? undefined : new Set(state.retainKeys);
+  const ranked = rankTrackedEvents(state.known, state.owedReminders, retainKeys);
   const hrefLimit = state.hrefs.slice(0, MAX_TRACKED);
   const reminded = state.reminded.slice(0, MAX_TRACKED);
   const hrefsIncomplete = hrefLimit.length < state.hrefs.length;
@@ -285,11 +305,15 @@ export function encodeCalendarCursor(state: CalendarCursorState): string {
       if (encoded !== null) return encoded;
     }
   }
+  const requiredKeys = retainKeys ?? new Set(ranked.known.map((item) => item.key));
   for (let count = ranked.known.length; count >= 0; count -= 1) {
     const kept = ranked.known.slice(0, count);
     const keptOwed = ranked.owedReminders.filter((id) => kept.some((item) => owesReminder(item, [id])));
-    const owedIntact = keptOwed.length === ranked.owedReminders.length && kept.length > 0;
-    if (owedIntact) {
+    const keptKeys = new Set(kept.map((item) => item.key));
+    const droppedPending = [...requiredKeys].some((key) => !keptKeys.has(key));
+    // A shorter cursor may keep the sync token only when every event that can
+    // still remind is in the kept prefix. Otherwise the next read rebuilds.
+    if (!droppedPending && keptOwed.length === ranked.owedReminders.length && kept.length > 0) {
       const encoded = fit(kept, keptOwed, "compact", true, true, false);
       if (encoded !== null) return encoded;
     }
@@ -485,8 +509,12 @@ export function diffCalendarEvents(input: {
     facts.push(reminder);
     if (due) nextReminded.push(reminder.dedupeKey);
   }
-  // An owed reminder is stored only beside the event it names.
-  const ranked = rankTrackedEvents([...base.values()], nextOwed);
+  // An owed reminder is stored only beside the event it names. Events that have
+  // not started stay with it so a later poll can still remind them.
+  const retainKeys = [...base.values()].flatMap((item) =>
+    eventStillReminds(item, nextOwed, input.window.nowMs, input.window.reminderLeadMs) ? [item.key] : [],
+  );
+  const ranked = rankTrackedEvents([...base.values()], nextOwed, new Set(retainKeys));
   const known = ranked.known;
   const hrefs = [...hrefByKey.entries()]
     .filter(([key]) => known.some((item) => item.key === key))
@@ -527,6 +555,7 @@ export function diffCalendarEvents(input: {
       owedReminders: ranked.owedReminders,
       hrefs,
       trimmed: known.length < base.size,
+      retainKeys,
     },
     baseline,
     gapReason,
