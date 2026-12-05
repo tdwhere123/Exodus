@@ -8,7 +8,7 @@ import * as NodePath from "node:path";
 
 import { ObservationInstant, type ObservationSubscription } from "@exodus/contracts/observation";
 import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
-import type { NormalizedObservationFactInput } from "@exodus/observation-core/collector";
+import { NormalizedObservationFactInput } from "@exodus/observation-core/collector";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import type { ObservationCursor, ObservationHistoryGap } from "@exodus/observation-core/source";
 import * as DateTime from "effect/DateTime";
@@ -334,6 +334,14 @@ const exodusOrigin = (
   return matched ? "exodus_write" : "external";
 };
 
+const COLLECTOR_KEY_LIMIT = 512;
+const decodeFact = Schema.decodeUnknownOption(NormalizedObservationFactInput);
+
+// dedupeKey and entityKey are capped at 512. A deep path, or a rename of two paths, can exceed that.
+// The hash is stable across retries. The payload and state snapshot keep the real path.
+const boundedCollectorKey = (value: string) =>
+  value.length <= COLLECTOR_KEY_LIMIT ? value : createHash("sha256").update(value).digest("hex");
+
 const factFor = (
   kind: WorkspaceFileChangeKind,
   state: WorkspaceFileEntityState,
@@ -341,7 +349,9 @@ const factFor = (
   fromPath: string | undefined,
   snapshot: boolean,
 ): NormalizedObservationFactInput => ({
-  dedupeKey: `file:${kind}:${state.relativePath}:${state.mtimeNs}:${state.byteSize}:${fromPath ?? ""}`,
+  dedupeKey: boundedCollectorKey(
+    `file:${kind}:${state.relativePath}:${state.mtimeNs}:${state.byteSize}:${fromPath ?? ""}`,
+  ),
   occurredAt: now,
   summary: workspaceFileSummary(kind, state.relativePath),
   payload: {
@@ -354,7 +364,7 @@ const factFor = (
     origin: state.origin,
     entryKind: state.entryKind,
   },
-  ...(snapshot ? { entityKey: state.relativePath, stateSnapshot: state } : {}),
+  ...(snapshot ? { entityKey: boundedCollectorKey(state.relativePath), stateSnapshot: state } : {}),
 });
 
 interface ClassifiedChange {
@@ -671,6 +681,20 @@ const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (input: {
   const now = yield* observedNow();
   const live = yield* readSubscriptionInTx(input.subscription.subscriptionId);
   if (live?.status !== "active" || live.version !== input.subscription.version) return input.cursor;
+  const accepted: NormalizedObservationFactInput[] = [];
+  let rejected = 0;
+  for (const fact of input.facts) {
+    if (decodeFact(fact)._tag === "Some") accepted.push(fact);
+    else rejected += 1;
+  }
+  const gap =
+    rejected === 0 || input.gap !== null || (input.cursor?.historyGap ?? null) !== null
+      ? input.gap
+      : historyGap(
+          "observation fact exceeded collector limits",
+          now,
+          input.cursor?.syncedAt ?? null,
+        );
   const entities = input.replacesBaseline ? input.baselineEntities : input.selfWrites;
   const baseline =
     entities.length === 0
@@ -680,13 +704,18 @@ const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (input: {
           capturedAt: now,
           replacesPriorBaseline: input.replacesBaseline,
           entities: entities
-            .filter((state) => state.relativePath.length > 0 && state.relativePath.length <= 512)
-            .map((state) => ({ entityKey: state.relativePath, observedAt: now, state })),
+            .filter((state) => state.relativePath.length > 0)
+            .map((state) => ({
+              entityKey: boundedCollectorKey(state.relativePath),
+              observedAt: now,
+              state,
+            })),
         };
+  if (accepted.length === 0 && baseline === undefined && gap === null) return input.cursor;
   let cursor = input.cursor;
-  const chunks = input.facts.length === 0 ? [[]] : [];
-  for (let index = 0; index < input.facts.length; index += WORKSPACE_FILE_FACT_LIMIT) {
-    chunks.push(input.facts.slice(index, index + WORKSPACE_FILE_FACT_LIMIT));
+  const chunks = accepted.length === 0 ? [[]] : [];
+  for (let index = 0; index < accepted.length; index += WORKSPACE_FILE_FACT_LIMIT) {
+    chunks.push(accepted.slice(index, index + WORKSPACE_FILE_FACT_LIMIT));
   }
   for (const [index, facts] of chunks.entries()) {
     const receipt = yield* sink.commit(
@@ -696,7 +725,7 @@ const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (input: {
         now,
         facts,
         ...(index === 0 && baseline !== undefined ? { baseline } : {}),
-        gap: index === 0 ? input.gap : cursor?.historyGap,
+        gap: index === 0 ? gap : cursor?.historyGap,
       }),
       cursor?.version ?? null,
     );
@@ -811,6 +840,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   let overflowGeneration = 0;
   let coveredOverflow = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let commitRetryMs = config.debounceMs;
   let closed = false;
   let chain = Promise.resolve();
   let mount: WatchMount | undefined;
@@ -920,13 +950,21 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     pending = null;
   };
 
-  const schedule = () => {
+  const scheduleAfter = (delayMs: number) => {
     if (closed) return;
     if (timer !== undefined) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = undefined;
       chain = chain.then(flush, flush);
-    }, config.debounceMs);
+    }, delayMs);
+  };
+
+  const schedule = () => scheduleAfter(config.debounceMs);
+
+  const scheduleRetry = () => {
+    const delay = commitRetryMs;
+    commitRetryMs = Math.min(commitRetryMs * 2, 30_000);
+    scheduleAfter(delay);
   };
 
   const flush = async () => {
@@ -958,13 +996,14 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
           );
           if (next !== null) cursor = next;
           committed = true;
+          commitRetryMs = config.debounceMs;
         } catch {
           const loaded = await reloadCursor().catch(() => undefined);
           if (loaded !== undefined) cursor = loaded;
         }
       }
       if (!committed) {
-        if (!closed) schedule();
+        scheduleRetry();
         return;
       }
     }

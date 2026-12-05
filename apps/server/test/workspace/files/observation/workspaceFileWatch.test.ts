@@ -596,4 +596,53 @@ describe("workspace file observation", { concurrent: false }, () => {
       expect(workspaceFileWatchHandleCount()).toBe(before);
     }).pipe(Effect.provide(fileLedger)),
   );
+
+  it.live("commits a later short path after a long path and a long rename", () =>
+    watch(
+      "files-long-path",
+      { debounceMs: 80, respectGitignore: false },
+      undefined,
+      async () => undefined,
+      ({ root, subscription }) =>
+        Effect.gen(function* () {
+          const id = subscription.subscriptionId;
+          const segment = "p".repeat(180);
+          const relativeDir = [segment, segment, segment].join("/");
+          const directory = NodePath.join(root, segment, segment, segment);
+          const longPath = `${relativeDir}/leaf.txt`;
+          const renamedPath = `${relativeDir}/renamed.txt`;
+          expect(longPath.length).toBeGreaterThan(512);
+          expect(renamedPath.length).toBeGreaterThan(512);
+          yield* Effect.promise(async () => {
+            await NodeFSP.mkdir(directory, { recursive: true });
+            await NodeFSP.writeFile(NodePath.join(directory, "leaf.txt"), "leaf");
+          });
+          const created = yield* waitFor(readFacts(id), (rows) =>
+            rows.some((fact) => fact.relativePath === longPath && fact.kind === "created"),
+          );
+          expect(created.find((fact) => fact.relativePath === longPath)?.relativePath).toBe(
+            longPath,
+          );
+          yield* Effect.promise(() => NodeFSP.writeFile(NodePath.join(root, "short-a.txt"), "a"));
+          yield* waitFor(readFacts(id), (rows) =>
+            rows.some((fact) => fact.kind === "created" && fact.relativePath === "short-a.txt"),
+          );
+          yield* Effect.promise(async () => {
+            await NodeFSP.rename(
+              NodePath.join(directory, "leaf.txt"),
+              NodePath.join(directory, "renamed.txt"),
+            );
+            await NodeFSP.writeFile(NodePath.join(root, "short-b.txt"), "b");
+          });
+          const settled = yield* waitFor(readFacts(id), (rows) =>
+            rows.some((fact) => fact.kind === "created" && fact.relativePath === "short-b.txt"),
+          );
+          expect(settled.some((fact) => fact.relativePath === "short-a.txt")).toBe(true);
+          expect(settled.some((fact) => fact.relativePath === "short-b.txt")).toBe(true);
+          expect(
+            settled.some((fact) => fact.relativePath === renamedPath || fact.fromPath === longPath),
+          ).toBe(true);
+        }),
+    ).pipe(Effect.provide(fileLedger)),
+  );
 });
