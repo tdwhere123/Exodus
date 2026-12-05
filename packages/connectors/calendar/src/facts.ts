@@ -40,6 +40,7 @@ const CursorState = Schema.Struct({
   ctag: Schema.NullOr(Schema.String),
   known: Schema.Array(TrackedEvent),
   reminded: Schema.Array(Schema.String),
+  owedReminders: Schema.optionalKey(Schema.Array(Schema.String)),
   hrefs: Schema.Array(TrackedHref),
   trimmed: Schema.optionalKey(Schema.Boolean),
 });
@@ -63,6 +64,8 @@ export interface CalendarCursorState {
   readonly ctag: string | null;
   readonly known: ReadonlyArray<TrackedCalendarEvent>;
   readonly reminded: ReadonlyArray<string>;
+  /** Due reminders that did not fit in the budget. Absent from cursors written before this field. */
+  readonly owedReminders: ReadonlyArray<string>;
   readonly hrefs: ReadonlyArray<{ readonly href: string; readonly key: string }>;
   readonly trimmed: boolean;
 }
@@ -86,6 +89,7 @@ const EMPTY_CURSOR: CalendarCursorState = {
   ctag: null,
   known: [],
   reminded: [],
+  owedReminders: [],
   hrefs: [],
   trimmed: false,
 };
@@ -117,6 +121,7 @@ export function readCalendarCursor(cursor: ObservationCursor | null): CalendarCu
         location: item.location ?? null,
         sourceId: item.sourceId ?? null,
       })),
+      owedReminders: parsed.value.owedReminders ?? [],
       trimmed: parsed.value.trimmed === true,
     };
   } catch {
@@ -135,6 +140,7 @@ export function encodeCalendarCursor(state: CalendarCursorState): string {
   const known = state.known.slice(0, MAX_TRACKED);
   const hrefs = state.hrefs.slice(0, MAX_TRACKED);
   const reminded = state.reminded.slice(0, MAX_TRACKED);
+  const owedReminders = state.owedReminders.slice(0, MAX_TRACKED);
   let encoded = JSON.stringify({
     sync: safeToken(state.sync, 2048),
     etag: safeToken(state.etag, 256),
@@ -142,6 +148,7 @@ export function encodeCalendarCursor(state: CalendarCursorState): string {
     ctag: safeToken(state.ctag, 256),
     known,
     reminded,
+    owedReminders,
     hrefs,
     ...(known.length < state.known.length || hrefs.length < state.hrefs.length ? { trimmed: true } : {}),
   });
@@ -153,6 +160,7 @@ export function encodeCalendarCursor(state: CalendarCursorState): string {
     ctag: safeToken(state.ctag, 256),
     known: [],
     reminded: [],
+    owedReminders: [],
     hrefs: [],
     trimmed: true,
   });
@@ -321,22 +329,29 @@ export function diffCalendarEvents(input: {
       hrefByKey.delete(key);
     }
   }
+  const carriedOwed = new Set(input.previous.owedReminders);
   const nextReminded: string[] = [];
+  const nextOwed: string[] = [];
+  // An unsent reminder stays owed until it is sent, cancelled, or rescheduled.
+  // The next poll can pass its start, so reminderDue alone cannot recover it.
   for (const item of base.values()) {
     if (item.startsAt === null || pendingCancel.has(item.key)) continue;
     const event = eventFromTracked(item);
-    if (!reminderDue(event, input.window)) continue;
     const reminder = factFor(event, "upcoming_reminder", observedInstant(event.startsAt));
+    const due = reminderDue(event, input.window);
+    const waiting = carriedOwed.has(reminder.dedupeKey);
+    if (!due && !waiting) continue;
     if (reminded.has(reminder.dedupeKey)) {
-      nextReminded.push(reminder.dedupeKey);
+      if (due) nextReminded.push(reminder.dedupeKey);
       continue;
     }
     if (facts.length >= input.maxFacts) {
       owed = true;
+      nextOwed.push(reminder.dedupeKey);
       continue;
     }
     facts.push(reminder);
-    nextReminded.push(reminder.dedupeKey);
+    if (due) nextReminded.push(reminder.dedupeKey);
   }
   const known = [...base.values()].slice(0, MAX_TRACKED);
   const hrefs = [...hrefByKey.entries()]
@@ -376,6 +391,7 @@ export function diffCalendarEvents(input: {
       ctag: owed ? input.previous.ctag : input.read.ctag ?? input.previous.ctag,
       known,
       reminded: nextReminded.slice(0, MAX_TRACKED),
+      owedReminders: nextOwed.slice(0, MAX_TRACKED),
       hrefs,
       trimmed: known.length < base.size,
     },
