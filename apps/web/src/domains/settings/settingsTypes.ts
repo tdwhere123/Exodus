@@ -7,6 +7,7 @@ import type {
   CustomExodusThemeOverrides,
   ExodusThemePalette,
 } from "~/appearance/themeEngine";
+import type { BackupSettingsActions } from "./sections/BackupSettingsSection";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import { EXODUS_THEME_IDS, type ExodusThemeId, type TypographyScale } from "~/ui/theme";
 import type {
@@ -53,6 +54,7 @@ export const SETTINGS_NAV_SECTION_IDS = [
   "usage",
   "devices",
   "diagnostics",
+  "backup",
 ] as const;
 
 export type SettingsNavSectionId = (typeof SETTINGS_NAV_SECTION_IDS)[number];
@@ -647,6 +649,7 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly onChangeSpeechSettings?: (patch: SpeechSettingsPatch) => void;
   /** Storage and diagnostics data and actions. */
   readonly diagnostics: DiagnosticsSettingsData;
+  readonly backupActions?: BackupSettingsActions | undefined;
   readonly onCopyDiagnostics?: () => void;
   readonly diagnosticsCopied?: boolean | undefined;
   readonly onOpenLogs?: () => void;

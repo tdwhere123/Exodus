@@ -1,5 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthAccessReadScope, AuthAccessWriteScope } from "@exodus/contracts/access";
+import {
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
+  AuthEnvironmentMaintainScope,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+} from "@exodus/contracts/access";
 import type { PersonaDocumentView } from "@exodus/contracts/bot";
 import type { UsageProviderKind } from "@exodus/contracts/execution";
 import {
@@ -34,6 +40,7 @@ import { setActiveLocale } from "~/i18n/messages";
 import { getI18nSnapshot, persistGTLocale, subscribeI18n } from "~/i18n/runtime";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import { keybindingRowsFromConfig } from "./settingsProjection";
+import { useBackupSettingsActions } from "./backupCommands";
 import { AdmissionSettingsPanel } from "~/domains/environment/resources/AdmissionSettingsPanel";
 import {
   mapConnectDevicesFromAccess,
@@ -483,6 +490,13 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const activeEnv = connectedEnvs.find((env) => env.environmentId === resolvedEnvId);
   const canReadAccess = useEnvironmentScope(resolvedEnvId, AuthAccessReadScope);
   const canWriteAccess = useEnvironmentScope(resolvedEnvId, AuthAccessWriteScope);
+  const canMaintain = useEnvironmentScope(resolvedEnvId, AuthEnvironmentMaintainScope);
+  const canOperate = useEnvironmentScope(resolvedEnvId, AuthOrchestrationOperateScope);
+  const canReadOrchestration = useEnvironmentScope(resolvedEnvId, AuthOrchestrationReadScope);
+  const backupActions = useBackupSettingsActions(
+    resolvedEnvId,
+    canMaintain && canOperate && canReadOrchestration,
+  );
   const accessQuery = useEnvironmentQuery(
     resolvedEnvId && canReadAccess
       ? authEnvironment.accessChanges({ environmentId: resolvedEnvId, input: null })
@@ -715,6 +729,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         devices={devices}
         environmentId={resolvedEnvId}
         environmentLabel={activeEnv?.label}
+        backupActions={backupActions}
         deviceHostsSlot={
           resolvedEnvId ? (
             <DeviceHostsSettingsSection

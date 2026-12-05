@@ -367,6 +367,7 @@ export default function ContactsView({
           enqueuePendingHistoryJump({
             environmentId: targetEnvironmentId,
             conversationId: anchored.conversationId,
+            intent: "search-result",
             anchor:
               roomId !== null && anchored.roomSeq !== undefined
                 ? { roomMessageKey: roomTimelineMessageKey(roomId, anchored.roomSeq) }

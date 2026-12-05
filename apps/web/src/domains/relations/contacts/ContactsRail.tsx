@@ -397,7 +397,6 @@ export function ContactsRail({
     >
       <div data-relation="contacts-search" aria-hidden={collapsed || undefined}>
         <ExpandableSearch
-          still
           value={currentQuery}
           onValueChange={handleQueryChange}
           ariaLabel={gt("Search neighbors and rooms")}

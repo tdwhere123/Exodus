@@ -66,6 +66,7 @@ interface PendingHistoryJump {
   readonly environmentId: EnvironmentId;
   readonly conversationId: ConversationId;
   readonly anchor: TimelineAnchorTarget;
+  readonly intent?: "search-result";
 }
 
 let pendingJump: PendingHistoryJump | null = null;

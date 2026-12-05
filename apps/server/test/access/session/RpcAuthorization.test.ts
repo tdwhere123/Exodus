@@ -90,6 +90,17 @@ describe("RPC authorization scopes", () => {
     }
   });
 
+  it("requires maintenance permission for backup operations on both sides of the protocol", () => {
+    for (const method of [
+      WS_METHODS.backupCreate,
+      WS_METHODS.backupVerify,
+      WS_METHODS.backupRestore,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthEnvironmentMaintainScope);
+      expect(clientRpcRequiredScopes(method, {})).toEqual([AuthEnvironmentMaintainScope]);
+    }
+  });
+
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {
     for (const method of [
       WS_METHODS.scheduledTasksListWebhookDeliveries,

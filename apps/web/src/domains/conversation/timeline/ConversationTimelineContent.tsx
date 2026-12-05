@@ -735,7 +735,7 @@ function MountedTimeline({
               key={scrollVersion}
               ref={attachList}
               data-slot="conversation-timeline-list"
-              style={holdAnchoredReveal ? { opacity: 0 } : undefined}
+              {...(holdAnchoredReveal ? { style: { opacity: 0 } } : {})}
               aria-label={gt("Conversation timeline")}
               tabIndex={0}
               data={rows}

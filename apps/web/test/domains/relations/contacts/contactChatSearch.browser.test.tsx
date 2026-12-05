@@ -84,9 +84,11 @@ it("shows a match that exists only in the active conversation beyond the first t
   expect(called).toContain(active);
 });
 
-it("searches the open conversation for a one-character query", async () => {
+it("searches the open and all other conversations for a one-character query", async () => {
   search.mockReset();
-  search.mockImplementation(async () => hit(active));
+  search.mockImplementation(async ({ input }: { input: { conversationId: ConversationId } }) =>
+    input.conversationId === active ? hit(active) : { _tag: "Success", value: { hits: [] } },
+  );
   await using screen = await render(<SearchProbe query="z" />);
   await expect
     .element(screen.getByRole("button", { name: /only in the open conversation/ }))
@@ -94,8 +96,11 @@ it("searches the open conversation for a one-character query", async () => {
   const called = search.mock.calls.map(
     (call) => (call[0] as { input: { conversationId: ConversationId } }).input.conversationId,
   );
-  expect(called.length).toBeGreaterThan(0);
-  expect(called.every((conversationId) => conversationId === active)).toBe(true);
+  await expect.poll(() => search.mock.calls.length).toBe(conversations.length);
+  expect(called[0]).toBe(active);
+  expect(new Set(search.mock.calls.map(([request]) => request.input.conversationId))).toEqual(
+    new Set(conversations),
+  );
 });
 
 it("shows that a conversation search is still running", async () => {
@@ -107,7 +112,7 @@ it("shows that a conversation search is still running", async () => {
   expect(screen.container.textContent).not.toContain("No matches in loaded messages");
 });
 
-it("says other conversations were not fully searched when the search is limited and empty", async () => {
+it("shows the final empty state after searching beyond twelve conversations", async () => {
   search.mockReset();
   search.mockImplementation(async () => ({ _tag: "Success", value: { hits: [] } }));
   const ids = [...conversations, ConversationId.make("conversation-14")];
@@ -135,9 +140,11 @@ it("says other conversations were not fully searched when the search is limited 
     );
   }
   await using screen = await render(<LimitedProbe />);
-  await expect
-    .poll(() => screen.container.textContent)
-    .toContain("Other conversations were not fully searched.");
+  await expect.poll(() => screen.container.textContent).toContain("No matching neighbors or rooms");
+  expect(search.mock.calls).toHaveLength(ids.length);
+  expect(screen.container.textContent).not.toContain(
+    "Other conversations were not fully searched.",
+  );
   expect(screen.container.textContent).not.toContain("No matches in loaded messages");
 });
 

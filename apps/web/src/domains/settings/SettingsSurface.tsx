@@ -5,6 +5,7 @@ import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "~/ui/cn";
 import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
 import {
+  Archive,
   ArrowBendUpLeft,
   Clock,
   Cpu,
@@ -39,6 +40,7 @@ import {
   ProjectsSettingsSection,
   SpacesSettingsSection,
 } from "./WorkspaceSections";
+import { BackupSettingsSection } from "./sections/BackupSettingsSection";
 import "./settings.css";
 
 const sectionIcons = {
@@ -52,12 +54,13 @@ const sectionIcons = {
   usage: TrendUp,
   devices: DeviceMobile,
   diagnostics: Wrench,
+  backup: Archive,
 } satisfies Record<SettingsNavSectionId, typeof Cpu>;
 
 const NAV_GROUPS: ReadonlyArray<ReadonlyArray<SettingsNavSectionId>> = [
   ["general", "profile", "appearance"],
   ["models", "projects", "automations", "spaces", "usage"],
-  ["devices", "diagnostics"],
+  ["devices", "diagnostics", "backup"],
 ];
 
 function renderSectionLabel(section: SettingsNavSectionId): ReactNode {
@@ -80,6 +83,8 @@ function renderSectionLabel(section: SettingsNavSectionId): ReactNode {
       return <T>Usage</T>;
     case "devices":
       return <T>Host, Voice & Shortcuts</T>;
+    case "backup":
+      return <T>Backup & Restore</T>;
     case "diagnostics":
       return <T>Storage, Diagnostics & About</T>;
   }
@@ -222,6 +227,13 @@ function SettingsPane({
       return <UsageSettingsSection {...settings} />;
     case "devices":
       return <DevicesSettingsSection {...settings} />;
+    case "backup":
+      return (
+        <BackupSettingsSection
+          actions={settings.backupActions}
+          environmentLabel={settings.environmentLabel}
+        />
+      );
     case "diagnostics":
       return <DiagnosticsSettingsSection {...settings} />;
     case "automations":

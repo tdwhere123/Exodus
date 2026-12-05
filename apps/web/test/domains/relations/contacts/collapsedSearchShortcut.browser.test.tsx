@@ -1,4 +1,9 @@
-import { BindingId, ConversationId, EnvironmentId, TurnItemId } from "@exodus/contracts/protocol/identity";
+import {
+  BindingId,
+  ConversationId,
+  EnvironmentId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { expect, it } from "vite-plus/test";
@@ -12,7 +17,6 @@ import {
 } from "~/domains/conversation/history/historyNavigation";
 import { ContactsRail } from "~/domains/relations/contacts/ContactsRail";
 import type { BotContact } from "~/domains/relations/contacts/contactsTypes";
-import type { TimelineSlotControls } from "~/domains/conversation/timeline/ConversationTimelineContent";
 import { usePendingWorkspaceHistoryJump } from "~/shell/workspace/historyWorkspaceNavigation";
 
 import { render } from "../../../render";
@@ -21,6 +25,7 @@ initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () 
 
 const environmentId = EnvironmentId.make("env-collapsed-search");
 const conversationId = ConversationId.make("conversation-collapsed-search");
+const bindingId = BindingId.make("binding-collapsed-search");
 const turnItemId = TurnItemId.make("turn-collapsed-search");
 
 const bots: readonly BotContact[] = [
@@ -58,6 +63,8 @@ function VisibleAnchor() {
     visible: true,
     controls: {
       canOpenAnchor: true,
+      // Already loaded, but below the viewport. Clicking the hit must still navigate.
+      items: [{ bindingId, turnItemId }],
       openAnchor: (target) => {
         if (!("turnItemId" in target)) return;
         const node = scrollerRef.current?.querySelector<HTMLElement>(
@@ -66,7 +73,7 @@ function VisibleAnchor() {
         node?.scrollIntoView({ block: "center", behavior: "instant" });
         node?.setAttribute("data-anchored", "true");
       },
-    } as TimelineSlotControls,
+    },
   });
   return (
     <div ref={scrollerRef} data-testid="anchor-viewport" style={{ height: 140, overflow: "auto" }}>
@@ -85,7 +92,11 @@ function CollapsedSearchPath() {
   );
   return (
     <>
-      <ConversationSearchBar conversationId={conversationId} loadedItems={[]} enableKeyboardShortcut />
+      <ConversationSearchBar
+        conversationId={conversationId}
+        loadedItems={[]}
+        enableKeyboardShortcut
+      />
       <ContactsRail
         bots={bots}
         rooms={[]}
@@ -108,7 +119,8 @@ function CollapsedSearchPath() {
           enqueuePendingHistoryJump({
             environmentId,
             conversationId,
-            anchor: { bindingId: BindingId.make("binding-collapsed-search"), turnItemId },
+            intent: "search-result",
+            anchor: { bindingId, turnItemId },
           });
         }}
       />
@@ -127,13 +139,15 @@ it("opens the collapsed rail from Ctrl+F, searches one character, and lands on t
 
   const rail = screen.container.querySelector('[data-relation="contacts-rail"]');
   expect(rail?.getAttribute("data-collapsed")).toBe("true");
-  expect(screen.container.querySelector('[data-chat-hit]')).toBeNull();
+  expect(screen.container.querySelector("[data-chat-hit]")).toBeNull();
 
   const viewport = screen.container.querySelector<HTMLElement>("[data-testid=anchor-viewport]");
   const anchor = viewport?.querySelector<HTMLElement>(`[data-turn-item="${turnItemId}"]`);
   expect(viewport).not.toBeNull();
   expect(anchor).not.toBeNull();
-  expect(anchor!.getBoundingClientRect().top).toBeGreaterThan(viewport!.getBoundingClientRect().bottom);
+  expect(anchor!.getBoundingClientRect().top).toBeGreaterThan(
+    viewport!.getBoundingClientRect().bottom,
+  );
 
   await userEvent.keyboard("{Control>}f{/Control}");
   expect(rail?.getAttribute("data-collapsed")).toBe("false");
@@ -153,4 +167,12 @@ it("opens the collapsed rail from Ctrl+F, searches one character, and lands on t
   const anchorRect = anchor!.getBoundingClientRect();
   expect(anchorRect.top).toBeGreaterThanOrEqual(viewRect.top - 1);
   expect(anchorRect.bottom).toBeLessThanOrEqual(viewRect.bottom + 1);
+
+  await screen.getByRole("searchbox").click();
+  await userEvent.keyboard("{Escape}");
+  await expect
+    .element(screen.getByRole("button", { name: "Search neighbors and rooms" }))
+    .toHaveFocus();
+  await userEvent.keyboard("{Control>}f{/Control}");
+  await expect.element(screen.getByRole("searchbox")).toHaveFocus();
 });

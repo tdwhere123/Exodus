@@ -46,7 +46,8 @@ export function retargetContactChatHits(
   const current: ContactChatHit[] = [];
   const other: ContactChatHit[] = [];
   for (const hit of hits) {
-    const scope = hit.conversationId === activeConversationId ? "current" : "other";
+    const scope: ContactChatHit["scope"] =
+      hit.conversationId === activeConversationId ? "current" : "other";
     const next = scope === hit.scope ? hit : { ...hit, scope };
     (scope === "current" ? current : other).push(next);
   }
@@ -143,9 +144,7 @@ export function startContactChatSearch(input: {
         });
       }
     };
-    await Promise.all(
-      Array.from({ length: Math.min(input.concurrency, total) }, () => worker()),
-    );
+    await Promise.all(Array.from({ length: Math.min(input.concurrency, total) }, () => worker()));
   };
 
   return {

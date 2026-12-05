@@ -70,7 +70,9 @@ export function usePendingWorkspaceHistoryJump({
   readonly environmentId: EnvironmentId;
   readonly conversationId: ConversationId;
   readonly visible: boolean;
-  readonly controls: TimelineSlotControls;
+  readonly controls: Pick<TimelineSlotControls, "canOpenAnchor" | "openAnchor"> & {
+    readonly items: readonly Pick<TimelineSlotControls["items"][number], "bindingId" | "turnItemId">[];
+  };
 }) {
   const snapshot = () => readPendingHistoryJump(environmentId, conversationId);
   const jump = useSyncExternalStore(subscribePendingHistoryJump, snapshot, snapshot);
@@ -80,9 +82,9 @@ export function usePendingWorkspaceHistoryJump({
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Deliver one citation once its destination timeline is visible and can anchor.
   useEffect(() => {
     if (!visible || !canOpenAnchor || !jump) return;
-    // A hit already on screen stays put. Anything else opens without waiting for
-    // the latest window, so that window is not painted ahead of the jump.
-    if (nativeHistoryJumpIsLoaded(jump.anchor, items)) {
+    // Preserve the cached view for passive navigation. An explicit search
+    // result must jump even when its message is loaded but offscreen.
+    if (jump.intent !== "search-result" && nativeHistoryJumpIsLoaded(jump.anchor, items)) {
       consumePendingHistoryJump(jump);
       return;
     }
@@ -94,7 +96,7 @@ export function usePendingWorkspaceHistoryJump({
 
 function nativeHistoryJumpIsLoaded(
   anchor: NonNullable<ReturnType<typeof readPendingHistoryJump>>["anchor"],
-  items: TimelineSlotControls["items"],
+  items: readonly Pick<TimelineSlotControls["items"][number], "bindingId" | "turnItemId">[],
 ): boolean {
   if (!("bindingId" in anchor) || !("turnItemId" in anchor)) return false;
   return items.some(
