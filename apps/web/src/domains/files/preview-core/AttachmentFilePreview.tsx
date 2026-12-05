@@ -1,5 +1,5 @@
 import {
-  fileInlineSelectionSource,
+  attachmentInlineSelectionSource,
   InlineSelectionRoot,
 } from "~/domains/interaction/selection/InlineSelectionRoot";
 import type {
@@ -93,7 +93,7 @@ function blobKey(blob: Blob) {
 function ReadOnlySourcePreview(props: { name: string; text: string; wordWrap?: boolean }) {
   return (
     <Suspense fallback={<FileSurfaceLoading className="p-4" />}>
-      <SourcePreview {...props} />
+      <SourcePreview {...props} selection="attachment" />
     </Suspense>
   );
 }
@@ -329,8 +329,8 @@ export function AttachmentFilePreview(props: {
       </Suspense>
     ) : kind === "markdown" && rendered ? (
       <InlineSelectionRoot
-        source={fileInlineSelectionSource({
-          path: props.name,
+        source={attachmentInlineSelectionSource({
+          name: props.name,
           getText: () => maskMarkdownFrontmatter(content.text),
         })}
       >

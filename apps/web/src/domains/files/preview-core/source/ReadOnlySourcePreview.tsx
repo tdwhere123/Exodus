@@ -8,6 +8,7 @@ import { PREFERRED_HIGHLIGHTER } from "~/ui/code/syntaxHighlighting";
 
 import { FILE_LINK_REVEAL_UNSAFE_CSS } from "~/domains/files/preview-core/fileSurfaceChrome";
 import {
+  attachmentInlineSelectionSource,
   fileInlineSelectionSource,
   InlineSelectionRoot,
 } from "~/domains/interaction/selection/InlineSelectionRoot";
@@ -22,6 +23,8 @@ export default function ReadOnlySourcePreview(props: {
   readonly wordWrap?: boolean;
   /** Files with more lines than this render without highlighting; omitted keeps Pierre's limit. */
   readonly tokenizeMaxLength?: number;
+  /** Attachment text must not be resolved as a same-named workspace file. */
+  readonly selection?: "workspace" | "attachment";
 }) {
   const {
     theme: { appearance: resolvedTheme },
@@ -66,11 +69,19 @@ export default function ReadOnlySourcePreview(props: {
   return (
     <DiffWorkerPoolProvider appearance={resolvedTheme}>
       <InlineSelectionRoot
-        source={fileInlineSelectionSource({
-          path: props.name,
-          getText: () => text,
-          readOffsets: () => selection.span() ?? null,
-        })}
+        source={
+          props.selection === "attachment"
+            ? attachmentInlineSelectionSource({
+                name: props.name,
+                getText: () => text,
+                readOffsets: () => selection.span() ?? null,
+              })
+            : fileInlineSelectionSource({
+                path: props.name,
+                getText: () => text,
+                readOffsets: () => selection.span() ?? null,
+              })
+        }
       >
         <div
           ref={(element) => {

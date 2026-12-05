@@ -77,7 +77,7 @@ function captureDomSpan(element: HTMLElement, sourceText: string) {
 
 function captureRegistered(element: HTMLElement, layout: SpaceLayout): InlineSelectionOffer | null {
   const source = readInlineSelectionSource(element);
-  if (!source) return null;
+  if (!source || source.kind === "attachment") return null;
   const text = source.getText();
   const offsets = source.readOffsets?.() ?? null;
   const span = offsets

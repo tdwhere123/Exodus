@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { fileLabel } from "./inlineSelection";
 
 export interface InlineSelectionSource {
-  readonly kind: "file" | "message";
+  readonly kind: "file" | "message" | "attachment";
   readonly label: string;
   readonly path?: string | undefined;
   readonly projectId?: string | undefined;
@@ -33,6 +33,20 @@ export function fileInlineSelectionSource(input: {
     label: fileLabel(input.path),
     getText: input.getText,
     ...(input.projectId ? { projectId: input.projectId } : {}),
+    ...(input.readOffsets ? { readOffsets: input.readOffsets } : {}),
+  };
+}
+
+/** A message attachment. It is not a project file, even when a workspace file has the same name. */
+export function attachmentInlineSelectionSource(input: {
+  readonly name: string;
+  readonly getText: () => string;
+  readonly readOffsets?: InlineSelectionSource["readOffsets"];
+}): InlineSelectionSource {
+  return {
+    kind: "attachment",
+    label: fileLabel(input.name),
+    getText: input.getText,
     ...(input.readOffsets ? { readOffsets: input.readOffsets } : {}),
   };
 }

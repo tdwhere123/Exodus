@@ -3,12 +3,19 @@ import { expect, it } from "vite-plus/test";
 
 import { requestComposerFocus } from "~/domains/interaction/composer/composerProjection";
 import {
+  attachmentInlineSelectionSource,
   fileInlineSelectionSource,
   InlineSelectionRoot,
 } from "~/domains/interaction/selection/InlineSelectionRoot";
 import { InlineSelectionHost } from "~/domains/interaction/selection/InlineSelectionHost";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
-import { createDefaultSpaceLayout, withComposerSlot } from "~/space/spaceLayout";
+import {
+  createDefaultSpaceLayout,
+  createPaneNode,
+  createViewRef,
+  DEFAULT_RESOURCES_PANE_ID,
+  withComposerSlot,
+} from "~/space/spaceLayout";
 import type { SpaceStore } from "~/space/spaceStore";
 
 import { act, render } from "../../../render";
@@ -101,4 +108,83 @@ it("puts a real excerpt on the current target and can focus the composer without
   expect(interaction.getDraft(conversationId)?.text).toBe("unsent note");
   requestComposerFocus(space.store);
   expect(space.read().mode).toBe("docked");
+});
+
+it("does not cite an open workspace file when the selection is a same-named attachment", async () => {
+  const interaction = createInteractionTargetStore({ storage: null });
+  interaction.setExplicitTarget({ conversationId }, "user-select");
+  interaction.setDraftText(conversationId, "unsent note");
+  const view = createViewRef({ kind: "file", projectId, path: "notes.md" });
+  const base = createDefaultSpaceLayout();
+  const layout = {
+    ...base,
+    resources: {
+      ...base.resources,
+      root: createPaneNode(DEFAULT_RESOURCES_PANE_ID, {
+        views: [view],
+        activeKey: view.identityKey,
+      }),
+    },
+  };
+  await using screen = await render(
+    <>
+      <InlineSelectionHost layout={layout} store={interaction} />
+      <div data-pane-id={DEFAULT_RESOURCES_PANE_ID}>
+        <InlineSelectionRoot
+          source={attachmentInlineSelectionSource({
+            name: "notes.md",
+            getText: () => "from the attachment",
+          })}
+        >
+          <p>from the attachment</p>
+        </InlineSelectionRoot>
+        <InlineSelectionRoot
+          source={fileInlineSelectionSource({
+            path: "notes.md",
+            getText: () => "from the workspace file",
+          })}
+        >
+          <p>from the workspace file</p>
+        </InlineSelectionRoot>
+      </div>
+    </>,
+    { router: false },
+  );
+
+  const [attachment, workspace] = screen.container.querySelectorAll("p");
+  if (!attachment || !workspace) throw new Error("missing sample text");
+  await act(async () => {
+    const range = document.createRange();
+    range.selectNodeContents(attachment);
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    attachment.dispatchEvent(
+      new PointerEvent("pointerup", { bubbles: true, button: 0, clientX: 24, clientY: 24 }),
+    );
+  });
+  await expect
+    .element(screen.getByRole("button", { name: "Bring into conversation" }))
+    .not.toBeInTheDocument();
+  expect(interaction.getDraft(conversationId)?.selection?.resource).not.toMatchObject({
+    kind: "file",
+    path: "notes.md",
+  });
+
+  await act(async () => {
+    const range = document.createRange();
+    range.selectNodeContents(workspace);
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    workspace.dispatchEvent(
+      new PointerEvent("pointerup", { bubbles: true, button: 0, clientX: 24, clientY: 24 }),
+    );
+  });
+  await screen.getByRole("button", { name: "Bring into conversation" }).click();
+  expect(interaction.getDraft(conversationId)?.selection).toMatchObject({
+    excerpt: "from the workspace file",
+    resource: { kind: "file", projectId, path: "notes.md" },
+  });
+  expect(interaction.getActiveTarget()).toEqual({ conversationId });
 });
