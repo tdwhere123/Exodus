@@ -38,6 +38,7 @@ import {
   selectObservationCollector,
   type MountedObservationCollector,
   type PollObservationCollector,
+  type PushObservationCollector,
 } from "../../observation/collectorDriverRegistry.ts";
 import { builtinObservationSourceDefinitions } from "../../observation/subscription/builtinSourceCatalog.ts";
 import {
@@ -70,11 +71,17 @@ import {
   pullRequestCollectionConfig,
 } from "./forgeObservationCollectors.ts";
 import { makeWorkflowWaitCollector } from "../runtime/workflowWaitCollector.ts";
+import { workspaceFileSourceDefinition } from "../../workspace/files/observation/workspaceFileSource.ts";
+import {
+  startWorkspaceFileWatch,
+  stopWorkspaceFileWatch,
+} from "../../workspace/files/observation/workspaceFileWatch.ts";
 
 export const layerObservationSources = layerFromDefinitions([
   webhookSourceDefinition,
   pullRequestSourceDefinition,
   issueSourceDefinition,
+  workspaceFileSourceDefinition,
   ...builtinObservationSourceDefinitions.filter((definition) => definition.trustTier === "host_local"),
 ]).pipe(Layer.orDie);
 
@@ -257,7 +264,27 @@ export const layerObservationCollectors = Layer.effectDiscard(
         },
       },
     ];
-    const mounted: ReadonlyArray<MountedObservationCollector> = [...builtinPolls, ...contributions];
+    const workspaceFiles: PushObservationCollector = {
+      lifecycle: "push",
+      definition: workspaceFileSourceDefinition,
+      start: (subscription) =>
+        startWorkspaceFileWatch(subscription).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(ObservationFactSink, sink),
+          Effect.mapError(
+            (error) => new ObservationCollectorFailed({ detail: error.detail }),
+          ),
+        ),
+      stop: (subscriptionId) =>
+        stopWorkspaceFileWatch(subscriptionId).pipe(
+          Effect.mapError(() => new ObservationCollectorFailed({ detail: "stop failed" })),
+        ),
+    };
+    const mounted: ReadonlyArray<MountedObservationCollector> = [
+      ...builtinPolls,
+      workspaceFiles,
+      ...contributions,
+    ];
     const selected = (collector: MountedObservationCollector) =>
       selectObservationCollector(collector.definition.kind, mounted) === collector;
     const pollDrivers = mounted.flatMap((collector) =>

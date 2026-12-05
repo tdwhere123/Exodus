@@ -41,6 +41,7 @@ export const BUILTIN_OBSERVATION_SOURCE_KINDS = {
   issue: ObservationSourceKind.make("builtin.issue"),
   hostPerception: ObservationSourceKind.make("builtin.host-perception"),
   workflow: ObservationSourceKind.make("builtin.workflow"),
+  workspaceFiles: ObservationSourceKind.make("builtin.workspace-files"),
 } as const satisfies Readonly<Record<string, ObservationSourceKind>>;
 
 export const SourceTrustTier = Schema.Literals(["external_untrusted", "host_local"]);
