@@ -255,6 +255,13 @@
   font-size: var(--ex-text-caption);
 }
 
+[data-slot="json-number-error"] {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ex-error);
+  font-size: var(--ex-text-caption);
+}
+
 [data-slot="format-conversion-dialog"] [role="listbox"] {
   display: flex;
   flex-direction: column;

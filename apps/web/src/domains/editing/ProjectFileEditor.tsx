@@ -200,6 +200,16 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
     "source",
   );
   const [jsonView, setJsonView] = useState<"source" | "tree" | "form">("source");
+  const [unfinishedNumbers, setUnfinishedNumbers] = useState<ReadonlySet<string>>(() => new Set());
+  const [reportUnfinishedNumber] = useState(() => (path: string, unfinished: boolean) => {
+    setUnfinishedNumbers((current) => {
+      if (current.has(path) === unfinished) return current;
+      const next = new Set(current);
+      if (unfinished) next.add(path);
+      else next.delete(path);
+      return next;
+    });
+  });
   const [tableView, setTableView] = useState<"source" | "table">("table");
   const [conversionOpen, setConversionOpen] = useState(false);
   const [selectionHolder] = useState(() => ({}));
@@ -213,7 +223,12 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
   const structureError =
     kind === null ? null : structuredSaveBlock(kind, state.draftContents, delimiter);
   const canSave =
-    hasDocument && !readOnly && state.isDirty && state.conflict === null && structureError === null;
+    hasDocument &&
+    !readOnly &&
+    state.isDirty &&
+    state.conflict === null &&
+    structureError === null &&
+    unfinishedNumbers.size === 0;
   const showSource =
     kind === "code" ||
     (kind === "markdown" &&
@@ -488,6 +503,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
                     readOnly={readOnly}
                     mode={jsonView}
                     onChange={editor.changeDraft}
+                    onUnfinished={reportUnfinishedNumber}
                   />
                 )}
                 {kind === "table" && tableView === "table" && delimiter && (

@@ -355,6 +355,33 @@ it("saves a focused number with the shortcut", async () => {
   );
 });
 
+it("does not save an unfinished number while focus stays in the field", async () => {
+  const editor = fixture();
+  editor.setDisk('{"huge":0,"name":"Ada"}\n');
+  await using screen = await render(editor.view({ relativePath: "data.json" }));
+  await screen.getByRole("button", { name: "Form", exact: true }).click();
+  await screen.getByRole("textbox", { name: "name" }).fill("Grace");
+  const huge = screen.getByRole("textbox", { name: "huge" });
+  await huge.fill("");
+  await userEvent.keyboard("1");
+  await userEvent.keyboard("e");
+  await expect.element(huge).toHaveValue("1e");
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Finish this number before saving.");
+  await expect.element(screen.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await userEvent.keyboard("{Control>}s{/Control}");
+  expect(editor.writeFile).not.toHaveBeenCalled();
+  await expect.element(huge).toHaveValue("1e");
+  await userEvent.keyboard("309");
+  await expect.element(huge).toHaveValue("1e309");
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  await userEvent.keyboard("{Control>}s{/Control}");
+  expect(editor.writeFile).toHaveBeenCalledWith(
+    expect.objectContaining({ contents: '{"huge":1e309,"name":"Grace"}\n' }),
+  );
+});
+
 it("blocks save while json is not valid", async () => {
   const editor = fixture();
   editor.setDisk("{");
