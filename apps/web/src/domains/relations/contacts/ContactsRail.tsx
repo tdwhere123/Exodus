@@ -1,6 +1,6 @@
 import type { BotPresenceJumpTarget } from "@exodus/client-runtime/bot";
 import { T, useGT } from "gt-react";
-import { useId, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
   CaretDown,
   CircleNotch,
@@ -301,6 +301,7 @@ export function ContactsRail({
   searchQuery,
   onSearchQueryChange,
   searchFocusRequest,
+  onRevealSearch,
   onSelectBot,
   onSelectRoom,
   onCreateBot,
@@ -330,6 +331,14 @@ export function ContactsRail({
     if (searchQuery === undefined) setInternalQuery(nextQuery);
     onSearchQueryChange?.(nextQuery);
   };
+  const revealSearchRef = useRef(onRevealSearch);
+  const seenSearchFocusRef = useRef(0);
+  revealSearchRef.current = onRevealSearch;
+  useEffect(() => {
+    if (!searchFocusRequest || searchFocusRequest === seenSearchFocusRef.current) return;
+    seenSearchFocusRef.current = searchFocusRequest;
+    if (collapsed) revealSearchRef.current?.();
+  }, [collapsed, searchFocusRequest]);
   const ordered = [...bots].sort((a, b) => Number(b.id === mainBotId) - Number(a.id === mainBotId));
   const activeQuery = collapsed ? "" : currentQuery;
   const hasQuery = activeQuery.trim().length > 0;
@@ -393,6 +402,7 @@ export function ContactsRail({
           onValueChange={handleQueryChange}
           ariaLabel={gt("Search neighbors and rooms")}
           placeholder={gt("Search thread content")}
+          holdFocus={collapsed}
           {...(searchFocusRequest === undefined ? {} : { focusRequestId: searchFocusRequest })}
         />
       </div>

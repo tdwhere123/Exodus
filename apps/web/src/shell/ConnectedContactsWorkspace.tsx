@@ -43,6 +43,10 @@ export function ConnectedContactsWorkspace(props: ViewProps<"contacts">) {
         visible={props.visible}
         environmentId={environmentId}
         collapsed={collapsed}
+        onRevealSearch={() => {
+          if (defaultSpaceStore.getSnapshot().effectiveLayout.navigation.expanded) return;
+          defaultSpaceStore.toggleNavigationExpanded();
+        }}
         onSelectConversation={focusWorkspaceConversation}
         onOpenResource={(resource) => openWorkspaceResource(defaultSpaceStore, resource)}
         onCreateBot={() => openCreate("bot")}

@@ -63,6 +63,7 @@ export interface ContactsViewProps extends ViewProps<"contacts"> {
   readonly onJumpPresenceTarget?: (botId: BotId, target: BotPresenceJumpTarget) => void;
   readonly onOpenResource?: (resource: ResourceRef) => void;
   readonly footerSlot?: ReactNode;
+  readonly onRevealSearch?: () => void;
 }
 
 function resolveDefaultJumpConversationId(target: BotPresenceJumpTarget): ConversationId | null {
@@ -134,6 +135,7 @@ export default function ContactsView({
   onJumpPresenceTarget,
   onOpenResource,
   footerSlot,
+  onRevealSearch,
 }: ContactsViewProps) {
   const gt = useGT();
   const resolveMessage = useMessages();
@@ -350,6 +352,7 @@ export default function ContactsView({
       searchQuery={chatQuery}
       onSearchQueryChange={setChatQuery}
       searchFocusRequest={searchFocusRequest}
+      {...(onRevealSearch ? { onRevealSearch } : {})}
       chatHits={chatHits}
       chatSearchStatus={chatSearch.status}
       onSelectChatHit={(id) => {

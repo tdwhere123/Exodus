@@ -1,6 +1,6 @@
 import { useGT } from "gt-react";
 import { motion } from "motion/react";
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 
 import { cn } from "../cn";
 import { MagnifyingGlass, X } from "../icons";
@@ -19,6 +19,8 @@ export interface ExpandableSearchProps {
   readonly still?: boolean;
   /** Bumped by the conversation shortcut so this field receives focus. */
   readonly focusRequestId?: number;
+  /** The collapsed rail hides this field. Hold focus until that rail is open. */
+  readonly holdFocus?: boolean;
   readonly className?: string;
 }
 
@@ -44,6 +46,7 @@ export function ExpandableSearch({
   onExpandedChange,
   still = false,
   focusRequestId = 0,
+  holdFocus = false,
   className,
 }: ExpandableSearchProps) {
   const gt = useGT();
@@ -63,16 +66,17 @@ export function ExpandableSearch({
   };
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the conversation shortcut asks this field to take focus
-  useEffect(() => {
-    if (focusRequestId === 0) return;
+  useLayoutEffect(() => {
+    if (focusRequestId === 0 || holdFocus) return;
     if (expanded === undefined) setInternalExpanded(true);
     onExpandedChange?.(true);
     inputRef.current?.focus();
     inputRef.current?.select();
-  }, [expanded, focusRequestId, onExpandedChange]);
+  }, [expanded, focusRequestId, holdFocus, isExpanded, onExpandedChange]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- focuses the newly revealed search input or restores trigger focus on Escape collapse
   useEffect(() => {
+    if (holdFocus) return;
     if (isExpanded) {
       inputRef.current?.focus();
       return;
@@ -81,7 +85,7 @@ export function ExpandableSearch({
       returnFocusToTriggerRef.current = false;
       triggerRef.current?.focus();
     }
-  }, [isExpanded]);
+  }, [holdFocus, isExpanded]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Escape") return;

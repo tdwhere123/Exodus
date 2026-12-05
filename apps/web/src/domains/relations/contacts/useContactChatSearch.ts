@@ -22,6 +22,102 @@ export type ContactChatSearchStatus = "idle" | "pending" | "ready" | "limited" |
 
 const HITS_PER_CONVERSATION = 3;
 const SHOWN_HIT_LIMIT = 8;
+export const CONTACT_CHAT_SEARCH_DEBOUNCE_MS = 200;
+export const CONTACT_CHAT_SEARCH_CONCURRENCY = 4;
+
+export interface ContactChatSearchTarget {
+  readonly conversationId: ConversationId;
+  readonly scope: "current" | "other";
+}
+
+export interface ContactChatSearchProgress {
+  readonly hits: readonly ContactChatHit[];
+  readonly matchedHitCount: number;
+  readonly completed: number;
+  readonly total: number;
+  readonly failed: boolean;
+}
+
+export function contactChatSearchStatus(
+  progress: ContactChatSearchProgress,
+): Exclude<ContactChatSearchStatus, "idle" | "pending"> {
+  if (progress.completed < progress.total) return "limited";
+  return contactChatCoverageStatus({
+    failed: progress.failed,
+    othersLimited: false,
+    matchedHitCount: progress.matchedHitCount,
+    shownHitCount: progress.hits.length,
+  });
+}
+
+export function startContactChatSearch(input: {
+  readonly targets: readonly ContactChatSearchTarget[];
+  readonly debounceMs: number;
+  readonly concurrency: number;
+  readonly search: (
+    target: ContactChatSearchTarget,
+    signal: AbortSignal,
+  ) => Promise<{ readonly failed: boolean; readonly hits: readonly ContactChatHit[] }>;
+  readonly onUpdate: (progress: ContactChatSearchProgress) => void;
+}): { readonly cancel: () => void } {
+  const controller = new AbortController();
+  let cancelled = false;
+  const timer = setTimeout(() => {
+    void run().catch(() => undefined);
+  }, input.debounceMs);
+
+  const run = async () => {
+    const hits: ContactChatHit[] = [];
+    let failed = false;
+    let completed = 0;
+    let cursor = 0;
+    const total = input.targets.length;
+    if (total === 0) {
+      if (!controller.signal.aborted) {
+        input.onUpdate({ hits: [], matchedHitCount: 0, completed: 0, total: 0, failed: false });
+      }
+      return;
+    }
+    const worker = async () => {
+      while (!controller.signal.aborted) {
+        const index = cursor;
+        cursor += 1;
+        if (index >= total) return;
+        const target = input.targets[index]!;
+        let group: { readonly failed: boolean; readonly hits: readonly ContactChatHit[] };
+        try {
+          group = await input.search(target, controller.signal);
+        } catch {
+          if (controller.signal.aborted) return;
+          group = { failed: true, hits: [] };
+        }
+        if (controller.signal.aborted) return;
+        if (group.failed) failed = true;
+        hits.push(...group.hits);
+        completed += 1;
+        input.onUpdate({
+          hits: hits.slice(0, SHOWN_HIT_LIMIT),
+          matchedHitCount: hits.length,
+          completed,
+          total,
+          failed,
+        });
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(input.concurrency, total) }, () => worker()),
+    );
+  };
+
+  return {
+    cancel() {
+      if (cancelled) return;
+      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
+    },
+  };
+}
 
 export function contactChatCoverageStatus(input: {
   readonly failed: boolean;
@@ -142,7 +238,6 @@ export function useContactChatSearch(input: {
   useEffect(() => {
     if (searchKey.length === 0 || input.environmentId === null) return;
     const environmentId = input.environmentId;
-    const controller = new AbortController();
     const current = currentKey.length === 0 ? null : (currentKey as ConversationId);
     const others = otherKey.length === 0 ? [] : otherKey.split("\n");
     const targets = [
@@ -152,9 +247,11 @@ export function useContactChatSearch(input: {
         scope: "other" as const,
       })),
     ];
-    const othersLimited = plan.othersLimited;
-    void Promise.all(
-      targets.map(async (target) => {
+    const searchRun = startContactChatSearch({
+      targets,
+      debounceMs: CONTACT_CHAT_SEARCH_DEBOUNCE_MS,
+      concurrency: CONTACT_CHAT_SEARCH_CONCURRENCY,
+      search: async (target, signal) => {
         try {
           const result = await search(
             {
@@ -166,7 +263,7 @@ export function useContactChatSearch(input: {
                 order: "newest_first",
               }),
             },
-            { signal: controller.signal },
+            { signal },
           );
           if (result._tag === "Failure") return { failed: true as const, hits: [] };
           return {
@@ -185,28 +282,16 @@ export function useContactChatSearch(input: {
         } catch {
           return { failed: true as const, hits: [] as const };
         }
-      }),
-    )
-      .then((groups) => {
-        if (controller.signal.aborted) return;
-        const failed = groups.some((group) => group.failed);
-        const matched = groups.flatMap((group) => group.hits);
-        const hits = matched.slice(0, SHOWN_HIT_LIMIT);
+      },
+      onUpdate: (progress) => {
         setLoaded({
           key: searchKey,
-          hits,
-          status: contactChatCoverageStatus({
-            failed,
-            othersLimited,
-            matchedHitCount: matched.length,
-            shownHitCount: hits.length,
-          }),
+          hits: progress.hits,
+          status: contactChatSearchStatus(progress),
         });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setLoaded({ key: searchKey, hits: [], status: "error" });
-      });
-    return () => controller.abort();
+      },
+    });
+    return () => searchRun.cancel();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- search closes over a stable registry and changes identity every render
   }, [currentKey, input.environmentId, needle, otherKey, plan.othersLimited, searchKey]);
 

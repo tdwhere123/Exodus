@@ -1,10 +1,15 @@
-import { ConversationId } from "@exodus/contracts/protocol/identity";
+import { BindingId, ConversationId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   contactChatCoverageStatus,
+  contactChatSearchStatus,
   planContactChatSearch,
   planPreviewChatHits,
+  startContactChatSearch,
+  type ContactChatHit,
+  type ContactChatSearchProgress,
+  type ContactChatSearchTarget,
 } from "~/domains/relations/contacts/useContactChatSearch";
 
 const ids = Array.from({ length: 13 }, (_, index) =>
@@ -115,5 +120,110 @@ describe("contactChatCoverageStatus", () => {
         shownHitCount: 8,
       }),
     ).toBe("ready");
+  });
+});
+
+function chatHit(conversationId: ConversationId): ContactChatHit {
+  return {
+    id: conversationId,
+    conversationId,
+    title: "",
+    snippet: `snippet-${conversationId}`,
+    bindingId: BindingId.make(`binding-${conversationId}`),
+    turnItemId: TurnItemId.make(`turn-${conversationId}`),
+    roomSeq: undefined,
+    scope: "other",
+  };
+}
+
+function target(conversationId: ConversationId): ContactChatSearchTarget {
+  return { conversationId, scope: "other" };
+}
+
+function wait(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+describe("startContactChatSearch", () => {
+  it("publishes finished conversations before a slow one, and a cancelled query cannot overwrite the next", async () => {
+    const slowId = ConversationId.make("conversation-slow");
+    const fastIds = Array.from({ length: 6 }, (_, index) =>
+      ConversationId.make(`conversation-fast-${index + 1}`),
+    );
+    const releaseSlow = Promise.withResolvers<void>();
+    const updates: ContactChatSearchProgress[] = [];
+    const first = startContactChatSearch({
+      targets: [...fastIds.map(target), target(slowId)],
+      debounceMs: 30,
+      concurrency: 3,
+      search: async (entry) => {
+        if (entry.conversationId === slowId) await releaseSlow.promise;
+        return { failed: false, hits: [chatHit(entry.conversationId)] };
+      },
+      onUpdate: (progress) => {
+        updates.push({ ...progress, hits: [...progress.hits] });
+      },
+    });
+
+    await wait(10);
+    expect(updates).toEqual([]);
+    await wait(40);
+    const early = updates.at(-1);
+    expect(early?.completed).toBe(fastIds.length);
+    expect(early?.total).toBe(fastIds.length + 1);
+    expect(early && contactChatSearchStatus(early)).toBe("limited");
+    expect(early?.hits.map((hit) => hit.conversationId).sort()).toEqual([...fastIds].sort());
+    const published = updates.length;
+
+    first.cancel();
+    releaseSlow.resolve();
+    await wait(20);
+    expect(updates).toHaveLength(published);
+
+    const next: ContactChatSearchProgress[] = [];
+    const newer = ConversationId.make("conversation-newer");
+    startContactChatSearch({
+      targets: [target(newer)],
+      debounceMs: 0,
+      concurrency: 1,
+      search: async (entry) => ({ failed: false, hits: [chatHit(entry.conversationId)] }),
+      onUpdate: (progress) => {
+        next.push({ ...progress, hits: [...progress.hits] });
+      },
+    });
+    await wait(20);
+    expect(next.at(-1)?.hits.map((hit) => hit.conversationId)).toEqual([newer]);
+    expect(next.some((progress) => progress.hits.some((hit) => hit.conversationId === slowId))).toBe(
+      false,
+    );
+    expect(updates).toHaveLength(published);
+  });
+
+  it("keeps at most the requested number of conversation searches in flight", async () => {
+    const gate = Promise.withResolvers<void>();
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const twoStarted = Promise.withResolvers<void>();
+    startContactChatSearch({
+      targets: Array.from({ length: 6 }, (_, index) =>
+        target(ConversationId.make(`conversation-lane-${index + 1}`)),
+      ),
+      debounceMs: 0,
+      concurrency: 2,
+      search: async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        if (inFlight === 2) twoStarted.resolve();
+        await gate.promise;
+        inFlight -= 1;
+        return { failed: false, hits: [] };
+      },
+      onUpdate: () => undefined,
+    });
+    await twoStarted.promise;
+    expect(maxInFlight).toBe(2);
+    expect(inFlight).toBe(2);
+    gate.resolve();
+    await wait(20);
   });
 });
