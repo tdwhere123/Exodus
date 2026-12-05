@@ -78,19 +78,21 @@ type DriverError = Extract<
   { readonly _tag: "target_invalidated" | "permission_denied" | "configuration_unavailable" }
 >;
 
+type PeerCallFailure = "unreachable" | "unavailable" | "denied";
+
 export interface RemoteWorkerPeerShape {
   readonly accept: (
     environmentId: string,
     input: RemoteWorkerAcceptInput,
-  ) => Effect.Effect<RemoteLease, "unreachable">;
+  ) => Effect.Effect<RemoteLease, PeerCallFailure>;
   readonly status: (
     environmentId: string,
     receiptKey: string,
-  ) => Effect.Effect<RemoteLease, "unreachable">;
+  ) => Effect.Effect<RemoteLease, PeerCallFailure>;
   readonly stop: (
     environmentId: string,
     receiptKey: string,
-  ) => Effect.Effect<RemoteLease, "unreachable">;
+  ) => Effect.Effect<RemoteLease, PeerCallFailure>;
   readonly inspect: (
     environmentId: string,
     input: {
@@ -99,8 +101,26 @@ export interface RemoteWorkerPeerShape {
       readonly path: string | null;
       readonly port: number | null;
     },
-  ) => Effect.Effect<{ readonly text: string }, "unreachable" | "denied">;
+  ) => Effect.Effect<{ readonly text: string }, PeerCallFailure>;
 }
+
+/**
+ * A target may receive a remote attempt only when this says that host can
+ * execute one. The default denies every host, so an unwired executor never
+ * enters the unknown-result retry path.
+ */
+export const RemoteDispatchCapability = Context.Reference<{
+  readonly allows: (environmentId: string) => boolean;
+}>("@exodus/server/work/remote/RemoteDispatchCapability", {
+  defaultValue: () => ({ allows: () => false }),
+});
+
+const classifyPeerFailure = (error: { readonly code: string }): PeerCallFailure =>
+  error.code === "provider_unavailable"
+    ? "unavailable"
+    : error.code === "capability_denied"
+      ? "denied"
+      : "unreachable";
 
 const callPeer = Effect.fn("RemoteWorker.callPeer")(function* <S extends Schema.Decoder<unknown>>(
   environmentId: string,
@@ -118,7 +138,7 @@ const callPeer = Effect.fn("RemoteWorker.callPeer")(function* <S extends Schema.
       limits: { runtimeMode: "full-access", interactionMode: "default" },
       success,
     })
-    .pipe(Effect.mapError(() => "unreachable" as const));
+    .pipe(Effect.mapError(classifyPeerFailure));
 });
 
 const RemoteWorkspaceText = Schema.Struct({ text: Schema.String });
@@ -355,6 +375,8 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
       changes: created.changes,
     };
   }
+  const execution = yield* RemoteDispatchCapability;
+  if (!execution.allows(placement.targetEnvironmentId)) return yield* Effect.fail(unavailable);
   const now = yield* nowIso;
   const attemptId = WorkAttemptId.make(uuidV4Unsafe());
   const bindingId = BindingId.make(`remote-bind:${attemptId}`);
@@ -531,13 +553,19 @@ const recordReturns = Effect.fn("RemoteWorker.recordReturns")(function* (input: 
 const finishLocalAttempt = Effect.fn("RemoteWorker.finishLocal")(function* (input: {
   readonly attemptId: WorkAttemptId;
   readonly outcome: "completed" | "failed" | "cancelled" | "interrupted";
+  readonly failureReason?: string;
   readonly now: IsoDateTime;
 }) {
   const committed = yield* recordAttemptTerminalInTx({
     attemptId: input.attemptId,
     outcome: input.outcome,
     result: null,
-    failureReason: input.outcome === "completed" ? null : input.outcome,
+    failureReason:
+      input.failureReason !== undefined
+        ? input.failureReason
+        : input.outcome === "completed"
+          ? null
+          : input.outcome,
     now: input.now,
   });
   const attempt = committed.attempt;
@@ -638,6 +666,14 @@ const applyLease = Effect.fn("RemoteWorker.applyLease")(function* (input: {
   });
 });
 
+/** A known refusal is terminal. Only a missing answer stays on the unknown retry path. */
+const closedDispatchFailure = (phase: string, failure: PeerCallFailure): string | null => {
+  if (phase === "result_pending") return null;
+  if (failure === "unavailable") return "remote_execution_unavailable";
+  if (failure === "denied") return "remote_worker_denied";
+  return null;
+};
+
 export const driveRemoteAttempt = Effect.fn("RemoteWorker.drive")(function* (
   attemptId: WorkAttemptId,
 ) {
@@ -664,11 +700,21 @@ export const driveRemoteAttempt = Effect.fn("RemoteWorker.drive")(function* (
     // A failed or still-running stop is not a terminal receipt. Leave the attempt
     // unconfirmed and do not accept another dispatch of this receipt.
     const stopped = yield* peer.stop(environmentId, receiptKey).pipe(Effect.result);
-    if (
-      Result.isFailure(stopped) ||
-      stopped.success.phase === "unknown" ||
-      stopped.success.phase === "running"
-    ) {
+    if (Result.isFailure(stopped)) {
+      const reason = closedDispatchFailure(attempt.phase, stopped.failure);
+      if (reason !== null) {
+        yield* finishLocalAttempt({
+          attemptId: attempt.attemptId,
+          outcome: "failed",
+          failureReason: reason,
+          now,
+        });
+        return;
+      }
+      if (attempt.phase === "accepted") yield* writeDispatchUnknown(attempt.attemptId, now);
+      return;
+    }
+    if (stopped.success.phase === "unknown" || stopped.success.phase === "running") {
       if (attempt.phase === "accepted") yield* writeDispatchUnknown(attempt.attemptId, now);
       return;
     }
@@ -681,6 +727,7 @@ export const driveRemoteAttempt = Effect.fn("RemoteWorker.drive")(function* (
       : yield* peer
           .accept(environmentId, {
             receiptKey,
+            delegatedBotId: workItem.responsibleBotId,
             workspaceStrategy:
               attempt.workspaceStrategy === "worktree" ||
               attempt.workspaceStrategy === "isolated_scratch"
@@ -692,6 +739,16 @@ export const driveRemoteAttempt = Effect.fn("RemoteWorker.drive")(function* (
           })
           .pipe(Effect.result);
   if (Result.isFailure(probed)) {
+    const reason = closedDispatchFailure(attempt.phase, probed.failure);
+    if (reason !== null) {
+      yield* finishLocalAttempt({
+        attemptId: attempt.attemptId,
+        outcome: "failed",
+        failureReason: reason,
+        now,
+      });
+      return;
+    }
     yield* writeDispatchUnknown(attempt.attemptId, now);
     return;
   }
@@ -799,6 +856,8 @@ export const decideHostGrant = Effect.fn("RemoteWorker.decideHostGrant")(functio
     }).pipe(Effect.mapError(() => unavailable));
     return { request, workItem, attemptId: null };
   }
+  const execution = yield* RemoteDispatchCapability;
+  if (!execution.allows(row.environment_id)) return yield* Effect.fail(unavailable);
   const grants = yield* Effect.serviceOption(BotHostGrants);
   if (Option.isNone(grants)) return yield* Effect.fail(unavailable);
   const listed = yield* grants.value.list({ botId: BotId.make(row.bot_id) });

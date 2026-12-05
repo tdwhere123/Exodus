@@ -23,8 +23,16 @@ const denied = new OrchestratorMcpFailure({
   message: "This remote host tool is not available to this caller.",
 });
 
+const executorUnavailable = new OrchestratorMcpFailure({
+  code: "provider_unavailable",
+  message: "This host has no remote worker executor.",
+});
+
 const failed = (message: string) =>
   new OrchestratorMcpFailure({ code: "orchestration_error", message });
+
+const leaseFailure = (reason: unknown, message: string) =>
+  reason === "denied" ? denied : reason === "unavailable" ? executorUnavailable : failed(message);
 
 const nowIso = Effect.gen(function* () {
   return DateTime.formatIso(yield* DateTime.now);
@@ -70,7 +78,7 @@ export const layer = McpToolAccess.toLayer(RemoteHostToolkit, {
         const peer = yield* verifiedPeer;
         return yield* acceptRemoteWorkerLease(input, yield* nowIso, peer).pipe(
           Effect.mapError((reason) =>
-            reason === "denied" ? denied : failed("Remote worker lease was not accepted."),
+            leaseFailure(reason, "Remote worker lease was not accepted."),
           ),
         );
       }),
@@ -80,9 +88,7 @@ export const layer = McpToolAccess.toLayer(RemoteHostToolkit, {
     Effect.gen(function* () {
       const peer = yield* verifiedPeer;
       return yield* readRemoteWorkerLease(receiptKey, peer).pipe(
-        Effect.mapError((reason) =>
-          reason === "denied" ? denied : failed("Remote worker lease was not readable."),
-        ),
+        Effect.mapError((reason) => leaseFailure(reason, "Remote worker lease was not readable.")),
       );
     }),
   ),
@@ -91,9 +97,7 @@ export const layer = McpToolAccess.toLayer(RemoteHostToolkit, {
       Effect.gen(function* () {
         const peer = yield* verifiedPeer;
         return yield* stopRemoteWorkerLease(receiptKey, yield* nowIso, peer).pipe(
-          Effect.mapError((reason) =>
-            reason === "denied" ? denied : failed("Remote worker lease was not stopped."),
-          ),
+          Effect.mapError((reason) => leaseFailure(reason, "Remote worker lease was not stopped.")),
         );
       }),
     { linkedCallers: "allowed" },
