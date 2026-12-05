@@ -351,8 +351,9 @@ const readWebDav = Effect.fn("CalendarCollector.readWebDav")(function* (
     }
     if (fetched.status !== 200) return yield* Effect.fail(transient());
     const document = parseIcsDocument(new TextDecoder().decode(fetched.body), window);
-    if (document === undefined) return yield* Effect.fail(transient());
-    for (const event of document) events.push({ ...event, href: target });
+    if (document._tag === "unsupported_datetime") return yield* Effect.fail(invalidConfig("datetime"));
+    if (document._tag !== "events") return yield* Effect.fail(transient());
+    for (const event of document.events) events.push({ ...event, href: target });
   }
   return {
     mode: token === null || gap !== null ? "snapshot" : "incremental",
@@ -407,11 +408,12 @@ const readIcs = Effect.fn("CalendarCollector.readIcs")(function* (
   if (response.status === 404) return yield* Effect.fail(invalidConfig("feedUrl"));
   if (response.status !== 200) return yield* Effect.fail(transient());
   const events = parseIcsDocument(new TextDecoder().decode(response.body), window);
-  if (events === undefined) return yield* Effect.fail(transient());
+  if (events._tag === "unsupported_datetime") return yield* Effect.fail(invalidConfig("datetime"));
+  if (events._tag !== "events") return yield* Effect.fail(transient());
   return {
     mode: "snapshot",
     unchanged: false,
-    events,
+    events: events.events,
     removedKeys: [],
     sync: null,
     etag: nextEtag,

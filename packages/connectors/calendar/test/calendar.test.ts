@@ -8,7 +8,9 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 
+import { hostTimeZone, ianaCivilToUtc, parseCivil } from "../src/civilTime.ts";
 import {
   makeCalendarCollectorDriver,
   type CalendarReadExchange,
@@ -20,6 +22,7 @@ import {
   normalizeCalendarTarget,
   CALENDAR_SOURCE_KIND,
 } from "../src/definition.ts";
+import { readCalendarCursor } from "../src/facts.ts";
 import { parseIcsDocument } from "../src/ics.ts";
 
 const decodeConfig = Schema.decodeUnknownSync(CalendarSubscriptionConfig, { onExcessProperty: "error" });
@@ -83,9 +86,11 @@ it.effect("expands a bounded daily event, drops an exclusion, and keeps a cancel
       "END:VEVENT",
       "END:VCALENDAR",
     ].join("\r\n");
-    const events = parseIcsDocument(text, window);
-    expect(events).toBeDefined();
-    const series = events?.filter((event) => event.uid === "series-1") ?? [];
+    const parsed = parseIcsDocument(text, window);
+    expect(parsed._tag).toBe("events");
+    if (parsed._tag !== "events") return;
+    const events = parsed.events;
+    const series = events.filter((event) => event.uid === "series-1");
     expect(series).toHaveLength(2);
     expect(series.some((event) => event.startsAt === new Date(start + 86_400_000).toISOString())).toBe(false);
     const cancelled = events?.find((event) => event.uid === "gone-1");
@@ -234,5 +239,254 @@ it.effect("rejects a calendar config that asks to send updates", () =>
         sendUpdates: "all",
       }),
     ).toThrow();
+  }),
+);
+
+function factKinds(facts: ReadonlyArray<{ readonly payload: unknown }>): Array<string | undefined> {
+  return facts.map((fact) => (fact.payload as { readonly factKind?: string }).factKind);
+}
+
+it.effect("keeps known events across an empty incremental, then updates and deletes", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const start = new Date(now + 2 * 86_400_000).toISOString();
+    const event = {
+      id: "keep-1",
+      iCalUID: "keep-1",
+      status: "confirmed",
+      summary: "Planning",
+      start: { dateTime: start },
+      end: { dateTime: new Date(Date.parse(start) + 3_600_000).toISOString() },
+    };
+    const pages = [
+      { items: [event], nextSyncToken: "sync-1" },
+      { items: [], nextSyncToken: "sync-2" },
+      { items: [{ ...event, summary: "Planning moved" }], nextSyncToken: "sync-3" },
+      { items: [{ id: "keep-1", iCalUID: "keep-1", status: "cancelled" }], nextSyncToken: "sync-4" },
+    ];
+    let page = 0;
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind !== "google") return Effect.die("calendar write was requested");
+        const body = pages[page] ?? pages[pages.length - 1];
+        page += 1;
+        return Effect.succeed({
+          status: 200,
+          headers: {},
+          body: new TextEncoder().encode(JSON.stringify(body)),
+        });
+      },
+    };
+    const config = decodeConfig({ access: "google", accountId: "gcalmain", pollIntervalSeconds: 900, reminderLeadMinutes: 0 });
+    const driver = makeCalendarCollectorDriver(exchange);
+    const scope = scoped(config, "cal-incremental");
+    const created = yield* driver.collect(scope, null, budget);
+    expect(factKinds(created.facts)).toEqual(["event_created"]);
+    const empty = yield* driver.collect(scope, created.nextCursor, budget);
+    expect(empty.facts).toEqual([]);
+    expect(readCalendarCursor(empty.nextCursor).known.map((item) => item.key)).toEqual(readCalendarCursor(created.nextCursor).known.map((item) => item.key));
+    const updated = yield* driver.collect(scope, empty.nextCursor, budget);
+    expect(factKinds(updated.facts)).toEqual(["event_updated"]);
+    expect(updated.facts[0]?.summary).toBe("Planning moved");
+    const removed = yield* driver.collect(scope, updated.nextCursor, budget);
+    expect(factKinds(removed.facts)).toEqual(["event_cancelled"]);
+    expect(readCalendarCursor(removed.nextCursor).known).toEqual([]);
+  }),
+);
+
+it.effect("cancels a Google event by its event id when that id differs from iCalUID", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const at = (days: number) => new Date(now + days * 86_400_000).toISOString();
+    const item = (id: string, uid: string, summary: string, days: number, recurring = false) => ({
+      id,
+      iCalUID: uid,
+      status: "confirmed",
+      summary,
+      start: { dateTime: at(days) },
+      end: { dateTime: new Date(Date.parse(at(days)) + 3_600_000).toISOString() },
+      ...(recurring ? { recurringEventId: "series", originalStartTime: { dateTime: at(days) } } : {}),
+    });
+    const pages = [
+      {
+        items: [
+          item("g-delete", "uid-delete", "Delete me", 2),
+          item("g-keep", "uid-keep", "Keep me", 3),
+          item("inst-1", "series-uid", "Instance one", 2, true),
+          item("inst-2", "series-uid", "Instance two", 3, true),
+        ],
+        nextSyncToken: "sync-1",
+      },
+      {
+        items: [
+          { id: "g-delete", iCalUID: "someone-else", status: "cancelled" },
+          { id: "inst-1", iCalUID: "series-uid", recurringEventId: "series", status: "cancelled" },
+        ],
+        nextSyncToken: "sync-2",
+      },
+      {
+        items: [
+          { id: "g-delete", iCalUID: "someone-else", status: "cancelled" },
+          { id: "inst-1", iCalUID: "series-uid", recurringEventId: "series", status: "cancelled" },
+        ],
+        nextSyncToken: "sync-3",
+      },
+    ];
+    let page = 0;
+    const exchange: CalendarReadExchange = {
+      perform: () => {
+        const body = pages[Math.min(page, pages.length - 1)]!;
+        page += 1;
+        return Effect.succeed({ status: 200, headers: {}, body: new TextEncoder().encode(JSON.stringify(body)) });
+      },
+    };
+    const config = decodeConfig({ access: "google", accountId: "gcalmain", pollIntervalSeconds: 900, reminderLeadMinutes: 0 });
+    const driver = makeCalendarCollectorDriver(exchange);
+    const scope = scoped(config, "cal-identity");
+    const first = yield* driver.collect(scope, null, budget);
+    expect(first.facts).toHaveLength(4);
+    const cancelled = yield* driver.collect(scope, first.nextCursor, budget);
+    expect(factKinds(cancelled.facts)).toEqual(["event_cancelled", "event_cancelled"]);
+    expect(cancelled.facts.map((fact) => fact.summary).sort()).toEqual(["Delete me", "Instance one"]);
+    expect(cancelled.facts.map((fact) => (fact.payload as { readonly uid?: string }).uid)).not.toContain("someone-else");
+    const known = readCalendarCursor(cancelled.nextCursor).known;
+    expect(known.map((item) => item.sourceId).sort()).toEqual(["g-keep", "inst-2"]);
+    expect(known.map((item) => item.summary).sort()).toEqual(["Instance two", "Keep me"]);
+    const again = yield* driver.collect(scope, cancelled.nextCursor, budget);
+    expect(again.facts).toEqual([]);
+    expect(readCalendarCursor(again.nextCursor).known.map((item) => item.sourceId).sort()).toEqual(["g-keep", "inst-2"]);
+  }),
+);
+
+it.effect("reminds once from an unchanged feed and drops an event that only left the window", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const start = stamp(now + 60 * 60 * 1000);
+    const end = stamp(now + 2 * 60 * 60 * 1000);
+    const feed = `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:soon\r\nDTSTART:${start}\r\nDTEND:${end}\r\nSUMMARY:Soon\r\nEND:VEVENT\r\nEND:VCALENDAR`;
+    let polls = 0;
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        polls += 1;
+        if (request.kind === "ics" && request.headers["if-none-match"] === "ics-soon") {
+          return Effect.succeed({ status: 304, headers: { etag: "ics-soon" }, body: new Uint8Array() });
+        }
+        return Effect.succeed({ status: 200, headers: { etag: "ics-soon" }, body: new TextEncoder().encode(feed) });
+      },
+    };
+    const config = decodeConfig({
+      access: "ics",
+      feedUrl: "https://example.com/soon.ics",
+      pollIntervalSeconds: 900,
+      reminderLeadMinutes: 30,
+    });
+    const driver = makeCalendarCollectorDriver(exchange);
+    const scope = scoped(config, "cal-remind");
+    const created = yield* driver.collect(scope, null, budget);
+    expect(factKinds(created.facts)).toEqual(["event_created"]);
+    const quiet = yield* driver.collect(scope, created.nextCursor, budget);
+    const quieter = yield* driver.collect(scope, quiet.nextCursor, budget);
+    expect(quiet.facts).toEqual([]);
+    expect(quieter.facts).toEqual([]);
+    expect(readCalendarCursor(quieter.nextCursor).known).toHaveLength(1);
+    yield* TestClock.adjust("40 minutes");
+    const due = yield* driver.collect(scope, quieter.nextCursor, budget);
+    expect(factKinds(due.facts)).toEqual(["upcoming_reminder"]);
+    const later = yield* driver.collect(scope, due.nextCursor, budget);
+    expect(later.facts).toEqual([]);
+    const departed = stamp(now + 2 * 86_400_000);
+    let read = false;
+    const leaving: CalendarReadExchange = {
+      perform: () => {
+        const first = !read;
+        read = true;
+        const text = first
+          ? `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:away\r\nDTSTART:${departed}\r\nDTEND:${stamp(now + 2 * 86_400_000 + 3_600_000)}\r\nSUMMARY:Away\r\nEND:VEVENT\r\nEND:VCALENDAR`
+          : "BEGIN:VCALENDAR\r\nEND:VCALENDAR";
+        return Effect.succeed({ status: 200, headers: { etag: first ? "away-1" : "away-2" }, body: new TextEncoder().encode(text) });
+      },
+    };
+    const away = decodeConfig({ access: "ics", feedUrl: "https://example.com/away.ics", pollIntervalSeconds: 900, reminderLeadMinutes: 0 });
+    const awayDriver = makeCalendarCollectorDriver(leaving);
+    const held = yield* awayDriver.collect(scoped(away, "cal-away"), null, budget);
+    expect(factKinds(held.facts)).toEqual(["event_created"]);
+    yield* TestClock.adjust("4 days");
+    const gone = yield* awayDriver.collect(scoped(away, "cal-away"), held.nextCursor, budget);
+    expect(factKinds(gone.facts)).not.toContain("event_cancelled");
+    expect(readCalendarCursor(gone.nextCursor).known).toEqual([]);
+    expect(polls).toBeGreaterThan(0);
+  }),
+);
+
+it.effect("places zoned and floating DATE-TIME values, and rejects an unknown zone", () =>
+  Effect.gen(function* () {
+    const zone = `BEGIN:VTIMEZONE\r\nTZID:America/New_York\r\nBEGIN:DAYLIGHT\r\nDTSTART:19700308T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nDTSTART:19701101T020000\r\nTZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nRRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE`;
+    const text = [
+      "BEGIN:VCALENDAR",
+      zone,
+      "BEGIN:VEVENT",
+      "UID:ny",
+      "DTSTART;TZID=America/New_York:20261028T090000",
+      "DTEND;TZID=America/New_York:20261028T100000",
+      "RRULE:FREQ=WEEKLY;COUNT=3",
+      "SUMMARY:Standup",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:ny",
+      "RECURRENCE-ID;TZID=America/New_York:20261104T090000",
+      "DTSTART;TZID=America/New_York:20261104T110000",
+      "DTEND;TZID=America/New_York:20261104T120000",
+      "SUMMARY:Moved",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    const window = {
+      startMs: Date.parse("2026-10-01T00:00:00.000Z"),
+      endMs: Date.parse("2026-12-01T00:00:00.000Z"),
+      nowMs: Date.parse("2026-10-15T00:00:00.000Z"),
+      reminderLeadMs: 0,
+    };
+    const parsed = parseIcsDocument(text, window);
+    expect(parsed._tag).toBe("events");
+    if (parsed._tag !== "events") return;
+    expect(parsed.events.map((event) => `${event.startsAt} ${event.summary}`)).toEqual([
+      "2026-10-28T13:00:00.000Z Standup",
+      "2026-11-04T16:00:00.000Z Moved",
+      "2026-11-11T14:00:00.000Z Standup",
+    ]);
+    const embedded = text.replaceAll("America/New_York", "Exodus-East");
+    const embeddedParsed = parseIcsDocument(embedded, window);
+    expect(embeddedParsed._tag).toBe("events");
+    if (embeddedParsed._tag !== "events") return;
+    expect(embeddedParsed.events.map((event) => event.startsAt)).toEqual(parsed.events.map((event) => event.startsAt));
+    const host = hostTimeZone();
+    const civil = parseCivil("20261028T090000");
+    expect(host).toBeDefined();
+    expect(civil).toBeDefined();
+    if (host === undefined || civil === undefined) return;
+    const floating = parseIcsDocument(
+      "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:float\r\nDTSTART:20261028T090000\r\nDTEND:20261028T100000\r\nSUMMARY:Float\r\nEND:VEVENT\r\nEND:VCALENDAR",
+      window,
+    );
+    expect(floating._tag).toBe("events");
+    if (floating._tag !== "events") return;
+    expect(floating.events[0]?.startsAt).toBe(new Date(ianaCivilToUtc(host, civil) ?? 0).toISOString());
+    const rejected = parseIcsDocument(
+      "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:ok\r\nDTSTART:20261028T130000Z\r\nDTEND:20261028T140000Z\r\nSUMMARY:Utc\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:bad\r\nDTSTART;TZID=Mars/Olympus:20261028T090000\r\nDTEND;TZID=Mars/Olympus:20261028T100000\r\nSUMMARY:Mars\r\nEND:VEVENT\r\nEND:VCALENDAR",
+      window,
+    );
+    expect(rejected._tag).toBe("unsupported_datetime");
+    const exchange: CalendarReadExchange = {
+      perform: () => Effect.succeed({
+        status: 200,
+        headers: { etag: "mars" },
+        body: new TextEncoder().encode("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:bad\r\nDTSTART;TZID=Mars/Olympus:20261028T090000\r\nDTEND;TZID=Mars/Olympus:20261028T100000\r\nSUMMARY:Mars\r\nEND:VEVENT\r\nEND:VCALENDAR"),
+      }),
+    };
+    const failed = yield* makeCalendarCollectorDriver(exchange)
+      .collect(scoped(decodeConfig({ access: "ics", feedUrl: "https://example.com/mars.ics", pollIntervalSeconds: 900, reminderLeadMinutes: 0 }), "cal-mars"), null, budget)
+      .pipe(Effect.flip);
+    expect(failed._tag).toBe("invalid_config");
+    expect(failed._tag === "invalid_config" ? failed.field : undefined).toBe("datetime");
   }),
 );

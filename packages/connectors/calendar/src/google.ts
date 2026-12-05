@@ -56,16 +56,23 @@ function eventFromItem(value: unknown): CalendarEvent | undefined {
     readonly originalStartTime?: unknown;
     readonly attendees?: unknown;
   };
+  const sourceId = token(item.id, 256);
   const uid = text(item.iCalUID ?? item.id, 180);
+  const cancelled = item.status === "cancelled";
   const start = instant(item.start);
-  if (uid.length === 0 || start === undefined) return undefined;
-  const end = instant(item.end) ?? {
-    iso: start.allDay ? nextDay(start.iso) : start.iso,
-    allDay: start.allDay,
-  };
+  if ((uid.length === 0 && sourceId === null) || (start === undefined && (!cancelled || sourceId === null))) {
+    return undefined;
+  }
+  const end = start === undefined
+    ? { iso: "1970-01-01T00:00:00.000Z", allDay: false }
+    : instant(item.end) ?? {
+        iso: start.allDay ? nextDay(start.iso) : start.iso,
+        allDay: start.allDay,
+      };
   const original = instant(item.originalStartTime);
   const recurrenceId =
     typeof item.recurringEventId === "string" && original !== undefined ? original.iso : null;
+  const identity = uid.length > 0 ? uid : sourceId ?? "";
   const attendees: Array<{ readonly name: string }> = [];
   if (Array.isArray(item.attendees)) {
     for (const attendee of item.attendees) {
@@ -78,15 +85,16 @@ function eventFromItem(value: unknown): CalendarEvent | undefined {
   const summary = text(item.summary, 256) || "Calendar event";
   const location = text(item.location, 160);
   return {
-    key: eventKey(uid, recurrenceId),
-    uid,
+    key: eventKey(identity, recurrenceId),
+    uid: identity,
     recurrenceId,
-    startsAt: start.iso,
+    ...(sourceId === null ? {} : { sourceId }),
+    startsAt: start?.iso ?? end.iso,
     endsAt: end.iso,
-    allDay: start.allDay,
+    allDay: start?.allDay === true,
     summary,
     location: location.length === 0 ? null : location,
-    cancelled: item.status === "cancelled",
+    cancelled,
     attendees,
   };
 }

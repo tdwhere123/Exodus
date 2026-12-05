@@ -22,6 +22,12 @@ const decodeBatch = Schema.decodeUnknownSync(ObservationFactBatch, { onExcessPro
 const TrackedEvent = Schema.Struct({
   key: Schema.String,
   revision: Schema.String,
+  startsAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  endsAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  summary: Schema.optionalKey(Schema.String),
+  allDay: Schema.optionalKey(Schema.Boolean),
+  location: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  sourceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 const TrackedHref = Schema.Struct({
   href: Schema.String,
@@ -39,12 +45,23 @@ const CursorState = Schema.Struct({
 });
 const decodeCursorState = Schema.decodeUnknownOption(CursorState);
 
+export interface TrackedCalendarEvent {
+  readonly key: string;
+  readonly revision: string;
+  readonly startsAt: string | null;
+  readonly endsAt: string | null;
+  readonly summary: string;
+  readonly allDay: boolean;
+  readonly location: string | null;
+  readonly sourceId: string | null;
+}
+
 export interface CalendarCursorState {
   readonly sync: string | null;
   readonly etag: string | null;
   readonly modified: string | null;
   readonly ctag: string | null;
-  readonly known: ReadonlyArray<{ readonly key: string; readonly revision: string }>;
+  readonly known: ReadonlyArray<TrackedCalendarEvent>;
   readonly reminded: ReadonlyArray<string>;
   readonly hrefs: ReadonlyArray<{ readonly href: string; readonly key: string }>;
   readonly trimmed: boolean;
@@ -88,7 +105,20 @@ export function readCalendarCursor(cursor: ObservationCursor | null): CalendarCu
   try {
     const parsed = decodeCursorState(JSON.parse(cursor.cursorToken) as unknown);
     if (Option.isNone(parsed)) return EMPTY_CURSOR;
-    return { ...parsed.value, trimmed: parsed.value.trimmed === true };
+    return {
+      ...parsed.value,
+      known: parsed.value.known.map((item) => ({
+        key: item.key,
+        revision: item.revision,
+        startsAt: item.startsAt ?? null,
+        endsAt: item.endsAt ?? null,
+        summary: item.summary ?? "",
+        allDay: item.allDay === true,
+        location: item.location ?? null,
+        sourceId: item.sourceId ?? null,
+      })),
+      trimmed: parsed.value.trimmed === true,
+    };
   } catch {
     return EMPTY_CURSOR;
   }
@@ -172,6 +202,45 @@ function reminderDue(event: CalendarEvent, window: CalendarWindow): boolean {
   return Number.isFinite(start) && start > window.nowMs && start - window.nowMs <= window.reminderLeadMs;
 }
 
+function trackEvent(event: CalendarEvent): TrackedCalendarEvent {
+  return {
+    key: event.key,
+    revision: eventRevision(event),
+    startsAt: event.startsAt,
+    endsAt: event.endsAt,
+    summary: event.summary.slice(0, 80),
+    allDay: event.allDay,
+    location: event.location === null ? null : event.location.slice(0, 40),
+    sourceId: event.sourceId ?? null,
+  };
+}
+
+function eventFromTracked(item: TrackedCalendarEvent): CalendarEvent {
+  const [uid, recurrenceId = ""] = item.key.split("\t");
+  return {
+    key: item.key,
+    uid: uid ?? item.key,
+    recurrenceId: recurrenceId.length === 0 ? null : recurrenceId,
+    startsAt: item.startsAt ?? "1970-01-01T00:00:00.000Z",
+    endsAt: item.endsAt ?? item.startsAt ?? "1970-01-01T00:00:00.000Z",
+    allDay: item.allDay,
+    summary: item.summary || "Calendar event",
+    location: item.location,
+    cancelled: false,
+    attendees: [],
+    ...(item.sourceId === null ? {} : { sourceId: item.sourceId }),
+  };
+}
+
+function storedOverlaps(item: TrackedCalendarEvent, window: CalendarWindow): boolean | null {
+  if (item.startsAt === null || item.endsAt === null) return null;
+  return overlapsWindow(eventFromTracked(item), window);
+}
+
+function reminderIdentity(key: string, startsAt: string): string {
+  return `cal:v1:upcoming_reminder:${sha256(`${key}|${startsAt}`).slice(0, 32)}`;
+}
+
 export function diffCalendarEvents(input: {
   readonly previous: CalendarCursorState;
   readonly read: CalendarRead;
@@ -184,75 +253,80 @@ export function diffCalendarEvents(input: {
   readonly baseline: ObservationBaselineSnapshot | undefined;
   readonly gapReason: "sync_token_gone" | "cursor_bounded" | null;
 } {
-  if (input.read.unchanged) {
-    return {
-      facts: [],
-      cursor: {
-        ...input.previous,
-        etag: input.read.etag ?? input.previous.etag,
-        modified: input.read.modified ?? input.previous.modified,
-        ctag: input.read.ctag ?? input.previous.ctag,
-      },
-      baseline: undefined,
-      gapReason: null,
-    };
-  }
-  const previous = new Map(input.previous.known.map((item) => [item.key, item.revision]));
-  const current = new Map<string, CalendarEvent>();
-  for (const event of input.read.events) {
-    if (input.read.mode === "snapshot" && !event.cancelled && !overlapsWindow(event, input.window)) continue;
-    current.set(event.key, event);
-  }
   const facts: NormalizedObservationFactInput[] = [];
-  const removed = new Set(input.read.removedKeys);
-  if (input.read.mode === "snapshot") {
-    for (const key of previous.keys()) if (!current.has(key)) removed.add(key);
-  }
-  for (const key of removed) {
-    if (facts.length >= input.maxFacts) break;
-    const [uid, recurrenceId = ""] = key.split("\t");
-    if (uid === undefined || uid.length === 0) continue;
-    facts.push(
-      factFor(
-        {
-          key,
-          uid,
-          recurrenceId: recurrenceId.length === 0 ? null : recurrenceId,
-          startsAt: input.observedAt,
-          endsAt: input.observedAt,
-          allDay: false,
-          summary: "Calendar event cancelled",
-          location: null,
-          cancelled: true,
-          attendees: [],
-        },
-        "event_cancelled",
-        input.observedAt,
-      ),
-    );
-  }
+  const base = new Map(input.previous.known.map((item) => [item.key, item]));
+  const hrefByKey = new Map(input.previous.hrefs.map((item) => [item.key, item.href]));
   const reminded = new Set(input.previous.reminded);
-  const nextReminded: string[] = [];
-  for (const event of current.values()) {
-    const revision = eventRevision(event);
-    const prior = previous.get(event.key);
-    if (facts.length < input.maxFacts && (event.cancelled || prior !== revision)) {
-      const visible = event.cancelled || overlapsWindow(event, input.window) || prior !== undefined;
-      if (visible) facts.push(factFor(event, factKind(event, prior), observedInstant(event.startsAt)));
+  const priorCount = base.size;
+  if (!input.read.unchanged) {
+    const bySource = new Map<string, string>();
+    for (const item of base.values()) if (item.sourceId !== null) bySource.set(item.sourceId, item.key);
+    const doomed = new Set<string>();
+    const seen = new Set<string>();
+    const remember = (event: CalendarEvent) => {
+      const prior = base.get(event.key);
+      const revision = eventRevision(event);
+      const visible = overlapsWindow(event, input.window) || prior !== undefined;
+      if (facts.length < input.maxFacts && prior?.revision !== revision && visible) {
+        facts.push(factFor(event, factKind(event, prior?.revision), observedInstant(event.startsAt)));
+      }
+      const tracked = trackEvent(event);
+      base.set(event.key, tracked);
+      if (tracked.sourceId !== null) bySource.set(tracked.sourceId, event.key);
+      if (event.href !== undefined) hrefByKey.set(event.key, event.href);
+    };
+    const markCancel = (event: CalendarEvent) => {
+      const key = event.sourceId !== undefined && event.sourceId.length > 0
+        ? bySource.get(event.sourceId) ?? null
+        : base.has(event.key) ? event.key : null;
+      if (key !== null) doomed.add(key);
+      if (key !== null) seen.add(key);
+    };
+    for (const event of input.read.events) {
+      if (event.cancelled) markCancel(event);
+      else if (input.read.mode === "snapshot" && !overlapsWindow(event, input.window)) continue;
+      else {
+        seen.add(event.key);
+        remember(event);
+      }
     }
-    if (!event.cancelled && reminderDue(event, input.window)) {
-      const reminder = factFor(event, "upcoming_reminder", observedInstant(event.startsAt));
-      nextReminded.push(reminder.dedupeKey);
-      if (!reminded.has(reminder.dedupeKey) && facts.length < input.maxFacts) facts.push(reminder);
+    for (const key of input.read.removedKeys) if (base.has(key)) doomed.add(key);
+    if (input.read.mode === "snapshot") {
+      for (const [key, item] of base) {
+        if (seen.has(key) || doomed.has(key)) continue;
+        const inside = storedOverlaps(item, input.window);
+        if (inside === false) {
+          base.delete(key);
+          hrefByKey.delete(key);
+        } else if (inside === true) doomed.add(key);
+      }
+    }
+    for (const key of doomed) {
+      const prior = base.get(key);
+      if (prior === undefined) continue;
+      if (facts.length < input.maxFacts) {
+        const event = { ...eventFromTracked(prior), cancelled: true };
+        facts.push(factFor(event, "event_cancelled", input.observedAt));
+      }
+      if (prior.startsAt !== null) reminded.delete(reminderIdentity(prior.key, prior.startsAt));
+      base.delete(key);
+      hrefByKey.delete(key);
     }
   }
-  const known = [...current.values()]
-    .filter((event) => !event.cancelled)
+  const nextReminded: string[] = [];
+  for (const item of base.values()) {
+    if (item.startsAt === null) continue;
+    const event = eventFromTracked(item);
+    if (!reminderDue(event, input.window)) continue;
+    const reminder = factFor(event, "upcoming_reminder", observedInstant(event.startsAt));
+    nextReminded.push(reminder.dedupeKey);
+    if (!reminded.has(reminder.dedupeKey) && facts.length < input.maxFacts) facts.push(reminder);
+  }
+  const known = [...base.values()].slice(0, MAX_TRACKED);
+  const hrefs = [...hrefByKey.entries()]
+    .filter(([key]) => base.has(key))
     .slice(0, MAX_TRACKED)
-    .map((event) => ({ key: event.key, revision: eventRevision(event) }));
-  const hrefs = input.read.events.flatMap((event) =>
-    event.href === undefined || event.cancelled ? [] : [{ href: event.href, key: event.key }],
-  );
+    .map(([key, href]) => ({ href, key }));
   const gapReason =
     input.read.gap === "sync_token_gone"
       ? "sync_token_gone"
@@ -260,37 +334,34 @@ export function diffCalendarEvents(input: {
         ? "cursor_bounded"
         : null;
   const baseline =
-    input.read.mode === "snapshot"
+    input.read.mode === "snapshot" && !input.read.unchanged
       ? {
           baselineId: `calendar:${sha256(`${input.observedAt}:${known.length}`).slice(0, 24)}`,
           capturedAt: input.observedAt,
-          replacesPriorBaseline: previous.size > 0 || input.read.gap !== null,
-          entities: known.slice(0, 24).map((item) => {
-            const event = current.get(item.key);
-            return {
-              entityKey: `calendar:${sha256(item.key).slice(0, 48)}`,
-              state: {
-                uid: event?.uid ?? item.key,
-                startsAt: event?.startsAt ?? null,
-                endsAt: event?.endsAt ?? null,
-                revision: item.revision,
-              },
-              observedAt: input.observedAt,
-            };
-          }),
+          replacesPriorBaseline: priorCount > 0 || input.read.gap !== null,
+          entities: known.slice(0, 24).map((item) => ({
+            entityKey: `calendar:${sha256(item.key).slice(0, 48)}`,
+            state: {
+              uid: item.key.split("\t")[0] ?? item.key,
+              startsAt: item.startsAt,
+              endsAt: item.endsAt,
+              revision: item.revision,
+            },
+            observedAt: input.observedAt,
+          })),
         }
       : undefined;
   return {
     facts,
     cursor: {
-      sync: input.read.sync,
-      etag: input.read.etag,
-      modified: input.read.modified,
-      ctag: input.read.ctag,
+      sync: input.read.unchanged ? input.previous.sync : input.read.sync,
+      etag: input.read.etag ?? input.previous.etag,
+      modified: input.read.modified ?? input.previous.modified,
+      ctag: input.read.ctag ?? input.previous.ctag,
       known,
       reminded: nextReminded.slice(0, MAX_TRACKED),
-      hrefs: hrefs.slice(0, MAX_TRACKED),
-      trimmed: known.length < [...current.values()].filter((event) => !event.cancelled).length,
+      hrefs,
+      trimmed: known.length < base.size,
     },
     baseline,
     gapReason,

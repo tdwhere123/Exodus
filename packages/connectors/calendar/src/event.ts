@@ -15,6 +15,8 @@ export interface CalendarEvent {
   readonly cancelled: boolean;
   readonly attendees: ReadonlyArray<CalendarAttendee>;
   readonly href?: string;
+  /** Provider id in one calendar. Google cancellations resolve through this, not iCalUID. */
+  readonly sourceId?: string;
 }
 
 export interface CalendarWindow {
